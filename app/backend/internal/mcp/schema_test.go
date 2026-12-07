@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/operator"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -31,6 +33,7 @@ func syntheticTree() *cobra.Command {
 	request.Flags().String("window", "", "subject window id")
 	request.Flags().String("text", "", "client text")
 	request.Flags().String("session", "", "session scope")
+	request.Flags().String("mode", "", "plan merge mode")
 	request.Flags().Bool("json", false, "Emit the envelope")
 	operator.AddCommand(request)
 	root.AddCommand(mux, status, operator)
@@ -310,7 +313,8 @@ func TestToolDescription(t *testing.T) {
 // template, required == [template] only (window is conditional — the verb
 // enforces it), and the pattern on window.
 func TestInputSchemaOperatorRequest(t *testing.T) {
-	resolved, err := Resolve(syntheticTree(), []Row{findRow(t, "operator_request")})
+	row := findRow(t, "operator_request")
+	resolved, err := Resolve(syntheticTree(), []Row{row})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -321,6 +325,11 @@ func TestInputSchemaOperatorRequest(t *testing.T) {
 	enum, ok := template["enum"].([]string)
 	if !ok || !slices.Equal(enum, operatorTemplateIDs) {
 		t.Errorf("template enum = %v, want the mirrored registry ids", template["enum"])
+	}
+	mode, ok := props["mode"].(map[string]any)
+	modeEnum, hasModeEnum := mode["enum"].([]string)
+	if !ok || mode["type"] != "string" || !hasModeEnum || !slices.Equal(modeEnum, operator.MergeModes) {
+		t.Errorf("mode prop = %v, want a string enum for %v", mode, operator.MergeModes)
 	}
 	window := props["window"].(map[string]any)
 	if window["pattern"] != `^@\d+$` {
@@ -334,6 +343,11 @@ func TestInputSchemaOperatorRequest(t *testing.T) {
 	required := schema["required"].([]string)
 	if !slices.Equal(required, []string{"template"}) {
 		t.Errorf("required = %v, want [template] (window is conditional, verb-enforced)", required)
+	}
+	argv := BuildArgv(row, map[string]any{"template": "conductor-plan", "text": "/abs/plan.md", "mode": "merge-auto"})
+	wantArgv := []string{"operator", "request", "--text", "/abs/plan.md", "--mode", "merge-auto", "conductor-plan", "--json"}
+	if !slices.Equal(argv, wantArgv) {
+		t.Errorf("argv = %q, want %q", argv, wantArgv)
 	}
 }
 

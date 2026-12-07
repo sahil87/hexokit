@@ -185,6 +185,9 @@ func TestOperatorRequestEnumMatchesRegistry(t *testing.T) {
 	if enum == nil {
 		t.Fatal("operator_request row has no template arg")
 	}
+	if len(enum) != 10 || !slices.Contains(enum, "conductor-plan") {
+		t.Errorf("policy enum = %v, want ten ids including conductor-plan", enum)
+	}
 	var ids []string
 	for _, info := range api.OperatorTemplateList() {
 		ids = append(ids, info.ID)

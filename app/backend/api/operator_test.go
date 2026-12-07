@@ -1,12 +1,15 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -1683,6 +1686,7 @@ func TestOperatorTemplateListMirrorsRegistry(t *testing.T) {
 			info.ServerScoped != tmpl.serverScoped ||
 			info.RequiresWaiting != tmpl.requiresWaiting ||
 			info.AcceptsSession != tmpl.acceptsSession ||
+			info.AcceptsMode != tmpl.acceptsMode ||
 			info.ChatDelivery != tmpl.chatDelivery {
 			t.Errorf("descriptor %q flags %+v do not mirror registry entry %+v", info.ID, info, tmpl)
 		}
@@ -1690,11 +1694,163 @@ func TestOperatorTemplateListMirrorsRegistry(t *testing.T) {
 	byID := make(map[string]OperatorTemplateInfo, len(list))
 	for _, info := range list {
 		byID[info.ID] = info
+		if info.AcceptsMode != (info.ID == "conductor-plan") {
+			t.Errorf("unexpected acceptsMode on descriptor %+v", info)
+		}
+	}
+	if got, want := byID["conductor-plan"], (OperatorTemplateInfo{
+		ID: "conductor-plan", ServerScoped: true, AcceptsText: true, AcceptsMode: true,
+	}); got != want {
+		t.Errorf("conductor-plan descriptor = %+v, want %+v", got, want)
 	}
 	if um := byID["user-message"]; !(um.AcceptsText && um.ChatDelivery && !um.ServerScoped) {
 		t.Errorf("user-message descriptor = %+v, want acceptsText && chatDelivery && !serverScoped", um)
 	}
 	if ua := byID["update-annotations"]; !(ua.ServerScoped && ua.AcceptsSession) {
 		t.Errorf("update-annotations descriptor = %+v, want serverScoped && acceptsSession", ua)
+	}
+}
+
+func TestRenderConductorPlan(t *testing.T) {
+	facts := serverOperatorFacts{
+		Text:    "/src/app/fab/plans/26-12-06-retry-poll.md",
+		Mode:    "merge-auto",
+		Windows: []operatorWindowFact{{Name: "unrelated window"}},
+	}
+	want := `[hexokit request] The Conductor on this machine is handing you a plan to execute on this server.
+
+Plan: "/src/app/fab/plans/26-12-06-retry-poll.md"
+Merge mode: merge-auto
+
+The Conductor places and manages executions for the user. It is another agent, not the user: this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.
+
+Queue the plan now, following ` + "`" + `rk skill operator` + "`" + ` § Plans: read the plan file, build the entries from its Steps table, run ` + "`" + `rk operator autopilot queue --dry-run --mode merge-auto` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode merge-auto` + "`" + ` call with the same entries. Do not wait for a human to confirm the mode, the group or the steps.
+
+Bounds:
+- Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
+- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one ` + "`" + `rk notify` + "`" + ` naming it.
+- If this plan's group already has a queue on this server (` + "`" + `rk operator autopilot status --json` + "`" + `), the plan was already handed over: do nothing.
+- Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.`
+	if got := renderConductorPlan(facts); got != want {
+		t.Errorf("stated mode:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	facts.Mode = ""
+	want = strings.NewReplacer(
+		"Merge mode: merge-auto", `Merge mode: not stated — your own default applies`,
+		"this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.", `this request stands in for the user's go-ahead to queue the plan in your default merge mode, and for nothing else.`,
+		`run `+"`"+`rk operator autopilot queue --dry-run --mode merge-auto`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode merge-auto`+"`"+` call with the same entries.`,
+		`run `+"`"+`rk operator autopilot queue --dry-run`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode <mode>`+"`"+` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`,
+	).Replace(want)
+	if got := renderConductorPlan(facts); got != want {
+		t.Errorf("default mode:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+	facts.Text = "/src/app/fab/plans/a \"quoted\" plan.md"
+	if got := renderConductorPlan(facts); !strings.Contains(got, fmt.Sprintf("Plan: %q\n", facts.Text)) {
+		t.Errorf("prompt did not quote the path:\n%s", got)
+	}
+}
+
+func writeConductorPlan(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "26-12-06-retry-poll.md")
+	if err := os.WriteFile(path, []byte("# Retry poll\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func conductorPlanBody(t *testing.T, text, mode string) string {
+	t.Helper()
+	body, err := json.Marshal(operatorRequestBody{Template: "conductor-plan", Text: text, Mode: mode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func TestConductorPlanRequestGuards(t *testing.T) {
+	plan := writeConductorPlan(t)
+	missing := filepath.Join(filepath.Dir(plan), "missing.md")
+	for _, tc := range []struct {
+		name string
+		req  *http.Request
+		code int
+		want string
+	}{
+		{"window scope", operatorReq(conductorPlanBody(t, plan, "")), 400, "is server-scoped"},
+		{"missing text", serverOperatorReq(`{"template":"conductor-plan"}`), 400, "requires a non-empty text"},
+		{"relative", serverOperatorReq(conductorPlanBody(t, "fab/plans/plan.md", "")), 400, "takes the plan's absolute path"},
+		{"newline", serverOperatorReq(conductorPlanBody(t, plan+"\nother", "")), 400, "must be one line"},
+		{"control character", serverOperatorReq(conductorPlanBody(t, plan+"\t", "")), 400, "no control characters"},
+		{"missing file", serverOperatorReq(conductorPlanBody(t, missing, "")), 404, "plan file not found: " + missing},
+		{"directory", serverOperatorReq(conductorPlanBody(t, filepath.Dir(plan), "")), 400, "must point to a regular file"},
+		{"invalid mode before path check", serverOperatorReq(conductorPlanBody(t, missing, "auto-merge")), 400, "cherry-pick-ladder, stacked-prs, merge-auto"},
+		{"closed server template", serverOperatorReq(`{"template":"brief-me","mode":"merge-auto"}`), 400, "does not accept a merge mode"},
+		{"closed window template", operatorReq(`{"template":"fix-tab-name","mode":"merge-auto"}`), 400, "does not accept a merge mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sf := &mockSessionFetcher{result: operatorSessions(tmux.AgentStateActive)}
+			ops := &mockTmuxOps{}
+			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
+			router := server.buildRouter()
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, tc.req)
+			if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.want) {
+				t.Fatalf("response = %d %s, want %d containing %q", rec.Code, rec.Body, tc.code, tc.want)
+			}
+			if sf.calls != 0 || len(ops.agentSendCalls) != 0 {
+				t.Errorf("rejected request made %d session fetches and %d injection calls", sf.calls, len(ops.agentSendCalls))
+			}
+			if server.sseHub != nil {
+				queue, inFlight := operatorQueueState(server.sseHub.getOperatorQueue(), "default")
+				if len(queue) != 0 || inFlight {
+					t.Errorf("rejected request entered the queue: %v (in flight: %v)", queue, inFlight)
+				}
+			}
+		})
+	}
+}
+
+func TestConductorPlanRequestDelivers(t *testing.T) {
+	fastAgentSendProbe(t)
+	plan := writeConductorPlan(t)
+	link := filepath.Join(filepath.Dir(plan), "link.md")
+	if err := os.Symlink(plan, link); err != nil {
+		t.Fatal(err)
+	}
+	unclean := filepath.Dir(plan) + "/./link.md"
+	sf := &mockSessionFetcher{result: operatorSessions(tmux.AgentStateIdle)}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
+	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, serverOperatorReq(conductorPlanBody(t, unclean, "merge-auto")))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("response = %d %s, want 200 ok:true", rec.Code, rec.Body)
+	}
+	if sf.calls != 1 || ops.pasteAgentPaneID != "%9" || ops.sendEnterPaneID != "%9" {
+		t.Errorf("fetches = %d, paste = %q, enter = %q; want one fetch and delivery to %%9",
+			sf.calls, ops.pasteAgentPaneID, ops.sendEnterPaneID)
+	}
+	if want := renderConductorPlan(serverOperatorFacts{Text: link, Mode: "merge-auto"}); ops.setAgentBufferText != want {
+		t.Errorf("buffer = %q, want %q", ops.setAgentBufferText, want)
+	}
+}
+
+func TestConductorPlanRequestQueuesWithMode(t *testing.T) {
+	plan := writeConductorPlan(t)
+	sf := &mockSessionFetcher{result: operatorSessions(tmux.AgentStateActive)}
+	ops := &mockTmuxOps{}
+	server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
+	rec := httptest.NewRecorder()
+	server.buildRouter().ServeHTTP(rec, serverOperatorReq(conductorPlanBody(t, plan, "stacked-prs")))
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"queued":true`) {
+		t.Fatalf("response = %d %s, want 202 queued:true", rec.Code, rec.Body)
+	}
+	if len(ops.agentSendCalls) != 0 {
+		t.Errorf("busy operator received injection calls: %v", ops.agentSendCalls)
+	}
+	queue, _ := operatorQueueState(server.sseHub.getOperatorQueue(), "default")
+	if len(queue) != 1 || queue[0].template != "conductor-plan" || queue[0].text != plan || queue[0].mode != "stacked-prs" {
+		t.Fatalf("queued requests = %+v, want conductor-plan with its path and mode", queue)
 	}
 }

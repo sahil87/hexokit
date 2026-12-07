@@ -270,7 +270,7 @@ not this spec's.
 | Talk | `answer` | `mux send <target> --answer` / `--key <k>` (bounded enum) | — | yes (envelope) |
 | Talk | `await` | `mux await <target> --until … --timeout ≤40` | ro | yes (envelope) |
 | Talk | `notify` | `notify <message> [--title]` | — | yes (`--json`) |
-| Talk | `operator_request` | `operator request <template> [--window @N] [--text] [--session]` | — | yes |
+| Talk | `operator_request` | `operator request <template> [--window @N] [--text] [--session] [--mode <m>]` | — | yes |
 | Spawn | `riff` | `riff [riff-preset] [--skill…] [--layout] [--count]` (no `--cmd`) | — | yes (`--json`; plus `-L`/`--session`/`--repo` targeting flags) |
 | Spawn | `new_server` | `mux new <name> [--ephemeral] --json` | — | yes (envelope; live collision refuses) |
 | Spawn | `new_window` | `tab new [--session =S] [--cwd] [--name] [--layout]` | — | yes (`--json`; a bare document until the envelope lands) |
@@ -325,7 +325,9 @@ Row-level rules:
   on <display>` and exits.
 - `operator_request`'s `window` is conditional on the template (§ Target rule); the
   tool description names which templates are window-scoped, and `--list` is the
-  source of truth.
+  source of truth. Only `conductor-plan` accepts `mode` (one of `cherry-pick-ladder`,
+  `stacked-prs`, or `merge-auto`), and its `text` is the plan's absolute path on
+  the operator's machine.
 - `kill` and `cron_rm` carry `destructiveHint`; `operator` and `cron_mute` carry
   `idempotentHint`; every See row carries `readOnlyHint`; `await` is read-only even
   though it blocks.
@@ -366,10 +368,10 @@ Principle 1 forbids a tool that bypasses a verb. Both are thin wrappers over the
 daemon via the CLI's existing origin-resolution pattern (`resolveOrigin(ctx)` —
 the same door `notify`, `present`, and `tab wake` use).
 
-**`rk operator request <template> [--window @N] [--text <t>] [--session <s>] [--list] [--json]`**
+**`rk operator request <template> [--window @N] [--text <t>] [--session <s>] [--mode <m>] [--list] [--json]`**
 — a subcommand of the existing `operator` verb. `--list` prints the closed template
 registry: each id and which of `requiresAgentSessionRef` / `acceptsText` /
-`serverScoped` / `requiresWaiting` / `acceptsSession` / `chatDelivery` it declares.
+`serverScoped` / `requiresWaiting` / `acceptsSession` / `acceptsMode` / `chatDelivery` it declares.
 Window-scoped templates require `--window` and ride
 `POST /api/windows/{windowId}/operator-request`; server-scoped templates reject
 `--window` and ride `POST /api/operator-request`. The daemon's messages pass through

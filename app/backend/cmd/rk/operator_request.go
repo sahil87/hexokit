@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"rk/api"
+	"rk/internal/operator"
 	"rk/internal/validate"
 
 	"github.com/spf13/cobra"
@@ -65,13 +66,14 @@ var (
 	operatorRequestWindow  string
 	operatorRequestText    string
 	operatorRequestSession string
+	operatorRequestMode    string
 	operatorRequestServer  string
 	operatorRequestList    bool
 	operatorRequestJSON    bool
 )
 
 var operatorRequestCmd = &cobra.Command{
-	Use:   "request <template> [--window @N] [--text <t>] [--session <s>] [-L <server>] [--json] | --list [--json]",
+	Use:   "request <template> [--window @N] [--text <t>] [--session <s>] [--mode <mode>] [-L <server>] [--json] | --list [--json]",
 	Short: "Hand the server's operator agent a templated work item",
 	Long: `Hand the server's operator agent a templated work item through the
 operator-request lane — the same closed template registry the dashboard's
@@ -81,8 +83,9 @@ channel — the outcome surfaces on the dashboard's normal derive tick.
 
 Window-scoped templates (fix-tab-name, annotate-tab, user-message) REQUIRE
 --window @N; every other template is server-scoped and REJECTS --window. --text
-is accepted only by spawn-task, find-discussion, and user-message; --session
-only by update-annotations. A busy operator QUEUES a non-chat request: the
+is accepted only by spawn-task, find-discussion, user-message, and conductor-plan.
+For conductor-plan, --text is the absolute plan path and --mode is optional.
+Only update-annotations accepts --session. A busy operator QUEUES a non-chat request: the
 daemon answers 202 and the receipt reports queued:true (exit 0) — the work
 drains when the operator goes idle. user-message (the chat template) skips the
 busy gate and is never queued.
@@ -96,6 +99,7 @@ Flags:
   --window @N     subject window (window-scoped templates only)
   --text <t>      client text (acceptsText templates only)
   --session <s>   fact scope (acceptsSession templates only)
+  --mode <mode>   plan merge mode (conductor-plan only, defaults to the operator's mode)
   -L, --server    tmux server (default: the caller's own server from $TMUX)
   --list          print the template registry and exit
   --json          machine-readable envelope on stdout
@@ -106,6 +110,7 @@ Examples:
   rk operator request fix-tab-name --window @7
   rk operator request spawn-task --text "add retry to the flaky poll"
   rk operator request user-message --window @2 --text "can you check the failing spec?"
+  rk operator request conductor-plan -L payments --text /src/app/fab/plans/26-12-06-retry-poll.md --mode merge-auto
 
 Exit codes:
   0  delivered (200) or queued for a busy operator (202)
@@ -125,6 +130,7 @@ func init() {
 	f.StringVar(&operatorRequestWindow, "window", "", "subject window id @N (required by window-scoped templates, rejected by server-scoped ones)")
 	f.StringVar(&operatorRequestText, "text", "", "client text carried into the rendered prompt (acceptsText templates only)")
 	f.StringVar(&operatorRequestSession, "session", "", "scope a server-scoped template's facts to one session (acceptsSession templates only)")
+	f.StringVar(&operatorRequestMode, "mode", "", "plan merge mode (conductor-plan only, defaults to the operator's mode)")
 	f.StringVarP(&operatorRequestServer, "server", "L", "", "tmux server to address (default: the caller's own server from $TMUX, else default)")
 	f.BoolVar(&operatorRequestList, "list", false, "print the closed template registry and exit (no daemon call)")
 	f.BoolVar(&operatorRequestJSON, "json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
@@ -181,6 +187,13 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 	if operatorRequestSession != "" && !tmpl.AcceptsSession {
 		return usageError(fmt.Errorf("operator template %q does not accept --session", id))
 	}
+	mode := operatorRequestMode
+	if mode != "" && !tmpl.AcceptsMode {
+		return usageError(fmt.Errorf("operator template %q does not accept --mode", id))
+	}
+	if mode != "" && !operator.ValidMergeMode(mode) {
+		return usageError(fmt.Errorf("invalid --mode %q (valid: %s)", mode, strings.Join(operator.MergeModes, ", ")))
+	}
 
 	// The ?server= query value: the explicit -L/--server flag when given (the
 	// daemon silently coerces an invalid name to default, so the CLI rejects it
@@ -195,13 +208,13 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 		server = cliServerLabel(operatorOriginalTMUXFn())
 	}
 
-	return postOperatorRequest(cmd, sink, *tmpl, window, operatorRequestText, operatorRequestSession, server)
+	return postOperatorRequest(cmd, sink, *tmpl, window, operatorRequestText, operatorRequestSession, mode, server)
 }
 
 // postOperatorRequest performs the one bounded POST and maps the daemon's
 // answer onto the receipt / error classes (spec § Envelope: ok mirrors the
 // exit code — 202 is a success, ok:true, queued:true).
-func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorTemplateInfo, window, text, session, server string) error {
+func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorTemplateInfo, window, text, session, mode, server string) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
@@ -216,15 +229,15 @@ func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorT
 	}
 	reqURL := endpoint + "?" + url.Values{"server": {server}}.Encode()
 
-	// Empty text/session keys are omitted: the daemon treats a present empty
-	// text on an acceptsText template as a 400; omitting is the neutral form
-	// (and matches the UI's button POSTs).
 	body := map[string]string{"template": tmpl.ID}
 	if text != "" {
 		body["text"] = text
 	}
 	if session != "" {
 		body["session"] = session
+	}
+	if mode != "" {
+		body["mode"] = mode
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -325,6 +338,9 @@ func printOperatorTemplateList(sink outputSink, templates []api.OperatorTemplate
 		}
 		if t.AcceptsSession {
 			flags = append(flags, "acceptsSession")
+		}
+		if t.AcceptsMode {
+			flags = append(flags, "acceptsMode")
 		}
 		if t.RequiresWaiting {
 			flags = append(flags, "requiresWaiting")

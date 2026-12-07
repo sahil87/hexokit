@@ -81,9 +81,10 @@ rk operator request --list                       # the registry: ids, scope, dec
 rk operator request brief-me                     # server-scoped: a standup digest of every tab
 rk operator request fix-tab-name --window @7     # window-scoped: work about a subject tab
 rk operator request spawn-task --text "add retry to the flaky poll"
+rk operator request conductor-plan -L payments --text /src/app/fab/plans/26-12-06-retry-poll.md --mode merge-auto
 ```
 
-Window-scoped templates (`fix-tab-name`, `annotate-tab`, `user-message`) require `--window @N`; the rest are server-scoped and reject it. `--text` is accepted only by `spawn-task`, `find-discussion`, and `user-message`; `--session` only by `update-annotations`. A **busy** operator is not a failure: the request queues and the verb reports `queued <template>` (exit 0) — with `--json` the receipt is `{"ok":true,"result":{"template":"…","queued":true}}` — and it drains when the operator goes idle. `user-message` (the chat template) skips the busy gate and is never queued.
+Window-scoped templates (`fix-tab-name`, `annotate-tab`, `user-message`) require `--window @N`; the rest are server-scoped and reject it. `--text` is accepted only by `spawn-task`, `find-discussion`, `user-message`, and `conductor-plan`. Only `update-annotations` accepts `--session`. Only `conductor-plan` accepts the optional `--mode` flag, and its `--text` is the plan's absolute path. A **busy** operator is not a failure: the request queues and the verb reports `queued <template>` (exit 0) — with `--json` the receipt is `{"ok":true,"result":{"template":"…","queued":true}}` — and it drains when the operator goes idle. `user-message` (the chat template) skips the busy gate and is never queued.
 
 Prefer this over `rk mux send` to the operator pane whenever a template fits: the daemon renders the prompt from facts it derives itself (Constitution X), the closed registry bounds what can be asked, and the busy gate protects a working operator. Raw `send` to the operator pane remains for free-text steering the registry does not cover.
 

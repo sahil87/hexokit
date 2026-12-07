@@ -10,10 +10,11 @@
 package mcp
 
 import (
-	"rk/internal/layoutspec"
 	"time"
 
 	"rk/internal/cron"
+	"rk/internal/layoutspec"
+	"rk/internal/operator"
 	"rk/internal/tmux"
 )
 
@@ -195,7 +196,7 @@ const boardDescription = "List boards and pin/unpin/reorder windows on the cross
 // it to api.OperatorTemplateList(); a registry edit that forgets this list
 // fails the build.
 var operatorTemplateIDs = []string{
-	"annotate-tab", "brief-me", "color-tabs", "find-discussion", "fix-tab-name",
+	"annotate-tab", "brief-me", "color-tabs", "conductor-plan", "find-discussion", "fix-tab-name",
 	"spawn-task", "update-annotations", "user-message", "whats-stuck",
 }
 
@@ -203,7 +204,7 @@ var operatorTemplateIDs = []string{
 // model: the conditional-window rule and the acceptor postures are what a
 // model needs to call the tool correctly, and the queued receipt's meaning is
 // not obvious from a report word.
-const operatorRequestDescription = "Hand the server's operator agent a templated work item through run-kit's operator-request lane (the same closed registry the dashboard's operator actions use). Window-scoped templates (fix-tab-name, annotate-tab, user-message) REQUIRE `window`; every other template is server-scoped and REJECTS it. `text` is accepted only by spawn-task, find-discussion, and user-message; `session` only by update-annotations. A busy operator queues the request and the result reports `queued:true` — the work is not lost, it drains when the operator goes idle (user-message skips the gate and is never queued). whats-stuck refuses when nothing on the server is waiting. The verb's `--list` is the source of truth for the template set and its flags."
+const operatorRequestDescription = "Hand the server's operator agent a templated work item through run-kit's operator-request lane (the same closed registry the dashboard's operator actions use). Window-scoped templates (fix-tab-name, annotate-tab, user-message) REQUIRE `window`; every other template is server-scoped and REJECTS it. `text` is accepted only by spawn-task, find-discussion, user-message, and conductor-plan; `session` only by update-annotations. conductor-plan hands the operator a plan as the machine's Conductor. Its `text` is the plan's absolute path on the operator's machine. Only conductor-plan accepts `mode`. A busy operator queues the request and the result reports `queued:true` — the work is not lost, it drains when the operator goes idle (user-message skips the gate and is never queued). whats-stuck refuses when nothing on the server is waiting. The verb's `--list` is the source of truth for the template set and its flags."
 
 // snapshotListDescription overrides `mux snapshot list`'s Cobra help: the verb
 // has no Long of its own, and the parent's help is terminal prose about the
@@ -383,8 +384,9 @@ var Table = []Row{
 			{Name: "window", Flag: "--window", Type: ArgString, Pattern: `^@\d+$`},
 			{Name: "text", Flag: "--text", Type: ArgString},
 			{Name: "session", Flag: "--session", Type: ArgString},
+			{Name: "mode", Flag: "--mode", Type: ArgString, Enum: operator.MergeModes},
 			{Name: "template", Positional: 1, Type: ArgString, Required: true, Enum: operatorTemplateIDs,
-				Description: "The operator template id (closed registry; see the tool description for which take window/text/session)"},
+				Description: "The operator template id (closed registry; see the tool description for which take window/text/session/mode)"},
 			jsonLiteral,
 		},
 		Result:      ResultJSON,

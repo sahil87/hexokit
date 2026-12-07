@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,10 +19,11 @@ func resetOperatorRequestFlags() {
 	operatorRequestWindow = ""
 	operatorRequestText = ""
 	operatorRequestSession = ""
+	operatorRequestMode = ""
 	operatorRequestServer = ""
 	operatorRequestList = false
 	operatorRequestJSON = false
-	for _, name := range []string{"window", "text", "session", "server", "list", "json"} {
+	for _, name := range []string{"window", "text", "session", "mode", "server", "list", "json"} {
 		if f := operatorRequestCmd.Flags().Lookup(name); f != nil {
 			_ = f.Value.Set(f.DefValue)
 			f.Changed = false
@@ -121,7 +123,7 @@ func TestOperatorRequestHelpNamesTheSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--help err = %v", err)
 	}
-	for _, want := range []string{"<template>", "--window", "--text", "--session", "--list", "--json", "--server"} {
+	for _, want := range []string{"<template>", "--window", "--text", "--session", "--mode", "--list", "--json", "--server", "conductor-plan"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("--help missing %q:\n%s", want, stdout)
 		}
@@ -142,6 +144,8 @@ func TestOperatorRequestUsageErrorsMakeNoHTTPCall(t *testing.T) {
 		{"window-scoped requires --window", []string{"fix-tab-name"}, `window-scoped; pass --window @N`},
 		{"text on a closed template", []string{"brief-me", "--text", "x"}, `does not accept --text`},
 		{"session on a non-acceptor", []string{"brief-me", "--session", "run-kit"}, `does not accept --session`},
+		{"mode on a non-acceptor", []string{"brief-me", "--mode", "merge-auto"}, `does not accept --mode`},
+		{"invalid mode", []string{"conductor-plan", "--text", "/abs/plan.md", "--mode", "auto-merge"}, `invalid --mode "auto-merge" (valid: cherry-pick-ladder, stacked-prs, merge-auto)`},
 		{"malformed window, bare number", []string{"fix-tab-name", "--window", "7"}, "--window must be a tmux window ID"},
 		{"malformed window, pane id", []string{"fix-tab-name", "--window", "%3"}, "--window must be a tmux window ID"},
 		{"invalid -L value", []string{"brief-me", "-L", "bad!name"}, "Server name must contain only"},
@@ -232,6 +236,44 @@ func TestOperatorRequestServerScopedHappyPath(t *testing.T) {
 	}
 	if stdout != "delivered spawn-task\n" {
 		t.Errorf("stdout = %q, want the delivered report line", stdout)
+	}
+}
+
+func TestOperatorRequestConductorPlanReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{"stated mode", "merge-auto"},
+		{"default mode", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &operatorRequestRecorder{t: t, status: http.StatusOK, body: `{"ok":true}`}
+			srv := rec.server()
+			defer srv.Close()
+			pointConfigAt(t, srv.URL)
+			stubOperatorRequestTMUX(t, "")
+			args := []string{"conductor-plan", "--text", "/abs/plan.md", "--json"}
+			wantBody := map[string]string{"template": "conductor-plan", "text": "/abs/plan.md"}
+			if tc.mode != "" {
+				args = append(args, "--mode", tc.mode)
+				wantBody["mode"] = tc.mode
+			}
+			stdout, _, err := runOperatorRequestCmd(t, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rec.requests != 1 || rec.gotMethod != http.MethodPost || rec.gotPath != "/api/operator-request" {
+				t.Errorf("requests = %d, method = %q, path = %q; want one server-scoped POST", rec.requests, rec.gotMethod, rec.gotPath)
+			}
+			if !maps.Equal(rec.gotBody, wantBody) {
+				t.Errorf("body = %s, want %v", rec.gotRawBody, wantBody)
+			}
+			want := "{\n  \"ok\": true,\n  \"result\": {\n    \"template\": \"conductor-plan\",\n    \"queued\": false\n  }\n}\n"
+			if stdout != want {
+				t.Errorf("stdout = %q, want %q", stdout, want)
+			}
+		})
 	}
 }
 
@@ -449,8 +491,11 @@ func TestOperatorRequestListHuman(t *testing.T) {
 		t.Errorf("--list made %d HTTP requests, want 0", rec.requests)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	if len(lines) != 9 {
-		t.Fatalf("--list printed %d lines, want 9:\n%s", len(lines), stdout)
+	if len(lines) != 10 {
+		t.Fatalf("--list printed %d lines, want 10:\n%s", len(lines), stdout)
+	}
+	if got := strings.Join(strings.Fields(lines[3]), " "); got != "conductor-plan server acceptsText acceptsMode" {
+		t.Errorf("fourth line = %q, want conductor-plan server acceptsText acceptsMode", lines[3])
 	}
 	if !strings.HasPrefix(lines[0], "annotate-tab") ||
 		!strings.Contains(lines[0], "window") ||
@@ -468,7 +513,7 @@ func TestOperatorRequestListHuman(t *testing.T) {
 	}
 }
 
-// TestOperatorRequestListJSON: --list --json wraps the nine descriptors under a
+// TestOperatorRequestListJSON: --list --json wraps the descriptors under a
 // templates key, ids ascending, with no HTTP call.
 func TestOperatorRequestListJSON(t *testing.T) {
 	rec := &operatorRequestRecorder{t: t, status: http.StatusOK, body: `{}`}
@@ -489,6 +534,7 @@ func TestOperatorRequestListJSON(t *testing.T) {
 			Templates []struct {
 				ID           string `json:"id"`
 				ServerScoped bool   `json:"serverScoped"`
+				AcceptsMode  *bool  `json:"acceptsMode"`
 			} `json:"templates"`
 		} `json:"result"`
 	}
@@ -498,12 +544,15 @@ func TestOperatorRequestListJSON(t *testing.T) {
 	if !doc.OK {
 		t.Error("--list --json must be ok:true")
 	}
-	if len(doc.Result.Templates) != 9 {
-		t.Fatalf("templates = %d, want 9", len(doc.Result.Templates))
+	if len(doc.Result.Templates) != 10 {
+		t.Fatalf("templates = %d, want 10", len(doc.Result.Templates))
 	}
 	for i, tmpl := range doc.Result.Templates {
 		if i > 0 && doc.Result.Templates[i-1].ID >= tmpl.ID {
 			t.Errorf("ids out of ascending order at %d: %q then %q", i, doc.Result.Templates[i-1].ID, tmpl.ID)
+		}
+		if tmpl.AcceptsMode == nil || *tmpl.AcceptsMode != (tmpl.ID == "conductor-plan") {
+			t.Errorf("template %q has missing or incorrect acceptsMode in %s", tmpl.ID, stdout)
 		}
 	}
 	if doc.Result.Templates[0].ID != "annotate-tab" {

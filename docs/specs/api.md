@@ -1030,7 +1030,7 @@ omit `Origin`.
 | `POST` | `/api/layout/borrow` | `layout_borrow.go` | Move a surface leaf into a tab (`{to, leaf, tree}`); the current holder's tree-minus-leaf and the target's tree write in one chained tmux invocation |
 | `POST` | `/api/layout/return` | `layout_borrow.go` | Send a held surface leaf home (`{from, leaf}`); the server recomputes both trees from live tmux state and re-adds a dismissed home slot |
 | `POST` | `/api/windows/:windowId/operator-request` | `operator.go` | Window-scoped operator request (closed template registry; busy ⇒ 202 queued) |
-| `POST` | `/api/operator-request` | `operator.go` | Server-scoped operator request (same registry) |
+| `POST` | `/api/operator-request` | `operator.go` | Server-scoped operator request. Body fields are `template` and its declared inputs (`text`, `session`, `mode`). Only `conductor-plan` accepts `mode`. |
 | `GET` | `/api/operator/notes` | `operator_notes.go` | One tracked item's full notes (`?server=&id=`), oldest → newest; read-only |
 | `POST` | `/api/operator/notes` | `operator_notes.go` | Append a `by: user` note to a tracked item in rk's state file (`{server, id, text}`); never writes fab's file, no wake |
 | `GET` | `/api/operator/activity` | `operator_activity.go` | Operator-loop fires newest first, joined with check and run records (`?server=`); read-only |

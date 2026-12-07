@@ -53,8 +53,9 @@ probe, no queue); **a request is work handed over** — a busy operator queues i
 
 `rk operator request` ([mcp.md](mcp.md) § New verb families) is a **CLI door onto the
 request lane** — same closed registry, same busy ⇒ 202 posture for non-`chatDelivery`
-templates, surfaced in its `--json` receipt as `queued:true` — not a fourth lane. The
-lane count stays three.
+templates, surfaced in its `--json` receipt as `queued:true`. The Conductor can
+send a plan with `conductor-plan` through the request lane within the same
+three-lane model.
 
 The templated chat lane is the quake terminal's context-carrying send. When the
 quake terminal (⌘J) is opened on a terminal route, the message rides the chat

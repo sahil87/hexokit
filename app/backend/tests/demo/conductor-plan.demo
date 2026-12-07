@@ -1,0 +1,23 @@
+# Registry and CLI pre-flight checks run before the rig daemon is started.
+rk operator request --list
+rk skill operator | grep 'A plan from the Conductor'
+rk operator request brief-me --mode merge-auto
+rk operator request conductor-plan --text /abs/plan.md --mode auto-merge
+
+# The rig has its own private tmux server, daemon and plan file.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -x 110 -y 30
+rk daemon start >/dev/null 2>&1; rk daemon status | head -n 1
+printf '%s\n' '# Retry poll' > 26-12-06-retry-poll.md
+rk operator request conductor-plan -L "$DEMO_TMUX_SERVER" --text 26-12-06-retry-poll.md
+rk operator request conductor-plan -L "$DEMO_TMUX_SERVER" --text "$PWD/missing.md"
+rk operator request conductor-plan -L "$DEMO_TMUX_SERVER" --text "$PWD/26-12-06-retry-poll.md"
+
+# The fixture stages a bracketed paste as a fresh composer chip, then prints the
+# received text on Enter. It does not interpret the prompt or execute the plan.
+tmux -L "$DEMO_TMUX_SERVER" new-window -t '=demo:' -n operator bash -c 'stty -icanon -echo; printf -v esc "\033"; printf "\033[?2004h❯ "; IFS= read -r -d "~" opening; IFS= read -r -d "$esc" prompt; IFS= read -r -d "~" closing; [[ "$opening" == "${esc}[200" && "$closing" == "[201" ]] || exit 1; printf "[Pasted text #1]"; IFS= read -r; printf "\r\033[2K%s\n❯ " "$prompt"; exec cat'
+tmux -L "$DEMO_TMUX_SERVER" set-option -w -t '=demo:operator' @rk_win_role operator
+tmux -L "$DEMO_TMUX_SERVER" set-option -p -t '=demo:operator' @rk_pane_agent_session claude:demo
+tmux -L "$DEMO_TMUX_SERVER" set-option -p -t '=demo:operator' @rk_pane_agent_state "idle:$(date +%s):$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:operator' '#{pane_pid}')"
+rk operator request conductor-plan -L "$DEMO_TMUX_SERVER" --text "$PWD/26-12-06-retry-poll.md" --mode merge-auto --json
+rk mux capture -L "$DEMO_TMUX_SERVER" '=demo:operator' -l 30
+rk daemon stop >/dev/null

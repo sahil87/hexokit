@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -106,6 +107,85 @@ func TestOperatorQueueEnqueueCoalescesAndBounds(t *testing.T) {
 	}
 	if err := tracker.enqueue("srv", queuedOperatorRequest{template: "fix-tab-name", windowID: "@9"}); !errors.Is(err, errOperatorQueueFull) {
 		t.Fatalf("overflow error = %v, want queue-full", err)
+	}
+}
+
+func TestOperatorQueueSeparatesPlanModes(t *testing.T) {
+	tracker, _ := newTestOperatorQueueTracker()
+	for _, mode := range []string{"stacked-prs", "merge-auto", "stacked-prs"} {
+		request := queuedOperatorRequest{template: "conductor-plan", text: "/plan.md", mode: mode}
+		if err := tracker.enqueue("srv", request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue, _ := operatorQueueState(tracker, "srv")
+	if len(queue) != 2 || queue[0].mode != "stacked-prs" || queue[1].mode != "merge-auto" {
+		t.Fatalf("queued requests = %+v, want one per distinct mode", queue)
+	}
+}
+
+func TestOperatorQueueDeliversConductorPlanWithMode(t *testing.T) {
+	fastAgentSendProbe(t)
+	plan := writeConductorPlan(t)
+	snapshot := operatorQueueSnapshot(tmux.AgentStateIdle)
+	fetcher := &operatorQueueSessionFetcher{result: snapshot}
+	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
+	server := &Server{logger: slog.Default(), sessions: fetcher, tmux: ops, hostname: "host"}
+	tracker, _ := newTestOperatorQueueTracker()
+	tracker.deliver = server.operatorQueueDeliver()
+	if err := tracker.enqueue("srv", queuedOperatorRequest{template: "conductor-plan", text: plan, mode: "stacked-prs"}); err != nil {
+		t.Fatal(err)
+	}
+
+	tracker.advance("srv", snapshot)
+	waitForOperatorQueueSettled(t, tracker, "srv")
+	if queue, _ := operatorQueueState(tracker, "srv"); len(queue) != 0 {
+		t.Errorf("queue after delivery = %+v, want empty", queue)
+	}
+	if ops.pasteAgentPaneID != "%9" || ops.sendEnterPaneID != "%9" {
+		t.Errorf("paste targeted %q and Enter targeted %q, want operator pane %%9", ops.pasteAgentPaneID, ops.sendEnterPaneID)
+	}
+	if prompt := ops.setAgentBufferText; !strings.Contains(prompt, fmt.Sprintf("Plan: %q\n", plan)) ||
+		!strings.Contains(prompt, "Merge mode: stacked-prs\n") {
+		t.Errorf("delivered prompt missing the quoted path or original mode:\n%s", prompt)
+	}
+}
+
+func TestOperatorQueueDropsInvalidatedPlans(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		template string
+		mode     string
+		remove   bool
+	}{
+		{"plan removed", "conductor-plan", "merge-auto", true},
+		{"invalid mode", "conductor-plan", "auto-merge", false},
+		{"mode on a closed template", "brief-me", "merge-auto", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := operatorQueueSnapshot(tmux.AgentStateIdle)
+			sf := &operatorQueueSessionFetcher{result: snapshot}
+			ops := &mockTmuxOps{}
+			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
+			tracker, _ := newTestOperatorQueueTracker()
+			tracker.deliver = server.operatorQueueDeliver()
+			plan := writeConductorPlan(t)
+			if err := tracker.enqueue("srv", queuedOperatorRequest{template: tc.template, text: plan, mode: tc.mode}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.remove {
+				if err := os.Remove(plan); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracker.advance("srv", snapshot)
+			waitForOperatorQueueSettled(t, tracker, "srv")
+			queue, _ := operatorQueueState(tracker, "srv")
+			if len(queue) != 0 || sf.callCount() != 0 || len(ops.agentSendCalls) != 0 {
+				t.Fatalf("invalid request remained queued or attempted delivery: queue=%+v, fetches=%d, sends=%v",
+					queue, sf.callCount(), ops.agentSendCalls)
+			}
+		})
 	}
 }
 
