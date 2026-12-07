@@ -110,7 +110,7 @@ On `process.platform === "darwin"`, the desktop shell's Start (`startAndConnectL
 ### Scenario Coverage
 
 - [x] A-007 R1: Unit tests exercise bootstrap (not loaded), kickstart (loaded, unchanged) and bootout+bootstrap (loaded, stale)
-- [ ] A-008 R1: A manual macOS check shows the daemon, `rk-daemon` tmux server and pane PIDs in a coalition different from the caller's after `--via-launchd` (probe method in intake § Probe method), or the PR records why it was not run — not met yet: the manual coalition probe or the PR note is a ship-stage step, not reviewable in the diff
+- [x] A-008 **N/A**: the live coalition probe was not run in the pipeline because `--via-launchd` acts on the real gui/<uid> launchd domain and the user's real daemon; the coalition mechanism itself was verified on a throwaway rig on 2026-12-07 (intake § Findings)
 
 ### Edge Cases & Error Handling
 
