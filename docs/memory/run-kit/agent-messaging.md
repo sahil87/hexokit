@@ -526,11 +526,14 @@ unit-tests on every platform. The walk lives in `internal/proctree` (`Discover` 
 `agent` when the comm basename — or the basename of either of the **first two**
 cmdline tokens (a bounded fallback that catches node-hosted CLIs such as
 `gemini`; a third token never counts, so prompt text in argv is never liveness
-evidence) — is in the agent name set, which is **derived from the agent setup
-registry** (`agentRuntimes()` in `cmd/rk`, injected into `internal/proctree` at init via
-`SetAgentCommNames`: every runtime's `binary` and `comm` literal —
-`claude`, `codex`, `gemini`, `copilot`, `kimi`/`kimi-code`, `opencode`, `agy` —
-plus `claude-code`, minus `node`, so a bare `node` stays `node`); `node` for
+evidence) — is in the agent name set, which is **derived from gig's process
+facts** (`gigfacts.CommNames()`: every CLI's `process.binary` and
+`process.comm`, lowercased, minus every definition's `process.host`, injected
+into `internal/proctree` via `SetAgentCommNames` wherever facts are loaded —
+with v0.5.3 that is `agy`, `antigravity`, `claude`, `claude-code`, `codex`,
+`copilot`, `gemini`, `kimi`, `kimi-code`, `opencode`, with `node` excluded, so a
+bare `node` stays `node`; `proctree.IsAgentName` is the one lookup and
+normalizes case); `node` for
 `node`; `git` for `git`/`gh`; else `other`. Additionally, when the pane's reconciled
 `@rk_pane_agent_state` carries a live pid (3-segment value), the tree node with that
 PID SHALL be classified `agent` regardless of comm — the instrumentation is
@@ -789,8 +792,8 @@ permanent: they are human-typed verbs, so they are removable in a future release
 
 ## Design Decisions
 
-### Claude's login wall gates both ready verdicts
-**Decision**: `inject.AwaitReady` checks every successful capture for Claude Code's right-aligned `Not logged in · Run /login` notice before returning `ready (state)` or probing, and classifies it as `ParkedError` (snippet: the notice); the match requires the notice to end its line after only whitespace or a ≥ 2-space gap, on an ANSI-stripped capture.
+### A login wall gates both ready verdicts
+**Decision**: `inject.AwaitReady` checks every successful capture for each wall text gig's `screen.walls` facts carry (claude's right-aligned `Not logged in · Run /login` notice) before returning `ready (state)` or probing, and classifies it as `ParkedError` (snippet: the matched wall text); the match requires the notice to end its line after only whitespace or a ≥ 2-space gap, on an ANSI-stripped capture.
 **Why**: an unauthenticated Claude boots a full TUI — its composer echoes and its SessionStart hook stamps `idle` — so both existing signals read ready and a delivery lands in an agent that cannot act. The shared classifier gives every `--ready` consumer (`rk mux await --ready`, `rk tab new --ready`, `fab dispatch ready`, operator kickoff, riff delivery) the verdict at once. The notice paints 2–20 s after boot, so this is a safety net for a wall already drawn; the interactive-shell launch prevents the wall.
 **Rejected**: a `rk tab new`-only check (leaves fab dispatch, kickoff, and riff delivery blind); matching the phrase anywhere on screen (a transcript that quotes it would refuse delivery to a healthy agent); holding every ready verdict ~20 s until the notice could have painted (slows every spawn for a rare failure whose root cause the launch wrap removes).
 *Introduced by*: 261111-c8sc-tab-new-interactive-shell-wrap
