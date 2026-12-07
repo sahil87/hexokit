@@ -22,12 +22,16 @@ export function useTextSettingDraft(
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
   // Follow external updates (fetch landing, another surface editing) unless
-  // the user has diverged the draft.
+  // the user has diverged the draft. The mount run is a no-op, and the
+  // divergence test reads the queued draft through the updater: passive
+  // effects can flush after an edit, so the closure's draft may be stale and
+  // replacing it would drop the edit.
   const lastValueRef = useRef(value);
   useEffect(() => {
-    if (draft === lastValueRef.current) setDraft(value);
+    const previous = lastValueRef.current;
+    if (value === previous) return;
     lastValueRef.current = value;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setDraft((current) => (current === previous ? value : current));
   }, [value]);
 
   const handleCommit = () => {
