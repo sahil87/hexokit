@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"rk/internal/gigfacts"
 	"rk/internal/ports"
 	"rk/internal/tmux"
 
@@ -237,7 +239,8 @@ func runAgentHook(parent context.Context, agent, token string) {
 		if bootStamp {
 			state = agentStateIdle
 		}
-		pid := resolveAgentPID(ctx, os.Getppid(), rt.comm)
+		proc, _ := processFactsFor(rt.provider)
+		pid := resolveAgentPID(ctx, os.Getppid(), proc)
 		writeAgentState(ctx, pane, state, pid)
 	}
 
@@ -342,28 +345,75 @@ func isAgentState(s string) bool {
 }
 
 // resolveAgentPID walks up the process ancestry from startPPID, comparing each
-// ancestor's comm against the agent literal, bounded to agentHookAncestorHops.
-// It returns the pid of the first ancestor (including startPPID itself) whose
-// comm equals comm, or 0 if none matches within the bound.
+// ancestor against the CLI's gig process facts, bounded to
+// agentHookAncestorHops. An ancestor matches when its comm is one of the CLI's
+// comm names, or — gig's host rule for a script CLI such as gemini — when its
+// comm equals the interpreter (host) and the basename of the SCRIPT argument
+// (argv[1], not the interpreter's own argv[0]) is the CLI's binary. The host
+// rule takes precedence for an ancestor whose comm IS the host: the script
+// argument is required even when the comm list also names the host, so a bare
+// interpreter running another script never matches. It returns
+// the first matching pid (including startPPID itself), or 0 when none matches
+// within the bound.
 //
 // Harnesses spawn hook commands through an EPHEMERAL intermediate shell that
 // exits the moment the hook finishes, so a raw $PPID records that dead wrapper
 // (the reader's PID-liveness check would then suppress every value). The walk
 // climbs to the real agent pid instead; returning 0 (→ omit the pid segment) is
-// always preferred over recording a wrong pid.
-func resolveAgentPID(ctx context.Context, startPPID int, comm string) int {
+// always preferred over recording a wrong pid. No process facts (no seed cache)
+// means no match — never a guessed pid.
+func resolveAgentPID(ctx context.Context, startPPID int, proc gigfacts.Process) int {
 	p := startPPID
 	for i := 0; i < agentHookAncestorHops; i++ {
 		if p <= 0 {
 			return 0
 		}
-		if processComm(ctx, p) == comm {
+		comm := processComm(ctx, p)
+		if proc.Host != "" && strings.EqualFold(comm, proc.Host) {
+			// The host rule governs an ancestor whose comm is the interpreter —
+			// even when the comm list also names the host: an interpreter
+			// process is this CLI only when its script argument says so, and a
+			// bare comm match would claim every node running anything.
+			if strings.EqualFold(filepath.Base(processScriptArg(ctx, p)), proc.Binary) {
+				return p
+			}
+		} else if processMatchesComm(proc, comm) {
 			return p
 		}
 		p = processPPID(ctx, p)
 	}
 	return 0
 }
+
+// processMatchesComm reports whether comm is one of the CLI's comm names.
+func processMatchesComm(proc gigfacts.Process, comm string) bool {
+	if comm == "" {
+		return false
+	}
+	for _, name := range proc.Comm {
+		if strings.EqualFold(comm, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// processScriptArg returns the script a pid runs as its first ARGUMENT — argv[1]
+// for an interpreter-hosted CLI (`node /path/gemini` → "/path/gemini"), or ""
+// when the pid has no argument. Indirects through the test seam.
+func processScriptArg(ctx context.Context, pid int) string {
+	args := processArgsFn(ctx, pid)
+	if len(args) < 2 {
+		return ""
+	}
+	return args[1]
+}
+
+// processArgsFn is a package-level seam so the host rule is unit testable from
+// a scripted command line. The platform readers live in the agent_procargs_*
+// files; every one of them keeps argument boundaries intact, because gig's host
+// rule matches the basename of a script path that may contain spaces.
+var processArgsFn = processArgsImpl
 
 // processCommFn / processPPIDFn are package-level seams so the walk is unit
 // testable without spawning a real ancestor chain (mirrors agentProcessAlive /

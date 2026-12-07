@@ -430,17 +430,21 @@ checks use the parsed input rows and preserve typed characters. A paste is **col
 OR a single line of at least `inject.CollapseMinRunes = 200` runes — supported
 agent TUIs collapse such a paste into a renderer-specific chip in place of echoing
 the raw text, so a recognized chip is a valid fresh-echo signal. Recognition is
-centralized in `pasteChipRes`, one whitespace-stripped pattern per empirically
-observed renderer form, each summed into `CountOccurrences` beside the raw needle:
-Claude's `[Pasted text #N +M lines]` (multiline) and suffix-less
+centralized in `pasteChipRes` — the paste-chip pattern set the facts apply
+(`inject.SetScreenPatterns`, from gig's `screen.paste_chips`), one
+whitespace-stripped pattern per empirically observed renderer form, each summed
+into `CountOccurrences` beside the raw needle: Claude's
+`[Pasted text #N +M lines]` (multiline) and suffix-less
 `[Pasted text #N]` (long single line) with the `+M lines` suffix optional,
 Antigravity's char-count variant `[Pasted text #N 1426 chars]` (the same
-`pasteCollapseRe`'s optional digit-run-plus-`chars` alternative), Codex's
+pattern's optional digit-run-plus-`chars` alternative), Codex's
 `[Pasted Content 1433 chars]` with a ` #K` repeat suffix on an identical repaste,
 Kimi's `[paste #1 1426 chars]` (ordinal and count merge into one digit run once
 whitespace-stripped), OpenCode's `[Pasted ~1 lines]`, and Gemini's
 `[Pasted Text: 1433 chars]` / `[Pasted Text: 20 lines]` with repeats numbered
-inside the bracket (observed forms and versions: § Design Decisions). A chip
+inside the bracket (gig ports the observed forms verbatim — observed forms and
+versions: § Design Decisions; until facts are applied the set is empty, no
+fallback). A chip
 counts as a successful echo ONLY when the paste is collapsible and ONLY as a
 *fresh* occurrence vs baseline — each chip is one occurrence, so identical
 character counts on repeats count independently; a short single-line send keeps
@@ -450,7 +454,8 @@ line ending in an image extension (case-insensitive `.png`/`.jpg`/`.jpeg`/`.gif`
 as an `[Image #N]` chip instead of echoing the path (empirical, CC 2.1.260 — chips
 at every length for EXISTING files, beating the paste-collapse chip; `.svg`/`.bmp`,
 nonexistent paths, mixed text+path, and multiple newline-separated paths stay raw
-text). `imageCollapseRe` matches the whitespace-stripped `[Image #N]` chip, counted
+text). The image-chip pattern set applied from gig's `screen.image_chips` matches
+the whitespace-stripped `[Image #N]` chip, counted
 ONLY when the paste is imageish and only as a fresh occurrence vs baseline. The
 imageish arm is EITHER-signal — chip-vs-raw depends on filesystem state the engine
 cannot see, so a fresh raw-needle echo of an image path also passes; the
@@ -486,9 +491,10 @@ set-buffer, and paste-buffer command errors use the wrapped-error 500 path.
 
 ### Requirement: Inspect a newly opened composer popup
 
-On a submit, `popupNewlyOpen` looks below the recognized input for the exact
-Codex autocomplete footer `Press enter to insert or esc to close` and
-requires a strict occurrence increase over the baseline. After the first
+On a submit, `popupNewlyOpen` looks below the recognized input for a row that
+starts with a popup text from gig's `screen.popups` (codex's
+`Press enter to insert`) and requires a strict occurrence increase of the
+matched popup text, stripped for the probe, over the baseline. After the first
 Enter, the engine waits one `ProbeSettle` and checks a fresh frame. It returns
 success on positive submission evidence. A closed popup with the original
 staged input still present becomes the baseline for stable-frame
@@ -601,8 +607,8 @@ its owned sentinel cleanup. `SendKeys` remains the separate window-targeted
 
 ### Requirement: Readiness protects input ownership
 
-`AwaitReady` reads hook state and the screen. The known Claude login notice
-takes precedence. At or above the 80×20 floor, a settled opaque screen can
+`AwaitReady` reads hook state and the screen. A wall text from gig's
+`screen.walls` (claude's login notice) takes precedence. At or above the 80×20 floor, a settled opaque screen can
 report `ReadyBySettle` without typing. Unattended `DeliverWhenReady` holds
 when it cannot identify the composer. With `ReadyOpts.WaitThroughWalls`,
 the wait polls parked or unrecognized unattended frames without typing
@@ -812,7 +818,8 @@ row beyond the text.
 ### Collapse-chip gate at 200 runes, a conservative lower bound
 **Decision**: Count a recognized paste-collapse chip whenever the paste is
 *collapsible* — multiline OR a single line of at least
-`inject.CollapseMinRunes = 200` runes; the recognized set is `pasteChipRes` (§
+`inject.CollapseMinRunes = 200` runes; the recognized set is `pasteChipRes` — the
+patterns installed from gig's `screen.paste_chips` (§
 Collapsed-paste chip recognition below), whose Claude entry makes the `+M lines`
 suffix optional so both the multiline chip (`[Pasted text #N +M lines]`) and the
 suffix-less long-single-line chip (`[Pasted text #N]`) match.
@@ -835,22 +842,22 @@ short interactive sends that never collapse).
 *Introduced by*: `260719-yxi0-chat-send-single-line-collapse-probe`
 
 ### Collapsed-paste chip recognition is a per-renderer observed-form set
-**Decision**: `pasteChipRes` is the full recognized set — one whitespace-stripped
-pattern per empirically observed renderer form, each summed beside the raw needle
-in `CountOccurrences` under the unchanged collapsible gate and strict-increase
-baseline discipline: `pasteCollapseRe` covers Claude's `[Pasted text #N]` /
-`[Pasted text #N +M lines]` plus Antigravity's char-count variant
-(`[Pasted text #N 1426 chars]`, agy 1.4.7 — the optional digit-run-plus-`chars`
-alternative; repeats increment #N exactly like Claude's);
-`codexPasteCollapseRe` covers Codex's `[Pasted Content 1433 chars]` (one chip for
-a long single-line OR multiline paste; an identical repaste appends ` #K`, codex
-0.164.0); `kimiPasteCollapseRe` covers Kimi's `[paste #1 1426 chars]` (kimi
-2.3.2); `opencodePasteCollapseRe` covers OpenCode's `[Pasted ~1 lines]`, an
+**Decision**: `pasteChipRes` is the full recognized set — the patterns gig's
+`screen.paste_chips` facts carry (applied through `inject.SetScreenPatterns`),
+one whitespace-stripped pattern per empirically observed renderer form, each
+summed beside the raw needle in `CountOccurrences` under the unchanged
+collapsible gate and strict-increase baseline discipline: Claude's
+`[Pasted text #N]` / `[Pasted text #N +M lines]` plus Antigravity's char-count
+variant (`[Pasted text #N 1426 chars]`, agy 1.4.7 — the optional
+digit-run-plus-`chars` alternative; repeats increment #N exactly like Claude's);
+Codex's `[Pasted Content 1433 chars]` (one chip for a long single-line OR
+multiline paste; an identical repaste appends ` #K`, codex 0.164.0); Kimi's
+`[paste #1 1426 chars]` (kimi 2.3.2); OpenCode's `[Pasted ~1 lines]`, an
 approximate line count rendered even for a collapsed long single line (opencode
-1.18.25); `geminiPasteCollapseRe` covers Gemini's `[Pasted Text: 1433 chars]` /
-`[Pasted Text: 20 lines]` with repeats numbered inside the bracket (gemini
-0.65.0). Copilot echoes raw wrapped text at the observed payload sizes and needs
-no chip form. Six agents are verified live end-to-end with real replies across
+1.18.25); Gemini's `[Pasted Text: 1433 chars]` / `[Pasted Text: 20 lines]` with
+repeats numbered inside the bracket (gemini 0.65.0). gig ports the observed
+forms byte-identically. Copilot echoes raw wrapped text at the observed payload
+sizes and needs no chip form. Six agents are verified live end-to-end with real replies across
 short, 1,433-character, multiline, and successive-delivery cases plus Claude and
 Codex operator-role comparisons; Gemini's chip forms are observed on a real
 composer and pinned by regression tests, but live reply verification is blocked
@@ -872,7 +879,8 @@ without evidence — fail-closed stays honest).
 *Introduced by*: 261026-ejam-fix-shared-agent-paste-submission
 
 ### Image chip is a gated third echo signal, either-signal with the raw needle
-**Decision**: Count `[Image #N]` chips (`imageCollapseRe`, whitespace-stripped
+**Decision**: Count `[Image #N]` chips (the image-chip pattern set applied from
+gig's `screen.image_chips`, whitespace-stripped
 form) as fresh echo only when the paste is *imageish* — a bare single-line image
 path, trimmed, case-insensitive `.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`
 (`isBareImagePath`) — and accept EITHER a fresh chip OR a fresh raw-needle echo

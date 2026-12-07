@@ -3,8 +3,43 @@ package proctree
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
+
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 )
+
+// TestMain installs gig's v0.5.3 process facts, the set every real process
+// walk runs with.
+func TestMain(m *testing.M) {
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		panic(err)
+	}
+	SetAgentCommNames(facts.CommNames())
+	os.Exit(m.Run())
+}
+
+// TestIsAgentName pins the exported set membership the sessions command-pane
+// test uses.
+func TestIsAgentName(t *testing.T) {
+	for _, name := range []string{"claude", "claude-code", "antigravity", "kimi-code"} {
+		if !IsAgentName(name) {
+			t.Errorf("IsAgentName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"node", "zsh", ""} {
+		if IsAgentName(name) {
+			t.Errorf("IsAgentName(%q) = true, want false", name)
+		}
+	}
+	// The lookup itself normalizes case: a binary like MyAgent is recognized
+	// by the sessions resolver, which passes tmux's command name unlowercased.
+	if !IsAgentName("Claude") || !IsAgentName("KIMI-Code") {
+		t.Error("IsAgentName is case-sensitive; the lookup must normalize")
+	}
+}
 
 func withAgentNames(t *testing.T, names ...string) {
 	t.Helper()
@@ -13,7 +48,13 @@ func withAgentNames(t *testing.T, names ...string) {
 		set[n] = true
 	}
 	SetAgentCommNames(set)
-	t.Cleanup(func() { SetAgentCommNames(map[string]bool{}) })
+	t.Cleanup(func() {
+		facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+		if err != nil {
+			panic(err)
+		}
+		SetAgentCommNames(facts.CommNames())
+	})
 }
 
 // TestClassify pins the classification rule: an agent name matches on the

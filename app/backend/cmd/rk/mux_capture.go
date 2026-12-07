@@ -214,6 +214,11 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	var classification promptscan.Result
 	var composer promptscan.Composer
 	if muxCaptureClassifyFlag {
+		// Only --classify reads screen facts; a raw or plain capture does not
+		// need gig.
+		if err := loadGigFacts(ctx, "rk mux capture --classify"); err != nil {
+			return err
+		}
 		classification = promptscan.Scan(content)
 		// A failed escaped capture leaves the composer unknown rather than
 		// failing a classification the plain capture already answered.

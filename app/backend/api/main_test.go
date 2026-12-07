@@ -13,6 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
+	"rk/internal/inject"
+	"rk/internal/proctree"
+	"rk/internal/promptscan"
 	"rk/internal/testutil"
 )
 
@@ -40,6 +45,20 @@ func TestMain(m *testing.M) {
 	}
 	testutil.WriteGigMain(gigDir, testutil.GigStub{WhoExit: 1, RoleLsExit: 1, PresetLsExit: 1, HookLsExit: 1})
 	os.Setenv("PATH", gigDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	// The daemon applies gig's agent-CLI facts at start. Unit tests build a
+	// Server without that startup path, so install the committed v0.5.3 facts
+	// here — the same set production uses.
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "TestMain: gig facts fixture:", err)
+		os.Exit(1)
+	}
+	set := facts.ScreenSet()
+	inject.SetScreenPatterns(set.PasteChips, set.ImageChips, set.WallTexts(), set.Popups)
+	promptscan.SetComposerGlyphs(set.Composer)
+	proctree.SetAgentCommNames(facts.CommNames())
+
 	code := m.Run()
 	sweepDeadTestSockets()
 	_ = os.RemoveAll(gigDir)

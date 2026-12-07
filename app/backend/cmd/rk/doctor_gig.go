@@ -49,7 +49,10 @@ func gigContextHookCheck() doctorCheck {
 
 const (
 	gigVersionDoctorTimeout = 2 * time.Second
-	minGigPresetVersion     = "v0.5.0"
+	// minGigVersion is the first gig release that carries the commands
+	// hexokit's agent facts need (`clis --json --full`, `skills dirs`), in
+	// addition to the preset editor.
+	minGigVersion = "v0.5.3"
 )
 
 var gigVersionFn = readGigVersion
@@ -68,26 +71,32 @@ func readGigVersion(ctx context.Context) (string, error) {
 	return version, nil
 }
 
-// gigVersionCheck enforces the preset editor version floor when gig is installed.
+// gigVersionCheck enforces gig's version floor: the release that carries the
+// agent-facts commands (`clis --json --full`, `skills dirs`) and the preset
+// editor. gig is required, so a missing binary fails with the install hint
+// rather than skipping.
 func gigVersionCheck() doctorCheck {
 	const name = "gig version"
 	ctx, cancel := context.WithTimeout(context.Background(), gigVersionDoctorTimeout)
 	defer cancel()
 	version, err := gigVersionFn(ctx)
 	if errors.Is(err, gigsettings.ErrNotInstalled) {
-		return doctorCheck{Name: name, OK: true, Note: "gig not installed — skipped"}
+		return doctorCheck{
+			Name: name, failLabel: name + " not installed",
+			Hint: "install gig with shll install (brew install sahil87/tap/gig)",
+		}
 	}
 	if err != nil {
 		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}
 	}
 	installed := strings.TrimPrefix(version, "v")
-	minimum := strings.TrimPrefix(minGigPresetVersion, "v")
+	minimum := strings.TrimPrefix(minGigVersion, "v")
 	// AnyIncrease compares numeric components. A prerelease of the minimum
 	// version still predates that release.
 	if updatecheck.AnyIncrease(installed, minimum) || strings.HasPrefix(installed, minimum+"-") {
 		return doctorCheck{
 			Name: name, failLabel: name + " " + version,
-			Hint: "Settings > Agents preset editor needs gig " + minGigPresetVersion + " or newer. Update gig with shll update gig.",
+			Hint: "hexokit needs gig " + minGigVersion + " or newer (installed " + version + "). Update gig with shll update gig.",
 		}
 	}
 	return doctorCheck{Name: name, OK: true}

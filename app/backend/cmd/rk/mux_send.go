@@ -365,6 +365,10 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
+	if err := loadGigFacts(ctx, "rk mux send"); err != nil {
+		return fail(err)
+	}
+
 	server := muxServer()
 
 	paneID, err := resolvePaneTarget(ctx, pt, server)

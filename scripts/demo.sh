@@ -337,6 +337,21 @@ printf 'fake %s: %s\n' "${0##*/}" "$*"
 STUB
     chmod +x "$rig/bin/$cli" || return 1
   done
+  # gig is not a plain stub: the CLI verbs read agent-CLI facts from it, so the
+  # fake answers `--version`, `clis --json --full` and `skills dirs --json`
+  # with the committed v0.5.3 fixture.
+  cat > "$rig/bin/gig" <<STUB || return 1
+#!/bin/sh
+case "\$1" in
+  --version) echo 'gig version v0.5.3' ;;
+  clis) cat '$REPO_ROOT/app/backend/internal/gigfacts/testdata/clis-full.json' ;;
+  skills) printf '{"schema":1,"result":[]}\n' ;;
+  # Everything else keeps the harness's generic stub contract (the isolation
+  # probe expects the generic "fake gig:" line).
+  *) printf 'fake gig: %s\n' "\$*" ;;
+esac
+STUB
+  chmod +x "$rig/bin/gig" || return 1
 }
 
 build_cli() (

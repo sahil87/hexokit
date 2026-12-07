@@ -1,37 +1,34 @@
 package main
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+	"strings"
+
+	"rk/internal/gigfacts"
+	"rk/internal/gigsettings"
+)
 
 // agent_registry.go — the shared runtime registry of supported agent harnesses.
 //
-// One descriptor per provider carries everything the HOOK WRITER needs at fire
-// time — the process comm literal (ancestor-walk pid validation), the hook
-// payload's session-id field shape, and the SessionStart source that fires
-// mid-turn — deliberately decoupled from the installer's per-harness config
-// placement and format (agent_setup.go). A provider MUST resolve here without
-// carrying a Claude-shaped installer entry; the two axes vary independently
-// (e.g. a provider whose hooks the user hand-installed still writes state).
+// One descriptor per provider carries what the HOOK WRITER needs at fire time
+// that is not an agent-CLI fact: the hook payload's session-id field shape and
+// the SessionStart source that fires mid-turn. The process facts (binary and
+// comm names) come from gig (internal/gigfacts); the installer's per-harness
+// config placement and format live in agent_setup.go. A provider MUST resolve
+// here without carrying a Claude-shaped installer entry; the two axes vary
+// independently.
 //
 // The canonical PROVIDER token is what `@rk_pane_agent_session` carries as its
-// prefix and what internal/transcript adapters register under. `comm` is the
-// process name `ps -o comm=` reports for the harness process (kimi's binary is
-// `kimi` but the process runs as `kimi-code`; gemini is a bundled node script,
-// so its comm is `node`). Both provider token and comm resolve a descriptor —
-// installed hook lines of every generation pass the provider token, and the
-// comm match keeps any hand-written line that passed the comm working.
+// prefix and what internal/transcript adapters register under. It equals gig's
+// CLI name. A hand-written hook line that passed the comm name instead resolves
+// through gig's facts (LookupComm) to the CLI name.
 
 // agentRuntime is one provider's runtime descriptor.
 type agentRuntime struct {
 	// provider is the canonical lowercase wire token (the
 	// @rk_pane_agent_session prefix and the transcript registry key).
 	provider string
-	// binary is the harness's PATH binary name — the install gate (rk agent
-	// setup wires only harnesses present on the machine) and the display
-	// handle. Empty when no installer exists for the provider.
-	binary string
-	// comm is the process-name literal the comm-validated ancestor walk
-	// matches (agent_hook.go's resolveAgentPID).
-	comm string
 	// sessionIDField is the hook payload field carrying the session identity:
 	// `session_id` for most harnesses, `sessionId` for Copilot CLI's camelCase
 	// event format, `conversationId` for Antigravity CLI's protojson payloads.
@@ -61,49 +58,129 @@ type agentRuntime struct {
 // it.
 const hookSourceCompact = "compact"
 
-// agentRuntimes is the runtime registry. Evidence per entry (verified
-// 2026-09-09 against current vendor docs and the installed versions — the
-// versioned matrix lives in docs/site/agent-hooks.md):
-//
-//   - claude: Claude Code hooks, ~/.claude/settings.json (comm `claude`).
-//   - codex: Codex CLI 0.153.4 hooks (stable, on by default),
-//     ~/.codex/hooks.json; payload session_id; SessionStart sources
-//     startup|resume|clear|compact (comm `codex`).
-//   - gemini: Gemini CLI 0.54.4 settings.json hooks; payload session_id
-//     (comm `node` — a bundled node script).
-//   - copilot: Copilot CLI 1.0.78 hook files, ~/.copilot/hooks/*.json;
-//     camelCase events carry sessionId (comm `copilot`).
-//   - kimi: Kimi Code CLI 0.41.0 [[hooks]] in ~/.kimi-code/config.toml;
-//     payload session_id (comm `kimi-code`, though the binary is `kimi`).
-//   - opencode: OpenCode 1.18.25 plugin event stream; the installed plugin
-//     (marker-owned run-kit.js) pipes a session_id payload itself (comm
-//     `opencode`).
-//   - agy: Antigravity CLI 1.1.11 hooks.json (named hooks; PreInvocation/Stop
-//     flat handlers), ~/.gemini/config/hooks.json; protojson payloads carry
-//     conversationId (comm `agy`).
+// agentRuntimes is the runtime registry, keyed by gig's CLI name. Process
+// facts (binary, comm, host) are gig's; what remains here is the hook payload
+// shape.
 func agentRuntimes() []agentRuntime {
 	return []agentRuntime{
-		{provider: "claude", binary: "claude", comm: "claude", sessionIDField: "session_id", compactSource: hookSourceCompact},
-		{provider: "codex", binary: "codex", comm: "codex", sessionIDField: "session_id", compactSource: hookSourceCompact},
-		{provider: "gemini", binary: "gemini", comm: "node", sessionIDField: "session_id"},
-		{provider: "copilot", binary: "copilot", comm: "copilot", sessionIDField: "sessionId"},
-		{provider: "kimi", binary: "kimi", comm: "kimi-code", sessionIDField: "session_id"},
-		{provider: "opencode", binary: "opencode", comm: "opencode", sessionIDField: "session_id"},
-		{provider: "agy", binary: "agy", comm: "agy", sessionIDField: "conversationId", needsJSONOutput: true, idleRequiresFullyIdle: true},
+		{provider: "claude", sessionIDField: "session_id", compactSource: hookSourceCompact},
+		{provider: "codex", sessionIDField: "session_id", compactSource: hookSourceCompact},
+		{provider: "gemini", sessionIDField: "session_id"},
+		{provider: "copilot", sessionIDField: "sessionId"},
+		{provider: "kimi", sessionIDField: "session_id"},
+		{provider: "opencode", sessionIDField: "session_id"},
+		{provider: "agy", sessionIDField: "conversationId", needsJSONOutput: true, idleRequiresFullyIdle: true},
 	}
 }
 
-// agentRuntimeForName resolves a descriptor by provider token OR comm literal
-// (both name spaces route here so an installed line and a transcript adapter
-// can never disagree about which descriptor a fire means). ok=false for an
-// unknown provider — the hook writer's silent no-op path.
-func agentRuntimeForName(name string) (agentRuntime, bool) {
+// providerRuntime resolves a descriptor by provider token only.
+func providerRuntime(provider string) (agentRuntime, bool) {
 	for _, rt := range agentRuntimes() {
-		if rt.provider == name || rt.comm == name {
+		if rt.provider == provider {
 			return rt, true
 		}
 	}
 	return agentRuntime{}, false
+}
+
+// agentRuntimeForName resolves a descriptor by provider token, or by comm name
+// through gig's cached facts (so a hand-written hook line that passed
+// `kimi-code` still writes state). A comm lookup reads only the seed cache,
+// never gig. The name may be carried by several CLIs — a custom definition
+// extending a provider lists the provider's comms too — so every candidate is
+// tried in gig's order and the first with a registered hook runtime wins: a
+// custom definition (a-kimi extending kimi) cannot hide the provider it
+// extends. ok=false for an unknown provider — the hook writer's silent no-op
+// path.
+func agentRuntimeForName(name string) (agentRuntime, bool) {
+	if rt, ok := providerRuntime(name); ok {
+		return rt, true
+	}
+	facts, err := gigFactsCacheFn()
+	if err != nil {
+		return agentRuntime{}, false
+	}
+	for _, cli := range facts.LookupComms(name) {
+		if rt, ok := providerRuntime(cli.Name); ok {
+			return rt, true
+		}
+	}
+	return agentRuntime{}, false
+}
+
+// cachedCLI resolves a provider token or comm name to its gig CLI from the seed
+// cache. A missing or unusable cache is no match.
+func cachedCLI(name string) (gigfacts.CLI, bool) {
+	facts, err := gigFactsCacheFn()
+	if err != nil {
+		return gigfacts.CLI{}, false
+	}
+	cli, ok := lookupFactsCLI(facts, name)
+	return cli, ok
+}
+
+// processFactsFor resolves a provider token or comm name to its gig process
+// definition from the seed cache.
+func processFactsFor(name string) (gigfacts.Process, bool) {
+	cli, ok := cachedCLI(name)
+	if !ok {
+		return gigfacts.Process{}, false
+	}
+	return cli.Process, true
+}
+
+// agentBinaryOnPathFn is a package-level seam so the installer's PATH gate is
+// testable without depending on the host machine's binaries.
+var agentBinaryOnPathFn = func(bin string) bool {
+	_, err := exec.LookPath(bin)
+	return err == nil
+}
+
+// agentBinaryOnPath reports whether the provider's harness binary — gig's
+// process.binary — resolves on PATH. It is a one-shot install/doctor path, so
+// it may read through gig. An unknown provider or a missing gig reports false
+// (nothing to gate installs for).
+func agentBinaryOnPath(provider string) bool {
+	bin := agentBinary(provider)
+	if bin == "" {
+		return false
+	}
+	return agentBinaryOnPathFn(bin)
+}
+
+// agentBinary is gig's process.binary for a provider, or "" when the provider
+// is unknown or gig is unavailable.
+func agentBinary(provider string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), gigsettings.Timeout)
+	defer cancel()
+	facts, err := gigFactsLoadFn(ctx)
+	if err != nil {
+		return ""
+	}
+	cli, ok := lookupFactsCLI(facts, provider)
+	if !ok {
+		return ""
+	}
+	return cli.Process.Binary
+}
+
+// lookupFactsCLI resolves a provider token, then a comm name, in loaded facts.
+func lookupFactsCLI(facts gigfacts.Facts, name string) (gigfacts.CLI, bool) {
+	for _, cli := range facts.CLIs {
+		if strings.EqualFold(cli.Name, name) {
+			return cli, true
+		}
+	}
+	return facts.LookupComm(name)
+}
+
+// providerBinary returns the harness binary name for display, falling back to
+// the provider token.
+func (ac agentConfig) providerBinary() string {
+	if bin := agentBinary(ac.provider); bin != "" {
+		return bin
+	}
+	return ac.provider
 }
 
 // hookSessionID extracts the session id from a parsed hook payload using the
@@ -125,30 +202,4 @@ func (rt agentRuntime) hookSessionID(in hookInput) string {
 // compactSource) never matches.
 func (rt agentRuntime) isCompactSource(source string) bool {
 	return rt.compactSource != "" && source == rt.compactSource
-}
-
-// agentBinaryOnPathFn is a package-level seam so the installer's PATH gate is
-// testable without depending on the host machine's binaries.
-var agentBinaryOnPathFn = func(bin string) bool {
-	_, err := exec.LookPath(bin)
-	return err == nil
-}
-
-// agentBinaryOnPath reports whether the provider's harness binary resolves on
-// PATH. An unknown provider reports false (nothing to gate installs for).
-func agentBinaryOnPath(provider string) bool {
-	rt, ok := agentRuntimeForName(provider)
-	if !ok || rt.binary == "" {
-		return false
-	}
-	return agentBinaryOnPathFn(rt.binary)
-}
-
-// providerBinary returns the harness binary name for display, falling back to
-// the provider token.
-func (ac agentConfig) providerBinary() string {
-	if rt, ok := agentRuntimeForName(ac.provider); ok && rt.binary != "" {
-		return rt.binary
-	}
-	return ac.provider
 }

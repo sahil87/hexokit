@@ -1,5 +1,5 @@
 ---
-description: "Go package responsibilities and exported APIs under app/backend/internal, including the MCP server, argv inverse, SDK client, settings wrappers, app homes, the shared telemetry sender, locking, migration, and managed-install pruning. Also covers external Go dependencies and the What's new generator."
+description: "Go package responsibilities and exported APIs under app/backend/internal, including the MCP server, argv inverse, SDK client, settings wrappers, agent-CLI facts (gigfacts), app homes, the shared telemetry sender, locking, migration, and managed-install pruning. Also covers external Go dependencies and the What's new generator."
 type: memory
 ---
 # run-kit Architecture — Backend Packages

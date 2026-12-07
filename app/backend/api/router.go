@@ -238,6 +238,11 @@ type Server struct {
 	// gigSettings wraps the gig CLI for /api/gig/*. Nil means "the real gig
 	// binary" (gigSettingsClient builds it lazily).
 	gigSettings *gigsettings.Client
+	// gigFactsRefresh, when non-nil, reloads gig's agent-CLI facts and
+	// re-applies them to the delivery engines. POST /api/gig/models/refresh
+	// calls it after its model refresh, so a hand-edited CLI definition takes
+	// effect without a daemon restart; the response body is unchanged.
+	gigFactsRefresh func(context.Context) error
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the

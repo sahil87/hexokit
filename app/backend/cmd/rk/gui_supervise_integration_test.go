@@ -366,6 +366,7 @@ func TestGuiSuperviseLxqtIntegration(t *testing.T) {
 		t.Errorf("Xtigervnc survived teardown on %s: pids %v", display, pids)
 	}
 }
+
 // Xtigervnc on a high display, real icewm-session with the seeded profile as
 // ICEWM_PRIVCFG — and proves the rung end-to-end: the @rk_gui_wm stamp, the
 // 0600 profile files, WM helpers excluded from RunningApps by name, and clean

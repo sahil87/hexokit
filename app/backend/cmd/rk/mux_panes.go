@@ -121,6 +121,10 @@ func runMuxPanes(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
+	if err := loadGigFacts(ctx, "rk mux panes"); err != nil {
+		return err
+	}
+
 	server := muxServer()
 	sink := newSink(cmd)
 

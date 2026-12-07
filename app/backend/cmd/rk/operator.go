@@ -150,7 +150,9 @@ merely named 'operator'.
 
 The agent launcher is resolved via 'gig who orchestrator --json'. Older gig
 releases that do not know the orchestrator role use the session role.
-If gig is missing or resolution fails, rk uses the plain default launcher.
+gig is required: when it is missing, the command stops with an install hint
+before anything is created; when resolution fails, rk uses the plain default
+launcher.
 Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
 is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
@@ -304,6 +306,10 @@ func runOperator(cmd *cobra.Command) error {
 		if err := validateOperatorDir(operatorDirFlag); err != nil {
 			return usageError(err)
 		}
+	}
+	// The kickoff delivery and the placed skill depend on gig's facts.
+	if err := loadGigFacts(cmd.Context(), "rk operator"); err != nil {
+		return err
 	}
 	// -L/--server is the daemon-invocable form: it addresses a named server
 	// outright, so the inside-tmux precondition is waived and no client is
@@ -536,18 +542,20 @@ func resolveOperatorAgent(ctx context.Context, root, preset string) riff.Resolve
 }
 
 // operatorKickoff picks the text typed into the booted operator agent. When
-// the operator skill copy the agent's harness reads is rk-owned (the claude
-// copy for the claude provider, the harness-neutral ~/.agents copy otherwise),
-// it is the /operator invocation in the provider's syntax — a codex operator
-// gets `$operator`. Otherwise (never set up, a user's own `operator` skill at
-// that path, or no home directory) it is operatorKickoffFallback, which loads
-// the same chat skill without the placed file.
+// the operator skill copy the agent's CLI reads is rk-owned — its per-CLI
+// directory from `gig skills dirs`, or the harness-neutral ~/.agents copy when
+// that CLI's directories include it — it is the /operator invocation in the
+// provider's syntax (a codex operator gets `$operator`). Otherwise (never set
+// up, a user's own `operator` skill at that path, or no home directory) it is
+// operatorKickoffFallback, which loads the same chat skill without the placed
+// file.
 func operatorKickoff(agent riff.ResolvedAgent) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return operatorKickoffFallback
 	}
-	if !operatorSkillOwned(operatorSkillPath(home, agent.Provider == "claude")) {
+	path, ok := operatorSkillPlacement(home, agent.CLIName())
+	if !ok || !operatorSkillOwned(path) {
 		return operatorKickoffFallback
 	}
 	return riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)

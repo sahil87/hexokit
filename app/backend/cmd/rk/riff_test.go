@@ -423,6 +423,44 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 	}
 }
 
+// TestRiffCmdOnlySpawnNeedsNoGigFacts: a command-only riff launches shell
+// panes and performs no agent delivery, so it must not require gig's facts —
+// while a spawn with a skill pane (an agent launch) still stops with the
+// install hint when gig is missing.
+func TestRiffCmdOnlySpawnNeedsNoGigFacts(t *testing.T) {
+	repoRoot, _, _ := riffTargetFixture(t)
+	// Drop the stub gig: no gig on PATH at all.
+	if err := os.Remove(filepath.Join(os.Getenv("PATH"), "gig")); err != nil {
+		t.Fatalf("remove stub gig: %v", err)
+	}
+	stubNoGig(t)
+	riffServerFlag = "scratch"
+	riffRepoFlag = repoRoot
+	riffLayoutFlag = "auto"
+	riffCountFlag = 1
+	riffRiffPresetFlag = ""
+	riffJSONFlag = false
+	t.Cleanup(func() { riffServerFlag, riffRepoFlag, riffJSONFlag = "", "", false })
+
+	cmd := &cobra.Command{}
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetContext(context.Background())
+
+	// A command-only spawn runs without gig's facts.
+	riffPaneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindCmd, Value: "true"}}
+	if err := runRiff(cmd, nil, nil); err != nil {
+		t.Fatalf("command-only riff without gig: %v", err)
+	}
+
+	// A spawn with an agent pane still stops with the install hint.
+	riffPaneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindSkill, Value: "/fab-discuss"}}
+	err := runRiff(cmd, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "gig is required for rk riff") {
+		t.Fatalf("skill-pane riff without gig: err = %v, want the install hint", err)
+	}
+}
+
 // TestRiffSessionFlagValidation: --session without the =S exact form and
 // --repo naming a non-toplevel directory are usage errors (exit 2) before any
 // subprocess.

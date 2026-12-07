@@ -54,7 +54,7 @@ function installOpener(home: string) {
   const rk = join(bin, "rk");
   const backend = resolve(process.cwd(), "../backend");
   execFileSync("go", ["build", "-o", rk, "./cmd/rk"], { cwd: backend, timeout: 25_000 });
-  const path = [bin, "/usr/bin", "/bin"].join(delimiter);
+  const path = [bin, join(backend, "internal/gigfacts/testdata"), "/usr/bin", "/bin"].join(delimiter);
   execFileSync(rk, ["agent", "setup", "--yes"], {
     env: { HOME: home, PATH: path },
     timeout: 5_000,

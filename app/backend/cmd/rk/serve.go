@@ -359,6 +359,13 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 
+		// Agent-CLI facts: seed from the state-home cache, read gig once, apply
+		// to the delivery engines, then watch the gig executable on its own
+		// ticker (never the session derive tick). The daemon cannot refuse to
+		// serve, so a missing gig only warns and leaves the facts empty.
+		startGigFacts(ctx)
+		go watchGigFacts(ctx)
+
 		// Process start feeds the version slot's `started` field (the host
 		// page's daemon uptime readout). Captured before the router so the
 		// whole boot sequence counts toward uptime.
@@ -367,6 +374,8 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		supervisor := tmuxctl.NewSupervisor(api.NewHubSinkFactory())
 		allowBackgroundActuation := managedPollingEnabled()
 		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg, allowBackgroundActuation)
+		// Settings > Agents > Refresh models also reloads the agent-CLI facts.
+		apiServer.SetGigFactsRefresher(refreshGigFacts)
 
 		// Expose the running version to clients over SSE (server-global
 		// `event: version`, replayed on connect) and wire the periodic update

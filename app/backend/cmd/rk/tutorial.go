@@ -69,10 +69,11 @@ var tutorialCmd = &cobra.Command{
 tmux session, running an agent that walks you through run-kit chapter by chapter.
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
---json'; when gig is absent or resolution fails, the plain default launcher
-(claude --dangerously-skip-permissions) is used. The default fast role keeps
-the tour's short narration beats snappy. Once the agent has booted, the
-kickoff prompt is typed into it and submitted; if that delivery cannot be
+--json'. gig is required: when it is missing, the command stops with an
+install hint before anything runs; when resolution fails, the plain default
+launcher (claude --dangerously-skip-permissions) is used. The default fast
+role keeps the tour's short narration beats snappy. Once the agent has booted,
+the kickoff prompt is typed into it and submitted; if that delivery cannot be
 verified (an unusually slow boot, a first-run dialog), the command says
 exactly what to paste instead.
 
@@ -151,6 +152,10 @@ func runTutorial(cmd *cobra.Command) error {
 	}
 	ctx, cancel := context.WithTimeout(parent, tutorialCmdTimeout)
 	defer cancel()
+
+	if err := loadGigFacts(ctx, "rk tutorial"); err != nil {
+		return err
+	}
 
 	env := tmux.ChildEnv(tutorialOriginalTMUXFn())
 

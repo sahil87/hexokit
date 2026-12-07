@@ -585,6 +585,11 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 		Args:         usageArgs(cobra.NoArgs),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Setup needs gig's facts for the operator skill's per-CLI
+			// placements and the harness binaries; no silent fallback.
+			if err := loadGigFacts(cmd.Context(), "rk agent setup"); err != nil {
+				return err
+			}
 			in := cmd.InOrStdin()
 			return runAgentSetup(newSink(cmd), in, uninstall, consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)})
 		},
@@ -619,8 +624,9 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"explicit -L/-S socket is blocked via `rk mux guard`. The same startup block sets " +
 	"BROWSER=rk-browser and installs rk-browser plus xdg-open on Linux to route links " +
 	"through `rk browse`. Also installs the /operator " +
-	"skill (~/.agents/skills/operator/SKILL.md, plus ~/.claude/skills/operator/SKILL.md " +
-	"when claude is on PATH) — a pointer to `rk skill operator` that `rk operator` " +
+	"skill at ~/.agents/skills/operator/SKILL.md, plus a per-CLI copy wherever an " +
+	"installed CLI's skill directories (`gig skills dirs`) do not already include " +
+	"~/.agents/skills — a pointer to `rk skill operator` that `rk operator` " +
 	"types into the operator agent. When gig is installed it also registers the " +
 	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
 	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +

@@ -66,6 +66,12 @@ func ScanComposer(escaped string) Composer {
 // distinguish the current input from prompt-like text elsewhere in the frame.
 // A negative cursor row allows scanning frames without cursor metadata.
 func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer {
+	// No fact set applied → no composer, whatever the layout parsers would
+	// find. A set WITH glyphs absent (OpenCode only) still parses: the layout
+	// parsers are engine structure, not glyph facts.
+	if !composerFactsInstalled() {
+		return Composer{}
+	}
 	lines := strings.Split(strings.TrimSuffix(escaped, "\n"), "\n")
 	if visibleStart < 0 || visibleStart >= len(lines) || cursorRow >= len(lines) ||
 		(cursorRow >= 0 && cursorRow < visibleStart) {
@@ -289,7 +295,7 @@ func (r composerRow) prompt() (int, bool) {
 		if composerPadding(ch) {
 			continue
 		}
-		if strings.ContainsRune("❯›>", ch) && (i+1 == len(r.cells) || unicode.IsSpace(r.cells[i+1])) {
+		if isComposerGlyph(ch) && (i+1 == len(r.cells) || unicode.IsSpace(r.cells[i+1])) {
 			return i + 1, true
 		}
 		break

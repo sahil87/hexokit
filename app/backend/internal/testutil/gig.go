@@ -2,22 +2,29 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+
+	"rk/internal/gigfacts/gigfactstest"
 )
 
 // GigWho describes the `result` of a canned `gig who --json` envelope.
 // Zero values give a plain Claude session: start `claude`, run `claude -p`,
 // stdin prompt, skill prefix "/", registered and headless capable.
 type GigWho struct {
-	Start        []string
-	Run          []string
-	NoRun        bool
-	Prompt       string
-	Env          map[string]string
-	SkillPrefix  string
+	Start       []string
+	Run         []string
+	NoRun       bool
+	Prompt      string
+	Env         map[string]string
+	SkillPrefix string
+	// CLI is gig's resolved definition name; empty derives the basename of
+	// Start's first element.
+	CLI          string
 	Unregistered bool
 	// Raw replaces the whole stdout when non-empty (malformed-envelope cases).
 	Raw string
@@ -28,7 +35,7 @@ func (w GigWho) JSON() string {
 	if w.Raw != "" {
 		return w.Raw
 	}
-	start, run, prompt, prefix := w.Start, w.Run, w.Prompt, w.SkillPrefix
+	start, run, prompt, prefix, cli := w.Start, w.Run, w.Prompt, w.SkillPrefix, w.CLI
 	if start == nil {
 		start = []string{"claude", "--dangerously-skip-permissions"}
 	}
@@ -45,10 +52,16 @@ func (w GigWho) JSON() string {
 	if env == nil {
 		env = map[string]string{}
 	}
+	if cli == "" && len(start) > 0 {
+		cli = filepath.Base(start[0])
+	}
+	if cli == "" {
+		cli = "claude"
+	}
 	doc := map[string]any{
 		"schema": 1,
 		"result": map[string]any{
-			"cli":          "claude",
+			"cli":          cli,
 			"command":      map[string]any{"start": start, "run": run, "prompt": prompt},
 			"env":          env,
 			"can":          map[string]any{"run": !w.NoRun},
@@ -68,6 +81,18 @@ type GigStub struct {
 	Who GigWho
 	// WhoExit makes `gig who` exit with this code (stdout empty) when non-zero.
 	WhoExit int
+	// CLIsFull is the stdout of `gig clis --json --full`; empty answers with the
+	// committed v0.5.3 fixture. CLIsFullExit makes it fail (stderr, no stdout).
+	CLIsFull     string
+	CLIsFullExit int
+	// SkillsDirs is the stdout of `gig skills dirs --json` (installed CLIs);
+	// empty derives the rows from CLIsFull's definitions. SkillsDirsByCLI holds
+	// per-CLI answers for `gig skills dirs <cli> --json`; a CLI absent from the
+	// map derives from CLIsFull, and a CLI the definitions do not name exits 1
+	// with gig's unknown-CLI error envelope. SkillsDirsExit fails every row read.
+	SkillsDirs      string
+	SkillsDirsByCLI map[string]string
+	SkillsDirsExit  int
 	// FailPreset makes `gig who` exit 1 with gig's error envelope whenever
 	// `--preset <FailPreset>` is among its arguments.
 	FailPreset string
@@ -143,6 +168,33 @@ func writeGig(dir string, g GigStub) (string, error) {
 	} else {
 		b.WriteString("    printf '%s\\n' " + shQuote(g.Who.JSON()) + "; exit 0 ;;\n")
 	}
+	b.WriteString("  clis)\n")
+	if g.CLIsFullExit != 0 {
+		b.WriteString("    echo 'gig: clis failed' >&2; exit " + itoa(g.CLIsFullExit) + " ;;\n")
+	} else {
+		b.WriteString("    printf '%s\\n' " + shQuote(fixtureCLIsFull(g)) + "; exit 0 ;;\n")
+	}
+	b.WriteString("  skills)\n    case \"$2\" in\n      dirs)\n")
+	b.WriteString("        case \"$3\" in\n")
+	if g.SkillsDirsExit != 0 {
+		b.WriteString("          *) echo 'gig: skills dirs failed' >&2; exit " + itoa(g.SkillsDirsExit) + " ;;\n")
+	} else {
+		b.WriteString("          ''|--json) printf '%s\\n' " + shQuote(fixtureSkillsDirs(g, "")) + "; exit 0 ;;\n")
+		for _, name := range fixtureCLINames(g) {
+			body, exit := fixtureSkillsDirs(g, name), 0
+			if body == "" {
+				body, exit = fixtureUnknownCLI(name)
+			}
+			b.WriteString("          " + shQuote(name) + ")\n")
+			if exit != 0 {
+				b.WriteString("            printf '%s\\n' " + shQuote(body) + "; echo 'gig: unknown CLI' >&2; exit " + itoa(exit) + " ;;\n")
+			} else {
+				b.WriteString("            printf '%s\\n' " + shQuote(body) + "; exit 0 ;;\n")
+			}
+		}
+		b.WriteString("          *) printf '%s\\n' " + shQuote(GigRefusal("operational", `unknown CLI`)) + "; echo 'gig: unknown CLI' >&2; exit 1 ;;\n")
+	}
+	b.WriteString("        esac ;;\n    esac ;;\n")
 	b.WriteString("  role)\n")
 	if g.RoleLsExit != 0 {
 		b.WriteString("    echo 'gig: role ls failed' >&2; exit " + itoa(g.RoleLsExit) + " ;;\n")
@@ -217,6 +269,94 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// fixtureCLIs decodes the fake's effective `clis --json --full` response (the
+// configured CLIsFull, else the committed fixture) into skill facts with the
+// directory templates expanded at call time.
+func fixtureCLIs(g GigStub) []gigfactstest.FactCLI {
+	clis, err := gigfactstest.FactCLIs([]byte(fixtureCLIsFull(g)))
+	if err != nil {
+		return nil
+	}
+	return clis
+}
+
+func fixtureCLIsFull(g GigStub) string {
+	if g.CLIsFull != "" {
+		return g.CLIsFull
+	}
+	raw, err := gigfactstest.ClisFull()
+	if err != nil {
+		return GigRefusal("operational", "gig fixture unreadable")
+	}
+	return string(raw)
+}
+
+// fixtureCLINames lists every CLI the configured response defines plus every
+// CLI named by a scripted skills answer, sorted.
+func fixtureCLINames(g GigStub) []string {
+	seen := map[string]bool{}
+	for _, c := range fixtureCLIs(g) {
+		seen[c.Name] = true
+	}
+	for name := range g.SkillsDirsByCLI {
+		seen[name] = true
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func fixtureSkillsDirs(g GigStub, cli string) string {
+	if cli == "" {
+		return orGigDocument(g.SkillsDirs, installedSkillsDirs(fixtureCLIs(g)))
+	}
+	if body, ok := g.SkillsDirsByCLI[cli]; ok {
+		return body
+	}
+	for _, c := range fixtureCLIs(g) {
+		if c.Name == cli {
+			return skillsDirsDocument([]gigfactstest.FactCLI{c})
+		}
+	}
+	return ""
+}
+
+func fixtureUnknownCLI(name string) (string, int) {
+	return GigRefusal("operational", fmt.Sprintf("unknown CLI %q", name)), 1
+}
+
+func installedSkillsDirs(clis []gigfactstest.FactCLI) string {
+	var installed []gigfactstest.FactCLI
+	for _, c := range clis {
+		if c.Installed {
+			installed = append(installed, c)
+		}
+	}
+	return skillsDirsDocument(installed)
+}
+
+func skillsDirsDocument(clis []gigfactstest.FactCLI) string {
+	rows := make([]map[string]any, 0, len(clis))
+	for _, c := range clis {
+		rows = append(rows, map[string]any{
+			"cli":     c.Name,
+			"dirs":    c.Dirs,
+			"project": c.Project,
+		})
+	}
+	return GigResult(rows)
+}
+
+func orGigDocument(configured, derived string) string {
+	if configured != "" {
+		return configured
+	}
+	return derived
 }
 
 // GigPresets renders a `gig preset ls --json` document for the given preset

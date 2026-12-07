@@ -269,6 +269,11 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 
 	deps := muxAwaitDepsFn(server)
 	if awaitReadyFlag {
+		// Only the readiness probe reads screen facts; observer-only waits do
+		// not need gig.
+		if err := loadGigFacts(parent, "rk mux await --ready"); err != nil {
+			return fail(err)
+		}
 		return runMuxAwaitReady(cmd, parent, server, panes[0], deps)
 	}
 	observeStart := deps.now()

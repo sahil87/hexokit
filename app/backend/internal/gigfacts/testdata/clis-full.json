@@ -1,0 +1,934 @@
+{
+  "schema": 1,
+  "result": [
+    {
+      "name": "agy",
+      "source": "shipped",
+      "description": "agy (Gemini)",
+      "start": [
+        "agy",
+        "--dangerously-skip-permissions",
+        "--model",
+        "{model}"
+      ],
+      "run": [
+        "agy",
+        "--dangerously-skip-permissions",
+        "--print-timeout",
+        "120m",
+        "--model",
+        "{model}"
+      ],
+      "prompt": "flag:-p",
+      "roles": {
+        "fast": {
+          "model": "gemini-3.6-flash-low"
+        },
+        "orchestrator": {
+          "model": "gemini-3.1-pro-high"
+        },
+        "review": {
+          "model": "gemini-3.1-pro-high"
+        },
+        "session": {
+          "model": "gemini-3.1-pro-high"
+        },
+        "worker": {
+          "model": "gemini-3.1-pro-high"
+        }
+      },
+      "can": {
+        "run": true,
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "process": {
+        "binary": "agy",
+        "comm": [
+          "agy",
+          "antigravity"
+        ],
+        "version": [
+          "agy",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "~/.gemini/config/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "paste_chips": [
+          "\\[Pastedtext#\\d+(?:\\+\\d+lines?|\\d+chars?)?\\]"
+        ]
+      },
+      "chat": {
+        "id": "(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "agy"
+        },
+        "resume": [
+          "--conversation",
+          "{id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "named-json"
+        },
+        "path": "~/.gemini/config/hooks.json",
+        "moments": {
+          "idle": [
+            {
+              "event": "Stop"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "SessionStart"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "PreInvocation"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "conversationId",
+          "idle_field": "fullyIdle"
+        },
+        "reply": "{}",
+        "note": "agy reads hooks at session start. No permission event is hooked, so agy never reports waiting."
+      },
+      "start_prompt": "flag:--prompt-interactive",
+      "verified": "1.5.23",
+      "installed": true
+    },
+    {
+      "name": "claude",
+      "source": "shipped",
+      "description": "Claude Code",
+      "start": [
+        "claude",
+        "--permission-mode",
+        "bypassPermissions",
+        "-n",
+        "{dir}",
+        "--model",
+        "{model}",
+        "--effort",
+        "{effort}"
+      ],
+      "run": [
+        "claude",
+        "-p",
+        "--permission-mode",
+        "bypassPermissions",
+        "--model",
+        "{model}",
+        "--effort",
+        "{effort}"
+      ],
+      "prompt": "stdin",
+      "roles": {
+        "fast": {
+          "model": "sonnet",
+          "effort": "medium"
+        },
+        "orchestrator": {
+          "model": "sonnet",
+          "effort": "medium"
+        },
+        "review": {
+          "model": "opus",
+          "effort": "high"
+        },
+        "session": {
+          "model": "opus",
+          "effort": "high"
+        },
+        "worker": {
+          "model": "sonnet",
+          "effort": "high"
+        }
+      },
+      "can": {
+        "run": true,
+        "effort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "resume": true,
+        "fork": true,
+        "native": true
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "discover": {
+        "reader": "claude"
+      },
+      "process": {
+        "binary": "claude",
+        "comm": [
+          "claude",
+          "claude-code"
+        ],
+        "version": [
+          "claude",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${CLAUDE_CONFIG_DIR:-~/.claude}/skills"
+        ],
+        "project": [
+          ".claude/skills"
+        ]
+      },
+      "screen": {
+        "composer": [
+          "❯"
+        ],
+        "walls": [
+          {
+            "kind": "login",
+            "text": "Not logged in · Run /login"
+          }
+        ],
+        "paste_chips": [
+          "\\[Pastedtext#\\d+(?:\\+\\d+lines?|\\d+chars?)?\\]"
+        ],
+        "image_chips": [
+          "\\[Image#\\d+\\]"
+        ]
+      },
+      "chat": {
+        "id": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "claude"
+        },
+        "live": {
+          "reader": "claude"
+        },
+        "resume": [
+          "--resume",
+          "{id}"
+        ],
+        "fork": [
+          "--resume",
+          "{id}",
+          "--fork-session"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "nested-json"
+        },
+        "path": "${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json",
+        "moments": {
+          "idle": [
+            {
+              "event": "Notification",
+              "matcher": "idle_prompt"
+            },
+            {
+              "event": "Stop"
+            },
+            {
+              "event": "StopFailure"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "SessionEnd"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "SessionStart"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "PostToolUse"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "PreToolUse"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "UserPromptSubmit"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "Notification",
+              "matcher": "permission_prompt|elicitation_dialog|agent_needs_input"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id",
+          "mid_turn_sources": [
+            "compact"
+          ]
+        },
+        "note": "Claude Code reads hooks at session start: restart running sessions to pick them up."
+      },
+      "start_prompt": "argument",
+      "verified": "2.1.332",
+      "installed": true
+    },
+    {
+      "name": "codex",
+      "source": "shipped",
+      "description": "OpenAI Codex CLI",
+      "start": [
+        "codex",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "{model}",
+        "-c",
+        "model_reasoning_effort={effort}"
+      ],
+      "run": [
+        "codex",
+        "exec",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "-m",
+        "{model}",
+        "-c",
+        "model_reasoning_effort={effort}"
+      ],
+      "prompt": "stdin",
+      "roles": {
+        "fast": {
+          "model": "gpt-5.6-luna",
+          "effort": "low"
+        },
+        "orchestrator": {
+          "model": "gpt-6-astra",
+          "effort": "medium"
+        },
+        "review": {
+          "model": "gpt-5.6-sol",
+          "effort": "xhigh"
+        },
+        "session": {
+          "model": "gpt-6-astra",
+          "effort": "high"
+        },
+        "worker": {
+          "model": "gpt-6-astra",
+          "effort": "high"
+        }
+      },
+      "can": {
+        "run": true,
+        "effort": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "resume": true,
+        "fork": true,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "$",
+      "discover": {
+        "reader": "codex"
+      },
+      "process": {
+        "binary": "codex",
+        "comm": [
+          "codex"
+        ],
+        "version": [
+          "codex",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${CODEX_HOME:-~/.codex}/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "composer": [
+          "›"
+        ],
+        "paste_chips": [
+          "\\[PastedContent\\d+chars?\\](?:#\\d+)?"
+        ],
+        "popups": [
+          "Press enter to insert"
+        ]
+      },
+      "chat": {
+        "id": "(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "codex"
+        },
+        "resume": [
+          "resume",
+          "{id}"
+        ],
+        "fork": [
+          "fork",
+          "{id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "nested-json"
+        },
+        "path": "${CODEX_HOME:-~/.codex}/hooks.json",
+        "moments": {
+          "idle": [
+            {
+              "event": "Interrupt"
+            },
+            {
+              "event": "Stop"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "SessionEnd"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "SessionStart"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "PostToolUse"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "PreToolUse"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "UserPromptSubmit"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "PermissionRequest"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id",
+          "mid_turn_sources": [
+            "compact"
+          ]
+        },
+        "note": "Codex skips new hooks until they are trusted: run codex, open /hooks and trust them."
+      },
+      "start_prompt": "argument",
+      "verified": "0.174.0",
+      "installed": true
+    },
+    {
+      "name": "copilot",
+      "source": "shipped",
+      "description": "GitHub Copilot CLI; uses its default model unless a preset names one",
+      "start": [
+        "copilot",
+        "--yolo",
+        "--model",
+        "{model}",
+        "--reasoning-effort",
+        "{effort}"
+      ],
+      "run": [
+        "copilot",
+        "--yolo",
+        "-s",
+        "--model",
+        "{model}",
+        "--reasoning-effort",
+        "{effort}"
+      ],
+      "prompt": "flag:-p",
+      "roles": {},
+      "can": {
+        "run": true,
+        "effort": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "process": {
+        "binary": "copilot",
+        "comm": [
+          "copilot"
+        ],
+        "version": [
+          "copilot",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${COPILOT_HOME:-~/.copilot}/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".github/skills",
+          ".agents/skills",
+          ".claude/skills"
+        ]
+      },
+      "screen": {
+        "composer": [
+          "❯"
+        ]
+      },
+      "chat": {
+        "id": "(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "resume": [
+          "--resume={id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "hook-file"
+        },
+        "path": "${COPILOT_HOME:-~/.copilot}/hooks",
+        "moments": {
+          "idle": [
+            {
+              "event": "notification",
+              "matcher": "agent_idle"
+            },
+            {
+              "event": "agentStop"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "sessionEnd"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "sessionStart"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "postToolUse"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "preToolUse"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "userPromptSubmitted"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "permissionRequest"
+            },
+            {
+              "event": "notification",
+              "matcher": "permission_prompt|elicitation_dialog"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "sessionId"
+        },
+        "note": "Copilot CLI loads hooks at start: restart running sessions to pick them up."
+      },
+      "start_prompt": "flag:--interactive",
+      "verified": "1.0.121",
+      "installed": true
+    },
+    {
+      "name": "gemini",
+      "source": "shipped",
+      "description": "Gemini CLI; uses its default model unless a preset names one",
+      "start": [
+        "gemini",
+        "--yolo",
+        "-m",
+        "{model}"
+      ],
+      "run": [
+        "gemini",
+        "--yolo",
+        "-m",
+        "{model}"
+      ],
+      "prompt": "flag:-p",
+      "roles": {},
+      "can": {
+        "run": true,
+        "resume": false,
+        "fork": false,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "process": {
+        "binary": "gemini",
+        "comm": [
+          "gemini"
+        ],
+        "host": "node",
+        "version": [
+          "gemini",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "~/.gemini/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".gemini/skills",
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "composer": [
+          "\u003e"
+        ],
+        "paste_chips": [
+          "\\[PastedText:\\d+(?:chars?|lines?)(?:#\\d+)?\\]"
+        ]
+      },
+      "chat": {
+        "id": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "gemini"
+        }
+      },
+      "events": {
+        "installer": {
+          "reader": "nested-json"
+        },
+        "path": "~/.gemini/settings.json",
+        "moments": {
+          "idle": [
+            {
+              "event": "AfterAgent"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "SessionEnd"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "SessionStart"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "AfterTool"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "BeforeTool"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "BeforeAgent"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "Notification",
+              "matcher": "ToolPermission"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id"
+        },
+        "note": "Gemini CLI reads hooks at session start: restart running sessions to pick them up."
+      },
+      "verified": "0.65.0",
+      "installed": false
+    },
+    {
+      "name": "kimi",
+      "source": "shipped",
+      "description": "Kimi CLI; uses your default_model unless a preset names a model",
+      "start": [
+        "kimi",
+        "--auto",
+        "-m",
+        "{model}"
+      ],
+      "run": [
+        "kimi",
+        "-m",
+        "{model}"
+      ],
+      "prompt": "flag:-p",
+      "roles": {},
+      "can": {
+        "run": true,
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "discover": {
+        "reader": "kimi"
+      },
+      "process": {
+        "binary": "kimi",
+        "comm": [
+          "kimi",
+          "kimi-code"
+        ],
+        "version": [
+          "kimi",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${KIMI_CODE_HOME:-~/.kimi-code}/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".kimi-code/skills",
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "composer": [
+          "\u003e"
+        ],
+        "paste_chips": [
+          "\\[paste#\\d+chars?\\]"
+        ]
+      },
+      "chat": {
+        "id": "^session_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "kimi"
+        },
+        "resume": [
+          "--session",
+          "{id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "toml-block"
+        },
+        "path": "${KIMI_CODE_HOME:-~/.kimi-code}/config.toml",
+        "moments": {
+          "idle": [
+            {
+              "event": "Interrupt"
+            },
+            {
+              "event": "Stop"
+            },
+            {
+              "event": "StopFailure"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "SessionEnd"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "SessionStart"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "PostToolUse"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "PreToolUse"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "TurnStarted"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "PermissionRequest"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id"
+        },
+        "note": "Kimi reads hooks at session start: start a new session to pick them up."
+      },
+      "verified": "2.9.0",
+      "installed": true
+    },
+    {
+      "name": "opencode",
+      "source": "shipped",
+      "description": "OpenCode; uses its default model unless a preset names one",
+      "start": [
+        "opencode",
+        "--auto"
+      ],
+      "run": [
+        "opencode",
+        "run",
+        "--auto",
+        "-m",
+        "{model}"
+      ],
+      "prompt": "argument",
+      "roles": {},
+      "can": {
+        "run": true,
+        "resume": true,
+        "fork": false,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/",
+      "process": {
+        "binary": "opencode",
+        "comm": [
+          "opencode"
+        ],
+        "version": [
+          "opencode",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${XDG_CONFIG_HOME:-~/.config}/opencode/skills",
+          "~/.claude/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".opencode/skills",
+          ".claude/skills",
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "paste_chips": [
+          "\\[Pasted~\\d+lines?\\]"
+        ]
+      },
+      "chat": {
+        "id": "^ses_[0-9a-f]{12}[A-Za-z0-9]{14}$",
+        "locate": {
+          "export": [
+            "opencode",
+            "session",
+            "export",
+            "--sanitize",
+            "--",
+            "{id}"
+          ]
+        },
+        "resume": [
+          "--session",
+          "{id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "opencode-plugin"
+        },
+        "path": "${XDG_CONFIG_HOME:-~/.config}/opencode/plugins",
+        "moments": {
+          "idle": [
+            {
+              "event": "session.idle"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "session.created"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "session.status",
+              "matcher": "busy"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "permission.asked"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id"
+        },
+        "note": "OpenCode loads plugins at startup: restart running sessions to pick it up."
+      },
+      "start_prompt": "flag:--prompt",
+      "verified": "2.4.4",
+      "installed": true
+    }
+  ],
+  "warnings": []
+}

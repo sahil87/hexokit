@@ -1713,7 +1713,7 @@ func TestReworkCycleTwoPopupFirstEnterCanSubmit(t *testing.T) {
 		{"delayed", []string{"› $operator", "submitted $operator\n› "}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeTmux{captureResults: append([]string{"› ", "› $operator\n" + popupFooter}, tc.frames...)}
+			f := &fakeTmux{captureResults: append([]string{"› ", "› $operator\n" + testPopupFooter}, tc.frames...)}
 			err := NewEngine("review").Send(t.Context(), f, "test", "%1", "$operator", SendOpts{Submit: true})
 			if err != nil || countCalls(f.callStream(), "send-keys") != 1 {
 				t.Fatalf("submission observed after the first Enter: calls=%v, error=%v", f.callStream(), err)
@@ -1777,7 +1777,7 @@ func TestReworkCycleThreePopupPostEnterUncertainty(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fastProbe(t)
 			fastSubmit(t)
-			f := &fakeTmux{captureResults: []string{"› ", "› $operator\n" + popupFooter, tc.post}, captureErrs: []error{nil, nil, tc.readErr}}
+			f := &fakeTmux{captureResults: []string{"› ", "› $operator\n" + testPopupFooter, tc.post}, captureErrs: []error{nil, nil, tc.readErr}}
 			err := NewEngine("c2").Send(t.Context(), f, "test", "%1", "$operator", SendOpts{Submit: true, Unattended: true})
 			var uncertain SubmitUnverified
 			if countCalls(f.callStream(), "send-keys") != 1 {

@@ -142,6 +142,9 @@ func runMuxInventory(cmd *cobra.Command) error {
 	// Return before the MCP proxy's 45s deadline, even on a large estate.
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
+	if err := loadGigFacts(ctx, "rk mux inventory"); err != nil {
+		return err
+	}
 	now := muxPanesNowFn()
 	names := []string{muxServerFlag}
 	if !selected {

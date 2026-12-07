@@ -1,5 +1,5 @@
 ---
-description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, seven-harness runtime registry, hook binary and installer. Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
+description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, seven-harness runtime registry, hook binary and installer, and process facts from gig (comm lists and the host rule via the facts cache). Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
 type: memory
 ---
 # Agent-State Tier (`@rk_pane_agent_state`)
@@ -229,28 +229,32 @@ paths. (Locked in by `TestAgentHookCmdNeverErrorsOnMalformedInvocation`.)
 
 **Runtime registry** (`cmd/rk/agent_registry.go`, shared by the hook writer, the
 installer, and `rk doctor`): one `agentRuntime` descriptor per provider —
-claude, codex, gemini, copilot, kimi, opencode, agy — carrying `provider` (the
-canonical wire token: the `@rk_pane_agent_session` prefix and the transcript
-registry key), `binary` (the installer's PATH gate), `comm` (the process-name
-literal for the ancestor walk), `sessionIDField`, `compactSource`,
-`needsJSONOutput`, and `idleRequiresFullyIdle`. The comm literal is
-per-provider: gemini's is **`node`** (the CLI runs as a bundled node script) and
-kimi's is **`kimi-code`** (binary `kimi`, process `kimi-code`); the rest equal
-the provider token. The payload's session-identity field is likewise
-per-provider: `session_id` for claude/codex/gemini/kimi/opencode, camelCase
-`sessionId` for copilot, protojson `conversationId` for agy (the descriptor's
-`sessionIDField` picks the authoritative field). `agentRuntimeForName` resolves
-a name by provider token OR comm literal; an unknown `--agent` is a silent
-no-op (exit 0, writes nothing). Runtime handling and installation are
-orthogonal axes: a provider resolves in the runtime registry with **no**
-installer entry. (nnqu)
+claude, codex, gemini, copilot, kimi, opencode, agy — carrying only the hook
+payload shape: `provider` (the canonical wire token: the
+`@rk_pane_agent_session` prefix and the transcript registry key),
+`sessionIDField`, `compactSource`, `needsJSONOutput`, and
+`idleRequiresFullyIdle`. Process facts — `binary`, `comm`, `host` — are gig's
+(`internal/gigfacts`): the hook writer's ancestor walk reads them from the seed
+cache, and the installer's PATH gate (`agentBinaryOnPath`) and display binary
+(`providerBinary`) read `process.binary` through `gigfacts.Load` (one-shot
+verbs). The payload's session-identity field is per-provider: `session_id` for
+claude/codex/gemini/kimi/opencode, camelCase `sessionId` for copilot, protojson
+`conversationId` for agy (the descriptor's `sessionIDField` picks the
+authoritative field). `agentRuntimeForName` resolves a provider token directly,
+or a comm name through `gigfacts.ReadCache()` + `LookupComms`: every CLI
+carrying the name is tried in gig's order and the first with a registered hook
+runtime wins, so a custom definition extending a provider (a-kimi over kimi)
+cannot hide it. An unknown `--agent` is a silent no-op (exit 0, writes
+nothing). Runtime handling and installation are orthogonal axes: a provider
+resolves in the runtime registry with **no** installer entry. (nnqu)
+(261206-2f3x-agent-cli-facts-from-gig)
 
 **Flow** (`runAgentHook`, the testable core): (1) `$TMUX_PANE` guard — unset →
 exit 0 with no subprocess (defense in depth; the wrapper also short-circuits on
 it); (2) validate `<state>` via the aliased `isAgentState` (unknown → no write);
 (3) resolve the agent's runtime descriptor from the shared runtime registry via
-`agentRuntimeForName(agent)` — by provider token or comm literal (unknown
-`--agent` → no write); (4) read the stdin payload once (`readHookInput`) and
+`agentRuntimeForName(agent)` — by provider token or comm name through the
+cache (unknown `--agent` → no write); (4) read the stdin payload once (`readHookInput`) and
 apply the per-provider gates (Codex lifecycle/ownership projection, the agy
 `idleRequiresFullyIdle` gate and the stamp token's `compactSource` gate — see
 § Codex Lifecycle Projection and § Agent Session Identity → Writer); (5)
@@ -258,15 +262,26 @@ resolve the pid via the ancestor walk; (6) write the pane option. Every failure
 path is
 silent and returns without error.
 
-**Comm-validated ancestor walk** (`resolveAgentPID(ctx, startPPID, comm)`, bound
-**5**): walks up from `os.Getppid()` comparing each ancestor's comm against the
-registry literal, returning the first match's pid or **0** (→ pid segment omitted,
-never a wrong pid). The bound is **5** because the delegation adds a wrapper layer
+**Comm-validated ancestor walk** (`resolveAgentPID(ctx, startPPID, proc gigfacts.Process)`, bound
+**5**): walks up from `os.Getppid()` comparing each ancestor against the CLI's
+gig process facts, returning the first match's pid or **0** (→ pid segment
+omitted, never a wrong pid). An ancestor matches when its comm is one of the
+CLI's `process.comm` names, or — gig's host rule, how a script CLI such as
+gemini (a node script) is recognized — when its comm equals `process.host` and
+the basename of its first argument (the SCRIPT path, argv[1]) equals
+`process.binary`; the host rule takes precedence for an ancestor whose comm IS
+the host, so a bare interpreter running another script never matches. With no
+cache there are no process facts and the walk returns 0. The bound is **5**
+because the delegation adds a wrapper layer
 (`claude → hook shell → sh -c → rk`, and `sh` may
 or may not exec the final `rk`). Raw `$PPID` is wrong here — harnesses spawn hooks
 through an *ephemeral* shell that exits when the hook finishes, so `$PPID` records
 that dead wrapper (the reader's PID-liveness check would then suppress every
-value). The process-inspection primitives:
+value). Arguments are read with their boundaries intact — Linux
+`/proc/<pid>/cmdline`, macOS `sysctl kern.procargs2` (native little-endian
+argc, saved exec path, NUL padding, then the NUL-terminated argv; a space in a
+script path stays one argument), other platforms a `ps` fallback that cannot
+preserve spaces (a miss, never a wrong pid). The process-inspection primitives:
 
 - **comm** (`processCommImpl`) **delegates to `resolveCommand`** in
   `daemon_portowner.go` (same package — Linux reads `/proc/<pid>/comm` with no
@@ -278,9 +293,9 @@ value). The process-inspection primitives:
   elsewhere `ps -o ppid= -p` via `exec.CommandContext` with `agentHookCmdTimeout`
   (5s). The `/proc` fast paths avoid ~4 subprocess spawns per hook fire on the
   common Linux host.
-- Both are indirected through package-level func-var seams (`processCommFn` /
-  `processPPIDFn`) so the walk is unit-testable without a real ancestor chain
-  (mirrors `agentProcessAlive` / `findPortOwner`).
+- All are indirected through package-level func-var seams (`processCommFn` /
+  `processPPIDFn` / `processArgsFn`) so the walk is unit-testable without a
+  real ancestor chain (mirrors `agentProcessAlive` / `findPortOwner`).
 
 **Write** (`writeAgentStateImpl`): **one** `tmux [-S <socket>]` exec carrying two
 `;`-chained `set-option` commands as discrete argv elements —
@@ -424,11 +439,19 @@ by the `skill` subcommand, aggregated by the coming `shll agent-setup`), describ
 in [cli](/run-kit/architecture/cli.md) § CLI Subcommands. `rk agent setup` places
 exactly one skill, and it carries no content: the **`/operator` pointer skill**,
 whose body tells the agent to run `rk skill operator` and follow it, so nothing
-placed can go stale against the binary. It is written to
-`~/.agents/skills/operator/SKILL.md` always and `~/.claude/skills/operator/SKILL.md`
-only when `claude` is on PATH (the toolkit's two-tier placement rule); the claude
-copy adds `disable-model-invocation: true`, the other keeps to the portable
-`name`/`description`/`metadata` fields. Ownership is the
+placed can go stale against the binary. Placement follows the toolkit's
+two-tier rule over gig's data: the neutral
+`~/.agents/skills/operator/SKILL.md` is always written, and each installed CLI
+whose `gig skills dirs` rows lack the neutral root gets a copy at its first
+user directory (with v0.5.3 that is claude, `$CLAUDE_CONFIG_DIR/skills` else
+`~/.claude/skills`). Per-CLI copies add
+`disable-model-invocation: true`; the neutral copy keeps to the portable
+`name`/`description`/`metadata` fields. Placement is resolved by
+`operatorSkillTarget(home, dirs)`; `operatorSkillPlacement(home, cli)` asks gig
+for that CLI's directories, and `rk operator`'s kickoff checks the copy its
+agent's CLI reads through the same function. Uninstall enumerates gig's current
+definitions with a fresh `gig clis --json --full` read (not the identity
+cache), so a definition added after the cache was written is still cleaned up. Ownership is the
 `metadata: managed-by: rk agent setup` marker: a marker-less file at either path
 (zero-byte included) is never written or removed. Install shows a one-line
 summary (the full body under `--dry-run`) and asks; uninstall is ungated, removes
@@ -447,16 +470,14 @@ per supported harness — **Claude Code** (`~/.claude/settings.json`), **Codex**
 (`$KIMI_CODE_HOME/config.toml`, default `~/.kimi-code`), **OpenCode**
 (`~/.config/opencode/plugins/run-kit.js`), and **Antigravity CLI** (`agy`,
 `~/.gemini/config/hooks.json`). Each `agentConfig`
-carries a display `name`, the registry provider token, an **installer kind**
-with its target path(s), the agent binary's `comm` (process
-name — threaded into both the installed wrapper's `--agent` value
-and `agent_hook.go`'s pid-resolution walk), an ordered
-`[]agentHook` (event + optional matcher + fixed state token), and a
+carries a display `name`, the registry provider token (the installed
+wrapper's `--agent` value), an **installer kind** with its target path(s), an
+ordered `[]agentHook` (event + optional matcher + fixed state token), and a
 `postInstallNote` naming the harness-side activation step (below). Installs are
-**PATH-gated** (a harness whose binary is not on PATH — the `binary` field of its
-runtime descriptor, probed through the `agentBinaryOnPathFn` seam — is skipped
-with a note); uninstalls are **ungated** so removal still works after the harness
-itself is gone. The command's Long help (`agentSetupLong`) names every supported
+**PATH-gated** (a harness whose `process.binary` — read from gig's facts
+through `gigfacts.Load`, probed through the `agentBinaryOnPathFn` seam — is not
+on PATH is skipped with a note); uninstalls are **ungated** so removal still
+works after the harness itself is gone. The command's Long help (`agentSetupLong`) names every supported
 harness and its config target (kept honest by
 `TestAgentSetupLongListsEveryProvider`). (nnqu)
 
@@ -1028,7 +1049,7 @@ provider gates include compaction and agy's `fullyIdle`. The stdin seam:
   via `exec.CommandContext` + `agentHookCmdTimeout` (5s),
   socket derived from **`tmux.OriginalTMUX`** (not `os.Getenv("TMUX")`, same
   reason as the agent-state write — see § Target the pane's server). `provider` is
-  the runtime registry's canonical provider token (never the comm literal —
+  the runtime registry's canonical provider token (never a process comm —
   kimi's comm is `kimi-code` but its provider token is `kimi`) and `sessionID` a
   pre-validated discrete argv
   element — nothing user-derived is interpolated into a shell string
@@ -1213,6 +1234,12 @@ run-kit daemon, not by an agent harness hook**:
   exist solely to feed the border, replacing per-draw `#()` shell jobs. (s9fw)
 
 ## Design Decisions
+
+### Operator skill goes where a CLI does not already read the neutral directory
+**Decision**: always write `~/.agents/skills`; add a per-CLI copy at the first user directory of each installed CLI whose gig skill directories lack it.
+**Why**: reproduces the two placements the toolkit needed from gig's data and extends to any CLI gig adds, with no per-CLI literal in rk; uninstall reads gig's current definitions afresh so a CLI added later is still cleaned up.
+**Rejected**: writing a copy into every CLI's directory (duplicate skills for CLIs that also read `~/.agents/skills`); enumerating uninstall from the identity cache (a definition added after the cache write would be left behind).
+*Introduced by*: 261206-2f3x-agent-cli-facts-from-gig
 
 ### Reconciler at `parsePanes` time (`internal/tmux`), rollup at `internal/sessions`
 **Decision**: parse + shell-command reconcile the option in the pure `parsePanes`

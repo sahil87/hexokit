@@ -11,8 +11,10 @@
 package promptscan
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Indicator class names, one per mechanical prompt shape. IndicatorNone is
@@ -72,15 +74,109 @@ var (
 	// selectMenuFooterPattern is the key hint a harness prints under an
 	// arrow-key menu.
 	selectMenuFooterPattern = regexp.MustCompile(`(?i)(enter to select|↑/↓ to navigate|arrow keys to navigate|use arrow keys)`)
-	// selectMenuCursorPattern is the highlighted option row: a cursor glyph
-	// before a numbered option.
-	selectMenuCursorPattern = regexp.MustCompile(`^\s*[❯›>]\s*(\d{1,2})[.)]\s`)
-	// composerLinePattern is a composer or turn-boundary line: a prompt glyph
-	// (after an optional box border) alone or followed by text, or a bare
-	// shell prompt. A menu never has one below its footer; a transcript that
-	// merely mentions a menu's hint does.
-	composerLinePattern = regexp.MustCompile(`^\s*[│┃]?\s*[❯›>](\s|$)|^\s*\$\s*$`)
 )
+
+// Composer glyph facts installed by the gig facts loader. The pattern class is
+// built from the set; until the loader applies facts the class matches nothing,
+// so neither pattern matches (no hardcoded fallback). The patterns are
+// initialized to their never-match form so a scan before the first setter
+// cannot dereference a nil regexp.
+var (
+	glyphMu sync.RWMutex
+	// composerFactsApplied records that the loader has applied a fact set —
+	// tracked separately from the glyph count, because a fact set with no
+	// composer entry (OpenCode only) still owes the layout parsers a run.
+	composerFactsApplied    bool
+	composerGlyphs          []rune
+	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
+	composerLinePattern     = composerLineReFor(noGlyphClass)
+)
+
+// noGlyphClass is a regexp class that can never match: RE2 has no empty class,
+// and with no facts installed the engine must find no composer at all.
+const noGlyphClass = `[^\x00-\x{10FFFF}]`
+
+func selectMenuCursorReFor(class string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*` + class + `\s*(\d{1,2})[.)]\s`)
+}
+
+func composerLineReFor(class string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*[│┃]?\s*` + class + `(\s|$)|^\s*\$\s*$`)
+}
+
+// SetComposerGlyphs installs the composer glyph set (gig's single-rune
+// `screen.composer` entries). The two line patterns are rebuilt from it.
+func SetComposerGlyphs(glyphs []rune) {
+	class := glyphClass(glyphs)
+	glyphMu.Lock()
+	defer glyphMu.Unlock()
+	composerFactsApplied = true
+	composerGlyphs = append([]rune(nil), glyphs...)
+	selectMenuCursorPattern = selectMenuCursorReFor(class)
+	composerLinePattern = composerLineReFor(class)
+}
+
+// ClearComposerGlyphs restores the package's no-facts state: no composer —
+// layout parsers included — is found until a loaded set is applied again. The
+// loader calls this when the facts it holds are unavailable (no gig, no seed,
+// or a set with zero CLI definitions).
+func ClearComposerGlyphs() {
+	glyphMu.Lock()
+	defer glyphMu.Unlock()
+	composerFactsApplied = false
+	composerGlyphs = nil
+	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
+	composerLinePattern = composerLineReFor(noGlyphClass)
+}
+
+// composerFactsInstalled reports whether a fact set has been applied, whatever
+// its glyph count.
+func composerFactsInstalled() bool {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	return composerFactsApplied
+}
+
+// isComposerGlyph reports whether ch is one of the installed composer glyphs.
+func isComposerGlyph(ch rune) bool {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	for _, g := range composerGlyphs {
+		if g == ch {
+			return true
+		}
+	}
+	return false
+}
+
+// glyphClass renders a regexp character class of the glyphs. Each rune is an
+// explicit \x{…} member: QuoteMeta leaves `-` unescaped inside a class, where it
+// silently forms a range (and an invalid range panics at MustCompile).
+func glyphClass(glyphs []rune) string {
+	if len(glyphs) == 0 {
+		return noGlyphClass
+	}
+	var b strings.Builder
+	b.WriteString("[")
+	for _, g := range glyphs {
+		fmt.Fprintf(&b, `\x{%X}`, g)
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
+// selectMenuCursorRe / composerLineRe read the installed patterns.
+func selectMenuCursorRe() *regexp.Regexp {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	return selectMenuCursorPattern
+}
+
+func composerLineRe() *regexp.Regexp {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	return composerLinePattern
+}
 
 // SelectMenuWindow bounds how far above the footer the cursor row is sought
 // and how far up the footer itself may sit; a caller that captures a pane
@@ -205,7 +301,7 @@ func scanSelectMenu(lines []string) (Result, bool) {
 			continue
 		}
 		seen++
-		if composerLinePattern.MatchString(lines[i]) {
+		if composerLineRe().MatchString(lines[i]) {
 			return Result{}, false
 		}
 		if selectMenuFooterPattern.MatchString(lines[i]) {
@@ -217,7 +313,7 @@ func scanSelectMenu(lines []string) (Result, bool) {
 		return Result{}, false
 	}
 	for i := footer - 1; i >= 0 && i >= footer-SelectMenuWindow; i-- {
-		if m := selectMenuCursorPattern.FindStringSubmatch(lines[i]); m != nil {
+		if m := selectMenuCursorRe().FindStringSubmatch(lines[i]); m != nil {
 			n := 0
 			for _, c := range m[1] {
 				n = n*10 + int(c-'0')

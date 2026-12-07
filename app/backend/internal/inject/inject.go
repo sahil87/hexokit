@@ -295,7 +295,7 @@ func (e *Engine) PressEnter(ctx context.Context, t Tmux, server, paneID string) 
 //
 // The probe verifies NOVELTY, not mere presence: it counts the needle (and, for
 // a COLLAPSIBLE paste, the paste-collapse placeholder; for an IMAGEISH paste,
-// the "[Image #N]" chip — see imageCollapseRe) in a PRE-PASTE baseline
+// the image chip gig publishes — see SetScreenPatterns) in a PRE-PASTE baseline
 // capture and requires the count to strictly INCREASE after the paste. This is
 // what makes the guard sound: a stale "[Pasted text #N …]" chip already
 // in-frame (a prior probe failure leaves the pasted text in the composer) or a
@@ -320,7 +320,7 @@ func (e *Engine) Send(ctx context.Context, t Tmux, server, paneID, text string, 
 	}
 	// The TUI can collapse a paste into a chip instead of echoing the raw text —
 	// for MULTILINE text or for a long single line (Claude's "[Pasted text #N …]"
-	// forms and the other observed renderer placeholders in pasteChipRes —
+	// forms and the other observed renderer placeholders in the installed paste-chip set —
 	// Codex's "[Pasted Content N chars]", Kimi's "[paste #K N chars]",
 	// OpenCode's "[Pasted ~N lines]"). A paste is "collapsible" when either is
 	// possible, and only then is a chip a valid echo signal (see
@@ -328,7 +328,7 @@ func (e *Engine) Send(ctx context.Context, t Tmux, server, paneID, text string, 
 	// matching.
 	collapsible := strings.Contains(text, "\n") || utf8.RuneCountInString(text) >= CollapseMinRunes
 	// A bare image path MAY render as an "[Image #N]" chip instead of echoing
-	// (see imageCollapseRe); the gate admits the chip as a second valid echo
+	// (see SetScreenPatterns); the gate admits the chip as a second valid echo
 	// signal without dropping the raw-needle arm.
 	imageish := isBareImagePath(text)
 
@@ -419,14 +419,22 @@ func composerIsChip(c promptscan.Composer, width int, collapsible, imageish bool
 	// The chip patterns encode renderer-specific spaces. Preserve every
 	// non-space character so an attached draft cannot match a chip.
 	chip := strings.ReplaceAll(c.Text, " ", "")
+	paste, image, _, _ := screenPatterns()
 	if collapsible {
-		for _, pattern := range pasteChipRes {
+		for _, pattern := range paste {
 			if pattern.FindString(chip) == chip {
 				return true
 			}
 		}
 	}
-	return imageish && imageCollapseRe.FindString(chip) == chip
+	if imageish {
+		for _, pattern := range image {
+			if pattern.FindString(chip) == chip {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, baseline tmux.PaneCapture, text string, collapsible, imageish bool, opts SendOpts) error {
@@ -537,9 +545,11 @@ func (e *Engine) probeEcho(ctx context.Context, t Tmux, server, paneID, needle s
 	return tmux.PaneCapture{}, ProbeFailure{}
 }
 
-const popupFooter = "Press enter to insert or esc to close"
-
-// popupNewlyOpen looks for the Codex autocomplete control below the live input.
+// popupNewlyOpen looks for a known popup control below the live input. A row
+// matches when its trimmed text STARTS WITH a popup text — gig's popup facts
+// are literal prefixes (Codex's footer is the prefix "Press enter to insert"),
+// so a longer rendered footer still matches. The novelty count uses the
+// matched popup text, stripped for the probe.
 func popupNewlyOpen(frame, floor tmux.PaneCapture) bool {
 	c := scanFrameComposer(frame)
 	if !c.Found {
@@ -548,9 +558,17 @@ func popupNewlyOpen(frame, floor tmux.PaneCapture) bool {
 	rows := strings.Split(ansiEscapeRe.ReplaceAllString(frame.Text, ""), "\n")
 	belowInput := rows[c.LastInputRow()+1:]
 	for _, row := range belowInput {
-		if strings.TrimSpace(row) == popupFooter {
-			needle := stripForProbe(popupFooter)
-			return CountOccurrences(frame.Text, needle, false, false) > CountOccurrences(floor.Text, needle, false, false)
+		trimmed := strings.TrimSpace(row)
+		for _, popup := range popupTexts() {
+			if !strings.HasPrefix(trimmed, popup) {
+				continue
+			}
+			needle := stripForProbe(popup)
+			// A stale footer above a newly opened one still leaves the new
+			// occurrence to find: keep scanning past a match that did not grow.
+			if CountOccurrences(frame.Text, needle, false, false) > CountOccurrences(floor.Text, needle, false, false) {
+				return true
+			}
 		}
 	}
 	return false
@@ -644,87 +662,42 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 // the echo check.
 var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 
-// pasteCollapseRe matches Claude Code's paste-collapse placeholder — the TUI
-// replaces a larger bracketed paste with a chip rather than echoing the raw text,
-// so the raw needle would never be found and the probe would fail exactly the
-// collapsed case. There are TWO chip forms:
-//   - multiline collapse:            "[Pasted text #N +M lines]"
-//   - long single-line collapse:     "[Pasted text #N]" (NO "+M lines" suffix)
-//
-// The single-line collapse is a pure character-count threshold (empirically
-// >800 chars on Claude Code 2.1.215, INDEPENDENT of TUI width — verified at
-// 60/80/200 cols), NOT a wrap effect, so the suffix-less chip carries no line
-// count. The placeholder counts as a SUCCESSFUL echo (the paste demonstrably
-// reached the input buffer — the TUI only renders this chip for content it
-// accepted) — but ONLY when the paste is COLLAPSIBLE (see CountOccurrences /
-// CollapseMinRunes), and ONLY as a fresh occurrence vs the pre-paste baseline
-// (a stale chip from a prior send is in the baseline count).
-//
-// The Antigravity CLI renders the same chip WITH the character count appended
-// ("[Pasted text #N 1426 chars]", agy 1.4.7), which the trailing optional
-// digit-run-plus-"chars" alternative covers; its numbered repeats increment #N
-// exactly like Claude's.
-//
-// The pattern matches the WHITESPACE-STRIPPED capture (stripForProbe removes all
-// whitespace — spaces, tabs, newlines, etc.), i.e. "[Pastedtext#1+12lines]",
-// "[Pastedtext#5]", or "[Pastedtext#11426chars]"; the "+M lines" part
-// is optional and tolerant of singular/plural "line"/"lines" and any digit counts.
-var pasteCollapseRe = regexp.MustCompile(`\[Pastedtext#\d+(?:\+\d+lines?|\d+chars?)?\]`)
+// Screen facts installed by the gig facts loader. The engine holds no per-CLI
+// pattern of its own: an agent CLI's paste chips, image chips, walls and popups
+// are gig's `screen` data, and the sets are empty until parent loads them (no
+// hardcoded fallback — an unknown screen simply yields no chip echo).
+var (
+	screenMu       sync.RWMutex
+	pasteChipRes   []*regexp.Regexp
+	imageChipRes   []*regexp.Regexp
+	loginWallTexts []string
+	popupRes       []string
+)
 
-// codexPasteCollapseRe matches Codex's paste-collapse placeholder
-// ("[Pasted Content 1433 chars]", codex 0.164.0) — Codex replaces a long
-// paste (single-line OR multiline, one char-count chip either way) with this
-// chip instead of echoing the raw text. Repeating an IDENTICAL payload appends
-// a repeat counter to the later chips ("[Pasted Content 1433 chars] #2"),
-// which the optional "#K" suffix covers; each chip is still one occurrence, so
-// identical-count repeats are counted independently.
-var codexPasteCollapseRe = regexp.MustCompile(`\[PastedContent\d+chars?\](?:#\d+)?`)
-
-// kimiPasteCollapseRe matches Kimi Code's paste-collapse placeholder
-// ("[paste #1 1426 chars]", kimi 2.3.2) — chip ordinal and character count run
-// together once the capture is whitespace-stripped ("[paste#11426chars]"), so
-// one digit run covers both.
-var kimiPasteCollapseRe = regexp.MustCompile(`\[paste#\d+chars?\]`)
-
-// opencodePasteCollapseRe matches OpenCode's paste-collapse placeholder
-// ("[Pasted ~1 lines]", opencode 1.18.25) — an approximate LINE count with a
-// tilde, rendered even for a collapsed long single-line paste ("~1 lines").
-var opencodePasteCollapseRe = regexp.MustCompile(`\[Pasted~\d+lines?\]`)
-
-// Gemini CLI 0.65.0 uses "[Pasted Text: 1433 chars]" or
-// "[Pasted Text: 20 lines]", with repeats numbered inside the closing bracket.
-var geminiPasteCollapseRe = regexp.MustCompile(`\[PastedText:\d+(?:chars?|lines?)(?:#\d+)?\]`)
-
-// pasteChipRes is the full set of recognized collapsed-paste placeholders, one
-// entry per empirically observed renderer form. Every form counts only under
-// the collapsible gate and the strict-increase baseline discipline — see
-// CountOccurrences.
-var pasteChipRes = []*regexp.Regexp{
-	pasteCollapseRe,
-	codexPasteCollapseRe,
-	kimiPasteCollapseRe,
-	opencodePasteCollapseRe,
-	geminiPasteCollapseRe,
+// SetScreenPatterns installs the screen facts: compiled paste-chip and
+// image-chip regexps (matched against the whitespace-stripped capture), wall
+// texts (each matched right-aligned on its own row), and popup texts (matched
+// as trimmed-row prefixes). The slices are copied; a later Set replaces them
+// whole.
+func SetScreenPatterns(pasteChips, imageChips []*regexp.Regexp, walls, popups []string) {
+	screenMu.Lock()
+	defer screenMu.Unlock()
+	pasteChipRes = append([]*regexp.Regexp(nil), pasteChips...)
+	imageChipRes = append([]*regexp.Regexp(nil), imageChips...)
+	loginWallTexts = append([]string(nil), walls...)
+	popupRes = append([]string(nil), popups...)
 }
 
-// imageCollapseRe matches Claude Code's image-attachment placeholder — the TUI
-// replaces a bracketed paste that is exactly one existing image-file path with
-// an "[Image #N]" chip instead of echoing the path text, so the raw needle
-// would never be found and the probe would fail exactly the image-attachment
-// case (the dashboard's attachment-only send shape). Empirical, CC 2.1.260:
-//   - the chip renders for bare paths to EXISTING .png/.jpg/.gif/.webp files
-//     (.svg/.bmp and nonexistent paths stay raw text), at EVERY paste length —
-//     a 293-char image path chips as "[Image #N]", never "[Pasted text #N]",
-//     so the collapsible arm can never catch it;
-//   - a trailing newline still chips; mixed text+path and multiple
-//     newline-separated paths stay raw text;
-//   - the chip number increments per paste within a session.
-//
-// Like pasteCollapseRe, the pattern matches the WHITESPACE-STRIPPED capture,
-// i.e. "[Image#1]". The chip counts as a successful echo ONLY when the paste
-// is IMAGEISH (see isBareImagePath / CountOccurrences) and ONLY as a fresh
-// occurrence vs the pre-paste baseline.
-var imageCollapseRe = regexp.MustCompile(`\[Image#\d+\]`)
+func screenPatterns() (paste, image []*regexp.Regexp, walls, popups []string) {
+	screenMu.RLock()
+	defer screenMu.RUnlock()
+	return pasteChipRes, imageChipRes, loginWallTexts, popupRes
+}
+
+func popupTexts() []string {
+	_, _, _, popups := screenPatterns()
+	return popups
+}
 
 // imageExtensions are the path suffixes the image-chip gate recognizes — the
 // Claude API image media types. .png/.jpg/.gif/.webp were observed to chip on
@@ -824,14 +797,17 @@ func Needle(text string) string {
 // short needles fail closed against stale content.
 func CountOccurrences(capture, needle string, collapsible, imageish bool) int {
 	stripped := stripForProbe(capture)
+	paste, image, _, _ := screenPatterns()
 	n := strings.Count(stripped, needle)
 	if collapsible {
-		for _, re := range pasteChipRes {
+		for _, re := range paste {
 			n += len(re.FindAllString(stripped, -1))
 		}
 	}
 	if imageish {
-		n += len(imageCollapseRe.FindAllString(stripped, -1))
+		for _, re := range image {
+			n += len(re.FindAllString(stripped, -1))
+		}
 	}
 	return n
 }

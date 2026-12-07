@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,10 @@ import (
 	"time"
 
 	"rk/internal/daemon/autostart"
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/riff"
+	"rk/internal/testutil"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -33,15 +37,80 @@ import (
 // runDoctorChecks would otherwise reach the real service manager
 // (systemctl/loginctl) through the doctor autostart row. The doctor gig
 // seams also keep unrelated tests off the host's gig binary and config.
+// fixtureGigDir is the fake gig on every child process's PATH (see TestMain).
+var fixtureGigDir string
+
 func TestMain(m *testing.M) {
 	autostartStatusFn = func(context.Context) (autostart.Status, error) {
 		return autostart.Status{}, nil
 	}
 	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
-	gigVersionFn = func(context.Context) (string, error) { return "", riff.ErrGigMissing }
+	gigVersionFn = func(context.Context) (string, error) { return "v0.5.3", nil }
+	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
+	// test reaches the host's gig. Tests of the loading paths override the seams.
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	if err != nil {
+		panic(err)
+	}
+	gigFactsCacheFn = func() (gigfacts.Facts, error) { return facts, nil }
+	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
+	gigSkillDirsFn = fixtureSkillDirs
+	applyGigFacts(facts)
+
+	// A fixture gig for CHILD processes: the restore e2e tests build and run
+	// the real binary with a bare PATH, and the verbs they exercise load facts.
+	fixtureGigDir, err = os.MkdirTemp("", "rk-test-gig-")
+	if err != nil {
+		panic(err)
+	}
+	testutil.WriteGigMain(fixtureGigDir, testutil.GigStub{})
+
 	code := m.Run()
+	_ = os.RemoveAll(fixtureGigDir)
 	sweepDeadTestSockets()
 	os.Exit(code)
+}
+
+// withFixtureGigPath replaces env's PATH with the fixture gig directory ahead
+// of the caller's PATH, so a child binary can load agent-CLI facts on a host
+// without gig.
+func withFixtureGigPath(env []string) []string {
+	path := os.Getenv("PATH")
+	if fixtureGigDir != "" {
+		path = fixtureGigDir + string(os.PathListSeparator) + path
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "PATH="+path)
+}
+
+// fixtureSkillDirs answers `gig skills dirs [<cli>]` from the committed v0.5.3
+// fixture, using the shared decode that expands each definition's directory
+// templates against the test's HOME at call time.
+func fixtureSkillDirs(_ context.Context, cli string) ([]gigfacts.SkillDirs, error) {
+	clis, err := gigfactstest.FactCLIsFixture()
+	if err != nil {
+		return nil, err
+	}
+	rows := []gigfacts.SkillDirs{}
+	for _, c := range clis {
+		if cli != "" && c.Name != cli {
+			continue
+		}
+		if cli == "" && !c.Installed {
+			continue
+		}
+		rows = append(rows, gigfacts.SkillDirs{CLI: c.Name, Dirs: c.Dirs, Project: c.Project})
+	}
+	if cli != "" && len(rows) == 0 {
+		return nil, fmt.Errorf("unknown CLI %q", cli)
+	}
+	return rows, nil
 }
 
 // testSocketPrefix is the single umbrella prefix every test socket carries.

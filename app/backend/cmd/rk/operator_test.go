@@ -114,7 +114,7 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	placeOperatorSkill(t, operatorSkillPath(home, true), operatorSkillContent(true))
+	placeOperatorSkill(t, perCLIPath(home, filepath.Join(home, ".claude", "skills")), operatorSkillContent(true))
 
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return operatorTestSocket }
@@ -290,8 +290,9 @@ func placeOperatorSkill(t *testing.T, path, content string) {
 // the launcher's harness reads is rk-owned; anything else types the pointer
 // instruction, which reaches the same chat skill.
 func TestOperatorKickoff(t *testing.T) {
-	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude"}
-	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex"}
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "claude"}
+	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex", CLI: "codex"}
+
 	cases := []struct {
 		name  string
 		place func(home string)
@@ -299,17 +300,17 @@ func TestOperatorKickoff(t *testing.T) {
 		want  string
 	}{
 		{"claude copy placed", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, true), operatorSkillContent(true))
+			placeOperatorSkill(t, perCLIPath(h, filepath.Join(h, ".claude", "skills")), operatorSkillContent(true))
 		}, claude, "/operator"},
 		{"codex reads the ~/.agents copy", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+			placeOperatorSkill(t, operatorSkillNeutralPath(h), operatorSkillContent(false))
 		}, codex, "$operator"},
 		{"nothing placed", func(string) {}, claude, operatorKickoffFallback},
 		{"claude launcher ignores the ~/.agents copy", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, false), operatorSkillContent(false))
+			placeOperatorSkill(t, operatorSkillNeutralPath(h), operatorSkillContent(false))
 		}, claude, operatorKickoffFallback},
 		{"a user's own operator skill is not ours", func(h string) {
-			placeOperatorSkill(t, operatorSkillPath(h, true), "---\nname: operator\n---\nmine\n")
+			placeOperatorSkill(t, perCLIPath(h, filepath.Join(h, ".claude", "skills")), "---\nname: operator\n---\nmine\n")
 		}, claude, operatorKickoffFallback},
 	}
 	for _, tc := range cases {
@@ -324,6 +325,30 @@ func TestOperatorKickoff(t *testing.T) {
 	}
 }
 
+// TestOperatorKickoffUsesGigCLIName: a custom definition launching claude's
+// binary under its own name selects the placement for gig's CLI, never the
+// launcher basename. An unplaceable CLI falls back even when the basename's
+// copy exists.
+func TestOperatorKickoffUsesGigCLIName(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	customDirs := []string{filepath.Join(home, ".my-claude", "skills")}
+	stubSkillCLIs(t, skillCLI{name: "my-claude", dirs: customDirs, installed: true})
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "my-claude"}
+	placeOperatorSkill(t, perCLIPath(home, customDirs[0]), operatorSkillContent(true))
+	if got := operatorKickoff(claude); got != "/operator" {
+		t.Errorf("kickoff = %q, want /operator from gig's CLI name", got)
+	}
+
+	// The launcher basename has an rk-owned copy, but gig cannot resolve a
+	// directory for the CLI it names — no trust, no shortcut.
+	placeOperatorSkill(t, perCLIPath(home, filepath.Join(home, ".claude", "skills")), operatorSkillContent(true))
+	unknown := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "no-such-cli"}
+	if got := operatorKickoff(unknown); got != operatorKickoffFallback {
+		t.Errorf("kickoff = %q, want the fallback for an unresolvable CLI", got)
+	}
+}
+
 // Without the placed skill the launch still succeeds and types the pointer
 // instruction; the provider prefix never touches it.
 func TestOperatorDeliversFallbackKickoffWithoutSkill(t *testing.T) {
@@ -334,7 +359,7 @@ func TestOperatorDeliversFallbackKickoffWithoutSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(operatorSkillPath(home, true)); err != nil {
+	if err := os.Remove(perCLIPath(home, filepath.Join(home, ".claude", "skills"))); err != nil {
 		t.Fatal(err)
 	}
 
