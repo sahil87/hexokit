@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-07T07:58:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:16:07Z", first_started_at: "2026-12-07T07:58:37Z", active_s: 1050}
     review: {started_at: "2026-12-07T08:16:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:24:46Z", first_started_at: "2026-12-07T08:16:07Z", active_s: 519}
     hydrate: {started_at: "2026-12-07T08:24:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:25:29Z", first_started_at: "2026-12-07T08:24:46Z", active_s: 43}
-    ship: {started_at: "2026-12-07T08:25:29Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T08:25:29Z"}
-prs: []
+    ship: {started_at: "2026-12-07T08:25:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:26:14Z", first_started_at: "2026-12-07T08:25:29Z", active_s: 45}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1325
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 441
-    deleted: 16
-    net: 425
+    added: 456
+    deleted: 17
+    net: 439
     excluding:
         added: 105
         deleted: 16
@@ -49,9 +50,9 @@ true_impact:
         added: 69
         deleted: 6
         net: 63
-    computed_at: "2026-12-07T08:25:29Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-07T08:26:14Z"
+    computed_at_stage: ship
 summary: 'Fixed three flaky race-suite tests: SSE retired-map race, zero-wait telemetry switch lock, MCP restore prompt wrap'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T08:25:29Z
+last_updated: 2026-12-07T08:26:14Z
