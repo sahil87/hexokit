@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"rk/internal/apphome"
-	"rk/internal/fsatomic"
 )
 
 // A one-off launchd job that starts the daemon on demand. Unlike the autostart
@@ -34,6 +33,7 @@ const (
 	launchdStartPollEvery  = 250 * time.Millisecond
 	launchdStartTailLines  = 20
 	launchdStateNotRunning = "not running"
+	launchdStateRunning    = "running"
 	launchdPrintKeyRuns    = "runs ="
 	launchdPrintKeyState   = "state ="
 )
@@ -45,6 +45,8 @@ type launchdStart struct {
 	stateDir func() (string, error)
 	now      func() time.Time
 	sleep    func(ctx context.Context, d time.Duration) error
+	// pathEnv is the PATH the job runs with: the caller's.
+	pathEnv func() string
 }
 
 func newLaunchdStart() *launchdStart {
@@ -53,6 +55,7 @@ func newLaunchdStart() *launchdStart {
 		stateDir: apphome.StateDir,
 		now:      time.Now,
 		sleep:    launchdSleep,
+		pathEnv:  func() string { return os.Getenv("PATH") },
 	}
 }
 
@@ -75,90 +78,79 @@ func StartViaLaunchd(ctx context.Context) (string, error) {
 	return newLaunchdStart().Start(ctx)
 }
 
-type launchdStartPlan struct {
-	plistPath string
-	plist     []byte
-	logPath   string
-}
+// launchdStartWriter names the owner of the start job's plist in the
+// foreign-plist refusal.
+const launchdStartWriter = "rk daemon start --via-launchd"
 
-func (s *launchdStart) plan(ctx context.Context) (launchdStartPlan, error) {
+func (s *launchdStart) job(ctx context.Context) (launchdJob, error) {
 	state, err := s.stateDir()
 	if err != nil {
-		return launchdStartPlan{}, fmt.Errorf("resolving state directory: %w", err)
+		return launchdJob{}, fmt.Errorf("resolving state directory: %w", err)
 	}
 	rk, err := s.rkPath()
 	if err != nil {
-		return launchdStartPlan{}, fmt.Errorf("resolving rk path: %w", err)
+		return launchdJob{}, fmt.Errorf("resolving rk path: %w", err)
 	}
 	logs, err := s.logsDir()
 	if err != nil {
-		return launchdStartPlan{}, fmt.Errorf("resolving logs directory: %w", err)
+		return launchdJob{}, fmt.Errorf("resolving logs directory: %w", err)
 	}
 	logPath := filepath.Join(logs, launchdStartLogName)
-	return launchdStartPlan{
+	return launchdJob{
+		label:     launchdStartLabel,
 		plistPath: filepath.Join(state, launchdStartPlistDir, launchdStartLabel+".plist"),
-		plist:     launchdPlist(launchdStartLabel, s.loginShell(ctx), StartScript(rk, launchdInjectedEnv), logPath),
+		plist:     launchdPlist(launchdStartLabel, s.loginShell(ctx), StartScript(rk, launchdInjectedEnv), logPath, s.pathEnv()),
 		logPath:   logPath,
+		writer:    launchdStartWriter,
 	}, nil
 }
 
 // Start writes the plist when it changed, triggers the job and waits for its
-// next completed run.
+// next completed run. The whole call, planning and every launchctl included,
+// shares one launchdStartWaitBudget.
 func (s *launchdStart) Start(ctx context.Context) (string, error) {
-	p, err := s.plan(ctx)
-	if err != nil {
-		return "", err
-	}
-	have, exists, err := launchdReadOwned(p.plistPath)
-	if err != nil {
-		return "", err
-	}
-	// launchd does not create the log file's directory, and a missing one
-	// fails the job before the shell runs.
-	for _, dir := range []string{filepath.Dir(p.plistPath), filepath.Dir(p.logPath)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", err
-		}
-	}
-	changed := !exists || !bytes.Equal(have, p.plist)
-	if changed {
-		if err := fsatomic.WriteFile(p.plistPath, p.plist, 0o644); err != nil {
-			return "", err
-		}
-	}
-
-	service := s.serviceFor(launchdStartLabel)
-	logOffset := launchdLogSize(p.logPath)
 	deadline := s.now().Add(launchdStartWaitBudget)
+	ctx, cancel := context.WithTimeout(ctx, launchdStartWaitBudget)
+	defer cancel()
+
+	j, err := s.job(ctx)
+	if err != nil {
+		return "", err
+	}
+	changed, err := s.install(j)
+	if err != nil {
+		return "", err
+	}
+	logOffset := launchdLogSize(j.logPath)
 
 	// A reload resets the job's run counter, so the baseline is only read
-	// from a job that stays loaded.
+	// from a job that stays loaded. A run already in flight is the one
+	// awaited: kickstarting it again would restart it, and counting it in
+	// the baseline would leave the wait for a run that never comes.
 	var baseline int
 	out, loaded := s.printServiceFor(ctx, launchdStartLabel)
-	switch {
-	case loaded && !changed:
+	inFlight := loaded && !changed && launchdPrintValue(out, launchdPrintKeyState) == launchdStateRunning
+	if loaded && !changed {
 		baseline, _ = launchdPrintInt(out, launchdPrintKeyRuns)
-		err = s.launchctl(ctx, "kickstart", service)
-	case loaded:
-		if err = s.launchctl(ctx, "bootout", service); err == nil {
-			err = s.launchctl(ctx, "bootstrap", s.domain(), p.plistPath)
+		if inFlight {
+			baseline--
 		}
-	default:
-		err = s.launchctl(ctx, "bootstrap", s.domain(), p.plistPath)
 	}
-	if err != nil {
-		return "", err
+	if !inFlight {
+		if err := s.trigger(ctx, j, loaded, changed); err != nil {
+			return "", err
+		}
 	}
 
 	code, err := s.awaitRun(ctx, baseline, deadline)
-	output := launchdReadLogFrom(p.logPath, logOffset)
+	output := launchdReadLogFrom(j.logPath, logOffset)
 	switch {
 	case errors.Is(err, errLaunchdStartTimeout):
-		return "", fmt.Errorf("daemon start job did not finish within %s%s\nlog: %s", launchdStartWaitBudget, launchdLogTail(output), p.logPath)
+		return "", fmt.Errorf("daemon start job did not finish within %s%s\nlog: %s", launchdStartWaitBudget, launchdLogTail(output), j.logPath)
 	case err != nil:
 		return "", err
 	case code != 0:
-		return "", fmt.Errorf("daemon start job exited %d%s\nlog: %s", code, launchdLogTail(output), p.logPath)
+		return "", fmt.Errorf("daemon start job exited %d%s\nlog: %s", code, launchdLogTail(output), j.logPath)
 	}
 	return strings.TrimSpace(output), nil
 }
@@ -184,6 +176,9 @@ func (s *launchdStart) awaitRun(ctx context.Context, baseline int, deadline time
 			return 0, errLaunchdStartTimeout
 		}
 		if err := s.sleep(ctx, launchdStartPollEvery); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return 0, errLaunchdStartTimeout
+			}
 			return 0, err
 		}
 	}

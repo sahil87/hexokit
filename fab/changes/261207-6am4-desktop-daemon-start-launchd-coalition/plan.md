@@ -11,7 +11,7 @@
 On macOS, `rk daemon start --via-launchd` MUST start the daemon through a one-off launchd job in the user's `gui/<uid>` domain, never as a child of the calling process. The job SHALL:
 - use the label `ai.shll.hexokit.daemon-start`, distinct from autostart's `ai.shll.hexokit.daemon`
 - be described by a plist at `<state home>/launchd/ai.shll.hexokit.daemon-start.plist` (`apphome.StateDir()`), never under `~/Library/LaunchAgents/`, so it never loads at login
-- carry the autostart `ManagedMarker` comment and the same body shape as the autostart plist: `ProgramArguments = [<login shell>, -lc, StartScript(rkPath, launchdInjectedEnv)]` (which runs `rk daemon start --if-not-running`), `RunAtLoad true`, `AbandonProcessGroup true`, no `KeepAlive`, and stdout and stderr to `<logs dir>/daemon-start.log`
+- carry the autostart `ManagedMarker` comment and the same body shape as the autostart plist: `ProgramArguments = [<login shell>, -lc, StartScript(rkPath, launchdInjectedEnv)]` (which runs `rk daemon start --if-not-running`), `RunAtLoad true`, `AbandonProcessGroup true`, no `KeepAlive`, and stdout and stderr to `<logs dir>/daemon-start.log`; unlike the autostart plist it also sets `EnvironmentVariables` → `PATH` to the calling process's `PATH` (when non-empty), so the desktop's Homebrew-augmented PATH still finds tmux
 - be run with `launchctl bootstrap gui/<uid> <plist>` when not loaded, `launchctl kickstart gui/<uid>/<label>` when loaded with an identical plist, and `bootout` then `bootstrap` when loaded with a stale plist
 
 - **GIVEN** macOS and a stopped daemon
@@ -55,7 +55,7 @@ On `process.platform === "darwin"`, the desktop shell's Start (`startAndConnectL
 ### Non-Goals
 
 - Changing terminal `rk daemon start` defaults: the flag is opt-in (intake Open Question 1, left open).
-- Carrying the caller's env (`RK_PORT`, `TMUX_TMPDIR`) into the job: the job uses the autostart login-shell env model (intake Open Question 2).
+- Carrying the caller's env (`RK_PORT`, `TMUX_TMPDIR`) into the job: the job uses the autostart login-shell env model, except that `PATH` (and only `PATH`) comes from the caller (intake Open Question 2).
 - `rk remote connect`'s coalition, renderer CPU, and Linux cgroups.
 
 ### Design Decisions
@@ -70,11 +70,11 @@ On `process.platform === "darwin"`, the desktop shell's Start (`startAndConnectL
 
 ### Phase 1: Setup
 
-- [x] T001 Parametrize the launchd label in `app/backend/internal/daemon/autostart/launchd.go`: `launchdPlist(label, shell, script, logPath)` and a `serviceFor(label)` helper beside `service()`. Keep autostart behavior byte-identical (existing `launchd_test.go` stays green) <!-- R1 -->
+- [x] T001 Parametrize the launchd label in `app/backend/internal/daemon/autostart/launchd.go`: `launchdPlist(label, shell, script, logPath)` and a `serviceFor(label)` helper beside `service()`. Keep autostart behavior byte-identical (existing `launchd_test.go` stays green) <!-- R1 --> <!-- rework: extract one shared write-if-changed + bootstrap/kickstart/bootout+bootstrap helper on *launchd used by both On and the start job (review must-fix: duplicated-logic) -->
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Add `app/backend/internal/daemon/autostart/launchd_start.go`: a `launchdStart` type with injectable `run`, `homeDir`, `uid`, `username`, `rkPath`, `logsDir`, `stateDir`, `sleep`/clock and `readLogFrom` seams; an exported `StartViaLaunchd(ctx) (output string, err error)` implementing R1 (plist write when changed, bootstrap / kickstart / bootout+bootstrap) and R2 (record the log offset and `runs` baseline, poll `launchctl print` with a ≤ 25 s budget, then parse `runs`, `state` and `last exit code`, reusing `launchdLastExit`) <!-- R1 R2 -->
+- [x] T002 Add `app/backend/internal/daemon/autostart/launchd_start.go`: a `launchdStart` type with injectable `run`, `homeDir`, `uid`, `username`, `rkPath`, `logsDir`, `stateDir`, `sleep`/clock and `readLogFrom` seams; an exported `StartViaLaunchd(ctx) (output string, err error)` implementing R1 (plist write when changed, bootstrap / kickstart / bootout+bootstrap) and R2 (record the log offset and `runs` baseline, poll `launchctl print` with a ≤ 25 s budget, then parse `runs`, `state` and `last exit code`, reusing `launchdLastExit`) <!-- R1 R2 --> <!-- rework: call the shared helper; carry the caller PATH into the start-job plist as EnvironmentVariables (desktop Homebrew PATH parity); treat a still-running loaded job as the awaited run (baseline runs-1, no false timeout); bound the whole Start with one context deadline incl. dscl and launchctl; neutral refusal text for a foreign plist -->
 - [x] T003 Add `app/backend/internal/daemon/autostart/launchd_start_test.go` covering the plist path, label, marker and body; the three load branches; success with log relay; non-zero exit with log tail; and timeout <!-- R1 R2 -->
 - [x] T004 Add `--via-launchd` to `app/backend/cmd/rk/daemon_start.go`: the darwin gate (via a `goosFn`-style seam), mutual exclusion with `--force`, the in-process `daemon.IsRunning()` pre-check honoring `--if-not-running`, and a `startViaLaunchdFn` seam; update the command's Long help. Tests in `app/backend/cmd/rk/daemon_test.go`, or a new sibling test file following the existing seam pattern <!-- R3 -->
 - [x] T005 Add `Start func() error` to `daemon.RestartOptions` in `app/backend/internal/daemon/restart.go` (used instead of the default start when set), plus a test in `restart_test.go`; add `--via-launchd` to `app/backend/cmd/rk/daemon_restart.go` (darwin gate, wiring the launchd start) with tests in `daemon_restart_test.go` <!-- R4 -->
@@ -97,44 +97,52 @@ On `process.platform === "darwin"`, the desktop shell's Start (`startAndConnectL
 
 ### Functional Completeness
 
-- [ ] A-001 R1: On macOS `--via-launchd` writes the `ai.shll.hexokit.daemon-start` plist under `<state home>/launchd/` (never `~/Library/LaunchAgents/`) with the marker, `RunAtLoad`, `AbandonProcessGroup`, no `KeepAlive`, and the login-shell `StartScript`
-- [ ] A-002 R2: The command waits for the job's new run and returns the run's exit status, relaying this run's log output on success and its tail plus the log path on failure or timeout
-- [ ] A-003 R3: The non-darwin gate, the `--force` exclusion and the already-running pre-check behave as specified
-- [ ] A-004 R4: `daemon restart --via-launchd` (plain and `--full`) routes only the start step through the job
-- [ ] A-005 R5: The desktop passes `--via-launchd` only on darwin and only when rk's help advertises it
+- [x] A-001 R1: On macOS `--via-launchd` writes the `ai.shll.hexokit.daemon-start` plist under `<state home>/launchd/` (never `~/Library/LaunchAgents/`) with the marker, `RunAtLoad`, `AbandonProcessGroup`, no `KeepAlive`, and the login-shell `StartScript`
+- [x] A-002 R2: The command waits for the job's new run and returns the run's exit status, relaying this run's log output on success and its tail plus the log path on failure or timeout
+- [x] A-003 R3: The non-darwin gate, the `--force` exclusion and the already-running pre-check behave as specified
+- [x] A-004 R4: `daemon restart --via-launchd` (plain and `--full`) routes only the start step through the job
+- [x] A-005 R5: The desktop passes `--via-launchd` only on darwin and only when rk's help advertises it
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Without `--via-launchd`, `daemon start` and `daemon restart` behave exactly as before, and the autostart plist bytes are unchanged
+- [x] A-006 R1: Without `--via-launchd`, `daemon start` and `daemon restart` behave exactly as before, and the autostart plist bytes are unchanged
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests exercise bootstrap (not loaded), kickstart (loaded, unchanged) and bootout+bootstrap (loaded, stale)
-- [ ] A-008 R1: A manual macOS check shows the daemon, `rk-daemon` tmux server and pane PIDs in a coalition different from the caller's after `--via-launchd` (probe method in intake § Probe method), or the PR records why it was not run
+- [x] A-007 R1: Unit tests exercise bootstrap (not loaded), kickstart (loaded, unchanged) and bootout+bootstrap (loaded, stale)
+- [ ] A-008 R1: A manual macOS check shows the daemon, `rk-daemon` tmux server and pane PIDs in a coalition different from the caller's after `--via-launchd` (probe method in intake § Probe method), or the PR records why it was not run — not met yet: the manual coalition probe or the PR note is a ship-stage step, not reviewable in the diff
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: Timeout and non-zero exit produce actionable errors (what failed, the log path) and never hang beyond the bounded budget
-- [ ] A-010 R5: An rk without the flag (help probe miss) or a failed probe falls back to today's args
+- [x] A-009 R2: Timeout and non-zero exit produce actionable errors (what failed, the log path) and never hang beyond the bounded budget
+- [x] A-010 R5: An rk without the flag (help probe miss) or a failed probe falls back to today's args
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New Go code follows the launchd backend's injectable-seam style and the cmd package's `*Fn` seam vars; desktop logic stays electron-free in `local-daemon.ts`
-- [ ] A-012 No unnecessary duplication: Plist rendering, the launchctl wrapper, `StartScript`, `launchdInjectedEnv` and `launchdLastExit` are reused, not copied
-- [ ] A-013 Process execution: Every subprocess uses `exec.CommandContext` with an argument slice and a timeout (Go), or `execFile` with a timeout (desktop)
-- [ ] A-014 Magic values: The label, plist subdir, log name, poll interval and wait budget are named constants
-- [ ] A-015 Comments state constraints only (no narration, no change IDs)
-- [ ] A-016 Tests cover the new behavior (Go unit tests and desktop node tests)
+- [x] A-011 Pattern consistency: New Go code follows the launchd backend's injectable-seam style and the cmd package's `*Fn` seam vars; desktop logic stays electron-free in `local-daemon.ts`
+- [x] A-012 No unnecessary duplication: Plist rendering, the launchctl wrapper, `StartScript`, `launchdInjectedEnv` and `launchdLastExit` are reused, not copied
+- [x] A-013 Process execution: Every subprocess uses `exec.CommandContext` with an argument slice and a timeout (Go), or `execFile` with a timeout (desktop)
+- [x] A-014 Magic values: The label, plist subdir, log name, poll interval and wait budget are named constants
+- [x] A-015 Comments state constraints only (no narration, no change IDs)
+- [x] A-016 Tests cover the new behavior (Go unit tests and desktop node tests)
 
 ### Security
 
-- [ ] A-017 R1: The plist path, rk path and shell are XML-escaped (`launchdEscape`) and the start script is shell-quoted (`StartScript`); no user input reaches a shell string
+- [x] A-017 R1: The plist path, rk path and shell are XML-escaped (`launchdEscape`) and the start script is shell-quoted (`StartScript`); no user input reaches a shell string
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `fab/changes/261207-6am4-desktop-daemon-start-launchd-coalition/plan.md` R1 / Non-Goals — the start-job plist now carries the caller's PATH as `EnvironmentVariables` (`launchd.go` `launchdPlist` pathEnv, `launchd_start.go` `job`), but R1 still says "the same body shape as the autostart plist" and the Non-Goals say the job "uses the autostart login-shell env model". Amend both so hydrate records that PATH (only) comes from the caller
 
 ## Assumptions
 

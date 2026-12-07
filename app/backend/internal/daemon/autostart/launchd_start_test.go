@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	startTestPath    = "/usr/bin:/opt/homebrew/bin:/a&b"
 	startTestService = "gui/501/ai.shll.hexokit.daemon-start"
 	startTestDomain  = "gui/501"
 )
@@ -114,6 +115,7 @@ func newStartHarness(t *testing.T, f *startFake) *startHarness {
 			logsDir:  func() (string, error) { return logs, nil },
 		},
 		stateDir: func() (string, error) { return state, nil },
+		pathEnv:  func() string { return startTestPath },
 		now:      func() time.Time { return h.clock },
 		sleep: func(_ context.Context, d time.Duration) error {
 			h.clock = h.clock.Add(d)
@@ -179,12 +181,112 @@ func TestStartViaLaunchd_PlistShape(t *testing.T) {
 		"AbandonProcessGroup": true,
 		"StandardOutPath":     h.logPath,
 		"StandardErrorPath":   h.logPath,
+		"PATH":                startTestPath,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("plist dict = %#v\nwant %#v", got, want)
 	}
 	if strings.Contains(string(data), "KeepAlive") {
 		t.Error("plist carries KeepAlive")
+	}
+}
+
+func TestStartViaLaunchd_EmptyCallerPathOmitsEnvironment(t *testing.T) {
+	f := &startFake{}
+	h := newStartHarness(t, f)
+	h.s.pathEnv = func() string { return "" }
+	h.jobThatFinishes(t, 1, "0", "")
+
+	if _, err := h.s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	data, _ := os.ReadFile(h.plist)
+	if strings.Contains(string(data), "EnvironmentVariables") {
+		t.Errorf("plist carries EnvironmentVariables for an empty PATH:\n%s", data)
+	}
+}
+
+func TestStartViaLaunchd_ChangedCallerPathReloadsTheJob(t *testing.T) {
+	f := &startFake{}
+	h := newStartHarness(t, f)
+	h.jobThatFinishes(t, 1, "0", "")
+	if _, err := h.s.Start(context.Background()); err != nil {
+		t.Fatalf("first Start: %v", err)
+	}
+
+	f.calls = nil
+	h.s.pathEnv = func() string { return "/usr/bin" }
+	h.jobThatFinishes(t, 1, "0", "")
+	if _, err := h.s.Start(context.Background()); err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	want := []string{"launchctl bootout " + startTestService, "launchctl bootstrap " + startTestDomain + " " + h.plist}
+	if got := f.mutations(); !reflect.DeepEqual(got, want) {
+		t.Errorf("launchctl mutations = %q\nwant %q", got, want)
+	}
+}
+
+func TestStartViaLaunchd_RunInFlightIsAwaitedNotRestarted(t *testing.T) {
+	f := &startFake{loaded: true}
+	h := newStartHarness(t, f)
+	p, err := h.s.job(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, h.plist, string(p.plist))
+	polls := 0
+	f.printOut = func() string {
+		polls++
+		if polls <= 2 { // the pre-trigger read and one wait poll: run 4 in flight
+			return startPrint(4, "running", "")
+		}
+		return startPrint(4, "not running", "0")
+	}
+
+	if _, err := h.s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if got := f.mutations(); len(got) != 0 {
+		t.Errorf("launchctl mutations = %q, want none (no kickstart of a running job)", got)
+	}
+}
+
+func TestStartViaLaunchd_WholeCallSharesOneContextDeadline(t *testing.T) {
+	f := &startFake{}
+	h := newStartHarness(t, f)
+	var dsclDeadline, launchctlDeadline time.Time
+	run := f.run
+	h.s.run = func(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+		d, ok := ctx.Deadline()
+		if !ok {
+			t.Errorf("%s ran without a deadline", name)
+		}
+		if name == "dscl" {
+			dsclDeadline = d
+		} else {
+			launchctlDeadline = d
+		}
+		return run(ctx, name, args...)
+	}
+	h.jobThatFinishes(t, 1, "0", "")
+
+	before := time.Now()
+	if _, err := h.s.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if limit := before.Add(launchdStartWaitBudget + time.Second); dsclDeadline.After(limit) || launchctlDeadline.After(limit) {
+		t.Errorf("deadlines %v / %v exceed the %s budget", dsclDeadline, launchctlDeadline, launchdStartWaitBudget)
+	}
+}
+
+func TestStartViaLaunchd_ContextDeadlineReadsAsTimeout(t *testing.T) {
+	f := &startFake{}
+	h := newStartHarness(t, f)
+	f.printOut = func() string { return startPrint(1, "running", "") }
+	h.s.sleep = func(ctx context.Context, _ time.Duration) error { return context.DeadlineExceeded }
+
+	if _, err := h.s.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "did not finish within 25s") {
+		t.Fatalf("error = %v, want the timeout error", err)
 	}
 }
 
@@ -222,7 +324,7 @@ func TestStartViaLaunchd_LoadBranches(t *testing.T) {
 			runs := 1
 			if tt.preWrite {
 				runs = 4
-				p, err := h.s.plan(context.Background())
+				p, err := h.s.job(context.Background())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -354,7 +456,7 @@ func TestStartViaLaunchd_RefusesForeignPlist(t *testing.T) {
 	h := newStartHarness(t, f)
 	mustWrite(t, h.plist, "<plist>not ours</plist>")
 
-	if _, err := h.s.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "refusing to modify") {
+	if _, err := h.s.Start(context.Background()); err == nil || !strings.Contains(err.Error(), "not written by rk daemon start --via-launchd") {
 		t.Fatalf("error = %v, want the foreign-plist refusal", err)
 	}
 	if got := f.mutations(); len(got) != 0 {
@@ -374,7 +476,7 @@ func TestStartViaLaunchd_ContextCancelStopsWait(t *testing.T) {
 }
 
 func TestLaunchdPlist_LabelIsEscaped(t *testing.T) {
-	data := launchdPlist("a&b", "/bin/zsh", "x", "/l")
+	data := launchdPlist("a&b", "/bin/zsh", "x", "/l", "")
 	if got := launchdParsePlist(t, data)["Label"]; got != "a&b" {
 		t.Errorf("label did not round-trip: %#v", got)
 	}

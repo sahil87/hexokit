@@ -29,7 +29,10 @@ const (
 	launchdAgentsRelDir  = "Library/LaunchAgents"
 	launchdLogName       = "autostart.log"
 	launchdFallbackShell = "/bin/zsh"
-	launchdCmdTimeout    = 10 * time.Second
+	// launchdAutostartWriter names the owner of the autostart plist in the
+	// foreign-plist refusal.
+	launchdAutostartWriter = "rk daemon autostart"
+	launchdCmdTimeout      = 10 * time.Second
 )
 
 // launchdInjectedEnv are the variables launchd sets in every agent process.
@@ -117,7 +120,7 @@ func (l *launchd) desired(ctx context.Context) (launchdDesired, error) {
 	log := filepath.Join(logs, launchdLogName)
 	return launchdDesired{
 		path:  launchdPlistPath(home),
-		plist: launchdPlist(launchdLabel, shell, StartScript(rk, launchdInjectedEnv), log),
+		plist: launchdPlist(launchdLabel, shell, StartScript(rk, launchdInjectedEnv), log, ""),
 		shell: shell,
 		rk:    rk,
 		log:   log,
@@ -150,7 +153,11 @@ func (l *launchd) loginShell(ctx context.Context) string {
 // once per load and never restarts it. AbandonProcessGroup stops launchd from
 // killing the job's process group when the shell exits, so the tmux server
 // the start births outlives the job.
-func launchdPlist(label, shell, script, logPath string) []byte {
+//
+// pathEnv, when non-empty, is carried into the job as its PATH: a job
+// otherwise starts with launchd's minimal PATH, which loses the Homebrew dirs
+// of a caller (the desktop app) that had them added.
+func launchdPlist(label, shell, script, logPath, pathEnv string) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -173,7 +180,16 @@ func launchdPlist(label, shell, script, logPath string) []byte {
   <string>` + launchdEscape(logPath) + `</string>
   <key>StandardErrorPath</key>
   <string>` + launchdEscape(logPath) + `</string>
-</dict>
+`)
+	if pathEnv != "" {
+		b.WriteString(`  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>` + launchdEscape(pathEnv) + `</string>
+  </dict>
+`)
+	}
+	b.WriteString(`</dict>
 </plist>
 `)
 	return b.Bytes()
@@ -224,9 +240,9 @@ func (l *launchd) printServiceFor(ctx context.Context, label string) ([]byte, bo
 }
 
 // launchdReadOwned reads the plist at path; exists is false when there is none. A
-// file that lacks ManagedMarker is an error: rk never overwrites or deletes a
-// plist it did not write.
-func launchdReadOwned(path string) (data []byte, exists bool, err error) {
+// file that lacks ManagedMarker is an error naming writer, the command that
+// owns the plist: rk never overwrites or deletes a plist it did not write.
+func launchdReadOwned(path, writer string) (data []byte, exists bool, err error) {
 	data, err = os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -235,9 +251,59 @@ func launchdReadOwned(path string) (data []byte, exists bool, err error) {
 		return nil, false, err
 	}
 	if !bytes.Contains(data, []byte(ManagedMarker)) {
-		return nil, true, fmt.Errorf("refusing to modify %s: it was not written by rk daemon autostart", path)
+		return nil, true, fmt.Errorf("refusing to modify %s: it was not written by %s", path, writer)
 	}
 	return data, true, nil
+}
+
+// launchdJob is one plist-backed job: where its plist lives, the bytes it
+// should hold, and the log its output goes to. writer names the command that
+// owns the plist, for the foreign-plist refusal.
+type launchdJob struct {
+	label     string
+	plistPath string
+	plist     []byte
+	logPath   string
+	writer    string
+}
+
+// install writes the job's plist when it differs from what is on disk and
+// reports whether it did. launchd does not create the log file's directory
+// and a missing one fails the job before the shell runs, so the directories
+// are ensured on every call, not only when the plist is rewritten.
+func (l *launchd) install(j launchdJob) (changed bool, err error) {
+	have, exists, err := launchdReadOwned(j.plistPath, j.writer)
+	if err != nil {
+		return false, err
+	}
+	for _, dir := range []string{filepath.Dir(j.plistPath), filepath.Dir(j.logPath)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return false, err
+		}
+	}
+	changed = !exists || !bytes.Equal(have, j.plist)
+	if changed {
+		if err := fsatomic.WriteFile(j.plistPath, j.plist, 0o644); err != nil {
+			return false, err
+		}
+	}
+	return changed, nil
+}
+
+// trigger runs the job now. bootstrap runs it at once (RunAtLoad); a job that
+// is already loaded with the current plist is re-run with kickstart instead,
+// and one loaded with a stale plist is reloaded.
+func (l *launchd) trigger(ctx context.Context, j launchdJob, loaded, changed bool) error {
+	service := l.serviceFor(j.label)
+	switch {
+	case loaded && !changed:
+		return l.launchctl(ctx, "kickstart", service)
+	case loaded:
+		if err := l.launchctl(ctx, "bootout", service); err != nil {
+			return err
+		}
+	}
+	return l.launchctl(ctx, "bootstrap", l.domain(), j.plistPath)
 }
 
 func (l *launchd) On(ctx context.Context, opts OnOptions) (Result, error) {
@@ -245,23 +311,10 @@ func (l *launchd) On(ctx context.Context, opts OnOptions) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	have, exists, err := launchdReadOwned(want.path)
+	job := launchdJob{label: launchdLabel, plistPath: want.path, plist: want.plist, logPath: want.log, writer: launchdAutostartWriter}
+	changed, err := l.install(job)
 	if err != nil {
 		return Result{}, err
-	}
-	// launchd does not create the log file's directory and a missing one
-	// fails the job before the shell runs, so it is ensured on every On, not
-	// only when the plist is rewritten.
-	for _, dir := range []string{filepath.Dir(want.path), filepath.Dir(want.log)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return Result{}, err
-		}
-	}
-	changed := !exists || !bytes.Equal(have, want.plist)
-	if changed {
-		if err := fsatomic.WriteFile(want.path, want.plist, 0o644); err != nil {
-			return Result{}, err
-		}
 	}
 	// Clears a `launchctl disable` override left from earlier; neither loads
 	// nor starts the job.
@@ -273,21 +326,9 @@ func (l *launchd) On(ctx context.Context, opts OnOptions) (Result, error) {
 		res.Hints = []string{"The daemon starts at your next login, not at boot, on macOS; add --now to start it now."}
 		return res, nil
 	}
-	// bootstrap runs the job at once (RunAtLoad); a job that is already
-	// loaded with the current plist is re-run with kickstart instead. Either
-	// way the start command is a no-op success when the daemon is up.
+	// Either way the start command is a no-op success when the daemon is up.
 	_, loaded := l.printService(ctx)
-	switch {
-	case loaded && !changed:
-		err = l.launchctl(ctx, "kickstart", l.service())
-	case loaded:
-		if err = l.launchctl(ctx, "bootout", l.service()); err == nil {
-			err = l.launchctl(ctx, "bootstrap", l.domain(), want.path)
-		}
-	default:
-		err = l.launchctl(ctx, "bootstrap", l.domain(), want.path)
-	}
-	if err != nil {
+	if err := l.trigger(ctx, job, loaded, changed); err != nil {
 		return res, err
 	}
 	res.Started = true
@@ -300,7 +341,7 @@ func (l *launchd) Off(ctx context.Context) (Result, error) {
 		return Result{}, fmt.Errorf("resolving home directory: %w", err)
 	}
 	path := launchdPlistPath(home)
-	_, exists, err := launchdReadOwned(path)
+	_, exists, err := launchdReadOwned(path, launchdAutostartWriter)
 	if err != nil {
 		return Result{}, err
 	}
