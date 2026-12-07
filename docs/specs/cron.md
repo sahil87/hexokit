@@ -116,7 +116,7 @@ entries:
     payload: "operator tick"
     deliver: skip-if-busy        # immediate | when-idle | skip-if-busy
     if_absent: respawn           # skip | notify | respawn
-    respawn: ["rk", "operator", "-L", "{server}"]   # argv; {server} → the stamped server name
+    respawn: ["rk", "operator", "-L", "{server}"]   # {server} is the target's tmux server
     pinned: true                 # never orphan-expired
     # muted_until: 1788261200    # optional mute lease (unix seconds) — expiry unmutes with no write
     created_by: { session: 8c1e…, pane: "%12", at: 1788254000 }
@@ -140,7 +140,7 @@ entries:
     name: auth plan finished
     schedule: { kind: once }
     wake_on: { event: plan-done, group: auth }
-    target: { kind: role, role: operator }
+    target: { kind: role, role: conductor, server: home }
     payload: "Review the auth plan PRs."
     deliver: when-idle
     if_absent: skip
@@ -266,6 +266,7 @@ diagnostic. An own log line with `event` set is its receipt, unless marked
 
 The payload ends with a blank line followed by the fixed event line
 `[rk event] plan-done server=<server> group=<group> items=<n> prs=<urls|none>`.
+The event line names the entry's server, where the plan completed.
 URLs are comma-separated, in queue order. The first 20 are included and
 `prs_omitted=<n>` follows when additional URLs were omitted.
 
@@ -275,10 +276,9 @@ URLs are comma-separated, in queue order. The first 20 are included and
   transition occurs (v1: `agent-state-change`, server-scoped). Three rules
   keep it from feeding on itself:
   - **Self-exclusion (the wake analogue of the anchor-join rule):** the
-    entry's own resolved target pane is excluded from the fingerprint the
-    entry observes. A delivery makes the target busy; that flip is caused by
-    the clock and must never read as the next edge. An unresolved target has
-    nothing to exclude.
+    entry's resolved local target pane is excluded from its fingerprint.
+    This prevents the delivery's own busy transition from triggering a wake.
+    A foreign or unresolved target leaves the entry server's fingerprint intact.
   - **Transition filter:** a transition to `waiting` or `idle`, or a pane
     disappearing, is actionable and fires; a transition to `active`
     (including a pane first appearing as `active`) advances the observation
@@ -390,21 +390,34 @@ cannot carry a phantom run that pins the loop.
 | `session` | An agent chat session (`@rk_pane_agent_session` id) | The live pane carrying that session id | Orphans when no pane resolves |
 | `pane` | A raw pane id | That pane, if alive | Dies with the pane (discouraged; exists for scripts) |
 
+Cron matches any stored `@rk_win_role` value on either server, including
+custom roles such as `reviewer`. An existing local entry for a custom role
+previously took its absent-target path. It now delivers when a window
+carries that role.
+
+Every target kind accepts `target.server`, the socket name of a tmux server on
+the same machine. The name matches `^[A-Za-z0-9_-]+$`. An omitted value or the
+entry's own server name means local delivery. Add omits the local value when
+storing the entry. The entry's server still owns its schedule, events, wake
+cursor, and delivery log. The target's server supplies its pane, state, and
+idle epoch.
+
 **Creator auto-capture**: `rk cron add` run inside a pane derives the caller's
 identity from `$TMUX_PANE` + socket → its `@rk_pane_agent_session` session and role, and
 defaults `target` to the session (role if one is held). "The agent that uses it
 becomes the target" costs no arguments.
 
-**`if_absent` ladder** when resolution fails at fire time:
+**`if_absent` ladder** when the target server is absent or its target fails to resolve:
 
-- `skip` — record a missed fire; entry trends toward orphaned.
-- `notify` — `rk notify` (fail-silent contract) with entry name and server.
+- `skip` — record `skipped-absent`. Session and pane targets accrue an orphan streak.
+- `notify` — `rk notify` (fail-silent contract) with the entry name and target server.
+  Cross-server notifications name both servers and link to the entry server's Cron tab.
 - `respawn` — run the entry's own `respawn: [argv...]` command as an
   argv-slice exec (never a shell string) under a timeout; the `{server}`
-  placeholder in any element is substituted with the entry's stamped tmux
-  server name, so the operator entry reads
+  placeholder in any element is replaced with the tmux server the target lives
+  on. This is the entry server unless `target.server` names another. For example,
   `respawn: ["rk", "operator", "-L", "{server}"]`. The command owns the whole
-  bring-back — spawn, readiness classification, and the kickoff
+  bring-back even when the target server is down, including spawn, readiness classification, and the kickoff
   (`rk operator -L {server}` creates the operator window and delivers the
   `/fab-operator` kickoff itself, which runs startup and re-establishes
   context). The window opens in a project root derived from the server's
@@ -417,9 +430,10 @@ becomes the target" costs no arguments.
   § Spawn and trust walls): `await --ready` classifies the fresh pane
   (`ready`/`parked`), a `parked` wall escalates via `rk notify` (the clock
   never auto-answers walls — judgment is caller-side and the daemon has no
-  judge), and delivery proceeds only on `ready`. A role target without a
-  `respawn` command degrades to `notify`. A cron that brings its dead agent
-  back. **A respawn command never delivers the bare tick**: a fresh session has no
+  judge), and delivery proceeds only on `ready`. Session resume requires a live
+  target server. If that server is down, the tick degrades to `notify` and
+  records a diagnostic. A role target without a `respawn` command also degrades
+  to `notify`. **A respawn command never delivers the bare tick**: a fresh session has no
   tick convention in context, so the first contact is the respawn command's
   own kickoff; bare payloads resume from the second fire. For a one-shot that
   second fire is the next tick: the respawn command's line is written
@@ -428,7 +442,8 @@ becomes the target" costs no arguments.
 
 **Orphan GC**: a `session`/`pane` entry that fails resolution goes **orphaned**
 — visible in the UI and `rk cron list`, never silently dropped — and expires
-after a TTL (default 7d) unless `pinned`. `role` entries never orphan.
+after a TTL (default 7d) unless `pinned`, including when the target server is down.
+Role entries are exempt from orphan expiry.
 
 ## One Operator Per Server
 
@@ -468,9 +483,11 @@ receipt keeps its name visible in Cron Log.
 3. Send through the injection engine (the write channel of the communication
    standard — [`agent-messaging.md`](agent-messaging.md)), inheriting the
    pane-mode guard, paste probe, and submit verification.
-4. Append one line to a per-server delivery log (`cron/<slug>.log`,
+4. Append one line to the entry server's delivery log (`cron/<slug>.log`,
    size-capped) — the derivation source for `last fired / delivered` in UI and
    `every` schedules. A log is history, not live state (recovery-backup class).
+   Each fire's line carries `target_server` when delivery targets another
+   server, including absent dispositions and `rate-capped`.
    A one-shot's lines also carry `name` (the entry is removed after its fire,
    so the line is where its name survives), `late` (the whole seconds between
    its time and the tick that wrote the line), `at` (the fire time the line is
@@ -486,16 +503,16 @@ receipt keeps its name visible in Cron Log.
 
 **Evaluator guards** (all load-bearing):
 
-- **Live-server filter first.** Any tmux command against a dead socket
-  *resurrects* it as a fresh server — an evaluator that enumerates sockets
-  every tick without filtering to live servers is a zombie-server factory.
+- **Live-server filter first.** The tick skips entry files for dead servers.
+  Fact gathering resolves foreign targets only on live target servers and
+  enumerates each one at most once per call. A dead target server produces a
+  `target-unresolved` diagnostic with no tmux calls to its socket.
 - **Env discipline** (pulse-plan + `%14`-collision lessons): every
   tmux-touching call scrubs `TMUX`/`TMUX_PANE` and addresses the **stamped
   absolute socket path**, never "current server".
-- **Circuit breakers**: a per-target delivery rate cap (default N/hour;
-  tripping is visible in the UI, not silent) and a per-server entry cap —
-  the dumb guards against tick storms, delivery feedback loops, and
-  cron-spam from misbehaving agents.
+- **Circuit breakers.** Resolved deliveries are capped at 30 per hour for each
+  target server and pane pair within one entry server's log. Absent deliveries
+  use the entry id as their rate key. Each entry server also caps its entry count.
 
 ## Watchlist — Derived from the Operator State File
 
@@ -719,12 +736,19 @@ tmux event — the safety-poll lesson).
 automatically with no further call — the evaluator reads an expired lease as
 unmuted. Plain `mute` is indefinite; `--off` clears both. On `add`,
 `--respawn` is repeatable — one argv element per occurrence, passed exactly
-as typed; the `{server}` placeholder is substituted with the entry's stamped
-server name when the command runs (§ Targets & Fire-Time Resolution).
+as typed. `{server}` resolves to the target's tmux server when the command runs.
 Entries can be created over the localhost HTTP API, so the API can now make
 the daemon exec a command — but it could already type arbitrary text into an
 agent's chat (command execution by proxy), so the trust boundary does not
 move.
+
+`rk cron add --target-server <name>` requires `--role`, `--session`, or `--pane`.
+The add confirmation, four-field JSON receipt, and list table render foreign
+targets as `<kind>:<value>@<server>`. `rk cron list --json` always includes
+`target_server`, with `""` for a local target. `POST /api/cron/create` accepts
+`target.server`. `GET /api/cron` includes `target.server` on entries and
+`targetServer` on delivery records when set. Cron List renders foreign targets
+as `role: conductor @ home`, for example.
 
 List and add receipts display `once on plan-done <group>`; list JSON includes
 `wake_on.group`. To convert a subscription to a timer, edit it with

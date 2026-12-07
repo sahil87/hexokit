@@ -74,6 +74,7 @@ type cronTargetJSON struct {
 	Role    string `json:"role,omitempty"`
 	Session string `json:"session,omitempty"`
 	Pane    string `json:"pane,omitempty"`
+	Server  string `json:"server,omitempty"`
 }
 
 // cronDur renders a cron.Duration as its string form ("" when unset).
@@ -88,7 +89,7 @@ func cronDur(d cron.Duration) string {
 // muted reports the EFFECTIVE state at now (flag OR live lease); mutedUntil is
 // emitted only while the lease is live — an expired lease is indistinguishable
 // from no lease on the wire.
-func cronEntryToJSON(e cron.Entry, d cron.DerivedEntry, now time.Time) cronEntryJSON {
+func cronEntryToJSON(server string, e cron.Entry, d cron.DerivedEntry, now time.Time) cronEntryJSON {
 	out := cronEntryJSON{
 		ID:   e.ID,
 		Name: e.Name,
@@ -107,6 +108,7 @@ func cronEntryToJSON(e cron.Entry, d cron.DerivedEntry, now time.Time) cronEntry
 			Role:    e.Target.Role,
 			Session: e.Target.Session,
 			Pane:    e.Target.Pane,
+			Server:  e.Target.ForeignServer(server),
 		},
 		Payload:       e.Payload,
 		Deliver:       e.Deliver,
@@ -156,12 +158,13 @@ const cronIdleRecheckTimeout = 5 * time.Second
 // the name the line itself carries (a one-shot's lines do — the tick removes
 // the entry after its fire) and is otherwise empty.
 type cronDeliveryJSON struct {
-	TS      int64  `json:"ts"`
-	Entry   string `json:"entry"`
-	Name    string `json:"name,omitempty"`
-	Target  string `json:"target"`
-	Reason  string `json:"reason"`
-	Outcome string `json:"outcome"`
+	TS           int64  `json:"ts"`
+	Entry        string `json:"entry"`
+	Name         string `json:"name,omitempty"`
+	Target       string `json:"target"`
+	TargetServer string `json:"targetServer,omitempty"`
+	Reason       string `json:"reason"`
+	Outcome      string `json:"outcome"`
 	// Late is how many seconds past its time a one-shot's line was written.
 	Late  int64  `json:"late,omitempty"`
 	Event string `json:"event,omitempty"`
@@ -219,15 +222,16 @@ func cronDeliveriesToJSON(log []cron.LogLine, entries []cron.Entry, runs func(ru
 			name = l.Name
 		}
 		d := cronDeliveryJSON{
-			TS:      l.TS,
-			Entry:   l.Entry,
-			Name:    name,
-			Target:  l.Target,
-			Reason:  l.Reason,
-			Outcome: l.Outcome,
-			Late:    l.Late,
-			Event:   l.Event,
-			Run:     l.Run,
+			TS:           l.TS,
+			Entry:        l.Entry,
+			Name:         name,
+			Target:       l.Target,
+			TargetServer: l.TargetServer,
+			Reason:       l.Reason,
+			Outcome:      l.Outcome,
+			Late:         l.Late,
+			Event:        l.Event,
+			Run:          l.Run,
 		}
 		if l.Run != "" && runs != nil {
 			d.RunLog, d.Transcript = runs(l.Run)
@@ -236,6 +240,8 @@ func cronDeliveriesToJSON(log []cron.LogLine, entries []cron.Entry, runs func(ru
 	}
 	return out
 }
+
+const cronFactsTimeout = 5 * time.Second
 
 // handleCronList serves GET /api/cron?server=<slug> — every entry joined with
 // its derived next-fire/rung/orphaned/last-fired, plus the recent delivery
@@ -265,12 +271,14 @@ func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request) {
 	facts := map[string]cron.TargetFacts{}
 	var recheckAt time.Time
 	if s.cronFactsFn != nil {
-		gathered := s.cronFactsFn(r.Context(), server, entries)
+		ctx, cancel := context.WithTimeout(r.Context(), cronFactsTimeout)
+		gathered := s.cronFactsFn(ctx, server, entries)
+		cancel()
 		facts = gathered.Targets
 		cronLogDiagnostics(server, gathered.Diags)
-		ctx, cancel := context.WithTimeout(r.Context(), cronIdleRecheckTimeout)
-		recheckAt = operatorloop.IdleRecheck(ctx, server, gathered.LoopWindows)
-		cancel()
+		recheckCtx, recheckCancel := context.WithTimeout(r.Context(), cronIdleRecheckTimeout)
+		recheckAt = operatorloop.IdleRecheck(recheckCtx, server, gathered.LoopWindows)
+		recheckCancel()
 	}
 
 	now := s.now()
@@ -286,7 +294,7 @@ func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request) {
 		} else if !ok {
 			f = cron.TargetFacts{Unresolved: "no target facts gathered"}
 		}
-		out = append(out, cronEntryToJSON(e, cron.DeriveEntry(e, log, f, now), now))
+		out = append(out, cronEntryToJSON(server, e, cron.DeriveEntry(e, log, f, now), now))
 	}
 	var runFiles cronRunFiles
 	runs := func(runID string) (string, string) {
@@ -319,17 +327,12 @@ type cronScheduleBody struct {
 type cronCreateBody struct {
 	Name     string           `json:"name"`
 	Schedule cronScheduleBody `json:"schedule"`
-	Target   struct {
-		Kind    string `json:"kind"`
-		Role    string `json:"role"`
-		Session string `json:"session"`
-		Pane    string `json:"pane"`
-	} `json:"target"`
-	Payload  string   `json:"payload"`
-	Deliver  string   `json:"deliver"`
-	IfAbsent string   `json:"ifAbsent"`
-	Respawn  []string `json:"respawn"`
-	Pinned   bool     `json:"pinned"`
+	Target   cronTargetJSON   `json:"target"`
+	Payload  string           `json:"payload"`
+	Deliver  string           `json:"deliver"`
+	IfAbsent string           `json:"ifAbsent"`
+	Respawn  []string         `json:"respawn"`
+	Pinned   bool             `json:"pinned"`
 }
 
 // parseCronSchedule converts a body schedule into the schema shape, parsing
@@ -431,6 +434,7 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 			Role:    body.Target.Role,
 			Session: body.Target.Session,
 			Pane:    body.Target.Pane,
+			Server:  body.Target.Server,
 		},
 		Payload:  body.Payload,
 		Deliver:  body.Deliver,
@@ -457,7 +461,7 @@ func (s *Server) handleCronCreate(w http.ResponseWriter, r *http.Request) {
 	s.initSSEHub()
 	s.sseHub.wake(server)
 
-	writeJSON(w, http.StatusCreated, cronEntryToJSON(created, cron.DerivedEntry{}, s.now()))
+	writeJSON(w, http.StatusCreated, cronEntryToJSON(server, created, cron.DerivedEntry{}, s.now()))
 }
 
 // cronIDBody is the shared {"id": "<4char>"} body of the delete/mute routes.
@@ -741,5 +745,5 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 	s.initSSEHub()
 	s.sseHub.wake(server)
 
-	writeJSON(w, http.StatusOK, cronEntryToJSON(merged, cron.DerivedEntry{}, s.now()))
+	writeJSON(w, http.StatusOK, cronEntryToJSON(server, merged, cron.DerivedEntry{}, s.now()))
 }

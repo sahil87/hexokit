@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"rk/internal/cron"
+	"rk/internal/tmux"
 )
 
 // cron_test.go — table-driven HTTP round-trips for the five /api/cron routes
@@ -1287,5 +1288,205 @@ func TestCronListPlanSubscriptionAndEventReceipt(t *testing.T) {
 		body.Entries[0].WakeOn.Group != "auth" || body.Entries[0].NextFire != 0 ||
 		len(body.Deliveries) != 1 || body.Deliveries[0].Event != "plan-done:auth:42" {
 		t.Fatalf("response = %+v", body)
+	}
+}
+
+type cronTargetServerTmux struct {
+	cron.TmuxSeam
+	t *testing.T
+}
+
+func (f cronTargetServerTmux) ListSessions(_ context.Context, server string) ([]tmux.SessionInfo, error) {
+	switch server {
+	case "work":
+		return nil, nil
+	case "home":
+		return []tmux.SessionInfo{{Name: "home"}}, nil
+	default:
+		f.t.Fatalf("enumerated unexpected target server %q", server)
+		return nil, nil
+	}
+}
+
+func (f cronTargetServerTmux) ListWindows(_ context.Context, session, server string) ([]tmux.WindowInfo, error) {
+	if session != "home" || server != "home" {
+		f.t.Fatalf("window lookup on %s:%s", server, session)
+	}
+	return []tmux.WindowInfo{{WindowID: "@1", Role: "conductor"}}, nil
+}
+
+func (f cronTargetServerTmux) ResolveAgentPane(_ context.Context, window, server string) (string, error) {
+	if window != "@1" || server != "home" {
+		f.t.Fatalf("agent lookup on %s:%s", server, window)
+	}
+	return "%4", nil
+}
+
+func (f cronTargetServerTmux) PaneFacts(_ context.Context, pane, server string) (tmux.PaneFacts, error) {
+	if pane != "%4" || server != "home" {
+		f.t.Fatalf("pane lookup on %s:%s", server, pane)
+	}
+	return tmux.PaneFacts{AgentState: tmux.AgentStateIdle}, nil
+}
+
+func TestCronListTargetServer(t *testing.T) {
+	dir := setupCronState(t)
+	writeCronEntries(t, dir, "work", `entries:
+  - {id: a3f9, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: home}, payload: x}
+  - {id: k7q2, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: gone}, payload: x}
+  - {id: zzzz, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: work}, payload: x}
+`)
+	logPath := filepath.Join(dir, "work.log")
+	if err := cron.AppendLog(logPath, cron.LogLine{TS: 100, Entry: "zzzz", Target: "%4", Outcome: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cron.AppendLog(logPath, cron.LogLine{TS: 101, Entry: "a3f9", Target: "%4", TargetServer: "home", Outcome: "delivered"}); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+	server.cronFactsFn = func(ctx context.Context, slug string, entries []cron.Entry) cron.ServerFacts {
+		return cron.GatherFacts(ctx, slug, entries, cronTargetServerTmux{t: t}, map[string]bool{"work": true, "home": true})
+	}
+	rec := httptest.NewRecorder()
+	server.buildRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/cron?server=work", nil))
+	var out struct {
+		Entries    []cronEntryJSON
+		Deliveries []cronDeliveryJSON
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, err = %v, body = %s", rec.Code, err, rec.Body)
+	}
+	want := cronTargetJSON{Kind: "role", Role: "conductor", Server: "home"}
+	if len(out.Entries) != 3 || out.Entries[0].Target != want || out.Entries[0].Orphaned ||
+		out.Entries[1].Target.Server != "gone" || !out.Entries[1].Orphaned || out.Entries[2].Target.Server != "" {
+		t.Errorf("entries = %+v", out.Entries)
+	}
+	if len(out.Deliveries) != 2 || out.Deliveries[0].TargetServer != "home" || out.Deliveries[0].Target != "%4" ||
+		out.Deliveries[1].TargetServer != "" || strings.Count(rec.Body.String(), `"targetServer"`) != 1 {
+		t.Errorf("deliveries = %+v, JSON = %s", out.Deliveries, rec.Body)
+	}
+}
+
+type slowCronTargetServerTmux struct {
+	cronTargetServerTmux
+	lookupErr error
+}
+
+func (f *slowCronTargetServerTmux) ListSessions(ctx context.Context, server string) ([]tmux.SessionInfo, error) {
+	if server != "slow" {
+		return f.cronTargetServerTmux.ListSessions(ctx, server)
+	}
+	timer := time.NewTimer(8 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		f.lookupErr = ctx.Err()
+	case <-timer.C:
+		f.lookupErr = fmt.Errorf("foreign lookup outlasted the route budget")
+	}
+	return nil, f.lookupErr
+}
+
+func TestCronListBoundsForeignLookup(t *testing.T) {
+	dir := setupCronState(t)
+	writeCronEntries(t, dir, "work", `entries:
+  - {id: a3f9, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: home}, payload: x}
+  - {id: b3f9, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: slow}, payload: x}
+  - {id: c3f9, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: after}, payload: x}
+`)
+	seam := &slowCronTargetServerTmux{cronTargetServerTmux: cronTargetServerTmux{t: t}}
+	server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+	server.cronFactsFn = func(ctx context.Context, slug string, entries []cron.Entry) cron.ServerFacts {
+		return cron.GatherFacts(ctx, slug, entries, seam, map[string]bool{"work": true, "home": true, "slow": true, "after": true})
+	}
+	router := server.buildRouter()
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/cron?server=work", nil))
+	if elapsed := time.Since(start); elapsed > 7*time.Second || seam.lookupErr != context.DeadlineExceeded {
+		t.Fatalf("cron list took %v, lookup error = %v, want a five-second deadline", elapsed, seam.lookupErr)
+	}
+	var out struct{ Entries []cronEntryJSON }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, err = %v, body = %s", rec.Code, err, rec.Body)
+	}
+	if len(out.Entries) != 3 || out.Entries[0].Orphaned || !out.Entries[1].Orphaned || !out.Entries[2].Orphaned {
+		t.Errorf("entries = %+v, want a resolved home target and two unresolved targets", out.Entries)
+	}
+}
+
+func TestCronCreateTargetServer(t *testing.T) {
+	dir := setupCronState(t)
+	server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+	router := server.buildRouter()
+	for _, tc := range []struct {
+		target, want string
+		status       int
+	}{
+		{"home", "home", http.StatusCreated},
+		{"work", "", http.StatusCreated},
+		{"bad/name", "", http.StatusBadRequest},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			body := fmt.Sprintf(`{"schedule":{"kind":"every","interval":"1h"},"target":{"kind":"role","role":"conductor","server":%q},"payload":"tick"}`, tc.target)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/cron/create?server=work", strings.NewReader(body)))
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+			}
+			if tc.status == http.StatusBadRequest {
+				if !strings.Contains(rec.Body.String(), "invalid target server slug") {
+					t.Fatalf("response = %s", rec.Body)
+				}
+				return
+			}
+			var created cronEntryJSON
+			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.Target.Server != tc.want {
+				t.Fatalf("created = %+v, err = %v", created, err)
+			}
+			if tc.want == "" && strings.Contains(rec.Body.String(), `"server"`) {
+				t.Errorf("local receipt carries a server key: %s", rec.Body)
+			}
+			entries := loadCronEntries(t, dir, "work")
+			if got := entries[len(entries)-1]; got.ID != created.ID || got.Target.Server != tc.want {
+				t.Errorf("stored entry = %+v", got)
+			}
+		})
+	}
+	if got := len(loadCronEntries(t, dir, "work")); got != 2 {
+		t.Errorf("stored %d entries, want 2", got)
+	}
+}
+
+func TestCronEditTargetServer(t *testing.T) {
+	for _, tc := range []struct{ server, want string }{
+		{"work", ""},
+		{"home", "home"},
+	} {
+		t.Run(tc.server, func(t *testing.T) {
+			dir := setupCronState(t)
+			body := strings.Replace(cronEditFixture, "role: operator}", "role: operator, server: "+tc.server+"}", 1)
+			writeCronEntries(t, dir, "work", body)
+			server, _ := newWakeSeamServer(t, &mockTmuxOps{})
+			router := server.buildRouter()
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/cron/edit?server=work",
+				strings.NewReader(`{"id":"ed01","name":"renamed"}`)))
+			var receipt struct {
+				Name   string
+				Target map[string]string
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &receipt); err != nil || rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, err = %v, body = %s", rec.Code, err, rec.Body)
+			}
+			got, present := receipt.Target["server"]
+			if receipt.Name != "renamed" || receipt.Target["role"] != "operator" || got != tc.want || present != (tc.want != "") {
+				t.Errorf("receipt = %+v", receipt)
+			}
+			entries := loadCronEntries(t, dir, "work")
+			if len(entries) != 1 || entries[0].Target.Server != tc.server {
+				t.Errorf("stored entries = %+v, want stored target server %q", entries, tc.server)
+			}
+		})
 	}
 }

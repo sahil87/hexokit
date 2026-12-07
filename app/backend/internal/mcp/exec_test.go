@@ -469,3 +469,19 @@ func TestCodeExecEditorArgRenamed(t *testing.T) {
 		t.Errorf("legacy host argument: err = %v, want unknown argument \"host\"", err)
 	}
 }
+
+func TestBuildArgvCronTargetServer(t *testing.T) {
+	row := findRow(t, "cron_add")
+	input := `{"server":"work","prompt":"check PRs","in":"20m","role":"conductor","target_server":"home"}`
+	args, err := ValidateArgs(row, json.RawMessage(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"cron", "add", "-L", "work", "check PRs", "--in", "20m", "--role", "conductor", "--target-server", "home", "--json"}
+	if got := BuildArgv(row, args); !reflect.DeepEqual(got, want) {
+		t.Errorf("argv = %v, want %v", got, want)
+	}
+	if _, err := ValidateArgs(row, json.RawMessage(strings.Replace(input, "home", "bad/name", 1))); err == nil {
+		t.Error("accepted target_server with a slash")
+	}
+}

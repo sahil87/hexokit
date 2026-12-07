@@ -24,6 +24,11 @@ function makeEntry(overrides: Partial<CronEntry> = {}): CronEntry {
 }
 
 describe("targetChip", () => {
+  it("names the target server when present", () => {
+    const entry = makeEntry({ target: { kind: "role", role: "conductor", server: "home" } });
+    expect(targetChip(entry)).toBe("role: conductor @ home");
+  });
+
   it("renders the first target facet, else the bare kind", () => {
     expect(targetChip(makeEntry({ target: { kind: "role", role: "operator" } }))).toBe(
       "role: operator",

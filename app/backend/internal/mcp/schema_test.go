@@ -446,3 +446,18 @@ func TestInputSchemaStringArray(t *testing.T) {
 		t.Errorf("skill description = %v", skill["description"])
 	}
 }
+
+func TestInputSchemaCronTargetServer(t *testing.T) {
+	schema := InputSchema(Resolved{Row: findRow(t, "cron_add")})
+	props := schema["properties"].(map[string]any)
+	target, ok := props["target_server"].(map[string]any)
+	if !ok || target["type"] != "string" || target["pattern"] != `^[A-Za-z0-9_-]+$` {
+		t.Errorf("target_server schema = %v", props["target_server"])
+	}
+	if required := schema["required"].([]string); slices.Contains(required, "target_server") {
+		t.Errorf("target_server unexpectedly required: %v", required)
+	}
+	if _, exposed := props["respawn"]; exposed {
+		t.Error("respawn unexpectedly exposed")
+	}
+}

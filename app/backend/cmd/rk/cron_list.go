@@ -32,7 +32,7 @@ var cronListCmd = &cobra.Command{
 		"with exit 0. --json emits the same records as a JSON array inside the " +
 		"standard {\"ok\":true,\"result\":…} envelope, with the " +
 		"schedule as a structured object (kind plus its parameters) beside the " +
-		"intent fields wake_on, if_absent and respawn; schedule_summary carries " +
+		"intent fields wake_on, if_absent, respawn and target_server; schedule_summary carries " +
 		"the table's rendering.",
 	Example: `  rk cron list
   rk cron list -L work --json`,
@@ -63,6 +63,7 @@ type cronListRecord struct {
 	ScheduleSummary string          `json:"schedule_summary"`
 	WakeOn          *cronListWakeOn `json:"wake_on"`
 	Target          string          `json:"target"`
+	TargetServer    string          `json:"target_server"`
 	// Run mirrors the on-disk `run` key of a target-less loop entry; omitted
 	// for every typed-payload entry so their fixed key set is unchanged.
 	Run        string   `json:"run,omitempty"`
@@ -171,7 +172,8 @@ func runCronList(cmd *cobra.Command) error {
 			Schedule:        newCronListSchedule(e.Schedule),
 			ScheduleSummary: cronScheduleSummary(e),
 			WakeOn:          newCronListWakeOn(e.WakeOn),
-			Target:          cronEntryTargetSummary(e),
+			Target:          cronEntryTargetSummary(e, slug),
+			TargetServer:    e.Target.ForeignServer(slug),
 			Run:             e.Run,
 			Deliver:         e.Deliver,
 			IfAbsent:        e.IfAbsent,

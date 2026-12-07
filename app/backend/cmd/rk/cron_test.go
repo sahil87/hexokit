@@ -21,6 +21,7 @@ func resetCronFlags() {
 	cronAddRespawn = nil
 	cronAddPinned = false
 	cronAddRole, cronAddPane, cronAddSession = "", "", ""
+	cronAddTargetServer = ""
 	cronAddJSON = false
 	cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce = "", cron.WakeScopeServer, cronWakeDebounceDefault
 	cronEditEvery, cronEditIdleEvery, cronEditBackoff, cronEditCronExpr = 0, 0, false, ""
@@ -33,7 +34,7 @@ func resetCronFlags() {
 	cronListJSONFlag = false
 	cronMuteOffFlag, cronMuteForFlag, cronPinOffFlag = false, 0, false
 	cronMuteJSONFlag, cronRmJSONFlag = false, false
-	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "once", "group", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "json", "wake-on", "wake-scope", "wake-debounce")
+	resetFlagChanged(cronAddCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "once", "group", "min", "max", "name", "deliver", "if-absent", "respawn", "pinned", "role", "pane", "session", "target-server", "json", "wake-on", "wake-scope", "wake-debounce")
 	resetFlagChanged(cronEditCmd, "every", "idle-every", "backoff", "cron", "catch-up", "in", "at", "min", "max", "name", "deliver", "if-absent", "respawn", "wake-on", "wake-scope", "wake-debounce")
 	resetFlagChanged(cronListCmd, "json")
 	resetFlagChanged(cronMuteCmd, "off", "for", "json")
@@ -187,5 +188,20 @@ func TestCronTickRejectsServerFlag(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--server") {
 		t.Errorf("err = %v, want the rejection naming --server", err)
+	}
+}
+
+func TestCronTargetServerHelp(t *testing.T) {
+	stdout, _, err := runCronCmd(t, "add", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--target-server home", "{server} is the target's tmux server", "tmux server the target lives on at fire time"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("add help missing %q", want)
+		}
+	}
+	if !strings.Contains(cronCmd.Long, "{server} is the tmux server the target lives on") {
+		t.Errorf("family help missing the target server meaning of {server}")
 	}
 }

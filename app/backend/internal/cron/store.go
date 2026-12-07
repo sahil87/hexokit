@@ -239,6 +239,7 @@ func (tx *entryTransaction) add(e Entry) (Entry, error) {
 	if err := e.validate(); err != nil {
 		return Entry{}, err
 	}
+	e.Target.Server = e.Target.ForeignServer(slug)
 	if err := ValidateRespawnIntent(e); err != nil {
 		return Entry{}, err
 	}

@@ -243,6 +243,34 @@ func TestEngineDelivererSendFailure(t *testing.T) {
 	}
 }
 
+func TestEngineDelivererForeignTarget(t *testing.T) {
+	d := NewEngineDeliverer()
+	fire := deliverFire(DeliverWhenIdle, "Review these PRs.")
+	fire.Entry.Target.Server = "home"
+	fire.Event = &Event{Kind: EventPlanDone, Group: "auth", Items: 1}
+	var reads, sends int
+	d.readState = func(_ context.Context, pane, server string) (tmux.AgentState, error) {
+		reads++
+		if server != "home" || pane != "%42" {
+			t.Errorf("read on %s:%s", server, pane)
+		}
+		return tmux.AgentStateIdle, nil
+	}
+	d.send = func(_ context.Context, _ inject.Tmux, server, pane, text string, opts inject.SendOpts) error {
+		sends++
+		if server != "home" || pane != "%42" || !opts.Submit || !opts.Unattended {
+			t.Errorf("send on %s:%s with %+v", server, pane, opts)
+		}
+		if !strings.Contains(text, "[rk event] plan-done server=live1 group=auth") {
+			t.Errorf("event text = %q", text)
+		}
+		return nil
+	}
+	if got := d.Deliver(context.Background(), fire); got.Status != "delivered" || reads != 1 || sends != 1 {
+		t.Fatalf("outcome = %+v, reads = %d, sends = %d", got, reads, sends)
+	}
+}
+
 func TestPlanEventDeliveryText(t *testing.T) {
 	d, calls := newTestDeliverer(nil, nil)
 	fire := deliverFire(DeliverImmediate, "Review these PRs.")

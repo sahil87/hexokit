@@ -78,7 +78,7 @@ Cron appends a blank line and one machine-readable line to the prompt:
 
 The fields always appear in this order. `prs` is a comma-separated list of up
 to 20 URLs or `none`. Extra URLs are counted in a final `prs_omitted=<n>` field.
-
+`server` names the entry's server, where the plan completed.
 
 ## Targets: auto-capture down the ladder
 
@@ -90,10 +90,18 @@ Run inside a tmux pane, the target defaults down a ladder — your window's role
 
 **Outside tmux an explicit target flag is required** — a typed command must not guess a target.
 
+### Deliver to an agent on another tmux server
+
+```sh
+rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role conductor --target-server home -L work
+```
+
+`--target-server` requires `--role`, `--session`, or `--pane`. Both tmux servers are on the same machine. `-L` selects the entry file, events, and log. The target above displays as `role:conductor@home`.
+
 ## Delivery and absent-target policies
 
 - `--deliver immediate|when-idle|skip-if-busy` (default `immediate`; `when-idle` for a one-shot): `when-idle` holds the fire while the target pane's agent reads busy; `skip-if-busy` reads the state once at due time and drops a busy-pane fire (logged `skipped-busy`).
-- `--if-absent skip|notify|respawn` (default `skip`): the disposition of a due fire whose target doesn't resolve. With `respawn`, repeat `--respawn <arg>` to give the command that brings the target back — one argv element per occurrence; the exact text `{server}` in any element is replaced with the entry's stamped server name at fire time. An argv is required for role and pane targets, optional for session targets (which default to resuming the closed session).
+- `--if-absent skip|notify|respawn` (default `skip`) applies when the target server is down or the target fails to resolve. Foreign-target notifications name both servers. With `respawn`, role and pane targets require `--respawn <arg>` at add time. Repeat the flag once per argv element. `{server}` resolves to the tmux server the target lives on, the entry's own unless `--target-server` names another. An absent raw pane target degrades to `notify` even with an argv. A session target with no argv resumes its closed session on a live target server and degrades to `notify` when that server is down.
 
 ## Managing entries
 
@@ -108,7 +116,7 @@ rk cron edit k7q2 --in 45m         # re-arm a one-shot (keeps its stored --deliv
 rk cron rm a3f9                    # remove by id
 ```
 
-`list` is disk-derived — zero tmux probes, so listing never resurrects a dead server; `--json` emits the same records as a JSON array inside the standard envelope (`{"ok":true,"result":[…]}`). `rm --json` prints `{"id","removed":true}` and `mute --json` prints `{"id","muted","until"?}` inside the same envelope — `until` (RFC 3339) only on a `--for` lease, `muted:false` on `--off`. `edit` REPLACES each field passed and keeps the rest; a bare `edit <id>` is a usage error. **Target and creator are immutable** — to retarget, `rm` + `add`. A schedule or deliver change logs a `rescheduled` line and resets the schedule's anchor; `--wake-on <event>` replaces the whole wake block and `--wake-on none` clears it, and either form logs no `rescheduled` line (wake_on carries no schedule anchor).
+`list` reads disk only. `list --json` emits a JSON array in the standard envelope (`{"ok":true,"result":[…]}`) with `target_server` on every record, set to `""` for local targets. Fire log lines include `target_server` for foreign targets. The delivery rate cap counts by target server and pane within each entry server's log. `rm --json` prints `{"id","removed":true}` and `mute --json` prints `{"id","muted","until"?}` inside the same envelope. `until` (RFC 3339) appears on a `--for` lease and `muted:false` on `--off`. `edit` replaces the fields you pass and rejects a bare `edit <id>`. **Target and creator are immutable**. To retarget, `rm` + `add`. Schedule and delivery policy changes log `rescheduled` and reset the schedule anchor. `--wake-on <event>` replaces the wake block and `--wake-on none` clears it. Both forms leave the schedule anchor intact.
 
 Every entry-file verb resolves one server via `-L/--server` — else your own server (from `$TMUX`), else `default`. `rk cron tick` runs one flock-guarded evaluation sweep across every live server (the debug invoker — the daemon ticks on its own, so `tick` rejects `-L`).
 

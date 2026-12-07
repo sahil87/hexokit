@@ -1167,7 +1167,8 @@ type WindowInfo struct {
 	// at most one window per server carries it — and the sidebar pins that
 	// window's row below the SESSIONS header. Unknown tokens are dropped to ""
 	// by parseWindows (the Marker idiom).
-	Role validate.Role `json:"role,omitempty"`
+	Role       validate.Role `json:"role,omitempty"`
+	roleOption string
 	// Flair is the window's per-row flair decoration, sourced from the
 	// @rk_win_flair window user option: "" (unset)/"nyan"/"naruto"/"onepiece".
 	// Pure decoration — an independent axis from Color and Marker. Unknown
@@ -1193,6 +1194,15 @@ type WindowInfo struct {
 	// and the workspace's presets are separate scopes.
 	AgentPreset string     `json:"agentPreset,omitempty"`
 	Panes       []PaneInfo `json:"panes,omitempty"`
+}
+
+// StoredRole includes custom role labels so cron can match any @rk_win_role
+// value. Role carries the closed set used by the sidebar and the role radio.
+func (w WindowInfo) StoredRole() string {
+	if w.roleOption != "" {
+		return w.roleOption
+	}
+	return w.Role.String()
 }
 
 // tmuxExecServer runs a tmux command targeting the specified server and returns stdout lines (empty lines filtered).
@@ -1962,10 +1972,10 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 		// Role is a closed-set token ("operator"); drop any value outside the
 		// set (including "") to the empty unset state. Same idiom as Marker.
 		var role validate.Role
+		var roleOption string
 		if len(parts) > roleField {
-			if r, err := validate.ParseStoredRole(strings.TrimSpace(parts[roleField])); err == nil {
-				role = r
-			}
+			roleOption = strings.TrimSpace(parts[roleField])
+			role, _ = validate.ParseStoredRole(roleOption)
 		}
 
 		// Flair is a closed-set token ("nyan"/"naruto"/"onepiece"); drop any
@@ -2059,6 +2069,7 @@ func parseWindows(lines []string, nowUnix int64) []WindowInfo {
 			CodeRoot:          codeRoot,
 			Marker:            marker,
 			Role:              role,
+			roleOption:        roleOption,
 			Flair:             flair,
 			Owner:             owner,
 			Note:              note,

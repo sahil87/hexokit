@@ -15,7 +15,8 @@ import (
 func TestRespawnArgv(t *testing.T) {
 	e := Entry{Respawn: []string{"rk", "operator", "-L", "{server}", "log-{server}.txt", "plain"}}
 
-	argv := RespawnArgv(e, "runKit")
+	fire := Fire{Entry: e, Server: "runKit"}
+	argv := RespawnArgv(fire)
 	want := []string{"rk", "operator", "-L", "runKit", "log-runKit.txt", "plain"}
 	if !reflect.DeepEqual(argv, want) {
 		t.Errorf("argv = %v, want %v", argv, want)
@@ -27,6 +28,10 @@ func TestRespawnArgv(t *testing.T) {
 	argv[0] = "clobbered"
 	if e.Respawn[0] != "rk" {
 		t.Errorf("entry aliased the returned slice: %v", e.Respawn)
+	}
+	fire.Entry.Target.Server = "home"
+	if got, want := RespawnArgv(fire), []string{"rk", "operator", "-L", "home", "log-home.txt", "plain"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("foreign argv = %v, want %v", got, want)
 	}
 }
 

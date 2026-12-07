@@ -81,6 +81,9 @@ func TestTickOrphanGC(t *testing.T) {
 		{"role never subject", "kind: role, role: operator", "", over, false},
 		{"dead pane expires", `kind: pane, pane: "%99"`, "", over, true},
 		{"session under TTL survives", "kind: session, session: dead", "", under, false},
+		{"session on gone server expires", "kind: session, session: dead, server: gone", "", over, true},
+		{"pinned session on gone server survives", "kind: session, session: dead, server: gone", "    pinned: true", over, false},
+		{"role on gone server survives", "kind: role, role: conductor, server: gone", "", over, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +91,9 @@ func TestTickOrphanGC(t *testing.T) {
 			T := backoffBase
 			fk := gcRig(t, dir, gcEntryYAML(tc.target, tc.flags, T.Add(-tc.age).Unix()))
 			tickOnce(t, dir, T, fk, &fakeDeliverer{})
+			if fk.callsFor("gone") != 0 {
+				t.Errorf("dead target server got tmux calls: %v", fk.calls)
+			}
 
 			if got := gcEntryPresent(t, dir); got == tc.wantExpired {
 				t.Fatalf("entry present = %v, want expired=%v", got, tc.wantExpired)

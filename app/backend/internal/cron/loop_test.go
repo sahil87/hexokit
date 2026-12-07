@@ -449,7 +449,7 @@ func TestGatherFactsRoleOnlyRunWindowIsNotInFlight(t *testing.T) {
 	fk.windows["dev"] = map[string][]tmux.WindowInfo{
 		tmux.OperatorSessionName: {{WindowID: "@1", Role: tmux.RoleOperatorRun, Panes: []tmux.PaneInfo{{PaneID: "%9"}}}},
 	}
-	facts := GatherFacts(context.Background(), "dev", []Entry{loopEntry(backoffBase)}, fk)
+	facts := GatherFacts(context.Background(), "dev", []Entry{loopEntry(backoffBase)}, fk, nil)
 	if facts.RunInFlight || len(facts.RunPanes) != 0 {
 		t.Errorf("RunInFlight = %v, RunPanes = %v, want neither", facts.RunInFlight, facts.RunPanes)
 	}
@@ -460,7 +460,7 @@ func TestGatherFactsRoleOnlyRunWindowIsNotInFlight(t *testing.T) {
 func TestGatherFactsSkipsRunWindowsWithoutLoopEntry(t *testing.T) {
 	fk := newFakeTmux()
 	fk.sessions["dev"] = []tmux.SessionInfo{{Name: "work"}}
-	GatherFacts(context.Background(), "dev", nil, fk)
+	GatherFacts(context.Background(), "dev", nil, fk, nil)
 	for _, c := range fk.calls {
 		if strings.HasPrefix(c, "ListRunWindows") {
 			t.Errorf("unexpected call %q", c)
@@ -477,7 +477,7 @@ func TestGatherFactsRunPanesAndLoopSkipped(t *testing.T) {
 	}
 	fk.runWins["dev"] = []tmux.RunWindow{{WindowID: "@1", Session: tmux.OperatorSessionName, RunID: "20261112T101500-ab12", PaneIDs: []string{"%9"}}}
 	loop := loopEntry(backoffBase)
-	facts := GatherFacts(context.Background(), "dev", []Entry{loop}, fk)
+	facts := GatherFacts(context.Background(), "dev", []Entry{loop}, fk, nil)
 	if !facts.RunInFlight {
 		t.Error("RunInFlight must be set while an operator-run window exists")
 	}
@@ -977,7 +977,7 @@ const sweepLogLines = 1
 func TestTickSweepsMutedLegacyEntries(t *testing.T) {
 	dir := t.TempDir()
 	T := backoffBase
-	writeEntryFile(t, dir, "dev", legacyTickYAML)
+	writeEntryFile(t, dir, "dev", strings.Replace(legacyTickYAML, "role: operator }", "role: operator, server: dev }", 1))
 	if _, err := SeedOperatorLoop(dir, "dev", T); err != nil { // mutes a3f9
 		t.Fatal(err)
 	}
@@ -988,6 +988,12 @@ func TestTickSweepsMutedLegacyEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dup.Target.Server = "home"
+	dup.Muted, dup.Pinned = true, true
+	foreign, err := Add(dir, "dev", dup)
+	if err != nil {
+		t.Fatal(err)
+	}
 	seedTick(t, dir, T.Add(time.Minute), func(string) bool { return true })
 
 	entries, _ := LoadEntries(filepath.Join(dir, "dev.yaml"))
@@ -995,7 +1001,7 @@ func TestTickSweepsMutedLegacyEntries(t *testing.T) {
 	for _, e := range entries {
 		ids[e.ID] = true
 	}
-	if ids["a3f9"] || !ids[added.ID] || !ids["k7q2"] || len(entries) != 3 {
+	if ids["a3f9"] || !ids[added.ID] || !ids[foreign.ID] || !ids["k7q2"] || len(entries) != 4 {
 		t.Fatalf("entries after sweep = %v, want the muted legacy entry gone and the rest kept", ids)
 	}
 	var expired []LogLine

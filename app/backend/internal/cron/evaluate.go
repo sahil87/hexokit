@@ -90,6 +90,9 @@ type Fire struct {
 	wakeDueAt time.Time
 }
 
+// TargetServer returns the tmux server for delivery or respawn.
+func (f Fire) TargetServer() string { return f.Entry.Target.ServerOr(f.Server) }
+
 // EvalInput is everything the stateless evaluator needs, all disk-derivable:
 // the server's entries, per-entry resolved target facts, the server agent-state
 // map (pane id → state; each wake_on entry fingerprints its own view of it),
@@ -243,7 +246,7 @@ func Evaluate(in EvalInput) EvalResult {
 			diag("unknown-schedule-kind", e.Schedule.Kind)
 		}
 
-		// Wake predicate (OR'd with the schedule). The entry's own target pane
+		// Wake predicate (OR'd with the schedule). The entry's local target pane
 		// is excluded from its fingerprint: a delivery makes the target busy,
 		// and that flip must never read as the next edge (the wake analogue of
 		// the anchor-join rule). The hold window runs from the entry's newest
@@ -262,7 +265,11 @@ func Evaluate(in EvalInput) EvalResult {
 				wakeDue = event != nil
 			case WakeAgentStateChange:
 				obs, hasObs := in.Cursor.Entries[e.ID]
-				fp := fingerprintExcluding(in.States, facts.PaneID)
+				exclude := ""
+				if e.Target.ServerOr(in.Server) == in.Server {
+					exclude = facts.PaneID
+				}
+				fp := fingerprintExcluding(in.States, exclude)
 				if e.IsLoop() {
 					fp = fingerprintExcludingSet(in.States, in.RunPanes)
 				}

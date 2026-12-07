@@ -104,7 +104,7 @@ func rkCronRespawnSession(store *snapshot.Store) func(context.Context, cron.Fire
 // cronRespawnSession runs the ring-scan → gate → spawn → postlude → deliver
 // composite for one due-but-absent session-target fire.
 func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fire) cron.Outcome {
-	server := fire.Server
+	server := fire.TargetServer()
 	ref := fire.Entry.Target.Session
 
 	if store == nil {
@@ -214,12 +214,13 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 // URL-less. A notify failure is logged, never propagated — the outcome (and
 // its anchor advance) stands either way.
 func cronSessionRespawnEscalate(ctx context.Context, fire cron.Fire, windowID, detail string) cron.Outcome {
+	server := fire.TargetServer()
 	name := fire.Entry.Name
 	if name == "" {
 		name = fire.Entry.ID
 	}
-	if err := cronSessionRespawnNotifyFn(ctx, "cron: "+name, fmt.Sprintf("session respawn failed on %s: %s", fire.Server, detail), cron.PushURL(fire.Server, windowID)); err != nil {
-		slog.Warn("cron session respawn escalation notify failed", "server", fire.Server, "entry", fire.Entry.ID, "err", err)
+	if err := cronSessionRespawnNotifyFn(ctx, "cron: "+name, fmt.Sprintf("session respawn failed on %s: %s", server, detail), cron.PushURL(server, windowID)); err != nil {
+		slog.Warn("cron session respawn escalation notify failed", "server", server, "entry", fire.Entry.ID, "err", err)
 	}
 	return cron.Outcome{Status: "respawn-failed", Detail: detail, Restored: windowID != ""}
 }

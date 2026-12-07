@@ -435,6 +435,40 @@ entries:
 	}
 }
 
+func TestTargetServerYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "work.yaml")
+	body := `entries:
+  - {id: a3f9, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: home}, payload: x}
+  - {id: k7q2, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor, server: bad/name}, payload: x}
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, diags := LoadEntries(path)
+	if len(entries) != 1 || entries[0].Target.Server != "home" || len(diags) != 1 || diags[0].Reason != "entry-invalid" {
+		t.Fatalf("entries = %+v, diagnostics = %+v", entries, diags)
+	}
+	if err := saveEntries(path, entries); err != nil {
+		t.Fatal(err)
+	}
+	entries, diags = LoadEntries(path)
+	if len(entries) != 1 || entries[0].Target.Server != "home" || len(diags) != 0 {
+		t.Fatalf("round trip entries = %+v, diagnostics = %+v", entries, diags)
+	}
+	fire := Fire{Server: "work", Entry: entries[0]}
+	if got := fire.TargetServer(); got != "home" {
+		t.Fatalf("foreign delivery server = %q", got)
+	}
+	fire.Entry.Target.Server = ""
+	if got := fire.TargetServer(); got != "work" {
+		t.Fatalf("local delivery server = %q", got)
+	}
+	out, err := yaml.Marshal(fire.Entry.Target)
+	if err != nil || string(out) != "kind: role\nrole: conductor\n" {
+		t.Fatalf("local target YAML = %q, err = %v", out, err)
+	}
+}
+
 func TestPlanSubscriptionValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
