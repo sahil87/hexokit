@@ -2344,7 +2344,7 @@ export interface CronEntry {
   run?: string;
   schedule: CronSchedule;
   wakeOn?: CronWakeOn;
-  target: { kind: string; role?: string; session?: string; pane?: string };
+  target: { kind: string; role?: string; session?: string; pane?: string; server?: string };
   payload: string;
   deliver?: string;
   ifAbsent?: string;
@@ -2379,6 +2379,7 @@ export interface CronDelivery {
   entry: string;
   name?: string;
   target: string;
+  targetServer?: string;
   reason: string;
   outcome: string;
   /** Whole seconds between a `once` entry's scheduled time and the tick that
@@ -2591,7 +2592,7 @@ export async function postOperatorWake(server: string, reason?: string): Promise
 export interface CronCreateBody {
   name?: string;
   schedule: CronSchedule;
-  target: { kind: string; role?: string; session?: string; pane?: string };
+  target: CronEntry["target"];
   payload: string;
   deliver?: string;
   ifAbsent?: string;

@@ -119,8 +119,9 @@ func NewEngineDeliverer() *EngineDeliverer {
 // send error is `failed: <detail>` — logged failures advance the anchor, so
 // the retry lands next due period, not next tick.
 func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
+	server := fire.TargetServer()
 	if fire.Entry.Deliver == DeliverWhenIdle || fire.Entry.Deliver == DeliverSkipIfBusy {
-		state, err := d.readState(ctx, fire.PaneID, fire.Server)
+		state, err := d.readState(ctx, fire.PaneID, server)
 		if err != nil {
 			return Outcome{Status: "failed", Detail: "agent-state read: " + err.Error()}
 		}
@@ -128,7 +129,7 @@ func (d *EngineDeliverer) Deliver(ctx context.Context, fire Fire) Outcome {
 			return BlockedDelivery(fire, d.now(), state.String())
 		}
 	}
-	if err := d.send(ctx, cronInjectTmux{}, fire.Server, fire.PaneID, inject.Sanitize(fire.Text()), inject.SendOpts{Submit: true, Unattended: true}); err != nil {
+	if err := d.send(ctx, cronInjectTmux{}, server, fire.PaneID, inject.Sanitize(fire.Text()), inject.SendOpts{Submit: true, Unattended: true}); err != nil {
 		if inject.IsComposerHold(err) {
 			return BlockedDelivery(fire, d.now(), err.Error())
 		}

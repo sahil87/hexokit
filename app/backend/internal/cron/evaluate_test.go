@@ -353,6 +353,29 @@ func TestEvaluateWakeExcludesOwnTarget(t *testing.T) {
 	}
 }
 
+func TestEvaluateWakeIncludesPaneIDThatMatchesForeignTarget(t *testing.T) {
+	now := backoffBase
+	entry := Entry{
+		ID:        "a3f9",
+		Schedule:  Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		WakeOn:    &WakeOn{Event: WakeAgentStateChange, Debounce: Duration{time.Minute}},
+		Target:    Target{Kind: TargetPane, Pane: "%12", Server: "home"},
+		CreatedBy: CreatedBy{At: now.Unix()},
+	}
+	in := EvalInput{
+		Server: "work", Now: now, Entries: []Entry{entry},
+		Facts:  map[string]TargetFacts{entry.ID: resolvedFacts("idle", now.Unix())},
+		States: map[string]string{"%12": "active"},
+	}
+	in.Cursor = Evaluate(in).NextCursor
+	in.Now = now.Add(time.Minute)
+	in.States["%12"] = "idle"
+	result := Evaluate(in)
+	if len(result.Fires) != 1 || result.Fires[0].Reason != FireWake {
+		t.Fatalf("fires = %+v, diagnostics = %+v, want one wake fire", result.Fires, result.Diags)
+	}
+}
+
 // TestEvaluateWakeIgnoresActiveTransition: a worker starting work (→ active)
 // advances the cursor without firing; the entry's target is untouched.
 func TestEvaluateWakeIgnoresActiveTransition(t *testing.T) {

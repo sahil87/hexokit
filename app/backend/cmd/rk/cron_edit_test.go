@@ -124,6 +124,28 @@ func TestCronEditNameOnlyNoLogLine(t *testing.T) {
 	}
 }
 
+func TestCronEditTargetServer(t *testing.T) {
+	for _, tc := range []struct{ server, want string }{
+		{"work", "role:operator"},
+		{"home", "role:operator@home"},
+	} {
+		t.Run(tc.server, func(t *testing.T) {
+			dir := stubCronDir(t)
+			stubCronTMUX(t)
+			body := strings.Replace(cronEditFixture, "role: operator }", "role: operator, server: "+tc.server+" }", 1)
+			writeCronFixture(t, dir, "work", body)
+
+			out, _, err := runCronCmd(t, "edit", "b8k1", "--name", "renamed")
+			if err != nil || !strings.HasSuffix(strings.TrimSpace(out), " -> "+tc.want+"]") {
+				t.Fatalf("edit stdout = %q, err = %v", out, err)
+			}
+			if got := loadCronEntries(t, dir, "work")[1]; got.Name != "renamed" || got.Target.Server != tc.server {
+				t.Fatalf("stored entry = %+v, want renamed entry with target server %q", got, tc.server)
+			}
+		})
+	}
+}
+
 // TestCronEditNoopNoLogLine: re-giving the stored schedule is a no-op merge —
 // no rescheduled line (a spurious reset would silently delay a due fire).
 func TestCronEditNoopNoLogLine(t *testing.T) {

@@ -32,10 +32,10 @@ const (
 	OutcomeExpiredLegacy = "expired-legacy"
 )
 
-// isLegacyOperatorTick reports a fab-seeded typed-prompt operator entry.
-func isLegacyOperatorTick(e Entry) bool {
+// isLegacyOperatorTick reports a fab-seeded typed-prompt operator entry on slug.
+func isLegacyOperatorTick(e Entry, slug string) bool {
 	return e.Run == "" && e.Target.Kind == TargetRole && e.Target.Role == RoleOperator &&
-		e.Payload == legacyOperatorPayload
+		e.Payload == legacyOperatorPayload && e.Target.ServerOr(slug) == slug
 }
 
 // SeedOperatorLoop adds the loop entry to the server's cron file and mutes
@@ -67,7 +67,7 @@ func SeedOperatorLoop(dir, slug string, now time.Time) (bool, error) {
 		CreatedBy: CreatedBy{At: now.Unix()},
 	}
 	for i := range entries {
-		if isLegacyOperatorTick(entries[i]) {
+		if isLegacyOperatorTick(entries[i], slug) {
 			entries[i].Muted = true
 			entries[i].MutedUntil = 0
 		}
@@ -101,7 +101,7 @@ func SweepLegacyOperatorTicks(dir, slug string) ([]string, error) {
 	var removed []string
 	kept := make([]Entry, 0, len(entries))
 	for _, e := range entries {
-		if isLegacyOperatorTick(e) && e.Muted {
+		if isLegacyOperatorTick(e, slug) && e.Muted {
 			removed = append(removed, e.ID)
 			continue
 		}

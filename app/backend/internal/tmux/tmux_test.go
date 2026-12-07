@@ -821,15 +821,16 @@ func TestParseWindowsRole(t *testing.T) {
 	const fakeNow int64 = 1700000000
 
 	tests := []struct {
-		name     string
-		line     string
-		wantRole validate.Role
+		name       string
+		line       string
+		wantRole   validate.Role
+		wantStored string
 	}{
-		{"operator role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator"},
-		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun.String()), RoleOperatorRun},
-		{"empty role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), ""},
-		{"unknown role dropped to empty", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "manager"), ""},
-		{"line without a role field has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), ""},
+		{"operator role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator", "operator"},
+		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun.String()), RoleOperatorRun, RoleOperatorRun.String()},
+		{"empty role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), "", ""},
+		{"custom role retained internally", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "conductor"), "", "conductor"},
+		{"line without a role field has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), "", ""},
 	}
 
 	for _, tt := range tests {
@@ -840,6 +841,9 @@ func TestParseWindowsRole(t *testing.T) {
 			}
 			if got[0].Role != tt.wantRole {
 				t.Errorf("Role = %q, want %q", got[0].Role, tt.wantRole)
+			}
+			if stored := got[0].StoredRole(); stored != tt.wantStored {
+				t.Errorf("StoredRole() = %q, want %q", stored, tt.wantStored)
 			}
 		})
 	}

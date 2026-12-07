@@ -25,6 +25,7 @@ const cronSessionTestRef = "4fe2a1b3-1234-4abc-8def-0123456789ab"
 type cronSessionRespawnStub struct {
 	records    []snapshot.ClosedWindow
 	listErr    error
+	listServer string
 	gitRoot    string // "" ⇒ cwd is not inside a repo
 	spawnErr   error
 	spawnOpts  riff.Options
@@ -72,6 +73,7 @@ func stubCronSessionRespawnSeams(t *testing.T) *cronSessionRespawnStub {
 
 	origList := cronSessionListClosedFn
 	cronSessionListClosedFn = func(_ *snapshot.Store, server string) ([]snapshot.ClosedWindow, error) {
+		s.listServer = server
 		if s.listErr != nil {
 			return nil, s.listErr
 		}
@@ -193,6 +195,20 @@ func TestCronRespawnSessionResumesAndDeliversPayload(t *testing.T) {
 	}
 	if len(s.notifyCalls) != 0 {
 		t.Errorf("notify calls = %v, want none on success", s.notifyCalls)
+	}
+}
+
+func TestCronRespawnSessionUsesForeignTargetServer(t *testing.T) {
+	s := stubCronSessionRespawnSeams(t)
+	s.deliverErr = errors.New("paste failed")
+	fire := respawnSessionTestFire("work")
+	fire.Entry.Target.Server = "home"
+	got := cronRespawnSession(context.Background(), &snapshot.Store{}, fire)
+	if got.Status != "respawn-failed" || s.listServer != "home" || s.spawnOpts.Server != "home" || s.deliverSrv != "home" {
+		t.Fatalf("outcome = %+v, listing = %q, spawn = %+v, delivery = %q", got, s.listServer, s.spawnOpts, s.deliverSrv)
+	}
+	if len(s.notifyCalls) != 1 || !strings.Contains(s.notifyCalls[0], "session respawn failed on home:") || s.notifyURLs[0] != "/home/42?tab=cron" {
+		t.Fatalf("notifications = %v, URLs = %v", s.notifyCalls, s.notifyURLs)
 	}
 }
 

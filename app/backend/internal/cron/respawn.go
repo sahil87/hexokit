@@ -24,11 +24,12 @@ const DefaultRespawnTimeout = 90 * time.Second
 const respawnOutputTailBytes = 200
 
 // RespawnArgv renders the entry's respawn argv for one fire: the exact
-// substring {server} in ANY element is replaced with the stamped server name.
+// substring {server} in any element is replaced with the target server name.
 // The returned slice is a copy — the entry is never mutated.
-func RespawnArgv(e Entry, server string) []string {
-	argv := make([]string, len(e.Respawn))
-	for i, elem := range e.Respawn {
+func RespawnArgv(fire Fire) []string {
+	server := fire.TargetServer()
+	argv := make([]string, len(fire.Entry.Respawn))
+	for i, elem := range fire.Entry.Respawn {
 		argv[i] = strings.ReplaceAll(elem, "{server}", server)
 	}
 	return argv

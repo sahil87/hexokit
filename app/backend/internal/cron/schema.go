@@ -129,6 +129,25 @@ type Target struct {
 	Role    string `yaml:"role,omitempty"`
 	Session string `yaml:"session,omitempty"`
 	Pane    string `yaml:"pane,omitempty"`
+	Server  string `yaml:"server,omitempty"`
+}
+
+// ServerOr returns the tmux server on which the target lives.
+func (t Target) ServerOr(entryServer string) string {
+	if t.Server != "" {
+		return t.Server
+	}
+	return entryServer
+}
+
+// ForeignServer returns the target server for storage and display. Local
+// targets use an empty value, including explicit references to the entry server.
+func (t Target) ForeignServer(entryServer string) string {
+	server := t.ServerOr(entryServer)
+	if server == entryServer {
+		return ""
+	}
+	return server
 }
 
 // CreatedBy records provenance; At is the pre-delivery anchor for `every`.
@@ -298,6 +317,9 @@ func (e Entry) validateWake() error {
 
 // validateDelivery gates the delivery fields of a typed-payload entry.
 func (e Entry) validateDelivery() error {
+	if e.Target.Server != "" && !ValidSlug(e.Target.Server) {
+		return fmt.Errorf("invalid target server slug %q", e.Target.Server)
+	}
 	switch e.Deliver {
 	case "", DeliverImmediate, DeliverWhenIdle, DeliverSkipIfBusy:
 	default:

@@ -34,7 +34,10 @@ var cronCmd = &cobra.Command{
 		"entry (a prompt plus a schedule — `--every`, `--idle-every`, `--backoff`, " +
 		"`--cron`, or a one-shot with `--in`, `--at`, or `--once --wake-on plan-done --group <name>`, which fires once and is then removed) " +
 		"in the resolved server's intent file, auto-capturing the caller's pane " +
-		"as creator and default target. This is not a system cron: nothing is executed. The prompt is text for an agent — at fire time " +
+		"as creator and default target. With an explicit target, --target-server " +
+		"can name another tmux server on the same machine. In respawn argv, {server} " +
+		"is the tmux server the target lives on, the entry's own unless --target-server names another. " +
+		"This is not a system cron. The prompt is text for an agent — at fire time " +
 		"rk types it into the target agent's chat through the injection engine " +
 		"and presses Enter, exactly as if a person had typed it; it is never run " +
 		"as a command — to run a command, ask the agent to run it. `list` prints " +
@@ -150,23 +153,29 @@ const cronLoopTargetLabel = "operator loop"
 
 // cronEntryTargetSummary renders an entry's target column: the loop entry has
 // no target, so it reads as its kind.
-func cronEntryTargetSummary(e cron.Entry) string {
+func cronEntryTargetSummary(e cron.Entry, slug string) string {
 	if e.IsLoop() {
 		return cronLoopTargetLabel
 	}
-	return cronTargetSummary(e.Target)
+	return cronTargetSummary(e.Target, slug)
 }
 
 // cronTargetSummary renders a target for the list table and add confirmation
 // ("role:operator" / "pane:%12" / "session:<id>").
-func cronTargetSummary(t cron.Target) string {
+func cronTargetSummary(t cron.Target, slug string) string {
+	var summary string
 	switch t.Kind {
 	case cron.TargetRole:
-		return "role:" + t.Role
+		summary = "role:" + t.Role
 	case cron.TargetSession:
-		return "session:" + t.Session
+		summary = "session:" + t.Session
 	case cron.TargetPane:
-		return "pane:" + t.Pane
+		summary = "pane:" + t.Pane
+	default:
+		return t.Kind
 	}
-	return t.Kind
+	if server := t.ForeignServer(slug); server != "" {
+		summary += "@" + server
+	}
+	return summary
 }

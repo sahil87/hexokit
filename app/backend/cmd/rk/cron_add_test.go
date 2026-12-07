@@ -1134,3 +1134,75 @@ func TestCronAddPlanSubscriptionReceipt(t *testing.T) {
 		t.Fatalf("JSON receipt = %q, error = %v, decode = %v", out, err, decodeErr)
 	}
 }
+
+func TestCronAddTargetServer(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronAddSeams(t, "", nil)
+	t.Setenv("TMUX_PANE", "")
+	for _, tc := range []struct {
+		server, wantServer, wantSummary string
+	}{
+		{"home", "home", "role:conductor@home"},
+		{"work", "", "role:conductor"},
+	} {
+		t.Run(tc.server, func(t *testing.T) {
+			args := []string{"add", "check PRs", "--in", "20m", "--role", "conductor", "--target-server", tc.server, "-L", "work"}
+			stdout, _, err := runCronCmd(t, args...)
+			if err != nil || !strings.HasSuffix(strings.TrimSpace(stdout), " -> "+tc.wantSummary+"]") {
+				t.Fatalf("add stdout = %q, err = %v", stdout, err)
+			}
+			stdout, _, err = runCronCmd(t, append(args, "--json")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var receipt map[string]string
+			unwrapEnvelopeResult(t, stdout, &receipt)
+			if len(receipt) != 4 || receipt["id"] == "" || receipt["name"] != "check PRs" ||
+				receipt["schedule"] == "" || receipt["target"] != tc.wantSummary {
+				t.Fatalf("receipt = %v", receipt)
+			}
+			want := cron.Target{Kind: cron.TargetRole, Role: "conductor", Server: tc.wantServer}
+			for _, e := range loadCronEntries(t, dir, "work") {
+				if e.ID == receipt["id"] {
+					if e.Target != want {
+						t.Fatalf("stored target = %+v, want %+v", e.Target, want)
+					}
+					return
+				}
+			}
+			t.Fatalf("entry %q was not stored", receipt["id"])
+		})
+	}
+}
+
+func TestCronAddTargetServerUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		server, want string
+		explicit     bool
+	}{
+		{"bad/name", "invalid --target-server", true},
+		{"", "invalid --target-server", true},
+		{"home", "requires an explicit --role, --session, or --pane", false},
+	} {
+		t.Run(tc.want+"/"+tc.server, func(t *testing.T) {
+			dir := stubCronDir(t)
+			stubCronAddSeams(t, "", nil)
+			t.Setenv("TMUX_PANE", "%12")
+			cronPaneSessionFn = func(context.Context, string, string) (string, error) {
+				t.Fatal("creator capture ran")
+				return "", nil
+			}
+			args := []string{"add", "x", "--every", "1h", "--target-server", tc.server, "-L", "work"}
+			if tc.explicit {
+				args = append(args, "--role", "conductor")
+			}
+			_, _, err := runCronCmd(t, args...)
+			if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want usage error containing %q", err, tc.want)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+				t.Fatalf("cron dir = %v, err = %v", entries, err)
+			}
+		})
+	}
+}

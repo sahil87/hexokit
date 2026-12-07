@@ -2431,3 +2431,128 @@ func TestReworkCycleThreeNextWakeAfterReceipt(t *testing.T) {
 		})
 	}
 }
+
+func TestTickAbsentForeignTargets(t *testing.T) {
+	for _, tc := range []struct {
+		name, policy, kind, wantOutcome string
+		argv, targetLive, wantNotify    bool
+	}{
+		{"skip", IfAbsentSkip, TargetRole, "skipped-absent", false, false, false},
+		{"notify", IfAbsentNotify, TargetRole, "notified-absent", false, false, true},
+		{"argv", IfAbsentRespawn, TargetRole, "respawned", true, false, false},
+		{"resume dead", IfAbsentRespawn, TargetSession, "notified-absent", false, false, true},
+		{"resume live", IfAbsentRespawn, TargetSession, "respawned", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			now := backoffBase
+			entry := Entry{
+				Schedule:  Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+				Target:    Target{Kind: tc.kind, Role: "conductor", Session: "ref", Server: "home"},
+				Payload:   "tick",
+				IfAbsent:  tc.policy,
+				CreatedBy: CreatedBy{At: now.Add(-2 * time.Hour).Unix()},
+			}
+			if tc.argv {
+				entry.Respawn = []string{"rk", "operator", "-L", "{server}"}
+			}
+			if _, err := Add(dir, "work", entry); err != nil {
+				t.Fatal(err)
+			}
+			fk := newFakeTmux()
+			fk.sessions["work"] = []tmux.SessionInfo{{Name: "operator"}}
+			fk.windows["work"] = map[string][]tmux.WindowInfo{"operator": {{WindowID: "@1", Role: RoleOperator}}}
+			exec := &fakeRunRespawn{}
+			resume := &fakeRespawner{outcome: Outcome{Status: "respawned"}}
+			live := []string{"work"}
+			if tc.targetLive {
+				live = append(live, "home")
+			}
+			var notified int
+			result, err := Tick(context.Background(), Deps{
+				Dir: dir, Now: func() time.Time { return now }, Tmux: fk,
+				ListServers:      func(context.Context) ([]string, error) { return live, nil },
+				RunRespawn:       exec.run,
+				SessionRespawner: resume.respawn,
+				Notifier: func(_ context.Context, _, body, url string) error {
+					notified++
+					if body != "target absent on home (entry on work)" || url != "/work/1?tab=cron" {
+						t.Errorf("notify body = %q, URL = %q", body, url)
+					}
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := ReadLog(filepath.Join(dir, "work.log"))
+			if len(lines) != 1 || lines[0].Outcome != tc.wantOutcome || lines[0].TargetServer != "home" {
+				t.Fatalf("lines = %+v, want %q for home", lines, tc.wantOutcome)
+			}
+			if (notified == 1) != tc.wantNotify || (len(resume.calls) == 1) != tc.targetLive ||
+				(len(exec.argvs) == 1) != tc.argv {
+				t.Errorf("notified = %d, resume calls = %v, argv calls = %v", notified, resume.calls, exec.argvs)
+			}
+			if tc.argv && !reflect.DeepEqual(exec.argvs, [][]string{{"rk", "operator", "-L", "home"}}) {
+				t.Errorf("respawn argv = %v", exec.argvs)
+			}
+			if tc.targetLive && len(resume.calls) == 1 && resume.calls[0].TargetServer() != "home" {
+				t.Errorf("resume fire = %+v", resume.calls[0])
+			}
+			if !tc.targetLive && fk.callsFor("home") != 0 {
+				t.Errorf("dead target received tmux calls: %v", fk.calls)
+			}
+			if tc.kind == TargetSession && !tc.targetLive && !hasDiag(result.Diags, "respawn-server-not-live") {
+				t.Errorf("missing degrade diagnostic: %+v", result.Diags)
+			}
+		})
+	}
+}
+
+func TestTickRateCapUsesTargetServerAndPane(t *testing.T) {
+	for _, tc := range []struct {
+		targetServer, loggedServer, wantOutcome string
+	}{
+		{"home", "", "delivered"},
+		{"home", "home", "rate-capped"},
+		{"live1", "", "rate-capped"},
+	} {
+		t.Run(tc.targetServer+"/"+tc.loggedServer, func(t *testing.T) {
+			dir := t.TempDir()
+			now := backoffBase
+			body := strings.Replace(sprintfTick(now), `pane: "%42" }`, `pane: "%42", server: `+tc.targetServer+` }`, 1)
+			writeEntryFile(t, dir, "live1", body)
+			fk := newFakeTmux()
+			fk.alive[tc.targetServer] = map[string]bool{"%42": true}
+			fk.panes[tc.targetServer] = map[string]tmux.PaneFacts{"%42": {AgentState: tmux.AgentStateIdle}}
+			logPath := filepath.Join(dir, "live1.log")
+			for range DefaultTargetRatePerHour {
+				line := LogLine{
+					TS: now.Add(-time.Minute).Unix(), Entry: "zzzz", Target: "%42",
+					TargetServer: tc.loggedServer, Outcome: "delivered",
+				}
+				if err := AppendLog(logPath, line); err != nil {
+					t.Fatal(err)
+				}
+			}
+			del := &fakeDeliverer{}
+			_, err := Tick(context.Background(), Deps{
+				Dir: dir, Now: func() time.Time { return now }, Tmux: fk, Deliverer: del,
+				ListServers: func(context.Context) ([]string, error) { return []string{"live1", "home"}, nil },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := ReadLog(logPath)
+			last := lines[len(lines)-1]
+			wantServer := tc.targetServer
+			if wantServer == "live1" {
+				wantServer = ""
+			}
+			if last.Entry != "a3f9" || last.Outcome != tc.wantOutcome || last.TargetServer != wantServer ||
+				(len(del.fires) == 1) != (tc.wantOutcome == "delivered") {
+				t.Fatalf("last line = %+v, deliveries = %+v; want %s on %q", last, del.fires, tc.wantOutcome, wantServer)
+			}
+		})
+	}
+}

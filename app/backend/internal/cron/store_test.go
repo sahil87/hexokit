@@ -133,6 +133,22 @@ func TestAddGeneratesIDAndWritesAtomically(t *testing.T) {
 	}
 }
 
+func TestAddNormalizesLocalTargetServer(t *testing.T) {
+	dir := t.TempDir()
+	entry, err := Add(dir, "work", Entry{
+		Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
+		Target:   Target{Kind: TargetRole, Role: "conductor", Server: "work"},
+		Payload:  "x",
+	})
+	if err != nil || entry.Target.Server != "" {
+		t.Fatalf("Add = %+v, %v", entry, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "work.yaml"))
+	if err != nil || strings.Contains(string(data), "server:") {
+		t.Fatalf("stored YAML = %s, err = %v", data, err)
+	}
+}
+
 func TestAddRejectsTraversalSlug(t *testing.T) {
 	dir := t.TempDir()
 	_, err := Add(dir, "../escape", Entry{
@@ -355,7 +371,7 @@ func TestUpdateMergesFields(t *testing.T) {
 		e, err := Add(dir, "dev", Entry{
 			Name:     "sweep",
 			Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}},
-			Target:   Target{Kind: TargetSession, Session: "4fe2"},
+			Target:   Target{Kind: TargetSession, Session: "4fe2", Server: "home"},
 			Payload:  "check open PRs",
 			IfAbsent: IfAbsentRespawn,
 			Respawn:  []string{"rk", "operator"},
@@ -391,6 +407,7 @@ func TestUpdateMergesFields(t *testing.T) {
 		merged, ok, err := Update(dir, "dev", e.ID, func(e *Entry) {
 			e.Schedule = newSchedule
 			e.Deliver = DeliverWhenIdle
+			e.Target.Server = "other"
 		})
 		if err != nil || !ok {
 			t.Fatalf("Update: ok=%v err=%v", ok, err)

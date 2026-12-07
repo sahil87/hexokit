@@ -1,0 +1,55 @@
+id: mfki
+name: 261206-mfki-cron-cross-server-target
+created: 2026-12-06T14:30:27Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: active
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 22
+    acceptance_count: 45
+    acceptance_completed: 45
+confidence:
+    certain: 7
+    confident: 13
+    tentative: 0
+    unresolved: 0
+    score: 3.4
+    fuzzy: true
+    dimensions:
+        signal: 63.5
+        reversibility: 84.8
+        competence: 79.5
+        disambiguation: 72.5
+stage_metrics:
+    intake: {started_at: "2026-12-06T14:30:27Z", driver: fab-new, iterations: 1, completed_at: "2026-12-06T14:36:32Z", first_started_at: "2026-12-06T14:30:27Z", active_s: 191}
+    apply: {started_at: "2026-12-06T16:02:02Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-06T16:03:44Z", first_started_at: "2026-12-06T14:36:32Z", active_s: 3246}
+    review: {started_at: "2026-12-07T02:14:39Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-07T02:24:20Z", first_started_at: "2026-12-06T15:14:27Z", active_s: 2980}
+    hydrate: {started_at: "2026-12-07T02:24:20Z", driver: fab-fff, iterations: 2, first_started_at: "2026-12-06T16:10:37Z", active_s: 36242}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-06T16:03:44Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-07T02:24:20Z

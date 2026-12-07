@@ -527,3 +527,24 @@ func TestCronAddOneShotInputs(t *testing.T) {
 		t.Errorf("cron_add description = %q, want in and at among the schedule inputs", row.Description)
 	}
 }
+
+func TestCronAddTargetServerRow(t *testing.T) {
+	row := findRow(t, "cron_add")
+	i := slices.IndexFunc(row.Args, func(arg Arg) bool { return arg.Name == "session" })
+	if i < 0 || i+1 >= len(row.Args) {
+		t.Fatalf("missing target args after session: %+v", row.Args)
+	}
+	target := row.Args[i+1]
+	if target.Name != "target_server" || target.Flag != "--target-server" || target.Type != ArgString ||
+		target.Pattern != `^[A-Za-z0-9_-]+$` || target.Required {
+		t.Errorf("target_server arg = %+v", target)
+	}
+	if !strings.Contains(row.Description, "target_server") {
+		t.Errorf("description missing target_server: %q", row.Description)
+	}
+	for _, arg := range row.Args {
+		if arg.Flag == "--respawn" || (arg.Name == "if_absent" && !slices.Equal(arg.Enum, []string{"skip", "notify"})) {
+			t.Errorf("unexpected respawn exposure: %+v", arg)
+		}
+	}
+}

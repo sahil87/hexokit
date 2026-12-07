@@ -56,6 +56,7 @@ var (
 	cronAddRole         string
 	cronAddPane         string
 	cronAddSession      string
+	cronAddTargetServer string
 	cronAddJSON         bool
 	cronAddWakeOn       string
 	cronAddWakeScope    string
@@ -102,7 +103,9 @@ var cronAddCmd = &cobra.Command{
 		"to your window's role when it carries any @rk_win_role, else your " +
 		"pane's agent session, else your own pane; --role <role>, --session <ref>, " +
 		"or --pane %N override (mutually exclusive). Outside tmux, --role, " +
-		"--session, or --pane is required. --name defaults to a prompt prefix; " +
+		"--session, or --pane is required. With an explicit target, --target-server " +
+		"names the tmux server on the same machine where the target lives. " +
+		"--name defaults to a prompt prefix; " +
 		"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
 		"validated at add time and enforced at fire time. --deliver defaults " +
 		"to immediate, and to when-idle for a one-shot, which is then held " +
@@ -115,7 +118,8 @@ var cronAddCmd = &cobra.Command{
 		"With --if-absent respawn, repeat --respawn <arg> to give " +
 		"the command that brings the target back (one argv element per " +
 		"occurrence; the exact text {server} in any element is replaced with the " +
-		"entry's stamped tmux server name at fire time) — required for role and " +
+		"tmux server the target lives on at fire time, the entry's own unless " +
+		"--target-server names another) — required for role and " +
 		"pane targets, optional for session targets (which default to resuming " +
 		"the closed session).",
 	Example: `  rk cron add "check PRs" --every 1h
@@ -126,6 +130,7 @@ var cronAddCmd = &cobra.Command{
   rk cron add "re-check the deploy and report" --in 20m --role operator
   rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
   rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
+  rk cron add "Review the auth plan PRs" --in 20m --role conductor --target-server home -L work
   rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
@@ -150,11 +155,12 @@ func init() {
 	f.StringVar(&cronAddName, "name", "", "Display name (default: a prompt prefix)")
 	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle for a one-shot)")
 	f.StringVar(&cronAddIfAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
-	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element of the respawn command per occurrence (repeatable; {server} resolves to the entry's server at fire time)")
+	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element per occurrence (repeatable). {server} is the target's tmux server, the entry's own unless --target-server names another")
 	f.BoolVar(&cronAddPinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
 	f.StringVar(&cronAddRole, "role", "", "Target a server role (the @rk_win_role value, e.g. operator)")
 	f.StringVar(&cronAddPane, "pane", "", "Target a pane id (%N)")
 	f.StringVar(&cronAddSession, "session", "", "Target an agent session ref (e.g. 4fe2abc-…)")
+	f.StringVar(&cronAddTargetServer, "target-server", "", "Resolve and deliver an explicit target on this tmux server (same machine)")
 	f.BoolVar(&cronAddJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
 	f.StringVar(&cronAddWakeOn, "wake-on", "", "agent-state-change: also fire on an actionable agent-state edge. plan-done: every item of --group finished its pipeline (PRs ready for review, not merged)")
 	f.StringVar(&cronAddWakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
@@ -199,6 +205,14 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err != nil {
 		return err
 	}
+	if cmd.Flags().Changed("target-server") {
+		if !cron.ValidSlug(cronAddTargetServer) {
+			return usageError(fmt.Errorf("invalid --target-server value %q: use letters, digits, underscores, or hyphens", cronAddTargetServer))
+		}
+		if cronAddRole == "" && cronAddSession == "" && cronAddPane == "" {
+			return usageError(fmt.Errorf("--target-server requires an explicit --role, --session, or --pane"))
+		}
+	}
 	deliver, err := cronAddDeliverPolicy(cmd, schedule)
 	if err != nil {
 		return err
@@ -230,6 +244,7 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err != nil {
 		return err
 	}
+	target.Server = cronAddTargetServer
 
 	name := cronAddName
 	if name == "" {
@@ -272,11 +287,11 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 			ID:       entry.ID,
 			Name:     entry.Name,
 			Schedule: cronScheduleSummary(entry),
-			Target:   cronTargetSummary(entry.Target),
+			Target:   cronTargetSummary(entry.Target, slug),
 		})
 		return nil
 	}
-	sink.Dataf("%s %s [%s -> %s]\n", entry.ID, entry.Name, cronScheduleSummary(entry), cronTargetSummary(entry.Target))
+	sink.Dataf("%s %s [%s -> %s]\n", entry.ID, entry.Name, cronScheduleSummary(entry), cronTargetSummary(entry.Target, slug))
 	return nil
 }
 

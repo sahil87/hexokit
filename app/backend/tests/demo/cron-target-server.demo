@@ -1,0 +1,24 @@
+# Start the entry and target tmux servers in the CLI rig's private socket directory.
+tmux -f /dev/null -L "$DEMO_TMUX_SERVER" new-session -d -s work 'exec cat'
+tmux -f /dev/null -L "${E2E_TMUX_FAMILY}1" new-session -d -s home -n conductor 'exec cat'
+tmux -L "${E2E_TMUX_FAMILY}1" set-option -w -t '=home:conductor' @rk_win_role conductor
+
+# Show the receipt, the entry's target, and the resolved pane in the log.
+rk cron add "The plan finished." --in 1s --deliver immediate --role conductor --target-server "${E2E_TMUX_FAMILY}1" -L "$DEMO_TMUX_SERVER"
+rk cron list -L "$DEMO_TMUX_SERVER"
+rk cron list -L "$DEMO_TMUX_SERVER" --json
+sleep 2
+rk cron tick
+cat "$XDG_STATE_HOME/hexokit/cron/$DEMO_TMUX_SERVER.log"
+
+# Reject an implicit target or an invalid socket name.
+rk cron add "x" --every 1h --target-server "${E2E_TMUX_FAMILY}1" -L "$DEMO_TMUX_SERVER"
+rk cron add "x" --every 1h --role conductor --target-server "bad/name" -L "$DEMO_TMUX_SERVER"
+
+# With the target server down, log an absent fire without recreating it.
+tmux -L "${E2E_TMUX_FAMILY}1" kill-server
+rk cron add "The plan finished." --in 1s --role conductor --target-server "${E2E_TMUX_FAMILY}1" --if-absent notify -L "$DEMO_TMUX_SERVER"
+sleep 2
+rk cron tick
+cat "$XDG_STATE_HOME/hexokit/cron/$DEMO_TMUX_SERVER.log"
+tmux -L "${E2E_TMUX_FAMILY}1" list-sessions

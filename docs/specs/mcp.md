@@ -276,7 +276,7 @@ not this spec's.
 | Spawn | `new_window` | `tab new [--session =S] [--cwd] [--name] [--layout]` | — | yes (`--json`; a bare document until the envelope lands) |
 | Spawn | `operator` | `operator [--workers] [--dir /abs/path] [-L]` | idem | yes (`--json`) |
 | Spawn | `snapshot_restore` | `mux snapshot restore <server> [--at <unix>]` | — | no (text report) |
-| Spawn | `cron_add` | `cron add <prompt> (--every\|--idle-every\|--backoff\|--cron\|--in\|--at\|--once --wake-on plan-done --group <name>) (--pane\|--session\|--role)` | — | yes (`--json`) |
+| Spawn | `cron_add` | `cron add <prompt> (--every\|--idle-every\|--backoff\|--cron\|--in\|--at\|--once --wake-on plan-done --group <name>) (--pane\|--session\|--role) [--target-server <name>]` | — | yes (`--json`) |
 | Steer UI | `tab_layout` | `tab layout @N [L \| --add S \| --rm S \| --promote S \| --cycle]` | — | yes (`--json`) |
 | Steer UI | `tab_web` | `tab web add\|rm\|select\|mv` (action enum) | — | yes (`--json`) |
 | Steer UI | `tab_code` | `tab code set @N <folder>` | — | yes (`--json`) |
@@ -291,6 +291,14 @@ For `cron_add`, `once: true`, `wake_on: "plan-done"` and `group: "<name>"`
 create a subscription to a named autopilot group. It fires when all items have
 finished their pipelines and PRs are ready for review. PRs may still be open.
 Cron appends the plan event line described in the [cron spec](cron.md#schedules).
+
+Optional `target_server` (`^[A-Za-z0-9_-]+$`) maps to `--target-server` and
+resolves the target on a tmux server on the same machine. `server` still
+selects the entry file and log. MCP `if_absent` supports `skip` and `notify`,
+including when the target server is down. CLI respawn argv uses `{server}` for
+the target's tmux server. Foreign fire records and `cron list --json` use
+`target_server`. Resolved delivery rate caps key on target server and pane
+inside each entry server's log. [Cron target and delivery rules](cron.md#targets--fire-time-resolution)
 
 
 Row-level rules:

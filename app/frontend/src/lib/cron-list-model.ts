@@ -22,7 +22,8 @@ export function isLoopEntry(entry: CronEntry): boolean {
 export function targetChip(entry: CronEntry): string {
   if (isLoopEntry(entry)) return OPERATOR_LOOP_LABEL;
   const discriminant = entry.target.role ?? entry.target.session ?? entry.target.pane;
-  return discriminant ? `${entry.target.kind}: ${discriminant}` : entry.target.kind;
+  const label = discriminant ? `${entry.target.kind}: ${discriminant}` : entry.target.kind;
+  return entry.target.server ? `${label} @ ${entry.target.server}` : label;
 }
 
 /** The shared muted/orphaned row treatment (dim) — one predicate so the cron

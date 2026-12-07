@@ -25,6 +25,23 @@ not json at all
 	}
 }
 
+func TestLogTargetServer(t *testing.T) {
+	line := LogLine{TS: 100, Entry: "a3f9", Target: "%12", Reason: "schedule", Outcome: "delivered"}
+	const local = `{"ts":100,"entry":"a3f9","target":"%12","reason":"schedule","outcome":"delivered"}`
+	if data, err := json.Marshal(line); err != nil || string(data) != local {
+		t.Fatalf("local log line = %s, err = %v", data, err)
+	}
+	line.TargetServer = "home"
+	data, err := json.Marshal(line)
+	const foreign = `{"ts":100,"entry":"a3f9","target":"%12","target_server":"home","reason":"schedule","outcome":"delivered"}`
+	if err != nil || string(data) != foreign {
+		t.Fatalf("foreign log line = %s, err = %v", data, err)
+	}
+	if got := ParseLog(data); len(got) != 1 || got[0] != line {
+		t.Fatalf("parsed log = %+v, want %+v", got, line)
+	}
+}
+
 func TestLastDeliveryAndOwnDeliveries(t *testing.T) {
 	lines := ParseLog([]byte(`{"ts":100,"entry":"a3f9","target":"%12","reason":"schedule","outcome":"delivered"}
 {"ts":200,"entry":"k7q2","target":"%31","reason":"schedule","outcome":"delivered"}

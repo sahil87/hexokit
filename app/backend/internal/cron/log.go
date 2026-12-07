@@ -23,11 +23,12 @@ const logCapBytes = 512 * 1024
 
 // LogLine is one delivery record.
 type LogLine struct {
-	TS      int64  `json:"ts"`
-	Entry   string `json:"entry"`
-	Target  string `json:"target"`
-	Reason  string `json:"reason"`
-	Outcome string `json:"outcome"`
+	TS           int64  `json:"ts"`
+	Entry        string `json:"entry"`
+	Target       string `json:"target"`
+	TargetServer string `json:"target_server,omitempty"`
+	Reason       string `json:"reason"`
+	Outcome      string `json:"outcome"`
 	// Run is the operator-loop run id a transcribed outcome belongs to; empty
 	// on every other line.
 	Run string `json:"run,omitempty"`

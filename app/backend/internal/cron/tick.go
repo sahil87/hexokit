@@ -181,9 +181,8 @@ func countsTowardRate(outcome string) bool {
 }
 
 // rateCount counts trailing-window log lines for one cap key. Resolved fires
-// key on the target pane (matching Target, across ALL entries aimed at that
-// pane); absent fires key on the entry id (their lines carry no pane).
-func rateCount(lines []LogLine, key string, byPane bool, now time.Time) int {
+// key on the target pane and server; absent fires key on the entry id.
+func rateCount(lines []LogLine, key, targetServer string, byPane bool, now time.Time) int {
 	cutoff := now.Add(-rateWindow).Unix()
 	n := 0
 	for _, l := range lines {
@@ -192,7 +191,7 @@ func rateCount(lines []LogLine, key string, byPane bool, now time.Time) int {
 		}
 		match := l.Entry == key
 		if byPane {
-			match = l.Target == key
+			match = l.Target == key && l.TargetServer == targetServer
 		}
 		if match && countsTowardRate(l.Outcome) {
 			n++
@@ -276,7 +275,7 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 				Detail: "entry file skipped: server not in the live set"})
 			continue
 		}
-		fires, diags := tickServer(ctx, slug, dir, now(), seam, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner, loop)
+		fires, diags := tickServer(ctx, slug, dir, now(), seam, live, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner, loop)
 		res.Servers++
 		res.Fires += fires
 		res.Diags = append(res.Diags, diags...)
@@ -322,7 +321,7 @@ func consumeTrigger(dir, slug string, trigger WakeMarker, fires []Fire) []Diagno
 
 // tickServer runs the per-server pipeline: load → facts → Evaluate → deliver →
 // log → GC → cursor. A per-file failure is a diagnostic, never an aborted tick.
-func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome, loop loopSeams) (fires int, diags []Diagnostic) {
+func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, live map[string]bool, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome, loop loopSeams) (fires int, diags []Diagnostic) {
 	entriesPath, err := EntriesPath(dir, slug)
 	if err != nil {
 		return 0, []Diagnostic{{Server: slug, Reason: "path-invalid", Detail: err.Error()}}
@@ -335,7 +334,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		diags = append(diags, d)
 	}
 
-	facts := GatherFacts(ctx, slug, entries, seam)
+	facts := GatherFacts(ctx, slug, entries, seam, live)
 	diags = append(diags, facts.Diags...)
 
 	logPath, err := LogPath(dir, slug)
@@ -383,6 +382,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// when the firing entry is a one-shot.
 	appendFireLine := func(fire Fire, line LogLine) bool {
 		stampOnce(&line, fire, now)
+		line.TargetServer = fire.Entry.Target.ForeignServer(fire.Server)
 		if !fire.wakeDueAt.IsZero() && fire.wakeDueAt.Equal(cursor.Entries[fire.Entry.ID].pendingTime()) {
 			line.WakeAt = fire.wakeDueAt
 		}
@@ -448,7 +448,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// derivation source for future surfaces, and advancing the anchor
 	// self-throttles the storm.
 	rateCapped := func(fire Fire, key string, byPane bool) bool {
-		if rateCount(logLines, key, byPane, now) < DefaultTargetRatePerHour {
+		if rateCount(logLines, key, fire.Entry.Target.ForeignServer(fire.Server), byPane, now) < DefaultTargetRatePerHour {
 			return false
 		}
 		slog.Warn("cron delivery rate-capped", "server", slug, "entry", fire.Entry.ID, "target", fire.PaneID, "cap_key", key, "cap", DefaultTargetRatePerHour)
@@ -549,7 +549,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			// convention in context; the payload lands on the next resolved
 			// fire). Pane targets never reach this branch: a dead pane id
 			// never re-resolves, so a respawn could never land its payload.
-			argv := RespawnArgv(fire.Entry, fire.Server)
+			argv := RespawnArgv(fire)
 			rctx, cancel := context.WithTimeout(ctx, DefaultRespawnTimeout)
 			out, err := func() ([]byte, error) {
 				home, herr := os.UserHomeDir()
@@ -568,7 +568,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 				// resume, so its `respawned` line settles the timer.)
 				line.Pending = fire.Entry.Schedule.Kind == ScheduleOnce
 			}
-		case isRespawn && fire.Entry.Target.Kind == TargetSession && sessionRespawner != nil:
+		case isRespawn && fire.Entry.Target.Kind == TargetSession && sessionRespawner != nil && live[fire.TargetServer()]:
 			// Session-target respawn without a respawn command routes to the
 			// session seam (closed-ring plain resume), same logged-outcome
 			// contract as the argv path. A nil seam (and pane targets, always)
@@ -583,17 +583,15 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			}
 			line.Outcome = outcome.String()
 		case fire.Entry.IfAbsent == IfAbsentNotify || isRespawn:
-			if isRespawn {
-				// A respawn policy with no command to run (and no session
-				// seam): degrade to notify, loudly.
+			switch {
+			case isRespawn && fire.Entry.Target.Kind == TargetSession && !live[fire.TargetServer()]:
+				diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "respawn-server-not-live",
+					Detail: fmt.Sprintf("target server %s is not live; degraded to notify", fire.TargetServer())})
+			case isRespawn:
 				diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "respawn-uncommanded",
 					Detail: "if_absent respawn has no respawn command; degraded to notify"})
 			}
-			name := fire.Entry.Name
-			if name == "" {
-				name = fire.Entry.ID
-			}
-			if err := notifier(ctx, "cron: "+name, "target absent on "+slug, operatorPushURL(ctx, slug, seam)); err != nil {
+			if err := notifyAbsent(ctx, fire, seam, notifier); err != nil {
 				diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "notify-failed", Detail: err.Error()})
 			}
 			line.Outcome = "notified-absent"
@@ -660,6 +658,19 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		diags = append(diags, Diagnostic{Server: slug, Reason: "cursor-write-failed", Detail: err.Error()})
 	}
 	return fires, diags
+}
+
+func notifyAbsent(ctx context.Context, fire Fire, seam TmuxSeam, notifier func(context.Context, string, string, string) error) error {
+	name := fire.Entry.Name
+	if name == "" {
+		name = fire.Entry.ID
+	}
+	server := fire.TargetServer()
+	body := "target absent on " + server
+	if server != fire.Server {
+		body += " (entry on " + fire.Server + ")"
+	}
+	return notifier(ctx, "cron: "+name, body, operatorPushURL(ctx, fire.Server, seam))
 }
 
 // removeSpentOnce removes every one-shot whose fire is on the log. It reads

@@ -508,3 +508,27 @@ func TestCronListPlanSubscription(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 }
+
+func TestCronListTargetServer(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	body := strings.Replace(cronListFixture, `pane: "%42" }`, `pane: "%42", server: work }`, 1)
+	body = strings.Replace(body, "role: operator }", "role: operator, server: home }", 1)
+	writeCronFixture(t, dir, "work", body)
+	stdout, _, err := runCronCmd(t, "list")
+	if err != nil || !strings.Contains(stdout, "role:operator@home") ||
+		!strings.Contains(stdout, "pane:%42 ") || strings.Contains(stdout, "pane:%42@work") {
+		t.Fatalf("list stdout = %q, err = %v", stdout, err)
+	}
+	stdout, _, err = runCronCmd(t, "list", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []map[string]any
+	unwrapEnvelopeResult(t, stdout, &records)
+	if len(records) != 3 || records[0]["target_server"] != "" || records[0]["target"] != "pane:%42" ||
+		records[1]["target_server"] != "home" || records[1]["target"] != "role:operator@home" ||
+		records[2]["target_server"] != "" {
+		t.Fatalf("list records = %+v", records)
+	}
+}

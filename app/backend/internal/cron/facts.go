@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"rk/internal/tmux"
@@ -51,12 +52,26 @@ func (realTmux) ListRunWindows(ctx context.Context, server string) ([]tmux.RunWi
 	return tmux.ListOperatorRunWindows(ctx, server)
 }
 
-// GatherFactsLive is the production GatherFacts binding — the real tmux seam
-// (internal/tmux via realTmux, which stays package-private so tests keep
-// substituting fakes). Callers outside this package (the HTTP API wave) use
-// it; anything else injects its own TmuxSeam.
+// GatherFactsLive binds GatherFacts to the production tmux seam.
 func GatherFactsLive(ctx context.Context, server string, entries []Entry) ServerFacts {
-	return GatherFacts(ctx, server, entries, realTmux{})
+	return gatherFactsLive(ctx, server, entries, realTmux{}, tmux.ListServers)
+}
+
+func gatherFactsLive(ctx context.Context, server string, entries []Entry, seam TmuxSeam, listServers func(context.Context) ([]string, error)) ServerFacts {
+	var live map[string]bool
+	for _, e := range entries {
+		if e.Target.ServerOr(server) == server {
+			continue
+		}
+		if servers, err := listServers(ctx); err == nil {
+			live = make(map[string]bool, len(servers))
+			for _, name := range servers {
+				live[name] = true
+			}
+		}
+		break
+	}
+	return GatherFacts(ctx, server, entries, seam, live)
 }
 
 // ServerFacts is one live server's derived state: the agent-state map (the
@@ -78,30 +93,17 @@ type ServerFacts struct {
 	Diags       []Diagnostic
 }
 
-// GatherFacts resolves every entry's target on one live server and reads each
-// resolved pane's agent-state epoch, plus the server-scoped agent-state map.
-// Enumeration failures degrade (diagnostics), never abort.
-func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxSeam) ServerFacts {
+// GatherFacts resolves targets on the entry server or a live target server.
+// The state map and run windows always describe the entry server.
+func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxSeam, live map[string]bool) ServerFacts {
 	out := ServerFacts{Targets: map[string]TargetFacts{}, RunPanes: map[string]bool{}}
 	diag := func(entryID, reason, detail string) {
 		out.Diags = append(out.Diags, Diagnostic{Server: server, EntryID: entryID, Reason: reason, Detail: detail})
 	}
-
-	// One enumeration pass per server: sessions → windows (+panes).
-	var windows []tmux.WindowInfo
-	sessions, err := seam.ListSessions(ctx, server)
-	if err != nil {
-		diag("", "enumeration-failed", fmt.Sprintf("list-sessions: %v", err))
-	} else {
-		for _, s := range sessions {
-			wins, err := seam.ListWindows(ctx, s.Name, server)
-			if err != nil {
-				diag("", "enumeration-failed", fmt.Sprintf("list-windows %s: %v", s.Name, err))
-				continue
-			}
-			windows = append(windows, wins...)
-		}
-	}
+	windows := enumerateTargetWindows(ctx, seam, server, func(detail string) {
+		diag("", "enumeration-failed", detail)
+	})
+	byServer := map[string][]tmux.WindowInfo{server: windows}
 
 	// Server-scoped agent-state map from the enumerated panes.
 	states := map[string]string{}
@@ -113,7 +115,7 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 		}
 	}
 	out.States = states
-	if hasLoopEntry(entries) {
+	if ctx.Err() == nil && hasLoopEntry(entries) {
 		out.LoopWindows = windows
 		runWins, err := seam.ListRunWindows(ctx, server)
 		if err != nil {
@@ -127,88 +129,113 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 		}
 	}
 
-	// paneFacts fills the resolved pane's agent-state read.
-	paneFacts := func(entryID, paneID string) TargetFacts {
-		pf, err := seam.PaneFacts(ctx, paneID, server)
-		if err != nil {
-			diag(entryID, "target-unresolved", fmt.Sprintf("pane %s facts: %v", paneID, err))
-			return TargetFacts{Unresolved: err.Error()}
-		}
-		return TargetFacts{PaneID: paneID, AgentState: pf.AgentState, StateEpoch: pf.AgentStateEpoch}
-	}
-
 	for _, e := range entries {
 		if e.IsLoop() {
-			continue // fires a Go function: no target to resolve
+			continue
 		}
-		switch e.Target.Kind {
-		case TargetRole:
-			// The @rk_win_role radio semantics: find the window carrying the
-			// entry's role value, then resolve its agent pane — never a bare
-			// -t _rk-operator.
-			var carrier *tmux.WindowInfo
-			for i := range windows {
-				if windows[i].Role.String() == e.Target.Role {
-					carrier = &windows[i]
-					break
-				}
-			}
-			if carrier == nil {
-				out.Targets[e.ID] = TargetFacts{Unresolved: "no window carries role " + e.Target.Role}
-				diag(e.ID, "target-unresolved", "no window carries role "+e.Target.Role)
-				continue
-			}
-			pane, err := seam.ResolveAgentPane(ctx, carrier.WindowID, server)
-			if err != nil {
-				out.Targets[e.ID] = TargetFacts{Unresolved: err.Error()}
-				diag(e.ID, "target-unresolved", fmt.Sprintf("role window %s: %v", carrier.WindowID, err))
-				continue
-			}
-			out.Targets[e.ID] = paneFacts(e.ID, pane)
-		case TargetSession:
-			// The live pane carrying the @rk_pane_agent_session id.
-			var paneID string
-			for _, w := range windows {
-				for _, p := range w.Panes {
-					if p.AgentSessionRef == e.Target.Session {
-						paneID = p.PaneID
-						break
-					}
-				}
-				if paneID != "" {
-					break
-				}
-			}
-			if paneID == "" {
-				out.Targets[e.ID] = TargetFacts{Unresolved: "no live pane carries session " + e.Target.Session}
-				diag(e.ID, "target-unresolved", "no live pane carries session "+e.Target.Session)
-				continue
-			}
-			out.Targets[e.ID] = paneFacts(e.ID, paneID)
-		case TargetPane:
-			if !tmux.ValidPaneID(e.Target.Pane) {
-				out.Targets[e.ID] = TargetFacts{Unresolved: "invalid pane id " + e.Target.Pane}
-				diag(e.ID, "target-unresolved", "invalid pane id "+e.Target.Pane)
-				continue
-			}
-			alive, err := seam.PaneExists(ctx, e.Target.Pane, server)
-			if err != nil {
-				out.Targets[e.ID] = TargetFacts{Unresolved: err.Error()}
-				diag(e.ID, "target-unresolved", fmt.Sprintf("pane %s liveness: %v", e.Target.Pane, err))
-				continue
-			}
-			if !alive {
-				out.Targets[e.ID] = TargetFacts{Unresolved: "pane " + e.Target.Pane + " is dead"}
-				diag(e.ID, "target-unresolved", "pane "+e.Target.Pane+" is dead")
-				continue
-			}
-			out.Targets[e.ID] = paneFacts(e.ID, e.Target.Pane)
-		default:
-			out.Targets[e.ID] = TargetFacts{Unresolved: "unknown target kind " + e.Target.Kind}
-			diag(e.ID, "target-unresolved", "unknown target kind "+e.Target.Kind)
+		targetServer := e.Target.ServerOr(server)
+		if targetServer != server && !live[targetServer] {
+			detail := fmt.Sprintf("target server %s is not live", targetServer)
+			out.Targets[e.ID] = TargetFacts{Unresolved: detail}
+			diag(e.ID, "target-unresolved", detail)
+			continue
 		}
+		targetWindows, ok := byServer[targetServer]
+		if !ok {
+			targetWindows = enumerateTargetWindows(ctx, seam, targetServer, func(detail string) {
+				diag("", "enumeration-failed", fmt.Sprintf("target server %s: %s", targetServer, detail))
+			})
+			byServer[targetServer] = targetWindows
+		}
+		out.Targets[e.ID] = resolveTargetFacts(ctx, seam, targetServer, e.Target, targetWindows, func(detail string) {
+			diag(e.ID, "target-unresolved", detail)
+		})
 	}
 	return out
+}
+
+func enumerateTargetWindows(ctx context.Context, seam TmuxSeam, server string, diag func(string)) []tmux.WindowInfo {
+	if ctx.Err() != nil {
+		return nil
+	}
+	sessions, err := seam.ListSessions(ctx, server)
+	if err != nil {
+		diag(fmt.Sprintf("list-sessions: %v", err))
+		return nil
+	}
+	var windows []tmux.WindowInfo
+	for _, s := range sessions {
+		if ctx.Err() != nil {
+			break
+		}
+		wins, err := seam.ListWindows(ctx, s.Name, server)
+		if err != nil {
+			diag(fmt.Sprintf("list-windows %s: %v", s.Name, err))
+			continue
+		}
+		windows = append(windows, wins...)
+	}
+	return windows
+}
+
+func resolveTargetFacts(ctx context.Context, seam TmuxSeam, server string, target Target, windows []tmux.WindowInfo, diag func(string)) TargetFacts {
+	if err := ctx.Err(); err != nil {
+		return TargetFacts{Unresolved: err.Error()}
+	}
+	pane, err := resolveTargetPane(ctx, seam, server, target, windows, diag)
+	if err != nil {
+		return TargetFacts{Unresolved: err.Error()}
+	}
+	pf, err := seam.PaneFacts(ctx, pane, server)
+	if err != nil {
+		diag(fmt.Sprintf("pane %s facts: %v", pane, err))
+		return TargetFacts{Unresolved: err.Error()}
+	}
+	return TargetFacts{PaneID: pane, AgentState: pf.AgentState, StateEpoch: pf.AgentStateEpoch}
+}
+
+func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target Target, windows []tmux.WindowInfo, diag func(string)) (string, error) {
+	unresolved := func(detail string) (string, error) {
+		diag(detail)
+		return "", errors.New(detail)
+	}
+	switch target.Kind {
+	case TargetRole:
+		for _, w := range windows {
+			if w.StoredRole() == target.Role {
+				pane, err := seam.ResolveAgentPane(ctx, w.WindowID, server)
+				if err != nil {
+					diag(fmt.Sprintf("role window %s: %v", w.WindowID, err))
+				}
+				return pane, err
+			}
+		}
+		return unresolved("no window carries role " + target.Role)
+	case TargetSession:
+		for _, w := range windows {
+			for _, p := range w.Panes {
+				if p.AgentSessionRef == target.Session && p.PaneID != "" {
+					return p.PaneID, nil
+				}
+			}
+		}
+		return unresolved("no live pane carries session " + target.Session)
+	case TargetPane:
+		if !tmux.ValidPaneID(target.Pane) {
+			return unresolved("invalid pane id " + target.Pane)
+		}
+		alive, err := seam.PaneExists(ctx, target.Pane, server)
+		if err != nil {
+			diag(fmt.Sprintf("pane %s liveness: %v", target.Pane, err))
+			return "", err
+		}
+		if !alive {
+			return unresolved("pane " + target.Pane + " is dead")
+		}
+		return target.Pane, nil
+	default:
+		return unresolved("unknown target kind " + target.Kind)
+	}
 }
 
 // hasLoopEntry reports whether any entry is the operator loop — the only kind

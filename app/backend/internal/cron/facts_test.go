@@ -3,7 +3,10 @@ package cron
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"testing"
+	"time"
 
 	"rk/internal/tmux"
 )
@@ -126,7 +129,7 @@ func TestGatherFactsResolution(t *testing.T) {
 	}
 	fk.alive["dev"] = map[string]bool{"%42": true, "%99": false}
 
-	out := GatherFacts(context.Background(), "dev", factsEntries(), fk)
+	out := GatherFacts(context.Background(), "dev", factsEntries(), fk, nil)
 
 	role := out.Targets["role"]
 	if !role.Resolved() || role.PaneID != "%12" || role.StateEpoch != 1700000000 {
@@ -172,7 +175,7 @@ func TestGatherFactsFingerprint(t *testing.T) {
 			},
 		}},
 	}
-	out := GatherFacts(context.Background(), "dev", nil, fk)
+	out := GatherFacts(context.Background(), "dev", nil, fk, nil)
 	if want := "%10=idle\n%11=active\n"; Fingerprint(out.States) != want {
 		t.Errorf("fingerprint = %q, want %q", Fingerprint(out.States), want)
 	}
@@ -190,7 +193,7 @@ func TestGatherFactsNoOperatorWindow(t *testing.T) {
 		"work": {{WindowID: "@5"}},
 	}
 	out := GatherFacts(context.Background(), "dev",
-		[]Entry{{ID: "role", Target: Target{Kind: TargetRole, Role: RoleOperator}}}, fk)
+		[]Entry{{ID: "role", Target: Target{Kind: TargetRole, Role: RoleOperator}}}, fk, nil)
 	if out.Targets["role"].Resolved() {
 		t.Error("role target resolved without an operator window")
 	}
@@ -205,7 +208,7 @@ func TestGatherFactsEnumerationFailure(t *testing.T) {
 	fk := newFakeTmux()
 	// No sessions registered: ListSessions returns nil — the server enumerates
 	// empty. Targets are unresolvable but nothing errors.
-	out := GatherFacts(context.Background(), "dev", factsEntries(), fk)
+	out := GatherFacts(context.Background(), "dev", factsEntries(), fk, nil)
 	if len(out.States) != 0 {
 		t.Errorf("states = %v, want empty", out.States)
 	}
@@ -237,7 +240,7 @@ func TestGatherFactsAnyRole(t *testing.T) {
 		{ID: "rev", Target: Target{Kind: TargetRole, Role: "reviewer"}},
 		{ID: "none", Target: Target{Kind: TargetRole, Role: "wizard"}},
 	}
-	out := GatherFacts(context.Background(), "dev", entries, fk)
+	out := GatherFacts(context.Background(), "dev", entries, fk, nil)
 
 	rev := out.Targets["rev"]
 	if !rev.Resolved() || rev.PaneID != "%20" || rev.StateEpoch != 1700000000 {
@@ -258,5 +261,130 @@ func TestGatherFactsAnyRole(t *testing.T) {
 	}
 	if !sawDiag {
 		t.Errorf("diags = %+v, want the no-window-carries diagnostic for wizard", out.Diags)
+	}
+}
+
+func TestGatherFactsLocalStoredRole(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is required to exercise parsed window roles")
+	}
+	const server, session, role = "rk-test-cron-role", "work", "reviewer"
+	// A long TMPDIR can put the tmux socket past the Unix socket path limit.
+	socketRoot, err := os.MkdirTemp("/tmp", "rk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(socketRoot); err != nil {
+			t.Errorf("remove isolated tmux socket root: %v", err)
+		}
+	})
+	t.Setenv("TMUX_TMPDIR", socketRoot)
+	window, _, err := tmux.CreateSessionForRestore(session, role, t.TempDir(), server)
+	if err != nil {
+		t.Fatalf("create isolated tmux session: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := tmux.KillServer(server); err != nil {
+			t.Errorf("clean up isolated tmux server: %v", err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := tmux.SetWindowOption(ctx, window, server, tmux.RoleOption, role); err != nil {
+		t.Fatal(err)
+	}
+	windows, err := tmux.ListWindows(ctx, session, server)
+	if err != nil || len(windows) != 1 || len(windows[0].Panes) != 1 {
+		t.Fatalf("parsed windows = %+v, err = %v", windows, err)
+	}
+	if w := windows[0]; w.Role != "" || w.StoredRole() != role {
+		t.Fatalf("parsed Role = %q, StoredRole() = %q", w.Role, w.StoredRole())
+	}
+	entry := Entry{ID: "rev", Target: Target{Kind: TargetRole, Role: role}}
+	facts := GatherFactsLive(ctx, server, []Entry{entry})
+	got, ok := facts.Targets[entry.ID]
+	if !ok || !got.Resolved() || got.PaneID != windows[0].Panes[0].PaneID {
+		t.Fatalf("target facts = %+v, diagnostics = %+v", got, facts.Diags)
+	}
+}
+
+func TestGatherFactsForeignTargets(t *testing.T) {
+	fk := newFakeTmux()
+	fk.sessions["work"] = []tmux.SessionInfo{{Name: "work"}}
+	fk.windows["work"] = map[string][]tmux.WindowInfo{
+		"work": {{Panes: []tmux.PaneInfo{{PaneID: "%4", AgentState: tmux.AgentStateActive}}}},
+	}
+	fk.sessions["home"] = []tmux.SessionInfo{{Name: "home"}}
+	fk.windows["home"] = map[string][]tmux.WindowInfo{
+		"home": {{
+			WindowID: "@1",
+			Role:     "conductor",
+			Panes:    []tmux.PaneInfo{{PaneID: "%4", AgentSessionRef: "ref", AgentState: tmux.AgentStateIdle}},
+		}},
+	}
+	fk.agent["home"] = map[string]string{"@1": "%4"}
+	fk.alive["home"] = map[string]bool{"%4": true}
+	fk.panes["home"] = map[string]tmux.PaneFacts{"%4": {AgentState: tmux.AgentStateIdle, AgentStateEpoch: 123}}
+	entries := []Entry{
+		{ID: "role", Target: Target{Kind: TargetRole, Role: "conductor", Server: "home"}},
+		{ID: "session", Target: Target{Kind: TargetSession, Session: "ref", Server: "home"}},
+		{ID: "pane", Target: Target{Kind: TargetPane, Pane: "%4", Server: "home"}},
+		{ID: "gone", Target: Target{Kind: TargetPane, Pane: "%4", Server: "gone"}},
+	}
+	out := GatherFacts(context.Background(), "work", entries, fk, map[string]bool{"work": true, "home": true})
+	for _, e := range entries[:3] {
+		want := TargetFacts{PaneID: "%4", AgentState: tmux.AgentStateIdle, StateEpoch: 123}
+		if got := out.Targets[e.ID]; got != want {
+			t.Errorf("%s facts = %+v, want %+v", e.ID, got, want)
+		}
+	}
+	if len(out.States) != 1 || out.States["%4"] != tmux.AgentStateActive.String() {
+		t.Errorf("entry server states = %v", out.States)
+	}
+	const detail = "target server gone is not live"
+	if got := out.Targets["gone"].Unresolved; got != detail {
+		t.Errorf("gone target = %q, want %q", got, detail)
+	}
+	wantDiag := Diagnostic{Server: "work", EntryID: "gone", Reason: "target-unresolved", Detail: detail}
+	if len(out.Diags) != 1 || out.Diags[0] != wantDiag {
+		t.Errorf("diagnostics = %+v, want %+v", out.Diags, wantDiag)
+	}
+	if got := fk.callsFor("gone"); got != 0 {
+		t.Errorf("called dead target server %d times: %v", got, fk.calls)
+	}
+	var sessions int
+	for _, call := range fk.calls {
+		if call == "ListSessions home" {
+			sessions++
+		}
+	}
+	if sessions != 1 {
+		t.Errorf("home enumerations = %d, want 1 (%v)", sessions, fk.calls)
+	}
+}
+
+func TestGatherFactsLiveDiscoversOnlyForForeignTargets(t *testing.T) {
+	fk := newFakeTmux()
+	fk.alive["work"] = map[string]bool{"%4": true}
+	fk.panes["work"] = map[string]tmux.PaneFacts{"%4": {AgentState: tmux.AgentStateIdle}}
+	calls := 0
+	list := func(context.Context) ([]string, error) {
+		calls++
+		return []string{"home"}, errors.New("discovery failed")
+	}
+	entries := []Entry{{ID: "local", Target: Target{Kind: TargetPane, Pane: "%4", Server: "work"}}}
+	out := gatherFactsLive(context.Background(), "work", entries, fk, list)
+	if calls != 0 || !out.Targets["local"].Resolved() {
+		t.Fatalf("local facts = %+v, discovery calls = %d", out, calls)
+	}
+	entries = append(entries,
+		Entry{ID: "foreign", Target: Target{Kind: TargetPane, Pane: "%4", Server: "home"}},
+		Entry{ID: "other", Target: Target{Kind: TargetPane, Pane: "%4", Server: "other"}},
+	)
+	out = gatherFactsLive(context.Background(), "work", entries, fk, list)
+	if calls != 1 || out.Targets["foreign"].Unresolved != "target server home is not live" ||
+		out.Targets["other"].Resolved() || fk.callsFor("home") != 0 || fk.callsFor("other") != 0 {
+		t.Fatalf("facts = %+v, discovery calls = %d, tmux calls = %v", out, calls, fk.calls)
 	}
 }
