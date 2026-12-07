@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"os/exec"
 	"path"
+	"regexp"
 	"strings"
 
+	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
 	"rk/internal/shellq"
 	"rk/internal/validate"
@@ -58,6 +60,9 @@ type gigResult struct {
 		Run bool `json:"run"`
 	} `json:"can"`
 	SkillPrefix string `json:"skill_prefix"`
+	// StartPrompt is the raw start_prompt fact ("" when the start command
+	// takes no opening prompt).
+	StartPrompt string `json:"start_prompt"`
 	Registered  bool   `json:"registered"`
 }
 
@@ -136,24 +141,41 @@ func whoPreset(ctx context.Context, repoRoot, preset string) string {
 
 // resolveGig asks `gig who <role> [--preset P] [--cli C] --json`. A preset gig refuses
 // (exit 1: stale or unknown) is retried once without it, so gig's own chain
-// decides and a stale name still spawns. Any other failure ends resolution.
-// usedPreset is the --preset value of the call that answered ("" after the
-// retry), so a launch through gig repeats exactly the lookup that succeeded.
-func resolveGig(parent context.Context, repoRoot, role, preset, cli string) (res gigResult, usedPreset string, ok bool) {
+// decides and a stale name still spawns. Any other failure ends resolution
+// with an error naming the role. usedPreset is the --preset value of the
+// call that answered ("" after the retry), so a launch through gig repeats
+// exactly the lookup that succeeded.
+func resolveGig(parent context.Context, repoRoot, role, preset, cli string) (res gigResult, usedPreset string, err error) {
 	if preset = whoPreset(parent, repoRoot, preset); preset != "" {
-		out, err := runGig(parent, repoRoot, whoArgs(role, preset, cli)...)
-		if res, ok := parseGigWho(out, err); ok {
-			return res, preset, true
+		out, gerr := runGig(parent, repoRoot, whoArgs(role, preset, cli)...)
+		if res, ok := parseGigWho(out, gerr); ok {
+			return res, preset, nil
 		}
 		var exitErr *gigsettings.ExitError
-		if !errors.As(err, &exitErr) {
-			return gigResult{}, "", false
+		if !errors.As(gerr, &exitErr) {
+			return gigResult{}, "", resolutionError(role, gerr)
 		}
 		slog.Warn("gig refused the agent preset; resolving without it", "preset", preset, "role", role)
 	}
-	out, err := runGig(parent, repoRoot, whoArgs(role, "", cli)...)
-	res, ok = parseGigWho(out, err)
-	return res, "", ok
+	out, gerr := runGig(parent, repoRoot, whoArgs(role, "", cli)...)
+	res, ok := parseGigWho(out, gerr)
+	if !ok {
+		return gigResult{}, "", resolutionError(role, gerr)
+	}
+	return res, "", nil
+}
+
+// resolutionError renders a launcher-resolution failure: the role, and what
+// gig said (or that its answer was unreadable). A missing gig is the shared
+// gig-required error instead — the install hint, never a fallback launcher.
+func resolutionError(role string, err error) error {
+	if errors.Is(err, ErrGigMissing) {
+		return gigMissingErr()
+	}
+	if err == nil {
+		return fmt.Errorf("resolve the %s agent: unreadable answer", normalizeRole(role))
+	}
+	return fmt.Errorf("resolve the %s agent: %w", normalizeRole(role), err)
 }
 
 // gigRunArgv is the headless launch through gig: `gig run <role> [--preset P]`.
@@ -180,11 +202,151 @@ func gigStartArgv(role, preset, cli string) []string {
 	return append(argv, "--")
 }
 
+// ChatMode selects what a chat spawn reopens: continue the same conversation
+// id, or branch it into a fresh one. Every value maps onto the same-named
+// flag of `gig who` and `gig start`.
+type ChatMode string
+
+// The chat modes.
+const (
+	ChatResume ChatMode = "resume"
+	ChatFork   ChatMode = "fork"
+)
+
+// ParseChatMode decodes a chat-mode value (the API and cron wiring pass
+// strings); anything but the two known values is an error naming them.
+func ParseChatMode(raw string) (ChatMode, error) {
+	switch ChatMode(raw) {
+	case ChatResume, ChatFork:
+		return ChatMode(raw), nil
+	}
+	return "", fmt.Errorf("unknown chat mode %q (known: %s, %s)", raw, ChatResume, ChatFork)
+}
+
+// flag is the gig who/start spelling of the mode.
+func (m ChatMode) flag() string { return "--" + string(m) }
+
+// StartPrompt is how a start command takes an opening prompt, from gig's
+// start_prompt fact: the empty value StartPromptNone (no prompt — the task is
+// typed post-boot), StartPromptArgument (a positional), or a flag value
+// carrying the flag itself (e.g. "--prompt-interactive", gig's
+// "flag:<name>"). Values enter through ParseStartPrompt; the composition
+// treats the flag spelling as its own form.
+type StartPrompt string
+
+const (
+	// StartPromptNone is a start command that takes no opening prompt.
+	StartPromptNone StartPrompt = ""
+	// StartPromptArgument is a start command that takes the opening prompt as
+	// a positional argument.
+	StartPromptArgument StartPrompt = "argument"
+)
+
+// startPromptFlagRe bounds a flag name gig may report — anything else parses
+// as none, so no unvalidated fragment reaches a composed shell string.
+var startPromptFlagRe = regexp.MustCompile(`^--?[A-Za-z0-9][A-Za-z0-9-]*$`)
+
+// ParseStartPrompt decodes gig's start_prompt fact: "" is none, "argument"
+// the positional form, "flag:<name>" the flag form (a name failing the flag
+// grammar parses as none). Any other value — a newer gig spelling — also
+// parses as none, the conservative delivery.
+func ParseStartPrompt(raw string) StartPrompt {
+	switch raw {
+	case string(StartPromptNone), string(StartPromptArgument):
+		return StartPrompt(raw)
+	}
+	if name, ok := strings.CutPrefix(raw, "flag:"); ok && startPromptFlagRe.MatchString(name) {
+		return StartPrompt(name)
+	}
+	return StartPromptNone
+}
+
+// IsFlag reports whether the start command takes the opening prompt behind a
+// flag (the value IS the flag spelling).
+func (p StartPrompt) IsFlag() bool { return strings.HasPrefix(string(p), "-") }
+
+// TakesOpeningPrompt reports whether a start command accepts an opening
+// prompt at all — a positional, or one behind a flag. It is the form the
+// launch argv can carry, so the task-delivery mode and rk tutorial's kickoff
+// share it.
+func (p StartPrompt) TakesOpeningPrompt() bool {
+	return p == StartPromptArgument || p.IsFlag()
+}
+
+// gigRequiredError is the one error every gig-missing path returns: the
+// install hint as the message (gigfacts owns the sentence), wrapping
+// ErrGigMissing so callers can errors.Is. The CLI prints it and exits 1
+// (execute()'s generic class); the API maps it to a 500 through
+// riffStatusForError — never a silent fallback launcher.
+type gigRequiredError struct{}
+
+func (*gigRequiredError) Error() string { return gigfacts.InstallHint("starting an agent") }
+func (*gigRequiredError) Unwrap() error { return ErrGigMissing }
+
+// gigMissingErr returns the shared gig-required error.
+func gigMissingErr() error { return &gigRequiredError{} }
+
+// whoChatArgs is the chat preflight: `gig who session --resume|--fork <chat>
+// --json`. No preset is passed — the chat's CLI selects the agent (gig's
+// contract: a role that resolves to another CLI still resumes the chat's
+// CLI), so a preset-ladder answer could disagree with the conversation.
+func whoChatArgs(mode ChatMode, chat string) []string {
+	return []string{"who", normalizeRole(DefaultRole), mode.flag(), chat, "--json"}
+}
+
+// gigStartChatArgv is the chat launch through gig: `gig start session
+// --resume|--fork <chat> --`. The reference is bare-safe after the floor
+// (gigfacts.ValidChatRef — the composition never quotes it), and the trailing
+// `--` keeps the task/skill positional working.
+func gigStartChatArgv(mode ChatMode, chat string) []string {
+	return []string{gigBinary, "start", normalizeRole(DefaultRole), mode.flag(), chat, "--"}
+}
+
+// resolveChatAgent resolves a chat spawn's agent: one `gig who` answer for
+// the chat itself, carrying the skill prefix, the provider (command.start's
+// basename) and gig's CLI name, with the launcher set to the matching
+// `gig start` form. gig refusing the reference — exit 1 (the CLI lacks the
+// capability) or exit 2 (a bad id, an unknown CLI) — is a ValidationErr
+// carrying gig's message, before anything is created; a missing gig is the
+// gig-required error; anything else is a subprocess failure.
+func resolveChatAgent(ctx context.Context, repoRoot, chat string, mode ChatMode) (ResolvedAgent, error) {
+	out, err := runGig(ctx, repoRoot, whoChatArgs(mode, chat)...)
+	if err != nil {
+		var exitErr *gigsettings.ExitError
+		if errors.As(err, &exitErr) && (exitErr.Code == 1 || exitErr.Code == 2) {
+			return ResolvedAgent{}, ValidationErr("run-kit riff: gig refused the chat: %v", exitErr)
+		}
+		if errors.Is(err, ErrGigMissing) {
+			return ResolvedAgent{}, gigMissingErr()
+		}
+		return ResolvedAgent{}, SubprocessErr("run-kit riff: resolve the chat: %v", err)
+	}
+	res, ok := parseGigWho(out, nil)
+	if !ok {
+		return ResolvedAgent{}, SubprocessErr("run-kit riff: gig who %s %s: unreadable answer", mode.flag(), chat)
+	}
+	agent := ResolvedAgent{
+		Launcher:    shellq.QuoteArgvBare(gigStartChatArgv(mode, chat)),
+		SkillPrefix: res.SkillPrefix,
+		StartPrompt: ParseStartPrompt(res.StartPrompt),
+		Provider:    path.Base(res.Command.Start[0]),
+		CLI:         res.CLI,
+	}
+	if agent.SkillPrefix == "" {
+		agent.SkillPrefix = "/"
+	}
+	return agent, nil
+}
+
 // ResolvedAgent is gig's answer for a role: the launcher shell command, the
-// provider's skill-invocation prefix, and the provider executable's basename.
+// provider's skill-invocation prefix, the provider executable's basename, and
+// how the start command takes an opening prompt.
 type ResolvedAgent struct {
 	Launcher    string
 	SkillPrefix string
+	// StartPrompt is the start command's opening-prompt form (gig's
+	// start_prompt fact) — the task-delivery mode's input.
+	StartPrompt StartPrompt
 	// Provider is the basename of the launcher's first argv element; a custom
 	// definition may launch a shipped binary under its own name.
 	Provider string
@@ -202,30 +364,28 @@ func (a ResolvedAgent) CLIName() string {
 	return a.Provider
 }
 
-// defaultResolvedAgent is the never-errors floor: the claude default launcher
-// with the claude-syntax prefix.
-var defaultResolvedAgent = ResolvedAgent{Launcher: DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
-
-// DefaultResolvedAgent returns the fallback launcher, skill prefix and provider.
-func DefaultResolvedAgent() ResolvedAgent { return defaultResolvedAgent }
-
 // ResolveLauncher is ResolveAgent's launcher alone.
-func ResolveLauncher(parent context.Context, repoRoot, role, preset string) string {
-	return ResolveAgent(parent, repoRoot, role, preset).Launcher
+func ResolveLauncher(parent context.Context, repoRoot, role, preset string) (string, error) {
+	agent, err := ResolveAgent(parent, repoRoot, role, preset)
+	if err != nil {
+		return "", err
+	}
+	return agent.Launcher, nil
 }
 
-func resolveAgent(parent context.Context, repoRoot, role, preset, cli string) (ResolvedAgent, bool) {
-	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, cli)
-	if !ok {
-		return ResolvedAgent{}, false
+func resolveAgent(parent context.Context, repoRoot, role, preset, cli string) (ResolvedAgent, error) {
+	res, usedPreset, err := resolveGig(parent, repoRoot, role, preset, cli)
+	if err != nil {
+		return ResolvedAgent{}, err
 	}
-	return interactiveAgent(res, role, usedPreset, cli), true
+	return interactiveAgent(res, role, usedPreset, cli), nil
 }
 
 func interactiveAgent(res gigResult, role, preset, cli string) ResolvedAgent {
 	agent := ResolvedAgent{
 		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, preset, cli)),
 		SkillPrefix: res.SkillPrefix,
+		StartPrompt: ParseStartPrompt(res.StartPrompt),
 		Provider:    path.Base(res.Command.Start[0]),
 		CLI:         res.CLI,
 	}
@@ -239,47 +399,42 @@ func interactiveAgent(res gigResult, role, preset, cli string) ResolvedAgent {
 // a gig role by running `gig who <role> [--preset P] --json` in repoRoot. The
 // returned `gig start` command runs in the spawned pane, so gig derives the
 // agent's session name from that pane's working directory. An empty role is
-// `session`.
-// Best-effort and never errors: gig missing, failing, timing out or answering
-// malformed yields the Claude default launcher with the `/` prefix.
-func ResolveAgent(parent context.Context, repoRoot, role, preset string) ResolvedAgent {
-	agent, ok := resolveAgent(parent, repoRoot, role, preset, "")
-	if !ok {
-		return defaultResolvedAgent
-	}
-	return agent
+// `session`. gig is required: a missing gig (the install hint wrapping
+// ErrGigMissing), a failed, timed-out or unreadable answer is an error —
+// never a silent fallback launcher.
+func ResolveAgent(parent context.Context, repoRoot, role, preset string) (ResolvedAgent, error) {
+	return resolveAgent(parent, repoRoot, role, preset, "")
 }
 
 // ResolveAgentOr resolves role, or fallback when gig reports the first role
 // as unregistered. Older gig releases resolve an unknown role as a worker.
-func ResolveAgentOr(parent context.Context, repoRoot, role, fallback, preset string) ResolvedAgent {
-	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, "")
-	if !ok {
-		return defaultResolvedAgent
+// The error taxonomy is ResolveAgent's.
+func ResolveAgentOr(parent context.Context, repoRoot, role, fallback, preset string) (ResolvedAgent, error) {
+	res, usedPreset, err := resolveGig(parent, repoRoot, role, preset, "")
+	if err != nil {
+		return ResolvedAgent{}, err
 	}
 	if !res.Registered {
 		slog.Warn("gig does not know the agent role; run gig update", "role", normalizeRole(role), "fallback", normalizeRole(fallback))
 		return ResolveAgent(parent, repoRoot, fallback, usedPreset)
 	}
-	return interactiveAgent(res, role, usedPreset, "")
+	return interactiveAgent(res, role, usedPreset, ""), nil
 }
 
 // ResolveHeadlessAgent resolves the non-interactive launcher for a gig role,
 // meant to run as `sh -c '<launcher>'` with the prompt on stdin. When `gig who`
 // answers with a headless form it is `gig run <role> [--preset P]`, carrying
-// the preset that lookup accepted. Best-effort and never errors: gig
-// unavailable, or a CLI that cannot run headless, returns
-// DefaultHeadlessLauncher.
-func ResolveHeadlessAgent(parent context.Context, repoRoot, role, preset string) string {
-	res, usedPreset, ok := resolveGig(parent, repoRoot, role, preset, "")
-	if !ok {
-		return DefaultHeadlessLauncher
+// the preset that lookup accepted. A CLI with no headless form (can.run false
+// or no command.run) is an error naming the role — no default launcher floor.
+func ResolveHeadlessAgent(parent context.Context, repoRoot, role, preset string) (string, error) {
+	res, usedPreset, err := resolveGig(parent, repoRoot, role, preset, "")
+	if err != nil {
+		return "", err
 	}
 	if !res.Can.Run || len(res.Command.Run) == 0 {
-		slog.Warn("gig role has no headless launcher; using the default", "role", normalizeRole(role))
-		return DefaultHeadlessLauncher
+		return "", fmt.Errorf("the %s role's CLI has no headless form", normalizeRole(role))
 	}
-	return shellq.QuoteArgvBare(gigRunArgv(role, usedPreset))
+	return shellq.QuoteArgvBare(gigRunArgv(role, usedPreset)), nil
 }
 
 // ListRoles returns the role names `gig role ls --json` lists, in gig's order

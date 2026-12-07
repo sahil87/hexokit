@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"rk/internal/agentcontext"
+	"rk/internal/testutil"
 )
 
 func setContextPaneReader(t *testing.T, read func(context.Context, string, string) (string, string, error)) {
@@ -45,14 +46,14 @@ func TestContextFactsLivePane(t *testing.T) {
 	dir := isolateContextHome(t)
 	t.Setenv("TMUX_PANE", "%5")
 	root := t.TempDir()
-	t.Setenv("CODEX_HOME", root)
-	path := filepath.Join(root, "sessions", "2026", "12", "05", "rollout-t-"+ref+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("private transcript"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(root, "sessions", "rollout-t-"+ref+".jsonl")
+	// The fake gig resolves the codex ref to the rollout path; the file's
+	// CONTENT never crosses the seam (gig locates, it never prints).
+	testutil.GigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"codex:" + ref: {Path: path},
+		},
+	})
 	setContextPaneReader(t, func(ctx context.Context, pane, socket string) (string, string, error) {
 		_, hasDeadline := ctx.Deadline()
 		if pane != "%5" || socket != "/tmp/custom-tmux/note.test.sock" || !hasDeadline {
@@ -68,8 +69,7 @@ func TestContextFactsLivePane(t *testing.T) {
 	out, stderr, code := runContextTest(t, strings.NewReader("handoff"), "save")
 	doc, err := agentcontext.Load(dir, strings.TrimSpace(out), nil)
 	if code != 0 || err != nil || !bytes.Contains(doc.Data, []byte("transcript: "+path+"\n")) ||
-		!bytes.Contains(doc.Data, []byte("agent_session: codex:"+ref+"\n")) ||
-		bytes.Contains(doc.Data, []byte("private transcript")) {
+		!bytes.Contains(doc.Data, []byte("agent_session: codex:"+ref+"\n")) {
 		t.Fatalf("save stdout = %q, stderr = %q, exit %d, load = %q, %v", out, stderr, code, doc.Data, err)
 	}
 }
@@ -78,17 +78,44 @@ func TestContextFactsOpenCodeDoesNotExport(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%5")
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	t.Setenv("PATH", t.TempDir())
+	// The fake gig answers the opencode ref with an EXPORT path: a durable
+	// context note must not carry a file that expires within the hour.
+	path := filepath.Join(state, "gig", "exports", "ses_note123.jsonl")
+	testutil.GigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"opencode:ses_note123": {Path: path, Export: true},
+		},
+	})
 	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
 		return "opencode", "ses_note123", nil
 	})
+	var stderr bytes.Buffer
 	var got agentcontext.Facts
-	readContextPane(t.Context(), &got, newSinkWriters(&bytes.Buffer{}, &bytes.Buffer{}))
+	readContextPane(t.Context(), &got, newSinkWriters(&bytes.Buffer{}, &stderr))
 	if got.Agent != "opencode" || got.AgentSession != "opencode:ses_note123" || got.Transcript != "" {
 		t.Fatalf("pane facts = %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(state, "hexokit", "opencode-export")); !os.IsNotExist(err) {
-		t.Fatalf("opencode export was attempted: %v", err)
+	if stderr.Len() != 0 {
+		t.Errorf("an unstamped export printed a note: %q", stderr.String())
+	}
+}
+
+// TestContextFactsGigMissing: a missing gig never fails the save — the
+// transcript fact is skipped with the install hint, and the note still lands.
+func TestContextFactsGigMissing(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%5")
+	t.Setenv("PATH", t.TempDir())
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		return "claude", "5d80479e-8f25-46cd-a0d4-e51435508a37", nil
+	})
+	var stderr bytes.Buffer
+	var got agentcontext.Facts
+	readContextPane(t.Context(), &got, newSinkWriters(&bytes.Buffer{}, &stderr))
+	if got.Agent != "claude" || got.AgentSession == "" || got.Transcript != "" {
+		t.Fatalf("pane facts = %+v", got)
+	}
+	if !strings.Contains(stderr.String(), "transcript path capture skipped: gig is required for reading an agent chat") {
+		t.Errorf("stderr = %q, want the install-hint skip note", stderr.String())
 	}
 }
 

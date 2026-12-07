@@ -19,7 +19,10 @@ import (
 
 // cacheVersion is the seed cache's own format version. It is bumped when the
 // cached shape changes, never when gig changes (that is the identity block).
-const cacheVersion = 1
+// Version 2 added the can/chat/start_prompt rows; a version-1 (KA-era) cache
+// lacks them and would answer every capability question as false, so it is
+// refused and re-read.
+const cacheVersion = 2
 
 // cacheFileName is the seed cache under the state home.
 const cacheFileName = "gig-facts.json"

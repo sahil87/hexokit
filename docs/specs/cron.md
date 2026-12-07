@@ -364,8 +364,8 @@ its own busy gate as the race backstop and would log `skipped-busy: run
 change is logged `no change`; a change persists a run record and the rendered
 brief, then opens a detached run window in the server's `_rk-operator` session
 (hidden because every window in it is an `operator` or `operator-run` window)
-running the headless launcher (`gig who fast --json`'s run command, else
-`claude -p --dangerously-skip-permissions`) with the brief on stdin, through the
+running the headless launcher (`gig who fast --json`'s run command — gig is
+required, there is no fallback launcher) with the brief on stdin, through the
 running `rk` binary's hidden `operator run-exec` wrapper. The run is a tmux
 window, never a daemon child, so a daemon restart cannot lose it. A launch
 writes no log line: the tick — the log's only writer — transcribes the finished
@@ -429,8 +429,9 @@ becomes the target" costs no arguments.
   sessions (the home directory only as a last resort), and an undelivered
   kickoff is surfaced rather than silent — a `kickoff: undelivered
   reason=<r>` stderr line, a daemon WARN, and a shell notification. Session targets without a `respawn` command keep the default
-  **[phase 3]**: resume the agent (`claude --resume <session-id>` through the
-  launcher seam) and deliver into the resumed pane — the standard
+  **[phase 3]**: resume the agent (the record's `<cli>:<id>` through
+  `gig start --resume`, gated on the CLI's `can.resume` fact) and deliver into
+  the resumed pane — the standard
   spawn-then-deliver composite ([`agent-messaging.md`](agent-messaging.md)
   § Spawn and trust walls): `await --ready` classifies the fresh pane
   (`ready`/`parked`), a `parked` wall escalates via `rk notify` (the clock

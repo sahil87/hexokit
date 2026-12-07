@@ -33,7 +33,7 @@ func newRig(t *testing.T) *rig {
 		check     func(context.Context, string, operator.CheckOptions) (operator.CheckResult, error)
 		launch    func(context.Context, string, string, string, string, string) (tmux.WindowBirth, error)
 		root      func(context.Context, string) (string, error)
-		resolve   func(context.Context, string, string, string) string
+		resolve   func(context.Context, string, string, string) (string, error)
 		preset    func(context.Context, string, string, string, string) string
 		self      func() (string, error)
 		home      func() (string, error)
@@ -53,7 +53,7 @@ func newRig(t *testing.T) *rig {
 	selfPathFn = func() (string, error) { return "/opt/rk/bin/rk", nil }
 	homeDirFn = func() (string, error) { return "/home/tester", nil }
 	operatorRootFn = func(context.Context, string) (string, error) { return "", nil }
-	resolveLauncherFn = func(context.Context, string, string, string) string { return riffDefaultForTest }
+	resolveLauncherFn = func(context.Context, string, string, string) (string, error) { return riffDefaultForTest, nil }
 	resolvePresetFn = func(context.Context, string, string, string, string) string { return "" }
 	return r
 }

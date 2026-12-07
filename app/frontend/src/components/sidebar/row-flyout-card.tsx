@@ -417,9 +417,12 @@ export const FORK_TOOLTIP = "Fork conversation — new tab, same directory";
  *  so the two agents never share a checkout. */
 export const FORK_WORKTREE_TOOLTIP = "Fork to new worktree — new tab, new worktree + branch";
 
-/** Fork support follows the window's reconciled conversation provider. */
+/** Fork support follows the server-derived fork capability (`agentCanFork`,
+ *  gig's can.fork fact for the window's agent CLI) — never a provider name,
+ *  so a user definition that adds chat.fork lights the affordance up with no
+ *  hexokit release. */
 export function canForkWindow(win: WindowInfo): boolean {
-  return win.agentProvider === "claude" || win.agentProvider === "codex";
+  return win.agentCanFork === true;
 }
 
 /** Availability for transcript-backed operator requests such as Annotate tab. */

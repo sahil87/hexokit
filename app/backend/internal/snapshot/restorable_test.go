@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"path"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -56,6 +57,8 @@ func TestRestorableOffers_EmptyStore(t *testing.T) {
 }
 
 func TestRestorableOffers_PayloadTree(t *testing.T) {
+	SetResumableCommand(testResumableCommand)
+	t.Cleanup(func() { SetResumableCommand(nil) })
 	s := NewStore(t.TempDir())
 	base := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 
@@ -110,7 +113,8 @@ func TestRestorableOffers_PayloadTree(t *testing.T) {
 	if ws[0].Index != 1 || ws[1].Index != 2 {
 		t.Fatalf("window order = %d,%d, want 1,2", ws[0].Index, ws[1].Index)
 	}
-	// R2: a window with a `claude` pane command is resumable; a zsh window not.
+	// R2: a window whose pane command the installed predicate names resumable
+	// is resumable; a zsh window not.
 	if !ws[0].Resumable || ws[1].Resumable {
 		t.Errorf("resumable = %v/%v, want true/false", ws[0].Resumable, ws[1].Resumable)
 	}
@@ -140,24 +144,56 @@ func TestRestorableOffers_PayloadTree(t *testing.T) {
 	}
 }
 
-func TestIsClaudeCommand(t *testing.T) {
-	cases := []struct {
-		command string
-		want    bool
-	}{
-		{"claude", true},
-		{"claude -c", true},
-		{"/path/to/claude --flags", true},
-		{"claudeify", false},
-		{"/opt/claudeify run", false},
-		{"zsh", false},
-		{"", false},
-		{"   ", false},
+// testResumableCommand is the facts-shaped predicate the tests install: the
+// first word's basename against a resumable set (what gig's can.resume mapped
+// through process facts answers).
+func testResumableCommand(command string) bool {
+	resumable := map[string]bool{"claude": true, "codex": true, "kimi-code": true}
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return false
 	}
-	for _, c := range cases {
-		if got := isClaudeCommand(c.command); got != c.want {
-			t.Errorf("isClaudeCommand(%q) = %v, want %v", c.command, got, c.want)
-		}
+	return resumable[path.Base(fields[0])]
+}
+
+// TestResumableCommandSetter: the predicate is the daemon's to install. An
+// installed predicate marks a window whose recorded command names a resumable
+// CLI; unset (a CLI process, a bare test) nothing is resumable.
+func TestResumableCommandSetter(t *testing.T) {
+	base := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
+	store := NewStore(t.TempDir())
+	snap := &Snapshot{
+		Server:  "kit",
+		TakenAt: base,
+		Sessions: []Session{{
+			Name: "s1",
+			Windows: []Window{{
+				Index: 1, Name: "work",
+				Panes: []Pane{{Command: "claude -c"}, {Command: "vim"}},
+			}},
+		}},
+	}
+	if _, err := store.Write(snap); err != nil {
+		t.Fatal(err)
+	}
+
+	SetResumableCommand(testResumableCommand)
+	t.Cleanup(func() { SetResumableCommand(nil) })
+	offers, err := store.RestorableOffers([]string{"other"})
+	if err != nil || len(offers) != 1 {
+		t.Fatalf("offers = %+v, %v, want one", offers, err)
+	}
+	if w := offers[0].Sessions[0].Windows[0]; !w.Resumable {
+		t.Errorf("Resumable = false with the predicate installed, want true (claude -c)")
+	}
+
+	SetResumableCommand(nil)
+	offers, err = store.RestorableOffers([]string{"other"})
+	if err != nil || len(offers) != 1 {
+		t.Fatalf("offers = %+v, %v, want one", offers, err)
+	}
+	if w := offers[0].Sessions[0].Windows[0]; w.Resumable {
+		t.Errorf("Resumable = true with no predicate installed, want false")
 	}
 }
 

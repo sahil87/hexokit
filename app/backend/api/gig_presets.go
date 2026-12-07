@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
 	"rk/internal/tmux"
 )
@@ -314,3 +315,12 @@ func (b tmuxPresetBindings) Clear(ctx context.Context, pb gigsettings.PresetBind
 	}
 	return b.s.tmux.UnsetServerAgentPreset(ctx, pb.Server)
 }
+
+// SetGigFacts wires the daemon's agent-CLI facts behind the capability gates
+// (fork, closed-resume, operator transcript availability). Nil is the
+// unwired state: nothing is locatable, resumable or forkable.
+func (s *Server) SetGigFacts(f func() gigfacts.Facts) { s.gigFacts = f }
+
+// SetChatLocator wires the daemon's gig chat locator behind the operator
+// transcript paths. Nil resolves nothing (the test router).
+func (s *Server) SetChatLocator(l *gigfacts.ChatLocator) { s.chatLocator = l }

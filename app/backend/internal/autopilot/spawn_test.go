@@ -700,8 +700,8 @@ func TestLockIsNeverHeldAcrossASubprocess(t *testing.T) {
 
 func TestStackedRawTextPromptRendersThroughTheProductionPrefixRenderer(t *testing.T) {
 	h := newHarness(t)
-	resolveAgentFn = func(context.Context, string, string, string) riff.ResolvedAgent {
-		return riff.ResolvedAgent{Launcher: "codex", SkillPrefix: "$"}
+	resolveAgentFn = func(context.Context, string, string, string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "codex", SkillPrefix: "$"}, nil
 	}
 	foo := newRepo(t, "foo")
 	commitFile(t, foo.Dir, "fab/project/config.yaml", "x: 1\n", "fab")
@@ -1104,9 +1104,9 @@ func TestPromptPrefixFollowsTheGroupAgentPreset(t *testing.T) {
 		ladderServer, ladderSession = server, session
 		return "codex-workers"
 	}
-	resolveAgentFn = func(_ context.Context, _, role, preset string) riff.ResolvedAgent {
+	resolveAgentFn = func(_ context.Context, _, role, preset string) (riff.ResolvedAgent, error) {
 		agentRole, agentPreset = role, preset
-		return riff.ResolvedAgent{Launcher: "codex", SkillPrefix: "$"}
+		return riff.ResolvedAgent{Launcher: "codex", SkillPrefix: "$"}, nil
 	}
 	it, err := operator.NewPaneItem("x", nil, map[string]interface{}{"repo": fabRepo.Dir, scopeTask: "fix it", scopeBase: "eng-v2"})
 	if err != nil {

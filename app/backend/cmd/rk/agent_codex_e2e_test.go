@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/gigfacts"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
-	"rk/internal/transcript"
 )
 
 // agent_codex_e2e_test.go — the Codex end-to-end proof, fully isolated: an
@@ -181,22 +182,26 @@ func TestCodexHookEndToEnd(t *testing.T) {
 		t.Errorf("after Stop @rk_pane_agent_state = %q, want idle:*", got)
 	}
 
-	// 5. The session's rollout transcript resolves from the stamped identity —
-	// the seam fix-tab-name's operator request consumes.
-	dayDir := filepath.Join(codexHome, "sessions", "2026", "09", "09")
-	if err := os.MkdirAll(dayDir, 0o755); err != nil {
-		t.Fatal(err)
+	// 5. The stamped identity is a well-formed chat reference for gig's chat
+	// seam — the provider-agnostic floor admits it and gig chat path resolves
+	// it (the fake gig stands in: the per-CLI rollout layout is gig's
+	// knowledge now, proven by gig's own tests).
+	rollout := filepath.Join(codexHome, "sessions", "rollout-"+sessionID+".jsonl")
+	testutil.PrependGigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"codex:" + sessionID: {Path: rollout},
+		},
+	})
+	stamped := paneOption(tmux.AgentSessionOption)
+	if !gigfacts.ValidChatRef(stamped) {
+		t.Fatalf("stamped identity %q is not a valid chat reference", stamped)
 	}
-	rollout := filepath.Join(dayDir, "rollout-2026-09-09T10-00-00-"+sessionID+".jsonl")
-	if err := os.WriteFile(rollout, []byte("{\"type\":\"session_meta\",\"session_id\":\""+sessionID+"\"}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := transcript.Path("codex", sessionID)
+	loc, err := gigfacts.ChatPath(context.Background(), stamped)
 	if err != nil {
-		t.Fatalf("transcript.Path(codex) = %v", err)
+		t.Fatalf("ChatPath(%q) = %v", stamped, err)
 	}
-	if got != rollout {
-		t.Errorf("transcript.Path = %q, want %q", got, rollout)
+	if loc.Path != rollout || loc.Kind != gigfacts.ChatKindFile {
+		t.Errorf("ChatPath = %+v, want the rollout at %q as a file", loc, rollout)
 	}
 }
 
@@ -205,8 +210,8 @@ func TestCodexHookEndToEnd(t *testing.T) {
 // real; the INSTALLED PreInvocation/Stop commands extracted from the written
 // hooks.json and executed verbatim (as agy runs them post-install), with
 // protojson payloads on stdin. Asserts identity + active, the fullyIdle gate
-// on Stop, the {} no-decision stdout contract, and transcript resolution via
-// the documented brain/<conversationId>/ layout. No live agent touched.
+// on Stop, the {} no-decision stdout contract, and the stamped identity
+// composing a chat reference gig's chat seam accepts. No live agent touched.
 func TestAgyHookEndToEnd(t *testing.T) {
 	if os.Getenv("RK_HOOK_SUBPROC") == "agy" {
 		rootCmd.SetArgs(flag.Args())
@@ -332,22 +337,24 @@ func TestAgyHookEndToEnd(t *testing.T) {
 		t.Errorf("after Stop(fullyIdle) @rk_pane_agent_state = %q, want idle:*", got)
 	}
 
-	// The conversation resolves through the documented brain layout (the
-	// adapter's root seam honors $HOME via os.UserHomeDir in this process).
+	// The conversation identity is a well-formed chat reference for gig's
+	// chat seam (the brain layout it points at is gig's knowledge now).
 	t.Setenv("HOME", home)
-	logDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", conversationID, ".system_generated", "logs")
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
-		t.Fatal(err)
+	brainPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", conversationID, "transcript.jsonl")
+	testutil.PrependGigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"agy:" + conversationID: {Path: brainPath},
+		},
+	})
+	stamped := paneOption(tmux.AgentSessionOption)
+	if !gigfacts.ValidChatRef(stamped) {
+		t.Fatalf("stamped identity %q is not a valid chat reference", stamped)
 	}
-	transcriptPath := filepath.Join(logDir, "transcript.jsonl")
-	if err := os.WriteFile(transcriptPath, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := transcript.Path("agy", conversationID)
+	loc, err := gigfacts.ChatPath(context.Background(), stamped)
 	if err != nil {
-		t.Fatalf("transcript.Path(agy) = %v", err)
+		t.Fatalf("ChatPath(%q) = %v", stamped, err)
 	}
-	if got != transcriptPath {
-		t.Errorf("transcript.Path = %q, want %q", got, transcriptPath)
+	if loc.Path != brainPath || loc.Kind != gigfacts.ChatKindFile {
+		t.Errorf("ChatPath = %+v, want the brain transcript at %q as a file", loc, brainPath)
 	}
 }

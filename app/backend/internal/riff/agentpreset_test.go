@@ -64,14 +64,14 @@ func TestSpawnAgentPreset(t *testing.T) {
 	stubPresetOptions(t, "codex-review", "", &calls)
 	ctx := context.Background()
 
-	// A resume/fork spawn runs no ladder and passes nothing, even with an
-	// explicit pick or a group option set.
+	// A chat spawn (resume or fork) runs no ladder and passes nothing, even
+	// with an explicit pick or a group option set.
 	for _, o := range []Options{
-		{ResumeSessionRef: "0b9f3a64-1f3d-4d4e-8c3a-9b1f2a3c4d5e"},
-		{ResumeSessionRef: "0b9f3a64-1f3d-4d4e-8c3a-9b1f2a3c4d5e", AgentPreset: "claude"},
+		{Chat: "claude:0b9f3a64-1f3d-4d4e-8c3a-9b1f2a3c4d5e", ChatMode: ChatFork},
+		{Chat: "claude:0b9f3a64-1f3d-4d4e-8c3a-9b1f2a3c4d5e", ChatMode: ChatResume, AgentPreset: "claude"},
 	} {
 		if got, err := spawnAgentPreset(ctx, o); got != "" || err != nil || calls != 0 {
-			t.Errorf("resume spawn: got (%q, %v) after %d reads, want empty and no reads", got, err, calls)
+			t.Errorf("chat spawn: got (%q, %v) after %d reads, want empty and no reads", got, err, calls)
 		}
 	}
 
@@ -132,8 +132,8 @@ func TestSpawn_AgentPresetHandoff(t *testing.T) {
 		{"group option reaches gig but is not stamped", Options{}, "codex-review", ""},
 		{"explicit pick beats the option and is stamped", Options{AgentPreset: "claude-codex"}, "claude-codex", "claude-codex"},
 		{"explicit none is stamped and resolves to the built-in for gig", Options{AgentPreset: "none"}, "house", "none"},
-		{"resume resolves and stamps nothing", Options{ResumeSessionRef: ref, AgentPreset: "claude"}, "", ""},
-		{"fork resolves and stamps nothing", Options{ResumeSessionRef: ref, ForkProvider: "claude"}, "", ""},
+		{"resume resolves and stamps nothing", Options{Chat: "claude:" + ref, ChatMode: ChatResume, AgentPreset: "claude"}, "", ""},
+		{"fork resolves and stamps nothing", Options{Chat: "claude:" + ref, ChatMode: ChatFork}, "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,8 +184,8 @@ func TestSpawn_AgentPresetHandoff(t *testing.T) {
 					t.Errorf("stamps = %v, want one `set-option -w -t <window> @rk_win_agent_preset %s`", stamps, tc.wantStamp)
 				}
 			}
-			if tc.opts.ResumeSessionRef != "" && calls != 0 {
-				t.Errorf("a resume/fork spawn read the preset options %d times, want 0", calls)
+			if tc.opts.Chat != "" && calls != 0 {
+				t.Errorf("a chat spawn read the preset options %d times, want 0", calls)
 			}
 		})
 	}

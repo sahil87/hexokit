@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"rk/internal/agentcontext"
+	"rk/internal/gigfacts"
+	"rk/internal/gigsettings"
 	"rk/internal/gitinfo"
 	"rk/internal/tmux"
-	"rk/internal/transcript"
 )
 
 const (
@@ -58,10 +59,23 @@ func readContextPane(ctx context.Context, facts *agentcontext.Facts, sink output
 	facts.AgentSession = provider + ":" + ref
 	transcriptCtx, cancelTranscript := context.WithTimeout(ctx, contextTranscriptTimeout)
 	defer cancelTranscript()
-	if path, err := transcript.FileBackedPath(transcriptCtx, provider, ref); err == nil {
-		facts.Transcript, _ = filepath.Abs(path)
-	} else if errors.Is(err, context.DeadlineExceeded) {
-		sink.Notef("transcript path capture skipped: %v\n", err)
+	loc, err := gigfacts.ChatPath(transcriptCtx, provider+":"+ref)
+	switch {
+	case err == nil && loc.Kind == gigfacts.ChatKindFile:
+		// Only a stable file is stamped: gig's export files live one hour,
+		// and a durable context note must not carry a path that expires.
+		facts.Transcript, _ = filepath.Abs(loc.Path)
+	case err == nil:
+		// kind export — nothing stamped, no note (an optional fact).
+	case transcriptCtx.Err() != nil:
+		// The deadline check reads the LOCAL context: gigsettings classifies
+		// a timeout as UnavailableError, so the caller's own expiry is the
+		// reliable deadline signal.
+		sink.Notef("transcript path capture skipped: %v\n", transcriptCtx.Err())
+	case errors.Is(err, gigsettings.ErrNotInstalled):
+		// An optional fact never fails the save — a missing gig only notes
+		// the install hint.
+		sink.Notef("transcript path capture skipped: %s\n", gigfacts.InstallHint("reading an agent chat"))
 	}
 }
 

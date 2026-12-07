@@ -10,6 +10,7 @@ import (
 	"rk/internal/inject"
 	"rk/internal/proctree"
 	"rk/internal/promptscan"
+	"rk/internal/snapshot"
 )
 
 // gigFactsLoadFn loads gig facts through gig (a current seed cache answers
@@ -25,14 +26,11 @@ var gigFactsReadFn = gigfacts.Read
 // never runs gig. It is a seam for the same reason.
 var gigFactsCacheFn = gigfacts.ReadCache
 
-// gigRequiredFormat is the one error a facts-dependent verb stops with when gig
-// is missing: no silent fallback to a private copy of the facts (Rule 3).
-const gigRequiredFormat = "gig is required for %s: install it with shll install (brew install sahil87/tap/gig)"
-
 // installHint renders the one install-hint sentence for a facts-dependent
-// feature.
+// feature. gigfacts owns the sentence; this delegate keeps the cmd/rk call
+// sites short.
 func installHint(what string) string {
-	return fmt.Sprintf(gigRequiredFormat, what)
+	return gigfacts.InstallHint(what)
 }
 
 // loadGigFacts loads gig's agent-CLI facts and applies them to every engine
@@ -62,10 +60,19 @@ func applyGigFacts(facts gigfacts.Facts) {
 		promptscan.ClearComposerGlyphs()
 		proctree.SetAgentCommNames(map[string]bool{})
 		inject.SetScreenPatterns(nil, nil, nil, nil)
+		snapshot.SetResumableCommand(nil)
+		chatLocator.FactsRefreshed()
 		return
 	}
 	set := facts.ScreenSet()
 	proctree.SetAgentCommNames(facts.CommNames())
 	promptscan.SetComposerGlyphs(set.Composer)
 	inject.SetScreenPatterns(set.PasteChips, set.ImageChips, set.WallTexts(), set.Popups)
+	// Snapshot offers mark a window resumable when its recorded command names
+	// a CLI that can resume a chat — process facts mapped to can.resume.
+	snapshot.SetResumableCommand(facts.ResumableComm)
+	// A refresh may carry definitions that can newly resolve a chat, so the
+	// locator's misses clear with it; found paths never do (a chat's file does
+	// not move).
+	chatLocator.FactsRefreshed()
 }

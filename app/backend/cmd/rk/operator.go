@@ -150,9 +150,9 @@ merely named 'operator'.
 
 The agent launcher is resolved via 'gig who orchestrator --json'. Older gig
 releases that do not know the orchestrator role use the session role.
-gig is required: when it is missing, the command stops with an install hint
-before anything is created; when resolution fails, rk uses the plain default
-launcher.
+gig is required: when it is missing or its answer fails, the command stops
+with the install hint or error before anything is created — there is no
+default launcher.
 Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
 is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
@@ -427,15 +427,17 @@ func runOperator(cmd *cobra.Command) error {
 		}
 	}
 
-	// Agent resolution never errors — any failure (gig absent, non-zero,
-	// timeout, malformed output) degrades silently to the default launcher
-	// with the claude-syntax prefix.
 	// The agent preset follows the same ladder as any spawn, aimed at the hidden
 	// operator session (in practice the workspace's option); the name reaches
-	// gig as --preset.
+	// gig as --preset. gig is required: a missing gig or a failed resolution
+	// fails the command with its message before anything is created — no
+	// default launcher.
 	agentPreset := operatorResolvePresetFn(lookupCtx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
-	agent := resolveOperatorAgent(lookupCtx, root, agentPreset)
+	agent, err := resolveOperatorAgent(lookupCtx, root, agentPreset)
 	cancelLookup()
+	if err != nil {
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
+	}
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
 
@@ -518,27 +520,32 @@ func runOperator(cmd *cobra.Command) error {
 	return nil
 }
 
-func resolveOperatorAgent(ctx context.Context, root, preset string) riff.ResolvedAgent {
+func resolveOperatorAgent(ctx context.Context, root, preset string) (riff.ResolvedAgent, error) {
 	if ctx.Err() != nil {
-		return riff.DefaultResolvedAgent()
+		return riff.ResolvedAgent{}, fmt.Errorf("lookup deadline: %w", ctx.Err())
 	}
 
 	// gig can still be closing inherited pipes after the lookup deadline.
 	// Buffer its result so cleanup can finish while the window is created.
 	resolve := operatorResolveAgentFn
 	resolved := make(chan riff.ResolvedAgent, 1)
+	errs := make(chan error, 1)
 	go func() {
-		resolved <- resolve(ctx, root, operatorRole, riff.DefaultRole, preset)
+		agent, err := resolve(ctx, root, operatorRole, riff.DefaultRole, preset)
+		resolved <- agent
+		errs <- err
 	}()
 
 	select {
 	case <-ctx.Done():
+		return riff.ResolvedAgent{}, fmt.Errorf("lookup deadline: %w", ctx.Err())
 	case agent := <-resolved:
+		err := <-errs
 		if ctx.Err() == nil {
-			return agent
+			return agent, err
 		}
 	}
-	return riff.DefaultResolvedAgent()
+	return riff.ResolvedAgent{}, fmt.Errorf("lookup deadline: %w", ctx.Err())
 }
 
 // operatorKickoff picks the text typed into the booted operator agent. When
@@ -658,7 +665,9 @@ func operatorShellCommand(launcher, workers string) string {
 	if workers != "" {
 		launcher = "FAB_AGENT_WORKERS=" + workers + " " + launcher
 	}
-	return riff.SkillPaneCommand(launcher, "")
+	// The kickoff is typed after boot (below), never positional: the bare
+	// launcher form.
+	return riff.SkillPaneCommand(launcher, riff.StartPromptNone, "")
 }
 
 // validateOperatorDir gates --dir before any subprocess: the value must be an

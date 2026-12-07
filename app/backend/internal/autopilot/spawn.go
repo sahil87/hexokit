@@ -419,9 +419,12 @@ func (e *engine) buildPrompt(ctx context.Context, it operator.TrackedItem, repo,
 				// The prefix follows the preset the spawn itself will resolve
 				// (same ladder, same group session), so a Codex preset gets `$`.
 				preset := resolvePresetFn(ctx, "", e.env.Server, session, "")
-				prefix := resolveAgentFn(ctx, repo, riff.DefaultRole, preset).SkillPrefix
+				agent, err := resolveAgentFn(ctx, repo, riff.DefaultRole, preset)
+				if err != nil {
+					return "", err
+				}
 				p += fmt.Sprintf("\n\nAfter %s creates the change, run `fab status set-base-branch <new-change> %s`.",
-					riff.RenderSkillRef(prefix, "/fab-new"), recorded)
+					riff.RenderSkillRef(agent.SkillPrefix, "/fab-new"), recorded)
 			}
 			return p, nil
 		}

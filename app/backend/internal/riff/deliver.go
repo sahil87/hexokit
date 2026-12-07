@@ -14,31 +14,34 @@ import (
 	"rk/internal/tmux"
 )
 
-// Task delivery: a skill pane's non-empty Value is the task. The claude provider
-// takes it as the positional argument at composition time (instant, race-free);
-// any other provider composes bare (taskPaneShellString) and the task is typed
-// into the booted pane-0 after the window spawns, via inject.DeliverWhenReady —
-// the same boot-readiness wait + verified send the tutorial uses. A delivery
-// failure never fails the spawn: the window and agent exist either way, so the
-// CLI prints a paste-it-yourself warning and the daemon logs server-side.
+// Task delivery: a skill pane's non-empty Value is the task. A start command
+// that takes an opening prompt (gig's start_prompt fact — a positional, or a
+// flag followed by it) carries the task on the launch argv at composition
+// time (instant, race-free); any other composes bare (taskPaneShellString)
+// and the task is typed into the booted pane-0 after the window spawns, via
+// inject.DeliverWhenReady — the same boot-readiness wait + verified send the
+// tutorial uses. A delivery failure never fails the spawn: the window and
+// agent exist either way, so the CLI prints a paste-it-yourself warning and
+// the daemon logs server-side.
 
 // deliveryMode is how a skill pane's task reaches the agent.
 type deliveryMode int
 
 const (
 	deliveryNone       deliveryMode = iota // no task
-	deliveryPositional                     // claude: the task rides the launcher argv
-	deliveryTyped                          // other launchers: typed post-boot
+	deliveryPositional                     // the task rides the launcher argv (plain or behind the start prompt's flag)
+	deliveryTyped                          // start commands with no opening prompt: typed post-boot
 )
 
-// taskDeliveryMode decides the delivery mode for a (provider, task) pair at the
-// composition seam. An empty or unknown provider takes the provider-agnostic
-// typed path.
-func taskDeliveryMode(provider, task string) deliveryMode {
+// taskDeliveryMode decides the delivery mode for a (start prompt, task) pair
+// at the composition seam. Which CLIs take an opening prompt is gig's
+// start_prompt fact — with the shipped definitions codex, agy, copilot and
+// opencode are positional and kimi and gemini typed.
+func taskDeliveryMode(startPrompt StartPrompt, task string) deliveryMode {
 	if task == "" {
 		return deliveryNone
 	}
-	if provider == forkLauncherCommand {
+	if startPrompt == StartPromptArgument || startPrompt.IsFlag() {
 		return deliveryPositional
 	}
 	return deliveryTyped
@@ -139,7 +142,7 @@ var cliStderrFn = func() io.Writer { return os.Stderr }
 // Positional/none modes are no-ops.
 func deliverCliTask(ctx context.Context, spec EffectiveSpec, window, paneID string) {
 	task := specTask(spec)
-	if taskDeliveryMode(spec.Provider, task) != deliveryTyped {
+	if taskDeliveryMode(spec.StartPrompt, task) != deliveryTyped {
 		return
 	}
 	if err := deliverTaskFn(ctx, deliveryServer(spec), paneID, task); err != nil {
@@ -170,7 +173,7 @@ var deliverTaskAsyncFn = func(server, window, paneID, task string) {
 // after a successful spawn. Positional/none modes are no-ops.
 func deliverDaemonTask(spec EffectiveSpec, window, paneID string) {
 	task := specTask(spec)
-	if taskDeliveryMode(spec.Provider, task) != deliveryTyped {
+	if taskDeliveryMode(spec.StartPrompt, task) != deliveryTyped {
 		return
 	}
 	deliverTaskAsyncFn(spec.Server, window, paneID, task)

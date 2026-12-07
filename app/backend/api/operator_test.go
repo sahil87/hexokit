@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
+	"rk/internal/gigsettings"
 	"rk/internal/sessions"
 	"rk/internal/tmux"
 	"rk/internal/validate"
@@ -60,7 +66,7 @@ func TestOperatorRequestGuards(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sf := &mockSessionFetcher{result: operatorSessions("idle")}
 			ops := &mockTmuxOps{}
-			router := NewTestRouter(slog.Default(), sf, ops, "host")
+			router, _ := newChatTestRouter(t, sf, ops)
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, tc.req())
 			if rec.Code != http.StatusBadRequest {
@@ -78,7 +84,7 @@ func TestOperatorRequestGuards(t *testing.T) {
 func TestOperatorRequestUnknownTemplate(t *testing.T) {
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"nuke-everything"}`))
@@ -104,7 +110,7 @@ func TestOperatorRequestSubjectNotFound(t *testing.T) {
 		}},
 	}}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -126,7 +132,7 @@ func TestOperatorRequestNoOperator(t *testing.T) {
 		}},
 	}}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -153,7 +159,7 @@ func TestOperatorRequestSubjectNoAgentContext(t *testing.T) {
 		}},
 	}}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -166,11 +172,11 @@ func TestOperatorRequestSubjectNoAgentContext(t *testing.T) {
 }
 
 func TestOperatorRequestMissingTranscriptUsesPane(t *testing.T) {
-	stageEmptyConfigDir(t)
 	fastAgentSendProbe(t)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	// No chat resolves: the subject's transcript line degrades to the pane.
+	router, _ := newChatTestRouterPaths(t, sf, ops, nil)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -185,7 +191,6 @@ func TestOperatorRequestMissingTranscriptUsesPane(t *testing.T) {
 // TestOperatorRequestOperatorNoAgentPane: an operator window with no reconciled
 // agent pane cannot receive requests — 404, no injection.
 func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", AgentProvider: "claude", AgentSessionRef: testTranscriptRef,
@@ -197,7 +202,7 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 		}},
 	}}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -216,7 +221,6 @@ func TestOperatorRequestOperatorNoAgentPane(t *testing.T) {
 func TestOperatorRequestBusyGate(t *testing.T) {
 	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
 		t.Run(state.String(), func(t *testing.T) {
-			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{}
 			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
@@ -242,7 +246,6 @@ func TestOperatorRequestBusyGate(t *testing.T) {
 }
 
 func TestOperatorRequestBusyCoalescesDuplicate(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	server := &Server{
 		logger:   slog.Default(),
 		sessions: &mockSessionFetcher{result: operatorSessions(tmux.AgentStateActive)},
@@ -264,7 +267,6 @@ func TestOperatorRequestBusyCoalescesDuplicate(t *testing.T) {
 }
 
 func TestOperatorRequestQueueFull(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	server := &Server{
 		logger:   slog.Default(),
 		sessions: &mockSessionFetcher{result: operatorSessions(tmux.AgentStateActive)},
@@ -338,10 +340,9 @@ func TestOperatorRequestValidationFailuresDoNotQueue(t *testing.T) {
 // pane.
 func TestOperatorRequestProbeFailureWithholdsEnter(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{capturePaneResult: "some unrelated pane output\n❯ "}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -358,10 +359,9 @@ func TestOperatorRequestProbeFailureWithholdsEnter(t *testing.T) {
 
 func TestOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := unverifiedSubmitOps(t, "❯ ", "❯ [Pasted text #1 +9 lines]")
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -376,13 +376,12 @@ func TestOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 
 func TestOperatorRequestStagedFailureCode(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{
 		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "},
 		sendEnterErr:       errors.New("client is read-only"),
 	}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -396,7 +395,7 @@ func TestOperatorRequestStagedFailureCode(t *testing.T) {
 func TestOperatorRequestFetchError(t *testing.T) {
 	sf := &mockSessionFetcher{err: errors.New("tmux exploded")}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -414,12 +413,11 @@ func TestOperatorRequestSuccess(t *testing.T) {
 	for _, state := range []tmux.AgentState{tmux.AgentStateIdle, tmux.AgentStateUnknown} {
 		t.Run("state="+state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
-			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			// The multiline prompt collapses into a fresh paste chip post-paste
 			// (absent from the baseline) — a legitimate probe pass.
 			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
-			router := NewTestRouter(slog.Default(), sf, ops, "host")
+			router, _ := newChatTestRouter(t, sf, ops)
 
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
@@ -441,7 +439,7 @@ func TestOperatorRequestSuccess(t *testing.T) {
 			prompt := ops.setAgentBufferText
 			for _, want := range []string{
 				"tmux window @1", `"zsh"`,
-				"projects/someproj/" + testTranscriptRef + ".jsonl",
+				testTranscriptPath,
 				"worktree /wt/project",
 				"fab change 260822-fih1-operator-request-fix-tab-name at stage apply",
 				"tmux rename-window -t @1",
@@ -502,7 +500,7 @@ func assertNoFetch(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -567,7 +565,7 @@ func TestServerOperatorRequestNoOperator(t *testing.T) {
 		{Name: "s", Windows: []tmux.WindowInfo{{WindowID: "@1", Name: "zsh"}}},
 	}}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"spawn-task","text":"fix the flaky test"}`))
@@ -615,7 +613,7 @@ func TestServerOperatorRequestBusyGate(t *testing.T) {
 func TestServerOperatorRequestFetchError(t *testing.T) {
 	sf := &mockSessionFetcher{err: errors.New("tmux exploded")}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"spawn-task","text":"fix the flaky test"}`))
@@ -634,7 +632,7 @@ func TestServerOperatorRequestSuccess(t *testing.T) {
 	// The multiline prompt collapses into a fresh paste chip post-paste — a
 	// legitimate probe pass.
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"spawn-task","text":"fix the flaky test"}`))
@@ -758,8 +756,8 @@ func TestRenderFindDiscussion(t *testing.T) {
 // from both tables, omits a chatless window from the corpus, and degrades an
 // unresolvable ref to an omitted row — never an error.
 func TestBuildServerOperatorFacts(t *testing.T) {
-	projDir := stageEmptyConfigDir(t)
-	writeFixtureAt(t, projDir, testTranscriptRef)
+	s := &Server{}
+	chatRig(t, s, standardChatPaths())
 	sess := []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
 			{WindowID: "@1", Name: "zsh", WorktreePath: "/wt/project", AgentState: "active",
@@ -773,7 +771,7 @@ func TestBuildServerOperatorFacts(t *testing.T) {
 				AgentProvider: "claude", AgentSessionRef: testTranscriptRef},
 		}},
 	}
-	facts := buildServerOperatorFacts(sess, "the task")
+	facts := s.buildServerOperatorFacts(context.Background(), sess, "the task")
 	if len(facts.Windows) != 3 {
 		t.Fatalf("Windows rows = %d, want 3 (all non-operator windows)", len(facts.Windows))
 	}
@@ -792,7 +790,7 @@ func TestBuildServerOperatorFacts(t *testing.T) {
 	if row.WindowID != "@1" || row.Session != "s" || row.Name != "zsh" {
 		t.Errorf("corpus row identity = %+v, want s @1 zsh", row)
 	}
-	if !strings.Contains(row.TranscriptPath, "projects/someproj/"+testTranscriptRef+".jsonl") {
+	if row.TranscriptPath != testTranscriptPath {
 		t.Errorf("corpus row path = %q, want the resolved JSONL path", row.TranscriptPath)
 	}
 }
@@ -803,10 +801,9 @@ func TestBuildServerOperatorFacts(t *testing.T) {
 // on a server with ZERO waiting fact rows is a 409 ("nothing is waiting on
 // this server") with no injection — no no-op delivery.
 func TestServerOperatorRequestWhatsStuckNothingWaiting(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"whats-stuck"}`))
@@ -823,12 +820,11 @@ func TestServerOperatorRequestWhatsStuckNothingWaiting(t *testing.T) {
 
 func TestServerOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sess := operatorSessions("idle")
 	sess[0].Windows[0].AgentState = "waiting"
 	sf := &mockSessionFetcher{result: sess}
 	ops := unverifiedSubmitOps(t, "❯ ", "❯ [Pasted text #1 +9 lines]")
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"whats-stuck"}`))
@@ -843,7 +839,6 @@ func TestServerOperatorRequestSubmitUnverifiedConflict(t *testing.T) {
 
 func TestServerOperatorRequestStagedFailureCode(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sess := operatorSessions("idle")
 	sess[0].Windows[0].AgentState = "waiting"
 	sf := &mockSessionFetcher{result: sess}
@@ -851,7 +846,7 @@ func TestServerOperatorRequestStagedFailureCode(t *testing.T) {
 		capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "},
 		sendEnterErr:       errors.New("client is read-only"),
 	}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"whats-stuck"}`))
@@ -864,13 +859,12 @@ func TestServerOperatorRequestStagedFailureCode(t *testing.T) {
 // the never-answer list.
 func TestServerOperatorRequestWhatsStuckSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sess := operatorSessions("idle")
 	sess[0].Windows[0].AgentState = "waiting"
 	sess[0].Windows[0].AgentIdleDuration = "3m"
 	sf := &mockSessionFetcher{result: sess}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"whats-stuck"}`))
@@ -880,7 +874,7 @@ func TestServerOperatorRequestWhatsStuckSuccess(t *testing.T) {
 	prompt := ops.setAgentBufferText
 	for _, want := range []string{
 		"s @1", `"zsh"`, "state=waiting 3m",
-		"projects/someproj/" + testTranscriptRef + ".jsonl",
+		testTranscriptPath,
 		`rk mux send @N "<answer>" --answer`,
 		`rk notify --title "<window-name>: stuck"`,
 		"NEVER answer", "credential", "destructive", "ambiguous",
@@ -929,8 +923,8 @@ func TestServerOperatorRequestTextOnDigestTemplates(t *testing.T) {
 // the SAME resolution that fills the corpus; a broken ref degrades to a
 // path-less row (still present), and the operator stays excluded.
 func TestBuildServerOperatorFactsDigestFields(t *testing.T) {
-	projDir := stageEmptyConfigDir(t)
-	writeFixtureAt(t, projDir, testTranscriptRef)
+	s := &Server{}
+	chatRig(t, s, standardChatPaths())
 	prURL := "https://github.com/o/r/pull/7"
 	sess := []sessions.ProjectSession{
 		{Name: "s", Windows: []tmux.WindowInfo{
@@ -946,7 +940,7 @@ func TestBuildServerOperatorFactsDigestFields(t *testing.T) {
 			{WindowID: "@9", Name: "operator", Role: "operator", AgentState: "waiting"},
 		}},
 	}
-	facts := buildServerOperatorFacts(sess, "")
+	facts := s.buildServerOperatorFacts(context.Background(), sess, "")
 	if len(facts.Windows) != 4 {
 		t.Fatalf("Windows rows = %d, want 4 (all non-operator windows)", len(facts.Windows))
 	}
@@ -957,7 +951,7 @@ func TestBuildServerOperatorFactsDigestFields(t *testing.T) {
 	if row.PrState != "open" || row.PrChecks != "pass" || row.PrReview != "approved" {
 		t.Errorf("row @1 PR rollup = %+v, want open/pass/approved", row)
 	}
-	if !strings.Contains(row.TranscriptPath, "projects/someproj/"+testTranscriptRef+".jsonl") {
+	if row.TranscriptPath != testTranscriptPath {
 		t.Errorf("row @1 TranscriptPath = %q, want the resolved JSONL path", row.TranscriptPath)
 	}
 	if row.TranscriptPath != facts.Corpus[0].TranscriptPath {
@@ -1173,7 +1167,7 @@ func TestBuildServerOperatorFactsLabelFields(t *testing.T) {
 			{WindowID: "@9", Name: "operator", Role: "operator", Color: &blue, Marker: "blocked:3", Flair: "nyan"},
 		}},
 	}
-	facts := buildServerOperatorFacts(sess, "")
+	facts := (&Server{}).buildServerOperatorFacts(context.Background(), sess, "")
 	if len(facts.Windows) != 2 {
 		t.Fatalf("Windows rows = %d, want 2 (operator excluded)", len(facts.Windows))
 	}
@@ -1191,14 +1185,13 @@ func TestBuildServerOperatorFactsLabelFields(t *testing.T) {
 // prompt carrying the rows' labels clauses and the actuation commands.
 func TestServerOperatorRequestColorTabsSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sess := operatorSessions("idle")
 	blue := "blue"
 	sess[0].Windows[0].Color = &blue
 	sess[0].Windows[0].Marker = "manual:1"
 	sf := &mockSessionFetcher{result: sess}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"color-tabs"}`))
@@ -1218,7 +1211,7 @@ func TestServerOperatorRequestColorTabsSuccess(t *testing.T) {
 	prompt := ops.setAgentBufferText
 	for _, want := range []string{
 		"s @1", `"zsh"`, "labels: color=blue marker=manual:1 flair=-",
-		"projects/someproj/" + testTranscriptRef + ".jsonl",
+		testTranscriptPath,
 		"tmux set-option -t @N '@rk_win_color' '<value>'",
 		"Do not reply",
 	} {
@@ -1294,6 +1287,96 @@ func TestAnnotateTabScopeGuards(t *testing.T) {
 	}
 }
 
+// TestOperatorRequestTranscriptGates: the required-transcript lane's error
+// vocabulary. A CLI whose chats gig cannot locate (copilot) is a 404 naming
+// it; an unwired facts seam degrades the same way; a locatable-but-missing
+// chat is the read-error 404; a missing gig is a 500 carrying the install
+// hint. None of the four runs an injection.
+func TestOperatorRequestTranscriptGates(t *testing.T) {
+	copilotSessions := func() []sessions.ProjectSession {
+		return []sessions.ProjectSession{
+			{Name: "s", Windows: []tmux.WindowInfo{
+				{WindowID: "@1", Name: "copilot", AgentProvider: "copilot", AgentSessionRef: "0dd0cf59-31dd-4565-9973-3b34f665b354",
+					Panes: []tmux.PaneInfo{{PaneID: "%1", IsActive: true, AgentProvider: "copilot", AgentSessionRef: "0dd0cf59-31dd-4565-9973-3b34f665b354"}}},
+			}},
+			{Name: "_rk-operator", Windows: []tmux.WindowInfo{
+				{WindowID: "@9", Role: "operator", AgentState: "idle",
+					Panes: []tmux.PaneInfo{{PaneID: "%9", IsActive: true}}},
+			}},
+		}
+	}
+	post := func(t *testing.T, router chi.Router, ops *mockTmuxOps) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, operatorReq(`{"template":"annotate-tab"}`))
+		if len(ops.agentSendCalls) != 0 {
+			t.Errorf("injection ran (%v) for an unresolvable subject", ops.agentSendCalls)
+		}
+		return rec
+	}
+
+	t.Run("copilot chats cannot be located", func(t *testing.T) {
+		sf := &mockSessionFetcher{result: copilotSessions()}
+		ops := &mockTmuxOps{}
+		router, _ := newChatTestRouter(t, sf, ops)
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); !strings.Contains(body, "gig cannot locate") || !strings.Contains(body, "copilot") {
+			t.Errorf("404 body = %s, want the cannot-locate vocabulary", body)
+		}
+	})
+
+	t.Run("no facts wired", func(t *testing.T) {
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router := NewTestRouter(slog.Default(), sf, ops, "host")
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+		}
+		if body := rec.Body.String(); !strings.Contains(body, "gig cannot locate") || !strings.Contains(body, "claude") {
+			t.Errorf("404 body = %s, want the cannot-locate degrade", body)
+		}
+	})
+
+	t.Run("chat not found", func(t *testing.T) {
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router, _ := newChatTestRouterPaths(t, sf, ops, nil)
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "transcript not found for session") {
+			t.Errorf("404 body = %s, want the not-found vocabulary", rec.Body.String())
+		}
+	})
+
+	t.Run("gig missing is a 500 with the install hint", func(t *testing.T) {
+		facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
+		s.SetGigFacts(func() gigfacts.Facts { return facts })
+		s.SetChatLocator(gigfacts.NewChatLocatorResolved(func() gigfacts.Facts { return facts },
+			func(context.Context, string) (gigfacts.ChatLocation, error) {
+				return gigfacts.ChatLocation{}, gigsettings.ErrNotInstalled
+			}))
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "gig is required for reading an agent chat") {
+			t.Errorf("500 body = %s, want the install hint", rec.Body.String())
+		}
+	})
+}
+
 // --- the update-annotations template -----------------------------------------
 
 // TestRenderUpdateAnnotations: the prompt carries every row via the digest row
@@ -1353,10 +1436,9 @@ func TestUpdateAnnotationsGuards(t *testing.T) {
 // the row and the @rk_win_note actuation.
 func TestServerOperatorRequestUpdateAnnotationsSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"update-annotations"}`))
@@ -1373,7 +1455,7 @@ func TestServerOperatorRequestUpdateAnnotationsSuccess(t *testing.T) {
 	prompt := ops.setAgentBufferText
 	for _, want := range []string{
 		"s @1", `"zsh"`,
-		"projects/someproj/" + testTranscriptRef + ".jsonl",
+		testTranscriptPath,
 		`tmux set-option -wt @N @rk_win_note "$(date +%s):<one-line note>"`,
 		"Do not reply",
 	} {
@@ -1393,7 +1475,6 @@ func TestServerOperatorRequestUpdateAnnotationsSuccess(t *testing.T) {
 // the closed-lane 400 BEFORE any fetch.
 func TestServerOperatorRequestSessionLane(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sess := operatorSessions("idle")
 	sess[0].Name = "run-kit"
 	sess = append(sess, sessions.ProjectSession{Name: "other", Windows: []tmux.WindowInfo{
@@ -1403,7 +1484,7 @@ func TestServerOperatorRequestSessionLane(t *testing.T) {
 	// Known session — only its rows render.
 	sf := &mockSessionFetcher{result: sess}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(`{"template":"update-annotations","session":"run-kit"}`))
 	if rec.Code != http.StatusOK {
@@ -1543,7 +1624,6 @@ func TestUserMessageBusyOperatorDelivers(t *testing.T) {
 	for _, state := range []tmux.AgentState{tmux.AgentStateActive, tmux.AgentStateWaiting} {
 		t.Run(state.String(), func(t *testing.T) {
 			fastAgentSendProbe(t)
-			stageFixtureTranscript(t, testTranscriptRef)
 			sf := &mockSessionFetcher{result: operatorSessions(state)}
 			ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 			server := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
@@ -1594,7 +1674,7 @@ func TestUserMessageNoTranscriptDegrades(t *testing.T) {
 		sess[0].Windows[0].Panes = nil
 		sf := &mockSessionFetcher{result: sess}
 		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-		router := NewTestRouter(slog.Default(), sf, ops, "host")
+		router, _ := newChatTestRouter(t, sf, ops)
 
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, operatorReq(`{"template":"user-message","text":"hello operator"}`))
@@ -1608,10 +1688,10 @@ func TestUserMessageNoTranscriptDegrades(t *testing.T) {
 
 	t.Run("unresolvable ref", func(t *testing.T) {
 		fastAgentSendProbe(t)
-		stageEmptyConfigDir(t) // projects dir staged, no transcript on disk
 		sf := &mockSessionFetcher{result: operatorSessions("idle")}
 		ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-		router := NewTestRouter(slog.Default(), sf, ops, "host")
+		// No chat resolves for the subject's ref.
+		router, _ := newChatTestRouterPaths(t, sf, ops, nil)
 
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, operatorReq(`{"template":"user-message","text":"hello operator"}`))
@@ -1630,10 +1710,9 @@ func TestUserMessageNoTranscriptDegrades(t *testing.T) {
 // transcript line even though the ref resolves, no treat-as-data clause).
 func TestUserMessageSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"user-message","text":"ship it"}`))
@@ -1821,7 +1900,7 @@ func TestConductorPlanRequestDelivers(t *testing.T) {
 	unclean := filepath.Dir(plan) + "/./link.md"
 	sf := &mockSessionFetcher{result: operatorSessions(tmux.AgentStateIdle)}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "❯ "}}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, serverOperatorReq(conductorPlanBody(t, unclean, "merge-auto")))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {

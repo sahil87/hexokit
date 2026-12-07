@@ -224,9 +224,9 @@ func TestRunLauncherAndRootResolution(t *testing.T) {
 	rootDir := t.TempDir()
 	operatorRootFn = func(context.Context, string) (string, error) { return rootDir, nil }
 	var gotRoot, gotRole string
-	resolveLauncherFn = func(_ context.Context, root, role, _ string) string {
+	resolveLauncherFn = func(_ context.Context, root, role, _ string) (string, error) {
 		gotRoot, gotRole = root, role
-		return "fab-resolved -p"
+		return "fab-resolved -p", nil
 	}
 	calls := stubLaunch(t, r, nil)
 	Run(context.Background(), fire())
@@ -385,9 +385,9 @@ func TestRunCarriesTheWorkspaceAgentPreset(t *testing.T) {
 				ladderServer, ladderSession = server, session
 				return tc.preset
 			}
-			resolveLauncherFn = func(_ context.Context, _, role, preset string) string {
+			resolveLauncherFn = func(_ context.Context, _, role, preset string) (string, error) {
 				gotRole, gotPreset = role, preset
-				return "gig-resolved -p"
+				return "gig-resolved -p", nil
 			}
 			calls := stubLaunch(t, r, nil)
 			Run(context.Background(), fire())

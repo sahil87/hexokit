@@ -1,0 +1,99 @@
+package gigfacts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+
+	"rk/internal/gigsettings"
+)
+
+// chatRefFloorRe is the provider-agnostic floor every chat reference must
+// pass before it can reach a gig argv or a launcher string (Constitution I):
+// a lowercase CLI token, a colon, and an id of 1-128 identifier-safe
+// characters — nothing path-, glob- or shell-bearing. Every per-CLI grammar
+// gig ships fits inside it (kimi's session_ prefix, opencode's ses_ prefix);
+// gig enforces each CLI's own chat.id behind it.
+var chatRefFloorRe = regexp.MustCompile(`^[a-z][a-z0-9-]*:[A-Za-z0-9_-]{1,128}$`)
+
+// ValidChatRef reports whether ref passes the floor. ChatPath, riff's chat
+// seam and the api/cron gates share this one check — the per-site Claude UUID
+// regexes it replaces were the Claude-only accident this change removes.
+func ValidChatRef(ref string) bool { return chatRefFloorRe.MatchString(ref) }
+
+// ChatKind is how a located chat is stored: a stable file the CLI itself
+// writes (kind "file"), or a file gig materialized through the CLI's export
+// (kind "export" — valid for one hour, never cached).
+type ChatKind string
+
+const (
+	ChatKindFile   ChatKind = "file"
+	ChatKindExport ChatKind = "export"
+)
+
+// ParseChatKind decodes a `gig chat path` kind value; anything but the two
+// known values is an error naming it.
+func ParseChatKind(raw string) (ChatKind, error) {
+	switch ChatKind(raw) {
+	case ChatKindFile, ChatKindExport:
+		return ChatKind(raw), nil
+	}
+	return "", fmt.Errorf("unknown chat kind %q", raw)
+}
+
+// ErrInvalidChat is a reference gig refuses before it looks for anything:
+// one failing hexokit's floor, a malformed reference, an unknown CLI, or an
+// id failing the CLI's chat.id grammar (gig exit 2).
+var ErrInvalidChat = errors.New("gig chat: invalid chat reference")
+
+// ErrChatNotFound is a well-formed reference whose chat gig could not find
+// (gig exit 1). Callers check Locates first, so gig's "cannot locate <cli>
+// chats" exit 1 never surfaces as this error.
+var ErrChatNotFound = errors.New("gig chat: chat not found")
+
+// ChatLocation is the schema-1 `result` of `gig chat path <ref> --json`.
+type ChatLocation struct {
+	Chat string   `json:"chat"`
+	CLI  string   `json:"cli"`
+	ID   string   `json:"id"`
+	Path string   `json:"path"`
+	Kind ChatKind `json:"kind"`
+}
+
+// ChatPath resolves one chat reference ("<cli>:<id>") to the file holding the
+// conversation, through `gig chat path <ref> --json` on the shared runner.
+// The timeout is the settings refresh budget (15 s) because OpenCode's
+// resolution runs the CLI's own export. The floor runs first so nothing
+// unsafe reaches the argv; gig's exit classes then map through
+// gigsettings' classification: exit 2 (a UsageError) is ErrInvalidChat, exit
+// 1 (a RefusedError) is ErrChatNotFound, and anything else — a missing gig
+// (ErrNotInstalled), a timeout, undecodable output — passes through
+// unchanged.
+func ChatPath(ctx context.Context, ref string) (ChatLocation, error) {
+	if !ValidChatRef(ref) {
+		return ChatLocation{}, fmt.Errorf("%w: %q", ErrInvalidChat, ref)
+	}
+	// The decode targets a pointer so a null result (silently a zero
+	// ChatLocation) is distinguishable from an empty object.
+	var loc *ChatLocation
+	if _, err := gigsettings.ReadJSON(ctx, gigsettings.RefreshTimeout, &loc, "chat", "path", ref, "--json"); err != nil {
+		var usage *gigsettings.UsageError
+		var refused *gigsettings.RefusedError
+		switch {
+		case errors.As(err, &usage):
+			return ChatLocation{}, fmt.Errorf("%w: %s", ErrInvalidChat, usage.Message)
+		case errors.As(err, &refused):
+			return ChatLocation{}, fmt.Errorf("%w: %s", ErrChatNotFound, refused.Message)
+		default:
+			return ChatLocation{}, err
+		}
+	}
+	if loc == nil {
+		return ChatLocation{}, fmt.Errorf("gig chat path %s: no result", ref)
+	}
+	if _, err := ParseChatKind(string(loc.Kind)); err != nil {
+		return ChatLocation{}, fmt.Errorf("gig chat path %s: %w", ref, err)
+	}
+	return *loc, nil
+}

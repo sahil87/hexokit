@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"rk/internal/config"
+	"rk/internal/gigfacts"
 	"rk/internal/riff"
 	"rk/internal/sessions"
 	"rk/internal/snapshot"
@@ -212,8 +213,8 @@ type closedResumeBody struct {
 //
 //	400: malformed body/replaceWindowId; the record's first-pane cwd is not
 //	     inside a git repo (forkNonRepoMsg); engine validation errors
-//	404: unknown record id; no agent identity recorded; a non-claude provider;
-//	     a non-UUID recorded ref
+//	404: unknown record id; no agent identity recorded; a provider without
+//	     the resume capability; a ref failing the provider-agnostic floor
 //	500: unwired engine; engine subprocess failure; the placeholder kill
 //
 // The record is dropped only on success (and a gate that makes resume
@@ -240,15 +241,19 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no agent session recorded for this window")
 		return
 	}
-	if rec.AgentProvider != forkProviderClaude {
-		// A well-formed but non-resumable provider: the window HAS an agent
-		// session, just not one --resume applies to (fork's non-claude posture).
-		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot resume a %q session — conversation resume requires provider %q", rec.AgentProvider, forkProviderClaude))
+	// Resume capability: gig's can.resume fact for the recorded provider,
+	// derived server-side from the facts the daemon holds (Constitution X) —
+	// every resumable CLI can reopen its chat, not Claude alone. A
+	// non-resumable provider keeps its own 404, distinct from the
+	// no-identity one above.
+	if !s.agentCanResume(rec.AgentProvider) {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot resume a %q chat — %s cannot resume chats", rec.AgentProvider, rec.AgentProvider))
 		return
 	}
-	// Strict UUID gate BEFORE the ref can reach any argv/shell composition
-	// (Constitution I) — the same gate fork applies to a live pane's ref.
-	if !forkSessionUUIDRe.MatchString(rec.AgentRef) {
+	// The provider-agnostic reference floor BEFORE the ref can reach any
+	// argv/shell composition (Constitution I) — the same gate fork applies to
+	// a live pane's ref.
+	if !gigfacts.ValidChatRef(rec.AgentProvider + ":" + rec.AgentRef) {
 		writeError(w, http.StatusNotFound, "malformed agent session ref for this window")
 		return
 	}
@@ -281,13 +286,15 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	res, err := s.riff.Spawn(engineCtx, riff.Options{
 		Server:  server,
 		Session: rec.Session,
-		// Byte-for-byte the fork wiring: checkout mode roots the window at the
-		// passed directory (no wt create), the ref composes
-		// `--resume <uuid> --fork-session` inside the engine.
-		Where:            "checkout",
-		RepoRoot:         cwd,
-		ResumeSessionRef: rec.AgentRef,
-		WindowNameBase:   rec.Window.Name,
+		// Checkout mode roots the window at the record's cwd (no wt create).
+		// Every resumable CLI resumes PLAIN (ChatResume — the same chat id
+		// continues): the window was closed, so no process holds the chat,
+		// and the cron respawner already reopens these records the same way.
+		Where:          "checkout",
+		RepoRoot:       cwd,
+		Chat:           rec.AgentProvider + ":" + rec.AgentRef,
+		ChatMode:       riff.ChatResume,
+		WindowNameBase: rec.Window.Name,
 	})
 	if err != nil {
 		writeError(w, riffStatusForError(err), err.Error())

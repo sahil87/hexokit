@@ -16,6 +16,7 @@ import (
 	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/proctree"
 	"rk/internal/prstatus"
+	"rk/internal/testutil"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
@@ -983,50 +984,140 @@ func TestProjectSessionOperatorTrackedJSON(t *testing.T) {
 }
 
 // TestDeriveConversationAvailable: the capability is true only when the
-// identity is present AND the provider has a transcript adapter AND the
-// bounded resolution succeeds. Identity-only providers (copilot) and
-// missing transcripts degrade to false.
+// identity is present AND the daemon's chat locator (installed through
+// SetConversationLocator) answers for it. An unwired locator, an identity-only
+// provider (copilot) and an unresolved chat degrade to false; the locator's
+// own caching and probing rules are covered by its package tests.
 func TestDeriveConversationAvailable(t *testing.T) {
-	// Absent identity.
+	// Absent identity, and an unwired locator: both false, never an error.
 	if deriveConversationAvailable("", "") {
 		t.Error("empty identity must be false")
 	}
-	// Identity-only provider: no adapter registered.
+	if deriveConversationAvailable("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37") {
+		t.Error("an unwired locator must be false")
+	}
+
+	// A locator over the fixture facts, resolving through the fake gig.
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"claude:5d80479e-8f25-46cd-a0d4-e51435508a37": {Path: "/chats/claude.jsonl"},
+		},
+	})
+	locator := gigfacts.NewChatLocator(func() gigfacts.Facts { return facts })
+	SetConversationLocator(locator)
+	t.Cleanup(func() { SetConversationLocator(nil) })
+
+	// Identity-only provider: facts carry no locator for copilot.
 	if deriveConversationAvailable("copilot", "0dd0cf59-31dd-4565-9973-3b34f665b354") {
-		t.Error("copilot (no transcript adapter) must be false")
+		t.Error("copilot (no chat locator) must be false")
 	}
 
-	// Claude with a resolvable transcript under an isolated config root.
-	claudeRoot := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", claudeRoot)
-	ref := "5d80479e-8f25-46cd-a0d4-e51435508a37"
-	if deriveConversationAvailable("claude", ref) {
-		t.Error("missing claude transcript must be false")
+	// A reader CLI whose file the locator has resolved (warmed through the
+	// synchronous Path, the request-path form).
+	if _, err := locator.Path(context.Background(), "claude:5d80479e-8f25-46cd-a0d4-e51435508a37"); err != nil {
+		t.Fatalf("locator Path: %v", err)
 	}
-	projDir := filepath.Join(claudeRoot, "projects", "someproj")
-	if err := os.MkdirAll(projDir, 0o755); err != nil {
-		t.Fatal(err)
+	if !deriveConversationAvailable("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37") {
+		t.Error("a resolved claude chat must be true")
 	}
-	if err := os.WriteFile(filepath.Join(projDir, ref+".jsonl"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	// A kimi ref the fake gig cannot find: false for now (its background
+	// probe answers on a later tick), and the derive call itself never
+	// blocked on gig.
+	if deriveConversationAvailable("kimi", "session_5d80479e-8f25-46cd-a0d4-e51435508a37") {
+		t.Error("an unresolved kimi chat must be false on its first tick")
 	}
-	if !deriveConversationAvailable("claude", ref) {
-		t.Error("resolvable claude transcript must be true")
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 1 {
+		t.Errorf("gig calls = %d, want 1 (the warm-up; the tick probes in the background)", len(calls))
 	}
 
-	// Codex with a fixture rollout under an isolated CODEX_HOME.
-	codexRoot := t.TempDir()
-	t.Setenv("CODEX_HOME", codexRoot)
-	codexRef := "01a06319-6a63-7791-84df-86736cd58e2e"
-	dayDir := filepath.Join(codexRoot, "sessions", "2026", "09", "09")
-	if err := os.MkdirAll(dayDir, 0o755); err != nil {
+	// An export CLI answers from facts alone: installed and a matching id.
+	if !deriveConversationAvailable("opencode", "ses_0123456789abABCDEFGHIJKLMN") {
+		t.Error("an installed opencode CLI with a grammar-matching id must be true")
+	}
+	if deriveConversationAvailable("opencode", "not-its-grammar") {
+		t.Error("an id failing opencode's grammar must be false")
+	}
+}
+
+// TestDeriveAgentCanFork: the window fork flag follows the rolled-up
+// provider's can.fork fact, and an unwired facts seam is false.
+func TestDeriveAgentCanFork(t *testing.T) {
+	if deriveAgentCanFork("claude") {
+		t.Error("an unwired facts seam must be false")
+	}
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dayDir, "rollout-2026-09-09T10-00-00-"+codexRef+".jsonl"), []byte("{}\n"), 0o644); err != nil {
+	SetAgentFacts(func() gigfacts.Facts { return facts })
+	t.Cleanup(func() { SetAgentFacts(nil) })
+
+	for provider, want := range map[string]bool{"claude": true, "codex": true, "kimi": false, "gemini": false, "": false, "nope": false} {
+		if got := deriveAgentCanFork(provider); got != want {
+			t.Errorf("deriveAgentCanFork(%q) = %v, want %v", provider, got, want)
+		}
+	}
+}
+
+// TestFetchSessionsDerivesAgentFlags pins the derive-loop wiring: the window
+// rollup feeds both conversationAvailable (locator) and agentCanFork (facts)
+// from the SAME rolled-up provider.
+func TestFetchSessionsDerivesAgentFlags(t *testing.T) {
+	origSessions, origClients, origWindows, origSocket := listSessionsFn, listClientsFn, listWindowsFn, socketPathFn
+	t.Cleanup(func() {
+		listSessionsFn, listClientsFn, listWindowsFn, socketPathFn = origSessions, origClients, origWindows, origSocket
+		SetConversationLocator(nil)
+		SetAgentFacts(nil)
+	})
+	listSessionsFn = func(context.Context, string) ([]tmux.SessionInfo, error) {
+		return []tmux.SessionInfo{{Name: "one", Windows: 1}}, nil
+	}
+	listClientsFn = func(context.Context, string) ([]tmux.ClientInfo, error) { return nil, nil }
+	listWindowsFn = func(_ context.Context, _, _ string) ([]tmux.WindowInfo, error) {
+		agentPane := func(provider, ref string) tmux.PaneInfo {
+			return tmux.PaneInfo{PaneID: "%1", IsActive: true, AgentProvider: provider, AgentSessionRef: ref}
+		}
+		return []tmux.WindowInfo{
+			{Index: 0, WindowID: "@1", Name: "work", Panes: []tmux.PaneInfo{agentPane("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37")}},
+		}, nil
+	}
+	socketPathFn = func(context.Context, string) (string, error) {
+		return "", fmt.Errorf("no server running")
+	}
+
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !deriveConversationAvailable("codex", codexRef) {
-		t.Error("resolvable codex rollout must be true")
+	testutil.GigOnPath(t, testutil.GigStub{
+		ChatPaths: map[string]testutil.GigChatPath{
+			"claude:5d80479e-8f25-46cd-a0d4-e51435508a37": {Path: "/chats/claude.jsonl"},
+		},
+	})
+	SetAgentFacts(func() gigfacts.Facts { return facts })
+	locator := gigfacts.NewChatLocator(func() gigfacts.Facts { return facts })
+	SetConversationLocator(locator)
+	if _, err := locator.Path(context.Background(), "claude:5d80479e-8f25-46cd-a0d4-e51435508a37"); err != nil {
+		t.Fatalf("locator Path: %v", err)
+	}
+
+	got, err := FetchSessions(context.Background(), "srv", nil, nil)
+	if err != nil {
+		t.Fatalf("FetchSessions() error = %v", err)
+	}
+	w := got[0].Windows[0]
+	if !w.ConversationAvailable {
+		t.Error("ConversationAvailable = false, want true for the resolved claude chat")
+	}
+	if !w.AgentCanFork {
+		t.Error("AgentCanFork = false, want true for claude")
+	}
+	if w.AgentProvider != "claude" {
+		t.Errorf("AgentProvider = %q, want claude", w.AgentProvider)
 	}
 }
 

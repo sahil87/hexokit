@@ -38,9 +38,14 @@ func (m *mockRiffEngine) Spawn(ctx context.Context, opts riff.Options) (riff.Res
 	return m.result, nil
 }
 
-func newTestRouterWithRiff(sf SessionFetcher, ops TmuxOps, engine RiffEngine) http.Handler {
+// The router the fork/spawn tests use: the fixture facts wired behind the
+// capability gates, exactly as the daemon runs them.
+func newTestRouterWithRiff(t *testing.T, sf SessionFetcher, ops TmuxOps, engine RiffEngine) http.Handler {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	return NewTestRouterWithRiff(logger, sf, ops, engine, "test-host")
+	router, s := NewTestRouterWithRiffAndServer(logger, sf, ops, engine, "test-host")
+	chatRig(t, s, nil)
+	return router
 }
 
 // gitRepoDir creates a temp dir containing a .git marker so config.FindGitRoot
@@ -73,7 +78,7 @@ func windowsWithActivePaneCwd(cwd string) []tmux.WindowInfo {
 
 func postRiff(t *testing.T, ops *mockTmuxOps, engine RiffEngine, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	router := newTestRouterWithRiff(&mockSessionFetcher{}, ops, engine)
+	router := newTestRouterWithRiff(t, &mockSessionFetcher{}, ops, engine)
 	req := httptest.NewRequest(http.MethodPost, "/api/riff?server=work", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -427,7 +432,7 @@ func getRiffPresets(t *testing.T, ops *mockTmuxOps, session string) *httptest.Re
 	// merged view) deterministically returns the built-ins; tests wanting a
 	// custom table override the seam via stubLoadRiffPresets.
 	t.Setenv(settings.ConfigDirEnv, t.TempDir())
-	router := newTestRouterWithRiff(&mockSessionFetcher{}, ops, &mockRiffEngine{})
+	router := newTestRouterWithRiff(t, &mockSessionFetcher{}, ops, &mockRiffEngine{})
 	req := httptest.NewRequest(http.MethodGet, "/api/riff/presets?server=work&session="+session, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

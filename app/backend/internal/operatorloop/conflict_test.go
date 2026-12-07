@@ -163,7 +163,9 @@ func useConflictTestLauncher(t *testing.T, runID *string) {
 	savedSelf, savedResolve, savedID := selfPathFn, resolveLauncherFn, newRunIDFn
 	t.Cleanup(func() { selfPathFn, resolveLauncherFn, newRunIDFn = savedSelf, savedResolve, savedID })
 	selfPathFn = func() (string, error) { return self, nil }
-	resolveLauncherFn = func(context.Context, string, string, string) string { return "echo 'outcome: conflict seen'" }
+	resolveLauncherFn = func(context.Context, string, string, string) (string, error) {
+		return "echo 'outcome: conflict seen'", nil
+	}
 	newRunIDFn = func() (string, error) { return *runID, nil }
 }
 

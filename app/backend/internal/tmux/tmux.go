@@ -1063,13 +1063,19 @@ type WindowInfo struct {
 	AgentSessionRef string `json:"agentSessionRef,omitempty"`
 	// ConversationAvailable is the window-level rollup of whether the
 	// window's reconciled agent identity resolves to a READABLE conversation:
-	// the provider has a registered transcript adapter and either its bounded
-	// resolution succeeded or its cheap ConversationChecker probe (opencode,
-	// whose resolution is a request-priced export) says yes. Server-derived
-	// (internal/sessions) so the flyout/palette never advertise a
-	// transcript-backed action that predictably fails for an identity-only
+	// the daemon's chat locator (gigfacts.ChatLocator) answers from its
+	// in-memory cache and gig's facts — never a gig run on the derive tick.
+	// Server-derived (internal/sessions) so the flyout/palette never advertise
+	// a transcript-backed action that predictably fails for an identity-only
 	// provider. False whenever the identity is absent or unresolvable.
 	ConversationAvailable bool `json:"conversationAvailable,omitempty"`
+	// AgentCanFork is the window-level rollup of whether the window's agent
+	// CLI can fork a chat (gig's can.fork fact), derived from the SAME
+	// rolled-up provider as AgentProvider — so the frontend's fork affordance
+	// shows exactly when the server would accept the fork, and a user
+	// definition that adds chat.fork lights it up with no hexokit release.
+	// False whenever the identity is absent or the facts seam is unset.
+	AgentCanFork bool `json:"agentCanFork,omitempty"`
 	// AgentPaneAvailable indicates that an identified agent pane or known
 	// foreground agent command can supply visible output for Fix tab name.
 	AgentPaneAvailable bool `json:"agentPaneAvailable,omitempty"`

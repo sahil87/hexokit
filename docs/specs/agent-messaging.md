@@ -208,11 +208,11 @@ After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
 ## Deferred — named, not designed
 
 - **`rk mux transcript`** (CLI transcript read resolving `@rk_pane_chat`):
-  deferred, and further away since the chat-lens removal — `internal/transcript`
-  is now locator-only (provider registry + `transcript.Path`); the event-stream
-  parser was deliberately deleted with the lens, so a transcript read would
-  re-add a parse layer, not just a verb. Revisit only when a second provider
-  adapter exists AND a concrete consumer outgrows artifact-first. If it lands
+  deferred, and further away since the chat-lens removal — chat location is
+  gig's (`gig chat path` through `internal/gigfacts`' locator; hexokit holds
+  no per-CLI reader); the event-stream parser was deliberately deleted with
+  the lens, so a transcript read would re-add a parse layer, not just a verb.
+  Revisit only when a concrete consumer outgrows artifact-first. If it lands
   it is a read-only sibling of `capture`, same target grammar.
 - **Protocol-based sends** (Codex JSON-RPC and kin): the engine's adapter seam
   (`injectIntoPane`) is where a provider branch would live; v-current makes no

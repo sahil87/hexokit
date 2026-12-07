@@ -11,8 +11,11 @@ import (
 
 // buildSkillShellString composes the shell string for a skill-type pane in
 // three layers:
-//  1. launcher-with-cmd-arg: `<launcher> '<escaped-cmdArg>'` OR just `<launcher>`
-//     when cmdArg is empty (bare launcher: no positional).
+//  1. launcher-with-cmd-arg: `<launcher> '<escaped-cmdArg>'`, with the start
+//     command's prompt FLAG ahead of the argument when it takes one
+//     (`<launcher> <flag> '<escaped-cmdArg>'` — the launcher ends with gig's
+//     `--`, so both reach the agent), or just `<launcher>` when cmdArg is
+//     empty (bare launcher: no positional).
 //  2. interactive wrap (shellq.Interactive): `${SHELL:-/bin/sh} -i -c
 //     '<escaped-layer-1><newline>exit'` so .zshrc/.bashrc aliases and exports reach the
 //     launcher.
@@ -21,11 +24,16 @@ import (
 //
 // Callers deciding BETWEEN positional and post-boot typed delivery go through
 // taskPaneShellString; this function is the positional composition itself.
-func buildSkillShellString(launcher, cmdArg string) string {
+// A non-flag StartPrompt (none or argument) composes plain positional here —
+// the none-vs-argument distinction belongs to taskDeliveryMode.
+func buildSkillShellString(launcher string, sp StartPrompt, cmdArg string) string {
 	var layer1 string
-	if cmdArg == "" {
+	switch {
+	case cmdArg == "":
 		layer1 = launcher
-	} else {
+	case sp.IsFlag():
+		layer1 = fmt.Sprintf("%s %s %s", launcher, string(sp), shellq.Quote(cmdArg))
+	default:
 		layer1 = fmt.Sprintf("%s %s", launcher, shellq.Quote(cmdArg))
 	}
 	return shellq.WithShellFallback(shellq.Interactive(layer1))
@@ -35,41 +43,8 @@ func buildSkillShellString(launcher, cmdArg string) string {
 // tutorial launches its kickoff prompt through the same task-injection seam).
 // Pure delegate of buildSkillShellString — byte-identical output, so the
 // composition has exactly one implementation.
-func SkillPaneCommand(launcher, prompt string) string {
-	return buildSkillShellString(launcher, prompt)
-}
-
-// sessionUUIDRe matches the strict Claude session-UUID shape — the SAME rule as
-// internal/transcript's uuidRe. Duplicated here (rather than imported) deliberately:
-// this is a defense-in-depth gate at the seam where the ref enters the
-// deliberately-unescaped launcher string, and internal/riff must not depend on
-// internal/transcript to hold the security property (constitution §I). The API layer
-// validates the ref before the engine is ever called; this re-check is what
-// makes the property local to the composition.
-var sessionUUIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
-// forkLauncherCommand is the launcher supporting Claude resume flags.
-const forkLauncherCommand = "claude"
-
-// resumeForkLauncher composes Claude fork/resume flags or Codex's fork
-// subcommand into the launcher, never into the quoted prompt argument.
-// Plain resume remains Claude-only. Empty or malformed refs leave the launcher
-// unchanged so shell-significant input cannot enter the command string.
-// Spawn additionally validates explicit fork providers and their session UUIDs.
-func resumeForkLauncher(launcher, provider, ref string, plain bool) (string, error) {
-	if ref == "" || !sessionUUIDRe.MatchString(ref) {
-		return launcher, nil
-	}
-	if provider == "codex" && !plain {
-		return fmt.Sprintf("%s fork %s", launcher, ref), nil
-	}
-	if provider != forkLauncherCommand {
-		return "", ValidationErr("run-kit riff: cannot resume a conversation with launcher %q — --resume modes (plain and --fork-session) require %s", launcher, forkLauncherCommand)
-	}
-	if plain {
-		return fmt.Sprintf("%s --resume %s", launcher, ref), nil
-	}
-	return fmt.Sprintf("%s --resume %s --fork-session", launcher, ref), nil
+func SkillPaneCommand(launcher string, sp StartPrompt, prompt string) string {
+	return buildSkillShellString(launcher, sp, prompt)
 }
 
 // skillRefRe matches a slash-led skill invocation: `/` + a skill-name head +
@@ -107,23 +82,30 @@ func buildCmdShellString(value string) string {
 }
 
 // paneShellString dispatches between skill and cmd composition by pane kind.
+// Skill panes beyond pane 0 have always composed their value positionally
+// (the task-delivery mode gate is pane 0's); StartPromptNone selects that
+// plain positional form here.
 func paneShellString(launcher string, pane PaneSpec) string {
 	if pane.Kind == PaneKindSkill {
-		return buildSkillShellString(launcher, pane.Value)
+		return buildSkillShellString(launcher, StartPromptNone, pane.Value)
 	}
 	return buildCmdShellString(pane.Value)
 }
 
-// taskPaneShellString composes pane 0 — the task pane. The claude provider keeps
-// the positional composition (instant, race-free; byte-identical to the plain
-// paneShellString output); any other provider with a non-empty skill value
-// composes BARE — the value is the task, typed into the booted agent after the
-// window spawns (deliver.go), because a positional argument is claude-only.
+// taskPaneShellString composes pane 0 — the task pane. A start command that
+// takes an opening prompt keeps the positional composition (instant,
+// race-free; the argument form is byte-identical to the plain pane composition
+// and the flag form adds the prompt flag ahead of the task); a start command
+// that takes none composes BARE — the value is the task, typed into the booted
+// agent after the window spawns (deliver.go).
 func taskPaneShellString(spec EffectiveSpec, pane PaneSpec) string {
-	if pane.Kind == PaneKindSkill && taskDeliveryMode(spec.Provider, pane.Value) == deliveryTyped {
-		return buildSkillShellString(spec.Launcher, "")
+	if pane.Kind != PaneKindSkill {
+		return buildCmdShellString(pane.Value)
 	}
-	return paneShellString(spec.Launcher, pane)
+	if taskDeliveryMode(spec.StartPrompt, pane.Value) == deliveryTyped {
+		return buildSkillShellString(spec.Launcher, spec.StartPrompt, "")
+	}
+	return buildSkillShellString(spec.Launcher, spec.StartPrompt, pane.Value)
 }
 
 // sessionTarget returns the `new-window -t` target that creates the window IN

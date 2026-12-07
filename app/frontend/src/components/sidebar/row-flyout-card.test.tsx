@@ -453,7 +453,7 @@ describe("Fork action row (260806-s4av)", () => {
 
   it("renders as an action row (never in the title bar) for a claude-agent window with a handler", () => {
     const onFork = forkResolved();
-    render(<Row win={makeWindow({ agentProvider: "claude" })} onFork={onFork} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} onFork={onFork} />);
     hoverOpen();
 
     const fork = screen.getByTestId("row-flyout-fork-action");
@@ -488,7 +488,7 @@ describe("Fork action row (260806-s4av)", () => {
   });
 
   it("is absent when the consumer wired no handler (board-route sidebar / bare row)", () => {
-    render(<Row win={makeWindow({ agentProvider: "claude" })} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} />);
     hoverOpen();
     expect(screen.queryByTestId("row-flyout-fork-action")).toBeNull();
   });
@@ -496,7 +496,7 @@ describe("Fork action row (260806-s4av)", () => {
   it.each(["claude", "codex"])("%s fork calls the handler and does not bubble to the row", (agentProvider) => {
     const onFork = forkResolved();
     const onRowClick = vi.fn();
-    render(<Row win={makeWindow({ agentProvider })} onFork={onFork} onRowClick={onRowClick} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} onFork={onFork} onRowClick={onRowClick} />);
     hoverOpen();
 
     act(() => {
@@ -518,7 +518,7 @@ describe("Fork action row (260806-s4av)", () => {
           settle = resolve;
         }),
     );
-    render(<Row win={makeWindow({ agentProvider: "claude" })} onFork={onFork} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} onFork={onFork} />);
     hoverOpen();
 
     const fork = screen.getByTestId("row-flyout-fork-action");
@@ -558,7 +558,7 @@ describe("Fork action row (260806-s4av)", () => {
   });
 
   it("renders the worktree fork row directly after the same-directory fork row", () => {
-    render(<Row win={makeWindow({ agentProvider: "claude" })} onFork={forkResolved()} onForkWorktree={forkResolved()} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} onFork={forkResolved()} onForkWorktree={forkResolved()} />);
     hoverOpen();
 
     const fork = screen.getByTestId("row-flyout-fork-action");
@@ -577,7 +577,7 @@ describe("Fork action row (260806-s4av)", () => {
     expect(screen.queryByTestId("row-flyout-fork-worktree-action")).toBeNull();
     unmount();
 
-    render(<Row win={makeWindow({ agentProvider: "codex" })} />);
+    render(<Row win={makeWindow({ agentCanFork: true })} />);
     hoverOpen();
     expect(screen.queryByTestId("row-flyout-fork-worktree-action")).toBeNull();
   });
@@ -594,7 +594,7 @@ describe("Fork action row (260806-s4av)", () => {
     const onRowClick = vi.fn();
     render(
       <Row
-        win={makeWindow({ agentProvider: "claude" })}
+        win={makeWindow({ agentCanFork: true })}
         onFork={onFork}
         onForkWorktree={onForkWorktree}
         onRowClick={onRowClick}
@@ -635,10 +635,12 @@ describe("Fork action row (260806-s4av)", () => {
     expect(screen.getByTestId("row-flyout-fork-worktree-action")).not.toHaveAttribute("aria-disabled");
   });
 
-  it("canForkWindow supports Claude and Codex", () => {
-    expect(canForkWindow(makeWindow({ agentProvider: "claude" }))).toBe(true);
-    expect(canForkWindow(makeWindow({ agentProvider: "codex" }))).toBe(true);
-    expect(canForkWindow(makeWindow({ agentProvider: "gemini" }))).toBe(false);
+  it("canForkWindow follows the server-derived agentCanFork capability", () => {
+    expect(canForkWindow(makeWindow({ agentCanFork: true }))).toBe(true);
+    expect(canForkWindow(makeWindow({ agentCanFork: false }))).toBe(false);
+    // A stale payload naming a forkable provider without the flag does not
+    // gate — the capability, not the provider name, decides.
+    expect(canForkWindow(makeWindow({ agentProvider: "claude" }))).toBe(false);
     expect(canForkWindow(makeWindow({}))).toBe(false);
   });
 });
@@ -1085,7 +1087,7 @@ describe("Pin/Kill action rows (ys3q)", () => {
   it("rows render in the fixed change-color → fork → pin → kill order with the sectioned-list geometry", () => {
     render(
       <Row
-        win={makeWindow({ agentProvider: "claude" })}
+        win={makeWindow({ agentCanFork: true })}
         onChangeColorAction={() => {}}
         onFork={() => Promise.resolve()}
         onPinAction={() => {}}
@@ -1200,7 +1202,7 @@ describe("flyout card elevation + action tray", () => {
   it("action rows read primary at rest and the rail color rides the danger seam", () => {
     render(
       <Row
-        win={makeWindow({ agentProvider: "claude" })}
+        win={makeWindow({ agentCanFork: true })}
         onFork={() => Promise.resolve()}
         onPinAction={() => {}}
         onKillAction={() => {}}
@@ -1373,7 +1375,7 @@ describe("Change color… action row (260817-ve5m)", () => {
   it("renders on the fine-pointer (hover-opened) window card too, above Fork", () => {
     render(
       <Row
-        win={makeWindow({ agentProvider: "claude" })}
+        win={makeWindow({ agentCanFork: true })}
         onChangeColorAction={() => {}}
         onFork={() => Promise.resolve()}
       />,

@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"time"
 
 	"rk/internal/config"
 	"rk/internal/cron"
+	"rk/internal/gigfacts"
 	"rk/internal/inject"
 	"rk/internal/push"
 	"rk/internal/riff"
@@ -26,16 +26,16 @@ import (
 // The respawn source is the server's recently-closed ring (newest-first), the
 // FIRST record whose AgentRef equals the target session ref — without a record
 // there is no cwd, and the clock never guesses one. Gates mirror
-// handleClosedResume (api/closed.go): the record's provider must be claude
-// (--resume is Claude-only), the ref must pass the strict UUID gate BEFORE it
-// reaches launcher composition (constitution §I — the launcher string is the
-// deliberately-unescaped element), and the record's first-pane cwd must be
+// handleClosedResume (api/closed.go): the record's provider must be able to
+// resume a chat (gig's can.resume fact, from the facts the daemon holds), the
+// ref must pass the provider-agnostic floor BEFORE it reaches launcher
+// composition (constitution §I), and the record's first-pane cwd must be
 // inside a git repo. Any gate failure escalates: fail-silent notify naming the
 // entry and server, outcome respawn-failed, nothing created.
 //
-// The spawn resumes PLAIN (`--resume <uuid>`, ResumePlain — never
-// --fork-session): the entry targets this session id, and a fork would mint a
-// fresh id the entry could never resolve again. On success the record's
+// The spawn resumes PLAIN (ChatResume — the same chat id continues): the
+// entry targets this session id, and a fork would mint a fresh id the entry
+// could never resolve again. On success the record's
 // @rk_win_* set is re-stamped on the spawned window and the consumed record
 // dropped (both best-effort — a failure logs, never fails the respawn), then
 // inject.DeliverWhenReady runs under the operatorDeliverDeadline-class bound.
@@ -53,18 +53,6 @@ const cronSessionRespawnBuffer = "rk-cron-respawn-session"
 // riffSpawnTimeout value): each inner subprocess stays individually bounded
 // inside the engine.
 const cronSessionSpawnTimeout = 90 * time.Second
-
-// cronSessionResumeProvider is the only provider a session resume supports —
-// --resume is a Claude Code flag.
-const cronSessionResumeProvider = "claude"
-
-// cronSessionUUIDRe is the strict Claude session-UUID shape — the SAME rule as
-// riff's sessionUUIDRe and api's forkSessionUUIDRe, duplicated deliberately per
-// that precedent: the ref enters the deliberately-unescaped launcher string,
-// so the gate must hold locally before composition (constitution §I). A
-// malformed ref escalates rather than reaching the launcher (where riff's own
-// re-validation would silently drop it and spawn unresumed).
-var cronSessionUUIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Seams so the respawner is testable without a live tmux server, snapshot
 // store, or push subscription (the operator.go pattern).
@@ -127,11 +115,11 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 		return cronSessionRespawnEscalate(ctx, fire, "", fmt.Sprintf("no closed-window record carries session %s", ref))
 	}
 
-	if rec.AgentProvider != cronSessionResumeProvider {
+	if !gigFactsStore.Get().CanResume(rec.AgentProvider) {
 		return cronSessionRespawnEscalate(ctx, fire, "",
-			fmt.Sprintf("cannot resume a %q session — conversation resume requires provider %q", rec.AgentProvider, cronSessionResumeProvider))
+			fmt.Sprintf("cannot resume a %q chat — %s cannot resume chats", rec.AgentProvider, rec.AgentProvider))
 	}
-	if !cronSessionUUIDRe.MatchString(rec.AgentRef) {
+	if !gigfacts.ValidChatRef(rec.AgentProvider + ":" + rec.AgentRef) {
 		return cronSessionRespawnEscalate(ctx, fire, "", "malformed agent session ref "+rec.AgentRef)
 	}
 	// The record's first pane cwd is the resume directory verbatim (the
@@ -150,15 +138,15 @@ func cronRespawnSession(ctx context.Context, store *snapshot.Store, fire cron.Fi
 	res, err := cronSessionSpawnFn(sctx, riff.Options{
 		Server:  server,
 		Session: rec.Session,
-		// Byte-for-byte the closed-resume wiring: checkout mode roots the
-		// window at the record cwd (no wt create); ResumePlain composes
-		// `--resume <uuid>` WITHOUT --fork-session — the entry targets this
-		// session id, so a fork's fresh id would orphan it forever.
-		Where:            "checkout",
-		RepoRoot:         cwd,
-		ResumeSessionRef: rec.AgentRef,
-		ResumePlain:      true,
-		WindowNameBase:   rec.Window.Name,
+		// The closed-resume wiring: checkout mode roots the window at the
+		// record cwd (no wt create); ChatResume re-attaches the SAME chat id —
+		// the entry targets this id, so a fork's fresh id would orphan it
+		// forever.
+		Where:          "checkout",
+		RepoRoot:       cwd,
+		Chat:           rec.AgentProvider + ":" + rec.AgentRef,
+		ChatMode:       riff.ChatResume,
+		WindowNameBase: rec.Window.Name,
 	})
 	if err != nil {
 		return cronSessionRespawnEscalate(ctx, fire, "", "spawn: "+err.Error())

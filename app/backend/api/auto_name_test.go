@@ -368,7 +368,6 @@ func TestAutoName_AdvanceFansOutDetached(t *testing.T) {
 // deliverOperatorRequest with the fix-tab-name template), a busy operator
 // produces ZERO injection subprocesses — reject, never queue.
 func TestAutoName_DeliverBusyOperatorSkipsInjection(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("active")}
 	ops := &mockTmuxOps{}
 	s := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}
@@ -409,7 +408,6 @@ func TestAutoName_DeliverBusyOperatorSkipsInjection(t *testing.T) {
 // the auto path is byte-for-byte the HTTP path post-parse.
 func TestAutoName_DeliverIdleOperatorInjects(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 	sf := &mockSessionFetcher{result: operatorSessions("idle")}
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	s := &Server{logger: slog.Default(), sessions: sf, tmux: ops, hostname: "host"}

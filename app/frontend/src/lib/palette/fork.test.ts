@@ -8,7 +8,7 @@ import { buildForkWindowActions } from "./fork";
 
 describe("buildForkWindowActions", () => {
   it("lists the pair, same-directory first, for a forkable agent window", () => {
-    const actions = buildForkWindowActions(makeWindow({ agentProvider: "claude" }), vi.fn());
+    const actions = buildForkWindowActions(makeWindow({ agentCanFork: true }), vi.fn());
     expect(actions.map((a) => [a.id, a.label])).toEqual([
       ["fork-window", "Tab: Fork"],
       ["fork-window-worktree", "Tab: Fork in New Worktree"],
@@ -17,7 +17,7 @@ describe("buildForkWindowActions", () => {
 
   it("routes each entry to its fork location", () => {
     const onFork = vi.fn();
-    const [same, worktree] = buildForkWindowActions(makeWindow({ agentProvider: "codex" }), onFork);
+    const [same, worktree] = buildForkWindowActions(makeWindow({ agentCanFork: true }), onFork);
     same.onSelect();
     worktree.onSelect();
     expect(onFork.mock.calls).toEqual([["checkout"], ["worktree"]]);
@@ -25,6 +25,9 @@ describe("buildForkWindowActions", () => {
 
   it("omits both on a window with no forkable agent (the flyout's canForkWindow gate)", () => {
     expect(buildForkWindowActions(makeWindow({}), vi.fn())).toEqual([]);
-    expect(buildForkWindowActions(makeWindow({ agentProvider: "gemini" }), vi.fn())).toEqual([]);
+    expect(buildForkWindowActions(makeWindow({ agentCanFork: false }), vi.fn())).toEqual([]);
+    // Parity with the flyout: a provider name without the server-derived
+    // capability lists neither.
+    expect(buildForkWindowActions(makeWindow({ agentProvider: "codex" }), vi.fn())).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rk/internal/config"
+	"rk/internal/gigfacts"
 	"rk/internal/riff"
 	"rk/internal/sessions"
 )
@@ -40,18 +41,6 @@ import (
 // exception (api/riff.go file header) — it is the same synchronous engine call
 // (checkout mode skips `wt create`; worktree mode runs it, as riff does),
 // bounded by the same riffSpawnTimeout.
-
-// forkSessionUUIDRe matches the strict Claude session-UUID shape — the SAME rule
-// as internal/transcript's uuidRe. The resolved @rk_pane_agent_session ref MUST
-// pass it BEFORE it
-// reaches the engine, because downstream it becomes part of the launcher string,
-// the one deliberately-unescaped element of the spawn shell string (Constitution
-// I). internal/riff re-checks the shape at that composition seam; this is the
-// primary gate.
-var forkSessionUUIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
-// forkProviderClaude is also used by the Claude-only closed-window resume route.
-const forkProviderClaude = "claude"
 
 // forkResolveTimeout bounds the FetchSessions read that resolves the fork source.
 // Dedicated (not r.Context()) because the resolved values feed the subsequent
@@ -139,10 +128,9 @@ func (s *Server) resolveForkSource(ctx context.Context, server, windowID string)
 //	400: malformed windowId; unknown where; the window's cwd is not inside a
 //	     git repo; engine validation fails
 //	500: … also: the source checkout's HEAD cannot be resolved (worktree mode)
-//	404: no such window; no reconciled agent session; an unsupported provider; a
-//	     non-UUID reconciled ref (all properties of the pane's
-//	     @rk_pane_agent_session, not server faults — internal/transcript's
-//	     ErrInvalidRef posture)
+//	404: no such window; no reconciled agent session; a provider without the
+//	     fork capability; a ref failing the provider-agnostic floor (all
+//	     properties of the pane's @rk_pane_agent_session, not server faults)
 //	500: FetchSessions fault; unwired engine; engine subprocess failure
 //
 // Mutation ⇒ POST (Constitution IX). Nothing is created on any 4xx path — every
@@ -181,18 +169,20 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no agent session for this window — nothing to fork")
 		return
 	}
-	if src.Provider != forkProviderClaude && src.Provider != "codex" {
-		// A well-formed but non-forkable provider: the window HAS an agent
-		// session, so this is deliberately a distinct message from the
-		// no-agent-session 404 above.
-		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot fork a %q session — conversation fork requires claude or codex", src.Provider))
+	// Fork capability: gig's can.fork fact for the window's provider, derived
+	// server-side from the facts the daemon holds (Constitution X — a user
+	// definition that adds chat.fork widens the gate with no hexokit
+	// release). A well-formed but non-forkable provider keeps its own 404,
+	// deliberately distinct from the no-agent-session one above.
+	if !s.agentCanFork(src.Provider) {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot fork a %q chat — %s cannot fork chats", src.Provider, src.Provider))
 		return
 	}
-	// Strict UUID gate BEFORE the ref can reach any argv/shell composition
-	// (Constitution I). A malformed ref is a property of the pane's reconciled
-	// @rk_pane_agent_session, not a server fault — 404-class, matching
-	// transcript's ErrInvalidRef.
-	if !forkSessionUUIDRe.MatchString(src.Ref) {
+	// The provider-agnostic reference floor BEFORE the ref can reach any
+	// argv/shell composition (Constitution I) — gig refines it per CLI behind
+	// its own chat.id grammar. A malformed ref is a property of the pane's
+	// reconciled @rk_pane_agent_session, not a server fault — 404-class.
+	if !gigfacts.ValidChatRef(src.Provider + ":" + src.Ref) {
 		writeError(w, http.StatusNotFound, "malformed agent session ref for this window")
 		return
 	}
@@ -234,10 +224,10 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		// The pane's cwd ITSELF, not a walked-up root — see the gate above. In
 		// checkout mode RepoRoot is simply "the directory the window is rooted at",
 		// so a subdirectory is a legitimate value.
-		RepoRoot:         src.Cwd,
-		ResumeSessionRef: src.Ref,
-		ForkProvider:     src.Provider,
-		WindowNameBase:   src.WindowName + forkWindowNameSuffix,
+		RepoRoot:       src.Cwd,
+		Chat:           src.Provider + ":" + src.Ref,
+		ChatMode:       riff.ChatFork,
+		WindowNameBase: src.WindowName + forkWindowNameSuffix,
 	}
 	if where == forkWhereWorktree {
 		// Branch the new worktree from the commit the source checkout is on, so

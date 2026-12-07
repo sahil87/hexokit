@@ -146,7 +146,7 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		s.ladderServer, s.ladderSession, s.ladderTMUX = server, session, callerTMUX
 		return s.preset
 	}
-	operatorResolveAgentFn = func(_ context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+	operatorResolveAgentFn = func(_ context.Context, root, role, fallback, preset string) (riff.ResolvedAgent, error) {
 		s.repoRoot = root
 		s.role = role
 		s.fallback = fallback
@@ -155,7 +155,7 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 		if prefix == "" {
 			prefix = "/"
 		}
-		return riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: prefix, Provider: "claude"}
+		return riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: prefix, Provider: "claude"}, nil
 	}
 	origDeliver := operatorDeliverFn
 	operatorDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, opts inject.ReadyOpts) (inject.Readiness, error) {
@@ -508,7 +508,7 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 		// so it reads copies taken here, never the package vars cleanup restores.
 		reserve, wantPreset := operatorCreateReserve, stub.preset
 		wantLookupDeadline := setupDeadline.Add(-reserve)
-		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) riff.ResolvedAgent {
+		operatorResolveAgentFn = func(ctx context.Context, _ string, _, _, preset string) (riff.ResolvedAgent, error) {
 			if preset != wantPreset {
 				t.Errorf("resolved preset = %q, want %q", preset, wantPreset)
 			}
@@ -516,14 +516,16 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 				t.Errorf("lookup deadline = %v, want setup deadline minus %v", deadline, reserve)
 			}
 			// Model the time for a preset refusal, an unregistered-role
-			// response and a session lookup in the resolver seam.
-			timer := time.NewTimer(3 * 22 * time.Millisecond)
+			// response and a session lookup in the resolver seam — landing
+			// inside the lookup deadline (a lookup that overruns it now
+			// fails the command instead of falling back).
+			timer := time.NewTimer(2 * 22 * time.Millisecond)
 			defer timer.Stop()
 			select {
 			case <-ctx.Done():
-				return riff.ResolvedAgent{Launcher: riff.DefaultLauncher, SkillPrefix: "/", Provider: "claude"}
+				return riff.ResolvedAgent{}, ctx.Err()
 			case <-timer.C:
-				return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}
+				return riff.ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "/", Provider: "claude"}, nil
 			}
 		}
 		runOutput := operatorRunOutputFn
@@ -533,11 +535,13 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			case "new-window":
 				deadline, ok := ctx.Deadline()
-				if remaining := time.Until(deadline); !ok || remaining != reserve {
-					t.Errorf("new-window deadline has %v remaining, want %v", remaining, reserve)
+				// The resolver landed inside the lookup deadline, so the
+				// window creation keeps (most of) its reserve.
+				if remaining := time.Until(deadline); !ok || remaining < reserve-5*time.Millisecond {
+					t.Errorf("new-window deadline has %v remaining, want at least %v", remaining, reserve-5*time.Millisecond)
 				}
-				if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
-					t.Errorf("new-window command = %q, want the default launcher", launcher)
+				if launcher := args[len(args)-1]; !strings.Contains(launcher, "gig start session --") {
+					t.Errorf("new-window command = %q, want the resolved launcher", launcher)
 				}
 				time.Sleep(30 * time.Millisecond)
 			}
@@ -571,7 +575,11 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 	})
 }
 
-func TestOperatorLookupPipeCleanupLeavesTimeToCreateWindow(t *testing.T) {
+// TestOperatorLookupPipeCleanupReleasesAfterDeadline: a gig lookup that
+// overruns its deadline fails the command with an error (no default
+// launcher), and the buffered resolver goroutine still finishes once gig's
+// inherited pipes are released — a wedged lookup never hangs the process.
+func TestOperatorLookupPipeCleanupReleasesAfterDeadline(t *testing.T) {
 	resetOperatorServer(t)
 	operatorServerFlag = "runKit"
 	originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
@@ -609,7 +617,7 @@ case "$*" in
 esac
 `)
 	finished := make(chan struct{})
-	operatorResolveAgentFn = func(ctx context.Context, root, role, fallback, preset string) riff.ResolvedAgent {
+	operatorResolveAgentFn = func(ctx context.Context, root, role, fallback, preset string) (riff.ResolvedAgent, error) {
 		defer close(finished)
 		return riff.ResolveAgentOr(ctx, root, role, fallback, preset)
 	}
@@ -624,45 +632,26 @@ esac
 		}
 	})
 
-	runOutput := operatorRunOutputFn
-	operatorRunOutputFn = func(ctx context.Context, args, env []string) ([]byte, error) {
-		if args[2] == "new-window" {
-			if _, err := os.Stat(pipesOpen); err != nil {
-				t.Errorf("session lookup did not open inherited pipes: %v", err)
-			}
-			select {
-			case <-finished:
-				t.Error("window creation waited for gig pipe cleanup")
-			default:
-			}
-			deadline, ok := ctx.Deadline()
-			// Allow for scheduler delays in this subprocess-backed test.
-			if remaining := time.Until(deadline); !ok || remaining < operatorCreateReserve-150*time.Millisecond {
-				t.Errorf("new-window deadline has %v remaining, want close to %v", remaining, operatorCreateReserve)
-			}
-			if launcher := args[len(args)-1]; !strings.Contains(launcher, riff.DefaultLauncher) {
-				t.Errorf("new-window command = %q, want the default launcher", launcher)
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		return runOutput(ctx, args, env)
-	}
-
+	// The lookup overruns its deadline (the session who blocks until the
+	// cleanup releases it): the command fails with the deadline error and
+	// creates NOTHING — no default launcher to fall back to.
 	cmd, _, _ := operatorTestCmd()
 	cmd.SetContext(t.Context())
-	if err := runOperator(cmd); err != nil {
-		t.Fatalf("runOperator() = %v", err)
+	err := runOperator(cmd)
+	if err == nil || !strings.Contains(err.Error(), "lookup deadline") {
+		t.Fatalf("runOperator() = %v, want a lookup-deadline error", err)
 	}
-	newWindowCalls := 0
+	var ece *riff.ExitCodeError
+	if !errors.As(err, &ece) || ece.Code != riff.ExitSubprocess {
+		t.Errorf("runOperator() = %v, want an ExitSubprocess ExitCodeError", err)
+	}
+	if _, err := os.Stat(pipesOpen); err != nil {
+		t.Errorf("session lookup did not open inherited pipes: %v", err)
+	}
 	for _, call := range stub.calls {
 		if len(call.args) > 2 && call.args[2] == "new-window" {
-			newWindowCalls++
+			t.Errorf("window was created for a failed lookup: %v", call.args)
 		}
-	}
-	if newWindowCalls != 1 {
-		t.Errorf("new-window calls = %d, want 1", newWindowCalls)
 	}
 }
 
@@ -811,12 +800,13 @@ func TestOperatorWorkersPrefixComposition(t *testing.T) {
 // bare SkillPaneCommand composition; a valid value scopes the env prefix to
 // layer 1.
 func TestOperatorShellCommand(t *testing.T) {
-	bare := operatorShellCommand(riff.DefaultLauncher, "")
-	if want := riff.SkillPaneCommand(riff.DefaultLauncher, ""); bare != want {
+	const launcher = "gig start orchestrator --"
+	bare := operatorShellCommand(launcher, "")
+	if want := riff.SkillPaneCommand(launcher, riff.StartPromptNone, ""); bare != want {
 		t.Errorf("operatorShellCommand(unset) =\n  %q\nwant byte-identical\n  %q", bare, want)
 	}
-	got := operatorShellCommand(riff.DefaultLauncher, "kimi")
-	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+	got := operatorShellCommand(launcher, "kimi")
+	want := `${SHELL:-/bin/sh} -i -c 'FAB_AGENT_WORKERS=kimi gig start orchestrator --` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("operatorShellCommand(kimi) =\n  %q\nwant\n  %q", got, want)
 	}

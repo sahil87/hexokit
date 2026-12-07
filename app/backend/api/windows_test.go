@@ -2072,7 +2072,7 @@ func TestWindowKillRecordsClosedWindow(t *testing.T) {
 	}, "dev", nil)
 	sf := &mockSessionFetcher{result: forkSessions("dev", "@5", "agent", "claude", testForkRef, "/proj")}
 	ops := &mockTmuxOps{}
-	router := newClosedRouter(sf, ops, nil, store)
+	router := newClosedRouter(t, sf, ops, nil, store)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/windows/%405/kill?server=work", nil))
@@ -2125,7 +2125,7 @@ func TestWindowKillCaptureFailureStillKills(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	stubCaptureWindow(t, snapshot.Window{}, "", errors.New("capture: window gone"))
 	ops := &mockTmuxOps{}
-	router := newClosedRouter(&mockSessionFetcher{}, ops, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, ops, nil, store)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/windows/%405/kill?server=work", nil))

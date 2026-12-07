@@ -1,7 +1,73 @@
 #!/bin/sh
+# Fixture gig for hosts without one (the e2e/demo rigs): answers --version,
+# the facts read (clis --json --full from the committed v0.5.3 fixture),
+# skills dirs, a plain who, who --resume|--fork, and chat path with shapes
+# matching the v0.5.3 definitions. Path answers are synthetic — no real chat
+# is read, and nothing prints chat content.
 case "$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat "${0%/*}/clis-full.json" ;;
   skills|preset|role|hook) printf '{"schema":1,"result":[]}\n' ;;
+  who)
+    mode=''; ref=''
+    prev=''
+    for a in "$@"; do
+      if [ "$prev" = '--resume' ] || [ "$prev" = '--fork' ]; then mode="$prev"; ref="$a"; break; fi
+      prev="$a"
+    done
+    if [ -z "$mode" ]; then
+      printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions"],"run":["claude","-p"]},"can":{"run":true,"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","registered":true},"warnings":[]}'
+      exit 0
+    fi
+    cli="${ref%%:*}"; id="${ref#*:}"
+    # Capability refusals mirror gig's: a CLI without the requested key.
+    refuse() {
+      printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"'"$cli"' cannot '"$2"' a chat (no chat.'"$2"' in its definition)"}}'
+      echo "gig: $cli cannot $2 a chat" >&2
+      exit 1
+    }
+    case "$cli" in
+      gemini) [ "$mode" = '--resume' ] && refuse "$cli" resume ;;
+      kimi|agy|copilot|opencode) [ "$mode" = '--fork' ] && refuse "$cli" fork ;;
+    esac
+    case "$cli" in
+      claude)
+        argv='"--resume","'"$id"'"'
+        [ "$mode" = '--fork' ] && argv='"--resume","'"$id"'","--fork-session"'
+        printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions",'"$argv"']},"can":{"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","chat":"'"$ref"'"},"warnings":[]}' ;;
+      codex)
+        argv='"resume","'"$id"'"'
+        [ "$mode" = '--fork' ] && argv='"fork","'"$id"'"'
+        printf '%s\n' '{"schema":1,"result":{"cli":"codex","command":{"start":["codex","--dangerously-bypass-approvals-and-sandbox",'"$argv"']},"can":{"resume":true,"fork":true},"skill_prefix":"$","start_prompt":"argument","chat":"'"$ref"'"},"warnings":[]}' ;;
+      agy)
+        printf '%s\n' '{"schema":1,"result":{"cli":"agy","command":{"start":["agy","--dangerously-skip-permissions","--conversation","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--prompt-interactive","chat":"'"$ref"'"},"warnings":[]}' ;;
+      kimi)
+        printf '%s\n' '{"schema":1,"result":{"cli":"kimi","command":{"start":["kimi","--auto","--session","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","chat":"'"$ref"'"},"warnings":[]}' ;;
+      copilot)
+        printf '%s\n' '{"schema":1,"result":{"cli":"copilot","command":{"start":["copilot","--yolo","--resume='"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--interactive","chat":"'"$ref"'"},"warnings":[]}' ;;
+      opencode)
+        printf '%s\n' '{"schema":1,"result":{"cli":"opencode","command":{"start":["opencode","--auto","--session","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--prompt","chat":"'"$ref"'"},"warnings":[]}' ;;
+      *)
+        printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"unknown CLI '"$cli"'"}}'
+        echo "gig: unknown CLI $cli" >&2
+        exit 2 ;;
+    esac
+    ;;
+  chat)
+    case "$2" in
+      path)
+        cli="${3%%:*}"; id="${3#*:}"
+        case "$cli" in
+          claude|codex|agy|gemini|kimi)
+            printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"'"$cli"'","id":"'"$id"'","kind":"file","path":"'"$HOME"'/.gig-stub/chats/'"$cli"'/'"$id"'.jsonl"},"warnings":[]}' ;;
+          opencode)
+            printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"opencode","id":"'"$id"'","kind":"export","path":"'"$HOME"'/.gig-stub/exports/'"$id"'.jsonl"},"warnings":[]}' ;;
+          *)
+            printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"gig cannot locate '"$cli"' chats"}}'
+            echo "gig: cannot locate $cli chats" >&2
+            exit 1 ;;
+        esac ;;
+    esac
+    ;;
   *) exit 2 ;;
 esac

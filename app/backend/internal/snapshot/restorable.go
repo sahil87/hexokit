@@ -1,7 +1,6 @@
 package snapshot
 
 import (
-	"path"
 	"sort"
 	"strings"
 	"time"
@@ -34,8 +33,10 @@ type OfferWindow struct {
 	// Commands lists the recorded per-pane former commands in pane-index order
 	// (empty commands omitted). Informational only — restore never relaunches.
 	Commands []string `json:"commands"`
-	// Resumable is true when any pane's former command is a `claude` invocation
-	// (the window's agent can be resumed, e.g. `claude -c`).
+	// Resumable is true when any pane's former command names a CLI that can
+	// resume a chat (gig's can.resume fact, mapped through process facts by
+	// the daemon — see SetResumableCommand). The JSON field and the restore
+	// report text are unchanged.
 	Resumable bool `json:"resumable"`
 }
 
@@ -52,17 +53,17 @@ func infraServerName(name string) bool {
 	return strings.HasPrefix(name, "rk-test-")
 }
 
-// isClaudeCommand reports whether a recorded pane command is a `claude`
-// invocation: the basename of the first word must be exactly "claude"
-// (`claude`, `claude -c`, `/path/to/claude --flags` match; `claudeify` does
-// not).
-func isClaudeCommand(command string) bool {
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return false
-	}
-	return path.Base(fields[0]) == "claude"
-}
+// resumableCommand is the daemon-applied predicate behind OfferWindow.
+// Resumable: whether a recorded pane command names a CLI that can resume a
+// chat. This package stays pure (no exec, no I/O) — the daemon installs the
+// facts-derived predicate (gig's can.resume mapped through process facts)
+// with SetResumableCommand; unset (a CLI process, a bare test) means nothing
+// is resumable.
+var resumableCommand func(string) bool
+
+// SetResumableCommand installs the resumable-command predicate. Passing nil
+// uninstalls it.
+func SetResumableCommand(f func(string) bool) { resumableCommand = f }
 
 // RestorableOffers derives the restorable-offer set: every store entry with a
 // lingering live-latest (DiedAt == nil) whose server is NOT in liveServers and
@@ -123,7 +124,7 @@ func buildOffer(snap *Snapshot) Offer {
 					continue
 				}
 				ow.Commands = append(ow.Commands, p.Command)
-				if isClaudeCommand(p.Command) {
+				if resumableCommand != nil && resumableCommand(p.Command) {
 					ow.Resumable = true
 				}
 			}

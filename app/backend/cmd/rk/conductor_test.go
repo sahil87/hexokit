@@ -58,8 +58,8 @@ func stubConductor(t *testing.T) (dir string, exit *int) {
 		return tmux.WindowBirth{}, errors.New("unexpected launch")
 	}
 	conductorResolvePresetFn = func(context.Context, string, string, string, string) string { return "" }
-	operatorResolveAgentFn = func(context.Context, string, string, string, string) riff.ResolvedAgent {
-		return riff.ResolvedAgent{Launcher: "test-agent"}
+	operatorResolveAgentFn = func(context.Context, string, string, string, string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "test-agent"}, nil
 	}
 	conductorDeliverFn = func(context.Context, *inject.Engine, inject.Tmux, string, string, string, inject.ReadyOpts) (inject.Readiness, error) {
 		t.Error("unexpected kickoff delivery")
@@ -177,14 +177,14 @@ func stubConductorCreate(t *testing.T, dir string, stdout *bytes.Buffer, deliver
 		}
 		return "demo-preset"
 	}
-	operatorResolveAgentFn = func(_ context.Context, root string, role, fallback, preset string) riff.ResolvedAgent {
+	operatorResolveAgentFn = func(_ context.Context, root string, role, fallback, preset string) (riff.ResolvedAgent, error) {
 		if root != "" || role != riff.RoleOrchestrator || fallback != riff.DefaultRole || preset != "demo-preset" {
 			t.Errorf("agent lookup got (%q, %q, %q, %q)", root, role, fallback, preset)
 		}
-		return riff.ResolvedAgent{Launcher: "test-agent"}
+		return riff.ResolvedAgent{Launcher: "test-agent"}, nil
 	}
 	conductorLaunchFn = func(_ context.Context, server, cwd, shell, daemonSession string) (tmux.WindowBirth, error) {
-		if server != conductorTestServer || cwd != dir || shell != riff.SkillPaneCommand("test-agent", "") || daemonSession != daemon.SessionName {
+		if server != conductorTestServer || cwd != dir || shell != riff.SkillPaneCommand("test-agent", riff.StartPromptNone, "") || daemonSession != daemon.SessionName {
 			t.Errorf("launch got (%q, %q, %q, %q)", server, cwd, shell, daemonSession)
 		}
 		if info, err := os.Stat(cwd); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
@@ -336,8 +336,8 @@ func TestConductorRejectsLaunchWhenRoleLandsOnAnotherWindow(t *testing.T) {
 	server := startConductorTestDaemon(t)
 	conductorHomeServer, conductorDaemonSessionFn = server, daemon.ProbeRunningSession
 	conductorFindFn, conductorLaunchFn = tmux.FindConductorWindow, tmux.LaunchConductorWindow
-	operatorResolveAgentFn = func(context.Context, string, string, string, string) riff.ResolvedAgent {
-		return riff.ResolvedAgent{Launcher: "sleep 30"}
+	operatorResolveAgentFn = func(context.Context, string, string, string, string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "sleep 30"}, nil
 	}
 	hook := "new-window -t =_rk-conductor: -n notes 'sleep 30'"
 	if err := conductorTestTmux(t.Context(), server, "set-hook", "-g", "after-new-session", hook); err != nil {
@@ -462,8 +462,8 @@ func runConductorProcessTest(server string) {
 		time.Sleep(300 * time.Millisecond)
 		return ""
 	}
-	conductorResolveAgentFn = func(context.Context, string, string) riff.ResolvedAgent {
-		return riff.ResolvedAgent{Launcher: "sleep 30"}
+	conductorResolveAgentFn = func(context.Context, string, string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "sleep 30"}, nil
 	}
 	conductorDeliverFn = func(context.Context, *inject.Engine, inject.Tmux, string, string, string, inject.ReadyOpts) (inject.Readiness, error) {
 		return inject.Readiness(0), nil

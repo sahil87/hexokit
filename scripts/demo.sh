@@ -338,16 +338,22 @@ STUB
     chmod +x "$rig/bin/$cli" || return 1
   done
   # gig is not a plain stub: the CLI verbs read agent-CLI facts from it, so the
-  # fake answers `--version`, `clis --json --full` and `skills dirs --json`
-  # with the committed v0.5.3 fixture.
+  # fake answers `--version`, `clis --json --full`, `skills dirs --json`, a
+  # plain `who`, and `chat path` with the committed v0.5.3 fixture's shapes.
+  # Everything else keeps the harness's generic stub contract (the isolation
+  # probe expects the generic "fake gig:" line).
   cat > "$rig/bin/gig" <<STUB || return 1
 #!/bin/sh
 case "\$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat '$REPO_ROOT/app/backend/internal/gigfacts/testdata/clis-full.json' ;;
   skills) printf '{"schema":1,"result":[]}\n' ;;
-  # Everything else keeps the harness's generic stub contract (the isolation
-  # probe expects the generic "fake gig:" line).
+  who)
+    case "\$*" in
+      *--resume*|*--fork*) printf 'fake gig: %s\n' "\$*" ;;
+      *) printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions"],"run":["claude","-p"]},"can":{"run":true,"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","registered":true},"warnings":[]}' ;;
+    esac ;;
+  chat) printf 'fake gig: %s\n' "\$*" ;;
   *) printf 'fake gig: %s\n' "\$*" ;;
 esac
 STUB

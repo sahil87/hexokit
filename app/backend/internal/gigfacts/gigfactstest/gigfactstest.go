@@ -46,14 +46,29 @@ func ClisFullMain() []byte {
 	return raw
 }
 
-// FactCLI is one `gig clis --json --full` row's skill facts, with the
-// directory templates expanded against the process environment at decode time
-// (what a real gig answers at call time).
+// FactCLI is one `gig clis --json --full` row's facts, with the directory
+// templates expanded against the process environment at decode time (what a
+// real gig answers at call time). The chat-facing fields (Start, CanResume,
+// ChatResume…) let a fake gig derive `who --resume|--fork` answers from the
+// same fixture the definitions came from.
 type FactCLI struct {
 	Name      string
 	Installed bool
 	Dirs      []string
 	Project   []string
+
+	Start       []string
+	Run         []string
+	SkillPrefix string
+	StartPrompt string
+	CanResume   bool
+	CanFork     bool
+	// LocateReader is the chat.locate reader name; LocateExport the export
+	// argv. Both empty means the CLI's chats cannot be located.
+	LocateReader string
+	LocateExport []string
+	ChatResume   []string
+	ChatFork     []string
 }
 
 // cliRow is the decoded subset of one full-response row.
@@ -64,6 +79,22 @@ type cliRow struct {
 		Dirs    []string `json:"dirs"`
 		Project []string `json:"project"`
 	} `json:"skills"`
+	Start       []string `json:"start"`
+	Run         []string `json:"run"`
+	SkillPrefix string   `json:"skill_prefix"`
+	StartPrompt string   `json:"start_prompt"`
+	Can         struct {
+		Resume bool `json:"resume"`
+		Fork   bool `json:"fork"`
+	} `json:"can"`
+	Chat struct {
+		Locate struct {
+			Reader string   `json:"reader"`
+			Export []string `json:"export"`
+		} `json:"locate"`
+		Resume []string `json:"resume"`
+		Fork   []string `json:"fork"`
+	} `json:"chat"`
 }
 
 // FactCLIs decodes a raw `gig clis --json --full` envelope and expands each
@@ -83,6 +114,17 @@ func FactCLIs(raw []byte) ([]FactCLI, error) {
 			Installed: row.Installed,
 			Dirs:      ExpandDirs(row.Skills.Dirs),
 			Project:   row.Skills.Project,
+
+			Start:        row.Start,
+			Run:          row.Run,
+			SkillPrefix:  row.SkillPrefix,
+			StartPrompt:  row.StartPrompt,
+			CanResume:    row.Can.Resume,
+			CanFork:      row.Can.Fork,
+			LocateReader: row.Chat.Locate.Reader,
+			LocateExport: row.Chat.Locate.Export,
+			ChatResume:   row.Chat.Resume,
+			ChatFork:     row.Chat.Fork,
 		})
 	}
 	return rows, nil

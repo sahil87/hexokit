@@ -60,38 +60,39 @@ It refuses a server that is alive with sessions and touches nothing. The report 
 
 ## 4. Match each agent pane to its conversation
 
-Snapshots carry no conversation id, so derive it. For Claude Code (other agents resume through their own mechanism):
+Snapshots carry no conversation id, so ask gig, which locates every agent CLI's chats:
 
 ```sh
-# conversations a live claude still holds: never resume these twice
-for f in ~/.claude/sessions/*.json; do kill -0 "$(basename "$f" .json)" 2>/dev/null && jq -r '"\(.sessionId) \(.cwd)"' "$f"; done
-# candidates for one pane: transcripts under its cwd, newest first
-cwd=/path/from/snapshot; ls -lt ~/.claude/projects/"$(printf %s "$cwd" | sed 's/[^A-Za-z0-9]/-/g')"/*.jsonl | head -5
-# one candidate: first and last timestamp, first prompt
-f=/path/to/transcript.jsonl; jq -r '.timestamp // empty' "$f" | sed -n '1p;$p'
-jq -r 'select(.type=="user" and (.message.content|type)=="string") | .message.content' "$f" | head -c 300
+# conversations in this checkout, newest first; live:true = a running process still holds it
+gig chat ls --cwd /path/from/snapshot --json | jq -r '.result[] | "\(.modified) \(.chat) live=\(.live) \(.path)"'
+# one chat's file path on its own
+gig chat path claude:<session-id> --json | jq -r '.result.path'
 ```
 
-- **One candidate** in that cwd not held by a live process: that is the pane's conversation. A transcript modified within seconds of the kill was open when it happened; an older one may still be an idle agent that was alive.
-- **Several agents shared one cwd** (two windows in `$HOME`): match each transcript's first timestamp to the session's `created` time in `snapshot show`, and its first prompt to the window name and role.
-- **No transcript**: that agent never received a prompt. There is nothing to resume.
-- **Never `claude --continue`** where two agents shared a cwd: it picks the newest transcript there, and two windows end up on one conversation.
+The rows carry `chat` (`<cli>:<id>`), `cli`, `id`, `path`, `cwd`, `modified` and `live`. The `chat` reference is the thing you resume in step 5.
 
-`~/.claude/sessions/` and `~/.claude/projects/` are Claude Code's own layout. Check them on the box before relying on them.
+- **`live: true`** means a running process still holds that conversation — never resume those twice. A row freshly `live` after a restart may be another window's agent on the same checkout.
+- **Several chats shared one cwd** (two windows in `$HOME`): match `modified` to when the kill happened (a chat modified within seconds was open when it happened) and the pane's recorded command in `snapshot show` to the row's `cli`.
+- **No row**: that agent never received a prompt. There is nothing to resume.
+- A CLI whose chats cannot be listed says so in `warnings` (opencode's are exported, not listed) — `gig chat path opencode:<id>` still resolves one you already know.
+
+gig locates chats and never prints their content. `gig --version` on the box confirms the definitions behind it; check `gig chat ls --cwd . --json` before relying on it.
 
 ## 5. Resume one pane at a time
 
 Get pane ids from `rk mux inventory --json -L <server>`, and skip the `_rk-ctl` session (role `control`; it is rk's own). A window with several panes makes a window target ambiguous: map the snapshot's `pane <index>:` to its live id with `tmux -L <server> list-panes -t '=<session>:<window>' -F '#{pane_index} #{pane_id}'` and target that `%N`.
 
 ```sh
-rk mux send -L <server> %N --raw "claude --dangerously-skip-permissions --resume <uuid>"
+# the argv first, then the same reference through gig start
+gig who session --resume <cli>:<id> --json | jq -r '.result.command.start | map(@sh) | join(" ")'  # inspect
+rk mux send -L <server> %N --raw "gig start --resume <cli>:<id>"
 rk mux send -L <server> %N --key Enter
 rk mux await -L <server> --ready %N               # ready | settled (inspect) | parked | narrow
 rk mux send -L <server> %N --key Down --key Enter # only after identifying the trust prompt
 ```
 
-- A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter. For the same reason `await` can report `settled` within seconds, before Claude has drawn anything: the resume took only when `tmux -L <server> display -p -t %N '#{pane_current_command}'` prints `claude` and `rk mux capture -L <server> %N` shows its composer.
-- Resume with the launcher the pane ran. rk's default is `claude --dangerously-skip-permissions`; a worker spawned with other flags (model, permission mode, `-n <name>`) gets them back from whoever spawned it.
+- Resume with the CLI that wrote the chat — the reference's `<cli>` half names it, and gig composes that CLI's resume arguments (`--resume`, `resume`, `--session`, `--conversation`… per CLI).
+- A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter. For the same reason `await` can report `settled` within seconds, before the agent has drawn anything: the resume took only when `tmux -L <server> display -p -t %N '#{pane_current_command}'` prints the agent's process name (`claude`, `codex`, …) and `rk mux capture -L <server> %N` shows its composer.
 - A trust prompt for `$HOME` opens on **No, exit**: `Down` then `Enter` accepts. Inspect the pane before answering a wall, including after a `settled` report.
 - A resumed agent loads its conversation and waits. It does nothing until prompted.
 
@@ -124,7 +125,7 @@ An MCP client runs the same steps through this server's tools. Pass `server` to 
 | 6. Read first | `capture(server, target, lines)` the resumed agent's screen before you send it anything |
 | 7. Verify | `inventory(server)` |
 
-No tool reads files, so anything in steps 2 and 4 that lists or reads files runs in a restored pane's own shell: `send` types the command, `capture` reads the output. A server that is still dead never needs a history entry (nothing touched it, so its latest is right), and one that is already alive has shell panes to run `ls` in.
+No tool reads files, so anything in steps 2 and 4 that lists chats or reads a history entry runs in a restored pane's own shell: `send` types the `gig chat ls` / `gig chat path` command, `capture` reads the output. A server that is still dead never needs a history entry (nothing touched it, so its latest is right), and one that is already alive has shell panes to run them in.
 
 ## Before a planned update or restart
 
@@ -138,12 +139,10 @@ sudo mkdir -p /etc/systemd/system/hexokit.service.d && printf '[Service]\nKillMo
 Then record which conversation each pane holds, the one fact snapshots lack. Step 4 then becomes a lookup:
 
 ```sh
+gig chat ls --json | jq -r '.result[] | select(.live) | "\(.chat) \(.cwd)"' > ~/live-chats-before-restart.txt
 for s in $(rk mux inventory --json | jq -r '.result.servers[].server'); do
-  tmux -L "$s" list-panes -a -F "$s #{pane_id} #{pane_pid}"
-done | while read -r s pane pid; do
-  [ -n "$pid" ] || continue
-  for c in $(pgrep -P "$pid" -x claude); do
-    echo "$s $pane $(jq -r '"\(.sessionId) \(.cwd)"' ~/.claude/sessions/"$c".json)"
-  done
-done > ~/agent-sessions-before-restart.txt
+  tmux -L "$s" list-panes -a -F "$s #{pane_id} #{pane_current_command} #{pane_start_command}"
+done >> ~/live-chats-before-restart.txt
 ```
+
+The live rows plus each pane's recorded commands cross-reference a pane to its `<cli>:<id>` after the kill. A pane whose CLI holds no live chat was mid-boot or idle-unprompted — treat it as no conversation.
