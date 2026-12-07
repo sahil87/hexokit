@@ -624,7 +624,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: TelemetryEnabledKey, kind: "bool", def: "true",
-		desc:     "Sends an anonymous usage ping on each day of use, and again that day when a new kind of client connects: HexoKit's version, this machine's platform, the kinds of client that connected, and a random ID shared by the shll tools on this machine. No names, paths, or terminal content. Off stops HexoKit's pings only. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.",
+		desc:     "Sends an anonymous usage ping on each day of use, and again that day when a new kind of client connects: HexoKit's version, this machine's platform, the kinds of client that connected, and a random ID shared by the shll tools on this machine. No names, paths, or terminal content. HexoKit also sends the daily pings the other shll tools record on this machine. Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.",
 		category: "behavior", ui: true, live: true,
 		parse: func(s *Settings, value string) {
 			if strings.HasPrefix(value, `"`) {

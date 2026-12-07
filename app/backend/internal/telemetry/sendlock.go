@@ -9,14 +9,17 @@ import (
 	"rk/internal/settings"
 )
 
-// switchLockWait outlasts one request, which the shared sender bounds at
-// five seconds. A variable so tests need not wait it out.
+// switchLockWait outlasts one hold of the lock by the sender: its own
+// request, which the shared sender bounds at five seconds, or one upload of
+// recorded uses, which flushTimeout bounds. A variable so tests need not wait
+// it out.
 var switchLockWait = 6 * time.Second
 
 // WhileNotSending runs save, which writes HexoKit's telemetry switch, while
 // the daemon has no request in flight and cannot start one. A switch-off
-// saved this way is never followed by a ping: the sender rereads the switch
-// under the same lock before each request and holds the lock until the
+// saved this way is never followed by a ping, the daemon's own or one it
+// uploads for another tool: the sender rereads the switch under the same lock
+// before its request and before each upload, and holds the lock until the
 // collector has answered. The daemon and the CLI both write the switch
 // through here. When the lock cannot be had, nothing is saved and the caller
 // is told, so a reported switch-off always holds. An edit to config.yaml by

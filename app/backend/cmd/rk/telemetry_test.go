@@ -15,6 +15,7 @@ import (
 
 	shared "github.com/sahil87/shll/src/telemetry"
 	"github.com/sahil87/shll/src/telemetry/telemetrytest"
+	"github.com/sahil87/shll/src/telemetry/upload"
 
 	"rk/internal/announce"
 	"rk/internal/apphome"
@@ -168,7 +169,7 @@ func TestTelemetryCLIStatusGates(t *testing.T) {
 			if tc.gate == telemetry.GateOpen || tc.gate == telemetry.GateRetired {
 				// One answered request gives the machine its ID and the tool its history.
 				kinds := []shared.Client{{Surface: "browser", OS: "macos", Browser: "chrome", Form: "desktop"}}
-				shared.Send(context.Background(), "hexokit", tc.version, kinds)
+				upload.Send(context.Background(), "hexokit", tc.version, kinds)
 				if *requests != 1 {
 					t.Fatalf("seeding made %d requests, want 1", *requests)
 				}
@@ -204,6 +205,12 @@ func TestTelemetryCLIStatusGates(t *testing.T) {
 			}
 			if _, err := telemetry.ParseGate(string(tc.gate)); err != nil {
 				t.Error(err)
+			}
+			// Only these two gates leave the daemon uploading what other tools record.
+			stillUploads := tc.gate == telemetry.GateNotice || tc.gate == telemetry.GateRetired
+			const uploadsLine = "This gate holds HexoKit's own ping only: the daemon can still send the uses the other shll tools record."
+			if (lines[2] == uploadsLine) != stillUploads || strings.Count(out, uploadsLine) > 1 {
+				t.Errorf("gate %q: line after the gate = %q, want the upload line: %t", tc.gate, lines[2], stillUploads)
 			}
 			if tc.gate == telemetry.GateDevBuild {
 				for _, want := range []string{"Last day sent: not read by a development build", "A ping would carry: nothing; this build never sends"} {
@@ -287,7 +294,7 @@ func TestTelemetryNoticePathUnavailable(t *testing.T) {
 
 func TestTelemetryCLIVerbsAndJSON(t *testing.T) {
 	requests := isolateTelemetryCLI(t, http.StatusNoContent)
-	shared.Send(context.Background(), "hexokit", telemetryTestVersion, nil)
+	upload.Send(context.Background(), "hexokit", telemetryTestVersion, nil)
 	machine := shared.ReadMachine()
 	before, err := os.ReadFile(machine.ConfigPath)
 	if err != nil || machine.InstallID == "" || *requests != 1 {

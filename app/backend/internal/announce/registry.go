@@ -50,8 +50,8 @@ func Registry() []Entry {
 		Body: "HexoKit and the other shll tools (shll, fab-kit, gig, wt, idea, tu, hop) send anonymous usage pings. " +
 			"Each day of use a tool reports its name and version, this machine's OS and CPU type, how it was installed, and a random ID shared by the shll tools on this machine. " +
 			"Command-line tools report once. HexoKit reports when a client first connects and again for each new kind of client, with the kinds connected. No names, paths, commands or content.\n\n" +
-			"HexoKit starts sending 24 hours after this notice first appears. " +
-			"To turn it off for every tool, run shll telemetry disable or set DO_NOT_TRACK=1. The Settings switch stops HexoKit's pings only.",
+			"HexoKit's own pings wait 24 hours after this notice first appears. " +
+			"To turn it off for every tool, run shll telemetry disable or set DO_NOT_TRACK=1. The Settings switch turns it off for HexoKit.",
 		Links: []Link{
 			{Label: "Details and public numbers", Href: "https://telemetry.hexokit.com"},
 			{Label: "Settings", Href: "?settings=all/telemetry.enabled"},
