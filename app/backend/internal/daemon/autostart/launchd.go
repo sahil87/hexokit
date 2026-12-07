@@ -117,7 +117,7 @@ func (l *launchd) desired(ctx context.Context) (launchdDesired, error) {
 	log := filepath.Join(logs, launchdLogName)
 	return launchdDesired{
 		path:  launchdPlistPath(home),
-		plist: launchdPlist(shell, StartScript(rk, launchdInjectedEnv), log),
+		plist: launchdPlist(launchdLabel, shell, StartScript(rk, launchdInjectedEnv), log),
 		shell: shell,
 		rk:    rk,
 		log:   log,
@@ -150,7 +150,7 @@ func (l *launchd) loginShell(ctx context.Context) string {
 // once per load and never restarts it. AbandonProcessGroup stops launchd from
 // killing the job's process group when the shell exits, so the tmux server
 // the start births outlives the job.
-func launchdPlist(shell, script, logPath string) []byte {
+func launchdPlist(label, shell, script, logPath string) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -158,7 +158,7 @@ func launchdPlist(shell, script, logPath string) []byte {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>` + launchdLabel + `</string>
+  <string>` + launchdEscape(label) + `</string>
   <key>ProgramArguments</key>
   <array>
     <string>` + launchdEscape(shell) + `</string>
@@ -194,7 +194,11 @@ func (l *launchd) domain() string {
 }
 
 func (l *launchd) service() string {
-	return l.domain() + "/" + launchdLabel
+	return l.serviceFor(launchdLabel)
+}
+
+func (l *launchd) serviceFor(label string) string {
+	return l.domain() + "/" + label
 }
 
 func (l *launchd) launchctl(ctx context.Context, args ...string) error {
@@ -211,7 +215,11 @@ func (l *launchd) launchctl(ctx context.Context, args ...string) error {
 // printService returns `launchctl print` output for the job and whether it
 // is loaded (launchctl exits non-zero for an unknown service).
 func (l *launchd) printService(ctx context.Context) ([]byte, bool) {
-	out, code, err := l.run(ctx, "launchctl", "print", l.service())
+	return l.printServiceFor(ctx, launchdLabel)
+}
+
+func (l *launchd) printServiceFor(ctx context.Context, label string) ([]byte, bool) {
+	out, code, err := l.run(ctx, "launchctl", "print", l.serviceFor(label))
 	return out, err == nil && code == 0
 }
 

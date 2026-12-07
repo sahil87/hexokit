@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,7 @@ func execDaemonRestart(t *testing.T, flags ...string) (string, error) {
 		rootCmd.SetArgs(nil)
 		_ = daemonRestartCmd.Flags().Set("full", "false")
 		_ = daemonRestartCmd.Flags().Set("force", "false")
+		_ = daemonRestartCmd.Flags().Set(viaLaunchdFlag, "false")
 	})
 	err := rootCmd.Execute()
 	return buf.String(), err
@@ -226,5 +228,76 @@ func TestDaemonRestart_RestartErrorPropagates(t *testing.T) {
 		if strings.HasPrefix(call, "connect:") {
 			t.Errorf("reconnect ran despite the failed restart; calls = %v", s.calls)
 		}
+	}
+}
+
+func TestDaemonRestart_ViaLaunchdRoutesOnlyTheStartStep(t *testing.T) {
+	s := stubRestartCLISeams(t, nil)
+	withRemotesStore(t, "")
+	stubViaLaunchd(t, "darwin", nil)
+	var launchdCalls int
+	startViaLaunchdFn = func(ctx context.Context) (string, error) {
+		launchdCalls++
+		return "job log line", nil
+	}
+	daemonRestartFn = func(opts daemon.RestartOptions) error {
+		s.calls = append(s.calls, "restart")
+		s.opts = opts
+		if opts.Start == nil {
+			t.Fatal("RestartOptions.Start is nil under --via-launchd")
+		}
+		return opts.Start()
+	}
+
+	out, err := execDaemonRestart(t, "--full", "--force", "--via-launchd")
+	if err != nil {
+		t.Fatalf("Execute: %v (output: %s)", err, out)
+	}
+	if !s.opts.Full || !s.opts.Force {
+		t.Errorf("opts = %+v, want --full and --force kept in-process", s.opts)
+	}
+	if launchdCalls != 1 {
+		t.Errorf("launchd start ran %d times, want 1", launchdCalls)
+	}
+	if !strings.Contains(out, "job log line") || !strings.Contains(out, "run-kit daemon started") {
+		t.Errorf("output = %q, want the relayed job log and the started line", out)
+	}
+}
+
+func TestDaemonRestart_WithoutViaLaunchdLeavesStartUnset(t *testing.T) {
+	s := stubRestartCLISeams(t, nil)
+	withRemotesStore(t, "")
+
+	if _, err := execDaemonRestart(t); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if s.opts.Start != nil {
+		t.Error("RestartOptions.Start set without --via-launchd")
+	}
+}
+
+func TestDaemonRestart_ViaLaunchdOffMacFailsBeforeAnyWork(t *testing.T) {
+	s := stubRestartCLISeams(t, nil)
+	withRemotesStore(t, twoRemotesYAML)
+	stubViaLaunchd(t, "linux", nil)
+
+	_, err := execDaemonRestart(t, "--full", "--via-launchd")
+	if err == nil || !strings.Contains(err.Error(), "--via-launchd is only available on macOS") {
+		t.Fatalf("err = %v, want the macOS-only error", err)
+	}
+	if len(s.calls) != 0 {
+		t.Errorf("calls = %v, want none (tunnel capture and restart must not run)", s.calls)
+	}
+}
+
+func TestDaemonRestart_ViaLaunchdStartFailureSurfaces(t *testing.T) {
+	stubRestartCLISeams(t, nil)
+	withRemotesStore(t, "")
+	stubViaLaunchd(t, "darwin", errors.New("daemon start job exited 1"))
+	daemonRestartFn = func(opts daemon.RestartOptions) error { return opts.Start() }
+
+	_, err := execDaemonRestart(t, "--via-launchd")
+	if err == nil || !strings.Contains(err.Error(), "exited 1") {
+		t.Fatalf("err = %v, want the launchd start failure", err)
 	}
 }

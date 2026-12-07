@@ -230,8 +230,41 @@ export function isExecTimeout(err: unknown): boolean {
   return signal === "SIGTERM" && code === null;
 }
 
+/** The launchd-spawn flag of `rk daemon start|restart`; macOS only. */
+export const VIA_LAUNCHD_FLAG = "--via-launchd";
+
+/**
+ * Args for the explicit daemon lifecycle verbs. On macOS the shell asks rk to
+ * spawn the daemon through launchd, so the daemon, its tmux server and every
+ * agent land in a launchd-owned resource coalition instead of the app's (the
+ * Energy tab otherwise bills agent CPU to HexoKit). The flag is only added
+ * when the installed rk advertises it in the verb's `--help` — an older rk
+ * rejects unknown flags — so a missing or unreadable help text (`null`) and
+ * every other platform get today's args unchanged.
+ */
+export function daemonActionArgs(
+  action: Exclude<DaemonAction, "stop">,
+  platform: string,
+  helpText: string | null,
+): string[] {
+  const args =
+    action === "start"
+      ? ["daemon", "start"]
+      : action === "restart"
+        ? ["daemon", "restart"]
+        : ["daemon", "restart", "--full"];
+  if (platform === "darwin" && helpText !== null && helpAdvertisesFlag(helpText, VIA_LAUNCHD_FLAG)) {
+    args.push(VIA_LAUNCHD_FLAG);
+  }
+  return args;
+}
+
+function helpAdvertisesFlag(helpText: string, flag: string): boolean {
+  return new RegExp(`(^|[^A-Za-z0-9-])${flag}(?![A-Za-z0-9-])`).test(helpText);
+}
+
 function userFacingRkCommand(args: string[]): string {
-  const visibleArgs = args.filter((arg) => arg !== "--full");
+  const visibleArgs = args.filter((arg) => arg !== "--full" && arg !== VIA_LAUNCHD_FLAG);
   return visibleArgs.length === 0 ? "rk" : `rk ${visibleArgs.join(" ")}`;
 }
 

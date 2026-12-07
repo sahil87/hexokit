@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   augmentPath,
+  daemonActionArgs,
   daemonMenuModel,
   isDaemonAlreadyRunning,
   isExecTimeout,
@@ -380,4 +381,76 @@ test("private flag text embedded in another token falls back without leaking it"
   );
   assert.equal(message, "`rk daemon restart` failed");
   assert.equal(message.includes("--full"), false);
+});
+
+// ─── daemonActionArgs ───────────────────────────────────────────────────────
+
+const HELP_WITH_FLAG = `Start the run-kit daemon
+
+Flags:
+  -f, --force          SIGTERM a non-daemon port owner before starting
+      --via-launchd    Start through a one-off launchd job (macOS only)
+`;
+const HELP_WITHOUT_FLAG = `Start the run-kit daemon
+
+Flags:
+  -f, --force            SIGTERM a non-daemon port owner before starting
+      --if-not-running   Exit 0 when the daemon is already running
+`;
+
+test("darwin with an advertising rk appends --via-launchd to every lifecycle verb", () => {
+  assert.deepEqual(daemonActionArgs("start", "darwin", HELP_WITH_FLAG), [
+    "daemon",
+    "start",
+    "--via-launchd",
+  ]);
+  assert.deepEqual(daemonActionArgs("restart", "darwin", HELP_WITH_FLAG), [
+    "daemon",
+    "restart",
+    "--via-launchd",
+  ]);
+  assert.deepEqual(daemonActionArgs("restart-full", "darwin", HELP_WITH_FLAG), [
+    "daemon",
+    "restart",
+    "--full",
+    "--via-launchd",
+  ]);
+});
+
+test("an older rk whose help lacks the flag keeps today's args", () => {
+  assert.deepEqual(daemonActionArgs("start", "darwin", HELP_WITHOUT_FLAG), ["daemon", "start"]);
+  assert.deepEqual(daemonActionArgs("restart-full", "darwin", HELP_WITHOUT_FLAG), [
+    "daemon",
+    "restart",
+    "--full",
+  ]);
+});
+
+test("a failed or skipped help probe (null) keeps today's args", () => {
+  assert.deepEqual(daemonActionArgs("start", "darwin", null), ["daemon", "start"]);
+  assert.deepEqual(daemonActionArgs("restart", "darwin", null), ["daemon", "restart"]);
+});
+
+test("non-darwin platforms never get the flag, even when help advertises it", () => {
+  for (const platform of ["linux", "win32"]) {
+    assert.deepEqual(daemonActionArgs("start", platform, HELP_WITH_FLAG), ["daemon", "start"]);
+    assert.deepEqual(daemonActionArgs("restart", platform, HELP_WITH_FLAG), ["daemon", "restart"]);
+  }
+});
+
+test("a longer flag that merely contains the name is not an advertisement", () => {
+  assert.deepEqual(daemonActionArgs("start", "darwin", "  --via-launchd-legacy  old\n"), [
+    "daemon",
+    "start",
+  ]);
+});
+
+test("the launchd flag never appears in user-facing failure text", () => {
+  const message = rkInvocationErrorMessage(
+    { signal: "SIGTERM", code: null },
+    ["daemon", "start", "--via-launchd"],
+    30_000,
+    "/opt/homebrew/bin/rk",
+  );
+  assert.equal(message.includes("--via-launchd"), false);
 });

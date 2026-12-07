@@ -1,0 +1,18 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-07T09:24:00Z"}
+{"args":"Desktop app's daemon Start should not make HexoKit.app the macOS coalition for the daemon, tmux servers, and agents (Energy tab blames HexoKit for agent CPU)","cmd":"fab-new","event":"command","ts":"2026-12-07T09:24:00Z"}
+{"delta":"+3.7","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-07T09:25:02Z"}
+{"action":"exit","duration_s":62,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-07T09:25:02Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-07T12:19:15Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-07T12:21:13Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"sonnet","run":"638b0685","rung":"pane","stage":"apply","ts":"2026-12-07T12:22:34Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-07T12:41:59Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-07T12:41:59Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-07T12:41:59Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-07T12:56:26Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-07T12:56:26Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-07T12:57:03Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-07T12:57:03Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-07T12:57:14Z"}
+{"action":"end","cli":"claude","duration_s":2098,"effort":"high","event":"dispatch","kind":"fresh","model":"sonnet","run":"638b0685","rung":"pane","stage":"apply","state":"done","ts":"2026-12-07T12:57:32Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2191,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-07T12:57:44Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-07T12:57:44Z"}

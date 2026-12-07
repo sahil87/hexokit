@@ -44,10 +44,24 @@ reported but do not fail the restart). Refuses to run from a pane inside the
 rk-daemon server, where the kill would take down the invoking pane mid-restart.
 
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
-time, so editing either and running 'run-kit daemon restart' moves it.`,
+time, so editing either and running 'run-kit daemon restart' moves it.
+
+With --via-launchd (macOS only), the stop, --full and --force steps run in this
+process as usual, and only the start goes through a one-off launchd job, so the
+new daemon, its tmux server and every agent get their own resource coalition
+rather than this process's. See 'run-kit daemon start --help'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		force, _ := cmd.Flags().GetBool("force")
 		full, _ := cmd.Flags().GetBool("full")
+
+		viaLaunchd, err := requireViaLaunchd(cmd)
+		if err != nil {
+			return err
+		}
+		opts := daemon.RestartOptions{Force: force, Full: full}
+		if viaLaunchd {
+			opts.Start = func() error { return startThroughLaunchd(cmd, cmd.ErrOrStderr()) }
+		}
 
 		// Capture the up-tunnel set BEFORE anything dies: tunnel state is
 		// derived from the rk-remotes windows, which --full is about to kill.
@@ -56,7 +70,7 @@ time, so editing either and running 'run-kit daemon restart' moves it.`,
 			reconnect = upRemoteNames(cmd.Context(), cmd)
 		}
 
-		if err := daemonRestartFn(daemon.RestartOptions{Force: force, Full: full}); err != nil {
+		if err := daemonRestartFn(opts); err != nil {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "run-kit daemon started (%s/%s/%s)\n",
@@ -132,5 +146,6 @@ func reconnectRemotes(cmd *cobra.Command, names []string) {
 
 func init() {
 	daemonRestartCmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port holder between stop and start")
+	daemonRestartCmd.Flags().Bool(viaLaunchdFlag, false, "Start the new daemon through a one-off launchd job so it gets its own resource coalition (macOS only)")
 	daemonRestartCmd.Flags().Bool("full", false, "Kill the whole rk-daemon tmux server (sibling sessions included) for a fresh server, reconnecting previously-up remote tunnels")
 }
