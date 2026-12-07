@@ -74,3 +74,8 @@
 {"action":"exit","driver":"fab-fff","duration_s":581,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-07T02:24:20Z"}
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-07T02:24:20Z"}
 {"event":"review","result":"passed","ts":"2026-12-07T02:24:20Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"6d8d7557","rung":"pane","stage":"hydrate","ts":"2026-12-07T02:31:59Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-07T02:34:52Z"}
+{"action":"end","cli":"codex","duration_s":382,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"6d8d7557","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-07T02:38:21Z"}
+{"action":"exit","driver":"fab-fff","duration_s":863,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-07T02:38:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-07T02:38:43Z"}
