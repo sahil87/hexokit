@@ -321,3 +321,27 @@ entries:
 		t.Error("with its time restored the entry reads as unspent, so the next tick would fire it again")
 	}
 }
+
+func TestEditFreshAfterMerge(t *testing.T) {
+	dir := t.TempDir()
+	now := backoffBase
+	e, err := Add(dir, "dev", freshTestEntry(now.Add(time.Hour).Unix()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, found, err := Edit(dir, "dev", e.ID, now, func(e *Entry) {
+		e.FreshAfter = Duration{2 * time.Hour}
+	})
+	if err != nil || !found || merged.FreshAfter.Duration != 2*time.Hour {
+		t.Fatalf("replace threshold: %+v, %v, %v", merged, found, err)
+	}
+	merged, found, err = Edit(dir, "dev", e.ID, now, func(e *Entry) {
+		e.IfAbsent = IfAbsentNotify
+	})
+	if err != nil || !found || merged.FreshAfter.Duration != 0 || len(merged.Respawn) != 0 {
+		t.Fatalf("clear with policy: %+v, %v, %v", merged, found, err)
+	}
+	if log := editTestLog(t, dir); len(log) != 0 {
+		t.Errorf("edit logged %+v", log)
+	}
+}

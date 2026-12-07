@@ -37,6 +37,7 @@ var cronCmd = &cobra.Command{
 		"as creator and default target. With an explicit target, --target-server " +
 		"can name another tmux server on the same machine. In respawn argv, {server} " +
 		"is the tmux server the target lives on, the entry's own unless --target-server names another. " +
+		"--fresh-after lets a one-shot with a role target and a respawn command restart an idle agent before delivery. " +
 		"This is not a system cron. The prompt is text for an agent — at fire time " +
 		"rk types it into the target agent's chat through the injection engine " +
 		"and presses Enter, exactly as if a person had typed it; it is never run " +

@@ -3458,6 +3458,25 @@ func KillWindow(windowID string, server string) error {
 	return err
 }
 
+// KillWindowCtx retires a single-pane window, bounded by the caller's context.
+// The format check and kill run in the same tmux queue so a split after the
+// caller's last observation cannot be killed along with the agent.
+func KillWindowCtx(ctx context.Context, windowID string, server string) error {
+	if !ValidWindowID(windowID) {
+		return fmt.Errorf("invalid window ID %q", windowID)
+	}
+	const splitWindow = "window-has-other-panes"
+	out, err := tmuxExecRawServer(ctx, server, "if-shell", "-F", "-t", windowID,
+		"#{==:#{window_panes},1}", "kill-window -t "+windowID, "display-message -p "+splitWindow)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) == splitWindow {
+		return fmt.Errorf("window %s has other panes", windowID)
+	}
+	return nil
+}
+
 // RenameSession renames a tmux session on the specified server.
 func RenameSession(session, name string, server string) error {
 	ctx, cancel := withTimeout()

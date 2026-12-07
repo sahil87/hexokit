@@ -14,13 +14,14 @@ import (
 // the tick's live set (R12). A target that fails resolution is a skip
 // diagnostic, never an error.
 
-// TmuxSeam is the narrow tmux surface fact gathering needs. Tests substitute
+// TmuxSeam is the narrow tmux surface the tick uses. Tests substitute
 // fakes; the dead-server "zero tmux commands" property is pinned against it.
 type TmuxSeam interface {
 	ListSessions(ctx context.Context, server string) ([]tmux.SessionInfo, error)
 	ListWindows(ctx context.Context, session, server string) ([]tmux.WindowInfo, error)
 	ResolveAgentPane(ctx context.Context, windowTarget, server string) (string, error)
 	PaneFacts(ctx context.Context, paneID, server string) (tmux.PaneFacts, error)
+	KillWindow(ctx context.Context, windowID, server string) error
 	PaneExists(ctx context.Context, paneID, server string) (bool, error)
 	ListRunWindows(ctx context.Context, server string) ([]tmux.RunWindow, error)
 }
@@ -42,6 +43,10 @@ func (realTmux) ResolveAgentPane(ctx context.Context, windowTarget, server strin
 
 func (realTmux) PaneFacts(ctx context.Context, paneID, server string) (tmux.PaneFacts, error) {
 	return tmux.PaneFactsCtx(ctx, paneID, server)
+}
+
+func (realTmux) KillWindow(ctx context.Context, windowID, server string) error {
+	return tmux.KillWindowCtx(ctx, windowID, server)
 }
 
 func (realTmux) PaneExists(ctx context.Context, paneID, server string) (bool, error) {
@@ -182,22 +187,24 @@ func resolveTargetFacts(ctx context.Context, seam TmuxSeam, server string, targe
 	if err := ctx.Err(); err != nil {
 		return TargetFacts{Unresolved: err.Error()}
 	}
-	pane, err := resolveTargetPane(ctx, seam, server, target, windows, diag)
+	facts, err := resolveTargetPane(ctx, seam, server, target, windows, diag)
 	if err != nil {
 		return TargetFacts{Unresolved: err.Error()}
 	}
-	pf, err := seam.PaneFacts(ctx, pane, server)
+	pf, err := seam.PaneFacts(ctx, facts.PaneID, server)
 	if err != nil {
-		diag(fmt.Sprintf("pane %s facts: %v", pane, err))
+		diag(fmt.Sprintf("pane %s facts: %v", facts.PaneID, err))
 		return TargetFacts{Unresolved: err.Error()}
 	}
-	return TargetFacts{PaneID: pane, AgentState: pf.AgentState, StateEpoch: pf.AgentStateEpoch}
+	facts.AgentState = pf.AgentState
+	facts.StateEpoch = pf.AgentStateEpoch
+	return facts
 }
 
-func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target Target, windows []tmux.WindowInfo, diag func(string)) (string, error) {
-	unresolved := func(detail string) (string, error) {
+func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target Target, windows []tmux.WindowInfo, diag func(string)) (TargetFacts, error) {
+	unresolved := func(detail string) (TargetFacts, error) {
 		diag(detail)
-		return "", errors.New(detail)
+		return TargetFacts{}, errors.New(detail)
 	}
 	switch target.Kind {
 	case TargetRole:
@@ -207,7 +214,7 @@ func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target
 				if err != nil {
 					diag(fmt.Sprintf("role window %s: %v", w.WindowID, err))
 				}
-				return pane, err
+				return TargetFacts{PaneID: pane, WindowID: w.WindowID, WindowPanes: len(w.Panes)}, err
 			}
 		}
 		return unresolved("no window carries role " + target.Role)
@@ -215,7 +222,7 @@ func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target
 		for _, w := range windows {
 			for _, p := range w.Panes {
 				if p.AgentSessionRef == target.Session && p.PaneID != "" {
-					return p.PaneID, nil
+					return TargetFacts{PaneID: p.PaneID}, nil
 				}
 			}
 		}
@@ -227,12 +234,12 @@ func resolveTargetPane(ctx context.Context, seam TmuxSeam, server string, target
 		alive, err := seam.PaneExists(ctx, target.Pane, server)
 		if err != nil {
 			diag(fmt.Sprintf("pane %s liveness: %v", target.Pane, err))
-			return "", err
+			return TargetFacts{}, err
 		}
 		if !alive {
 			return unresolved("pane " + target.Pane + " is dead")
 		}
-		return target.Pane, nil
+		return TargetFacts{PaneID: target.Pane}, nil
 	default:
 		return unresolved("unknown target kind " + target.Kind)
 	}

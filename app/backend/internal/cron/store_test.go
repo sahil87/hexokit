@@ -763,3 +763,22 @@ func TestAddRefusesWhenTheLogIsUnreadable(t *testing.T) {
 		t.Errorf("entries = %+v, want nothing written", entries)
 	}
 }
+
+func TestLoadEntriesInvalidFreshAfter(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dev.yaml")
+	writeEntryFile(t, dir, "dev", `entries:
+  - {id: bad1, schedule: {kind: every, interval: 1h}, target: {kind: role, role: conductor}, payload: x, fresh_after: 1h}
+  - {id: good, schedule: {kind: once, at: 100}, target: {kind: role, role: conductor}, payload: x}
+`)
+	entries, diags := LoadEntries(path)
+	if len(entries) != 1 || entries[0].ID != "good" || len(diags) != 1 ||
+		diags[0].Reason != "entry-invalid" || diags[0].EntryID != "bad1" {
+		t.Fatalf("tolerant load = %+v, %+v", entries, diags)
+	}
+	if _, _, err := Update(dir, "dev", "bad1", func(e *Entry) {
+		e.Name = "updated"
+	}); err == nil || !strings.Contains(err.Error(), "fresh_after only applies to a one-shot") {
+		t.Fatalf("invalid merged entry error = %v", err)
+	}
+}

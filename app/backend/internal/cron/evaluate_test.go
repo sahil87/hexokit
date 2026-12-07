@@ -798,3 +798,47 @@ func TestEvaluateOnceHeldBackWhileLogUnreadable(t *testing.T) {
 		t.Errorf("diags = %v, want %s", diagReasons(res.Diags), DiagOnceHistoryUnreadable)
 	}
 }
+
+func TestEvaluateFreshAfter(t *testing.T) {
+	now := time.Unix(1788254000, 0)
+	for _, tc := range []struct {
+		name                             string
+		change                           func(*Entry, *TargetFacts, *EvalInput)
+		wantFires, wantStale, wantAbsent int
+		wantIdle                         time.Duration
+	}{
+		{name: "idle past", wantStale: 1, wantIdle: 2 * time.Hour},
+		{name: "idle at threshold", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.StateEpoch = now.Add(-time.Hour).Unix() }, wantStale: 1, wantIdle: time.Hour},
+		{name: "idle under", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.StateEpoch = now.Add(-30 * time.Minute).Unix() }, wantFires: 1},
+		{name: "active", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.AgentState = tmux.AgentStateActive }, wantFires: 1},
+		{name: "waiting", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.AgentState = tmux.AgentStateWaiting }, wantFires: 1},
+		{name: "unknown", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.AgentState = tmux.AgentStateUnknown }, wantFires: 1},
+		{name: "zero epoch", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.StateEpoch = 0 }, wantFires: 1},
+		{name: "pending receipt", change: func(e *Entry, _ *TargetFacts, in *EvalInput) {
+			in.Log = []LogLine{{Entry: e.ID, At: e.Schedule.At, Pending: true}}
+		}, wantFires: 1},
+		{name: "pending receipt for a prior timer", change: func(e *Entry, _ *TargetFacts, in *EvalInput) {
+			in.Log = []LogLine{{Entry: e.ID, At: e.Schedule.At - 1, Pending: true}}
+		}, wantStale: 1, wantIdle: 2 * time.Hour},
+		{name: "unresolved", change: func(_ *Entry, f *TargetFacts, _ *EvalInput) { f.Unresolved = "gone" }, wantAbsent: 1},
+		{name: "unset", change: func(e *Entry, _ *TargetFacts, _ *EvalInput) { e.FreshAfter = Duration{} }, wantFires: 1},
+		{name: "not due", change: func(e *Entry, _ *TargetFacts, _ *EvalInput) { e.Schedule.At = now.Unix() + 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := freshTestEntry(now.Unix())
+			facts := resolvedFacts(tmux.AgentStateIdle, now.Add(-2*time.Hour).Unix())
+			in := EvalInput{Now: now}
+			if tc.change != nil {
+				tc.change(&e, &facts, &in)
+			}
+			in.Entries, in.Facts = []Entry{e}, map[string]TargetFacts{e.ID: facts}
+			got := Evaluate(in)
+			if len(got.Fires) != tc.wantFires || len(got.Stale) != tc.wantStale || len(got.Absent) != tc.wantAbsent {
+				t.Fatalf("evaluation = %+v", got)
+			}
+			if len(got.Stale) != 0 && got.Stale[0].IdleFor != tc.wantIdle {
+				t.Errorf("IdleFor = %v, want %v", got.Stale[0].IdleFor, tc.wantIdle)
+			}
+		})
+	}
+}

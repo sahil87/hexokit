@@ -2,6 +2,7 @@ package cron
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"rk/internal/tmux"
@@ -57,6 +58,9 @@ func EventFireReason(kind EventKind) FireReason {
 // deadline. Unresolved carries a resolution failure that blocks target delivery.
 type TargetFacts struct {
 	PaneID string
+	// Only role targets carry an enumerated window and its pane count.
+	WindowID    string
+	WindowPanes int
 	// AgentState and StateEpoch are the target pane's reconciled
 	// @rk_pane_agent_state read — StateEpoch is the backoff anchor input (the
 	// raw idle epoch joined against the delivery log).
@@ -85,6 +89,8 @@ type Fire struct {
 	DueAt time.Time
 	At    time.Time
 	Event *Event
+	// IdleFor is set on fires classified as stale.
+	IdleFor time.Duration
 	// Non-zero when an agent-state wake contributed to this fire, even
 	// if the schedule won the reason. Held delivery preserves this wake.
 	wakeDueAt time.Time
@@ -132,6 +138,7 @@ type EvalInput struct {
 // driver).
 type EvalResult struct {
 	Fires []Fire
+	Stale []Fire
 	// Absent carries due fires whose target did not resolve (empty PaneID),
 	// emitted exactly like resolved fires — the tick driver applies the
 	// entry's if_absent policy to each.
@@ -365,7 +372,25 @@ func Evaluate(in EvalInput) EvalResult {
 			res.Absent = append(res.Absent, fire)
 			continue
 		}
+		if idle := staleIdleDuration(e, facts, in.Now, in.Log); idle > 0 {
+			fire.IdleFor = idle
+			res.Stale = append(res.Stale, fire)
+			continue
+		}
 		res.Fires = append(res.Fires, fire)
 	}
 	return res
+}
+
+func staleIdleDuration(e Entry, facts TargetFacts, now time.Time, log []LogLine) time.Duration {
+	if e.FreshAfter.Duration <= 0 || facts.AgentState != tmux.AgentStateIdle || facts.StateEpoch <= 0 {
+		return 0
+	}
+	idle := now.Sub(time.Unix(facts.StateEpoch, 0))
+	if idle < e.FreshAfter.Duration || slices.ContainsFunc(log, func(l LogLine) bool {
+		return l.Pending && onceReceipt(e, l)
+	}) {
+		return 0
+	}
+	return idle
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,13 +41,14 @@ var (
 	cronEditDeliver      string
 	cronEditIfAbsent     string
 	cronEditRespawn      []string
+	cronEditFreshAfter   time.Duration
 	cronEditWakeOn       string
 	cronEditWakeScope    string
 	cronEditWakeDebounce time.Duration
 )
 
 var cronEditCmd = &cobra.Command{
-	Use:   `edit <id> [--every <dur> | --idle-every <dur> | --backoff [--min <dur>] [--max <dur>] | --cron "<expr>" [--catch-up once] | --in <dur> | --at <time>] [--deliver <policy>] [--name <n>] [--if-absent <policy>] [--respawn <arg>…] [--wake-on <event>|none [--wake-scope <s>] [--wake-debounce <dur>]]`,
+	Use:   `edit <id> [--every <dur> | --idle-every <dur> | --backoff [--min <dur>] [--max <dur>] | --cron "<expr>" [--catch-up once] | --in <dur> | --at <time>] [--deliver <policy>] [--name <n>] [--if-absent <policy>] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on <event>|none [--wake-scope <s>] [--wake-debounce <dur>]]`,
 	Short: "Edit a cron entry's schedule or policies in place",
 	Long: "Edit the cron entry with the given id in the resolved server's " +
 		"intent file, keeping its id and delivery-log history. Each flag given " +
@@ -65,7 +67,8 @@ var cronEditCmd = &cobra.Command{
 		"from the target's idle epoch. Target and creator are immutable: " +
 		"to retarget, add a new entry — a target change is a different entry. " +
 		"Mute/pin have their own verbs. --respawn replaces the whole argv; " +
-		"--if-absent set to a non-respawn value clears it. --wake-on <event> " +
+		"--fresh-after replaces the idle threshold (0 clears it). " +
+		"--if-absent set to a non-respawn value clears the argv and idle threshold. --wake-on <event> " +
 		"replaces the whole wake_on block (server/60s defaults for the knob " +
 		"not given); --wake-on none (or off) clears it, and either form logs " +
 		"no rescheduled line — wake_on carries no schedule anchor. Exits non-zero " +
@@ -96,8 +99,9 @@ func init() {
 	f.StringVar(&cronEditAt, "at", "", "Replace the schedule with a one-shot at this RFC 3339 time")
 	f.StringVar(&cronEditDeliver, "deliver", "", "Replace the delivery policy: immediate|when-idle|skip-if-busy")
 	f.StringVar(&cronEditName, "name", "", "Replace the display name")
-	f.StringVar(&cronEditIfAbsent, "if-absent", "", "Replace the absent-target policy: skip|notify|respawn (a non-respawn value clears the respawn argv)")
+	f.StringVar(&cronEditIfAbsent, "if-absent", "", "Replace the absent-target policy: skip|notify|respawn (a non-respawn value clears the argv and idle threshold)")
 	f.StringArrayVar(&cronEditRespawn, "respawn", nil, "Replace the whole respawn argv (repeatable; requires --if-absent respawn)")
+	f.DurationVar(&cronEditFreshAfter, "fresh-after", 0, "Replace the idle threshold for restarting a one-shot role target with a respawn command (0 clears it)")
 	f.StringVar(&cronEditWakeOn, "wake-on", "", "Replace the wake_on block with agent-state-change or clear it with none|off (use add for plan-done)")
 	f.StringVar(&cronEditWakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
 	f.DurationVar(&cronEditWakeDebounce, "wake-debounce", cronWakeDebounceDefault, "Hold a --wake-on fire this long after the entry's own newest delivery")
@@ -133,12 +137,14 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		return err
 	}
 	edited := scheduleSet || flags.Changed("deliver") || flags.Changed("name") ||
-		flags.Changed("if-absent") || flags.Changed("respawn") || flags.Changed("wake-on")
+		flags.Changed("if-absent") || flags.Changed("respawn") || flags.Changed("fresh-after") || flags.Changed("wake-on")
 	if !edited {
-		return usageError(fmt.Errorf("nothing to edit — pass a schedule flag, --deliver, --name, --if-absent, --respawn, or --wake-on"))
+		return usageError(fmt.Errorf("nothing to edit — pass a schedule flag, --deliver, --name, --if-absent, --respawn, --fresh-after, or --wake-on"))
 	}
 
+	var storedHasFreshAfter bool
 	apply := func(e *cron.Entry) {
+		storedHasFreshAfter = e.FreshAfter.Duration != 0
 		if scheduleSet {
 			e.Schedule = schedule
 		}
@@ -150,14 +156,12 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		}
 		if flags.Changed("if-absent") {
 			e.IfAbsent = cronEditIfAbsent
-			// An argv without the respawn policy is dead weight (and would
-			// trip the merged-entry respawn rule).
-			if cronEditIfAbsent != cron.IfAbsentRespawn {
-				e.Respawn = nil
-			}
 		}
 		if flags.Changed("respawn") {
 			e.Respawn = cronEditRespawn
+		}
+		if flags.Changed("fresh-after") {
+			e.FreshAfter = cron.Duration{Duration: cronEditFreshAfter}
 		}
 		if flags.Changed("wake-on") {
 			e.WakeOn = wakeOn // nil on the none|off clear form
@@ -169,36 +173,35 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		return err
 	}
 
-	// The merged-entry usage rules (the add-time respawn pair, the respawn
-	// intent) are classified as usage here — the caller can fix the flags —
-	// so they are checked against a pre-load before cron.Edit's own
-	// validate/ValidateRespawnIntent gate runs under the flock. An entry the
-	// tolerant load cannot see (absent/corrupt file, unknown id) skips the
-	// pre-check; cron.Edit then reports the refusing-to-mutate / no-entry
-	// outcome itself.
+	// The pre-load supplies CLI-specific schedule and wake hints. The edit
+	// transaction validates the actual merged entry under the flock.
 	if stored, ok := cronEditStoredEntry(dir, slug, id); ok {
 		merged := stored
 		apply(&merged)
-		if flags.Changed("respawn") && len(merged.Respawn) > 0 && merged.IfAbsent != cron.IfAbsentRespawn {
-			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
-		}
 		if stored.IsPlanSubscription() && merged.Schedule.At == 0 && !scheduleSet && !merged.IsPlanSubscription() {
 			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use rk cron rm %s", id))
 		}
 		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn != nil); err != nil {
 			return err
 		}
-		if err := cron.ValidateRespawnIntent(merged); err != nil {
-			return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))
-		}
 	}
 
 	entry, found, err := cron.Edit(dir, slug, id, cronNowFn(), apply)
 	if err != nil {
-		// ErrEditContention ("cron tick in progress — retry") and store
-		// errors are operational (exit 1); the caller-fixable merge rules
-		// were pre-checked above, mirroring add's classification.
-		return err
+		// Client-fixable validation errors are usage errors. Contention,
+		// storage failures, and other operational errors keep exit 1.
+		var validationErr *cron.EntryValidationError
+		if !errors.As(err, &validationErr) {
+			return err
+		}
+		if errors.Is(err, cron.ErrRespawnWithoutPolicy) {
+			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+		}
+		var freshErr cron.FreshIntentError
+		if storedHasFreshAfter && errors.As(err, &freshErr) {
+			return usageError(fmt.Errorf("%w — use --fresh-after 0 to clear it", err))
+		}
+		return usageError(err)
 	}
 	if !found {
 		return fmt.Errorf("no entry %s", id)

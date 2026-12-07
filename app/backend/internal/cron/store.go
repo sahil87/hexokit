@@ -158,7 +158,7 @@ func errEntryCap(slug string) error {
 }
 
 // EntryValidationError wraps a merged-entry validation failure from Update
-// (validate / ValidateRespawnIntent) so Edit callers can tell a client-fixable
+// so Edit callers can tell a client-fixable
 // body problem (HTTP 400, CLI usage error) apart from a store failure (HTTP
 // 500, CLI exit 1). The message is exactly the underlying validation text.
 type EntryValidationError struct{ Err error }
@@ -178,6 +178,30 @@ func ValidateRespawnIntent(e Entry) error {
 	switch e.Target.Kind {
 	case TargetRole, TargetPane:
 		return fmt.Errorf("if_absent %q on a %s target requires a respawn command — only session targets have a default (resume)", e.IfAbsent, e.Target.Kind)
+	}
+	return nil
+}
+
+// FreshIntentError identifies an invalid idle threshold or its prerequisites.
+type FreshIntentError string
+
+func (e FreshIntentError) Error() string { return string(e) }
+
+// ValidateFreshIntent validates the optional idle threshold and its prerequisites.
+func ValidateFreshIntent(e Entry) error {
+	switch {
+	case e.FreshAfter.Duration == 0:
+		return nil
+	case e.Run != "":
+		return FreshIntentError(fmt.Sprintf("run %q entry must not carry fresh_after", e.Run))
+	case e.FreshAfter.Duration < 0:
+		return FreshIntentError("fresh_after must be positive")
+	case e.Schedule.Kind != ScheduleOnce:
+		return FreshIntentError(fmt.Sprintf("fresh_after only applies to a one-shot (kind once), got kind %q", e.Schedule.Kind))
+	case e.Target.Kind != TargetRole:
+		return FreshIntentError(fmt.Sprintf("fresh_after only applies to a role target, got %q", e.Target.Kind))
+	case e.IfAbsent != IfAbsentRespawn || len(e.Respawn) == 0:
+		return FreshIntentError("fresh_after needs if_absent respawn with a respawn command")
 	}
 	return nil
 }
@@ -292,6 +316,13 @@ func remove(dir, slug, id string, wait time.Duration, canRemove func(Entry) bool
 // the error and leaves the file untouched. Returns (Entry{}, false, nil) when
 // absent (the Remove shape). Update writes no fields of its own.
 func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
+	return updateEntry(dir, slug, id, func(e *Entry) error {
+		apply(e)
+		return nil
+	})
+}
+
+func updateEntry(dir, slug, id string, apply func(*Entry) error) (Entry, bool, error) {
 	tx, err := openEntries(dir, slug, entryLockWait)
 	if err != nil {
 		return Entry{}, false, err
@@ -303,7 +334,9 @@ func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
 			continue
 		}
 		merged := e
-		apply(&merged)
+		if err := apply(&merged); err != nil {
+			return Entry{}, false, &EntryValidationError{Err: err}
+		}
 		merged.ID = e.ID
 		merged.Target = e.Target
 		merged.CreatedBy = e.CreatedBy

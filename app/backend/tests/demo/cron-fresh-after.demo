@@ -1,0 +1,22 @@
+# Both servers are private to the rig. Keep an anchor window on the target server.
+tmux -f /dev/null -L "$DEMO_TMUX_SERVER" new-session -d -s work cat -u
+tmux -f /dev/null -L "${E2E_TMUX_FAMILY}1" new-session -d -s home -n anchor cat -u
+tmux -L "${E2E_TMUX_FAMILY}1" new-window -d -t '=home:' -n conductor cat -u
+tmux -L "${E2E_TMUX_FAMILY}1" set-option -w -t '=home:conductor' @rk_win_role conductor
+tmux -L "${E2E_TMUX_FAMILY}1" set-option -p -t '=home:conductor' @rk_pane_agent_state "idle:$(( $(date +%s) - 7200 ))"
+tmux -L "${E2E_TMUX_FAMILY}1" list-windows -t '=home' -F '#{window_id} #{window_name} #{@rk_win_role}'
+
+# The stand-in launcher gives tmux a command list in argv and marks the new role window.
+rk cron add "The plan finished." --in 1s --role conductor --target-server "${E2E_TMUX_FAMILY}1" --if-absent respawn --respawn tmux --respawn=-L --respawn '{server}' --respawn new-window --respawn=-d --respawn=-t --respawn '=home:' --respawn=-n --respawn conductor --respawn cat --respawn=-u --respawn=';' --respawn set-option --respawn=-w --respawn=-t --respawn '=home:conductor' --respawn @rk_win_role --respawn conductor --fresh-after 1h -L "$DEMO_TMUX_SERVER"
+rk cron list -L "$DEMO_TMUX_SERVER"
+rk cron list -L "$DEMO_TMUX_SERVER" --json
+sleep 2
+rk cron tick
+cat "$XDG_STATE_HOME/hexokit/cron/$DEMO_TMUX_SERVER.log"
+tmux -L "${E2E_TMUX_FAMILY}1" list-windows -t '=home' -F '#{window_id} #{window_name} #{@rk_win_role}'
+rk cron list -L "$DEMO_TMUX_SERVER"
+
+# Only one-shot role targets with a respawn command can opt in.
+rk cron add "Repeat" --every 1h --role conductor --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L "$DEMO_TMUX_SERVER"
+rk cron add "Pane" --in 10m --pane %0 --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L "$DEMO_TMUX_SERVER"
+rk cron add "No command" --in 10m --role conductor --if-absent respawn --fresh-after 1h -L "$DEMO_TMUX_SERVER"

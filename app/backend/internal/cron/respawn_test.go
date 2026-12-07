@@ -70,7 +70,7 @@ func TestRespawnDetail(t *testing.T) {
 // resolvedOutcome (orphan GC) and countsTowardRate classify respawns on.
 func TestRespawnSuccessOutcome(t *testing.T) {
 	withKickoff := []byte("spawning agent\nkickoff: undelivered reason=parked prompt=\"/operator\" dir=\"/home/u\"\ndone\n")
-	got := respawnSuccessOutcome(withKickoff)
+	got := respawnSuccessOutcome(withKickoff, "")
 	if want := "respawned (kickoff undelivered: parked)"; got != want {
 		t.Errorf("kickoff line: got %q, want %q", got, want)
 	}
@@ -81,15 +81,15 @@ func TestRespawnSuccessOutcome(t *testing.T) {
 		t.Errorf("countsTowardRate(%q) = false, want true (respawn-class rate counting)", got)
 	}
 
-	if got := respawnSuccessOutcome([]byte("agent up, kickoff delivered\n")); got != "respawned" {
+	if got := respawnSuccessOutcome([]byte("agent up, kickoff delivered\n"), ""); got != "respawned" {
 		t.Errorf("no kickoff line: got %q, want %q", got, "respawned")
 	}
-	if got := respawnSuccessOutcome(nil); got != "respawned" {
+	if got := respawnSuccessOutcome(nil, ""); got != "respawned" {
 		t.Errorf("empty output: got %q, want %q", got, "respawned")
 	}
 
 	// reason= as the last token: the cut on the next space must not need one.
-	if got := respawnSuccessOutcome([]byte("kickoff: undelivered reason=timeout")); got != "respawned (kickoff undelivered: timeout)" {
+	if got := respawnSuccessOutcome([]byte("kickoff: undelivered reason=timeout"), ""); got != "respawned (kickoff undelivered: timeout)" {
 		t.Errorf("trailing reason: got %q, want %q", got, "respawned (kickoff undelivered: timeout)")
 	}
 }

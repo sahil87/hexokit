@@ -163,7 +163,7 @@ type Entry struct {
 	Name string `yaml:"name,omitempty"`
 	// Run marks a target-less entry that fires a Go function (RunOperatorLoop)
 	// instead of delivering a payload. With Run set, Target, Payload, Deliver,
-	// IfAbsent and Respawn are all unused and validation rejects them.
+	// IfAbsent, Respawn and FreshAfter are all unused and validation rejects them.
 	Run      string   `yaml:"run,omitempty"`
 	Schedule Schedule `yaml:"schedule"`
 	WakeOn   *WakeOn  `yaml:"wake_on,omitempty"`
@@ -174,8 +174,10 @@ type Entry struct {
 	// Respawn is the caller-supplied argv for if_absent: respawn (the {server}
 	// placeholder resolves at fire time); used by role/session targets only.
 	Respawn []string `yaml:"respawn,omitempty"`
-	Pinned  bool     `yaml:"pinned,omitempty"`
-	Muted   bool     `yaml:"muted,omitempty"`
+	// FreshAfter requires a one-shot role target with a respawn argv.
+	FreshAfter Duration `yaml:"fresh_after,omitempty"`
+	Pinned     bool     `yaml:"pinned,omitempty"`
+	Muted      bool     `yaml:"muted,omitempty"`
 	// MutedUntil is a bounded mute lease (unix seconds): the entry is muted
 	// until then, after which it resumes on its own — expiry writes nothing.
 	MutedUntil int64     `yaml:"muted_until,omitempty"`
@@ -230,7 +232,7 @@ func (e Entry) validateLoop() error {
 	case e.Respawn != nil:
 		return fmt.Errorf("run %q entry must not carry respawn", e.Run)
 	}
-	return nil
+	return ValidateFreshIntent(e)
 }
 
 // validateSchedule gates the schedule shape shared by every entry kind.
@@ -350,7 +352,7 @@ func (e Entry) validateDelivery() error {
 			return fmt.Errorf("respawn argv[0] must not be empty")
 		}
 	}
-	return nil
+	return ValidateFreshIntent(e)
 }
 
 // idAlphabet for the rk-generated 4-char entry ids ("a3f9", "k7q2").

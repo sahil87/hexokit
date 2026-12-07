@@ -498,3 +498,81 @@ func TestPlanSubscriptionValidation(t *testing.T) {
 		})
 	}
 }
+
+func freshTestEntry(at int64) Entry {
+	return Entry{
+		ID: "f001", Payload: "The plan finished.",
+		Schedule: Schedule{Kind: ScheduleOnce, At: at},
+		Target:   Target{Kind: TargetRole, Role: "conductor"},
+		IfAbsent: IfAbsentRespawn, Respawn: []string{"rk", "conductor", "-L", "{server}"},
+		FreshAfter: Duration{time.Hour},
+	}
+}
+
+func TestValidateFreshIntent(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*Entry)
+		want   string
+	}{
+		{name: "timed one-shot"},
+		{name: "plan subscription", change: func(e *Entry) {
+			e.Schedule.At = 0
+			e.WakeOn = &WakeOn{Event: WakePlanDone, Group: "auth"}
+			e.Target.Server = "home"
+		}},
+		{name: "negative", change: func(e *Entry) { e.FreshAfter.Duration = -time.Hour },
+			want: "fresh_after must be positive"},
+		{name: "repeating", change: func(e *Entry) { e.Schedule = Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}} },
+			want: `fresh_after only applies to a one-shot (kind once), got kind "every"`},
+		{name: "session", change: func(e *Entry) { e.Target = Target{Kind: TargetSession, Session: "s123"} },
+			want: `fresh_after only applies to a role target, got "session"`},
+		{name: "pane", change: func(e *Entry) { e.Target = Target{Kind: TargetPane, Pane: "%12"} },
+			want: `fresh_after only applies to a role target, got "pane"`},
+		{name: "notify", change: func(e *Entry) { e.IfAbsent = IfAbsentNotify },
+			want: "fresh_after needs if_absent respawn with a respawn command"},
+		{name: "no argv", change: func(e *Entry) { e.Respawn = nil },
+			want: "fresh_after needs if_absent respawn with a respawn command"},
+		{name: "loop", change: func(e *Entry) {
+			*e = Entry{ID: e.ID, Run: RunOperatorLoop, FreshAfter: e.FreshAfter,
+				Schedule: Schedule{Kind: ScheduleEvery, Interval: Duration{time.Hour}}}
+		}, want: `run "operator-loop" entry must not carry fresh_after`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := freshTestEntry(100)
+			if tc.change != nil {
+				tc.change(&e)
+			}
+			for _, err := range []error{ValidateFreshIntent(e), e.validate()} {
+				if tc.want == "" && err == nil {
+					continue
+				}
+				if err == nil || err.Error() != tc.want {
+					t.Errorf("validation = %v, want %q", err, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestFreshAfterYAMLRoundTrip(t *testing.T) {
+	for _, threshold := range []time.Duration{0, time.Hour} {
+		e := freshTestEntry(100)
+		e.FreshAfter = Duration{threshold}
+		b, err := yaml.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasKey := strings.Contains(string(b), "fresh_after:")
+		if hasKey != (threshold != 0) || hasKey && !strings.Contains(string(b), "fresh_after: 1h0m0s") {
+			t.Errorf("fresh_after = %v marshalled as:\n%s", threshold, b)
+		}
+		var decoded Entry
+		if err := yaml.Unmarshal(b, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(decoded, e) {
+			t.Errorf("round trip = %+v, want %+v", decoded, e)
+		}
+	}
+}

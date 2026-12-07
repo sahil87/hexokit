@@ -908,7 +908,7 @@ func TestCronAddHelpText(t *testing.T) {
 		"--at <time>",
 		"its entry is then removed",
 		"fires late on the next tick",
-		"Its first logged outcome is final",
+		"The first final outcome consumes it",
 		"when-idle for a one-shot",
 		"Timed one-shots do not take --wake-on",
 		"--once --wake-on plan-done --group <name>",
@@ -1202,6 +1202,48 @@ func TestCronAddTargetServerUsageErrors(t *testing.T) {
 			}
 			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 				t.Fatalf("cron dir = %v, err = %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestCronAddFreshAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name, duration, wantErr string
+		args                    []string
+	}{
+		{name: "valid", duration: "1h", args: []string{"--in", "10m", "--role", "conductor", "--if-absent", "respawn", "--respawn", "rk"}},
+		{name: "zero", duration: "0", wantErr: "--fresh-after must be a positive duration", args: []string{"--in", "10m"}},
+		{name: "negative", duration: "-1h", wantErr: "--fresh-after must be a positive duration", args: []string{"--in", "10m"}},
+		{name: "bad duration", duration: "later", wantErr: "invalid duration", args: []string{"--in", "10m"}},
+		{name: "repeating", duration: "1h", wantErr: "fresh_after only applies to a one-shot",
+			args: []string{"--every", "1h", "--role", "conductor", "--if-absent", "respawn", "--respawn", "rk"}},
+		{name: "pane", duration: "1h", wantErr: "fresh_after only applies to a role target",
+			args: []string{"--in", "10m", "--pane", "%12", "--if-absent", "respawn", "--respawn", "rk"}},
+		{name: "no argv", duration: "1h", wantErr: "fresh_after needs if_absent respawn with a respawn command",
+			args: []string{"--in", "10m", "--role", "conductor", "--if-absent", "respawn"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := stubCronDir(t)
+			stubCronAddSeams(t, "", nil)
+			t.Setenv("TMUX_PANE", "")
+			args := append([]string{"add", "the plan finished", "-L", "work", "--fresh-after", tc.duration}, tc.args...)
+			_, _, err := runCronCmd(t, args...)
+			if tc.wantErr != "" {
+				if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("add error = %v, want usage error with %q", err, tc.wantErr)
+				}
+				if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+					t.Fatalf("state dir = %v, %v, want empty", files, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries := loadCronEntries(t, dir, "work")
+			if len(entries) != 1 || entries[0].FreshAfter.Duration != time.Hour {
+				t.Fatalf("entries = %+v, want one-shot with fresh_after: 1h0m0s", entries)
 			}
 		})
 	}

@@ -4188,6 +4188,43 @@ func TestKillPaneCtx(t *testing.T) {
 	}
 }
 
+func TestKillWindowCtx(t *testing.T) {
+	server, _ := withRealSessionTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	before := liveWindowIDs(t, server, "real")
+	lines, err := tmuxExecServer(ctx, server, "new-window", "-d", "-t", "real:", "-P", "-F", "#{window_id}")
+	if err != nil || len(lines) != 1 {
+		t.Fatalf("create victim window: %v, %v", lines, err)
+	}
+	if err := KillWindowCtx(ctx, lines[0], server); err != nil {
+		t.Fatalf("kill victim window: %v", err)
+	}
+	if after := liveWindowIDs(t, server, "real"); !reflect.DeepEqual(after, before) {
+		t.Errorf("windows after kill = %v, want %v", after, before)
+	}
+}
+
+func TestKillWindowCtxPreservesNewSplit(t *testing.T) {
+	server, _ := withRealSessionTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	windows := liveWindowIDs(t, server, "real")
+	windowID := windows[0]
+	if _, err := tmuxExecServer(ctx, server, "split-window", "-d", "-t", windowID); err != nil {
+		t.Fatalf("split window: %v", err)
+	}
+	if err := KillWindowCtx(ctx, windowID, server); err == nil || !strings.Contains(err.Error(), "has other panes") {
+		t.Fatalf("retire split window: %v", err)
+	}
+	panes, err := tmuxExecServer(ctx, server, "list-panes", "-t", windowID, "-F", "#{pane_id}")
+	if err != nil || len(panes) != 2 {
+		t.Errorf("panes after declined retire = %v, %v, want two live panes", panes, err)
+	}
+}
+
 // liveWindowIDs lists the window IDs of one session on the given server.
 func liveWindowIDs(t *testing.T, server, session string) []string {
 	t.Helper()

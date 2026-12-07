@@ -21,6 +21,7 @@ type fakeTmux struct {
 	alive    map[string]map[string]bool              // server → paneID → alive
 	agent    map[string]map[string]string            // server → windowID → agent pane
 	runWins  map[string][]tmux.RunWindow             // server → live run windows
+	killErr  error
 }
 
 func newFakeTmux() *fakeTmux {
@@ -65,6 +66,11 @@ func (f *fakeTmux) PaneExists(ctx context.Context, paneID, server string) (bool,
 	return f.alive[server][paneID], nil
 }
 
+func (f *fakeTmux) KillWindow(_ context.Context, windowID, server string) error {
+	f.calls = append(f.calls, "KillWindow "+server+" "+windowID)
+	return f.killErr
+}
+
 func (f *fakeTmux) ListRunWindows(ctx context.Context, server string) ([]tmux.RunWindow, error) {
 	f.calls = append(f.calls, "ListRunWindows "+server)
 	return f.runWins[server], nil
@@ -81,7 +87,7 @@ func (f *fakeTmux) callsFor(server string) int {
 }
 
 func containsCall(call, server string) bool {
-	for _, m := range []string{"ListSessions ", "ListWindows ", "ResolveAgentPane ", "PaneFacts ", "PaneExists ", "ListRunWindows "} {
+	for _, m := range []string{"ListSessions ", "ListWindows ", "ResolveAgentPane ", "PaneFacts ", "PaneExists ", "ListRunWindows ", "KillWindow "} {
 		if len(call) > len(m)+len(server) && call[:len(m)] == m && call[len(m):len(m)+len(server)] == server {
 			return true
 		}
@@ -135,6 +141,9 @@ func TestGatherFactsResolution(t *testing.T) {
 	if !role.Resolved() || role.PaneID != "%12" || role.StateEpoch != 1700000000 {
 		t.Errorf("role target = %+v, want %%12 epoch 1700000000", role)
 	}
+	if role.WindowID != "@9" || role.WindowPanes != 1 {
+		t.Errorf("role window facts = %+v, want @9 with 1 pane", role)
+	}
 	sess := out.Targets["sess"]
 	if !sess.Resolved() || sess.PaneID != "%10" || sess.StateEpoch != 1700001000 {
 		t.Errorf("session target = %+v, want %%10 epoch 1700001000", sess)
@@ -142,6 +151,9 @@ func TestGatherFactsResolution(t *testing.T) {
 	pane := out.Targets["pane"]
 	if !pane.Resolved() || pane.PaneID != "%42" || pane.AgentState != tmux.AgentStateActive {
 		t.Errorf("pane target = %+v", pane)
+	}
+	if sess.WindowID != "" || sess.WindowPanes != 0 || pane.WindowID != "" || pane.WindowPanes != 0 {
+		t.Errorf("non-role targets carry window facts: session=%+v pane=%+v", sess, pane)
 	}
 
 	for _, id := range []string{"dead", "gone", "badrole"} {
@@ -335,6 +347,9 @@ func TestGatherFactsForeignTargets(t *testing.T) {
 	out := GatherFacts(context.Background(), "work", entries, fk, map[string]bool{"work": true, "home": true})
 	for _, e := range entries[:3] {
 		want := TargetFacts{PaneID: "%4", AgentState: tmux.AgentStateIdle, StateEpoch: 123}
+		if e.Target.Kind == TargetRole {
+			want.WindowID, want.WindowPanes = "@1", 1
+		}
 		if got := out.Targets[e.ID]; got != want {
 			t.Errorf("%s facts = %+v, want %+v", e.ID, got, want)
 		}

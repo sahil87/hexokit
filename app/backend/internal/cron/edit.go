@@ -2,6 +2,7 @@ package cron
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -17,6 +18,9 @@ import (
 // their "cron tick in progress — retry" surface.
 var ErrEditContention = errors.New("cron tick in progress — retry")
 
+// ErrRespawnWithoutPolicy reports a supplied respawn argv without its policy.
+var ErrRespawnWithoutPolicy = errors.New("respawn only applies with if_absent respawn")
+
 const (
 	// editLockRetryInterval is the pause between flock attempts; a tick is
 	// sub-second, so a short poll resolves ordinary contention quickly.
@@ -31,7 +35,7 @@ const (
 // line {TS: now, Entry: id, Reason: "edit", Outcome: "rescheduled"} (no
 // Target) to <slug>.log — the anchor reset point that makes every/cron count
 // from the edit and cuts a backoff streak (ScheduleHistory). Name-,
-// if_absent-, and respawn-only edits, and merges that leave schedule and
+// if_absent-, respawn-, and fresh_after-only edits, and merges that leave schedule and
 // deliver equal to the stored values, append nothing. Unknown id returns
 // (Entry{}, false, nil) with no log line.
 func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool, error) {
@@ -48,9 +52,20 @@ func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool,
 	// schedule/deliver comparison costs no second load and Update stays the
 	// single mutation write.
 	var stored Entry
-	merged, found, err := Update(dir, slug, id, func(e *Entry) {
+	merged, found, err := updateEntry(dir, slug, id, func(e *Entry) error {
 		stored = *e
 		apply(e)
+		if stored.IfAbsent != e.IfAbsent && e.IfAbsent != IfAbsentRespawn {
+			// A switch to a non-respawn policy invalidates both dependent fields.
+			e.Respawn = nil
+			e.FreshAfter = Duration{}
+		}
+		if len(e.Respawn) == 0 {
+			e.Respawn = nil
+		} else if e.IfAbsent != IfAbsentRespawn && !slices.Equal(stored.Respawn, e.Respawn) {
+			return ErrRespawnWithoutPolicy
+		}
+		return nil
 	})
 	if err != nil || !found {
 		return merged, found, err
