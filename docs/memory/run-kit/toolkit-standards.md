@@ -479,6 +479,17 @@ below (260815-mi5s-mux-guard-move):
   `skillTopics["restore"]`, with a core-bundle § Topics line.
   `TestSkillTopicCommandsResolve` resolves every `rk` command and flag
   the page shows against the live tree. The reaper stays unadvertised.
+- **The `skill` standard covers the `conductor` topic page** — the
+  Conductor agent's instructions (canonical `docs/site/skill/conductor.md`,
+  static-only, within the 150-line budget with no exemption), synced,
+  drift-guarded and budget-tested by the shared `TestSkillTopics*` tables,
+  registered as `skillTopics["conductor"]`, with a core-bundle § Topics line
+  and a `skillTopicIDs` member. `TestSkillTopicCommandsResolve` covers it:
+  the example parser joins `\`-continued lines, blanks `<placeholder>` words
+  like quoted words (a heredoc `<<` or a real `< file` redirect still ends
+  the invocation) and drops the brackets around an optional `[--flag …]`, so
+  every flag of a fenced invocation is resolved;
+  `TestSkillTopicInvocationsKeepEveryFlag` pins that parsing.
 
 The guard surface (`rk mux guard`; `tmux-guard`
 as a PERMANENT hidden root alias — full contract in

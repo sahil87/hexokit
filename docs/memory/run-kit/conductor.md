@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Machine-wide Conductor launcher on the rk-daemon tmux server. Covers role-based lookup, the daemon precondition, socket-directory locking, verified window creation and cleanup, agent selection and kickoff, CLI receipts, the Conductors board, and restart behavior."
+description: "Machine-wide Conductor on the rk-daemon tmux server. Covers the launcher (role-based lookup, daemon precondition, socket-directory locking, verified window creation and cleanup, agent selection and kickoff, receipts, restarts), the Conductors board, and the `rk skill conductor` instructions (one workspace per plan, plan-done subscription, note, notify, retire)."
 ---
 # Conductor
 
@@ -42,7 +42,7 @@ After releasing the lock and issuing a `created: true` receipt, the launcher sen
 Run `rk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop.
 ```
 
-Delivery failure leaves the launch successful and prints the pasteable prompt and `kickoff: undelivered reason=<reason> prompt=%q dir=%q` on stderr. Reasons are `parked`, `narrow`, `gone`, `timeout`, and `send-error`. The launcher is CLI-only. The kickoff calls `rk skill conductor`, which returns an unknown-topic error with the shipped skill bundle.
+Delivery failure leaves the launch successful and prints the pasteable prompt and `kickoff: undelivered reason=<reason> prompt=%q dir=%q` on stderr. Reasons are `parked`, `narrow`, `gone`, `timeout`, and `send-error`. The launcher is CLI-only. The kickoff calls `rk skill conductor`, which prints the Conductor's instructions (§ The Conductor's instructions).
 
 ### Requirement: Receipt and exit codes
 
@@ -61,11 +61,48 @@ Delivery failure leaves the launch successful and prints the pasteable prompt an
 
 `rk mux sessions --all` reports the session role `conductor`. `rk cron add ... --role conductor -L rk-daemon` can target its window. The dashboard’s Conductors board at `/board/conductors` includes the window by its `conductor` role, including while `_rk-conductor` is hidden from the sidebar. The receipt URL opens the window directly. See [built-in boards](/run-kit/ui/boards.md#built-in-boards).
 
+### Requirement: The Conductor's instructions
+
+`rk skill conductor` prints a static topic page (canonical `docs/site/skill/conductor.md`, within the 150-line topic budget) that the Conductor agent follows. It MUST state:
+
+- **Role and limits.** The Conductor places and manages executions (one plan, its own operator, its own workspace). It never executes plan steps, spawns workers, merges, or edits repositories. Events and messages wake it; it never polls, sleeps while waiting, or creates a repeating cron entry. Changes inside an execution go to the user and that workspace's operator. It never types into an operator's or worker's pane and never uses the `user-message` request; `rk operator request conductor-plan` is its only lane into an operator.
+- **Confirmation tiers.** Read-only derivation needs no confirmation; creating a workspace, starting its operator, handing over a plan, subscribing and setting a timer are announced; killing a workspace or removing someone else's cron entry needs the user's confirmation.
+- **On waking** (kickoff, user message, a delivery ending `[rk event] plan-done`, or a timer): derive live state first (`rk mux inventory --json`, `rk operator autopilot status -L <ws> --json`, `rk cron list -L <ws> --json`), then `rk context load conductor` (exit 1 means a first start), reconcile with live state winning, act, and save the note.
+- **Start an execution**, on the user's instruction naming the plan. `<slug>` (the plan file's name without date prefix and extension) is both the workspace name and the autopilot group. Order: `rk mux new <slug>`; `rk operator autopilot status -L <slug> --json` (group already listed means an old queue: stop and ask, because queue state is kept per server name and outlives `kill-server`); `rk operator -L <slug> --dir <repo> --json` with the repo defaulting to the plan file's git root; the subscription `rk cron add "<wake text>" -L <slug> --once --wake-on plan-done --group <slug> --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h`; then `rk operator request conductor-plan -L <slug> --text <plan> [--mode <mode>]`, with `--mode` only when the user named one. A failed hand-over removes the subscription. A live-name clash is asked, not suffixed. An operator kickoff reported `kickoff: undelivered` is told to the user.
+- **Reuse** of a workspace only when the user names it, recorded `created: no` and never retired.
+- **Plan done**: confirm through autopilot status, show the PRs (ready for review, not merged), tell the user once, mark the execution done, start the next lined-up plan, offer retirement.
+- **Timers**: one-shot `--in`/`--at` entries on `rk-daemon` with the same respawn and `--fresh-after 1h`, only when the user asks for a time.
+- **The note**: the whole note is saved with `rk context save --name conductor` at the end of every turn that changed anything, in a fixed shape (Executions table with workspace, plan, group, repo, mode, created, subscription, state and start time; Lined up; Waiting on the user; Told the user; Standing instructions).
+- **Tell the user**: `rk notify "<line>" --title Conductor` once per fact, deduplicated through the note's Told-the-user list.
+- **Retire**: only a `created: yes` workspace, after the user confirms, with no `active` or `waiting` agent, by `tmux -L <workspace> kill-server`.
+
+`TestSkillTopicCommandsResolve` resolves every `rk` command and flag in the page's fenced blocks against the live command tree, and `TestConductorTopicRules` pins the subscription flags, the hand-over, note and notify commands, the old-queue and subscribe-first rules, and the absence of repeating schedules and `rk mux send`.
+
+#### Scenario: A plan finishes
+
+- **GIVEN** the Conductor started an execution for `26-12-07-demo-plan.md` and subscribed on workspace `demo-plan`
+- **WHEN** autopilot publishes `plan-done` for group `demo-plan`
+- **THEN** the daemon's cron tick delivers the wake text with `[rk event] plan-done server=demo-plan group=demo-plan …` to the Conductor's pane on `rk-daemon` with no polling, and the one-shot is consumed
+
 ## Known Limitation
 
 If the tmux server is replaced between the pre-launch listing and window creation, and the creation client times out before it receives a birth receipt, cleanup uses the pre-launch server PID. It skips the replacement server, where a newly stamped Conductor window can remain.
 
 ## Design Decisions
+
+### One workspace per plan, named after the plan's slug
+
+**Decision**: The Conductor creates a new workspace for each plan, named with the plan file's slug, which is also the autopilot group. It reuses a workspace only when the user names one, and never retires a reused workspace.
+**Why**: Each execution gets one operator, one autopilot state and one plan-done subscription, and the user, operator and subscription share one name. The operator queues a Conductor's plan under that slug.
+**Rejected**: Reusing workspaces by default, which makes retiring one execution touch another; suffixing a clashing name automatically, when the clash may be the same plan started by hand.
+*Introduced by*: 261207-0zkl-conductor-skill-topic
+
+### Subscribe before handing over the plan
+
+**Decision**: The plan-done subscription is created before `rk operator request conductor-plan` and removed if the hand-over fails.
+**Why**: A subscription sees only events recorded at or after its creation.
+**Rejected**: Handing over first, which leaves a gap the event could fall into.
+*Introduced by*: 261207-0zkl-conductor-skill-topic
 
 ### Working directory in the state home
 
