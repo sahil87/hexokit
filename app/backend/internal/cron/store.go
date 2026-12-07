@@ -158,7 +158,7 @@ func errEntryCap(slug string) error {
 }
 
 // EntryValidationError wraps a merged-entry validation failure from Update
-// (validate / ValidateRespawnIntent) so Edit callers can tell a client-fixable
+// so Edit callers can tell a client-fixable
 // body problem (HTTP 400, CLI usage error) apart from a store failure (HTTP
 // 500, CLI exit 1). The message is exactly the underlying validation text.
 type EntryValidationError struct{ Err error }
@@ -316,6 +316,13 @@ func remove(dir, slug, id string, wait time.Duration, canRemove func(Entry) bool
 // the error and leaves the file untouched. Returns (Entry{}, false, nil) when
 // absent (the Remove shape). Update writes no fields of its own.
 func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
+	return updateEntry(dir, slug, id, func(e *Entry) error {
+		apply(e)
+		return nil
+	})
+}
+
+func updateEntry(dir, slug, id string, apply func(*Entry) error) (Entry, bool, error) {
 	tx, err := openEntries(dir, slug, entryLockWait)
 	if err != nil {
 		return Entry{}, false, err
@@ -327,7 +334,9 @@ func Update(dir, slug, id string, apply func(*Entry)) (Entry, bool, error) {
 			continue
 		}
 		merged := e
-		apply(&merged)
+		if err := apply(&merged); err != nil {
+			return Entry{}, false, &EntryValidationError{Err: err}
+		}
 		merged.ID = e.ID
 		merged.Target = e.Target
 		merged.CreatedBy = e.CreatedBy

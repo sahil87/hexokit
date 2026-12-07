@@ -233,13 +233,13 @@ error.
 - [x] T002 Add `Entry.FreshAfter` in `app/backend/internal/cron/schema.go`, `cron.ValidateFreshIntent` in `app/backend/internal/cron/store.go`, wire it into `validateDelivery`, reject it in `validateLoop`; tests in `schema_test.go`/`store_test.go` (validation table, YAML round-trip omits when unset) <!-- R1 -->
 - [x] T003 Add `TargetFacts.WindowID`/`WindowPanes` in `app/backend/internal/cron/evaluate.go`, fill them for role targets in `app/backend/internal/cron/facts.go` (`resolveTargetPane`/`resolveTargetFacts`); test in `facts_test.go` <!-- R2 -->
 - [x] T004 Add `EvalResult.Stale`, `Fire.IdleFor` and the stale classification (idle, epoch>0, threshold, no pending receipt) in `app/backend/internal/cron/evaluate.go`; truth-table tests in `evaluate_test.go` <!-- R3 -->
-- [x] T005 In `app/backend/internal/cron/tick.go` + `respawn.go`: factor the absent-path argv exec into a shared helper; extend `respawnSuccessOutcome` to take a note while keeping the `respawned` prefix; implement the stale handling (re-check, pane-count check, kill, respawn, pending line, `respawnedThisTick`) and the same-tick decline-to-deliver with a `fresh-declined` diagnostic, and the pending `respawn-failed` after retire <!-- R4 -->
-- [x] T006 Tick tests in `app/backend/internal/cron/tick_test.go`: success path; next tick delivers to the new window and removes the entry; each decline path (state moved, epoch moved, other panes, kill error, re-check error) delivers same tick with no respawn; respawn failure after retire is pending and next tick runs the absent path; foreign target server; kickoff-undelivered note <!-- R5 -->
+- [x] T005 In `app/backend/internal/cron/tick.go` + `respawn.go`: factor the absent-path argv exec into a shared helper; extend `respawnSuccessOutcome` to take a note while keeping the `respawned` prefix; implement the stale handling (re-check, pane-count check, kill, respawn, pending line, `respawnedThisTick`) and the same-tick decline-to-deliver with a `fresh-declined` diagnostic, and the pending `respawn-failed` after retire <!-- R4 --> <!-- rework: hold later fires for a pane retired this tick; decline retirement for a pane delivered to this tick -->
+- [x] T006 Tick tests in `app/backend/internal/cron/tick_test.go`: success path; next tick delivers to the new window and removes the entry; each decline path (state moved, epoch moved, other panes, kill error, re-check error) delivers same tick with no respawn; respawn failure after retire is pending and next tick runs the absent path; foreign target server; kickoff-undelivered note <!-- R5 --> <!-- rework: add tick tests for two stale one-shots on one pane and a delivery-then-stale on one pane -->
 
 ### Phase 3: Integration & Edge Cases
 
 - [x] T007 `rk cron add --fresh-after` in `app/backend/cmd/rk/cron_add.go` (flag, positive check, `ValidateFreshIntent` usage error, help text + example) and one sentence in the `cron` parent Long in `app/backend/cmd/rk/cron.go`; tests in `cron_add_test.go` <!-- R9 -->
-- [x] T008 `rk cron edit --fresh-after` in `app/backend/cmd/rk/cron_edit.go` and the shared merge in `app/backend/internal/cron/edit.go` (replace, `0` clears, non-respawn `--if-absent` clears, violation → usage error naming `--fresh-after 0`, no `rescheduled` line for a fresh-only edit, Use string and nothing-to-edit list); tests in `cron_edit_test.go`/`edit_test.go` <!-- R10 -->
+- [x] T008 `rk cron edit --fresh-after` in `app/backend/cmd/rk/cron_edit.go` and the shared merge in `app/backend/internal/cron/edit.go` (replace, `0` clears, non-respawn `--if-absent` clears, violation → usage error naming `--fresh-after 0`, no `rescheduled` line for a fresh-only edit, Use string and nothing-to-edit list); tests in `cron_edit_test.go`/`edit_test.go` <!-- R10 --> <!-- rework: cron.Edit is the single owner of the non-respawn clearing rule; drop the CLI and API copies -->
 - [x] T009 [P] `rk cron list` FLAGS `fresh(<short>)` and `--json` `fresh_after` in `app/backend/cmd/rk/cron_list.go`; tests in `cron_list_test.go` <!-- R11 -->
 - [x] T010 [P] API `freshAfter` on projection, create and edit in `app/backend/api/cron.go` (edit clears with a non-respawn `ifAbsent`); tests in `app/backend/api/cron_test.go`; optional `freshAfter?: string` in `app/frontend/src/api/client.ts` <!-- R12 -->
 
@@ -258,52 +258,56 @@ error.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Entry.FreshAfter` exists with YAML key `fresh_after`, `ValidateFreshIntent` enforces the four rules with the stated messages, and loop entries reject it
-- [ ] A-002 R2: role-target `TargetFacts` carry `WindowID` and `WindowPanes` with no new tmux calls
-- [ ] A-003 R3: `EvalResult.Stale` receives exactly the due, resolved, idle-past-threshold fires without a prior pending receipt
-- [ ] A-004 R4: a stale fire kills the window on the target server, runs the respawn argv, and logs one pending `respawned (fresh: idle <d>)` line
-- [ ] A-005 R9: `rk cron add --fresh-after` stores the field and rejects invalid combinations with exit 2 before writing
-- [ ] A-006 R10: `rk cron edit --fresh-after` replaces, `0` clears, and a non-respawn `--if-absent` clears it
-- [ ] A-007 R11: list FLAGS shows `fresh(<short>)` and `--json` always carries `fresh_after`
-- [ ] A-008 R12: API projection, create and edit carry `freshAfter` with 400 on violations
-- [ ] A-009 R13: skill (both copies), spec and help describe `--fresh-after` consistently
-- [ ] A-010 R14: `app/backend/tests/demo/cron-fresh-after.demo` exists and runs under `just demo`
+- [x] A-001 R1: `Entry.FreshAfter` exists with YAML key `fresh_after`, `ValidateFreshIntent` enforces the four rules with the stated messages, and loop entries reject it
+- [x] A-002 R2: role-target `TargetFacts` carry `WindowID` and `WindowPanes` with no new tmux calls
+- [x] A-003 R3: `EvalResult.Stale` receives exactly the due, resolved, idle-past-threshold fires without a prior pending receipt
+- [x] A-004 R4: a stale fire kills the window on the target server, runs the respawn argv, and logs one pending `respawned (fresh: idle <d>)` line
+- [x] A-005 R9: `rk cron add --fresh-after` stores the field and rejects invalid combinations with exit 2 before writing
+- [x] A-006 R10: `rk cron edit --fresh-after` replaces, `0` clears, and a non-respawn `--if-absent` clears it
+- [x] A-007 R11: list FLAGS shows `fresh(<short>)` and `--json` always carries `fresh_after`
+- [x] A-008 R12: API projection, create and edit carry `freshAfter` with 400 on violations
+- [x] A-009 R13: skill (both copies), spec and help describe `--fresh-after` consistently
+- [x] A-010 R14: `app/backend/tests/demo/cron-fresh-after.demo` exists and runs under `just demo`
 
 ### Behavioral Correctness
 
-- [ ] A-011 R5: after a fresh restart the next tick delivers to the new window under the entry's deliver policy and removes the one-shot; no second restart happens
-- [ ] A-012 R6: every decline cause delivers the payload in the same tick with a `fresh-declined` diagnostic and no respawn
+- [x] A-011 R5: after a fresh restart the next tick delivers to the new window under the entry's deliver policy and removes the one-shot; no second restart happens
+- [x] A-012 R6: every decline cause delivers the payload in the same tick with a `fresh-declined` diagnostic and no respawn <!-- re-review: verified for all five original causes (TestTickFreshDeclined) and the new prior-delivery-attempt cause (TestTickFreshRestartDeclinesAfterDeliveryAttempt, same and cross entry file) -->
 
 ### Scenario Coverage
 
-- [ ] A-013 R3: evaluate tests cover idle-past, idle-under, active, waiting, unknown, epoch 0, pending receipt, unresolved, and no `fresh_after`
-- [ ] A-014 R4: tick tests cover the success path including the kickoff-undelivered note
-- [ ] A-015 R8: a tick test covers a foreign target server (PaneFacts, KillWindow and `{server}` use the target server; line has `target_server`)
+- [x] A-013 R3: evaluate tests cover idle-past, idle-under, active, waiting, unknown, epoch 0, pending receipt, unresolved, and no `fresh_after`
+- [x] A-014 R4: tick tests cover the success path including the kickoff-undelivered note
+- [x] A-015 R8: a tick test covers a foreign target server (PaneFacts, KillWindow and `{server}` use the target server; line has `target_server`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R7: respawn failure after retire logs a pending `respawn-failed` and the next tick takes the absent path
-- [ ] A-017 R1: existing entry files without `fresh_after` round-trip unchanged (no `fresh_after: 0s`)
-- [ ] A-018 R6: a `KillWindow` error or a re-check read error never leaves the payload undelivered
+- [x] A-016 R7: respawn failure after retire logs a pending `respawn-failed` and the next tick takes the absent path
+- [x] A-017 R1: existing entry files without `fresh_after` round-trip unchanged (no `fresh_after: 0s`)
+- [x] A-018 R6: a `KillWindow` error or a re-check read error never leaves the payload undelivered <!-- re-review: a sibling fire for a pane retired this tick is now held without a log line and re-resolves next tick (TestTickFreshRestartHoldsOtherOneShotForRetiredPane; the initial-pass scratch reproduction now delivers both payloads to the new pane); a KillWindow error or a re-check error on a live pane declines to normal delivery -->
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: new code follows the surrounding cron package patterns (seams, diagnostics, outcome strings, log stamping)
-- [ ] A-020 No unnecessary duplication: the absent and fresh paths share one respawn exec helper and one outcome renderer
-- [ ] A-021 Process execution: all tmux calls go through `internal/tmux` with context-bound timeouts; the argv runs via `exec.CommandContext` slices (no shell strings)
-- [ ] A-022 Closed sets: no new bare-string enums; any new switch over a typed enum satisfies `exhaustive`
-- [ ] A-023 Comments state constraints only — no narration, no change IDs or PR numbers
-- [ ] A-024 Tests: new behavior is covered by tests alongside the code; `just lint` and the targeted Go packages pass
+- [x] A-019 Pattern consistency: new code follows the surrounding cron package patterns (seams, diagnostics, outcome strings, log stamping)
+- [x] A-020 No unnecessary duplication: the absent and fresh paths share one respawn exec helper and one outcome renderer
+- [x] A-021 Process execution: all tmux calls go through `internal/tmux` with context-bound timeouts; the argv runs via `exec.CommandContext` slices (no shell strings)
+- [x] A-022 Closed sets: no new bare-string enums; any new switch over a typed enum satisfies `exhaustive`
+- [x] A-023 Comments state constraints only — no narration, no change IDs or PR numbers
+- [x] A-024 Tests: new behavior is covered by tests alongside the code; `just lint` and the targeted Go packages pass <!-- re-review: just lint 0 issues; go test ./internal/cron/... ./cmd/rk/... ./api/... pass; the two internal/tmux TestLaunchConductorWindow* failures are pre-existing on the merge-base and unrelated -->
 
 ### Security
 
-- [ ] A-025 R4: the respawn argv executes only from the entry's stored argv, never via a shell, and MCP gains no path to set `fresh_after` or a respawn argv
+- [x] A-025 R4: the respawn argv executes only from the entry's stored argv, never via a shell, and MCP gains no path to set `fresh_after` or a respawn argv
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/cron/store.go:318` (`Update`) — `Edit` now goes through `updateEntry`, so the exported `Update` wrapper has no production callers left (only `store_test.go` and `entries_lock_test.go`); the tests could call `updateEntry`, or the wrapper could go
 
 ## Assumptions
 
@@ -315,7 +319,7 @@ error.
 | 4 | Confident | `KillWindowCtx` is added rather than calling the context-less `KillWindow` | Constitution: context-bound tmux calls; `KillPaneCtx` precedent | S:70 R:90 A:85 D:80 |
 | 5 | Confident | Check the current pane count in the same tmux command queue as retirement | A split made after fact gathering must survive | S:85 R:90 A:90 D:85 |
 | 6 | Confident | Preserve HTTP 201 Created on successful create, including when `freshAfter` is set | The existing create status is a tested API contract and the new field is additive | S:80 R:90 A:85 D:85 |
-| 7 | Confident | Consider ordinary resolved fires before stale candidates in the same tick | Existing resolved work keeps its order and a delivery that makes the same agent busy can veto its retirement | S:65 R:85 A:80 D:70 |
+| 7 | Confident | Keep ordinary resolved fires before stale candidates within each entry file and share pane actions across the tick | An attempted delivery protects the pane across entry files even before the next agent hook updates its state | S:65 R:85 A:80 D:70 |
 | 8 | Confident | Validate the new or merged entry on Add or Edit and preserve unrelated decoded entries on write | The existing transaction contract keeps unrelated intent and supports repair of a semantically invalid entry | S:80 R:85 A:85 D:80 |
 | 9 | Confident | Use a tmux command list with a `cat -u` stand-in and an anchor window in the demo | It exercises the real role resolution and preserves the target session across retirement with argv only | S:85 R:90 A:90 D:85 |
 

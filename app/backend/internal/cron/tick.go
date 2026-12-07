@@ -113,6 +113,18 @@ type loopSeams struct {
 	idleRecheck func(context.Context, string, []tmux.WindowInfo) time.Time
 }
 
+type tickPane struct {
+	server string
+	pane   string
+}
+
+type tickPaneAction uint8
+
+const (
+	paneDeliveryAttempted tickPaneAction = iota + 1
+	paneRetired
+)
+
 // notifyDefault is the production Notifier: the daemon-side push fan-out.
 func notifyDefault(ctx context.Context, title, body, url string) error {
 	_, err := push.Notify(ctx, title, body, url)
@@ -269,6 +281,8 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 		seed: deps.LoopSeed, idleRecheck: deps.LoopIdleRecheck,
 	}
 	slugs = withSeedableServers(ctx, slugs, liveServers, loop.seed)
+	// Entry files on different servers can share the same foreign target.
+	paneActions := make(map[tickPane]tickPaneAction)
 	for _, slug := range slugs {
 		if !live[slug] {
 			// Dead server: skip entirely — diagnostic only, ZERO tmux commands.
@@ -276,7 +290,7 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 				Detail: "entry file skipped: server not in the live set"})
 			continue
 		}
-		fires, diags := tickServer(ctx, slug, dir, now(), seam, live, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner, loop)
+		fires, diags := tickServer(ctx, slug, dir, now(), seam, live, deps.Deliverer, notifier, runRespawn, deps.SessionRespawner, loop, paneActions)
 		res.Servers++
 		res.Fires += fires
 		res.Diags = append(res.Diags, diags...)
@@ -322,7 +336,7 @@ func consumeTrigger(dir, slug string, trigger WakeMarker, fires []Fire) []Diagno
 
 // tickServer runs the per-server pipeline: load → facts → Evaluate → deliver →
 // log → GC → cursor. A per-file failure is a diagnostic, never an aborted tick.
-func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, live map[string]bool, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome, loop loopSeams) (fires int, diags []Diagnostic) {
+func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxSeam, live map[string]bool, deliverer Deliverer, notifier func(context.Context, string, string, string) error, runRespawn RunRespawnFunc, sessionRespawner func(context.Context, Fire) Outcome, loop loopSeams, paneActions map[tickPane]tickPaneAction) (fires int, diags []Diagnostic) {
 	entriesPath, err := EntriesPath(dir, slug)
 	if err != nil {
 		return 0, []Diagnostic{{Server: slug, Reason: "path-invalid", Detail: err.Error()}}
@@ -485,10 +499,24 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			eval.NextCursor.Entries[fire.Entry.ID] = obs
 		}
 	}
+	recordHold := func(fire Fire, outcome Outcome) {
+		if !fire.Entry.IsLoop() {
+			keepHeldWake(fire)
+		}
+		// A log line would advance the anchor, preventing re-evaluation next tick.
+		diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "delivery-held", Detail: outcome.String()})
+	}
 
 	// A successful respawn is newer than the gathered facts used by orphan GC.
 	respawnedThisTick := map[string]bool{}
 	for _, fire := range slices.Concat(eval.Fires, eval.Stale) {
+		target := tickPane{server: fire.TargetServer(), pane: fire.PaneID}
+		action := paneActions[target]
+		if action == paneRetired {
+			// Even a rate-cap receipt would spend a one-shot before it can re-resolve.
+			recordHold(fire, Outcome{Status: "held-target-retired", Held: true})
+			continue
+		}
 		// A loop fire keys the rate cap on its entry id (it has no target
 		// pane) and routes to the LoopRunner seam instead of the Deliverer.
 		isLoop := fire.Entry.IsLoop()
@@ -500,9 +528,17 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 			continue
 		}
 		if fire.IdleFor > 0 {
-			if err := retireStaleWindow(ctx, seam, fire, facts.Targets[fire.Entry.ID]); err != nil {
+			var err error
+			if action == paneDeliveryAttempted {
+				// Submission can succeed before the agent hook updates the idle epoch.
+				err = fmt.Errorf("pane %s received a delivery attempt this tick", fire.PaneID)
+			} else {
+				err = retireStaleWindow(ctx, seam, fire, facts.Targets[fire.Entry.ID])
+			}
+			if err != nil {
 				diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "fresh-declined", Detail: err.Error()})
 			} else {
+				paneActions[target] = paneRetired
 				out, err := runEntryRespawn(ctx, fire, runRespawn)
 				var outcome string
 				if err != nil {
@@ -524,16 +560,11 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 				outcome = loop.run(ctx, fire)
 			}
 		case deliverer != nil:
+			paneActions[target] = paneDeliveryAttempted
 			outcome = deliverer.Deliver(ctx, fire)
 		}
 		if outcome.Held {
-			if !isLoop {
-				keepHeldWake(fire)
-			}
-			// Held outcomes never reach the log (see Outcome.Held) — the hold
-			// is realized as cross-tick retry: anchors stay put, so the fire
-			// recomputes as due next tick.
-			diags = append(diags, Diagnostic{Server: slug, EntryID: fire.Entry.ID, Reason: "delivery-held", Detail: outcome.String()})
+			recordHold(fire, outcome)
 			continue
 		}
 		appendFireLine(fire, LogLine{

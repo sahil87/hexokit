@@ -538,6 +538,7 @@ func TestCronEditFreshAfter(t *testing.T) {
 		{name: "clear", args: []string{"--fresh-after", "0"}},
 		{name: "clear with policy", args: []string{"--if-absent", "notify"}},
 		{name: "clear takes precedence", args: []string{"--if-absent", "notify", "--fresh-after", "2h"}},
+		{name: "clear with policy even if argv supplied", args: []string{"--if-absent", "notify", "--respawn", "rk"}},
 		{name: "incompatible schedule", args: []string{"--every", "1h"}, wantErr: "fresh_after only applies to a one-shot"},
 		{name: "negative", args: []string{"--fresh-after", "-2h"}, wantErr: "fresh_after must be positive"},
 	} {
@@ -566,5 +567,28 @@ func TestCronEditFreshAfter(t *testing.T) {
 				t.Errorf("edit logged %+v", lines)
 			}
 		})
+	}
+}
+
+func TestCronEditFreshAfterNeedsRespawnPolicy(t *testing.T) {
+	dir := stubCronDir(t)
+	stubCronTMUX(t)
+	const fixture = `entries:
+  - {id: f001, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x, if_absent: notify}
+`
+	writeCronFixture(t, dir, "work", fixture)
+	for _, args := range [][]string{
+		{"--fresh-after", "1h"},
+		{"--fresh-after", "1h", "--if-absent", "notify"},
+	} {
+		_, _, err := runCronCmd(t, append([]string{"edit", "f001"}, args...)...)
+		if err == nil || exitCode(err) != exitUsage ||
+			!strings.Contains(err.Error(), "fresh_after needs if_absent respawn with a respawn command") ||
+			strings.Contains(err.Error(), "--fresh-after 0") {
+			t.Fatalf("edit %v returned %v, want the missing prerequisite as a usage error", args, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "work.yaml")); err != nil || string(data) != fixture {
+		t.Fatalf("rejected edits changed the entry: %q, %v", data, err)
 	}
 }

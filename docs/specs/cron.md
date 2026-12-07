@@ -474,16 +474,23 @@ the fire. Role resolution supplies the window ID and pane count. After the
 per-pane rate cap, cron checks that the pane is still idle with the same epoch
 and the gathered window has exactly one pane. Tmux checks the pane count again
 in the same command queue as the kill. Cron then runs the stored respawn argv
-with `{server}` set to the target server. A changed state or epoch, multiple
-panes, or an error rechecking or killing the window produces a
-`fresh-declined` diagnostic and passes the fire through the usual delivery
-policy in the same tick.
+with `{server}` set to the target server. Retiring the last window ends its
+session and retiring the last session ends the tmux server, so the respawn
+command must recreate them as needed, as `rk conductor` does.
+
+A delivery attempt to the pane earlier in the same tick prevents retirement,
+even if the idle state has yet to change. A prior delivery attempt, changed
+state or epoch, multiple panes, or an error rechecking or killing the window
+produces a `fresh-declined` diagnostic and passes the fire through the usual
+delivery policy in the same tick.
 
 A successful restart logs `respawned (fresh: idle <duration>)` with the idle
 duration truncated to seconds and a `kickoff undelivered` note when applicable.
 The pending receipt identifies the old pane and keeps the one-shot due.
 A later tick resolves the replacement role pane and delivers under the stored
 policy. The pending receipt prevents a second fresh restart for that fire.
+Other fires targeting the retired pane are held without a log line, keeping
+their payloads due for target resolution on the next tick.
 If the argv fails after the window was killed, the pending
 `respawn-failed: <detail>` receipt keeps delivery owed. The next tick uses the
 absent-target policy if the target is still gone, and a second failure there
@@ -781,8 +788,8 @@ targets as `<kind>:<value>@<server>`. `rk cron list --json` always includes
 as `role: conductor @ home`, for example.
 
 `--fresh-after <dur>` adds or replaces the idle threshold. Edit with
-`--fresh-after 0` to clear it. A non-respawn absent-target policy clears the
-threshold and argv. Threshold-only edits do not reschedule the entry. The list
+`--fresh-after 0` to clear it. Switching to a non-respawn absent-target policy
+clears the threshold and argv. Threshold-only edits do not reschedule the entry. The list
 table shows `fresh(1h)` in FLAGS and list JSON includes `fresh_after` on every
 record (`""` when unset). The HTTP create and edit bodies take the duration
 string as `freshAfter`, applying the same entry rule. Edit accepts `""` or

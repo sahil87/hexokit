@@ -47,7 +47,7 @@ Use a one-shot when you want one wake-up, not a cadence; a repeating entry that 
 
 - **It fires late rather than never.** If the daemon was down, or the entry was muted, when its time passed, it fires on the first tick after that.
 - **It waits for an idle agent by default.** `--deliver` defaults to `when-idle` for a one-shot, and the hold has no time limit. Pass `--deliver immediate` to type into a busy agent, or `--deliver skip-if-busy` to drop the timer if the agent is busy at that moment.
-- **Its first final outcome removes the entry.** A pending respawn receipt keeps the entry due for delivery to the revived agent. A session resume without an argv delivers the prompt as part of the resume and settles the timer.
+- **The first final outcome removes the entry.** `delivered`, `failed`, `skipped-busy`, `skipped-absent`, `notified-absent`, `rate-capped`, and a non-pending `respawn-failed` settle the timer. A pending respawn receipt keeps it due. A session resume without an argv delivers the prompt as part of the resume and settles the timer.
 - **The delivery log is the record.** The entry no longer appears in `rk cron list`; the Cron Log line keeps its name, its outcome and how late it fired.
 - Timed one-shots accept only a time. Use the untimed form below for a plan completion.
 
@@ -64,7 +64,7 @@ finished its pipeline. PRs are ready for review and may still be open. A paused 
 skipped item keeps the group from completing. Items queued without a group produce
 no plan event.
 
-The subscription sees matching events recorded at or after creation. With the default `--if-absent skip`, an absent target settles the subscription. An idle hold or pending respawn keeps it due for delivery. The list and add receipt show `once on plan-done auth`.
+The subscription sees matching events recorded at or after creation. If the target might disappear, choose `--if-absent notify` or `respawn`. The default `skip` settles the subscription when the target is absent. An idle hold or pending respawn keeps it due for delivery. The list and add receipt show `once on plan-done auth`.
 
 Cron appends a blank line and one machine-readable line to the prompt:
 
@@ -101,7 +101,7 @@ rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth -
 
 ### Restart a stale target
 
-Use `--fresh-after <duration>` on a one-shot with a role target and `--if-absent respawn` with a command. Choose the threshold for the target harness. `1h` matches Claude Code's prompt-cache lifetime. When the one-shot is due, cron rechecks that the agent is still idle with the same epoch. If the agent is the window's only pane, cron closes the window, runs the respawn argv, and logs `respawned (fresh: idle …)` as pending. A later tick delivers to the new agent under the entry's delivery policy. If the state changed, the window has other panes, or retirement fails, the normal delivery policy applies in the same tick.
+Use `--fresh-after <duration>` on a one-shot with a role target and `--if-absent respawn` with a command. `1h` matches Claude Code's prompt-cache lifetime. Cron rechecks the idle epoch before closing a single-pane window, running the respawn argv, and logging a pending `respawned (fresh: idle …)`. The last window closes its session, and the last session closes its tmux server, so the command must recreate them as needed, as `rk conductor` does. Fires for the retired pane wait for the next tick to resolve the replacement. A changed state, another pane, a retirement error, or an earlier delivery attempt to the same pane sends the fire through its normal delivery policy.
 
 ```sh
 rk cron add "The auth plan finished." --once --wake-on plan-done --group auth \

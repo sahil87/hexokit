@@ -2,6 +2,7 @@ package cron
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -16,6 +17,9 @@ import (
 // past the retry budget — a tick is mid-flight. CLI/API callers map it to
 // their "cron tick in progress — retry" surface.
 var ErrEditContention = errors.New("cron tick in progress — retry")
+
+// ErrRespawnWithoutPolicy reports a supplied respawn argv without its policy.
+var ErrRespawnWithoutPolicy = errors.New("respawn only applies with if_absent respawn")
 
 const (
 	// editLockRetryInterval is the pause between flock attempts; a tick is
@@ -48,13 +52,20 @@ func Edit(dir, slug, id string, now time.Time, apply func(*Entry)) (Entry, bool,
 	// schedule/deliver comparison costs no second load and Update stays the
 	// single mutation write.
 	var stored Entry
-	merged, found, err := Update(dir, slug, id, func(e *Entry) {
+	merged, found, err := updateEntry(dir, slug, id, func(e *Entry) error {
 		stored = *e
 		apply(e)
 		if stored.IfAbsent != e.IfAbsent && e.IfAbsent != IfAbsentRespawn {
+			// A switch to a non-respawn policy invalidates both dependent fields.
 			e.Respawn = nil
 			e.FreshAfter = Duration{}
 		}
+		if len(e.Respawn) == 0 {
+			e.Respawn = nil
+		} else if e.IfAbsent != IfAbsentRespawn && !slices.Equal(stored.Respawn, e.Respawn) {
+			return ErrRespawnWithoutPolicy
+		}
+		return nil
 	})
 	if err != nil || !found {
 		return merged, found, err

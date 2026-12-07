@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/inject"
 	"rk/internal/tmux"
 )
 
@@ -2751,5 +2752,127 @@ func TestTickFreshRespawnFailureLeavesOneShotPending(t *testing.T) {
 		lines[1].Pending || lines[1].Target != "" || len(loadTickEntries(t, deps.Dir)) != 0 ||
 		slices.Contains(f.calls, "KillWindow live1 @3") || len(del.fires) != 0 {
 		t.Errorf("absent retry: respawns=%+v log=%+v calls=%v deliveries=%+v", rr.argvs, lines, f.calls, del.fires)
+	}
+}
+
+type retiringTmux struct{ *fakeTmux }
+
+func (f retiringTmux) KillWindow(ctx context.Context, windowID, server string) error {
+	if err := f.fakeTmux.KillWindow(ctx, windowID, server); err != nil {
+		return err
+	}
+	delete(f.panes[server], f.agent[server][windowID])
+	delete(f.agent[server], windowID)
+	for session, windows := range f.windows[server] {
+		f.windows[server][session] = slices.DeleteFunc(windows, func(w tmux.WindowInfo) bool {
+			return w.WindowID == windowID
+		})
+	}
+	return nil
+}
+
+func freshTickEngine(seam TmuxSeam, deliveries *[]string) *EngineDeliverer {
+	d := NewEngineDeliverer()
+	d.readState = func(ctx context.Context, pane, server string) (tmux.AgentState, error) {
+		facts, err := seam.PaneFacts(ctx, pane, server)
+		return facts.AgentState, err
+	}
+	d.send = func(_ context.Context, _ inject.Tmux, server, pane, text string, _ inject.SendOpts) error {
+		// Submission can finish before a hook publishes the agent's active state.
+		*deliveries = append(*deliveries, server+" "+pane+" "+text)
+		return nil
+	}
+	return d
+}
+
+func TestTickFreshRestartHoldsOtherOneShotForRetiredPane(t *testing.T) {
+	deps, f, _ := freshTickRig(t, "live1")
+	deps.Tmux = retiringTmux{f}
+	var deliveries []string
+	deps.Deliverer = freshTickEngine(deps.Tmux, &deliveries)
+	timer := loadTickEntries(t, deps.Dir)[0]
+	subscription := timer
+	subscription.ID, subscription.Payload = "f002", "Review auth."
+	subscription.Schedule.At = 0
+	subscription.WakeOn = &WakeOn{Event: WakePlanDone, Group: "auth"}
+	if err := saveEntries(filepath.Join(deps.Dir, "live1.yaml"), []Entry{timer, subscription}); err != nil {
+		t.Fatal(err)
+	}
+	event := Event{ID: "plan-done:auth:1", Kind: EventPlanDone, TS: backoffBase.Unix(), Group: "auth", Items: 1}
+	if err := AppendEvent(deps.Dir, "live1", event); err != nil {
+		t.Fatal(err)
+	}
+	var respawns int
+	deps.RunRespawn = func(context.Context, []string, string) ([]byte, error) {
+		respawns++
+		if _, ok := f.panes["live1"]["%4"]; ok {
+			t.Fatal("the retired pane still resolves")
+		}
+		setFreshRoleWindow(f, "live1", "@5", "%6", backoffBase.Unix())
+		return nil, nil
+	}
+
+	res := freshTick(t, deps)
+	logPath := filepath.Join(deps.Dir, "live1.log")
+	lines := ReadLog(logPath)
+	stored := loadTickEntries(t, deps.Dir)
+	if respawns != 1 || len(deliveries) != 0 || len(lines) != 1 || lines[0].Entry != timer.ID ||
+		!lines[0].Pending || len(stored) != 2 {
+		t.Fatalf("first tick: respawns=%d deliveries=%v log=%+v entries=%+v", respawns, deliveries, lines, stored)
+	}
+	if !slices.ContainsFunc(res.Diags, func(d Diagnostic) bool {
+		return d.EntryID == subscription.ID && d.Reason == "delivery-held" && d.Detail == "held-target-retired"
+	}) {
+		t.Errorf("missing held diagnostic for the subscription: %+v", res.Diags)
+	}
+
+	freshTick(t, deps)
+	lines = ReadLog(logPath)
+	if respawns != 1 || len(deliveries) != 2 || !strings.HasPrefix(deliveries[0], "live1 %6 "+timer.Payload) ||
+		!strings.HasPrefix(deliveries[1], "live1 %6 "+subscription.Payload) ||
+		len(lines) != 3 || lines[1].Entry != timer.ID || lines[1].Outcome != "delivered" ||
+		lines[2].Entry != subscription.ID || lines[2].Event != event.ID || lines[2].Outcome != "delivered" ||
+		len(loadTickEntries(t, deps.Dir)) != 0 {
+		t.Fatalf("second tick: respawns=%d deliveries=%v log=%+v", respawns, deliveries, lines)
+	}
+}
+
+func TestTickFreshRestartDeclinesAfterDeliveryAttempt(t *testing.T) {
+	for _, entryServer := range []string{"live1", "earlier"} {
+		t.Run(entryServer, func(t *testing.T) {
+			deps, f, _ := freshTickRig(t, "live1")
+			deps.Tmux = retiringTmux{f}
+			var deliveries []string
+			deps.Deliverer = freshTickEngine(deps.Tmux, &deliveries)
+			stale := loadTickEntries(t, deps.Dir)[0]
+			ordinary := stale
+			ordinary.ID, ordinary.Payload, ordinary.FreshAfter = "f002", "Ordinary prompt.", Duration{}
+			entries := []Entry{ordinary}
+			if entryServer == "live1" {
+				entries = []Entry{stale, ordinary}
+			} else {
+				entries[0].Target.Server = "live1"
+				deps.ListServers = func(context.Context) ([]string, error) { return []string{"earlier", "live1"}, nil }
+			}
+			if err := saveEntries(filepath.Join(deps.Dir, entryServer+".yaml"), entries); err != nil {
+				t.Fatal(err)
+			}
+			deps.RunRespawn = func(context.Context, []string, string) ([]byte, error) {
+				t.Fatal("retired the pane after a delivery attempt")
+				return nil, nil
+			}
+
+			res := freshTick(t, deps)
+			if want := []string{"live1 %4 " + ordinary.Payload, "live1 %4 " + stale.Payload}; !slices.Equal(deliveries, want) {
+				t.Errorf("deliveries = %v, want %v", deliveries, want)
+			}
+			if slices.Contains(f.calls, "KillWindow live1 @3") ||
+				!slices.ContainsFunc(res.Diags, func(d Diagnostic) bool {
+					return d.EntryID == stale.ID && d.Reason == "fresh-declined" &&
+						d.Detail == "pane %4 received a delivery attempt this tick"
+				}) {
+				t.Errorf("calls=%v diags=%+v, want retirement declined", f.calls, res.Diags)
+			}
+		})
 	}
 }

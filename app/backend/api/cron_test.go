@@ -1589,3 +1589,28 @@ func TestCronEditFreshAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestCronEditRespawnFieldsNeedRespawnPolicy(t *testing.T) {
+	dir := setupCronState(t)
+	const fixture = `entries:
+  - {id: f001, schedule: {kind: once, at: 1757000001}, target: {kind: role, role: conductor}, payload: x, if_absent: notify}
+`
+	writeCronEntries(t, dir, "default", fixture)
+	server, tracker := newWakeSeamServer(t, &mockTmuxOps{})
+	before := tracker.count.Load()
+	router := server.buildRouter()
+	for _, tc := range []struct{ body, want string }{
+		{`{"id":"f001","freshAfter":"1h"}`, "fresh_after needs if_absent respawn with a respawn command"},
+		{`{"id":"f001","freshAfter":"1h","ifAbsent":"notify"}`, "fresh_after needs if_absent respawn with a respawn command"},
+		{`{"id":"f001","respawn":["rk"]}`, "respawn only applies with if_absent respawn"},
+	} {
+		rec := postCronEdit(t, router, tc.body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("edit %s returned %d %s, want 400 with %q", tc.body, rec.Code, rec.Body, tc.want)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "default.yaml")); err != nil || string(data) != fixture {
+		t.Fatalf("rejected edits changed the entry: %q, %v", data, err)
+	}
+	expectNoWake(t, tracker, before, "cron edit without respawn policy")
+}

@@ -142,7 +142,9 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		return usageError(fmt.Errorf("nothing to edit — pass a schedule flag, --deliver, --name, --if-absent, --respawn, --fresh-after, or --wake-on"))
 	}
 
+	var storedHasFreshAfter bool
 	apply := func(e *cron.Entry) {
+		storedHasFreshAfter = e.FreshAfter.Duration != 0
 		if scheduleSet {
 			e.Schedule = schedule
 		}
@@ -154,16 +156,11 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		}
 		if flags.Changed("if-absent") {
 			e.IfAbsent = cronEditIfAbsent
-			// An argv without the respawn policy is dead weight (and would
-			// trip the merged-entry respawn rule).
-			if cronEditIfAbsent != cron.IfAbsentRespawn {
-				e.Respawn = nil
-			}
 		}
 		if flags.Changed("respawn") {
 			e.Respawn = cronEditRespawn
 		}
-		if flags.Changed("fresh-after") && (!flags.Changed("if-absent") || e.IfAbsent == cron.IfAbsentRespawn) {
+		if flags.Changed("fresh-after") {
 			e.FreshAfter = cron.Duration{Duration: cronEditFreshAfter}
 		}
 		if flags.Changed("wake-on") {
@@ -176,37 +173,35 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		return err
 	}
 
-	// The merged-entry usage rules (the add-time respawn pair, the respawn
-	// intent) are classified as usage here — the caller can fix the flags —
-	// so they are checked against a pre-load before cron.Edit's own
-	// validate/ValidateRespawnIntent gate runs under the flock. An entry the
-	// tolerant load cannot see (absent/corrupt file, unknown id) skips the
-	// pre-check; cron.Edit then reports the refusing-to-mutate / no-entry
-	// outcome itself.
+	// The pre-load supplies CLI-specific schedule and wake hints. The edit
+	// transaction validates the actual merged entry under the flock.
 	if stored, ok := cronEditStoredEntry(dir, slug, id); ok {
 		merged := stored
 		apply(&merged)
-		if flags.Changed("respawn") && len(merged.Respawn) > 0 && merged.IfAbsent != cron.IfAbsentRespawn {
-			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
-		}
 		if stored.IsPlanSubscription() && merged.Schedule.At == 0 && !scheduleSet && !merged.IsPlanSubscription() {
 			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use rk cron rm %s", id))
 		}
 		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn != nil); err != nil {
 			return err
 		}
-		if err := cron.ValidateRespawnIntent(merged); err != nil && merged.FreshAfter.Duration == 0 {
-			return usageError(fmt.Errorf("%w — pass repeatable --respawn <arg>", err))
-		}
 	}
 
 	entry, found, err := cron.Edit(dir, slug, id, cronNowFn(), apply)
 	if err != nil {
+		// Client-fixable validation errors are usage errors. Contention,
+		// storage failures, and other operational errors keep exit 1.
+		var validationErr *cron.EntryValidationError
+		if !errors.As(err, &validationErr) {
+			return err
+		}
+		if errors.Is(err, cron.ErrRespawnWithoutPolicy) {
+			return usageError(fmt.Errorf("--respawn only applies with --if-absent respawn"))
+		}
 		var freshErr cron.FreshIntentError
-		if errors.As(err, &freshErr) {
+		if storedHasFreshAfter && errors.As(err, &freshErr) {
 			return usageError(fmt.Errorf("%w — use --fresh-after 0 to clear it", err))
 		}
-		return err
+		return usageError(err)
 	}
 	if !found {
 		return fmt.Errorf("no entry %s", id)

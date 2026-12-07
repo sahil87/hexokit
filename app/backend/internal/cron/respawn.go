@@ -41,6 +41,10 @@ func RespawnArgv(fire Fire) []string {
 // Deps.RunRespawn selects the production default.
 type RunRespawnFunc func(ctx context.Context, argv []string, dir string) ([]byte, error)
 
+// runEntryRespawn runs from the user's home because the daemon has no project
+// cwd. The process environment is already TMUX-scrubbed. The argv may issue
+// its own kickoff, while cron leaves the payload due for a later tick. Pane
+// targets cannot use this path because a retired pane ID never re-resolves.
 func runEntryRespawn(ctx context.Context, fire Fire, runRespawn RunRespawnFunc) ([]byte, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

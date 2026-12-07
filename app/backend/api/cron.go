@@ -730,6 +730,8 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The locked merge needs the supplied fields to distinguish a policy
+	// change from an edit against the stored policy.
 	merged, found, err := cron.Edit(dir, server, body.ID, s.now(), func(e *cron.Entry) {
 		if sched != nil {
 			e.Schedule = *sched
@@ -745,16 +747,9 @@ func (s *Server) handleCronEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Respawn != nil {
 			e.Respawn = *body.Respawn
-			if len(e.Respawn) == 0 {
-				e.Respawn = nil
-			}
 		}
 		if body.FreshAfter != nil {
 			e.FreshAfter = freshAfter
-		}
-		if e.IfAbsent != cron.IfAbsentRespawn {
-			e.Respawn = nil
-			e.FreshAfter = cron.Duration{}
 		}
 	})
 	if err != nil {
