@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,6 +23,7 @@ import (
 	"rk/internal/daemon"
 	"rk/internal/daemon/autostart"
 	"rk/internal/fabconfig"
+	"rk/internal/gigfacts"
 	"rk/internal/gui"
 	"rk/internal/homemigrate"
 	"rk/internal/mcp"
@@ -169,7 +169,7 @@ func runDoctorChecks() doctorReport {
 	// whose embedded rk path dangles writes nothing at all, and an agent CLI on
 	// PATH without hooks never reports pane state (WARN-shaped, never a FAIL).
 	if home != "" {
-		c := agentHooksCheck(home, os.ReadFile, os.Stat, agentBinaryOnPath)
+		c := agentHooksCheck(home, eventsStatusFn)
 		report.Checks = append(report.Checks, c)
 		if !c.OK {
 			report.OK = false
@@ -1312,394 +1312,110 @@ func init() {
 
 // --- agent hooks check -----------------------------------------------------
 
-// hookRkPaths extracts every rk binary path embedded in a gen-3 hook command —
-// the double-quoted token immediately before each ` agent hook ` invocation
-// marker. A fourth-generation wrapper carries TWO invocations (launcher first,
-// stable fallback second); a third-generation one carries one. Empty when the
-// command carries none.
-func hookRkPaths(cmd string) []string {
-	var paths []string
-	rest := cmd
-	for {
-		idx := strings.Index(rest, rkHookMarkerAgentHookFamily)
-		if idx < 0 {
-			return paths
-		}
-		head := rest[:idx]
-		if end := strings.LastIndex(head, `"`); end >= 0 {
-			if start := strings.LastIndex(head[:end], `"`); start >= 0 {
-				paths = append(paths, head[start+1:end])
-			}
-		}
-		rest = rest[idx+len(rkHookMarkerAgentHookFamily):]
-	}
-}
+// eventsStatusFn reads `gig events status --json`; a seam so the check's tests
+// never depend on the host's gig.
+var eventsStatusFn = gigfacts.EventsStatus
 
-// agentHooksCheck reports the rk-owned agent-hooks install state across EVERY
-// agent in the registry: which hook generations are installed per agent and
-// whether a gen-3 entry's embedded rk path still resolves to an executable.
-// The hooks are OPTIONAL — agents with no rk artifacts are a passing check with
-// an informational note, but an agent whose CLI is on PATH (onPath, the same
-// predicate `rk agent setup` gates installs on) and has no hooks is a
-// WARN-shaped note: its pane state will never arrive, and the usual cause is
-// installing the agent CLI after running setup. The check fails when any
-// gen-1/gen-2 entry survives (those write the retired option names — the
-// dual-read window absorbs them, but the stale entries are what keep the
-// window open), when a gen-3 entry's embedded rk path dangles (the hook fires
-// and writes nothing, silently), or when an rk-owned artifact is
-// unreadable/malformed; failures take precedence over the warning. Pure over
-// an injected (home, readFile, stat, onPath) set in the tmuxGuardShimCheck
-// style so tests never depend on the host.
-func agentHooksCheck(home string, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error), onPath func(provider string) bool) doctorCheck {
-	check := doctorCheck{Name: "agent hooks", failLabel: "agent hooks", OK: true}
-	var installed []string
-	var unhooked []string
-	var notes []string
-	for _, agent := range agentRegistry(home) {
-		st, failHint, note := agentHooksStatus(agent, readFile, stat)
-		if failHint != "" {
-			check.OK = false
-			check.Hint = failHint
-			return check
-		}
-		if st {
-			installed = append(installed, agent.provider)
-		} else if onPath(agent.provider) {
-			unhooked = append(unhooked, fmt.Sprintf("%s (%s)", agent.name, agent.providerBinary()))
-		}
-		if note != "" {
-			notes = append(notes, fmt.Sprintf("%s: %s", agent.name, note))
-		}
-	}
-	var warning string
-	if len(unhooked) > 0 {
-		warning = fmt.Sprintf("WARNING: %s on PATH without hooks — run `rk agent setup`", strings.Join(unhooked, ", "))
-	}
-	if len(installed) == 0 {
-		if warning != "" {
-			check.Note = warning
-		} else {
-			check.Note = "not installed (optional — install with `rk agent setup`)"
-		}
+// agentHooksCheck reports whether the hexokit lifecycle hooks are installed via
+// gig, current, and runnable. It is pure over an injected status reader in the
+// tmuxGuardShimCheck style; the legacy scan reads files under home only.
+//
+// gig owns the hooks now, so the row is gig's own status. The checks map the
+// situations that need a person:
+//   - a stale, dangling or error hexokit row FAILS with the CLI, path and a
+//     re-run hint;
+//   - an entry still bearing an older xk's mark FAILS with the count and path
+//     (re-running setup hands it to gig);
+//   - an installed CLI recorded without entries warns on an OK row;
+//   - no hexokit rows at all is OK — hooks are optional.
+func agentHooksCheck(home string, status func(context.Context) ([]gigfacts.EventsStatusRow, error)) doctorCheck {
+	const name = "agent hooks"
+	check := doctorCheck{Name: name, failLabel: name, OK: true}
+
+	// One cause, one failure: a missing or too-old gig is the gig version
+	// row's failure; this row only names it.
+	if err := requireGigVersion(context.Background(), "the agent hooks check"); err != nil {
+		check.Note = "skipped — " + err.Error()
 		return check
 	}
-	check.Note = fmt.Sprintf("installed (generation 3): %s; writes %s + %s", strings.Join(installed, ", "), tmux.AgentStateOption, tmux.LegacyAgentStateOption)
-	if len(notes) > 0 {
-		check.Note += " — " + strings.Join(notes, "; ")
+
+	ctx, cancel := context.WithTimeout(context.Background(), gigHookDoctorTimeout)
+	defer cancel()
+	rows, err := status(ctx)
+	if err != nil {
+		check.OK = false
+		check.Hint = "gig events status failed: " + err.Error() + " — fix gig, then re-run `rk doctor`"
+		return check
 	}
-	if warning != "" {
-		check.Note = warning + "; " + check.Note
+
+	if findings := legacyFindings(home); len(findings) > 0 {
+		total := 0
+		paths := make([]string, 0, len(findings))
+		for _, f := range findings {
+			total += f.count
+			paths = append(paths, f.path)
+		}
+		check.OK = false
+		check.Hint = fmt.Sprintf("%d %s from an older xk in %s — re-run `rk agent setup` to hand them to gig",
+			total, pluralWord(total, "entry", "entries"), strings.Join(paths, ", "))
+		return check
 	}
+
+	var installed []string
+	var warnings []string
+	for _, row := range rows {
+		if row.Tool != gigfacts.ToolName && row.Tool != "" && row.Tool != "*" {
+			continue
+		}
+		// An empty or "*" tool is a file-level problem: ownership is unknowable,
+		// so no healthy sibling may be blamed.
+		if row.Tool == "" || row.Tool == "*" {
+			check.OK = false
+			check.Hint = fmt.Sprintf("%s: %s — fix the config, then re-run `rk agent setup`", row.CLI, orDetail(row.Detail))
+			return check
+		}
+		if !row.Present {
+			warnings = append(warnings, fmt.Sprintf("WARNING: %s installed without hooks — run `rk agent setup`", row.CLI))
+			continue
+		}
+		if row.Runnable != nil && !*row.Runnable {
+			check.OK = false
+			check.Hint = fmt.Sprintf("%s: the hexokit hook at %s no longer resolves — re-run `rk agent setup`", row.CLI, row.Path)
+			return check
+		}
+		if !row.Current {
+			check.OK = false
+			check.Hint = fmt.Sprintf("%s: hexokit hooks at %s are stale (%s) — re-run `rk agent setup`", row.CLI, row.Path, orDetail(row.Detail))
+			return check
+		}
+		installed = append(installed, row.CLI)
+	}
+
+	var note string
+	if len(installed) > 0 {
+		note = fmt.Sprintf("installed via gig: %s; writes %s + legacy name", strings.Join(installed, ", "), tmux.AgentStateOption)
+	} else {
+		note = "not installed (optional — install with `rk agent setup`)"
+	}
+	if len(warnings) > 0 {
+		note = strings.Join(warnings, "; ") + "; " + note
+	}
+	check.Note = note
 	return check
 }
 
-// agentHooksStatus reports whether one registry agent has rk-owned hooks
-// installed, returning a failure hint when the agent's artifacts are present
-// but broken (stale generation, every embedded rk path dangling,
-// unreadable/malformed file) and an advisory note when they pass with a
-// caveat (a partially dangling two-path wrapper, a single-path gen-3 wrapper).
-// Absent artifacts are (false, "", "") — the hooks are optional.
-func agentHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (installed bool, failHint, note string) {
-	//exhaustive:enforce
-	switch agent.kind {
-	case kindMarkerFile:
-		return markerFileHooksStatus(agent, readFile, stat)
-	case kindMarkerBlock:
-		return markerBlockHooksStatus(agent, readFile, stat)
-	case kindJSONHooksMerge:
-		// Classified by the JSON-hooks checker below the switch.
+// orDetail falls back to a generic phrase when gig's row carries no detail.
+func orDetail(detail string) string {
+	if detail == "" {
+		return "gig could not validate the entries"
 	}
-	return jsonHooksStatus(agent, readFile, stat)
+	return detail
 }
 
-// jsonHooksStatus classifies the rk-owned entries of a kindJSONHooksMerge
-// agent's settings file. It looks only where setup itself would replace or
-// remove something, because both failure hints say "re-run `rk agent setup`":
-// for claude/codex/gemini the handlers setup owns in the nested shape under
-// the "hooks" root, for agy the `run-kit` entry of the named-hooks document.
-// A user's command that wraps or mentions an rk hook, a handler that is not a
-// command handler, and another tool's named hook are not rk installs.
-func jsonHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
-	data, err := readFile(agent.settingsPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, "", ""
-		}
-		// A present-but-unreadable settings file is NOT the absent case: the
-		// hooks it carries may be firing (or failing) on every turn while
-		// doctor cannot vouch for them.
-		return false, fmt.Sprintf("%s: unreadable settings file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
+// pluralWord picks the singular or plural noun.
+func pluralWord(n int, singular, plural string) string {
+	if n == 1 {
+		return singular
 	}
-	// The decoder setup reads the file with, so the two agree on what parses.
-	settings, err := decodeJSONObject(data)
-	if err != nil {
-		return false, fmt.Sprintf("%s: settings file at %s is not parseable JSON (%v) — fix it, then re-run `rk doctor`", agent.name, agent.settingsPath, err), ""
-	}
-	var cmds []string
-	if agent.namedHooksDoc {
-		cmds = walkJSONCommands(settings[rkNamedHookKey])
-	} else {
-		for _, groups := range asMap(settings["hooks"]) {
-			for _, group := range asSlice(groups) {
-				cmds = append(cmds, rkEntryCommands(asMap(group))...)
-			}
-		}
-	}
-	var stale, gen3 int
-	staleGen := 0
-	note := ""
-	for _, cmd := range cmds {
-		switch gen := rkHookGeneration(cmd); gen {
-		case hookGenInline, hookGenAgentHook:
-			stale++
-			if staleGen == 0 || gen < staleGen {
-				staleGen = gen
-			}
-		case hookGenFamily:
-			gen3++
-			hint, n := checkHookPaths(agent, agent.settingsPath, installerHookPaths(cmd), stat)
-			if hint != "" {
-				return false, hint, ""
-			}
-			if note == "" {
-				note = n
-			}
-		}
-	}
-	if stale > 0 {
-		noun := "entries"
-		if stale == 1 {
-			noun = "entry"
-		}
-		return false, fmt.Sprintf("%s: %d stale hook %s in %s (generation %d) — they write legacy option names; re-run `rk agent setup` to replace them", agent.name, stale, noun, agent.settingsPath, staleGen), ""
-	}
-	if agent.namedHooksDoc {
-		_, ok := settings[rkNamedHookKey]
-		return ok, "", note
-	}
-	return gen3 > 0, "", note
-}
-
-// walkJSONCommands collects every "command" string value in a JSON-shaped
-// tree. The caller picks the subtree and decides which commands are rk's.
-func walkJSONCommands(v any) []string {
-	var out []string
-	switch t := v.(type) {
-	case map[string]any:
-		for key, val := range t {
-			if key == "command" {
-				if s, ok := val.(string); ok {
-					out = append(out, s)
-				}
-				continue
-			}
-			out = append(out, walkJSONCommands(val)...)
-		}
-	case []any:
-		for _, e := range t {
-			out = append(out, walkJSONCommands(e)...)
-		}
-	}
-	return out
-}
-
-// markerFileHooksStatus checks a kindMarkerFile agent (copilot/opencode): the
-// marker-owned file exists, and every embedded rk hook command's path resolves
-// to an executable.
-func markerFileHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
-	data, err := readFile(agent.filePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, "", ""
-		}
-		return false, fmt.Sprintf("%s: unreadable hooks file at %s (%v) — fix its permissions or remove it, then re-run `rk doctor`", agent.name, agent.filePath, err), ""
-	}
-	content := string(data)
-	if !markerFileOwned(content) {
-		// A foreign marker-less file at the path is not an rk install.
-		return false, "", ""
-	}
-	note := ""
-	for _, cmd := range extractRkHookCommands(content) {
-		hint, n := checkHookRkPath(agent, agent.filePath, cmd, stat)
-		if hint != "" {
-			return false, hint, ""
-		}
-		if note == "" {
-			note = n
-		}
-	}
-	return true, "", note
-}
-
-// markerBlockHooksStatus checks a kindMarkerBlock agent (kimi): the
-// marker-owned block is present and well-formed, and its embedded rk paths
-// resolve. A malformed block (begin without end, or a duplicated begin) fails
-// with the repair hint rather than being guessed at.
-func markerBlockHooksStatus(agent agentConfig, readFile func(string) ([]byte, error), stat func(string) (os.FileInfo, error)) (bool, string, string) {
-	data, err := readFile(agent.blockPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, "", ""
-		}
-		return false, fmt.Sprintf("%s: unreadable config at %s (%v) — fix its permissions, then re-run `rk doctor`", agent.name, agent.blockPath, err), ""
-	}
-	begin, end, _ := agent.blockContent("", "")
-	lines := strings.Split(string(data), "\n")
-	start, stop, found, blockErr := markerBlockBounds(lines, begin, end)
-	if blockErr != nil {
-		return false, fmt.Sprintf("%s: %s: %v — repair or remove the block by hand, then re-run `rk agent setup`", agent.name, agent.blockPath, blockErr), ""
-	}
-	if !found {
-		return false, "", ""
-	}
-	note := ""
-	for _, line := range lines[start : stop+1] {
-		if cmd, ok := kimiBlockCommand(line); ok {
-			hint, n := checkHookRkPath(agent, agent.blockPath, cmd, stat)
-			if hint != "" {
-				return false, hint, ""
-			}
-			if note == "" {
-				note = n
-			}
-		}
-	}
-	return true, "", note
-}
-
-// checkHookRkPath checks every rk path embedded in a gen-3 hook command. It
-// FAILS only when every embedded path dangles (the hook fires and writes
-// nothing on both paths). A partially dangling two-path wrapper passes with a
-// note — a dangling launcher is the expected state between brew cleanup and
-// the daemon's next re-point, so failing on it would page for a self-healing
-// condition; the same holds for a dangling stable path behind a live launcher.
-// A single-path (third-generation) wrapper passes with the re-run note: it
-// works, but lacks the launcher fallback.
-func checkHookRkPath(agent agentConfig, path, cmd string, stat func(string) (os.FileInfo, error)) (failHint, note string) {
-	return checkHookPaths(agent, path, hookRkPaths(cmd), stat)
-}
-
-// checkHookPaths is checkHookRkPath over already-extracted paths. The
-// JSON-hooks row passes the paths the wrapper parser captured, which stay
-// whole when a path itself contains the words ` agent hook `.
-func checkHookPaths(agent agentConfig, path string, paths []string, stat func(string) (os.FileInfo, error)) (failHint, note string) {
-	if len(paths) == 0 {
-		return "", ""
-	}
-	live := make([]bool, len(paths))
-	liveCount := 0
-	for i, p := range paths {
-		info, statErr := stat(p)
-		if statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			live[i] = true
-			liveCount++
-		}
-	}
-	if liveCount == 0 {
-		return fmt.Sprintf("%s: gen-3 hook in %s execs %s, none of which is an existing regular executable — hooks fire and write nothing; re-run `rk agent setup`", agent.name, path, quotedList(paths)), ""
-	}
-	if len(paths) == 1 {
-		return "", "single-path wrapper — re-run `rk agent setup` to add the launcher fallback"
-	}
-	for i, p := range paths {
-		if live[i] {
-			continue
-		}
-		if i == 0 {
-			return "", fmt.Sprintf("launcher %s dangling — re-run `rk agent setup`", p)
-		}
-		return "", fmt.Sprintf("stable path %s dangling — re-run `rk agent setup`", p)
-	}
-	return "", ""
-}
-
-// quotedList renders paths as `"a", "b"` for a failure hint.
-func quotedList(paths []string) string {
-	quoted := make([]string, len(paths))
-	for i, p := range paths {
-		quoted[i] = fmt.Sprintf("%q", p)
-	}
-	return strings.Join(quoted, ", ")
-}
-
-// extractRkHookCommands returns the rk hook command strings from raw file
-// content: the JSON form (copilot's `"command": "..."` values) and the JS
-// plugin's `const RK = "<path>"` / `const RK_FALLBACK = "<path>"` consts,
-// from which one synthetic two-path command is built. The scan keys on the
-// ` agent hook ` / ` agent-hook ` invocation markers — the same ownership
-// signal markerFileOwned uses.
-// opencodeMissingRKConst is the sentinel path extractRkHookCommands reports
-// for a plugin file whose `const RK` line is missing; it can never stat, so
-// checkHookRkPath fails the row and names it.
-const opencodeMissingRKConst = "<missing const RK>"
-
-func extractRkHookCommands(content string) []string {
-	var cmds []string
-	var doc map[string]any
-	if json.Unmarshal([]byte(content), &doc) == nil {
-		for _, ev := range asMap(doc["hooks"]) {
-			for _, e := range asSlice(ev) {
-				entry := asMap(e)
-				if cmd, ok := entry["command"].(string); ok &&
-					(strings.Contains(cmd, rkHookMarkerAgentHook) || strings.Contains(cmd, rkHookMarkerAgentHookFamily)) {
-					cmds = append(cmds, cmd)
-				}
-			}
-		}
-		return cmds
-	}
-	// Non-JSON (the opencode plugin): the binary paths sit in the RK and
-	// RK_FALLBACK consts. They are combined into ONE synthetic two-invocation
-	// command so the dangling-path semantics (fail only when both dangle) match
-	// the shell wrappers the plugin mirrors.
-	var rk, rkFallback string
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, `const RK = "`); ok {
-			if p, ok := strings.CutSuffix(rest, `";`); ok {
-				rk = p
-			}
-		}
-		if rest, ok := strings.CutPrefix(line, `const RK_FALLBACK = "`); ok {
-			if p, ok := strings.CutSuffix(rest, `";`); ok {
-				rkFallback = p
-			}
-		}
-	}
-	switch {
-	case rk != "" && rkFallback != "":
-		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook x || "%s" agent hook `, rk, rkFallback))
-	case rk != "":
-		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook `, rk))
-	case rkFallback != "":
-		// An rk-owned plugin with RK_FALLBACK but no RK (truncated or
-		// hand-edited): report() calls the missing RK first and swallows the
-		// exception, so no hook ever writes. Surface it as a dangling path
-		// rather than letting an empty extraction read healthy.
-		cmds = append(cmds, fmt.Sprintf(`; "%s" agent hook `, opencodeMissingRKConst))
-	}
-	return cmds
-}
-
-// kimiBlockCommand extracts the command value from a `command = "..."` TOML
-// line inside the kimi marker block, undoing tomlBasicString's escaping.
-func kimiBlockCommand(line string) (string, bool) {
-	line = strings.TrimSpace(line)
-	rest, ok := strings.CutPrefix(line, `command = "`)
-	if !ok {
-		return "", false
-	}
-	val, ok := strings.CutSuffix(rest, `"`)
-	if !ok {
-		return "", false
-	}
-	var b strings.Builder
-	for i := 0; i < len(val); i++ {
-		if val[i] == '\\' && i+1 < len(val) {
-			i++
-		}
-		b.WriteByte(val[i])
-	}
-	return b.String(), true
+	return plural
 }

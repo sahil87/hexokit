@@ -21,7 +21,10 @@ import (
 // Version 2 added the can/chat/start_prompt rows; a version-1 (KA-era) cache
 // lacks them and would answer every capability question as false, so it is
 // refused and re-read.
-const cacheVersion = 2
+// Version 3 added the events payload rows (chat field, mid-turn sources,
+// idle field) the hook writer reads for a flagless hook line; a version-2
+// cache lacks them, so it is refused and re-read.
+const cacheVersion = 3
 
 // cacheFileName is the seed cache under the state home.
 const cacheFileName = "gig-facts.json"

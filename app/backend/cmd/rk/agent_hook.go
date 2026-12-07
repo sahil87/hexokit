@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"rk/internal/codexstate"
 	"rk/internal/gigfacts"
 	"rk/internal/ports"
 	"rk/internal/tmux"
@@ -20,19 +22,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// rk agent hook — the stable interface that agent-harness hooks invoke to report
-// generic agent-lifecycle state into the @rk_agent_state pane option (see
-// docs/specs/agent-state.md). It replaces the former self-contained shell
-// one-liner: the harness config now carries only a thin
+// rk agent hook — the stable interface agent-harness hooks invoke to report
+// generic agent-lifecycle state into the @rk_pane_agent_state pane option (see
+// docs/specs/agent-state.md). gig installs a thin wrapper that runs
 //
-//	/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<abs-rk>" agent hook --agent claude <state> 2>/dev/null || true'
+//	<rk> agent hook --agent <cli> --chat-field=<field> --mid-turn-sources=<sources> --idle-field=<field> <moment>
 //
-// wrapper (installed by `run-kit agent setup`), and ALL logic — the
+// and ALL logic — the token mapping, the per-CLI payload facts, the
 // comm-validated ancestor walk, the value formatting — lives here in Go where it
 // is testable and tracks the binary on `brew upgrade hexokit`, with no settings
-// churn and no agent session restarts. The @rk_agent_state VALUE SCHEMA is
-// unchanged, so every reader (internal/tmux, internal/sessions, the frontend) is
-// untouched.
+// churn and no agent session restarts. The three flags carry the facts an older
+// xk line did not write; such a line falls back to the seed cache. The
+// @rk_agent_state VALUE SCHEMA is unchanged, so every reader (internal/tmux,
+// internal/sessions, the frontend) is untouched.
 //
 // NEVER-FAIL CONTRACT: every path exits 0. Claude Code treats hook exit code 2 as
 // blocking and other non-zero exits as warnings, so a broken hook must never
@@ -55,21 +57,176 @@ const agentHookCmdTimeout = 5 * time.Second
 // so a few extra bounded hops are cheap and cover the deeper chain.
 const agentHookAncestorHops = 5
 
-// agentHookStampToken is the distinguished positional token of the SessionStart
-// registry row. It stamps @rk_pane_agent_session (the pane→session mapping) on every fire
-// that yields a session id, and — when the stdin payload parses and its source
-// is NOT the provider's mid-turn compaction source (agentRuntime.compactSource)
-// — additionally writes @rk_agent_state idle:<epoch>[:<pid>]: claude and codex
-// SessionStart hooks fire on startup/resume/clear/compact, and source=compact
-// fires MID-TURN, where an idle write would clobber a live `active` state, so
-// that one source is excluded. The startup/resume/clear idle write is the
-// boot-ready signal (state present ⇒ hooks fired ⇒ the TUI is up) and also
-// clears a stale waiting/active left in the pane by a previous agent. An
-// unparseable payload skips both writes: the idle write (fail-safe against the
-// mid-turn clobber) and the agent-session stamp (no session id can be decoded).
-// The three canonical agent states plus this token are the only tokens that
-// write anything; any other is a silent no-op.
+// The three agent states are the canonical tokens from internal/tmux —
+// imported, not re-declared, so the cross-repo @rk_agent_state convention has
+// ONE source of truth per binary.
+const (
+	agentStateActive  = string(tmux.AgentStateActive)
+	agentStateWaiting = string(tmux.AgentStateWaiting)
+	agentStateIdle    = string(tmux.AgentStateIdle)
+)
+
+// agentHookStampToken is the distinguished positional token of the
+// session-start family. It stamps @rk_pane_agent_session (the pane→session
+// mapping) on every fire that yields a session id, and — when the stdin
+// payload parses and its source is not one of the CLI's mid-turn sources —
+// additionally writes @rk_agent_state idle:<epoch>[:<pid>]. SessionStart fires
+// on startup/resume/clear and, for some CLIs, a mid-turn compaction source,
+// where an idle write would clobber a live `active` state. The
+// startup/resume/clear idle write is the boot-ready signal (state present ⇒
+// hooks fired ⇒ the TUI is up) and also clears a stale waiting/active left in
+// the pane by a previous agent. An unparseable payload skips both writes. The
+// three canonical agent states plus this token are the only tokens that write
+// anything.
 const agentHookStampToken = "stamp"
+
+// agentHookMoment is the closed set of positional arguments `rk agent hook`
+// accepts: gig's moment vocabulary beside the tokens older installed lines
+// carry. The set is the contract; any other value is a silent no-op.
+type agentHookMoment int
+
+const (
+	momentActive agentHookMoment = iota
+	momentWaiting
+	momentIdle
+	momentStamp
+	momentSessionStart
+	momentTurnStart
+	momentToolStart
+	momentToolEnd
+	momentSessionEnd
+)
+
+// parseAgentHookMoment accepts gig's moments and the legacy tokens.
+func parseAgentHookMoment(s string) (agentHookMoment, bool) {
+	switch s {
+	case "active":
+		return momentActive, true
+	case "waiting":
+		return momentWaiting, true
+	case "idle":
+		return momentIdle, true
+	case "stamp":
+		return momentStamp, true
+	case "session_start":
+		return momentSessionStart, true
+	case "turn_start":
+		return momentTurnStart, true
+	case "tool_start":
+		return momentToolStart, true
+	case "tool_end":
+		return momentToolEnd, true
+	case "session_end":
+		return momentSessionEnd, true
+	}
+	return 0, false
+}
+
+// token is the write a moment performs. gig's moments map onto the state words
+// the writer already understood: session_start behaves as stamp; turn_start,
+// tool_start and tool_end as active; session_end as idle.
+func (m agentHookMoment) token() string {
+	//exhaustive:enforce
+	switch m {
+	case momentActive, momentTurnStart, momentToolStart, momentToolEnd:
+		return agentStateActive
+	case momentWaiting:
+		return agentStateWaiting
+	case momentIdle, momentSessionEnd:
+		return agentStateIdle
+	case momentStamp, momentSessionStart:
+		return agentHookStampToken
+	}
+	return ""
+}
+
+// hookFlagSet is the per-fire facts carried by the installed line. The Set
+// booleans record whether the flag was PRESENT — cobra reports that through
+// Flags().Changed, and a present flag is authoritative even when empty.
+type hookFlagSet struct {
+	chatField         string
+	chatFieldSet      bool
+	midTurnSources    []string
+	midTurnSourcesSet bool
+	idleField         string
+	idleFieldSet      bool
+}
+
+// hookFacts is the resolved fact set for one fire. midTurnKnown is false when
+// neither a flag nor the seed cache named the CLI's mid-turn sources: the
+// stamp token then withholds its boot idle write (fail-safe).
+type hookFacts struct {
+	chatField      string
+	midTurnSources []string
+	idleField      string
+	midTurnKnown   bool
+}
+
+// resolveHookFacts applies the per-fact rule: a present flag wins; an absent
+// one is read from the CLI's cached events.payload; with neither, the fact
+// stays empty and midTurnKnown stays false. No gig run, ever.
+func resolveHookFacts(cli gigfacts.CLI, cached bool, flags hookFlagSet) hookFacts {
+	facts := hookFacts{
+		chatField:      flags.chatField,
+		midTurnSources: flags.midTurnSources,
+		idleField:      flags.idleField,
+		midTurnKnown:   flags.midTurnSourcesSet,
+	}
+	if flags.chatFieldSet && flags.midTurnSourcesSet && flags.idleFieldSet {
+		return facts
+	}
+	if !cached {
+		return facts
+	}
+	if !flags.chatFieldSet {
+		facts.chatField = cli.Events.Payload.ChatField
+	}
+	if !flags.midTurnSourcesSet {
+		facts.midTurnSources = cli.Events.Payload.MidTurnSources
+		facts.midTurnKnown = true
+	}
+	if !flags.idleFieldSet {
+		facts.idleField = cli.Events.Payload.IdleField
+	}
+	return facts
+}
+
+// agentNamePattern is gig's CLI-name grammar. Any token matching it is an
+// acceptable --agent; the provider allowlist is gone.
+var agentNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// canonicalAgentName validates --agent against gig's name grammar and maps a
+// process name (kimi-code) to the CLI it runs as when the cache resolves one.
+func canonicalAgentName(name string, cli gigfacts.CLI, cached bool) (string, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !agentNamePattern.MatchString(name) {
+		return "", false
+	}
+	if cached {
+		return cli.Name, true
+	}
+	return name, true
+}
+
+// lookupHookCLI resolves a CLI name or a process name in loaded facts.
+func lookupHookCLI(facts gigfacts.Facts, name string) (gigfacts.CLI, bool) {
+	for _, cli := range facts.CLIs {
+		if strings.EqualFold(cli.Name, name) {
+			return cli, true
+		}
+	}
+	return facts.LookupComm(name)
+}
+
+// cachedHookCLI reads the seed cache once for a fire and resolves the agent's
+// CLI from it. A missing cache is no match — never a gig run.
+func cachedHookCLI(name string) (gigfacts.CLI, bool) {
+	facts, err := gigFactsCacheFn()
+	if err != nil {
+		return gigfacts.CLI{}, false
+	}
+	return lookupHookCLI(facts, name)
+}
 
 // hookStdinReadLimit bounds the stdin JSON read (~1 MiB). The hook payload is a
 // small JSON object; the bound guards against a pathological/hung producer
@@ -90,7 +247,7 @@ const agentSessionOption = tmux.AgentSessionOption
 // shadows root's usage-error func (see root.go) — because a hook-fire path must
 // exit 0 with no output no matter which installed generation invoked it.
 func newAgentHookCmd(use string) *cobra.Command {
-	var agentFlag string
+	var agentFlag, chatField, midTurnSources, idleField string
 	c := &cobra.Command{
 		Use:   use,
 		Short: "Report an agent's lifecycle state to run-kit (invoked by installed hooks)",
@@ -121,11 +278,21 @@ func newAgentHookCmd(use string) *cobra.Command {
 				// Malformed invocation — no state to write. Silent no-op, exit 0.
 				return nil
 			}
-			runAgentHook(cmd.Context(), agentFlag, args[0])
+			runAgentHook(cmd.Context(), agentFlag, args[0], hookFlagSet{
+				chatField:         chatField,
+				chatFieldSet:      cmd.Flags().Changed("chat-field"),
+				midTurnSources:    splitCommaList(midTurnSources),
+				midTurnSourcesSet: cmd.Flags().Changed("mid-turn-sources"),
+				idleField:         idleField,
+				idleFieldSet:      cmd.Flags().Changed("idle-field"),
+			})
 			return nil
 		},
 	}
-	c.Flags().StringVar(&agentFlag, "agent", "claude", "Agent harness provider whose registry entry drives payload parsing and pid resolution (claude, codex, gemini, copilot, kimi, opencode, agy)")
+	c.Flags().StringVar(&agentFlag, "agent", "", "Agent CLI name (gig's definition name); a process name is canonicalized through gig's facts")
+	c.Flags().StringVar(&chatField, "chat-field", "", "Hook payload field holding the chat id (written into the installed line by gig)")
+	c.Flags().StringVar(&midTurnSources, "mid-turn-sources", "", "Comma-separated SessionStart sources that fire mid-turn")
+	c.Flags().StringVar(&idleField, "idle-field", "", "Hook payload boolean that must be true before an idle write")
 	// KNOWN-flag parse errors (e.g. `--agent` present but its value missing) are
 	// returned by pflag BEFORE RunE and are NOT covered by ArbitraryArgs (arg-count
 	// only) or FParseErrWhitelist (unknown flags only). Swallowing them here is the
@@ -152,24 +319,22 @@ var (
 	}()
 )
 
-// runAgentHook is the testable core: guard on $TMUX_PANE, validate the agent and
-// token, and — depending on the token — write @rk_agent_state (with a
-// comm-validated ancestor-walk pid) and/or stamp @rk_pane_agent_session from the
-// hook stdin session id. Every failure is silent — it returns without error on
-// every path so the caller always exits 0.
+// runAgentHook is the testable core: guard on $TMUX_PANE, resolve the agent
+// and its per-fire facts, and — depending on the moment — write
+// @rk_agent_state (with a comm-validated ancestor-walk pid) and/or stamp
+// @rk_pane_agent_session from the hook stdin session id. Every failure is
+// silent — it returns without error on every path so the caller always exits 0.
 //
-// Token dispatch:
-//   - active|waiting|idle → write @rk_agent_state, AND stamp
-//     @rk_pane_agent_session if the hook stdin carries a session id (every-fire
-//     refresh: session ids rotate on /clear + /compact, and this also stamps
-//     already-running agents on `brew upgrade rk` with zero settings churn).
-//   - stamp → stamp @rk_pane_agent_session (session id permitting), AND write
-//     @rk_agent_state idle when the parsed payload's source is not "compact"
-//     (the mid-turn source — see agentHookStampToken). Used by the SessionStart
-//     registry row; the idle write is the boot-ready signal and clears stale
-//     state from the pane's previous agent.
-//   - anything else → silent no-op.
-func runAgentHook(parent context.Context, agent, token string) {
+// Moment dispatch (see agentHookMoment.token):
+//   - active|turn_start|tool_start|tool_end|waiting|idle|session_end → write
+//     @rk_agent_state, AND stamp @rk_pane_agent_session if the payload yields a
+//     chat id (every-fire refresh: ids rotate on /clear + /compact, and this
+//     also stamps already-running agents on `brew upgrade rk`).
+//   - stamp|session_start → stamp @rk_pane_agent_session, AND write
+//     @rk_agent_state idle unless the payload's source is a mid-turn source or
+//     the facts are unknown. The idle write is the boot-ready signal and clears
+//     stale state from the pane's previous agent.
+func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet) {
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -181,34 +346,29 @@ func runAgentHook(parent context.Context, agent, token string) {
 		return
 	}
 
-	// Validate the token: the three canonical agent states (aliased from
-	// internal/tmux, A-021) write agent-state; the stamp token writes the
-	// agent-session identity only. Any other token writes nothing.
-	writeState := isAgentState(token)
-	if !writeState && token != agentHookStampToken {
+	moment, ok := parseAgentHookMoment(token)
+	if !ok {
+		// An unknown positional is a silent no-op (never-fail).
 		return
 	}
-
-	// Resolve the provider's runtime descriptor from the shared registry
-	// (agent_registry.go) — by provider token or comm literal. An unknown
-	// --agent writes nothing (never-fail). The descriptor drives the comm
-	// walk, the payload's session-id field shape, and the compact gate, with
-	// NO dependence on any installer entry.
-	rt, ok := agentRuntimeForName(agent)
+	cli, cached := cachedHookCLI(agent)
+	agent, ok = canonicalAgentName(agent, cli, cached)
 	if !ok {
 		return
 	}
+	token = moment.token()
+	writeState := isAgentState(token)
+	facts := resolveHookFacts(cli, cached, flags)
 
 	ctx, cancel := context.WithTimeout(parent, agentHookCmdTimeout)
 	defer cancel()
 
-	// Read the hook stdin ONCE: the payload feeds the agent-session stamp (session
-	// id) and the stamp token's boot-write gate (source). Every failure mode is
-	// silent — ok=false skips the boot write and the agent-session stamp, while a
-	// state fire's agent-state write below still proceeds.
+	// Read the hook stdin ONCE: the payload feeds the chat id, the boot-write
+	// gate, the idle gate, and codexstate's projection. Every failure mode is
+	// silent — ok=false skips those reads while a state fire still proceeds.
 	in, payloadOK := readHookInput(hookStdin())
-	sessionID := rt.hookSessionID(in)
-	if rt.provider == "codex" {
+	sessionID := in.stringField(facts.chatField)
+	if agent == codexstate.CLIName {
 		var accept bool
 		token, accept = codexHookState(in, token)
 		if !accept {
@@ -217,19 +377,22 @@ func runAgentHook(parent context.Context, agent, token string) {
 		writeState = isAgentState(token)
 	}
 
-	// A provider whose loop-end event can fire with background tasks still
-	// running (agy's Stop) accepts an idle write only when the payload proves
-	// fullyIdle — anything less stays unknown rather than manufacturing an
-	// at-rest signal. The identity stamp below still proceeds.
-	if writeState && token == agentStateIdle && rt.idleRequiresFullyIdle &&
-		(!payloadOK || in.FullyIdle == nil || !*in.FullyIdle) {
-		writeState = false
+	// A CLI whose loop-end event can fire with background tasks still running
+	// gates its idle write on the payload's idle field (agy's fullyIdle).
+	// Anything less stays unknown rather than manufacturing an at-rest signal;
+	// the identity stamp below still proceeds.
+	if writeState && token == agentStateIdle && facts.idleField != "" {
+		fullyIdle, ok := in.boolField(facts.idleField)
+		if !payloadOK || !ok || !fullyIdle {
+			writeState = false
+		}
 	}
 
-	// The stamp token's boot write fires on every SessionStart source EXCEPT the
-	// provider's mid-turn compaction source. An unparseable payload withholds it —
-	// fail-safe against clobbering a live active state.
-	bootStamp := token == agentHookStampToken && payloadOK && !rt.isCompactSource(in.Source)
+	// The stamp token's boot write fires on every SessionStart source except a
+	// mid-turn source, and is withheld when the facts are unknown. An
+	// unparseable payload withholds it — fail-safe against clobbering a live
+	// active state.
+	bootStamp := token == agentHookStampToken && payloadOK && !isMidTurnSource(in.Source, facts)
 	if writeState || bootStamp {
 		// Resolve the agent pid via the bounded, comm-validated ancestor walk. 0
 		// means "could not validate an ancestor" → the pid segment is omitted (a
@@ -239,38 +402,43 @@ func runAgentHook(parent context.Context, agent, token string) {
 		if bootStamp {
 			state = agentStateIdle
 		}
-		proc, _ := processFactsFor(rt.provider)
-		pid := resolveAgentPID(ctx, os.Getppid(), proc)
+		pid := resolveAgentPID(ctx, os.Getppid(), cli.Process)
 		writeAgentState(ctx, pane, state, pid)
 	}
 
-	// Stamp @rk_pane_agent_session from the hook stdin session id, on EVERY fire
-	// that yields one (states and the stamp token alike). Absent/malformed/
-	// oversized stdin → no stamp; the agent-state write above still proceeded.
-	// The stamped prefix is the canonical PROVIDER token (never the comm — kimi's
-	// comm is kimi-code but its provider token is kimi).
+	// Stamp @rk_pane_agent_session from the payload's chat field on EVERY fire
+	// that yields one. Absent/malformed/oversized stdin → no stamp; the
+	// agent-state write above still proceeded. The prefix is the canonical CLI
+	// name (never the process name — kimi's comm is kimi-code).
 	if payloadOK && isValidSessionID(sessionID) {
-		writeAgentSession(ctx, pane, rt.provider, sessionID)
+		writeAgentSession(ctx, pane, agent, sessionID)
 	}
 }
 
-// hookInput is the subset of the agent-harness hook stdin JSON the writer reads.
-// Every supported harness carries the session identity on all hook events;
-// claude, codex, gemini, and kimi use snake_case `session_id`, copilot's
-// camelCase event format uses `sessionId`, and agy's protojson payloads use
-// `conversationId` (the provider's registry descriptor picks the authoritative
-// field). SessionStart events additionally carry source, which gates the stamp
-// token's boot write against the provider's mid-turn compaction source. agy's
-// Stop carries fullyIdle, gating its idle write (background tasks may still be
-// running at loop termination). Codex additionally projects the effective
-// reviewer and pending questions from its transcript and tool lifecycle fields.
-// Unknown JSON keys are tolerated by encoding/json.
+// isMidTurnSource reports whether source is one of the CLI's mid-turn
+// SessionStart sources. Unknown facts (no flag, no cache) report true so the
+// boot idle write is withheld.
+func isMidTurnSource(source string, facts hookFacts) bool {
+	if !facts.midTurnKnown {
+		return true
+	}
+	for _, s := range facts.midTurnSources {
+		if s == source {
+			return true
+		}
+	}
+	return false
+}
+
+// hookInput is the decoded hook stdin: the generic object the chat and idle
+// fields are looked up in, plus the typed subset codexstate projects. The wire
+// tags keep the struct usable as a test payload too.
 type hookInput struct {
+	fields map[string]json.RawMessage
+
+	// The parked Codex projection's typed fields.
 	SessionID      string          `json:"session_id"`
-	SessionIDCamel string          `json:"sessionId"`
-	ConversationID string          `json:"conversationId"`
 	Source         string          `json:"source"`
-	FullyIdle      *bool           `json:"fullyIdle"`
 	TranscriptPath string          `json:"transcript_path"`
 	Event          string          `json:"hook_event_name"`
 	TurnID         string          `json:"turn_id"`
@@ -279,6 +447,33 @@ type hookInput struct {
 	ToolInput      json.RawMessage `json:"tool_input"`
 	ToolResponse   json.RawMessage `json:"tool_response"`
 	Prompt         string          `json:"prompt"`
+}
+
+// stringField reads one payload field as a string; a missing or non-string
+// field is "". An empty name never matches.
+func (in hookInput) stringField(name string) string {
+	raw, ok := in.fields[name]
+	if !ok || name == "" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
+	}
+	return s
+}
+
+// boolField reads one payload field as a boolean.
+func (in hookInput) boolField(name string) (bool, bool) {
+	raw, ok := in.fields[name]
+	if !ok || name == "" {
+		return false, false
+	}
+	var b bool
+	if json.Unmarshal(raw, &b) != nil {
+		return false, false
+	}
+	return b, true
 }
 
 // hookStdinFn is a package-level seam so runAgentHook can be tested with an
@@ -294,7 +489,7 @@ func hookStdin() io.Reader { return hookStdinFn() }
 //     block waiting for stdin.
 //   - Bounded: reads through an io.LimitReader (~1 MiB) so a hung/pathological
 //     producer can't stall the agent's turn.
-//   - Single object: json.Decoder.Decode returns after ONE complete JSON object,
+//   - Single object: json.Decoder.Decode returns after ONE complete JSON value,
 //     so it does not depend on stdin EOF (which the harness docs don't guarantee).
 //
 // Every failure path returns ok=false — never an error, preserving the
@@ -314,11 +509,34 @@ func readHookInput(r io.Reader) (hookInput, bool) {
 		}
 	}
 	dec := json.NewDecoder(io.LimitReader(r, hookStdinReadLimit))
-	var in hookInput
-	if err := dec.Decode(&in); err != nil {
+	var raw json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
 		return hookInput{}, false
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return hookInput{}, false
+	}
+	var in hookInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return hookInput{}, false
+	}
+	in.fields = fields
 	return in, true
+}
+
+// splitCommaList splits a comma-joined flag value, dropping empty entries.
+func splitCommaList(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 // isValidSessionID mirrors internal/tmux's agent-session-ref validation

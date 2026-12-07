@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"reflect"
 	"strings"
+	"path/filepath"
 	"testing"
 
+	"rk/internal/gigsettings"
 	"rk/internal/riff"
 	"rk/internal/testutil"
 )
@@ -20,9 +23,6 @@ func setupSandbox(t *testing.T, g *testutil.GigStub) (home string, calls func() 
 	for _, v := range []string{"CODEX_HOME", "COPILOT_HOME", "KIMI_CODE_HOME", "ZDOTDIR"} {
 		t.Setenv(v, "")
 	}
-	orig := agentBinaryOnPathFn
-	agentBinaryOnPathFn = func(string) bool { return false }
-	t.Cleanup(func() { agentBinaryOnPathFn = orig })
 	if g == nil {
 		realHooks := gigHooksFn
 		gigHooksFn = riff.GigHooks
@@ -85,17 +85,41 @@ func TestAgentSetupDryRunDoesNotCallGig(t *testing.T) {
 	}
 }
 
-func TestAgentSetupWithoutGigNotesAndContinues(t *testing.T) {
+func TestAgentSetupWithoutGigRefusesInstall(t *testing.T) {
 	home, _ := setupSandbox(t, nil)
-	var data, chatter bytes.Buffer
-	if err := runAgentSetup(newSinkWriters(&data, &chatter), strings.NewReader(""), false, consent{yes: true}); err != nil {
-		t.Fatalf("runAgentSetup without gig = %v, want success", err)
+	orig := gigVersionFn
+	gigVersionFn = func(context.Context) (string, error) { return "", gigsettings.ErrNotInstalled }
+	t.Cleanup(func() { gigVersionFn = orig })
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "gig is required") {
+		t.Fatalf("runAgentSetup without gig = %v, want the install hint", err)
 	}
-	if !strings.Contains(data.String()+chatter.String(), "gig not installed — skipped context hook registration") {
-		t.Errorf("missing the skip note, got data %q chatter %q", data.String(), chatter.String())
+	if _, statErr := os.Stat(operatorSkillNeutralPath(home)); statErr == nil {
+		t.Error("a missing gig must refuse before any artifact is written")
 	}
-	if _, err := os.Stat(operatorSkillNeutralPath(home)); err != nil {
-		t.Errorf("the other setup artifacts must still be written: %v", err)
+}
+
+func TestAgentSetupUninstallWithoutGigRemovesLegacyOnly(t *testing.T) {
+	home, _ := setupSandbox(t, nil)
+	orig := gigVersionFn
+	gigVersionFn = func(context.Context) (string, error) { return "", gigsettings.ErrNotInstalled }
+	t.Cleanup(func() { gigVersionFn = orig })
+
+	// A run-kit entry an older xk wrote.
+	path := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(path, map[string]any{"hooks": map[string]any{"Stop": []any{gen2RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "gig is required") {
+		t.Errorf("uninstall without gig = %v, want the report that gig is needed", err)
+	}
+	settings, _ := readSettings(path)
+	if len(asSlice(asMap(settings["hooks"])["Stop"])) != 0 {
+		t.Errorf("the legacy entry must be removed without gig, got %v", settings)
 	}
 }
 

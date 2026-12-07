@@ -1,22 +1,25 @@
-# CLI Layering — Two Tools, Two Layers
+# CLI Layering — Three Tools, Three Layers
 
-> Decided 2026-08-15 (discussion session; alongside intake 260815-a5vf `rk send`/`rk await`).
-> HexoKit (`rk`) and fab-kit (`fab`) are the **only two CLIs**. A third "tmux management"
-> binary was considered and rejected: the substrate verbs are only valuable with rk's
-> conventions present (`@rk_pane_agent_state`, hooks, reconcilers), a third binary would add a
-> third axis of version skew and distribution overhead, and the hexokit rename already
-> broadens rk's identity beyond the web dashboard.
+> Decided 2026-08-15 (discussion session; alongside intake 260815-a5vf `rk send`/`rk await`);
+> gig added as the agent-CLI-facts layer 2026-12-07.
+> HexoKit (`rk`), fab-kit (`fab`) and gig are the **only three CLIs**, one per layer. A
+> fourth "tmux management" binary was considered and rejected: the substrate verbs are only
+> valuable with rk's conventions present (`@rk_pane_agent_state`, hooks, reconcilers), a
+> fourth binary would add another axis of version skew and distribution overhead, and the
+> hexokit rename already broadens rk's identity beyond the web dashboard. gig is a layer,
+> not a peer of rk: it knows agent CLIs and nothing about tmux.
 
 ## The model
 
 | Layer | Tool | Owns |
 |-------|------|------|
-| **Substrate** | `rk` | tmux conventions (the `@rk_*` option registry), agent instrumentation (`agent setup`/`agent hook`, the `@rk_pane_agent_state` lifecycle), pane interaction verbs (`mux send`/`mux await`; future `capture`/`kill`/`process`), server hygiene (guard shim, reaper, layout snapshots, tmux.conf scaffold) — with the daemon, web UI, and desktop shell as consumers of this layer, not its definition. The MCP proxy (`rk mcp`, the daemon's `/mcp` route — [mcp.md](mcp.md)) is one more consumer: a mechanical, allowlisted door onto the same verbs, never a second contract |
+| **Substrate** | `rk` | tmux conventions (the `@rk_*` option registry), agent instrumentation (`agent setup`, which delegates hook placement to `gig events install --by hexokit`, and `agent hook`, the `@rk_pane_agent_state` lifecycle), pane interaction verbs (`mux send`/`mux await`; future `capture`/`kill`/`process`), server hygiene (guard shim, reaper, layout snapshots, tmux.conf scaffold) — with the daemon, web UI, and desktop shell as consumers of this layer, not its definition. The MCP proxy (`rk mcp`, the daemon's `/mcp` route — [mcp.md](mcp.md)) is one more consumer: a mechanical, allowlisted door onto the same verbs, never a second contract |
+| **Agent CLI facts** | `gig` | who the agent CLIs are and how each behaves — roles, start/resume/fork argv, chats and transcripts, lifecycle events and their installers, skills directories, screen facts (composer glyphs, chips, walls, popups). gig knows nothing about tmux, panes or the dashboard |
 | **Choreography** | `fab` | changes, stages, dispatch records, provider/profile resolution, confidence scoring, memory indexes, PR metadata — everything keyed to a change or a pipeline stage |
 
 ## Delegation rules
 
-1. **Each tool delegates to the other for facts the other layer owns; neither reimplements the other's layer.** Both directions exist and both are correct: fab consumes substrate facts from rk (agent state, gated sends), rk consumes choreography facts from fab (`fab pane map` for the change/stage join in sessions) and agent-launch facts from gig (`gig who <role> --json` for launcher resolution in riff).
+1. **Each tool delegates to the other for facts the other layer owns; neither reimplements the other's layer.** Both directions exist and both are correct: fab consumes substrate facts from rk (agent state, gated sends), rk consumes choreography facts from fab (`fab pane map` for the change/stage join in sessions) and any per-CLI fact from gig (`gig who <role> --json`, `gig clis --json --full`, `gig skills dirs`, `gig events install --by hexokit`). **rk asks gig for any per-CLI fact; it never keeps a table of agent CLIs.** The seed cache is how a hot path reads those facts without running gig — a cache, never a table of its own.
 2. **fab → rk delegation is capability-probed**. Fab checks for the required rk commands before pane dispatch. If rk is missing or too old, Fab uses native dispatch.
 3. **Machine-invoked entry points are contracts**: commands baked into installed artifacts (hook lines in agent settings, the guard PATH shim, shell rc sourcing) keep their invocation names working permanently — renames ship with hidden aliases, and installers write the new form going forward.
 4. **What fab may assume of rk when present**: the `@rk_pane_agent_state` schema per [agent-state.md](agent-state.md); the `rk mux send`/`rk mux await` contracts (gate matrix, probe-verified delivery, report words) once 260815-a5vf ships; `rk notify`'s fail-silent contract.
@@ -46,7 +49,7 @@ The persistent root flag `--host <name|url>` dispatches allowlisted verbs throug
 
 | Member | From | Cost |
 |--------|------|------|
-| `rk agent setup` | `rk agent-setup` | rename + deprecation alias (human-typed) |
+| `rk agent setup` | `rk agent-setup` | rename + deprecation alias (human-typed). Hook placement is delegated: `gig events install --by hexokit -- <rk> agent hook … {moment}` writes each installed CLI's config, and `gig events status` is the doctor's source |
 | `rk agent hook` | `rk agent-hook` | move + **permanent hidden root alias** (installed settings hooks carry the literal command line; setup writes the new form going forward) |
 
 `role` stays at root — it marks the operator window, an operator-workflow verb, not instrumentation.
@@ -127,7 +130,7 @@ backlog, whichever the operator is driving from.
 
 ## Non-goals
 
-- No third binary, ever, for this layer split.
+- No fourth binary, ever, for this layer split. gig owns agent CLI facts and nothing else; rk does not grow a copy of them.
 - No big-bang rename of shipped rk commands — every move ships with its alias per rule 3.
 - No rk reimplementation of provider/profile resolution (that is fab's; riff keeps delegating).
 - No MCP tool that is not an `rk` verb; the MCP server is a consumer of this layer, not a third layer ([mcp.md](mcp.md)).

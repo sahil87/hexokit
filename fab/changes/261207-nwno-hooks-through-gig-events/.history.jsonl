@@ -1,0 +1,26 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-07T03:27:54Z"}
+{"args":"Execute step KC (Hooks through gig: xk agent setup calls gig events, installers deleted, doctor reads gig events status, closing docs and the regrowth guard) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-05-slim-xk-onto-gig.md. Read the whole plan first (Decisions and Rules bind you), then implement only the KC notes. Also read the gig plan's Reference at /home/sahil/code/sahil87/gig/fab/plans/sahil/26-12-05-agent-cli-facts-from-hexokit.md. gig v0.5.3 is released and installed.","cmd":"fab-new","event":"command","ts":"2026-12-07T03:27:54Z"}
+{"delta":"+3.9","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-07T03:30:11Z"}
+{"delta":"+0.0","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-07T03:30:22Z"}
+{"action":"exit","duration_s":148,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-07T03:30:22Z"}
+{"delta":"-0.2","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-07T03:30:28Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-07T03:35:41Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-07T03:35:54Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"0a5d5f0b","rung":"pane","stage":"apply","ts":"2026-12-07T03:36:33Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T012","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T013","ts":"2026-12-07T04:01:15Z"}
+{"action":"done","event":"task","task":"T014","ts":"2026-12-07T04:22:48Z"}
+{"action":"end","cli":"claude","duration_s":2779,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"0a5d5f0b","rung":"pane","stage":"apply","state":"done","ts":"2026-12-07T04:22:52Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2832,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-07T04:23:06Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-07T04:23:06Z"}

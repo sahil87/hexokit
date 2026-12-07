@@ -46,6 +46,10 @@ func TestMain(m *testing.M) {
 	}
 	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
 	gigVersionFn = func(context.Context) (string, error) { return "v0.5.3", nil }
+	// The doctor agent-hooks row reads gig's status; the package default answers
+	// "no rows" without running the host's gig, and the row's tests inject their
+	// own reader.
+	eventsStatusFn = func(context.Context) ([]gigfacts.EventsStatusRow, error) { return nil, nil }
 	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
 	// test reaches the host's gig. Tests of the loading paths override the seams.
 	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())

@@ -22,6 +22,8 @@ The line is drawn by *whose* state it is. Terminal session data and rk's own ses
 ### III. Wrap, Don't Reinvent
 Existing fab-kit utilities (`wt-create`, `wt-list`, `wt-delete`, `idea`, `changeman.sh`, `statusman.sh`) MUST be used via wrapper functions in `internal/` (Go). HexoKit SHALL NOT reimplement worktree management, change management, or backlog management. When a fab-kit script does what you need, call it.
 
+gig is the toolkit's owner of agent CLI facts — roles, launchers, chats, lifecycle events, skills directories, screen facts. Agent CLI facts and hook installation MUST go through gig's commands via `internal/gigfacts` and `internal/gigsettings`; HexoKit SHALL NOT keep its own table of agent CLIs, their config formats, or their native lifecycle events. A CLI that gig defines is supported without a hexokit release. Facts needed on a hot path (a hook fire, the derive tick) are read from the seed cache gig's install wrote, never by running gig there.
+
 ### IV. Minimal Surface Area
 The UI MUST stay minimal — a small fixed route set (Host Overview `/`, tmux Server `/$server`, Terminal `/$server/$window`, Board `/board/$name`, plus the Not Found fallback), no settings pages, no admin panels — with exactly ONE carve-out: a single registry-driven settings surface (singular by design) backed by the `internal/settings` registry; no second settings surface may be added. The single settings surface MAY be URL-addressable through a search param (`?settings=`) on any route, but it is an overlay, not a route, so the fixed route set is unchanged. That surface MAY also host a curated tab for fab-kit's machine-wide config (`~/.fab-kit/config.yaml`), read and written exclusively through the `fab config` CLI (Principle III) — HexoKit never parses or rewrites that file itself. Configuration is layered, and the override order is code default < config.yaml < env < CLI flag: deployment binding lives in environment variables (`RK_PORT`, `RK_HOST`, `RK_CODE_SERVER_PORT` — `.env` committed, `.env.local` for overrides — the bootstrap vehicle, and the ONLY keys with env forms); the daemon port is also a `config.yaml` key (`port`), so an install can pin it durably while `RK_PORT` still wins; per-instance preferences live in `~/.config/hexokit/config.yaml` behind the settings registry; per-entity state lives in `@rk_*` tmux options; per-viewer state lives in localStorage. Inside the desktop app (`app/desktop`), app-wide viewer preferences live in `<userData>/prefs.json` and follow the viewer across hosts, while the browser uses localStorage. New pages SHOULD only be added when an existing page genuinely cannot accommodate the functionality. Resist feature creep.
 
@@ -77,4 +79,4 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
 
 ## Governance
 
-**Version**: 3.0.0 | **Ratified**: 2026-03-02 | **Last Amended**: 2026-12-05
+**Version**: 3.1.0 | **Ratified**: 2026-03-02 | **Last Amended**: 2026-12-07

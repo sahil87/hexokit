@@ -26,6 +26,11 @@ const (
 	codexReplyEnd          = "</send_user_message_question_reply>"
 )
 
+// CLIName is gig's definition name for Codex. It is exported so the hook
+// writer carries no CLI-name literal while still recognizing the one CLI whose
+// live state hexokit projects itself.
+const CLIName = "codex"
+
 // Input is the Codex subset of a lifecycle hook payload.
 type Input struct {
 	SessionID      string

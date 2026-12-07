@@ -128,28 +128,28 @@ command-pane test ask that one set. `process.host` is never a member — a bare
 cmdline-token fallback and the hook writer's host rule. A CLI gig adds is
 detected without a hexokit release.
 
-Canonical command — the stable delegating wrapper installed by `rk agent setup`
-(state and the provider token are fixed literals; nothing user-provided is
-interpolated; both paths are machine-derived at install time and validated to
-carry no shell-active characters; the interpreter is absolute for the same
-reason — hooks fire under the harness's environment, and a bare `sh` fails on
-sessions whose PATH lacks /bin). `<launcher>` is the rk-owned symlink
-`~/.local/share/rk/bin/run-kit` (target: the resolved Cellar binary, live
-through the brew unlink→link window; `rk serve` re-points it at daemon start
-after an upgrade); `<stable>` is the brew-prefix symlink (the `resolveRkPath`
-result — never a version-pinned Cellar path), the fallback for the window
-between keg cleanup and that re-point:
+Canonical command — the line `gig events install --by hexokit` writes. gig
+substitutes its placeholders per CLI and moment at install time (`{chat_field}`,
+`{mid_turn_sources}` comma-joined, `{idle_field}`; an empty value stays attached
+to its flag), and owns the never-fail tail, the absolute `/bin/sh` and agy's
+`{}` reply:
 
 ```sh
-/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent claude <state> 2>/dev/null || "<stable>" agent hook --agent claude <state> 2>/dev/null || true'
+/bin/sh -c '( "<rk>" agent hook --agent <cli> --chat-field=<field> --mid-turn-sources=<sources> --idle-field=<field> <moment> ) >/dev/null 2>&1; exit 0' gig-events:hexokit
 ```
 
-The JSON-result variant (harnesses that parse stdout as a result object) wraps
-the same two-path chain in braces and echoes the no-decision object last:
+`<rk>` is the rk-owned launcher `~/.local/share/rk/bin/run-kit` (target: the
+resolved Cellar binary, live through the brew unlink→link window; `rk serve`
+re-points it at daemon start after an upgrade) when `rk agent setup`'s pointer
+step reports it in place, else the stable brew-prefix path (`resolveRkPath` — an
+absolute path with no shell-active characters). A single argv runs as one
+command, so there is no shell `||` fallback: the launcher's smaller upgrade hole
+is the reason it is preferred.
 
-```sh
-/bin/sh -c '[ -n "$TMUX_PANE" ] && { "<launcher>" agent hook --agent <provider> <state> 2>/dev/null || "<stable>" agent hook --agent <provider> <state> 2>/dev/null; }; echo "{}"'
-```
+A hook line written by an older `xk` carries only `--agent <provider> <state>`.
+It keeps working: the writer reads the missing per-CLI facts from the seed cache
+(`gig-facts.json`, which `rk agent setup` or the daemon writes) and never runs
+gig on a fire.
 
 The old root form `rk agent-hook <state>` is a **permanent hidden alias** of
 `rk agent hook` (delegation rule 3 of
@@ -167,16 +167,14 @@ targets the pane's own tmux server via the socket captured from `$TMUX` before
 the process strips it, so it works regardless of whether the hook context
 re-exports `$TMUX`.
 
-> **Migration**: this indirection needs **one final** old-style migration —
-> re-run `rk agent setup` (idempotent; it recognizes and replaces every older
-> generation — the legacy inlined one-liner and the `agent-hook` root-form
-> wrapper — in place) **and
-> restart agent sessions** (harnesses snapshot hook config at session start, so
-> the old frozen strings persist until a fresh session). **Subsequent hook
-> *logic* changes need neither** — they ship in the rk binary and take effect on
-> `brew upgrade rk`. Only **matcher / event-mapping** changes (which events map
-> to which state) still require re-setup + session restart, because that mapping
-> lives in the settings entries, not the binary.
+> **Migration**: re-running `rk agent setup` hands the CLIs to gig. For one
+> release the command first removes the entries an older `xk` wrote under the
+> run-kit mark (see § Naming / Deprecation window), then runs `gig events
+> install --by hexokit`. Existing sessions keep their old lines until they
+> restart (harnesses snapshot hook config at session start). **Hook *logic*
+> changes need neither setup nor a restart** — they ship in the rk binary and
+> take effect on `brew upgrade rk`. Only **which native event maps to which
+> moment** changes require a setup re-run, and that mapping is gig's now.
 
 ---
 
@@ -245,9 +243,9 @@ During the window:
   copies the retired pane names onto the new ones (CopyOnly rows: the retired
   pane name is never unset at pane scope; wrong-scope strays are purged) and
   migrates the server keys (`@rk_ephemeral`/`@rk_protected`) fully.
-- **`rk doctor` gains an `agent hooks` row** classifying installed hook
-  generations — gen-1/gen-2 entries (which write only the retired names) FAIL
-  with a re-run-`rk agent setup` hint.
+- **`rk doctor`'s `agent hooks` row** reads `gig events status`: a stale or
+  dangling hexokit row FAILS with the CLI, path and a re-run hint, and any
+  entry still bearing the run-kit mark FAILS naming its count and path.
 
 Removal of everything below is a follow-up change, **no sooner than one release
 after the fab-kit dual-read change ships** and the operator's fleet shows
@@ -267,47 +265,60 @@ after the fab-kit dual-read change ships** and the operator's fleet shows
 
 ---
 
-## Per-Agent Event-Mapping Registry
+## Moment → write mapping
 
-`rk agent setup` installs hook commands into an agent's **user-global** config so
-any session of that agent reports state. It is structured as a per-agent registry
-(agent name → config path + config format + event→state mapping); v1 ships
-Claude Code, with codex / copilot / gemini / opencode as additive follow-ups.
+`rk agent setup` no longer knows which native event each CLI reports. gig maps
+every CLI's events onto a fixed moment vocabulary — `session_start`,
+`turn_start`, `tool_start`, `tool_end`, `waiting`, `idle`, `session_end` — and
+`gig events install --by hexokit` writes the caller's command for every moment.
+Which native event and matcher a CLI uses is gig's definition (see gig's
+"Supported agent CLIs" page, § Lifecycle events). `gig events status` reports
+what is installed, current and runnable.
 
-### Claude Code (`~/.claude/settings.json`)
+`rk agent hook` maps each moment to the write it performs:
 
-| Event | Matcher | Writes |
-|-------|---------|--------|
-| `UserPromptSubmit` | — | `active:<now>` |
-| `PreToolUse` | — | `active:<now>` (heartbeat refresh; also covers subagent tool churn) |
-| `Notification` | `permission_prompt\|elicitation_dialog\|agent_needs_input` | `waiting:<now>` |
-| `Notification` | `idle_prompt` | `idle:<now>` (backstop — `Stop` does not fire on every turn-end path, e.g. Esc-interrupt) |
-| `Stop` | — | `idle:<now>` |
-| `SessionStart` | — | `@rk_pane_agent_session` stamp **plus** `@rk_pane_agent_state idle:<now>[:<pid>]` — the boot-ready signal (see § Boot-ready) — via token `stamp`; the idle write is withheld for `source=compact` |
+| Positional (moment or legacy token) | Writes |
+|-------------------------------------|--------|
+| `active`, `waiting`, `idle` | `@rk_pane_agent_state active/waiting/idle:<now>[:<pid>]` |
+| `stamp`, `session_start` | `@rk_pane_agent_session` stamp **plus** `@rk_pane_agent_state idle:<now>[:<pid>]` — the boot-ready signal (§ Boot-ready) — via token `stamp`; the idle write is withheld for a mid-turn source and when the facts are unknown |
+| `turn_start`, `tool_start`, `tool_end` | as `active` |
+| `session_end` | as `idle` |
+| anything else | silent no-op |
 
-> The `SessionStart` row's idle write is gated on the hook payload's `source`
-> because SessionStart fires on `startup`, `resume`, `clear`, and `compact`, and
-> `source=compact` fires **mid-turn** — an `idle` write there would clobber a
-> live `active`. The stamp lands within seconds of session start (before any
-> prompt) and re-stamps on every session-id rotation.
+The stamp token's idle write is withheld for a CLI's `mid_turn_sources`
+(`events.payload`) because a SessionStart carrying that source fires mid-turn —
+an `idle` there would clobber a live `active`. The stamp lands within seconds of
+session start and re-stamps on every session-id rotation. The options written and
+their value schema are unchanged.
 
-The hooks merge into the Claude settings shape
-`hooks → <Event> → [ { matcher?, hooks: [ { type: "command", command } ] } ]`.
-`rk agent setup` is idempotent (re-run replaces the rk-owned handlers in place,
-never duplicates, never touches non-rk hooks), shows the settings diff and asks
-for confirmation before writing, and supports `--uninstall` to remove exactly
-the rk-owned handlers. Ownership is decided per handler, on the whole command:
-a handler is rk's only when its command equals a wrapper the installer wrote in
-some release — the inlined `@rk_agent_state` one-liner (retired name, see
-§ Naming / Deprecation window), the second-generation `agent-hook` wrapper, or
-the `agent hook` family wrapper the installer writes today. Recognising every
-released form is what lets a re-run migrate old-generation handlers in place
-and lets `--uninstall` remove every generation. A command with anything before,
-after or inside a wrapper, or one that only mentions an rk hook, is the user's.
-A matcher group holding both kinds keeps its other handlers in order, its
-matcher and its other keys; only a group left with no handlers is dropped.
-`rk doctor`'s `agent hooks` row classifies the same set of commands and no
-others.
+### Hook writer flags and fact resolution
+
+The installed line passes three per-CLI facts as flags, so a fire never runs gig:
+
+| Flag | Meaning |
+|------|---------|
+| `--chat-field <name>` | the payload field holding the chat id |
+| `--mid-turn-sources <a,b>` | SessionStart sources that fire mid-turn |
+| `--idle-field <name>` | a payload boolean that must be true before an idle write (agy's `fullyIdle`) |
+
+Per fact: a **present** flag is authoritative, even with an empty value. An
+**absent** flag means the line was written by an older `xk`, and the fact is read
+from the seed cache's `events.payload`. With neither a flag nor a cache entry the
+state write still proceeds, the session stamp is skipped (no chat field is known)
+and the stamp token's boot idle write is withheld — fail-safe, matching the
+unparseable-payload rule.
+
+`--agent` carries gig's CLI name. Any token matching gig's name grammar
+(`^[a-z][a-z0-9-]*$`) is accepted; a process name on a hand-written line
+(`kimi-code`) is canonicalized to the CLI name through the seed cache and
+stamped as the prefix. The provider allowlist is gone — gig decides which CLIs
+exist.
+
+### Codex
+
+`internal/codexstate` still projects Codex's live state (parked until gig gains
+`gig chat state`). It receives the mapped token and keeps its own transcript
+rules, including the SessionStart `source=compact` gate.
 
 ---
 
@@ -321,12 +332,12 @@ agents, when the pane's captured screen is non-blank and byte-identical across
 two consecutive polls (~600ms apart, bounded by a ~25s deadline — the
 capture-settle fallback).
 
-The `SessionStart` registry row is what makes state-present true at boot: it
-stamps `idle` (semantically true of a freshly started/resumed session) in
-addition to the session stamp, which also **clears a stale `waiting`/`active`
-left in the pane by a previous agent**. The idle write ships in the `rk agent
-hook` binary, so it reaches running fleets on upgrade with no settings churn;
-it is withheld only for `source=compact` (mid-turn — see the registry table).
+The `session_start` moment is what makes state-present true at boot: it stamps
+`idle` (semantically true of a freshly started/resumed session) in addition to
+the session stamp, which also **clears a stale `waiting`/`active` left in the
+pane by a previous agent**. The idle write ships in the `rk agent hook` binary,
+so it reaches running fleets on upgrade with no settings churn; it is withheld
+for a mid-turn source and when the mid-turn facts are unknown.
 
 The primitive lives in `internal/inject` (`AwaitReady` / `DeliverWhenReady` —
 the spawn-then-deliver composite), exposed on the CLI as `rk mux await --ready`
@@ -370,9 +381,9 @@ exists only in the hook input JSON, which is exactly the class of fact
 | Value | `"<provider>:<session-ref>"` |
 | Example | `claude:6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37` |
 
-- **`<provider>`** — a lowercase token (`[a-z][a-z0-9_-]*`) equal to the
-  `rk agent setup` registry agent name (v1: `claude`; `codex`/`gemini` are
-  additive). The backend **routes** on this prefix; the frontend **gates** on
+- **`<provider>`** — gig's CLI name (`[a-z][a-z0-9-]*`; a process name on a
+  hand-written line is canonicalized through the seed cache). The backend
+  **routes** on this prefix; the frontend **gates** on
   presence. The value is split on the **first** colon (providers never contain a
   colon; a ref might in principle, so everything after the first colon is the ref
   verbatim).
@@ -393,26 +404,27 @@ Beyond that:
    every hook event receives): a **TTY-guarded** (`os.ModeCharDevice` — a manual
    terminal invocation never blocks), **bounded** (`io.LimitReader`, ~1 MiB),
    **single-object** (`json.Decoder.Decode` — returns after one object, no
-   dependence on stdin EOF) parse that extracts `session_id`. Every failure mode
+   dependence on stdin EOF) parsed once into a generic object, so the chat id is
+   read from the CLI's `--chat-field` (`session_id` for most, `sessionId` for
+   Copilot, `conversationId` for agy). Every failure mode
    (absent/malformed/oversized/no stdin) is silent: no session stamp, and the
    `@rk_pane_agent_state` write still proceeds.
-2. **Stamp on every fire that yields a `session_id`** — on each `active`/
+2. **Stamp on every fire that yields a chat id** — on each `active`/
    `waiting`/`idle` fire the binary writes `@rk_pane_agent_state` **and** (if the
-   stdin carried a valid `session_id`) `@rk_pane_agent_session = <agent>:<session_id>`,
+   stdin carried a valid chat id) `@rk_pane_agent_session = <agent>:<chat-id>`,
    dual-written with the retired previous name `@rk_pane_chat` for the deprecation
    window (`@rk_chat` is no longer written). Every-
    fire (not `SessionStart`-only) is required because **session ids rotate on
    `/clear` and `/compact`**, so a one-time stamp goes stale; it also stamps
    already-running agents on `brew upgrade rk` with zero settings churn.
-3. **Stamp mode (token `stamp`)** — a distinguished positional token used by the
-   `SessionStart` registry row: it writes `@rk_pane_agent_session` on every fire that yields
-   a `session_id`, and — when the parsed payload's `source` is NOT `compact`
-   (the mid-turn source) — additionally writes `@rk_pane_agent_state
+3. **Stamp mode (token `stamp`, moment `session_start`)** — writes
+   `@rk_pane_agent_session` on every fire that yields a chat id, and — when the
+   parsed payload's `source` is not one of the CLI's mid-turn sources, and the
+   mid-turn facts are known — additionally writes `@rk_pane_agent_state
    idle:<epoch>[:<pid>]` under the Writer Rules above (comm-validated pid walk,
    pid omitted when the walk fails). An unparseable payload withholds both the
-   idle write (fail-safe) and the session stamp (no `session_id` can be decoded).
-   Unknown tokens are silent no-ops.
-4. **Validated before write** — the `session_id` is checked (non-empty, no
+   idle write (fail-safe) and the session stamp.
+4. **Validated before write** — the chat id is checked (non-empty, no
    whitespace/control chars) with the same rule the reader applies to a ref, so a
    value the reader would reject is never written.
 
@@ -470,9 +482,9 @@ Two independent migration seams, mirroring the `@rk_pane_agent_state` split:
   reaches already-running agents on `brew upgrade rk` with **no settings churn and
   no session restarts** (the `260707-qfps` indirection dividend; the installed
   wrappers already pipe stdin through to the binary).
-- **The `SessionStart` registry row** is an event-mapping change and follows the
-  established rule: **one `rk agent setup` re-run + session restarts** (harnesses
-  snapshot hook config at session start). Until then, running agents still get
-  `@rk_pane_agent_session` from the every-fire stamping on their existing `active`/`waiting`/
-  `idle` hooks — the `SessionStart` row only advances *when* the first stamp lands
-  (within seconds of start, before any prompt).
+- **SessionStart's row** belongs to the installed line, so a running session
+  keeps its old entries until it restarts (harnesses snapshot hook config at
+  session start). Until then, running agents still get
+  `@rk_pane_agent_session` from the every-fire stamping on their existing
+  `active`/`waiting`/`idle` hooks — the start row only advances *when* the first
+  stamp lands (within seconds of start, before any prompt).

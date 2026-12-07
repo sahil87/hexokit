@@ -346,6 +346,21 @@ type GigStub struct {
 	// HookLs is the stdout of `gig hook ls`; HookLsExit makes it fail.
 	HookLs     string
 	HookLsExit int
+	// EventsInstall and EventsRemove are the stdout of `gig events install` and
+	// `gig events rm`; empty derives an envelope from the fixture's installed
+	// CLIs (would-write/would-remove under --dry-run, written/removed
+	// otherwise). The *Exit fields print the configured document and then exit
+	// with that code, so a `failed` row and gig's exit-1-with-envelope contract
+	// are both reachable.
+	EventsInstall     string
+	EventsInstallExit int
+	EventsRemove      string
+	EventsRemoveExit  int
+	// EventsStatus is the stdout of `gig events status --json`; empty derives
+	// one current hexokit row per fixture CLI. EventsStatusExit prints the rows
+	// and exits with that code (gig exits 1 when a row is stale or dangling).
+	EventsStatus     string
+	EventsStatusExit int
 	// HookAddExit and HookRmExit make `gig hook add` / `gig hook rm` fail with a
 	// message on stderr.
 	HookAddExit int
@@ -456,6 +471,22 @@ func writeGig(dir string, g GigStub) (string, error) {
 		b.WriteString("          *) printf '%s\\n' " + shQuote(GigRefusal("operational", `unknown CLI`)) + "; echo 'gig: unknown CLI' >&2; exit 1 ;;\n")
 	}
 	b.WriteString("        esac ;;\n    esac ;;\n")
+	b.WriteString("  events)\n    case \"$2\" in\n")
+	b.WriteString("      install)\n")
+	b.WriteString("        case \"$*\" in\n")
+	b.WriteString("          *--dry-run*) printf '%s\\n' " + shQuote(fixtureEvents(g, true, true)) + " ;;\n")
+	b.WriteString("          *) printf '%s\\n' " + shQuote(fixtureEvents(g, true, false)) + " ;;\n")
+	b.WriteString("        esac\n")
+	b.WriteString("        exit " + itoa(g.EventsInstallExit) + " ;;\n")
+	b.WriteString("      rm)\n")
+	b.WriteString("        case \"$*\" in\n")
+	b.WriteString("          *--dry-run*) printf '%s\\n' " + shQuote(fixtureEvents(g, false, true)) + " ;;\n")
+	b.WriteString("          *) printf '%s\\n' " + shQuote(fixtureEvents(g, false, false)) + " ;;\n")
+	b.WriteString("        esac\n")
+	b.WriteString("        exit " + itoa(g.EventsRemoveExit) + " ;;\n")
+	b.WriteString("      status)\n")
+	b.WriteString("        printf '%s\\n' " + shQuote(fixtureEventsStatus(g)) + "; exit " + itoa(g.EventsStatusExit) + " ;;\n")
+	b.WriteString("    esac ;;\n")
 	b.WriteString("  role)\n")
 	if g.RoleLsExit != 0 {
 		b.WriteString("    echo 'gig: role ls failed' >&2; exit " + itoa(g.RoleLsExit) + " ;;\n")
@@ -585,6 +616,67 @@ func fixtureSkillsDirs(g GigStub, cli string) string {
 		}
 	}
 	return ""
+}
+
+// fixtureEvents derives the fake's `gig events install|rm` answer from the
+// fixture's CLIs: a written/would-write row per installed CLI on install, a
+// removed/would-remove row on rm, and a skipped/absent row for a CLI that is
+// not installed. A configured EventsInstall/EventsRemove replaces the whole
+// document.
+func fixtureEvents(g GigStub, install, dryRun bool) string {
+	if install && g.EventsInstall != "" {
+		return g.EventsInstall
+	}
+	if !install && g.EventsRemove != "" {
+		return g.EventsRemove
+	}
+	actions := make([]map[string]any, 0)
+	for _, c := range fixtureCLIs(g) {
+		if !c.Installed {
+			if install {
+				actions = append(actions, map[string]any{"cli": c.Name, "action": "skipped", "reason": "not installed"})
+			} else {
+				actions = append(actions, map[string]any{"cli": c.Name, "action": "absent"})
+			}
+			continue
+		}
+		row := map[string]any{"cli": c.Name, "path": "~/" + c.Name + "/hooks.json"}
+		if install {
+			row["action"] = pick(dryRun, "would-write", "written")
+			row["entries"] = []map[string]any{{"moment": "session_start", "event": "SessionStart"}}
+		} else {
+			row["action"] = pick(dryRun, "would-remove", "removed")
+			row["removed"] = 1
+		}
+		actions = append(actions, row)
+	}
+	return GigResult(map[string]any{"by": "hexokit", "dry_run": dryRun, "clis": actions})
+}
+
+// fixtureEventsStatus derives a current hexokit row per installed fixture CLI.
+// A configured EventsStatus replaces the whole document.
+func fixtureEventsStatus(g GigStub) string {
+	if g.EventsStatus != "" {
+		return g.EventsStatus
+	}
+	rows := make([]map[string]any, 0)
+	for _, c := range fixtureCLIs(g) {
+		if !c.Installed {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"cli": c.Name, "tool": "hexokit", "path": "~/" + c.Name + "/hooks.json",
+			"present": true, "current": true, "runnable": true, "detail": "",
+		})
+	}
+	return GigResult(rows)
+}
+
+func pick(cond bool, yes, no string) string {
+	if cond {
+		return yes
+	}
+	return no
 }
 
 func fixtureUnknownCLI(name string) (string, int) {

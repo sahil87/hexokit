@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strings"
 
 	"rk/internal/fsatomic"
+	"rk/internal/gigfacts"
+	"rk/internal/gigsettings"
 	"rk/internal/selfpath"
 	"rk/internal/tmux"
 
@@ -21,154 +24,20 @@ import (
 	"golang.org/x/term"
 )
 
-// rk agent setup — install the generic agent-state hooks that write the
-// @rk_agent_state pane user option (see docs/specs/agent-state.md). It registers
-// hook commands in a user-global agent config so any session of that agent, in
-// any directory, under any workflow, reports lifecycle state. One registry row
-// per supported harness (agent_registry.go carries the runtime descriptors);
-// the verified per-harness capability matrix lives in
-// docs/site/agent-hooks.md.
-//
-// Three installer kinds share the consent/diff/dry-run/uninstall machinery:
-//   - jsonHooksMerge (claude ~/.claude/settings.json, codex
-//     $CODEX_HOME/hooks.json, gemini ~/.gemini/settings.json): a JSON merge
-//     that preserves existing (non-rk) hooks and all other config, is
-//     idempotent (re-run replaces rk-owned entries in place, never
-//     duplicates), and removes exactly the rk-owned entries on --uninstall.
-//   - markerFile (copilot $COPILOT_HOME/hooks/run-kit.json, opencode
-//     ~/.config/opencode/plugins/run-kit.js): a whole marker-owned file rk
-//     creates/replaces/removes — the harness's native one-file-per-source
-//     shape. A foreign marker-less file at the path is never touched.
-//   - markerBlock (kimi $KIMI_CODE_HOME/config.toml): a marker-owned
-//     [[hooks]] block upserted/removed via the same markerBlockBounds
-//     machinery as the tmux guard PATH block — no TOML parser, byte-exact
-//     preservation of user content.
-//
-// Installs are gated on the harness binary being on PATH (wiring a harness the
-// machine does not have is noise); uninstalls are NOT gated — removal must
-// work after the harness itself is gone. The install shows a diff and asks for
-// confirmation before writing (it mutates user-global config). All file writes
-// go through Go; the hook command is a fixed literal per state with nothing
-// user-provided interpolated (Constitution §I).
-//
-// rk agent setup manages four artifact families: the per-agent hooks merge above,
-// the user-global tmux guard shim (shim file + PATH block — see applyTmuxShim
+// rk agent setup — install the tmux substrate's agent instrumentation: agent
+// lifecycle hooks (delegated to `gig events install --by hexokit`), the
+// user-global tmux guard shim (shim file + PATH block — see applyTmuxShim
 // below and tmux_guard.go for the guard itself), the user-global gui display
 // block (a marker-owned shell-startup block that evals `rk gui env` inside tmux
-// panes — see applyGuiDisplayBlocks below), and the /operator pointer skill
-// (agent_setup_operator_skill.go — a pointer to `rk skill operator`, never the
-// skill's content, so nothing placed can go stale). It used to write
-// a third managed artifact — a user-global "rk-display" SKILL.md that put
-// run-kit's visual-display capability into an agent's context — but that context-injection
-// responsibility has moved to the `rk skill` bundle (served by the skill
-// subcommand, aggregated by the coming `shll agent-setup`). All rk agent setup does
-// with the legacy skill now is a one-release CLEANUP courtesy: on BOTH the
-// install and uninstall passes it offers to remove a stale, marker-owned
-// rk-display skill left by an older run-kit (see removeLegacySkill). An absent
-// file is silent in both modes — a fresh machine sees zero rk-display output.
-// The cleanup path (and agentConfig.skillsDir, which locates the legacy skill)
-// is scheduled for removal one release after this change.
-
-// rkHookMarker names the option old inline state hooks wrote. Ownership is
-// determined from the whole command by rkHandlerCommand.
-const rkHookMarker = tmux.LegacyAgentStateOption
-
-// rkHookMarkerAgentHook identifies the second-generation delegating hook
-// command by its ` agent-hook ` invocation substring. The surrounding spaces
-// keep it from matching an unrelated token that merely contains "agent-hook".
-const rkHookMarkerAgentHook = " agent-hook "
-
-// rkHookMarkerAgentHookFamily identifies the third-generation delegating hook
-// command — installed by `rk agent setup` — by its ` agent hook ` invocation
-// substring (the family form; spaces included, same matching rule as the
-// second-generation marker).
-const rkHookMarkerAgentHookFamily = " agent hook "
-
-// The rk-display skill was a SECOND managed artifact rk agent setup used to
-// install — a user-global Claude Code skill that put run-kit's visual-display
-// capability into an agent's context. That responsibility has moved to the
-// `rk skill` bundle, so rk agent setup no longer WRITES this skill; it only cleans a
-// stale copy for one release (see removeLegacySkill).
+// panes — see applyGuiDisplayBlocks below), the gig context hook, and the
+// /operator pointer skill (agent_setup_operator_skill.go — a pointer to
+// `rk skill operator`, never the skill's content, so nothing placed can go
+// stale).
 //
-// rkDisplaySkillDir / rkDisplaySkillFile are the directory (under an agent's
-// skillsDir) and file basename of the legacy skill; skillManagedByMarker is the
-// ownership marker embedded in the skill's frontmatter. They are retained solely
-// to LOCATE and RECOGNIZE a marker-owned legacy file for removal — scheduled for
-// deletion one release after this change.
-const (
-	rkDisplaySkillDir    = "rk-display"
-	rkDisplaySkillFile   = "SKILL.md"
-	skillManagedByMarker = "managed-by: rk agent-setup"
-)
-
-// agentStateHookCommand builds the STABLE delegating hook command for a given
-// state: a thin wrapper that invokes `rk agent hook` (the family form — the
-// permanent `agent-hook` root alias keeps already-installed older-generation
-// lines working), keeping all logic in the binary so hook behavior tracks
-// `brew upgrade rk` with no settings churn and no agent session restarts. The
-// former self-contained one-liner (which inlined the comm-validated ancestor
-// walk and the `tmux set-option`) was frozen twice — once in
-// ~/.claude/settings.json at install time, once in the harness's session-start
-// snapshot — so a hook fix shipped in the binary reached zero running agents
-// until every session was restarted (the #320↔#321 skew). Delegating to the
-// binary lifts that freeze.
-//
-//	/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent <provider> <state> 2>/dev/null || "<stable>" agent hook --agent <provider> <state> 2>/dev/null || true'
-//
-// Two paths, each covering the other's upgrade hole: launcherPath is the
-// rk-owned launcher symlink (its target is the Cellar binary, live through
-// Homebrew's unlink→install→link window), stablePath is the brew-prefix
-// symlink (re-linked in finish, covering the gap between cleanup and the
-// daemon's next re-point of the launcher). The `||` chain only ever advances
-// on exec failure (127/126) — `rk agent hook` itself always exits 0. The
-// interpreter is absolute for the same reason the rk paths are (below): hooks
-// fire under the HARNESS's environment, and an agent session launched with a
-// PATH missing /bin and /usr/bin cannot resolve a bare `sh` — every hook fire
-// then fails loudly ("sh: not found") before the $TMUX_PANE guard can even
-// run. The $TMUX_PANE guard stays in the wrapper as a cheap short-circuit (no
-// binary spawn outside tmux). `|| true` preserves the never-fail contract even
-// if both binaries are missing or moved. Both paths are machine-derived at
-// install time; they are embedded double-quoted INSIDE the single-quoted sh -c
-// body, so a path containing any of ' " $ ` \ would break out of (or be
-// reinterpreted within) that quoting. state and provider are fixed registry
-// literals (never user input); both paths MUST be pre-validated by
-// validateHookPath (the install flow rejects shell-active characters rather
-// than attempting escaping), which together close the interpolation surface
-// (Constitution §I).
-func agentStateHookCommand(launcherPath, stablePath, state, provider string) string {
-	if launcherPath == "" {
-		// No rk-owned launcher to exec (a foreign file holds the path): the
-		// stable path alone, the shape gen-3 installs carried.
-		return fmt.Sprintf(
-			`/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent hook --agent %s %s 2>/dev/null || true'`,
-			stablePath, provider, state,
-		)
-	}
-	return fmt.Sprintf(
-		`/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent hook --agent %s %s 2>/dev/null || "%s" agent hook --agent %s %s 2>/dev/null || true'`,
-		launcherPath, provider, state, stablePath, provider, state,
-	)
-}
-
-// agentStateHookCommandJSON builds the wrapper variant for harnesses whose
-// hook contract parses stdout as a JSON result object (agy's hooks.json
-// handlers): the rk report runs identically (same two-path fallback as
-// agentStateHookCommand), then `{}` is echoed so the fire is a well-formed
-// NO-DECISION result — an empty object carries no allow/deny/continue field,
-// so native permission and termination behavior is preserved exactly. Always
-// exits 0 (the trailing echo is the last command).
-func agentStateHookCommandJSON(launcherPath, stablePath, state, provider string) string {
-	if launcherPath == "" {
-		return fmt.Sprintf(
-			`/bin/sh -c '[ -n "$TMUX_PANE" ] && "%s" agent hook --agent %s %s 2>/dev/null; echo "{}"'`,
-			stablePath, provider, state,
-		)
-	}
-	return fmt.Sprintf(
-		`/bin/sh -c '[ -n "$TMUX_PANE" ] && { "%s" agent hook --agent %s %s 2>/dev/null || "%s" agent hook --agent %s %s 2>/dev/null; }; echo "{}"'`,
-		launcherPath, provider, state, stablePath, provider, state,
-	)
-}
+// The hook step is gig's now: gig owns which agent CLIs exist and where each
+// keeps its hook config, so hexokit asks it to place one hook line per CLI.
+// agent_setup_legacy.go alone still knows the older run-kit entries, and only
+// to remove them for one release.
 
 // resolveRkPath returns the absolute path to embed in the installed hook. It
 // prefers exec.LookPath("run-kit") — a long alias the formula installs — then
@@ -241,262 +110,10 @@ func validateHookPath(path string) error {
 	return nil
 }
 
-// agentHook is one hook entry in an agent's event mapping: which harness event,
-// an optional matcher (empty = no matcher), and the fixed state the command
-// writes.
-type agentHook struct {
-	event   string // e.g. "UserPromptSubmit", "PreToolUse", "Notification", "Stop", "SessionStart"
-	matcher string // optional; empty means the entry carries no "matcher" key
-	// state is the positional token the installed wrapper passes to `rk
-	// agent hook`: one of agentStateActive|Waiting|Idle (writes @rk_agent_state,
-	// and also stamps @rk_pane_agent_session when the hook stdin carries a
-	// session id) or agentHookStampToken (the SessionStart row: stamps
-	// @rk_pane_agent_session AND writes @rk_agent_state idle — the boot-ready
-	// signal — unless the payload's source is the provider's mid-turn
-	// compaction source (agentRuntime.compactSource)).
-	state string
-}
-
-// installerKind selects HOW an agent's hooks land in its native config (the
-// three verified native shapes — see the file header).
-type installerKind int
-
-const (
-	// kindJSONHooksMerge merges nested hook entries (hooks → <Event> →
-	// [{matcher?, hooks: [{type:"command", command}]}]) into an existing JSON
-	// config, preserving everything non-rk: claude settings.json, codex
-	// hooks.json, and gemini settings.json all share this shape (verified
-	// 2026-09-09 against the vendors' current docs).
-	kindJSONHooksMerge installerKind = iota
-	// kindMarkerFile writes a WHOLE marker-owned file — the native
-	// one-file-per-source shape of copilot ($COPILOT_HOME/hooks/*.json) and
-	// opencode (~/.config/opencode/plugins/*.js). rk never merges into or
-	// removes a foreign marker-less file at the path.
-	kindMarkerFile
-	// kindMarkerBlock upserts a marker-owned region inside a user-owned file
-	// (kimi's config.toml [[hooks]] tables) via the markerBlockBounds
-	// machinery — no TOML parser, byte-exact preservation of surrounding
-	// content.
-	kindMarkerBlock
-)
-
-// agentConfig is one agent's install target: a display name, the runtime
-// registry provider token, the installer kind with its target path(s), the
-// ordered event→state mapping, the harness's user-global skills directory
-// (legacy rk-display cleanup only), and the post-install activation note.
-type agentConfig struct {
-	name     string // display name
-	provider string // agent_registry.go runtime key; the hook wrapper's --agent value
-	kind     installerKind
-	hooks    []agentHook
-	// skillsDir locates the LEGACY rk-display skill for one-release cleanup
-	// only (as {skillsDir}/rk-display/SKILL.md — see removeLegacySkill); the
-	// /operator pointer skill is placed by applyOperatorSkill, not per agent.
-	// An EMPTY skillsDir means "no legacy skill to clean". Scheduled for
-	// removal one release after this change.
-	skillsDir string
-
-	// kindJSONHooksMerge: the user-global settings file to merge into.
-	settingsPath string
-	// namedHooksDoc marks the Antigravity hooks.json shape: the document's top
-	// level is a map of NAMED hooks (not a "hooks" event map), and rk owns
-	// exactly one top-level key (rkNamedHookKey) holding flat event handler
-	// arrays. The merge replaces/removes only that key.
-	namedHooksDoc bool
-
-	// kindMarkerFile: the marker-owned file path, its mode, and its full
-	// content builder (launcher/stable are the validated absolute rk paths —
-	// launcher first, stable fallback).
-	filePath    string
-	fileMode    os.FileMode
-	fileContent func(launcher, stable string) string
-
-	// kindMarkerBlock: the user-owned file and the marker-block builder.
-	blockPath    string
-	blockContent func(launcher, stable string) (begin, end, block string)
-
-	// postInstallNote names the harness-side activation step the user still
-	// owns after a successful write (codex's /hooks trust review; the other
-	// harnesses load hook/plugin config at process start). Printed after an
-	// install write so a written-but-inactive hook is never represented as
-	// operational.
-	postInstallNote string
-}
-
-// The three agent states are the canonical tokens from internal/tmux — imported,
-// not re-declared, so the cross-repo @rk_agent_state convention has ONE source of
-// truth per binary (A-021). They stay plain strings here: they are the hook CLI's
-// argv tokens (alongside agentHookStampToken, which is not a state), not parsed
-// state values.
-const (
-	agentStateActive  = string(tmux.AgentStateActive)
-	agentStateWaiting = string(tmux.AgentStateWaiting)
-	agentStateIdle    = string(tmux.AgentStateIdle)
-)
-
-// claudeSettingsRelPath is the user-global Claude Code settings file, relative to
-// the home dir.
+// claudeSettingsRelPath is the user-global Claude Code settings file, relative
+// to the home dir. The legacy remover still reads it; gig owns the path for
+// installs.
 var claudeSettingsRelPath = filepath.Join(".claude", "settings.json")
-
-// agentRegistry returns the per-agent install registry — one row per supported
-// harness, in display order. Event mappings are verified against current vendor
-// docs (2026-09-09) and the installed versions; the versioned capability
-// matrix with sources lives in docs/site/agent-hooks.md. The runtime
-// descriptors (comm, payload shape) live in agent_registry.go; this table adds
-// only the install-time axes (config placement, format, activation note).
-func agentRegistry(home string) []agentConfig {
-	codexHome := os.Getenv("CODEX_HOME")
-	if codexHome == "" {
-		codexHome = filepath.Join(home, ".codex")
-	}
-	copilotHome := os.Getenv("COPILOT_HOME")
-	if copilotHome == "" {
-		copilotHome = filepath.Join(home, ".copilot")
-	}
-	kimiHome := os.Getenv("KIMI_CODE_HOME")
-	if kimiHome == "" {
-		kimiHome = filepath.Join(home, ".kimi-code")
-	}
-	return []agentConfig{
-		{
-			name:         "Claude Code",
-			provider:     "claude",
-			kind:         kindJSONHooksMerge,
-			settingsPath: filepath.Join(home, claudeSettingsRelPath),
-			skillsDir:    filepath.Join(home, ".claude", "skills"),
-			hooks: []agentHook{
-				{event: "UserPromptSubmit", state: agentStateActive},
-				{event: "PreToolUse", state: agentStateActive},
-				{event: "Notification", matcher: "permission_prompt|elicitation_dialog|agent_needs_input", state: agentStateWaiting},
-				{event: "Notification", matcher: "idle_prompt", state: agentStateIdle},
-				{event: "Stop", state: agentStateIdle},
-				// SessionStart (token "stamp" — see agentHookStampToken) stamps
-				// @rk_pane_agent_session within seconds of session start, before any prompt,
-				// re-stamps on every session-id rotation, and writes
-				// @rk_pane_agent_state idle as the boot-ready signal — withheld only
-				// for source=compact, which fires mid-turn (SessionStart fires on
-				// startup/resume/clear/compact).
-				{event: "SessionStart", state: agentHookStampToken},
-			},
-		},
-		{
-			// Codex CLI (0.164.0 verified): hooks are stable and on by default;
-			// hooks.json carries the SAME nested shape as Claude's settings.
-			// SessionEnd fires when the main thread ends (incl. the 30-min idle
-			// timeout) — a genuine idle signal. SubagentStart/SubagentStop are
-			// deliberately NOT mapped. Ordinary events are also guarded against
-			// subagent transcript sources by codexHookState; PermissionRequest
-			// projects the effective reviewer instead of assuming human waiting.
-			name:         "Codex",
-			provider:     "codex",
-			kind:         kindJSONHooksMerge,
-			settingsPath: filepath.Join(codexHome, "hooks.json"),
-			hooks: []agentHook{
-				{event: "UserPromptSubmit", state: agentStateActive},
-				{event: "PreToolUse", state: agentStateActive},
-				{event: "PermissionRequest", state: agentStateWaiting},
-				{event: "PostToolUse", state: agentStateActive},
-				{event: "Interrupt", state: agentStateIdle},
-				{event: "Stop", state: agentStateIdle},
-				{event: "SessionEnd", state: agentStateIdle},
-				{event: "SessionStart", state: agentHookStampToken},
-			},
-			postInstallNote: "Codex skips non-managed hooks until they are trusted: run `codex`, open /hooks, and review/trust the run-kit entries — until then they are installed but INACTIVE.",
-		},
-		{
-			// Gemini CLI (0.54.4 verified): settings.json hooks share the
-			// nested shape. Notification is observability-only (it cannot
-			// grant permissions) but fires BEFORE the prompt, which is exactly
-			// the waiting signal. Gemini's SessionStart sources are
-			// startup|resume|clear — no mid-turn compact source exists.
-			name:         "Gemini CLI",
-			provider:     "gemini",
-			kind:         kindJSONHooksMerge,
-			settingsPath: filepath.Join(home, ".gemini", "settings.json"),
-			hooks: []agentHook{
-				{event: "BeforeAgent", state: agentStateActive},
-				{event: "BeforeTool", state: agentStateActive},
-				{event: "Notification", matcher: "ToolPermission", state: agentStateWaiting},
-				{event: "AfterAgent", state: agentStateIdle},
-				{event: "SessionEnd", state: agentStateIdle},
-				{event: "SessionStart", state: agentHookStampToken},
-			},
-			postInstallNote: "Gemini CLI reads hooks at session start — restart running gemini sessions to pick them up.",
-		},
-		{
-			// Copilot CLI (1.0.78 verified): one JSON file per source under
-			// hooks/; camelCase event names select the camelCase payload
-			// (sessionId). preToolUse command hooks are fail-closed on non-zero
-			// exits — the never-fail wrapper (always exit 0) is what makes the
-			// active mapping safe there. subagentStart/Stop deliberately NOT
-			// mapped (root-pane identity rule).
-			name:     "GitHub Copilot",
-			provider: "copilot",
-			kind:     kindMarkerFile,
-			filePath: filepath.Join(copilotHome, "hooks", "run-kit.json"),
-			fileMode: 0o600,
-			fileContent: func(launcher, stable string) string {
-				return copilotHooksFile(launcher, stable)
-			},
-			hooks:           copilotHooks,
-			postInstallNote: "Copilot CLI loads hook configuration at CLI start — restart running copilot sessions to pick it up.",
-		},
-		{
-			// Kimi Code CLI (0.41.0 verified): [[hooks]] tables in config.toml.
-			// Only the documented fields are emitted — unknown fields fail the
-			// whole config load. SessionStart sources are startup|resume (no
-			// compact source), so the stamp token's compact gate is inert.
-			name:            "Kimi Code",
-			provider:        "kimi",
-			kind:            kindMarkerBlock,
-			blockPath:       filepath.Join(kimiHome, "config.toml"),
-			blockContent:    kimiHooksBlock,
-			hooks:           kimiHooks,
-			postInstallNote: "Kimi Code reads hooks at session start — start a new kimi session to pick them up.",
-		},
-		{
-			// OpenCode (1.18.25 verified): a marker-owned JS plugin over the
-			// event stream (the only hook surface; there are no declarative
-			// command hooks). The event→token mapping lives in the plugin
-			// source itself.
-			name:     "OpenCode",
-			provider: "opencode",
-			kind:     kindMarkerFile,
-			filePath: filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js"),
-			fileMode: 0o644,
-			fileContent: func(launcher, stable string) string {
-				return opencodePluginFile(launcher, stable)
-			},
-			postInstallNote: "OpenCode loads plugins at startup — restart running opencode sessions to pick it up.",
-		},
-		{
-			// Antigravity CLI (agy 1.1.11 verified against the shipped
-			// agy-customizations hooks.md and antigravity.google/docs/hooks):
-			// hooks.json at the user-global customization root, with NAMED
-			// top-level hooks — rk owns only the "run-kit" key. PreInvocation
-			// (before every model call) is the active + identity signal; Stop
-			// (loop termination) maps to idle, gated on the payload's
-			// fullyIdle so a stop with background tasks running stays honest.
-			// PreToolUse is deliberately NOT hooked: its contract answers
-			// permission decisions, and run-kit never emits allow/deny for
-			// telemetry — so agy has NO waiting signal (documented gap). There
-			// is no SessionStart event either; identity lands on the first
-			// model invocation. agy hook handlers must answer a JSON object on
-			// stdout — the JSON wrapper variant emits {} (a no-decision
-			// result) after reporting.
-			name:          "Antigravity",
-			provider:      "agy",
-			kind:          kindJSONHooksMerge,
-			namedHooksDoc: true,
-			settingsPath:  filepath.Join(home, ".gemini", "config", "hooks.json"),
-			hooks: []agentHook{
-				{event: "PreInvocation", state: agentStateActive},
-				{event: "Stop (fullyIdle)", state: agentStateIdle},
-			},
-			postInstallNote: "Antigravity reads hooks at session start — start a new agy session to pick them up. No permission/waiting event is hooked (tool-permission hooks are decision contracts), so agy panes never report waiting.",
-		},
-	}
-}
 
 // consent captures how a write should be authorized for a single agent setup
 // run, reconciling Principle 1 (a warranted confirmation MUST be satisfiable by
@@ -585,11 +202,6 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 		Args:         usageArgs(cobra.NoArgs),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Setup needs gig's facts for the operator skill's per-CLI
-			// placements and the harness binaries; no silent fallback.
-			if err := loadGigFacts(cmd.Context(), "rk agent setup"); err != nil {
-				return err
-			}
 			in := cmd.InOrStdin()
 			return runAgentSetup(newSink(cmd), in, uninstall, consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)})
 		},
@@ -604,21 +216,16 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 	return c
 }
 
-// agentSetupLong is the setup command's Long help. It names every supported
-// harness and its config target (kept honest by TestAgentSetupLongListsEveryProvider)
-// and deliberately repeats that Codex hooks need the native /hooks trust review
-// before they run — a written hook is not an active one.
+// agentSetupLong is the setup command's Long help. It delegates hook placement
+// to gig and names the other artifacts setup manages.
 const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tmux.AgentStateOption + " tmux " +
 	"pane option so run-kit can show any agent's active/waiting/idle state and its " +
-	"session identity. Supported harnesses: Claude Code (~/.claude/settings.json), " +
-	"Codex ($CODEX_HOME/hooks.json), Gemini CLI (~/.gemini/settings.json), GitHub " +
-	"Copilot CLI ($COPILOT_HOME/hooks/run-kit.json), Kimi Code " +
-	"($KIMI_CODE_HOME/config.toml), OpenCode (~/.config/opencode/plugins/run-kit.js), " +
-	"and Antigravity CLI (~/.gemini/config/hooks.json) " +
-	"— each wired only when its binary is on PATH. Installs preserve existing " +
-	"configuration, re-running is idempotent, and a diff is shown for confirmation " +
-	"before anything is written. Codex skips non-managed hooks until they are " +
-	"trusted — after installing, run `codex` and review them via /hooks. Also " +
+	"session identity. Hook placement is delegated to `gig events install --by hexokit`: " +
+	"gig knows every supported agent CLI, its config format and its lifecycle events, " +
+	"so a new CLI or vendor event needs no hexokit release. Installs preserve existing " +
+	"configuration, re-running is idempotent, and a summary is shown for confirmation " +
+	"before anything is written. Codex skips new hooks until they are trusted — after " +
+	"installing, run `codex` and review them via /hooks. Also " +
 	"installs the tmux guard shim (~/.local/share/rk/shims/tmux plus a marker-owned " +
 	"PATH block in the shell startup files) so `tmux kill-server` without an " +
 	"explicit -L/-S socket is blocked via `rk mux guard`. The same startup block sets " +
@@ -631,7 +238,7 @@ const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tm
 	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
 	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +
 	"agent preset; --uninstall removes it (`gig hook rm hexokit`). Use --yes to write " +
-	"without prompting (non-interactive), or --dry-run to preview the diff and " +
+	"without prompting (non-interactive), or --dry-run to preview the changes and " +
 	"write nothing."
 
 var (
@@ -659,6 +266,16 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 		return fmt.Errorf("could not determine home directory: %w", err)
 	}
 
+	// Installing needs gig: one version floor, one clear error before anything
+	// is written, no fallback to a private installer (Rule 3). Uninstall must
+	// still run without gig — the legacy removal is file-only — and reports
+	// what gig would have removed.
+	if !uninstall {
+		if err := requireGigVersion(context.Background(), "rk agent setup"); err != nil {
+			return err
+		}
+	}
+
 	// Resolve the absolute rk path ONCE per invocation — it is install-host-stable
 	// within a single run, and resolving once keeps every installed hook entry
 	// consistent. Only the install path needs it; uninstall passes "". The path is
@@ -681,19 +298,19 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 
 	reader := bufio.NewReader(in)
 
-	// The launcher pointer is a hooks-family artifact — the installed wrappers
-	// exec it first — so it is written AHEAD of every per-agent hook install, the
-	// shim, and the gui display block (artifact before the things that exec it,
-	// the tmux-shim ordering precedent). Its target is the RESOLVED Cellar binary
+	// The launcher pointer is a hooks-family artifact — the installed hook line
+	// execs it — so it is written AHEAD of the hook install, the shim, and the
+	// gui display block (artifact before the things that exec it, the tmux-shim
+	// ordering precedent). Its target is the RESOLVED Cellar binary
 	// (EvalSymlinks of the validated PATH-found stable path): the launcher's whole
 	// purpose is to stay live while brew's stable symlink dangles mid-upgrade, so
 	// it must not itself point at that symlink. The running setup binary's own
 	// location is deliberately not trusted (a dev-worktree `bin/rk agent setup`
 	// must still point the launcher at the installed Homebrew binary). A declined
-	// or foreign pointer never blocks the hooks — the wrapper's second path
-	// (rkPath) covers a missing launcher. On uninstall the pointer comes off
-	// after the hooks and the gui block that reference it (only the operator
-	// skill, which does not, follows).
+	// or foreign pointer never blocks the hooks — the line then carries the
+	// stable path alone. On uninstall the pointer comes off after the hooks and
+	// the gui block that reference it (only the operator skill, which does not,
+	// follows).
 	pointerState := guiPointerDeclined
 	if !uninstall {
 		target := rkPath
@@ -705,28 +322,24 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 		if err != nil {
 			return err
 		}
-		// A foreign regular file at the launcher path is never exec'd: a hook
-		// that ran it would exit 0 and mask the stable fallback, silently
-		// losing every state write. The wrappers then carry the stable path
-		// alone (the pre-launcher shape); the pointer note above already says
-		// how to reclaim the path.
+		// A foreign regular file at the launcher path is never exec'd: the hook
+		// line then carries the stable path, and the pointer note above already
+		// says how to reclaim the path.
 		if pointerState == guiPointerForeign {
 			launcherPath = ""
 		}
 	}
-	for _, ac := range agentRegistry(home) {
-		// Installs wire only harnesses whose binary is on PATH (writing config
-		// for a tool the machine does not have is noise, mirroring the shll
-		// gated-placement rule). Uninstalls are NOT gated: removal must work
-		// after the harness itself is gone.
-		if !uninstall && !agentBinaryOnPath(ac.provider) {
-			sink.Notef("%s: skipped (the %s binary is not on PATH).\n", ac.name, ac.providerBinary())
-			continue
-		}
-		if err := applyAgentConfig(sink, reader, ac, launcherPath, rkPath, uninstall, cons); err != nil {
-			return err
-		}
+	// The hook line gig installs is a single command (gig's argv runs as one
+	// command, so the old launcher||stable shell fallback is gone): exec the
+	// rk-owned launcher when the pointer step reports it in place, else the
+	// stable path. Both were validated above.
+	hookBin := rkPath
+	if pointerState == guiPointerInPlace {
+		hookBin = launcherPath
 	}
+	// A hooks-step failure (a CLI gig could not write, or gig needed for a
+	// removal) is reported but never stops the other setup steps.
+	hooksErr := agentHooksStep(sink, reader, home, hookBin, uninstall, cons)
 	// The opener and tmux shims share a user-global startup block, not
 	// per-agent — applied once after the agent loop. $ZDOTDIR is read here at
 	// the call boundary (like home above) so everything below stays pure over
@@ -747,205 +360,16 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	}
 	// The operator pointer skill is user-global too and depends on nothing
 	// above: it only tells the agent to run `rk skill operator`.
-	return applyOperatorSkill(sink, reader, home, uninstall, cons)
+	if err := applyOperatorSkill(sink, reader, home, uninstall, cons); err != nil {
+		return errors.Join(hooksErr, err)
+	}
+	return hooksErr
 }
 
-// applyAgentConfig applies the agent's installer kind and, on BOTH the install
-// and uninstall passes, cleans up any stale legacy rk-display skill. The legacy
-// cleanup is a one-release courtesy that removes a marker-owned rk-display
-// skill left by an older run-kit. Each step is handled independently — its own
-// tolerant read, diff/prompt, and no-op report — so declining or no-op-ing one
-// does not skip the other. The legacy cleanup is skipped entirely when
-// skillsDir is empty (every non-claude row).
-//
-// On install the agent's postInstallNote is printed (chatter) whenever the
-// harness has an activation step rk cannot perform for it — codex's /hooks
-// trust review, or a session restart to load hook/plugin config — so a
-// written-but-inactive hook is never represented as operational.
-func applyAgentConfig(sink outputSink, reader *bufio.Reader, ac agentConfig, launcherPath, rkPath string, uninstall bool, cons consent) error {
-	var err error
-	//exhaustive:enforce
-	switch ac.kind {
-	case kindMarkerFile:
-		err = applyAgentMarkerFile(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
-	case kindMarkerBlock:
-		err = applyAgentMarkerBlock(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
-	case kindJSONHooksMerge:
-		err = applyAgentHooks(sink, reader, ac, launcherPath, rkPath, uninstall, cons)
-	}
-	if err != nil {
-		return err
-	}
-	if !uninstall && ac.postInstallNote != "" {
-		// Activation note — chatter (dropped by --quiet).
-		sink.Notef("%s: %s\n", ac.name, ac.postInstallNote)
-	}
-	if ac.skillsDir != "" {
-		if err := removeLegacySkill(sink, reader, ac, cons); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// applyAgentHooks reads one agent's settings file, computes the merged (or
-// unmerged) result, prints a diff, and — on confirmation — writes it back. A
-// no-op (result identical to current) is reported and skipped without prompting.
-func applyAgentHooks(sink outputSink, reader *bufio.Reader, ac agentConfig, launcherPath, rkPath string, uninstall bool, cons consent) error {
-	current, err := readSettings(ac.settingsPath)
-	if err != nil {
-		return fmt.Errorf("%s: read %s: %w", ac.name, ac.settingsPath, err)
-	}
-
-	next := cloneJSONMap(current)
-	if uninstall {
-		if ac.namedHooksDoc {
-			unmergeNamedHook(next)
-		} else {
-			unmergeHooks(next)
-		}
-	} else {
-		if ac.namedHooksDoc {
-			mergeNamedHook(next, launcherPath, rkPath)
-		} else {
-			mergeHooks(next, ac.hooks, launcherPath, rkPath, ac.provider)
-		}
-	}
-
-	beforeJSON := mustMarshalIndent(current)
-	afterJSON := mustMarshalIndent(next)
-	if beforeJSON == afterJSON {
-		verb := "installed"
-		if uninstall {
-			verb = "absent"
-		}
-		// Informational status line — chatter (dropped by --quiet).
-		sink.Notef("%s: hooks already %s in %s — nothing to do.\n", ac.name, verb, ac.settingsPath)
-		return nil
-	}
-
-	action := "install"
-	if uninstall {
-		action = "uninstall"
-	}
-	// The diff routes PER CONSENT MODE (R5's net-effect clause: `--yes --quiet`
-	// is fully silent on success):
-	//   - interactive prompt / --dry-run → data (never gated): the interactive
-	//     prompt without the diff it asks about would be a dark pattern, and a
-	//     --dry-run diff is the explicitly-requested output.
-	//   - --yes → chatter (quiet-gated): the write is already authorized, so the
-	//     diff is narration of an action that will happen regardless. `--yes`
-	//     non-quiet still shows it on stderr; `--yes --quiet` drops it, leaving
-	//     the invocation silent on success.
-	// The consent prompt itself (prompt suffix / dry-run note) always goes to the
-	// data channel via authorizeWrite.
-	//
-	// WHAT renders splits on --dry-run: the full current+proposed JSON bodies
-	// are the explicitly-requested preview data there; everywhere else the
-	// semantic per-entry summary is what consent needs — the merge preserves
-	// every non-rk entry, so dumping both full documents buries the prompt
-	// (~90 lines fresh-run) without adding information.
-	header := fmt.Sprintf("%s: will %s run-kit agent-state hooks in %s", ac.name, action, ac.settingsPath)
-	if cons.dryRun {
-		renderArtifactDiff(cons.diffWriter(sink), header, beforeJSON, afterJSON)
-	} else {
-		renderHooksSummary(cons.diffWriter(sink), header, ac.hooks, countRkOwned(ac, current), uninstall)
-	}
-
-	dryRunNote := fmt.Sprintf("%s: dry run — no changes written.", ac.name)
-	ok, err := cons.authorizeWrite(sink.data, reader, dryRunNote, "\nWrite these changes? [y/N] ")
-	if err != nil {
-		return err
-	}
-	if !ok {
-		if !cons.dryRun {
-			// Status line — chatter.
-			sink.Notef("%s: skipped (no changes written).\n", ac.name)
-		}
-		return nil
-	}
-
-	if err := writeSettings(ac.settingsPath, next); err != nil {
-		return fmt.Errorf("%s: write %s: %w", ac.name, ac.settingsPath, err)
-	}
-	// Status line — chatter.
-	sink.Notef("%s: wrote %s.\n", ac.name, ac.settingsPath)
-	return nil
-}
-
-// removeLegacySkill cleans up a stale, rk-owned rk-display skill left by an older
-// run-kit. It runs on BOTH the install and uninstall passes (see applyAgentConfig)
-// because re-running plain `rk agent setup` is the documented upgrade action, so
-// most machines only ever reach the install path — a cleanup gated on --uninstall
-// would never fire for them. rk agent setup no longer WRITES this skill; this is a
-// one-release courtesy scheduled for removal one release after this change.
-//
-// Behavior is uniform across both passes:
-//   - ABSENT file → silent (a fresh machine must see zero rk-display output).
-//   - marker-less (user-rewritten) file → left untouched with a skip note (rk only
-//     removes files it owns).
-//   - marker-owned file → offer removal (confirm), then os.RemoveAll the whole
-//     rk-display/ directory. Removal is confirmed first because it deletes the
-//     entire directory, including any user-added files within it.
-func removeLegacySkill(sink outputSink, reader *bufio.Reader, ac agentConfig, cons consent) error {
-	skillDir := filepath.Join(ac.skillsDir, rkDisplaySkillDir)
-	skillPath := filepath.Join(skillDir, rkDisplaySkillFile)
-
-	current, err := readSkill(skillPath)
-	if err != nil {
-		return fmt.Errorf("%s: read %s: %w", ac.name, skillPath, err)
-	}
-
-	if current == "" {
-		// Absent legacy skill: nothing to clean, and nothing to say — a fresh
-		// machine must produce no rk-display output at all.
-		return nil
-	}
-	if !skillHasMarker(current) {
-		// Removal narration — chatter (dropped by --quiet).
-		sink.Notef("%s: %s was rewritten without the %q marker — leaving it untouched (rk only removes files it owns).\n", ac.name, skillPath, skillManagedByMarker)
-		return nil
-	}
-
-	// The "found a legacy skill" line is narration (chatter), but the consent
-	// prompt + dry-run note are interaction/requested-data and go to the data
-	// channel (survive --quiet), mirroring applyAgentHooks.
-	sink.Notef("%s: found a legacy rk-display skill at %s (rk agent setup no longer installs it).\n\n", ac.name, skillPath)
-	dryRunNote := fmt.Sprintf("%s: dry run — legacy rk-display skill left in place (nothing removed).", ac.name)
-	promptSuffix := fmt.Sprintf("Remove the %s directory? [y/N] ", skillDir)
-	ok, err := cons.authorizeWrite(sink.data, reader, dryRunNote, promptSuffix)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		if !cons.dryRun {
-			// Status line — chatter.
-			sink.Notef("%s: legacy rk-display skill left in place (nothing removed).\n", ac.name)
-		}
-		return nil
-	}
-
-	if err := os.RemoveAll(skillDir); err != nil {
-		return fmt.Errorf("%s: remove %s: %w", ac.name, skillDir, err)
-	}
-	// Status line — chatter.
-	sink.Notef("%s: removed %s.\n", ac.name, skillDir)
-	return nil
-}
-
-// skillHasMarker reports whether a legacy skill file carries the rk ownership
-// marker. It is the whole-file analogue of isRkEntry: rk owned the entire
-// SKILL.md, so a simple frontmatter-marker presence check gates its destructive
-// removal (never a merge). A user who rewrote the file dropped the marker and
-// thereby opts out of rk-managed removal.
-func skillHasMarker(content string) bool {
-	return strings.Contains(content, skillManagedByMarker)
-}
-
-// readSkill loads the current legacy skill file for cleanup. A missing file is
-// treated tolerantly as empty content (never an error) — a fresh machine has no
-// legacy skill, and removeLegacySkill treats empty as "nothing to clean". Any
-// other read error surfaces so we never act on a file we failed to read.
+// readSkill loads a whole file, treating absence as empty content. Startup
+// files and the legacy marker block use it: a machine without the file is a
+// normal no-op, while any other read error surfaces so nothing acts on a file
+// it failed to read.
 func readSkill(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -973,63 +397,11 @@ func readFileIfExists(path string) (string, bool, error) {
 	return string(data), true, nil
 }
 
-// renderHooksSummary prints the semantic consent summary for the hooks merge on
-// the interactive and --yes paths: one line per rk entry being installed
-// (event, optional matcher, state), plus replace/remove accounting derived from
-// the CURRENT settings via countRkEntries — never hardcoded, so the summary
-// stays honest as the registry grows. The uninstall form is a single removal
-// line. Full current+proposed bodies render only under --dry-run (see
-// applyAgentHooks).
-func renderHooksSummary(out io.Writer, header string, hooks []agentHook, existingRk int, uninstall bool) {
-	fmt.Fprintf(out, "%s\n\n", header)
-	entryWord := "entries"
-	if existingRk == 1 {
-		entryWord = "entry"
-	}
-	if uninstall {
-		fmt.Fprintf(out, "  - removes %d rk-owned hook %s; all other settings and non-rk hooks preserved\n", existingRk, entryWord)
-		return
-	}
-	for _, h := range hooks {
-		label := h.state
-		if h.state == agentHookStampToken {
-			label = "session stamp + idle (boot-ready)"
-		}
-		if h.matcher != "" {
-			fmt.Fprintf(out, "  + %s (%s) → %s\n", h.event, h.matcher, label)
-		} else {
-			fmt.Fprintf(out, "  + %s → %s\n", h.event, label)
-		}
-	}
-	if existingRk > 0 {
-		fmt.Fprintf(out, "  (replaces %d existing rk-owned %s in place; all other settings and non-rk hooks preserved)\n", existingRk, entryWord)
-	} else {
-		fmt.Fprintln(out, "  (all other settings and non-rk hooks preserved)")
-	}
-}
-
-// countRkEntries counts the hook groups holding an rk-owned handler across
-// every event array in settings — the replace/remove accounting
-// renderHooksSummary reports. Every released wrapper generation counts.
-func countRkEntries(settings map[string]any) int {
-	n := 0
-	for _, v := range asMap(settings["hooks"]) {
-		for _, e := range asSlice(v) {
-			if isRkEntry(asMap(e)) {
-				n++
-			}
-		}
-	}
-	return n
-}
-
 // renderArtifactDiff prints the shared "will <action> … / --- current / +++
-// proposed" block for the settings-hooks merge. It was once shared with the
-// rk-display skill install (now removed), so it stays a standalone helper — the
-// diff framing is kept in one place.
+// proposed" block for the managed artifacts' --dry-run previews.
 //
-// `current` and `proposed` are the already-formatted body strings (indented JSON
-// for hooks); this helper adds no further trimming. The header carries no trailing
+// `current` and `proposed` are the already-formatted body strings; this helper
+// adds no further trimming. The header carries no trailing
 // newline — this function appends the blank line that separates it from the diff.
 // The "Write these changes? [y/N] " prompt suffix is NOT emitted here — it is
 // printed by authorizeWrite only on the interactive path, so the auto-answered
@@ -1125,129 +497,6 @@ func writeSettings(path string, m map[string]any) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o600)
-}
-
-// mergeHooks installs the given hook entries under settings["hooks"], preserving
-// every non-rk entry. It is idempotent: for each (event, matcher) it first
-// removes existing rk-owned handlers
-// from that event's array, then appends the fresh rk entry — so a re-run
-// replaces in place and never duplicates. Non-rk entries and their order are
-// preserved. The shared nested hooks shape (claude settings.json, codex
-// hooks.json, gemini settings.json) is:
-//
-//	hooks → <Event> → [ { matcher?, hooks: [ {type:"command", command} ] } ]
-func mergeHooks(settings map[string]any, hooks []agentHook, launcherPath, rkPath, provider string) {
-	hooksRoot := asMap(settings["hooks"])
-	if hooksRoot == nil {
-		hooksRoot = map[string]any{}
-	}
-
-	// Strip every existing rk entry from each touched event array FIRST, once —
-	// an event may carry more than one rk hook (e.g. Notification maps to both a
-	// waiting and an idle entry), so removing per-hook would drop entries added
-	// earlier in this same pass. removeRkEntries matches ALL generations, so a
-	// re-run over old-generation entries replaces them in place. Non-rk entries
-	// are untouched.
-	touched := make(map[string]bool)
-	for _, h := range hooks {
-		if !touched[h.event] {
-			hooksRoot[h.event] = removeRkEntries(asSlice(hooksRoot[h.event]))
-			touched[h.event] = true
-		}
-	}
-
-	// Now append the fresh rk entries.
-	for _, h := range hooks {
-		hooksRoot[h.event] = append(asSlice(hooksRoot[h.event]), rkHookEntry(h, launcherPath, rkPath, provider))
-	}
-
-	settings["hooks"] = hooksRoot
-}
-
-// unmergeHooks removes exactly the rk-owned hook entries from every event array,
-// leaving non-rk entries and all other config untouched. An event array that
-// becomes empty is deleted; a "hooks" object that becomes empty is deleted.
-func unmergeHooks(settings map[string]any) {
-	hooksRoot := asMap(settings["hooks"])
-	if hooksRoot == nil {
-		return
-	}
-	for event, v := range hooksRoot {
-		groups := asSlice(v)
-		if len(groups) == 0 {
-			continue
-		}
-		arr := removeRkEntries(groups)
-		if len(arr) == 0 {
-			delete(hooksRoot, event)
-		} else {
-			hooksRoot[event] = arr
-		}
-	}
-	if len(hooksRoot) == 0 {
-		delete(settings, "hooks")
-	} else {
-		settings["hooks"] = hooksRoot
-	}
-}
-
-// rkHookEntry builds the nested hook-entry object (claude/codex/gemini shape)
-// for one agentHook: an optional matcher plus a single command handler.
-func rkHookEntry(h agentHook, launcherPath, rkPath, provider string) map[string]any {
-	entry := map[string]any{
-		"hooks": []any{
-			map[string]any{
-				"type":    "command",
-				"command": agentStateHookCommand(launcherPath, rkPath, h.state, provider),
-			},
-		},
-	}
-	if h.matcher != "" {
-		entry["matcher"] = h.matcher
-	}
-	return entry
-}
-
-// A matcher group may contain both managed and user-authored handlers.
-func removeRkEntries(arr []any) []any {
-	var out []any
-	for _, raw := range arr {
-		entry := asMap(raw)
-		handlers := asSlice(entry["hooks"])
-		var user []any
-		for _, h := range handlers {
-			if _, owned := rkHandlerCommand(h); !owned {
-				user = append(user, h)
-			}
-		}
-		switch {
-		case len(user) == len(handlers):
-			out = append(out, raw)
-		case len(user) > 0:
-			entry["hooks"] = user
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-// isRkEntry reports whether a hook group contains a managed handler.
-func isRkEntry(entry map[string]any) bool {
-	return len(rkEntryCommands(entry)) > 0
-}
-
-// rkEntryCommands returns the installer commands among a hook group's handlers.
-func rkEntryCommands(entry map[string]any) []string {
-	if entry == nil {
-		return nil
-	}
-	var cmds []string
-	for _, hv := range asSlice(entry["hooks"]) {
-		if cmd, owned := rkHandlerCommand(hv); owned {
-			cmds = append(cmds, cmd)
-		}
-	}
-	return cmds
 }
 
 // --- tmux guard shim (second managed artifact) ----------------------------------
@@ -1389,6 +638,187 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 		return strings.Join(out, "\n"), nil
 	}
 	return strings.Join(append(lines, blockLines...), "\n"), nil
+}
+
+// agentHooksStep is the hooks family: the one-release run-kit removal, then
+// `gig events install --by hexokit` (or `gig events rm --by hexokit`). It
+// keeps setup's consent model — one preview, one prompt — because a single
+// logical action now spans gig and the legacy files.
+//
+// A gig write failure is reported on stderr and returned after the remaining
+// steps have run; a machine without gig can still uninstall the legacy files,
+// then hears that gig owns the rest.
+func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string, uninstall bool, cons consent) error {
+	legacy := planLegacyRemovals(home)
+	action := "install"
+	if uninstall {
+		action = "remove"
+	}
+
+	eventsCtx := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), gigfacts.EventsTimeout)
+	}
+
+	var preview gigfacts.EventsResult
+	var err error
+	ctx, cancel := eventsCtx()
+	if uninstall {
+		preview, err = gigfacts.EventsRemove(ctx, true)
+	} else {
+		preview, err = gigfacts.EventsInstall(ctx, hookBin, true)
+	}
+	cancel()
+	if err != nil {
+		if uninstall && errors.Is(err, gigsettings.ErrNotInstalled) {
+			return removeLegacyWithoutGig(sink, reader, legacy, cons)
+		}
+		return fmt.Errorf("agent hooks: ask gig to %s them: %w", action, err)
+	}
+
+	if hooksNothingToDo(preview, legacy) {
+		if uninstall {
+			sink.Notef("agent hooks already removed — nothing to do.\n")
+		} else {
+			sink.Notef("agent hooks already installed — nothing to do.\n")
+		}
+		return nil
+	}
+
+	out := cons.diffWriter(sink)
+	fmt.Fprintf(out, "agent hooks: will %s through gig (`%s`):\n", action, gigEventsCommandLine(uninstall))
+	for _, row := range preview.CLIs {
+		fmt.Fprintf(out, "  - %s\n", summarizeEventRow(row))
+	}
+	for _, p := range legacy {
+		fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", p.count, p.target.path())
+	}
+
+	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nWrite these changes? [y/N] ")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if !cons.dryRun {
+			sink.Notef("agent hooks: skipped (no changes written).\n")
+		}
+		return nil
+	}
+
+	// Legacy first: gig must never see run-kit entries as a conflict, and an
+	// uninstall must leave none behind.
+	if err := removeLegacyPlan(sink, legacy); err != nil {
+		return err
+	}
+
+	var res gigfacts.EventsResult
+	ctx, cancel = eventsCtx()
+	if uninstall {
+		res, err = gigfacts.EventsRemove(ctx, false)
+	} else {
+		res, err = gigfacts.EventsInstall(ctx, hookBin, false)
+	}
+	cancel()
+	if err != nil {
+		return fmt.Errorf("agent hooks: gig %s: %w", action, err)
+	}
+	return reportEventResults(sink, res)
+}
+
+// removeLegacyWithoutGig removes the run-kit files on an uninstall where gig is
+// missing, then reports that the rest needs gig.
+func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, cons consent) error {
+	if len(legacy) == 0 {
+		return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
+	}
+	out := cons.diffWriter(sink)
+	fmt.Fprintf(out, "agent hooks: gig is not installed; removing only the older run-kit entries:\n")
+	for _, p := range legacy {
+		fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", p.count, p.target.path())
+	}
+	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nRemove these entries? [y/N] ")
+	if err != nil || !ok {
+		return err
+	}
+	if err := removeLegacyPlan(sink, legacy); err != nil {
+		return err
+	}
+	return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
+}
+
+// reportEventResults prints gig's per-CLI outcome and returns an error naming
+// every failed row, so the command exits non-zero after the other steps ran.
+func reportEventResults(sink outputSink, res gigfacts.EventsResult) error {
+	var failures []string
+	for _, row := range res.CLIs {
+		switch {
+		case row.Action.Failed():
+			reason := row.Error
+			if reason == "" {
+				reason = row.Reason
+			}
+			failures = append(failures, fmt.Sprintf("%s: %s", row.CLI, reason))
+			sink.Notef("%s: gig failed: %s\n", row.CLI, reason)
+		case row.Action == gigfacts.EventWritten || row.Action == gigfacts.EventRemoved:
+			sink.Notef("%s: %s %s.\n", row.CLI, row.Action, row.Path)
+			if row.Note != "" {
+				sink.Notef("%s: %s\n", row.CLI, row.Note)
+			}
+		case row.Action == gigfacts.EventUnchanged:
+			sink.Notef("%s: unchanged.\n", row.CLI)
+		case row.Action == gigfacts.EventSkipped:
+			sink.Notef("%s: skipped (%s).\n", row.CLI, row.Reason)
+		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("agent hooks: gig could not write every CLI: %s", strings.Join(failures, "; "))
+	}
+	return nil
+}
+
+// hooksNothingToDo reports whether the preview and the legacy findings leave
+// nothing to write.
+func hooksNothingToDo(preview gigfacts.EventsResult, legacy []legacyRemoval) bool {
+	if len(legacy) > 0 {
+		return false
+	}
+	for _, row := range preview.CLIs {
+		if !row.Action.NothingToDo() {
+			return false
+		}
+	}
+	return true
+}
+
+// summarizeEventRow is one preview line: the CLI, gig's action, the path and
+// the moments it writes.
+func summarizeEventRow(row gigfacts.EventCLIAction) string {
+	switch {
+	case row.Action == gigfacts.EventSkipped:
+		return fmt.Sprintf("%s: skipped (%s)", row.CLI, row.Reason)
+	case row.Action.Failed():
+		reason := row.Error
+		if reason == "" {
+			reason = row.Reason
+		}
+		return fmt.Sprintf("%s: gig reports a failure (%s)", row.CLI, reason)
+	}
+	var moments []string
+	seen := map[string]bool{}
+	for _, e := range row.Entries {
+		if !seen[e.Moment] {
+			seen[e.Moment] = true
+			moments = append(moments, e.Moment)
+		}
+	}
+	return fmt.Sprintf("%s: %s at %s (%s)", row.CLI, row.Action, row.Path, strings.Join(moments, ", "))
+}
+
+// gigEventsCommandLine is the command the summary names.
+func gigEventsCommandLine(uninstall bool) string {
+	if uninstall {
+		return "gig events rm --by " + gigfacts.ToolName
+	}
+	return "gig events install --by " + gigfacts.ToolName
 }
 
 // applyTmuxShim installs (or --uninstall removes) the tmux guard shim: the
