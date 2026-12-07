@@ -241,3 +241,20 @@ func TestTelemetrySwitchLockFollowsTheSettingsFileItself(t *testing.T) {
 		t.Fatalf("locking left files beside the settings file: %v, %v", entries, err)
 	}
 }
+
+func TestTelemetrySwitchLockWaitsOutAPositiveWait(t *testing.T) {
+	t.Setenv(ConfigDirEnv, t.TempDir())
+	release, err := LockTelemetrySwitch(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	const wait = 60 * time.Millisecond
+	start := time.Now()
+	if _, err := LockTelemetrySwitch(wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a busy lock with a positive wait = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed < wait {
+		t.Fatalf("a busy lock gave up after %v, before its %v wait", elapsed, wait)
+	}
+}

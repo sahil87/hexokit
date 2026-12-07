@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -197,6 +198,29 @@ func TestSSEManagedStaleSocketWaitsForMembershipInterval(t *testing.T) {
 	if got := deadProbes.Load(); got != 2 {
 		t.Fatalf("stale socket probed %d times, want startup and one gone re-probe", got)
 	}
+}
+
+// Reaps record servers for the PR-nudge sweep under the hub lock while the
+// poll loop sweeps the tracker unlocked. Under -race this fails if the sweep
+// ever reads the live map instead of one it swapped out.
+func TestSSEReapedServersReachPRNudgeSweepWithoutRace(t *testing.T) {
+	hub := newSSEHub(&countingSessionFetcher{}, nil, nil, nil)
+	hub.safetyInterval = time.Hour
+	if hub.getPRNudge() == nil {
+		t.Fatal("hub has no PR-nudge tracker; the sweep under test would not run")
+	}
+	startTestPoll(t, hub)
+	for i := range 2000 {
+		hub.mu.Lock()
+		hub.reapServerLocked(fmt.Sprintf("reaped-%d", i))
+		hub.mu.Unlock()
+		runtime.Gosched()
+	}
+	waitForCond(t, "poll loop drained every reaped server", time.Second, func() bool {
+		hub.mu.RLock()
+		defer hub.mu.RUnlock()
+		return len(hub.retiredPRNudgeServers) == 0
+	})
 }
 
 // Watcher removal reaps headless state immediately, retains it for viewers,
