@@ -46,3 +46,7 @@
 {"action":"exit","driver":"fab-fff","duration_s":65,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-07T03:57:43Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-07T03:57:43Z"}
 {"event":"review","result":"passed","ts":"2026-12-07T03:57:43Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"reuse","model":"auto[1m]","run":"9cb49e0f","rung":"pane","stage":"hydrate","ts":"2026-12-07T03:58:02Z"}
+{"action":"end","cli":"claude","duration_s":121,"effort":"high","event":"dispatch","kind":"reuse","model":"auto[1m]","run":"9cb49e0f","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-07T04:00:03Z"}
+{"action":"exit","driver":"fab-fff","duration_s":152,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-07T04:00:15Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-07T04:00:15Z"}

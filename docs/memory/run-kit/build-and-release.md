@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Tag-driven versioning, build-time main.version and the main.telemetryRelease stamp, GitHub Releases and desktop packaging, What's new publishing and preview on GitHub Pages, release post reminders, and Homebrew distribution from prebuilt binaries."
+description: "Tag-driven versioning, build-time main.version and the main.telemetryRelease stamp, GitHub Releases and desktop packaging, What's new publishing through the latest release tag and preview on GitHub Pages, release post reminders, and Homebrew distribution from prebuilt binaries."
 ---
 # Build & Release
 
@@ -37,7 +37,7 @@ Output: `dist/rk` — single static binary with embedded frontend assets, the co
 
 The release script `scripts/release.sh` requires a clean worktree on a branch. It computes the next `patch`, `minor`, or `major` version from the highest version-sorted `v*` tag, with `v0.0.0` as the fallback. It creates `v{version}` at HEAD and pushes the tag to `origin`. A tag push triggers the release workflow.
 
-Minor and major bumps check `docs/whats-new/<MAJOR.MINOR>/index.html` for the exact upcoming minor before tagging. A missing or draft post produces a nonblocking reminder. A checker failure or invalid post metadata produces a separate nonblocking warning. Patch bumps skip the post check. The fake-Git matrix in `scripts/test-release.sh` verifies the warnings and the simulated tag and push through `just test-release`, which runs in both `just test` and backend CI.
+Minor and major bumps check `docs/whats-new/<MAJOR.MINOR>/index.html` for the exact upcoming minor before tagging. A missing folder produces the nonblocking reminder `warning: no what's-new post for X.Y (docs/whats-new/X.Y/). Releasing anyway.` A checker failure produces a separate nonblocking `could not check` warning. Patch bumps skip the post check, and the script modifies no tracked files. `scripts/test-release.sh` runs the warnings against fake Git, and `scripts/test-latest-release-tag.sh` runs the tag lookup against real Git; `scripts/test-release-suite.sh` runs both through `just test-release`, which runs in both `just test` and backend CI.
 
 **GitHub Actions** (`.github/workflows/release.yml`): two triggers — `v*` tag push (allowed from any ref) and `workflow_dispatch` with a `bump` choice input (guarded to `main` by the `release` job's `if:`). Four jobs: `release` (ubuntu) plus three desktop-packaging jobs — `desktop-macos` (macOS), `desktop-linux` (ubuntu), and `desktop-windows` (Windows).
 
@@ -81,9 +81,9 @@ None of the three carries an extra `if:` (skip propagates through `needs: releas
 
 ## What's new publishing
 
-`.github/workflows/pages.yml` publishes the archive and feed for `https://releases.hexokit.com/` independently of binary releases. It runs on pushes to `main` that change `docs/whats-new/`, the generator command or its `internal/announce` package, the backend Go module files, or the workflow. Manual dispatch also builds from `main`. The build job runs `go run ./cmd/whats-new --output ../../_site` from `app/backend` and uploads `_site/` as the Pages artifact. The deploy job publishes it through the `github-pages` environment. [Hosted post authoring](/run-kit/announcements.md#hosted-post-authoring)
+`.github/workflows/pages.yml` publishes the archive and feed for `https://releases.hexokit.com/` independently of binary releases. It runs on pushes to `main` that change `docs/whats-new/`, the generator command or its `internal/announce` package, the backend Go module files, `scripts/latest-release-tag.sh`, or the workflow; it also runs when the Release workflow completes successfully, and on manual dispatch, both against `main`. Every build checks out full history, resolves the newest plain `vMAJOR.MINOR.PATCH` tag through `scripts/latest-release-tag.sh` (version sort, so `v3.29.10` beats `v3.29.1`; prerelease and malformed tags are skipped), and runs `go run ./cmd/whats-new --output ../../_site --released-through "$latest"` from `app/backend`. The build publishes the welcome post and every release post whose minor is at or below that version; a repository with no qualifying tag fails closed with `no release tag found`. The deploy job publishes `_site/` through the `github-pages` environment. [Hosted post authoring](/run-kit/announcements.md#hosted-post-authoring)
 
-`just whats-new-preview` builds the generator and serves its draft-inclusive tree from a temporary directory on a free loopback port. The preview server emits `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`. It prints a command to start `just dev` with `VITE_WHATS_NEW_BASE` pointed at that tree. Open Help → What's new in the dev app to review drafts and templates. Templates use preview-only `0.0-templateN` IDs that skip collisions with authored post IDs. The preview script removes its temporary directory on exit.
+`just whats-new-preview` builds the generator and serves its upcoming-inclusive tree from a temporary directory on a free loopback port: every release post plus the templates. The preview server emits `Access-Control-Allow-Origin: *` and `Cache-Control: no-store`. It prints a command to start `just dev` with `VITE_WHATS_NEW_BASE` pointed at that tree. Open Help → What's new in the dev app to review upcoming posts and templates. Templates use preview-only `0.0-templateN` IDs that skip collisions with authored post IDs. The preview script removes its temporary directory on exit.
 
 ## Homebrew Distribution
 

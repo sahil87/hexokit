@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,22 +32,24 @@ stage_metrics:
     intake: {started_at: "2026-12-07T03:06:56Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-07T03:10:09Z", first_started_at: "2026-12-07T03:06:56Z", active_s: 72}
     apply: {started_at: "2026-12-07T03:52:55Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-07T03:56:38Z", first_started_at: "2026-12-07T03:10:09Z", active_s: 2374}
     review: {started_at: "2026-12-07T03:56:38Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-07T03:57:43Z", first_started_at: "2026-12-07T03:37:00Z", active_s: 480}
-    hydrate: {started_at: "2026-12-07T03:57:43Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T03:57:43Z"}
+    hydrate: {started_at: "2026-12-07T03:57:43Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T04:00:15Z", first_started_at: "2026-12-07T03:57:43Z", active_s: 152}
+    ship: {started_at: "2026-12-07T04:00:15Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-07T04:00:15Z"}
 prs: []
 true_impact:
-    added: 631
-    deleted: 127
-    net: 504
+    added: 988
+    deleted: 144
+    net: 844
     excluding:
-        added: 212
-        deleted: 110
-        net: 102
+        added: 534
+        deleted: 127
+        net: 407
     tests:
-        added: 108
+        added: 293
         deleted: 33
-        net: 75
-    computed_at: "2026-12-07T03:56:38Z"
-    computed_at_stage: apply
+        net: 260
+    computed_at: "2026-12-07T04:00:15Z"
+    computed_at_stage: hydrate
+summary: What's-new posts publish by release version instead of a hexokit:status field
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-07T03:57:43Z
+last_updated: 2026-12-07T04:00:15Z

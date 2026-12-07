@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Compiled notices, including the must-see telemetry notice rendered as a strip under the top bar, and hosted What's new posts, including the fresh-install welcome post. Covers the registry, durable marks and the welcome-pending flag, state socket and POST routes, post validation, the generated feed and archive, browser caching, automatic preview selection, and the reader's iframe contract."
+description: "Compiled notices, including the must-see telemetry notice rendered as a strip under the top bar, and hosted What's new posts, including the fresh-install welcome post. Covers the registry, durable marks and the welcome-pending flag, state socket and POST routes, post validation, release-derived liveness, the generated feed and archive, browser caching, automatic preview selection, and the reader's iframe contract."
 ---
 # Announcements
 
@@ -49,9 +49,9 @@ The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unkn
 
 ## Hosted post authoring
 
-`docs/whats-new/` holds hand-authored HTML pages for minor releases and the welcome post. A post directory uses the post ID as its name and serves `index.html`. A release post uses `MAJOR.MINOR`, or `MAJOR.MINOR-suffix` for another post in the same minor. `welcome/` is the one reserved non-release ID, validated under the same rules as release posts. Directories and files prefixed with `_` at the source root are reserved. `_shared/` holds the common stylesheet and script, which are validated and published. `_templates/` holds the `live-miniature`, `toolkit-map`, and `compiler-warnings` drafts, which are validated, must stay `draft`, and appear only in preview builds. Underscore-prefixed template entries are reserved for support files. Other reserved entries, such as `_README.md`, are neither validated nor published.
+`docs/whats-new/` holds hand-authored HTML pages for minor releases and the welcome post. A post directory uses the post ID as its name and serves `index.html`. A release post uses `MAJOR.MINOR`, or `MAJOR.MINOR-suffix` for another post in the same minor. `welcome/` is the one reserved non-release ID, validated under the same rules as release posts. Directories and files prefixed with `_` at the source root are reserved. `_shared/` holds the common stylesheet and script, which are validated and published. `_templates/` holds starting-point templates, which are validated like posts and appear only in preview builds. Underscore-prefixed template entries are reserved for support files. Other reserved entries, such as `_README.md`, are neither validated nor published.
 
-`docs/whats-new/_README.md` is the authoring guide. It covers post-ID naming including `welcome/`, the required head fields and shared assets, page shape and media rules, which posts reach the corner card, voice, and the draft, preview, and publish workflow.
+`docs/whats-new/_README.md` is the authoring guide. It covers post-ID naming including `welcome/`, the required head fields and shared assets, page shape and media rules, which posts reach the corner card, voice, and the preview and merge workflow.
 
 `docs/whats-new/welcome/index.html` is the published welcome post. Its feed title is **Welcome. Here is where everything is.** It covers workspaces, groups, and tabs as tmux servers, sessions, and windows, the ⌘K palette, the ⌘J operator drawer, and **Agent: Spawn**, and ends with `rk tutorial`. It uses only the shared assets and an inline `<style>`. The copy depends on those labels and keys staying current.
 
@@ -59,8 +59,9 @@ The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unkn
 |---|---|
 | `<title>` | Feed title, up to 80 Unicode code points. |
 | `<meta name="description">` | Feed teaser, up to 160 Unicode code points. |
-| `<meta name="hexokit:status">` | `draft` or `published`. A reviewed post enters the public feed and archive when its status is `published`. |
 | `<meta name="robots">` | `noindex`. |
+
+A page carries no status field. A `<meta name="hexokit:status">` element fails validation wherever it sits in the page, head or body; a release post goes live when its minor is released.
 
 Each post and template includes exactly one of each shared asset declaration.
 
@@ -73,17 +74,17 @@ The link permits `type="text/css"` as its sole optional attribute. The script re
 
 The post directory budget is 1,000,000 bytes. Images use WebP or SVG, and `img` elements require alt text. Video uses WebM with a poster, `muted`, `playsinline`, and `loop`. The shared script manages playback, leaving the poster visible under reduced motion. Outside anchors open with `target="_blank"` and `rel="noopener"`.
 
-The Go validator checks each post and template, including drafts. It checks files and declared references in HTML, SVG, and CSS against the generated post directory or `_shared/`. External resource URLs, symlinks, dot-prefixed paths, module scripts, CSS `@import`, `image-set()`, and escapes in CSS resource syntax fail validation. Authors and reviewers verify that resources loaded dynamically by scripts stay within the same asset boundary.
+The Go validator checks each post and template. It checks files and declared references in HTML, SVG, and CSS against the generated post directory or `_shared/`. External resource URLs, symlinks, dot-prefixed paths, module scripts, CSS `@import`, `image-set()`, and escapes in CSS resource syntax fail validation. Authors and reviewers verify that resources loaded dynamically by scripts stay within the same asset boundary.
 
 ## Hosted feed
 
 `app/frontend/src/lib/whats-new.ts` uses `https://releases.hexokit.com/` by default. `VITE_WHATS_NEW_BASE` overrides the base at build time. The browser derives `index.json`, `{id}/`, and `{id}/thumb.webp` from that base. Release IDs match `^[0-9]{1,3}\.[0-9]{1,4}(?:-[a-z0-9]{1,16})?$`, and the part before the optional suffix is the post's release minor. `isPostID` also accepts the reserved `WELCOME_POST_ID` (`welcome`), which has no release minor, and `isReleasePostID` accepts release IDs only. Clients that predate the reserved ID drop the `welcome` entry as invalid.
 
-The Go generator emits `index.json` in schema `1` with a UTC `generated_at` and a `posts` array. Each entry contains `id`, `title`, `teaser`, and `thumb`. The thumbnail flag reflects the presence of `thumb.webp`. Major and minor numbers sort newest first. Within the same minor, the bare ID precedes suffixed IDs. The welcome post is the last entry in every build, after release posts and, in a `--drafts` preview build, after the `0.0-templateN` template entries. The public tree contains published pages and shared assets. Its light/dark `index.html` archive links each listed post and shows its label, title, and teaser. The label is the post ID, or **Welcome** for the welcome post, while the feed `id` stays `welcome`. An empty feed uses `"posts": []`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
+The Go generator emits `index.json` in schema `1` with a UTC `generated_at` and a `posts` array. Each entry contains `id`, `title`, `teaser`, and `thumb`. The thumbnail flag reflects the presence of `thumb.webp`. Major and minor numbers sort newest first. Within the same minor, the bare ID precedes suffixed IDs. A public build lists release posts whose minor is at or below the released version, plus the welcome post; an `--upcoming` preview lists every release post. The welcome post is the last entry in every build, after release posts and, in an upcoming preview build, after the `0.0-templateN` template entries. The public tree contains the live pages and shared assets. Its light/dark `index.html` archive links each listed post and shows its label, title, and teaser. The label is the post ID, or **Welcome** for the welcome post, while the feed `id` stays `welcome`. An empty feed uses `"posts": []`. [What's new publishing](/run-kit/build-and-release.md#whats-new-publishing)
 
 The browser accepts `generated_at` as optional information. It drops invalid entries and repetitions after the first valid entry for an ID, truncates title and teaser to 80 and 160 Unicode code points, and renders both as text. List fetches require HTTP `200` and use a five-second timeout, `credentials: "omit"`, `referrerPolicy: "no-referrer"`, and `cache: "no-cache"`.
 
-`TestWhatsNewSourceTree` validates the real `docs/whats-new/` in the backend test suite. It also requires the published welcome post. `TestPostSiteGolden` checks generated JSON, including a final `welcome` entry, against `posts.golden.json`, which the frontend validator also consumes in `whats-new.contract.test.ts`.
+`TestWhatsNewSourceTree` validates the real `docs/whats-new/` in the backend test suite. It also requires the welcome post. `TestPostSiteGolden` checks generated JSON, including a final `welcome` entry, against `posts.golden.json`, which the frontend validator also consumes in `whats-new.contract.test.ts`.
 
 Ambient loading requires an enabled setting and a nonempty running minor. It allows one attempt per rolling 24 hours for each browser origin, feed base, and minor. An IndexedDB read-write transaction reserves the attempt across tabs, including viewers on plain HTTP. A best-effort localStorage token claim covers browsers where IndexedDB is unavailable. localStorage keeps the attempt state and last successful list, and storage subscriptions deliver changes within and across tabs. A pending refresh can display the last successful list. Failure silences the ambient preview and counts toward the limit. The initiating tab keeps the completed result in memory if localStorage rejects the write. Ambient loading runs when the enabled minor becomes available.
 
@@ -137,3 +138,9 @@ The shared script forwards unmodified Escape, Left Arrow, and Right Arrow in a f
 **Why**: It is explicit, it reuses the whole hosted pipeline (authoring, validation, feed, reader, theming) instead of a compiled onboarding surface, and old clients drop it as an invalid ID, so publishing it is safe.
 **Rejected**: `0.0-welcome`, which fits the release pattern but still needs chip special-casing and occupies the `0.0` range used by preview templates. Auto-opening the reader for the welcome post, which stacks two dialogs back to back after the telemetry notice.
 *Introduced by*: 261206-rxi4-whats-new-reach-welcome-post
+
+### Release-derived liveness over a post status field
+**Decision**: A public build publishes the welcome post plus every release post whose `MAJOR.MINOR` is at or below the released version passed to the generator; pages carry no status. The generator rejects a `<meta name="hexokit:status">` element anywhere in a page so the field cannot return through a copied head.
+**Why**: The release tag is the version's source of truth, so the build cannot disagree with what shipped, and the folder name already states when a post goes live. The Pages build derives the tag on every build, so a docs-only deploy keeps live posts live.
+**Rejected**: A status field flipped after release, which is bookkeeping people forget and can leave a deployed file saying `draft`. A commit flip from `release.sh`, which breaks its tag-only "modifies no tracked files" contract, needs a bot push to `main`, and requires a `gh workflow run` workaround because a `GITHUB_TOKEN` push starts no workflows.
+*Introduced by*: 261207-7l0t-whats-new-posts-live-with-release
