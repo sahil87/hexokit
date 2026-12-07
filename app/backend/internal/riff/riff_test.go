@@ -1321,10 +1321,21 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			"-t", "=work:",
 			"-n", name,
 			"-c", worktree,
-			paneShellString(launcher, spec.Panes[0]),
+			paneShellString(spec, spec.Panes[0]),
 		}
 		if !reflect.DeepEqual(got[0], wantNewWindow) {
 			t.Errorf("new-window argv =\n  %#v\nwant\n  %#v", got[0], wantNewWindow)
+		}
+		// A prompt flag on the resolved start command reaches EVERY skill pane,
+		// not just pane 0 (agy/opencode-style flag delivery).
+		flagged := spec
+		flagged.StartPrompt = StartPrompt("--prompt")
+		flagged.Panes = []PaneSpec{
+			{Kind: PaneKindSkill, Value: "/a"},
+			{Kind: PaneKindSkill, Value: "/b"},
+		}
+		if got := buildSpawnArgvs(worktree, name, flagged); !strings.Contains(strings.Join(got[1], " "), "--prompt") {
+			t.Errorf("a flagged start prompt did not reach the split skill pane: %v", got[1])
 		}
 		// split-window + select-layout target the session-scoped window `=work:<name>`.
 		wantSplit := []string{
@@ -1332,7 +1343,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			"-h",
 			"-t", "=work:" + name,
 			"-c", worktree,
-			paneShellString(launcher, spec.Panes[1]),
+			paneShellString(spec, spec.Panes[1]),
 		}
 		if !reflect.DeepEqual(got[1], wantSplit) {
 			t.Errorf("split-window argv =\n  %#v\nwant\n  %#v", got[1], wantSplit)

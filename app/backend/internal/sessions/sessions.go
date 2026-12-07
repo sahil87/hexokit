@@ -583,16 +583,17 @@ func deriveConversationAvailable(provider, ref string) bool {
 	return conversationLocator.Available(provider + ":" + ref)
 }
 
-// deriveAgentCanFork reports whether the window's rolled-up agent CLI can
-// fork a chat, from the facts the daemon holds — the same rolled-up provider
-// AgentProvider carries, so the frontend's fork affordance appears exactly
-// when the fork endpoint would accept the request. Unwired facts or an absent
-// identity are false.
-func deriveAgentCanFork(provider string) bool {
-	if provider == "" || agentFacts == nil {
+// deriveAgentCanFork reports whether the window's rolled-up agent identity
+// can fork: the CLI has gig's can.fork fact AND the reconciled reference
+// passes the provider-agnostic floor the fork endpoint enforces (a legacy or
+// hand-stamped ref with a slash or an over-long id would be refused there, so
+// the affordance must not advertise it). Unwired facts or an absent identity
+// are false.
+func deriveAgentCanFork(provider, ref string) bool {
+	if provider == "" || ref == "" || agentFacts == nil {
 		return false
 	}
-	return agentFacts().CanFork(provider)
+	return agentFacts().CanFork(provider) && gigfacts.ValidChatRef(provider+":"+ref)
 }
 
 // rollupAltScreen derives the window-level alt-screen flag from the ACTIVE
@@ -1010,7 +1011,7 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			// Fork-capability tier: the rolled-up provider's can.fork fact, so
 			// the fork affordance shows exactly when the fork endpoint would
 			// accept the request (Constitution X — derived, never pushed).
-			sd.windows[j].AgentCanFork = deriveAgentCanFork(sd.windows[j].AgentProvider)
+			sd.windows[j].AgentCanFork = deriveAgentCanFork(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef)
 			// Alt-screen tier (260820-4le0): the ACTIVE pane's alternate_on,
 			// rolled up to the window so the export menu's server-capture row
 			// can be honest about panes where tmux holds no scrollback.

@@ -11,7 +11,8 @@ import (
 )
 
 // missRetryDelay is how long a not-found reference stays unanswered before a
-// background probe may run again (the KB open decision's 30-second rule).
+// background probe may run again: a chat written after the last probe is
+// picked up within half a minute, and the derive tick never hammers gig.
 const missRetryDelay = 30 * time.Second
 
 // maxInFlightChatLookups bounds the locator's background probes: the derive
@@ -110,16 +111,12 @@ func (l *ChatLocator) Available(ref string) bool {
 	if !ValidChatRef(ref) {
 		return false
 	}
-	l.mu.Lock()
-	if _, cached := l.files[ref]; cached {
-		l.mu.Unlock()
-		return true
-	}
-	l.mu.Unlock()
-
 	if l.facts == nil {
 		return false
 	}
+	// The CURRENT facts gate everything, including a cached file: a refresh
+	// that removes the CLI's chat locator makes it unavailable, even though
+	// Path keeps serving the cached file (a request path is promise-free).
 	cli, ok := l.facts().CLI(ref[:strings.IndexByte(ref, ':')])
 	if !ok {
 		return false
@@ -138,6 +135,9 @@ func (l *ChatLocator) Available(ref string) bool {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if _, cached := l.files[ref]; cached {
+		return true
+	}
 	if miss, missed := l.misses[ref]; missed && l.now().Sub(miss) < missRetryDelay {
 		return false
 	}
@@ -181,19 +181,27 @@ func (l *ChatLocator) FactsRefreshed() {
 }
 
 // idMatches reports whether ref's id half passes the CLI's chat.id grammar,
-// compiled as gig wraps it (a full-string match).
+// compiled as gig wraps it (a full-string match). Compiled regexes are keyed
+// by the GRAMMAR, not the CLI name: a check that captured the previous facts
+// can only publish an entry under the previous grammar, which the refreshed
+// facts never read — so a stale regex can never outlive its facts.
 func (l *ChatLocator) idMatches(cli CLI, ref string) bool {
+	grammar := cli.Chat.ID
 	l.mu.Lock()
-	re := l.idRes[cli.Name]
+	re := l.idRes[grammar]
 	l.mu.Unlock()
 	if re == nil {
-		compiled, err := regexp.Compile(`^(?:` + cli.Chat.ID + `)$`)
+		compiled, err := regexp.Compile(`^(?:` + grammar + `)$`)
 		if err != nil {
 			return false
 		}
-		re = compiled
 		l.mu.Lock()
-		l.idRes[cli.Name] = re
+		if existing := l.idRes[grammar]; existing != nil {
+			re = existing
+		} else {
+			l.idRes[grammar] = compiled
+			re = compiled
+		}
 		l.mu.Unlock()
 	}
 	return re.MatchString(ref[strings.IndexByte(ref, ':')+1:])

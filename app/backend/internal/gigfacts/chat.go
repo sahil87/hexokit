@@ -95,5 +95,11 @@ func ChatPath(ctx context.Context, ref string) (ChatLocation, error) {
 	if _, err := ParseChatKind(string(loc.Kind)); err != nil {
 		return ChatLocation{}, fmt.Errorf("gig chat path %s: %w", ref, err)
 	}
+	// A successful answer must name the conversation AND its file: an empty
+	// path (or identity) is not a usable location — the locator would cache
+	// it as available and context save would resolve "" against the cwd.
+	if loc.Path == "" || loc.Chat == "" || loc.CLI == "" || loc.ID == "" {
+		return ChatLocation{}, fmt.Errorf("gig chat path %s: incomplete result (chat %q, cli %q, id %q, path %q)", ref, loc.Chat, loc.CLI, loc.ID, loc.Path)
+	}
 	return *loc, nil
 }

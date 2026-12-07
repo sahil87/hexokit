@@ -64,7 +64,7 @@ Snapshots carry no conversation id, so ask gig, which locates every agent CLI's 
 
 ```sh
 # conversations in this checkout, newest first; live:true = a running process still holds it
-gig chat ls --cwd /path/from/snapshot --json | jq -r '.result[] | "\(.modified) \(.chat) live=\(.live) \(.path)"'
+gig chat ls --cwd /path/from/snapshot --limit 100 --json | jq -r '.result[] | "\(.modified) \(.chat) live=\(.live) \(.path)"'
 # one chat's file path on its own
 gig chat path claude:<session-id> --json | jq -r '.result.path'
 ```
@@ -72,9 +72,10 @@ gig chat path claude:<session-id> --json | jq -r '.result.path'
 The rows carry `chat` (`<cli>:<id>`), `cli`, `id`, `path`, `cwd`, `modified` and `live`. The `chat` reference is the thing you resume in step 5.
 
 - **`live: true`** means a running process still holds that conversation — never resume those twice. A row freshly `live` after a restart may be another window's agent on the same checkout.
+- **`live: null`** means that CLI gives no way to tell (most readers, Codex among them) — inconclusive, never a reason to skip a row. Resume it only if nothing else claims the same chat.
+- The listing is capped (`--limit`, 20 by default) and skips CLIs whose chats cannot be listed (opencode exports them; the `warnings` array says so). A conversation you cannot see here is not absent — `gig chat path <cli>:<id>` resolves an id you already know.
 - **Several chats shared one cwd** (two windows in `$HOME`): match `modified` to when the kill happened (a chat modified within seconds was open when it happened) and the pane's recorded command in `snapshot show` to the row's `cli`.
-- **No row**: that agent never received a prompt. There is nothing to resume.
-- A CLI whose chats cannot be listed says so in `warnings` (opencode's are exported, not listed) — `gig chat path opencode:<id>` still resolves one you already know.
+- **No row for a pane's CLI**: that agent either never received a prompt or that CLI does not list — check `warnings` before concluding.
 
 gig locates chats and never prints their content. `gig --version` on the box confirms the definitions behind it; check `gig chat ls --cwd . --json` before relying on it.
 
@@ -136,13 +137,14 @@ systemctl show hexokit -p KillMode                # want KillMode=process
 sudo mkdir -p /etc/systemd/system/hexokit.service.d && printf '[Service]\nKillMode=process\n' | sudo tee /etc/systemd/system/hexokit.service.d/killmode.conf && sudo systemctl daemon-reload
 ```
 
-Then record which conversation each pane holds, the one fact snapshots lack. Step 4 then becomes a lookup:
+Then record which conversation each pane holds, the one fact snapshots lack. The authoritative map is the pane's own agent-session identity — capture it per server and pane:
 
 ```sh
-gig chat ls --json | jq -r '.result[] | select(.live) | "\(.chat) \(.cwd)"' > ~/live-chats-before-restart.txt
 for s in $(rk mux inventory --json | jq -r '.result.servers[].server'); do
-  tmux -L "$s" list-panes -a -F "$s #{pane_id} #{pane_current_command} #{pane_start_command}"
-done >> ~/live-chats-before-restart.txt
+  tmux -L "$s" list-panes -a -F "$s #{pane_id} #{pane_current_command} #{@rk_pane_agent_session}"
+done > ~/pane-chats-before-restart.txt
+# supplement: the CLIs' own listings (inconclusive where live is null or a CLI is unlisted)
+gig chat ls --limit 100 --json | jq -r '.result[] | "\(.chat) \(.cwd) live=\(.live)"' >> ~/pane-chats-before-restart.txt
 ```
 
-The live rows plus each pane's recorded commands cross-reference a pane to its `<cli>:<id>` after the kill. A pane whose CLI holds no live chat was mid-boot or idle-unprompted — treat it as no conversation.
+After the kill, each pane with a `<cli>:<id>` resumes in step 5 by that reference. A pane with no identity was mid-boot or idle-unprompted — treat it as no conversation; a listing marked `live: null` (or a CLI the listing skipped) is unknown liveness, not proof the chat is gone.

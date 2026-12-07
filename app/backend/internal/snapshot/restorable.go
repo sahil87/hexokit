@@ -3,6 +3,7 @@ package snapshot
 import (
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,12 +59,28 @@ func infraServerName(name string) bool {
 // chat. This package stays pure (no exec, no I/O) — the daemon installs the
 // facts-derived predicate (gig's can.resume mapped through process facts)
 // with SetResumableCommand; unset (a CLI process, a bare test) means nothing
-// is resumable.
-var resumableCommand func(string) bool
+// is resumable. It is published atomically because the daemon's facts watcher
+// republishes it while recovery requests are building offers.
+var resumableCommand atomic.Pointer[func(string) bool]
 
 // SetResumableCommand installs the resumable-command predicate. Passing nil
-// uninstalls it.
-func SetResumableCommand(f func(string) bool) { resumableCommand = f }
+// uninstalls it. Safe to call concurrently with offer builds.
+func SetResumableCommand(f func(string) bool) {
+	if f == nil {
+		resumableCommand.Store(nil)
+		return
+	}
+	resumableCommand.Store(&f)
+}
+
+// offersResumable reports whether the installed predicate names command
+// resumable; an uninstalled predicate names nothing.
+func offersResumable(command string) bool {
+	if p := resumableCommand.Load(); p != nil {
+		return (*p)(command)
+	}
+	return false
+}
 
 // RestorableOffers derives the restorable-offer set: every store entry with a
 // lingering live-latest (DiedAt == nil) whose server is NOT in liveServers and
@@ -124,7 +141,7 @@ func buildOffer(snap *Snapshot) Offer {
 					continue
 				}
 				ow.Commands = append(ow.Commands, p.Command)
-				if resumableCommand != nil && resumableCommand(p.Command) {
+				if offersResumable(p.Command) {
 					ow.Resumable = true
 				}
 			}

@@ -1044,9 +1044,11 @@ func TestDeriveConversationAvailable(t *testing.T) {
 }
 
 // TestDeriveAgentCanFork: the window fork flag follows the rolled-up
-// provider's can.fork fact, and an unwired facts seam is false.
+// identity's can.fork fact AND the provider-agnostic reference floor (a
+// malformed or over-long ref would be refused by the endpoint); an unwired
+// facts seam is false.
 func TestDeriveAgentCanFork(t *testing.T) {
-	if deriveAgentCanFork("claude") {
+	if deriveAgentCanFork("claude", "5d80479e-8f25-46cd-a0d4-e51435508a37") {
 		t.Error("an unwired facts seam must be false")
 	}
 	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
@@ -1056,9 +1058,16 @@ func TestDeriveAgentCanFork(t *testing.T) {
 	SetAgentFacts(func() gigfacts.Facts { return facts })
 	t.Cleanup(func() { SetAgentFacts(nil) })
 
+	ref := "5d80479e-8f25-46cd-a0d4-e51435508a37"
 	for provider, want := range map[string]bool{"claude": true, "codex": true, "kimi": false, "gemini": false, "": false, "nope": false} {
-		if got := deriveAgentCanFork(provider); got != want {
+		if got := deriveAgentCanFork(provider, ref); got != want {
 			t.Errorf("deriveAgentCanFork(%q) = %v, want %v", provider, got, want)
+		}
+	}
+	// The floor: refs the endpoint would 404 must not advertise fork.
+	for _, bad := range []string{"", "not a ref", "../etc", strings.Repeat("a", 129)} {
+		if deriveAgentCanFork("codex", bad) {
+			t.Errorf("deriveAgentCanFork(codex, %q) = true, want false (fails the endpoint's floor)", bad)
 		}
 	}
 }

@@ -82,12 +82,13 @@ func buildCmdShellString(value string) string {
 }
 
 // paneShellString dispatches between skill and cmd composition by pane kind.
-// Skill panes beyond pane 0 have always composed their value positionally
-// (the task-delivery mode gate is pane 0's); StartPromptNone selects that
-// plain positional form here.
-func paneShellString(launcher string, pane PaneSpec) string {
+// A skill pane's value composes positionally, carrying the start command's
+// prompt FLAG when it has one (agy, opencode, copilot), so every skill pane
+// launches the way its CLI takes an opening prompt — not just pane 0. The
+// typed-vs-positional decision is pane 0's (taskDeliveryMode).
+func paneShellString(spec EffectiveSpec, pane PaneSpec) string {
 	if pane.Kind == PaneKindSkill {
-		return buildSkillShellString(launcher, StartPromptNone, pane.Value)
+		return buildSkillShellString(spec.Launcher, spec.StartPrompt, pane.Value)
 	}
 	return buildCmdShellString(pane.Value)
 }
@@ -171,7 +172,7 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 			"-t", windowTarget(spec, resolvedName),
 			"-c", worktreePath,
 		}
-		argvs = append(argvs, append(split, paneShellString(spec.Launcher, pane)))
+		argvs = append(argvs, append(split, paneShellString(spec, pane)))
 	}
 	if spec.Layout != "" {
 		argvs = append(argvs, []string{"select-layout", "-t", windowTarget(spec, resolvedName), spec.Layout})

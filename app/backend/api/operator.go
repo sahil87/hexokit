@@ -855,6 +855,13 @@ func (s *Server) locatesChats(provider string) bool {
 	return reader || export
 }
 
+// gigUnavailable reports that gig is missing on this host (the daemon's
+// facts store recorded a gig-missing refresh), so an empty capability answer
+// means "install gig", not "this CLI cannot". Nil is the no-signal state.
+func (s *Server) gigUnavailable() bool {
+	return s.gigMissing != nil && s.gigMissing()
+}
+
 // agentCanFork reads the fork capability from the facts the daemon holds
 // (gig's can.fork). An unwired facts seam (the test router) makes nothing
 // forkable.
@@ -1032,6 +1039,12 @@ func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subj
 			return &operatorReject{http.StatusNotFound, "no agent session for this window"}
 		}
 		if !s.locatesChats(subject.AgentProvider) {
+			if s.gigUnavailable() {
+				// The facts are empty because gig is missing: the actionable
+				// answer is the install hint (a 500 through
+				// writeTranscriptError), not a capability 404.
+				return fmt.Errorf("%w", gigsettings.ErrNotInstalled)
+			}
 			// A CLI whose chats gig cannot locate (copilot, an unknown
 			// provider, an unwired facts seam): the window may carry an
 			// identity, but no transcript can ever resolve for it.

@@ -15,6 +15,7 @@ type stubLocator struct {
 	*ChatLocator
 	mu        sync.Mutex
 	calls     int
+	current   Facts
 	clock     time.Time
 	release   chan struct{} // when non-nil, every chatPath call blocks until closed
 	blocked   chan struct{} // signals a call entered the stub
@@ -24,8 +25,12 @@ type stubLocator struct {
 
 func newStubLocator(t *testing.T, facts Facts) *stubLocator {
 	t.Helper()
-	s := &stubLocator{clock: time.Unix(1_700_000_000, 0)}
-	s.ChatLocator = NewChatLocator(func() Facts { return facts })
+	s := &stubLocator{clock: time.Unix(1_700_000_000, 0), current: facts}
+	s.ChatLocator = NewChatLocator(func() Facts {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.current
+	})
 	l := s.ChatLocator
 	l.now = func() time.Time {
 		s.mu.Lock()
@@ -61,6 +66,12 @@ func newStubLocator(t *testing.T, facts Facts) *stubLocator {
 		return loc, err
 	}
 	return s
+}
+
+func (s *stubLocator) setFacts(f Facts) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.current = f
 }
 
 func (s *stubLocator) callCount() int {
@@ -340,4 +351,55 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatal("condition never held")
+}
+
+// TestLocatorAvailableAppliesCurrentCapability: a cached file serves Path for
+// the daemon's life, but the derive tick's availability follows the CURRENT
+// facts — removing the CLI's chat locator makes it unavailable even though
+// Path still answers from the cache.
+func TestLocatorAvailableAppliesCurrentCapability(t *testing.T) {
+	s := newStubLocator(t, locatorFacts())
+	s.answer = locAnswer("/chats/id-one.jsonl")
+	if _, err := s.Path(context.Background(), "clio:id-one"); err != nil {
+		t.Fatalf("Path: %v", err)
+	}
+
+	// The refreshed facts drop the CLI's chat locator entirely.
+	without := locatorFacts()
+	without.CLIs[0].Chat.Locate = ChatLocate{}
+	s.setFacts(without)
+	s.FactsRefreshed()
+	if s.Available("clio:id-one") {
+		t.Error("Available = true after the CLI lost its chat locator (the cache must not outvote the facts)")
+	}
+	// Path keeps serving the cached file — a request path answers from cache.
+	if loc, err := s.Path(context.Background(), "clio:id-one"); err != nil || loc.Path != "/chats/id-one.jsonl" {
+		t.Errorf("Path after capability removal = %+v, %v, want the cached file", loc, err)
+	}
+}
+
+// TestLocatorExportUsesCurrentGrammar: the compiled chat.id grammar follows
+// the facts — after a refresh the new grammar accepts and the old rejects,
+// even though the old regex was compiled under the previous facts.
+func TestLocatorExportUsesCurrentGrammar(t *testing.T) {
+	old := locatorFacts()
+	old.CLIs[1].Chat.ID = `^old-[a-z]+$`
+	s := newStubLocator(t, old)
+	if !s.Available("expen:old-one") {
+		t.Fatal("the old grammar's id must be available")
+	}
+	if s.Available("expen:new-one") {
+		t.Fatal("an id outside the old grammar must not be available")
+	}
+
+	fresh := locatorFacts()
+	fresh.CLIs[1].Chat.ID = `^new-[a-z]+$`
+	s.setFacts(fresh)
+	s.FactsRefreshed()
+	if !s.Available("expen:new-one") {
+		t.Error("the refreshed grammar's id must be available")
+	}
+	if s.Available("expen:old-one") {
+		t.Error("an id matching only the OLD grammar must not be available after the refresh")
+	}
 }

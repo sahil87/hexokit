@@ -151,8 +151,11 @@ func resolveGig(parent context.Context, repoRoot, role, preset, cli string) (res
 		if res, ok := parseGigWho(out, gerr); ok {
 			return res, preset, nil
 		}
+		// Only gig REFUSING the preset (exit 1) earns the retry; a usage
+		// error (exit 2) or any other failure is gig rejecting our argv, and
+		// retrying would silently drop the requested preset.
 		var exitErr *gigsettings.ExitError
-		if !errors.As(gerr, &exitErr) {
+		if !errors.As(gerr, &exitErr) || exitErr.Code != 1 {
 			return gigResult{}, "", resolutionError(role, gerr)
 		}
 		slog.Warn("gig refused the agent preset; resolving without it", "preset", preset, "role", role)
@@ -325,17 +328,7 @@ func resolveChatAgent(ctx context.Context, repoRoot, chat string, mode ChatMode)
 	if !ok {
 		return ResolvedAgent{}, SubprocessErr("run-kit riff: gig who %s %s: unreadable answer", mode.flag(), chat)
 	}
-	agent := ResolvedAgent{
-		Launcher:    shellq.QuoteArgvBare(gigStartChatArgv(mode, chat)),
-		SkillPrefix: res.SkillPrefix,
-		StartPrompt: ParseStartPrompt(res.StartPrompt),
-		Provider:    path.Base(res.Command.Start[0]),
-		CLI:         res.CLI,
-	}
-	if agent.SkillPrefix == "" {
-		agent.SkillPrefix = "/"
-	}
-	return agent, nil
+	return agentFromAnswer(res, gigStartChatArgv(mode, chat)), nil
 }
 
 // ResolvedAgent is gig's answer for a role: the launcher shell command, the
@@ -382,8 +375,16 @@ func resolveAgent(parent context.Context, repoRoot, role, preset, cli string) (R
 }
 
 func interactiveAgent(res gigResult, role, preset, cli string) ResolvedAgent {
+	return agentFromAnswer(res, gigStartArgv(role, preset, cli))
+}
+
+// agentFromAnswer is the ONE conversion of a `gig who` answer into a
+// ResolvedAgent — the launcher composed from argv, the prefix (defaulting
+// "/"), the parsed start prompt, the provider executable's basename and gig's
+// CLI name. Role launches and chat launches differ only in the argv.
+func agentFromAnswer(res gigResult, argv []string) ResolvedAgent {
 	agent := ResolvedAgent{
-		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, preset, cli)),
+		Launcher:    shellq.QuoteArgvBare(argv),
 		SkillPrefix: res.SkillPrefix,
 		StartPrompt: ParseStartPrompt(res.StartPrompt),
 		Provider:    path.Base(res.Command.Start[0]),

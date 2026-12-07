@@ -386,6 +386,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		sessions.SetAgentFacts(gigFactsStore.Get)
 		apiServer.SetChatLocator(chatLocator)
 		apiServer.SetGigFacts(gigFactsStore.Get)
+		apiServer.SetGigMissing(gigFactsStore.GigMissing)
 
 		// Expose the running version to clients over SSE (server-global
 		// `event: version`, replayed on connect) and wire the periodic update

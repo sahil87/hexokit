@@ -62,8 +62,8 @@ const SERVER = "default";
 // — waiting agent ⇒ ring + halo under shape=liveness; the PR never owns the
 // dot; the rest PR glyph + the card's fab/pr registers
 // carry the PR story) AND a reconciled claude chat with the server-derived
-// fork capability (so the conversation-fork affordance renders — 260806-s4av),
-// carrying two panes (%425 active) so the
+// fork capability (so the conversation-fork affordance renders), carrying
+// two panes (%425 active) so the
 // identity title bar renders its full `Tab @N · pane %N · N panes` form.
 // @2: plain scratch window (gray "idle" dot, no glyph, a body-less card — the
 // title bar + action rows only, no fork link, no panes → degraded `Tab @N`

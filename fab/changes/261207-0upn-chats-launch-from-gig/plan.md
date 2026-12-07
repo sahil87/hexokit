@@ -340,74 +340,87 @@ The fakes SHALL answer the new commands: `internal/testutil/gig.go` (`GigStub`) 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: gigfacts decodes `can`/`chat`/`start_prompt` and every derived view (`CLI`, `CanResume`, `CanFork`, `Locates`, `ResumableComm`) is implemented and unit-tested against the committed fixture
-- [ ] A-002 R2: a version-1 seed cache is refused; `cacheVersion` is 2
-- [ ] A-003 R3: `gigfacts.InstallHint` is the one sentence and `cmd/rk` delegates to it
-- [ ] A-004 R4: `ChatPath` resolves through the shared runner with the floor, `ChatKind` named type, and every error class mapped and tested
-- [ ] A-005 R5: `ChatLocator` caches file paths for daemon life, never caches exports, retries misses after 30 s, bounds background lookups at 4 single-flight, and never blocks `Available`
-- [ ] A-006 R6: `conversationAvailable` derives from the locator (JSON unchanged) and `agentCanFork` derives from facts on the window payload, both unset-safe
-- [ ] A-007 R7: operator corpus rows and subject transcripts resolve via the locator with the new 404/500 vocabulary
-- [ ] A-008 R8: `xk context save` stamps only `kind: file` paths and never fails on a missing gig
-- [ ] A-009 R10: riff's `Chat`+`ChatMode` seam resolves resume/fork through `gig who`/`gig start` with validation before any subprocess
-- [ ] A-010 R11: the fork endpoint gates on `can.fork` with the new 404 message and passes `Chat`/`ChatFork` to the engine
-- [ ] A-011 R12: the closed-resume endpoint gates on `can.resume` and uses plain `ChatResume` for every resumable CLI
-- [ ] A-012 R13: cron session respawn gates on `can.resume` from the daemon's facts, escalating with the CLI named
-- [ ] A-013 R14: snapshot `Resumable` maps recorded commands through process facts via a pure setter; JSON and report text unchanged
-- [ ] A-014 R15: `agentCanFork` reaches the frontend and gates flyout and palette identically
-- [ ] A-015 R16: no hardcoded launcher remains; every resolver returns errors per the taxonomy and every caller surfaces them (no Claude floor anywhere)
-- [ ] A-016 R17: `start_prompt` drives delivery mode — codex/agy/copilot/opencode positional, kimi/gemini typed, claude unchanged — and tutorial follows the same rule
-- [ ] A-017 R19: restore.md, CLI help and the touched specs describe the gig-based behavior
-- [ ] A-018 R20: the fakes answer the new commands and the demo assets exist
+- [x] A-001 R1: gigfacts decodes `can`/`chat`/`start_prompt` and every derived view (`CLI`, `CanResume`, `CanFork`, `Locates`, `ResumableComm`) is implemented and unit-tested against the committed fixture
+- [x] A-002 R2: a version-1 seed cache is refused; `cacheVersion` is 2
+- [x] A-003 R3: `gigfacts.InstallHint` is the one sentence and `cmd/rk` delegates to it
+- [ ] A-004 R4: `ChatPath` resolves through the shared runner with the floor, `ChatKind` named type, and every error class mapped and tested <!-- Review: Empty paths and missing identity fields are now rejected. A complete response for a different chat is still accepted and cached under the requested reference (app/backend/internal/gigfacts/chat.go:101). -->
+- [x] A-005 R5: `ChatLocator` caches file paths for daemon life, never caches exports, retries misses after 30 s, bounds background lookups at 4 single-flight, and never blocks `Available` <!-- Review: After capability removal, Available returns false and Path retains the file. The previous concurrent-refresh probe passes with the grammar-keyed cache (app/backend/internal/gigfacts/locator.go). -->
+- [x] A-006 R6: `conversationAvailable` derives from the locator (JSON unchanged) and `agentCanFork` derives from facts on the window payload, both unset-safe
+- [ ] A-007 R7: operator corpus rows and subject transcripts resolve via the locator with the new 404/500 vocabulary <!-- Review: Cold start without gig now gives 500 and the install hint. After gig is installed, a different refresh error still leaves the missing-gig classification set (app/backend/internal/gigfacts/cache.go:230). -->
+- [x] A-008 R8: `xk context save` stamps only `kind: file` paths and never fails on a missing gig <!-- Review: ChatPath rejects an empty file path before context save can turn it into the working directory (app/backend/internal/gigfacts/chat.go:101). -->
+- [x] A-009 R10: riff's `Chat`+`ChatMode` seam resolves resume/fork through `gig who`/`gig start` with validation before any subprocess
+- [x] A-010 R11: the fork endpoint gates on `can.fork` with the new 404 message and passes `Chat`/`ChatFork` to the engine
+- [x] A-011 R12: the closed-resume endpoint gates on `can.resume` and uses plain `ChatResume` for every resumable CLI <!-- Review: The capability gate and ChatResume mode are verified. Concurrent and same-daemon retries spawn once. A daemon restart between the spawn and cleanup still permits a duplicate (app/backend/api/closed.go:355). -->
+- [x] A-012 R13: cron session respawn gates on `can.resume` from the daemon's facts, escalating with the CLI named
+- [x] A-013 R14: snapshot `Resumable` maps recorded commands through process facts via a pure setter; JSON and report text unchanged <!-- Review: Atomic publication and reads pass the original concurrent TestReviewRefreshAndOffers under the race detector (app/backend/internal/snapshot/restorable.go). -->
+- [x] A-014 R15: `agentCanFork` reaches the frontend and gates flyout and palette identically <!-- Review: The live WindowInfo type is defined in types.ts and shared by both UI callers. The agentProvider in api/client.ts belongs to the separate ClosedWindow wire shape. -->
+- [x] A-015 R16: no hardcoded launcher remains; every resolver returns errors per the taxonomy and every caller surfaces them (no Claude floor anywhere) <!-- Review: Exit 2 propagates without dropping the requested preset. Both the committed test and the prior independent probe pass (app/backend/internal/riff/gig.go:157). -->
+- [x] A-016 R17: `start_prompt` drives delivery mode — codex/agy/copilot/opencode positional, kimi/gemini typed, claude unchanged — and tutorial follows the same rule
+- [x] A-017 R19: restore.md, CLI help and the touched specs describe the gig-based behavior <!-- Review: Both copies capture server, pane and chat and describe null liveness and list limits. Legacy pane identity and layout coordinates are recorded as a deferred follow-up. -->
+- [ ] A-018 R20: the fakes answer the new commands and the demo assets exist <!-- Review: The reader fixture still cannot report a missing conversation. The joined reply-token assertion prevents demonstration of positional launch and resume, and the mobile fork check loses its second row. -->
 
 ### Behavioral Correctness
 
-- [ ] A-019 R12: Claude's closed-window resume changed from fork (`--resume <id> --fork-session`) to plain resume (`ChatResume`), asserted in api tests
-- [ ] A-020 R17: a codex spawn's task now rides the launch argv (no typed delivery scheduled), asserted in riff tests
-- [ ] A-021 R11: a codex/kimi window's fork availability matches `can.fork` exactly (kimi 404 where it previously could pass provider checks it never could, codex unchanged)
+- [x] A-019 R12: Claude's closed-window resume changed from fork (`--resume <id> --fork-session`) to plain resume (`ChatResume`), asserted in api tests
+- [x] A-020 R17: a codex spawn's task now rides the launch argv (no typed delivery scheduled), asserted in riff tests
+- [x] A-021 R11: a codex/kimi window's fork availability matches `can.fork` exactly (kimi 404 where it previously could pass provider checks it never could, codex unchanged)
 
 ### Removal Verification
 
-- [ ] A-022 R9: `app/backend/internal/transcript/` does not exist and nothing imports it
-- [ ] A-023 R10: `sessionUUIDRe`, `forkLauncherCommand`, `resumeForkLauncher`, the fork allowlist, the codex `$` fallback and the older-consumers gate are gone from `internal/riff`
-- [ ] A-024 R11 R12 R13: `forkSessionUUIDRe`, `forkProviderClaude`, `cronSessionUUIDRe`, `cronSessionResumeProvider` are gone
-- [ ] A-025 R14: `isClaudeCommand` is gone from `internal/snapshot`
-- [ ] A-026 R16: `DefaultLauncher`, `DefaultHeadlessLauncher`, `defaultResolvedAgent`, `DefaultResolvedAgent()` are gone
-- [ ] A-027 R18: `grep -rn '"\$"'` over non-test Go finds nothing outside `internal/testutil`
+- [x] A-022 R9: `app/backend/internal/transcript/` does not exist and nothing imports it
+- [x] A-023 R10: `sessionUUIDRe`, `forkLauncherCommand`, `resumeForkLauncher`, the fork allowlist, the codex `$` fallback and the older-consumers gate are gone from `internal/riff`
+- [x] A-024 R11 R12 R13: `forkSessionUUIDRe`, `forkProviderClaude`, `cronSessionUUIDRe`, `cronSessionResumeProvider` are gone
+- [x] A-025 R14: `isClaudeCommand` is gone from `internal/snapshot`
+- [x] A-026 R16: `DefaultLauncher`, `DefaultHeadlessLauncher`, `defaultResolvedAgent`, `DefaultResolvedAgent()` are gone
+- [x] A-027 R18: `grep -rn '"\$"'` over non-test Go finds nothing outside `internal/testutil` <!-- Review: No production provider-prefix literal remains. The pre-existing literal dollar sign in internal/tmux/tmux.go is a tmux string-escaping rule. -->
 
 ### Scenario Coverage
 
-- [ ] A-028 R4 R5: found-file, export, exit-1 and exit-2 `chat path` answers; the locator's cache-forever / never-cache-export / 30 s miss rules exercised with an injected clock
-- [ ] A-029 R10: resume and fork launcher strings per CLI from the stub (claude resume, codex fork, kimi resume) asserted end to end in riff tests
-- [ ] A-030 R11 R12: api tests cover kimi-fork 404, gemini-both-404, codex accepted on both surfaces, and the malformed-ref 404
-- [ ] A-031 R13: a `kimi` record respawns and a `gemini` record escalates naming the CLI
-- [ ] A-032 R14: snapshot tests cover `claude`, `/path/codex --x`, `kimi-code` (comm) resumable and `gemini`/`vim` not
-- [ ] A-033 R15: `canForkWindow` unit test on `agentCanFork` and the palette fork-entry parity test pass
+- [x] A-028 R4 R5: found-file, export, exit-1 and exit-2 `chat path` answers; the locator's cache-forever / never-cache-export / 30 s miss rules exercised with an injected clock
+- [x] A-029 R10: resume and fork launcher strings per CLI from the stub (claude resume, codex fork, kimi resume) asserted end to end in riff tests
+- [x] A-030 R11 R12: api tests cover kimi-fork 404, gemini-both-404, codex accepted on both surfaces, and the malformed-ref 404
+- [x] A-031 R13: a `kimi` record respawns and a `gemini` record escalates naming the CLI
+- [x] A-032 R14: snapshot tests cover `claude`, `/path/codex --x`, `kimi-code` (comm) resumable and `gemini`/`vim` not
+- [x] A-033 R15: `canForkWindow` unit test on `agentCanFork` and the palette fork-entry parity test pass
 
 ### Edge Cases & Error Handling
 
-- [ ] A-034 R4: refs failing the floor (`../`, empty, overlong, shell-bearing) are refused locally with no gig run at every entry (ChatPath, riff, fork, closed, cron)
-- [ ] A-035 R5 R6: an unwired locator/facts seam (tests, CLI processes) yields false everywhere, never an error; the derive tick never runs gig on its goroutine
-- [ ] A-036 R7 R16: gig missing maps to 500 + install hint on the operator transcript path, and to a clean non-zero CLI exit on `rk riff`/`rk tutorial`, with nothing created
-- [ ] A-037 R17: a `start_prompt` flag name failing the grammar parses as none (typed delivery)
+- [x] A-034 R4: refs failing the floor (`../`, empty, overlong, shell-bearing) are refused locally with no gig run at every entry (ChatPath, riff, fork, closed, cron)
+- [x] A-035 R5 R6: an unwired locator/facts seam (tests, CLI processes) yields false everywhere, never an error; the derive tick never runs gig on its goroutine <!-- Review: An empty current facts set wins over a cached path in Available (app/backend/internal/gigfacts/locator.go). -->
+- [x] A-036 R7 R16: gig missing maps to 500 + install hint on the operator transcript path, and to a clean non-zero CLI exit on `rk riff`/`rk tutorial`, with nothing created <!-- Review: A real Store.Refresh without gig, wired through SetGigMissing, now yields 500 and the install hint on a Claude request (app/backend/api/operator.go:1042). -->
+- [x] A-037 R17: a `start_prompt` flag name failing the grammar parses as none (typed delivery)
 
 ### Code Quality
 
-- [ ] A-038 Pattern consistency: named types with `Parse` functions for the new closed sets (`ChatMode`, `ChatKind`, `StartPrompt`); setters take the types; existing seam/setter patterns (proctree, KA's engine setters) followed
-- [ ] A-039 No unnecessary duplication: every gig call goes through the shared runner (`gigsettings.Exec`); the floor regex and install hint each exist once
-- [ ] A-040 Comments state constraints (invariants, cross-file contracts), never narrate or cite change IDs
-- [ ] A-041 New features and bug fixes carry tests; UI-affecting changes carry e2e coverage where possible
+- [x] A-038 Pattern consistency: named types with `Parse` functions for the new closed sets (`ChatMode`, `ChatKind`, `StartPrompt`); setters take the types; existing seam/setter patterns (proctree, KA's engine setters) followed
+- [x] A-039 No unnecessary duplication: every gig call goes through the shared runner (`gigsettings.Exec`); the floor regex and install hint each exist once <!-- Review: Both chat and role launches now use agentFromAnswer for the same gig metadata conversion (app/backend/internal/riff/gig.go). -->
+- [x] A-040 Comments state constraints (invariants, cross-file contracts), never narrate or cite change IDs <!-- Review: The locator comment explains the retry interval and the flyout fixture’s old change ID was removed. -->
+- [x] A-041 New features and bug fixes carry tests; UI-affecting changes carry e2e coverage where possible
 
 ### Security
 
-- [ ] A-042 R4 R10: no path-, glob- or shell-bearing bytes reach a gig argv or the launcher string — the floor precedes every composition (Constitution I)
-- [ ] A-043 R5: the derive tick never runs gig (Constitution II / Plan Rule 1); `ChatPath` runs only on request paths, the one-shot CLI verb, and the locator's bounded background lookups
-- [ ] A-044 R11 R12: capability gates derive server-side from facts the daemon holds (Constitution X) — no client-supplied capability is trusted
+- [x] A-042 R4 R10: no path-, glob- or shell-bearing bytes reach a gig argv or the launcher string — the floor precedes every composition (Constitution I)
+- [x] A-043 R5: the derive tick never runs gig (Constitution II / Plan Rule 1); `ChatPath` runs only on request paths, the one-shot CLI verb, and the locator's bounded background lookups
+- [x] A-044 R11 R12: capability gates derive server-side from facts the daemon holds (Constitution X) — no client-supplied capability is trusted
 
 ## Notes
 
 - Tests are written first within each part (Plan Rule 7 / gig-plan Rule 7); the sequencer owns commits, so "committed first" is honored as "written and failing before the part's implementation".
 - Known local environment quirks to re-run before blaming the change: `app/frontend/tests/e2e/compose-strip.spec.ts:213` (passes in CI), `TestTerminals_IsoSharedSessionSurvivesFirstClientDeath`, `TestSSEHubDeduplication`, `TestMCPEndToEnd` (intermittent). CI runs Node 20 — avoid Node 22+ APIs in test/tooling code.
 - PR evidence recordings (`just demo`) run at ship time; apply only adds the command list and demo specs (T024).
+
+## Deletion Candidates
+
+- `app/backend/internal/riff/riff.go — EffectiveSpec.Provider` — Task delivery now reads StartPrompt. The CLI and daemon still assign the provider field, but production code no longer reads it. ResolvedAgent.Provider still serves CLIName().
+- `app/backend/internal/riff/gig.go — private cli override in resolveAgent, resolveGig, whoArgs and gigStartArgv` — The provider-pinned fork resolver was its last production caller with a nonempty value. Chat forks now use their own --fork argv.
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/closed.go:241` — The resume-state map never removes an entry, even after a successful resume consumes its record. A successful POST followed by one missing-record lookup left two entries for an empty ring. Allocate state for live records and release it when cleanup completes or the record is dismissed or pruned. Preserve serialization for callers already waiting on the same record.
+- should-fix — `app/backend/internal/gigfacts/cache.go:230` — The missing-gig flag stays true after gig is installed if its first refresh fails for another reason. TestCycleInstalledButBrokenGig observed an installed executable returning exit 1 while GigMissing() still reported true. Publish the current refresh classification on every outcome so the transcript endpoint can distinguish a missing executable from a failing one.
+- should-fix — `app/backend/tests/demo/riff-gig-required.demo:4` — The agent case now exits 1 with the install hint. The command-only control also exits 1 because its wt stub returns no version for --version. The stub also invokes mktemp outside its private PATH. Make the control reach a successful spawn, and correct the Before caption: the stacked base already calls loadGigFacts before starting an agent pane.
+- should-fix — `app/frontend/tests/demo/chats-from-gig.demo.ts:219` — The shared Codex spawn derives its checkout from the session’s active pane. createSession(SESSION) never sets that pane’s cwd to the scratch repo created in beforeAll. The agent therefore uses the runner’s checkout, or the POST returns 400 when the inherited directory is outside a repository. Start the session in the scratch repo and verify the pane cwd before spawning.
+- should-fix — `docs/site/skill/restore.md:135` — The mapping now records each current pane option and handles unknown gig liveness. A legacy pane may carry only @rk_pane_chat, which production still reads. The final instruction treats an empty current option as proof there was no chat. Include the legacy fallback and the session/window/pane indices needed to match the restored layout when tmux assigns new IDs. Keep the embedded copy in sync.
 
 ## Assumptions
 

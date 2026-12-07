@@ -35,3 +35,15 @@
 {"action":"end","cli":"claude","duration_s":7437,"effort":"high","event":"dispatch","kind":"fresh","model":"auto[1m]","run":"66cea2b9","rung":"pane","stage":"apply","state":"done","ts":"2026-12-07T05:41:59Z"}
 {"action":"exit","driver":"fab-fff","duration_s":7504,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-07T05:42:22Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-07T05:42:22Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"600807c2","rung":"pane","stage":"review","ts":"2026-12-07T05:43:55Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-07T05:44:34Z"}
+{"action":"end","cli":"codex","duration_s":1048,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"600807c2","rung":"pane","stage":"review","state":"done","ts":"2026-12-07T06:01:23Z"}
+{"action":"exit","duration_s":1186,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-07T06:02:08Z"}
+{"event":"review","result":"failed","ts":"2026-12-07T06:02:08Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-07T06:02:08Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"continuation","model":"auto[1m]","run":"dcb7e329","rung":"pane","stage":"apply","ts":"2026-12-07T06:02:21Z"}
+{"action":"end","cli":"claude","duration_s":2030,"effort":"high","event":"dispatch","kind":"continuation","model":"auto[1m]","run":"dcb7e329","rung":"pane","stage":"apply","state":"done","ts":"2026-12-07T06:36:11Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2061,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-07T06:36:29Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-07T06:36:29Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"bb7e9aa4","rung":"pane","stage":"review","ts":"2026-12-07T06:36:50Z"}
+{"action":"end","cli":"codex","duration_s":643,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"bb7e9aa4","rung":"pane","stage":"review","state":"done","ts":"2026-12-07T06:47:33Z"}

@@ -3,6 +3,8 @@ package gigfacts
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -138,5 +140,32 @@ func TestChatPathMissingGig(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, err := ChatPath(context.Background(), claudeRef); !errors.Is(err, gigsettings.ErrNotInstalled) {
 		t.Errorf("ChatPath without gig = %v, want ErrNotInstalled", err)
+	}
+}
+
+// TestChatPathRejectsIncompleteResults: a successful answer must name the
+// conversation and its file — an empty path or identity is not a usable
+// location, and caching one would advertise an empty path as available.
+func TestChatPathRejectsIncompleteResults(t *testing.T) {
+	cases := map[string]string{
+		"no path": `{"schema":1,"result":{"chat":"claude:%s","cli":"claude","id":"%s","kind":"file","path":""}}`,
+		"no chat": `{"schema":1,"result":{"cli":"claude","id":"%s","kind":"file","path":"/x.jsonl"}}`,
+		"no id":   `{"schema":1,"result":{"chat":"claude:%s","cli":"claude","kind":"file","path":"/x.jsonl"}}`,
+	}
+	for name, tmpl := range cases {
+		t.Run(name, func(t *testing.T) {
+			ref := "claude:" + strings.TrimPrefix(claudeRef, "claude:")
+			body := strings.ReplaceAll(tmpl, "%s", "5d80479e-8f25-46cd-a0d4-e51435508a37")
+			dir := t.TempDir()
+			script := "#!/bin/sh\ncase \"$1\" in\n  chat) printf '%s\\n' " + "'" + strings.ReplaceAll(body, "'", `'\''`) + "'" + "; exit 0 ;;\nesac\n"
+			if err := os.WriteFile(filepath.Join(dir, "gig"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+
+			if _, err := ChatPath(context.Background(), ref); err == nil {
+				t.Errorf("ChatPath accepted an incomplete result (%s), want an error", name)
+			}
+		})
 	}
 }

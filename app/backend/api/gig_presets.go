@@ -324,3 +324,8 @@ func (s *Server) SetGigFacts(f func() gigfacts.Facts) { s.gigFacts = f }
 // SetChatLocator wires the daemon's gig chat locator behind the operator
 // transcript paths. Nil resolves nothing (the test router).
 func (s *Server) SetChatLocator(l *gigfacts.ChatLocator) { s.chatLocator = l }
+
+// SetGigMissing wires the daemon's gig-missing signal (its facts store's last
+// refresh outcome). Nil is the unwired state: absence of a capability is
+// reported as such, never as a missing gig.
+func (s *Server) SetGigMissing(f func() bool) { s.gigMissing = f }

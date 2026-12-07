@@ -604,3 +604,25 @@ func TestListPresetsErrors(t *testing.T) {
 		}
 	})
 }
+
+// TestResolveAgent_PresetUsageErrorDoesNotRetry: the stale-preset retry is for
+// exit 1 (gig refused the preset); a usage error (exit 2) is gig rejecting
+// the argv and must surface — never silently drop the requested preset and
+// spawn something else.
+func TestResolveAgent_PresetUsageErrorDoesNotRetry(t *testing.T) {
+	dir := t.TempDir()
+	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
+		{Match: "who session --preset stale --json", Stdout: testutil.GigRefusal("usage", "bad flags"), Exit: 2},
+		{Match: "who session --json", Stdout: (testutil.GigWho{Start: []string{"claude"}}).JSON()},
+	})
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", t.TempDir())
+
+	if _, err := ResolveAgent(context.Background(), t.TempDir(), "session", "stale"); err == nil {
+		t.Fatal("ResolveAgent succeeded despite a usage error on the requested preset")
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 {
+		t.Errorf("gig calls = %+v, want exactly one (no retry on exit 2)", calls)
+	}
+}

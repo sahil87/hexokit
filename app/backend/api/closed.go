@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -206,6 +207,42 @@ type closedResumeBody struct {
 	ReplaceWindowID string `json:"replaceWindowId"`
 }
 
+// closedResumeState is one record's in-flight resume: the lock that
+// serializes concurrent requests, and the spawn a completed attempt produced.
+// It lives in daemon memory (Constitution II — ephemeral coordination only, a
+// restart forgets it and the retry spawns once more, no worse than before);
+// the entry is bounded by the closed ring's cap.
+type closedResumeState struct {
+	mu      sync.Mutex
+	spawned *closedResumeSpawn
+}
+
+// closedResumeSpawn is the window a successful resume produced, remembered so
+// a retry after a failed placeholder kill finishes cleanup instead of
+// spawning a second agent on the same chat id.
+type closedResumeSpawn struct {
+	Server   string
+	Session  string
+	Window   string
+	WindowID string
+}
+
+// closedResumeStateFor returns the record's resume state, creating it on
+// first use.
+func (s *Server) closedResumeStateFor(id string) *closedResumeState {
+	s.closedResumeMu.Lock()
+	defer s.closedResumeMu.Unlock()
+	if s.closedResumes == nil {
+		s.closedResumes = map[string]*closedResumeState{}
+	}
+	state := s.closedResumes[id]
+	if state == nil {
+		state = &closedResumeState{}
+		s.closedResumes[id] = state
+	}
+	return state
+}
+
 // handleClosedResume relaunches the record's agent conversation through the
 // riff fork seam and replaces the reopened placeholder shell with the spawned
 // window. Gates mirror handleWindowFork (the record IS the resolve output —
@@ -222,10 +259,6 @@ type closedResumeBody struct {
 // dismisses).
 func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
-	rec, ok := s.loadClosedRecord(w, r, server)
-	if !ok {
-		return
-	}
 
 	var body closedResumeBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -234,6 +267,18 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	}
 	if errMsg := validate.ValidateWindowID(body.ReplaceWindowID, "Window ID"); errMsg != "" {
 		writeError(w, http.StatusBadRequest, errMsg)
+		return
+	}
+
+	// Serialize per record BEFORE loading it: a concurrent second request
+	// waits, then sees the record gone (deleted by the first) and 404s —
+	// never a second spawn, and never a kill against a dead placeholder id.
+	state := s.closedResumeStateFor(chi.URLParam(r, "id"))
+	state.mu.Lock()
+	defer state.mu.Unlock()
+
+	rec, ok := s.loadClosedRecord(w, r, server)
+	if !ok {
 		return
 	}
 
@@ -277,47 +322,57 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Background context (not r.Context()) bounded by the engine's aggregate
-	// budget, so a client disconnect never orphans a half-created window —
-	// handleWindowFork's rationale, same constant.
-	engineCtx, engineCancel := context.WithTimeout(context.Background(), riffSpawnTimeout)
-	defer engineCancel()
+	// The spawn happens at most once per record: a retry after a failed
+	// placeholder kill reuses the completed attempt's window (spawning again
+	// would run a second agent on the same chat id).
+	spawned := state.spawned
+	if spawned == nil {
+		// Background context (not r.Context()) bounded by the engine's
+		// aggregate budget, so a client disconnect never orphans a
+		// half-created window — handleWindowFork's rationale, same constant.
+		engineCtx, engineCancel := context.WithTimeout(context.Background(), riffSpawnTimeout)
+		defer engineCancel()
 
-	res, err := s.riff.Spawn(engineCtx, riff.Options{
-		Server:  server,
-		Session: rec.Session,
-		// Checkout mode roots the window at the record's cwd (no wt create).
-		// Every resumable CLI resumes PLAIN (ChatResume — the same chat id
-		// continues): the window was closed, so no process holds the chat,
-		// and the cron respawner already reopens these records the same way.
-		Where:          "checkout",
-		RepoRoot:       cwd,
-		Chat:           rec.AgentProvider + ":" + rec.AgentRef,
-		ChatMode:       riff.ChatResume,
-		WindowNameBase: rec.Window.Name,
-	})
-	if err != nil {
-		writeError(w, riffStatusForError(err), err.Error())
-		return
+		res, err := s.riff.Spawn(engineCtx, riff.Options{
+			Server:  server,
+			Session: rec.Session,
+			// Checkout mode roots the window at the record's cwd (no wt
+			// create). Every resumable CLI resumes PLAIN (ChatResume — the
+			// same chat id continues): the window was closed, so no process
+			// holds the chat, and the cron respawner already reopens these
+			// records the same way.
+			Where:          "checkout",
+			RepoRoot:       cwd,
+			Chat:           rec.AgentProvider + ":" + rec.AgentRef,
+			ChatMode:       riff.ChatResume,
+			WindowNameBase: rec.Window.Name,
+		})
+		if err != nil {
+			writeError(w, riffStatusForError(err), err.Error())
+			return
+		}
+		spawned = &closedResumeSpawn{Server: res.Server, Session: res.Session, Window: res.WindowName, WindowID: res.WindowID}
+		state.spawned = spawned
 	}
 
 	// Re-stamp the record's @rk_win_* set onto the spawned window — riff's
-	// spawn does not know it. Best-effort: the window exists and works, it just
-	// misses presentation options, so a stamp failure logs and the request still
-	// succeeds.
+	// spawn does not know it. Idempotent, so a retry re-stamps harmlessly.
+	// Best-effort: the window exists and works, it just misses presentation
+	// options, so a stamp failure logs and the request still succeeds.
 	stampCtx, stampCancel := context.WithTimeout(context.Background(), closedCaptureTimeout)
 	defer stampCancel()
 	if wops := snapshot.WindowOptionOps(rec.Window); len(wops) > 0 {
-		if serr := s.tmux.SetWindowOptions(stampCtx, res.WindowID, server, wops); serr != nil {
+		if serr := s.tmux.SetWindowOptions(stampCtx, spawned.WindowID, server, wops); serr != nil {
 			slog.Warn("closed-window resume: options not re-stamped on spawned window",
-				"server", server, "window", res.WindowID, "err", serr)
+				"server", server, "window", spawned.WindowID, "err", serr)
 		}
 	}
 
 	// Kill the reopened placeholder shell DIRECTLY — never through
 	// handleWindowKill, or the placeholder would land on the ring as a phantom
-	// closed record. A kill failure is a 500 with the record KEPT (resume did
-	// not complete: both windows exist, the user can retry).
+	// closed record. A kill failure is a 500 with the record KEPT: the resumed
+	// window is remembered above, so the user's retry finishes this cleanup
+	// instead of spawning again.
 	if err := s.tmux.KillWindow(body.ReplaceWindowID, server); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -327,9 +382,9 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("closed-window record not dropped after resume", "server", server, "id", rec.ID, "err", derr)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
-		"server":   res.Server,
-		"session":  res.Session,
-		"window":   res.WindowName,
-		"windowId": res.WindowID,
+		"server":   spawned.Server,
+		"session":  spawned.Session,
+		"window":   spawned.Window,
+		"windowId": spawned.WindowID,
 	})
 }

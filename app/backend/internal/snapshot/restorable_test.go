@@ -1,8 +1,8 @@
 package snapshot
 
 import (
-	"path"
 	"encoding/json"
+	"path"
 	"strings"
 	"testing"
 	"time"

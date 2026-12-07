@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"rk/internal/riff"
@@ -583,7 +586,7 @@ func TestClosedResumePlaceholderKillFailureKeepsRecord(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	rec := pushClosed(t, store, resumeRecord("work", repo))
 
-	ops := &mockTmuxOps{err: errors.New("no such window")}
+	ops := &mockTmuxOps{killWindowErr: errors.New("no such window")}
 	engine := &mockRiffEngine{result: riff.Result{
 		Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9",
 	}}
@@ -595,5 +598,66 @@ func TestClosedResumePlaceholderKillFailureKeepsRecord(t *testing.T) {
 	}
 	if list, _ := store.ListClosed("work"); len(list) != 1 {
 		t.Errorf("record lost after placeholder kill failure: %+v", list)
+	}
+
+	// RETRY: the spawn already happened, so the retry must finish cleanup —
+	// kill the placeholder, drop the record, and answer with the SAME resumed
+	// window — never spawn a second agent on the same chat id.
+	ops.killWindowErr = nil
+	r = postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+	if r.Code != http.StatusOK {
+		t.Fatalf("retry status = %d, want 200; body=%s", r.Code, r.Body.String())
+	}
+	if engine.calls != 1 {
+		t.Errorf("engine.Spawn ran %d times, want 1 (the retry must not spawn again)", engine.calls)
+	}
+	if list, _ := store.ListClosed("work"); len(list) != 0 {
+		t.Errorf("record still on the ring after the retry: %+v", list)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["windowId"] != "@9" {
+		t.Errorf("retry windowId = %q, want the first spawn's @9", body["windowId"])
+	}
+}
+
+// TestClosedResumeConcurrentRequestsSpawnOnce: two simultaneous resumes of one
+// record serialize — exactly one engine spawn, one 200, and one 404 (the
+// record is gone by the time the second request looks).
+func TestClosedResumeConcurrentRequestsSpawnOnce(t *testing.T) {
+	repo := gitRepoDir(t)
+	store := snapshot.NewStore(t.TempDir())
+	rec := pushClosed(t, store, resumeRecord("work", repo))
+
+	engine := &mockRiffEngine{result: riff.Result{
+		Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9",
+	}}
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+
+	codes := make(chan int, 2)
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+			codes <- r.Code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+
+	var got []int
+	for c := range codes {
+		got = append(got, c)
+	}
+	sort.Ints(got)
+	if !reflect.DeepEqual(got, []int{http.StatusOK, http.StatusNotFound}) {
+		t.Errorf("statuses = %v, want one 200 and one 404", got)
+	}
+	if engine.calls != 1 {
+		t.Errorf("engine.Spawn ran %d times, want 1", engine.calls)
 	}
 }

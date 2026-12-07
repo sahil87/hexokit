@@ -16,14 +16,14 @@ type keybinding struct {
 // keybindingWhitelist maps tmux command patterns to human-friendly labels.
 // Only commands in this map are included in the API response.
 var keybindingWhitelist = map[string]string{
-	"new-window":           "New window",
-	"previous-window":      "Previous window",
-	"next-window":          "Next window",
-	"split-window -h":      "Split horizontally",
-	"split-window -v":      "Split vertically",
-	"select-pane -t :.-":   "Previous pane",
-	"select-pane -t :.+":   "Next pane",
-	"copy-mode":            "Scroll / copy mode",
+	"new-window":         "New window",
+	"previous-window":    "Previous window",
+	"next-window":        "Next window",
+	"split-window -h":    "Split horizontally",
+	"split-window -v":    "Split vertically",
+	"select-pane -t :.-": "Previous pane",
+	"select-pane -t :.+": "Next pane",
+	"copy-mode":          "Scroll / copy mode",
 }
 
 // handleKeybindings returns the curated keybindings for the active tmux server.

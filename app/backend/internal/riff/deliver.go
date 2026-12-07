@@ -41,7 +41,7 @@ func taskDeliveryMode(startPrompt StartPrompt, task string) deliveryMode {
 	if task == "" {
 		return deliveryNone
 	}
-	if startPrompt == StartPromptArgument || startPrompt.IsFlag() {
+	if startPrompt.TakesOpeningPrompt() {
 		return deliveryPositional
 	}
 	return deliveryTyped

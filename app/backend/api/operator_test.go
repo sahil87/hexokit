@@ -1354,6 +1354,24 @@ func TestOperatorRequestTranscriptGates(t *testing.T) {
 		}
 	})
 
+	t.Run("cold start without gig is a 500 with the install hint", func(t *testing.T) {
+		// The daemon started without gig: the facts store is EMPTY (not a
+		// per-CLI capability answer), so the gate must report the missing gig,
+		// not "claude cannot be located".
+		sf := &mockSessionFetcher{result: operatorSessions("idle")}
+		ops := &mockTmuxOps{}
+		router, s := NewTestRouterAndServer(slog.Default(), sf, ops, "host")
+		s.SetGigFacts(func() gigfacts.Facts { return gigfacts.Facts{} })
+		s.SetGigMissing(func() bool { return true })
+		rec := post(t, router, ops)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "gig is required") {
+			t.Errorf("500 body = %s, want the install hint", rec.Body.String())
+		}
+	})
+
 	t.Run("gig missing is a 500 with the install hint", func(t *testing.T) {
 		facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
 		if err != nil {

@@ -193,6 +193,11 @@ type Store struct {
 	// publish after a newer one and leave consumers on stale facts while the
 	// identity looked current.
 	refreshMu sync.Mutex
+	// missing records whether the last refresh found no gig on PATH. It lets
+	// capability gates answer "gig is required" (the install hint) instead of
+	// "this CLI cannot be located" when a daemon started without gig holds
+	// empty facts.
+	missing atomic.Bool
 }
 
 // NewStore returns an empty store.
@@ -222,8 +227,12 @@ func (s *Store) Refresh(ctx context.Context, apply func(Facts)) error {
 	defer s.refreshMu.Unlock()
 	facts, id, err := readAndIdentify(ctx)
 	if err != nil {
+		if errors.Is(err, gigsettings.ErrNotInstalled) {
+			s.missing.Store(true)
+		}
 		return err
 	}
+	s.missing.Store(false)
 	_ = WriteCache(facts, id)
 	s.mu.Lock()
 	s.id = id
@@ -234,6 +243,10 @@ func (s *Store) Refresh(ctx context.Context, apply func(Facts)) error {
 	}
 	return nil
 }
+
+// GigMissing reports whether the last refresh found no gig on PATH (a store
+// that never refreshed reports false).
+func (s *Store) GigMissing() bool { return s.missing.Load() }
 
 // Seed loads a matching seed cache into the store, without running gig. It
 // reports whether a cache was usable.

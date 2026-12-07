@@ -54,8 +54,8 @@ func TestTaskPaneShellString(t *testing.T) {
 		if got := taskPaneShellString(positional, taskPane); got != want {
 			t.Errorf("taskPaneShellString(argument, do X) =\n  %q\nwant\n  %q", got, want)
 		}
-		if got := taskPaneShellString(positional, taskPane); got != paneShellString(positional.Launcher, taskPane) {
-			t.Errorf("positional composition diverged from paneShellString: %q vs %q", got, paneShellString(positional.Launcher, taskPane))
+		if got := taskPaneShellString(positional, taskPane); got != paneShellString(positional, taskPane) {
+			t.Errorf("positional composition diverged from paneShellString: %q vs %q", got, paneShellString(positional, taskPane))
 		}
 	})
 

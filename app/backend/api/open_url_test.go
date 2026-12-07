@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/url"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -203,7 +203,9 @@ func TestOpenURLAcceptsEquivalentWindowSpelling(t *testing.T) {
 	origPane, origShow, origPush := openURLPaneWindow, openURLWebAddShow, openURLPush
 	t.Cleanup(func() { openURLPaneWindow, openURLWebAddShow, openURLPush = origPane, origShow, origPush })
 	openURLPaneWindow = func(context.Context, string, string) (string, string, error) { return "@0", "tab", nil }
-	openURLPush = func(context.Context, string, string, string) (push.NotifyResult, error) { return push.NotifyResult{}, nil }
+	openURLPush = func(context.Context, string, string, string) (push.NotifyResult, error) {
+		return push.NotifyResult{}, nil
+	}
 	var wrote string
 	openURLWebAddShow = func(_ context.Context, win, _, _, _ string) (int, bool, error) {
 		wrote = win

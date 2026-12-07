@@ -24,6 +24,7 @@ import (
 // touched (the RiffEngine seam is a separate Server dependency).
 type mockRiffEngine struct {
 	called  bool
+	calls   int
 	gotOpts riff.Options
 	result  riff.Result
 	err     error
@@ -31,6 +32,7 @@ type mockRiffEngine struct {
 
 func (m *mockRiffEngine) Spawn(ctx context.Context, opts riff.Options) (riff.Result, error) {
 	m.called = true
+	m.calls++
 	m.gotOpts = opts
 	if m.err != nil {
 		return riff.Result{}, m.err

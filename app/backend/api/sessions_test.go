@@ -63,6 +63,7 @@ type mockTmuxOps struct {
 	createWindowCwd     string
 	killWindowCalled    bool
 	killWindowID        string
+	killWindowErr       error
 	swapWindowCalled    bool
 	swapWindowID        string
 	swapWindowDstIndex  int
@@ -381,7 +382,7 @@ func (m *mockTmuxOps) CreateWindow(session, name, cwd, server string) error {
 func (m *mockTmuxOps) KillWindow(windowID, server string) error {
 	m.killWindowCalled = true
 	m.killWindowID = windowID
-	return m.err
+	return m.killWindowErr
 }
 func (m *mockTmuxOps) MoveWindow(windowID string, targetIndex int, server string) error {
 	m.swapWindowCalled = true

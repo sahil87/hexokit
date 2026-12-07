@@ -56,17 +56,41 @@ case "$1" in
   chat)
     case "$2" in
       path)
+        # Malformed references are exit 2 BEFORE any CLI routing: no colon,
+        # or an id outside the identifier grammar.
+        case "$3" in
+          *:*) : ;;
+          *)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"invalid chat id"}}'
+            echo "gig: invalid chat id" >&2
+            exit 2 ;;
+        esac
+        case "${3#*:}" in
+          ''|*[!A-Za-z0-9_-]*)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"invalid chat id"}}'
+            echo "gig: invalid chat id" >&2
+            exit 2 ;;
+        esac
         cli="${3%%:*}"; id="${3#*:}"
         case "$cli" in
           claude|codex|agy|gemini|kimi)
             printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"'"$cli"'","id":"'"$id"'","kind":"file","path":"'"$HOME"'/.gig-stub/chats/'"$cli"'/'"$id"'.jsonl"},"warnings":[]}' ;;
           opencode)
             printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"opencode","id":"'"$id"'","kind":"export","path":"'"$HOME"'/.gig-stub/exports/'"$id"'.jsonl"},"warnings":[]}' ;;
-          *)
-            printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"gig cannot locate '"$cli"' chats"}}'
-            echo "gig: cannot locate $cli chats" >&2
+          copilot)
+            # A known CLI with no chat locator: exit 1, "cannot locate".
+            printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"gig cannot locate copilot chats"}}'
+            echo "gig: cannot locate copilot chats" >&2
             exit 1 ;;
+          *)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown CLI '"$cli"'"}}'
+            echo "gig: unknown CLI $cli" >&2
+            exit 2 ;;
         esac ;;
+      *)
+        printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown chat subcommand"}}'
+        echo "gig: unknown chat subcommand $2" >&2
+        exit 2 ;;
     esac
     ;;
   *) exit 2 ;;
