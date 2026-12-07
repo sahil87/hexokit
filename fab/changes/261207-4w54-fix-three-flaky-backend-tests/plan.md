@@ -81,35 +81,43 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `poll` reads `h.retiredPRNudgeServers` only under `h.mu`, and the map used after unlocking is nil or freshly swapped out
-- [ ] A-002 R2: `LockTelemetrySwitch(0)` acquires a free lock without any deadline check before the attempt, and returns `context.DeadlineExceeded` when busy
-- [ ] A-003 R3: `filelock.TryExclusive` and `ErrBusy` exist; `Exclusive` semantics unchanged for its callers
-- [ ] A-004 R4: `TestMCPRestoreProcedureE2E` pins a fixed prompt through the hermetic HOME and still asserts `submit_unverified`
+- [x] A-001 R1: `poll` reads `h.retiredPRNudgeServers` only under `h.mu`, and the map used after unlocking is nil or freshly swapped out
+- [x] A-002 R2: `LockTelemetrySwitch(0)` acquires a free lock without any deadline check before the attempt, and returns `context.DeadlineExceeded` when busy
+- [x] A-003 R3: `filelock.TryExclusive` and `ErrBusy` exist; `Exclusive` semantics unchanged for its callers
+- [x] A-004 R4: `TestMCPRestoreProcedureE2E` pins a fixed prompt through the hermetic HOME and still asserts `submit_unverified`
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: A regression test exercises reaps concurrent with poll under `-race`; `TestSSEManagedStaleSocketWaitsForMembershipInterval` passes ≥ 100 runs under `-race`
-- [ ] A-006 R2: The telemetry test passes ≥ 400 runs under CPU oversubscription (the before repro failed 3/400)
-- [ ] A-007 R4: The TMPDIR-length sweep (0..79) passes 80/80 (before: 2/80)
-- [ ] A-008 R3: Unit tests cover `TryExclusive` free and busy cases
+- [x] A-005 R1: A regression test exercises reaps concurrent with poll under `-race`; `TestSSEManagedStaleSocketWaitsForMembershipInterval` passes ≥ 100 runs under `-race` — Both SSE tests passed 100 runs each under `-race`. With the base version of sse.go, the new test detected the conflicting poll read and reap write.
+- [x] A-006 R2: The telemetry test passes ≥ 400 runs under CPU oversubscription (the before repro failed 3/400) — 400/400 under `-race`, with 48 concurrent test processes on eight CPUs.
+- [x] A-007 R4: The TMPDIR-length sweep (0..79) passes 80/80 (before: 2/80) — 80/80 under `-race`, one real MCP restore per TMPDIR length offset.
+- [x] A-008 R3: Unit tests cover `TryExclusive` free and busy cases
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: A positive wait still polls until it elapses and then returns `context.DeadlineExceeded`
+- [x] A-009 R2: A positive wait still polls until it elapses and then returns `context.DeadlineExceeded`
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-011 No unnecessary duplication: `Exclusive` reuses `TryExclusive`; no new lock helper duplicates an existing one
-- [ ] A-012 Comment discipline: Comments state constraints or non-obvious why; no narration, change IDs, or PR numbers
-- [ ] A-013 Tests run through `just` for final verification (`just test-backend-race`, `just lint` green apart from the known out-of-scope Conductor tests when the rk tmux shim is on PATH)
-- [ ] A-014 Process execution: Any new subprocess call uses `exec.CommandContext` with a timeout
+- [x] A-010 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-011 No unnecessary duplication: `Exclusive` reuses `TryExclusive`; no new lock helper duplicates an existing one
+- [x] A-012 Comment discipline: Comments state constraints or non-obvious why; no narration, change IDs, or PR numbers
+- [x] A-013 Tests run through `just` for final verification (`just test-backend-race`, `just lint` green apart from the known out-of-scope Conductor tests when the rk tmux shim is on PATH)
+- [x] A-014 **N/A**: The diff adds no subprocess calls. Process execution: Any new subprocess call uses `exec.CommandContext` with a timeout
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/cmd/rk/mcp_restore_e2e_test.go:206–216` — The fixed prompt and short command fit on one row. The capture assertion can match the literal command and drop the whitespace normalization and its wrap comment.
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/sse_membership_test.go:219` — Seed a PR-nudge tracker entry for a reaped server and assert that the sweep removes it. The current assertion sees the hub map empty as soon as the poll swaps it. With the call to `tracker.retain(nil, retiredPRNudgeServers)` omitted in a test overlay, the test still passed 20/20 under `-race`.
 
 ## Assumptions
 

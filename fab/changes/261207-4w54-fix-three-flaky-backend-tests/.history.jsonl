@@ -12,3 +12,10 @@
 {"action":"done","event":"task","task":"T005","ts":"2026-12-07T08:16:07Z"}
 {"action":"exit","driver":"fab-fff","duration_s":1050,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-07T08:16:07Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-07T08:16:07Z"}
+{"action":"start","cli":"codex","effort":"high","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"4ac1951c","rung":"pane","stage":"review","ts":"2026-12-07T08:17:52Z"}
+{"action":"end","cli":"codex","duration_s":9,"effort":"high","event":"dispatch","kind":"fresh","model":"gpt-6.2-astra","run":"4ac1951c","rung":"pane","stage":"review","state":"orphaned","ts":"2026-12-07T08:18:01Z"}
+{"action":"start","cli":"codex","effort":"high","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"f5c4fbd2","rung":"headless","stage":"review","ts":"2026-12-07T08:18:25Z"}
+{"action":"end","cli":"codex","duration_s":295,"effort":"high","event":"dispatch","kind":"restart","model":"gpt-6.2-astra","run":"f5c4fbd2","rung":"headless","stage":"review","state":"done","ts":"2026-12-07T08:23:20Z"}
+{"action":"exit","driver":"fab-fff","duration_s":519,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-07T08:24:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-07T08:24:46Z"}
+{"event":"review","result":"passed","ts":"2026-12-07T08:24:46Z"}
