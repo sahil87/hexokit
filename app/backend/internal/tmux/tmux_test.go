@@ -829,7 +829,8 @@ func TestParseWindowsRole(t *testing.T) {
 		{"operator role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "operator"), "operator", "operator"},
 		{"operator-run role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", RoleOperatorRun.String()), RoleOperatorRun, RoleOperatorRun.String()},
 		{"empty role", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", ""), "", ""},
-		{"custom role retained internally", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "conductor"), "", "conductor"},
+		{"conductor role is surfaced", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", validate.RoleConductor.String()), validate.RoleConductor, validate.RoleConductor.String()},
+		{"custom role retained internally", windowLineRole("@0", 0, "a", "/p", fakeNow, 1, "zsh", "reviewer"), "", "reviewer"},
 		{"line without a role field has empty role", windowLineMarker("@0", 0, "a", "/p", fakeNow, 1, "zsh", "solid"), "", ""},
 	}
 
