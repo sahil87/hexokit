@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "What wakes the operator loop: the triggers table (agent stop/question, PR event, user/note, clock backstop), the one-door rule (the cron/<slug>.wake marker), and the opportunistic PR hook — operator.pr_hooks, admin probe, the rk-gh-hooks session, the loopback receiver and its server mapping, the pr:<nwo>#<n>:<event> reason, the forwarder supervisor, `rk operator hooks stop`, doctor states."
+description: "What wakes the operator loop: the triggers table (agent stop/question, PR event, user/note, clock backstop and idle-floor rechecks), the one-door rule (the cron/<slug>.wake marker), and the opportunistic PR hook — operator.pr_hooks, admin probe, the rk-gh-hooks session, the loopback receiver and its server mapping, the pr:<nwo>#<n>:<event> reason, the forwarder supervisor, `rk operator hooks stop`, doctor states."
 ---
 # Operator Triggers
 
@@ -17,9 +17,9 @@ The operator loop runs on a clock ([cron](/run-kit/cron.md) § Operator Loop Ent
 | Agent stop / question | an agent pane going idle or waiting (the `wake_on` edge, [cron](/run-kit/cron.md)) | a loop fire from the wake edge |
 | PR event | a forwarded GitHub delivery for a tracked PR (below) | `trigger:pr:<nwo>#<n>:<event>` |
 | User / note | `rk operator wake`, `POST /api/operator/wake`, a chat note ([operator-state](/run-kit/operator-state.md)) | `trigger:<reason>` (default `manual`) |
-| Clock backstop | the loop's `LoopLadder` schedule | a scheduled fire |
+| Clock backstop | the earlier of the loop's `LoopLadder` deadline and the pending idle-floor crossing | a scheduled fire at the current ladder rung |
 
-The clock picks up every change regardless of the other rows; a trigger only shortens the wait. No trigger is required for correctness. One trigger changes what the check reports: a `trigger:manual` fire reports an idle agent regardless of the idle floor (the active-sibling rule still holds), because Check now is the user asking to look now ([operator-state](/run-kit/operator-state.md) § Conditions).
+The clock checks the ledger on schedule. An eligible pane can reach its idle floor while its state stays idle, so the clock can recheck it without a new agent-state edge. No trigger is required for correctness. One trigger changes what the check reports: a `trigger:manual` fire reports an idle agent regardless of the idle floor (the active-sibling rule still holds), because Check now is the user asking to look now ([operator-state](/run-kit/operator-state.md) § Conditions).
 
 ## The One Door
 

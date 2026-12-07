@@ -99,7 +99,7 @@ func TestLoopOutcomeRateAndOrphanClasses(t *testing.T) {
 
 // TestLoopLadderClimbsAndResets: a `ran` line at T then `no change` at T+3m
 // and T+9m puts the next fire at T+21m (the newest line plus the rung-2 gap);
-// any non-`no change` line resets the count.
+// a non-climbing outcome resets the count.
 func TestLoopLadderClimbsAndResets(t *testing.T) {
 	T := backoffBase
 	e := loopEntry(T.Add(-time.Hour))
@@ -130,7 +130,7 @@ func TestLoopLadderClimbsAndResets(t *testing.T) {
 		t.Errorf("capped gap after the newest line = %v, want %v", got, max)
 	}
 
-	// Any other line resets, including skipped-busy, rescheduled and a finished run.
+	// Skipped-busy, rescheduled and finished runs end the climbing streak.
 	for _, outcome := range []string{OutcomeSkippedBusy("r"), "rescheduled", "rate-capped", OutcomeRan("z", time.Second)} {
 		reset := LoopLadder(e, append(append([]LogLine{}, log...), loopLine(e.ID, T.Add(10*time.Hour), outcome)))
 		if reset.Rung != 0 || !reset.Anchor.Equal(T.Add(10*time.Hour)) {
@@ -140,7 +140,7 @@ func TestLoopLadderClimbsAndResets(t *testing.T) {
 }
 
 // TestLoopRungs: the rung at each line is the climbing streak before it; a
-// non-climbing line resets it, failures climb like `no change`, and the final
+// non-climbing line resets it, launcher exits climb like `no change`, and the final
 // value agrees with LoopLadder.
 func TestLoopRungs(t *testing.T) {
 	T := backoffBase
@@ -191,8 +191,8 @@ func TestIsLoopFailureOutcome(t *testing.T) {
 	}
 }
 
-// TestLoopLadderFailureStreakClimbs: failure lines climb the ladder like
-// `no change`, mixed tails count both, and a run or a busy skip ends the count.
+// TestLoopLadderFailureStreakClimbs: launcher exits, lost runs and probe failures
+// climb like `no change`, and a successful run or a busy skip ends the count.
 func TestLoopLadderFailureStreakClimbs(t *testing.T) {
 	T := backoffBase
 	e := loopEntry(T.Add(-time.Hour))
@@ -220,6 +220,33 @@ func TestLoopLadderFailureStreakClimbs(t *testing.T) {
 		if reset.Rung != 0 {
 			t.Errorf("rung after %q = %d, want 0", outcome, reset.Rung)
 		}
+	}
+}
+
+func TestLoopLadderMissingOutcomeResets(t *testing.T) {
+	at := backoffBase
+	e := loopEntry(at.Add(-time.Hour))
+	missing := OutcomeRunFailedNoOutcome(time.Second)
+	log := []LogLine{
+		loopLine(e.ID, at.Add(-18*time.Minute), OutcomeNoChange),
+		loopLine(e.ID, at.Add(-12*time.Minute), OutcomeRunFailed(1, time.Second)),
+		loopLine(e.ID, at.Add(-6*time.Minute), OutcomeRunLost("gone")),
+		loopLine(e.ID, at.Add(-time.Minute), OutcomeCheckFailed("probe")),
+		loopLine(e.ID, at, missing),
+	}
+	if got := LoopLadder(e, log); got.Rung != 0 || !got.Anchor.Equal(at) {
+		t.Errorf("ladder = %+v, want rung 0 anchored at %v", got, at)
+	}
+	rungs := LoopRungs(append(log, loopLine(e.ID, at.Add(3*time.Minute), OutcomeNoChange)))
+	if rungs[4] != 4 || rungs[5] != 0 {
+		t.Errorf("rungs = %v, want reset after the no-outcome line", rungs)
+	}
+	d := DeriveEntry(e, log, TargetFacts{}, at)
+	if !d.HasNextFire || d.Rung != 1 || !d.NextFire.Equal(at.Add(e.Schedule.Min.Duration)) {
+		t.Errorf("derived = %+v, want first rung at the minimum gap after %v", d, at)
+	}
+	if !IsLoopFailureOutcome(missing) || !countsTowardRate(missing) {
+		t.Error("a missing outcome must still count as a failure and toward the rate cap")
 	}
 }
 
@@ -300,6 +327,58 @@ func TestEvaluateLoopNotDueUntilLadderElapses(t *testing.T) {
 	}
 	if res := Evaluate(EvalInput{Server: "dev", Now: T.Add(21 * time.Minute), Entries: []Entry{e}, Log: log}); len(res.Fires) != 1 {
 		t.Fatal("not due at T+21m")
+	}
+}
+
+func TestLoopIdleRecheckCapsSchedule(t *testing.T) {
+	at := backoffBase
+	e := loopEntry(at.Add(-time.Hour))
+	e.WakeOn = nil
+	log := []LogLine{
+		loopLine(e.ID, at.Add(-9*time.Minute), OutcomeNoChange),
+		loopLine(e.ID, at.Add(-3*time.Minute), OutcomeNoChange),
+		loopLine(e.ID, at, OutcomeNoChange),
+	}
+	recheckAt := at.Add(2 * time.Minute)
+	ladderAt := at.Add(e.Schedule.Max.Duration)
+	for _, tc := range []struct {
+		name      string
+		now       time.Time
+		recheck   time.Time
+		wantNext  time.Time
+		muted     bool
+		inFlight  bool
+		wantFires int
+	}{
+		{name: "before crossing", now: recheckAt.Add(-time.Second), recheck: recheckAt, wantNext: recheckAt},
+		{name: "at crossing", now: recheckAt, recheck: recheckAt, wantNext: recheckAt, wantFires: 1},
+		{name: "overdue crossing", now: recheckAt.Add(time.Second), recheck: recheckAt, wantNext: recheckAt, wantFires: 1},
+		{name: "zero crossing", now: recheckAt, wantNext: ladderAt},
+		{name: "later crossing", now: ladderAt, recheck: ladderAt.Add(time.Minute), wantNext: ladderAt, wantFires: 1},
+		{name: "muted", now: recheckAt, recheck: recheckAt, wantNext: recheckAt, muted: true},
+		{name: "run in flight", now: recheckAt, recheck: recheckAt, wantNext: recheckAt, inFlight: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := e
+			entry.Muted = tc.muted
+			res := Evaluate(EvalInput{
+				Server: "dev", Now: tc.now, Entries: []Entry{entry}, Log: log,
+				LoopRecheckAt: tc.recheck, RunInFlight: tc.inFlight,
+			})
+			if len(res.Fires) != tc.wantFires || len(res.Absent) != 0 {
+				t.Fatalf("fires = %v, absent = %v, want %d fires", res.Fires, res.Absent, tc.wantFires)
+			}
+			if len(res.Fires) == 1 {
+				f := res.Fires[0]
+				if f.Reason != FireSchedule || f.Rung != 4 || !f.DueAt.Equal(tc.wantNext) {
+					t.Errorf("fire = %+v, want schedule rung 4 due at %v", f, tc.wantNext)
+				}
+			}
+			d := DeriveEntry(entry, log, TargetFacts{LoopRecheckAt: tc.recheck}, tc.now)
+			if !d.HasNextFire || !d.NextFire.Equal(tc.wantNext) || d.Rung != 4 {
+				t.Errorf("derived = %+v, want rung 4 due at %v", d, tc.wantNext)
+			}
+		})
 	}
 }
 
@@ -845,6 +924,47 @@ func TestTickLoopCatchUpAfterDowntimeFiresOnce(t *testing.T) {
 	}
 	if fires != 1 {
 		t.Fatalf("loop fired %d times across 3 ticks after downtime, want 1", fires)
+	}
+}
+
+func TestTickLoopIdleRecheckAtMaximumBackoff(t *testing.T) {
+	now := backoffBase
+	dir, entry, tick := loopTickRig(t, now)
+	logPath, err := LogPath(dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedLog(t, logPath, 3, entry.ID, "", OutcomeNoChange, now.Add(-2*time.Minute).Unix())
+	// A transcribed line can be newer than the crossing even though the
+	// check that launched that run happened before it.
+	crossing := now.Add(-3 * time.Minute)
+	var lastCheck time.Time
+	var fires []Fire
+	deps := Deps{LoopRunner: func(_ context.Context, fire Fire) Outcome {
+		fires = append(fires, fire)
+		lastCheck = now
+		return Outcome{Status: OutcomeNoChange}
+	}}
+	if res := tick(deps); res.Fires != 0 || len(fires) != 0 {
+		t.Fatalf("without the recheck seam the ladder is not due: %+v", res)
+	}
+	deps.LoopIdleRecheck = func(_ context.Context, server string, windows []tmux.WindowInfo) time.Time {
+		if server != "dev" || len(windows) != 1 || windows[0].WindowID != "@5" {
+			t.Errorf("recheck got server %q and windows %+v", server, windows)
+		}
+		if crossing.After(lastCheck) {
+			return crossing
+		}
+		return time.Time{}
+	}
+	if res := tick(deps); res.Fires != 1 || len(fires) != 1 {
+		t.Fatalf("want one recheck fire, got %+v and %+v", res, fires)
+	}
+	if f := fires[0]; f.Reason != FireSchedule || f.Rung != 4 || !f.DueAt.Equal(crossing) {
+		t.Errorf("fire = %+v, want schedule rung 4 due at %v", f, crossing)
+	}
+	if res := tick(deps); res.Fires != 0 || len(fires) != 1 {
+		t.Errorf("recheck fired again after the check settled it: %+v", res)
 	}
 }
 

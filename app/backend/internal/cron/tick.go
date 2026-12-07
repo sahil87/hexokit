@@ -98,14 +98,18 @@ type Deps struct {
 	// server — the switch for seeding the loop entry (SeedOperatorLoop). Nil
 	// disables seeding.
 	LoopSeed func(ctx context.Context, server string) bool
+	// LoopIdleRecheck joins the live pane snapshot with the operator ledger to
+	// find a pending crossing. A nil seam leaves scheduling to the ladder.
+	LoopIdleRecheck func(ctx context.Context, server string, windows []tmux.WindowInfo) time.Time
 }
 
 // loopSeams groups the operator-loop seams handed to tickServer.
 type loopSeams struct {
-	run        func(context.Context, Fire) Outcome
-	transcribe func(context.Context, string) []LogLine
-	logged     func(context.Context, string, string)
-	seed       func(context.Context, string) bool
+	run         func(context.Context, Fire) Outcome
+	transcribe  func(context.Context, string) []LogLine
+	logged      func(context.Context, string, string)
+	seed        func(context.Context, string) bool
+	idleRecheck func(context.Context, string, []tmux.WindowInfo) time.Time
 }
 
 // notifyDefault is the production Notifier: the daemon-side push fan-out.
@@ -260,7 +264,10 @@ func Tick(ctx context.Context, deps Deps) (TickResult, error) {
 	if err != nil {
 		return res, err
 	}
-	loop := loopSeams{run: deps.LoopRunner, transcribe: deps.LoopTranscribe, logged: deps.LoopLogged, seed: deps.LoopSeed}
+	loop := loopSeams{
+		run: deps.LoopRunner, transcribe: deps.LoopTranscribe, logged: deps.LoopLogged,
+		seed: deps.LoopSeed, idleRecheck: deps.LoopIdleRecheck,
+	}
 	slugs = withSeedableServers(ctx, slugs, liveServers, loop.seed)
 	for _, slug := range slugs {
 		if !live[slug] {
@@ -391,8 +398,8 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 
 	// Finished operator-loop runs go first, before evaluation: the tick is the
 	// cron log's only writer, so run outcomes reach it only here, and a run's
-	// line must already be in the log the evaluator reads (it re-anchors the
-	// loop's ladder, so the entry is not due again in this same tick). A run is
+	// line must already be in the log the evaluator reads to anchor the
+	// loop's ladder. A pending idle crossing can still make the loop due. A run is
 	// marked logged only once its line is on disk: either appended just now or
 	// already present (a crash between append and mark) — a failed append
 	// leaves the record unmarked so the next tick retries it.
@@ -412,6 +419,10 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 	// gcLog is the pre-disposition log view the orphan-GC pass derives from.
 	// The capped full-slice keeps the appendLine mirror from writing into it.
 	gcLog := logLines[:len(logLines):len(logLines)]
+	var recheckAt time.Time
+	if loop.idleRecheck != nil && hasLoopEntry(entries) {
+		recheckAt = loop.idleRecheck(ctx, slug, facts.LoopWindows)
+	}
 	eval := Evaluate(EvalInput{
 		Server:  slug,
 		Now:     now,
@@ -426,6 +437,7 @@ func tickServer(ctx context.Context, slug, dir string, now time.Time, seam TmuxS
 		EventsUnreadable: eventsErr != nil,
 		RunPanes:         facts.RunPanes,
 		RunInFlight:      facts.RunInFlight,
+		LoopRecheckAt:    recheckAt,
 		TriggerReason:    trigger.Reason,
 	})
 	diags = append(diags, eval.Diags...)

@@ -13,6 +13,75 @@ import (
 
 func scopeOf(e *checkEnv, id, key string) interface{} { return e.item(id).Scope[key] }
 
+func TestPendingIdleRecheck(t *testing.T) {
+	idleAt := time.Date(2026, 12, 6, 14, 38, 43, 0, time.UTC)
+	crossing := idleAt.Add(idleFloor)
+	done := idleAt.Format(time.RFC3339)
+	for _, tc := range []struct {
+		name      string
+		lastCheck string
+		set       func(*TrackedItem, *tmux.WindowInfo)
+		want      time.Time
+	}{
+		{name: "under floor at last check", lastCheck: idleAt.Add(time.Second).Format(time.RFC3339), want: crossing},
+		{name: "check at crossing", lastCheck: crossing.Format(time.RFC3339)},
+		{name: "check after crossing", lastCheck: crossing.Add(time.Second).Format(time.RFC3339)},
+		{name: "missing last check", want: crossing},
+		{name: "malformed last check", lastCheck: "invalid", want: crossing},
+		{name: "running again", set: func(_ *TrackedItem, w *tmux.WindowInfo) {
+			w.Panes[0].AgentState = tmux.AgentStateActive
+		}},
+		{name: "active sibling", set: func(_ *TrackedItem, w *tmux.WindowInfo) {
+			w.Panes = append(w.Panes, tmux.PaneInfo{PaneID: "%9", AgentState: tmux.AgentStateActive})
+		}},
+		{name: "missing epoch", set: func(_ *TrackedItem, w *tmux.WindowInfo) { w.Panes[0].AgentStateEpoch = 0 }},
+		{name: "done", set: func(it *TrackedItem, _ *tmux.WindowInfo) { it.DoneAt = &done }},
+		{name: "paused", set: func(it *TrackedItem, _ *tmux.WindowInfo) { it.Paused = true }},
+		{name: "untracked pane", set: func(it *TrackedItem, _ *tmux.WindowInfo) { it.Scope["pane"] = "%2" }},
+		{name: "different probe", set: func(it *TrackedItem, _ *tmux.WindowInfo) { it.Probe.Mode = probeShell }},
+		{name: "recycled pane", set: func(it *TrackedItem, _ *tmux.WindowInfo) { it.Scope["pane_pid"] = 123 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := paneItem("p", map[string]interface{}{"pane": "%1"})
+			win := tmux.WindowInfo{WindowID: "@1", Panes: []tmux.PaneInfo{{
+				PaneID: "%1", PanePID: 456, AgentState: tmux.AgentStateIdle, AgentStateEpoch: idleAt.Unix(),
+			}}}
+			if tc.set != nil {
+				tc.set(&item, &win)
+			}
+			st := &State{Tracked: []TrackedItem{item}, LastCheckAt: tc.lastCheck}
+			if got := PendingIdleRecheck(st, []tmux.WindowInfo{win}); !got.Equal(tc.want) {
+				t.Errorf("recheck = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPendingIdleRecheckReturnsEarliestUnsettledCrossing(t *testing.T) {
+	lastCheck := time.Date(2026, 12, 6, 14, 40, 0, 0, time.UTC)
+	st := &State{LastCheckAt: lastCheck.Format(time.RFC3339)}
+	windows := []tmux.WindowInfo{{WindowID: "@1"}, {WindowID: "@2", Panes: []tmux.PaneInfo{
+		{PaneID: "%9", AgentState: tmux.AgentStateActive},
+	}}}
+	for _, p := range []struct {
+		id    string
+		after time.Duration
+	}{
+		{"%1", time.Minute},
+		{"%2", -time.Second},
+		{"%3", time.Second},
+	} {
+		st.Tracked = append(st.Tracked, paneItem(p.id, map[string]interface{}{"pane": p.id}))
+		windows[0].Panes = append(windows[0].Panes, tmux.PaneInfo{
+			PaneID: p.id, AgentState: tmux.AgentStateIdle,
+			AgentStateEpoch: lastCheck.Add(p.after - idleFloor).Unix(),
+		})
+	}
+	if got, want := PendingIdleRecheck(st, windows), lastCheck.Add(time.Second); !got.Equal(want) {
+		t.Errorf("recheck = %v, want %v", got, want)
+	}
+}
+
 func TestCheck_PaneSnapshotOnlyWhenAPaneItemHasAPane(t *testing.T) {
 	e := newCheckEnv(t)
 	e.seed(paneItem("pending", nil)) // scope.pane null

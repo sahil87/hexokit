@@ -94,8 +94,8 @@ func isLoopRateOutcome(outcome string) bool {
 }
 
 // LoopRung is a loop entry's log-derived backoff position: the newest own
-// line's time (created_by.at when the entry has none) and how many consecutive
-// `no change` or failure lines end its history.
+// line's time (created_by.at when the entry has none) and the length of the
+// climbing streak at the end of its history.
 type LoopRung struct {
 	Anchor time.Time
 	Rung   int
@@ -108,6 +108,14 @@ func (l LoopRung) NextFire(min, max time.Duration) time.Time {
 	return l.Anchor.Add(gapAfter(min, max, l.Rung))
 }
 
+func loopNextFire(schedule Schedule, ladder LoopRung, recheckAt time.Time) time.Time {
+	next := ladder.NextFire(schedule.Min.Duration, schedule.Max.Duration)
+	if !recheckAt.IsZero() && recheckAt.Before(next) {
+		return recheckAt
+	}
+	return next
+}
+
 // Due reports whether the next check has come due by now.
 func (l LoopRung) Due(now time.Time, min, max time.Duration) bool {
 	return !now.Before(l.NextFire(min, max))
@@ -115,8 +123,8 @@ func (l LoopRung) Due(now time.Time, min, max time.Duration) bool {
 
 // IsLoopFailureOutcome reports the loop outcome classes that mean a fire went
 // wrong: a launcher that exited non-zero or printed no outcome, a run that
-// never recorded an end, or a probe failure. It is the single owner of the
-// failure test the ladder and the failed-run push both key on.
+// never recorded an end, or a probe failure. The failed-run push uses all
+// these classes, while the ladder distinguishes missing outcomes.
 func IsLoopFailureOutcome(outcome string) bool {
 	return strings.HasPrefix(outcome, outcomeRunFailedPrefix) ||
 		strings.HasPrefix(outcome, outcomeRunLostPrefix) ||
@@ -124,14 +132,18 @@ func IsLoopFailureOutcome(outcome string) bool {
 }
 
 func climbsLoopLadder(outcome string) bool {
-	return outcome == OutcomeNoChange || IsLoopFailureOutcome(outcome)
+	return outcome == OutcomeNoChange || (IsLoopFailureOutcome(outcome) && !isNoOutcomeLineFailure(outcome))
+}
+
+func isNoOutcomeLineFailure(outcome string) bool {
+	const missing = outcomeRunFailedPrefix + outcomeNoOutcomeLine
+	return outcome == missing || strings.HasPrefix(outcome, missing+outcomeSeparator)
 }
 
 // LoopLadder derives a loop entry's backoff position purely from its own log:
-// each consecutive `no change` or failure line at the end of the history
-// climbs one rung, so a dead launcher backs off like a quiet server, and any
-// other own line (a finished run, `rescheduled`, `skipped-busy`, …) ends the
-// count. A pure function of (entry, log), so the evaluator stays stateless.
+// quiet checks, non-zero exits, lost runs, and probe failures climb so a dead
+// launcher backs off like a quiet server. An exit-zero run with a missing
+// outcome ends the streak, as do finished runs and other dispositions.
 func LoopLadder(e Entry, log []LogLine) LoopRung {
 	own := OwnDeliveries(log, e.ID)
 	l := LoopRung{Anchor: time.Unix(e.CreatedBy.At, 0)}

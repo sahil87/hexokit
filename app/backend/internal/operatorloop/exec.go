@@ -36,6 +36,8 @@ const (
 	// failureTailBytes caps the log tail carried into a failure note.
 	failureTailBytes = 200
 
+	maxOutcomeLineBytes = 64 * 1024
+
 	// Exit statuses the wrapper records when the child produced none.
 	exitStartFailed = 127
 	exitTimedOut    = 124
@@ -58,8 +60,10 @@ var originalTMUXFn = func() string { return tmux.OriginalTMUX }
 // none or cannot be read. A seam so tests feed the log.
 var lastLoopOutcomeFn = lastLoopOutcome
 
-// outcomeLine matches the run's exit-contract line (the LAST one wins).
-var outcomeLine = regexp.MustCompile(`^outcome: (.*)$`)
+// Only the stream bullet can introduce an outcome after prose on the same line.
+var outcomeLine = regexp.MustCompile("(?:^|•)[\\s\\p{Z}•*>-]*?(\\*\\*|__|`)?[\\s\\p{Z}]*(?:(outcome:)(.*)|out$)")
+
+var outcomeDecoration = regexp.MustCompile("(?:[\\s\\p{Z}]*(?:\\*\\*|__|`))+$")
 
 // ExecOptions configures one wrapper invocation.
 type ExecOptions struct {
@@ -391,44 +395,75 @@ func logTail(path string) string {
 	return tail
 }
 
-// outcomeCapture is an io.Writer that remembers the last complete
-// `outcome: <text>` line written through it, across arbitrary write splits.
+// outcomeCapture retains the last valid outcome across writes. Oversized
+// physical lines are skipped so a launcher cannot grow the capture unbounded.
 type outcomeCapture struct {
-	mu      sync.Mutex
-	partial bytes.Buffer
-	last    string
+	mu          sync.Mutex
+	partial     []byte
+	oversized   bool
+	splitPrefix string
+	last        string
 }
 
 func (c *outcomeCapture) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.partial.Write(p)
-	for {
-		line, err := c.partial.ReadString('\n')
-		if err != nil {
-			// No newline yet: keep the fragment for the next write.
-			c.partial.Reset()
-			c.partial.WriteString(line)
-			return len(p), nil
+	for remaining := p; len(remaining) > 0; {
+		line, rest, complete := bytes.Cut(remaining, []byte{'\n'})
+		if len(line) > maxOutcomeLineBytes-len(c.partial) {
+			c.oversized = true
 		}
-		c.take(line)
+		if !c.oversized {
+			c.partial = append(c.partial, line...)
+		}
+		if complete {
+			c.finishLine()
+		}
+		remaining = rest
 	}
+	return len(p), nil
 }
 
 // Outcome is the last outcome line, counting a final line with no newline.
 func (c *outcomeCapture) Outcome() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.partial.Len() > 0 {
-		c.take(c.partial.String())
-		c.partial.Reset()
+	if len(c.partial) > 0 || c.oversized {
+		c.finishLine()
 	}
 	return c.last
 }
 
+func (c *outcomeCapture) finishLine() {
+	if c.oversized {
+		c.splitPrefix = ""
+	} else {
+		c.take(string(c.partial))
+	}
+	c.partial = c.partial[:0]
+	c.oversized = false
+}
+
 func (c *outcomeCapture) take(line string) {
-	line = strings.TrimRight(line, "\r\n")
-	if m := outcomeLine.FindStringSubmatch(line); m != nil {
-		c.last = strings.TrimSpace(m[1])
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	if c.splitPrefix != "" && strings.HasPrefix(line, "come:") {
+		line = c.splitPrefix + line
+	}
+	c.splitPrefix = ""
+	m := outcomeLine.FindStringSubmatch(line)
+	if m == nil {
+		return
+	}
+	opener, label, payload := m[1], m[2], m[3]
+	if label == "" {
+		c.splitPrefix = opener + "out"
+		return
+	}
+	payload = strings.TrimPrefix(payload, opener)
+	if outcome := strings.TrimSpace(outcomeDecoration.ReplaceAllString(payload, "")); outcome != "" {
+		c.last = outcome
 	}
 }

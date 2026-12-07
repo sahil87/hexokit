@@ -149,6 +149,8 @@ func cronLogDiagnostics(server string, diags []cron.Diagnostic) {
 // the feed's practical scroll depth, well under the log's own trim posture.
 const maxCronDeliveries = 50
 
+const cronIdleRecheckTimeout = 5 * time.Second
+
 // cronDeliveryJSON is the wire shape for one delivery-log line, with `name`
 // joined from the current entries; for a since-deleted entry it falls back to
 // the name the line itself carries (a one-shot's lines do — the tick removes
@@ -261,10 +263,14 @@ func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request) {
 	log := cron.ReadLog(logPath)
 
 	facts := map[string]cron.TargetFacts{}
+	var recheckAt time.Time
 	if s.cronFactsFn != nil {
 		gathered := s.cronFactsFn(r.Context(), server, entries)
 		facts = gathered.Targets
 		cronLogDiagnostics(server, gathered.Diags)
+		ctx, cancel := context.WithTimeout(r.Context(), cronIdleRecheckTimeout)
+		recheckAt = operatorloop.IdleRecheck(ctx, server, gathered.LoopWindows)
+		cancel()
 	}
 
 	now := s.now()
@@ -275,7 +281,9 @@ func (s *Server) handleCronList(w http.ResponseWriter, r *http.Request) {
 		// cronFactsFn or a gatherer skip would mask the orphan and fabricate
 		// a backoff next-fire, contradicting the cronFactsFn contract.
 		f, ok := facts[e.ID]
-		if !ok && !e.IsLoop() {
+		if e.IsLoop() {
+			f = cron.TargetFacts{LoopRecheckAt: recheckAt}
+		} else if !ok {
 			f = cron.TargetFacts{Unresolved: "no target facts gathered"}
 		}
 		out = append(out, cronEntryToJSON(e, cron.DeriveEntry(e, log, f, now), now))

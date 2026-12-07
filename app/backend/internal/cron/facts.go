@@ -72,6 +72,9 @@ type ServerFacts struct {
 	// RunInFlight is true while a run window is live: role operator-run, a
 	// valid run id, and at least one live pane (tmux.ListOperatorRunWindows).
 	RunInFlight bool
+	// LoopWindows holds the pane epochs and sibling states for the operator's
+	// ledger join. It is populated only on servers with a loop entry.
+	LoopWindows []tmux.WindowInfo
 	Diags       []Diagnostic
 }
 
@@ -85,10 +88,7 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 	}
 
 	// One enumeration pass per server: sessions → windows (+panes).
-	type winFacts struct {
-		window tmux.WindowInfo
-	}
-	var windows []winFacts
+	var windows []tmux.WindowInfo
 	sessions, err := seam.ListSessions(ctx, server)
 	if err != nil {
 		diag("", "enumeration-failed", fmt.Sprintf("list-sessions: %v", err))
@@ -99,16 +99,14 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 				diag("", "enumeration-failed", fmt.Sprintf("list-windows %s: %v", s.Name, err))
 				continue
 			}
-			for _, w := range wins {
-				windows = append(windows, winFacts{window: w})
-			}
+			windows = append(windows, wins...)
 		}
 	}
 
 	// Server-scoped agent-state map from the enumerated panes.
 	states := map[string]string{}
-	for _, wf := range windows {
-		for _, p := range wf.window.Panes {
+	for _, w := range windows {
+		for _, p := range w.Panes {
 			if p.AgentState != tmux.AgentStateUnknown {
 				states[p.PaneID] = p.AgentState.String()
 			}
@@ -116,6 +114,7 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 	}
 	out.States = states
 	if hasLoopEntry(entries) {
+		out.LoopWindows = windows
 		runWins, err := seam.ListRunWindows(ctx, server)
 		if err != nil {
 			diag("", "enumeration-failed", fmt.Sprintf("list run windows: %v", err))
@@ -149,9 +148,8 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 			// -t _rk-operator.
 			var carrier *tmux.WindowInfo
 			for i := range windows {
-				if windows[i].window.Role.String() == e.Target.Role {
-					c := windows[i].window
-					carrier = &c
+				if windows[i].Role.String() == e.Target.Role {
+					carrier = &windows[i]
 					break
 				}
 			}
@@ -170,8 +168,8 @@ func GatherFacts(ctx context.Context, server string, entries []Entry, seam TmuxS
 		case TargetSession:
 			// The live pane carrying the @rk_pane_agent_session id.
 			var paneID string
-			for _, wf := range windows {
-				for _, p := range wf.window.Panes {
+			for _, w := range windows {
+				for _, p := range w.Panes {
 					if p.AgentSessionRef == e.Target.Session {
 						paneID = p.PaneID
 						break

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The operator loop runner behind cron's `run: operator-loop` entry. Covers the probe gate, run and check records, the mechanical pass, actionable PR transitions, the answered filter and quiet streaks, brief and launcher, failure handling, notification dedupe, Activity and restart survival."
+description: "The operator loop runner behind cron's `run: operator-loop` entry. Covers the probe gate, run and check records, the mechanical pass, actionable PR transitions, the answered filter and quiet streaks, brief and launcher, stdout outcome capture, failure notes and notification dedupe, idle-floor rechecks, Activity and restart survival."
 ---
 # Operator Loop
 
@@ -8,7 +8,7 @@ description: "The operator loop runner behind cron's `run: operator-loop` entry.
 
 ## Overview
 
-The operator loop is the daemon's scheduled operator: a cron entry of kind `run: operator-loop` ([cron](/run-kit/cron.md) § Operator Loop Entry) fires `operatorloop.Run`, which probes the tracked ledger for free with `operator.Check` ([operator-state](/run-kit/operator-state.md)) and only on a real change launches a run in its own tmux window. The run's wrapper first performs the mechanical autopilot pass ([operator-autopilot](/run-kit/operator-autopilot.md)) and starts a model only when a judgment set remains, handing it the rendered brief on stdin ([operator-brief](/run-kit/operator-brief.md)). Each run leaves durable records, and the cron tick transcribes finished records into the delivery log, so a fresh daemon rebuilds every outcome from files and tmux alone (Constitution II) and a run never depends on the daemon that started it (Constitution VI). `internal/operatorloop` imports `cron`, `operator`, `tmux`, and `riff`; `cron` holds only the nil-safe seams, which `cmd/rk/cron_operator_loop.go` (`wireOperatorLoop`, called from `serve.go`) fills with `Run`, `Transcribe`, `MarkLogged`, and `StateFileExists`.
+The operator loop is the daemon's scheduled operator: a cron entry of kind `run: operator-loop` ([cron](/run-kit/cron.md) § Operator Loop Entry) fires `operatorloop.Run`, which probes the tracked ledger for free with `operator.Check` ([operator-state](/run-kit/operator-state.md)) and only on a real change launches a run in its own tmux window. The run's wrapper first performs the mechanical autopilot pass ([operator-autopilot](/run-kit/operator-autopilot.md)) and starts a model only when a judgment set remains, handing it the rendered brief on stdin ([operator-brief](/run-kit/operator-brief.md)). Each run leaves durable records, and the cron tick transcribes finished records into the delivery log, so a fresh daemon rebuilds every outcome from files and tmux alone (Constitution II) and a run never depends on the daemon that started it (Constitution VI). `internal/operatorloop` imports `cron`, `operator`, `tmux`, and `riff`; `cron` holds only the nil-safe seams, which `cmd/rk/cron_operator_loop.go` (`wireOperatorLoop`, called from `serve.go`) fills with `Run`, `Transcribe`, `MarkLogged`, `StateFileExists`, and `IdleRecheck`. The `LoopIdleRecheck` seam loads the server's operator ledger and passes the tick's `LoopWindows` snapshot to `operator.PendingIdleRecheck`.
 
 ## Requirements
 
@@ -105,8 +105,11 @@ The operator's work SHALL be readable as one row per fire, newest first, joined 
 2. Run the **mechanical phase** (below) through the `ExecOptions.Pass` seam, wired in `cmd/rk` to `autopilot.Step` with the production Env (the same Runner/Spawner/Panes/Session/Notify wiring as the `autopilot` verbs). It records `pass: {actions, escalations, busy, error}` in the run record. A `busy` pass (another process holds the pass lock) is recorded and the wrapper continues without waiting; a pass error is recorded in `pass.error` and the wrapper continues.
 3. Compute the **judgment set**. When it is empty, end the run with outcome `mechanical · <n> actions` (n = the pass's actions) and exit code 0, with no launcher started and no model called. Otherwise render the brief and run the launcher.
 4. Write one header line to the run log and the window, then run the launcher (`exec.CommandContext`, its own process group so a ceiling or a killed window stops the whole tree) with stdin read from the brief file and stdout/stderr tee'd to the window and to the run log. A 2-hour ceiling (`ExecCeiling`) bounds a hung provider; SIGTERM, SIGHUP, and SIGINT (the window being killed) stop the child and are recorded like any other end.
-5. Take the LAST complete stdout line matching `^outcome: (.*)$` as the run's outcome.
-6. On a non-zero exit or no outcome line: append `run failed: exit <n> — <≤200-byte whitespace-collapsed log tail>` with `--by run` to each `changed` item still in the ledger (removed items are skipped silently, one failure never stops the rest), and — once per failure streak — send a fail-silent push titled `operator run failed` (best-effort — a push error never changes the run's recorded end). The note is written on every failure; the push is sent only when the newest own line of the run's loop entry in the server's cron log is not itself a failure (`cron.IsLoopFailureOutcome`). The wrapper reads that log read-only through a test seam — the current run's own line is not in it yet (the tick writes it at transcription, and the evaluator suppresses the loop entry while a run window lives), so the newest own line is the preceding fire's — and an empty or unreadable log counts as no streak, so a failure fails toward notifying.
+5. Capture the last valid `outcome:` line from launcher stdout. A valid line has text after trimming. Capture accepts an unterminated final line, CRLF, and arbitrary write boundaries. It skips physical lines over 64 KiB.
+   - The label accepts leading whitespace, the list and quote markers `•`, `-`, `*`, `>`, and an opening `**`, `__`, or backtick. A `•` can also introduce the label after prose on the same line. Other markers apply at line start.
+   - The same label positions accept `out` at line end followed by `come:` at the start of the next nonblank line, with optional indentation.
+   - Capture strips a matching marker immediately after the colon and strips trailing `**`, `__`, backticks, and whitespace from the payload. An empty result leaves any earlier valid outcome in effect.
+6. On a non-zero exit or no parseable outcome: append `run failed: exit <n> — <≤200-byte whitespace-collapsed log tail>` with `--by run` to each `changed` item still in the ledger (removed items are skipped silently, one failure never stops the rest), and — once per failure streak — send a fail-silent push titled `operator run failed` (best-effort — a push error never changes the run's recorded end). The note is written on every failure; the push is sent only when the newest own line of the run's loop entry in the server's cron log is not itself a failure (`cron.IsLoopFailureOutcome`). The wrapper reads that log read-only through a test seam — the current run's own line is not in it yet (the tick writes it at transcription, and the evaluator suppresses the loop entry while a run window lives), so the newest own line is the preceding fire's — and an empty or unreadable log counts as no streak, so a failure fails toward notifying.
 7. Record the **run-end update** when the run was clean (below), then `ended_at`, `exit_code`, and `outcome`.
 
 **Mechanical phase.** The phase reads the record, runs the pass, loads the ledger fresh and computes the judgment set from the record’s `changes`, the pass result, the ledger and the engine queue. It records `pass` before deciding. Any other failure of the phase — a record read, the ledger load, the brief write, the record update, or building the production Env — records the run end (non-zero exit code, empty outcome) and takes the same failure path as a failed launcher (`run failed` note on each changed item plus the once-per-streak push); the start was already recorded.
@@ -172,8 +175,8 @@ Failed and lost runs and mechanical-only ends (no brief was rendered, so nothing
 
 The wrapper never writes the cron log. Its exit status mirrors the child's (124 on the ceiling, 127 on a failure to start, 128+signal when signalled).
 
-#### Scenario: Clean run
-- **GIVEN** a launcher that prints `outcome: stub acted` and exits 0
+#### Scenario: Decorated outcome on a clean run
+- **GIVEN** a launcher that prints `• outcome: stub acted` and exits 0
 - **WHEN** the wrapper finishes
 - **THEN** the record carries `exit_code: 0`, `outcome: "stub acted"`, and `ended_at`, and no failure note was written
 
@@ -198,6 +201,8 @@ The wrapper never writes the cron log. Its exit status mirrors the child's (124 
 | `exit_code != 0` | `run-failed: exit <n> · <duration>` |
 | ended, no outcome line | `run-failed: no outcome line · <duration>` |
 
+An exit-zero run with no parseable outcome still leaves the failure notes and participates in push deduplication and the cron rate cap. Its log line resets the ladder to the minimum gap ([cron](/run-kit/cron.md) § Operator Loop Entry).
+
 The duration is `ended_at − started_at`, falling back to `ended_at − fired_at` when the wrapper never recorded a start. A record with no `ended_at` whose window (matched by `@rk_win_operator_run`) no longer exists is marked ended with `lost: window gone` and transcribed as `run-lost: window gone`; if the window listing itself fails, no run is judged lost that tick; marking lost sets `lost` only while the re-read record still has no `ended_at`, so a wrapper that recorded a clean end between the read and the write is never rewritten as lost. An unparseable record is skipped with a warning, never failing the tick. After appending a line the tick calls `MarkLogged`, and a run id already present in the log is marked without a second line, so a crash between append and mark still yields exactly one line. Transcription then prunes (§ Run records, brief, and log); mechanical runs count toward the newest-50 retention. The Tasks drawer segment and the cron log render the mechanical line and `escalated: …` notes through their existing row rendering.
 
 #### Scenario: A trigger-launched run keeps its reason
@@ -221,7 +226,7 @@ The daemon SHALL resolve the run launcher with `riff.ResolveHeadlessAgent(ctx, <
 
 ### Requirement: Restart-survival invariants
 
-Every daemon-originated write is durable before a run launches, and the daemon holds no run state in memory. A fresh daemon rebuilds from three sources alone: the run records (outcome, exit, `logged`), the cron delivery log (ladder position, dedupe by run id), and tmux (the stamped run windows — the in-flight signal). A run survives its daemon because the wrapper lives in a tmux window; a run whose window vanished is reported once as `run-lost: window gone`. Run windows are never captured by layout snapshots and a restore never re-stamps the role ([layout-snapshots](/run-kit/layout-snapshots.md) § Capture set), so a restored shell window cannot read as a run in flight forever. A Go integration test on an isolated tmux socket directory (the test binary re-exec'd as the window's wrapper) launches a stub run through the runner and wrapper, drops all in-memory daemon state, and asserts one `ran · stub acted · …` line plus the item note after a fresh tick, and a mechanical-only run (a changed set the engine fully handles) that exits without invoking the stub launcher and leaves one `ran · mechanical · … actions · …` line; it never touches the live daemon or a user's tmux server.
+Every daemon-originated write is durable before a run launches, and the daemon holds no run state in memory. A fresh daemon rebuilds run state from the run records (outcome, exit, `logged`), the cron delivery log (ladder position and dedupe by run id), and tmux (the stamped run windows supply the in-flight signal). The operator ledger and tmux pane epochs supply any pending idle-floor crossing. A run survives its daemon because the wrapper lives in a tmux window; a run whose window vanished is reported once as `run-lost: window gone`. Run windows are never captured by layout snapshots and a restore never re-stamps the role ([layout-snapshots](/run-kit/layout-snapshots.md) § Capture set), so a restored shell window cannot read as a run in flight forever. A Go integration test on an isolated tmux socket directory (the test binary re-exec'd as the window's wrapper) launches a stub run through the runner and wrapper, drops all in-memory daemon state, and asserts one `ran · stub acted · …` line plus the item note after a fresh tick, and a mechanical-only run (a changed set the engine fully handles) that exits without invoking the stub launcher and leaves one `ran · mechanical · … actions · …` line; it never touches the live daemon or a user's tmux server.
 
 ## Design Decisions
 
@@ -302,6 +307,12 @@ Every daemon-originated write is durable before a run launches, and the daemon h
 **Why**: The brief and the chat skill keep their one `rk notify` command, and outside a run nothing changes; a model that re-notifies on every reminder cannot spam the user's phone.
 **Rejected**: A separate `rk operator notify` command (changes the brief's and the chat skill's command surface); deduping in the push server (it cannot tell a run's repeat from a distinct caller).
 *Introduced by*: 261202-wkzm-operator-condition-lifecycle
+
+### Bounded capture of the launcher outcome
+**Decision**: Keep the last parseable stdout outcome in the wrapper. Accept harness decoration and splits in the label with a bounded physical-line buffer. The brief asks the launcher for one plain outcome line.
+**Why**: Provider harnesses can decorate or fragment output even when the launcher completes its work. The wrapper already reads the launcher stream, and a bounded buffer limits memory for long physical lines.
+**Rejected**: An outcome-reporting command would require the launcher to make an additional tool call to complete its exit contract.
+*Introduced by*: 261206-g5vb-operator-loop-outcome-idle-recheck
 
 ### Push once per failure streak by reading the cron log
 **Decision**: The wrapper skips the failed-run push when the loop entry's newest own cron log line is already a failure; the failure note is written regardless.
