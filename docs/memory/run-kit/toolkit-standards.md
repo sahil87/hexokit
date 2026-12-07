@@ -477,7 +477,7 @@ below (260815-mi5s-mux-guard-move):
   static-only), synced by `scripts/sync-skill.sh`, drift-guarded and
   budget-tested by the shared `TestSkillTopics*` tables, registered as
   `skillTopics["restore"]`, with a core-bundle § Topics line.
-  `TestSkillRestoreTopicCommandsResolve` resolves every `rk` command and flag
+  `TestSkillTopicCommandsResolve` resolves every `rk` command and flag
   the page shows against the live tree. The reaper stays unadvertised.
 
 The guard surface (`rk mux guard`; `tmux-guard`

@@ -10,16 +10,20 @@ command -v rk >/dev/null 2>&1 || exit 0
 
 Restore is **user-initiated only**: run this page when the user asks for it, never from a timer or a hook. A server or window the user killed on purpose stays dead.
 
+**The UI's Recovery section (Restore, Restore all) brings back layouts, never agents.** Every pane returns as a fresh shell at its recorded cwd, and the latest snapshot then shows those shells. After a UI restore, go to step 2 at once for the pre-kill history entry (the fresh shells push it out within minutes), then continue at step 4: matching, resuming and prompting each agent is still yours.
+
 ## What survives a kill
 
 The daemon snapshots each covered tmux server's layout (sessions, windows, pane cwds, rk window options) under `${XDG_STATE_HOME:-$HOME/.local/state}/hexokit/snapshots/<server>/` on every change. Processes are not kept: a restore gives **fresh shells** at the recorded cwds, and every agent in them has to be resumed. The snapshot records each pane's foreground command **name** (`claude`, `codex`, `doppler`), never its arguments or the agent's conversation id.
 
 Why servers die together:
 
-- **The daemon runs under a systemd unit.** Every tmux server it started lives in the unit's cgroup, and the default `KillMode=control-group` kills them all when the unit stops: `rk daemon stop --force`, `systemctl restart`, an upgrade that restarts it. `KillMode=process` in the unit keeps them alive across restarts.
+- **The daemon runs under a systemd unit.** Every tmux server it started lives in the unit's cgroup, and systemd's default `KillMode=control-group` kills them all when the unit stops: `rk daemon stop --force`, `systemctl restart`, an upgrade that restarts it. `KillMode=process` keeps them alive across restarts. The unit `rk daemon autostart on` writes already has it; a hand-written unit needs the drop-in under **Before a planned update or restart**.
 - **The host rebooted.** Nothing survives.
 
 When the daemon dies **with** its servers, nothing observes the deaths: no `died` tombstone is written and `rk mux snapshot list` still reports `live`. Trust the socket, not the STATE column.
+
+**An upgrade can instead leave the daemon running stale.** `brew upgrade` does not restart it and removes the old keg. MCP `initialize` and `tools/list` still answer, with the old version, but every `tools/call` fails with `exit -1: ` or an empty `operational` message, because each call execs the deleted binary; the `rk` CLI still works. Compare `rk --version` with `readlink /proc/<pid>/exe`, the pid from `systemctl show hexokit -p MainPID --value` or the port owner `rk daemon status` names. A `(deleted)` path means the daemon needs a restart: do the KillMode check under **Before a planned update or restart** first.
 
 ## 1. Find the dead servers
 
@@ -33,8 +37,6 @@ Dead = in the first list, missing from the second (`inventory` lists live server
 - `audited_kill: true` rows: killed through rk on purpose (`rk mux reap`, a UI kill), already filtered above.
 - `rk-daemon`: the daemon recreates its own server on `rk daemon start`.
 - Anything the user says is retired. When unsure, list the dead servers and ask before restoring.
-
-Already restored from the UI's **Recovery** section? The layout is back and the agents are not: skip to step 4.
 
 ## 2. Pick the snapshot
 
@@ -79,7 +81,7 @@ jq -r 'select(.type=="user" and (.message.content|type)=="string") | .message.co
 
 ## 5. Resume one pane at a time
 
-Get pane ids from `rk mux inventory --json -L <server>`, and skip the `_rk-ctl` session (role `control`; it is rk's own).
+Get pane ids from `rk mux inventory --json -L <server>`, and skip the `_rk-ctl` session (role `control`; it is rk's own). A window with several panes makes a window target ambiguous: map the snapshot's `pane <index>:` to its live id with `tmux -L <server> list-panes -t '=<session>:<window>' -F '#{pane_index} #{pane_id}'` and target that `%N`.
 
 ```sh
 rk mux send -L <server> %N --raw "claude --dangerously-skip-permissions --resume <uuid>"
@@ -88,7 +90,7 @@ rk mux await -L <server> --ready %N               # ready | settled (inspect) | 
 rk mux send -L <server> %N --key Down --key Enter # only after identifying the trust prompt
 ```
 
-- A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter.
+- A shell pane has no agent state. Expect the `sending ungated` warning, then `pasted` for the launch command and `sent` for Enter. For the same reason `await` can report `settled` within seconds, before Claude has drawn anything: the resume took only when `tmux -L <server> display -p -t %N '#{pane_current_command}'` prints `claude` and `rk mux capture -L <server> %N` shows its composer.
 - Resume with the launcher the pane ran. rk's default is `claude --dangerously-skip-permissions`; a worker spawned with other flags (model, permission mode, `-n <name>`) gets them back from whoever spawned it.
 - A trust prompt for `$HOME` opens on **No, exit**: `Down` then `Enter` accepts. Inspect the pane before answering a wall, including after a `settled` report.
 - A resumed agent loads its conversation and waits. It does nothing until prompted.
@@ -106,7 +108,7 @@ rk mux send -L <server> %N --key Down --key Enter # only after identifying the t
 rk mux inventory --json | jq -r '.result.servers[] | .server as $s | .panes[] | "\($s) \(.session):\(.window_index) \(.command) \(.cwd)"'
 ```
 
-Tell the user, per server and window: resumed `<uuid>`, left alone (and why), or not resumable (no transcript, non-agent command).
+Tell the user, per server and window: resumed `<uuid>`, left alone (and why), or not resumable (no transcript, non-agent command). A pane whose command still reads as the shell never launched its agent.
 
 ## Over MCP
 
@@ -126,7 +128,14 @@ No tool reads files, so anything in steps 2 and 4 that lists or reads files runs
 
 ## Before a planned update or restart
 
-Record which conversation each pane holds, the one fact snapshots lack. Step 4 then becomes a lookup:
+Check the daemon's unit: under `KillMode=control-group` the restart itself kills every tmux server. A hand-written system unit (`hexokit` below) needs this drop-in, which takes root, and a `daemon-reload` before the restart:
+
+```sh
+systemctl show hexokit -p KillMode                # want KillMode=process
+sudo mkdir -p /etc/systemd/system/hexokit.service.d && printf '[Service]\nKillMode=process\n' | sudo tee /etc/systemd/system/hexokit.service.d/killmode.conf && sudo systemctl daemon-reload
+```
+
+Then record which conversation each pane holds, the one fact snapshots lack. Step 4 then becomes a lookup:
 
 ```sh
 for s in $(rk mux inventory --json | jq -r '.result.servers[].server'); do
