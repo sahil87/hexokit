@@ -2015,8 +2015,11 @@ func (h *sseHub) poll(ctx context.Context) {
 		//
 		h.mu.Lock()
 		retiredServers, observed := h.foldPollResults()
-		retiredPRNudgeServers := h.retiredPRNudgeServers
-		if len(retiredPRNudgeServers) != 0 {
+		// The sweep below runs unlocked, so it may only see a map that has been
+		// swapped out; the live one stays under h.mu for reapServerLocked.
+		var retiredPRNudgeServers map[string]bool
+		if len(h.retiredPRNudgeServers) != 0 {
+			retiredPRNudgeServers = h.retiredPRNudgeServers
 			h.retiredPRNudgeServers = make(map[string]bool)
 		}
 		h.mu.Unlock()

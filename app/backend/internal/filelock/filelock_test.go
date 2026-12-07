@@ -77,3 +77,19 @@ func TestExclusiveAcquiresAfterClose(t *testing.T) {
 		}
 	})
 }
+
+func TestTryExclusive(t *testing.T) {
+	holder, waiter := openLockPair(t)
+	if err := TryExclusive(holder); err != nil {
+		t.Fatalf("TryExclusive on a free lock = %v, want nil", err)
+	}
+	if err := TryExclusive(waiter); !errors.Is(err, ErrBusy) {
+		t.Fatalf("TryExclusive on a held lock = %v, want ErrBusy", err)
+	}
+	if err := holder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := TryExclusive(waiter); err != nil {
+		t.Fatalf("TryExclusive after the holder closed = %v, want nil", err)
+	}
+}

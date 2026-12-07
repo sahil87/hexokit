@@ -33,8 +33,12 @@ import (
 //
 // Hermetic like TestSkillRestoreProcedureE2E: temp HOME and XDG_STATE_HOME,
 // an rk-test- server the real daemon never snapshots, RK_SERVER_ALLOWLIST
-// scoping inventory to it, a refused loopback daemon origin, and bash with no
-// rc files as the restored shell.
+// scoping inventory to it, a refused loopback daemon origin, and bash as the
+// restored shell. The restored bash is a login shell, so the hermetic HOME
+// carries a .bash_profile that pins a short prompt. Without it the system
+// prompt shows the user, host, and temp cwd, and the echoed command wraps at
+// a host-dependent column. A wrap that starts a row with "> resumed" reads as
+// an agent composer, and send then reports composer_changed.
 //
 // Skips when go, tmux, or bash is absent.
 
@@ -61,6 +65,9 @@ func TestMCPRestoreProcedureE2E(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PS1='$ '\n"), 0o600); err != nil {
+		t.Fatalf("write .bash_profile: %v", err)
 	}
 	server := fmt.Sprintf("rk-test-mcprestore-%d-%d", os.Getpid(), time.Now().UnixNano())
 	t.Cleanup(func() {
@@ -196,10 +203,9 @@ func TestMCPRestoreProcedureE2E(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// The pane is a detached 80-column default, so a long prompt wraps the
-	// echoed command across rows, and a wrap that lands on a space loses it
-	// (capture trims each row's trailing blanks). Compare with all whitespace
-	// removed so the match holds wherever the wrap falls.
+	// Capture trims each row's trailing blanks, so a wrap that lands on a
+	// space loses it. Compare with all whitespace removed so the match holds
+	// if the echoed command ever wraps.
 	var captured struct {
 		Content string `json:"content"`
 		Cwd     string `json:"cwd"`

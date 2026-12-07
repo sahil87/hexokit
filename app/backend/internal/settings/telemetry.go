@@ -22,9 +22,6 @@ func LoadTelemetryPreference() (bool, error) {
 	return current.TelemetryEnabled, err
 }
 
-// tryLockWait is the shortest wait that still makes one attempt.
-const tryLockWait = time.Millisecond
-
 // LockTelemetrySwitch takes the lock that serialises a write of the telemetry
 // switch with the daemon's usage ping. The lock is on the directory that
 // holds the settings file itself, after following a config.yaml link: every
@@ -47,13 +44,27 @@ func LockTelemetrySwitch(wait time.Duration) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), max(wait, tryLockWait))
-	defer cancel()
-	if err := filelock.Exclusive(ctx, dir); err != nil {
+	if err := lockSwitchDir(dir, wait); err != nil {
 		_ = dir.Close()
 		return nil, err
 	}
 	return func() { _ = dir.Close() }, nil
+}
+
+// lockSwitchDir makes its first attempt before any deadline exists: a clock
+// started earlier can run out while the caller is descheduled, and a zero
+// wait would then skip a free lock without trying it.
+func lockSwitchDir(dir *os.File, wait time.Duration) error {
+	err := filelock.TryExclusive(dir)
+	if !errors.Is(err, filelock.ErrBusy) {
+		return err
+	}
+	if wait <= 0 {
+		return context.DeadlineExceeded
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	return filelock.Exclusive(ctx, dir)
 }
 
 // loadConfigAt falls back only when the primary file is missing. A registry
