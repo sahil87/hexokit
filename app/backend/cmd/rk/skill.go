@@ -106,6 +106,15 @@ var skillRestoreTopic []byte
 //go:embed skill/operator.md
 var skillOperatorTopic []byte
 
+// skillConductorTopic holds the `conductor` topic page, canonical at
+// docs/site/skill/conductor.md and synced beside the other topic pages. It is
+// the machine Conductor's skill; `rk conductor`'s kickoff tells the agent to
+// run `rk skill conductor`. Same embed + drift-guard mechanism and static-only
+// rules as the other topics, and within the ≤150-line budget.
+//
+//go:embed skill/conductor.md
+var skillConductorTopic []byte
+
 // skillTutorialTopic holds the guided first-run tour, canonical at
 // docs/site/skill/tutorial.md and synced beside the other topic pages.
 //
@@ -121,6 +130,7 @@ const tutorialTopicName = "tutorial"
 var skillTopics = map[string][]byte{
 	"change":          skillChangeTopic,
 	"code":            skillCodeTopic,
+	"conductor":       skillConductorTopic,
 	"context":         skillContextTopic,
 	"cron":            skillCronTopic,
 	"display":         skillDisplayTopic,

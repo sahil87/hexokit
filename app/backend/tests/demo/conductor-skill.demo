@@ -1,0 +1,53 @@
+# The topic the Conductor's kickoff names.
+rk skill topics
+rk skill conductor | head -n 12; exit "${PIPESTATUS[0]}"
+
+# The rig has its own daemon and tmux servers. The Conductor stand-in is a window in
+# _rk-conductor on rk-daemon, marked like the one rk conductor starts, whose pane
+# prints each pasted delivery. It does not interpret the text.
+rk daemon start >/dev/null 2>&1; rk daemon status | head -n 1
+tmux -L rk-daemon new-session -d -s _rk-conductor -n conductor -x 110 -y 30 bash -c 'stty -icanon -echo; printf -v esc "\033"; printf "\033[?2004h❯ "; IFS= read -r -d "~" opening; IFS= read -r -d "$esc" prompt; IFS= read -r -d "~" closing; [[ "$opening" == "${esc}[200" && "$closing" == "[201" ]] || exit 1; printf "[Pasted text #1]"; IFS= read -r; printf "\r\033[2K%s\n❯ " "$prompt"; exec cat'
+tmux -L rk-daemon set-option -w -t '=_rk-conductor:conductor' @rk_win_role conductor
+tmux -L rk-daemon set-option -p -t '=_rk-conductor:conductor' @rk_pane_agent_session claude:demo
+tmux -L rk-daemon set-option -p -t '=_rk-conductor:conductor' @rk_pane_agent_state "idle:$(date +%s):$(tmux -L rk-daemon display-message -p -t '=_rk-conductor:conductor' '#{pane_pid}')"
+rk conductor --json
+
+# A repository with a plan. Its slug, demo-plan, names the workspace and the group.
+git init -q repo && mkdir -p repo/fab/plans && printf '%s\n' '# Demo plan' > repo/fab/plans/26-12-07-demo-plan.md
+git -C repo/fab/plans rev-parse --show-toplevel
+
+# § Start an execution, as the page writes it.
+rk mux new demo-plan
+rk operator autopilot status -L demo-plan --json
+(rk operator -L demo-plan --dir "$PWD/repo" --json > operator.json 2> operator.log &) ; for ((i=0; i<80; i++)); do [ -s operator.json ] && break; sleep 0.1; done; cat operator.json
+# The rig's agent is a stub that exits, so the operator window is swapped for a
+# stand-in operator that prints what it is handed, like the Conductor's.
+tmux -L demo-plan kill-window -t "$(sed -n 's/.*"window": "\(@[0-9][0-9]*\)".*/\1/p' operator.json)"; for ((i=0; i<80; i++)); do [ -s operator.log ] && break; sleep 0.1; done
+tmux -L demo-plan new-window -d -t '=demo-plan:' -n operator bash -c 'stty -icanon -echo; printf -v esc "\033"; printf "\033[?2004h❯ "; IFS= read -r -d "~" opening; IFS= read -r -d "$esc" prompt; IFS= read -r -d "~" closing; [[ "$opening" == "${esc}[200" && "$closing" == "[201" ]] || exit 1; printf "[Pasted text #1]"; IFS= read -r; printf "\r\033[2K%s\n❯ " "$prompt"; exec cat'
+tmux -L demo-plan set-option -w -t '=demo-plan:operator' @rk_win_role operator
+tmux -L demo-plan set-option -p -t '=demo-plan:operator' @rk_pane_agent_session claude:demo-operator
+tmux -L demo-plan set-option -p -t '=demo-plan:operator' @rk_pane_agent_state "idle:$(date +%s):$(tmux -L demo-plan display-message -p -t '=demo-plan:operator' '#{pane_pid}')"
+rk cron add "Plan $PWD/repo/fab/plans/26-12-07-demo-plan.md finished in workspace demo-plan. Follow rk skill conductor: derive, report to the user, start what comes next." -L demo-plan --once --wake-on plan-done --group demo-plan --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h --json
+rk operator request conductor-plan -L demo-plan --text "$PWD/repo/fab/plans/26-12-07-demo-plan.md" --json
+rk mux capture -L demo-plan '=demo-plan:operator' -l 40 | head -n 8
+rk cron list -L demo-plan
+
+# The rig has no real operator, workers or GitHub, so the plan cannot finish here.
+# Publish plan-done the way autopilot does: one line in the workspace's event file.
+# The daemon's 30-second cron tick then delivers the wake; nothing polls the Conductor.
+printf '{"id":"demo-plan-done","ts":%s,"kind":"plan-done","group":"demo-plan","items":1,"prs":["https://github.com/example/app/pull/7"]}\n' "$(date +%s)" >> "$XDG_STATE_HOME/hexokit/cron/demo-plan.events"
+# Wait for that tick, one bounded line at a time (each demo line is limited to 10 s).
+for ((i=0; i<95; i++)); do [ -s "$XDG_STATE_HOME/hexokit/cron/demo-plan.log" ] && break; sleep 0.1; done
+for ((i=0; i<95; i++)); do [ -s "$XDG_STATE_HOME/hexokit/cron/demo-plan.log" ] && break; sleep 0.1; done
+for ((i=0; i<95; i++)); do [ -s "$XDG_STATE_HOME/hexokit/cron/demo-plan.log" ] && break; sleep 0.1; done
+for ((i=0; i<95; i++)); do [ -s "$XDG_STATE_HOME/hexokit/cron/demo-plan.log" ] && break; sleep 0.1; done
+
+# The wake reached the Conductor; the one-shot is consumed.
+cat "$XDG_STATE_HOME/hexokit/cron/demo-plan.log"
+rk mux capture -L rk-daemon '=_rk-conductor:conductor' -l 20 | head -n 8
+rk cron list -L demo-plan
+
+# § Retire an execution: the explicit -L form.
+tmux -L demo-plan kill-server
+rk mux inventory --json | grep -c '"server": "demo-plan"' || true
+rk daemon stop >/dev/null 2>&1; rk daemon status | head -n 1

@@ -16,6 +16,7 @@ Depth for a specific job lives in topic pages. Pull one at use-time (over MCP, t
 - **schedule a prompt for later or on a cadence** (user says "check on this every 30 min", "wake me in 20 minutes", "nudge me when…", "remind me at 9") → `rk skill cron`
 - **bring tmux servers and their agents back after an update or restart killed them** (user says "restore my sessions") → `rk skill restore`
 - **be the operator chat** (keep the tracked-item ledger with `rk operator track`, turn a plan into a queue, build and merge queues, render the status frame, see what a run sees with `rk operator brief`) → `rk skill operator`
+- **be the machine's Conductor** (started by `rk conductor`: give each plan its own workspace and operator, subscribe to its plan-done event, keep the note) → `rk skill conductor`
 - **guided first-run tour** (when the user asks for a tutorial, tour, or onboarding) → `rk skill tutorial`
 - **drive the tab UI** (layouts, web-tab strip, code folder, sidebar signals — `rk tab --help`); works with `rk serve` down
 

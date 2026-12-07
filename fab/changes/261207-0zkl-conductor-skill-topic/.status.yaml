@@ -1,0 +1,57 @@
+id: 0zkl
+name: 261207-0zkl-conductor-skill-topic
+created: 2026-12-07T06:44:21Z
+created_by: sahil-noon
+change_type: docs
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 6
+    acceptance_count: 16
+    acceptance_completed: 16
+confidence:
+    certain: 7
+    confident: 12
+    tentative: 0
+    unresolved: 0
+    score: 3.5
+    fuzzy: true
+    dimensions:
+        signal: 70.3
+        reversibility: 85.3
+        competence: 81.8
+        disambiguation: 74.7
+stage_metrics:
+    intake: {started_at: "2026-12-07T06:44:21Z", driver: fab-new, iterations: 1, completed_at: "2026-12-07T06:46:49Z", first_started_at: "2026-12-07T06:44:21Z", active_s: 125}
+    apply: {started_at: "2026-12-07T08:02:47Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-07T08:05:39Z", first_started_at: "2026-12-07T06:46:49Z", active_s: 4047}
+    review: {started_at: "2026-12-07T08:05:39Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-07T08:09:45Z", first_started_at: "2026-12-07T07:51:24Z", active_s: 929}
+    hydrate: {started_at: "2026-12-07T08:09:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:10:46Z", first_started_at: "2026-12-07T08:09:45Z", active_s: 61}
+    ship: {started_at: "2026-12-07T08:10:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-07T08:13:11Z", first_started_at: "2026-12-07T08:10:46Z", active_s: 145}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1324
+base_branch: main
+true_impact:
+    added: 1025
+    deleted: 15
+    net: 1010
+    excluding:
+        added: 304
+        deleted: 11
+        net: 293
+    tests:
+        added: 97
+        deleted: 9
+        net: 88
+    computed_at: "2026-12-07T08:13:11Z"
+    computed_at_stage: ship
+summary: 'rk skill conductor: the Conductor''s instructions as a skill topic, with a drift guard that resolves every flag of its fenced commands'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-07T08:13:11Z

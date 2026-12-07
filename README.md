@@ -214,7 +214,7 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `rk riff` | Create a worktree + tmux window + agent/command pane(s). |
 | `rk tutorial` | Open the guided tour — an agent-run `tutorial` tab in this session. |
 | `rk operator` | Open the operator — the server-wide orchestrator agent tab (singleton); `request <template>` hands it a templated work item; `autopilot queue|step|stop|status|rm|resume|pause` runs spawn-and-chain queues deterministically. |
-| `rk conductor` | Start or locate this machine's Conductor agent in the `_rk-conductor` session on the daemon's tmux server. |
+| `rk conductor` | Start or locate this machine's Conductor agent in the `_rk-conductor` session on the daemon's tmux server. The Conductor follows `rk skill conductor`. |
 | `rk serve` | Start the HTTP server (foreground). |
 | `rk daemon` | Manage the background daemon (`start`, `restart`, `stop`, `status`, `autostart on\|off\|status`). |
 | `rk status` | Show a tmux session summary. |
