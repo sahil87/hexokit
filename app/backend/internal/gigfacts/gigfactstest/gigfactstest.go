@@ -5,9 +5,11 @@
 package gigfactstest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -42,4 +44,90 @@ func ClisFullMain() []byte {
 		panic(err)
 	}
 	return raw
+}
+
+// FactCLI is one `gig clis --json --full` row's skill facts, with the
+// directory templates expanded against the process environment at decode time
+// (what a real gig answers at call time).
+type FactCLI struct {
+	Name      string
+	Installed bool
+	Dirs      []string
+	Project   []string
+}
+
+// cliRow is the decoded subset of one full-response row.
+type cliRow struct {
+	Name      string `json:"name"`
+	Installed bool   `json:"installed"`
+	Skills    struct {
+		Dirs    []string `json:"dirs"`
+		Project []string `json:"project"`
+	} `json:"skills"`
+}
+
+// FactCLIs decodes a raw `gig clis --json --full` envelope and expands each
+// definition's skill directories. A caller may supply its own response (a test
+// stub's CLIsFull); FactCLIsFixture decodes the committed one.
+func FactCLIs(raw []byte) ([]FactCLI, error) {
+	var env struct {
+		Result []cliRow `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, err
+	}
+	rows := make([]FactCLI, 0, len(env.Result))
+	for _, row := range env.Result {
+		rows = append(rows, FactCLI{
+			Name:      row.Name,
+			Installed: row.Installed,
+			Dirs:      ExpandDirs(row.Skills.Dirs),
+			Project:   row.Skills.Project,
+		})
+	}
+	return rows, nil
+}
+
+// FactCLIsFixture decodes the committed fixture.
+func FactCLIsFixture() ([]FactCLI, error) {
+	raw, err := ClisFull()
+	if err != nil {
+		return nil, err
+	}
+	return FactCLIs(raw)
+}
+
+// ExpandDirs resolves gig's `~/…`, `/…` and `${NAME:-default}/…` directory
+// grammar against the process environment at call time.
+func ExpandDirs(dirs []string) []string {
+	out := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		out = append(out, ExpandDir(dir))
+	}
+	return out
+}
+
+// ExpandDir resolves one directory template.
+func ExpandDir(dir string) string {
+	if rest, ok := strings.CutPrefix(dir, "${"); ok {
+		if end := strings.Index(rest, "}"); end > 0 {
+			if name, def, ok := strings.Cut(rest[:end], ":-"); ok {
+				if v := os.Getenv(name); v != "" && filepath.IsAbs(v) {
+					return v + rest[end+1:]
+				}
+				return expandTilde(def) + rest[end+1:]
+			}
+		}
+	}
+	return expandTilde(dir)
+}
+
+func expandTilde(p string) string {
+	if p == "~" {
+		return os.Getenv("HOME")
+	}
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return filepath.Join(os.Getenv("HOME"), rest)
+	}
+	return p
 }

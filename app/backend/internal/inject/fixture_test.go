@@ -35,6 +35,22 @@ func applyFixtureScreen() {
 	promptscan.SetComposerGlyphs(set.Composer)
 }
 
+// TestPopupNewlyOpenStaleMatchDoesNotHideNew: a stale footer already in the
+// floor must not stop the scan from finding a newly opened one below it.
+func TestPopupNewlyOpenStaleMatchDoesNotHideNew(t *testing.T) {
+	SetScreenPatterns(nil, nil, nil, []string{"Press enter to insert", "Choose an option"})
+	t.Cleanup(applyFixtureScreen)
+
+	floor := tmux.PaneCapture{Text: "❯ typed\nPress enter to insert\n"}
+	frame := tmux.PaneCapture{Text: "❯ typed\nPress enter to insert\nChoose an option\n"}
+	if !popupNewlyOpen(frame, floor) {
+		t.Error("popupNewlyOpen = false, want the newly opened popup found past the stale match")
+	}
+	if popupNewlyOpen(floor, floor) {
+		t.Error("popupNewlyOpen = true for an unchanged frame")
+	}
+}
+
 // TestNoScreenFacts pins the no-fallback rule: until the loader applies facts,
 // no chip counts as an echo and no wall or popup matches — and nothing panics.
 func TestNoScreenFacts(t *testing.T) {

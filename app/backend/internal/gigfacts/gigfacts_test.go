@@ -2,12 +2,14 @@ package gigfacts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -94,6 +96,32 @@ func TestReadRefusesWrongSchema(t *testing.T) {
 	}
 }
 
+// TestReadRejectsNullResult: gig's clis contract is an array. A null result is
+// an unusable answer — never zero definitions read as success, which a refresh
+// would swap into the store and the seed cache.
+func TestReadRejectsNullResult(t *testing.T) {
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFull: `{"schema":1,"result":null}`})
+	if _, err := Read(context.Background()); err == nil {
+		t.Fatal("Read accepted a null result")
+	}
+	if _, err := Parse([]byte(`{"schema":1,"result":null}`)); err == nil {
+		t.Fatal("Parse accepted a null result")
+	}
+}
+
+// TestReadAcceptsEmptyArray: an explicit empty array is a valid answer — zero
+// definitions, no error — and stays distinct from null.
+func TestReadAcceptsEmptyArray(t *testing.T) {
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFull: `{"schema":1,"result":[]}`})
+	facts, err := Read(context.Background())
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if facts.CLIs == nil || len(facts.CLIs) != 0 {
+		t.Errorf("CLIs = %#v, want an empty non-nil set", facts.CLIs)
+	}
+}
+
 func TestReadMissingGig(t *testing.T) {
 	t.Setenv("PATH", "")
 	if _, err := Read(context.Background()); !errors.Is(err, gigsettings.ErrNotInstalled) {
@@ -110,6 +138,7 @@ func TestReadSkillDirs(t *testing.T) {
 	// The stub expands the fixture's skill dir templates at write time, under
 	// the environment it will run with.
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
@@ -131,6 +160,52 @@ func TestReadSkillDirs(t *testing.T) {
 	if _, err := ReadSkillDirs(context.Background(), "nope"); err == nil {
 		t.Fatal("unknown CLI read without error")
 	}
+
+	// A supported Claude home override is honored, not inherited silently.
+	override := filepath.Join(t.TempDir(), "claude-config")
+	t.Setenv("CLAUDE_CONFIG_DIR", override)
+	testutil.WriteGig(t, dir, testutil.GigStub{})
+	claude, err = ReadSkillDirs(context.Background(), "claude")
+	if err != nil {
+		t.Fatalf("ReadSkillDirs(claude) with CLAUDE_CONFIG_DIR: %v", err)
+	}
+	if want := filepath.Join(override, "skills"); len(claude) != 1 || !reflect.DeepEqual(claude[0].Dirs, []string{want}) {
+		t.Errorf("claude dirs with CLAUDE_CONFIG_DIR = %+v, want [%s]", claude, want)
+	}
+}
+
+// TestReadSkillDirsFromConfiguredFull: the fake's default skill rows derive
+// from the response it is configured to print, not always the shipped fixture.
+func TestReadSkillDirsFromConfiguredFull(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	custom := `{"schema":1,"result":[{"name":"solo","installed":true,"process":{"binary":"solo"},"skills":{"dirs":["~/solo/skills"],"project":["solo/skills"]}}]}`
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFull: custom})
+	rows, err := ReadSkillDirs(context.Background(), "")
+	if err != nil {
+		t.Fatalf("ReadSkillDirs: %v", err)
+	}
+	want := filepath.Join(home, "solo", "skills")
+	if len(rows) != 1 || rows[0].CLI != "solo" || !reflect.DeepEqual(rows[0].Dirs, []string{want}) {
+		t.Errorf("rows = %+v, want one solo row with [%s]", rows, want)
+	}
+}
+
+// TestReadSurfacesGigExitError: a failing `gig clis` is an error, never empty
+// facts treated as success.
+func TestReadSurfacesGigExitError(t *testing.T) {
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFullExit: 3})
+	if _, err := Read(context.Background()); err == nil {
+		t.Fatal("Read with a failing gig returned no error")
+	}
+}
+
+// TestReadSkillDirsSurfacesGigExitError covers the same for the directory read.
+func TestReadSkillDirsSurfacesGigExitError(t *testing.T) {
+	testutil.GigOnPath(t, testutil.GigStub{SkillsDirsExit: 1})
+	if _, err := ReadSkillDirs(context.Background(), ""); err == nil {
+		t.Fatal("ReadSkillDirs with a failing gig returned no error")
+	}
 }
 
 func TestCommNames(t *testing.T) {
@@ -146,6 +221,25 @@ func TestCommNames(t *testing.T) {
 	}
 	if names["node"] {
 		t.Error("CommNames contains the host interpreter node")
+	}
+}
+
+// TestHostsExcludedAcrossDefinitions: a host interpreter named by ANY
+// definition is never an agent name, even when another CLI lists it as a comm.
+func TestHostsExcludedAcrossDefinitions(t *testing.T) {
+	facts := newFacts([]CLI{
+		{Name: "scripted", Process: Process{Binary: "scripted", Comm: []string{"scripted"}, Host: "node"}},
+		{Name: "cheater", Process: Process{Binary: "cheater", Comm: []string{"cheater", "node"}}},
+	})
+	names := facts.CommNames()
+	if names["node"] {
+		t.Error("CommNames kept a host named by another definition")
+	}
+	if !names["cheater"] || !names["scripted"] {
+		t.Errorf("CommNames = %v, want the real names kept", names)
+	}
+	if cli, ok := facts.LookupComm("node"); ok {
+		t.Errorf("LookupComm(node) = %q, want no match", cli.Name)
 	}
 }
 
@@ -297,6 +391,38 @@ func TestCacheCorruptOrMissingFallsThrough(t *testing.T) {
 	}
 }
 
+// TestLoadFallsThroughWhenCacheOmitsCLIs: a well-formed but incomplete cache
+// (matching identity, no clis array) is unusable and a gig read follows.
+func TestLoadFallsThroughWhenCacheOmitsCLIs(t *testing.T) {
+	isolateState(t)
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+	if _, err := Load(context.Background()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	path, _ := CachePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	delete(doc, "clis")
+	incomplete, _ := json.Marshal(doc)
+	if err := os.WriteFile(path, incomplete, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := len(testutil.ReadGigCalls(t, log))
+	facts, err := Load(context.Background())
+	if err != nil || len(facts.CLIs) == 0 {
+		t.Fatalf("Load over an incomplete cache = %d CLIs, %v", len(facts.CLIs), err)
+	}
+	if after := len(testutil.ReadGigCalls(t, log)); after != before+1 {
+		t.Errorf("incomplete cache did not fall through to a gig read: %d → %d calls", before, after)
+	}
+}
+
 func TestReadCacheNeverRunsGig(t *testing.T) {
 	isolateState(t)
 	testutil.GigOnPath(t, testutil.GigStub{})
@@ -320,7 +446,7 @@ func TestStoreRefreshAndIdentity(t *testing.T) {
 	if !store.Seed() {
 		t.Log("no seed cache before the first refresh (expected on a cold start)")
 	}
-	if err := store.Refresh(context.Background()); err != nil {
+	if err := store.Refresh(context.Background(), nil); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
 	if len(store.Get().CLIs) != 7 {
@@ -334,11 +460,140 @@ func TestStoreRefreshAndIdentity(t *testing.T) {
 	}
 }
 
+// TestStoreRefreshWithApplies: the callback runs with the facts the store now
+// holds, under the refresh lock.
+func TestStoreRefreshWithApplies(t *testing.T) {
+	isolateState(t)
+	testutil.GigOnPath(t, testutil.GigStub{})
+	store := NewStore()
+	var applied Facts
+	if err := store.Refresh(context.Background(), func(f Facts) { applied = f }); err != nil {
+		t.Fatalf("RefreshWith: %v", err)
+	}
+	if len(applied.CLIs) != 7 || len(store.Get().CLIs) != 7 {
+		t.Errorf("applied/store CLIs = %d/%d, want 7/7", len(applied.CLIs), len(store.Get().CLIs))
+	}
+}
+
+// oneCLIJSON renders a one-row clis --json --full response.
+func oneCLIJSON(name string) string {
+	return testutil.GigResult([]map[string]any{{
+		"name": name, "installed": true,
+		"process": map[string]any{"binary": name},
+	}})
+}
+
+// TestStoreRefreshIsSerialized: while one refresh holds its apply callback
+// open, a second refresh cannot start; once both finish, the cache, the store
+// and the applied sequence all agree on the LAST read.
+func TestStoreRefreshIsSerialized(t *testing.T) {
+	isolateState(t)
+	dir, _ := testutil.GigOnPath(t, testutil.GigStub{CLIsFull: oneCLIJSON("first")})
+	store := NewStore()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var order []string
+	var orderMu sync.Mutex
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- store.Refresh(ctx, func(Facts) {
+			close(started)
+			<-release
+			orderMu.Lock()
+			order = append(order, "first")
+			orderMu.Unlock()
+		})
+	}()
+	// A failing first read never reaches the callback: fail fast instead of
+	// hanging on `started`, and always release a held callback on early exit.
+	select {
+	case <-started:
+	case err := <-firstDone:
+		t.Fatalf("first refresh failed before it could hold the lock: %v", err)
+	case <-ctx.Done():
+		t.Fatalf("first refresh never reached its callback: %v", ctx.Err())
+	}
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+
+	// The gig answer changes; the second refresh must publish this one.
+	testutil.WriteGig(t, dir, testutil.GigStub{CLIsFull: oneCLIJSON("second")})
+
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- store.Refresh(ctx, func(f Facts) {
+			orderMu.Lock()
+			order = append(order, f.CLIs[0].Name)
+			orderMu.Unlock()
+		})
+	}()
+	select {
+	case err := <-secondDone:
+		t.Fatalf("second refresh finished while the first held the lock: %v", err)
+	case err := <-firstDone:
+		t.Fatalf("first refresh failed while the second waited: %v", err)
+	case <-ctx.Done():
+		t.Fatalf("test context expired while the first refresh held the lock: %v", ctx.Err())
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first refresh: %v", err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second refresh: %v", err)
+	}
+
+	if !reflect.DeepEqual(order, []string{"first", "second"}) {
+		t.Errorf("applied sequence = %v, want first then second", order)
+	}
+	if got := store.Get().CLIs[0].Name; got != "second" {
+		t.Errorf("store holds %q, want second", got)
+	}
+	cached, err := ReadCache()
+	if err != nil || len(cached.CLIs) != 1 || cached.CLIs[0].Name != "second" {
+		t.Errorf("cache = %+v, %v — want the second read", cached, err)
+	}
+}
+
+// TestStoreRefreshFailedReadSkipsCallback: a failing read returns before the
+// apply callback could hold anything open — the held-callback test cannot hang
+// on this path.
+func TestStoreRefreshFailedReadSkipsCallback(t *testing.T) {
+	isolateState(t)
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFullExit: 3})
+	store := NewStore()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	called := false
+	done := make(chan error, 1)
+	go func() {
+		done <- store.Refresh(ctx, func(Facts) { called = true })
+	}()
+	select {
+	case err := <-done:
+		if err == nil || called {
+			t.Fatalf("failed read: err = %v, callback called = %v, want an error and no callback", err, called)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("refresh hung on a failed read")
+	}
+}
+
 func TestStoreRefreshMissingGig(t *testing.T) {
 	isolateState(t)
 	t.Setenv("PATH", "")
 	store := NewStore()
-	if err := store.Refresh(context.Background()); !errors.Is(err, gigsettings.ErrNotInstalled) {
+	if err := store.Refresh(context.Background(), nil); !errors.Is(err, gigsettings.ErrNotInstalled) {
 		t.Fatalf("Refresh error = %v, want ErrNotInstalled", err)
 	}
 	if len(store.Get().CLIs) != 0 {

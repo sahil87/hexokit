@@ -1,9 +1,9 @@
 // Package proctree discovers the process tree running under a tmux pane and
 // classifies each process (agent / node / git / other). It is the one
 // liveness walk shared by `rk mux process`, `rk mux panes`, and the operator
-// check: the agent-name set comes from the agent setup registry in cmd/rk via
-// SetAgentCommNames, so a harness registered there is recognized here without
-// a second table.
+// check: the agent-name set comes from gig's agent-CLI facts (the facts loader
+// in cmd/rk) via SetAgentCommNames, so a CLI gig defines is recognized here
+// without a second table.
 package proctree
 
 import (
@@ -51,10 +51,14 @@ func SetAgentCommNames(names map[string]bool) {
 	agentCommNames = names
 }
 
-// IsAgentName reports whether name is in the installed agent-name set. It is
-// the one set: the process walk and the sessions command-pane test both ask it,
-// so a name can never be an agent on one side and not the other.
+// IsAgentName reports whether name is in the installed agent-name set,
+// normalizing its case: the set holds lowercase names (gig's facts are
+// lowercased on the way in), while callers like the sessions resolver pass
+// tmux's command name as the binary spells it (MyAgent). It is the one set and
+// the one normalization: the process walk and the sessions command-pane test
+// both ask it, so a name can never be an agent on one side and not the other.
 func IsAgentName(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
 	agentMu.RLock()
 	defer agentMu.RUnlock()
 	return agentCommNames[name]

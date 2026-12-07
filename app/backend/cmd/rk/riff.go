@@ -77,8 +77,10 @@ Prerequisites:
   - You must be inside a git repository (or pass --repo <path>).
   - 'wt' must be on your PATH (https://github.com/sahil87/wt).
   - The resolved launcher command (default: claude --dangerously-skip-permissions) must be available.
-  - 'gig' on PATH is optional: it is used to resolve the launcher (see below);
-    when absent, the default launcher is used.
+  - 'gig' on PATH is required for panes that launch an agent (--skill panes
+    and riff presets): when it is missing, the command stops with an install
+    hint before anything is created. A command-only riff (--cmd panes only)
+    launches shell commands and works without gig.
 
 Flags before -- are parsed by run-kit; flags after -- are forwarded verbatim to
 wt create (e.g., --name, --base, --reuse). Run 'wt create --help' to
@@ -93,8 +95,9 @@ Pane array model:
 Launcher resolution:
   The launcher is resolved by running 'gig who session --json', which names
   the agent CLI, model and effort gig assigns the session role (command +
-  skill prefix). If 'gig' is not on PATH or the call fails, falls back to
-  'claude --dangerously-skip-permissions' with the '/' skill prefix.
+  skill prefix). When the call fails, the default launcher
+  'claude --dangerously-skip-permissions' with the '/' skill prefix is used.
+  A missing gig stops an agent spawn before any pane is created.
 
 Agent presets:
   --agent-preset <name> picks the gig preset (or 'none' for gig's built-in
@@ -347,11 +350,6 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 
-	// Delivery's chip and composer recognition needs gig's facts.
-	if err := loadGigFacts(cmd.Context(), "rk riff"); err != nil {
-		return err
-	}
-
 	// Step 3: signal wrap — Ctrl-C / SIGTERM cancel every subprocess below via
 	// exec.CommandContext propagation.
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -430,6 +428,16 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	spec.SkillPrefix = agent.SkillPrefix
 	spec = riff.ApplySkillPrefix(spec)
 
+	// Delivery's chip and composer recognition needs gig's facts — but only a
+	// spawn that launches an agent. A command-only riff (--cmd panes) runs
+	// shell commands and performs no agent delivery, so it works on a host
+	// without gig.
+	if specLaunchesAgent(spec) {
+		if err := loadGigFacts(ctx, "rk riff"); err != nil {
+			return err
+		}
+	}
+
 	// Step 8: dispatch to the engine; under --json print the receipts.
 	receipts, err := riff.Run(ctx, spec)
 	if err != nil {
@@ -444,6 +452,18 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 // riffResolveAgentPresetFn is the tmux ladder seam behind --agent-preset (tests
 // stub it).
 var riffResolveAgentPresetFn = riff.ResolveAgentPreset
+
+// specLaunchesAgent reports whether any pane in the resolved spec boots an
+// agent (a skill pane). Command-only spawns perform no agent delivery and do
+// not need gig's facts.
+func specLaunchesAgent(spec riff.EffectiveSpec) bool {
+	for _, pane := range spec.Panes {
+		if pane.Kind == riff.PaneKindSkill {
+			return true
+		}
+	}
+	return false
+}
 
 // checkRiffAgentPreset validates an explicit --agent-preset against the preset
 // list gig resolves in repoRoot (the reserved "none" is always accepted). With

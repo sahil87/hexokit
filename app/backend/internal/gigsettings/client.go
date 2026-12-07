@@ -55,16 +55,19 @@ func NewClient() *Client {
 	return &Client{Timeout: Timeout, RefreshTimeout: RefreshTimeout, home: os.UserHomeDir}
 }
 
-// envelope is the schema-1 document gig prints with --json.
-type envelope struct {
+// Envelope is the schema-1 document gig prints with --json.
+type Envelope struct {
 	Schema   int             `json:"schema"`
 	Result   json.RawMessage `json:"result"`
 	Warnings []string        `json:"warnings"`
-	Error    *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-		Field   string `json:"field"`
-	} `json:"error"`
+	Error    *EnvelopeError  `json:"error"`
+}
+
+// EnvelopeError is gig's error object inside an Envelope.
+type EnvelopeError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Field   string `json:"field"`
 }
 
 // reply is a decoded successful gig answer.
@@ -85,27 +88,42 @@ func (c *Client) dir() string {
 }
 
 func (c *Client) run(ctx context.Context, timeout time.Duration, stdin []byte, args ...string) (reply, error) {
-	if timeout <= 0 {
-		timeout = Timeout
-	}
-	out, err := Exec(ctx, Call{Dir: c.dir(), Timeout: timeout, Stdin: stdin, Args: args})
-	if err != nil {
-		return reply{}, classify(err, args, timeout)
-	}
-	env, err := decodeEnvelope(out.Stdout, args)
+	env, warnings, err := readEnvelope(ctx, Call{Dir: c.dir(), Timeout: timeout, Stdin: stdin, Args: args})
 	if err != nil {
 		return reply{}, err
 	}
-	if env.Error != nil {
-		return reply{}, &RefusedError{Message: env.Error.Message, Field: env.Error.Field}
-	}
-	// gig prints each warning in the envelope and again as a stderr line.
-	warnings := append([]string{}, env.Warnings...)
-	return reply{result: env.Result, warnings: dedupe(append(warnings, stderrWarnings(out.Stderr)...))}, nil
+	return reply{result: env.Result, warnings: warnings}, nil
 }
 
-func decodeEnvelope(stdout []byte, args []string) (envelope, error) {
-	var env envelope
+// readEnvelope runs one gig call through the shared runner and returns its
+// decoded schema-1 envelope with its de-duplicated warnings. It is the one
+// execution path for the settings client and for external readers
+// (internal/gigfacts): the runner, the envelope rules and the error classes
+// live here.
+func readEnvelope(ctx context.Context, c Call) (Envelope, []string, error) {
+	if c.Timeout <= 0 {
+		c.Timeout = Timeout
+	}
+	out, err := Exec(ctx, c)
+	if err != nil {
+		return Envelope{}, nil, classify(err, c.Args, c.Timeout)
+	}
+	env, err := DecodeEnvelope(out.Stdout, c.Args)
+	if err != nil {
+		return Envelope{}, nil, err
+	}
+	if env.Error != nil {
+		return Envelope{}, nil, &RefusedError{Message: env.Error.Message, Field: env.Error.Field}
+	}
+	// gig prints each warning in the envelope and again as a stderr line.
+	warnings := dedupe(append(append([]string{}, env.Warnings...), stderrWarnings(out.Stderr)...))
+	return env, warnings, nil
+}
+
+// DecodeEnvelope decodes raw stdout as a schema-1 envelope, refusing any other
+// schema. args names the command in error messages.
+func DecodeEnvelope(stdout []byte, args []string) (Envelope, error) {
+	var env Envelope
 	if err := json.Unmarshal(stdout, &env); err != nil {
 		return env, &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable output: %v", subcommand(args), err)}
 	}
@@ -113,6 +131,14 @@ func decodeEnvelope(stdout []byte, args []string) (envelope, error) {
 		return env, &UnavailableError{Msg: fmt.Sprintf("gig %s: unsupported schema %d", subcommand(args), env.Schema)}
 	}
 	return env, nil
+}
+
+// DecodeResult decodes an envelope's result into v.
+func DecodeResult(env Envelope, args []string, v any) error {
+	if err := json.Unmarshal(env.Result, v); err != nil {
+		return &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable result: %v", subcommand(args), err)}
+	}
+	return nil
 }
 
 // classify maps an Exec failure to the error class the API reports: a missing
@@ -149,7 +175,7 @@ func orDefault(s, fallback string) string {
 
 // envelopeMessage reads the message and field of an error envelope on stdout.
 func envelopeMessage(stdout []byte) (message, field string, ok bool) {
-	var env envelope
+	var env Envelope
 	if json.Unmarshal(stdout, &env) != nil || env.Error == nil {
 		return "", "", false
 	}
@@ -169,44 +195,37 @@ func stderrWarnings(stderr []byte) []string {
 	return out
 }
 
-// ReadJSON runs one read-only gig command through Exec and decodes its schema-1
-// envelope's result into v. It is the shared read path for callers outside the
-// settings client (internal/gigfacts), so the envelope rules and the exec
-// runner live in one place. The returned warnings are gig's own, deduplicated.
+// ReadJSON runs one read-only gig command through the shared read path and
+// decodes its schema-1 envelope's result into v. It is the entry for callers
+// outside the settings client (internal/gigfacts). The returned warnings are
+// gig's own, deduplicated.
 func ReadJSON(ctx context.Context, timeout time.Duration, v any, args ...string) ([]string, error) {
-	if timeout <= 0 {
-		timeout = Timeout
-	}
-	out, err := Exec(ctx, Call{Timeout: timeout, Args: args})
-	if err != nil {
-		return nil, classify(err, args, timeout)
-	}
-	env, err := decodeEnvelope(out.Stdout, args)
+	return ReadCall(ctx, Call{Timeout: timeout, Args: args}, v)
+}
+
+// ReadCall is ReadJSON for a fully specified call (working directory, stdin).
+func ReadCall(ctx context.Context, c Call, v any) ([]string, error) {
+	env, warnings, err := readEnvelope(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	if env.Error != nil {
-		return nil, &RefusedError{Message: env.Error.Message, Field: env.Error.Field}
+	if err := DecodeResult(env, c.Args, v); err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(env.Result, v); err != nil {
-		return nil, &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable result: %v", subcommand(args), err)}
-	}
-	return dedupe(append(append([]string{}, env.Warnings...), stderrWarnings(out.Stderr)...)), nil
+	return warnings, nil
 }
 
+// decodeResult decodes a write reply's stored result.
 func decodeResult(r reply, args []string, v any) error {
-	if err := json.Unmarshal(r.result, v); err != nil {
-		return &UnavailableError{Msg: fmt.Sprintf("gig %s: unreadable result: %v", strings.Join(args[:min(len(args), 2)], " "), err)}
-	}
-	return nil
+	return DecodeResult(Envelope{Result: r.result}, args, v)
 }
 
 func (c *Client) read(ctx context.Context, v any, args ...string) (reply, error) {
-	r, err := c.run(ctx, c.Timeout, nil, args...)
+	warnings, err := ReadCall(ctx, Call{Dir: c.dir(), Timeout: c.Timeout, Args: args}, v)
 	if err != nil {
-		return r, err
+		return reply{}, err
 	}
-	return r, decodeResult(r, args, v)
+	return reply{warnings: warnings}, nil
 }
 
 // List reads gig's presets, roles and CLIs afresh (concurrently: they are

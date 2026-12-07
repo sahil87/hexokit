@@ -370,7 +370,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 			if ok && resolved.Provider == opts.ForkProvider {
 				agent = resolved
 			} else {
-				agent = ResolvedAgent{Launcher: opts.ForkProvider, SkillPrefix: "/", Provider: opts.ForkProvider}
+				agent = ResolvedAgent{Launcher: opts.ForkProvider, SkillPrefix: "/", Provider: opts.ForkProvider, CLI: opts.ForkProvider}
 				if opts.ForkProvider == "codex" {
 					agent.SkillPrefix = "$"
 				}

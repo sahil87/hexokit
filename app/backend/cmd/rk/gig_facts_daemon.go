@@ -25,14 +25,16 @@ var gigFactsStore = gigfacts.NewStore()
 // the install hint. The facts are applied to the engine packages either way.
 func startGigFacts(ctx context.Context) {
 	gigFactsStore.Seed()
-	if err := gigFactsStore.Refresh(ctx); err != nil {
+	if err := gigFactsStore.Refresh(ctx, applyGigFacts); err != nil {
 		if errors.Is(err, gigsettings.ErrNotInstalled) {
 			slog.Warn("agent CLI facts unavailable — " + installHint("agent detection and delivery"))
 		} else {
 			slog.Warn("gig agent facts refresh failed; keeping the seed cache", "error", err)
 		}
+		// A failed refresh leaves the seed (or nothing) in the store; apply
+		// whatever it holds so the engines match it.
+		applyGigFacts(gigFactsStore.Get())
 	}
-	applyGigFacts(gigFactsStore.Get())
 }
 
 // watchGigFacts refreshes the facts when the installed gig changes. It lives on
@@ -49,11 +51,10 @@ func watchGigFacts(ctx context.Context) {
 			if !gigFactsStore.IdentityChanged() {
 				continue
 			}
-			if err := gigFactsStore.Refresh(ctx); err != nil {
+			if err := gigFactsStore.Refresh(ctx, applyGigFacts); err != nil {
 				slog.Warn("gig changed but agent facts could not be reloaded", "error", err)
 				continue
 			}
-			applyGigFacts(gigFactsStore.Get())
 			slog.Info("reloaded agent CLI facts after the installed gig changed")
 		}
 	}
@@ -63,9 +64,5 @@ func watchGigFacts(ctx context.Context) {
 // and re-apply. The caller already asked for a refresh, so an error is returned
 // for its log rather than swallowed here.
 func refreshGigFacts(ctx context.Context) error {
-	if err := gigFactsStore.Refresh(ctx); err != nil {
-		return err
-	}
-	applyGigFacts(gigFactsStore.Get())
-	return nil
+	return gigFactsStore.Refresh(ctx, applyGigFacts)
 }

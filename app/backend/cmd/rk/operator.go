@@ -150,7 +150,9 @@ merely named 'operator'.
 
 The agent launcher is resolved via 'gig who orchestrator --json'. Older gig
 releases that do not know the orchestrator role use the session role.
-If gig is missing or resolution fails, rk uses the plain default launcher.
+gig is required: when it is missing, the command stops with an install hint
+before anything is created; when resolution fails, rk uses the plain default
+launcher.
 Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
 is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
@@ -552,7 +554,8 @@ func operatorKickoff(agent riff.ResolvedAgent) string {
 	if err != nil {
 		return operatorKickoffFallback
 	}
-	if !operatorSkillOwned(operatorSkillPlacement(home, agent.Provider)) {
+	path, ok := operatorSkillPlacement(home, agent.CLIName())
+	if !ok || !operatorSkillOwned(path) {
 		return operatorKickoffFallback
 	}
 	return riff.RenderSkillRef(agent.SkillPrefix, operatorKickoffPrompt)

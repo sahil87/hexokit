@@ -560,9 +560,14 @@ func popupNewlyOpen(frame, floor tmux.PaneCapture) bool {
 	for _, row := range belowInput {
 		trimmed := strings.TrimSpace(row)
 		for _, popup := range popupTexts() {
-			if strings.HasPrefix(trimmed, popup) {
-				needle := stripForProbe(popup)
-				return CountOccurrences(frame.Text, needle, false, false) > CountOccurrences(floor.Text, needle, false, false)
+			if !strings.HasPrefix(trimmed, popup) {
+				continue
+			}
+			needle := stripForProbe(popup)
+			// A stale footer above a newly opened one still leaves the new
+			// occurrence to find: keep scanning past a match that did not grow.
+			if CountOccurrences(frame.Text, needle, false, false) > CountOccurrences(floor.Text, needle, false, false) {
+				return true
 			}
 		}
 	}

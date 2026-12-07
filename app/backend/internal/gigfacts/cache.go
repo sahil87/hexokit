@@ -70,11 +70,13 @@ func CachePath() (string, error) {
 	return filepath.Join(dir, cacheFileName), nil
 }
 
-// cacheDoc is the on-disk seed cache.
+// cacheDoc is the on-disk seed cache. CLIs is a pointer so a document that
+// omits the array entirely is distinguishable from one that stores an empty
+// list — the former is unusable and must fall through to a gig read.
 type cacheDoc struct {
 	Cache int      `json:"cache"`
 	Gig   Identity `json:"gig"`
-	CLIs  []CLI    `json:"clis"`
+	CLIs  *[]CLI   `json:"clis"`
 }
 
 // WriteCache writes the facts and the identity of the gig they came from,
@@ -88,7 +90,8 @@ func WriteCache(f Facts, id Identity) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	data, err := json.Marshal(cacheDoc{Cache: cacheVersion, Gig: id, CLIs: f.CLIs})
+	clis := f.CLIs
+	data, err := json.Marshal(cacheDoc{Cache: cacheVersion, Gig: id, CLIs: &clis})
 	if err != nil {
 		return err
 	}
@@ -113,6 +116,9 @@ func readCacheFile() (cacheDoc, error) {
 	if doc.Cache != cacheVersion {
 		return cacheDoc{}, fmt.Errorf("%w: cache format %d", ErrCacheUnusable, doc.Cache)
 	}
+	if doc.CLIs == nil {
+		return cacheDoc{}, fmt.Errorf("%w: no clis array", ErrCacheUnusable)
+	}
 	return doc, nil
 }
 
@@ -124,7 +130,7 @@ func ReadCache() (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	return newFacts(doc.CLIs), nil
+	return newFacts(*doc.CLIs), nil
 }
 
 // LoadCache reads the seed cache only when it was written for the gig
@@ -141,7 +147,7 @@ func LoadCache() (Facts, error) {
 	if !doc.Gig.Equal(id) {
 		return Facts{}, fmt.Errorf("%w: written for %s", ErrCacheUnusable, doc.Gig.Path)
 	}
-	return newFacts(doc.CLIs), nil
+	return newFacts(*doc.CLIs), nil
 }
 
 // Load is the CLI verbs' read: a matching seed cache answers without running
@@ -179,6 +185,11 @@ type Store struct {
 	facts atomic.Pointer[Facts]
 	mu    sync.Mutex
 	id    Identity
+	// refreshMu serializes the whole refresh: read, cache write, identity,
+	// store swap and the caller's apply. Without it an older refresh could
+	// publish after a newer one and leave consumers on stale facts while the
+	// identity looked current.
+	refreshMu sync.Mutex
 }
 
 // NewStore returns an empty store.
@@ -197,9 +208,15 @@ func (s *Store) Set(f Facts) {
 	s.facts.Store(&f)
 }
 
-// Refresh re-reads through gig, rewrites the cache and swaps the facts in. The
+// Refresh re-reads through gig, rewrites the cache and swaps the facts in,
+// then calls apply (the caller's consumer update) — all under one lock so the
+// cache, the identity, the store and every consumer see the same read. The
 // cache write is best-effort; a failed write never fails the refresh.
-func (s *Store) Refresh(ctx context.Context) error {
+// Concurrent refreshes run in order; the last one wins everywhere. A nil apply
+// skips the consumer step (tests read the store directly).
+func (s *Store) Refresh(ctx context.Context, apply func(Facts)) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	facts, id, err := readAndIdentify(ctx)
 	if err != nil {
 		return err
@@ -209,6 +226,9 @@ func (s *Store) Refresh(ctx context.Context) error {
 	s.id = id
 	s.mu.Unlock()
 	s.Set(facts)
+	if apply != nil {
+		apply(facts)
+	}
 	return nil
 }
 

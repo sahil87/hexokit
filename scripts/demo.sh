@@ -346,7 +346,9 @@ case "\$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat '$REPO_ROOT/app/backend/internal/gigfacts/testdata/clis-full.json' ;;
   skills) printf '{"schema":1,"result":[]}\n' ;;
-  *) exit 2 ;;
+  # Everything else keeps the harness's generic stub contract (the isolation
+  # probe expects the generic "fake gig:" line).
+  *) printf 'fake gig: %s\n' "\$*" ;;
 esac
 STUB
   chmod +x "$rig/bin/gig" || return 1

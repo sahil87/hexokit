@@ -13,8 +13,6 @@ package gigfacts
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -78,37 +76,51 @@ type SkillDirs struct {
 	Project []string `json:"project"`
 }
 
-// factsEnvelope is the schema-1 document gig prints with --json.
-type factsEnvelope struct {
-	Schema int             `json:"schema"`
-	Result json.RawMessage `json:"result"`
-}
+// parseArgs names the command in decode errors.
+var parseArgs = []string{"clis", "--json", "--full"}
 
 // Parse decodes a raw `gig clis --json --full` envelope (as the committed
-// fixture holds it). A schema other than gigsettings.Schema is an error.
+// fixture holds it), through the same envelope decoder the live read uses.
 func Parse(raw []byte) (Facts, error) {
-	var env factsEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return Facts{}, fmt.Errorf("gig clis: unreadable output: %w", err)
+	env, err := gigsettings.DecodeEnvelope(raw, parseArgs)
+	if err != nil {
+		return Facts{}, err
 	}
-	if env.Schema != gigsettings.Schema {
-		return Facts{}, fmt.Errorf("gig clis: unsupported schema %d", env.Schema)
+	var clis *[]CLI
+	if err := gigsettings.DecodeResult(env, parseArgs, &clis); err != nil {
+		return Facts{}, err
 	}
-	var clis []CLI
-	if err := json.Unmarshal(env.Result, &clis); err != nil {
-		return Facts{}, fmt.Errorf("gig clis: unreadable result: %w", err)
+	facts, err := factsFromPtr(clis)
+	if err != nil {
+		return Facts{}, err
 	}
-	return newFacts(clis), nil
+	return newFacts(facts), nil
 }
 
 // Read runs `gig clis --json --full` and returns the decoded facts. A missing
 // gig is gigsettings.ErrNotInstalled.
 func Read(ctx context.Context) (Facts, error) {
-	var clis []CLI
+	var clis *[]CLI
 	if _, err := gigsettings.ReadJSON(ctx, gigsettings.Timeout, &clis, "clis", "--json", "--full"); err != nil {
 		return Facts{}, err
 	}
-	return newFacts(clis), nil
+	facts, err := factsFromPtr(clis)
+	if err != nil {
+		return Facts{}, err
+	}
+	return newFacts(facts), nil
+}
+
+// factsFromPtr rejects a null result at the decode boundary. gig's clis
+// contract is an array: decoding null into a []CLI silently yields zero
+// definitions, which a refresh would swap into the store and the seed cache
+// as if gig had answered. An explicit empty array stays valid. The decode
+// targets a *[]CLI so null (pointer stays nil) is distinguishable from [].
+func factsFromPtr(clis *[]CLI) ([]CLI, error) {
+	if clis == nil {
+		return nil, &gigsettings.UnavailableError{Msg: "gig clis --json --full: null result"}
+	}
+	return *clis, nil
 }
 
 // ReadSkillDirs runs `gig skills dirs [<cli>] --json`. With no cli gig lists
@@ -142,15 +154,16 @@ func newFacts(clis []CLI) Facts {
 }
 
 // CommNames is the lowercase union of every CLI's process.binary and
-// process.comm entries. Host interpreters are never included: `node` says
-// nothing about which agent is running.
+// process.comm entries, minus every host interpreter any definition names.
+// `node` says nothing about which agent is running, so a host is excluded
+// across the whole set — even when another CLI lists it as a comm.
 func (f Facts) CommNames() map[string]bool {
+	hosts := f.hosts()
 	names := map[string]bool{}
 	for _, cli := range f.CLIs {
-		host := strings.ToLower(cli.Process.Host)
 		for _, name := range append([]string{cli.Process.Binary}, cli.Process.Comm...) {
 			name = strings.ToLower(strings.TrimSpace(name))
-			if name != "" && name != host {
+			if name != "" && !hosts[name] {
 				names[name] = true
 			}
 		}
@@ -158,29 +171,74 @@ func (f Facts) CommNames() map[string]bool {
 	return names
 }
 
-// LookupComm maps a process name to the CLI whose binary or comm holds it
-// (case-insensitively). Host interpreters are never matched — matching `node`
-// would name whichever script CLI runs first.
-func (f Facts) LookupComm(name string) (CLI, bool) {
+// hosts is the lowercase set of every host interpreter the definitions name.
+func (f Facts) hosts() map[string]bool {
+	hosts := map[string]bool{}
+	for _, cli := range f.CLIs {
+		if host := strings.ToLower(strings.TrimSpace(cli.Process.Host)); host != "" {
+			hosts[host] = true
+		}
+	}
+	return hosts
+}
+
+// lookupKey normalizes a process name for matching and reports false for an
+// empty name or a host interpreter, which never resolves a CLI — matching
+// `node` would name whichever script CLI runs first.
+func (f Facts) lookupKey(name string) (string, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
-	if name == "" {
+	return name, name != "" && !f.hosts()[name]
+}
+
+// runsAs reports whether the CLI's binary or one of its comm aliases is the
+// normalized process name.
+func (cli CLI) runsAs(name string) bool {
+	if strings.ToLower(cli.Process.Binary) == name {
+		return true
+	}
+	for _, comm := range cli.Process.Comm {
+		if strings.ToLower(strings.TrimSpace(comm)) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// LookupComm maps a process name to the first CLI whose binary or comm holds
+// it (case-insensitively). Host interpreters are never matched.
+func (f Facts) LookupComm(name string) (CLI, bool) {
+	key, ok := f.lookupKey(name)
+	if !ok {
 		return CLI{}, false
 	}
 	for _, cli := range f.CLIs {
-		host := strings.ToLower(cli.Process.Host)
-		if name == host {
-			continue
-		}
-		if strings.ToLower(cli.Process.Binary) == name {
+		if cli.runsAs(key) {
 			return cli, true
-		}
-		for _, comm := range cli.Process.Comm {
-			if strings.ToLower(strings.TrimSpace(comm)) == name {
-				return cli, true
-			}
 		}
 	}
 	return CLI{}, false
+}
+
+// LookupComms is the multi-candidate form of LookupComm: every CLI whose name,
+// binary or comm holds the given process name, in definition order (CLI-name
+// matches first). Resolvers that must try each candidate — a custom definition
+// extending a provider lists the provider's comms too — use this so the first
+// candidate cannot hide a later one.
+func (f Facts) LookupComms(name string) []CLI {
+	key, ok := f.lookupKey(name)
+	if !ok {
+		return nil
+	}
+	var named, running []CLI
+	for _, cli := range f.CLIs {
+		switch {
+		case strings.EqualFold(cli.Name, key):
+			named = append(named, cli)
+		case cli.runsAs(key):
+			running = append(running, cli)
+		}
+	}
+	return append(named, running...)
 }
 
 // ScreenSet is the deduplicated union of every CLI's screen facts, ready for

@@ -17,6 +17,10 @@ import (
 // the host's gig.
 var gigFactsLoadFn = gigfacts.Load
 
+// gigFactsReadFn reads gig's CLI definitions afresh — it always runs gig,
+// never the identity cache. It is a seam for the same reason.
+var gigFactsReadFn = gigfacts.Read
+
 // gigFactsCacheFn reads only the seed cache — the hook writer's path, which
 // never runs gig. It is a seam for the same reason.
 var gigFactsCacheFn = gigfacts.ReadCache
@@ -48,7 +52,18 @@ func loadGigFacts(ctx context.Context, what string) error {
 
 // applyGigFacts installs the facts in the pure engine packages: proctree's
 // process-name set, promptscan's composer glyphs, and inject's screen patterns.
+// An unavailable set — the zero value the daemon holds when there is no gig and
+// no seed, or any set with zero CLI definitions — leaves every engine in its
+// no-facts state: no composer is found (the OpenCode layout included) and no
+// process name classifies agent. A loaded set with zero glyphs still runs the
+// layout parsers; availability is about the load, not the glyph count.
 func applyGigFacts(facts gigfacts.Facts) {
+	if len(facts.CLIs) == 0 {
+		promptscan.ClearComposerGlyphs()
+		proctree.SetAgentCommNames(map[string]bool{})
+		inject.SetScreenPatterns(nil, nil, nil, nil)
+		return
+	}
 	set := facts.ScreenSet()
 	proctree.SetAgentCommNames(facts.CommNames())
 	promptscan.SetComposerGlyphs(set.Composer)

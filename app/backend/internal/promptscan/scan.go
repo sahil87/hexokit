@@ -11,6 +11,7 @@
 package promptscan
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -76,14 +77,32 @@ var (
 )
 
 // Composer glyph facts installed by the gig facts loader. The pattern class is
-// built from the set with regexp.QuoteMeta; until the loader applies facts the
-// class is empty, so neither pattern matches (no hardcoded fallback).
+// built from the set; until the loader applies facts the class matches nothing,
+// so neither pattern matches (no hardcoded fallback). The patterns are
+// initialized to their never-match form so a scan before the first setter
+// cannot dereference a nil regexp.
 var (
-	glyphMu                 sync.RWMutex
+	glyphMu sync.RWMutex
+	// composerFactsApplied records that the loader has applied a fact set —
+	// tracked separately from the glyph count, because a fact set with no
+	// composer entry (OpenCode only) still owes the layout parsers a run.
+	composerFactsApplied    bool
 	composerGlyphs          []rune
-	selectMenuCursorPattern *regexp.Regexp
-	composerLinePattern     *regexp.Regexp
+	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
+	composerLinePattern     = composerLineReFor(noGlyphClass)
 )
+
+// noGlyphClass is a regexp class that can never match: RE2 has no empty class,
+// and with no facts installed the engine must find no composer at all.
+const noGlyphClass = `[^\x00-\x{10FFFF}]`
+
+func selectMenuCursorReFor(class string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*` + class + `\s*(\d{1,2})[.)]\s`)
+}
+
+func composerLineReFor(class string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*[│┃]?\s*` + class + `(\s|$)|^\s*\$\s*$`)
+}
 
 // SetComposerGlyphs installs the composer glyph set (gig's single-rune
 // `screen.composer` entries). The two line patterns are rebuilt from it.
@@ -91,9 +110,31 @@ func SetComposerGlyphs(glyphs []rune) {
 	class := glyphClass(glyphs)
 	glyphMu.Lock()
 	defer glyphMu.Unlock()
+	composerFactsApplied = true
 	composerGlyphs = append([]rune(nil), glyphs...)
-	selectMenuCursorPattern = regexp.MustCompile(`^\s*` + class + `\s*(\d{1,2})[.)]\s`)
-	composerLinePattern = regexp.MustCompile(`^\s*[│┃]?\s*` + class + `(\s|$)|^\s*\$\s*$`)
+	selectMenuCursorPattern = selectMenuCursorReFor(class)
+	composerLinePattern = composerLineReFor(class)
+}
+
+// ClearComposerGlyphs restores the package's no-facts state: no composer —
+// layout parsers included — is found until a loaded set is applied again. The
+// loader calls this when the facts it holds are unavailable (no gig, no seed,
+// or a set with zero CLI definitions).
+func ClearComposerGlyphs() {
+	glyphMu.Lock()
+	defer glyphMu.Unlock()
+	composerFactsApplied = false
+	composerGlyphs = nil
+	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
+	composerLinePattern = composerLineReFor(noGlyphClass)
+}
+
+// composerFactsInstalled reports whether a fact set has been applied, whatever
+// its glyph count.
+func composerFactsInstalled() bool {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	return composerFactsApplied
 }
 
 // isComposerGlyph reports whether ch is one of the installed composer glyphs.
@@ -108,18 +149,17 @@ func isComposerGlyph(ch rune) bool {
 	return false
 }
 
-// glyphClass renders a regexp character class of the glyphs, quoted so a glyph
-// with a regexp meaning can never break the pattern.
+// glyphClass renders a regexp character class of the glyphs. Each rune is an
+// explicit \x{…} member: QuoteMeta leaves `-` unescaped inside a class, where it
+// silently forms a range (and an invalid range panics at MustCompile).
 func glyphClass(glyphs []rune) string {
 	if len(glyphs) == 0 {
-		// A class that can never match: RE2 has no empty class, and with no
-		// facts installed the engine must find no composer at all.
-		return `[^\x00-\x{10FFFF}]`
+		return noGlyphClass
 	}
 	var b strings.Builder
 	b.WriteString("[")
 	for _, g := range glyphs {
-		b.WriteString(regexp.QuoteMeta(string(g)))
+		fmt.Fprintf(&b, `\x{%X}`, g)
 	}
 	b.WriteString("]")
 	return b.String()

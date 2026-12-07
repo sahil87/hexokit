@@ -352,7 +352,7 @@ func hmChildEnv(home, stateHome string, extra ...string) []string {
 		}
 		env = append(env, kv)
 	}
-	return append(env, append([]string{"HOME=" + home, "XDG_STATE_HOME=" + stateHome}, extra...)...)
+	return withFixtureGigPath(append(append(env, "HOME="+home, "XDG_STATE_HOME="+stateHome), extra...))
 }
 
 // hmRun runs the built binary as a child with the given env and returns its

@@ -290,8 +290,9 @@ func placeOperatorSkill(t *testing.T, path, content string) {
 // the launcher's harness reads is rk-owned; anything else types the pointer
 // instruction, which reaches the same chat skill.
 func TestOperatorKickoff(t *testing.T) {
-	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude"}
-	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex"}
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "claude"}
+	codex := riff.ResolvedAgent{Launcher: "gig start orchestrator --preset codex --", SkillPrefix: "$", Provider: "codex", CLI: "codex"}
+
 	cases := []struct {
 		name  string
 		place func(home string)
@@ -321,6 +322,30 @@ func TestOperatorKickoff(t *testing.T) {
 				t.Errorf("operatorKickoff() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestOperatorKickoffUsesGigCLIName: a custom definition launching claude's
+// binary under its own name selects the placement for gig's CLI, never the
+// launcher basename. An unplaceable CLI falls back even when the basename's
+// copy exists.
+func TestOperatorKickoffUsesGigCLIName(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	customDirs := []string{filepath.Join(home, ".my-claude", "skills")}
+	stubSkillCLIs(t, skillCLI{name: "my-claude", dirs: customDirs, installed: true})
+	claude := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "my-claude"}
+	placeOperatorSkill(t, perCLIPath(home, customDirs[0]), operatorSkillContent(true))
+	if got := operatorKickoff(claude); got != "/operator" {
+		t.Errorf("kickoff = %q, want /operator from gig's CLI name", got)
+	}
+
+	// The launcher basename has an rk-owned copy, but gig cannot resolve a
+	// directory for the CLI it names — no trust, no shortcut.
+	placeOperatorSkill(t, perCLIPath(home, filepath.Join(home, ".claude", "skills")), operatorSkillContent(true))
+	unknown := riff.ResolvedAgent{Launcher: "gig start orchestrator --", SkillPrefix: "/", Provider: "claude", CLI: "no-such-cli"}
+	if got := operatorKickoff(unknown); got != operatorKickoffFallback {
+		t.Errorf("kickoff = %q, want the fallback for an unresolvable CLI", got)
 	}
 }
 

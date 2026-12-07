@@ -34,6 +34,11 @@ func TestIsAgentName(t *testing.T) {
 			t.Errorf("IsAgentName(%q) = true, want false", name)
 		}
 	}
+	// The lookup itself normalizes case: a binary like MyAgent is recognized
+	// by the sessions resolver, which passes tmux's command name unlowercased.
+	if !IsAgentName("Claude") || !IsAgentName("KIMI-Code") {
+		t.Error("IsAgentName is case-sensitive; the lookup must normalize")
+	}
 }
 
 func withAgentNames(t *testing.T, names ...string) {

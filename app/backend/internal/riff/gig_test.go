@@ -28,7 +28,7 @@ func TestResolveAgent_GigWhoLauncherAndPrefix(t *testing.T) {
 	repo := t.TempDir()
 
 	got := ResolveAgent(context.Background(), repo, "session", "")
-	if want := (ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "$", Provider: "codex"}); got != want {
+	if want := (ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 		t.Fatalf("ResolveAgent = %+v, want %+v", got, want)
 	}
 	cs := calls()
@@ -198,7 +198,7 @@ func TestResolveAgentOr_RegisteredRole(t *testing.T) {
 			wantArgs = append(wantArgs, "--json")
 
 			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, preset)
-			if want := (ResolvedAgent{Launcher: wantLauncher, SkillPrefix: "$", Provider: "codex"}); got != want {
+			if want := (ResolvedAgent{Launcher: wantLauncher, SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
 			}
 			if cs := calls(); len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, wantArgs) {
@@ -258,7 +258,7 @@ func TestResolveAgentOr_UnregisteredRole(t *testing.T) {
 			})
 
 			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, tc.preset)
-			if want := (ResolvedAgent{Launcher: tc.wantLauncher, SkillPrefix: "$", Provider: "codex"}); got != want {
+			if want := (ResolvedAgent{Launcher: tc.wantLauncher, SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
 			}
 			calls := testutil.ReadGigCalls(t, callLog)

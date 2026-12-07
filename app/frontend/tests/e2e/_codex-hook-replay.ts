@@ -122,12 +122,13 @@ export class HookReplay {
     copyFileSync(join(bin, "codex"), join(bin, "claude"));
     // Setup is intentionally confined to this new home, including all optional
     // provider and shell-startup overrides inherited from the developer shell.
+    const gigFixture = resolve(process.cwd(), "../backend/internal/gigfacts/testdata");
     const env = {
       ...process.env, HOME: home, ZDOTDIR: home,
       CODEX_HOME: join(home, ".codex"), COPILOT_HOME: join(home, ".copilot"),
       KIMI_CODE_HOME: join(home, ".kimi"), CLAUDE_CONFIG_DIR: join(home, ".claude"),
       XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"),
-      XDG_STATE_HOME: join(home, ".local/state"), PATH: `${bin}:/usr/bin:/bin`,
+      XDG_STATE_HOME: join(home, ".local/state"), PATH: `${bin}:${gigFixture}:/usr/bin:/bin`,
     };
     execFileSync(binary, ["agent", "setup", "--yes"], { env, timeout: 30_000, stdio: "pipe" });
     const config = agent === "codex" ? join(home, ".codex/hooks.json") : join(home, ".claude/settings.json");

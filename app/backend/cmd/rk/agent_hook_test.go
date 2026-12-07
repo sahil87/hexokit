@@ -1,35 +1,41 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"rk/internal/gigfacts"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
 )
 
 // fakeProc models a process tree for the ancestor-walk tests: pid → (comm,
-// argv0, ppid).
+// argv, ppid).
 type fakeProc struct {
-	comm  string
-	argv0 string
-	ppid  int
+	comm string
+	args []string
+	ppid int
 }
 
 // claudeProc is claude's process block from gig's v0.5.3 facts.
-var claudeProc = agentProcessFacts{Comm: []string{"claude", "claude-code"}, Binary: "claude"}
+var claudeProc = gigfacts.Process{Comm: []string{"claude", "claude-code"}, Binary: "claude"}
 
 // installFakeProcTree points the process-inspection seams at an in-memory tree so
 // resolveAgentPID can be tested without spawning real ancestor chains. It returns
 // a restore func for the test to defer.
 func installFakeProcTree(t *testing.T, tree map[int]fakeProc) {
 	t.Helper()
-	origComm, origPPID, origArgv0 := processCommFn, processPPIDFn, processArgv0Fn
+	origComm, origPPID, origArgs := processCommFn, processPPIDFn, processArgsFn
 	processCommFn = func(_ context.Context, pid int) string {
 		if p, ok := tree[pid]; ok {
 			return p.comm
@@ -42,14 +48,14 @@ func installFakeProcTree(t *testing.T, tree map[int]fakeProc) {
 		}
 		return 0
 	}
-	processArgv0Fn = func(_ context.Context, pid int) string {
+	processArgsFn = func(_ context.Context, pid int) []string {
 		if p, ok := tree[pid]; ok {
-			return p.argv0
+			return p.args
 		}
-		return ""
+		return nil
 	}
 	t.Cleanup(func() {
-		processCommFn, processPPIDFn, processArgv0Fn = origComm, origPPID, origArgv0
+		processCommFn, processPPIDFn, processArgsFn = origComm, origPPID, origArgs
 	})
 }
 
@@ -113,7 +119,7 @@ func TestResolveAgentPIDMatchesAnyCommName(t *testing.T) {
 		500: {comm: "sh", ppid: 501},
 		501: {comm: "kimi-code", ppid: 1},
 	})
-	proc := agentProcessFacts{Comm: []string{"kimi", "kimi-code"}, Binary: "kimi"}
+	proc := gigfacts.Process{Comm: []string{"kimi", "kimi-code"}, Binary: "kimi"}
 	if got := resolveAgentPID(context.Background(), 500, proc); got != 501 {
 		t.Errorf("resolveAgentPID = %d, want 501 (the kimi-code ancestor)", got)
 	}
@@ -123,11 +129,11 @@ func TestResolveAgentPIDMatchesAnyCommName(t *testing.T) {
 // when the interpreter's first argument is the CLI's binary — the rule that
 // recognizes gemini (a node script) without treating every node as an agent.
 func TestResolveAgentPIDHostRule(t *testing.T) {
-	proc := agentProcessFacts{Comm: []string{"gemini"}, Host: "node", Binary: "gemini"}
+	proc := gigfacts.Process{Comm: []string{"gemini"}, Host: "node", Binary: "gemini"}
 
 	installFakeProcTree(t, map[int]fakeProc{
 		600: {comm: "sh", ppid: 601},
-		601: {comm: "node", argv0: "/usr/local/bin/gemini", ppid: 1},
+		601: {comm: "node", args: []string{"node", "/usr/local/bin/gemini"}, ppid: 1},
 	})
 	if got := resolveAgentPID(context.Background(), 600, proc); got != 601 {
 		t.Errorf("resolveAgentPID = %d, want 601 (node running the gemini script)", got)
@@ -135,10 +141,156 @@ func TestResolveAgentPIDHostRule(t *testing.T) {
 
 	installFakeProcTree(t, map[int]fakeProc{
 		600: {comm: "sh", ppid: 601},
-		601: {comm: "node", argv0: "/usr/local/bin/some-other-tool", ppid: 1},
+		601: {comm: "node", args: []string{"node", "/usr/local/bin/some-other-tool"}, ppid: 1},
 	})
 	if got := resolveAgentPID(context.Background(), 600, proc); got != 0 {
 		t.Errorf("resolveAgentPID = %d, want 0 (node running another script)", got)
+	}
+
+	// A comm list that also names the host cannot smuggle a host-comm process
+	// past the script check: for an ancestor whose comm equals the host, the
+	// script argument is required even though the comm list matches.
+	procWithHostComm := gigfacts.Process{Comm: []string{"gemini", "node"}, Host: "node", Binary: "gemini"}
+	installFakeProcTree(t, map[int]fakeProc{
+		600: {comm: "sh", ppid: 601},
+		601: {comm: "node", args: []string{"node", "/tmp/other"}, ppid: 1},
+	})
+	if got := resolveAgentPID(context.Background(), 600, procWithHostComm); got != 0 {
+		t.Errorf("resolveAgentPID with the host in the comm list = %d, want 0 (node running another script)", got)
+	}
+	installFakeProcTree(t, map[int]fakeProc{
+		600: {comm: "sh", ppid: 601},
+		601: {comm: "node", args: []string{"node", "/usr/local/bin/gemini"}, ppid: 1},
+	})
+	if got := resolveAgentPID(context.Background(), 600, procWithHostComm); got != 601 {
+		t.Errorf("resolveAgentPID with the host in the comm list = %d, want 601 (the script still matches)", got)
+	}
+}
+
+// TestProcessScriptArgUsesFirstArgument pins the production reader: the script
+// is argv[1], after the interpreter's argv[0] — the argument gig's host rule
+// names. A path containing spaces stays one argument.
+func TestProcessScriptArgUsesFirstArgument(t *testing.T) {
+	orig := processArgsFn
+	processArgsFn = func(_ context.Context, pid int) []string {
+		switch pid {
+		case 42:
+			return []string{"node", "/usr/local/bin/gemini", "--yolo"}
+		case 43:
+			return []string{"node"}
+		case 44:
+			return []string{"node", "/opt/Agent Tools/gemini"}
+		}
+		return nil
+	}
+	t.Cleanup(func() { processArgsFn = orig })
+
+	if got := processScriptArg(context.Background(), 42); got != "/usr/local/bin/gemini" {
+		t.Errorf("processScriptArg = %q, want /usr/local/bin/gemini (argv[1])", got)
+	}
+	if got := processScriptArg(context.Background(), 43); got != "" {
+		t.Errorf("processScriptArg with no script = %q, want empty", got)
+	}
+	if got := processScriptArg(context.Background(), 44); got != "/opt/Agent Tools/gemini" {
+		t.Errorf("processScriptArg with a spaced path = %q, want the path intact", got)
+	}
+}
+
+// kernProcArgs2Fixture renders the native kern.procargs2 layout: a
+// little-endian 32-bit argc, the NUL-terminated saved executable path, NUL
+// padding, then the NUL-terminated arguments, then the environment.
+func kernProcArgs2Fixture(execPath string, argv []string) []byte {
+	var raw bytes.Buffer
+	if err := binary.Write(&raw, binary.LittleEndian, uint32(len(argv))); err != nil {
+		panic(err)
+	}
+	raw.WriteString(execPath)
+	raw.WriteByte(0)
+	raw.Write([]byte{0, 0}) // padding between the saved path and argv
+	for _, arg := range argv {
+		raw.WriteString(arg)
+		raw.WriteByte(0)
+	}
+	raw.WriteString("PATH=/bin")
+	return raw.Bytes()
+}
+
+// TestParseKernProcArgs2KeepsBoundaries covers the macOS argv parse on the
+// native layout — the saved path and padding are skipped, and a script path
+// with spaces stays one argument, the property gig's host rule matches on.
+func TestParseKernProcArgs2KeepsBoundaries(t *testing.T) {
+	argv := []string{"node", "/opt/Agent Tools/gemini", "--yolo"}
+	args := parseKernProcArgs2(kernProcArgs2Fixture("/usr/local/bin/node", argv))
+	if !reflect.DeepEqual(args, argv) {
+		t.Fatalf("parseKernProcArgs2 = %q, want %q", args, argv)
+	}
+	if base := filepath.Base(args[1]); base != "gemini" {
+		t.Errorf("basename of the script = %q, want gemini", base)
+	}
+
+	// A single-argument process: no script argument, no crash.
+	if args := parseKernProcArgs2(kernProcArgs2Fixture("/usr/local/bin/node", []string{"node"})); !reflect.DeepEqual(args, []string{"node"}) {
+		t.Errorf("parseKernProcArgs2 one-arg = %q, want [node]", args)
+	}
+
+	// No fixed cap on argc: a vector well above 4,096 short arguments still
+	// decodes, spaced script intact (Darwin budgets argument bytes, not a
+	// fixed argument count).
+	many := make([]string, 5000)
+	many[0], many[1] = "node", "/opt/Agent Tools/gemini"
+	for i := 2; i < len(many); i++ {
+		many[i] = "-short"
+	}
+	args = parseKernProcArgs2(kernProcArgs2Fixture("/usr/local/bin/node", many))
+	if len(args) != len(many) {
+		t.Fatalf("parseKernProcArgs2 above the old cap = %d args, want %d", len(args), len(many))
+	}
+	if args[1] != many[1] || args[len(args)-1] != many[len(many)-1] {
+		t.Errorf("script argument above the old cap = %q, want %q intact", args[1], many[1])
+	}
+
+	for name, bad := range map[string][]byte{
+		"empty":         nil,
+		"argc only":     {3, 0, 0, 0},
+		"truncated":     append([]byte{2, 0, 0, 0}, '/'),
+		"zero argc":     {0, 0, 0, 0},
+		"huge argc":     {0, 0, 1, 0},
+		"argv past end": append([]byte{3, 0, 0, 0, 'x', 0, 0, 0}, []byte("only-one")...),
+		// argc claiming more arguments than the buffer holds.
+		"argc overruns": func() []byte {
+			b := kernProcArgs2Fixture("/usr/local/bin/node", []string{"node", "script"})
+			b[0] = 4 // argc 4, two arguments present
+			return b
+		}(),
+		// A buffer ending mid-argument is truncated, not a complete argv: the
+		// final argument must be NUL-terminated, or a cut-off script basename
+		// could select a pid.
+		"unterminated final": func() []byte {
+			var raw bytes.Buffer
+			if err := binary.Write(&raw, binary.LittleEndian, uint32(2)); err != nil {
+				panic(err)
+			}
+			raw.WriteString("/usr/local/bin/node")
+			raw.WriteByte(0)
+			raw.Write([]byte{0, 0})
+			raw.WriteString("node")
+			raw.WriteByte(0)
+			raw.WriteString("/opt/Agent Tools/gemini") // no trailing NUL
+			return raw.Bytes()
+		}(),
+	} {
+		if got := parseKernProcArgs2(bad); got != nil {
+			t.Errorf("parseKernProcArgs2(%s) = %q, want nil", name, got)
+		}
+	}
+}
+
+// TestProcessArgsImplReadsCmdline exercises the real reader on this process: a
+// non-empty argument list whose argv[0] is the running binary.
+func TestProcessArgsImplReadsCmdline(t *testing.T) {
+	args := processArgsImpl(context.Background(), os.Getpid())
+	if len(args) == 0 || args[0] == "" {
+		t.Fatalf("processArgsImpl(self) = %v, want at least argv[0]", args)
 	}
 }
 
@@ -148,7 +300,7 @@ func TestResolveAgentPIDWithoutFacts(t *testing.T) {
 	installFakeProcTree(t, map[int]fakeProc{
 		700: {comm: "claude", ppid: 1},
 	})
-	if got := resolveAgentPID(context.Background(), 700, agentProcessFacts{}); got != 0 {
+	if got := resolveAgentPID(context.Background(), 700, gigfacts.Process{}); got != 0 {
 		t.Errorf("resolveAgentPID = %d, want 0 with no facts", got)
 	}
 }
@@ -553,6 +705,34 @@ func TestAgentRuntimeForNameResolvesComms(t *testing.T) {
 	}
 }
 
+// TestAgentRuntimeResolvesCommAmongCandidates: a comm name may be carried by
+// several CLIs — a custom definition extending a provider lists the provider's
+// comms too. The resolver must try every candidate and pick one with a
+// registered hook runtime, so a custom definition (a-kimi extending kimi)
+// cannot hide the provider it extends.
+func TestAgentRuntimeResolvesCommAmongCandidates(t *testing.T) {
+	orig := gigFactsCacheFn
+	gigFactsCacheFn = func() (gigfacts.Facts, error) {
+		return gigfacts.Facts{CLIs: []gigfacts.CLI{
+			// gig lists the custom definition first; it has no registered
+			// hook runtime.
+			{Name: "a-kimi", Process: gigfacts.Process{Binary: "a-kimi", Comm: []string{"a-kimi", "kimi-code"}}},
+			{Name: "kimi", Process: gigfacts.Process{Binary: "kimi", Comm: []string{"kimi", "kimi-code"}}},
+		}}, nil
+	}
+	t.Cleanup(func() { gigFactsCacheFn = orig })
+
+	rt, ok := agentRuntimeForName("kimi-code")
+	if !ok || rt.provider != "kimi" {
+		t.Errorf("agentRuntimeForName(kimi-code among candidates) = %+v, %v, want the kimi descriptor", rt, ok)
+	}
+	// A name only the runtime-less custom definition carries still resolves
+	// nothing — the silent no-op path.
+	if _, ok := agentRuntimeForName("a-kimi"); ok {
+		t.Error("agentRuntimeForName(a-kimi) resolved; a CLI with no registered runtime must not")
+	}
+}
+
 func TestAgentRuntimeForNameResolvesEveryRegisteredProvider(t *testing.T) {
 	// Every registry provider resolves by its provider token, and every comm
 	// name gig lists for it resolves to the same descriptor.
@@ -900,10 +1080,10 @@ func TestRunAgentHookGeminiWalksToNodeAncestor(t *testing.T) {
 	// gemini is a bundled node script: gig's host rule matches the `node`
 	// ancestor only when its first argument is the gemini binary.
 	rec := captureWrite(t)
-	origComm, origArgv0 := processCommFn, processArgv0Fn
+	origComm, origArgs := processCommFn, processArgsFn
 	processCommFn = func(_ context.Context, _ int) string { return "node" }
-	processArgv0Fn = func(_ context.Context, _ int) string { return "/usr/local/bin/gemini" }
-	t.Cleanup(func() { processCommFn, processArgv0Fn = origComm, origArgv0 })
+	processArgsFn = func(_ context.Context, _ int) []string { return []string{"node", "/usr/local/bin/gemini"} }
+	t.Cleanup(func() { processCommFn, processArgsFn = origComm, origArgs })
 
 	runAgentHook(context.Background(), "gemini", "active")
 	if !rec.called || rec.pid <= 0 {

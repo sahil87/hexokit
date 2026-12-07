@@ -179,10 +179,6 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	if err := loadGigFacts(ctx, "rk mux capture"); err != nil {
-		return err
-	}
-
 	server := muxServer()
 	sink := newSink(cmd)
 
@@ -218,6 +214,11 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	var classification promptscan.Result
 	var composer promptscan.Composer
 	if muxCaptureClassifyFlag {
+		// Only --classify reads screen facts; a raw or plain capture does not
+		// need gig.
+		if err := loadGigFacts(ctx, "rk mux capture --classify"); err != nil {
+			return err
+		}
 		classification = promptscan.Scan(content)
 		// A failed escaped capture leaves the composer unknown rather than
 		// failing a classification the plain capture already answered.

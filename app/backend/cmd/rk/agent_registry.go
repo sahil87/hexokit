@@ -86,17 +86,26 @@ func providerRuntime(provider string) (agentRuntime, bool) {
 // agentRuntimeForName resolves a descriptor by provider token, or by comm name
 // through gig's cached facts (so a hand-written hook line that passed
 // `kimi-code` still writes state). A comm lookup reads only the seed cache,
-// never gig. ok=false for an unknown provider — the hook writer's silent no-op
+// never gig. The name may be carried by several CLIs — a custom definition
+// extending a provider lists the provider's comms too — so every candidate is
+// tried in gig's order and the first with a registered hook runtime wins: a
+// custom definition (a-kimi extending kimi) cannot hide the provider it
+// extends. ok=false for an unknown provider — the hook writer's silent no-op
 // path.
 func agentRuntimeForName(name string) (agentRuntime, bool) {
 	if rt, ok := providerRuntime(name); ok {
 		return rt, true
 	}
-	cli, ok := cachedCLI(name)
-	if !ok {
+	facts, err := gigFactsCacheFn()
+	if err != nil {
 		return agentRuntime{}, false
 	}
-	return providerRuntime(cli.Name)
+	for _, cli := range facts.LookupComms(name) {
+		if rt, ok := providerRuntime(cli.Name); ok {
+			return rt, true
+		}
+	}
+	return agentRuntime{}, false
 }
 
 // cachedCLI resolves a provider token or comm name to its gig CLI from the seed
@@ -106,33 +115,18 @@ func cachedCLI(name string) (gigfacts.CLI, bool) {
 	if err != nil {
 		return gigfacts.CLI{}, false
 	}
-	for _, cli := range facts.CLIs {
-		if strings.EqualFold(cli.Name, name) {
-			return cli, true
-		}
-	}
-	return facts.LookupComm(name)
+	cli, ok := lookupFactsCLI(facts, name)
+	return cli, ok
 }
 
-// agentProcessFacts is a CLI's process definition for the ancestor walk.
-type agentProcessFacts struct {
-	Comm   []string
-	Host   string
-	Binary string
-}
-
-// processFactsFor resolves a provider token or comm name to its process facts
-// from the seed cache.
-func processFactsFor(name string) (agentProcessFacts, bool) {
+// processFactsFor resolves a provider token or comm name to its gig process
+// definition from the seed cache.
+func processFactsFor(name string) (gigfacts.Process, bool) {
 	cli, ok := cachedCLI(name)
 	if !ok {
-		return agentProcessFacts{}, false
+		return gigfacts.Process{}, false
 	}
-	return agentProcessFacts{
-		Comm:   cli.Process.Comm,
-		Host:   cli.Process.Host,
-		Binary: cli.Process.Binary,
-	}, true
+	return cli.Process, true
 }
 
 // agentBinaryOnPathFn is a package-level seam so the installer's PATH gate is

@@ -17,6 +17,7 @@ import (
 	"rk/internal/gigfacts"
 	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/riff"
+	"rk/internal/testutil"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -36,6 +37,9 @@ import (
 // runDoctorChecks would otherwise reach the real service manager
 // (systemctl/loginctl) through the doctor autostart row. The doctor gig
 // seams also keep unrelated tests off the host's gig binary and config.
+// fixtureGigDir is the fake gig on every child process's PATH (see TestMain).
+var fixtureGigDir string
+
 func TestMain(m *testing.M) {
 	autostartStatusFn = func(context.Context) (autostart.Status, error) {
 		return autostart.Status{}, nil
@@ -52,64 +56,61 @@ func TestMain(m *testing.M) {
 	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
 	gigSkillDirsFn = fixtureSkillDirs
 	applyGigFacts(facts)
+
+	// A fixture gig for CHILD processes: the restore e2e tests build and run
+	// the real binary with a bare PATH, and the verbs they exercise load facts.
+	fixtureGigDir, err = os.MkdirTemp("", "rk-test-gig-")
+	if err != nil {
+		panic(err)
+	}
+	testutil.WriteGigMain(fixtureGigDir, testutil.GigStub{})
+
 	code := m.Run()
+	_ = os.RemoveAll(fixtureGigDir)
 	sweepDeadTestSockets()
 	os.Exit(code)
 }
 
+// withFixtureGigPath replaces env's PATH with the fixture gig directory ahead
+// of the caller's PATH, so a child binary can load agent-CLI facts on a host
+// without gig.
+func withFixtureGigPath(env []string) []string {
+	path := os.Getenv("PATH")
+	if fixtureGigDir != "" {
+		path = fixtureGigDir + string(os.PathListSeparator) + path
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "PATH="+path)
+}
+
 // fixtureSkillDirs answers `gig skills dirs [<cli>]` from the committed v0.5.3
-// fixture, expanding each definition's directory templates against the test's
-// HOME at call time (tests set HOME after TestMain runs).
+// fixture, using the shared decode that expands each definition's directory
+// templates against the test's HOME at call time.
 func fixtureSkillDirs(_ context.Context, cli string) ([]gigfacts.SkillDirs, error) {
-	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())
+	clis, err := gigfactstest.FactCLIsFixture()
 	if err != nil {
 		return nil, err
 	}
 	rows := []gigfacts.SkillDirs{}
-	for _, c := range facts.CLIs {
+	for _, c := range clis {
 		if cli != "" && c.Name != cli {
 			continue
 		}
 		if cli == "" && !c.Installed {
 			continue
 		}
-		dirs := make([]string, 0, len(c.Skills.Dirs))
-		for _, dir := range c.Skills.Dirs {
-			dirs = append(dirs, expandFixtureSkillDir(dir))
-		}
-		rows = append(rows, gigfacts.SkillDirs{CLI: c.Name, Dirs: dirs, Project: c.Skills.Project})
+		rows = append(rows, gigfacts.SkillDirs{CLI: c.Name, Dirs: c.Dirs, Project: c.Project})
 	}
 	if cli != "" && len(rows) == 0 {
 		return nil, fmt.Errorf("unknown CLI %q", cli)
 	}
 	return rows, nil
-}
-
-// expandFixtureSkillDir resolves gig's `~/…` and `${NAME:-default}/…` grammar
-// against the process environment.
-func expandFixtureSkillDir(dir string) string {
-	home := os.Getenv("HOME")
-	if rest, ok := strings.CutPrefix(dir, "${"); ok {
-		if end := strings.Index(rest, "}"); end > 0 {
-			if name, def, ok := strings.Cut(rest[:end], ":-"); ok {
-				if v := os.Getenv(name); v != "" && filepath.IsAbs(v) {
-					return v + rest[end+1:]
-				}
-				return expandFixtureTilde(def, home) + rest[end+1:]
-			}
-		}
-	}
-	return expandFixtureTilde(dir, home)
-}
-
-func expandFixtureTilde(p, home string) string {
-	if p == "~" {
-		return home
-	}
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return p
 }
 
 // testSocketPrefix is the single umbrella prefix every test socket carries.

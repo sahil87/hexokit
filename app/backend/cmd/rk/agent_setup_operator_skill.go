@@ -121,16 +121,18 @@ func operatorSkillOwned(path string) bool {
 }
 
 // operatorSkillPlacement is the file the agent's CLI reads: its per-CLI copy, or
-// the neutral copy when its directories include the neutral root. With no gig
-// answer the neutral copy is the answer — the only placement install can make
-// without per-CLI data.
-func operatorSkillPlacement(home, cli string) string {
-	if rows, err := gigSkillDirsFn(context.Background(), cli); err == nil && len(rows) > 0 {
-		if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
-			return target
-		}
+// the neutral copy when its directories include the neutral root. ok is false
+// when gig cannot name a usable directory for the CLI — an error or an empty
+// list means there is no placement to trust, never an assumed neutral copy.
+func operatorSkillPlacement(home, cli string) (string, bool) {
+	rows, err := gigSkillDirsFn(context.Background(), cli)
+	if err != nil || len(rows) == 0 || len(rows[0].Dirs) == 0 {
+		return "", false
 	}
-	return operatorSkillNeutralPath(home)
+	if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
+		return target, true
+	}
+	return operatorSkillNeutralPath(home), true
 }
 
 // applyOperatorSkill installs (or --uninstall removes) every placement. Install
@@ -170,18 +172,27 @@ func applyOperatorSkill(sink outputSink, reader *bufio.Reader, home string, unin
 }
 
 // uninstallOperatorSkills removes the neutral copy and the per-CLI target of
-// every CLI gig defines — installed or not — computed the same way as install.
+// every CLI gig CURRENTLY defines — installed or not — computed the same way
+// as install. The enumeration is a fresh `gig clis --json --full` read, never
+// the identity cache: a definition added after the cache was written must
+// still be cleaned up. A failed lookup is reported: silently skipping it could
+// leave an owned skill installed while the command claimed success.
 func uninstallOperatorSkills(sink outputSink, reader *bufio.Reader, home string, cons consent) error {
 	paths := []string{operatorSkillNeutralPath(home)}
-	if facts, err := gigFactsLoadFn(context.Background()); err == nil {
-		for _, cli := range facts.CLIs {
-			rows, err := gigSkillDirsFn(context.Background(), cli.Name)
-			if err != nil || len(rows) == 0 {
-				continue
-			}
-			if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
-				paths = append(paths, target)
-			}
+	facts, err := gigFactsReadFn(context.Background())
+	if err != nil {
+		return fmt.Errorf("%s: read gig's CLI list: %w", operatorSkillLabel, err)
+	}
+	for _, cli := range facts.CLIs {
+		rows, err := gigSkillDirsFn(context.Background(), cli.Name)
+		if err != nil {
+			return fmt.Errorf("%s: read skill directories for %s: %w", operatorSkillLabel, cli.Name, err)
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		if target := operatorSkillTarget(home, rows[0].Dirs); target != "" {
+			paths = append(paths, target)
 		}
 	}
 	seen := map[string]bool{}

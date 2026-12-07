@@ -94,7 +94,7 @@ func TestMCPEndToEnd(t *testing.T) {
 	}
 	// The cron tools write under XDG_STATE_HOME too; notify must find no daemon,
 	// so its origin resolves to a refused loopback port.
-	serverCmd.Env = append(env, "XDG_STATE_HOME="+xdgState, "RK_HOST=127.0.0.1", "RK_PORT=1", tmux.ServerAllowlistEnv+"="+server)
+	serverCmd.Env = withFixtureGigPath(append(env, "XDG_STATE_HOME="+xdgState, "RK_HOST=127.0.0.1", "RK_PORT=1", tmux.ServerAllowlistEnv+"="+server))
 
 	// Seed one snapshot in the isolated store so snapshot_list round-trips a
 	// real entry (the store API writes under XDG_STATE_HOME/hexokit/snapshots).

@@ -1,0 +1,7 @@
+#!/bin/sh
+case "$1" in
+  --version) echo 'gig version v0.5.3' ;;
+  clis) cat "${0%/*}/clis-full.json" ;;
+  skills|preset|role|hook) printf '{"schema":1,"result":[]}\n' ;;
+  *) exit 2 ;;
+esac

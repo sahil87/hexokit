@@ -49,6 +49,7 @@ var ErrGigMissing = gigsettings.ErrNotInstalled
 
 // gigResult is the `result` of `gig who --json` the launcher needs.
 type gigResult struct {
+	CLI     string `json:"cli"`
 	Command struct {
 		Start []string `json:"start"`
 		Run   []string `json:"run"`
@@ -184,7 +185,21 @@ func gigStartArgv(role, preset, cli string) []string {
 type ResolvedAgent struct {
 	Launcher    string
 	SkillPrefix string
-	Provider    string
+	// Provider is the basename of the launcher's first argv element; a custom
+	// definition may launch a shipped binary under its own name.
+	Provider string
+	// CLI is gig's resolved definition name (the `cli` field of `gig who
+	// --json`). It is the identity for per-CLI facts such as skill directories.
+	CLI string
+}
+
+// CLIName is gig's resolved CLI name, falling back to the provider basename for
+// callers that construct a ResolvedAgent without a gig answer.
+func (a ResolvedAgent) CLIName() string {
+	if a.CLI != "" {
+		return a.CLI
+	}
+	return a.Provider
 }
 
 // defaultResolvedAgent is the never-errors floor: the claude default launcher
@@ -212,6 +227,7 @@ func interactiveAgent(res gigResult, role, preset, cli string) ResolvedAgent {
 		Launcher:    shellq.QuoteArgvBare(gigStartArgv(role, preset, cli)),
 		SkillPrefix: res.SkillPrefix,
 		Provider:    path.Base(res.Command.Start[0]),
+		CLI:         res.CLI,
 	}
 	if agent.SkillPrefix == "" {
 		agent.SkillPrefix = "/"

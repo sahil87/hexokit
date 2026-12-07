@@ -91,11 +91,11 @@ func TestResolveOrigin(t *testing.T) {
 			wantPrefix:  []string{"-S", originTestSocket, "show-option", "-sv", "@rk_srv_origin"},
 		},
 		{
-			name:        "unset option falls through to default",
-			tmuxEnv:     originTestSocket + ",1234,0",
-			optionErr:   errors.New("exit status 1: invalid option"),
-			want:        defaultOrigin,
-			wantPrefix:  []string{"-S", originTestSocket, "show-option", "-sv", "@rk_srv_origin"},
+			name:       "unset option falls through to default",
+			tmuxEnv:    originTestSocket + ",1234,0",
+			optionErr:  errors.New("exit status 1: invalid option"),
+			want:       defaultOrigin,
+			wantPrefix: []string{"-S", originTestSocket, "show-option", "-sv", "@rk_srv_origin"},
 		},
 		{
 			name:        "empty option falls through to default",
