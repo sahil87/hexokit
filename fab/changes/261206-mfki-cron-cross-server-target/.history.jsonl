@@ -79,3 +79,5 @@
 {"action":"end","cli":"codex","duration_s":382,"effort":"xhigh","event":"dispatch","kind":"reuse","model":"gpt-6.2-sol","run":"6d8d7557","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-07T02:38:21Z"}
 {"action":"exit","driver":"fab-fff","duration_s":863,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-07T02:38:43Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-07T02:38:43Z"}
+{"action":"start","cli":"kimi","event":"dispatch","kind":"fresh","model":"openrouter/moonshotai/kimi-k3.1-pro","run":"1c179f48","rung":"pane","stage":"ship","ts":"2026-12-07T02:39:45Z"}
+{"cmd":"git-pr","event":"command","ts":"2026-12-07T02:40:03Z"}
