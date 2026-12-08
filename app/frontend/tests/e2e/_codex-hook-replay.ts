@@ -4,7 +4,10 @@
  * Codex invocation. A harmless executable named codex/claude owns each pane,
  * giving the production hook a real, live, comm-validated parent process.
  * No state option is set by the fixture: only rk's installed hook mappings
- * write lifecycle state. All agent configuration lives under a fresh temp dir.
+ * write lifecycle state. `rk agent setup` installs them through gig's
+ * `events install` (played by the fixture gig on PATH), and each fire runs the
+ * installed argv exactly as written. All agent configuration lives under a
+ * fresh temp dir.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -33,9 +36,9 @@ import (
   "time"
   "github.com/gorilla/websocket"
 )
-type request struct { Sequence int; Token string; Payload json.RawMessage; Label string }
+type request struct { Sequence int; Args []string; Payload json.RawMessage; Label string }
 func main() {
-  dir, binary, agent := os.Args[1], os.Args[2], os.Args[3]
+  dir, binary := os.Args[1], os.Args[2] // os.Args[3] names the agent; the installed argv carries it
   if len(os.Args) > 4 {
     socket := filepath.Join(os.Args[4], "app-server-control", "app-server-control.sock")
     if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil { panic(err) }
@@ -75,9 +78,9 @@ func main() {
     if err := os.Remove(filepath.Join(dir, "request.json")); err != nil { panic(err) }
     fmt.Printf("\\033[2J\\033[HHook event replay (not a live agent)\\n\\n%s\\n", r.Label)
     result := "ok"
-    if r.Token != "" {
+    if len(r.Args) > 0 {
       ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-      cmd := exec.CommandContext(ctx, binary, "agent", "hook", "--agent", agent, r.Token)
+      cmd := exec.CommandContext(ctx, binary, r.Args...)
       cmd.Stdin = bytes.NewReader(r.Payload)
       out, err := cmd.CombinedOutput()
       cancel()
@@ -91,6 +94,20 @@ func main() {
 type HookRow = { matcher?: string; hooks: Array<{ command?: string }> };
 type HookConfig = { hooks: Record<string, HookRow[]> };
 type State = "active" | "waiting" | "idle";
+
+const INSTALLED = /^\/bin\/sh -c '\( (.*) \) >\/dev\/null 2>&1; exit 0' gig-events:hexokit$/;
+const QUOTE = "'\\''";
+
+// installedArgs recovers the argv gig quoted into an installed command and
+// returns it without argv[0] (the pane's runner execs the rig's rk binary), or
+// [] when the command is not hexokit's `agent hook` line for this agent.
+function installedArgs(command: string, agent: string): string[] {
+  const body = command.match(INSTALLED)?.[1];
+  if (!body?.startsWith(QUOTE) || !body.endsWith(QUOTE)) return [];
+  const argv = body.slice(QUOTE.length, -QUOTE.length).split(`${QUOTE} ${QUOTE}`);
+  const [, verb, sub, flag, name] = argv;
+  return verb === "agent" && sub === "hook" && flag === "--agent" && name === agent ? argv.slice(1) : [];
+}
 
 function tmux(args: string[]): string {
   return execFileSync("tmux", ["-L", TMUX_SERVER, ...args], { encoding: "utf8", timeout: 5_000 }).trim();
@@ -173,15 +190,15 @@ export class HookReplay {
     const row = this.mappings.hooks[event]?.find((entry) => !entry.matcher ||
       entry.matcher.split("|").includes(String(extra.notification_type ?? extra.tool_name ?? "")));
     const command = row?.hooks[0]?.command;
-    const token = command?.match(/agent hook --agent (?:codex|claude) (active|waiting|idle|stamp)/)?.[1] ?? "";
-    if (command && !token) throw new Error(`unrecognized installed hook: ${event}`);
+    const args = command ? installedArgs(command, this.agent) : [];
+    if (command && args.length === 0) throw new Error(`unrecognized installed hook: ${event}`);
     const sequence = ++this.sequence;
     const payload = {
       session_id: SESSION_ID, turn_id: TURN_ID, transcript_path: this.transcript,
       cwd: this.directory, hook_event_name: event, permission_mode: "default", ...extra,
     };
     const pending = join(this.directory, "pending.json");
-    writeFileSync(pending, JSON.stringify({ Sequence: sequence, Token: token, Payload: payload, Label: label }));
+    writeFileSync(pending, JSON.stringify({ Sequence: sequence, Args: args, Payload: payload, Label: label }));
     renameSync(pending, join(this.directory, "request.json"));
     const done = join(this.directory, `done-${sequence}`);
     await expect.poll(() => existsSync(done), { timeout: 12_000 }).toBe(true);

@@ -26,14 +26,6 @@ type allowEntry struct {
 // allowlist is whatever the guard found when KC landed. A stale entry fails the
 // test too, so an entry is removed when its site goes away.
 var allowlist = []allowEntry{
-	// KB deletes these in its own change; the tables there are its removals.
-	{path: "internal/transcript", dir: true, reason: "removed by KB"},
-	{path: "internal/riff/riff.go", reason: "removed by KB"},
-	{path: "internal/riff/shell.go", reason: "removed by KB"},
-	{path: "internal/riff/gig.go", reason: "removed by KB"},
-	{path: "api/fork.go", reason: "removed by KB"},
-	{path: "cmd/rk/cron_respawn_session.go", reason: "removed by KB"},
-	{path: "internal/snapshot/restorable.go", reason: "removed by KB"},
 	// Parked with gig's chat state.
 	{path: "internal/codexstate", dir: true, reason: "parked until gig chat state"},
 	{path: "internal/tmux/agent_codex.go", reason: "parked until gig chat state"},
