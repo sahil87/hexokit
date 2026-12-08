@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -475,7 +476,7 @@ func TestLoadCacheRefusesVersion1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read cache: %v", err)
 	}
-	stale := strings.Replace(string(data), `"cache":2`, `"cache":1`, 1)
+	stale := strings.Replace(string(data), `"cache":`+strconv.Itoa(cacheVersion), `"cache":1`, 1)
 	if stale == string(data) {
 		t.Fatalf("cache doc does not carry the current version marker: %s", data)
 	}
@@ -495,8 +496,8 @@ func TestLoadCacheRefusesVersion1(t *testing.T) {
 	}
 	// The re-read rewrites the cache at the current version.
 	data, err = os.ReadFile(path)
-	if err != nil || !strings.Contains(string(data), `"cache":2`) {
-		t.Errorf("cache not rewritten at version 2: %v", err)
+	if err != nil || !strings.Contains(string(data), `"cache":`+strconv.Itoa(cacheVersion)) {
+		t.Errorf("cache not rewritten at version %d: %v", cacheVersion, err)
 	}
 	if calls := testutil.ReadGigCalls(t, log); len(calls) != 2 {
 		t.Errorf("gig calls = %d, want 2 (the first Load and the version-1 re-read)", len(calls))

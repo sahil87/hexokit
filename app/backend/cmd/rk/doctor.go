@@ -1365,7 +1365,13 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 		if strings.Contains(detail, "distinct events.path") {
 			return "give the user definition a distinct `events.path`, then re-run `rk agent setup`"
 		}
-		return "fix or remove the malformed gig events block by hand, then re-run `rk agent setup`"
+		// Marker-specific repair is only for a diagnostic that identifies a
+		// marker. Any other file-level error is structural (`"hooks" is not an
+		// object`, malformed JSON): fix the file itself, then retry.
+		if strings.Contains(detail, "marker") {
+			return "fix or remove the malformed gig events block by hand, then re-run `rk agent setup`"
+		}
+		return "fix the config file the error names by hand, then re-run `rk agent setup`"
 	}
 	var installed []string
 	var warnings []string

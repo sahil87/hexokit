@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1291,6 +1292,182 @@ func TestAgentSetupUninstallKeepsLegacyRemovalOnGigRmFailure(t *testing.T) {
 	}
 	if got := legacyCount(t, claudePath); got != 0 {
 		t.Errorf("legacy entries = %d, want the consented removal to stand", got)
+	}
+}
+
+// seedV1FactsCache writes a KA-era version-1 seed cache for the installed fake
+// gig, so the next read must refetch.
+func seedV1FactsCache(t *testing.T) {
+	t.Helper()
+	id, err := gigfacts.CurrentIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := gigfacts.CachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	empty := []gigfacts.CLI{}
+	old, _ := json.Marshal(struct {
+		Cache int               `json:"cache"`
+		Gig   gigfacts.Identity `json:"gig"`
+		CLIs  *[]gigfacts.CLI   `json:"clis"`
+	}{Cache: 1, Gig: id, CLIs: &empty})
+	if err := os.WriteFile(path, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// On the already-current path the seed cache is repaired only with affirmative
+// consent: --dry-run always wins and writes nothing, and a prompt that is not
+// answered yes writes nothing.
+func TestAgentSetupRepairsCurrentHooksCacheOnlyOnAffirmativeConsent(t *testing.T) {
+	orig := gigFactsLoadFn
+	gigFactsLoadFn = gigfacts.Load
+	t.Cleanup(func() { gigFactsLoadFn = orig })
+
+	unchanged := &testutil.GigStub{
+		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
+			{"cli": "claude", "path": "/home/u/.claude/settings.json", "action": "unchanged"},
+		}}),
+	}
+	run := func(t *testing.T, cons consent, answer string) (string, error) {
+		t.Helper()
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		home, _ := setupSandbox(t, unchanged)
+		seedV1FactsCache(t)
+		var out bytes.Buffer
+		err := agentHooksStep(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader(answer)), home, "/usr/bin/rk", false, cons)
+		return out.String(), err
+	}
+	assertNoCache := func(t *testing.T) {
+		t.Helper()
+		if _, err := gigfacts.ReadCache(); err == nil {
+			t.Error("the cache was rewritten without affirmative consent")
+		}
+	}
+
+	t.Run("interactive dry run writes nothing", func(t *testing.T) {
+		out, err := run(t, consent{dryRun: true, stdinIsTTY: true}, "y\n")
+		if err != nil {
+			t.Fatalf("agentHooksStep: %v", err)
+		}
+		if !strings.Contains(out, "dry run") {
+			t.Errorf("a dry run must say nothing was written, got: %s", out)
+		}
+		assertNoCache(t)
+	})
+
+	t.Run("yes and dry run writes nothing", func(t *testing.T) {
+		if _, err := run(t, consent{yes: true, dryRun: true}, ""); err != nil {
+			t.Fatalf("agentHooksStep: %v", err)
+		}
+		assertNoCache(t)
+	})
+
+	t.Run("prompt answered no writes nothing", func(t *testing.T) {
+		if _, err := run(t, consent{stdinIsTTY: true}, "n\n"); err != nil {
+			t.Fatalf("agentHooksStep: %v", err)
+		}
+		assertNoCache(t)
+	})
+
+	t.Run("non-TTY without yes writes nothing", func(t *testing.T) {
+		if _, err := run(t, consent{}, ""); err != nil {
+			t.Fatalf("agentHooksStep: %v", err)
+		}
+		assertNoCache(t)
+	})
+
+	t.Run("prompt answered yes repairs", func(t *testing.T) {
+		if _, err := run(t, consent{stdinIsTTY: true}, "y\n"); err != nil {
+			t.Fatalf("agentHooksStep: %v", err)
+		}
+		cached, err := gigfacts.ReadCache()
+		if err != nil || len(cached.CLIs) != 7 {
+			t.Fatalf("cache after consenting = %d CLIs, %v; want the refreshed cache", len(cached.CLIs), err)
+		}
+	})
+}
+
+// A gig rm preview failure is reported but never swallows the run-kit
+// removal: the independently identifiable legacy entries are still previewed
+// and, on consent, removed.
+func TestAgentSetupUninstallRemovesLegacyWhenRMPreviewFails(t *testing.T) {
+	refusal := `{"schema":1,"error":{"message":"cannot read the events record"}}`
+	home, _ := setupSandbox(t, &testutil.GigStub{EventsRemove: refusal, EventsRemoveExit: 1})
+	claudePath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen2RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "cannot read the events record") {
+		t.Fatalf("error = %v, want gig's preview refusal returned", err)
+	}
+	if got := legacyCount(t, claudePath); got != 0 {
+		t.Errorf("legacy entries = %d, want the consented removal applied", got)
+	}
+}
+
+// --dry-run still previews the legacy removals when gig's preview fails, and
+// writes nothing.
+func TestAgentSetupUninstallRMPreviewFailureDryRunWritesNothing(t *testing.T) {
+	refusal := `{"schema":1,"error":{"message":"cannot read the events record"}}`
+	home, _ := setupSandbox(t, &testutil.GigStub{EventsRemove: refusal, EventsRemoveExit: 1})
+	claudePath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen2RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{dryRun: true})
+	if err == nil || !strings.Contains(err.Error(), "cannot read the events record") {
+		t.Fatalf("error = %v, want gig's preview refusal returned", err)
+	}
+	if !strings.Contains(out.String(), "removes 1 run-kit entries") {
+		t.Errorf("the dry run did not preview the legacy removal, got: %s", out.String())
+	}
+	if got := legacyCount(t, claudePath); got != 1 {
+		t.Errorf("legacy entries = %d, want the dry run to leave the file untouched", got)
+	}
+}
+
+// A non-TTY refusal keeps the diagnostics already obtained: the consent error
+// travels with the record path and the inspection failure.
+func TestAgentSetupNonTTYRefusalKeepsRecordDiagnostics(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permission checks do not apply to root")
+	}
+	dir := t.TempDir()
+	record := filepath.Join(dir, "hexokit.yaml")
+	if err := os.WriteFile(record, []byte("argv: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	_, _ = setupSandbox(t, &testutil.GigStub{
+		EventsRemove: testutil.GigResult(map[string]any{
+			"by": "hexokit", "record": record,
+			"clis": []map[string]any{{"cli": "claude", "action": "absent"}},
+		}),
+	})
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{})
+	if !errors.Is(err, errNonInteractiveConsent) {
+		t.Fatalf("error = %v, want the consent error", err)
+	}
+	for _, want := range []string{record, "permission denied", "pass --yes"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
 	}
 }
 

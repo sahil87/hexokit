@@ -266,3 +266,38 @@ func TestAgentHooksCheckGigOwnedMarkerAdvice(t *testing.T) {
 		}
 	}
 }
+
+// A structural config error gig reports (e.g. `hooks` is not an object) is not
+// a malformed gig marker: the advice says to fix the file and retry, and only
+// a diagnostic that names a marker gets the marker-specific repair.
+func TestAgentHooksCheckStructuralErrorAdvice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("KIMI_CODE_HOME", "")
+	path := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Valid JSON, so the legacy scan finds no problem; gig cannot use it.
+	if err := os.WriteFile(path, []byte(`{"hooks":"oops"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := gigfacts.EventsStatusRow{CLI: "claude", Tool: "*", Path: path, Present: true,
+		Detail: `"hooks" is not an object`}
+	got := hooksRow(t, home, []gigfacts.EventsStatusRow{row}, nil)
+	if got.OK {
+		t.Fatal("the row must fail")
+	}
+	for _, want := range []string{"claude", path, "re-run `rk agent setup`"} {
+		if !strings.Contains(got.Hint, want) {
+			t.Errorf("hint %q missing %q", got.Hint, want)
+		}
+	}
+	for _, unwanted := range []string{"gig events block", "marker"} {
+		if strings.Contains(got.Hint, unwanted) {
+			t.Errorf("a structural error got marker-specific advice %q: %q", unwanted, got.Hint)
+		}
+	}
+}

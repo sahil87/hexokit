@@ -343,20 +343,21 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// The opener and tmux shims share a user-global startup block, not
 	// per-agent — applied once after the agent loop. $ZDOTDIR is read here at
 	// the call boundary (like home above) so everything below stays pure over
-	// injected paths.
+	// injected paths. A later step's error is joined with the hooks step's, so a
+	// refusal there never hides diagnostics the hooks step already gathered.
 	if err := applyTmuxShim(sink, reader, home, os.Getenv("ZDOTDIR"), rkPath, uninstall, cons); err != nil {
-		return err
+		return errors.Join(hooksErr, err)
 	}
 	// The gui display block is likewise user-global and runs after the shim.
 	// It does NOT depend on the shim being in place: it reaches rk through the
 	// launcher pointer written above and gates on that step's verdict instead.
 	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons); err != nil {
-		return err
+		return errors.Join(hooksErr, err)
 	}
 	// The gig context hook is user-global as well and independent of everything
 	// above; a gig failure is reported and never aborts the steps around it.
 	if err := applyGigContextHook(sink, reader, uninstall, cons); err != nil {
-		return err
+		return errors.Join(hooksErr, err)
 	}
 	// The operator pointer skill is user-global too and depends on nothing
 	// above: it only tells the agent to run `rk skill operator`.
@@ -680,9 +681,12 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 	}
 	cancel()
 	if err != nil {
-		if uninstall && errors.Is(err, gigsettings.ErrNotInstalled) {
+		// An uninstall never loses the independently identifiable run-kit
+		// removal because gig is missing or its preview failed: that half is
+		// file-only and runs on consent, with gig's error returned alongside.
+		if uninstall {
 			legacy, problems := scanLegacy(home)
-			return removeLegacyWithoutGig(sink, reader, legacy, problems, cons)
+			return removeLegacyWhenGigCannot(sink, reader, legacy, problems, cons, err)
 		}
 		return fmt.Errorf("agent hooks: ask gig to %s them: %w", action, err)
 	}
@@ -731,11 +735,10 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 				}
 			}
 			// A current-hooks rerun still repairs a KA-era v1 seed cache. Only a
-			// path the person authorized writes it: a non-TTY run without --yes
-			// writes nothing.
-			if cons.yes || cons.stdinIsTTY {
-				refreshFactsCache(sink, &failures)
-			}
+			// path the person authorized writes it: --yes, or an interactive
+			// prompt answered yes. --dry-run wins and writes nothing, and a
+			// prompt not answered yes writes nothing.
+			repairFactsCacheOnConsent(sink, reader, cons, &failures)
 		}
 		return hooksFailure(failures, nil)
 	}
@@ -770,13 +773,18 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 	}
 
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nWrite these changes? [y/N] ")
+	// The preview's failures are diagnostics already obtained; they travel with
+	// a consent refusal (the non-TTY error, for one), never dropped.
+	failures = append(failures, eventRowFailures(preview)...)
 	if err != nil {
+		if joined := hooksFailure(failures, problems); joined != nil {
+			return fmt.Errorf("%w; %v", err, joined)
+		}
 		return err
 	}
 	// A CLI gig refused stays refused: its file keeps the working run-kit hook,
 	// and the run reports the refusal even though gig is never asked about that
 	// file again.
-	failures = append(failures, eventRowFailures(preview)...)
 	if !ok {
 		if !cons.dryRun {
 			sink.Notef("agent hooks: skipped (no changes written).\n")
@@ -976,6 +984,37 @@ func hooksNothingToDo(preview gigfacts.EventsResult, files []legacyFile, problem
 	return true
 }
 
+// repairFactsCacheOnConsent repairs the seed cache on the already-current
+// path, but only with affirmative consent: --yes, or an interactive prompt
+// answered yes. --dry-run always wins and writes nothing, a non-TTY run
+// without --yes writes nothing, and a prompt not answered yes writes nothing. A
+// usable cache needs no repair, so it is not even mentioned.
+func repairFactsCacheOnConsent(sink outputSink, reader *bufio.Reader, cons consent, failures *[]string) {
+	if _, err := gigfacts.LoadCache(); err == nil {
+		return
+	}
+	if cons.dryRun {
+		sink.Notef("agent hooks: the gig facts cache needs a refresh so older hook lines can read their facts — a dry run writes nothing.\n")
+		return
+	}
+	if !cons.yes {
+		if !cons.stdinIsTTY {
+			sink.Notef("agent hooks: the gig facts cache needs a refresh so older hook lines can read their facts — re-run with --yes to repair it.\n")
+			return
+		}
+		out := cons.diffWriter(sink)
+		fmt.Fprintf(out, "agent hooks: the gig facts cache needs a refresh so hook lines an older xk installed can read their per-CLI facts:\n")
+		ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nRefresh the cache? [y/N] ")
+		if err != nil || !ok {
+			if err == nil && !cons.dryRun {
+				sink.Notef("agent hooks: cache refresh skipped (nothing written).\n")
+			}
+			return
+		}
+	}
+	refreshFactsCache(sink, failures)
+}
+
 // refreshFactsCache rewrites the gig facts seed on a consented run so a hook
 // line an older xk installed can read its per-CLI payload facts. Called only
 // after consent: a refused, declined or dry run must write no file.
@@ -995,14 +1034,18 @@ func firstString(values ...string) string {
 	return ""
 }
 
-// removeLegacyWithoutGig removes the run-kit files on an uninstall where gig is
-// missing, then reports that the rest needs gig.
-func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, problems []legacyProblem, cons consent) error {
+// removeLegacyWhenGigCannot handles an uninstall whose gig half is unavailable
+// — gig is missing, or its removal preview failed. The independently
+// identifiable run-kit entries are still previewed and, on consent, removed;
+// the gig problem is returned alongside, never swallowed, because the hooks gig
+// installed still need gig.
+func removeLegacyWhenGigCannot(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, problems []legacyProblem, cons consent, gigErr error) error {
+	reason := reasonGigCannotRemove(gigErr)
 	if len(legacy) == 0 && len(problems) == 0 {
-		return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
+		return errors.New("agent hooks: " + reason)
 	}
 	out := cons.diffWriter(sink)
-	fmt.Fprintf(out, "agent hooks: gig is not installed; removing only the older run-kit entries:\n")
+	fmt.Fprintf(out, "agent hooks: %s; removing only the older run-kit entries:\n", reason)
 	for _, p := range legacy {
 		fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", p.count, p.target.path())
 	}
@@ -1010,13 +1053,28 @@ func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []lega
 		fmt.Fprintf(out, "  ! %s: %v — the run-kit entries stay; %s\n", p.path, p.err, legacyProblemAdvice(p))
 	}
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nRemove these entries? [y/N] ")
-	if err != nil || !ok {
-		return err
+	if err != nil {
+		return fmt.Errorf("%w; agent hooks: %s", err, reason)
+	}
+	if !ok {
+		if !cons.dryRun {
+			sink.Notef("agent hooks: skipped (no changes written).\n")
+		}
+		return errors.New("agent hooks: " + reason)
 	}
 	if err := removeLegacyPlan(sink, legacy); err != nil {
-		return err
+		return fmt.Errorf("%w; agent hooks: %s", err, reason)
 	}
-	return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
+	return errors.New("agent hooks: " + reason)
+}
+
+// reasonGigCannotRemove names why the gig half was skipped: the install hint
+// for a missing gig, otherwise gig's own error.
+func reasonGigCannotRemove(gigErr error) string {
+	if errors.Is(gigErr, gigsettings.ErrNotInstalled) {
+		return installHint("removing the hooks gig installed")
+	}
+	return "ask gig to remove the hooks: " + gigErr.Error()
 }
 
 // eventsRegistrationPending reports whether the events.d registration needs a
