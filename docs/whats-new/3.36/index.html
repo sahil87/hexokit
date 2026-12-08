@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Merged a PR? Your screen just got punched.</title>
+  <meta name="description" content="HexoKit hides two Easter eggs: a fist when your PR merges and an eye when an update is ready. Plus 16 animated flairs for your tabs.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: screen cracked, fist out, eye peeking, figure mid-hop. Animations only move into it. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 186px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .screen { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.8; stroke-linejoin: round; }
+    .glass { fill: color-mix(in srgb, var(--bn-fg) 5%, var(--bn-bg)); stroke: none; }
+    .hole { fill: color-mix(in srgb, var(--bn-fg) 80%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .fist { fill: color-mix(in srgb, var(--bn-accent) 40%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; stroke-linecap: round; }
+    .fist-line { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; }
+    .crack { fill: none; stroke: var(--bn-fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 160; stroke-dashoffset: 0; animation: crack 5s ease-out infinite; }
+    .shard { fill: color-mix(in srgb, var(--bn-fg) 8%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.6; stroke-linejoin: round; animation: fall 5s ease-in infinite; }
+    .white { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2; }
+    .iris { fill: var(--bn-accent); }
+    .dot { fill: var(--bn-fg); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .pow { font: 700 14px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-accent); }
+
+    .punch { transform-box: fill-box; transform-origin: 50% 50%; animation: punch 5s cubic-bezier(.2, 1.4, .4, 1) infinite; }
+    .hop { animation: hop 5s ease-out infinite; }
+    .pupil { animation: look 5s ease-in-out infinite; }
+
+    @keyframes crack { 0%, 18% { stroke-dashoffset: 160; } 34%, 100% { stroke-dashoffset: 0; } }
+    @keyframes punch { 0%, 26% { transform: scale(.15); opacity: 0; } 40%, 100% { transform: none; opacity: 1; } }
+    @keyframes fall { 0%, 30% { transform: translateY(-34px); opacity: 0; } 34% { opacity: 1; } 52%, 100% { transform: none; opacity: 1; } }
+    @keyframes hop { 0%, 30% { transform: translate(-22px, 26px); } 44%, 100% { transform: none; } }
+    @keyframes look { 0%, 50% { transform: translateX(-3px); } 62%, 76% { transform: translateX(3px); } 90%, 100% { transform: none; } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a green fist punches out through a cracked screen with a hexagon logo on its stand. An eye peeks out of a second crack in the corner. A stick figure jumps back, saying: my PR merged?!">
+        <defs>
+          <filter id="rough-eggs"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-eggs)">
+          <path class="ink-soft" d="M18 182 Q160 178 300 182 T600 181"></path>
+
+          <!-- the screen, with a hexagon logo on its stand -->
+          <rect class="screen" x="130" y="14" width="300" height="146" rx="8"></rect>
+          <rect class="glass" x="142" y="24" width="276" height="126" rx="3"></rect>
+          <path class="ink" d="M262 160 L254 180 H306 L298 160"></path>
+          <path class="hex" d="M275 166 L285 166 L290 173 L285 180 L275 180 L270 173 Z" style="stroke-width: 1.8"></path>
+
+          <!-- the big crack the fist comes through -->
+          <path class="hole" d="M244 64 L262 52 L280 60 L300 50 L318 62 L322 84 L312 106 L290 114 L266 110 L248 96 Z"></path>
+          <path class="crack" d="M262 52 L250 34 L240 26 M300 50 L306 30 M318 62 L346 50 L370 46 M322 84 L356 90 L390 100 L410 98 M312 106 L328 126 L336 146 M290 114 L286 140 M266 110 L246 132 L230 138 M248 96 L214 100 L186 112 L156 116 M244 64 L210 54 L176 42"></path>
+          <path class="crack" d="M356 90 L362 110 M210 54 L204 34 M186 112 L190 134" style="stroke-width: 1.5"></path>
+
+          <!-- the fist, out through the glass -->
+          <g class="punch">
+            <rect class="fist" x="250" y="62" width="64" height="48" rx="13"></rect>
+            <path class="fist" d="M256 64 Q256 46 268 46 Q278 46 278 62 M278 62 Q278 42 290 42 Q300 42 300 60 M300 60 Q300 46 310 48 Q318 50 316 66"></path>
+            <path class="fist-line" d="M262 92 Q282 98 304 90 M232 72 l-14 -6 M230 88 h-16 M334 70 l14 -8 M336 88 h16"></path>
+          </g>
+
+          <!-- a second, smaller crack in the corner, with an eye in it -->
+          <path class="hole" d="M372 26 L398 24 L410 36 L404 52 L380 54 L368 42 Z"></path>
+          <path class="crack" d="M398 24 L404 14 M410 36 L418 40 M368 42 L356 40" style="stroke-width: 1.5"></path>
+          <ellipse class="white" cx="389" cy="39" rx="14" ry="8"></ellipse>
+          <g class="pupil"><circle class="iris" cx="389" cy="39" r="5"></circle><circle class="dot" cx="389" cy="39" r="2.2"></circle></g>
+
+          <!-- shards, landed -->
+          <path class="shard" d="M108 170 L122 158 L128 176 Z"></path>
+          <path class="shard" d="M88 176 L96 164 L104 178 Z" style="animation-delay: .15s"></path>
+          <path class="shard" d="M450 172 L464 162 L468 180 Z" style="animation-delay: .1s"></path>
+
+          <!-- a stick figure, round head, jumping back with arms up -->
+          <g class="hop">
+            <circle class="ink" cx="526" cy="62" r="17"></circle>
+            <circle class="dot" cx="520" cy="58" r="2.4"></circle>
+            <circle class="dot" cx="530" cy="58" r="2.4"></circle>
+            <ellipse class="ink" cx="524" cy="70" rx="4" ry="5"></ellipse>
+            <path class="ink" d="M530 79 L540 126"></path>
+            <path class="ink" d="M533 92 L512 74 L506 56 M533 92 L556 76 L566 60"></path>
+            <path class="ink" d="M540 126 L528 148 L536 164 M540 126 L556 146 L568 154"></path>
+            <path class="ink-soft" d="M500 60 l-8 -4 M500 72 h-10 M572 92 l10 -2"></path>
+          </g>
+        </g>
+        <text class="pow" x="196" y="30" text-anchor="middle">merged</text>
+        <path class="bubble" d="M452 6 H604 Q612 6 612 14 V30 Q612 38 604 38 H546 L534 48 L536 38 H452 Q444 38 444 30 V14 Q444 6 452 6 Z"></path>
+        <text class="say" x="528" y="27" text-anchor="middle">my PR merged?!</text>
+      </svg>
+    </div>
+    <h1>Merged a PR? Your screen just got punched.</h1>
+    <p>HexoKit hides two surprises: a fist when the PR of the tab you are viewing merges, and an eye when an update is ready.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>Once per PR, once per update, in windows 640 px or wider.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Calmer fun: <b>Change color…</b> on a tab's card hides 16 animated flairs.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Not your thing? Settings → General → <b>Easter eggs</b>.</span></li>
+      <li><span class="tooltag">hexokit</span><span>No merge handy? <kbd>⌘K</kbd> → <b>Easter egg: Smash</b> or <b>Easter egg: Peek</b>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

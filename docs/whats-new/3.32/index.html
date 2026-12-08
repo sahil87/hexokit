@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HexoKit quietly catches the things you drop.</title>
+  <meta name="description" content="A stray kill-server, a closed tab, a dead tmux server, a half-typed message: HexoKit keeps a net under each one. Here is where they are.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: all three dropped things lie in the net. The fall only moves into it. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 160px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; }
+    .mesh { fill: none; stroke: var(--bn-muted); stroke-width: 1.4; stroke-linecap: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .card-warn { fill: color-mix(in srgb, var(--bn-warning) 12%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.4; stroke-linejoin: round; }
+    .dot { fill: var(--bn-fg); }
+    .tag { font: 700 12px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .tag-warn { fill: var(--bn-warning); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .fall { animation: fall 5s ease-in infinite backwards; }
+    .fall.d2 { animation-delay: .45s; }
+    .fall.d3 { animation-delay: .9s; }
+
+    @keyframes fall {
+      0% { transform: translateY(-130px); opacity: 0; }
+      5% { opacity: 1; }
+      20% { transform: translateY(0); }
+      25% { transform: translateY(-7px); }
+      30%, 100% { transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a hexagon-headed stick figure, HexoKit, holds out a net. A tab, a tmux server and a half-typed draft have fallen into it, caught.">
+        <defs>
+          <filter id="rough-3-32"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-3-32)">
+          <path class="ink-soft" d="M30 182 Q200 178 340 182 T600 181"></path>
+
+          <!-- HexoKit: hexagon head, eyes on the net, both hands on its near edge -->
+          <path class="hex" d="M138 42 L162 42 L174 62 L162 82 L138 82 L126 62 Z"></path>
+          <circle class="dot" cx="156" cy="58" r="2.4"></circle>
+          <circle class="dot" cx="166" cy="58" r="2.4"></circle>
+          <path class="ink" d="M151 70 Q159 75 166 69"></path>
+          <path class="ink" d="M150 82 L150 134"></path>
+          <path class="ink" d="M150 96 L180 110 L205 121 M150 102 L182 120 L206 125"></path>
+          <path class="ink" d="M150 134 L134 180 M150 134 L168 180"></path>
+
+          <!-- the net: near edge in HexoKit's hands, far edge tied to a post -->
+          <path class="ink" d="M520 122 L520 180 M506 181 L534 181"></path>
+          <path class="ink" d="M205 122 Q362 168 520 122"></path>
+          <path class="ink-soft" d="M222 130 Q362 196 503 130"></path>
+          <path class="mesh" d="M205 122 L250 142 M236 130 L278 151 M268 137 L306 158 M299 141 L334 162 M331 144 L362 163 M362 145 L390 162 M394 144 L418 158 M425 141 L447 151 M457 137 L475 142 M488 130 L503 130"></path>
+          <path class="mesh" d="M236 130 L222 130 M268 137 L250 142 M299 141 L278 151 M331 144 L306 158 M362 145 L334 162 M394 144 L362 163 M425 141 L390 162 M457 137 L418 158 M488 130 L447 151 M520 122 L475 142"></path>
+
+          <!-- the catch: a tab, a tmux server, a draft -->
+          <g class="fall"><g transform="rotate(-8 283 121)">
+            <rect class="card" x="254" y="104" width="58" height="34" rx="4"></rect>
+            <path class="ink-soft" d="M254 113 H312"></path>
+          </g></g>
+          <g class="fall d2"><rect class="card" x="330" y="111" width="64" height="34" rx="5"></rect></g>
+          <g class="fall d3"><g transform="rotate(7 441 123)">
+            <rect class="card-warn" x="405" y="108" width="72" height="30" rx="4"></rect>
+          </g></g>
+        </g>
+        <g class="fall"><text class="tag" x="285" y="131" transform="rotate(-8 283 121)">tab</text></g>
+        <g class="fall d2"><text class="tag" x="362" y="133">tmux</text></g>
+        <g class="fall d3"><text class="tag tag-warn" x="441" y="128" transform="rotate(7 441 123)">draft…</text></g>
+        <path class="bubble" d="M70 8 H222 Q230 8 230 16 V34 Q230 42 222 42 H170 L158 54 L156 42 H70 Q62 42 62 34 V16 Q62 8 70 8 Z"></path>
+        <text class="say" x="146" y="30" text-anchor="middle">got 'em</text>
+      </svg>
+    </div>
+    <h1>HexoKit quietly catches the things you drop.</h1>
+    <p>Four nets, all silent until the day they catch something.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>A stray <code>tmux kill-server</code> in a pane kills its whole server, agents too. The guard from <code>rk agent setup</code> blocks it until you add <code>-L</code>/<code>-S</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Typed half a message? HexoKit's sends won't paste over your draft.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Closed the wrong tab? <kbd>⇧⌘T</kbd> in the desktop app, or <code>Tab: Reopen closed</code> in <kbd>⌘K</kbd>, brings it back, with a Resume agent button if one was running.</span></li>
+      <li><span class="tooltag">hexokit</span><span>tmux server died? Ask any agent to restore it. It rebuilds the tabs from HexoKit's snapshots and resumes Claude conversations.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

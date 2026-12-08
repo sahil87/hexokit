@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your tiles have been draggable this whole time.</title>
+  <meta name="description" content="Grab a tile header and drop it where you want it. Borrow another tab's terminal, pop a tile out, or close every merged tab in one go.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: the figure holds the code tile up beside the screen,
+       the drop preview on the right half is lit. Animations only bob and march. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 180px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; }
+    .frame { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .tile { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .rule { fill: none; stroke: var(--bn-line); stroke-width: 3; stroke-linecap: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .drop { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-dasharray: 7 6; stroke-linejoin: round; animation: march 1.2s linear infinite; }
+    .dot { fill: var(--bn-fg); }
+    .label { font: 700 13px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .label-accent { font: 700 13px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .carry { animation: bob .5s ease-in-out infinite alternate; }
+
+    @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+    @keyframes march { to { stroke-dashoffset: -26; } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure holds a tile labelled code over its head and carries it toward a HexoKit screen. The screen has a tty tile on the left and a dashed, highlighted drop zone on the right half where the code tile will land.">
+        <defs>
+          <filter id="rough-tiles"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-tiles)">
+          <path class="ink-soft" d="M14 182 Q120 178 230 182 T600 181"></path>
+
+          <!-- the HexoKit screen: header strip with the hexagon mark, tty tile left, drop preview right -->
+          <rect class="frame" x="282" y="22" width="320" height="152" rx="7"></rect>
+          <path class="ink-soft" d="M282 42 H602"></path>
+          <path class="hex" d="M294 26 L302 26 L306 32 L302 38 L294 38 L290 32 Z"></path>
+          <rect class="tile" x="292" y="52" width="146" height="112" rx="4"></rect>
+          <path class="ink-soft" d="M292 66 H438"></path>
+          <path class="rule" d="M304 82 H380 M304 96 H412 M304 110 H350 M304 124 H396 M304 138 H368"></path>
+          <rect class="drop" x="448" y="52" width="144" height="112" rx="4"></rect>
+
+          <!-- motion lines behind the walker -->
+          <path class="ink-soft" d="M44 110 h-26 M50 126 h-34 M42 142 h-22"></path>
+
+          <!-- the walker, arms up, carrying the code tile toward the screen -->
+          <g class="carry">
+            <rect class="tile" x="88" y="14" width="128" height="62" rx="4"></rect>
+            <path class="ink-soft" d="M88 28 H216"></path>
+            <path class="rule" d="M100 44 H170 M100 58 H150"></path>
+            <circle class="ink" cx="152" cy="98" r="13"></circle>
+            <circle class="dot" cx="157" cy="96" r="2.2"></circle>
+            <circle class="dot" cx="165" cy="96" r="2.2"></circle>
+            <path class="ink" d="M156 104 Q161 107 166 103"></path>
+            <path class="ink" d="M150 111 L144 148"></path>
+            <path class="ink" d="M148 120 L124 96 L118 76 M148 120 L180 98 L188 76"></path>
+            <path class="ink" d="M144 148 L162 164 L170 180 M144 148 L132 164 L116 176"></path>
+          </g>
+          <!-- arrow from the tile toward the drop zone -->
+          <path class="ink-soft" d="M232 62 Q340 8 448 46"></path>
+          <path class="ink-soft" d="M436 36 L448 46 L434 52"></path>
+        </g>
+        <text class="label" x="365" y="62" style="font-size: 11px">tty</text>
+        <text class="label-accent" x="520" y="104">drop</text>
+        <text class="label-accent" x="520" y="122" style="font-size: 11px">here = split</text>
+        <g class="carry"><text class="label" x="134" y="25" style="font-size: 11px">code</text></g>
+        <path class="bubble" d="M196 112 H270 Q278 112 278 120 V140 Q278 148 270 148 H206 L188 160 L198 148 H196 Q188 148 188 140 V120 Q188 112 196 112 Z"></path>
+        <text class="say" x="233" y="135" text-anchor="middle">right half</text>
+      </svg>
+    </div>
+    <h1>Your tiles have been draggable this whole time.</h1>
+    <p>Tile headers are handles. Grab one and HexoKit previews where the tile lands.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>Drop in a tile's middle to swap, on its edge to split. <kbd>Esc</kbd> cancels. Mouse or trackpad.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Drag a sidebar tab onto a tile edge to borrow its terminal. <code>↩</code> sends it home.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Pop a tile out to its own window. In the desktop app, a web page moves without reloading.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Tidy up: <kbd>⌘K</kbd>, <code>Select all merged</code>, then <code>Close N tabs</code>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>
