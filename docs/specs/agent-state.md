@@ -90,16 +90,15 @@ Hook commands that write the option MUST:
    reconciler already clears its state. For a LIVE agent it is not: a lost
    `idle` write leaves a stale `active` that every reader trusts while the pid
    lives, so the pane reads busy indefinitely with no downstream signal. That
-   is why the wrapper carries TWO binary paths (see the canonical command
-   below): the rk-owned launcher symlink first, the Homebrew stable symlink
-   second, each covering the other's upgrade hole. The launcher's target is
-   the Cellar binary, which `brew upgrade` deletes only in cleanup, AFTER the
-   new keg is linked — so it is live exactly during the unlink→install→link
-   window in which the stable symlink dangles; after cleanup the launcher
-   dangles until the daemon re-points it at start (`rk update` restarts the
-   daemon seconds after the upgrade), and the stable path covers that second
-   gap. The `||` chain advances only on exec failure (127/126) — `rk agent
-   hook` itself always exits 0.
+   is why the installed line carries ONE binary path chosen for the smallest
+   upgrade hole (see the canonical command below): the rk-owned launcher
+   symlink, whose target is the Cellar binary — `brew upgrade` deletes it only
+   in cleanup, AFTER the new keg is linked, so it is live exactly during the
+   unlink→install→link window in which the Homebrew stable symlink dangles.
+   gig's argv runs as a single command, so the old two-path `||` fallback is
+   gone; when the launcher is not rk-owned the stable path is embedded instead,
+   and the launcher is re-pointed at daemon start (`rk update` restarts the
+   daemon seconds after the upgrade).
 5. **Carry the agent pid, resolved by a comm-validated ancestor walk in the
    binary** — NOT raw `$PPID`: harnesses spawn hook commands through an
    *ephemeral* intermediate shell that exits when the hook finishes (measured
@@ -155,9 +154,14 @@ The old root form `rk agent-hook <state>` is a **permanent hidden alias** of
 `rk agent hook` (delegation rule 3 of
 [`cli-layering.md`](cli-layering.md)): installed hook lines frozen with the
 `agent-hook` literal keep working unmodified **forever** — the alias is never
-deprecated, never warns, and carries the same never-fail contract — while
-`rk agent setup` writes the `agent hook` family form going forward. Existing
+deprecated, never warns, and carries the same never-fail contract — while gig
+writes the `agent hook` family form going forward. Existing
 installs are not proactively migrated; they roll over on the next setup re-run.
+
+A line with no `--agent` is a **documented silent no-op**: every
+installer-generated line carries the flag (gig substitutes the CLI name into
+`--agent {cli}`), so an absent flag means a hand-written invocation, and the
+writer writes nothing rather than guessing a CLI.
 
 All logic — the comm-validated ancestor walk, the value formatting, the
 `tmux set-option` write — lives in `rk agent hook`, which always exits 0 on
@@ -168,13 +172,16 @@ the process strips it, so it works regardless of whether the hook context
 re-exports `$TMUX`.
 
 > **Migration**: re-running `rk agent setup` hands the CLIs to gig. For one
-> release the command first removes the entries an older `xk` wrote under the
-> run-kit mark (see § Naming / Deprecation window), then runs `gig events
-> install --by hexokit`. Existing sessions keep their old lines until they
-> restart (harnesses snapshot hook config at session start). **Hook *logic*
-> changes need neither setup nor a restart** — they ship in the rk binary and
-> take effect on `brew upgrade rk`. Only **which native event maps to which
-> moment** changes require a setup re-run, and that mapping is gig's now.
+> release the command first runs `gig events install --by hexokit`, restricted
+> to the CLIs the person approved, and only then removes the entries an older
+> `xk` wrote under the run-kit mark — from a file only when every CLI whose
+> legacy target resolves to it was accepted by gig, so a refused, skipped or
+> failed CLI keeps its working hook. Existing sessions keep their old lines
+> until they restart (harnesses snapshot hook config at session start).
+> **Hook *logic* changes need neither setup nor a restart** — they ship in the
+> rk binary and take effect on `brew upgrade rk`. Only **which native event
+> maps to which moment** changes require a setup re-run, and that mapping is
+> gig's now.
 
 ---
 
@@ -271,9 +278,9 @@ after the fab-kit dual-read change ships** and the operator's fleet shows
 every CLI's events onto a fixed moment vocabulary — `session_start`,
 `turn_start`, `tool_start`, `tool_end`, `waiting`, `idle`, `session_end` — and
 `gig events install --by hexokit` writes the caller's command for every moment.
-Which native event and matcher a CLI uses is gig's definition (see gig's
-"Supported agent CLIs" page, § Lifecycle events). `gig events status` reports
-what is installed, current and runnable.
+Which native event and matcher a CLI uses is gig's definition — see gig's
+[Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page, § Lifecycle events.
+`gig events status` reports what is installed, current and runnable.
 
 `rk agent hook` maps each moment to the write it performs:
 

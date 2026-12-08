@@ -52,19 +52,30 @@ A present flag SHALL be authoritative even when empty; an absent flag SHALL be r
 ### Hooks: setup's hand-over and consent
 
 #### R6: The run-kit hand-over
-`xk agent setup` SHALL keep the legacy removal half in `cmd/rk/agent_setup_legacy.go` for one release and SHALL run it before `gig events install` (and before `gig events rm` on uninstall). The install builders SHALL be deleted: `mergeHooks`, `rkHookEntry`, `mergeNamedHook`, `agyNamedHookEntry`, `copilotHooks`/`copilotHooksFile`, `kimiHooks`/`kimiHooksBlock` body, `opencodePluginFile`, the `agentRegistry` table, `postInstallNote`, `renderHooksSummary`, and `agent_registry.go`.
+<!-- rework: cycle 3 — revise requirements: install first, then remove legacy entries only where gig accepted every CLI sharing the file; replaces removal-before-install with snapshot/restore -->
+`xk agent setup` SHALL keep the legacy removal half in `cmd/rk/agent_setup_legacy.go` for one release. On **install** the order SHALL be: (1) run the real `gig events install` restricted with `--cli` to exactly the CLI list approved at consent (never an unrestricted call after consent), excluding every CLI whose legacy file is malformed; (2) only then remove the old `run-kit` entries, from a legacy file only when **every** CLI whose legacy target resolves to that file (same file identity: resolved path plus `os.SameFile`, so symlinks and hard links group together) is approved and gig reported it `written` or `unchanged`. A CLI gig refused, skipped or failed, or a call that failed outright, keeps every legacy file it maps to untouched — so no path ever leaves a CLI without a working hook, and no snapshot/restore logic is needed. A short window in which both the old and the gig entry fire is accepted: both write the same idempotent state. On **uninstall** the legacy removal and `gig events rm` are independent: legacy removal runs on consent, a gig rm failure is reported and never undoes it. The install builders SHALL be deleted: `mergeHooks`, `rkHookEntry`, `mergeNamedHook`, `agyNamedHookEntry`, `copilotHooks`/`copilotHooksFile`, `kimiHooks`/`kimiHooksBlock` body, `opencodePluginFile`, the `agentRegistry` table, `postInstallNote`, `renderHooksSummary`, and `agent_registry.go`.
 
 - **GIVEN** a settings file with an old `run-kit` wrapper
-- **WHEN** setup installs
-- **THEN** the old entry is removed and `gig events install` runs afterwards
+- **WHEN** setup installs and gig reports that CLI `written`
+- **THEN** `gig events install` ran first and the old entry is removed afterwards
 - **AND** a foreign handler beside it survives
+- **GIVEN** gig refuses, skips or fails a CLI (with or without a reported path), or the real call fails
+- **WHEN** setup installs
+- **THEN** every legacy file that CLI maps to, through any alias, is byte-identical afterwards
+- **GIVEN** a legacy file malformed (e.g. an unterminated Kimi block)
+- **WHEN** setup installs
+- **THEN** that CLI is excluded from gig's `--cli` list and the file is byte-identical afterwards
 
 #### R7: Consent, dry-run and output
-The hooks step SHALL keep setup's consent model: preview via legacy findings plus `gig events ... --dry-run --json`; one chatter line and no prompt when every CLI is `unchanged`/`absent` and nothing legacy remains; a per-CLI summary (never file contents); one consent; then legacy writes and the real gig call. A CLI gig reports `failed` SHALL be reported on stderr, the remaining steps SHALL still run, and the command SHALL exit non-zero at the end. `--dry-run` SHALL write nothing. The install timeout SHALL be a named 30 s constant.
+<!-- rework: cycle 3 — revise requirements: nothing is written before consent; preview names the post-install legacy rule -->
+The hooks step SHALL keep setup's consent model: preview via legacy findings plus `gig events ... --dry-run --json`; one chatter line and no prompt when every CLI is `unchanged`/`absent`/`skipped`, the registration is current, and nothing legacy remains; a per-CLI summary (never file contents) whose legacy lines say the old entries are removed after gig accepts that CLI; one consent; then the real gig call and the legacy writes per R6. **Nothing** is written before consent — including the gig-facts seed cache: a refused, declined or non-TTY run writes no file; the cache refresh runs on the consented path (also when hooks are already current) and `--dry-run` writes nothing. A CLI gig reports `failed` SHALL be reported on stderr, the remaining steps SHALL still run, and the command SHALL exit non-zero at the end with every reason joined. Registration presence SHALL be decided from the record path gig reports, inspected with `Lstat` (a dangling symlink is present); an inspection error other than not-exist SHALL be returned, never read as absence. The install timeout SHALL be a named 30 s constant.
 
 - **GIVEN** `--dry-run`
 - **WHEN** the hooks step runs
 - **THEN** gig receives `--dry-run`, no file is written, and the summary is on the data channel
+- **GIVEN** stdin is not a TTY and no `--yes`
+- **WHEN** hooks are pending
+- **THEN** setup refuses and no file (including `gig-facts.json`) is created
 
 ### Doctor
 
@@ -100,6 +111,12 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 **Rejected**: Extending `ReadJSON` for every caller — that would weaken the settings client's error contract for code that genuinely expects exit 0.
 *Introduced by*: 261207-nwno-hooks-through-gig-events
 
+#### Install first, then remove the old entries
+**Decision**: Setup runs the real `gig events install` (restricted to the approved CLIs) before removing old `run-kit` entries, and removes them only from files whose every CLI gig accepted.
+**Why**: Removal-before-install needed snapshots and restores to survive a refused or failed gig write, and each review cycle found another alias, lock or race in which a CLI lost its only working hook. Installing first makes the failure case a no-op.
+**Rejected**: Removal-before-install with byte snapshots and restore — correct only if every failure path is anticipated; the plan's "runs it before" wording is kept in spirit (old entries never outlive a successful install).
+*Introduced by*: 261207-nwno-hooks-through-gig-events
+
 ### Non-Goals
 
 - No gig change; no new version floor (v0.5.3 already carries `events`).
@@ -115,19 +132,19 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ### Phase 2: Core implementation
 
-- [x] T003 Add `app/backend/internal/gigfacts/events.go` (`EventsInstall`, `EventsRemove`, `EventsStatus`, `HookArgv`, `ToolName`, `EventsTimeout`) and `Events` payload types in `gigfacts.go`; bump `cacheVersion` to 2 in `cache.go`. <!-- R1, R2 -->
-- [x] T004 Rewrite `app/backend/cmd/rk/agent_hook.go`: `agentHookMoment` type + `Parse` + `//exhaustive:enforce` token switch; `--chat-field`/`--mid-turn-sources`/`--idle-field` flags; generic payload decode; fact resolution flag → cache → fail-safe; canonical agent name; process facts from the cache; `codexstate.CLIName`. <!-- R4, R5 -->
-- [x] T005 Create `app/backend/cmd/rk/agent_setup_legacy.go`: legacy target table, ownership recognizers (moved from `agent_setup_ownership.go`, `legacy…` wrapper builders), `legacyFindings`, and the removal functions (`unmergeHooks`, `unmergeNamedHook`, owned-file removal, `removeMarkerBlock`), header noting deletion one release on. <!-- R6 -->
-- [x] T006 Rewrite setup's hooks step in `app/backend/cmd/rk/agent_setup.go` (`agentHooksStep`): legacy preview/removal, gig preview + consent, real install/rm, failure accumulation; delete `removeLegacySkill` and the install builders; drop `agent_registry.go`. <!-- R3, R6, R7 -->
-- [x] T007 Rework `app/backend/cmd/rk/agent_setup_test.go` and `agent_setup_markers_test.go`: delete installer tests, keep/rework removal tests in `agent_setup_legacy_test.go`, add setup hook-step tests (argv, launcher, dry-run, nothing-to-do, non-TTY refusal, failed row, missing gig). <!-- R3, R6, R7 -->
-- [x] T008 Rewrite `agentHooksCheck` in `app/backend/cmd/rk/doctor.go` over an injected `gig events status` reader plus legacy findings; delete the per-format status functions and their tests; add one table test per row of intake 1e. <!-- R8 -->
+- [x] T003 Add `app/backend/internal/gigfacts/events.go` (`EventsInstall`, `EventsRemove`, `EventsStatus`, `HookArgv`, `ToolName`, `EventsTimeout`) and `Events` payload types in `gigfacts.go`; bump `cacheVersion` to 2 in `cache.go`. <!-- rework: review: record_error + ErrNotInstalled hint in the events client --> <!-- rework: cycle 2 — EventsInstall takes an explicit --cli list --> <!-- R1, R2 -->
+- [x] T004 Rewrite `app/backend/cmd/rk/agent_hook.go`: `agentHookMoment` type + `Parse` + `//exhaustive:enforce` token switch; `--chat-field`/`--mid-turn-sources`/`--idle-field` flags; generic payload decode; fact resolution flag → cache → fail-safe; canonical agent name; process facts from the cache; `codexstate.CLIName`. <!-- rework: review: decode common payload fields independently of the Codex struct; document the flagless no-op --> <!-- R4, R5 -->
+- [x] T005 Create `app/backend/cmd/rk/agent_setup_legacy.go`: legacy target table, ownership recognizers (moved from `agent_setup_ownership.go`, `legacy…` wrapper builders), `legacyFindings`, and the removal functions (`unmergeHooks`, `unmergeNamedHook`, owned-file removal, `removeMarkerBlock`), header noting deletion one release on. <!-- rework: review: ownership only for historical provider tokens; surface malformed Kimi blocks --> <!-- rework: cycle 2 — problem files carry their installer kind for format-appropriate advice --> <!-- rework: cycle 3 — revise requirements: file-identity grouping helper for the install-first rule --> <!-- R6 -->
+- [x] T006 Rewrite setup's hooks step in `app/backend/cmd/rk/agent_setup.go` (`agentHooksStep`): legacy preview/removal, gig preview + consent, real install/rm, failure accumulation; delete `removeLegacySkill` and the install builders; drop `agent_registry.go`. <!-- rework: review: keep legacy hooks of refused CLIs, seed the facts cache on consent, registration-aware nothing-to-do, dry-run failure propagation, skipped rows --> <!-- rework: cycle 2 — per-file hand-over decided before consent, problem/refused files kept out of gig write, byte recovery on real-write failure, record-path uninstall detection, cache refresh before the nothing-to-do return, joined failure reasons --> <!-- rework: cycle 3 — install first then CLI-scoped legacy removal; approved --cli list; no writes before consent; Lstat record inspection; drop snapshot/restore --> <!-- R3, R6, R7 -->
+- [x] T007 Rework `app/backend/cmd/rk/agent_setup_test.go` and `agent_setup_markers_test.go`: delete installer tests, keep/rework removal tests in `agent_setup_legacy_test.go`, add setup hook-step tests (argv, launcher, dry-run, nothing-to-do, non-TTY refusal, failed row, missing gig). <!-- rework: review: ordering assertions at mutation time; restore Codex runtime coverage; new rework tests --> <!-- rework: cycle 2 — reproduce each cycle-2 finding in a test; shellq reuse in fixtures --> <!-- rework: cycle 3 — tests for every cycle-3 finding under the install-first rule --> <!-- R3, R6, R7 -->
+- [x] T008 Rewrite `agentHooksCheck` in `app/backend/cmd/rk/doctor.go` over an injected `gig events status` reader plus legacy findings; delete the per-format status functions and their tests; add one table test per row of intake 1e. <!-- rework: review: path in file-level hints; share the gig floor check; one gig --version read --> <!-- rework: cycle 2 — gig rows before legacy problems; format-appropriate repair advice --> <!-- rework: cycle 3 — Kimi advice from reported ownership, with the retry --> <!-- R8 -->
 
 ### Phase 3: Closing docs, guard and evidence
 
-- [x] T009 Update `docs/specs/cli-layering.md` (third layer) and `docs/specs/agent-state.md` (moment→token table, gig pointer). <!-- R9 -->
+- [x] T009 Update `docs/specs/cli-layering.md` (third layer) and `docs/specs/agent-state.md` (moment→token table, gig pointer). <!-- rework: review: link gig lifecycle page; reconcile the single-executable writer rules; flagless no-op --> <!-- rework: cycle 2 — link hexokit.com lifecycle page --> <!-- R9 -->
 - [x] T010 Update `fab/project/constitution.md` Principle III and version 3.1.0. <!-- R9 -->
-- [x] T011 Update `docs/site/agent-hooks.md`: moment→state table, link to gig's supported-CLI page; check against `shll standards`. <!-- R9 -->
-- [x] T012 Add `app/backend/internal/agentnameguard/` (`doc.go`, `guard_test.go`) reading the fixture names, with a per-path allowlist and stale-entry failure. <!-- R10 -->
+- [x] T011 Update `docs/site/agent-hooks.md`: moment→state table, link to gig's supported-CLI page; check against `shll standards`. <!-- rework: review: point stale per-CLI claims at gig lifecycle table (site + README) --> <!-- rework: cycle 2 — link hexokit.com lifecycle page --> <!-- R9 -->
+- [x] T012 Add `app/backend/internal/agentnameguard/` (`doc.go`, `guard_test.go`) reading the fixture names, with a per-path allowlist and stale-entry failure. <!-- rework: review: scan build/ and every non-test file; exclusions only per intake 2c --> <!-- R10 -->
 - [x] T013 Add `app/backend/tests/demo/agent-setup-gig.demo`; extend `scripts/demo.sh`'s gig stub with `events` answers. <!-- R3, R7, R8 -->
 
 ### Phase 4: Verification
@@ -149,53 +166,62 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gigfacts.EventsInstall/Remove/Status` exist, build their argv inside `gigfacts`, and parse exit-1 envelopes as data
-- [ ] A-002 R2: `events.payload` decodes and a `"cache": 1` document is refused and refetched
-- [ ] A-003 R3: setup installs through `gig events install --by hexokit --json -- <launcher|stable> agent hook … {moment}` with the placeholders verbatim
-- [ ] A-004 R4: every gig moment maps to its token; unknown tokens no-op; the mapping switch is exhaustive
-- [ ] A-005 R5: flags beat the cache; absent flags read the cache; no flags and no cache withhold the stamp boot write and skip the session stamp
-- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; the legacy removal half lives in `agent_setup_legacy.go` and runs before the gig call
-- [ ] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake
-- [ ] A-008 R8: the `agent hooks` row is computed from `gig events status` over an injected reader
-- [ ] A-009 R9: cli-layering, constitution (3.1.0), agent-state and agent-hooks all name gig's ownership
-- [ ] A-010 R10: the guard fails on an agent CLI name literal outside the allowlist and on a stale allowlist entry
+- [x] A-001 R1: `gigfacts.EventsInstall/Remove/Status` exist, build their argv inside `gigfacts`, and parse exit-1 envelopes as data — The events client decodes exit-1 envelopes, retains the CLI rows and surfaces record_error. The missing-gig sentinel and install hint are both tested.
+- [x] A-002 R2: `events.payload` decodes and a `"cache": 1` document is refused and refetched — A consented rerun refetched the v1 cache. The no-write failures on current hooks are recorded under A-007.
+- [x] A-003 R3: setup installs through `gig events install --by hexokit --json -- <launcher|stable> agent hook … {moment}` with the placeholders verbatim — The client tests verify the launcher, stable fallback and literal placeholders. With an explicit CLI subset, each --cli precedes the argv separator.
+- [x] A-004 R4: every gig moment maps to its token; unknown tokens no-op; the mapping switch is exhaustive — The exhaustive moment switch and unknown-token tests pass. Both Cobra forms also returned success for missing values of each new flag.
+- [x] A-005 R5: flags beat the cache; absent flags read the cache; no flags and no cache withhold the stamp boot write and skip the session stamp — The field-presence, cache and fail-safe cases pass. An object-valued prompt alongside a non-Codex chat field preserves both the session stamp and boot write.
+- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; the legacy removal half lives in `agent_setup_legacy.go` and runs after the restricted gig install, only for files whose every CLI gig accepted — Both ordering tests passed and the install builders are gone. Repointing a legacy directory at the consent prompt caused cleanup to remove skipped Gemini’s only hook.
+- [ ] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — A non-TTY refusal with pending hooks preserved the cache. Current hooks rewrote the cache on terminal dry-run and on --yes --dry-run. A non-TTY uninstall also dropped a registration permission error.
+- [x] A-008 R8: the `agent hooks` row is computed from `gig events status` over an injected reader — The injected status tests passed. Real Codex and Kimi errors named the CLI, path and retry. The generic file-level repair hint is recorded under Deferred Findings.
+- [x] A-009 R9: cli-layering, constitution (3.1.0), agent-state and agent-hooks all name gig's ownership — All four documents identify gig’s ownership. The updated lifecycle link returned HTTP 200 and the destination contains the lifecycle-events anchor.
+- [x] A-010 R10: the guard fails on an agent CLI name literal outside the allowlist and on a stale allowlist entry — The guard passes on the tree, includes compiled build/embed.go, and flags a synthetic agent literal there. The stale-entry check remains active.
 
 ### Behavioral Correctness
 
-- [ ] A-011 R5: old `--agent claude stamp` lines behave as today against the seed cache
-- [ ] A-012 R3: a foreign/declined launcher records the stable path in the argv
-- [ ] A-013 R7: a gig `failed` row still lets the remaining setup steps run and exits non-zero
-- [ ] A-014 R8: a dangling hexokit row fails naming the path; a missing gig is skipped-OK
+- [x] A-011 R5: old `--agent claude stamp` lines behave as today against the seed cache — Legacy hooks read the v2 seed without starting gig. Cold setup and the consented current-hooks retry now both supply that seed.
+- [x] A-012 R3: a foreign/declined launcher records the stable path in the argv — The foreign-pointer test and the guiPointerInPlace condition at agent_setup.go:337 select the stable path on a decline or foreign pointer.
+- [x] A-013 R7: a gig `failed` row still lets the remaining setup steps run and exits non-zero — Dry-run and consented CLI failures return nonzero. The real --quiet case retained both the CLI refusal and the registration failure.
+- [x] A-014 R8: a dangling hexokit row fails naming the path; a missing gig is skipped-OK — The dangling row uses row.Path and the missing-gig check returns skipped-OK.
 
 ### Removal Verification
 
-- [ ] A-015 R6: no installer builder, `agentRegistry`, `agentRuntimes`, `providerRuntime`, `agentRuntimeForName`, `agentBinaryOnPath`, `registeredProvider` or `removeLegacySkill` remains
+- [x] A-015 R6: no installer builder, `agentRegistry`, `agentRuntimes`, `providerRuntime`, `agentRuntimeForName`, `agentBinaryOnPath`, `registeredProvider` or `removeLegacySkill` remains — No production definitions or references to the listed installer/runtime symbols remain.
 
 ### Scenario Coverage
 
-- [ ] A-016 R4: a test exercises every moment→token pair and every token's write path
-- [ ] A-017 R8: a table test covers every row of intake 1e
-- [ ] A-018 R10: the guard runs green against the tree and fails on a synthetic table row
+- [x] A-016 R4: a test exercises every moment→token pair and every token's write path — Moment/token tests and the restored Codex and agy pane tests passed. The two opt-in real-model cases compiled and were skipped.
+- [x] A-017 R8: a table test covers every row of intake 1e — The intake 1e cases passed, including missing gig, stale and dangling rows, legacy entries, warnings and empty status. Both the new ownership tests and real Kimi marker reproduction included the setup retry.
+- [x] A-018 R10: the guard runs green against the tree and fails on a synthetic table row — The repository guard and synthetic literal tests pass. A separate build/embed.go fixture now produces the expected finding.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R1: gig missing from `EventsInstall` returns the install hint; setup refuses install before any write
-- [ ] A-020 R5: an idle write with an `--idle-field=fullyIdle` payload gate stays `active` unless the field is true
-- [ ] A-021 R7: uninstall without gig still removes legacy files and reports that gig is needed
+- [x] A-019 R1: gig missing from `EventsInstall` returns the install hint; setup refuses install before any write — The direct-client test verifies the install hint and errors.Is(ErrNotInstalled). Setup still refuses before writing.
+- [x] A-020 R5: an idle write with an `--idle-field=fullyIdle` payload gate stays `active` unless the field is true — The false and true fullyIdle cases and the explicit idle-field override pass.
+- [x] A-021 R7: uninstall without gig still removes legacy files and reports that gig is needed — TestAgentSetupUninstallWithoutGigRemovesLegacyOnly verifies the removal and the final install hint.
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: new code follows the surrounding naming, output-sink and seam patterns
-- [ ] A-023 No unnecessary duplication: the events argv and the run-kit recognizers each live in one place
-- [ ] A-024 Closed sets: the moment type and the legacy installer kind are named types with constants; enforced switches are default-less
+- [x] A-022 Pattern consistency: new code follows the surrounding naming, output-sink and seam patterns — The quiet-run error now carries the CLI and registration diagnostics together. Setup and doctor retain their existing command seams.
+- [x] A-023 No unnecessary duplication: the events argv and the run-kit recognizers each live in one place — HookArgv owns the installed argv and the legacy remover and doctor share the same wrapper recognizers.
+- [x] A-024 Closed sets: the moment type and the legacy installer kind are named types with constants; enforced switches are default-less — Both closed sets have named constants and the enforced switches have no default. Lint reported zero issues.
 
 ### Security
 
-- [ ] A-025 Any hook path embedded in a gig argv is validated by `validateHookPath`; no shell string is built
+- [x] A-025 Any hook path embedded in a gig argv is validated by `validateHookPath`; no shell string is built — runAgentSetup validates both possible hook executable paths before submitting an argv slice to gig.
 
 ## Notes
 
 - Check items as you review: `- [x]`
+
+## Deletion Candidates
+
+- `rkHandlerCommand` at app/backend/cmd/rk/agent_setup_legacy.go:497 returns command text that both production callers discard.
+- `legacyFinding.provider` at app/backend/cmd/rk/agent_setup_legacy.go:132 is populated for removals. Doctor consumes the path, count, problem and installer kind.
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/rk/doctor.go:1368` — For a file-level Claude JSON shape error, report gig’s diagnosis and the setup retry. The current hint tells the user to remove a gig block even when the file contains none.
 
 ## Assumptions
 

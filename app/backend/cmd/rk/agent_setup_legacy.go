@@ -87,33 +87,64 @@ type legacyRemoval struct {
 	count  int
 }
 
-// planLegacyRemovals reports the legacy entries present on this machine, from
-// file reads only. Read errors are skipped: an unreadable file cannot be
-// proven ours.
-func planLegacyRemovals(home string) []legacyRemoval {
-	var out []legacyRemoval
-	for _, t := range legacyTargets(home) {
-		n, err := countLegacyEntries(t)
-		if err != nil || n == 0 {
-			continue
-		}
-		out = append(out, legacyRemoval{target: t, count: n})
-	}
-	return out
+// legacyProblem is a legacy target whose file could not be understood — a
+// malformed marker block, an unparseable settings file. Its bytes are never
+// touched; the path and the reason are surfaced instead.
+type legacyProblem struct {
+	path string
+	err  error
+	kind legacyInstaller
 }
 
-// legacyFinding is one file still carrying an older xk's entries, for doctor.
+// legacyProblemAdvice names the repair appropriate to the file's format: a
+// TOML marker block is repaired by hand, a JSON settings file by fixing its
+// JSON. Both end with the retry — a hand repair alone does not hand the file
+// to gig.
+func legacyProblemAdvice(p legacyProblem) string {
+	if p.kind == legacyMarkerBlock {
+		return "repair or remove the run-kit marker block by hand, then re-run `rk agent setup`"
+	}
+	return "fix the file's JSON, then re-run `rk agent setup`"
+}
+
+// scanLegacy walks the legacy targets, from file reads only, splitting them
+// into removals (owned entries to remove) and problems (files that could not
+// be understood).
+func scanLegacy(home string) ([]legacyRemoval, []legacyProblem) {
+	var removals []legacyRemoval
+	var problems []legacyProblem
+	for _, t := range legacyTargets(home) {
+		n, err := countLegacyEntries(t)
+		switch {
+		case err != nil:
+			problems = append(problems, legacyProblem{path: t.path(), err: err, kind: t.kind})
+		case n > 0:
+			removals = append(removals, legacyRemoval{target: t, count: n})
+		}
+	}
+	return removals, problems
+}
+
+// legacyFinding is one legacy file, for doctor: either entries to hand over or
+// a problem that stopped the scan (count 0, problem set). kind lets the repair
+// advice fit the file's format.
 type legacyFinding struct {
 	provider string
 	path     string
 	count    int
+	problem  string
+	kind     legacyInstaller
 }
 
-// legacyFindings is the doctor view of planLegacyRemovals.
+// legacyFindings is the doctor view of scanLegacy.
 func legacyFindings(home string) []legacyFinding {
+	removals, problems := scanLegacy(home)
 	var out []legacyFinding
-	for _, p := range planLegacyRemovals(home) {
+	for _, p := range removals {
 		out = append(out, legacyFinding{provider: p.target.provider, path: p.target.path(), count: p.count})
+	}
+	for _, p := range problems {
+		out = append(out, legacyFinding{path: p.path, problem: p.err.Error(), kind: p.kind})
 	}
 	return out
 }
@@ -163,7 +194,12 @@ func countLegacyEntries(t legacyTarget) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if _, _, found, _ := markerBlockBounds(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd); found {
+		// A malformed block (unterminated, or a duplicated begin) is an error,
+		// not a silent miss: the entries it holds cannot be handed to gig, and
+		// the file's bytes must not be touched.
+		if _, _, found, blockErr := markerBlockBounds(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd); blockErr != nil {
+			return 0, blockErr
+		} else if found {
 			return 1, nil
 		}
 		return 0, nil
@@ -241,6 +277,122 @@ func removeLegacyJSON(path string, unmerge func(map[string]any)) (bool, error) {
 	return true, writeSettings(path, next)
 }
 
+// --- file identity -------------------------------------------------------------
+
+// fileIdentity names one real config file across every alias: the fully
+// resolved path (symlinks, including a symlinked parent) plus the file's
+// os.FileInfo, so two hard links — which resolve to different paths — still
+// compare equal. It is the single identity rule the hand-over uses for
+// grouping, protection and execution: a CLI's legacy target, gig's reported
+// path and a second CLI's alias are all compared this way.
+type fileIdentity struct {
+	resolved string
+	info     os.FileInfo // nil when the file does not exist
+}
+
+// identifyFile resolves path's identity. A path that does not resolve (a
+// missing file) is identified by its cleaned, directory-resolved form.
+func identifyFile(path string) fileIdentity {
+	resolved := path
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		resolved = real
+	} else if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		resolved = filepath.Join(dir, filepath.Base(path))
+	}
+	info, _ := os.Stat(path)
+	return fileIdentity{resolved: filepath.Clean(resolved), info: info}
+}
+
+// same reports whether two identities name the same real file: an equal
+// resolved path (symlinked aliases) or os.SameFile (hard links).
+func (a fileIdentity) same(b fileIdentity) bool {
+	if a.resolved == b.resolved {
+		return true
+	}
+	return a.info != nil && b.info != nil && os.SameFile(a.info, b.info)
+}
+
+// sameConfigFile reports whether two paths name the same real file.
+func sameConfigFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return identifyFile(a).same(identifyFile(b))
+}
+
+// legacyFile is the hand-over's view of one real config file: every legacy
+// target that resolves to it (aliases and hard links included), and the owned
+// entries the scan found among them.
+type legacyFile struct {
+	path    string
+	targets []legacyTarget
+	counts  map[legacyTarget]int
+	entries int
+}
+
+// groupLegacyFiles groups every legacy target by file identity, attaching the
+// counts scanLegacy found. A file appears once however many CLIs alias it.
+func groupLegacyFiles(home string, removals []legacyRemoval) []legacyFile {
+	counts := make(map[legacyTarget]int, len(removals))
+	for _, r := range removals {
+		counts[r.target] = r.count
+	}
+	var files []legacyFile
+	var ids []fileIdentity
+	for _, t := range legacyTargets(home) {
+		id := identifyFile(t.path())
+		idx := -1
+		for i := range ids {
+			if ids[i].same(id) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			files = append(files, legacyFile{path: t.path(), counts: map[legacyTarget]int{}})
+			ids = append(ids, id)
+			idx = len(files) - 1
+		}
+		files[idx].targets = append(files[idx].targets, t)
+		if n := counts[t]; n > 0 {
+			files[idx].counts[t] = n
+			files[idx].entries += n
+		}
+	}
+	return files
+}
+
+// providers names the CLIs whose legacy target resolves to this file, in the
+// legacy table's order.
+func (f legacyFile) providers() string {
+	names := make([]string, 0, len(f.targets))
+	for _, t := range f.targets {
+		names = append(names, t.provider)
+	}
+	return strings.Join(names, ", ")
+}
+
+// removeLegacyFile removes every owned entry from the file, reporting the
+// change. Callers gate the call: install only for a file whose every CLI gig
+// accepted, uninstall for every file the scan found.
+func removeLegacyFile(sink outputSink, f legacyFile) error {
+	changed := false
+	for _, t := range f.targets {
+		if f.counts[t] == 0 {
+			continue
+		}
+		did, err := removeLegacyTarget(t)
+		if err != nil {
+			return fmt.Errorf("agent hooks: remove legacy entries from %s: %w", t.path(), err)
+		}
+		changed = changed || did
+	}
+	if changed {
+		sink.Notef("%s: removed %d run-kit entries from %s.\n", f.providers(), f.entries, f.path)
+	}
+	return nil
+}
+
 // --- ownership -----------------------------------------------------------------
 
 // The generation of an installer wrapper. Zero means the command is not a
@@ -282,6 +434,16 @@ func singlePathHookPath(path string) bool {
 	return filepath.IsAbs(path) && !strings.ContainsAny(path, hookUnsafePathChars)
 }
 
+// legacyProviderSet is the set of provider tokens the old installers emitted —
+// the legacy target table's providers.
+var legacyProviderSet = func() map[string]bool {
+	set := map[string]bool{}
+	for _, t := range legacyTargets("") {
+		set[t.provider] = true
+	}
+	return set
+}()
+
 // delegatedHookGeneration regenerates the whole wrapper from the parameters it
 // parses, so a prefix, suffix or extra shell operation belongs to the user.
 func delegatedHookGeneration(cmd string) int {
@@ -299,6 +461,13 @@ func delegatedHookGeneration(cmd string) int {
 		return 0
 	}
 	provider, state := first[3], first[4]
+	// Only the provider tokens the old installers actually emitted count: the
+	// wrapper regenerates byte-for-byte from the parsed provider, so the table's
+	// tokens are what separates our wrapper from a user's look-alike naming a
+	// process or an unknown CLI.
+	if !legacyProviderSet[provider] {
+		return 0
+	}
 	if first[2] == "agent-hook" {
 		body := fmt.Sprintf(`sh -c '[ -n "$TMUX_PANE" ] || exit 0; "%s" agent-hook --agent %s %s 2>/dev/null || true'`, stable, provider, state)
 		if len(calls) == 1 && (cmd == body || cmd == "/bin/"+body) {

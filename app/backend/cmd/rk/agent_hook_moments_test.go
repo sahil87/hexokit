@@ -180,3 +180,25 @@ func TestRunAgentHookIdleFieldFlagOverridesCache(t *testing.T) {
 		t.Error("the flag's idle gate must withhold the write when false")
 	}
 }
+
+// A payload value the Codex-shaped projection cannot hold (an object-valued
+// prompt) must not drop the whole decode: the flag's chat field still stamps,
+// and the boot write still lands.
+func TestRunAgentHookCodexShapedFieldFailureDoesNotDropCommonFields(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%9")
+	stateRec := captureWrite(t)
+	sessRec := captureAgentSession(t)
+	setHookStdin(t, `{"chat":"abc","prompt":{"unexpected":"object"},"hook_event_name":"session_start","source":"startup"}`)
+	runAgentHook(context.Background(), "future-cli", "session_start", hookFlagSet{
+		chatField:         "chat",
+		chatFieldSet:      true,
+		midTurnSourcesSet: true,
+		idleFieldSet:      true,
+	})
+	if !sessRec.called || sessRec.id != "abc" {
+		t.Errorf("session stamp = %+v, want the flag's chat field", sessRec)
+	}
+	if !stateRec.called || stateRec.state != agentStateIdle {
+		t.Errorf("boot write = %+v, want idle", stateRec)
+	}
+}

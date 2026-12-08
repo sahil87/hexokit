@@ -2450,7 +2450,7 @@ func TestGigVersionCheck(t *testing.T) {
 				}
 				return tc.version, tc.err
 			}
-			check := gigVersionCheck()
+			check, _, _ := gigVersionCheck()
 			if check.Name != "gig version" || check.OK != tc.ok || check.Note != tc.note || !strings.Contains(check.Hint, tc.hint) {
 				t.Errorf("check = %+v, want OK=%v, note=%q, hint containing %q", check, tc.ok, tc.note, tc.hint)
 			}

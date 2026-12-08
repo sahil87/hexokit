@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"rk/internal/gigsettings"
@@ -76,7 +77,7 @@ func TestLoadRefusesCacheV1AndRefetches(t *testing.T) {
 func TestEventsInstallArgv(t *testing.T) {
 	_, log := testutil.GigOnPath(t, testutil.GigStub{})
 
-	res, err := EventsInstall(context.Background(), "/usr/bin/rk", true)
+	res, err := EventsInstall(context.Background(), "/usr/bin/rk", true, nil)
 	if err != nil {
 		t.Fatalf("EventsInstall: %v", err)
 	}
@@ -120,7 +121,7 @@ func TestEventsInstallParsesFailedRowOnExitOne(t *testing.T) {
 		EventsInstallExit: 1,
 	}
 	testutil.GigOnPath(t, stub)
-	res, err := EventsInstall(context.Background(), "/usr/bin/rk", false)
+	res, err := EventsInstall(context.Background(), "/usr/bin/rk", false, nil)
 	if err != nil {
 		t.Fatalf("EventsInstall on exit 1: %v", err)
 	}
@@ -135,7 +136,7 @@ func TestEventsInstallErrorEnvelopeIsRefusal(t *testing.T) {
 		EventsInstallExit: 1,
 	}
 	testutil.GigOnPath(t, stub)
-	_, err := EventsInstall(context.Background(), "/usr/bin/rk", false)
+	_, err := EventsInstall(context.Background(), "/usr/bin/rk", false, nil)
 	var refused *gigsettings.RefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("error = %v, want RefusedError", err)
@@ -163,8 +164,55 @@ func TestEventsStatusParsesExitOneRows(t *testing.T) {
 
 func TestEventsInstallMissingGig(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	_, err := EventsInstall(context.Background(), "/usr/bin/rk", false)
+	_, err := EventsInstall(context.Background(), "/usr/bin/rk", false, nil)
 	if !errors.Is(err, gigsettings.ErrNotInstalled) {
 		t.Fatalf("error = %v, want ErrNotInstalled", err)
+	}
+}
+
+func TestEventsInstallSurfacesRecordError(t *testing.T) {
+	stub := testutil.GigStub{
+		EventsInstall: testutil.GigResult(map[string]any{
+			"by": "hexokit", "record": "/home/u/.config/gig/events.d/hexokit.yaml",
+			"record_error": "events.d is read-only",
+			"clis":         []map[string]any{{"cli": "claude", "path": "/x", "action": "written"}},
+		}),
+		EventsInstallExit: 1,
+	}
+	testutil.GigOnPath(t, stub)
+	res, err := EventsInstall(context.Background(), "/usr/bin/rk", false, nil)
+	if err == nil || !strings.Contains(err.Error(), "events.d is read-only") {
+		t.Fatalf("error = %v, want the registration failure", err)
+	}
+	if len(res.CLIs) != 1 || res.CLIs[0].Action != EventWritten {
+		t.Errorf("rows lost with the error: %+v", res.CLIs)
+	}
+}
+
+func TestEventsInstallMissingGigCarriesTheHint(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := EventsInstall(context.Background(), "/usr/bin/rk", false, nil)
+	if !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("error = %v, want errors.Is ErrNotInstalled", err)
+	}
+	if !strings.Contains(err.Error(), "shll install") {
+		t.Fatalf("error = %v, want the install hint", err)
+	}
+}
+
+func TestEventsInstallPassesExplicitCLIList(t *testing.T) {
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+	if _, err := EventsInstall(context.Background(), "/usr/bin/rk", false, []string{"codex", "kimi"}); err != nil {
+		t.Fatalf("EventsInstall: %v", err)
+	}
+	want := []string{
+		"events", "install", "--by", "hexokit", "--cli", "codex", "--cli", "kimi", "--json", "--",
+		"/usr/bin/rk", "agent", "hook", "--agent", "{cli}",
+		"--chat-field={chat_field}", "--mid-turn-sources={mid_turn_sources}",
+		"--idle-field={idle_field}", "{moment}",
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, want) {
+		t.Fatalf("argv = %#v, want %#v", calls[0].Argv, want)
 	}
 }

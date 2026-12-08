@@ -134,7 +134,7 @@ func runDoctorChecks() doctorReport {
 		report.OK = false
 	}
 
-	gigVersion := gigVersionCheck()
+	gigVersion, gigVersionValue, gigVersionErr := gigVersionCheck()
 	report.Checks = append(report.Checks, gigVersion)
 	if !gigVersion.OK {
 		report.OK = false
@@ -169,7 +169,7 @@ func runDoctorChecks() doctorReport {
 	// whose embedded rk path dangles writes nothing at all, and an agent CLI on
 	// PATH without hooks never reports pane state (WARN-shaped, never a FAIL).
 	if home != "" {
-		c := agentHooksCheck(home, eventsStatusFn)
+		c := agentHooksCheck(home, gigVersionValue, gigVersionErr, eventsStatusFn)
 		report.Checks = append(report.Checks, c)
 		if !c.OK {
 			report.OK = false
@@ -1328,14 +1328,15 @@ var eventsStatusFn = gigfacts.EventsStatus
 //     (re-running setup hands it to gig);
 //   - an installed CLI recorded without entries warns on an OK row;
 //   - no hexokit rows at all is OK — hooks are optional.
-func agentHooksCheck(home string, status func(context.Context) ([]gigfacts.EventsStatusRow, error)) doctorCheck {
+func agentHooksCheck(home string, version string, versionErr error, status func(context.Context) ([]gigfacts.EventsStatusRow, error)) doctorCheck {
 	const name = "agent hooks"
 	check := doctorCheck{Name: name, failLabel: name, OK: true}
 
 	// One cause, one failure: a missing or too-old gig is the gig version
-	// row's failure; this row only names it.
-	if err := requireGigVersion(context.Background(), "the agent hooks check"); err != nil {
-		check.Note = "skipped — " + err.Error()
+	// row's failure; this row only names it. The probe's result is passed in —
+	// doctor runs `gig --version` once.
+	if problem := gigVersionProblem(version, versionErr); problem != nil {
+		check.Note = "skipped — " + problem.Error()
 		return check
 	}
 
@@ -1348,19 +1349,24 @@ func agentHooksCheck(home string, status func(context.Context) ([]gigfacts.Event
 		return check
 	}
 
-	if findings := legacyFindings(home); len(findings) > 0 {
-		total := 0
-		paths := make([]string, 0, len(findings))
+	// gig's rows come first: a file-level row carries the CLI name, and the
+	// legacy reader's parse error for the same file must not pre-empt it. The
+	// repair advice follows the REPORTED ownership: a malformed run-kit block
+	// the legacy scan can see is repaired as such, while a file-level error
+	// with no run-kit problem is gig's own marker (an unterminated hexokit
+	// block is not a run-kit block). Both name the retry.
+	findings := legacyFindings(home)
+	fileAdvice := func(path, detail string) string {
 		for _, f := range findings {
-			total += f.count
-			paths = append(paths, f.path)
+			if f.problem != "" && sameConfigFile(path, f.path) {
+				return legacyProblemAdvice(legacyProblem{path: f.path, kind: f.kind})
+			}
 		}
-		check.OK = false
-		check.Hint = fmt.Sprintf("%d %s from an older xk in %s — re-run `rk agent setup` to hand them to gig",
-			total, pluralWord(total, "entry", "entries"), strings.Join(paths, ", "))
-		return check
+		if strings.Contains(detail, "distinct events.path") {
+			return "give the user definition a distinct `events.path`, then re-run `rk agent setup`"
+		}
+		return "fix or remove the malformed gig events block by hand, then re-run `rk agent setup`"
 	}
-
 	var installed []string
 	var warnings []string
 	for _, row := range rows {
@@ -1368,10 +1374,10 @@ func agentHooksCheck(home string, status func(context.Context) ([]gigfacts.Event
 			continue
 		}
 		// An empty or "*" tool is a file-level problem: ownership is unknowable,
-		// so no healthy sibling may be blamed.
+		// so no healthy sibling may be blamed. The path names the file.
 		if row.Tool == "" || row.Tool == "*" {
 			check.OK = false
-			check.Hint = fmt.Sprintf("%s: %s — fix the config, then re-run `rk agent setup`", row.CLI, orDetail(row.Detail))
+			check.Hint = fmt.Sprintf("%s: %s: %s — %s", row.CLI, row.Path, orDetail(row.Detail), fileAdvice(row.Path, row.Detail))
 			return check
 		}
 		if !row.Present {
@@ -1389,6 +1395,32 @@ func agentHooksCheck(home string, status func(context.Context) ([]gigfacts.Event
 			return check
 		}
 		installed = append(installed, row.CLI)
+	}
+
+	// The legacy reader adds what gig cannot see: run-kit entries still to hand
+	// over, and files it could not understand at all (gig reports those only
+	// when its own markers are the problem).
+	var legacyTotal int
+	var legacyPaths []string
+	var problemHints []string
+	for _, f := range findings {
+		if f.problem != "" {
+			problemHints = append(problemHints, f.path+": "+f.problem+" — "+legacyProblemAdvice(legacyProblem{path: f.path, kind: f.kind}))
+			continue
+		}
+		legacyTotal += f.count
+		legacyPaths = append(legacyPaths, f.path)
+	}
+	if legacyTotal > 0 {
+		check.OK = false
+		check.Hint = fmt.Sprintf("%d %s from an older xk in %s — re-run `rk agent setup` to hand them to gig",
+			legacyTotal, pluralWord(legacyTotal, "entry", "entries"), strings.Join(legacyPaths, ", "))
+		return check
+	}
+	if len(problemHints) > 0 {
+		check.OK = false
+		check.Hint = strings.Join(problemHints, "; ")
+		return check
 	}
 
 	var note string

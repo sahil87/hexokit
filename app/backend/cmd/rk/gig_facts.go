@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
@@ -12,7 +11,6 @@ import (
 	"rk/internal/proctree"
 	"rk/internal/promptscan"
 	"rk/internal/snapshot"
-	"rk/internal/updatecheck"
 )
 
 // gigFactsLoadFn loads gig facts through gig (a current seed cache answers
@@ -81,19 +79,14 @@ func applyGigFacts(facts gigfacts.Facts) {
 
 // requireGigVersion enforces the gig floor for a verb that needs gig's
 // facts commands: a missing gig gets the install hint, a too-old one names
-// both versions.
+// both versions. The comparison is doctor_gig.go's one definition.
 func requireGigVersion(ctx context.Context, what string) error {
 	version, err := gigVersionFn(ctx)
-	if errors.Is(err, gigsettings.ErrNotInstalled) {
-		return errors.New(installHint(what))
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	installed := strings.TrimPrefix(version, "v")
-	minimum := strings.TrimPrefix(minGigVersion, "v")
-	if updatecheck.AnyIncrease(installed, minimum) || strings.HasPrefix(installed, minimum+"-") {
-		return fmt.Errorf("gig %s is too old for %s: hexokit needs gig %s or newer — update gig with shll update gig", version, what, minGigVersion)
+	if problem := gigVersionProblem(version, err); problem != nil {
+		if errors.Is(err, gigsettings.ErrNotInstalled) {
+			return errors.New(installHint(what))
+		}
+		return fmt.Errorf("%s: %w", what, problem)
 	}
 	return nil
 }

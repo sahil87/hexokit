@@ -41,11 +41,13 @@ var allowlist = []allowEntry{
 	{path: "cmd/rk/agent_setup_legacy.go", reason: "the run-kit hand-over, deleted one release on"},
 }
 
-// skipDirs are never scanned.
-var skipDirs = map[string]bool{
-	"node_modules": true, "vendor": true, ".git": true, "build": true,
-	"testdata": true, "testutil": true, "gigfactstest": true,
-}
+// skipNames are directory names never scanned anywhere: a testdata tree holds
+// fixtures, not production tables. Everything else under app/backend/ is
+// scanned — build output that is compiled in (build/embed.go) included.
+var skipNames = map[string]bool{"testdata": true}
+
+// skipPaths are the two test-support trees the intake names.
+var skipPaths = []string{"internal/testutil", "internal/gigfacts/gigfactstest"}
 
 // finding is one offending literal.
 type finding struct {
@@ -101,8 +103,13 @@ func scan(root string, names map[string]bool) ([]finding, error) {
 		if walkErr != nil {
 			return walkErr
 		}
+		relPath, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		relPath = filepath.ToSlash(relPath)
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipNames[d.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
@@ -110,16 +117,17 @@ func scan(root string, names map[string]bool) ([]finding, error) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
+		for _, skip := range skipPaths {
+			if relPath == skip || strings.HasPrefix(relPath, skip+"/") {
+				return nil
+			}
+		}
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+		rel := relPath
 		ast.Inspect(file, func(n ast.Node) bool {
 			if _, ok := n.(*ast.ImportSpec); ok {
 				return false

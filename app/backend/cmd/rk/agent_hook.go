@@ -430,9 +430,11 @@ func isMidTurnSource(source string, facts hookFacts) bool {
 	return false
 }
 
-// hookInput is the decoded hook stdin: the generic object the chat and idle
-// fields are looked up in, plus the typed subset codexstate projects. The wire
-// tags keep the struct usable as a test payload too.
+// hookInput is the decoded hook stdin: one generic object every fact is looked
+// up in by name. The typed subset codexstate projects is derived field-by-field
+// from that object, so a value the Codex shape cannot hold (an object-valued
+// prompt, say) degrades that one field instead of dropping the whole payload.
+// The wire tags keep the struct usable as a test payload too.
 type hookInput struct {
 	fields map[string]json.RawMessage
 
@@ -461,6 +463,14 @@ func (in hookInput) stringField(name string) string {
 		return ""
 	}
 	return s
+}
+
+// rawField reads one payload field verbatim.
+func (in hookInput) rawField(name string) json.RawMessage {
+	if name == "" {
+		return nil
+	}
+	return in.fields[name]
 }
 
 // boolField reads one payload field as a boolean.
@@ -517,11 +527,19 @@ func readHookInput(r io.Reader) (hookInput, bool) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return hookInput{}, false
 	}
-	var in hookInput
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return hookInput{}, false
-	}
-	in.fields = fields
+	// The typed subset is derived per field: a value one projection cannot hold
+	// leaves the others intact.
+	in := hookInput{fields: fields}
+	in.SessionID = in.stringField("session_id")
+	in.Source = in.stringField("source")
+	in.TranscriptPath = in.stringField("transcript_path")
+	in.Event = in.stringField("hook_event_name")
+	in.TurnID = in.stringField("turn_id")
+	in.ToolName = in.stringField("tool_name")
+	in.ToolUseID = in.stringField("tool_use_id")
+	in.ToolInput = in.rawField("tool_input")
+	in.ToolResponse = in.rawField("tool_response")
+	in.Prompt = in.stringField("prompt")
 	return in, true
 }
 

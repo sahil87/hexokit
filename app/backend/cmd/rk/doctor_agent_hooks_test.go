@@ -3,21 +3,23 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
+	"rk/internal/testutil"
 )
 
 func boolPtr(b bool) *bool { return &b }
 
 // hooksRow runs agentHooksCheck over an injected status answer and a fresh
-// HOME, restoring the version seam afterwards.
+// HOME, with a healthy gig version (the package seam's default).
 func hooksRow(t *testing.T, home string, rows []gigfacts.EventsStatusRow, err error) doctorCheck {
 	t.Helper()
-	return agentHooksCheck(home, func(context.Context) ([]gigfacts.EventsStatusRow, error) {
+	return agentHooksCheck(home, "v0.5.3", nil, func(context.Context) ([]gigfacts.EventsStatusRow, error) {
 		return rows, err
 	})
 }
@@ -27,17 +29,12 @@ func currentRow(cli string) gigfacts.EventsStatusRow {
 }
 
 func TestAgentHooksCheckSkipsWithoutGig(t *testing.T) {
-	orig := gigVersionFn
-	t.Cleanup(func() { gigVersionFn = orig })
-
-	gigVersionFn = func(context.Context) (string, error) { return "", gigsettings.ErrNotInstalled }
-	row := hooksRow(t, t.TempDir(), nil, nil)
+	// The version probe runs once in the report; the row consumes its result.
+	row := agentHooksCheck(t.TempDir(), "", gigsettings.ErrNotInstalled, nil)
 	if !row.OK || !strings.Contains(row.Note, "skipped") {
 		t.Errorf("missing gig row = %+v, want OK skipped", row)
 	}
-
-	gigVersionFn = func(context.Context) (string, error) { return "v0.5.2", nil }
-	row = hooksRow(t, t.TempDir(), nil, nil)
+	row = agentHooksCheck(t.TempDir(), "v0.5.2", nil, nil)
 	if !row.OK || !strings.Contains(row.Note, "v0.5.3") {
 		t.Errorf("too-old gig row = %+v, want OK naming the floor", row)
 	}
@@ -67,11 +64,36 @@ func TestAgentHooksCheckDanglingRowFails(t *testing.T) {
 	}
 }
 
-func TestAgentHooksCheckErrorRowFails(t *testing.T) {
+func TestAgentHooksCheckErrorRowFailsNamingThePath(t *testing.T) {
 	row := gigfacts.EventsStatusRow{CLI: "kimi", Tool: "*", Path: "/home/u/.kimi-code/config.toml", Present: true, Detail: "malformed marker block"}
 	got := hooksRow(t, t.TempDir(), []gigfacts.EventsStatusRow{row}, nil)
-	if got.OK || !strings.Contains(got.Hint, "kimi") || !strings.Contains(got.Hint, "malformed marker block") {
-		t.Errorf("error row = %+v, want a failure naming the file problem", got)
+	if got.OK {
+		t.Fatal("an error row must fail")
+	}
+	for _, want := range []string{"kimi", row.Path, "malformed marker block", "re-run `rk agent setup`"} {
+		if !strings.Contains(got.Hint, want) {
+			t.Errorf("hint %q missing %q", got.Hint, want)
+		}
+	}
+}
+
+// A legacy file the scan cannot understand fails the row naming the path; the
+// entries it holds cannot be handed to gig.
+func TestAgentHooksCheckLegacyProblemFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KIMI_CODE_HOME", "")
+	// A begin marker with no end marker: malformed, so never touched.
+	if err := os.MkdirAll(filepath.Join(home, ".kimi-code"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".kimi-code", "config.toml"),
+		[]byte(kimiHooksBlockBegin+"\n[[hooks]]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := hooksRow(t, home, nil, nil)
+	if got.OK || !strings.Contains(got.Hint, ".kimi-code/config.toml") || !strings.Contains(got.Hint, "repair or remove") {
+		t.Errorf("problem row = %+v, want a failure naming the path", got)
 	}
 }
 
@@ -126,5 +148,121 @@ func TestAgentHooksCheckStatusReadErrorFails(t *testing.T) {
 	got := hooksRow(t, t.TempDir(), nil, errors.New("boom"))
 	if got.OK || !strings.Contains(got.Hint, "gig events status failed") {
 		t.Errorf("status error = %+v, want a failure naming it", got)
+	}
+}
+
+// Doctor probes gig's version once: the version row reads it and the
+// agent-hooks row consumes the result.
+func TestDoctorProbesGigVersionOnce(t *testing.T) {
+	dir := t.TempDir()
+	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
+		{Match: "--version", Stdout: "gig version v0.5.3"},
+	})
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	orig := gigVersionFn
+	gigVersionFn = readGigVersion
+	t.Cleanup(func() { gigVersionFn = orig })
+
+	report := runDoctorChecks()
+	for _, row := range report.Checks {
+		if row.Name == "gig version" && !row.OK {
+			t.Fatalf("gig version row failed: %+v", row)
+		}
+	}
+	var versionCalls int
+	for _, call := range testutil.ReadGigCalls(t, log) {
+		if len(call.Argv) == 1 && call.Argv[0] == "--version" {
+			versionCalls++
+		}
+	}
+	if versionCalls != 1 {
+		t.Errorf("gig --version ran %d times, want exactly 1", versionCalls)
+	}
+}
+
+// When gig's status and the legacy reader both report the same malformed file,
+// the CLI name survives and the repair advice fits the file's format: JSON for
+// a settings file, the marker-block recipe for a TOML config.
+func TestAgentHooksCheckKeepsCLINameAndFormatAdvice(t *testing.T) {
+	t.Run("json settings file", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		codexHome := t.TempDir()
+		t.Setenv("CODEX_HOME", codexHome)
+		t.Setenv("COPILOT_HOME", "")
+		t.Setenv("KIMI_CODE_HOME", "")
+		path := filepath.Join(codexHome, "hooks.json")
+		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		row := gigfacts.EventsStatusRow{CLI: "codex", Tool: "*", Path: path, Present: true, Detail: "invalid JSON at byte 1"}
+		got := hooksRow(t, home, []gigfacts.EventsStatusRow{row}, nil)
+		if got.OK {
+			t.Fatal("the row must fail")
+		}
+		for _, want := range []string{"codex", path, "invalid JSON", "fix the file's JSON"} {
+			if !strings.Contains(got.Hint, want) {
+				t.Errorf("hint %q missing %q", got.Hint, want)
+			}
+		}
+	})
+
+	t.Run("toml marker block", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("CODEX_HOME", "")
+		t.Setenv("COPILOT_HOME", "")
+		t.Setenv("KIMI_CODE_HOME", "")
+		path := filepath.Join(home, ".kimi-code", "config.toml")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(kimiHooksBlockBegin+"\n[[hooks]]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		row := gigfacts.EventsStatusRow{CLI: "kimi", Tool: "*", Path: path, Present: true, Detail: "malformed gig marker block"}
+		got := hooksRow(t, home, []gigfacts.EventsStatusRow{row}, nil)
+		if got.OK {
+			t.Fatal("the row must fail")
+		}
+		for _, want := range []string{"kimi", path, "repair or remove the run-kit marker block"} {
+			if !strings.Contains(got.Hint, want) {
+				t.Errorf("hint %q missing %q", got.Hint, want)
+			}
+		}
+	})
+}
+
+// A file-level error with no run-kit problem at that path is gig's own
+// malformed marker: the advice must not send the user to a run-kit block that
+// does not exist, and it must carry the retry.
+func TestAgentHooksCheckGigOwnedMarkerAdvice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("KIMI_CODE_HOME", "")
+	path := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// An unterminated gig events block, and no run-kit block.
+	if err := os.WriteFile(path, []byte("# >>> gig events: hexokit >>>\n[[hooks]]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := gigfacts.EventsStatusRow{CLI: "kimi", Tool: "*", Path: path, Present: true,
+		Detail: "line 1: a gig events block has no end marker — the blocks are malformed"}
+	got := hooksRow(t, home, []gigfacts.EventsStatusRow{row}, nil)
+	if got.OK {
+		t.Fatal("the row must fail")
+	}
+	if strings.Contains(got.Hint, "run-kit") {
+		t.Errorf("a gig-owned marker was blamed on a run-kit block: %q", got.Hint)
+	}
+	for _, want := range []string{"kimi", path, "gig events block", "re-run `rk agent setup`"} {
+		if !strings.Contains(got.Hint, want) {
+			t.Errorf("hint %q missing %q", got.Hint, want)
+		}
 	}
 }

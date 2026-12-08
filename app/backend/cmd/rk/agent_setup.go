@@ -640,100 +640,374 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 	return strings.Join(append(lines, blockLines...), "\n"), nil
 }
 
-// agentHooksStep is the hooks family: the one-release run-kit removal, then
-// `gig events install --by hexokit` (or `gig events rm --by hexokit`). It
-// keeps setup's consent model — one preview, one prompt — because a single
-// logical action now spans gig and the legacy files.
+// agentHooksStep is the hooks family: `gig events install --by hexokit` (or
+// `gig events rm --by hexokit`) plus the one-release removal of entries an
+// older xk wrote. It keeps setup's consent model — one preview, one prompt —
+// because a single logical action spans gig and the legacy files.
 //
-// A gig write failure is reported on stderr and returned after the remaining
-// steps have run; a machine without gig can still uninstall the legacy files,
-// then hears that gig owns the rest.
+// The install order is gig FIRST, then the legacy removal. The real call is
+// restricted with --cli to exactly the CLIs approved at consent, and an old
+// run-kit entry is removed from a file only when every CLI whose legacy target
+// resolves to that file (one identity rule: resolved path plus os.SameFile, so
+// symlinks and hard links group together) was accepted by gig. A refused,
+// skipped or failed CLI — or a call that failed outright — therefore leaves
+// every legacy file it maps to untouched, and no snapshot/restore is needed.
+// During the hand-over window the old and gig entries both fire; both write the
+// same idempotent state.
+//
+// Uninstall keeps the halves independent: the legacy removal runs on consent
+// and a gig rm failure is reported without undoing it.
 func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string, uninstall bool, cons consent) error {
-	legacy := planLegacyRemovals(home)
 	action := "install"
 	if uninstall {
 		action = "remove"
 	}
+	var failures []string
 
 	eventsCtx := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), gigfacts.EventsTimeout)
 	}
 
+	// Preview: gig's own dry run. Nothing has been written yet — not even the
+	// seed cache.
 	var preview gigfacts.EventsResult
 	var err error
 	ctx, cancel := eventsCtx()
 	if uninstall {
 		preview, err = gigfacts.EventsRemove(ctx, true)
 	} else {
-		preview, err = gigfacts.EventsInstall(ctx, hookBin, true)
+		preview, err = gigfacts.EventsInstall(ctx, hookBin, true, nil)
 	}
 	cancel()
 	if err != nil {
 		if uninstall && errors.Is(err, gigsettings.ErrNotInstalled) {
-			return removeLegacyWithoutGig(sink, reader, legacy, cons)
+			legacy, problems := scanLegacy(home)
+			return removeLegacyWithoutGig(sink, reader, legacy, problems, cons)
 		}
 		return fmt.Errorf("agent hooks: ask gig to %s them: %w", action, err)
 	}
 
-	if hooksNothingToDo(preview, legacy) {
+	removals, problems := scanLegacy(home)
+	files := groupLegacyFiles(home, removals)
+
+	// The registration counts as a pending change too. On install, entries can
+	// be exactly current while the events.d record behind them is missing or
+	// stale (gig compares the config, not the record). On uninstall, the rm
+	// preview names the record path; a leftover record must be removed even
+	// when every config entry is already absent.
+	registrationPending := false
+	if uninstall {
+		// Lstat, not Stat: a dangling symlink is still a record, and an
+		// inspection error other than not-exist is surfaced rather than read as
+		// absence.
+		registrationPending, err = eventsRecordPresent(preview.Record)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("could not inspect gig's registration at %s: %v", preview.Record, err))
+			registrationPending = true
+		}
+	} else if registrationPending, err = eventsRegistrationPending(); err != nil {
+		sink.Notef("agent hooks: could not read gig's registration (%v); re-running repairs it.\n", err)
+		registrationPending = true
+	}
+
+	// The CLIs this run may hand over: gig's preview says it would write them
+	// (or they are current) and the legacy scan understood their config file.
+	approved := approvedInstallCLIs(preview, home, problems)
+
+	// Whether a file's entries may be handed over, decided before consent so the
+	// preview shows exactly what the write executes.
+	keepReason := func(f legacyFile) string {
+		return installKeepReason(f, preview, problems, approved)
+	}
+
+	if hooksNothingToDo(preview, files, problems, registrationPending, uninstall, keepReason) {
 		if uninstall {
 			sink.Notef("agent hooks already removed — nothing to do.\n")
 		} else {
 			sink.Notef("agent hooks already installed — nothing to do.\n")
+			for _, f := range files {
+				if reason := keepReason(f); reason != "" {
+					sink.Notef("%s: kept the run-kit entries (%s).\n", f.path, reason)
+				}
+			}
+			// A current-hooks rerun still repairs a KA-era v1 seed cache. Only a
+			// path the person authorized writes it: a non-TTY run without --yes
+			// writes nothing.
+			if cons.yes || cons.stdinIsTTY {
+				refreshFactsCache(sink, &failures)
+			}
 		}
-		return nil
+		return hooksFailure(failures, nil)
 	}
 
 	out := cons.diffWriter(sink)
 	fmt.Fprintf(out, "agent hooks: will %s through gig (`%s`):\n", action, gigEventsCommandLine(uninstall))
 	for _, row := range preview.CLIs {
+		if !uninstall {
+			if reason := installHoldReason(row.CLI, home, problems); reason != "" && row.Action.Approved() {
+				fmt.Fprintf(out, "  - %s: held back — %s\n", row.CLI, reason)
+				continue
+			}
+		}
 		fmt.Fprintf(out, "  - %s\n", summarizeEventRow(row))
 	}
-	for _, p := range legacy {
-		fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", p.count, p.target.path())
+	for _, f := range files {
+		if f.entries == 0 {
+			continue
+		}
+		if uninstall {
+			fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", f.entries, f.path)
+			continue
+		}
+		if reason := keepReason(f); reason != "" {
+			fmt.Fprintf(out, "  - keeps the run-kit entries at %s — %s\n", f.path, reason)
+			continue
+		}
+		fmt.Fprintf(out, "  - removes %d run-kit entries from %s after gig accepts %s\n", f.entries, f.path, f.providers())
+	}
+	for _, p := range problems {
+		fmt.Fprintf(out, "  ! %s: %v — the run-kit entries stay; %s\n", p.path, p.err, legacyProblemAdvice(p))
 	}
 
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nWrite these changes? [y/N] ")
 	if err != nil {
 		return err
 	}
+	// A CLI gig refused stays refused: its file keeps the working run-kit hook,
+	// and the run reports the refusal even though gig is never asked about that
+	// file again.
+	failures = append(failures, eventRowFailures(preview)...)
 	if !ok {
 		if !cons.dryRun {
 			sink.Notef("agent hooks: skipped (no changes written).\n")
 		}
-		return nil
-	}
-
-	// Legacy first: gig must never see run-kit entries as a conflict, and an
-	// uninstall must leave none behind.
-	if err := removeLegacyPlan(sink, legacy); err != nil {
-		return err
+		return hooksFailure(failures, problems)
 	}
 
 	var res gigfacts.EventsResult
-	ctx, cancel = eventsCtx()
 	if uninstall {
+		// The legacy removal is independent of gig: it runs on consent, and a gig
+		// rm failure below is reported without restoring what was removed.
+		for _, f := range files {
+			if f.entries == 0 {
+				continue
+			}
+			if err := removeLegacyFile(sink, f); err != nil {
+				failures = append(failures, err.Error())
+			}
+		}
+		ctx, cancel = eventsCtx()
 		res, err = gigfacts.EventsRemove(ctx, false)
+		cancel()
 	} else {
-		res, err = gigfacts.EventsInstall(ctx, hookBin, false)
+		// The real install runs FIRST, restricted to the approved CLIs: a CLI
+		// that appears on the PATH after consent is not in the list, so gig never
+		// rediscovers it, and a protected file is never written. The seed cache is
+		// refreshed on this consented path, current hooks included.
+		refreshFactsCache(sink, &failures)
+		if len(approved) == 0 {
+			sink.Notef("agent hooks: no CLI for gig to install; nothing written through gig.\n")
+		} else {
+			ctx, cancel = eventsCtx()
+			res, err = gigfacts.EventsInstall(ctx, hookBin, false, approved)
+			cancel()
+		}
 	}
-	cancel()
-	if err != nil {
-		return fmt.Errorf("agent hooks: gig %s: %w", action, err)
+	for _, row := range res.CLIs {
+		reportEventRow(sink, row)
 	}
-	return reportEventResults(sink, res)
+	failures = append(failures, eventRowFailures(res)...)
+	// A registration failure already rides in eventRowFailures with its rows;
+	// only a transport failure (no rows at all) adds the call error itself.
+	if err != nil && len(res.CLIs) == 0 {
+		failures = append(failures, err.Error())
+	}
+
+	if !uninstall {
+		// Only a file whose every CLI gig accepted loses its old entries. A
+		// refused, skipped or failed CLI — or a call that failed outright —
+		// leaves every legacy file it maps to byte-identical.
+		accepted := map[string]bool{}
+		for _, row := range res.CLIs {
+			if row.Action.Accepted() {
+				accepted[row.CLI] = true
+			}
+		}
+		for _, f := range files {
+			if f.entries == 0 || !fileAccepted(f, accepted) {
+				continue
+			}
+			if err := removeLegacyFile(sink, f); err != nil {
+				failures = append(failures, err.Error())
+			}
+		}
+	}
+	return hooksFailure(failures, problems)
+}
+
+// approvedInstallCLIs is the exact --cli list the real install may name: every
+// preview row gig would write or finds current, minus any CLI whose own config
+// file the legacy scan could not understand.
+func approvedInstallCLIs(preview gigfacts.EventsResult, home string, problems []legacyProblem) []string {
+	var clis []string
+	for _, row := range preview.CLIs {
+		if !row.Action.Approved() {
+			continue
+		}
+		if _, held := legacyProblemForCLI(home, problems, row.CLI); held {
+			continue
+		}
+		clis = append(clis, row.CLI)
+	}
+	return clis
+}
+
+// installKeepReason reports why a file's run-kit entries must stay through the
+// hand-over, or "" when every CLI sharing it is approved. A malformed file, a
+// CLI gig refused or skipped, and a CLI gig does not visit all keep it.
+func installKeepReason(f legacyFile, preview gigfacts.EventsResult, problems []legacyProblem, approved []string) string {
+	if f.entries == 0 {
+		return ""
+	}
+	ok := make(map[string]bool, len(approved))
+	for _, cli := range approved {
+		ok[cli] = true
+	}
+	for _, t := range f.targets {
+		if p, held := legacyProblemAt(problems, t.path()); held {
+			return "the run-kit block there is malformed (" + p.err.Error() + ")"
+		}
+		if !ok[t.provider] {
+			return describeHeldCLI(t.provider, preview)
+		}
+	}
+	return ""
+}
+
+// installHoldReason reports a malformed legacy file that keeps an otherwise
+// writable CLI out of gig's call, or "".
+func installHoldReason(cli, home string, problems []legacyProblem) string {
+	p, held := legacyProblemForCLI(home, problems, cli)
+	if !held {
+		return ""
+	}
+	return "the run-kit entries in " + p.path + " are malformed"
+}
+
+// describeHeldCLI says why gig will not accept a CLI.
+func describeHeldCLI(cli string, preview gigfacts.EventsResult) string {
+	for _, row := range preview.CLIs {
+		if row.CLI != cli {
+			continue
+		}
+		switch {
+		case row.Action.Failed():
+			return "gig refused that file (" + firstString(row.Error, row.Reason) + ")"
+		case row.Action == gigfacts.EventSkipped:
+			return "gig skipped " + cli + " (" + firstString(row.Reason, "not installed") + ")"
+		}
+	}
+	return "gig would not write " + cli
+}
+
+// fileAccepted reports whether every CLI whose legacy target resolves to the
+// file was accepted by gig's real run.
+func fileAccepted(f legacyFile, accepted map[string]bool) bool {
+	if len(f.targets) == 0 {
+		return false
+	}
+	for _, t := range f.targets {
+		if !accepted[t.provider] {
+			return false
+		}
+	}
+	return true
+}
+
+// legacyProblemForCLI reports the scan problem on the CLI's own legacy file.
+func legacyProblemForCLI(home string, problems []legacyProblem, cli string) (legacyProblem, bool) {
+	path, ok := legacyTargetPath(home, cli)
+	if !ok {
+		return legacyProblem{}, false
+	}
+	return legacyProblemAt(problems, path)
+}
+
+// legacyTargetPath is the file a CLI's older xk installer wrote to.
+func legacyTargetPath(home, provider string) (string, bool) {
+	for _, t := range legacyTargets(home) {
+		if t.provider == provider {
+			return t.path(), true
+		}
+	}
+	return "", false
+}
+
+// legacyProblemAt reports the scan problem on path, if any.
+func legacyProblemAt(problems []legacyProblem, path string) (legacyProblem, bool) {
+	for _, p := range problems {
+		if sameConfigFile(path, p.path) {
+			return p, true
+		}
+	}
+	return legacyProblem{}, false
+}
+
+// hooksNothingToDo reports whether the preview, the per-file decisions, the
+// scan problems and the registration leave nothing to write.
+func hooksNothingToDo(preview gigfacts.EventsResult, files []legacyFile, problems []legacyProblem, registrationPending, uninstall bool, keepReason func(legacyFile) string) bool {
+	if registrationPending || len(problems) > 0 {
+		return false
+	}
+	for _, f := range files {
+		if f.entries == 0 {
+			continue
+		}
+		if !uninstall && keepReason(f) != "" {
+			continue
+		}
+		return false
+	}
+	for _, row := range preview.CLIs {
+		if !row.Action.NothingToDo() {
+			return false
+		}
+	}
+	return true
+}
+
+// refreshFactsCache rewrites the gig facts seed on a consented run so a hook
+// line an older xk installed can read its per-CLI payload facts. Called only
+// after consent: a refused, declined or dry run must write no file.
+func refreshFactsCache(sink outputSink, failures *[]string) {
+	if _, err := gigFactsLoadFn(context.Background()); err != nil {
+		sink.Notef("agent hooks: could not refresh the gig facts cache (%v).\n", err)
+		*failures = append(*failures, "could not refresh the gig facts cache: "+err.Error())
+	}
+}
+
+func firstString(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // removeLegacyWithoutGig removes the run-kit files on an uninstall where gig is
 // missing, then reports that the rest needs gig.
-func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, cons consent) error {
-	if len(legacy) == 0 {
+func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, problems []legacyProblem, cons consent) error {
+	if len(legacy) == 0 && len(problems) == 0 {
 		return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
 	}
 	out := cons.diffWriter(sink)
 	fmt.Fprintf(out, "agent hooks: gig is not installed; removing only the older run-kit entries:\n")
 	for _, p := range legacy {
 		fmt.Fprintf(out, "  - removes %d run-kit entries from %s\n", p.count, p.target.path())
+	}
+	for _, p := range problems {
+		fmt.Fprintf(out, "  ! %s: %v — the run-kit entries stay; %s\n", p.path, p.err, legacyProblemAdvice(p))
 	}
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nRemove these entries? [y/N] ")
 	if err != nil || !ok {
@@ -745,48 +1019,93 @@ func removeLegacyWithoutGig(sink outputSink, reader *bufio.Reader, legacy []lega
 	return errors.New("agent hooks: " + installHint("removing the hooks gig installed"))
 }
 
-// reportEventResults prints gig's per-CLI outcome and returns an error naming
-// every failed row, so the command exits non-zero after the other steps ran.
-func reportEventResults(sink outputSink, res gigfacts.EventsResult) error {
-	var failures []string
-	for _, row := range res.CLIs {
-		switch {
-		case row.Action.Failed():
-			reason := row.Error
-			if reason == "" {
-				reason = row.Reason
-			}
-			failures = append(failures, fmt.Sprintf("%s: %s", row.CLI, reason))
-			sink.Notef("%s: gig failed: %s\n", row.CLI, reason)
-		case row.Action == gigfacts.EventWritten || row.Action == gigfacts.EventRemoved:
-			sink.Notef("%s: %s %s.\n", row.CLI, row.Action, row.Path)
-			if row.Note != "" {
-				sink.Notef("%s: %s\n", row.CLI, row.Note)
-			}
-		case row.Action == gigfacts.EventUnchanged:
-			sink.Notef("%s: unchanged.\n", row.CLI)
-		case row.Action == gigfacts.EventSkipped:
-			sink.Notef("%s: skipped (%s).\n", row.CLI, row.Reason)
+// eventsRegistrationPending reports whether the events.d registration needs a
+// run on install: entries can be exactly current while the record behind them
+// is missing or stale (gig compares the config, not the record).
+func eventsRegistrationPending() (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gigsettings.Timeout)
+	defer cancel()
+	rows, err := gigfacts.EventsStatus(ctx)
+	if err != nil {
+		return true, err
+	}
+	for _, row := range rows {
+		if row.Tool != gigfacts.ToolName {
+			continue
+		}
+		if row.Present && (!row.Current || (row.Runnable != nil && !*row.Runnable)) {
+			return true, nil
 		}
 	}
-	if len(failures) > 0 {
-		return fmt.Errorf("agent hooks: gig could not write every CLI: %s", strings.Join(failures, "; "))
-	}
-	return nil
+	return false, nil
 }
 
-// hooksNothingToDo reports whether the preview and the legacy findings leave
-// nothing to write.
-func hooksNothingToDo(preview gigfacts.EventsResult, legacy []legacyRemoval) bool {
-	if len(legacy) > 0 {
-		return false
+// eventsRecordPresent reports whether gig's events.d record at path exists. It
+// inspects the directory entry itself (Lstat), so a dangling symlink is still a
+// record, and an inspection error other than not-exist is returned — never read
+// as absence.
+func eventsRecordPresent(path string) (bool, error) {
+	if path == "" {
+		return false, nil
 	}
-	for _, row := range preview.CLIs {
-		if !row.Action.NothingToDo() {
-			return false
+	if _, err := os.Lstat(path); err == nil {
+		return true, nil
+	} else if os.IsNotExist(err) {
+		return false, nil
+	} else {
+		return false, err
+	}
+}
+
+// eventRowFailures lists the failed rows and the registration failure.
+func eventRowFailures(res gigfacts.EventsResult) []string {
+	var failures []string
+	for _, row := range res.CLIs {
+		if !row.Action.Failed() {
+			continue
 		}
+		reason := row.Error
+		if reason == "" {
+			reason = row.Reason
+		}
+		failures = append(failures, fmt.Sprintf("%s: %s", row.CLI, reason))
 	}
-	return true
+	if err := res.RegistrationErr(); err != nil {
+		failures = append(failures, err.Error())
+	}
+	return failures
+}
+
+// hooksFailure joins the run's failures into the error setup returns after the
+// remaining steps have run; nil when everything succeeded. The error is what
+// reaches stderr, so every reason — CLI refusals and the registration alike —
+// travels in it.
+func hooksFailure(failures []string, problems []legacyProblem) error {
+	var msgs []string
+	msgs = append(msgs, failures...)
+	for _, p := range problems {
+		msgs = append(msgs, fmt.Sprintf("%s: %v", p.path, p.err))
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("agent hooks: %s", strings.Join(msgs, "; "))
+}
+
+// reportEventRow prints one CLI's real-run outcome; a written CLI carries
+// gig's activation note.
+func reportEventRow(sink outputSink, row gigfacts.EventCLIAction) {
+	switch {
+	case row.Action == gigfacts.EventWritten || row.Action == gigfacts.EventRemoved:
+		sink.Notef("%s: %s %s.\n", row.CLI, row.Action, row.Path)
+		if row.Note != "" {
+			sink.Notef("%s: %s\n", row.CLI, row.Note)
+		}
+	case row.Action == gigfacts.EventUnchanged:
+		sink.Notef("%s: unchanged.\n", row.CLI)
+	case row.Action == gigfacts.EventSkipped:
+		sink.Notef("%s: skipped (%s).\n", row.CLI, row.Reason)
+	}
 }
 
 // summarizeEventRow is one preview line: the CLI, gig's action, the path and
