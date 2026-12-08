@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-PR Tab Studies</title>
+<style>
+  :root {
+    --bg: #0f1117; --card: #171b24; --inset: #0a0c12;
+    --tp: #e8eaf0; --ts: #7a8394; --border: #454d66;
+    --accent: #5b8af0; --green: #22c55e; --yellow: #facc15; --purple: #c084fc; --blue: #60a5fa; --red: #f87171;
+    --fam: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--tp); font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; padding: 28px 32px 80px; }
+  @media (max-width: 640px) { body { padding: 20px 16px 60px; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 40px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h3 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ts); margin: 22px 0 8px; font-weight: 600; }
+  p, li { color: #b6bcc9; font-size: 13px; max-width: 80ch; }
+  .sub { color: var(--ts); margin: 0 0 18px; }
+  code { font-family: var(--mono); font-size: 11.5px; background: var(--inset); padding: 0 4px; border-radius: 3px; color: #cbd5e1; }
+  .tag { display: inline-block; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); color: var(--ts); margin-right: 6px; vertical-align: middle; }
+  .tag.now { border-color: #6b7280; color: #cbd5e1; }
+  .tag.rec { border-color: var(--green); color: var(--green); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; align-items: start; }
+  .study { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-width: 0; }
+  .study > .head { font-size: 12px; margin-bottom: 8px; }
+  .cap { font-size: 11px; color: var(--ts); margin-top: 8px; line-height: 1.5; }
+  .cap b { color: var(--tp); font-weight: 600; }
+
+  /* scenario switcher */
+  .switch { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .switch button { font: 12px var(--mono); color: var(--ts); background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+  .switch button[aria-pressed="true"] { color: var(--tp); border-color: var(--green); background: color-mix(in srgb, var(--green) 12%, var(--card)); }
+  .switch label { font-size: 12px; color: var(--ts); margin-left: 10px; display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+  .story { font-size: 12px; color: #b6bcc9; margin: 10px 0 0; max-width: 90ch; }
+  .story b { color: var(--tp); }
+
+  /* sidebar */
+  .side { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font: 12px var(--mono); max-width: 300px; }
+  .sess { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; color: var(--ts); font-weight: 500; }
+  .row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 1px 52px 1px 30px; color: var(--ts); }
+  .row.sel { color: var(--tp); font-weight: 500; background: color-mix(in srgb, var(--fam) 40%, transparent); }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .kid { color: var(--ts); font-weight: 400; }
+  .stripe { position: absolute; left: 4px; top: 0; bottom: 0; border-left: 3px solid var(--fam); }
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .dot.idle { background: #6b7280; }
+  .clu { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 1px; align-items: center; }
+  .glyph { width: 13px; height: 13px; display: inline-grid; place-items: center; flex: none; }
+  .glyph svg { width: 13px; height: 13px; }
+  .count { font: 10px var(--mono); line-height: 1; padding: 1px 2px; border-radius: 3px; color: var(--ts); }
+  .count.bad { color: var(--red); }
+  .c-green { color: var(--green); } .c-red { color: var(--red); } .c-purple { color: var(--purple); }
+  .c-yellow { color: var(--yellow); } .c-gray { color: var(--ts); } .c-tp { color: var(--tp); } .c-blue { color: var(--blue); }
+
+  /* flyout card */
+  .fly { background: var(--card); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.45 var(--mono); box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 360px; }
+  .fly .title { display: flex; justify-content: space-between; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--tp); font-weight: 600; }
+  .fly .title span:last-child { color: var(--ts); font-weight: 400; }
+  .fly .body { padding: 6px 8px; }
+  .reg { display: flex; min-width: 0; white-space: nowrap; }
+  .reg .pre { color: var(--ts); flex: none; white-space: pre; }
+  .reg .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cont { padding-left: 4ch; color: var(--ts); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prl { display: flex; align-items: center; gap: 0; margin: 0 -8px; padding: 1px 8px; white-space: nowrap; min-width: 0; cursor: pointer; }
+  .prl:hover { background: color-mix(in srgb, var(--tp) 8%, transparent); }
+  .prl .pre { color: var(--ts); flex: none; white-space: pre; }
+  .prl .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .prl .src { flex: none; color: var(--ts); opacity: .75; padding-left: 6px; font-size: 10.5px; }
+  .prl .arr { flex: none; color: var(--ts); padding-left: 4px; }
+  .prl.done .val { opacity: .6; }
+  .prl.primary .pre { color: var(--ts); }
+  .grp { color: var(--ts); margin: 4px 0 1px; font-size: 10.5px; letter-spacing: .04em; }
+  .more { color: var(--ts); cursor: pointer; padding-left: 4ch; }
+  .more:hover { color: var(--tp); }
+  .acts { border-top: 1px solid var(--border); padding: 4px 8px; color: var(--ts); }
+  .acts div { padding: 1px 0; }
+  .hidesrc .src { display: none; }
+
+  /* status bar */
+  .sbar { position: relative; background: var(--inset); border: 1px solid var(--border); border-radius: 6px; font: 11.5px var(--mono); height: 26px; display: flex; align-items: center; gap: 14px; padding: 0 10px; white-space: nowrap; overflow: visible; }
+  .sbar .seg { display: flex; gap: 4px; align-items: center; min-width: 0; }
+  .sbar .lab { color: var(--ts); }
+  .sbar .dotsep { color: var(--ts); }
+  .sbar .chip { border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; color: var(--tp); cursor: pointer; background: var(--card); }
+  .sbar .chip.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 60%, var(--border)); }
+  .menu { position: absolute; bottom: 30px; left: 0; z-index: 3; background: var(--card); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.5); padding: 4px 0; min-width: 280px; font: 12px var(--mono); }
+  .menu .prl { margin: 0; }
+  .menu .grp { padding: 0 8px; }
+
+  /* palette */
+  .pal { background: var(--card); border: 1px solid var(--border); border-radius: 8px; font: 12.5px var(--mono); max-width: 460px; overflow: hidden; }
+  .pal .q { padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--tp); }
+  .pal .q span { color: var(--ts); }
+  .pal .it { padding: 4px 10px; display: flex; justify-content: space-between; gap: 10px; color: #cbd5e1; }
+  .pal .it:first-of-type { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .pal .it .k { color: var(--ts); font-size: 11px; }
+  .pal .it.new { color: var(--green); }
+
+  /* mobile */
+  .phone { width: 300px; max-width: 100%; border: 1px solid var(--border); border-radius: 18px; background: var(--bg); overflow: hidden; font: 12.5px var(--mono); }
+  .phone .mrow { position: relative; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 64px 0 16px; color: var(--tp); background: color-mix(in srgb, var(--fam) 40%, transparent); }
+  .phone .rail { position: absolute; right: 0; top: 0; bottom: 0; width: 64px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding-right: 6px; border-left: 1px solid var(--border); background: var(--inset); }
+  .phone .sheet { border-top: 1px solid var(--border); background: var(--card); padding: 8px 12px 14px; }
+  .phone .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--border); margin: 0 auto 8px; }
+  .phone .prl { min-height: 36px; margin: 0 -12px; padding: 0 12px; }
+
+  table { border-collapse: collapse; font-size: 12px; margin-top: 8px; width: 100%; max-width: 980px; }
+  td, th { border: 1px solid var(--border); padding: 5px 8px; text-align: left; color: #b6bcc9; vertical-align: top; }
+  th { color: var(--tp); font-weight: 600; }
+  .tablewrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<h1>Multi-PR Tab Studies</h1>
+<p class="sub">How a tab with more than one PR could look. The surfaces are the ones that show a PR today: the sidebar row's PR glyph, the row flyout card's <code>pr</code> line, the status bar's <code>pr</code> segment, the command palette, and the phone row. Tokens and row geometry come from <code>window-row-studies.html</code>. PR numbers and names are made up.</p>
+
+<div class="switch" id="switch">
+  <button data-s="one">1 · one PR</button>
+  <button data-s="panes">2 · panes on two branches</button>
+  <button data-s="stack">3 · stacked + cross-repo fab change</button>
+  <button data-s="child">4 · follow-on in a child tab</button>
+  <label><input type="checkbox" id="srcs" checked> show where each PR came from</label>
+</div>
+<p class="story" id="story"></p>
+
+<h2>Sidebar row</h2>
+<div class="grid">
+  <div class="study"><div class="head"><span class="tag now">today</span>one glyph; other PRs invisible</div><div id="rowToday"></div>
+    <div class="cap">Today the tab shows the last <code>prs:</code> entry, or otherwise the active pane's branch PR. Everything else is dropped.</div></div>
+  <div class="study"><div class="head"><span class="tag rec">proposed</span>glyph of the primary PR + a count of the tab's other open PRs</div><div id="rowNew"></div>
+    <div class="cap"><b>Glyph</b> = the primary PR, same colours as today. <b>+N</b> = the tab's own other <i>open</i> PRs; merged and closed ones aren't counted. It turns <span class="c-red">red</span> when any of them is failing, so a red PR can't hide behind a green glyph. <b>Child tabs</b> don't change this row; their PRs appear in the flyout card.</div></div>
+</div>
+
+<h2>Row flyout card</h2>
+<div class="grid">
+  <div class="study"><div class="head"><span class="tag now">today</span></div><div id="flyToday"></div></div>
+  <div class="study"><div class="head"><span class="tag rec">proposed</span>the <code>pr</code> line becomes a list</div><div id="flyNew"></div>
+    <div class="cap">The primary PR stays on the <code>pr</code> line. Other PRs continue under it, open ones first and failing ones at the top. Merged and closed PRs collapse to <b>+N done</b> once there are more than two. A PR from another repo shows the repo before the number (<code>fab-kit#512</code>). The muted tag on the right says where the PR came from (pane, fab, history, added, child). <b>From child tabs</b> lists PRs of tabs this tab created, each with a link to that tab. Right-click or <code>⋯</code> on a line: <i>Make primary</i>, <i>Hide from this tab</i>.</div></div>
+</div>
+
+<h2>Status bar</h2>
+<div class="study" style="max-width:820px">
+  <div class="head"><span class="tag now">today</span></div>
+  <div class="sbar" id="sbarToday"></div>
+  <div class="head" style="margin-top:14px"><span class="tag rec">proposed</span>primary PR unchanged, plus a <code>+N ▾</code> chip (click it)</div>
+  <div class="sbar" id="sbarNew"></div>
+  <div class="cap">The segment keeps its one-line form. The chip counts every other PR, child tabs included, and opens a menu above the bar. When the bar is narrow, the chip is kept and the health text is dropped first, so the chip stays the way to reach the other PRs. Red when any of them is failing.</div>
+</div>
+
+<h2>Command palette</h2>
+<div class="grid">
+  <div class="study"><div class="head"><span class="tag rec">proposed</span>one entry per PR, plus add / hide</div><div id="pal"></div>
+    <div class="cap">Today there is one <code>Open: PR #N</code>. Every PR in the list gets its own entry, so the keyboard reaches all of them (Constitution V). <span class="c-green">New:</span> <code>PR: Add to this tab…</code> (paste a URL; this is the manual escape for cross-repo PRs a subshell created) and <code>PR: Hide from this tab…</code>.</div></div>
+  <div class="study"><div class="head"><span class="tag rec">proposed</span>phone row + sheet</div><div id="phone"></div>
+    <div class="cap">The rail shows the same glyph + count. Tapping the row opens the same list as the flyout card, with 36px rows.</div></div>
+</div>
+
+<h2>Rules the mock follows</h2>
+<div class="tablewrap"><table>
+  <tr><th>Question</th><th>Proposal</th><th>Why</th></tr>
+  <tr><td>Which PR is primary?</td><td>Pinned by the user (<i>Make primary</i>) → the active pane's PR → the worst open PR → the newest</td><td>The primary PR is what the glyph, sorting, nudges and the operator already read, so they keep working unchanged</td></tr>
+  <tr><td>What does <code>+N</code> on the row count?</td><td>The tab's own other open PRs (drafts included)</td><td>Merged and closed PRs need no action; counting them would make every long-running tab look busy</td></tr>
+  <tr><td>Do child tabs affect the parent row?</td><td>No; flyout card and status-bar menu only</td><td>A child's failing checks belong on the child's row, which is already in the sidebar</td></tr>
+  <tr><td>How do you tell a cross-repo PR apart?</td><td><code>repo#N</code> when the repo differs from the tab's</td><td>Short; the common case (same repo) stays <code>#N</code></td></tr>
+  <tr><td>How long are done PRs kept?</td><td>Until the tab closes; collapsed into <b>+N done</b></td><td>A stack's history stays one click away</td></tr>
+</table></div>
+
+<script>
+const ICON = {
+  open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>',
+  draft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M18 6V5"/><path d="M18 11v-1"/><line x1="6" y1="9" x2="6" y2="21"/></svg>',
+  merged: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>',
+  closed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><path d="M6 9v12"/><path d="m21 3-6 6"/><path d="m21 9-6-6"/><path d="M18 11.5V15"/><circle cx="18" cy="18" r="3"/></svg>',
+};
+const TAB_REPO = 'hexokit';
+
+// p: {repo,num,state,draft,checks,review,src,primary,child,note}
+const S = {
+  one: {
+    story: '<b>One PR</b>: the common case. Nothing changes: no count, no list, same flyout line.',
+    fab: 'ab12 · review · active', today: 0,
+    prs: [{ repo:'hexokit', num:1340, state:'open', checks:'pass', review:'approved', src:'pane 1', primary:true }],
+  },
+  panes: {
+    story: '<b>Panes on two branches</b>: pane 1 (active) is on the change branch; pane 2 is a second worktree fixing a flaky test on its own branch. Today pane 2\'s PR is invisible.',
+    fab: 'ab12 · review · active', today: 0,
+    prs: [
+      { repo:'hexokit', num:1340, state:'open', checks:'pass', review:'approved', src:'pane 1', primary:true },
+      { repo:'hexokit', num:1338, state:'open', checks:'fail', src:'pane 2' },
+    ],
+  },
+  stack: {
+    story: '<b>Stacked + cross-repo fab change</b>: fab <code>prs:</code> holds #1331 (merged base of the stack), #1336 (closed, superseded) and the fab-kit companion PR. #1340 is the active branch; #1342 is the stack top the agent made in the same worktree and switched away from (found in the worktree\'s branch history). Today the tab shows only the last <code>prs:</code> entry, which is the fab-kit PR, not the branch you are on.',
+    fab: 'ab12 · ship · done', today: 2,
+    prs: [
+      { repo:'hexokit', num:1340, state:'open', checks:'pending', src:'pane 1', primary:true },
+      { repo:'hexokit', num:1342, state:'open', draft:true, checks:'pass', src:'history' },
+      { repo:'fab-kit', num:512, state:'open', checks:'pass', review:'approved', src:'fab' },
+      { repo:'hexokit', num:1331, state:'merged', src:'fab' },
+      { repo:'hexokit', num:1336, state:'closed', src:'fab', note:'superseded' },
+    ],
+  },
+  child: {
+    story: '<b>Follow-on in a child tab</b>: this tab\'s change merged; you asked its agent for a follow-on, which created tab <code>tidy-wren</code> (recorded as <code>@rk_win_parent</code>). The child\'s PR shows here under <i>From child tabs</i> and on the child\'s own row. It doesn\'t change this row.',
+    fab: 'ab12 · review-pr · done', today: 0,
+    prs: [
+      { repo:'hexokit', num:1340, state:'merged', src:'fab', primary:true },
+      { repo:'hexokit', num:1345, state:'open', checks:'fail', review:'changes_requested', src:'child', child:'tidy-wren' },
+      { repo:'fab-kit', num:515, state:'open', draft:true, checks:'pending', src:'child', child:'tidy-wren' },
+    ],
+  },
+};
+
+const failish = p => p.state === 'open' && (p.checks === 'fail' || p.review === 'changes_requested');
+const done = p => p.state === 'merged' || p.state === 'closed';
+function glyphColor(p) {
+  if (p.state === 'closed') return 'c-red';
+  if (p.state === 'merged') return 'c-purple';
+  if (failish(p)) return 'c-red';
+  if (p.draft) return 'c-gray';
+  if (p.checks === 'pending') return 'c-yellow';
+  return 'c-green';
+}
+const glyph = p => `<span class="glyph ${glyphColor(p)}">${ICON[p.state === 'open' ? (p.draft ? 'draft' : 'open') : p.state]}</span>`;
+const ident = p => (p.repo !== TAB_REPO ? p.repo : '') + '#' + p.num;
+function segs(p, short) {
+  const st = { open:'c-green', merged:'c-purple', closed:'c-red' }[p.state];
+  const out = [`<span class="c-tp">${ident(p)}</span>`, `<span class="${st}">${p.state}${p.draft ? ' (draft)' : ''}</span>`];
+  if (p.state === 'open' && !short) {
+    if (p.checks) out.push(`<span class="${{pass:'c-green',fail:'c-red',pending:'c-yellow'}[p.checks]}">checks ${p.checks}</span>`);
+    if (p.review) out.push(`<span class="${p.review === 'approved' ? 'c-green' : 'c-red'}">review: ${p.review.replace(/_/g,' ')}</span>`);
+  }
+  if (p.note) out.push(`<span class="c-gray">${p.note}</span>`);
+  return out.join('<span class="c-gray"> · </span>');
+}
+function order(list) {
+  const rank = p => done(p) ? 3 : failish(p) ? 0 : 1;
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+function prLine(p, pre, extra = '') {
+  return `<div class="prl ${done(p) ? 'done' : ''} ${p.primary ? 'primary' : ''}" title="${p.repo}/pull/${p.num}">
+    <span class="pre">${pre}</span><span class="val">${segs(p)}</span>${extra}<span class="src">${p.child ? '' : p.src}</span><span class="arr">↗</span></div>`;
+}
+
+let cur = 'stack', moreOpen = false, menuOpen = false;
+
+function render() {
+  const sc = S[cur];
+  const prs = sc.prs, primary = prs.find(p => p.primary);
+  const own = prs.filter(p => !p.child && !p.primary);
+  const kids = prs.filter(p => p.child);
+  const shown = sc.today ? prs.filter(p => !p.child)[sc.today] : primary;
+  document.getElementById('story').innerHTML = sc.story;
+
+  // rows
+  const openOthers = own.filter(p => p.state === 'open');
+  const count = openOthers.length ? `<span class="count ${openOthers.some(failish) ? 'bad' : ''}">+${openOthers.length}</span>` : '';
+  const kidRow = (today) => kids.length ? `<div class="row"><div class="stripe" style="border-color:var(--blue)"></div><div class="dot"></div><span class="name">tidy-wren</span><div class="clu">${glyph(order(kids)[0])}${!today && kids.filter(p=>p.state==='open').length > 1 ? `<span class="count ${kids.slice(1).some(failish)?'bad':''}">+${kids.filter(p=>p.state==='open').length-1}</span>` : ''}</div></div>` : '';
+  const frame = (clu, today) => `<div class="side"><div class="sess">▾ hexokit</div>
+    <div class="row"><div class="stripe" style="border-color:var(--purple)"></div><div class="dot idle"></div><span class="name">rosy-otter</span></div>
+    <div class="row sel"><div class="stripe"></div><div class="dot"></div><span class="name">swift-mink</span><div class="clu">${clu}</div></div>${kidRow(today)}</div>`;
+  document.getElementById('rowToday').innerHTML = frame(glyph(shown), true);
+  document.getElementById('rowNew').innerHTML = frame(glyph(primary) + count, false);
+
+  // flyout today
+  document.getElementById('flyToday').innerHTML = `<div class="fly"><div class="title"><span>swift-mink</span><span>ⓘ</span></div><div class="body">
+    <div class="reg"><span class="pre">fab </span><span class="val c-tp">${sc.fab}</span></div>
+    ${prLine({...shown, src:'', primary:true}, 'pr  ')}</div>
+    <div class="acts"><div>Rename</div><div>Change color…</div></div></div>`;
+
+  // flyout proposed
+  const ord = order(own);
+  const live = ord.filter(p => !done(p)), dn = ord.filter(done);
+  let rest = live.map(p => prLine(p, '    ')).join('');
+  if (dn.length > 2 && !moreOpen) rest += `<div class="more" data-more>+${dn.length} done ▸</div>`;
+  else rest += dn.map(p => prLine(p, '    ')).join('') + (dn.length > 2 ? `<div class="more" data-more>show less ▴</div>` : '');
+  const kidHtml = kids.length ? `<div class="grp">from child tabs</div>` +
+    `<div class="cont" style="padding-left:0;color:var(--blue);cursor:pointer">  ↳ tidy-wren</div>` +
+    order(kids).map(p => prLine(p, '    ')).join('') : '';
+  document.getElementById('flyNew').innerHTML = `<div class="fly ${document.getElementById('srcs').checked ? '' : 'hidesrc'}"><div class="title"><span>swift-mink</span><span>ⓘ</span></div><div class="body">
+    <div class="reg"><span class="pre">fab </span><span class="val c-tp">${sc.fab}</span></div>
+    ${prLine(primary, 'pr  ')}${rest}${kidHtml}</div>
+    <div class="acts"><div>Rename</div><div>Change color…</div></div></div>`;
+
+  // status bar
+  const fabSeg = `<span class="seg"><span class="lab">fab</span><span class="c-tp">${sc.fab}</span></span>`;
+  const prSeg = p => `<span class="seg"><span class="lab">pr</span>${segs(p)}<span class="c-gray">↗</span></span>`;
+  document.getElementById('sbarToday').innerHTML = fabSeg + prSeg(shown);
+  const others = order(own).concat(order(kids));
+  const chip = others.length ? `<span class="chip ${others.some(failish) ? 'bad' : ''}" data-chip>+${others.length} ▾</span>` : '';
+  let menu = '';
+  if (menuOpen && others.length) {
+    menu = `<div class="menu">${order(own).map(p => prLine(p, '')).join('')}` +
+      (kids.length ? `<div class="grp">↳ tidy-wren</div>` + order(kids).map(p => prLine(p, '')).join('') : '') + `</div>`;
+  }
+  document.getElementById('sbarNew').innerHTML = fabSeg + `<span class="seg" style="position:relative">${prSeg(primary)}${chip}${menu}</span>`;
+
+  // palette
+  const palItems = [primary].concat(others).map(p =>
+    `<div class="it"><span>Open: PR ${ident(p)}${p.child ? ' (from ' + p.child + ')' : done(p) ? ' (' + p.state + ')' : ''}</span><span class="k">${p.primary ? 'primary' : ''}</span></div>`).join('');
+  document.getElementById('pal').innerHTML = `<div class="pal"><div class="q">pr<span>▏</span></div>${palItems}
+    <div class="it new"><span>PR: Add to this tab…</span><span class="k"></span></div>
+    <div class="it new"><span>PR: Hide from this tab…</span><span class="k"></span></div></div>`;
+
+  // phone
+  document.getElementById('phone').innerHTML = `<div class="phone ${document.getElementById('srcs').checked ? '' : 'hidesrc'}">
+    <div class="sess" style="height:36px;padding:0 16px">▾ hexokit</div>
+    <div class="mrow"><div class="dot"></div><span class="name">swift-mink</span><div class="rail">${glyph(primary)}${count}</div></div>
+    <div class="sheet"><div class="grab"></div>
+      <div class="reg"><span class="pre">fab </span><span class="val c-tp">${sc.fab}</span></div>
+      ${prLine(primary, 'pr  ')}${order(own).map(p => prLine(p, '    ')).join('')}
+      ${kids.length ? '<div class="grp">from child tabs · tidy-wren</div>' + order(kids).map(p => prLine(p, '    ')).join('') : ''}
+    </div></div>`;
+
+  document.querySelectorAll('#switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === cur));
+}
+
+document.getElementById('switch').addEventListener('click', e => {
+  const s = e.target.closest('button')?.dataset.s; if (!s) return;
+  cur = s; moreOpen = false; menuOpen = false; render();
+});
+document.getElementById('srcs').addEventListener('change', render);
+document.body.addEventListener('click', e => {
+  if (e.target.closest('[data-more]')) { moreOpen = !moreOpen; render(); return; }
+  if (e.target.closest('[data-chip]')) { menuOpen = !menuOpen; render(); return; }
+  if (menuOpen && !e.target.closest('.menu')) { menuOpen = false; render(); }
+});
+render();
+</script>
+</body>
+</html>
