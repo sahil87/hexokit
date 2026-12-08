@@ -265,10 +265,10 @@ after the fab-kit dual-read change ships** and the operator's fleet shows
 3. The dual-write second `set-option` in `rk agent hook`.
 4. The CopyOnly semantics on the two pane migration rows (they become
    unset-only for one further release, then are deleted).
-5. `legacyOwnedHook` and `rkHookMarker` (the gen-1 hook recogniser).
-6. The doctor `agent hooks` row's gen-1/gen-2 classification (the row itself
-   stays; its FAIL branches for generations < 3 can go once nothing reports
-   them).
+5. `cmd/rk/agent_setup_legacy.go` as a whole: the run-kit hand-over, which
+   carries `legacyOwnedHook`, `rkHookMarker` and every older-generation
+   recogniser, and the doctor `agent hooks` row's legacy-entry check
+   (`legacyFindings`). The row itself stays; it reads `gig events status`.
 
 ---
 

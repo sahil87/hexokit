@@ -796,6 +796,45 @@ func TestAgentSetupJoinsCLIFailureAndRegistrationError(t *testing.T) {
 	}
 }
 
+// A repair whose write cannot land must not report success when the old seed
+// survives: a valid-format seed written for another gig executable in a
+// read-only state directory still fails the identity test that triggered the
+// repair, so the consented run fails instead of exiting 0.
+func TestAgentSetupRepairFailsWhenTheOldIdentitySurvives(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	origLoad, origCurrent := gigFactsLoadFn, gigFactsCurrentCacheFn
+	gigFactsLoadFn = gigfacts.Load
+	gigFactsCurrentCacheFn = gigfacts.LoadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsCurrentCacheFn = origLoad, origCurrent })
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	setupSandbox(t, &testutil.GigStub{
+		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
+			{"cli": "claude", "path": "/home/u/.claude/settings.json", "action": "unchanged"},
+		}}),
+	})
+	path, err := gigfacts.CachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gigfacts.WriteCache(gigfacts.Facts{}, gigfacts.Identity{Path: "/old/gig", Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	var out bytes.Buffer
+	err = runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "gig facts cache") {
+		t.Fatalf("error = %v, want the cache that still names the old gig surfaced", err)
+	}
+}
+
 // A rerun that finds the hooks already current still repairs a KA-era v1 seed
 // cache; a dry run leaves it alone.
 func TestAgentSetupRepairsStaleFactsCacheOnCurrentHooks(t *testing.T) {
@@ -1064,7 +1103,10 @@ func TestAgentSetupKeepsCopilotLegacyHookWhenGigRefusesItsDestination(t *testing
 		if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(legacyPath, []byte("// managed-by: rk agent-setup\n"), 0o600); err != nil {
+		wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+		if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
+			"agentStop": []any{map[string]any{"type": "command", "command": wrapper}},
+		}}); err != nil {
 			t.Fatal(err)
 		}
 		gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
@@ -1121,7 +1163,10 @@ func TestAgentSetupKeepsCopilotLegacyHookWhenRealInstallFails(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(legacyPath, []byte("// managed-by: rk agent-setup\n"), 0o600); err != nil {
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
+		"agentStop": []any{map[string]any{"type": "command", "command": wrapper}},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
@@ -1497,9 +1542,6 @@ func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := countLegacyEntries(legacyTarget{provider: "copilot", kind: legacyMarkerFile, filePath: legacyPath}); n != 1 || err != nil {
-		t.Logf("DEBUG count = %d, err = %v", n, err)
-	}
 	before, _ := os.ReadFile(legacyPath)
 	_, log := testutil.GigOnPath(t, testutil.GigStub{})
 
@@ -1710,10 +1752,11 @@ func TestAgentSetupUninstallRemovesLauncherWhenEntriesAreGone(t *testing.T) {
 // A refresh whose seed write cannot land (a directory occupies gig-facts.json)
 // is a failure of the run, not a silent unusable cache.
 func TestAgentSetupReportsUnwritableFactsCache(t *testing.T) {
-	origLoad, origCache := gigFactsLoadFn, gigFactsCacheFn
+	origLoad, origCache, origCurrent := gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn
 	gigFactsLoadFn = gigfacts.Load
 	gigFactsCacheFn = gigfacts.ReadCache
-	t.Cleanup(func() { gigFactsLoadFn, gigFactsCacheFn = origLoad, origCache })
+	gigFactsCurrentCacheFn = gigfacts.LoadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn = origLoad, origCache, origCurrent })
 
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setupSandbox(t, &testutil.GigStub{})

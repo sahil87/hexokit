@@ -26,6 +26,11 @@ var gigFactsReadFn = gigfacts.Read
 // never runs gig. It is a seam for the same reason.
 var gigFactsCacheFn = gigfacts.ReadCache
 
+// gigFactsCurrentCacheFn reads the seed cache only when it names the gig
+// executable on PATH — setup's check that a cache repair landed. It never runs
+// gig, and is a seam for the same reason.
+var gigFactsCurrentCacheFn = gigfacts.LoadCache
+
 // installHint renders the one install-hint sentence for a facts-dependent
 // feature. gigfacts owns the sentence; this delegate keeps the cmd/rk call
 // sites short.

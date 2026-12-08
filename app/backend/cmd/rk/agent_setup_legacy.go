@@ -43,7 +43,12 @@ type legacyInstaller int
 const (
 	legacyJSONHooks legacyInstaller = iota
 	legacyNamedJSON
-	legacyMarkerFile
+	// legacyHookFile is a whole JSON hooks file (copilot's hooks/run-kit.json),
+	// owned only when every handler is a complete historical wrapper.
+	legacyHookFile
+	// legacyPluginFile is a whole JS plugin (opencode's plugins/run-kit.js),
+	// owned only when its first line is the historical managed-by header.
+	legacyPluginFile
 	legacyMarkerBlock
 )
 
@@ -74,9 +79,9 @@ func legacyTargets(home string) []legacyTarget {
 		{provider: "claude", kind: legacyJSONHooks, settingsPath: filepath.Join(home, claudeSettingsRelPath)},
 		{provider: "codex", kind: legacyJSONHooks, settingsPath: filepath.Join(codexHome, "hooks.json")},
 		{provider: "gemini", kind: legacyJSONHooks, settingsPath: filepath.Join(home, ".gemini", "settings.json")},
-		{provider: "copilot", kind: legacyMarkerFile, filePath: filepath.Join(copilotHome, "hooks", "run-kit.json")},
+		{provider: "copilot", kind: legacyHookFile, filePath: filepath.Join(copilotHome, "hooks", "run-kit.json")},
 		{provider: "kimi", kind: legacyMarkerBlock, blockPath: filepath.Join(kimiHome, "config.toml")},
-		{provider: "opencode", kind: legacyMarkerFile, filePath: filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js")},
+		{provider: "opencode", kind: legacyPluginFile, filePath: filepath.Join(home, ".config", "opencode", "plugins", "run-kit.js")},
 		{provider: "agy", kind: legacyNamedJSON, settingsPath: filepath.Join(home, ".gemini", "config", "hooks.json")},
 	}
 }
@@ -117,6 +122,8 @@ func legacyProblemAdvice(p legacyProblem) string {
 		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent setup`"
 	case p.kind == legacyMarkerBlock:
 		return "repair or remove the run-kit marker block by hand, then re-run `rk agent setup`"
+	case p.kind == legacyPluginFile:
+		return "make the plugin file readable (or remove it) by hand, then re-run `rk agent setup`"
 	default:
 		return "fix the file's JSON, then re-run `rk agent setup`"
 	}
@@ -168,23 +175,27 @@ func legacyFindings(home string) []legacyFinding {
 }
 
 // removeLegacyPlan writes every planned removal, reporting each file changed.
+// The files are independent, so a failure on one never leaves the later ones
+// untouched: every removal is attempted and the failures are joined.
 func removeLegacyPlan(sink outputSink, plan []legacyRemoval) error {
+	var errs []error
 	for _, p := range plan {
 		changed, err := removeLegacyTarget(p.target)
 		if err != nil {
-			return fmt.Errorf("agent hooks: remove legacy entries from %s: %w", p.target.path(), err)
+			errs = append(errs, fmt.Errorf("agent hooks: remove legacy entries from %s: %w", p.target.path(), err))
+			continue
 		}
 		if changed {
 			sink.Notef("%s: removed %d run-kit entries from %s.\n", p.target.provider, p.count, p.target.path())
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // path is the file a finding names.
 func (t legacyTarget) path() string {
 	switch t.kind {
-	case legacyMarkerFile:
+	case legacyHookFile, legacyPluginFile:
 		return t.filePath
 	case legacyMarkerBlock:
 		return t.blockPath
@@ -233,12 +244,12 @@ func markerSequence(lines []string, begin, end string) (int, error) {
 func countLegacyEntries(t legacyTarget) (int, error) {
 	//exhaustive:enforce
 	switch t.kind {
-	case legacyMarkerFile:
-		content, exists, err := readFileIfExists(t.filePath)
+	case legacyHookFile, legacyPluginFile:
+		content, exists, err := readLegacyFile(t.filePath)
 		if err != nil || !exists {
 			return 0, err
 		}
-		owned, ownErr := markerFileOwnership(content)
+		owned, ownErr := markerFileOwnership(t.kind, content)
 		if ownErr != nil {
 			return 0, ownErr
 		}
@@ -247,7 +258,7 @@ func countLegacyEntries(t legacyTarget) (int, error) {
 		}
 		return 0, nil
 	case legacyMarkerBlock:
-		content, err := readSkill(t.blockPath)
+		content, _, err := readLegacyFile(t.blockPath)
 		if err != nil {
 			return 0, err
 		}
@@ -284,12 +295,12 @@ func countLegacyEntries(t legacyTarget) (int, error) {
 func removeLegacyTarget(t legacyTarget) (bool, error) {
 	//exhaustive:enforce
 	switch t.kind {
-	case legacyMarkerFile:
-		content, exists, err := readFileIfExists(t.filePath)
+	case legacyHookFile, legacyPluginFile:
+		content, exists, err := readLegacyFile(t.filePath)
 		if err != nil || !exists {
 			return false, err
 		}
-		owned, ownErr := markerFileOwnership(content)
+		owned, ownErr := markerFileOwnership(t.kind, content)
 		if ownErr != nil || !owned {
 			return false, ownErr
 		}
@@ -299,7 +310,7 @@ func removeLegacyTarget(t legacyTarget) (bool, error) {
 		_ = os.Remove(filepath.Dir(t.filePath))
 		return true, nil
 	case legacyMarkerBlock:
-		current, err := readSkill(t.blockPath)
+		current, _, err := readLegacyFile(t.blockPath)
 		if err != nil {
 			return false, err
 		}
@@ -674,24 +685,50 @@ func unmergeNamedHook(settings map[string]any) {
 	delete(settings, rkNamedHookKey)
 }
 
-// markerFileOwnership reports whether file content is wholly an older xk's,
-// and why a file holding its entries is not. The managed-by marker proves the
-// whole file. Otherwise the file must parse as a JSON hooks document whose
-// every handler's command is a COMPLETE historical wrapper — the same
-// recognizers the nested-JSON removal regenerates (rkHookGeneration), not a
-// substring match: a user telemetry command whose text merely contains the
-// words " agent hook " is not ours. A file mixing an old wrapper with any
-// other handler is errLegacyMixedFile — the whole-file removal would delete
-// the user's handler, so the file is left intact and surfaced instead. A file
-// with no owned handler (all the user's, or nothing parseable) is simply not
-// ours and no problem.
-func markerFileOwnership(content string) (bool, error) {
-	if strings.Contains(content, skillManagedByMarker) {
-		return true, nil
+// markerFileOwnership reports whether a whole marker file is an older xk's,
+// dispatched by the file's historical format, and why a file holding its
+// entries is not.
+func markerFileOwnership(kind legacyInstaller, content string) (bool, error) {
+	//exhaustive:enforce
+	switch kind {
+	case legacyHookFile:
+		return hookFileOwnership(content)
+	case legacyPluginFile:
+		return pluginFileOwned(content), nil
+	case legacyJSONHooks, legacyNamedJSON, legacyMarkerBlock:
+		// Not whole-file formats: their entries are counted inside the file.
+	}
+	return false, nil
+}
+
+// pluginFileOwned reports whether a JS plugin is the one an older xk wrote:
+// that writer always put the managed-by header on the FIRST line. The marker
+// text appearing anywhere else is not proof — a person's plugin may quote it.
+func pluginFileOwned(content string) bool {
+	first, _, _ := strings.Cut(content, "\n")
+	return strings.HasPrefix(first, "// "+skillManagedByMarker)
+}
+
+// errLegacyMalformedJSON marks a legacy JSON hooks file that does not parse:
+// whether it holds an older xk's entries cannot be decided, so the CLI is kept
+// out of gig's write and the file is surfaced untouched.
+var errLegacyMalformedJSON = errors.New("the hooks file is not valid JSON")
+
+// hookFileOwnership reports whether a JSON hooks file is wholly an older xk's:
+// it must parse, and every handler's command must be a COMPLETE historical
+// wrapper — the same recognizers the nested-JSON removal regenerates
+// (rkHookGeneration), never a substring or marker match. A file mixing an old
+// wrapper with any other handler is errLegacyMixedFile (the whole-file removal
+// would delete the person's handler); a file that does not parse is
+// errLegacyMalformedJSON. An empty file, or a valid document holding none of
+// the old wrappers, is simply not ours and no problem.
+func hookFileOwnership(content string) (bool, error) {
+	if strings.TrimSpace(content) == "" {
+		return false, nil
 	}
 	var doc map[string]any
-	if json.Unmarshal([]byte(content), &doc) != nil {
-		return false, nil
+	if err := json.Unmarshal([]byte(content), &doc); err != nil {
+		return false, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
 	hooks := asMap(doc["hooks"])
 	if hooks == nil {
@@ -700,12 +737,11 @@ func markerFileOwnership(content string) (bool, error) {
 	n, owned := 0, 0
 	for _, ev := range hooks {
 		for _, e := range asSlice(ev) {
+			n++
 			cmd, ok := asMap(e)["command"].(string)
 			if !ok || (asMap(e)["type"] != nil && asMap(e)["type"] != "command") {
-				n++
 				continue
 			}
-			n++
 			if rkHookGeneration(cmd) != 0 {
 				owned++
 			}

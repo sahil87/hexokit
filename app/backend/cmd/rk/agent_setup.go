@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 
+	"rk/internal/boundedfile"
 	"rk/internal/fsatomic"
 	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
@@ -374,56 +374,39 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 
 // legacyReadLimit caps a legacy config read, mirroring gig's 4 MiB cap: a
 // settings file beyond it is a per-file problem, never a silent truncation or
-// an unbounded allocation.
+// an unbounded allocation. It applies to legacy agent configs only; shell
+// startup files and the operator skill keep their plain reads.
 const legacyReadLimit = 4 << 20
 
 // errNotRegularFile and errFileTooLarge mark a legacy target that is not a
-// readable regular file within the cap. They are sentinels so the repair
-// advice can tell a structural target problem from a content problem.
+// readable regular file within the cap, so the repair advice can tell a
+// structural target problem from a content problem.
 var (
-	errNotRegularFile = errors.New("not a regular file")
-	errFileTooLarge   = errors.New("exceeds the read limit")
+	errNotRegularFile = boundedfile.ErrNotRegular
+	errFileTooLarge   = boundedfile.ErrTooLarge
 )
 
-// readBoundedFile reads one regular file without ever blocking: the open
-// itself is non-blocking, so a FIFO or device with no writer cannot hang the
-// read (the legacy scan runs outside gig's timeout), and the descriptor is
-// re-checked after the open so a raced-in non-regular file is refused too —
-// a FIFO, device or directory at a legacy path is a per-file problem, never
-// a hang or a silent miss. A missing file's fs.ErrNotExist passes through for
-// the caller to distinguish.
-func readBoundedFile(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+// readLegacyFile reads one legacy agent config without ever blocking (the
+// legacy scan runs outside gig's timeout): a FIFO, device or directory at a
+// legacy path, or a file over the cap, is a per-file problem, never a hang.
+// It returns (content, exists, err), keeping absence distinct from emptiness
+// for the ownership decisions.
+func readLegacyFile(path string) (string, bool, error) {
+	data, err := boundedfile.Read(path, legacyReadLimit)
 	if err != nil {
-		return nil, err
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: %w", path, errNotRegularFile)
-	}
-	if info.Size() > legacyReadLimit {
-		return nil, fmt.Errorf("%s: %w (%d bytes)", path, errFileTooLarge, legacyReadLimit)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, legacyReadLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > legacyReadLimit {
-		return nil, fmt.Errorf("%s: %w (%d bytes)", path, errFileTooLarge, legacyReadLimit)
-	}
-	return data, nil
+	return string(data), true, nil
 }
 
-// readSkill loads a whole file, treating absence as empty content. Startup
-// files and the legacy marker block use it: a machine without the file is a
-// normal no-op, while any other read error — including a non-regular file at
-// the path — surfaces so nothing acts on a file it failed to read.
+// readSkill loads a whole file, treating absence as empty content. Shell
+// startup files use it: a machine without the file is a normal no-op, while
+// any other read error surfaces so nothing acts on a file it failed to read.
 func readSkill(path string) (string, error) {
-	data, err := readBoundedFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -439,7 +422,7 @@ func readSkill(path string) (string, error) {
 // still a user file, and conflating it with "no file" would let rk overwrite
 // it (the marker-less protection must key on existence, not on content).
 func readFileIfExists(path string) (string, bool, error) {
-	data, err := readBoundedFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
@@ -501,17 +484,14 @@ func confirm(reader *bufio.Reader) bool {
 // genuinely malformed (non-empty, non-JSON) file IS surfaced as an error so we
 // never silently clobber a file we failed to understand.
 func readSettings(path string) (map[string]any, error) {
-	data, err := readBoundedFile(path)
+	data, exists, err := readLegacyFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]any{}, nil
-		}
 		return nil, err
 	}
-	if len(strings.TrimSpace(string(data))) == 0 {
+	if !exists || len(strings.TrimSpace(data)) == 0 {
 		return map[string]any{}, nil
 	}
-	m, err := decodeJSONObject(data)
+	m, err := decodeJSONObject([]byte(data))
 	if err != nil {
 		return nil, fmt.Errorf("existing settings is not valid JSON: %w", err)
 	}
@@ -1117,17 +1097,18 @@ func repairFactsCacheOnConsent(sink outputSink, reader *bufio.Reader, cons conse
 // after consent: a refused, declined or dry run must write no file.
 //
 // Load treats a failed cache write as best-effort, which is right for callers
-// that only need the facts; here the seed itself is the point, so the read the
-// hook writer would do is re-checked — a cache that still cannot be read (a
-// directory occupying gig-facts.json, a full disk) fails the run instead of
-// exiting 0 with an unusable seed.
+// that only need the facts; here the seed itself is the point, so it is
+// re-checked with the same identity test that decided a repair was needed
+// (LoadCache) — a cache that still cannot be read, or still names another gig
+// executable (a read-only state directory kept the old seed), fails the run
+// instead of exiting 0 with a stale or unusable seed.
 func refreshFactsCache(sink outputSink, failures *[]string) {
 	if _, err := gigFactsLoadFn(context.Background()); err != nil {
 		sink.Notef("agent hooks: could not refresh the gig facts cache (%v).\n", err)
 		*failures = append(*failures, "could not refresh the gig facts cache: "+err.Error())
 		return
 	}
-	if _, err := gigFactsCacheFn(); err != nil {
+	if _, err := gigFactsCurrentCacheFn(); err != nil {
 		sink.Notef("agent hooks: the gig facts cache is still unusable after the refresh (%v).\n", err)
 		*failures = append(*failures, "could not refresh the gig facts cache: "+err.Error())
 	}

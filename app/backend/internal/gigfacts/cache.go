@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/apphome"
+	"rk/internal/boundedfile"
 	"rk/internal/fsatomic"
 	"rk/internal/gigsettings"
 )
@@ -25,6 +26,10 @@ import (
 // idle field) the hook writer reads for a flagless hook line; a version-2
 // cache lacks them, so it is refused and re-read.
 const cacheVersion = 3
+
+// cacheReadLimit bounds a seed-cache read. The facts for every shipped CLI
+// are a few tens of KiB; anything near this size is not a cache gig wrote.
+const cacheReadLimit = 4 << 20
 
 // cacheFileName is the seed cache under the state home.
 const cacheFileName = "gig-facts.json"
@@ -110,7 +115,10 @@ func readCacheFile() (cacheDoc, error) {
 	if err != nil {
 		return cacheDoc{}, err
 	}
-	data, err := os.ReadFile(path)
+	// Bounded and non-blocking: the hook writer reads the seed on every fire,
+	// outside any subprocess timeout, so a FIFO or an oversized file at the
+	// path must read as an unusable cache, never a hang.
+	data, err := boundedfile.Read(path, cacheReadLimit)
 	if err != nil {
 		return cacheDoc{}, fmt.Errorf("%w: %v", ErrCacheUnusable, err)
 	}

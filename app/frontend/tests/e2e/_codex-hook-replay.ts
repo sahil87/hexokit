@@ -162,7 +162,10 @@ export class HookReplay {
     }
     if (runtimeReplay && runtimeHome) this.runtimeSocket = join(runtimeHome, "app-server-control/app-server-control.sock");
     this.setRuntimeStatus("active");
+    // The pane would otherwise inherit the rig server's environment: hand it
+    // the throwaway state home so every hook fire reads the seed setup wrote.
     this.windowId = tmux(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", this.session,
+      "-e", `XDG_STATE_HOME=${env.XDG_STATE_HOME}`,
       "-n", `${agent}-replay`, "-c", this.directory, "-x", "100", "-y", "28",
       join(bin, agent), this.directory, agent, ...(runtimeReplay && runtimeHome ? [runtimeHome] : [])]);
     this.resetTranscript("auto_review");

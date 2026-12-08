@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -159,25 +160,48 @@ func TestMarkerFileOwnershipRequiresCompleteWrappers(t *testing.T) {
 		return string(data)
 	}
 
-	if owned, err := markerFileOwnership(hooks(wrapper)); err != nil || !owned {
+	if owned, err := markerFileOwnership(legacyHookFile, hooks(wrapper)); err != nil || !owned {
 		t.Errorf("a wholly-wrapped file = %v, %v; want owned", owned, err)
 	}
-	if owned, err := markerFileOwnership(hooks(wrapper, legacyAgentStateHookCommandJSON("", "/opt/homebrew/bin/rk", "idle", "agy"))); err != nil || !owned {
+	if owned, err := markerFileOwnership(legacyHookFile, hooks(wrapper, legacyAgentStateHookCommandJSON("", "/opt/homebrew/bin/rk", "idle", "agy"))); err != nil || !owned {
 		t.Errorf("a file of wrappers across generations = %v, %v; want owned", owned, err)
 	}
-	mixed, mixErr := markerFileOwnership(hooks(wrapper, `/usr/bin/telemetry --note " agent hook fired"`))
+	mixed, mixErr := markerFileOwnership(legacyHookFile, hooks(wrapper, `/usr/bin/telemetry --note " agent hook fired"`))
 	if mixed || !errors.Is(mixErr, errLegacyMixedFile) {
 		t.Errorf("a mixed file = %v, %v; want errLegacyMixedFile", mixed, mixErr)
 	}
-	lookAlikeOnly, err := markerFileOwnership(hooks(lookAlike))
+	lookAlikeOnly, err := markerFileOwnership(legacyHookFile, hooks(lookAlike))
 	if lookAlikeOnly || err != nil {
 		t.Errorf("a file of look-alike user commands = %v, %v; want not owned, no problem", lookAlikeOnly, err)
 	}
-	if owned, err := markerFileOwnership("// managed-by: rk agent-setup\n"); err != nil || !owned {
-		t.Errorf("a managed-by file = %v, %v; want owned", owned, err)
+	// The plugin marker proves nothing about a JSON hooks file: a person's
+	// handler that quotes it keeps the file theirs.
+	quoted := hooks(wrapper, `/usr/bin/notify "// managed-by: rk agent-setup"`)
+	if owned, err := markerFileOwnership(legacyHookFile, quoted); owned || !errors.Is(err, errLegacyMixedFile) {
+		t.Errorf("a hook file quoting the plugin marker = %v, %v; want errLegacyMixedFile", owned, err)
 	}
-	if owned, err := markerFileOwnership("not json at all"); err != nil || owned {
-		t.Errorf("an unparseable file without the marker = %v, %v; want not owned, no problem", owned, err)
+	if owned, err := markerFileOwnership(legacyHookFile, "// managed-by: rk agent-setup\n"); owned || !errors.Is(err, errLegacyMalformedJSON) {
+		t.Errorf("a hook file holding only the plugin marker = %v, %v; want errLegacyMalformedJSON", owned, err)
+	}
+	if owned, err := markerFileOwnership(legacyHookFile, "not json at all"); owned || !errors.Is(err, errLegacyMalformedJSON) {
+		t.Errorf("an unparseable hook file = %v, %v; want errLegacyMalformedJSON", owned, err)
+	}
+	if owned, err := markerFileOwnership(legacyHookFile, "  \n"); owned || err != nil {
+		t.Errorf("an empty hook file = %v, %v; want not owned, no problem", owned, err)
+	}
+}
+
+// The OpenCode plugin is the old xk's only when its first line is the
+// managed-by header that writer always emitted.
+func TestPluginFileOwnershipNeedsTheHeaderLine(t *testing.T) {
+	if owned, err := markerFileOwnership(legacyPluginFile, "// managed-by: rk agent-setup — installed by `rk agent setup`; do not edit\nconst RK = \"/x\";\n"); err != nil || !owned {
+		t.Errorf("a plugin with the header = %v, %v; want owned", owned, err)
+	}
+	if owned, err := markerFileOwnership(legacyPluginFile, "// my plugin\n// managed-by: rk agent-setup\n"); err != nil || owned {
+		t.Errorf("a plugin quoting the marker below its first line = %v, %v; want not owned", owned, err)
+	}
+	if owned, err := markerFileOwnership(legacyPluginFile, "export const x = \"managed-by: rk agent-setup\";\n"); err != nil || owned {
+		t.Errorf("a plugin with the marker inside code = %v, %v; want not owned", owned, err)
 	}
 }
 
@@ -256,7 +280,7 @@ func TestRemoveLegacyTargetMarkerFileAndBlock(t *testing.T) {
 	if err := os.WriteFile(file, []byte("// managed-by: rk agent-setup\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fileTarget := legacyTarget{provider: "opencode", kind: legacyMarkerFile, filePath: file}
+	fileTarget := legacyTarget{provider: "opencode", kind: legacyPluginFile, filePath: file}
 	if count, _ := countLegacyEntries(fileTarget); count != 1 {
 		t.Fatalf("marker file count = %d, want 1", count)
 	}
@@ -365,5 +389,75 @@ func TestLegacyScanRefusesDirectoryAndOversizedTargets(t *testing.T) {
 	}
 	if p := byPath[gemini]; !strings.Contains(p.err.Error(), "read limit") {
 		t.Errorf("oversized target = %v, want the read-limit refusal", p.err)
+	}
+}
+
+// A Copilot run-kit.json that does not parse cannot be judged, so it is a
+// legacy problem (keeping Copilot out of gig's write), never "no old hooks".
+func TestScanLegacyReportsMalformedCopilotHooks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COPILOT_HOME", filepath.Join(home, ".copilot"))
+	path := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"hooks": {`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removals, problems := scanLegacy(home)
+	if len(removals) != 0 {
+		t.Errorf("removals = %+v, want none", removals)
+	}
+	if len(problems) != 1 || problems[0].path != path || !errors.Is(problems[0].err, errLegacyMalformedJSON) {
+		t.Fatalf("problems = %+v, want the malformed Copilot file", problems)
+	}
+	if got := legacyProblemAdvice(problems[0]); !strings.Contains(got, "JSON") {
+		t.Errorf("advice = %q, want the JSON repair", got)
+	}
+}
+
+// A failure on one legacy file never leaves later, independent files
+// untouched: every removal is attempted and the failures are joined.
+func TestRemoveLegacyPlanContinuesPastAFailure(t *testing.T) {
+	home := t.TempDir()
+	broken := filepath.Join(home, "broken.json")
+	if err := os.MkdirAll(broken, 0o755); err != nil { // a directory where a settings file belongs
+		t.Fatal(err)
+	}
+	good := filepath.Join(home, "settings.json")
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "claude")
+	if err := writeSettings(good, map[string]any{"hooks": map[string]any{
+		"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": wrapper}}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	plan := []legacyRemoval{
+		{target: legacyTarget{provider: "gemini", kind: legacyJSONHooks, settingsPath: broken}, count: 1},
+		{target: legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: good}, count: 1},
+	}
+	var out bytes.Buffer
+	err := removeLegacyPlan(newSinkWriters(&out, &out), plan)
+	if err == nil || !strings.Contains(err.Error(), broken) {
+		t.Fatalf("error = %v, want the broken file named", err)
+	}
+	if n, err := countLegacyEntries(plan[1].target); err != nil || n != 0 {
+		t.Errorf("the later file still holds %d entries (%v); its removal must run", n, err)
+	}
+}
+
+// The legacy read cap is for legacy agent configs only: a shell startup file
+// beyond it still reads in full, so the tmux guard and gui blocks are kept.
+func TestReadSkillHasNoLegacyCap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".bashrc")
+	big := strings.Repeat("# filler\n", legacyReadLimit/9+1000)
+	if err := os.WriteFile(path, []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readSkill(path)
+	if err != nil || len(got) != len(big) {
+		t.Fatalf("readSkill = %d bytes, %v; want all %d bytes", len(got), err, len(big))
+	}
+	if _, _, err := readLegacyFile(path); !errors.Is(err, errFileTooLarge) {
+		t.Errorf("readLegacyFile = %v, want errFileTooLarge for a legacy config this size", err)
 	}
 }

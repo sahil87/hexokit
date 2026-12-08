@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -826,5 +827,34 @@ func TestCachePathUnderStateHome(t *testing.T) {
 	dir, _ := apphome.StateDir()
 	if want := filepath.Join(dir, "gig-facts.json"); path != want {
 		t.Errorf("CachePath = %s, want %s", path, want)
+	}
+}
+
+// The hook writer reads the seed on every fire, outside any timeout: a FIFO
+// left at the cache path reads as an unusable cache, never a hang.
+func TestReadCacheFIFODoesNotBlock(t *testing.T) {
+	isolateState(t)
+	path, err := CachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := ReadCache()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrCacheUnusable) {
+			t.Fatalf("ReadCache = %v, want ErrCacheUnusable", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ReadCache blocked on a FIFO at the cache path")
 	}
 }
