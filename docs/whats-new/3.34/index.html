@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your agent has a question. You are on the couch.</title>
+  <meta name="description" content="HexoKit on a phone: swipe to scroll back, lock the keyboard away, reach Esc and F1–F12, and get a ping when an agent has waited on you for 15 seconds.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: notification shown, swipe arrow centred, couch figure holding the phone up. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 180px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-faint { fill: none; stroke: var(--bn-line); stroke-width: 3; stroke-linecap: round; }
+    .dash { fill: none; stroke: var(--bn-muted); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 2 6; }
+    .couch { fill: color-mix(in srgb, var(--bn-warning) 14%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .screen { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-line); stroke-width: 1.6; }
+    .chip { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; stroke-linejoin: round; }
+    .pill { fill: color-mix(in srgb, var(--bn-accent) 12%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .swipe { fill: none; stroke: var(--bn-accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .dot { fill: var(--bn-fg); }
+    .tiny { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .tiny-muted { font: 10px ui-monospace, monospace; fill: var(--bn-muted); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+
+    .notify { animation: notify 5s ease-out infinite; }
+    .finger { animation: finger 2.4s ease-in-out infinite; }
+    .held { transform-box: fill-box; transform-origin: 50% 100%; animation: held 2.4s ease-in-out infinite; }
+
+    @keyframes notify {
+      0% { opacity: 0; transform: translateY(-8px); }
+      10%, 100% { opacity: 1; transform: none; }
+    }
+    @keyframes finger {
+      0%, 100% { transform: none; }
+      50% { transform: translateY(8px); }
+    }
+    @keyframes held {
+      0%, 100% { transform: none; }
+      50% { transform: translateY(-2px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure lies on a couch holding a phone up and says it is on it from here. A zoomed-in phone shows a terminal, a notification from the hexagon-headed HexoKit saying an agent has waited 15 seconds, a swipe arrow, and the bottom bar with a padlock chip and an F key chip.">
+        <defs>
+          <filter id="rough-phone"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-phone)">
+          <path class="ink-soft" d="M18 182 Q160 178 300 182 T450 181"></path>
+
+          <!-- couch: back, seat, two armrests, stubby legs -->
+          <rect class="couch" x="132" y="100" width="256" height="40" rx="9"></rect>
+          <rect class="couch" x="120" y="132" width="280" height="30" rx="7"></rect>
+          <rect class="couch" x="104" y="112" width="34" height="50" rx="11"></rect>
+          <rect class="couch" x="382" y="112" width="34" height="50" rx="11"></rect>
+          <path class="ink" d="M126 162 V176 M394 162 V176"></path>
+
+          <!-- the person, lying back: head on the left arm, knees up, feet over the right arm -->
+          <circle class="box" cx="160" cy="106" r="14"></circle>
+          <circle class="dot" cx="165" cy="101" r="2.2"></circle>
+          <circle class="dot" cx="172" cy="103" r="2.2"></circle>
+          <path class="ink" d="M162 112 Q168 116 173 111"></path>
+          <path class="ink" d="M174 116 L284 128"></path>
+          <path class="ink" d="M284 128 L334 100 L372 128 M284 128 L392 120 L416 104"></path>
+          <path class="ink" d="M196 119 L206 96 L216 80 M214 121 L226 100 L222 82"></path>
+          <g class="held">
+            <rect class="box" x="208" y="58" width="22" height="30" rx="4"></rect>
+            <path class="ink-soft" d="M213 66 h10 M213 72 h7"></path>
+          </g>
+
+          <!-- zoom lines from the little phone to the big one -->
+          <path class="dash" d="M234 62 Q350 26 468 30 M234 86 Q360 120 468 170"></path>
+
+          <!-- the big phone -->
+          <rect class="box" x="470" y="10" width="124" height="184" rx="16"></rect>
+          <rect class="screen" x="480" y="26" width="104" height="148" rx="4"></rect>
+          <path class="ink-faint" d="M490 78 h48 M490 88 h70 M490 98 h36 M490 108 h58 M490 118 h44"></path>
+          <!-- swipe arrow with a fingertip -->
+          <g class="finger">
+            <path class="swipe" d="M568 80 V120 M561 87 L568 79 L575 87 M561 113 L568 121 L575 113"></path>
+          </g>
+          <!-- bottom bar: padlock chip and F key chip -->
+          <rect class="chip" x="488" y="146" width="28" height="20" rx="4"></rect>
+          <rect class="chip" x="548" y="146" width="28" height="20" rx="4"></rect>
+          <path class="ink-soft" d="M498 155 v-3 a4 4 0 0 1 8 0 v3"></path>
+          <rect class="ink" x="496" y="155" width="12" height="8" rx="1.5" style="stroke-width: 1.8"></rect>
+        </g>
+
+        <!-- notification sits outside the wobble so its text stays crisp -->
+        <g class="notify">
+          <rect class="pill" x="484" y="32" width="96" height="34" rx="7"></rect>
+          <path class="hex" d="M495 41 L503 41 L507 49 L503 57 L495 57 L491 49 Z"></path>
+          <text class="tiny" x="512" y="46">agent #3</text>
+          <text class="tiny-muted" x="512" y="59">waited 15s</text>
+        </g>
+        <text class="tiny" x="562" y="160" text-anchor="middle">F&#x25B4;</text>
+
+        <path class="bubble" d="M30 16 H186 Q194 16 194 24 V46 Q194 54 186 54 H170 L158 80 L150 54 H30 Q22 54 22 46 V24 Q22 16 30 16 Z"></path>
+        <text class="say" x="108" y="40" text-anchor="middle">on it. from here.</text>
+      </svg>
+    </div>
+    <h1>Your agent has a question. You are on the couch.</h1>
+    <p>Fine. HexoKit works in your phone's browser, touch tricks included.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span>Swipe the terminal to scroll tmux history: down is older, up is newer.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Hold <kbd>⌨</kbd> for half a second to lock it. Taps stop summoning the keyboard.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Tap <kbd>F&#x25B4;</kbd> for Esc, arrows, F1&ndash;F12, <kbd>⌥</kbd>, PgUp, PgDn, Home and End.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Agent waiting on you for 15&nbsp;s? One push; tap it to open that tab. Tap <kbd>⌘K</kbd> &rarr; <code>Notifications: Enable push</code> (needs HTTPS).</span></li>
+    </ul>
+  </main>
+</body>
+</html>

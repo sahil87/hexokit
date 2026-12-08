@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your agents are freelancers now. gig hands out the jobs.</title>
+  <meta name="description" content="Every job has a role: session, worker, review, fast. A gig preset says which agent CLI, model and effort gets each one.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: three agents queued at the counter, gig handing out roles. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .board { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .counter { fill: color-mix(in srgb, var(--bn-accent) 12%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .clip { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .tag { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .dot { fill: var(--bn-fg); }
+    .sign { font: 700 13px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .job { font: 11px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .name { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .brand { font: 700 18px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .wait { animation: shuffle 1.8s ease-in-out infinite alternate; }
+    .wait.w2 { animation-delay: .6s; }
+    .wait.w3 { animation-delay: 1.2s; }
+
+    @keyframes shuffle { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a job board reads gig work, with the roles session, worker, review and fast. Three stick-figure agents with name tags claude, codex and kimi queue at a counter labelled gig. Behind it, a figure with a clipboard says: review, codex. worker, claude.">
+        <defs>
+          <filter id="rough-gig"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-gig)">
+          <path class="ink-soft" d="M10 178 Q170 175 320 178 T612 177"></path>
+
+          <!-- the job board on a post -->
+          <rect class="board" x="18" y="34" width="118" height="84" rx="4"></rect>
+          <path class="ink" d="M77 118 L77 178"></path>
+          <path class="ink-soft" d="M30 58 H124"></path>
+
+          <!-- three agents queueing, facing the counter -->
+          <g class="wait">
+            <circle class="ink" cx="186" cy="74" r="13"></circle>
+            <circle class="dot" cx="191" cy="72" r="2.2"></circle>
+            <circle class="dot" cx="197" cy="72" r="2.2"></circle>
+            <path class="ink" d="M186 87 L186 138 M186 100 L170 122 M186 100 L204 118 M186 138 L174 176 M186 138 L198 176"></path>
+            <rect class="tag" x="166" y="104" width="42" height="13" rx="2"></rect>
+          </g>
+          <g class="wait w2">
+            <circle class="ink" cx="250" cy="74" r="13"></circle>
+            <circle class="dot" cx="255" cy="72" r="2.2"></circle>
+            <circle class="dot" cx="261" cy="72" r="2.2"></circle>
+            <path class="ink" d="M250 87 L250 138 M250 100 L234 122 M250 100 L268 118 M250 138 L238 176 M250 138 L262 176"></path>
+            <rect class="tag" x="231" y="104" width="40" height="13" rx="2"></rect>
+          </g>
+          <g class="wait w3">
+            <circle class="ink" cx="314" cy="74" r="13"></circle>
+            <circle class="dot" cx="319" cy="72" r="2.2"></circle>
+            <circle class="dot" cx="325" cy="72" r="2.2"></circle>
+            <path class="ink" d="M314 87 L314 138 M314 100 L298 122 M314 100 L334 112 M314 138 L302 176 M314 138 L326 176"></path>
+            <rect class="tag" x="298" y="104" width="32" height="13" rx="2"></rect>
+          </g>
+
+          <!-- gig, behind the counter with a clipboard -->
+          <circle class="ink" cx="440" cy="58" r="14"></circle>
+          <circle class="dot" cx="434" cy="56" r="2.4"></circle>
+          <circle class="dot" cx="443" cy="56" r="2.4"></circle>
+          <path class="ink" d="M434 65 Q439 69 445 65"></path>
+          <path class="ink" d="M440 72 L440 112 M440 84 L416 96 L404 88 M440 84 L460 98 L470 92"></path>
+          <rect class="clip" x="462" y="70" width="22" height="28" rx="2" transform="rotate(10 473 84)"></rect>
+          <path class="ink-soft" d="M467 79 h12 M466 85 h12 M465 91 h9"></path>
+          <rect class="counter" x="380" y="112" width="120" height="66" rx="3"></rect>
+        </g>
+        <text class="sign" x="77" y="52">GIG WORK</text>
+        <text class="job" x="77" y="76">session</text>
+        <text class="job" x="77" y="91">worker</text>
+        <text class="job" x="77" y="106">review · fast</text>
+        <g class="wait"><text class="name" x="187" y="114">claude</text></g>
+        <g class="wait w2"><text class="name" x="251" y="114">codex</text></g>
+        <g class="wait w3"><text class="name" x="314" y="114">kimi</text></g>
+        <text class="brand" x="440" y="152">gig</text>
+        <path class="bubble" d="M486 10 H604 Q612 10 612 18 V54 Q612 62 604 62 H500 L470 70 L488 62 H486 Q478 62 478 54 V18 Q478 10 486 10 Z"></path>
+        <text class="say" x="545" y="31" text-anchor="middle">review: codex</text>
+        <text class="say" x="545" y="50" text-anchor="middle">worker: claude</text>
+      </svg>
+    </div>
+    <h1>Your agents are freelancers now. gig hands out the jobs.</h1>
+    <p>HexoKit and fab ask gig who takes each job. A preset is the roster.</p>
+    <ul class="items">
+      <li><span class="tooltag">gig</span><span>The jobs: session, orchestrator, worker, review and fast.</span></li>
+      <li><span class="tooltag">gig</span><span>Mixed crew? <code>claude-codex</code> sends worker, review and fast to Codex.</span></li>
+      <li><span class="tooltag">hexokit</span><span>A crew per project: <b>Agent preset…</b> on a group's or workspace's card.</span></li>
+      <li><span class="tooltag">gig</span><span>Who's on shift? <code>gig who --all</code> (gig 0.5.3+).</span></li>
+    </ul>
+  </main>
+</body>
+</html>

@@ -3,125 +3,111 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>fab stopped hiring a brand-new reviewer for every round of fixes.</title>
-  <meta name="description" content="The reviewer who spotted the problem now checks the fix too. A second review takes about 2 minutes instead of 6.">
+  <title>HexoKit left some spare keys under the doormat.</title>
+  <meta name="description" content="Four chords that were there all along: zen mode, a jump to the agent that needs you, an Option key that works, and a list of every shortcut.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: everyone in place, the check drawn, the stopwatch hand at rest. */
+    /* Resting state: mat held up, four keycaps lit, sparkles shown. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .paper { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .manual { fill: color-mix(in srgb, var(--bn-warning) 22%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.4; stroke-linejoin: round; }
-    .ok { fill: none; stroke: var(--bn-accent); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 60; animation: tick 3s ease-out infinite; }
-    .hand { transform-box: view-box; transform-origin: 566px 104px; animation: spin 3s linear infinite; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; }
+    .door { fill: color-mix(in srgb, var(--bn-fg) 5%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .mat { fill: color-mix(in srgb, var(--bn-warning) 22%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.4; stroke-linejoin: round; }
+    .mat-line { fill: none; stroke: var(--bn-warning); stroke-width: 1.2; stroke-dasharray: 3 4; stroke-linecap: round; }
+    .fringe { fill: none; stroke: var(--bn-warning); stroke-width: 1.8; stroke-linecap: round; }
+    .matword { font: 700 13px ui-monospace, monospace; letter-spacing: 3px; fill: var(--bn-warning); text-anchor: middle; }
+    .cap { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .cap-base { fill: none; stroke: var(--bn-fg); stroke-width: 2.2; stroke-linecap: round; }
+    .spark { fill: none; stroke: var(--bn-accent); stroke-width: 2; stroke-linecap: round; animation: twinkle 2.4s ease-in-out infinite; }
+    .spark.s2 { animation-delay: .8s; }
+    .spark.s3 { animation-delay: 1.6s; }
     .dot { fill: var(--bn-fg); }
-    .badge { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.4; }
-    .tiny { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
-    .tag { font: 11px ui-monospace, monospace; fill: var(--bn-muted); }
-    .tiny.small { font-size: 8px; fill: var(--bn-muted); }
-    .time { font: 700 12px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .keylabel { font: 700 12px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; animation: glow 3.2s ease-in-out infinite; }
+    .keylabel.k2 { animation-delay: .8s; }
+    .keylabel.k3 { animation-delay: 1.6s; }
+    .keylabel.k4 { animation-delay: 2.4s; }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .divider { stroke: var(--bn-line); stroke-width: 1.5; stroke-dasharray: 4 5; }
+    .hexo { animation: bob 1.6s ease-in-out infinite alternate; }
 
-    @keyframes tick { 0%, 8% { stroke-dashoffset: 60; } 25%, 100% { stroke-dashoffset: 0; } }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+    @keyframes glow { 0%, 100% { fill: var(--bn-accent); } 15% { fill: var(--bn-fg); } }
+    @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="Before: three different reviewers, one per round of fixes, each reading the same thick manual from page 1. The third says hi, I'm new. Now: reviewer number 1 checks the fix every round, says this one again, fixed, and ticks it off; a stopwatch shows a second review dropping from 6.3 to 1.9 minutes.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: next to a front door, a stick figure holds up a WELCOME doormat and finds four keyboard keys underneath, labelled Shift Command Return, Shift Command A, Option and Command Slash. A hexagon-headed stick figure, HexoKit, points at them and whispers: psst, under the mat.">
         <defs>
-          <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+          <filter id="rough-3-30"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
         </defs>
-        <line class="divider" x1="310" y1="10" x2="310" y2="190"></line>
-        <text class="tag" x="16" y="18">before</text>
-        <text class="tag" x="326" y="18">now</text>
-        <g filter="url(#rough)">
-          <path class="ink-soft" d="M14 178 Q150 175 296 178"></path>
-          <path class="ink-soft" d="M324 178 Q460 175 606 178"></path>
-        </g>
+        <g filter="url(#rough-3-30)">
+          <path class="ink-soft" d="M12 178 Q170 175 320 178 T610 177"></path>
 
-        <!-- Before: a different reviewer every round, each starting the manual from page 1 -->
-          <g filter="url(#rough)">
-            <circle class="ink" cx="62" cy="74" r="12"></circle>
-            <path class="ink" d="M52 68 l3 -9 l3 7 l3 -9 l3 7 l3 -9 l3 7"></path>
-            <circle class="dot" cx="58" cy="77" r="2"></circle><circle class="dot" cx="66" cy="77" r="2"></circle>
-            <path class="ink" d="M59 82 h6"></path>
-            <path class="ink" d="M62 86 L62 134 M62 134 L50 176 M62 134 L74 176"></path>
-            <path class="ink" d="M62 98 L46 110 M62 98 L78 110"></path>
-            <path class="manual" d="M38 104 L62 108 L86 104 L86 124 L62 128 L38 124 Z"></path>
-            <path class="ink-soft" d="M62 108 V128"></path>
-          </g>
-          <text class="tiny small" x="50" y="119">p.1</text>
-          <rect class="badge" x="77" y="60" width="22" height="14" rx="3"></rect><text class="tiny" x="88" y="71">#1</text>
-          <text class="tag" x="62" y="194" text-anchor="middle">round 1</text>
-          <g filter="url(#rough)">
-            <circle class="ink" cx="154" cy="74" r="12"></circle>
-            <path class="ink" d="M142 70 Q154 54 166 70 M160 68 h12"></path>
-            <circle class="dot" cx="150" cy="77" r="2"></circle><circle class="dot" cx="158" cy="77" r="2"></circle>
-            <path class="ink" d="M151 82 h6"></path>
-            <path class="ink" d="M154 86 L154 134 M154 134 L142 176 M154 134 L166 176"></path>
-            <path class="ink" d="M154 98 L138 110 M154 98 L170 110"></path>
-            <path class="manual" d="M130 104 L154 108 L178 104 L178 124 L154 128 L130 124 Z"></path>
-            <path class="ink-soft" d="M154 108 V128"></path>
-          </g>
-          <text class="tiny small" x="142" y="119">p.1</text>
-          <rect class="badge" x="169" y="60" width="22" height="14" rx="3"></rect><text class="tiny" x="180" y="71">#2</text>
-          <text class="tag" x="154" y="194" text-anchor="middle">round 2</text>
-          <g filter="url(#rough)">
-            <circle class="ink" cx="246" cy="74" r="12"></circle>
-            <circle class="ink" cx="246" cy="56" r="5"></circle>
-            <circle class="dot" cx="242" cy="77" r="2"></circle><circle class="dot" cx="250" cy="77" r="2"></circle>
-            <path class="ink" d="M243 82 h6"></path>
-            <path class="ink" d="M246 86 L246 134 M246 134 L234 176 M246 134 L258 176"></path>
-            <path class="ink" d="M246 98 L230 110 M246 98 L262 110"></path>
-            <path class="manual" d="M222 104 L246 108 L270 104 L270 124 L246 128 L222 124 Z"></path>
-            <path class="ink-soft" d="M246 108 V128"></path>
-          </g>
-          <text class="tiny small" x="234" y="119">p.1</text>
-          <rect class="badge" x="261" y="60" width="22" height="14" rx="3"></rect><text class="tiny" x="272" y="71">#3</text>
-          <text class="tag" x="246" y="194" text-anchor="middle">round 3</text>
-        <path class="bubble" d="M196 6 H292 Q300 6 300 14 V26 Q300 34 292 34 H258 L250 44 L248 34 H196 Q188 34 188 26 V14 Q188 6 196 6 Z"></path>
-        <text class="say" x="244" y="25" text-anchor="middle">hi, I'm new</text>
+          <!-- the front door -->
+          <rect class="door" x="30" y="34" width="76" height="144" rx="3"></rect>
+          <path class="ink-soft" d="M42 48 h52 v40 h-52 Z M42 102 h52 v62 h-52 Z"></path>
+          <circle class="dot" cx="96" cy="114" r="3.2"></circle>
 
-        <!-- Now: the same #1 every round -->
-        <g filter="url(#rough)">
-          <circle class="ink" cx="392" cy="86" r="12"></circle>
-          <path class="ink" d="M382 80 l3 -9 l3 7 l3 -9 l3 7 l3 -9 l3 7"></path>
-          <circle class="dot" cx="388" cy="85" r="2.2"></circle>
-          <circle class="dot" cx="398" cy="85" r="2.2"></circle>
-          <path class="ink" d="M387 92 Q392 96 398 92"></path>
-          <path class="ink" d="M392 98 L392 144 M392 144 L380 176 M392 144 L406 176"></path>
-          <path class="ink" d="M392 112 L416 104 M392 112 L374 128"></path>
-          <circle class="ink" cx="426" cy="98" r="10"></circle>
-          <path class="ink" d="M419 105 L413 111"></path>
-          <rect class="paper" x="444" y="76" width="62" height="80" rx="3"></rect>
-          <path class="ink-soft" d="M454 92 h38 M454 104 h28 M454 116 h42"></path>
-          <circle class="ink" cx="566" cy="104" r="20"></circle>
-          <path class="ink" d="M566 84 v-6 M560 77 h12"></path>
+          <!-- spare keys lying where the mat used to be -->
+          <rect class="cap" x="215" y="150" width="34" height="24" rx="4"></rect>
+          <rect class="cap" x="254" y="150" width="34" height="24" rx="4"></rect>
+          <rect class="cap" x="293" y="150" width="34" height="24" rx="4"></rect>
+          <rect class="cap" x="332" y="150" width="34" height="24" rx="4"></rect>
+          <path class="cap-base" d="M217 176 h30 M256 176 h30 M295 176 h30 M334 176 h30"></path>
+          <path class="spark" d="M232 136 v-8 M228 132 h8"></path>
+          <path class="spark s2" d="M312 132 v-8 M308 128 h8"></path>
+          <path class="spark s3" d="M352 128 v-8 M348 124 h8"></path>
+
+          <!-- the doormat, lifted off the keys and held up face-on -->
+          <g transform="rotate(-8 293 90)">
+            <rect class="mat" x="218" y="68" width="150" height="44" rx="3"></rect>
+            <rect class="mat-line" x="224" y="74" width="138" height="32" rx="2"></rect>
+            <path class="fringe" d="M218 72 h-6 M218 78 h-6 M218 84 h-6 M218 90 h-6 M218 96 h-6 M218 102 h-6 M218 108 h-6 M368 72 h6 M368 78 h6 M368 84 h6 M368 90 h6 M368 96 h6 M368 102 h6 M368 108 h6"></path>
+          </g>
+
+          <!-- the finder, holding the mat corner up, surprised -->
+          <circle class="ink" cx="408" cy="56" r="14"></circle>
+          <circle class="dot" cx="402" cy="54" r="2.2"></circle>
+          <circle class="dot" cx="410" cy="54" r="2.2"></circle>
+          <circle class="ink" cx="405" cy="63" r="2.6"></circle>
+          <path class="ink" d="M408 70 L408 128"></path>
+          <path class="ink" d="M408 84 L390 84 L374 78 M408 90 L392 94 L376 90"></path>
+          <path class="ink" d="M408 128 L394 176 M408 128 L424 176"></path>
+          <path class="ink-soft" d="M396 30 l-4 -10 M408 26 v-11 M420 30 l4 -10"></path>
+
+          <!-- HexoKit, pointing at the keys -->
+          <g class="hexo">
+            <path class="hex" d="M508 50 L532 50 L544 71 L532 92 L508 92 L496 71 Z"></path>
+            <circle class="dot" cx="512" cy="67" r="2.4"></circle>
+            <circle class="dot" cx="522" cy="67" r="2.4"></circle>
+            <path class="ink" d="M512 79 Q518 83 525 78"></path>
+            <path class="ink" d="M520 92 L520 138"></path>
+            <path class="ink" d="M520 104 L490 116 L470 122 M520 104 L540 118 L548 132"></path>
+            <path class="ink" d="M520 138 L506 176 M520 138 L536 176"></path>
+          </g>
         </g>
-        <path class="ok" d="M458 136 L470 148 L494 124"></path>
-        <path class="ink hand" d="M566 104 L566 90"></path>
-        <rect class="badge" x="407" y="72" width="22" height="14" rx="3"></rect><text class="tiny" x="418" y="83">#1</text>
-        <text class="time" x="566" y="146">6.3 → 1.9</text>
-        <text class="tag" x="566" y="160" text-anchor="middle">min</text>
-        <text class="tag" x="392" y="194" text-anchor="middle">every round</text>
-        <path class="bubble" d="M366 24 H566 Q574 24 574 32 V46 Q574 54 566 54 H400 L392 64 L388 54 H366 Q358 54 358 46 V32 Q358 24 366 24 Z"></path>
-        <text class="say" x="466" y="46" text-anchor="middle">oh, this one again. fixed.</text>
+        <text class="matword" x="293" y="95" transform="rotate(-8 293 90)">WELCOME</text>
+        <text class="keylabel" x="232" y="167">⇧⌘⏎</text>
+        <text class="keylabel k2" x="271" y="167">⇧⌘A</text>
+        <text class="keylabel k3" x="310" y="167">⌥</text>
+        <text class="keylabel k4" x="349" y="167">⌘/</text>
+        <path class="bubble" d="M452 6 H604 Q612 6 612 14 V30 Q612 38 604 38 H530 L520 48 L518 38 H452 Q444 38 444 30 V14 Q444 6 452 6 Z"></path>
+        <text class="say" x="528" y="27" text-anchor="middle">psst. under the mat.</text>
       </svg>
     </div>
-    <h1>fab stopped hiring a brand-new reviewer for every round of fixes.</h1>
-    <p>The reviewer who spotted the problem now checks the fix too, no rereading the manual. Hydrate stays in the pane that wrote the code, so fewer panes pop up.</p>
+    <h1>HexoKit left some spare keys under the doormat.</h1>
+    <p>Four chords that were there all along. On Windows and Linux, press <kbd>⇧Ctrl</kbd> wherever you see <kbd>⌘</kbd> or <kbd>⇧⌘</kbd>: plain Ctrl belongs to the terminal.</p>
     <ul class="items">
-      <li><span class="tooltag">fab-kit</span><span>Second review: 6.3 → 1.9 min. A round of fixes: 4.5 → 3.1 min.</span></li>
-      <li><span class="tooltag">fab-kit</span><span>No more waiting on a bot review. Run <code>/git-pr-review</code> when you want one.</span></li>
-      <li><span class="tooltag">fab-kit</span><span>Grab it: <code>fab update</code>, then <code>fab upgrade-repo</code> (fab-kit 2.32.4+).</span></li>
+      <li><span class="tooltag">hexokit</span><span><kbd>⇧⌘⏎</kbd>: zen mode, just the focused tile. Esc won't end it, on purpose.</span></li>
+      <li><span class="tooltag">hexokit</span><span><kbd>⇧⌘A</kbd> jumps to the next agent waiting on you. <kbd>⌘↑</kbd> <kbd>⌘↓</kbd> walk all tabs.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Option is Meta on a Mac: <kbd>⌥P</kbd> in Claude Code opens the model picker.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Forgot one? <kbd>⌘/</kbd> lists them all, and binds any palette action to a key.</span></li>
     </ul>
   </main>
 </body>

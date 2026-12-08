@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agents pass notes. HexoKit waits for the busy one.</title>
+  <meta name="description" content="Agents can set themselves a reminder, ask another agent and wait for it, or leave a note for the next one. HexoKit never barges in on busy work.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: note held out, clock upright, busy agent mid-keystroke. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 160px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .head { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; }
+    .paper { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .clock { fill: color-mix(in srgb, var(--bn-warning) 16%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.4; }
+    .clock-hand { fill: none; stroke: var(--bn-warning); stroke-width: 2.2; stroke-linecap: round; }
+    .screen { fill: color-mix(in srgb, var(--bn-accent) 10%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .dot { fill: var(--bn-fg); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .tap { font: 12px "Comic Sans MS", "Comic Neue", "Chalkboard SE", ui-monospace, monospace; fill: var(--bn-muted); }
+    .note { transform-box: fill-box; transform-origin: 0% 50%; animation: wave 1.6s ease-in-out infinite alternate; }
+    .ring { transform-box: fill-box; transform-origin: 50% 100%; animation: ring 1.2s ease-in-out infinite; }
+    .typing { animation: type .28s steps(1) infinite; }
+    @keyframes wave { from { transform: rotate(0); } to { transform: rotate(-5deg); } }
+    @keyframes ring { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(-9deg); } 86% { transform: rotate(9deg); } 94% { transform: rotate(-5deg); } }
+    @keyframes type { 50% { transform: translateY(-3px); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left an agent holds out a folded note. In the middle HexoKit, a hexagon-headed stick figure holding an alarm clock, raises a hand and says the other agent is busy and it will hold the note. On the right a second agent types fast at a laptop.">
+        <defs>
+          <filter id="rough-notes"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-notes)">
+          <path class="ink-soft" d="M18 178 Q160 174 300 178 T600 177"></path>
+
+          <!-- agent A, left, holding a note out toward HexoKit -->
+          <circle class="head" cx="84" cy="62" r="19"></circle>
+          <circle class="dot" cx="90" cy="58" r="2.3"></circle>
+          <circle class="dot" cx="99" cy="58" r="2.3"></circle>
+          <path class="ink" d="M88 70 Q94 74 100 69"></path>
+          <path class="ink" d="M84 81 L84 134"></path>
+          <path class="ink" d="M84 134 L70 176 M84 134 L98 176"></path>
+          <path class="ink" d="M84 96 L66 118"></path>
+          <g class="note">
+            <path class="ink" d="M84 96 L118 100"></path>
+            <path class="paper" d="M118 88 L146 86 L148 110 L120 112 Z"></path>
+            <path class="ink-soft" d="M124 95 L141 94 M124 101 L141 100 M124 106 L134 106"></path>
+          </g>
+
+          <!-- HexoKit, centre: alarm clock in one hand, "hold on" hand up toward the busy agent -->
+          <path class="hex" d="M290 38 L314 38 L326 59 L314 80 L290 80 L278 59 Z"></path>
+          <circle class="dot" cx="296" cy="55" r="2.4"></circle>
+          <circle class="dot" cx="308" cy="55" r="2.4"></circle>
+          <path class="ink" d="M295 68 Q302 72 309 67"></path>
+          <path class="ink" d="M302 80 L302 134"></path>
+          <path class="ink" d="M302 134 L288 176 M302 134 L316 176"></path>
+          <path class="ink" d="M302 96 L330 86 L344 70"></path>
+          <path class="ink" d="M340 66 L344 70 L348 64 M344 70 L350 70"></path>
+          <path class="ink" d="M302 96 L276 112"></path>
+          <g class="ring">
+            <circle class="clock" cx="262" cy="118" r="15"></circle>
+            <path class="clock-hand" d="M262 118 L262 108 M262 118 L269 121"></path>
+            <path class="clock-hand" d="M250 104 l-5 -5 M274 104 l5 -5 M254 132 l-4 6 M270 132 l4 6"></path>
+          </g>
+
+          <!-- agent B, right, typing at a laptop on a desk -->
+          <path class="ink" d="M440 124 L604 124 M452 124 L452 176 M592 124 L592 176"></path>
+          <path class="screen" d="M470 122 L500 122 L514 88 L484 88 Z"></path>
+          <path class="ink" d="M500 122 L534 122"></path>
+          <circle class="head" cx="560" cy="62" r="19"></circle>
+          <circle class="dot" cx="548" cy="60" r="2.3"></circle>
+          <circle class="dot" cx="557" cy="60" r="2.3"></circle>
+          <path class="ink" d="M548 71 L558 71"></path>
+          <path class="ink-soft" d="M584 44 l8 -6 M588 56 l10 -2 M580 32 l4 -9"></path>
+          <path class="ink" d="M560 81 L564 134"></path>
+          <path class="ink" d="M564 134 L556 176 M564 134 L578 176"></path>
+          <g class="typing"><path class="ink" d="M561 96 L540 112 L522 118 M561 96 L548 116 L532 120"></path></g>
+        </g>
+        <text class="tag" x="133" y="128">notes.md</text>
+        <text class="tag" x="262" y="152">in 20m</text>
+        <text class="tap" x="496" y="146">tap tap tap</text>
+        <path class="bubble" d="M352 10 H470 Q478 10 478 18 V52 Q478 60 470 60 H372 L344 72 L360 60 H352 Q344 60 344 52 V18 Q344 10 352 10 Z"></path>
+        <text class="say" x="411" y="31" text-anchor="middle">busy. I'll hold</text>
+        <text class="say" x="411" y="49" text-anchor="middle">it till it's idle</text>
+      </svg>
+    </div>
+    <h1>Agents pass notes. HexoKit waits for the busy one.</h1>
+    <p>Four rk commands for agents, or you. None of them talks over a busy agent.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span><code>rk cron add "re-check CI" --in 20m</code> types a reminder into the agent's own chat later, held until it's idle.</span></li>
+      <li><span class="tooltag">hexokit</span><span><code>rk mux send @3 "done?" --await</code> asks and waits. A busy @3 is left alone.</span></li>
+      <li><span class="tooltag">hexokit</span><span><code>rk context save --name auth &lt; note.md</code> leaves a handoff note. The next agent, Claude or Codex, runs <code>rk context load auth</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Long job? <code>rk mux await @3 --timeout 0 --notify</code> pushes to your devices when @3 goes idle.</span></li>
+    </ul>
+  </main>
+</body>
+</html>
