@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-08T15:38:03Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-08T15:42:47Z", first_started_at: "2026-12-08T15:38:03Z", active_s: 124}
     apply: {started_at: "2026-12-08T16:51:26Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-08T16:54:22Z", first_started_at: "2026-12-08T15:42:47Z", active_s: 3805}
     review: {started_at: "2026-12-08T16:54:22Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-08T16:57:33Z", first_started_at: "2026-12-08T16:35:35Z", active_s: 681}
-    hydrate: {started_at: "2026-12-08T16:57:33Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-08T16:57:33Z"}
+    hydrate: {started_at: "2026-12-08T16:57:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-08T17:00:29Z", first_started_at: "2026-12-08T16:57:33Z", active_s: 176}
+    ship: {started_at: "2026-12-08T17:00:29Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-08T17:00:29Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1413
-    deleted: 133
-    net: 1280
+    added: 1639
+    deleted: 145
+    net: 1494
     excluding:
-        added: 802
-        deleted: 133
-        net: 669
+        added: 993
+        deleted: 145
+        net: 848
     tests:
-        added: 165
+        added: 168
         deleted: 30
-        net: 135
-    computed_at: "2026-12-08T16:54:22Z"
-    computed_at_stage: apply
+        net: 138
+    computed_at: "2026-12-08T17:00:29Z"
+    computed_at_stage: hydrate
+summary: Titlebar strip gains Harlequin and Rays effects, five arrival motions and a composable Glint switch
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-08T16:57:33Z
+last_updated: 2026-12-08T17:00:29Z
