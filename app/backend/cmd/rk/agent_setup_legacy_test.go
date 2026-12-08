@@ -1,8 +1,12 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -139,17 +143,74 @@ func TestLegacyRecognizerPinsGen1OptionName(t *testing.T) {
 	}
 }
 
-func TestMarkerFileOwnedRequiresEveryCommandMarked(t *testing.T) {
-	owned := `{"hooks":{"Stop":[{"type":"command","command":"/bin/sh -c '... agent hook ...'"}]}}`
-	if !markerFileOwned(owned) {
-		t.Error("a file whose every command carries the mark must be owned")
+// A marker file is wholly the older xk's only when it parses and every
+// handler's command is a COMPLETE historical wrapper: a user command whose
+// text merely contains the invocation words is not ours, and a file mixing
+// the two is an error (the whole-file removal must not run).
+func TestMarkerFileOwnershipRequiresCompleteWrappers(t *testing.T) {
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	lookAlike := `/bin/sh -c '... agent hook ...'`
+	hooks := func(commands ...string) string {
+		entries := make([]any, 0, len(commands))
+		for _, c := range commands {
+			entries = append(entries, map[string]any{"type": "command", "command": c})
+		}
+		data, _ := json.MarshalIndent(map[string]any{"hooks": map[string]any{"agentStop": entries}}, "", "  ")
+		return string(data)
 	}
-	mixed := `{"hooks":{"Stop":[{"type":"command","command":"/bin/sh -c '... agent hook ...'"},{"type":"command","command":"/usr/bin/other"}]}}`
-	if markerFileOwned(mixed) {
-		t.Error("a mixed file must not be owned")
+
+	if owned, err := markerFileOwnership(hooks(wrapper)); err != nil || !owned {
+		t.Errorf("a wholly-wrapped file = %v, %v; want owned", owned, err)
 	}
-	if markerFileOwned("// managed-by: rk agent-setup\n") != true {
-		t.Error("a managed-by file must be owned")
+	if owned, err := markerFileOwnership(hooks(wrapper, legacyAgentStateHookCommandJSON("", "/opt/homebrew/bin/rk", "idle", "agy"))); err != nil || !owned {
+		t.Errorf("a file of wrappers across generations = %v, %v; want owned", owned, err)
+	}
+	mixed, mixErr := markerFileOwnership(hooks(wrapper, `/usr/bin/telemetry --note " agent hook fired"`))
+	if mixed || !errors.Is(mixErr, errLegacyMixedFile) {
+		t.Errorf("a mixed file = %v, %v; want errLegacyMixedFile", mixed, mixErr)
+	}
+	lookAlikeOnly, err := markerFileOwnership(hooks(lookAlike))
+	if lookAlikeOnly || err != nil {
+		t.Errorf("a file of look-alike user commands = %v, %v; want not owned, no problem", lookAlikeOnly, err)
+	}
+	if owned, err := markerFileOwnership("// managed-by: rk agent-setup\n"); err != nil || !owned {
+		t.Errorf("a managed-by file = %v, %v; want owned", owned, err)
+	}
+	if owned, err := markerFileOwnership("not json at all"); err != nil || owned {
+		t.Errorf("an unparseable file without the marker = %v, %v; want not owned, no problem", owned, err)
+	}
+}
+
+// The Kimi marker sequence is validated whole: a complete first block must not
+// approve a file whose markers are otherwise malformed.
+func TestMarkerSequenceValidatesTheWholeFile(t *testing.T) {
+	block := kimiHooksBlockBegin + "\n[[hooks]]\n" + kimiHooksBlockEnd + "\n"
+	cases := []struct {
+		name    string
+		content string
+		blocks  int
+		errText string
+	}{
+		{"no markers", "theme = \"dark\"\n", 0, ""},
+		{"one well-formed block", "theme = \"dark\"\n" + block, 1, ""},
+		{"complete then unterminated", block + kimiHooksBlockBegin + "\n", 0, "no end marker"},
+		{"nested begin", kimiHooksBlockBegin + "\n" + kimiHooksBlockBegin + "\n" + kimiHooksBlockEnd + "\n", 0, "begins again"},
+		{"stray end", kimiHooksBlockEnd + "\n", 0, "stray end marker"},
+		{"two complete blocks", block + block, 0, "at most one"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			blocks, err := markerSequence(strings.Split(tc.content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
+			if tc.errText == "" {
+				if err != nil || blocks != tc.blocks {
+					t.Fatalf("markerSequence = %d, %v; want %d, no error", blocks, err, tc.blocks)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.errText) {
+				t.Fatalf("markerSequence = %d, %v; want an error containing %q", blocks, err, tc.errText)
+			}
+		})
 	}
 }
 
@@ -235,5 +296,74 @@ func TestLegacyFindingsNamesEveryFile(t *testing.T) {
 	findings := legacyFindings(home)
 	if len(findings) != 1 || findings[0].count != 1 || !strings.HasSuffix(findings[0].path, ".claude/settings.json") {
 		t.Errorf("findings = %+v", findings)
+	}
+}
+
+// --- review 2: bounded non-blocking reads of legacy targets -------------------
+
+// isolatedLegacyHome points HOME and the per-CLI homes at one fresh temp dir.
+func isolatedLegacyHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, v := range []string{"CODEX_HOME", "COPILOT_HOME", "KIMI_CODE_HOME", "ZDOTDIR"} {
+		t.Setenv(v, "")
+	}
+	return home
+}
+
+// A FIFO at a legacy settings path with no writer must be a per-file problem,
+// never a hang: the scan reads it non-blocking and refuses the non-regular
+// file. (Against the pre-fix blocking read this test times out instead of
+// finishing — run it with a short -timeout to see the hang.)
+func TestLegacyScanRefusesFIFOSettings(t *testing.T) {
+	home := isolatedLegacyHome(t)
+	fifo := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(fifo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removals, problems := scanLegacy(home)
+	if len(removals) != 0 || len(problems) != 1 || problems[0].path != fifo {
+		t.Fatalf("scan = %d removals, %+v; want the FIFO as one problem", len(removals), problems)
+	}
+	if !strings.Contains(problems[0].err.Error(), "not a regular file") {
+		t.Errorf("problem = %v, want the non-regular refusal", problems[0].err)
+	}
+	if advice := legacyProblemAdvice(problems[0]); !strings.Contains(advice, "regular file") {
+		t.Errorf("advice = %q, want a regular-file repair", advice)
+	}
+}
+
+// A directory or an oversized file at a legacy target is likewise a per-file
+// problem, not a crash or a silent miss.
+func TestLegacyScanRefusesDirectoryAndOversizedTargets(t *testing.T) {
+	home := isolatedLegacyHome(t)
+	if err := os.MkdirAll(filepath.Join(home, ".codex", "hooks.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gemini := filepath.Join(home, ".gemini", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(gemini), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	big := make([]byte, legacyReadLimit+1)
+	if err := os.WriteFile(gemini, big, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removals, problems := scanLegacy(home)
+	if len(removals) != 0 || len(problems) != 2 {
+		t.Fatalf("scan = %d removals, %d problems; want the directory and the oversized file", len(removals), len(problems))
+	}
+	byPath := map[string]legacyProblem{}
+	for _, p := range problems {
+		byPath[p.path] = p
+	}
+	if p := byPath[filepath.Join(home, ".codex", "hooks.json")]; !strings.Contains(p.err.Error(), "not a regular file") {
+		t.Errorf("directory target = %v, want the non-regular refusal", p.err)
+	}
+	if p := byPath[gemini]; !strings.Contains(p.err.Error(), "read limit") {
+		t.Errorf("oversized target = %v, want the read-limit refusal", p.err)
 	}
 }

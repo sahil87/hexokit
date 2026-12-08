@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"rk/internal/fsatomic"
 	"rk/internal/gigfacts"
@@ -338,8 +339,11 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 		hookBin = launcherPath
 	}
 	// A hooks-step failure (a CLI gig could not write, or gig needed for a
-	// removal) is reported but never stops the other setup steps.
-	hooksErr := agentHooksStep(sink, reader, home, hookBin, uninstall, cons)
+	// removal) is reported but never stops the other setup steps. The step's
+	// outcome gates the launcher pointer's removal below: the installed hook
+	// line may exec the launcher, so the pointer comes off only when gig's
+	// entries are confirmed gone.
+	hooks, hooksErr := agentHooksStep(sink, reader, home, hookBin, uninstall, cons)
 	// The opener and tmux shims share a user-global startup block, not
 	// per-agent — applied once after the agent loop. $ZDOTDIR is read here at
 	// the call boundary (like home above) so everything below stays pure over
@@ -351,7 +355,8 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// The gui display block is likewise user-global and runs after the shim.
 	// It does NOT depend on the shim being in place: it reaches rk through the
 	// launcher pointer written above and gates on that step's verdict instead.
-	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons); err != nil {
+	// The pointer's own removal is gated on the hooks step's outcome.
+	if err := applyGuiDisplayBlocks(sink, reader, home, os.Getenv("ZDOTDIR"), pointerState, uninstall, cons, hooks); err != nil {
 		return errors.Join(hooksErr, err)
 	}
 	// The gig context hook is user-global as well and independent of everything
@@ -367,12 +372,58 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	return hooksErr
 }
 
+// legacyReadLimit caps a legacy config read, mirroring gig's 4 MiB cap: a
+// settings file beyond it is a per-file problem, never a silent truncation or
+// an unbounded allocation.
+const legacyReadLimit = 4 << 20
+
+// errNotRegularFile and errFileTooLarge mark a legacy target that is not a
+// readable regular file within the cap. They are sentinels so the repair
+// advice can tell a structural target problem from a content problem.
+var (
+	errNotRegularFile = errors.New("not a regular file")
+	errFileTooLarge   = errors.New("exceeds the read limit")
+)
+
+// readBoundedFile reads one regular file without ever blocking: the open
+// itself is non-blocking, so a FIFO or device with no writer cannot hang the
+// read (the legacy scan runs outside gig's timeout), and the descriptor is
+// re-checked after the open so a raced-in non-regular file is refused too —
+// a FIFO, device or directory at a legacy path is a per-file problem, never
+// a hang or a silent miss. A missing file's fs.ErrNotExist passes through for
+// the caller to distinguish.
+func readBoundedFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", path, errNotRegularFile)
+	}
+	if info.Size() > legacyReadLimit {
+		return nil, fmt.Errorf("%s: %w (%d bytes)", path, errFileTooLarge, legacyReadLimit)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, legacyReadLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > legacyReadLimit {
+		return nil, fmt.Errorf("%s: %w (%d bytes)", path, errFileTooLarge, legacyReadLimit)
+	}
+	return data, nil
+}
+
 // readSkill loads a whole file, treating absence as empty content. Startup
 // files and the legacy marker block use it: a machine without the file is a
-// normal no-op, while any other read error surfaces so nothing acts on a file
-// it failed to read.
+// normal no-op, while any other read error — including a non-regular file at
+// the path — surfaces so nothing acts on a file it failed to read.
 func readSkill(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := readBoundedFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
@@ -388,7 +439,7 @@ func readSkill(path string) (string, error) {
 // still a user file, and conflating it with "no file" would let rk overwrite
 // it (the marker-less protection must key on existence, not on content).
 func readFileIfExists(path string) (string, bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := readBoundedFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false, nil
@@ -450,7 +501,7 @@ func confirm(reader *bufio.Reader) bool {
 // genuinely malformed (non-empty, non-JSON) file IS surfaced as an error so we
 // never silently clobber a file we failed to understand.
 func readSettings(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
+	data, err := readBoundedFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]any{}, nil
@@ -641,6 +692,15 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 	return strings.Join(append(lines, blockLines...), "\n"), nil
 }
 
+// hooksStepResult is what later setup steps need from the hooks step: whether
+// gig-installed hook entries are confirmed gone. The launcher pointer is
+// removed only when they are — the installed line may exec the launcher, so a
+// declined, failed or unverifiable removal keeps it, with the reason why.
+type hooksStepResult struct {
+	gigEntriesGone bool
+	keepWhy        string
+}
+
 // agentHooksStep is the hooks family: `gig events install --by hexokit` (or
 // `gig events rm --by hexokit`) plus the one-release removal of entries an
 // older xk wrote. It keeps setup's consent model — one preview, one prompt —
@@ -657,13 +717,20 @@ func upsertMarkerBlock(content, begin, end, block string) (string, error) {
 // same idempotent state.
 //
 // Uninstall keeps the halves independent: the legacy removal runs on consent
-// and a gig rm failure is reported without undoing it.
-func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string, uninstall bool, cons consent) error {
+// and a gig rm failure is reported without undoing it. The returned result
+// says whether gig's entries are confirmed gone (a successful rm, or a preview
+// that found none and no record): the launcher pointer outlives every other
+// outcome, because the entries may still exec it.
+func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string, uninstall bool, cons consent) (hooksStepResult, error) {
 	action := "install"
 	if uninstall {
 		action = "remove"
 	}
 	var failures []string
+	// On install nothing removes the launcher, and a dry run writes nothing
+	// (the pointer step's own dry-run guard applies); only a real uninstall can
+	// leave entries behind.
+	outcome := hooksStepResult{gigEntriesGone: !uninstall || cons.dryRun}
 
 	eventsCtx := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), gigfacts.EventsTimeout)
@@ -685,10 +752,13 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 		// removal because gig is missing or its preview failed: that half is
 		// file-only and runs on consent, with gig's error returned alongside.
 		if uninstall {
+			outcome = hooksStepResult{
+				keepWhy: "the hooks gig installed may still exec it — " + reasonGigCannotRemove(err),
+			}
 			legacy, problems := scanLegacy(home)
-			return removeLegacyWhenGigCannot(sink, reader, legacy, problems, cons, err)
+			return outcome, removeLegacyWhenGigCannot(sink, reader, legacy, problems, cons, err)
 		}
-		return fmt.Errorf("agent hooks: ask gig to %s them: %w", action, err)
+		return outcome, fmt.Errorf("agent hooks: ask gig to %s them: %w", action, err)
 	}
 
 	removals, problems := scanLegacy(home)
@@ -740,7 +810,12 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 			// prompt not answered yes writes nothing.
 			repairFactsCacheOnConsent(sink, reader, cons, &failures)
 		}
-		return hooksFailure(failures, nil)
+		// Nothing-to-do on uninstall means gig found no entries and no record:
+		// the entries are confirmed gone.
+		if uninstall {
+			outcome.gigEntriesGone = true
+		}
+		return outcome, hooksFailure(failures, nil)
 	}
 
 	out := cons.diffWriter(sink)
@@ -777,10 +852,13 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 	// a consent refusal (the non-TTY error, for one), never dropped.
 	failures = append(failures, eventRowFailures(preview)...)
 	if err != nil {
-		if joined := hooksFailure(failures, problems); joined != nil {
-			return fmt.Errorf("%w; %v", err, joined)
+		if uninstall {
+			outcome.keepWhy = "hook removal was not confirmed — the entries gig installed may still exec it"
 		}
-		return err
+		if joined := hooksFailure(failures, problems); joined != nil {
+			return outcome, fmt.Errorf("%w; %v", err, joined)
+		}
+		return outcome, err
 	}
 	// A CLI gig refused stays refused: its file keeps the working run-kit hook,
 	// and the run reports the refusal even though gig is never asked about that
@@ -788,8 +866,11 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 	if !ok {
 		if !cons.dryRun {
 			sink.Notef("agent hooks: skipped (no changes written).\n")
+			if uninstall {
+				outcome.keepWhy = "hook removal was declined — the entries gig installed may still exec it"
+			}
 		}
-		return hooksFailure(failures, problems)
+		return outcome, hooksFailure(failures, problems)
 	}
 
 	var res gigfacts.EventsResult
@@ -849,8 +930,24 @@ func agentHooksStep(sink outputSink, reader *bufio.Reader, home, hookBin string,
 				failures = append(failures, err.Error())
 			}
 		}
+	} else {
+		// The entries are gone only when the rm itself says so: a failed row or
+		// a call that failed outright leaves that CLI's entries in place, and
+		// with them the launcher they may exec.
+		outcome.gigEntriesGone = true
+		for _, row := range res.CLIs {
+			if row.Action.Failed() {
+				outcome.gigEntriesGone = false
+			}
+		}
+		if err != nil && len(res.CLIs) == 0 {
+			outcome.gigEntriesGone = false
+		}
+		if !outcome.gigEntriesGone {
+			outcome.keepWhy = "gig could not remove every hook entry — the entries may still exec it"
+		}
 	}
-	return hooksFailure(failures, problems)
+	return outcome, hooksFailure(failures, problems)
 }
 
 // approvedInstallCLIs is the exact --cli list the real install may name: every
@@ -1018,9 +1115,20 @@ func repairFactsCacheOnConsent(sink outputSink, reader *bufio.Reader, cons conse
 // refreshFactsCache rewrites the gig facts seed on a consented run so a hook
 // line an older xk installed can read its per-CLI payload facts. Called only
 // after consent: a refused, declined or dry run must write no file.
+//
+// Load treats a failed cache write as best-effort, which is right for callers
+// that only need the facts; here the seed itself is the point, so the read the
+// hook writer would do is re-checked — a cache that still cannot be read (a
+// directory occupying gig-facts.json, a full disk) fails the run instead of
+// exiting 0 with an unusable seed.
 func refreshFactsCache(sink outputSink, failures *[]string) {
 	if _, err := gigFactsLoadFn(context.Background()); err != nil {
 		sink.Notef("agent hooks: could not refresh the gig facts cache (%v).\n", err)
+		*failures = append(*failures, "could not refresh the gig facts cache: "+err.Error())
+		return
+	}
+	if _, err := gigFactsCacheFn(); err != nil {
+		sink.Notef("agent hooks: the gig facts cache is still unusable after the refresh (%v).\n", err)
 		*failures = append(*failures, "could not refresh the gig facts cache: "+err.Error())
 	}
 }
@@ -1038,9 +1146,17 @@ func firstString(values ...string) string {
 // — gig is missing, or its removal preview failed. The independently
 // identifiable run-kit entries are still previewed and, on consent, removed;
 // the gig problem is returned alongside, never swallowed, because the hooks gig
-// installed still need gig.
+// installed still need gig. Every returned error also carries the scan
+// problems already collected — an unterminated marker block must reach stderr
+// alongside gig's own reason, never be dropped for it.
 func removeLegacyWhenGigCannot(sink outputSink, reader *bufio.Reader, legacy []legacyRemoval, problems []legacyProblem, cons consent, gigErr error) error {
 	reason := reasonGigCannotRemove(gigErr)
+	gigErrOut := func(err error) error {
+		if len(problems) == 0 {
+			return err
+		}
+		return fmt.Errorf("%w; %s", err, strings.Join(hooksProblemMsgs(problems), "; "))
+	}
 	if len(legacy) == 0 && len(problems) == 0 {
 		return errors.New("agent hooks: " + reason)
 	}
@@ -1054,18 +1170,18 @@ func removeLegacyWhenGigCannot(sink outputSink, reader *bufio.Reader, legacy []l
 	}
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nRemove these entries? [y/N] ")
 	if err != nil {
-		return fmt.Errorf("%w; agent hooks: %s", err, reason)
+		return gigErrOut(fmt.Errorf("%w; agent hooks: %s", err, reason))
 	}
 	if !ok {
 		if !cons.dryRun {
 			sink.Notef("agent hooks: skipped (no changes written).\n")
 		}
-		return errors.New("agent hooks: " + reason)
+		return gigErrOut(errors.New("agent hooks: " + reason))
 	}
 	if err := removeLegacyPlan(sink, legacy); err != nil {
-		return fmt.Errorf("%w; agent hooks: %s", err, reason)
+		return gigErrOut(fmt.Errorf("%w; agent hooks: %s", err, reason))
 	}
-	return errors.New("agent hooks: " + reason)
+	return gigErrOut(errors.New("agent hooks: " + reason))
 }
 
 // reasonGigCannotRemove names why the gig half was skipped: the install hint
@@ -1134,6 +1250,17 @@ func eventRowFailures(res gigfacts.EventsResult) []string {
 	return failures
 }
 
+// hooksProblemMsgs renders the legacy scan problems as failure messages — one
+// "<path>: <reason>" per file — shared by the hooks step's error and the
+// gig-unavailable fallback.
+func hooksProblemMsgs(problems []legacyProblem) []string {
+	msgs := make([]string, 0, len(problems))
+	for _, p := range problems {
+		msgs = append(msgs, fmt.Sprintf("%s: %v", p.path, p.err))
+	}
+	return msgs
+}
+
 // hooksFailure joins the run's failures into the error setup returns after the
 // remaining steps have run; nil when everything succeeded. The error is what
 // reaches stderr, so every reason — CLI refusals and the registration alike —
@@ -1141,9 +1268,7 @@ func eventRowFailures(res gigfacts.EventsResult) []string {
 func hooksFailure(failures []string, problems []legacyProblem) error {
 	var msgs []string
 	msgs = append(msgs, failures...)
-	for _, p := range problems {
-		msgs = append(msgs, fmt.Sprintf("%s: %v", p.path, p.err))
-	}
+	msgs = append(msgs, hooksProblemMsgs(problems)...)
 	if len(msgs) == 0 {
 		return nil
 	}
@@ -1525,10 +1650,19 @@ func guiPointerPath(home string) string {
 // independent: a declined pointer removal never skips the block strip and
 // vice versa. The strip runs first so a shell starting mid-uninstall never
 // execs a vanished target (the -x guard covers the window anyway).
-func applyGuiDisplayBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir string, pointerState guiPointerState, uninstall bool, cons consent) error {
+//
+// The pointer's removal is additionally gated on the hooks step's outcome: the
+// hook line gig installed may exec the launcher, so the pointer comes off only
+// when those entries are confirmed gone — a declined, failed or unverifiable
+// gig removal keeps it, with the reason.
+func applyGuiDisplayBlocks(sink outputSink, reader *bufio.Reader, home, zdotdir string, pointerState guiPointerState, uninstall bool, cons consent, hooks hooksStepResult) error {
 	if uninstall {
 		if err := applyGuiDisplayStartupBlocks(sink, reader, home, zdotdir, true, cons); err != nil {
 			return err
+		}
+		if !hooks.gigEntriesGone {
+			sink.Notef("launcher: keeping the pointer at %s — %s.\n", guiPointerPath(home), hooks.keepWhy)
+			return nil
 		}
 		return removeLauncherPointer(sink, reader, home, cons)
 	}

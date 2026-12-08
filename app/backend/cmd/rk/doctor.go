@@ -1359,7 +1359,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	fileAdvice := func(path, detail string) string {
 		for _, f := range findings {
 			if f.problem != "" && sameConfigFile(path, f.path) {
-				return legacyProblemAdvice(legacyProblem{path: f.path, kind: f.kind})
+				return f.advice
 			}
 		}
 		if strings.Contains(detail, "distinct events.path") {
@@ -1411,7 +1411,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	var problemHints []string
 	for _, f := range findings {
 		if f.problem != "" {
-			problemHints = append(problemHints, f.path+": "+f.problem+" — "+legacyProblemAdvice(legacyProblem{path: f.path, kind: f.kind}))
+			problemHints = append(problemHints, f.path+": "+f.problem+" — "+f.advice)
 			continue
 		}
 		legacyTotal += f.count

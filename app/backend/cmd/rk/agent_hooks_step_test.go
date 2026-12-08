@@ -137,7 +137,7 @@ func TestAgentHooksStepNothingToDoNeedsNoConsent(t *testing.T) {
 
 	var chatter bytes.Buffer
 	// No --yes and a non-TTY stdin: a prompt here would refuse.
-	if err := agentHooksStep(newSinkWriters(&chatter, &chatter), bufio.NewReader(strings.NewReader("")), home, "/usr/bin/rk", false, consent{}); err != nil {
+	if _, err := agentHooksStep(newSinkWriters(&chatter, &chatter), bufio.NewReader(strings.NewReader("")), home, "/usr/bin/rk", false, consent{}); err != nil {
 		t.Fatalf("a nothing-to-do run must not need consent: %v", err)
 	}
 	if !strings.Contains(chatter.String(), "agent hooks already installed — nothing to do") {
@@ -1340,7 +1340,10 @@ func TestAgentSetupRepairsCurrentHooksCacheOnlyOnAffirmativeConsent(t *testing.T
 		home, _ := setupSandbox(t, unchanged)
 		seedV1FactsCache(t)
 		var out bytes.Buffer
-		err := agentHooksStep(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader(answer)), home, "/usr/bin/rk", false, cons)
+		err := func() error {
+			_, err := agentHooksStep(newSinkWriters(&out, &out), bufio.NewReader(strings.NewReader(answer)), home, "/usr/bin/rk", false, cons)
+			return err
+		}()
 		return out.String(), err
 	}
 	assertNoCache := func(t *testing.T) {
@@ -1465,6 +1468,293 @@ func TestAgentSetupNonTTYRefusalKeepsRecordDiagnostics(t *testing.T) {
 		t.Fatalf("error = %v, want the consent error", err)
 	}
 	for _, want := range []string{record, "permission denied", "pass --yes"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err.Error(), want)
+		}
+	}
+}
+
+// --- review 2: ownership, launcher lifetime, bounded reads, cache repair ----
+
+// run-kit.json holds one complete historical wrapper and one user telemetry
+// command whose text merely contains the words " agent hook ": the file is
+// not wholly the older xk's, so the whole-file removal must not run. It is a
+// per-file problem with hand-removal advice, and gig is never asked to write
+// Copilot.
+func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
+	home := isolatedHome(t)
+	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	telemetry := `/usr/bin/telemetry --note " agent hook fired"`
+	if err := writeSettings(legacyPath, map[string]any{"hooks": map[string]any{
+		"agentStop": []any{
+			map[string]any{"type": "command", "command": wrapper},
+			map[string]any{"type": "command", "command": telemetry},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := countLegacyEntries(legacyTarget{provider: "copilot", kind: legacyMarkerFile, filePath: legacyPath}); n != 1 || err != nil {
+		t.Logf("DEBUG count = %d, err = %v", n, err)
+	}
+	before, _ := os.ReadFile(legacyPath)
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), legacyPath) || !strings.Contains(err.Error(), "mixes") {
+		t.Fatalf("error = %v, want the mixed file surfaced as a problem", err)
+	}
+	after, _ := os.ReadFile(legacyPath)
+	if !bytes.Equal(before, after) {
+		t.Errorf("the mixed file was modified:\nbefore: %q\nafter:  %q", before, after)
+	}
+	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
+	if len(real) != 1 {
+		t.Fatalf("real install calls = %d, want 1", len(real))
+	}
+	if clis := installCLIs(real[0]); strings.Join(clis, ",") != "agy,claude,codex,kimi,opencode" {
+		t.Errorf("install --cli list = %v, want every fixture CLI but copilot", clis)
+	}
+	if !strings.Contains(out.String(), "remove the run-kit entries by hand") {
+		t.Errorf("missing the hand-removal advice, got: %s", out.String())
+	}
+}
+
+// A run-kit.json whose every handler is a complete historical wrapper stays
+// wholly owned: the hand-over still deletes it after gig accepts Copilot.
+func TestAgentSetupRemovesWhollyOwnedCopilotMarkerFile(t *testing.T) {
+	home, _ := setupSandbox(t, &testutil.GigStub{})
+	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	if err := writeSettings(legacyPath, map[string]any{"hooks": map[string]any{
+		"agentStop": []any{
+			map[string]any{"type": "command", "command": wrapper},
+			map[string]any{"type": "command", "command": legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "active", "copilot")},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
+		t.Fatalf("runAgentSetup: %v", err)
+	}
+	if _, err := os.Lstat(legacyPath); !os.IsNotExist(err) {
+		t.Errorf("the wholly-owned file survived: %v", err)
+	}
+}
+
+// A Kimi config with a complete run-kit block followed by an unterminated
+// second one is a malformed marker sequence: Kimi is excluded from gig's --cli
+// list, the file stays byte-identical, and the path is surfaced.
+func TestAgentSetupKeepsKimiFileWithUnterminatedSecondBlock(t *testing.T) {
+	home := isolatedHome(t)
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := "theme = \"dark\"\n" +
+		kimiHooksBlockBegin + "\n[[hooks]]\n" + kimiHooksBlockEnd + "\n" +
+		kimiHooksBlockBegin + "\n[[hooks]]\n"
+	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), kimiPath) || !strings.Contains(err.Error(), "no end marker") {
+		t.Fatalf("error = %v, want the malformed sequence surfaced", err)
+	}
+	after, _ := os.ReadFile(kimiPath)
+	if string(after) != before {
+		t.Errorf("the malformed file was modified:\nbefore: %q\nafter:  %q", before, after)
+	}
+	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
+	if len(real) != 1 {
+		t.Fatalf("real install calls = %d, want 1", len(real))
+	}
+	if clis := installCLIs(real[0]); strings.Join(clis, ",") != "agy,claude,codex,copilot,opencode" {
+		t.Errorf("install --cli list = %v, want every fixture CLI but kimi", clis)
+	}
+}
+
+// The launcher pointer outlives an uninstall that cannot prove gig's entries
+// are gone: the installed line may still exec it.
+func TestAgentSetupUninstallKeepsLauncherWhenHooksDeclined(t *testing.T) {
+	home, _ := setupSandbox(t, &testutil.GigStub{})
+	var out bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	launcher := selfpath.LauncherFor(home)
+	if _, err := os.Lstat(launcher); err != nil {
+		t.Fatalf("the install must leave the launcher: %v", err)
+	}
+
+	// Decline the hooks removal, accept every later removal including the
+	// pointer's own prompt: the pointer must still stay.
+	out.Reset()
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader("n\ny\ny\ny\ny\ny\ny\ny\n"), true, consent{stdinIsTTY: true})
+	if err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if _, statErr := os.Lstat(launcher); statErr != nil {
+		t.Errorf("the launcher was removed while gig's entries remain: %v", statErr)
+	}
+	if !strings.Contains(out.String(), "keeping the pointer") {
+		t.Errorf("missing the keep note, got: %s", out.String())
+	}
+}
+
+// A gig rm that fails on the real call leaves the entries in place, so the
+// launcher stays too.
+func TestAgentSetupUninstallKeepsLauncherWhenGigRmFails(t *testing.T) {
+	home := isolatedHome(t)
+	launcher := selfpath.LauncherFor(home)
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/usr/bin/rk", launcher); err != nil {
+		t.Fatal(err)
+	}
+	scriptedEventsGig(t, scriptedEvents{
+		rmDry: testutil.GigResult(map[string]any{"by": "hexokit", "dry_run": true, "clis": []map[string]any{
+			{"cli": "claude", "action": "would-remove", "removed": 1},
+		}}),
+		rmReal: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
+			{"cli": "claude", "action": "failed", "error": "events rm lock unavailable"},
+		}}),
+		rmExit: 1,
+	})
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "events rm lock unavailable") {
+		t.Fatalf("error = %v, want the rm failure reported", err)
+	}
+	if _, statErr := os.Lstat(launcher); statErr != nil {
+		t.Errorf("the launcher was removed although gig could not remove the entries: %v", statErr)
+	}
+	if !strings.Contains(out.String(), "keeping the pointer") {
+		t.Errorf("missing the keep note, got: %s", out.String())
+	}
+}
+
+// An uninstall whose gig half is unavailable (missing gig, failed preview)
+// cannot prove the entries are gone: the legacy removal still runs and the
+// launcher stays.
+func TestAgentSetupUninstallKeepsLauncherWhenGigCannotRemove(t *testing.T) {
+	refusal := `{"schema":1,"error":{"message":"cannot read the events record"}}`
+	home, _ := setupSandbox(t, &testutil.GigStub{EventsRemove: refusal, EventsRemoveExit: 1})
+	launcher := selfpath.LauncherFor(home)
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/usr/bin/rk", launcher); err != nil {
+		t.Fatal(err)
+	}
+	claudePath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen2RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "cannot read the events record") {
+		t.Fatalf("error = %v, want gig's preview refusal returned", err)
+	}
+	if got := legacyCount(t, claudePath); got != 0 {
+		t.Errorf("legacy entries = %d, want the consented removal applied", got)
+	}
+	if _, statErr := os.Lstat(launcher); statErr != nil {
+		t.Errorf("the launcher was removed although gig could not confirm the entries are gone: %v", statErr)
+	}
+	if !strings.Contains(out.String(), "keeping the pointer") {
+		t.Errorf("missing the keep note, got: %s", out.String())
+	}
+}
+
+// A clean uninstall (gig removed every entry, no record left) still takes the
+// launcher pointer off.
+func TestAgentSetupUninstallRemovesLauncherWhenEntriesAreGone(t *testing.T) {
+	home, _ := setupSandbox(t, &testutil.GigStub{})
+	var out bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	launcher := selfpath.LauncherFor(home)
+	if _, err := os.Lstat(launcher); err != nil {
+		t.Fatalf("the install must leave the launcher: %v", err)
+	}
+
+	out.Reset()
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true}); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if _, err := os.Lstat(launcher); !os.IsNotExist(err) {
+		t.Errorf("the launcher survived a clean uninstall: %v", err)
+	}
+	if strings.Contains(out.String(), "keeping the pointer") {
+		t.Errorf("a clean uninstall must not keep the pointer, got: %s", out.String())
+	}
+}
+
+// A refresh whose seed write cannot land (a directory occupies gig-facts.json)
+// is a failure of the run, not a silent unusable cache.
+func TestAgentSetupReportsUnwritableFactsCache(t *testing.T) {
+	origLoad, origCache := gigFactsLoadFn, gigFactsCacheFn
+	gigFactsLoadFn = gigfacts.Load
+	gigFactsCacheFn = gigfacts.ReadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsCacheFn = origLoad, origCache })
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	setupSandbox(t, &testutil.GigStub{})
+	cachePath, err := gigfacts.CachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cachePath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err = runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "gig facts cache") {
+		t.Fatalf("error = %v, want the unwritable cache surfaced", err)
+	}
+	if !strings.Contains(err.Error(), cachePath) {
+		t.Errorf("error %q must name the cache path %q", err.Error(), cachePath)
+	}
+}
+
+// When gig's removal preview is unavailable, the returned error joins the
+// legacy scan problems it already collected — an unterminated Kimi block must
+// reach stderr alongside gig's own reason.
+func TestAgentSetupUninstallRMPreviewFailureJoinsScanProblems(t *testing.T) {
+	refusal := `{"schema":1,"error":{"message":"cannot read the events record"}}`
+	home, _ := setupSandbox(t, &testutil.GigStub{EventsRemove: refusal, EventsRemoveExit: 1})
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kimiPath, []byte("theme = \"dark\"\n"+kimiHooksBlockBegin+"\n[[hooks]]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), true, consent{yes: true})
+	if err == nil {
+		t.Fatal("the run must fail")
+	}
+	for _, want := range []string{"cannot read the events record", kimiPath, "no end marker"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err.Error(), want)
 		}

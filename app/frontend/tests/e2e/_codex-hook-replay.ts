@@ -5,14 +5,15 @@
  * giving the production hook a real, live, comm-validated parent process.
  * No state option is set by the fixture: only rk's installed hook mappings
  * write lifecycle state. `rk agent setup` installs them through gig's
- * `events install` (played by the fixture gig on PATH), and each fire runs the
- * installed argv exactly as written. All agent configuration lives under a
- * fresh temp dir.
+ * `events install` (played by the fixture gig on PATH), and each fire runs
+ * the installed argv exactly as written — the executable included, verified
+ * to resolve inside the throwaway rig, so a dangling launcher fails the spec.
+ * All agent configuration lives under a fresh temp dir.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { TMUX_SERVER, killSession } from "./_tmux";
 import { READY_TIMEOUT } from "./_ready";
@@ -38,9 +39,9 @@ import (
 )
 type request struct { Sequence int; Args []string; Payload json.RawMessage; Label string }
 func main() {
-  dir, binary := os.Args[1], os.Args[2] // os.Args[3] names the agent; the installed argv carries it
-  if len(os.Args) > 4 {
-    socket := filepath.Join(os.Args[4], "app-server-control", "app-server-control.sock")
+  dir := os.Args[1] // os.Args[2] names the agent; the installed argv carries it
+  if len(os.Args) > 3 {
+    socket := filepath.Join(os.Args[3], "app-server-control", "app-server-control.sock")
     if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil { panic(err) }
     listener, err := net.Listen("unix", socket)
     if err != nil { panic(err) }
@@ -79,8 +80,10 @@ func main() {
     fmt.Printf("\\033[2J\\033[HHook event replay (not a live agent)\\n\\n%s\\n", r.Label)
     result := "ok"
     if len(r.Args) > 0 {
+      // The installed argv's own executable runs, so a dangling launcher
+      // fails the fire instead of the rig's binary papering over it.
       ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-      cmd := exec.CommandContext(ctx, binary, r.Args...)
+      cmd := exec.CommandContext(ctx, r.Args[0], r.Args[1:]...)
       cmd.Stdin = bytes.NewReader(r.Payload)
       out, err := cmd.CombinedOutput()
       cancel()
@@ -98,15 +101,16 @@ type State = "active" | "waiting" | "idle";
 const INSTALLED = /^\/bin\/sh -c '\( (.*) \) >\/dev\/null 2>&1; exit 0' gig-events:hexokit$/;
 const QUOTE = "'\\''";
 
-// installedArgs recovers the argv gig quoted into an installed command and
-// returns it without argv[0] (the pane's runner execs the rig's rk binary), or
-// [] when the command is not hexokit's `agent hook` line for this agent.
+// installedArgs recovers the argv gig quoted into an installed command — the
+// executable (argv[0], the launcher or stable path setup chose) included — or
+// [] when the command is not hexokit's `agent hook` line for this agent. The
+// pane's runner execs argv[0] itself, so a dangling install fails the fire.
 function installedArgs(command: string, agent: string): string[] {
   const body = command.match(INSTALLED)?.[1];
   if (!body?.startsWith(QUOTE) || !body.endsWith(QUOTE)) return [];
   const argv = body.slice(QUOTE.length, -QUOTE.length).split(`${QUOTE} ${QUOTE}`);
   const [, verb, sub, flag, name] = argv;
-  return verb === "agent" && sub === "hook" && flag === "--agent" && name === agent ? argv.slice(1) : [];
+  return verb === "agent" && sub === "hook" && flag === "--agent" && name === agent ? argv : [];
 }
 
 function tmux(args: string[]): string {
@@ -160,7 +164,7 @@ export class HookReplay {
     this.setRuntimeStatus("active");
     this.windowId = tmux(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", this.session,
       "-n", `${agent}-replay`, "-c", this.directory, "-x", "100", "-y", "28",
-      join(bin, agent), this.directory, binary, agent, ...(runtimeReplay && runtimeHome ? [runtimeHome] : [])]);
+      join(bin, agent), this.directory, agent, ...(runtimeReplay && runtimeHome ? [runtimeHome] : [])]);
     this.resetTranscript("auto_review");
   }
 
@@ -192,6 +196,15 @@ export class HookReplay {
     const command = row?.hooks[0]?.command;
     const args = command ? installedArgs(command, this.agent) : [];
     if (command && args.length === 0) throw new Error(`unrecognized installed hook: ${event}`);
+    if (args.length > 0) {
+      // The installed executable must exist (realpathSync throws on a dangling
+      // launcher) and resolve inside the throwaway rig — a path pointing at
+      // the developer machine's rk means setup embedded the wrong binary.
+      const resolved = realpathSync(args[0]);
+      if (!resolved.startsWith(this.directory + sep)) {
+        throw new Error(`installed hook executable ${args[0]} resolves outside the rig (${resolved})`);
+      }
+    }
     const sequence = ++this.sequence;
     const payload = {
       session_id: SESSION_ID, turn_id: TURN_ID, transcript_path: this.transcript,

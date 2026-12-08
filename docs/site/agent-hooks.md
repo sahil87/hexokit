@@ -4,7 +4,7 @@ HexoKit learns what an agent pane is doing from **harness hooks**: small entries
 
 **gig owns the per-CLI half.** `rk agent setup` asks `gig events install --by hexokit` to place one command for every lifecycle moment of every installed CLI; it no longer carries a table of agent CLIs, their config formats or their native events. Adding a CLI or a vendor event needs a gig update, not a hexokit release. Which native event a CLI reports, where its config lives, and the version its facts were verified against are on gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page (§ Lifecycle events); `gig events status` shows what is installed, current and runnable on this machine.
 
-Each installed entry is a thin `/bin/sh -c` wrapper delegating to `rk agent hook`, so hook *logic* fixes ship with `rk update`. Installs are idempotent, preserve your existing configuration, show a summary before writing, and `--uninstall` removes exactly the HexoKit-owned artifacts (plus the entries an older `xk` left, for one release). Only CLIs gig considers installed are wired.
+Every CLI gets the **same installed command** — `rk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `rk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration, show a summary before writing, and `--uninstall` removes exactly the HexoKit-owned artifacts (plus the entries an older `xk` left, for one release). Only CLIs gig considers installed are wired.
 
 ## What each hook writes
 

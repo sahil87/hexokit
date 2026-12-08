@@ -1061,7 +1061,7 @@ func installGuiDisplayBlock(t *testing.T, home, rkPath string) {
 	if err != nil {
 		t.Fatalf("installLauncherPointer error: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", state, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", state, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("applyGuiDisplayBlocks install error: %v", err)
 	}
 }
@@ -1161,7 +1161,7 @@ func TestGuiDisplayBlockIdempotentReinstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pointer re-probe must not need consent, got: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("idempotent re-run must not need consent, got: %v", err)
 	}
 	if got := strings.Count(out.String(), "block already present"); got != 2 {
@@ -1188,7 +1188,7 @@ func TestGuiDisplayBlockUninstallRemovesExactly(t *testing.T) {
 
 	var out bytes.Buffer
 	sink := newSinkWriters(&out, &out)
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if got := readFileOrEmpty(t, zshenv); got != user {
@@ -1206,7 +1206,7 @@ func TestGuiDisplayBlockUninstallRemovesExactly(t *testing.T) {
 
 	// A second uninstall is silent — absence needs no narration.
 	out.Reset()
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("second uninstall: %v", err)
 	}
 	if strings.Contains(out.String(), "gui display") {
@@ -1222,7 +1222,7 @@ func TestGuiDisplayBlockDryRunWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{dryRun: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{dryRun: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
 	if got := out.String(); !strings.Contains(got, "gui display: will add the rk gui display block in "+filepath.Join(home, ".zshenv")) ||
@@ -1256,7 +1256,7 @@ func TestGuiDisplayBlockMalformedRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pointer install: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if got := readFileOrEmpty(t, zshenv); got != malformed {
@@ -1293,7 +1293,7 @@ func TestGuiDisplayBlockIndependentOfShim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("installLauncherPointer: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("applyGuiDisplayBlocks: %v", err)
 	}
 
@@ -1335,7 +1335,7 @@ func TestGuiDisplayBlockTwoHostsByteIdentical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pointer re-probe must not need consent, got: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), linux, "", pointerState, false, consent{}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), linux, "", pointerState, false, consent{}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("re-run on the synced file must not need consent, got: %v", err)
 	}
 	if strings.Contains(out.String(), "replaced in position") || strings.Contains(out.String(), "will add") {
@@ -1362,7 +1362,7 @@ func TestGuiDisplayBlockOldBodyReplacedInPosition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pointer install: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if !strings.Contains(out.String(), "replaced in position") {
@@ -1377,7 +1377,7 @@ func TestGuiDisplayBlockOldBodyReplacedInPosition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second run must not need consent, got: %v", err)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("second run must not need consent, got: %v", err)
 	}
 	if !strings.Contains(out.String(), "block already present in "+zshenv) {
@@ -1415,7 +1415,7 @@ func TestGuiDisplayPointerRelink(t *testing.T) {
 		t.Errorf("relink wording missing or wrong: %q", out.String())
 	}
 	// The block pass over the in-place verdict is the "already present" no-op.
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("block pass after relink: %v", err)
 	}
 	assertGuiPointer(t, home, "/home/linuxbrew/.linuxbrew/bin/run-kit")
@@ -1450,7 +1450,7 @@ func TestGuiDisplayForeignPointerSkipsBlock(t *testing.T) {
 	if pointerState != guiPointerForeign {
 		t.Errorf("foreign pointer verdict = %v, want guiPointerForeign", pointerState)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if !strings.Contains(out.String(), "launcher: "+link+" exists and is not a symlink — leaving it untouched") || !strings.Contains(out.String(), "skipping the startup-file block") {
@@ -1466,7 +1466,7 @@ func TestGuiDisplayForeignPointerSkipsBlock(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if got := readFileOrEmpty(t, link); got != foreign {
@@ -1576,7 +1576,7 @@ func TestGuiDisplayDeclinedPointerSkipsBlock(t *testing.T) {
 	if pointerState != guiPointerDeclined {
 		t.Errorf("declined pointer verdict = %v, want guiPointerDeclined", pointerState)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{stdinIsTTY: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{stdinIsTTY: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("declined install: %v", err)
 	}
 	if !strings.Contains(out.String(), "skipped (no pointer written)") || !strings.Contains(out.String(), "skipping the startup-file block") {
@@ -1621,7 +1621,7 @@ func TestGuiDisplayForeignPointerStripsExistingBlock(t *testing.T) {
 	if pointerState != guiPointerForeign {
 		t.Errorf("foreign pointer verdict = %v, want guiPointerForeign", pointerState)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("re-install: %v", err)
 	}
 	if got := readFileOrEmpty(t, zshenv); got != user {
@@ -1652,7 +1652,7 @@ func TestGuiDisplayDeclinedRelinkKeepsExistingBlock(t *testing.T) {
 	if pointerState != guiPointerDeclined {
 		t.Errorf("declined relink verdict = %v, want guiPointerDeclined", pointerState)
 	}
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{stdinIsTTY: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", pointerState, false, consent{stdinIsTTY: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("declined relink: %v", err)
 	}
 	assertGuiPointer(t, home, "/opt/homebrew/bin/run-kit")
@@ -1682,7 +1682,7 @@ func TestGuiDisplayUninstallLeavesSymlinkedBinDir(t *testing.T) {
 
 	var out bytes.Buffer
 	sink := newSinkWriters(&out, &out)
-	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}); err != nil {
+	if err := applyGuiDisplayBlocks(sink, bufio.NewReader(strings.NewReader("")), home, "", guiPointerDeclined, true, consent{yes: true}, hooksStepResult{gigEntriesGone: true}); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if _, err := os.Lstat(guiPointerPath(home)); !os.IsNotExist(err) {

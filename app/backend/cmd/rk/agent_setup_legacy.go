@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,20 +15,19 @@ import (
 // agent_setup_legacy.go — the one-release hand-over of hook entries an older
 // xk installed under the run-kit mark. gig shipped no --adopt flag (its
 // Constitution IV keeps gig caller-neutral), so hexokit removes its own old
-// entries before handing the CLIs to `gig events install` and after
-// `gig events rm`. This file is deleted one release after 261207-nwno: when it
-// goes, `xk agent setup` stops recognizing the run-kit generations, and
-// `legacyFindings` disappears from doctor.
+// entries itself: on install only after `gig events install` accepted every
+// CLI sharing the file (install first, so a refused or failed write leaves the
+// working run-kit hook in place), and on uninstall ahead of `gig events rm`
+// (the halves are independent — a gig rm failure never undoes the removal).
+// This file is deleted one release after 261207-nwno: when it goes, `xk agent
+// setup` stops recognizing the run-kit generations, and `legacyFindings`
+// disappears from doctor.
 
 // What an older xk wrote: claude/codex/gemini nested JSON hooks, agy's named
 // hook, copilot/opencode whole marker-owned files, and kimi's TOML block.
 const (
 	// rkHookMarker names the option the gen-1 inline hook wrote.
 	rkHookMarker = tmux.LegacyAgentStateOption
-	// rkHookMarkerAgentHook identifies the gen-2 `agent-hook` wrapper.
-	rkHookMarkerAgentHook = " agent-hook "
-	// rkHookMarkerAgentHookFamily identifies the gen-3 `agent hook` wrapper.
-	rkHookMarkerAgentHookFamily = " agent hook "
 	// rkNamedHookKey is the top-level key the old agy installer owned.
 	rkNamedHookKey = "run-kit"
 	// kimiHooksBlockBegin/End delimit the old kimi TOML block.
@@ -88,23 +88,38 @@ type legacyRemoval struct {
 }
 
 // legacyProblem is a legacy target whose file could not be understood — a
-// malformed marker block, an unparseable settings file. Its bytes are never
-// touched; the path and the reason are surfaced instead.
+// malformed marker block, an unparseable settings file, a marker file mixing
+// the older xk's entries with other handlers, or a target that is not a
+// readable regular file. Its bytes are never touched; the path and the reason
+// are surfaced instead.
 type legacyProblem struct {
 	path string
 	err  error
 	kind legacyInstaller
 }
 
-// legacyProblemAdvice names the repair appropriate to the file's format: a
-// TOML marker block is repaired by hand, a JSON settings file by fixing its
-// JSON. Both end with the retry — a hand repair alone does not hand the file
-// to gig.
+// errLegacyMixedFile marks a marker file that holds both an older xk's wrapper
+// and another handler: the whole-file removal would delete the user's handler,
+// so the file is left intact and surfaced instead.
+var errLegacyMixedFile = errors.New("the file mixes run-kit hook entries with other handlers")
+
+// legacyProblemAdvice names the repair appropriate to the problem: a marker
+// file mixing the older xk's entries with other handlers is repaired by
+// removing only those entries, a target that is not a readable regular file by
+// replacing the file itself, a TOML marker block by hand, and a settings file
+// that failed to parse by fixing its JSON. Every branch ends with the retry —
+// a hand repair alone does not hand the file to gig.
 func legacyProblemAdvice(p legacyProblem) string {
-	if p.kind == legacyMarkerBlock {
+	switch {
+	case errors.Is(p.err, errLegacyMixedFile):
+		return "remove the run-kit entries by hand (other handlers share the file), then re-run `rk agent setup`"
+	case errors.Is(p.err, errNotRegularFile), errors.Is(p.err, errFileTooLarge):
+		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent setup`"
+	case p.kind == legacyMarkerBlock:
 		return "repair or remove the run-kit marker block by hand, then re-run `rk agent setup`"
+	default:
+		return "fix the file's JSON, then re-run `rk agent setup`"
 	}
-	return "fix the file's JSON, then re-run `rk agent setup`"
 }
 
 // scanLegacy walks the legacy targets, from file reads only, splitting them
@@ -126,14 +141,17 @@ func scanLegacy(home string) ([]legacyRemoval, []legacyProblem) {
 }
 
 // legacyFinding is one legacy file, for doctor: either entries to hand over or
-// a problem that stopped the scan (count 0, problem set). kind lets the repair
-// advice fit the file's format.
+// a problem that stopped the scan (count 0, problem set). advice carries the
+// format-appropriate repair computed at scan time — the problem travels as
+// text, so the error class behind it (a mixed marker file, a non-regular
+// target) must be decided before the string is rendered.
 type legacyFinding struct {
 	provider string
 	path     string
 	count    int
 	problem  string
 	kind     legacyInstaller
+	advice   string
 }
 
 // legacyFindings is the doctor view of scanLegacy.
@@ -144,7 +162,7 @@ func legacyFindings(home string) []legacyFinding {
 		out = append(out, legacyFinding{provider: p.target.provider, path: p.target.path(), count: p.count})
 	}
 	for _, p := range problems {
-		out = append(out, legacyFinding{path: p.path, problem: p.err.Error(), kind: p.kind})
+		out = append(out, legacyFinding{path: p.path, problem: p.err.Error(), kind: p.kind, advice: legacyProblemAdvice(p)})
 	}
 	return out
 }
@@ -176,6 +194,41 @@ func (t legacyTarget) path() string {
 	return ""
 }
 
+// markerSequence validates the WHOLE legacy marker sequence in lines, the way
+// gig validates its own toml-block files: every begin marker must be closed by
+// the next end marker, no begin may nest, no end may appear outside a block,
+// and the file may hold at most one block (the old installer wrote exactly
+// one; two are ambiguous). It returns the number of well-formed blocks —
+// anything else is an error, so the file is never touched on a partial read of
+// its markers (a complete first block must not approve a file whose second
+// block is unterminated).
+func markerSequence(lines []string, begin, end string) (int, error) {
+	blocks := 0
+	inside := false
+	for i, line := range lines {
+		switch strings.TrimSpace(line) {
+		case begin:
+			if inside {
+				return 0, fmt.Errorf("marker %q begins again before its end marker %q (line %d) — the block is malformed", begin, end, i+1)
+			}
+			inside = true
+		case end:
+			if !inside {
+				return 0, fmt.Errorf("stray end marker %q without a begin marker %q (line %d) — the block is malformed", end, begin, i+1)
+			}
+			inside = false
+			blocks++
+		}
+	}
+	if inside {
+		return 0, fmt.Errorf("marker block %q has no end marker %q — the block is malformed", begin, end)
+	}
+	if blocks > 1 {
+		return 0, fmt.Errorf("the file holds %d marker blocks %q — at most one is unambiguous", blocks, begin)
+	}
+	return blocks, nil
+}
+
 // countLegacyEntries counts the older xk's entries in one target.
 func countLegacyEntries(t legacyTarget) (int, error) {
 	//exhaustive:enforce
@@ -185,7 +238,11 @@ func countLegacyEntries(t legacyTarget) (int, error) {
 		if err != nil || !exists {
 			return 0, err
 		}
-		if markerFileOwned(content) {
+		owned, ownErr := markerFileOwnership(content)
+		if ownErr != nil {
+			return 0, ownErr
+		}
+		if owned {
 			return 1, nil
 		}
 		return 0, nil
@@ -194,15 +251,15 @@ func countLegacyEntries(t legacyTarget) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		// A malformed block (unterminated, or a duplicated begin) is an error,
-		// not a silent miss: the entries it holds cannot be handed to gig, and
-		// the file's bytes must not be touched.
-		if _, _, found, blockErr := markerBlockBounds(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd); blockErr != nil {
-			return 0, blockErr
-		} else if found {
-			return 1, nil
+		// The entire marker sequence must be well-formed: a malformed sequence
+		// (unterminated, nested, stray or duplicated markers) is an error, not
+		// a silent miss — the entries it holds cannot be handed to gig, and the
+		// file's bytes must not be touched.
+		blocks, seqErr := markerSequence(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
+		if seqErr != nil {
+			return 0, seqErr
 		}
-		return 0, nil
+		return blocks, nil
 	case legacyJSONHooks:
 		settings, err := readSettings(t.settingsPath)
 		if err != nil {
@@ -229,8 +286,12 @@ func removeLegacyTarget(t legacyTarget) (bool, error) {
 	switch t.kind {
 	case legacyMarkerFile:
 		content, exists, err := readFileIfExists(t.filePath)
-		if err != nil || !exists || !markerFileOwned(content) {
+		if err != nil || !exists {
 			return false, err
+		}
+		owned, ownErr := markerFileOwnership(content)
+		if ownErr != nil || !owned {
+			return false, ownErr
 		}
 		if err := os.Remove(t.filePath); err != nil {
 			return false, err
@@ -241,6 +302,13 @@ func removeLegacyTarget(t legacyTarget) (bool, error) {
 		current, err := readSkill(t.blockPath)
 		if err != nil {
 			return false, err
+		}
+		blocks, seqErr := markerSequence(strings.Split(current, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
+		if seqErr != nil {
+			return false, seqErr
+		}
+		if blocks == 0 {
+			return false, nil
 		}
 		next, err := removeMarkerBlock(current, kimiHooksBlockBegin, kimiHooksBlockEnd)
 		if err != nil || next == current {
@@ -606,30 +674,48 @@ func unmergeNamedHook(settings map[string]any) {
 	delete(settings, rkNamedHookKey)
 }
 
-// markerFileOwned reports whether file content is wholly an older xk's: the
-// managed-by marker, or a JSON hooks file whose every command carries an rk
-// invocation marker.
-func markerFileOwned(content string) bool {
+// markerFileOwnership reports whether file content is wholly an older xk's,
+// and why a file holding its entries is not. The managed-by marker proves the
+// whole file. Otherwise the file must parse as a JSON hooks document whose
+// every handler's command is a COMPLETE historical wrapper — the same
+// recognizers the nested-JSON removal regenerates (rkHookGeneration), not a
+// substring match: a user telemetry command whose text merely contains the
+// words " agent hook " is not ours. A file mixing an old wrapper with any
+// other handler is errLegacyMixedFile — the whole-file removal would delete
+// the user's handler, so the file is left intact and surfaced instead. A file
+// with no owned handler (all the user's, or nothing parseable) is simply not
+// ours and no problem.
+func markerFileOwnership(content string) (bool, error) {
 	if strings.Contains(content, skillManagedByMarker) {
-		return true
+		return true, nil
 	}
 	var doc map[string]any
 	if json.Unmarshal([]byte(content), &doc) != nil {
-		return false
+		return false, nil
 	}
 	hooks := asMap(doc["hooks"])
 	if hooks == nil {
-		return false
+		return false, nil
 	}
-	n := 0
+	n, owned := 0, 0
 	for _, ev := range hooks {
 		for _, e := range asSlice(ev) {
 			cmd, ok := asMap(e)["command"].(string)
-			if !ok || (!strings.Contains(cmd, rkHookMarkerAgentHook) && !strings.Contains(cmd, rkHookMarkerAgentHookFamily)) {
-				return false
+			if !ok || (asMap(e)["type"] != nil && asMap(e)["type"] != "command") {
+				n++
+				continue
 			}
 			n++
+			if rkHookGeneration(cmd) != 0 {
+				owned++
+			}
 		}
 	}
-	return n > 0
+	if n == 0 || owned == 0 {
+		return false, nil
+	}
+	if owned < n {
+		return false, errLegacyMixedFile
+	}
+	return true, nil
 }

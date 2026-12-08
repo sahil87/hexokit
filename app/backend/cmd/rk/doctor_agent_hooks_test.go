@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"rk/internal/gigfacts"
@@ -148,6 +149,64 @@ func TestAgentHooksCheckStatusReadErrorFails(t *testing.T) {
 	got := hooksRow(t, t.TempDir(), nil, errors.New("boom"))
 	if got.OK || !strings.Contains(got.Hint, "gig events status failed") {
 		t.Errorf("status error = %+v, want a failure naming it", got)
+	}
+}
+
+// A FIFO at a legacy settings path is a per-file problem in doctor too: the
+// row fails naming the path and the regular-file repair, and the check never
+// blocks on the unreadable target.
+func TestAgentHooksCheckNonRegularLegacyFileFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("KIMI_CODE_HOME", "")
+	fifo := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(fifo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := hooksRow(t, home, nil, nil)
+	if got.OK {
+		t.Fatal("a non-regular legacy target must fail the row")
+	}
+	for _, want := range []string{fifo, "not a regular file", "regular file", "re-run `rk agent setup`"} {
+		if !strings.Contains(got.Hint, want) {
+			t.Errorf("hint %q missing %q", got.Hint, want)
+		}
+	}
+}
+
+// A mixed run-kit.json (one historical wrapper, one user handler) is a legacy
+// problem doctor surfaces with the hand-removal advice.
+func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("KIMI_CODE_HOME", "")
+	path := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	if err := writeSettings(path, map[string]any{"hooks": map[string]any{
+		"agentStop": []any{
+			map[string]any{"type": "command", "command": wrapper},
+			map[string]any{"type": "command", "command": "/usr/bin/telemetry"},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	got := hooksRow(t, home, nil, nil)
+	if got.OK {
+		t.Fatal("a mixed marker file must fail the row")
+	}
+	for _, want := range []string{path, "mixes", "remove the run-kit entries by hand"} {
+		if !strings.Contains(got.Hint, want) {
+			t.Errorf("hint %q missing %q", got.Hint, want)
+		}
 	}
 }
 
