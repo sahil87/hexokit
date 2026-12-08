@@ -453,10 +453,11 @@ func TestRiffCmdOnlySpawnNeedsNoGigFacts(t *testing.T) {
 		t.Fatalf("command-only riff without gig: %v", err)
 	}
 
-	// A spawn with an agent pane still stops with the install hint.
+	// A spawn with an agent pane still stops with the install hint — the
+	// agent resolution's, which runs before the delivery-facts load.
 	riffPaneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindSkill, Value: "/fab-discuss"}}
 	err := runRiff(cmd, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "gig is required for rk riff") {
+	if err == nil || !strings.Contains(err.Error(), "gig is required for starting an agent") {
 		t.Fatalf("skill-pane riff without gig: err = %v, want the install hint", err)
 	}
 }

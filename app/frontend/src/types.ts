@@ -270,21 +270,26 @@ export type WindowInfo = {
   gitRoot?: string;
   /** Window-level rollup of the panes' `@rk_pane_agent_session` pane option
    *  (active-pane-first, else first pane) — the window's agent session
-   *  identity. `agentProvider` is the routing key (e.g. `claude`) and the
-   *  gate for the fork action; `agentSessionRef` is the provider session id.
-   *  Both are emitted by the backend on every
-   *  `/api/sessions` response and SSE `sessions` event (rollupAgentSession,
-   *  internal/sessions/sessions.go). Empty/absent = no agent session for this
-   *  window. */
+   *  identity. `agentProvider` is the routing key (e.g. `claude`);
+   *  `agentSessionRef` is the provider session id. Both are emitted by the
+   *  backend on every `/api/sessions` response and SSE `sessions` event
+   *  (rollupAgentSession, internal/sessions/sessions.go). Empty/absent = no
+   *  agent session for this window. */
   agentProvider?: string;
   agentSessionRef?: string;
+  /** Server-derived fork capability (deriveAgentCanFork, internal/sessions):
+   *  true when the window's rolled-up agent CLI can fork a chat (gig's
+   *  can.fork fact) — the gate for the fork action, so the affordance shows
+   *  exactly when the fork endpoint would accept the request. Absent = false
+   *  (the frontend never infers it from the provider name). */
+  agentCanFork?: boolean;
   /** A recognized agent pane can supply visible output for Fix tab name. */
   agentPaneAvailable?: boolean;
   /** Server-derived conversation-access capability (deriveConversationAvailable,
    *  internal/sessions): true when the window's reconciled agent identity
-   *  resolves to a readable conversation — the provider has a transcript
-   *  adapter and a successful availability check. Annotate tab requires this
-   *  capability. Absent = false. */
+   *  resolves to a readable conversation — the daemon's chat locator (gig's
+   *  chat facts) answers for it. Annotate tab requires this capability.
+   *  Absent = false. */
   conversationAvailable?: boolean;
   /** True when the ACTIVE pane's application is on tmux's alternate screen
    *  (rollup of the pane's `alternate_on`, derived server-side in

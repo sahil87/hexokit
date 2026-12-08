@@ -63,10 +63,12 @@ For a valid `TMUX_PANE` with an absolute socket path from the original
 `$TMUX`, `tmux.PaneIdentityAtSocketCtx` queries that exact `-S` socket and uses
 the shared liveness parser. It reads identity without the Codex waiting-state
 projection. `agent` is the provider, and `agent_session` is
-`<provider>:<session-ref>`. `transcript.FileBackedPath` has a one-second
-deadline in the CLI. A resolved path is stored as an absolute pointer.
-OpenCode export artifacts and identity-only providers contribute no
-transcript pointer. Pane and Git errors and transcript timeouts produce
+`<provider>:<session-ref>`. `gigfacts.ChatPath` has a one-second
+deadline in the CLI. A `kind: file` path is stored as an absolute pointer.
+`kind: export` answers (OpenCode) expire in an hour and identity-only
+providers resolve nothing, so neither contributes a
+transcript pointer. Pane and Git errors, a missing gig, and transcript
+timeouts produce
 optional stderr diagnostics, and a save can use the facts it has.
 
 ### Requirement: Exact lookup and validated records

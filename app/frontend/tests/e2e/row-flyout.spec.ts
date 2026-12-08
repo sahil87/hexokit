@@ -61,8 +61,9 @@ const SERVER = "default";
 // @1: change-bound window WITH an owned open PR (blue "building — at rest" dot
 // — waiting agent ⇒ ring + halo under shape=liveness; the PR never owns the
 // dot; the rest PR glyph + the card's fab/pr registers
-// carry the PR story) AND a reconciled claude chat (so the conversation-fork
-// affordance renders — 260806-s4av), carrying two panes (%425 active) so the
+// carry the PR story) AND a reconciled claude chat with the server-derived
+// fork capability (so the conversation-fork affordance renders), carrying
+// two panes (%425 active) so the
 // identity title bar renders its full `Tab @N · pane %N · N panes` form.
 // @2: plain scratch window (gray "idle" dot, no glyph, a body-less card — the
 // title bar + action rows only, no fork link, no panes → degraded `Tab @N`
@@ -85,6 +86,7 @@ const sessionsPayload = JSON.stringify([
         agentState: "waiting",
         agentIdleDuration: "3m",
         agentProvider: "claude",
+        agentCanFork: true,
         agentSessionRef: "5d80479e-8f25-46cd-a0d4-e51435508a37",
         fabChange: "260805-93dy-window-row-pr-glyph-register-flyout",
         fabStage: "apply",
@@ -361,7 +363,7 @@ test.describe("Row flyout card (fine pointer)", () => {
    * underlying row.
    *
    * Steps:
-   * 1. Hover @1 (the claude-chat window); assert the fork action row is
+   * 1. Hover @1 (the fork-capable window); assert the fork action row is
    *    visible and its `title` mentions "same directory".
    * 2. Hover @2 (a plain shell window, no agentProvider); assert the card is
    *    the scratch one ("Tab @2", no body) and carries zero fork rows.
@@ -374,7 +376,7 @@ test.describe("Row flyout card (fine pointer)", () => {
    *    (window-keyed, the source window's id in the path).
    * 5. Assert the URL is still /default — forking never also selects the row.
    */
-  test("the fork action row renders only on a claude-chat row and POSTs the fork endpoint", async ({
+  test("the fork action row renders only on a fork-capable row and POSTs the fork endpoint", async ({
     page,
   }) => {
     // Gate: @1 carries a reconciled claude chat → the fork action row renders

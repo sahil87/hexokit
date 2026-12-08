@@ -143,6 +143,10 @@ E2E_STATE_HOME="$(mktemp -d)"
 # stays authoritative — the fixture only tops up an empty PATH.
 if ! command -v gig >/dev/null 2>&1; then
   export PATH="$REPO_ROOT/app/backend/internal/gigfacts/testdata:$PATH"
+  # The fixture's `chat path` mirrors gig (found only when the synthetic chat
+  # file exists); the rig's windows carry runner-invented ids with no store,
+  # so keep its path answers synthetic.
+  export GIG_STUB_SYNTHETIC_CHATS=1
 fi
 
 # Lay out one rig's state home: the settings config dir, the dismissed

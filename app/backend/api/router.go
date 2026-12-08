@@ -24,6 +24,7 @@ import (
 	"rk/internal/daemon"
 	"rk/internal/daemon/autostart"
 	"rk/internal/fabsysconfig"
+	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
 	"rk/internal/gui"
 	"rk/internal/mcp"
@@ -243,6 +244,19 @@ type Server struct {
 	// calls it after its model refresh, so a hand-edited CLI definition takes
 	// effect without a daemon restart; the response body is unchanged.
 	gigFactsRefresh func(context.Context) error
+	// gigFactsSnapshot, when non-nil, answers ONE coherent view of the
+	// agent-CLI facts the daemon holds and its facts-load status (the
+	// capability gates — fork, closed-resume, operator transcript
+	// availability — read can.fork/can.resume and chat.locate from it,
+	// server-side per Constitution X, never a gig run per request). Nil (the
+	// test router) means nothing is locatable, resumable or forkable, and no
+	// facts-load failure is reported.
+	gigFactsSnapshot func() gigfacts.Snapshot
+	// chatLocator is the daemon's gig chat locator: operator transcript
+	// paths resolve through it (cached files cost nothing; an OpenCode
+	// window runs gig's export once per request). Nil (the test router)
+	// resolves nothing.
+	chatLocator *gigfacts.ChatLocator
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the
@@ -496,7 +510,7 @@ func (s *Server) operatorQueueDeliver() operatorQueueDeliver {
 		if !tmpl.serverScoped {
 			return fmt.Errorf("operator template %q is not server-scoped", request.template)
 		}
-		facts := buildServerOperatorFacts(snapshot, request.text)
+		facts := s.buildServerOperatorFacts(ctx, snapshot, request.text)
 		facts.Mode = request.mode
 		if request.session != "" {
 			if !tmpl.acceptsSession {
@@ -1079,6 +1093,13 @@ func NewTestRouterAndServer(logger *slog.Logger, sf SessionFetcher, ops TmuxOps,
 // riff handler tests to supply a mock engine without touching the shared
 // TmuxOps/mockTmuxOps surface.
 func NewTestRouterWithRiff(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, engine RiffEngine, hostname string) chi.Router {
+	router, _ := NewTestRouterWithRiffAndServer(logger, sf, ops, engine, hostname)
+	return router
+}
+
+// NewTestRouterWithRiffAndServer is NewTestRouterWithRiff plus the *Server, so
+// tests can wire the chat rig (facts + locator) behind the capability gates.
+func NewTestRouterWithRiffAndServer(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, engine RiffEngine, hostname string) (chi.Router, *Server) {
 	s := &Server{
 		logger:   logger,
 		sessions: sf,
@@ -1087,7 +1108,7 @@ func NewTestRouterWithRiff(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, 
 		hostname: hostname,
 	}
 	seedTestPorts(s)
-	return s.buildRouter()
+	return s.buildRouter(), s
 }
 
 // NewTestRouterWithWt is NewTestRouter plus an injected WtOps, used by the

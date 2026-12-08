@@ -12,11 +12,12 @@ import (
 	"strings"
 	"unicode"
 
+	"rk/internal/gigfacts"
+	"rk/internal/gigsettings"
 	"rk/internal/inject"
 	"rk/internal/operator"
 	"rk/internal/sessions"
 	"rk/internal/tmux"
-	"rk/internal/transcript"
 	"rk/internal/validate"
 )
 
@@ -35,7 +36,7 @@ const operatorTextLimit = 4096
 type operatorFacts struct {
 	WindowID       string // subject window, @N (survives moves, collision-proof)
 	Name           string // current window name
-	TranscriptPath string // absolute transcript path (via transcript.Path)
+	TranscriptPath string // absolute conversation-file path (via the chat locator)
 	SubjectPaneID  string // fallback capture target for fix-tab-name
 	WorktreePath   string
 	FabChange      string // rendered only when non-empty
@@ -69,7 +70,7 @@ type operatorWindowFact struct {
 	Marker validate.Marker
 	Flair  validate.Flair
 	// TranscriptPath is the chat-JSONL absolute path resolved by the SAME
-	// transcript.Path call that fills the Corpus row — resolved once per
+	// chat-locator resolution that fills the Corpus row — resolved once per
 	// window, empty when the window has no chat ref OR the ref fails to
 	// resolve (a broken ref degrades to a path-less row, never an error).
 	TranscriptPath string
@@ -825,15 +826,57 @@ func (s *Server) deliverOperatorPrompt(ctx context.Context, server string, opera
 	return s.injectIntoPane(ctx, server, operatorPaneID, prompt, inject.SendOpts{Submit: true, Unattended: !chatDelivery})
 }
 
+// resolveTranscriptPath resolves a window's reconciled agent identity to its
+// conversation file through the daemon's chat locator. The Locates gate runs
+// FIRST (see locatesChats), so a CLI whose chats gig cannot locate never
+// reaches a gig run here. An unwired locator (the test router) resolves
+// nothing — every caller treats that as the omit/404 degrade, never an error.
+func (s *Server) resolveTranscriptPath(ctx context.Context, provider, ref string) (string, error) {
+	if s.chatLocator == nil {
+		return "", gigfacts.ErrChatNotFound
+	}
+	loc, err := s.chatLocator.Path(ctx, provider+":"+ref)
+	if err != nil {
+		return "", err
+	}
+	return loc.Path, nil
+}
+
+// factsSnapshot returns the daemon's one coherent facts view (capabilities and
+// load status together). An unwired seam is an empty, error-free snapshot.
+func (s *Server) factsSnapshot() gigfacts.Snapshot {
+	if s.gigFactsSnapshot == nil {
+		return gigfacts.Snapshot{}
+	}
+	return s.gigFactsSnapshot()
+}
+
+// locatesChats reports whether the provider's chats can be located at all —
+// a file reader or an export (gig's chat.locate fact, from the facts the
+// daemon holds; an identity-only CLI such as copilot, an unknown provider or
+// an unwired facts seam are false). The 404 vocabulary ("gig cannot locate
+// "<cli>" chats") replaces the adapter era's "no adapter for provider".
+func (s *Server) locatesChats(provider string) bool {
+	reader, export := s.factsSnapshot().Facts.Locates(provider)
+	return reader || export
+}
+
+// agentCanFork reads the fork capability from the facts the daemon holds
+// (gig's can.fork). An unwired facts seam (the test router) makes nothing
+// forkable.
+func (s *Server) agentCanFork(provider string) bool {
+	return s.factsSnapshot().Facts.CanFork(provider)
+}
+
 // buildServerOperatorFacts pre-derives the server-scoped fact tables from the
 // handler's ONE FetchSessions pass (Constitution X): every non-operator window
 // goes into the routing table; a non-operator window with a reconciled chat
-// session additionally goes into the transcript corpus — a ref that fails to
-// resolve (ErrInvalidRef/ErrTranscriptNotFound/ErrNoAdapter) degrades to an
-// OMITTED corpus row (and a path-less table row), never an error. The
-// transcript path resolves ONCE per window and fills both the table row and
-// the corpus.
-func buildServerOperatorFacts(sess []sessions.ProjectSession, text string) serverOperatorFacts {
+// session additionally goes into the transcript corpus — a ref whose CLI
+// cannot be located, or a resolution failure (ErrInvalidChat /
+// ErrChatNotFound / gig missing), degrades to an OMITTED corpus row (and a
+// path-less table row), never an error. The transcript path resolves ONCE per
+// window and fills both the table row and the corpus.
+func (s *Server) buildServerOperatorFacts(ctx context.Context, sess []sessions.ProjectSession, text string) serverOperatorFacts {
 	facts := serverOperatorFacts{Text: text}
 	for si := range sess {
 		for wi := range sess[si].Windows {
@@ -859,8 +902,8 @@ func buildServerOperatorFacts(sess []sessions.ProjectSession, text string) serve
 			if win.PrURL != nil {
 				row.PrState, row.PrChecks, row.PrReview = win.PrState, win.PrChecks, win.PrReview
 			}
-			if win.AgentSessionRef != "" {
-				if path, err := transcript.Path(win.AgentProvider, win.AgentSessionRef); err == nil {
+			if win.AgentSessionRef != "" && s.locatesChats(win.AgentProvider) {
+				if path, err := s.resolveTranscriptPath(ctx, win.AgentProvider, win.AgentSessionRef); err == nil {
 					row.TranscriptPath = path
 					facts.Corpus = append(facts.Corpus, operatorCorpusRow{
 						Session:        sess[si].Name,
@@ -987,20 +1030,36 @@ func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subj
 		if subject.AgentSessionRef == "" {
 			return &operatorReject{http.StatusNotFound, "no agent session for this window"}
 		}
-		path, err := transcript.Path(subject.AgentProvider, subject.AgentSessionRef)
-		if err != nil {
-			if errors.Is(err, transcript.ErrNoAdapter) {
-				return &operatorReject{http.StatusNotFound, fmt.Sprintf("no adapter for provider %q", subject.AgentProvider)}
+		// ONE coherent facts read: the capability set and the facts-load
+		// status come from the same store snapshot, so a facts publish
+		// between two reads cannot turn "facts are loading" into a
+		// capability-derived 404.
+		snap := s.factsSnapshot()
+		if reader, export := snap.Facts.Locates(subject.AgentProvider); !reader && !export {
+			if snap.Err != nil {
+				// No usable facts: the failure is the answer (500 through
+				// writeTranscriptError), not a capability 404 — a
+				// capability-based 404 requires a successful facts read.
+				return snap.Err
 			}
-			// Raw error — the handler maps ErrInvalidRef / ErrTranscriptNotFound
-			// through writeTranscriptError (the transcript-read 404-class vocabulary).
+			// A CLI whose chats gig cannot locate (copilot, an unknown
+			// provider, an unwired facts seam): the window may carry an
+			// identity, but no transcript can ever resolve for it.
+			return &operatorReject{http.StatusNotFound, fmt.Sprintf("gig cannot locate %q chats", subject.AgentProvider)}
+		}
+		path, err := s.resolveTranscriptPath(ctx, subject.AgentProvider, subject.AgentSessionRef)
+		if err != nil {
+			// Raw error — the handler maps ErrInvalidChat / ErrChatNotFound
+			// through writeTranscriptError (the transcript-read 404-class
+			// vocabulary) and gig-missing to the 500 install hint.
 			return err
 		}
 		facts.TranscriptPath = path
-	} else if subject.AgentSessionRef != "" {
+	} else if subject.AgentSessionRef != "" && s.locatesChats(subject.AgentProvider) {
 		// Opportunistic fill: the transcript line is a nice-to-have fact here,
-		// so an unresolvable ref degrades to a path-less envelope.
-		if path, err := transcript.Path(subject.AgentProvider, subject.AgentSessionRef); err == nil {
+		// so an unlocatable CLI or an unresolvable ref degrades to a
+		// path-less envelope.
+		if path, err := s.resolveTranscriptPath(ctx, subject.AgentProvider, subject.AgentSessionRef); err == nil {
 			facts.TranscriptPath = path
 		}
 	}
@@ -1018,19 +1077,21 @@ func (s *Server) deliverOperatorRequest(ctx context.Context, server string, subj
 }
 
 // writeTranscriptError maps a transcript read error to an HTTP response. A
-// missing transcript for a live ref, or a malformed reconciled ref, is
-// 404-class (a property of the reconciled @rk_pane_agent_session, not a server
-// fault); any other read error is a 500.
+// missing chat for a live ref, or a malformed reconciled ref, is 404-class
+// (a property of the reconciled @rk_pane_agent_session, not a server fault);
+// a missing gig is a 500 carrying the install hint; any other read error is a
+// plain 500.
 func (s *Server) writeTranscriptError(w http.ResponseWriter, err error) {
-	if errors.Is(err, transcript.ErrTranscriptNotFound) {
+	switch {
+	case errors.Is(err, gigfacts.ErrChatNotFound):
 		writeError(w, http.StatusNotFound, "transcript not found for session")
-		return
-	}
-	if errors.Is(err, transcript.ErrInvalidRef) {
+	case errors.Is(err, gigfacts.ErrInvalidChat):
 		writeError(w, http.StatusNotFound, "malformed agent session ref for this window")
-		return
+	case errors.Is(err, gigsettings.ErrNotInstalled):
+		writeError(w, http.StatusInternalServerError, gigfacts.InstallHint("reading an agent chat"))
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
 	}
-	writeError(w, http.StatusInternalServerError, err.Error())
 }
 
 // handleOperatorRequest serves POST /api/windows/{windowId}/operator-request —
@@ -1124,9 +1185,9 @@ func (s *Server) handleOperatorRequest(w http.ResponseWriter, r *http.Request) {
 			writeErrorCode(w, http.StatusConflict, "submit_unverified", submitErr.Error())
 			return
 		}
-		if errors.Is(err, transcript.ErrInvalidRef) || errors.Is(err, transcript.ErrTranscriptNotFound) {
-			// ErrInvalidRef / ErrTranscriptNotFound map to the 404-class read-error
-			// vocabulary (writeTranscriptError).
+		if errors.Is(err, gigfacts.ErrInvalidChat) || errors.Is(err, gigfacts.ErrChatNotFound) || errors.Is(err, gigsettings.ErrNotInstalled) {
+			// The chat-read error vocabulary (writeTranscriptError): the two
+			// 404 classes, and a missing gig as the 500 install hint.
 			s.writeTranscriptError(w, err)
 			return
 		}
@@ -1201,7 +1262,7 @@ func (s *Server) handleServerOperatorRequest(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	facts := buildServerOperatorFacts(sess, body.Text)
+	facts := s.buildServerOperatorFacts(r.Context(), sess, body.Text)
 	facts.Mode = body.Mode
 	if body.Session != "" {
 		// The session name is validated against the LIVE session names from

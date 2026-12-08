@@ -50,6 +50,13 @@ func TestHandleRecoveryList_NilStore(t *testing.T) {
 }
 
 func TestHandleRecoveryList_Offers(t *testing.T) {
+	// The daemon installs the facts-derived resumable predicate; the test
+	// models it (claude is resumable in the fixture facts).
+	snapshot.SetResumableCommand(func(command string) bool {
+		fields := strings.Fields(command)
+		return len(fields) > 0 && fields[0] == "claude"
+	})
+	t.Cleanup(func() { snapshot.SetResumableCommand(nil) })
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	base := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 

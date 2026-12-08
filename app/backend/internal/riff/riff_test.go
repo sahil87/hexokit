@@ -14,6 +14,9 @@ import (
 	"rk/internal/testutil"
 )
 
+// testRef is the standard chat id the riff tests compose references from.
+const testRef = "5d80479e-8f25-46cd-a0d4-e51435508a37"
+
 // TestBuildSkillShellString asserts the three-layer skill-pane shell string
 // composition (the task-injection seam the HTTP endpoint reuses). Pure — no
 // tmux/exec. Replaces the old cmd/rk TestBuildNewWindowArgs, which asserted the
@@ -55,9 +58,17 @@ func TestBuildSkillShellString(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildSkillShellString(tc.launcher, tc.cmdArg)
+			got := buildSkillShellString(tc.launcher, StartPromptNone, tc.cmdArg)
 			if got != tc.want {
 				t.Errorf("buildSkillShellString(%q, %q) =\n  %q\nwant\n  %q", tc.launcher, tc.cmdArg, got, tc.want)
+			}
+			// The flag form: a start prompt behind a flag lands ahead of the
+			// quoted argument.
+			if tc.cmdArg != "" {
+				flagged := buildSkillShellString(tc.launcher, StartPrompt("--prompt"), tc.cmdArg)
+				if !strings.Contains(flagged, tc.launcher+" --prompt ") {
+					t.Errorf("buildSkillShellString(%q, flag, %q) = %q, want the flag ahead of the argument", tc.launcher, tc.cmdArg, flagged)
+				}
 			}
 		})
 	}
@@ -77,8 +88,8 @@ func TestSkillPaneCommand(t *testing.T) {
 		{"", "/x"},
 	}
 	for _, tc := range cases {
-		got := SkillPaneCommand(tc.launcher, tc.prompt)
-		want := buildSkillShellString(tc.launcher, tc.prompt)
+		got := SkillPaneCommand(tc.launcher, StartPromptArgument, tc.prompt)
+		want := buildSkillShellString(tc.launcher, StartPromptArgument, tc.prompt)
 		if got != want {
 			t.Errorf("SkillPaneCommand(%q, %q) =\n  %q\nwant byte-identical to buildSkillShellString\n  %q", tc.launcher, tc.prompt, got, want)
 		}
@@ -427,261 +438,98 @@ func TestSpawn_PrepareWorktreeFailureRollsBack(t *testing.T) {
 	}
 }
 
-// TestResumeForkLauncher covers the conversation-fork launcher suffix
-// (260806-s4av): a valid uuid appends `--resume <uuid> --fork-session` to the
-// LAUNCHER half of a claude launcher; every non-uuid input (empty, malformed,
-// shell-significant) leaves the launcher untouched — the shape check is the guard
-// keeping such input out of the deliberately-unescaped launcher string
-// (constitution §I) — and a valid uuid with a NON-claude launcher is a
-// ValidationErr rather than either silent alternative. The plain=true rows lock
-// the plain-resume form (`--resume <uuid>` alone) under the SAME gates; the
-// plain=false rows are the byte-identical fork-form regression lock.
-func TestResumeForkLauncher(t *testing.T) {
-	const validRef = "5d80479e-8f25-46cd-a0d4-e51435508a37"
-	cases := []struct {
-		name     string
-		launcher string
-		provider string
-		ref      string
-		plain    bool
-		want     string
-		wantErr  bool
-	}{
-		{
-			name:     "valid uuid appends both flags",
-			launcher: "claude --dangerously-skip-permissions",
-			ref:      validRef,
-			want:     "claude --dangerously-skip-permissions --resume " + validRef + " --fork-session",
-		},
-		{
-			name:     "an absolute claude path is still claude",
-			launcher: "/opt/homebrew/bin/claude --dangerously-skip-permissions",
-			ref:      validRef,
-			want:     "/opt/homebrew/bin/claude --dangerously-skip-permissions --resume " + validRef + " --fork-session",
-		},
-		{
-			name:     "plain mode composes --resume without --fork-session",
-			launcher: "claude --dangerously-skip-permissions",
-			ref:      validRef,
-			plain:    true,
-			want:     "claude --dangerously-skip-permissions --resume " + validRef,
-		},
-		{
-			name:     "plain mode on an absolute claude path",
-			launcher: "/opt/homebrew/bin/claude --dangerously-skip-permissions",
-			ref:      validRef,
-			plain:    true,
-			want:     "/opt/homebrew/bin/claude --dangerously-skip-permissions --resume " + validRef,
-		},
-		{
-			name:     "plain mode keeps the empty-ref no-op",
-			launcher: "claude --dangerously-skip-permissions",
-			ref:      "",
-			plain:    true,
-			want:     "claude --dangerously-skip-permissions",
-		},
-		{
-			name:     "plain mode keeps the malformed-ref degrade",
-			launcher: "claude",
-			ref:      "foo; rm -rf /",
-			plain:    true,
-			want:     "claude",
-		},
-		{
-			name:     "plain mode keeps the claude-only gate",
-			launcher: "codex --yolo",
-			provider: "codex",
-			ref:      validRef,
-			plain:    true,
-			wantErr:  true,
-		},
-		{
-			name:     "empty ref leaves the launcher byte-identical",
-			launcher: "claude --dangerously-skip-permissions",
-			ref:      "",
-			want:     "claude --dangerously-skip-permissions",
-		},
-		{
-			// The gate only fires for a fork: an ordinary spawn on a non-claude
-			// launcher is untouched, which is what keeps every existing path
-			// byte-identical.
-			name:     "empty ref on a NON-claude launcher spawns normally",
-			launcher: "codex --yolo",
-			provider: "codex",
-			ref:      "",
-			want:     "codex --yolo",
-		},
-		{
-			name:     "shell-injection attempt is rejected by the shape check",
-			launcher: "claude",
-			ref:      "foo; rm -rf /",
-			want:     "claude",
-		},
-		{
-			name:     "path traversal is rejected by the shape check",
-			launcher: "claude",
-			ref:      "../../etc/passwd",
-			want:     "claude",
-		},
-		{
-			name:     "uppercase hex is rejected (strict lowercase shape)",
-			launcher: "claude",
-			ref:      "5D80479E-8F25-46CD-A0D4-E51435508A37",
-			want:     "claude",
-		},
-		{
-			name:     "truncated uuid is rejected",
-			launcher: "claude",
-			ref:      "5d80479e-8f25-46cd-a0d4",
-			want:     "claude",
-		},
-		{
-			name:     "trailing content after a valid uuid is rejected (anchored)",
-			launcher: "claude",
-			ref:      validRef + " --dangerously-skip-permissions",
-			want:     "claude",
-		},
-		{
-			// A mixed-provider repo whose DEFAULT tier is not claude: the source
-			// window's provider gate says nothing about the destination launcher.
-			name:     "codex launcher forks with its subcommand",
-			launcher: "codex --yolo",
-			provider: "codex",
-			ref:      validRef,
-			want:     "codex --yolo fork " + validRef,
-		},
-		{
-			name:     "gemini launcher + valid ref is a ValidationErr",
-			launcher: "gemini",
-			provider: "gemini",
-			ref:      validRef,
-			wantErr:  true,
-		},
-		{
-			name:     "unknown provider + valid ref is a ValidationErr",
-			launcher: "env FOO=1 claude",
-			provider: "unknown",
-			ref:      validRef,
-			wantErr:  true,
-		},
-		{
-			name:     "empty launcher + valid ref is a ValidationErr",
-			launcher: "",
-			provider: "unknown",
-			ref:      validRef,
-			wantErr:  true,
-		},
+// TestParseChatMode covers the closed set: the two known modes parse, every
+// other value is an error naming them.
+func TestParseChatMode(t *testing.T) {
+	for _, m := range []ChatMode{ChatResume, ChatFork} {
+		got, err := ParseChatMode(string(m))
+		if err != nil || got != m {
+			t.Errorf("ParseChatMode(%q) = %q, %v", m, got, err)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			provider := tc.provider
-			if provider == "" {
-				provider = "claude"
-			}
-			got, err := resumeForkLauncher(tc.launcher, provider, tc.ref, tc.plain)
-			if tc.wantErr {
-				var ec *ExitCodeError
-				if !errors.As(err, &ec) || ec.Code != ExitValidation {
-					t.Fatalf("resumeForkLauncher(%q, %q, %t) error = %v, want an ExitValidation ExitCodeError", tc.launcher, tc.ref, tc.plain, err)
-				}
-				// The message names the offending launcher so the 400 is actionable.
-				if tc.launcher != "" && !strings.Contains(ec.Msg, tc.launcher) {
-					t.Errorf("error message = %q, want it to name the launcher %q", ec.Msg, tc.launcher)
-				}
-				if got != "" {
-					t.Errorf("launcher = %q on the error path, want it empty (nothing composed)", got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("resumeForkLauncher(%q, %q, %t) unexpected error: %v", tc.launcher, tc.ref, tc.plain, err)
-			}
-			if got != tc.want {
-				t.Errorf("resumeForkLauncher(%q, %q, %t) = %q, want %q", tc.launcher, tc.ref, tc.plain, got, tc.want)
-			}
-		})
+	for _, raw := range []string{"", "resume ", "Fork", "branch", "resume\n"} {
+		if _, err := ParseChatMode(raw); err == nil {
+			t.Errorf("ParseChatMode(%q) succeeded, want an error", raw)
+		}
 	}
 }
 
-// TestSpawn_ResumeForkNonClaudeLauncher is the end-to-end half of the launcher
-// gate: a fork whose resolved launcher is not claude must fail the spawn with
-// ExitValidation (which the fork handler maps to 400) and create NOTHING — no wt
-// call, no tmux window.
-func TestSpawn_ResumeForkNonClaudeLauncher(t *testing.T) {
-	dir := t.TempDir()
-	repoRoot := filepath.Join(t.TempDir(), "my-checkout")
-	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
-		t.Fatalf("mkdir repoRoot: %v", err)
+// TestParseStartPrompt covers the opening-prompt closed set: the empty value
+// and argument parse as themselves, flag:<name> yields the flag spelling, and
+// a name failing the flag grammar (or any other value) parses as none.
+func TestParseStartPrompt(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want StartPrompt
+	}{
+		{"", StartPromptNone},
+		{"argument", StartPromptArgument},
+		{"flag:--prompt", "--prompt"},
+		{"flag:-p", "-p"},
+		{"flag:--prompt-interactive", "--prompt-interactive"},
+		{"flag:--bad name", StartPromptNone},
+		{"flag:", StartPromptNone},
+		{"flag:--;rm -rf", StartPromptNone},
+		{"carrier-pigeon", StartPromptNone},
 	}
+	for _, tc := range cases {
+		if got := ParseStartPrompt(tc.raw); got != tc.want {
+			t.Errorf("ParseStartPrompt(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+	if !(StartPrompt("--prompt")).IsFlag() || StartPromptArgument.IsFlag() || StartPromptNone.IsFlag() {
+		t.Error("IsFlag misclassifies")
+	}
+	if !ParseStartPrompt("argument").TakesOpeningPrompt() || !ParseStartPrompt("flag:-p").TakesOpeningPrompt() || ParseStartPrompt("").TakesOpeningPrompt() {
+		t.Error("TakesOpeningPrompt misclassifies")
+	}
+}
 
-	// Stubs that FAIL the test if invoked — the gate must short-circuit before any
-	// subprocess (riff's validation-before-subprocess discipline).
+// TestSpawn_ChatFloorRefusedLocally: a chat reference failing the
+// provider-agnostic floor never reaches a subprocess — no gig call, no wt, no
+// tmux — and the missing-mode form is the same class.
+func TestSpawn_ChatFloorRefusedLocally(t *testing.T) {
+	dir := t.TempDir()
+	repoRoot := t.TempDir()
+	gigLog := testutil.WriteGig(t, dir, testutil.GigStub{})
 	wtCalled := filepath.Join(dir, "wt-called")
 	tmuxCalled := filepath.Join(dir, "tmux-called")
 	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
 	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n: > "+tmuxCalled+"\nexit 1\n")
-	// The repo's default tier resolves a NON-claude launcher.
-	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("codex --yolo")}})
 	t.Setenv("PATH", dir)
 
-	_, err := Spawn(context.Background(), Options{
-		RepoRoot:         repoRoot,
-		Where:            "checkout",
-		ResumeSessionRef: "5d80479e-8f25-46cd-a0d4-e51435508a37",
-		WindowNameBase:   "feature-work-fork",
-	})
-
-	var ec *ExitCodeError
-	if !errors.As(err, &ec) || ec.Code != ExitValidation {
-		t.Fatalf("Spawn error = %v, want an ExitValidation ExitCodeError", err)
+	for name, opts := range map[string]Options{
+		"shell-bearing ref": {RepoRoot: repoRoot, Where: "checkout", Chat: "claude:../etc", ChatMode: ChatFork},
+		"overlong ref":      {RepoRoot: repoRoot, Where: "checkout", Chat: "claude:" + strings.Repeat("a", 129), ChatMode: ChatResume},
+		"missing chat mode": {RepoRoot: repoRoot, Where: "checkout", Chat: "claude:" + testRef},
+		"mode without chat": {RepoRoot: repoRoot, Where: "checkout", ChatMode: ChatFork},
+	} {
+		_, err := Spawn(context.Background(), opts)
+		var ec *ExitCodeError
+		if !errors.As(err, &ec) || ec.Code != ExitValidation {
+			t.Errorf("%s: Spawn error = %v, want an ExitValidation ExitCodeError", name, err)
+			continue
+		}
+		if _, statErr := os.Stat(wtCalled); statErr == nil {
+			t.Errorf("%s: wt was invoked; nothing must be created", name)
+		}
+		if _, statErr := os.Stat(tmuxCalled); statErr == nil {
+			t.Errorf("%s: tmux was invoked; nothing must be created", name)
+		}
 	}
-	if !strings.Contains(ec.Msg, "gig start session --") {
-		t.Errorf("error message = %q, want it to name the resolved launcher", ec.Msg)
-	}
-	if _, statErr := os.Stat(wtCalled); statErr == nil {
-		t.Error("wt was invoked on the launcher-gate path; nothing must be created")
-	}
-	if _, statErr := os.Stat(tmuxCalled); statErr == nil {
-		t.Error("tmux was invoked on the launcher-gate path; nothing must be created")
+	if calls := testutil.ReadGigCalls(t, gigLog); len(calls) != 0 {
+		t.Errorf("gig ran for floor-failing options: %+v", calls)
 	}
 }
 
-// TestWindowNameBase covers the fork endpoint's window-name-base seam
-// (260806-s4av): a non-empty spec.WindowNameBase replaces the path-derived
-// `riff-<basename>`; a blank one keeps today's derivation. Collision suffixing is
-// resolveWindowName's job and is covered by TestResolveWindowName — the pairing
-// (explicit base + collision) is asserted here to lock the composition.
-func TestWindowNameBase(t *testing.T) {
-	t.Run("blank base derives riff-<basename> from the window root", func(t *testing.T) {
-		got := windowNameBase("/home/u/code/proj.worktrees/swift-fox", EffectiveSpec{})
-		if want := "riff-swift-fox"; got != want {
-			t.Errorf("windowNameBase = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("explicit base replaces the path derivation", func(t *testing.T) {
-		got := windowNameBase("/home/u/code/proj", EffectiveSpec{WindowNameBase: "feature-work-fork"})
-		if want := "feature-work-fork"; got != want {
-			t.Errorf("windowNameBase = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("explicit base still collision-suffixes", func(t *testing.T) {
-		base := windowNameBase("/irrelevant", EffectiveSpec{WindowNameBase: "feature-work-fork"})
-		got := resolveWindowName([]string{"feature-work-fork"}, base)
-		if want := "feature-work-fork-2"; got != want {
-			t.Errorf("resolveWindowName = %q, want %q", got, want)
-		}
-	})
-}
-
-// TestSpawn_ResumeFork is the end-to-end fork composition (260806-s4av): a
-// checkout-mode Spawn carrying ResumeSessionRef + WindowNameBase must (a) skip wt
-// entirely, (b) name the window from the explicit base, (c) root the window at
-// the repo root (SAME directory as the source), and (d) emit the resume flags
-// inside the pane's shell string, attached to the launcher.
-func TestSpawn_ResumeFork(t *testing.T) {
-	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
+// TestSpawn_ChatFork is the end-to-end fork composition: a checkout-mode
+// Spawn carrying Chat + ChatFork must (a) skip wt entirely, (b) name the
+// window from the explicit base, (c) root the window at the repo root (the
+// SAME directory as the source), and (d) compose `gig start session --fork
+// <chat> --` as the pane's shell string — the resume flag a gig start flag,
+// never an argument after the passthrough `--`.
+func TestSpawn_ChatFork(t *testing.T) {
+	chat := "claude:" + testRef
 	dir := t.TempDir()
 	repoRoot := filepath.Join(t.TempDir(), "my-checkout")
 	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
@@ -692,20 +540,23 @@ func TestSpawn_ResumeFork(t *testing.T) {
 	wtCalled := filepath.Join(dir, "wt-called")
 	testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
+	// The stub's derived fork answer for a claude ref (fixture row: resume +
+	// fork argv, `$`-free prefix).
+	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
 	res, err := Spawn(context.Background(), Options{
-		RepoRoot:         repoRoot,
-		Where:            "checkout",
-		ResumeSessionRef: ref,
-		WindowNameBase:   "feature-work-fork",
+		RepoRoot:       repoRoot,
+		Where:          "checkout",
+		Chat:           chat,
+		ChatMode:       ChatFork,
+		WindowNameBase: "feature-work-fork",
 	})
 	if err != nil {
 		t.Fatalf("Spawn(fork) error: %v", err)
 	}
 	if _, statErr := os.Stat(wtCalled); statErr == nil {
-		t.Error("a fork invoked wt create; a same-worktree fork must skip wt entirely")
+		t.Error("a fork invoked wt create; a same-directory fork must skip wt entirely")
 	}
 
 	gotName, gotRoot := readNewWindowArgs(t, newWindowLog)
@@ -719,57 +570,185 @@ func TestSpawn_ResumeFork(t *testing.T) {
 		t.Errorf("Result.WindowName = %q, want feature-work-fork", res.WindowName)
 	}
 
-	// The resume flags must land in the pane's shell string ATTACHED TO THE
-	// LAUNCHER (`claude … --resume <uuid> --fork-session`), not as a separate
-	// quoted positional.
 	logged, readErr := os.ReadFile(newWindowLog)
 	if readErr != nil {
 		t.Fatalf("read new-window log: %v", readErr)
 	}
-	wantFragment := "gig start session -- --resume " + ref + " --fork-session"
+	wantFragment := "gig start session --fork " + chat + " --"
 	if !strings.Contains(string(logged), wantFragment) {
-		t.Errorf("new-window argv missing the resume suffix %q; got %q", wantFragment, string(logged))
+		t.Errorf("new-window argv missing %q; got %q", wantFragment, string(logged))
 	}
 }
 
-// TestSpawn_ResumePlain is the end-to-end plain-resume composition: a
-// checkout-mode Spawn carrying ResumeSessionRef + ResumePlain must emit
-// `--resume <uuid>` attached to the launcher with NO `--fork-session` anywhere
-// in the composed argv (a fork would mint a fresh session id; the plain form
-// re-attaches the conversation under the same id).
-func TestSpawn_ResumePlain(t *testing.T) {
-	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
+// TestSpawn_ChatResume: the plain-resume form composes `gig start session
+// --resume <chat> --` with no fork flag anywhere.
+func TestSpawn_ChatResume(t *testing.T) {
+	chat := "claude:" + testRef
 	dir := t.TempDir()
-	repoRoot := filepath.Join(t.TempDir(), "my-checkout")
-	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
-		t.Fatalf("mkdir repoRoot: %v", err)
-	}
+	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
+	testutil.WriteGig(t, dir, testutil.GigStub{})
 	t.Setenv("PATH", dir)
 
 	_, err := Spawn(context.Background(), Options{
-		RepoRoot:         repoRoot,
-		Where:            "checkout",
-		ResumeSessionRef: ref,
-		ResumePlain:      true,
+		RepoRoot: repoRoot,
+		Where:    "checkout",
+		Chat:     chat,
+		ChatMode: ChatResume,
 	})
 	if err != nil {
-		t.Fatalf("Spawn(plain resume) error: %v", err)
+		t.Fatalf("Spawn(resume) error: %v", err)
 	}
 
 	logged, readErr := os.ReadFile(newWindowLog)
 	if readErr != nil {
 		t.Fatalf("read new-window log: %v", readErr)
 	}
-	wantFragment := "gig start session -- --resume " + ref
+	wantFragment := "gig start session --resume " + chat + " --"
 	if !strings.Contains(string(logged), wantFragment) {
-		t.Errorf("new-window argv missing the plain resume suffix %q; got %q", wantFragment, string(logged))
+		t.Errorf("new-window argv missing %q; got %q", wantFragment, string(logged))
 	}
-	if strings.Contains(string(logged), "--fork-session") {
-		t.Errorf("new-window argv must not carry --fork-session in plain mode; got %q", string(logged))
+	if strings.Contains(string(logged), "--fork") {
+		t.Errorf("new-window argv must not carry a fork flag in resume mode; got %q", string(logged))
+	}
+}
+
+// TestSpawn_ChatForkCodex: the codex fork — the chat's CLI selects the agent,
+// so the $ prefix comes from the chat's `gig who --fork` answer, never a
+// provider table.
+func TestSpawn_ChatForkCodex(t *testing.T) {
+	chat := "codex:" + strings.ToUpper(testRef)
+	dir := t.TempDir()
+	repoRoot := t.TempDir()
+	newWindowLog := filepath.Join(dir, "new-window.log")
+
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
+	testutil.WriteGig(t, dir, testutil.GigStub{})
+	t.Setenv("PATH", dir)
+
+	res, err := Spawn(context.Background(), Options{
+		RepoRoot:       repoRoot,
+		Where:          "checkout",
+		Chat:           chat,
+		ChatMode:       ChatFork,
+		WindowNameBase: "codex-work-fork",
+	})
+	if err != nil {
+		t.Fatalf("Spawn(codex fork) error: %v", err)
+	}
+	if res.WindowName != "codex-work-fork" {
+		t.Errorf("Result.WindowName = %q, want codex-work-fork", res.WindowName)
+	}
+	logged, readErr := os.ReadFile(newWindowLog)
+	if readErr != nil {
+		t.Fatalf("read new-window log: %v", readErr)
+	}
+	wantFragment := "gig start session --fork " + chat + " --"
+	if !strings.Contains(string(logged), wantFragment) {
+		t.Errorf("new-window argv missing %q; got %q", wantFragment, string(logged))
+	}
+}
+
+// TestSpawn_ChatCapabilityRefusal: gig refusing the chat — a CLI without the
+// requested capability (kimi cannot fork, gemini cannot resume) — fails the
+// spawn with ExitValidation carrying gig's message, before any creation
+// subprocess.
+func TestSpawn_ChatCapabilityRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		chat string
+		mode ChatMode
+		want string
+	}{
+		{"kimi cannot fork", "kimi:session_" + testRef, ChatFork, "kimi cannot fork a chat"},
+		{"gemini cannot resume", "gemini:" + testRef, ChatResume, "gemini cannot resume a chat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			wtCalled := filepath.Join(dir, "wt-called")
+			tmuxCalled := filepath.Join(dir, "tmux-called")
+			testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
+			testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n: > "+tmuxCalled+"\nexit 1\n")
+			testutil.WriteGig(t, dir, testutil.GigStub{})
+			t.Setenv("PATH", dir)
+
+			_, err := Spawn(context.Background(), Options{
+				RepoRoot: t.TempDir(),
+				Where:    "checkout",
+				Chat:     tc.chat,
+				ChatMode: tc.mode,
+			})
+			var ec *ExitCodeError
+			if !errors.As(err, &ec) || ec.Code != ExitValidation {
+				t.Fatalf("Spawn error = %v, want an ExitValidation ExitCodeError", err)
+			}
+			if !strings.Contains(ec.Msg, tc.want) {
+				t.Errorf("error message = %q, want it to carry gig's %q", ec.Msg, tc.want)
+			}
+			if _, statErr := os.Stat(wtCalled); statErr == nil {
+				t.Error("wt was invoked on the refusal path; nothing must be created")
+			}
+			if _, statErr := os.Stat(tmuxCalled); statErr == nil {
+				t.Error("tmux was invoked on the refusal path; nothing must be created")
+			}
+		})
+	}
+}
+
+// TestSpawn_ChatGigMissing: no gig on PATH is the install-hint error wrapping
+// ErrGigMissing — the CLI exits 1 with the hint, the API maps a 500, and no
+// fallback launcher runs.
+func TestSpawn_ChatGigMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := Spawn(context.Background(), Options{
+		RepoRoot: t.TempDir(),
+		Where:    "checkout",
+		Chat:     "claude:" + testRef,
+		ChatMode: ChatFork,
+	})
+	if err == nil {
+		t.Fatal("Spawn returned nil without gig, want the install-hint error")
+	}
+	if !strings.Contains(err.Error(), "gig is required for starting an agent") {
+		t.Errorf("error = %v, want the install hint", err)
+	}
+	if !errors.Is(err, ErrGigMissing) {
+		t.Errorf("error = %v, want it to wrap ErrGigMissing", err)
+	}
+}
+
+// TestSpawn_ChatResolvesNoPreset: a chat spawn makes exactly one gig call —
+// the chat preflight — never the preset ladder or a plain role lookup, and
+// stamps no agent preset.
+func TestSpawn_ChatResolvesNoPreset(t *testing.T) {
+	dir := t.TempDir()
+	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
+		{Match: "who session --fork", Stdout: (testutil.GigWho{Start: []string{"codex", "--yolo"}, SkillPrefix: "$", StartPrompt: "argument"}).JSON()},
+	})
+	newWindowLog := filepath.Join(dir, "new-window.log")
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", t.TempDir())
+
+	chat := "codex:" + strings.ToUpper(testRef)
+	agent, err := resolveChatAgent(context.Background(), dir, chat, ChatFork)
+	if err != nil {
+		t.Fatalf("resolveChatAgent: %v", err)
+	}
+	if want := "gig start session --fork " + chat + " --"; agent.Launcher != want {
+		t.Errorf("Launcher = %q, want %q", agent.Launcher, want)
+	}
+	if agent.SkillPrefix != "$" || agent.Provider != "codex" || agent.CLI != "codex" {
+		t.Errorf("agent = %+v, want the codex facts from the chat answer", agent)
+	}
+	if agent.StartPrompt != StartPromptArgument {
+		t.Errorf("StartPrompt = %q, want argument", agent.StartPrompt)
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, []string{"who", "session", "--fork", chat, "--json"}) {
+		t.Fatalf("gig calls = %+v, want exactly the chat preflight", calls)
 	}
 }
 
@@ -1326,10 +1305,11 @@ func TestBuildSpawnArgvs(t *testing.T) {
 				{Kind: PaneKindSkill, Value: "/a"},
 				{Kind: PaneKindCmd, Value: "just dev"},
 			},
-			Layout:   "even-horizontal",
-			Launcher: launcher,
-			Provider: "claude",
-			Session:  "work",
+			Layout:      "even-horizontal",
+			Launcher:    launcher,
+			Provider:    "claude",
+			StartPrompt: StartPromptArgument,
+			Session:     "work",
 		}
 		got := buildSpawnArgvs(worktree, name, spec)
 		if len(got) != 3 {
@@ -1341,10 +1321,21 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			"-t", "=work:",
 			"-n", name,
 			"-c", worktree,
-			paneShellString(launcher, spec.Panes[0]),
+			paneShellString(spec, spec.Panes[0]),
 		}
 		if !reflect.DeepEqual(got[0], wantNewWindow) {
 			t.Errorf("new-window argv =\n  %#v\nwant\n  %#v", got[0], wantNewWindow)
+		}
+		// A prompt flag on the resolved start command reaches EVERY skill pane,
+		// not just pane 0 (agy/opencode-style flag delivery).
+		flagged := spec
+		flagged.StartPrompt = StartPrompt("--prompt")
+		flagged.Panes = []PaneSpec{
+			{Kind: PaneKindSkill, Value: "/a"},
+			{Kind: PaneKindSkill, Value: "/b"},
+		}
+		if got := buildSpawnArgvs(worktree, name, flagged); !strings.Contains(strings.Join(got[1], " "), "--prompt") {
+			t.Errorf("a flagged start prompt did not reach the split skill pane: %v", got[1])
 		}
 		// split-window + select-layout target the session-scoped window `=work:<name>`.
 		wantSplit := []string{
@@ -1352,7 +1343,7 @@ func TestBuildSpawnArgvs(t *testing.T) {
 			"-h",
 			"-t", "=work:" + name,
 			"-c", worktree,
-			paneShellString(launcher, spec.Panes[1]),
+			paneShellString(spec, spec.Panes[1]),
 		}
 		if !reflect.DeepEqual(got[1], wantSplit) {
 			t.Errorf("split-window argv =\n  %#v\nwant\n  %#v", got[1], wantSplit)
@@ -1433,7 +1424,7 @@ func TestSpawn_PresetFromSettings(t *testing.T) {
 		}
 		newWindowLog = filepath.Join(dir, "new-window.log")
 		testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-		testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude")}})
+		testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude"), StartPrompt: "argument"}})
 		t.Setenv("PATH", dir)
 		stubLoadRiffPresets(t, userPresets)
 		return repoRoot, newWindowLog
@@ -1542,10 +1533,11 @@ func TestBuildNewWindowCaptureArgs(t *testing.T) {
 
 	t.Run("CLI path (empty session → no -t target)", func(t *testing.T) {
 		spec := EffectiveSpec{
-			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
-			Layout:   "",
-			Launcher: "claude",
-			Provider: "claude",
+			Panes:       []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
+			Layout:      "",
+			Launcher:    "claude",
+			Provider:    "claude",
+			StartPrompt: StartPromptArgument,
 		}
 		got := buildNewWindowCaptureArgs("/tmp/wt/alpha", "riff-alpha", spec)
 		want := []string{
@@ -1563,11 +1555,12 @@ func TestBuildNewWindowCaptureArgs(t *testing.T) {
 
 	t.Run("daemon path (session → -t =<session>: creates window in it)", func(t *testing.T) {
 		spec := EffectiveSpec{
-			Panes:    []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
-			Layout:   "",
-			Launcher: "claude",
-			Provider: "claude",
-			Session:  "work",
+			Panes:       []PaneSpec{{Kind: PaneKindSkill, Value: "/fab-discuss"}},
+			Layout:      "",
+			Launcher:    "claude",
+			Provider:    "claude",
+			StartPrompt: StartPromptArgument,
+			Session:     "work",
 		}
 		got := buildNewWindowCaptureArgs("/tmp/wt/alpha", "riff-alpha", spec)
 		want := []string{
@@ -1748,101 +1741,6 @@ func TestRunReceiptFanOutOrder(t *testing.T) {
 		if r.WindowID != "@9" || r.WorktreePath != worktree || r.Branch != filepath.Base(worktree) {
 			t.Errorf("receipt %d = %+v", i, r)
 		}
-	}
-}
-
-func TestSpawn_ProviderFork(t *testing.T) {
-	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
-	for _, tc := range []struct{ name, launcher, provider, want string }{
-		{"codex", "codex --no-alt-screen", "codex", "gig start session -- fork " + ref},
-		{"absolute codex", "/opt/bin/codex --no-alt-screen", "codex", "gig start session -- fork " + ref},
-		{"codex with claude default", "claude --dangerously-skip-permissions", "codex", "codex fork " + ref},
-		{"claude with codex default", "codex --no-alt-screen", "claude", "claude --resume " + ref + " --fork-session"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			repoRoot := filepath.Join(t.TempDir(), "my-checkout")
-			if err := os.MkdirAll(repoRoot, 0o755); err != nil {
-				t.Fatalf("mkdir repoRoot: %v", err)
-			}
-			newWindowLog := filepath.Join(dir, "new-window.log")
-
-			wtCalled := filepath.Join(dir, "wt-called")
-			testutil.WriteStub(t, dir, "wt", "#!/bin/sh\n: > "+wtCalled+"\nexit 1\n")
-			testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-			testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields(tc.launcher)}})
-			t.Setenv("PATH", dir)
-
-			res, err := Spawn(context.Background(), Options{
-				RepoRoot:         repoRoot,
-				Where:            "checkout",
-				ResumeSessionRef: ref,
-				ForkProvider:     tc.provider,
-				WindowNameBase:   "feature-work-fork",
-			})
-			if err != nil {
-				t.Fatalf("Spawn(fork) error: %v", err)
-			}
-			if _, statErr := os.Stat(wtCalled); statErr == nil {
-				t.Error("a fork invoked wt create; a same-worktree fork must skip wt entirely")
-			}
-
-			gotName, gotRoot := readNewWindowArgs(t, newWindowLog)
-			if want := "feature-work-fork"; gotName != want {
-				t.Errorf("fork window name = %q, want %q", gotName, want)
-			}
-			if gotRoot != repoRoot {
-				t.Errorf("fork window root (-c) = %q, want the SAME repo root %q", gotRoot, repoRoot)
-			}
-			if res.WindowName != "feature-work-fork" {
-				t.Errorf("Result.WindowName = %q, want feature-work-fork", res.WindowName)
-			}
-
-			// Assert the actual shell command supplied to tmux.
-			logged, readErr := os.ReadFile(newWindowLog)
-			if readErr != nil {
-				t.Fatalf("read new-window log: %v", readErr)
-			}
-			wantFragment := tc.want
-			if !strings.Contains(string(logged), wantFragment) {
-				t.Errorf("new-window argv missing the resume suffix %q; got %q", wantFragment, string(logged))
-			}
-		})
-	}
-}
-
-func TestSpawn_ProviderForkReResolvesThroughGig(t *testing.T) {
-	const ref = "5d80479e-8f25-46cd-a0d4-e51435508a37"
-	dir := t.TempDir()
-	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
-		{Match: "who session --json", Stdout: (testutil.GigWho{Start: []string{"claude"}}).JSON()},
-		{Match: "who session --cli codex --json", Stdout: (testutil.GigWho{Start: []string{"codex"}, SkillPrefix: "$"}).JSON()},
-	})
-	newWindowLog := filepath.Join(dir, "new-window.log")
-	testutil.WriteStub(t, dir, "tmux", stubTmuxScript(newWindowLog))
-	t.Setenv("PATH", dir)
-	t.Setenv("HOME", t.TempDir())
-
-	_, err := Spawn(context.Background(), Options{
-		RepoRoot:         t.TempDir(),
-		Where:            "checkout",
-		ResumeSessionRef: ref,
-		ForkProvider:     "codex",
-	})
-	if err != nil {
-		t.Fatalf("Spawn(fork) error: %v", err)
-	}
-	calls := testutil.ReadGigCalls(t, log)
-	if len(calls) != 2 || !reflect.DeepEqual(calls[1].Argv, []string{"who", "session", "--cli", "codex", "--json"}) {
-		t.Fatalf("gig calls = %+v, want the cross-provider re-resolution with --cli", calls)
-	}
-	logged, readErr := os.ReadFile(newWindowLog)
-	if readErr != nil {
-		t.Fatalf("read new-window log: %v", readErr)
-	}
-	want := "gig start session --cli codex -- fork " + ref
-	if !strings.Contains(string(logged), want) {
-		t.Errorf("new-window argv missing %q; got %q", want, string(logged))
 	}
 }
 

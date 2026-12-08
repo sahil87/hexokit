@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-send backend: the transcript registry, adapter guards, Path and FileBackedPath resolution, OpenCode request-time export, and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers cursor-aware composer detection, draft holds, owned readiness probes, confirmed submission, and per-server paste locking."
+description: "Agent-send backend: gig's chat client and locator (ChatPath reference floor and error mapping, ChatLocator cache and derive-tick rules) and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers cursor-aware composer detection, draft holds, owned readiness probes, confirmed submission, and per-server paste locking."
 ---
 # Agent Send
 
@@ -8,24 +8,24 @@ description: "Agent-send backend: the transcript registry, adapter guards, Path 
 
 ## Overview
 
-`internal/transcript` resolves a window's reconciled `@rk_pane_agent_session =
-<provider>:<session-ref>` (from [agent-state](/run-kit/agent-state.md) § Agent
-Session Identity) to the conversation it names. Server consumers include the
-operator-request handlers (transcript fact pre-derivation via `transcript.Path`,
-[operator-actuation](/run-kit/operator-actuation.md)), fork/resume,
-closed-resume, and auto-name dispatch. [Agent context](/run-kit/agent-context.md)
-uses `FileBackedPath` to attach a local file pointer to a handoff note. The
-registry routes on the provider prefix and the transcript read sits behind
-the optional `TranscriptLocator`
-capability; six providers register adapters (`claude`, `codex`, `gemini`,
-`kimi`, `agy`, `opencode` — § per-adapter locators below) while `copilot`
-carries identity + lifecycle with NO adapter. A second optional capability,
-`ConversationChecker`, gives the derive tick a cheap availability probe where
-real resolution is request-priced (`opencode`). The operator facts corpus,
-auto-name on idle, and agent-targeted send treat any provider whose transcript
-resolves exactly like `claude`; fork/resume stays Claude-gated; no
-terminal-scrollback fallback exists. Everything derives from disk at request
-time (Constitution II). (nnqu, 260904-bf1l-agent-session-identity-rename)
+`internal/gigfacts` is the chat client: `ChatPath` resolves a window's
+reconciled `@rk_pane_agent_session = <provider>:<session-ref>` (from
+[agent-state](/run-kit/agent-state.md) § Agent Session Identity) to the
+conversation it names by running gig's `gig chat path <ref> --json`, and the
+daemon's `ChatLocator` caches what may be cached. Server consumers include the
+operator-request handlers' transcript fact derivation
+([operator-actuation](/run-kit/operator-actuation.md)) and the conversation
+availability flag on the window payload
+([tmux-sessions](/run-kit/tmux-sessions.md)); [agent
+context](/run-kit/agent-context.md) stamps a note's transcript pointer from
+`ChatPath` under a one-second deadline. gig owns each CLI's chat layout and
+capability facts (`can`, `chat`, `start_prompt`): a CLI whose `chat.locate` is
+empty (copilot) resolves nothing, an `export` CLI (opencode) materializes a
+one-hour export at request time, and a `reader` CLI resolves a conversation
+file. The operator facts corpus, auto-name on idle, and agent-targeted send
+treat any provider whose chat resolves exactly like `claude`; no
+terminal-scrollback fallback exists. Everything resolves at request time
+(Constitution II). (261207-0upn-chats-launch-from-gig)
 
 The mutating half — the agent-send path — is the shared `internal/inject`
 engine: rk *types into* the pane exactly as a human typist would — the pane
@@ -44,154 +44,57 @@ by the injection path.
 
 ## Requirements
 
-### Requirement: Provider registry + `TranscriptLocator` (`adapter.go`)
-`adapter.go` SHALL declare one `Adapter` interface — a single `Provider() string`
-method (the routing key), with no long-lived per-ref state held between calls —
-plus a package-level `map[string]Adapter` registry guarded by a `sync.RWMutex`,
-`Register`/`Lookup`, and the `ErrNoAdapter` sentinel. Lookup is by the
-`@rk_pane_agent_session` provider prefix; a well-formed but unregistered
-provider returns `ErrNoAdapter` (the API layer maps it to a 404-class JSON
-error, so presence-gating stays provider-agnostic). Six providers register
-adapters, each from its own file's `init()`: `claude`, `codex`, `gemini`,
-`kimi`, `agy`, `opencode` (§ per-adapter locators below); `copilot` registers
-none — identity + lifecycle only (§ Copilot registers no adapter below). (nnqu)
+### Requirement: `ChatPath` — the one chat client (`chat.go`)
+`gigfacts.ChatPath(ctx, ref)` SHALL run `gig chat path <ref> --json` through
+the shared runner `gigsettings.Exec` (timeout `gigsettings.RefreshTimeout`,
+15 s — covers opencode's export) and decode
+`ChatLocation{Chat, CLI, ID, Path, Kind}` from the schema-1 result; `Kind` is
+a named type (`ChatKindFile`, `ChatKindExport`, `ParseChatKind`). Before any
+gig run the reference MUST pass the provider-agnostic floor
+`^[a-z][a-z0-9-]*:[A-Za-z0-9_-]{1,128}$` (`ValidChatRef`, exported for the
+api/riff/cron gates) — nothing path-, glob- or shell-bearing reaches a gig
+argv (Constitution I); gig then enforces each CLI's own `chat.id` grammar.
+Error classes: gig missing → `gigsettings.ErrNotInstalled`; exit 2 (malformed
+reference, unknown CLI, id failing `chat.id`) → `ErrInvalidChat`; exit 1 →
+`ErrChatNotFound` (callers check `Facts.Locates` first so gig's "cannot
+locate" exit 1 never reaches this path); a wrong-schema, undecodable,
+incomplete, or wrong-identity answer (the result must name the requested
+chat, cli, and id) → a plain error.
+(261207-0upn-chats-launch-from-gig)
 
-Beside the core interface, `adapter.go` declares the OPTIONAL `TranscriptLocator`
-capability — `TranscriptPath(ref string) (string, error)`, resolving a session
-ref to its transcript's absolute on-disk path — plus a package-level
-`Path(provider, ref)` convenience that routes through `Lookup` and
-type-asserts to the capability, returning `ErrNoAdapter` for an unregistered
-provider or one without it. The capability stays OFF the `Adapter` interface so
-the interface remains provider-neutral (an identity-only provider — `copilot` —
-or a future protocol-based provider has no on-disk transcript), and every
-implementing adapter MUST keep its ref-format guard in front of every path
-resolution (§ per-adapter locators below). Its consumers are the
-operator-request handler's fact pre-derivation
-([operator-actuation](/run-kit/operator-actuation.md)), fork/resume,
-closed-resume, and auto-name dispatch — the operator facts corpus, auto-name,
-and agent-targeted send treat any provider whose transcript resolves exactly
-like `claude`, while fork/resume stays Claude-gated and no terminal-scrollback
-fallback exists. (260822-fih1, nnqu)
+#### Scenario: The floor refuses before any gig run
+- **GIVEN** refs `claude:../etc`, `claude:`, or `claude:<200-char id>`
+- **WHEN** `ChatPath` is called
+- **THEN** each returns `ErrInvalidChat` with no gig run.
 
-`FileBackedPath(ctx, provider, ref)` shares the registry and ref guards. It
-returns `ErrNoAdapter` for locators that materialize an export, including
-OpenCode. The caller can stop waiting at its context deadline, even during a
-slow filesystem lookup. The `rk context save` caller provides a one-second
-deadline. Gemini candidate headers and the Kimi session index use a
-nonblocking open and a regular-file check, so a named pipe cannot hold the
-lookup waiting for a writer.
+### Requirement: `ChatLocator` — the daemon's in-memory chat cache (`locator.go`)
+The daemon SHALL hold ONE `ChatLocator`, constructed over a facts getter
+(never a copied `Facts` value) and an injected clock:
 
-A second OPTIONAL capability, `ConversationChecker` —
-`ConversationAvailable(ref string) bool` — answers conversation availability
-through a CHEAP probe (no subprocess, no unbounded scan) for the derive tick,
-where real resolution is request-priced; `opencode` implements it as
-well-formed-native-ref + `opencode` binary on PATH, and every provider without
-it resolves for real through its bounded lookups. (nnqu)
+- `Path(ctx, ref)` (request paths): a cached `kind: file` result answers with
+  no gig run; otherwise `ChatPath` runs synchronously. A `file` result is
+  cached for the life of the daemon (a chat's file does not move once it
+  exists); an `export` result is never cached (gig's export file lives one
+  hour).
+- `Available(ref)` (the derive tick — never blocks, never runs gig on the
+  caller's goroutine): a CLI with no `chat.locate` (copilot) → false; an
+  `export` CLI (opencode) → true iff the CLI is installed and the id matches
+  its `chat.id` grammar (no export runs on the tick); a `reader` CLI → a
+  cached file path is true, otherwise a background `ChatPath` is scheduled
+  (single-flight per ref, at most 4 in flight) and false is returned for now.
+  A miss is not retried for 30 seconds.
+- `FactsRefreshed()` clears misses but never found paths; the facts themselves
+  are read through the getter, so a refresh reaches the locator with no second
+  wiring.
+(261207-0upn-chats-launch-from-gig)
 
-#### Scenario: Unregistered provider returns the sentinel
-- **GIVEN** an agent session ref with an unregistered provider
-- **WHEN** the registry is asked for an adapter
-- **THEN** `Lookup` returns `ErrNoAdapter`, not a panic or a generic failure.
-
-### Requirement: Claude adapter — locate by UUID glob with a path-traversal guard (`claude.go`)
-The Claude adapter SHALL resolve the transcript root as `$CLAUDE_CONFIG_DIR` if
-set, else `~/.claude`, and locate the file by glob `{root}/projects/*/<ref>.jsonl`
-(the session UUID *is* the filename — no encoded-cwd derivation, robust to
-slug-rule drift). **Before ANY filesystem use** the ref MUST match strict UUID
-shape (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, `uuidRe`)
-— this is the path-traversal guard (Constitution I applied to file paths): a value
-carrying `/`, `..`, or glob metacharacters can never reach the glob. A non-UUID
-ref returns `ErrInvalidRef` before touching disk; a valid UUID with no matching
-file returns the distinguishable `ErrTranscriptNotFound`. Multiple matches (a
-resumed session copied across cwds) → first match (they name the same session).
-The adapter also implements the registry's optional `TranscriptLocator`
-capability (§ Provider registry + `TranscriptLocator` above): `TranscriptPath(ref)` delegates to
-`locateTranscript`, so the strict UUID guard stays in front of the one path
-resolution site reachable through the export (its caller is the
-operator-request seam — [operator-actuation](/run-kit/operator-actuation.md)).
-(260822-fih1)
-
-#### Scenario: A non-UUID ref is rejected before any filesystem access
-- **GIVEN** a ref containing `../`, an absolute path, or glob metacharacters
-- **WHEN** the adapter is asked to locate the transcript
-- **THEN** it returns `ErrInvalidRef` with no glob/stat/open performed.
-
-### Requirement: Codex adapter — fixed-depth rollout glob, lowercase fold (`codex.go`)
-The Codex adapter SHALL resolve the transcript root as `$CODEX_HOME` if set,
-else `~/.codex`, guard the ref with a case-insensitive UUID shape check before
-any filesystem use, and locate the file by the FIXED-DEPTH glob
-`sessions/*/*/*/rollout-*-<ref>.jsonl` with the validated ref folded to
-lowercase (Codex writes lowercase-UUID filenames). There is deliberately NO
-case-insensitive or whole-history fallback: a miss is bounded and never rescans
-all history. (nnqu)
-
-### Requirement: Gemini adapter — prefix-8 glob with full-id verification (`gemini.go`)
-The Gemini adapter SHALL use the fixed `~/.gemini` root (no env override), glob
-`tmp/*/chats/session-*-<ref[:8]>.jsonl` (the chat filename carries only the
-first 8 hex chars of the session id), then verify the full session id against
-the candidate file's first record (its `sessionId` field, read under a 1 MiB
-bound). A prefix collision without a full-id match returns
-`ErrTranscriptNotFound` — never a wrong transcript. (nnqu)
-
-#### Scenario: An 8-char prefix collision never resolves the wrong transcript
-- **GIVEN** a candidate chat file whose name matches the ref's first 8 hex
-  chars but whose first record carries a different full `sessionId`
-- **WHEN** the adapter is asked to locate the transcript
-- **THEN** it returns `ErrTranscriptNotFound`.
-
-### Requirement: Kimi adapter — session index honored only under the root (`kimi.go`)
-The Kimi adapter SHALL resolve the root as `$KIMI_CODE_HOME` if set, else
-`~/.kimi-code`, guard the ref to safe tokens (alphanumerics, `-`, `_` — admits
-`session_<uuid>`), and scan `session_index.jsonl` (1 MiB line bound) for the ref's
-`sessionDir`, honoring that directory ONLY when it sits under the root's own
-`sessions/` tree — a client-influenced path outside the root is never trusted.
-The fallback is the bounded glob `sessions/*/<ref>/agents/main/wire.jsonl`.
-(nnqu)
-
-### Requirement: agy adapter — deterministic brain-path stat (`agy.go`)
-The agy adapter SHALL resolve the deterministic path
-`~/.gemini/antigravity-cli/brain/<lowercased-uuid>/.system_generated/logs/transcript.jsonl`
-by stat — no scan (verified on the installed 1.1.11). (nnqu)
-
-### Requirement: OpenCode adapter — request-time native export materialization (`opencode.go`)
-OpenCode keeps NO on-disk transcript; the adapter SHALL resolve a ref by
-running the native `opencode export --sanitize -- <sessionID>` (verified
-1.18.25) and materializing the JSON AT REQUEST TIME ONLY — never on the derive
-tick. The ref guard `^ses_[0-9a-f]{12}[A-Za-z0-9]{14}$` matches the native
-mixed-case id shape, and argv carries the `--` end-of-options separator.
-Artifacts land in the user-private `opencode-export/` dir under the `internal/apphome`-resolved state home (`${XDG_STATE_HOME:-~/.local/state}/hexokit/opencode-export/`; dual-read with the legacy `run-kit` home for one release, cold-started by the home migration)
-directory (0700; a symlink or foreign-owned dir is refused; too-open perms are
-tightened; writes are CreateTemp O_EXCL 0600 siblings committed by atomic
-rename — a preplaced symlink target is replaced, never followed; 32 MiB stdout
-cap; 15s timeout). Retention is consumer-aware: every returned path stays
-valid for a 1-hour grace (exceeding the operator queue's 30-minute TTL, so a
-queued request never dangles); past-grace artifacts are pruned on write; and at
-the 16-artifact in-grace cap a new materialization is REFUSED with
-`errExportCapacity` rather than evicting a path already handed out — the
-capacity check counts every in-grace artifact INCLUDING one for the ref being
-resolved, so re-resolving an already-exported ref at full capacity is refused
-until its grace expires (accepted corner: 16+ distinct sessions within one
-hour). The prune-check-write critical section is mutex-serialized. An unknown
-session (non-zero export exit or empty output) returns `ErrTranscriptNotFound`;
-an oversized export, unsafe directory, or unstartable binary returns a plain
-500-class error. The operator facts builder degrades a refusal by omission, so
-a rendered prompt never embeds a dangling path. (nnqu)
-
-#### Scenario: A full in-grace cap refuses instead of evicting
-- **GIVEN** 16 in-grace export artifacts in `opencode-export/`
-- **WHEN** a resolution is requested — including a re-resolution of a ref whose
-  artifact is among the 16
-- **THEN** it is refused with `errExportCapacity`; no handed-out path is
-  evicted, and the facts builder omits the transcript fact.
-
-### Requirement: Copilot registers no adapter — identity + lifecycle only
-`copilot` SHALL have no transcript adapter: a session's identity does not
-determine a conversation file — `transcriptPath` rides only the
-agentStop/preCompact/subagent payloads (none hooked), and
-`~/.copilot/session-state/<id>/` holds workspace metadata with no per-session
-transcript file (observed evidence on the verified 1.0.78 install). `Lookup`
-therefore returns `ErrNoAdapter` for `copilot`, and every presence gate treats
-it as identity-only. (nnqu)
+#### Scenario: Availability never runs gig on the tick
+- **GIVEN** a reader ref with no cached path
+- **WHEN** `Available` is called from the derive tick
+- **THEN** it returns false immediately, schedules one background lookup, and
+  a repeat call within 30 s schedules nothing more; **AND GIVEN** an
+  opencode ref, **THEN** it answers from facts alone (installed + id grammar)
+  and never runs the export.
 
 ## Send Path
 
@@ -628,67 +531,51 @@ key and one sentinel in that attempt. [agent-messaging](/run-kit/agent-messaging
 
 ## Design Decisions
 
-### Transcript location is the package's whole surface
-**Decision**: `internal/transcript` exposes exactly the provider registry (the
-`Provider()`-only `Adapter` interface, `Register`/`Lookup`, `ErrNoAdapter`), the
-optional `TranscriptLocator` capability with the package-level
-`Path(provider, ref)` and `FileBackedPath(ctx, provider, ref)`, the
-`ErrInvalidRef`/`ErrTranscriptNotFound`
-sentinels, and the registered adapters' ref guards + bounded locator lookups —
-no event schema, conversation type, backfill, or offset tail.
-**Why**: the schema/parser/backfill/tail machinery's only consumers were the
-chat backfill endpoint and the state-socket chat subscription, both retired with
-the chat lens; zero production references remained, and dead code invites drift
-while misleading readers of the transcript-resolution path.
-**Rejected**: keeping the read machinery against a possible future transcript UI
-(unreferenced code misleads; git history preserves it if the need returns).
-*Introduced by*: 260904-0mrk-chat-lens-residual-code-trim
+### gig is the one chat client; transcript adapters are hexokit-free
+**Decision**: hexokit holds no per-CLI transcript path code. `gigfacts.ChatPath`
+runs gig's `chat path` and validates the answer, and the layouts (claude's
+projects tree, codex rollouts, gemini chats, kimi's session index, agy's brain
+path, opencode's export) are gig's — a user definition that adds a CLI or
+changes a layout needs no hexokit release.
+**Why**: the six in-repo adapters were a drifting duplicate of gig's readers;
+each CLI's path layout and locate capability are per-CLI facts gig already
+publishes.
+**Rejected**: keeping adapters as a fallback when gig is missing (the
+install-hint error is the actionable answer, and a stale duplicate silently
+answers wrong paths after a CLI changes its layout).
+*Introduced by*: 261207-0upn-chats-launch-from-gig
 
 ### Transcript paths derived, never hook-carried
-**Decision**: adapters resolve transcripts from the session ref via bounded
-filesystem lookups; codex/gemini hook payloads carry `transcript_path` but the
-hook writer ignores it.
+**Decision**: chat paths resolve through gig from the session ref; codex/gemini
+hook payloads carry `transcript_path` but the hook writer ignores it.
 **Why**: Constitution X — hooks carry only the underivable; trusting a
 client-supplied path is the forbidden direction.
 **Rejected**: stamping `transcript_path` into a pane option (contract change;
 unavailable on the copilot events hooked).
 *Introduced by*: 260908-nnqu-fix-agent-neutral-detection
 
-### OpenCode export refusal over eviction
-**Decision**: at the 16-artifact in-grace cap a new materialization is refused
-(`errExportCapacity`, degraded by omission in the facts builder) rather than
-evicting a path already embedded in a rendered prompt.
-**Why**: a handed-out path must stay valid for its full grace (1h > the
-operator queue's 30-min TTL).
-**Rejected**: newest-N eviction (invalidates handed-out paths); an
-authoritative export cache (Constitution II).
-*Introduced by*: 260908-nnqu-fix-agent-neutral-detection
+### The locator reads facts through a getter, not a copy
+**Decision**: `ChatLocator` is constructed with a `func() Facts` getter
+(production: the facts store's `Get`) and a `FactsRefreshed()` hook that
+clears misses only. Found paths are never cleared.
+**Why**: a copied `Facts` value would need re-wiring on every refresh and
+could go stale between refreshes; a getter is always current, and the one
+invariant (paths survive refresh, misses do not) is a single small method.
+**Rejected**: passing facts per call (`Available(facts, ref)` — the
+derive-tick call site would grow a second input it does not own); embedding
+the store (gigfacts' cache.go already owns store concerns).
+*Introduced by*: 261207-0upn-chats-launch-from-gig
 
-### Trim before rename
-**Decision**: the Chat Lens residual sweep split into a delete-only trim change
-and a separate pure-rename change (the `internal/transcript` package name, the
-agent-send cluster, the `"broadcast"` compose surface).
-**Why**: each PR stays reviewable against exactly one question — "is everything
-deleted consumer-free, and does every stored-layout path still heal?" for the
-trim; "is this a pure rename — no behavior change anywhere?" for the renames —
-and the renames then operate on the already-shrunken surface.
-**Rejected**: one combined trim+rename change (same files, two review questions,
-larger diff).
-*Introduced by*: 260904-0mrk-chat-lens-residual-code-trim
-
-### Package named for what it resolves; `transcript.Path` de-stutters
-**Decision**: the transcript locator lives at `internal/transcript`; the
-package-level resolver is `transcript.Path(provider, ref)` while the
-`TranscriptLocator` interface keeps its `TranscriptPath(ref)` method.
-**Why**: post-trim the package's whole job is "resolve `provider:ref` → the
-transcript's on-disk path", and a `chat`-named package kept sending readers to a
-removed subsystem; `transcript.TranscriptPath` would stutter (Go naming idiom),
-while the interface method reads fine unqualified at its call sites.
-**Rejected**: keeping the `chat` package name (names a retired lens);
-`TranscriptPath` at package level (stutter); renaming the interface method to
-`Path` (`loc.Path(ref)` loses the "transcript path" reading, churns the adapter
-for no clarity gain).
-*Introduced by*: 260904-owue-chat-lens-residual-renames
+### The reference floor lives once
+**Decision**: the provider-agnostic floor regex and its `ValidChatRef` export
+live in `internal/gigfacts`; `ChatPath`, riff's chat seam, and the api/cron
+gates all call it.
+**Why**: Constitution I needs a local guard before argv composition; one
+floor in the one client package cannot drift between the gates that
+previously held three private per-site copies of one CLI's id shape.
+**Rejected**: per-site regexes "for defense in depth" — they encoded one
+CLI's id grammar; gig enforces each CLI's own `chat.id` behind the floor.
+*Introduced by*: 261207-0upn-chats-launch-from-gig
 
 ### The injection cluster is named agent-send
 **Decision**: the injection binding is agent-send end to end —

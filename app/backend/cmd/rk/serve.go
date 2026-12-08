@@ -28,6 +28,7 @@ import (
 	"rk/internal/mcp"
 	"rk/internal/portpolicy"
 	"rk/internal/selfpath"
+	"rk/internal/sessions"
 	"rk/internal/settings"
 	"rk/internal/snapshot"
 	"rk/internal/telemetry"
@@ -376,6 +377,16 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		router, apiServer := api.NewRouterAndServer(ctx, logger, cfg, allowBackgroundActuation)
 		// Settings > Agents > Refresh models also reloads the agent-CLI facts.
 		apiServer.SetGigFactsRefresher(refreshGigFacts)
+		// Chats and capabilities from gig, both derived server-side from the
+		// facts the daemon holds (Constitution X): the derive tick's
+		// conversation availability and agentCanFork flag read the chat
+		// locator and the facts store; the operator transcript paths and the
+		// fork/closed-resume gates read a coherent facts snapshot through the
+		// api server.
+		sessions.SetConversationLocator(chatLocator)
+		sessions.SetAgentFacts(gigFactsStore.Get)
+		apiServer.SetChatLocator(chatLocator)
+		apiServer.SetGigFactsSnapshot(gigFactsStore.Snapshot)
 
 		// Expose the running version to clients over SSE (server-global
 		// `event: version`, replayed on connect) and wire the periodic update

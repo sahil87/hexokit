@@ -422,9 +422,9 @@ Beyond that:
    harness has no session stamp yet).
 2. **Malformed → wholly unknown** — a value missing the colon, with an empty or
    invalid provider, or with an empty/whitespace/control ref parses to `("","")`;
-   it is never partially trusted. A **well-formed but unregistered** provider
-   (e.g. `codex:…`) is **not** rejected — presence-gating is provider-agnostic and
-   adapters are additive. `PaneInfo` carries the pre-split `AgentProvider` /
+   it is never partially trusted. A **well-formed but unknown** provider
+   (e.g. `codex:…`) is **not** rejected — presence-gating is provider-agnostic.
+   `PaneInfo` carries the pre-split `AgentProvider` /
    `AgentSessionRef` (parsed once in Go via `parseAgentSessionRef`), so no consumer
    re-splits the raw value.
 3. **Reconciliation** — a dead agent must not leave a live-looking session ref. The
@@ -440,10 +440,12 @@ Beyond that:
    launch that `SessionStart` stamped but which has no pid-bearing agent-state yet
    suppresses the identity until the first state write lands a pid — it self-heals at the
    first prompt.
-4. **No disk validation** — the reconciler does **not** stat the referenced
-   `…/<ref>.jsonl`. A live agent's transcript exists by construction; the
+4. **No disk validation** — the reconciler does **not** resolve the referenced
+   chat. A live agent's conversation exists by construction; the
    transcript-reading consumers (operator actuation, fork, closed-resume,
-   auto-name) surface a missing transcript naturally as a read error.
+   auto-name) surface an unresolvable chat naturally through gig's chat
+   locator (`internal/gigfacts`), which the derive tick reads through its
+   in-memory cache — never a gig run on the tick.
 5. **Rides the existing read** — `#{@rk_pane_agent_session}` and `#{@rk_pane_chat}` ride the
    `list-panes` `paneFormat` (dual-read window, new field wins; the closed-out
    `@rk_chat` generation is no longer carried); they cost **zero extra subprocess**. The window

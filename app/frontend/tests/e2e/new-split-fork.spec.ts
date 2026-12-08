@@ -32,6 +32,7 @@ const sessionsPayload = JSON.stringify([
         activityTimestamp: 0,
         agentState: "waiting",
         agentProvider: "claude",
+        agentCanFork: true,
         agentSessionRef: "5d80479e-8f25-46cd-a0d4-e51435508a37",
       },
       {

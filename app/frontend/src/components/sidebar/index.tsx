@@ -189,7 +189,8 @@ export type SidebarProps = {
   /** Fork a window's agent conversation into a new window in the same session
    *  and directory (260806-s4av). Optional (mirrors `onSpawnAgent`): when
    *  omitted — e.g. the board-route sidebar — the row flyout's fork affordance is
-   *  hidden. The flyout additionally gates on `agentProvider === "claude"`. */
+   *  hidden. The flyout additionally gates on the server-derived
+   *  `agentCanFork` capability. */
   onForkWindow?: (server: string, windowId: string, where?: ForkWhere) => Promise<void>;
   /** Ask the server's operator window to fix a subject window's tab name
    *  (260822-fih1-operator-request-fix-tab-name). Optional (mirrors

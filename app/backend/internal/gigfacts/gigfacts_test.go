@@ -36,6 +36,15 @@ func isolateState(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 }
 
+// TestInstallHint pins the one sentence: cmd/rk's copy is a delegate, so this
+// is the byte-level contract every gig-missing error shares.
+func TestInstallHint(t *testing.T) {
+	want := "gig is required for starting an agent: install it with shll install (brew install sahil87/tap/gig)"
+	if got := InstallHint("starting an agent"); got != want {
+		t.Errorf("InstallHint = %q, want %q", got, want)
+	}
+}
+
 func TestParseFixture(t *testing.T) {
 	facts := fixtureFacts(t)
 	if len(facts.CLIs) != 7 {
@@ -208,6 +217,95 @@ func TestReadSkillDirsSurfacesGigExitError(t *testing.T) {
 	}
 }
 
+// chatFactsRow is one fixture row's chat-facing expectations, from gig v0.5.3's
+// shipped definitions (the intake's validation table).
+type chatFactsRow struct {
+	name        string
+	canResume   bool
+	canFork     bool
+	reader      string // chat.locate.reader, "" when none
+	export      bool   // chat.locate.export set
+	startPrompt string // raw start_prompt, "" when unset
+}
+
+var chatFactsTable = []chatFactsRow{
+	{name: "agy", canResume: true, reader: "agy", startPrompt: "flag:--prompt-interactive"},
+	{name: "claude", canResume: true, canFork: true, reader: "claude", startPrompt: "argument"},
+	{name: "codex", canResume: true, canFork: true, reader: "codex", startPrompt: "argument"},
+	{name: "copilot", canResume: true, startPrompt: "flag:--interactive"},
+	{name: "gemini", reader: "gemini"},
+	{name: "kimi", canResume: true, reader: "kimi"},
+	{name: "opencode", canResume: true, export: true, startPrompt: "flag:--prompt"},
+}
+
+// TestChatFactsFromFixture pins the decoded chat facts and their derived views
+// against the committed fixture: capabilities, locate shapes and start prompts.
+func TestChatFactsFromFixture(t *testing.T) {
+	facts := fixtureFacts(t)
+	for _, row := range chatFactsTable {
+		cli, ok := facts.CLI(row.name)
+		if !ok {
+			t.Fatalf("CLI(%q) not found", row.name)
+		}
+		if got := facts.CanResume(row.name); got != row.canResume {
+			t.Errorf("CanResume(%q) = %v, want %v", row.name, got, row.canResume)
+		}
+		if got := facts.CanFork(row.name); got != row.canFork {
+			t.Errorf("CanFork(%q) = %v, want %v", row.name, got, row.canFork)
+		}
+		reader, export := facts.Locates(row.name)
+		if reader != (row.reader != "") || export != row.export {
+			t.Errorf("Locates(%q) = (reader %v, export %v), want (reader %v, export %v)", row.name, reader, export, row.reader != "", row.export)
+		}
+		if cli.Chat.Locate.Reader != row.reader {
+			t.Errorf("%s chat.locate.reader = %q, want %q", row.name, cli.Chat.Locate.Reader, row.reader)
+		}
+		if got := cli.StartPrompt; got != row.startPrompt {
+			t.Errorf("%s start_prompt = %q, want %q", row.name, got, row.startPrompt)
+		}
+	}
+	// A CLI with any chat key carries an id grammar (gig's validation rule);
+	// spot-check the shapes the floor must admit: kimi's session_ prefix and
+	// opencode's ses_ prefix.
+	kimi, _ := facts.CLI("kimi")
+	if !strings.Contains(kimi.Chat.ID, "session_") {
+		t.Errorf("kimi chat.id = %q, want a session_-anchored grammar", kimi.Chat.ID)
+	}
+	opencode, _ := facts.CLI("opencode")
+	if !strings.Contains(opencode.Chat.ID, "ses_") {
+		t.Errorf("opencode chat.id = %q, want a ses_-anchored grammar", opencode.Chat.ID)
+	}
+	if len(opencode.Chat.Locate.Export) == 0 || opencode.Chat.Locate.Export[0] != "opencode" {
+		t.Errorf("opencode chat.locate.export = %v, want an argv starting with opencode", opencode.Chat.Locate.Export)
+	}
+	// Unknown CLI: every view degrades to false, never an error.
+	if _, ok := facts.CLI("nope"); ok {
+		t.Error("CLI(nope) reported found")
+	}
+	if facts.CanResume("nope") || facts.CanFork("nope") || facts.CanResume("") || facts.CanFork("") {
+		t.Error("unknown or empty CLI must not be resumable or forkable")
+	}
+	if r, e := facts.Locates("nope"); r || e {
+		t.Errorf("Locates(nope) = (%v, %v), want (false, false)", r, e)
+	}
+}
+
+// TestResumableComm maps pane commands to resume capability through process
+// facts: the first word's basename, comm aliases included, hosts excluded.
+func TestResumableComm(t *testing.T) {
+	facts := fixtureFacts(t)
+	for _, command := range []string{"claude", "/usr/local/bin/claude --model opus", "codex --x", "kimi-code --auto", "claude-code"} {
+		if !facts.ResumableComm(command) {
+			t.Errorf("ResumableComm(%q) = false, want true", command)
+		}
+	}
+	for _, command := range []string{"gemini", "vim", "node", "", "   ", "claudeify --x"} {
+		if facts.ResumableComm(command) {
+			t.Errorf("ResumableComm(%q) = true, want false", command)
+		}
+	}
+}
+
 func TestCommNames(t *testing.T) {
 	names := fixtureFacts(t).CommNames()
 	want := []string{"agy", "antigravity", "claude", "claude-code", "codex", "copilot", "gemini", "kimi", "kimi-code", "opencode"}
@@ -358,6 +456,50 @@ func TestLoadCacheRefusesOtherIdentity(t *testing.T) {
 	}
 	if _, err := LoadCache(); !errors.Is(err, ErrCacheUnusable) {
 		t.Fatalf("LoadCache error = %v, want ErrCacheUnusable", err)
+	}
+}
+
+// TestLoadCacheRefusesVersion1: a KA-era cache (format 1) predates the
+// can/chat/start_prompt rows, so trusting it would answer every capability
+// question as false until the next gig upgrade. It must be refused and
+// re-read through gig.
+func TestLoadCacheRefusesVersion1(t *testing.T) {
+	isolateState(t)
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+
+	if _, err := Load(context.Background()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	path, _ := CachePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read cache: %v", err)
+	}
+	stale := strings.Replace(string(data), `"cache":2`, `"cache":1`, 1)
+	if stale == string(data) {
+		t.Fatalf("cache doc does not carry the current version marker: %s", data)
+	}
+	if err := os.WriteFile(path, []byte(stale), 0o644); err != nil {
+		t.Fatalf("rewrite cache as version 1: %v", err)
+	}
+
+	if _, err := ReadCache(); !errors.Is(err, ErrCacheUnusable) {
+		t.Fatalf("ReadCache version-1 error = %v, want ErrCacheUnusable", err)
+	}
+	if _, err := LoadCache(); !errors.Is(err, ErrCacheUnusable) {
+		t.Fatalf("LoadCache version-1 error = %v, want ErrCacheUnusable", err)
+	}
+	facts, err := Load(context.Background())
+	if err != nil || len(facts.CLIs) != 7 {
+		t.Fatalf("Load over version-1 cache = %d CLIs, %v", len(facts.CLIs), err)
+	}
+	// The re-read rewrites the cache at the current version.
+	data, err = os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), `"cache":2`) {
+		t.Errorf("cache not rewritten at version 2: %v", err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 2 {
+		t.Errorf("gig calls = %d, want 2 (the first Load and the version-1 re-read)", len(calls))
 	}
 }
 
@@ -598,6 +740,78 @@ func TestStoreRefreshMissingGig(t *testing.T) {
 	}
 	if len(store.Get().CLIs) != 0 {
 		t.Error("failed refresh installed facts")
+	}
+	if !errors.Is(store.LastError(), gigsettings.ErrNotInstalled) {
+		t.Errorf("LastError = %v, want ErrNotInstalled while no facts are usable", store.LastError())
+	}
+}
+
+// TestStoreLastErrorTracksUsableFacts: with no usable facts the last load
+// failure is preserved and surfaced (R7); an installed-but-failing gig keeps
+// ITS error distinguishable from gig-missing, and a successful read clears it.
+// After a successful read a later failure does NOT override — those facts stay
+// usable, so capability answers remain trustworthy.
+func TestStoreLastErrorTracksUsableFacts(t *testing.T) {
+	isolateState(t)
+	t.Setenv("PATH", "")
+	store := NewStore()
+	if err := store.Refresh(context.Background(), nil); !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("missing-gig Refresh error = %v, want ErrNotInstalled", err)
+	}
+	if !errors.Is(store.LastError(), gigsettings.ErrNotInstalled) {
+		t.Fatalf("LastError = %v, want ErrNotInstalled", store.LastError())
+	}
+
+	testutil.GigOnPath(t, testutil.GigStub{CLIsFullExit: 1})
+	if err := store.Refresh(context.Background(), nil); err == nil {
+		t.Fatal("broken-gig Refresh succeeded, want an error")
+	}
+	if err := store.LastError(); err == nil || errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Errorf("LastError = %v, want the installed-but-failing gig's own error", err)
+	}
+
+	// A successful read clears it.
+	testutil.GigOnPath(t, testutil.GigStub{})
+	if err := store.Refresh(context.Background(), nil); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if err := store.LastError(); err != nil {
+		t.Errorf("LastError = %v after a successful read, want nil", err)
+	}
+	// A later failure must not override usable facts.
+	t.Setenv("PATH", "")
+	if err := store.Refresh(context.Background(), nil); err == nil {
+		t.Fatal("expected a refresh failure")
+	}
+	if err := store.LastError(); err != nil {
+		t.Errorf("LastError = %v after a later failure over usable facts, want nil", err)
+	}
+}
+
+// TestStoreSnapshotPublishesFactsAndStatusTogether: a Snapshot never pairs the
+// previous (empty) capability set with a cleared load error — facts and load
+// status are one publish under the store lock, so a consumer reading the
+// capability set and the failure together cannot see a half-applied refresh.
+func TestStoreSnapshotPublishesFactsAndStatusTogether(t *testing.T) {
+	isolateState(t)
+	t.Setenv("PATH", "")
+	store := NewStore()
+	if err := store.Refresh(context.Background(), nil); !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("missing-gig Refresh error = %v, want ErrNotInstalled", err)
+	}
+	snap := store.Snapshot()
+	if len(snap.Facts.CLIs) != 0 || !errors.Is(snap.Err, gigsettings.ErrNotInstalled) {
+		t.Fatalf("snapshot before any successful read = %+v, want empty facts + ErrNotInstalled", snap)
+	}
+
+	// A successful publish swaps facts and clears the failure atomically.
+	store.Set(Facts{CLIs: []CLI{{Name: "claude"}}})
+	snap = store.Snapshot()
+	if snap.Err != nil {
+		t.Errorf("snapshot error after a publish = %v, want nil", snap.Err)
+	}
+	if len(snap.Facts.CLIs) != 1 || snap.Facts.CLIs[0].Name != "claude" {
+		t.Errorf("snapshot facts after a publish = %+v, want the published claude row", snap.Facts)
 	}
 }
 

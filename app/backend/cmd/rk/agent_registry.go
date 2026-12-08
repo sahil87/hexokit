@@ -20,14 +20,13 @@ import (
 // independently.
 //
 // The canonical PROVIDER token is what `@rk_pane_agent_session` carries as its
-// prefix and what internal/transcript adapters register under. It equals gig's
-// CLI name. A hand-written hook line that passed the comm name instead resolves
-// through gig's facts (LookupComm) to the CLI name.
+// prefix. It equals gig's CLI name. A hand-written hook line that passed the
+// comm name instead resolves through gig's facts (LookupComm) to the CLI name.
 
 // agentRuntime is one provider's runtime descriptor.
 type agentRuntime struct {
 	// provider is the canonical lowercase wire token (the
-	// @rk_pane_agent_session prefix and the transcript registry key).
+	// @rk_pane_agent_session prefix).
 	provider string
 	// sessionIDField is the hook payload field carrying the session identity:
 	// `session_id` for most harnesses, `sessionId` for Copilot CLI's camelCase

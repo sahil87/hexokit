@@ -49,7 +49,7 @@ func forkSessions(sessionName, windowID, windowName, provider, ref, cwd string) 
 // engine. The path segment is percent-encoded like a real client's ('@' → %40).
 func postFork(t *testing.T, sf SessionFetcher, engine RiffEngine, windowID string) *httptest.ResponseRecorder {
 	t.Helper()
-	router := newTestRouterWithRiff(sf, &mockTmuxOps{}, engine)
+	router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
 	req := httptest.NewRequest(http.MethodPost, "/api/windows/"+strings.Replace(windowID, "@", "%40", 1)+"/fork?server=work", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -90,11 +90,11 @@ func TestForkSuccess(t *testing.T) {
 	if got.RepoRoot != repo {
 		t.Errorf("engine RepoRoot = %q, want the pane cwd %q", got.RepoRoot, repo)
 	}
-	if got.ForkProvider != "claude" {
-		t.Errorf("fork provider = %q", got.ForkProvider)
+	if got.Chat != "claude:"+testForkRef {
+		t.Errorf("engine Chat = %q, want the composed reference claude:%s", got.Chat, testForkRef)
 	}
-	if got.ResumeSessionRef != testForkRef {
-		t.Errorf("engine ResumeSessionRef = %q, want the resolved uuid %q", got.ResumeSessionRef, testForkRef)
+	if got.ChatMode != riff.ChatFork {
+		t.Errorf("engine ChatMode = %q, want fork", got.ChatMode)
 	}
 	if got.WindowNameBase != "feature-work-fork" {
 		t.Errorf("engine WindowNameBase = %q, want feature-work-fork", got.WindowNameBase)
@@ -206,16 +206,19 @@ func TestForkUnsupportedProvider(t *testing.T) {
 // TestForkMalformedRef: a reconciled ref failing the strict UUID shape is a
 // 404-class result and NEVER reaches the engine — the gate that keeps
 // shell-significant input out of the launcher string (Constitution I).
+// TestForkMalformedRef: a ref failing the provider-agnostic floor is a 404
+// before the engine runs; a floor-passing ref whose shape a particular CLI
+// would refuse (a non-UUID, an uppercase id) is NOT the server's to judge —
+// gig enforces each CLI's own chat.id grammar at the spawn.
 func TestForkMalformedRef(t *testing.T) {
-	for _, ref := range []string{
-		"",
-		"not-a-uuid",
-		"../../etc/passwd",
-		"foo; rm -rf /",
-		"5D80479E-8F25-46CD-A0D4-E51435508A37", // uppercase
-		testForkRef + " --dangerously-skip-permissions", // trailing content
-	} {
-		t.Run(ref, func(t *testing.T) {
+	t.Run("floor-failing refs are 404 before the engine", func(t *testing.T) {
+		for _, ref := range []string{
+			"",
+			"../../etc/passwd",
+			"foo; rm -rf /",
+			testForkRef + " --dangerously-skip-permissions", // trailing content
+			testForkRef + ";rm",
+		} {
 			sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", ref, gitRepoDir(t))}
 			engine := &mockRiffEngine{}
 
@@ -225,10 +228,29 @@ func TestForkMalformedRef(t *testing.T) {
 				t.Fatalf("status = %d, want 404 for ref %q; body=%s", rec.Code, ref, rec.Body.String())
 			}
 			if engine.called {
-				t.Errorf("engine.Spawn was called with a non-uuid ref %q", ref)
+				t.Errorf("engine.Spawn was called with a floor-failing ref %q", ref)
 			}
-		})
-	}
+		}
+	})
+
+	t.Run("floor-passing refs reach the engine for gig's grammar check", func(t *testing.T) {
+		for _, ref := range []string{
+			"not-a-uuid",
+			"5D80479E-8F25-46CD-A0D4-E51435508A37", // uppercase: codex's grammar accepts it
+		} {
+			sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", ref, gitRepoDir(t))}
+			engine := &mockRiffEngine{}
+
+			rec := postFork(t, sf, engine, "@7")
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 for ref %q (gig's grammar is the spawn's check); body=%s", rec.Code, ref, rec.Body.String())
+			}
+			if !engine.called || engine.gotOpts.Chat != "claude:"+ref {
+				t.Errorf("engine.Spawn = called %v chat %q, want the composed reference for %q", engine.called, engine.gotOpts.Chat, ref)
+			}
+		}
+	})
 }
 
 // TestForkNonRepoCwd: a window whose cwd is not inside a git repo is a 400 naming
@@ -274,7 +296,7 @@ func TestForkSessionsFetchError(t *testing.T) {
 func TestForkEngineNotConfigured(t *testing.T) {
 	repo := gitRepoDir(t)
 	sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
-	router := newTestRouter(sf, &mockTmuxOps{})
+	router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/windows/%407/fork?server=work", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -322,7 +344,7 @@ func TestForkCodexSuccess(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body=%s", rec.Code, rec.Body.String())
 	}
-	if engine.gotOpts.ForkProvider != "codex" || engine.gotOpts.ResumeSessionRef != testForkRef || engine.gotOpts.RepoRoot != repo || engine.gotOpts.Where != "checkout" {
+	if engine.gotOpts.Chat != "codex:"+testForkRef || engine.gotOpts.ChatMode != riff.ChatFork || engine.gotOpts.RepoRoot != repo || engine.gotOpts.Where != "checkout" {
 		t.Fatalf("unexpected fork options: %+v", engine.gotOpts)
 	}
 }
@@ -358,7 +380,7 @@ func TestForkUsesResolvedAgentPaneDirectory(t *testing.T) {
 					}
 					return
 				}
-				if engine.gotOpts.RepoRoot != agentCwd || engine.gotOpts.ForkProvider != provider || engine.gotOpts.ResumeSessionRef != testForkRef {
+				if engine.gotOpts.RepoRoot != agentCwd || engine.gotOpts.Chat != provider+":"+testForkRef || engine.gotOpts.ChatMode != riff.ChatFork {
 					t.Fatalf("fork inputs must all come from the agent pane: %+v", engine.gotOpts)
 				}
 			})
@@ -369,7 +391,7 @@ func TestForkUsesResolvedAgentPaneDirectory(t *testing.T) {
 // postForkWhere is postFork with an explicit `where` query value.
 func postForkWhere(t *testing.T, sf SessionFetcher, engine RiffEngine, windowID, where string) *httptest.ResponseRecorder {
 	t.Helper()
-	router := newTestRouterWithRiff(sf, &mockTmuxOps{}, engine)
+	router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
 	req := httptest.NewRequest(http.MethodPost, "/api/windows/"+strings.Replace(windowID, "@", "%40", 1)+"/fork?server=work&where="+where, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -431,7 +453,7 @@ func TestForkWorktreeMode(t *testing.T) {
 	if got.WorktreeSubdir != filepath.Join("app", "backend") {
 		t.Errorf("engine WorktreeSubdir = %q, want app/backend", got.WorktreeSubdir)
 	}
-	if got.ForkProvider != "codex" || got.ResumeSessionRef != testForkRef || got.WindowNameBase != "feature-work-fork" || got.Session != "dev" {
+	if got.Chat != "codex:"+testForkRef || got.ChatMode != riff.ChatFork || got.WindowNameBase != "feature-work-fork" || got.Session != "dev" {
 		t.Errorf("conversation inputs drifted from a checkout fork: %+v", got)
 	}
 	if got.WorktreeName != "" {

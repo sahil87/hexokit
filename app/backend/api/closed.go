@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"rk/internal/config"
+	"rk/internal/gigfacts"
 	"rk/internal/riff"
 	"rk/internal/sessions"
 	"rk/internal/snapshot"
@@ -206,21 +207,27 @@ type closedResumeBody struct {
 }
 
 // handleClosedResume relaunches the record's agent conversation through the
-// riff fork seam and replaces the reopened placeholder shell with the spawned
+// riff chat seam and replaces the reopened placeholder shell with the spawned
 // window. Gates mirror handleWindowFork (the record IS the resolve output —
 // captured at the kill seam — so no FetchSessions walk here):
 //
 //	400: malformed body/replaceWindowId; the record's first-pane cwd is not
 //	     inside a git repo (forkNonRepoMsg); engine validation errors
-//	404: unknown record id; no agent identity recorded; a non-claude provider;
-//	     a non-UUID recorded ref
+//	404: unknown record id; no agent identity recorded; a provider without
+//	     the resume capability; a ref failing the provider-agnostic floor
 //	500: unwired engine; engine subprocess failure; the placeholder kill
 //
 // The record is dropped only on success (and a gate that makes resume
 // impossible leaves it — the client falls back to the plain-reopened shell and
 // dismisses).
+//
+// The mode follows the CLI's capabilities: a CLI that can fork gets ChatFork
+// (the fresh chat id cannot collide with a still-live agent on the recorded
+// one), a resume-only CLI gets ChatResume on the same chat id.
 func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
+	// The record lookup precedes body validation: an absent id is a 404
+	// whatever the body holds.
 	rec, ok := s.loadClosedRecord(w, r, server)
 	if !ok {
 		return
@@ -240,15 +247,24 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no agent session recorded for this window")
 		return
 	}
-	if rec.AgentProvider != forkProviderClaude {
-		// A well-formed but non-resumable provider: the window HAS an agent
-		// session, just not one --resume applies to (fork's non-claude posture).
-		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot resume a %q session — conversation resume requires provider %q", rec.AgentProvider, forkProviderClaude))
+	// Resume capability: gig's can.resume fact for the recorded provider,
+	// derived server-side from the facts the daemon holds (Constitution X) —
+	// every resumable CLI can reopen its chat, not Claude alone. A
+	// non-resumable provider keeps its own 404, distinct from the
+	// no-identity one above.
+	//
+	// ONE facts snapshot decides both the gate and the mode: a refresh landing
+	// between two reads could otherwise allow the resume and then pick a mode
+	// (or deny it) from facts that never agreed.
+	facts := s.factsSnapshot()
+	if !facts.Facts.CanResume(rec.AgentProvider) {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot resume a %q chat — %s cannot resume chats", rec.AgentProvider, rec.AgentProvider))
 		return
 	}
-	// Strict UUID gate BEFORE the ref can reach any argv/shell composition
-	// (Constitution I) — the same gate fork applies to a live pane's ref.
-	if !forkSessionUUIDRe.MatchString(rec.AgentRef) {
+	// The provider-agnostic reference floor BEFORE the ref can reach any
+	// argv/shell composition (Constitution I) — the same gate fork applies to
+	// a live pane's ref.
+	if !gigfacts.ValidChatRef(rec.AgentProvider + ":" + rec.AgentRef) {
 		writeError(w, http.StatusNotFound, "malformed agent session ref for this window")
 		return
 	}
@@ -272,6 +288,14 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Checkout mode roots the window at the record's cwd (no wt create), and
+	// the chat reference resumes (or forks) through gig's own argv. The mode
+	// comes from the same snapshot that passed the gate above.
+	mode := riff.ChatResume
+	if facts.Facts.CanFork(rec.AgentProvider) {
+		mode = riff.ChatFork
+	}
+
 	// Background context (not r.Context()) bounded by the engine's aggregate
 	// budget, so a client disconnect never orphans a half-created window —
 	// handleWindowFork's rationale, same constant.
@@ -279,15 +303,13 @@ func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	defer engineCancel()
 
 	res, err := s.riff.Spawn(engineCtx, riff.Options{
-		Server:  server,
-		Session: rec.Session,
-		// Byte-for-byte the fork wiring: checkout mode roots the window at the
-		// passed directory (no wt create), the ref composes
-		// `--resume <uuid> --fork-session` inside the engine.
-		Where:            "checkout",
-		RepoRoot:         cwd,
-		ResumeSessionRef: rec.AgentRef,
-		WindowNameBase:   rec.Window.Name,
+		Server:         server,
+		Session:        rec.Session,
+		Where:          "checkout",
+		RepoRoot:       cwd,
+		Chat:           rec.AgentProvider + ":" + rec.AgentRef,
+		ChatMode:       mode,
+		WindowNameBase: rec.Window.Name,
 	})
 	if err != nil {
 		writeError(w, riffStatusForError(err), err.Error())

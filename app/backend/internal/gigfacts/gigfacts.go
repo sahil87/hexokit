@@ -13,6 +13,7 @@ package gigfacts
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -28,6 +29,35 @@ type CLI struct {
 	Process   Process `json:"process"`
 	Skills    Skills  `json:"skills"`
 	Screen    Screen  `json:"screen"`
+	Can       Can     `json:"can"`
+	Chat      Chat    `json:"chat"`
+	// StartPrompt is the raw `start_prompt` key ("" when unset, else
+	// "argument" or "flag:<name>"). Consumers that branch on it parse through
+	// riff.ParseStartPrompt; the raw form stays on the row so a cache round
+	// trip loses nothing.
+	StartPrompt string `json:"start_prompt"`
+}
+
+// Can is a CLI's conversation capabilities, derived by gig from its chat
+// definition: true exactly when the chat key behind it is set.
+type Can struct {
+	Resume bool `json:"resume"`
+	Fork   bool `json:"fork"`
+}
+
+// Chat is a CLI's chat facts: the id grammar (an RE2 pattern gig wraps as a
+// full-string match) and how a chat is located — a named file reader, or an
+// export argv whose {id} gig materializes (opencode; the file lives an hour).
+type Chat struct {
+	ID     string     `json:"id"`
+	Locate ChatLocate `json:"locate"`
+}
+
+// ChatLocate is exactly one of a reader name or an export argv (gig's
+// validation); a CLI with neither (copilot) has no locatable chats.
+type ChatLocate struct {
+	Reader string   `json:"reader"`
+	Export []string `json:"export"`
 }
 
 // Process is the process a CLI runs as. Comm defaults to [Binary] when gig
@@ -239,6 +269,52 @@ func (f Facts) LookupComms(name string) []CLI {
 		}
 	}
 	return append(named, running...)
+}
+
+// CLI returns the named definition. A name gig does not know is (zero, false);
+// every derived view degrades the same way, never an error.
+func (f Facts) CLI(name string) (CLI, bool) {
+	for _, cli := range f.CLIs {
+		if cli.Name == name {
+			return cli, true
+		}
+	}
+	return CLI{}, false
+}
+
+// CanResume reports whether the named CLI can resume a chat (can.resume).
+func (f Facts) CanResume(name string) bool {
+	cli, ok := f.CLI(name)
+	return ok && cli.Can.Resume
+}
+
+// CanFork reports whether the named CLI can fork a chat (can.fork).
+func (f Facts) CanFork(name string) bool {
+	cli, ok := f.CLI(name)
+	return ok && cli.Can.Fork
+}
+
+// Locates reports how the named CLI's chats are located: a file reader, an
+// export argv, or neither (an identity-only CLI such as copilot).
+func (f Facts) Locates(name string) (reader, export bool) {
+	cli, ok := f.CLI(name)
+	if !ok {
+		return false, false
+	}
+	return cli.Chat.Locate.Reader != "", len(cli.Chat.Locate.Export) > 0
+}
+
+// ResumableComm reports whether a pane's recorded command runs a CLI that can
+// resume a chat: the first word's basename resolves through process facts
+// (LookupComm, comm aliases included, host interpreters excluded) to a CLI with
+// can.resume. Snapshot offers and other command-name gates map through this.
+func (f Facts) ResumableComm(command string) bool {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return false
+	}
+	cli, ok := f.LookupComm(path.Base(fields[0]))
+	return ok && cli.Can.Resume
 }
 
 // ScreenSet is the deduplicated union of every CLI's screen facts, ready for

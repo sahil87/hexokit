@@ -43,6 +43,7 @@ import (
 	"sync"
 	"time"
 
+	"rk/internal/gigfacts"
 	"rk/internal/settings"
 	"rk/internal/tmux"
 	"rk/internal/validate"
@@ -55,11 +56,6 @@ const (
 	WtTimeout        = 30 * time.Second
 	TmuxTimeout      = 10 * time.Second
 	DefaultRiffSkill = settings.RiffDiscussSkill // the built-in `discuss` preset's value — one source for the bare `rk riff` default
-	DefaultLauncher  = "claude --dangerously-skip-permissions"
-	// DefaultHeadlessLauncher is the non-interactive floor for a scheduled
-	// run: it reads the prompt from stdin, acts, and exits. Used when gig's
-	// headless launcher is unavailable.
-	DefaultHeadlessLauncher = "claude -p --dangerously-skip-permissions"
 )
 
 // Exit code discipline — the CLI maps these to os.Exit codes; the HTTP handler
@@ -146,6 +142,11 @@ type EffectiveSpec struct {
 	// the already-rendered pane values and never see this field. Empty behaves
 	// as "/" (specs built without resolution stay byte-identical).
 	SkillPrefix string
+	// StartPrompt is the resolved start command's opening-prompt form (gig's
+	// start_prompt fact) — the task-delivery mode's input. The zero value
+	// (none) keeps typed post-boot delivery, so specs built without resolution
+	// stay byte-identical.
+	StartPrompt StartPrompt
 	// Where selects isolation: "checkout" opens the window directly in RepoRoot
 	// (no worktree); "worktree" (or "", the default) creates a worktree via wt
 	// first. The CLI never sets this, so it is always the worktree default there.
@@ -183,11 +184,11 @@ type EffectiveSpec struct {
 	// window-name base (the collision suffixing in resolveWindowName still
 	// applies). Empty = today's derivation. The CLI never sets this.
 	//
-	// There is deliberately NO ResumeSessionRef/ResumePlain here: the fork ref is
-	// consumed at the launcher seam in Spawn (folded into Launcher via
-	// resumeForkLauncher) and nothing downstream of the spec reads it, so a spec
-	// copy would be write-only provenance — the same reason Role lives on Options
-	// only.
+	// There is deliberately NO chat reference here: Options.Chat is consumed
+	// at the resolution seam in SpawnObserved (resolved into Launcher via
+	// resolveChatAgent) and nothing downstream of the spec reads it, so a spec
+	// copy would be write-only provenance — the same reason Role lives on
+	// Options only.
 	WindowNameBase string
 }
 
@@ -266,20 +267,21 @@ type Options struct {
 	// AgentPreset is the explicit agent-preset pick (a name gig lists, or the
 	// reserved "none"), validated by the caller. Empty falls through to the
 	// target session's, then the server's, agent-preset option. Ignored when
-	// ResumeSessionRef is set: a resumed or forked conversation keeps its own
-	// agent.
+	// Chat is set: a resumed or forked conversation keeps its own agent.
 	AgentPreset string
-	// ResumeSessionRef identifies the conversation to fork (or resume with
-	// ResumePlain). Validated again at the launcher composition seam.
-	ResumeSessionRef string
-	// ForkProvider pins a conversation fork to its source provider. When the
-	// configured launcher differs, resolve that provider through gig, falling
-	// back to its executable's defaults. Empty preserves existing resume
-	// consumers' launcher validation.
-	ForkProvider string
-	// ResumePlain reattaches a Claude conversation under the same session ID
-	// using --resume. False selects a fork. Incompatible with ForkProvider.
-	ResumePlain bool
+	// Chat, when non-empty, reopens an existing conversation instead of
+	// starting a fresh agent: a chat reference "<cli>:<id>" (the pane's
+	// @rk_pane_agent_session, verbatim). The spawn resolves it through
+	// `gig who session --resume|--fork <chat> --json` and launches through
+	// `gig start session --resume|--fork <chat> --` — gig owns what each CLI
+	// needs, and the reference must pass the provider-agnostic floor
+	// (gigfacts.ValidChatRef) before it can reach an argv. ChatMode is
+	// required with it.
+	Chat string
+	// ChatMode selects what Chat reopens: continue the same conversation id
+	// (ChatResume) or branch it into a fresh one (ChatFork). Required when
+	// Chat is set.
+	ChatMode ChatMode
 	// WindowNameBase, when non-empty, replaces the derived `riff-<basename>`
 	// window-name base — the fork endpoint passes `<sourceWindowName>-fork`. The
 	// existing resolveWindowName collision suffixing (-2, -3, …) still applies.
@@ -348,43 +350,50 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		return Result{}, ValidationErr("run-kit riff: worktree subdir %q must be a local relative path", opts.WorktreeSubdir)
 	}
 
+	// Chat-spawn validation is pure and precedes every subprocess: a
+	// malformed reference, a missing mode, or a mode with no reference (a
+	// caller bug that would otherwise silently spawn a FRESH agent where a
+	// resume was intended) never reaches gig, wt or tmux.
+	if opts.Chat != "" || opts.ChatMode != "" {
+		if opts.Chat == "" {
+			return Result{}, ValidationErr("run-kit riff: a chat mode needs a chat reference")
+		}
+		if opts.ChatMode != ChatResume && opts.ChatMode != ChatFork {
+			return Result{}, ValidationErr("run-kit riff: a chat spawn needs a chat mode (resume or fork)")
+		}
+		if !gigfacts.ValidChatRef(opts.Chat) {
+			return Result{}, ValidationErr("run-kit riff: malformed chat reference %q", opts.Chat)
+		}
+	}
+
 	presetName, err := spawnAgentPreset(ctx, opts)
 	if err != nil {
 		return Result{}, err
 	}
 
-	// Preserve configured launcher options when they match the source provider.
-	// A fork must never hand a source session ID to another provider.
-	agent := ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
-	if opts.ForkProvider != "" {
-		if opts.ResumePlain || !sessionUUIDRe.MatchString(opts.ResumeSessionRef) {
-			return Result{}, ValidationErr("run-kit riff: fork requires a valid session UUID and fork mode")
-		}
-		switch opts.ForkProvider {
-		case "claude", "codex":
-		default:
-			return Result{}, ValidationErr("run-kit riff: unsupported fork provider %q", opts.ForkProvider)
-		}
-		if agent.Provider != opts.ForkProvider {
-			resolved, ok := resolveAgent(ctx, opts.RepoRoot, opts.Role, presetName, opts.ForkProvider)
-			if ok && resolved.Provider == opts.ForkProvider {
-				agent = resolved
-			} else {
-				agent = ResolvedAgent{Launcher: opts.ForkProvider, SkillPrefix: "/", Provider: opts.ForkProvider, CLI: opts.ForkProvider}
-				if opts.ForkProvider == "codex" {
-					agent.SkillPrefix = "$"
-				}
-			}
-		}
+	// The launcher: a chat spawn asks gig for the conversation itself (the
+	// chat's CLI selects the agent, so the preset ladder is skipped); anything
+	// else resolves the role under the resolved preset.
+	var agent ResolvedAgent
+	if opts.Chat != "" {
+		agent, err = resolveChatAgent(ctx, opts.RepoRoot, opts.Chat, opts.ChatMode)
+	} else {
+		agent, err = ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
 	}
-	// Older resume consumers carry Claude IDs without an explicit provider.
-	if opts.ForkProvider == "" && sessionUUIDRe.MatchString(opts.ResumeSessionRef) && agent.Provider != "claude" {
-		return Result{}, ValidationErr("run-kit riff: cannot resume a Claude conversation with launcher %q", agent.Launcher)
-	}
-	launcher, err := resumeForkLauncher(agent.Launcher, agent.Provider, opts.ResumeSessionRef, opts.ResumePlain)
 	if err != nil {
-		return Result{}, err
+		// A resolution failure never reaches a creation subprocess: gig
+		// missing is a precondition (CLI exit 1, API 500), anything else the
+		// subprocess class (CLI exit 3, API 500 through riffStatusForError).
+		if errors.Is(err, ErrGigMissing) {
+			return Result{}, err
+		}
+		var ece *ExitCodeError
+		if errors.As(err, &ece) {
+			return Result{}, ece
+		}
+		return Result{}, &ExitCodeError{Code: ExitSubprocess, Msg: err.Error()}
 	}
+	launcher := agent.Launcher
 
 	var preset *RiffPreset
 	if opts.RiffPreset != "" {
@@ -408,7 +417,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 	}
 	spec.Launcher = launcher
 	spec.Provider = agent.Provider
-	if opts.ResumeSessionRef == "" {
+	if opts.Chat == "" {
 		spec.AgentPreset = opts.AgentPreset
 	}
 	spec.Server = opts.Server
@@ -438,15 +447,17 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		spec.WorktreeBranch = ""
 		spec.CheckoutBranch = ""
 	}
-	// WindowNameBase is consumed by spawnRiffReturningName's base derivation. The
-	// fork ref needs no spec field — it was already folded into spec.Launcher
-	// above, which is the only place anything downstream reads it.
+	// WindowNameBase is consumed by spawnRiffReturningName's base derivation.
+	// The chat reference needs no spec field — it was already folded into
+	// spec.Launcher above, which is the only place anything downstream reads
+	// it.
 	spec.WindowNameBase = opts.WindowNameBase
 
 	// Skill-prefix normalization is the last spec-finalization step: every skill
 	// pane's value is rendered for the resolved agent's provider exactly once
 	// here, so composition and typed delivery read already-rendered values.
 	spec.SkillPrefix = agent.SkillPrefix
+	spec.StartPrompt = agent.StartPrompt
 	spec = ApplySkillPrefix(spec)
 
 	// Checkout mode roots the window directly at the repo checkout (no worktree);
@@ -494,11 +505,11 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 }
 
 // spawnAgentPreset resolves the one agent-preset name a fresh spawn carries.
-// A resume/fork spawn (ResumeSessionRef set) resolves nothing, so its launcher
-// and panes stay exactly as before; an explicit pick failing the identifier
-// allowlist is a validation error (nothing is created).
+// A chat spawn (Chat set) resolves nothing — the conversation keeps its own
+// agent, so no preset is stamped on the new window; an explicit pick failing
+// the identifier allowlist is a validation error (nothing is created).
 func spawnAgentPreset(ctx context.Context, opts Options) (string, error) {
-	if opts.ResumeSessionRef != "" {
+	if opts.Chat != "" {
 		return "", nil
 	}
 	if opts.AgentPreset != "" {

@@ -18,15 +18,15 @@ import (
 
 // rk tutorial — the human-typable entry to the guided tour (`rk skill
 // tutorial`). Opens a window named 'tutorial' in the CURRENT tmux session
-// running the --role-resolved launcher BARE, then TYPES the kickoff prompt
-// into the booted agent and submits it. The kickoff is typed — never a
-// launcher positional argument — because the launcher string is
-// provider-opaque: only claude's CLI accepts a positional prompt (kimi parses
-// one as a subcommand and exits), so typed keys are the only provider-agnostic
-// delivery. Re-running selects the existing window rather than stacking a
-// duplicate — a tour belongs to the project session it started in, so the
-// singleton is session-scoped (not operator's server-wide probe) and no
-// `tutorial-2` suffixing.
+// running the --role-resolved launcher, then delivers the kickoff prompt.
+// Delivery follows the start command's opening-prompt form (gig's
+// start_prompt fact) — the same rule a riff task follows: a CLI that takes
+// an opening prompt (a positional, or one behind a flag) carries the kickoff
+// on the launch argv; one that takes none gets the bare launcher and the
+// kickoff typed into the booted pane and submitted. Re-running selects the
+// existing window rather than stacking a duplicate — a tour belongs to the
+// project session it started in, so the singleton is session-scoped (not
+// operator's server-wide probe) and no `tutorial-2` suffixing.
 //
 // The command composes its own tmux calls (list-windows probe +
 // new-window/select-window) directly — riff.Run's worktree/collision/layout
@@ -69,13 +69,13 @@ var tutorialCmd = &cobra.Command{
 tmux session, running an agent that walks you through run-kit chapter by chapter.
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
---json'. gig is required: when it is missing, the command stops with an
-install hint before anything runs; when resolution fails, the plain default
-launcher (claude --dangerously-skip-permissions) is used. The default fast
-role keeps the tour's short narration beats snappy. Once the agent has booted,
-the kickoff prompt is typed into it and submitted; if that delivery cannot be
-verified (an unusually slow boot, a first-run dialog), the command says
-exactly what to paste instead.
+--json'. gig is required: when it is missing or its answer fails, the command
+stops with the install hint or error before anything runs — there is no
+default launcher. The default fast role keeps the tour's short narration
+beats snappy. The kickoff rides the launch argv when the start command takes
+an opening prompt, else it is typed into the booted agent and submitted; if
+that typed delivery cannot be verified (an unusually slow boot, a first-run
+dialog), the command says exactly what to paste instead.
 
 Re-running 'rk tutorial' when a window named 'tutorial' already exists in the
 current session switches to it instead of opening a duplicate. The pane drops
@@ -116,8 +116,8 @@ var (
 		return tmux.RunOutput(ctx, args, tmux.RunOpts{Env: env})
 	}
 	// rk tutorial is not a group/workspace spawn: it resolves under no preset.
-	tutorialResolveLauncherFn = func(ctx context.Context, repoRoot, role string) string {
-		return riff.ResolveLauncher(ctx, repoRoot, role, "")
+	tutorialResolveAgentFn = func(ctx context.Context, repoRoot, role string) (riff.ResolvedAgent, error) {
+		return riff.ResolveAgent(ctx, repoRoot, role, "")
 	}
 )
 
@@ -139,8 +139,9 @@ func runTutorialWithExitCode(cmd *cobra.Command, _ []string) error {
 }
 
 // runTutorial is the testable core: precondition ($TMUX) → session-scoped
-// singleton probe → resolve launcher → open bare-launcher window → typed
-// kickoff delivery. No tmux subprocess runs before the precondition passes.
+// singleton probe → resolve the agent → open the launcher window (the kickoff
+// on the argv when the start command takes an opening prompt) → typed kickoff
+// delivery otherwise. No tmux subprocess runs before the precondition passes.
 func runTutorial(cmd *cobra.Command) error {
 	if tutorialOriginalTMUXFn() == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit tutorial: not inside a tmux session ($TMUX unset) — open the run-kit dashboard, create a session/window for this directory, then run `rk tutorial` inside it"}
@@ -179,11 +180,20 @@ func runTutorial(cmd *cobra.Command) error {
 		return fmt.Errorf("run-kit tutorial: resolve working directory: %w", err)
 	}
 
-	// Launcher resolution never errors — any failure (gig absent, non-zero,
-	// timeout, malformed output) degrades silently to riff.DefaultLauncher.
-	launcher := tutorialResolveLauncherFn(ctx, config.FindGitRoot(cwd), tutorialRoleFlag)
-	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
-	shellCmd := riff.SkillPaneCommand(launcher, "")
+	// gig is required: a missing gig or a failed resolution stops the command
+	// with its message (the install hint when gig is absent) before any
+	// window is created.
+	agent, err := tutorialResolveAgentFn(ctx, config.FindGitRoot(cwd), tutorialRoleFlag)
+	if err != nil {
+		return err
+	}
+	// The kickoff follows the start command's opening-prompt form: on the
+	// launch argv when it takes one, else the bare launcher with the kickoff
+	// typed after boot below.
+	shellCmd := riff.SkillPaneCommand(agent.Launcher, agent.StartPrompt, tutorialKickoffPrompt)
+	if !agent.StartPrompt.TakesOpeningPrompt() {
+		shellCmd = riff.SkillPaneCommand(agent.Launcher, riff.StartPromptNone, "")
+	}
 
 	// -P -F captures the new pane's id — the typed delivery's send/capture
 	// target (pane-id targeting, like window-id, is exempt from name
@@ -194,12 +204,17 @@ func runTutorial(cmd *cobra.Command) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, role %q).\n", tutorialWindowName, tutorialRoleFlag)
 
-	// Typed-kickoff delivery is best-effort: the window and its agent exist
-	// either way, so a delivery miss degrades to telling the user exactly what
-	// to paste — never a non-zero exit.
-	deliverErr := errors.New("tmux new-window printed no pane id")
-	if paneID := strings.TrimSpace(string(paneOut)); paneID != "" {
-		deliverErr = deliverAgentKickoff(parent, tutorialDeliverFn, cliServerLabel(tutorialOriginalTMUXFn()), paneID, tutorialKickoffPrompt, inject.ReadyOpts{Deadline: tutorialDeliverDeadline}, tutorialCmdTimeout)
+	// Typed-kickoff delivery runs only when the kickoff did not ride the
+	// launch argv. Best-effort: the window and its agent exist either way, so
+	// a delivery miss degrades to telling the user exactly what to paste —
+	// never a non-zero exit.
+	var deliverErr error
+	if !agent.StartPrompt.TakesOpeningPrompt() {
+		if paneID := strings.TrimSpace(string(paneOut)); paneID != "" {
+			deliverErr = deliverAgentKickoff(parent, tutorialDeliverFn, cliServerLabel(tutorialOriginalTMUXFn()), paneID, tutorialKickoffPrompt, inject.ReadyOpts{Deadline: tutorialDeliverDeadline}, tutorialCmdTimeout)
+		} else {
+			deliverErr = errors.New("tmux new-window printed no pane id")
+		}
 	}
 	if deliverErr != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit tutorial: could not deliver the kickoff prompt (%v) — paste this into the tour agent yourself:\n  %s\n", deliverErr, tutorialKickoffPrompt)

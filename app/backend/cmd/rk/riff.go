@@ -76,10 +76,10 @@ Prerequisites:
   - You must be inside a tmux session ($TMUX set).
   - You must be inside a git repository (or pass --repo <path>).
   - 'wt' must be on your PATH (https://github.com/sahil87/wt).
-  - The resolved launcher command (default: claude --dangerously-skip-permissions) must be available.
   - 'gig' on PATH is required for panes that launch an agent (--skill panes
-    and riff presets): when it is missing, the command stops with an install
-    hint before anything is created. A command-only riff (--cmd panes only)
+    and riff presets): it resolves the launcher, and when it is missing the
+    command stops with an install hint before anything is created. There is
+    no built-in fallback launcher. A command-only riff (--cmd panes only)
     launches shell commands and works without gig.
 
 Flags before -- are parsed by run-kit; flags after -- are forwarded verbatim to
@@ -94,10 +94,10 @@ Pane array model:
 
 Launcher resolution:
   The launcher is resolved by running 'gig who session --json', which names
-  the agent CLI, model and effort gig assigns the session role (command +
-  skill prefix). When the call fails, the default launcher
-  'claude --dangerously-skip-permissions' with the '/' skill prefix is used.
-  A missing gig stops an agent spawn before any pane is created.
+  the agent CLI, model and effort gig assigns the session role (command,
+  skill prefix and opening-prompt form). gig is required: a missing or
+  unreadable answer stops the command with its message before any pane is
+  created — there is no built-in fallback launcher.
 
 Agent presets:
   --agent-preset <name> picks the gig preset (or 'none' for gig's built-in
@@ -300,9 +300,10 @@ func mergeLegacyRiffPresetFlags() error {
 //  2. Preconditions ($TMUX set unless -L names the server, wt on PATH, repo root resolved)
 //  3. Signal wrap on root context
 //  4. Layout / count / riff-preset-conflict validation (fail-fast, no subprocess)
-//  5. Launcher resolution (engine helper, rooted at the repo root)
-//  6. Riff-preset resolution (positional or --riff-preset; args are pre-"--" only)
-//  7. Effective spec assembly (engine helper; wtArgs forward to wt create)
+//  5. Riff-preset resolution (positional or --riff-preset; args are pre-"--" only)
+//  6. Effective spec assembly (engine helper; wtArgs forward to wt create)
+//  7. Agent resolution (only when the spec launches an agent — a command-only
+//     riff works without gig) + gig facts for delivery
 //  8. Dispatch to riff.Run (engine owns count==1 direct spawn + count≥2 fan-out)
 func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	// Step 0: targeting flags. --repo must name a git toplevel (it replaces the
@@ -383,17 +384,8 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return err
 	}
 
-	// Step 5: agent metadata resolution via the engine helper, rooted at the
-	// repo root. The role is `session` — the
-	// per-role picker is a web-UI-only affordance. The agent preset is resolved
-	// once — explicit pick, else the current session's option, else the
-	// server's — and reaches gig as --preset. Never errors — falls back to the
-	// default.
-	agentPreset := riffResolveAgentPresetFn(ctx, riffAgentPresetFlag, riffServerFlag, session, tmux.OriginalTMUX)
-	agent := riff.ResolveAgent(ctx, repoRoot, riff.DefaultRole, agentPreset)
-
-	// Step 6: riff-preset resolution against run-kit's riff_presets (built-ins +
-	// user) — not repo-scoped.
+	// Step 5: riff-preset resolution against run-kit's riff_presets (built-ins +
+	// user) — not repo-scoped. Pure: no gig yet.
 	available := settings.RiffPresetMap(settings.LoadRiffPresets())
 	positional := ""
 	if len(args) > 0 {
@@ -404,7 +396,7 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: err.Error()}
 	}
 
-	// Step 7: effective spec (engine helper). cobra's Changed() tells us whether
+	// Step 6: effective spec (engine helper). cobra's Changed() tells us whether
 	// --layout was explicitly set. The wt passthrough is the positionals left
 	// after preset consumption plus the verbatim post-"--" tokens.
 	layoutExplicit := cmd.Flags().Changed("layout")
@@ -412,8 +404,6 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	if err != nil {
 		return err
 	}
-	spec.Launcher = agent.Launcher
-	spec.Provider = agent.Provider
 	spec.AgentPreset = riffAgentPresetFlag
 	// Empty server label → target the user's current tmux server via the
 	// restored $TMUX (captured before internal/tmux's init() stripped it); an
@@ -422,17 +412,30 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	spec.Session = session
 	spec.RepoRoot = repoRoot
 	spec.OriginalTMUX = tmux.OriginalTMUX
-	// Render skill-pane values for the resolved provider exactly once, here at
-	// the CLI's spec-finalization seam (the Spawn daemon path does the same) —
-	// covers the /fab-discuss default-pane fallback and --skill values.
-	spec.SkillPrefix = agent.SkillPrefix
-	spec = riff.ApplySkillPrefix(spec)
 
-	// Delivery's chip and composer recognition needs gig's facts — but only a
-	// spawn that launches an agent. A command-only riff (--cmd panes) runs
-	// shell commands and performs no agent delivery, so it works on a host
-	// without gig.
+	// Step 7: agent metadata resolution — only a spawn that launches an agent
+	// (a command-only riff, --cmd panes only, runs shell commands and works
+	// without gig). The role is `session` — the per-role picker is a web-UI
+	// affordance. The agent preset is resolved once — explicit pick, else the
+	// current session's option, else the server's — and reaches gig as
+	// --preset. gig is required: a missing gig or an unreadable answer fails
+	// the spawn with its message before anything is created.
 	if specLaunchesAgent(spec) {
+		agentPreset := riffResolveAgentPresetFn(ctx, riffAgentPresetFlag, riffServerFlag, session, tmux.OriginalTMUX)
+		agent, err := riff.ResolveAgent(ctx, repoRoot, riff.DefaultRole, agentPreset)
+		if err != nil {
+			return err
+		}
+		spec.Launcher = agent.Launcher
+		spec.Provider = agent.Provider
+		spec.StartPrompt = agent.StartPrompt
+		// Render skill-pane values for the resolved provider exactly once,
+		// here at the CLI's spec-finalization seam (the Spawn daemon path does
+		// the same) — covers the /fab-discuss default-pane fallback and
+		// --skill values.
+		spec.SkillPrefix = agent.SkillPrefix
+		spec = riff.ApplySkillPrefix(spec)
+		// Delivery's chip and composer recognition needs gig's facts too.
 		if err := loadGigFacts(ctx, "rk riff"); err != nil {
 			return err
 		}

@@ -1,7 +1,119 @@
 #!/bin/sh
+# Fixture gig for hosts without one (the e2e/demo rigs): answers --version,
+# the facts read (clis --json --full from the committed v0.5.3 fixture),
+# skills dirs, a plain who, who --resume|--fork, and chat path with shapes
+# matching the v0.5.3 definitions. `chat path` mirrors gig's real resolution:
+# a chat is found only when its synthetic store file exists under
+# "$HOME/.gig-stub/chats/<cli>/<id>.jsonl", so an empty fixture home answers
+# "not found" (exit 1) exactly as gig does for an absent conversation. Set
+# GIG_STUB_SYNTHETIC_CHATS=1 to keep the old always-found behavior where a rig
+# only needs a plausible path. Nothing prints chat content.
 case "$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat "${0%/*}/clis-full.json" ;;
   skills|preset|role|hook) printf '{"schema":1,"result":[]}\n' ;;
+  who)
+    mode=''; ref=''
+    prev=''
+    for a in "$@"; do
+      if [ "$prev" = '--resume' ] || [ "$prev" = '--fork' ]; then mode="$prev"; ref="$a"; break; fi
+      prev="$a"
+    done
+    if [ -z "$mode" ]; then
+      printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions"],"run":["claude","-p"]},"can":{"run":true,"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","registered":true},"warnings":[]}'
+      exit 0
+    fi
+    cli="${ref%%:*}"; id="${ref#*:}"
+    # Capability refusals mirror gig's: a CLI without the requested key.
+    refuse() {
+      printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"'"$cli"' cannot '"$2"' a chat (no chat.'"$2"' in its definition)"}}'
+      echo "gig: $cli cannot $2 a chat" >&2
+      exit 1
+    }
+    case "$cli" in
+      gemini) [ "$mode" = '--resume' ] && refuse "$cli" resume ;;
+      kimi|agy|copilot|opencode) [ "$mode" = '--fork' ] && refuse "$cli" fork ;;
+    esac
+    case "$cli" in
+      claude)
+        argv='"--resume","'"$id"'"'
+        [ "$mode" = '--fork' ] && argv='"--resume","'"$id"'","--fork-session"'
+        printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions",'"$argv"']},"can":{"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","chat":"'"$ref"'"},"warnings":[]}' ;;
+      codex)
+        argv='"resume","'"$id"'"'
+        [ "$mode" = '--fork' ] && argv='"fork","'"$id"'"'
+        printf '%s\n' '{"schema":1,"result":{"cli":"codex","command":{"start":["codex","--dangerously-bypass-approvals-and-sandbox",'"$argv"']},"can":{"resume":true,"fork":true},"skill_prefix":"$","start_prompt":"argument","chat":"'"$ref"'"},"warnings":[]}' ;;
+      agy)
+        printf '%s\n' '{"schema":1,"result":{"cli":"agy","command":{"start":["agy","--dangerously-skip-permissions","--conversation","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--prompt-interactive","chat":"'"$ref"'"},"warnings":[]}' ;;
+      kimi)
+        printf '%s\n' '{"schema":1,"result":{"cli":"kimi","command":{"start":["kimi","--auto","--session","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","chat":"'"$ref"'"},"warnings":[]}' ;;
+      copilot)
+        printf '%s\n' '{"schema":1,"result":{"cli":"copilot","command":{"start":["copilot","--yolo","--resume='"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--interactive","chat":"'"$ref"'"},"warnings":[]}' ;;
+      opencode)
+        printf '%s\n' '{"schema":1,"result":{"cli":"opencode","command":{"start":["opencode","--auto","--session","'"$id"'"]},"can":{"resume":true},"skill_prefix":"/","start_prompt":"flag:--prompt","chat":"'"$ref"'"},"warnings":[]}' ;;
+      *)
+        printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"unknown CLI '"$cli"'"}}'
+        echo "gig: unknown CLI $cli" >&2
+        exit 2 ;;
+    esac
+    ;;
+  chat)
+    case "$2" in
+      path)
+        # Malformed references are exit 2 BEFORE any CLI routing: no colon,
+        # or an id outside the identifier grammar.
+        case "$3" in
+          *:*) : ;;
+          *)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"invalid chat id"}}'
+            echo "gig: invalid chat id" >&2
+            exit 2 ;;
+        esac
+        case "${3#*:}" in
+          ''|*[!A-Za-z0-9_-]*)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"invalid chat id"}}'
+            echo "gig: invalid chat id" >&2
+            exit 2 ;;
+        esac
+        cli="${3%%:*}"; id="${3#*:}"
+        notfound() {
+          # gig's exit-1 class: a well-formed reference with no chat behind it.
+          # The caller passes the requested reference (a function's own $3 is
+          # its arguments, not the outer script's).
+          printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"chat '"$1"' not found"}}'
+          echo "gig: chat $1 not found" >&2
+          exit 1
+        }
+        case "$cli" in
+          claude|codex|agy|gemini|kimi)
+            f="$HOME/.gig-stub/chats/$cli/$id.jsonl"
+            if [ -f "$f" ] || [ "$GIG_STUB_SYNTHETIC_CHATS" = '1' ]; then
+              printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"'"$cli"'","id":"'"$id"'","kind":"file","path":"'"$f"'"},"warnings":[]}'
+            else
+              notfound "$3"
+            fi ;;
+          opencode)
+            f="$HOME/.gig-stub/chats/opencode/$id.jsonl"
+            if [ -f "$f" ] || [ "$GIG_STUB_SYNTHETIC_CHATS" = '1' ]; then
+              printf '%s\n' '{"schema":1,"result":{"chat":"'"$3"'","cli":"opencode","id":"'"$id"'","kind":"export","path":"'"$HOME"'/.gig-stub/exports/'"$id"'.jsonl"},"warnings":[]}'
+            else
+              notfound "$3"
+            fi ;;
+          copilot)
+            # A known CLI with no chat locator: exit 1, "cannot locate".
+            printf '%s\n' '{"schema":1,"error":{"code":"operational","message":"gig cannot locate copilot chats"}}'
+            echo "gig: cannot locate copilot chats" >&2
+            exit 1 ;;
+          *)
+            printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown CLI '"$cli"'"}}'
+            echo "gig: unknown CLI $cli" >&2
+            exit 2 ;;
+        esac ;;
+      *)
+        printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown chat subcommand"}}'
+        echo "gig: unknown chat subcommand $2" >&2
+        exit 2 ;;
+    esac
+    ;;
   *) exit 2 ;;
 esac

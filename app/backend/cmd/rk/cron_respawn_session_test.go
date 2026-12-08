@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"rk/internal/cron"
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/inject"
 	"rk/internal/riff"
 	"rk/internal/snapshot"
@@ -23,19 +25,18 @@ const cronSessionTestRef = "4fe2a1b3-1234-4abc-8def-0123456789ab"
 // cronSessionRespawnStub owns the stubbed seam state for one session-respawn
 // test.
 type cronSessionRespawnStub struct {
-	records    []snapshot.ClosedWindow
-	listErr    error
-	listServer string
-	gitRoot    string // "" ⇒ cwd is not inside a repo
-	spawnErr   error
-	spawnOpts  riff.Options
-	spawned    bool
-	stampOps   []tmux.WindowOptionOp
-	stampWinID string
-	stampErr   error
-	deletedID  string
-	deleteErr  error
-
+	records     []snapshot.ClosedWindow
+	listErr     error
+	listServer  string
+	gitRoot     string // "" ⇒ cwd is not inside a repo
+	spawnErr    error
+	spawnOpts   riff.Options
+	spawned     bool
+	stampOps    []tmux.WindowOptionOp
+	stampWinID  string
+	stampErr    error
+	deletedID   string
+	deleteErr   error
 	readiness   inject.Readiness
 	deliverErr  error
 	deliverText string
@@ -70,6 +71,16 @@ func stubCronSessionRespawnSeams(t *testing.T) *cronSessionRespawnStub {
 		gitRoot:   "/repo/proj",
 		readiness: inject.ReadyByEcho,
 	}
+
+	// The capability gate reads the daemon's facts store — seed it with the
+	// fixture facts (claude/codex/kimi resume, gemini does not).
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origFacts := gigFactsStore.Get()
+	gigFactsStore.Set(facts)
+	t.Cleanup(func() { gigFactsStore.Set(origFacts) })
 
 	origList := cronSessionListClosedFn
 	cronSessionListClosedFn = func(_ *snapshot.Store, server string) ([]snapshot.ClosedWindow, error) {
@@ -143,7 +154,7 @@ func respawnSessionTestFire(server string) cron.Fire {
 
 // TestCronRespawnSessionResumesAndDeliversPayload: the happy path — the
 // matching record gates clean, the spawn composes checkout mode at the record
-// cwd with ResumePlain (no fork), the record's options are re-stamped and the
+// cwd with ChatResume (no fork), the record's options are re-stamped and the
 // record dropped, and the ENTRY'S PAYLOAD ITSELF (never a kickoff) is
 // delivered on a ready classification. Outcome: respawned, no escalation.
 func TestCronRespawnSessionResumesAndDeliversPayload(t *testing.T) {
@@ -162,13 +173,13 @@ func TestCronRespawnSessionResumesAndDeliversPayload(t *testing.T) {
 		t.Fatal("no spawn")
 	}
 	wantOpts := riff.Options{
-		Server:           "work",
-		Session:          "proj",
-		Where:            "checkout",
-		RepoRoot:         "/repo/proj",
-		ResumeSessionRef: cronSessionTestRef,
-		ResumePlain:      true,
-		WindowNameBase:   "agent",
+		Server:         "work",
+		Session:        "proj",
+		Where:          "checkout",
+		RepoRoot:       "/repo/proj",
+		Chat:           "claude:" + cronSessionTestRef,
+		ChatMode:       riff.ChatResume,
+		WindowNameBase: "agent",
 	}
 	if s.spawnOpts != wantOpts {
 		t.Errorf("spawn opts = %+v, want %+v (checkout at the record cwd, PLAIN resume — a fork would orphan the entry's session id)", s.spawnOpts, wantOpts)
@@ -235,7 +246,8 @@ func TestCronRespawnSessionNewestRecordWins(t *testing.T) {
 }
 
 // TestCronRespawnSessionGateFailuresEscalate: every pre-spawn gate failure
-// (no record / ring fault / non-claude / malformed ref / non-repo cwd)
+// (no record / ring fault / a non-resumable provider / malformed ref /
+// non-repo cwd)
 // escalates with exactly one fail-silent notify naming the entry and server,
 // returns respawn-failed, and creates NOTHING — no spawn, no restamp, no
 // record drop, no delivery.
@@ -247,11 +259,11 @@ func TestCronRespawnSessionGateFailuresEscalate(t *testing.T) {
 	}{
 		{"no record", func(s *cronSessionRespawnStub) { s.records = nil }, "no closed-window record"},
 		{"ring fault", func(s *cronSessionRespawnStub) { s.listErr = errors.New("store read failed") }, "list closed: "},
-		{"non-claude provider", func(s *cronSessionRespawnStub) {
+		{"non-resumable provider", func(s *cronSessionRespawnStub) {
 			recs := append([]snapshot.ClosedWindow(nil), s.records...)
-			recs[0].AgentProvider = "codex"
+			recs[0].AgentProvider = "gemini"
 			s.records = recs
-		}, "cannot resume a \"codex\" session"},
+		}, "cannot resume a \"gemini\" chat"},
 		{"malformed ref", func(s *cronSessionRespawnStub) {
 			recs := append([]snapshot.ClosedWindow(nil), s.records...)
 			recs[0].AgentRef = "not-a-uuid; rm -rf /"
@@ -422,5 +434,26 @@ func TestReworkRespawnReportsRestorationDespiteComposerHold(t *testing.T) {
 				t.Fatalf("spawned = %v, outcome = %+v, want restored with %s", s.spawned, result, tc.status)
 			}
 		})
+	}
+}
+
+// TestCronRespawnSessionKimiRecordRespawns: a kimi record (resumable, with
+// its session_-prefixed id) respawns through the same seam — the capability,
+// not the provider name, gates.
+func TestCronRespawnSessionKimiRecordRespawns(t *testing.T) {
+	s := stubCronSessionRespawnSeams(t)
+	kimiRef := "session_" + cronSessionTestRef
+	rec := cronSessionTestRecord(kimiRef)
+	rec.AgentProvider = "kimi"
+	fire := respawnSessionTestFire("work")
+	fire.Entry.Target.Session = kimiRef
+	s.records = []snapshot.ClosedWindow{rec}
+
+	outcome := cronRespawnSession(context.Background(), &snapshot.Store{}, fire)
+	if outcome.Status != "respawned" {
+		t.Fatalf("outcome = %+v, want respawned", outcome)
+	}
+	if !s.spawned || s.spawnOpts.Chat != "kimi:"+kimiRef || s.spawnOpts.ChatMode != riff.ChatResume {
+		t.Errorf("spawn = called %v opts %+v, want a plain kimi resume", s.spawned, s.spawnOpts)
 	}
 }

@@ -14,11 +14,11 @@ import (
 	"rk/internal/config"
 	"rk/internal/cron"
 	"rk/internal/fabstatus"
+	"rk/internal/gigfacts"
 	"rk/internal/gitinfo"
 	"rk/internal/proctree"
 	"rk/internal/prstatus"
 	"rk/internal/tmux"
-	"rk/internal/transcript"
 	"rk/internal/validate"
 )
 
@@ -550,30 +550,50 @@ func rollupAgentSession(panes []tmux.PaneInfo) (provider, ref string) {
 	return provider, ref
 }
 
+// conversationLocator is the daemon's chat-locator seam: it answers whether
+// "<cli>:<id>" names a conversation the daemon can read (gigfacts.
+// ChatLocator.Available — cached paths, facts-only export rules, bounded
+// background probes; never a gig run on the derive tick). Installed by the
+// daemon; unset (CLI processes, tests) means nothing is available.
+var conversationLocator *gigfacts.ChatLocator
+
+// SetConversationLocator installs the daemon's chat locator. Passing nil
+// uninstalls it.
+func SetConversationLocator(l *gigfacts.ChatLocator) { conversationLocator = l }
+
+// agentFacts is the daemon's facts seam behind the agentCanFork window
+// derivation (Constitution X: capabilities derive server-side from facts the
+// daemon holds). Unset means nothing is forkable.
+var agentFacts func() gigfacts.Facts
+
+// SetAgentFacts installs the facts getter behind the agentCanFork derivation.
+// Passing nil uninstalls it.
+func SetAgentFacts(f func() gigfacts.Facts) { agentFacts = f }
+
 // deriveConversationAvailable reports whether a window's rolled-up agent
-// identity resolves to a READABLE conversation. Providers with a
-// ConversationChecker (opencode, whose resolution is a request-priced export
-// subprocess) answer through the cheap probe; every other provider resolves
-// for real via the bounded glob/index lookups. Every failure class — absent
-// identity, unregistered provider, invalid ref, missing transcript — degrades
-// to false; the derive tick never errors on a conversation lookup and never
-// spawns a subprocess. Called once per identified window per fetch.
+// identity resolves to a READABLE conversation, through the daemon's chat
+// locator. Every failure class — absent identity, unwired locator, invalid
+// ref, unresolved chat — degrades to false; the derive tick never errors on a
+// conversation lookup and never runs gig on its own goroutine. Called once per
+// identified window per fetch.
 func deriveConversationAvailable(provider, ref string) bool {
-	if provider == "" || ref == "" {
+	if provider == "" || ref == "" || conversationLocator == nil {
 		return false
 	}
-	a, err := transcript.Lookup(provider)
-	if err != nil {
+	return conversationLocator.Available(provider + ":" + ref)
+}
+
+// deriveAgentCanFork reports whether the window's rolled-up agent identity
+// can fork: the CLI has gig's can.fork fact AND the reconciled reference
+// passes the provider-agnostic floor the fork endpoint enforces (a legacy or
+// hand-stamped ref with a slash or an over-long id would be refused there, so
+// the affordance must not advertise it). Unwired facts or an absent identity
+// are false.
+func deriveAgentCanFork(provider, ref string) bool {
+	if provider == "" || ref == "" || agentFacts == nil {
 		return false
 	}
-	if checker, ok := a.(transcript.ConversationChecker); ok {
-		return checker.ConversationAvailable(ref)
-	}
-	if _, ok := a.(transcript.TranscriptLocator); !ok {
-		return false
-	}
-	_, err = transcript.Path(provider, ref)
-	return err == nil
+	return agentFacts().CanFork(provider) && gigfacts.ValidChatRef(provider+":"+ref)
 }
 
 // rollupAltScreen derives the window-level alt-screen flag from the ACTIVE
@@ -983,11 +1003,15 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef = rollupAgentSession(sd.windows[j].Panes)
 			sd.windows[j].AgentPaneAvailable = ResolveAgentContextPane(sd.windows[j].Panes) != ""
 			// Conversation-access tier: whether the rolled-up identity resolves
-			// to a readable conversation — the provider has a registered
-			// transcript adapter AND the bounded lookup succeeds. Derived ONCE
-			// per identified window (never per pane); every failure degrades to
-			// false. Gates transcript-backed actions such as annotate-tab.
+			// to a readable conversation — the daemon's chat locator answers
+			// from its cache and gig's facts. Derived ONCE per identified
+			// window (never per pane); every failure degrades to false. Gates
+			// transcript-backed actions such as annotate-tab.
 			sd.windows[j].ConversationAvailable = deriveConversationAvailable(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef)
+			// Fork-capability tier: the rolled-up provider's can.fork fact, so
+			// the fork affordance shows exactly when the fork endpoint would
+			// accept the request (Constitution X — derived, never pushed).
+			sd.windows[j].AgentCanFork = deriveAgentCanFork(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef)
 			// Alt-screen tier (260820-4le0): the ACTIVE pane's alternate_on,
 			// rolled up to the window so the export menu's server-capture row
 			// can be honest about panes where tmux holds no scrollback.

@@ -265,7 +265,6 @@ func TestOperatorQueueExpiresWhileOperatorWaits(t *testing.T) {
 
 func TestOperatorQueueDeliveryFailurePolicy(t *testing.T) {
 	fastAgentSendProbe(t)
-	stageFixtureTranscript(t, testTranscriptRef)
 
 	t.Run("busy returns entry to head", func(t *testing.T) {
 		fetcher := &operatorQueueSessionFetcher{result: operatorSessions(tmux.AgentStateActive)}
@@ -422,7 +421,6 @@ func TestOperatorQueueDeliveryRendersFromFreshSnapshot(t *testing.T) {
 }
 
 func TestOperatorQueueDeliveryRevalidatesGates(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	deliver := func(snapshot []sessions.ProjectSession, request queuedOperatorRequest) error {
 		server := &Server{
 			logger:   slog.Default(),
@@ -485,7 +483,6 @@ func TestOperatorQueueDeliveryRevalidatesGates(t *testing.T) {
 }
 
 func TestOperatorQueueRetainsComposerHold(t *testing.T) {
-	stageFixtureTranscript(t, testTranscriptRef)
 	for _, frame := range []string{"❯ a draft", "composer unavailable"} {
 		t.Run(frame, func(t *testing.T) {
 			ops := &mockTmuxOps{capturePaneResult: frame}

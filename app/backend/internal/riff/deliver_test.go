@@ -15,51 +15,63 @@ import (
 	"rk/internal/testutil"
 )
 
+// TestTaskDeliveryMode pins the delivery rule on gig's start_prompt fact: a
+// start command that takes an opening prompt (a positional, or one behind a
+// flag) carries the task on the launch argv; one that takes none gets typed
+// post-boot. Which CLIs take one is gig's fact, not a provider name.
 func TestTaskDeliveryMode(t *testing.T) {
 	cases := []struct {
-		name     string
-		provider string
-		task     string
-		want     deliveryMode
+		name        string
+		startPrompt StartPrompt
+		task        string
+		want        deliveryMode
 	}{
-		{"empty task", "kimi", "", deliveryNone},
-		{"empty task on claude", "claude", "", deliveryNone},
-		{"claude positional", "claude", "do X", deliveryPositional},
-		{"kimi typed", "kimi", "do X", deliveryTyped},
-		{"codex typed", "codex", "do X", deliveryTyped},
-		{"empty provider + task → typed", "", "do X", deliveryTyped},
+		{"empty task", StartPromptNone, "", deliveryNone},
+		{"empty task on argument", StartPromptArgument, "", deliveryNone},
+		{"argument positional", StartPromptArgument, "do X", deliveryPositional},
+		{"flag positional", "--prompt", "do X", deliveryPositional},
+		{"none typed", StartPromptNone, "do X", deliveryTyped},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := taskDeliveryMode(tc.provider, tc.task); got != tc.want {
-				t.Errorf("taskDeliveryMode(%q, %q) = %v, want %v", tc.provider, tc.task, got, tc.want)
+			if got := taskDeliveryMode(tc.startPrompt, tc.task); got != tc.want {
+				t.Errorf("taskDeliveryMode(%q, %q) = %v, want %v", tc.startPrompt, tc.task, got, tc.want)
 			}
 		})
 	}
 }
 
-// TestTaskPaneShellString pins the composition-seam branch: a claude launcher's
-// task composition is byte-identical to the positional form, and any other
-// launcher with a task composes BARE (the task is typed post-boot).
+// TestTaskPaneShellString pins the composition-seam branch: a start command
+// that takes an opening prompt composes the task positionally (byte-identical
+// to the plain form, or behind the prompt flag); one that takes none composes
+// BARE (the task is typed post-boot).
 func TestTaskPaneShellString(t *testing.T) {
-	claude := EffectiveSpec{Launcher: "gig start session --", Provider: "claude"}
+	positional := EffectiveSpec{Launcher: "gig start session --", StartPrompt: StartPromptArgument}
 	taskPane := PaneSpec{Kind: PaneKindSkill, Value: "do X"}
 
-	t.Run("claude task composition is byte-identical to the positional form", func(t *testing.T) {
+	t.Run("argument task composition is byte-identical to the positional form", func(t *testing.T) {
 		want := `${SHELL:-/bin/sh} -i -c 'gig start session -- '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
-		if got := taskPaneShellString(claude, taskPane); got != want {
-			t.Errorf("taskPaneShellString(claude, do X) =\n  %q\nwant\n  %q", got, want)
+		if got := taskPaneShellString(positional, taskPane); got != want {
+			t.Errorf("taskPaneShellString(argument, do X) =\n  %q\nwant\n  %q", got, want)
 		}
-		if got := taskPaneShellString(claude, taskPane); got != paneShellString(claude.Launcher, taskPane) {
-			t.Errorf("claude composition diverged from paneShellString: %q vs %q", got, paneShellString(claude.Launcher, taskPane))
+		if got := taskPaneShellString(positional, taskPane); got != paneShellString(positional, taskPane) {
+			t.Errorf("positional composition diverged from paneShellString: %q vs %q", got, paneShellString(positional, taskPane))
 		}
 	})
 
-	t.Run("non-claude task composes bare", func(t *testing.T) {
-		spec := EffectiveSpec{Launcher: "gig start session --", Provider: "codex"}
-		want := buildSkillShellString(spec.Launcher, "")
+	t.Run("flag task composes behind the prompt flag", func(t *testing.T) {
+		spec := EffectiveSpec{Launcher: "gig start session --", StartPrompt: StartPrompt("--prompt")}
+		want := `${SHELL:-/bin/sh} -i -c 'gig start session -- --prompt '\''do X'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 		if got := taskPaneShellString(spec, taskPane); got != want {
-			t.Errorf("taskPaneShellString(codex, do X) =\n  %q\nwant the bare composition\n  %q", got, want)
+			t.Errorf("taskPaneShellString(flag, do X) =\n  %q\nwant\n  %q", got, want)
+		}
+	})
+
+	t.Run("none composes bare", func(t *testing.T) {
+		spec := EffectiveSpec{Launcher: "gig start session --", StartPrompt: StartPromptNone}
+		want := buildSkillShellString(spec.Launcher, spec.StartPrompt, "")
+		if got := taskPaneShellString(spec, taskPane); got != want {
+			t.Errorf("taskPaneShellString(none, do X) =\n  %q\nwant the bare composition\n  %q", got, want)
 		}
 		if strings.Contains(taskPaneShellString(spec, taskPane), "do X") {
 			t.Error("a typed-mode composition must not embed the task text")
@@ -67,15 +79,15 @@ func TestTaskPaneShellString(t *testing.T) {
 	})
 
 	t.Run("bare skill pane untouched", func(t *testing.T) {
-		spec := EffectiveSpec{Launcher: "kimi --auto", Provider: "kimi"}
+		spec := EffectiveSpec{Launcher: "kimi --auto", StartPrompt: StartPromptNone}
 		pane := PaneSpec{Kind: PaneKindSkill, Value: ""}
-		if got := taskPaneShellString(spec, pane); got != buildSkillShellString(spec.Launcher, "") {
+		if got := taskPaneShellString(spec, pane); got != buildSkillShellString(spec.Launcher, spec.StartPrompt, "") {
 			t.Errorf("bare pane composition = %q, want unchanged", got)
 		}
 	})
 
 	t.Run("cmd pane untouched", func(t *testing.T) {
-		spec := EffectiveSpec{Launcher: "kimi --auto", Provider: "kimi"}
+		spec := EffectiveSpec{Launcher: "kimi --auto", StartPrompt: StartPromptNone}
 		pane := PaneSpec{Kind: PaneKindCmd, Value: "htop"}
 		if got := taskPaneShellString(spec, pane); got != buildCmdShellString("htop") {
 			t.Errorf("cmd pane composition = %q, want unchanged", got)
@@ -168,17 +180,19 @@ func stubTmuxScriptServerLabel(newWindowLog string) string {
 		"esac\n"
 }
 
-// TestSpawnNonClaudeTaskTypedDelivery: a non-claude launcher + task composes
-// pane 0 BARE (no positional task in the new-window argv) and the task is
-// handed to the daemon-path delivery seam with the captured pane-0 id.
-func TestSpawnNonClaudeTaskTypedDelivery(t *testing.T) {
+// TestSpawnNoOpeningPromptTaskTypedDelivery: a start command that takes no
+// opening prompt (kimi's, per the stub's unset start_prompt) composes pane 0
+// BARE (no positional task in the new-window argv) and the task is handed to
+// the daemon-path delivery seam with the captured pane-0 id.
+func TestSpawnNoOpeningPromptTaskTypedDelivery(t *testing.T) {
 	dir := t.TempDir()
 	repoRoot := t.TempDir()
 	newWindowLog := filepath.Join(dir, "new-window.log")
 
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	// The repo's default tier resolves a NON-claude launcher.
+	// The repo's default tier resolves a kimi launcher whose start command
+	// takes no opening prompt.
 	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("kimi --auto")}})
 	t.Setenv("PATH", dir)
 
@@ -218,9 +232,9 @@ func TestSpawnNonClaudeTaskTypedDelivery(t *testing.T) {
 }
 
 // TestSpawnCodexSkillPrefixRenderedTask: a codex launcher (skill_prefix `$`
-// from `fab agent -o yaml`) gets its slash-shaped task rendered at the spec
-// seam — the typed delivery carries `$fab-discuss` while pane 0 composes BARE
-// (typed delivery path, so the rendered text never enters the shell string).
+// from the who answer, start_prompt argument) gets its slash-shaped task
+// rendered at the spec seam — the positional composition carries
+// `$fab-discuss` on the launch argv, quoted, and no typed delivery runs.
 func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 	dir := t.TempDir()
 	repoRoot := t.TempDir()
@@ -228,13 +242,14 @@ func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	// The repo's default tier resolves a codex launcher with the $ prefix.
-	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex", "--yolo"}, SkillPrefix: "$"}})
+	// The repo's default tier resolves a codex launcher with the $ prefix and
+	// the argument opening-prompt form.
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex", "--yolo"}, SkillPrefix: "$", StartPrompt: "argument"}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
 
-	res, err := Spawn(context.Background(), Options{
+	_, err := Spawn(context.Background(), Options{
 		Server:   "srv",
 		Session:  "work",
 		RepoRoot: repoRoot,
@@ -248,27 +263,21 @@ func TestSpawnCodexSkillPrefixRenderedTask(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("read new-window log: %v", readErr)
 	}
-	if strings.Contains(string(logged), "fab-discuss") {
-		t.Errorf("new-window argv embeds the task: %q (typed delivery composes bare)", string(logged))
+	// The stub logs the invocation's $* — argv elements verbatim — so the
+	// single-quote-escaped positional composition appears literally, with the
+	// prefix-rendered value.
+	wantFragment := `gig start session -- '\''$fab-discuss'\''`
+	if !strings.Contains(string(logged), wantFragment) {
+		t.Errorf("new-window argv = %q, want the rendered positional composition %q", string(logged), wantFragment)
 	}
-	if !strings.Contains(string(logged), "gig start session --") {
-		t.Errorf("new-window argv missing the bare gig launcher: %q", string(logged))
-	}
-
-	if len(*calls) != 1 {
-		t.Fatalf("async deliveries = %v, want exactly one", *calls)
-	}
-	d := (*calls)[0]
-	if d.task != "$fab-discuss" {
-		t.Errorf("delivered task = %q, want the prefix-rendered %q", d.task, "$fab-discuss")
-	}
-	if d.server != "srv" || d.paneID != res.PaneID || d.window != res.WindowName {
-		t.Errorf("delivery = %+v, want server srv, pane %q, window %q", d, res.PaneID, res.WindowName)
+	if len(*calls) != 0 {
+		t.Errorf("async deliveries = %v, want none (the task rode the argv)", *calls)
 	}
 }
 
-// TestSpawnClaudeTaskPositionalNoDelivery: a claude launcher keeps the
-// positional composition and triggers ZERO typed-delivery calls.
+// TestSpawnClaudeTaskPositionalNoDelivery: a start command with the argument
+// opening-prompt form (claude's, per the stub) keeps the positional
+// composition and triggers ZERO typed-delivery calls.
 func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 	dir := t.TempDir()
 	repoRoot := t.TempDir()
@@ -276,7 +285,7 @@ func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 
 	testutil.WriteStub(t, dir, "wt", wtStubScript(repoRoot, "", ""))
 	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
-	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions")}})
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{Start: strings.Fields("claude --dangerously-skip-permissions"), StartPrompt: "argument"}})
 	t.Setenv("PATH", dir)
 
 	calls := stubAsyncDelivery(t)
@@ -301,7 +310,7 @@ func TestSpawnClaudeTaskPositionalNoDelivery(t *testing.T) {
 		t.Errorf("new-window argv = %q, want the claude positional composition %q", string(logged), wantFragment)
 	}
 	if len(*calls) != 0 {
-		t.Errorf("async deliveries = %v, want none for a claude (positional) task", *calls)
+		t.Errorf("async deliveries = %v, want none for a positional task", *calls)
 	}
 }
 

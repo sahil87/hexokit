@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"rk/internal/apphome"
@@ -19,7 +18,10 @@ import (
 
 // cacheVersion is the seed cache's own format version. It is bumped when the
 // cached shape changes, never when gig changes (that is the identity block).
-const cacheVersion = 1
+// Version 2 added the can/chat/start_prompt rows; a version-1 (KA-era) cache
+// lacks them and would answer every capability question as false, so it is
+// refused and re-read.
+const cacheVersion = 2
 
 // cacheFileName is the seed cache under the state home.
 const cacheFileName = "gig-facts.json"
@@ -179,17 +181,36 @@ func readAndIdentify(ctx context.Context) (Facts, Identity, error) {
 	return facts, id, nil
 }
 
-// Store is the daemon's process-wide facts holder: one atomically swapped Facts
-// value plus the identity it was read from.
+// Store is the daemon's process-wide facts holder: the current Facts value and
+// the identity it was read from.
 type Store struct {
-	facts atomic.Pointer[Facts]
 	mu    sync.Mutex
+	facts Facts
 	id    Identity
 	// refreshMu serializes the whole refresh: read, cache write, identity,
 	// store swap and the caller's apply. Without it an older refresh could
 	// publish after a newer one and leave consumers on stale facts while the
 	// identity looked current.
 	refreshMu sync.Mutex
+	// loaded reports that facts from a SUCCESSFUL read are current: a
+	// capability answer is trustworthy. lastErr keeps the most recent refresh
+	// failure while loaded is false — the daemon holds no usable facts, so the
+	// transcript path must answer 500 with that failure, never a
+	// capability-derived 404.
+	loaded  bool
+	lastErr error
+}
+
+// Snapshot is one coherent view of the store: the facts that are current and
+// the facts-load failure (only while those facts are unusable). Both come from
+// the same read under the store lock, so a publish between a capability check
+// and a load-error check cannot mix an old capability answer with a new
+// error state.
+type Snapshot struct {
+	Facts Facts
+	// Err is the most recent facts-load failure while Facts holds no usable
+	// facts; nil when the facts are usable (or nothing ever loaded).
+	Err error
 }
 
 // NewStore returns an empty store.
@@ -197,15 +218,30 @@ func NewStore() *Store { return &Store{} }
 
 // Get returns the current facts (zero when nothing has been loaded).
 func (s *Store) Get() Facts {
-	if f := s.facts.Load(); f != nil {
-		return *f
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.facts
+}
+
+// Snapshot returns the current facts and the facts-load status as ONE coherent
+// read of the store.
+func (s *Store) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := Snapshot{Facts: s.facts}
+	if !s.loaded {
+		snap.Err = s.lastErr
 	}
-	return Facts{}
+	return snap
 }
 
 // Set replaces the facts without touching the cache.
 func (s *Store) Set(f Facts) {
-	s.facts.Store(&f)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.facts = f
+	s.loaded = true
+	s.lastErr = nil
 }
 
 // Refresh re-reads through gig, rewrites the cache and swaps the facts in,
@@ -219,17 +255,43 @@ func (s *Store) Refresh(ctx context.Context, apply func(Facts)) error {
 	defer s.refreshMu.Unlock()
 	facts, id, err := readAndIdentify(ctx)
 	if err != nil {
+		// Keep the CURRENT failure while no usable facts exist. A
+		// successful earlier read keeps the facts usable, so its capabilities
+		// stay trustworthy and a later transient failure does not override.
+		s.mu.Lock()
+		if !s.loaded {
+			s.lastErr = err
+		}
+		s.mu.Unlock()
 		return err
 	}
 	_ = WriteCache(facts, id)
+	// Facts and load status publish together under the lock: a Snapshot can
+	// never observe "usable facts" (loaded) with the previous read's facts.
 	s.mu.Lock()
 	s.id = id
+	s.facts = facts
+	s.loaded = true
+	s.lastErr = nil
 	s.mu.Unlock()
-	s.Set(facts)
 	if apply != nil {
 		apply(facts)
 	}
 	return nil
+}
+
+// LastError returns the most recent facts-load failure while the store holds NO
+// usable facts: callers answer 500 with it instead of deriving a
+// capability 404 from an empty set. A successful read (Refresh or Seed) or an
+// explicit Set clears it, and a later failure after a successful read does not
+// set it — those facts remain usable.
+func (s *Store) LastError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loaded {
+		return nil
+	}
+	return s.lastErr
 }
 
 // Seed loads a matching seed cache into the store, without running gig. It

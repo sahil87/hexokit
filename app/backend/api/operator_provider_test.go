@@ -1,11 +1,10 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,22 +13,6 @@ import (
 )
 
 const testCodexRef = "01a06319-6a63-7791-84df-86736cd58e2e"
-
-// stageCodexTranscript writes a fixture rollout under an isolated $CODEX_HOME.
-func stageCodexTranscript(t *testing.T, ref string) string {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("CODEX_HOME", dir)
-	dayDir := filepath.Join(dir, "sessions", "2026", "09", "09")
-	if err := os.MkdirAll(dayDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dayDir, "rollout-2026-09-09T10-00-00-"+ref+".jsonl")
-	if err := os.WriteFile(path, []byte("{\"type\":\"session_meta\",\"session_id\":\""+ref+"\"}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
 
 // codexOperatorSessions mirrors operatorSessions("idle") with a codex subject.
 func codexOperatorSessions() []sessions.ProjectSession {
@@ -49,22 +32,20 @@ func codexOperatorSessions() []sessions.ProjectSession {
 // TestOperatorRequestCodexSubject: the fix-tab-name request for a codex
 // subject resolves the codex rollout and delivers a prompt carrying its path.
 func TestOperatorRequestCodexSubject(t *testing.T) {
-	rollout := stageCodexTranscript(t, testCodexRef)
-	stageFixtureTranscript(t, testTranscriptRef) // the operator's own transcript seam
 	fastAgentSendProbe(t)
 	// The multiline prompt collapses into a fresh paste chip post-paste
 	// (absent from the baseline) — a legitimate probe pass.
 	ops := &mockTmuxOps{capturePaneResults: []string{"❯ ", "❯ [Pasted text #1 +9 lines]", "working\n❯ "}}
 	sf := &mockSessionFetcher{result: codexOperatorSessions()}
-	router := NewTestRouter(slog.Default(), sf, ops, "host")
+	router, _ := newChatTestRouter(t, sf, ops)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, operatorReq(`{"template":"fix-tab-name"}`))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(ops.setAgentBufferText, rollout) {
-		t.Errorf("delivered prompt must carry the codex rollout path %q, got: %s", rollout, ops.setAgentBufferText)
+	if !strings.Contains(ops.setAgentBufferText, testCodexTranscriptPath) {
+		t.Errorf("delivered prompt must carry the codex rollout path %q, got: %s", testCodexTranscriptPath, ops.setAgentBufferText)
 	}
 	if strings.Contains(ops.setAgentBufferText, "capture-pane") {
 		t.Errorf("prompt used pane capture despite a readable transcript: %s", ops.setAgentBufferText)
@@ -127,16 +108,17 @@ func TestOperatorRequestCodexSubjectWithNoHookMetadata(t *testing.T) {
 // TestServerFactsCodexCorpus: a codex window with a resolvable rollout joins
 // the server-scoped transcript corpus exactly like a claude window.
 func TestServerFactsCodexCorpus(t *testing.T) {
-	rollout := stageCodexTranscript(t, testCodexRef)
-	facts := buildServerOperatorFacts(codexOperatorSessions(), "")
+	s := &Server{}
+	chatRig(t, s, standardChatPaths())
+	facts := s.buildServerOperatorFacts(context.Background(), codexOperatorSessions(), "")
 	if len(facts.Corpus) != 1 {
 		t.Fatalf("corpus rows = %d, want 1 (the codex window)", len(facts.Corpus))
 	}
-	if facts.Corpus[0].TranscriptPath != rollout {
-		t.Errorf("corpus path = %q, want %q", facts.Corpus[0].TranscriptPath, rollout)
+	if facts.Corpus[0].TranscriptPath != testCodexTranscriptPath {
+		t.Errorf("corpus path = %q, want %q", facts.Corpus[0].TranscriptPath, testCodexTranscriptPath)
 	}
-	if facts.Windows[0].TranscriptPath != rollout {
-		t.Errorf("window fact path = %q, want %q", facts.Windows[0].TranscriptPath, rollout)
+	if facts.Windows[0].TranscriptPath != testCodexTranscriptPath {
+		t.Errorf("window fact path = %q, want %q", facts.Windows[0].TranscriptPath, testCodexTranscriptPath)
 	}
 }
 

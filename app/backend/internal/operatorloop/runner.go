@@ -213,7 +213,10 @@ func openRunWindow(ctx context.Context, server, dir string, rec Record) error {
 	// resolver as gig's --preset. The run window carries no environment: gig's
 	// context hook answers for any lookup inside it.
 	preset := resolvePresetFn(ctx, "", server, tmux.OperatorSessionName, "")
-	launcher := resolveLauncherFn(ctx, cwd, launcherRole, preset)
+	launcher, err := resolveLauncherFn(ctx, cwd, launcherRole, preset)
+	if err != nil {
+		return fmt.Errorf("resolve the run window's headless launcher: %w", err)
+	}
 	argv := append(append([]string{self}, wrapperVerb...),
 		"--server", server, "--run", rec.ID, "--", "sh", "-c", launcher)
 	if _, err := launchWindowFn(ctx, server, rec.Window, cwd, shellq.QuoteArgv(argv), rec.ID); err != nil {

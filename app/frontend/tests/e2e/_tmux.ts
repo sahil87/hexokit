@@ -67,6 +67,9 @@ function tmux(args: string[], opts: TmuxOptions = {}): string {
 }
 
 export interface CreateSessionOptions extends TmuxOptions {
+  /** Working directory for the session's initial window (`new-session -c`).
+   *  None without it (tmux inherits the caller's cwd). */
+  cwd?: string;
   /** Named windows to create: the first via `new-session -n`, the rest via
    *  `new-window`, in order. Strings are shorthand for `{ name }`. Omit for
    *  a single default-named window (plain `new-session`). */
@@ -90,6 +93,7 @@ export function createSession(
   try {
     const [first, ...rest] = windows;
     const args = ["new-session", "-d", "-s", session, "-x", "80", "-y", "24"];
+    if (opts.cwd) args.push("-c", opts.cwd);
     if (first) {
       args.push("-n", first.name);
       if (first.command) args.push(...(typeof first.command === "string" ? [first.command] : first.command));

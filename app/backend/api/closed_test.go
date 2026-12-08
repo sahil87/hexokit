@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/riff"
 	"rk/internal/snapshot"
 )
@@ -22,11 +24,14 @@ import (
 // RiffEngine (riff_test.go), so no test needs a live tmux server.
 
 // newClosedRouter builds a router with an injected snapshot store (and optional
-// riff engine); mirrors how recovery_test.go wires SetSnapshotStore.
-func newClosedRouter(sf SessionFetcher, ops TmuxOps, engine RiffEngine, store *snapshot.Store) http.Handler {
+// riff engine), the fixture facts wired behind the resume gate, exactly as the
+// daemon runs it; mirrors how recovery_test.go wires SetSnapshotStore.
+func newClosedRouter(t *testing.T, sf SessionFetcher, ops TmuxOps, engine RiffEngine, store *snapshot.Store) http.Handler {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	s := &Server{logger: logger, sessions: sf, tmux: ops, riff: engine, hostname: "test-host"}
 	s.SetSnapshotStore(store)
+	chatRig(t, s, nil)
 	return s.buildRouter()
 }
 
@@ -100,7 +105,7 @@ func TestClosedListNewestFirstPerServer(t *testing.T) {
 	pushClosed(t, store, closedRecord("work", "dev", "new", "/tmp"))
 	pushClosed(t, store, closedRecord("other", "ops", "stray", "/tmp"))
 
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/windows/closed?server=work", nil))
 
@@ -134,7 +139,7 @@ func TestClosedReopenSuccess(t *testing.T) {
 	rec := pushClosed(t, store, closedRecord("work", "dev", "serve", "/tmp"))
 
 	got := stubReopenWindow(t, "@42", nil)
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/reopen?server=work", nil))
@@ -163,12 +168,12 @@ func TestClosedReopenSuccess(t *testing.T) {
 func TestClosedReopenKeepsAgentRecord(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	rec := closedRecord("work", "dev", "serve", "/tmp")
-	rec.AgentProvider = forkProviderClaude
+	rec.AgentProvider = "claude"
 	rec.AgentRef = "0f0e1d2c-3b4a-4596-8778-99aabbccddee"
 	rec = pushClosed(t, store, rec)
 
 	stubReopenWindow(t, "@42", nil)
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/reopen?server=work", nil))
@@ -185,7 +190,7 @@ func TestClosedReopenKeepsAgentRecord(t *testing.T) {
 // input validation is not a server fault.
 func TestClosedReopenMalformedID(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 	for _, id := range []string{"abc", "12..34", "%2e%2e"} {
 		r := httptest.NewRecorder()
 		router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+id+"/reopen?server=work", nil))
@@ -200,7 +205,7 @@ func TestClosedReopenMalformedID(t *testing.T) {
 func TestClosedReopenUnknownID(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	got := stubReopenWindow(t, "@42", nil)
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/123/reopen?server=work", nil))
@@ -226,7 +231,7 @@ func TestClosedReopenSessionGone(t *testing.T) {
 	rec := pushClosed(t, store, closedRecord("work", "ghost-sess", "serve", "/tmp"))
 
 	stubReopenWindow(t, "", &snapshot.SessionGoneError{Session: "ghost-sess"})
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/reopen?server=work", nil))
@@ -249,7 +254,7 @@ func TestClosedReopenEngineErrorKeepsRecord(t *testing.T) {
 	rec := pushClosed(t, store, closedRecord("work", "dev", "serve", "/tmp"))
 
 	stubReopenWindow(t, "", errors.New("tmux: connection refused"))
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/reopen?server=work", nil))
@@ -270,7 +275,7 @@ func TestClosedDismiss(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	rec := pushClosed(t, store, closedRecord("work", "dev", "serve", "/tmp"))
 
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := httptest.NewRecorder()
 	router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/dismiss?server=work", nil))
@@ -317,8 +322,9 @@ func resumeRecord(server, cwd string) snapshot.ClosedWindow {
 	return rec
 }
 
-// TestClosedResumeSuccess: resume spawns through the riff seam with
-// fork-identical options, re-stamps the record's option set onto the spawned
+// TestClosedResumeSuccess: resume spawns through the riff seam in FORK mode
+// for a fork-capable CLI (claude qualifies — the fresh chat id cannot collide
+// with a still-live agent), re-stamps the record's option set onto the spawned
 // window, kills the placeholder DIRECTLY (no phantom ring record), drops the
 // record, and responds riff-shaped.
 func TestClosedResumeSuccess(t *testing.T) {
@@ -330,7 +336,7 @@ func TestClosedResumeSuccess(t *testing.T) {
 	engine := &mockRiffEngine{result: riff.Result{
 		Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9",
 	}}
-	router := newClosedRouter(&mockSessionFetcher{}, ops, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, ops, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 
@@ -342,8 +348,8 @@ func TestClosedResumeSuccess(t *testing.T) {
 	}
 	got := engine.gotOpts
 	if got.Server != "work" || got.Session != "dev" || got.Where != "checkout" ||
-		got.RepoRoot != repo || got.ResumeSessionRef != testForkRef || got.WindowNameBase != "agent" {
-		t.Errorf("engine options = %+v, want fork-identical wiring", got)
+		got.RepoRoot != repo || got.Chat != "claude:"+testForkRef || got.ChatMode != riff.ChatFork || got.WindowNameBase != "agent" {
+		t.Errorf("engine options = %+v, want the claude fork wiring", got)
 	}
 	if got.WorktreeName != "" || got.Role != "" || got.Task != "" || got.RiffPreset != "" {
 		t.Errorf("engine got unexpected spawn-shaping inputs: %+v", got)
@@ -379,7 +385,7 @@ func TestClosedResumeSuccess(t *testing.T) {
 func TestClosedResumeUnknownID(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
 
 	r := postResume(router, "123", `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusNotFound {
@@ -399,7 +405,7 @@ func TestClosedResumeInvalidReplaceWindowID(t *testing.T) {
 
 	ops := &mockTmuxOps{}
 	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, ops, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, ops, engine, store)
 
 	for _, body := range []string{
 		`{"replaceWindowId":"notawindow"}`,
@@ -425,7 +431,7 @@ func TestClosedResumeNoAgentRecorded(t *testing.T) {
 	rec := pushClosed(t, store, closedRecord("work", "dev", "shell", repo))
 
 	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusNotFound {
@@ -439,28 +445,72 @@ func TestClosedResumeNoAgentRecorded(t *testing.T) {
 	}
 }
 
-// TestClosedResumeNonClaudeProvider: a well-formed but non-resumable provider
-// is a 404 (fork's non-claude posture).
-func TestClosedResumeNonClaudeProvider(t *testing.T) {
-	repo := gitRepoDir(t)
-	store := snapshot.NewStore(t.TempDir())
-	rec := resumeRecord("work", repo)
-	rec.AgentProvider = "codex"
-	rec = pushClosed(t, store, rec)
+// TestClosedResumeCapabilityGate: a provider without the resume capability
+// (gemini, per the fixture facts) is a 404 naming it; resumable CLIs resume by
+// capability, not provider name — codex forks (can.fork), kimi plain-resumes
+// (resume-only).
+func TestClosedResumeCapabilityGate(t *testing.T) {
+	t.Run("gemini cannot resume", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		store := snapshot.NewStore(t.TempDir())
+		rec := resumeRecord("work", repo)
+		rec.AgentProvider = "gemini"
+		rec = pushClosed(t, store, rec)
 
-	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+		engine := &mockRiffEngine{}
+		router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
 
-	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
-	if r.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404; body=%s", r.Code, r.Body.String())
-	}
-	if !strings.Contains(r.Body.String(), "codex") {
-		t.Errorf("body = %q, want it to name the provider", r.Body.String())
-	}
-	if engine.called {
-		t.Error("engine.Spawn called for a non-claude provider")
-	}
+		r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+		if r.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body=%s", r.Code, r.Body.String())
+		}
+		if !strings.Contains(r.Body.String(), "gemini cannot resume chats") {
+			t.Errorf("body = %q, want the capability vocabulary", r.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called for a non-resumable provider")
+		}
+	})
+
+	t.Run("codex forks", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		store := snapshot.NewStore(t.TempDir())
+		rec := resumeRecord("work", repo)
+		rec.AgentProvider = "codex"
+		rec = pushClosed(t, store, rec)
+
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9"}}
+		router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+
+		r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+		if r.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (codex can fork); body=%s", r.Code, r.Body.String())
+		}
+		if !engine.called || engine.gotOpts.Chat != "codex:"+testForkRef || engine.gotOpts.ChatMode != riff.ChatFork {
+			t.Errorf("engine.Spawn = called %v opts %+v, want a codex fork", engine.called, engine.gotOpts)
+		}
+	})
+
+	t.Run("kimi resumes", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		store := snapshot.NewStore(t.TempDir())
+		rec := resumeRecord("work", repo)
+		rec.AgentProvider = "kimi"
+		// A kimi chat id: session_<uuid> (gig's grammar, inside the floor).
+		rec.AgentRef = "session_" + testForkRef
+		rec = pushClosed(t, store, rec)
+
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9"}}
+		router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+
+		r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+		if r.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (kimi can resume); body=%s", r.Code, r.Body.String())
+		}
+		if !engine.called || engine.gotOpts.Chat != "kimi:session_"+testForkRef || engine.gotOpts.ChatMode != riff.ChatResume {
+			t.Errorf("engine.Spawn = called %v opts %+v, want a plain kimi resume", engine.called, engine.gotOpts)
+		}
+	})
 }
 
 // TestClosedResumeBadRef: a recorded ref failing the strict UUID shape is a
@@ -474,7 +524,7 @@ func TestClosedResumeBadRef(t *testing.T) {
 	rec = pushClosed(t, store, rec)
 
 	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusNotFound {
@@ -493,7 +543,7 @@ func TestClosedResumeNonRepoCwd(t *testing.T) {
 	rec := pushClosed(t, store, resumeRecord("work", nonRepo))
 
 	engine := &mockRiffEngine{}
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusBadRequest {
@@ -514,7 +564,7 @@ func TestClosedResumeEngineNotConfigured(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	rec := pushClosed(t, store, resumeRecord("work", repo))
 
-	router := newClosedRouter(&mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, nil, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusInternalServerError {
@@ -534,7 +584,7 @@ func TestClosedResumeEngineErrorKeepsRecord(t *testing.T) {
 
 	ops := &mockTmuxOps{}
 	engine := &mockRiffEngine{err: riff.ValidationErr("bad launcher")}
-	router := newClosedRouter(&mockSessionFetcher{}, ops, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, ops, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusBadRequest {
@@ -556,11 +606,11 @@ func TestClosedResumePlaceholderKillFailureKeepsRecord(t *testing.T) {
 	store := snapshot.NewStore(t.TempDir())
 	rec := pushClosed(t, store, resumeRecord("work", repo))
 
-	ops := &mockTmuxOps{err: errors.New("no such window")}
+	ops := &mockTmuxOps{killWindowErr: errors.New("no such window")}
 	engine := &mockRiffEngine{result: riff.Result{
 		Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9",
 	}}
-	router := newClosedRouter(&mockSessionFetcher{}, ops, engine, store)
+	router := newClosedRouter(t, &mockSessionFetcher{}, ops, engine, store)
 
 	r := postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
 	if r.Code != http.StatusInternalServerError {
@@ -568,5 +618,86 @@ func TestClosedResumePlaceholderKillFailureKeepsRecord(t *testing.T) {
 	}
 	if list, _ := store.ListClosed("work"); len(list) != 1 {
 		t.Errorf("record lost after placeholder kill failure: %+v", list)
+	}
+
+	// RETRY: the record survived, so the retry takes the whole resume flow
+	// again. Resume idempotence against a duplicate agent is out of this
+	// change's scope; the handler's contract is that a kill failure keeps the
+	// record so the user can retry or dismiss.
+	ops.killWindowErr = nil
+	r = postResume(router, rec.ID, `{"replaceWindowId":"@41"}`)
+	if r.Code != http.StatusOK {
+		t.Fatalf("retry status = %d, want 200; body=%s", r.Code, r.Body.String())
+	}
+	if !ops.killWindowCalled || ops.killWindowID != "@41" {
+		t.Errorf("placeholder kill on retry = called %v on %q, want @41", ops.killWindowCalled, ops.killWindowID)
+	}
+	if list, _ := store.ListClosed("work"); len(list) != 0 {
+		t.Errorf("record still on the ring after the retry: %+v", list)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["windowId"] != "@9" {
+		t.Errorf("retry windowId = %q, want the spawn's @9", body["windowId"])
+	}
+}
+
+// TestClosedResumeRecordLookupBeforeBody: an absent record is a 404 before the
+// body is decoded, matching the pre-change precedence — a missing record is
+// not a 400 no matter what the body holds.
+func TestClosedResumeRecordLookupBeforeBody(t *testing.T) {
+	store := snapshot.NewStore(t.TempDir())
+	engine := &mockRiffEngine{}
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+
+	for _, body := range []string{`{}`, `not-json`} {
+		r := postResume(router, "123999", body)
+		if r.Code != http.StatusNotFound {
+			t.Errorf("body %s on an absent record: status = %d, want 404", body, r.Code)
+		}
+	}
+	if engine.called {
+		t.Error("engine.Spawn called for an absent record")
+	}
+}
+
+// TestClosedResumeOneSnapshotDecidesGateAndMode: the can.resume gate and the
+// can.fork mode choice read ONE facts snapshot. The getter reports full facts
+// on a first read and none on any later read (a refresh landing mid-request);
+// a handler reading twice would 404 via the gate or fall to ChatResume, while
+// this one forks exactly as the first snapshot allows — and reads once.
+func TestClosedResumeOneSnapshotDecidesGateAndMode(t *testing.T) {
+	repo := gitRepoDir(t)
+	store := snapshot.NewStore(t.TempDir())
+	rec := pushClosed(t, store, resumeRecord("work", repo))
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ops := &mockTmuxOps{}
+	engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "dev", WindowName: "agent", WindowID: "@9"}}
+	s := &Server{logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), sessions: &mockSessionFetcher{}, tmux: ops, riff: engine, hostname: "test-host"}
+	s.SetSnapshotStore(store)
+	reads := 0
+	s.SetGigFactsSnapshot(func() gigfacts.Snapshot {
+		reads++
+		if reads == 1 {
+			return gigfacts.Snapshot{Facts: facts}
+		}
+		return gigfacts.Snapshot{Facts: gigfacts.Facts{}}
+	})
+
+	r := postResume(s.buildRouter(), rec.ID, `{"replaceWindowId":"@41"}`)
+	if r.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", r.Code, r.Body.String())
+	}
+	if reads != 1 {
+		t.Errorf("facts snapshot read %d times, want 1 (one snapshot decides gate and mode)", reads)
+	}
+	if !engine.called || engine.gotOpts.ChatMode != riff.ChatFork {
+		t.Errorf("engine.Spawn = called %v mode %q, want a ChatFork spawn", engine.called, engine.gotOpts.ChatMode)
 	}
 }

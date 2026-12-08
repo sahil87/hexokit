@@ -27,7 +27,10 @@ func TestResolveAgent_GigWhoLauncherAndPrefix(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"/opt/bin/codex", "-m", "gpt-6-astra"}, SkillPrefix: "$"}})
 	repo := t.TempDir()
 
-	got := ResolveAgent(context.Background(), repo, "session", "")
+	got, err := ResolveAgent(context.Background(), repo, "session", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := (ResolvedAgent{Launcher: "gig start session --", SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 		t.Fatalf("ResolveAgent = %+v, want %+v", got, want)
 	}
@@ -45,7 +48,10 @@ func TestResolveAgent_DoesNotRebuildStartArgvOrEnv(t *testing.T) {
 		Start: []string{"kimi", "--auto", "--note", "a b"},
 		Env:   map[string]string{"OPENAI_API_KEY": "$MOONSHOT_KEY", "ALPHA": "$BETA"},
 	}})
-	got := ResolveAgent(context.Background(), t.TempDir(), "session", "")
+	got, err := ResolveAgent(context.Background(), t.TempDir(), "session", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := "gig start session --"; got.Launcher != want {
 		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
 	}
@@ -56,7 +62,9 @@ func TestResolveAgent_DoesNotRebuildStartArgvOrEnv(t *testing.T) {
 
 func TestResolveAgent_EmptyRoleIsSession(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{})
-	ResolveAgent(context.Background(), t.TempDir(), "", "")
+	if _, err := ResolveAgent(context.Background(), t.TempDir(), "", ""); err != nil {
+		t.Fatal(err)
+	}
 	cs := calls()
 	if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, []string{"who", "session", "--json"}) {
 		t.Errorf("gig calls = %+v, want `who session --json`", cs)
@@ -75,7 +83,10 @@ func TestResolveAgent_PresetArgument(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{})
-			got := ResolveAgent(context.Background(), t.TempDir(), "worker", tc.preset)
+			got, err := ResolveAgent(context.Background(), t.TempDir(), "worker", tc.preset)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Launcher != tc.wantLauncher {
 				t.Errorf("Launcher = %q, want %q", got.Launcher, tc.wantLauncher)
 			}
@@ -90,7 +101,10 @@ func TestResolveAgent_PresetArgument(t *testing.T) {
 func TestResolveAgent_NoneUsesGigsBuiltin(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "claude", "house")})
 	repo := t.TempDir()
-	got := ResolveAgent(context.Background(), repo, "session", "none")
+	got, err := ResolveAgent(context.Background(), repo, "session", "none")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := "gig start session --preset house --"; got.Launcher != want {
 		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
 	}
@@ -124,7 +138,10 @@ func TestResolveAgent_NoneFallsBackWhenTheBuiltinIsUnavailable(t *testing.T) {
 				log.SetFlags(logFlags)
 			})
 
-			got := ResolveAgent(context.Background(), t.TempDir(), "session", "none")
+			got, err := ResolveAgent(context.Background(), t.TempDir(), "session", "none")
+			if err != nil {
+				t.Fatal(err)
+			}
 			if want := "gig start session --"; got.Launcher != want {
 				t.Errorf("Launcher = %q, want %q", got.Launcher, want)
 			}
@@ -142,9 +159,9 @@ func TestResolveAgent_NoneFallsBackWhenTheBuiltinIsUnavailable(t *testing.T) {
 
 func TestResolveAgent_CLIArgument(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{Who: testutil.GigWho{Start: []string{"codex"}, SkillPrefix: "$"}})
-	got, ok := resolveAgent(context.Background(), t.TempDir(), "session", "review", "codex")
-	if !ok {
-		t.Fatal("resolveAgent failed")
+	got, err := resolveAgent(context.Background(), t.TempDir(), "session", "review", "codex")
+	if err != nil {
+		t.Fatal(err)
 	}
 	if want := "gig start session --preset review --cli codex --"; got.Launcher != want {
 		t.Errorf("Launcher = %q, want %q", got.Launcher, want)
@@ -157,7 +174,11 @@ func TestResolveAgent_CLIArgument(t *testing.T) {
 
 func TestResolveLauncherUsesGigStart(t *testing.T) {
 	withGig(t, testutil.GigStub{})
-	if got, want := ResolveLauncher(context.Background(), t.TempDir(), "fast", ""), "gig start fast --"; got != want {
+	launcher, err := ResolveLauncher(context.Background(), t.TempDir(), "fast", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := launcher, "gig start fast --"; got != want {
 		t.Errorf("ResolveLauncher = %q, want %q", got, want)
 	}
 }
@@ -167,7 +188,10 @@ func TestResolveAgent_StalePresetRetriesOnceWithoutPreset(t *testing.T) {
 		FailPreset: "codex-review",
 		Who:        testutil.GigWho{Start: []string{"claude", "--fallback"}},
 	})
-	got := ResolveAgent(context.Background(), t.TempDir(), "session", "codex-review")
+	got, err := ResolveAgent(context.Background(), t.TempDir(), "session", "codex-review")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Launcher != "gig start session --" {
 		t.Errorf("Launcher = %q, want the retry's launcher without --preset", got.Launcher)
 	}
@@ -197,7 +221,10 @@ func TestResolveAgentOr_RegisteredRole(t *testing.T) {
 			}
 			wantArgs = append(wantArgs, "--json")
 
-			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, preset)
+			got, err := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, preset)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if want := (ResolvedAgent{Launcher: wantLauncher, SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
 			}
@@ -257,7 +284,10 @@ func TestResolveAgentOr_UnregisteredRole(t *testing.T) {
 				log.SetFlags(logFlags)
 			})
 
-			got := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, tc.preset)
+			got, err := ResolveAgentOr(context.Background(), t.TempDir(), RoleOrchestrator, DefaultRole, tc.preset)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if want := (ResolvedAgent{Launcher: tc.wantLauncher, SkillPrefix: "$", Provider: "codex", CLI: "codex"}); got != want {
 				t.Errorf("ResolveAgentOr = %+v, want %+v", got, want)
 			}
@@ -282,8 +312,12 @@ func TestResolveAgent_StripsTmuxEnvFromGig(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/x,1,0")
 	t.Setenv("FAB_AGENT_PRESET", "ambient")
 	calls := withGig(t, testutil.GigStub{})
-	ResolveAgent(context.Background(), t.TempDir(), "session", "claude")
-	ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "")
+	if _, err := ResolveAgent(context.Background(), t.TempDir(), "session", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", ""); err != nil {
+		t.Fatal(err)
+	}
 	cs := calls()
 	if len(cs) != 2 {
 		t.Fatalf("gig calls = %d, want 2", len(cs))
@@ -298,17 +332,22 @@ func TestResolveAgent_StripsTmuxEnvFromGig(t *testing.T) {
 	}
 }
 
-func TestResolveAgent_FallsBackToTheDefaultLauncher(t *testing.T) {
+// TestResolveAgent_ErrsWithNoFallback: gig is required — a missing gig, a
+// failing or unreadable answer is an error, never a silent default launcher.
+// A missing gig is the shared install-hint error wrapping ErrGigMissing;
+// every other failure names the role and what gig said.
+func TestResolveAgent_ErrsWithNoFallback(t *testing.T) {
 	cases := []struct {
-		name string
-		gig  *testutil.GigStub
+		name   string
+		gig    *testutil.GigStub
+		wantIn string
 	}{
-		{"gig absent from PATH", nil},
-		{"gig exits non-zero", &testutil.GigStub{WhoExit: 1}},
-		{"malformed JSON", &testutil.GigStub{Who: testutil.GigWho{Raw: "not json"}}},
-		{"unsupported schema", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":2,"result":{"command":{"start":["x"]}}}`}}},
-		{"missing result", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":1}`}}},
-		{"empty command.start", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":1,"result":{"command":{"start":[]}}}`}}},
+		{"gig absent from PATH", nil, "gig is required for starting an agent"},
+		{"gig exits non-zero", &testutil.GigStub{WhoExit: 1}, "resolve the"},
+		{"malformed JSON", &testutil.GigStub{Who: testutil.GigWho{Raw: "not json"}}, "resolve the"},
+		{"unsupported schema", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":2,"result":{"command":{"start":["x"]}}}`}}, "resolve the"},
+		{"missing result", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":1}`}}, "resolve the"},
+		{"empty command.start", &testutil.GigStub{Who: testutil.GigWho{Raw: `{"schema":1,"result":{"command":{"start":[]}}}`}}, "resolve the"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -318,41 +357,56 @@ func TestResolveAgent_FallsBackToTheDefaultLauncher(t *testing.T) {
 			} else {
 				testutil.GigOnPath(t, *tc.gig)
 			}
-			if got := ResolveAgent(context.Background(), "", "session", ""); got != defaultResolvedAgent {
-				t.Errorf("ResolveAgent = %+v, want %+v", got, defaultResolvedAgent)
+			for _, resolve := range []struct {
+				name string
+				call func() error
+			}{
+				{"ResolveAgent", func() error { _, err := ResolveAgent(context.Background(), "", "session", ""); return err }},
+				{"ResolveAgentOr", func() error {
+					_, err := ResolveAgentOr(context.Background(), "", RoleOrchestrator, DefaultRole, "")
+					return err
+				}},
+				{"ResolveLauncher", func() error { _, err := ResolveLauncher(context.Background(), "", "session", ""); return err }},
+				{"ResolveHeadlessAgent", func() error { _, err := ResolveHeadlessAgent(context.Background(), "", "fast", ""); return err }},
+			} {
+				if err := resolve.call(); err == nil {
+					t.Errorf("%s returned nil, want an error (no fallback launcher)", resolve.name)
+				} else if !strings.Contains(err.Error(), tc.wantIn) {
+					t.Errorf("%s error = %q, want it to carry %q", resolve.name, err.Error(), tc.wantIn)
+				}
 			}
-			if got := ResolveAgentOr(context.Background(), "", RoleOrchestrator, DefaultRole, ""); got != defaultResolvedAgent {
-				t.Errorf("ResolveAgentOr = %+v, want %+v", got, defaultResolvedAgent)
-			}
-			if got := ResolveLauncher(context.Background(), "", "session", ""); got != DefaultLauncher {
-				t.Errorf("ResolveLauncher = %q, want %q", got, DefaultLauncher)
-			}
-			if got := ResolveHeadlessAgent(context.Background(), "", "fast", ""); got != DefaultHeadlessLauncher {
-				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, DefaultHeadlessLauncher)
+			// The gig-missing class stays recognizable: errors.Is finds
+			// ErrGigMissing through the install-hint error.
+			if tc.gig == nil {
+				if _, err := ResolveAgent(context.Background(), "", "session", ""); !errors.Is(err, ErrGigMissing) {
+					t.Errorf("gig-missing error = %v, want it to wrap ErrGigMissing", err)
+				}
 			}
 		})
 	}
 }
 
-func TestResolveAgent_FailingPresetRetriesThenDefaults(t *testing.T) {
+// TestResolveAgent_FailingPresetRetriesThenErrs: a preset gig refuses is
+// retried once without it; a failure on the retry too is an error.
+func TestResolveAgent_FailingPresetRetriesThenErrs(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{WhoExit: 1})
-	if got := ResolveAgent(context.Background(), t.TempDir(), "session", "claude-codex"); got != defaultResolvedAgent {
-		t.Errorf("ResolveAgent = %+v, want the default", got)
+	if _, err := ResolveAgent(context.Background(), t.TempDir(), "session", "claude-codex"); err == nil {
+		t.Error("ResolveAgent returned nil, want an error")
 	}
 	if n := len(calls()); n != 2 {
 		t.Errorf("gig calls = %d, want 2 (with --preset, then the one retry)", n)
 	}
 }
 
-func TestResolveAgent_TimeoutFallsBack(t *testing.T) {
+func TestResolveAgent_TimeoutErrs(t *testing.T) {
 	dir := t.TempDir()
 	testutil.WriteStub(t, dir, "gig", "#!/bin/sh\nexec sleep 5\n")
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if got := ResolveAgent(ctx, "", "session", ""); got != defaultResolvedAgent {
-		t.Errorf("ResolveAgent = %+v, want the default", got)
+	if _, err := ResolveAgent(ctx, "", "session", ""); err == nil {
+		t.Error("ResolveAgent returned nil on a timeout, want an error")
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Errorf("resolution took %v; the exec must honor the context deadline", time.Since(start))
@@ -372,7 +426,11 @@ func TestResolveHeadlessAgent_LaunchesThroughGigRun(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{Who: tc.who})
-			if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", ""), "gig run fast"; got != want {
+			launcher, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := launcher, "gig run fast"; got != want {
 				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
 			cs := calls()
@@ -394,7 +452,11 @@ func TestResolveHeadlessAgent_CarriesTheAcceptedPreset(t *testing.T) {
 		t.Run(tc.preset, func(t *testing.T) {
 			calls := withGig(t, testutil.GigStub{PresetLs: testutil.GigPresetsWithBuiltin("house", "house")})
 			want := "gig run fast --preset " + tc.wantWho
-			if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", tc.preset); got != want {
+			launcher, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", tc.preset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := launcher; got != want {
 				t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 			}
 			var argv [][]string
@@ -410,21 +472,32 @@ func TestResolveHeadlessAgent_CarriesTheAcceptedPreset(t *testing.T) {
 
 func TestResolveHeadlessAgent_EmptyRoleIsSession(t *testing.T) {
 	withGig(t, testutil.GigStub{})
-	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "", ""), "gig run session"; got != want {
+	launcher, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := launcher, "gig run session"; got != want {
 		t.Errorf("ResolveHeadlessAgent = %q, want %q", got, want)
 	}
 }
 
-func TestResolveHeadlessAgent_CannotRunFallsBack(t *testing.T) {
+// TestResolveHeadlessAgent_CannotRunErrs: a CLI with no headless form is an
+// error naming the role — no default launcher floor.
+func TestResolveHeadlessAgent_CannotRunErrs(t *testing.T) {
 	withGig(t, testutil.GigStub{Who: testutil.GigWho{NoRun: true}})
-	if got := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", ""); got != DefaultHeadlessLauncher {
-		t.Errorf("can.run=false: got %q, want %q", got, DefaultHeadlessLauncher)
+	_, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "")
+	if err == nil || !strings.Contains(err.Error(), "fast") || !strings.Contains(err.Error(), "no headless form") {
+		t.Errorf("can.run=false error = %v, want one naming the fast role's missing headless form", err)
 	}
 }
 
 func TestResolveHeadlessAgent_StalePresetRetries(t *testing.T) {
 	calls := withGig(t, testutil.GigStub{FailPreset: "gone"})
-	if got, want := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "gone"), "gig run fast"; got != want {
+	launcher, err := ResolveHeadlessAgent(context.Background(), t.TempDir(), "fast", "gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := launcher, "gig run fast"; got != want {
 		t.Errorf("ResolveHeadlessAgent = %q, want %q (the refused preset dropped, as in the retry)", got, want)
 	}
 	if n := len(calls()); n != 2 {
@@ -530,4 +603,26 @@ func TestListPresetsErrors(t *testing.T) {
 			t.Error("want an error for schema 2")
 		}
 	})
+}
+
+// TestResolveAgent_PresetUsageErrorDoesNotRetry: the stale-preset retry is for
+// exit 1 (gig refused the preset); a usage error (exit 2) is gig rejecting
+// the argv and must surface — never silently drop the requested preset and
+// spawn something else.
+func TestResolveAgent_PresetUsageErrorDoesNotRetry(t *testing.T) {
+	dir := t.TempDir()
+	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
+		{Match: "who session --preset stale --json", Stdout: testutil.GigRefusal("usage", "bad flags"), Exit: 2},
+		{Match: "who session --json", Stdout: (testutil.GigWho{Start: []string{"claude"}}).JSON()},
+	})
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", t.TempDir())
+
+	if _, err := ResolveAgent(context.Background(), t.TempDir(), "session", "stale"); err == nil {
+		t.Fatal("ResolveAgent succeeded despite a usage error on the requested preset")
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 {
+		t.Errorf("gig calls = %+v, want exactly one (no retry on exit 2)", calls)
+	}
 }

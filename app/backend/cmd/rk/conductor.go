@@ -125,10 +125,13 @@ func ensureConductor(ctx context.Context, server, daemonSession, dir string) (co
 	deadline, _ := ctx.Deadline()
 	lookupCtx, cancelLookup := context.WithDeadline(ctx, deadline.Add(-operatorCreateReserve))
 	preset := conductorResolvePresetFn(lookupCtx, "", server, tmux.ConductorSessionName, "")
-	agent := conductorResolveAgentFn(lookupCtx, "", preset)
+	agent, err := conductorResolveAgentFn(lookupCtx, "", preset)
 	cancelLookup()
+	if err != nil {
+		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: %v", err)}
+	}
 
-	birth, err := conductorLaunchFn(ctx, server, dir, riff.SkillPaneCommand(agent.Launcher, ""), daemonSession)
+	birth, err := conductorLaunchFn(ctx, server, dir, riff.SkillPaneCommand(agent.Launcher, riff.StartPromptNone, ""), daemonSession)
 	if err != nil {
 		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: %v", err)}
 	}

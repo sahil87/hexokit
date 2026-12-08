@@ -67,7 +67,7 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 	origTMUX := tutorialOriginalTMUXFn
 	tutorialOriginalTMUXFn = func() string { return tutorialTestSocket }
 	origRun, origOut := tutorialRunFn, tutorialRunOutputFn
-	origResolve := tutorialResolveLauncherFn
+	origResolve := tutorialResolveAgentFn
 	origDeliver := tutorialDeliverFn
 	tutorialRunFn = func(_ context.Context, args, env []string) error {
 		s.calls = append(s.calls, tutorialCall{args: args, env: env})
@@ -83,10 +83,12 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 		}
 		return nil, fmt.Errorf("unexpected RunOutput verb %q", args[0])
 	}
-	tutorialResolveLauncherFn = func(_ context.Context, rr, tr string) string {
+	tutorialResolveAgentFn = func(_ context.Context, rr, tr string) (riff.ResolvedAgent, error) {
 		s.repoRoot = rr
 		s.tier = tr
-		return "gig start fast --"
+		// fast is claude-backed: the argument opening-prompt form, so the
+		// kickoff rides the launch argv unless a test overrides the stub.
+		return riff.ResolvedAgent{Launcher: "gig start fast --", SkillPrefix: "/", StartPrompt: riff.StartPromptArgument}, nil
 	}
 	tutorialDeliverFn = func(_ context.Context, _ *inject.Engine, _ inject.Tmux, server, paneID, text string, _ inject.ReadyOpts) (inject.Readiness, error) {
 		s.deliverCalls = append(s.deliverCalls, tutorialDelivery{server: server, paneID: paneID, text: text})
@@ -95,7 +97,7 @@ func stubTutorialSeams(t *testing.T, listOutput string) *tutorialStub {
 	t.Cleanup(func() {
 		tutorialOriginalTMUXFn = origTMUX
 		tutorialRunFn, tutorialRunOutputFn = origRun, origOut
-		tutorialResolveLauncherFn = origResolve
+		tutorialResolveAgentFn = origResolve
 		tutorialDeliverFn = origDeliver
 	})
 	return s
@@ -207,17 +209,18 @@ func TestTutorialLauncherRepoRoot(t *testing.T) {
 	}
 }
 
-// The window runs the BARE launcher — the kickoff is typed after boot, never a
-// positional argument (only claude's CLI accepts one; the launcher is
-// provider-opaque).
-func TestTutorialBareLauncherComposition(t *testing.T) {
-	got := riff.SkillPaneCommand(riff.DefaultLauncher, "")
-	want := `${SHELL:-/bin/sh} -i -c 'claude --dangerously-skip-permissions` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+// The kickoff follows the start command's opening-prompt form: a start
+// command that takes one carries it on the launch argv (quoted); one that
+// takes none composes bare and the kickoff is typed after boot.
+func TestTutorialKickoffComposition(t *testing.T) {
+	got := riff.SkillPaneCommand("gig start fast --", riff.StartPromptArgument, tutorialKickoffPrompt)
+	want := `${SHELL:-/bin/sh} -i -c 'gig start fast -- '\''Run rk skill tutorial and follow it exactly'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
-		t.Errorf("SkillPaneCommand(DefaultLauncher, \"\") =\n  %q\nwant\n  %q", got, want)
+		t.Errorf("SkillPaneCommand(argument, kickoff) =\n  %q\nwant\n  %q", got, want)
 	}
-	if strings.Contains(got, "tutorial") {
-		t.Errorf("bare composition %q must not embed the kickoff prompt", got)
+	bare := riff.SkillPaneCommand("gig start fast --", riff.StartPromptNone, "")
+	if strings.Contains(bare, tutorialKickoffPrompt) || strings.Contains(bare, "tutorial") {
+		t.Errorf("bare composition %q must not embed the kickoff prompt", bare)
 	}
 }
 
@@ -307,23 +310,18 @@ func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
 			t.Errorf("call %v env lacks restored TMUX=%s", c.args, tutorialTestSocket)
 		}
 	}
+	// The stub's fast role takes the argument opening-prompt form, so the
+	// kickoff rides the launch argv (quoted) — no typed delivery at all.
 	wantNewWindow := []string{
 		"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", "tutorial",
-		`${SHELL:-/bin/sh} -i -c 'gig start fast --` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
+		`${SHELL:-/bin/sh} -i -c 'gig start fast -- '\''` + tutorialKickoffPrompt + `'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\"",
 	}
 	if strings.Join(newWindow, " ") != strings.Join(wantNewWindow, " ") {
 		t.Errorf("new-window argv =\n  %v\nwant\n  %v", newWindow, wantNewWindow)
 	}
 
-	if len(s.deliverCalls) != 1 {
-		t.Fatalf("deliveries = %v, want exactly one", s.deliverCalls)
-	}
-	d := s.deliverCalls[0]
-	if d.paneID != tutorialTestPane || d.text != tutorialKickoffPrompt {
-		t.Errorf("delivery = (pane %q, text %q), want (%s, the kickoff prompt)", d.paneID, d.text, tutorialTestPane)
-	}
-	if d.server != "rk-test.sock" {
-		t.Errorf("delivery server = %q, want the $TMUX socket basename %q", d.server, "rk-test.sock")
+	if len(s.deliverCalls) != 0 {
+		t.Errorf("deliveries = %v, want none (the kickoff rode the launch argv)", s.deliverCalls)
 	}
 
 	out := outBuf.String()
@@ -342,6 +340,13 @@ func TestTutorialDeliveryDegradesToPasteNote(t *testing.T) {
 	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n")
 	s.deliverErr = inject.ErrNotReady
+	// A start command that takes no opening prompt: the kickoff is typed
+	// after boot, and a delivery miss degrades to the paste note.
+	origResolve := tutorialResolveAgentFn
+	tutorialResolveAgentFn = func(_ context.Context, rr, tr string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "gig start fast --", SkillPrefix: "/"}, nil
+	}
+	t.Cleanup(func() { tutorialResolveAgentFn = origResolve })
 
 	cmd, outBuf, errBuf := tutorialTestCmd()
 	if err := runTutorial(cmd); err != nil {

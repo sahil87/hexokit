@@ -384,8 +384,8 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	prev, prevPreset := resolveAgentFn, resolvePresetFn
-	resolveAgentFn = func(context.Context, string, string, string) riff.ResolvedAgent {
-		return riff.ResolvedAgent{Launcher: "claude", SkillPrefix: "/"}
+	resolveAgentFn = func(context.Context, string, string, string) (riff.ResolvedAgent, error) {
+		return riff.ResolvedAgent{Launcher: "claude", SkillPrefix: "/"}, nil
 	}
 	resolvePresetFn = func(context.Context, string, string, string, string) string { return "" }
 	t.Cleanup(func() { resolveAgentFn, resolvePresetFn = prev, prevPreset })

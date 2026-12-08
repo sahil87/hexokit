@@ -1,9 +1,9 @@
 package snapshot
 
 import (
-	"path"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,8 +34,10 @@ type OfferWindow struct {
 	// Commands lists the recorded per-pane former commands in pane-index order
 	// (empty commands omitted). Informational only — restore never relaunches.
 	Commands []string `json:"commands"`
-	// Resumable is true when any pane's former command is a `claude` invocation
-	// (the window's agent can be resumed, e.g. `claude -c`).
+	// Resumable is true when any pane's former command names a CLI that can
+	// resume a chat (gig's can.resume fact, mapped through process facts by
+	// the daemon — see SetResumableCommand). The JSON field and the restore
+	// report text are unchanged.
 	Resumable bool `json:"resumable"`
 }
 
@@ -52,16 +54,32 @@ func infraServerName(name string) bool {
 	return strings.HasPrefix(name, "rk-test-")
 }
 
-// isClaudeCommand reports whether a recorded pane command is a `claude`
-// invocation: the basename of the first word must be exactly "claude"
-// (`claude`, `claude -c`, `/path/to/claude --flags` match; `claudeify` does
-// not).
-func isClaudeCommand(command string) bool {
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return false
+// resumableCommand is the daemon-applied predicate behind OfferWindow.
+// Resumable: whether a recorded pane command names a CLI that can resume a
+// chat. This package stays pure (no exec, no I/O) — the daemon installs the
+// facts-derived predicate (gig's can.resume mapped through process facts)
+// with SetResumableCommand; unset (a CLI process, a bare test) means nothing
+// is resumable. It is published atomically because the daemon's facts watcher
+// republishes it while recovery requests are building offers.
+var resumableCommand atomic.Pointer[func(string) bool]
+
+// SetResumableCommand installs the resumable-command predicate. Passing nil
+// uninstalls it. Safe to call concurrently with offer builds.
+func SetResumableCommand(f func(string) bool) {
+	if f == nil {
+		resumableCommand.Store(nil)
+		return
 	}
-	return path.Base(fields[0]) == "claude"
+	resumableCommand.Store(&f)
+}
+
+// offersResumable reports whether the installed predicate names command
+// resumable; an uninstalled predicate names nothing.
+func offersResumable(command string) bool {
+	if p := resumableCommand.Load(); p != nil {
+		return (*p)(command)
+	}
+	return false
 }
 
 // RestorableOffers derives the restorable-offer set: every store entry with a
@@ -123,7 +141,7 @@ func buildOffer(snap *Snapshot) Offer {
 					continue
 				}
 				ow.Commands = append(ow.Commands, p.Command)
-				if isClaudeCommand(p.Command) {
+				if offersResumable(p.Command) {
 					ow.Resumable = true
 				}
 			}
