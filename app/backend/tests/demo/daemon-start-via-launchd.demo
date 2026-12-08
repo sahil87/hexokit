@@ -1,0 +1,7 @@
+# On macOS, `daemon start` and `daemon restart` take --via-launchd, which spawns
+# the daemon through a one-off launchd job so it gets its own resource
+# coalition. The flag itself is never run here: it would touch the launchd
+# domain of the machine running the demo.
+hexokit daemon start --help | grep -A 6 'via-launchd (macOS only)'
+hexokit daemon start --help | grep -- '--via-launchd'
+hexokit daemon restart --help | grep -- '--via-launchd'

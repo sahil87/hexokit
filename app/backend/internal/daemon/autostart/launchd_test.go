@@ -147,7 +147,7 @@ func TestLaunchd_RegisteredForDarwin(t *testing.T) {
 }
 
 func TestLaunchdPlist_Shape(t *testing.T) {
-	data := launchdPlist("/bin/zsh", StartScript(launchdTestRK, launchdInjectedEnv), "/Users/t/.local/state/hexokit/logs/autostart.log")
+	data := launchdPlist(launchdLabel, "/bin/zsh", StartScript(launchdTestRK, launchdInjectedEnv), "/Users/t/.local/state/hexokit/logs/autostart.log", "")
 	if !strings.Contains(string(data), "<!-- "+ManagedMarker+" -->") {
 		t.Errorf("plist lacks the managed marker comment:\n%s", data)
 	}
@@ -165,10 +165,17 @@ func TestLaunchdPlist_Shape(t *testing.T) {
 	}
 }
 
+func TestLaunchdPlist_NoEnvironmentVariablesWithoutPath(t *testing.T) {
+	data := launchdPlist(launchdLabel, "/bin/zsh", "x", "/l", "")
+	if strings.Contains(string(data), "EnvironmentVariables") {
+		t.Errorf("autostart plist carries EnvironmentVariables:\n%s", data)
+	}
+}
+
 func TestLaunchdPlist_EscapesXMLSpecials(t *testing.T) {
 	shell := "/Users/a&b/<sh>"
 	rk := `/Users/o'neil & co/"bin"/rk`
-	data := launchdPlist(shell, StartScript(rk, nil), "/tmp/l<o>g")
+	data := launchdPlist(launchdLabel, shell, StartScript(rk, nil), "/tmp/l<o>g", "")
 	got := launchdParsePlist(t, data)
 	args, _ := got["ProgramArguments"].([]string)
 	if len(args) != 3 || args[0] != shell || args[2] != StartScript(rk, nil) {

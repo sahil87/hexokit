@@ -192,6 +192,25 @@ func TestRestart_BinaryPathStartsWithBinary(t *testing.T) {
 	}
 }
 
+func TestRestart_StartHookReplacesDefaultStart(t *testing.T) {
+	s := stubRestartSeams(t, true)
+	hook := func() error { s.calls = append(s.calls, "hook"); return nil }
+
+	if err := Restart(RestartOptions{Full: true, Start: hook}); err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	assertOrder(t, s.calls, "isRunning", "stop", "killServer", "hook")
+}
+
+func TestRestart_StartHookErrorIsWrapped(t *testing.T) {
+	stubRestartSeams(t, false)
+
+	err := Restart(RestartOptions{Start: func() error { return fmt.Errorf("job failed") }})
+	if err == nil || !strings.Contains(err.Error(), "starting daemon") || !strings.Contains(err.Error(), "job failed") {
+		t.Fatalf("err = %v, want the wrapped hook failure", err)
+	}
+}
+
 func TestRestart_StopErrorAborts(t *testing.T) {
 	s := stubRestartSeams(t, true)
 	restartStopFn = func() error { s.calls = append(s.calls, "stop"); return fmt.Errorf("boom") }

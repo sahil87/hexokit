@@ -3,10 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"runtime"
 	"strings"
 
 	"rk/internal/config"
 	"rk/internal/daemon"
+	"rk/internal/daemon/autostart"
 	"rk/internal/ports"
 
 	"github.com/spf13/cobra"
@@ -21,7 +24,42 @@ var (
 	terminateOwnerFn = ports.TerminateOwner
 	ownerIsDaemonFn  = daemon.OwnerIsDaemon
 	daemonStartFn    = daemon.Start
+	// daemonIsRunningFn backs the in-process already-running check that
+	// precedes a launchd-spawned start.
+	daemonIsRunningFn = daemon.IsRunning
+	// startViaLaunchdFn runs the start through the one-off launchd job.
+	startViaLaunchdFn = autostart.StartViaLaunchd
 )
+
+// viaLaunchdGOOS is the runtime.GOOS seam for --via-launchd's macOS gate.
+var viaLaunchdGOOS = runtime.GOOS
+
+const viaLaunchdFlag = "via-launchd"
+
+// requireViaLaunchd fails fast, before any launchd or daemon work, when
+// --via-launchd was asked for off macOS.
+func requireViaLaunchd(cmd *cobra.Command) (bool, error) {
+	if on, _ := cmd.Flags().GetBool(viaLaunchdFlag); !on {
+		return false, nil
+	}
+	if viaLaunchdGOOS != "darwin" {
+		return false, errors.New("--via-launchd is only available on macOS")
+	}
+	return true, nil
+}
+
+// startThroughLaunchd runs the launchd start job and relays that run's log
+// output to w.
+func startThroughLaunchd(cmd *cobra.Command, w io.Writer) error {
+	out, err := startViaLaunchdFn(cmd.Context())
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		fmt.Fprintln(w, out)
+	}
+	return nil
+}
 
 // portInUseSubstring is the marker substring present in the daemon-package
 // port-probe refusal error. The --force path uses it to decide whether the
@@ -45,6 +83,13 @@ Refuses to --force-kill the run-kit daemon itself.
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
 time, so editing either and running 'run-kit daemon restart' moves it.
 
+With --via-launchd (macOS only), the daemon is started by a one-off launchd job
+in your gui domain instead of as a child of this process, so the daemon, its
+tmux server and every agent get their own resource coalition and Activity
+Monitor's Energy tab does not charge them to the app that ran this command.
+Waits up to 25 seconds for the job and reports its exit code and log. Cannot be
+combined with --force.
+
 With --if-not-running, an already-running daemon is success (exit 0) rather
 than an error; every other failure still exits non-zero. This is the form an
 OS autostart job runs ('rk daemon autostart').`,
@@ -52,7 +97,22 @@ OS autostart job runs ('rk daemon autostart').`,
 		force, _ := cmd.Flags().GetBool("force")
 		ifNotRunning, _ := cmd.Flags().GetBool("if-not-running")
 
-		err := daemonStartFn()
+		viaLaunchd, err := requireViaLaunchd(cmd)
+		if err != nil {
+			return err
+		}
+		if viaLaunchd {
+			if daemonIsRunningFn() {
+				if ifNotRunning {
+					fmt.Fprintln(cmd.OutOrStdout(), "run-kit daemon already running")
+					return nil
+				}
+				return daemon.ErrAlreadyRunning
+			}
+			return startThroughLaunchd(cmd, cmd.OutOrStdout())
+		}
+
+		err = daemonStartFn()
 		if ifNotRunning && errors.Is(err, daemon.ErrAlreadyRunning) {
 			fmt.Fprintln(cmd.OutOrStdout(), "run-kit daemon already running")
 			return nil
@@ -95,6 +155,8 @@ OS autostart job runs ('rk daemon autostart').`,
 func init() {
 	daemonStartCmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port owner before starting")
 	daemonStartCmd.Flags().Bool("if-not-running", false, "Exit 0 when the daemon is already running instead of failing")
+	daemonStartCmd.Flags().Bool(viaLaunchdFlag, false, "Start through a one-off launchd job so the daemon gets its own resource coalition (macOS only)")
+	daemonStartCmd.MarkFlagsMutuallyExclusive("force", viaLaunchdFlag)
 }
 
 // isPortInUseErr reports whether the daemon-package Start() error is the

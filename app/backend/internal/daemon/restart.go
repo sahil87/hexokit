@@ -22,6 +22,9 @@ type RestartOptions struct {
 	// Binary starts with this binary path (EvalSymlinks'd) instead of
 	// os.Executable — the upgrade path.
 	Binary string
+	// Start replaces the default start step (and Binary) when set — the hook
+	// for a start that must be spawned by something other than this process.
+	Start func() error
 }
 
 // Seams over the sequencing steps (the package's package-var idiom,
@@ -69,7 +72,8 @@ func insideDaemonServer(tmuxEnv string) bool {
 //     Lookup errors are surfaced (silently proceeding would leave --force
 //     failing with an opaque bind error instead of the real cause); a holder
 //     identified as the daemon itself is never signaled.
-//  5. Start(), or StartWithBinary(opts.Binary) when Binary is non-empty.
+//  5. opts.Start() when set, else Start(), or StartWithBinary(opts.Binary)
+//     when Binary is non-empty.
 func Restart(opts RestartOptions) error {
 	if opts.Full && insideDaemonServer(restartOriginalTMUXFn()) {
 		return fmt.Errorf("refusing --full from inside the %s tmux server: kill-server would kill this pane mid-restart — run it from a shell outside that server", ServerSocket)
@@ -101,6 +105,12 @@ func Restart(opts RestartOptions) error {
 		}
 	}
 
+	if opts.Start != nil {
+		if err := opts.Start(); err != nil {
+			return fmt.Errorf("starting daemon: %w", err)
+		}
+		return nil
+	}
 	if opts.Binary != "" {
 		if err := restartStartWithBinaryFn(opts.Binary); err != nil {
 			return fmt.Errorf("starting daemon: %w", err)

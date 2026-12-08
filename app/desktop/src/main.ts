@@ -77,6 +77,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
   augmentPath,
+  daemonActionArgs,
   DaemonAction,
   DaemonStatus,
   isDaemonAlreadyRunning,
@@ -1966,6 +1967,18 @@ async function runRk(args: string[], timeout: number): Promise<RkRunResult> {
   }
 }
 
+/**
+ * Args for a daemon start/restart. On macOS the installed rk's `--help` is
+ * probed for `--via-launchd` first, so the daemon is born in a launchd
+ * coalition rather than the app's; a failed probe falls back to the plain args.
+ */
+async function daemonActionRkArgs(action: "start" | "restart" | "restart-full"): Promise<string[]> {
+  if (process.platform !== "darwin") return daemonActionArgs(action, process.platform, null);
+  const verb = action === "start" ? "start" : "restart";
+  const help = await runRk(["daemon", verb, "--help"], RK_QUERY_TIMEOUT_MS);
+  return daemonActionArgs(action, process.platform, help.ok ? help.stdout : null);
+}
+
 /** Session count for the running detail line — decoration, so any failure is null. */
 async function fetchSessionCount(origin: string): Promise<number | null> {
   try {
@@ -2124,7 +2137,7 @@ async function startAndConnectLocal(
     if (status.state === "running") {
       hostname = status.hostname;
     } else {
-      const started = await runRk(["daemon", "start"], RK_DAEMON_TIMEOUT_MS);
+      const started = await runRk(await daemonActionRkArgs("start"), RK_DAEMON_TIMEOUT_MS);
       const alreadyRunning = !started.ok && isDaemonAlreadyRunning(started.error);
       if (!started.ok && !alreadyRunning) return { ok: false, error: started.error };
       const ping = await waitForHealth(status.origin);
@@ -2156,7 +2169,7 @@ async function restartAndConnectLocal(
     if (!probe.ok) return probe;
     if (!probe.status.installed) return { ok: false, error: "The HexoKit daemon is not installed" };
     const restarted = await runRk(
-      full ? ["daemon", "restart", "--full"] : ["daemon", "restart"],
+      await daemonActionRkArgs(full ? "restart-full" : "restart"),
       RK_DAEMON_RESTART_TIMEOUT_MS,
     );
     if (!restarted.ok) return { ok: false, error: restarted.error };
