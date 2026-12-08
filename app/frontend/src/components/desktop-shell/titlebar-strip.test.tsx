@@ -1307,6 +1307,9 @@ interface SquaresBridgeOptions {
   onChanged?: boolean;
   onAttached?: boolean;
   prefs?: { effect: string; motion: string; glint?: boolean };
+  /** Capture `prefs.onChange` so a test can broadcast a new strip prefs
+   *  payload (a motion change between attaches). */
+  prefsChanged?: boolean;
 }
 
 /** A bridge for the squares/light suites: the base `servers` group plus the
@@ -1317,7 +1320,11 @@ function squaresBridge(opts: SquaresBridgeOptions = {}) {
   const switchFn = vi.fn(() => Promise.resolve({ ok: true }));
   const reorder = vi.fn((): Promise<unknown> => Promise.resolve({ ok: true }));
   const add = vi.fn(() => Promise.resolve({ ok: true }));
-  const pushed: { changed?: () => void; attached?: (p: unknown) => void } = {};
+  const pushed: {
+    changed?: () => void;
+    attached?: (p: unknown) => void;
+    prefs?: (p: unknown) => void;
+  } = {};
   const off = vi.fn();
   const servers = {
     list,
@@ -1350,6 +1357,14 @@ function squaresBridge(opts: SquaresBridgeOptions = {}) {
           prefs: {
             get: () => Promise.resolve({ ok: true, prefs: { strip: opts.prefs } }),
             set: vi.fn(() => Promise.resolve({ ok: true })),
+            ...(opts.prefsChanged
+              ? {
+                  onChange: (cb: (p: unknown) => void) => {
+                    pushed.prefs = cb;
+                    return off;
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -1974,11 +1989,17 @@ describe("ShellTitlebarStrip lit band", () => {
     await waitFor(() => {
       expect(bridge.pushed.attached).toBeDefined();
     });
+    const root = screen.getByTestId("shell-titlebar-strip");
+    // Instrument the seat: the handler removes `rk-strip-notrans` synchronously,
+    // so only observing the ADD proves cut never re-seats.
+    const addClass = vi.spyOn(root.classList, "add");
     act(() => bridge.pushed.attached?.({ previousId: "c" }));
-    expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-strip-motion-cut");
+    expect(root.className).toContain("rk-strip-motion-cut");
     const sweep = document.querySelector(".rk-strip-sweep");
     expect(sweep?.classList.contains("rk-strip-sweep-go")).toBe(true);
-    expect(screen.getByTestId("shell-titlebar-strip").classList.contains("rk-strip-notrans")).toBe(false);
+    expect(addClass).not.toHaveBeenCalledWith("rk-strip-notrans");
+    expect(root.classList.contains("rk-strip-notrans")).toBe(false);
+    addClass.mockRestore();
   });
 
   it("cut with glint off tears the attach subscription down: no arrival work at all", async () => {
@@ -1995,6 +2016,99 @@ describe("ShellTitlebarStrip lit band", () => {
     await waitFor(() => {
       expect(bridge.off).toHaveBeenCalled();
     });
+  });
+
+  it("consecutive attaches with different motions cancel the previous layer animation", async () => {
+    stubReducedMotion(false);
+    const bridge = await renderSquares(
+      { onAttached: true, prefs: { effect: "glow", motion: "wipe", glint: false }, prefsChanged: true },
+      lit,
+    );
+    await waitFor(() => {
+      expect(bridge.pushed.attached).toBeDefined();
+    });
+    act(() => bridge.pushed.attached?.({ previousId: "c" }));
+    const layer = document.querySelector(".rk-strip-layer");
+    expect(layer?.classList.contains("rk-strip-wipe-go")).toBe(true);
+
+    // A second switch lands before the wipe ends, with Fade now chosen: the
+    // wipe class must not survive (both keyframes target this element).
+    act(() => bridge.pushed.prefs?.({ strip: { effect: "glow", motion: "fade", glint: false } }));
+    await waitFor(() => {
+      expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-strip-motion-fade");
+      expect(bridge.pushed.attached).toBeDefined();
+    });
+    act(() => bridge.pushed.attached?.({ previousId: "c" }));
+    expect(layer?.classList.contains("rk-strip-fade-go")).toBe(true);
+    expect(layer?.classList.contains("rk-strip-wipe-go")).toBe(false);
+  });
+
+  it("a settings change to Cut + glint off cancels a stranded wipe before any reattach", async () => {
+    stubReducedMotion(false);
+    const bridge = await renderSquares(
+      { onAttached: true, prefs: { effect: "glow", motion: "wipe", glint: false }, prefsChanged: true },
+      lit,
+    );
+    await waitFor(() => {
+      expect(bridge.pushed.attached).toBeDefined();
+    });
+    act(() => bridge.pushed.attached?.({ previousId: "c" }));
+    const layer = document.querySelector(".rk-strip-layer");
+    expect(layer?.classList.contains("rk-strip-wipe-go")).toBe(true);
+
+    // Switching to Cut + glint off tears the attach subscription down, so no
+    // later handler could clear the wipe — the settings change itself must.
+    act(() => bridge.pushed.prefs?.({ strip: { effect: "glow", motion: "cut", glint: false } }));
+    await waitFor(() => {
+      expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-strip-motion-cut");
+    });
+    expect(layer?.classList.contains("rk-strip-wipe-go")).toBe(false);
+    expect(document.querySelector(".rk-strip-sweep-go")).toBeNull();
+  });
+
+  it("Flash with glint then Fade without it clears the flash and sweep overlays", async () => {
+    stubReducedMotion(false);
+    const bridge = await renderSquares(
+      { onAttached: true, prefs: { effect: "glow", motion: "flash", glint: true }, prefsChanged: true },
+      lit,
+    );
+    await waitFor(() => {
+      expect(bridge.pushed.attached).toBeDefined();
+    });
+    act(() => bridge.pushed.attached?.({ previousId: "c" }));
+    const flash = document.querySelector(".rk-strip-flash");
+    const sweep = document.querySelector(".rk-strip-sweep");
+    expect(flash?.classList.contains("rk-strip-flash-go")).toBe(true);
+    expect(sweep?.classList.contains("rk-strip-sweep-go")).toBe(true);
+
+    act(() => bridge.pushed.prefs?.({ strip: { effect: "glow", motion: "fade", glint: false } }));
+    await waitFor(() => {
+      expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-strip-motion-fade");
+    });
+    expect(flash?.classList.contains("rk-strip-flash-go")).toBe(false);
+    expect(sweep?.classList.contains("rk-strip-sweep-go")).toBe(false);
+  });
+
+  it("a settings change keeps the one-shot the new settings still call for", async () => {
+    stubReducedMotion(false);
+    const bridge = await renderSquares(
+      { onAttached: true, prefs: { effect: "glow", motion: "fade", glint: true }, prefsChanged: true },
+      lit,
+    );
+    await waitFor(() => {
+      expect(bridge.pushed.attached).toBeDefined();
+    });
+    act(() => bridge.pushed.attached?.({ previousId: "c" }));
+    const layer = document.querySelector(".rk-strip-layer");
+    expect(layer?.classList.contains("rk-strip-fade-go")).toBe(true);
+
+    // Fade stays selected and the glint stays on: neither class is cancelled.
+    act(() => bridge.pushed.prefs?.({ strip: { effect: "hex", motion: "fade", glint: true } }));
+    await waitFor(() => {
+      expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-strip-fx-hex");
+    });
+    expect(layer?.classList.contains("rk-strip-fade-go")).toBe(true);
+    expect(document.querySelector(".rk-strip-sweep-go")).not.toBeNull();
   });
 
   it("fade and wipe play their one-shot on the layer", async () => {

@@ -419,6 +419,26 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   // glint has no origin to sweep from, so it alone is skipped.
   const appliedMotion = prefs.appliedMotion;
   const appliedGlint = prefs.appliedGlint;
+
+  // A settings change can strand a one-shot mid-flight: the attach handler is
+  // the only other place that clears the classes, and a rapidly reattached
+  // view may never receive an animation-end event — so a stale wipe keeps
+  // clipping, or a stale flash/sweep keeps playing, under the new settings.
+  // Cancel every one-shot the new settings no longer call for (all of them
+  // once motion resolves to cut with the glint off). Arrivals still start only
+  // from the attach path, so the idle cut path stays unsubscribed.
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (layer) {
+      if (appliedMotion !== "fade") layer.classList.remove("rk-strip-fade-go");
+      if (appliedMotion !== "wipe") layer.classList.remove("rk-strip-wipe-go");
+    }
+    const flash = flashRef.current;
+    if (flash && appliedMotion !== "flash") flash.classList.remove("rk-strip-flash-go");
+    const sweep = sweepRef.current;
+    if (sweep && !appliedGlint) sweep.classList.remove("rk-strip-sweep-go");
+  }, [appliedMotion, appliedGlint]);
+
   useEffect(() => {
     if (appliedMotion === "cut" && !appliedGlint) return;
     return onShellAttached((previousId) => {
@@ -448,9 +468,15 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
         sweep.style.setProperty("--rk-from", `${fromAx}px`);
         restartOneShot(sweep, "rk-strip-sweep-go");
       }
+      // A layer arrival still running from a fast previous switch would win
+      // the cascade over this one (both keyframes target the same element), so
+      // cancel both layer one-shots before starting the current arrival.
       const layer = layerRef.current;
-      if (appliedMotion === "fade" && layer) restartOneShot(layer, "rk-strip-fade-go");
-      if (appliedMotion === "wipe" && layer) restartOneShot(layer, "rk-strip-wipe-go");
+      if (layer) {
+        layer.classList.remove("rk-strip-fade-go", "rk-strip-wipe-go");
+        if (appliedMotion === "fade") restartOneShot(layer, "rk-strip-fade-go");
+        if (appliedMotion === "wipe") restartOneShot(layer, "rk-strip-wipe-go");
+      }
       const flash = flashRef.current;
       if (appliedMotion === "flash" && flash) restartOneShot(flash, "rk-strip-flash-go");
     });

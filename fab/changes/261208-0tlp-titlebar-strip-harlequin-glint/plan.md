@@ -172,6 +172,8 @@ A shell recording via `just demo` (spec under `app/desktop/tests/demo/`) SHALL s
 - [x] T009 [P] `app/desktop/src/prefs.test.ts`: defaults, per-key fallback, absent-glint inference, sweep acceptance/normalization, new ids round-trip <!-- R14 -->
 - [x] T010 `app/desktop/tests/demo/shell-strip-host-squares.demo.ts` (or a new `shell-strip-glint.demo.ts`): cover Harlequin, Rays, the five motions and the Glint toggle; record Before/After with `just demo <name> --before` <!-- R15 -->
 - [x] T011 Verification gates: `just lint`, frontend type check, `just test-frontend`, `just test-backend-race` (or `just test`) and targeted e2e/Playwright per code-quality § Verification <!-- R14 -->
+- [x] T012 Rework cycle 1 (review must-fixes): desktop parse defaults a present non-boolean `glint` (inference stays absent-only) + test corrected; attach path cancels a previous layer one-shot before the current arrival + consecutive-attach test; demo seeds the pre-legacy `sweep` on both lanes, colors both hosts, records the legacy arrival before any motion/glint write, and opens Appearance first to require and toggle Glint on the After lane <!-- R3 R9 R10 R4 R15 -->
+- [x] T013 Rework cycle 2 (review must-fix): a settings-change effect cancels every one-shot the new effective settings no longer call for — a stranded wipe/fade when motion changes, a stranded flash when motion leaves flash, a stranded sweep when glint goes off, and all of them on entering Cut with glint off — without subscribing the idle Cut path; rapid-reattach tests cover Wipe → Cut + glint off, Flash + glint → Fade + no glint, and a same-settings change that must keep its one-shot <!-- R9 R10 -->
 
 ## Execution Order
 
@@ -183,51 +185,60 @@ A shell recording via `just demo` (spec under `app/desktop/tests/demo/`) SHALL s
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Both `STRIP_EFFECTS` mirrors list the nine ids in the stated order; Settings renders nine cards with the intake's labels/notes
-- [ ] A-002 R2: Both `STRIP_MOTIONS` mirrors list five ids; Settings shows five chips and no sweep chip
-- [ ] A-003 R3: `strip.glint` round-trips through the shell store and broadcast; SPA payloads with a boolean glint parse, non-boolean rejects, absent resolves per R4
-- [ ] A-004 R4: Stored `sweep` renders slide + highlight identically; stored plain `slide`/`cut` without glint key never fires the highlight; next write normalizes sweep
-- [ ] A-005 R5: Fresh defaults are glow/slide/glint-on; reduced motion forces cut and suppresses glint
-- [ ] A-006 R6: Harlequin renders the two-tone 12px diamond lattice masked from the active square
-- [ ] A-007 R7: Rays renders the masked conic fan with core wash, anchored on `--rk-ax`
-- [ ] A-008 R8: Both new effects halo the nameplate
-- [ ] A-009 R9: All five motions and the composable glint behave per the table; wipe always runs left→right
-- [ ] A-010 R10: Attach path seats only for slide, fires glint/fade/flash/wipe correctly, skips glint without a previous square, and no-ops for cut + glint off
-- [ ] A-011 R11: Hook exposes glint/appliedGlint/setGlint with correct reduced-motion behaviour
-- [ ] A-012 R12: Settings shows nine cards, five chips with the default tag, and a keyboard-reachable Glint checkbox bound to the pref
-- [ ] A-013 R13: Desktop store parses old files without behaviour change and normalizes on write; `main.ts` verified
+- [x] A-001 R1: Both `STRIP_EFFECTS` mirrors list the nine ids in the stated order; Settings renders nine cards with the intake's labels/notes
+- [x] A-002 R2: Both `STRIP_MOTIONS` mirrors list five ids; Settings shows five chips and no sweep chip
+- [x] A-003 R3: `strip.glint` round-trips through the shell store and broadcast; SPA payloads with a boolean glint parse, non-boolean rejects, absent resolves per R4
+- [x] A-004 R4: Stored `sweep` renders slide + highlight identically; stored plain `slide`/`cut` without glint key never fires the highlight; next write normalizes sweep
+- [x] A-005 R5: Fresh defaults are glow/slide/glint-on; reduced motion forces cut and suppresses glint
+- [x] A-006 R6: Harlequin renders the two-tone 12px diamond lattice masked from the active square
+- [x] A-007 R7: Rays renders the masked conic fan with core wash, anchored on `--rk-ax`
+- [x] A-008 R8: Both new effects halo the nameplate
+- [x] A-009 R9: All five motions and the composable glint behave per the table; wipe always runs left→right — A Wipe in progress cleared on entry to Cut with Glint off. The same rapid return left the wipe class active on the previous snapshot.
+- [x] A-010 R10: Attach path seats only for slide, fires glint/fade/flash/wipe correctly, skips glint without a previous square, and no-ops for cut + glint off — A preference broadcast cleared Flash and Glint before reattachment. A subsequent Fade attach started only Fade. Cut with Glint off had no attach listener.
+- [x] A-011 R11: Hook exposes glint/appliedGlint/setGlint with correct reduced-motion behaviour
+- [x] A-012 R12: Settings shows nine cards, five chips with the default tag, and a keyboard-reachable Glint checkbox bound to the pref
+- [x] A-013 R13: Desktop store parses old files without behaviour change and normalizes on write; `main.ts` verified
 
 ### Behavioral Correctness
 
-- [ ] A-014 R4: A pre-change `sweep` preference produces the same visual arrival before and after (verified in the shell demo Before/After)
-- [ ] A-015 R5: Reduced-motion preference yields cut with no sweep overlay in the component tests
-- [ ] A-016 R9: Slide is the only motion carrying the CSS transition class; fade/flash/wipe never transition `--rk-ax`
+- [x] A-014 R4: A pre-change `sweep` preference produces the same visual arrival before and after (verified in the shell demo Before/After) — Re-review: Verified that both recordings exercise the seeded pre-glint sweep on the return to the first colored host, before the demo writes a motion or Glint preference.
+- [x] A-015 R5: Reduced-motion preference yields cut with no sweep overlay in the component tests
+- [x] A-016 R9: Slide is the only motion carrying the CSS transition class; fade/flash/wipe never transition `--rk-ax`
 
 ### Scenario Coverage
 
-- [ ] A-017 R14: New/updated unit tests cover both mirrors, both parsers, legacy resolution, attach path, settings UI and store normalization; suites pass
-- [ ] A-018 R15: A shell recording shows Harlequin, Rays, the motions and the Glint toggle, with a Before counterpart
+- [x] A-017 R14: New/updated unit tests cover both mirrors, both parsers, legacy resolution, attach path, settings UI and store normalization; suites pass — All 7,044 frontend tests passed on a full rerun after one CronList sorting assertion failed on the first run. All 391 desktop tests passed. Five of six focused checks failed against the previous snapshot, and all six passed against the rework.
+- [x] A-018 R15: A shell recording shows Harlequin, Rays, the motions and the Glint toggle, with a Before counterpart — Re-review: Verified the recording pair and the After sequence that opens Appearance, toggles Glint off and on, and switches host after each toggle.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R3: A non-boolean `glint` rejects the SPA payload whole and falls back per key in the desktop store
-- [ ] A-020 R10: A missing previous square still plays fade/flash/wipe and skips glint instead of erroring
-- [ ] A-021 R4: Toggling Glint off while `sweep` is stored writes slide + glint false rather than being ignored
+- [x] A-019 R3: A non-boolean `glint` rejects the SPA payload whole and falls back per key in the desktop store — Re-review: Confirmed that a present malformed Glint keeps the default true and preserves adjacent preferences. An absent Glint still uses the stored motion.
+- [x] A-020 R10: A missing previous square still plays fade/flash/wipe and skips glint instead of erroring
+- [x] A-021 R4: Toggling Glint off while `sweep` is stored writes slide + glint false rather than being ignored
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: new CSS follows the `rk-strip-fx-*` / `rk-strip-*-go` conventions; new TS follows the named-type + `Parse` discipline
-- [ ] A-023 No unnecessary duplication: the existing sweep overlay, restart pattern and `@property` model are reused; no parallel motion machinery
-- [ ] A-024 No magic numbers: the Harlequin tile is a named constant; timings sit with their keyframes
-- [ ] A-025 Exhaustive switches: any new switch over `StripEffect`/`StripMotion` lists every case or carries `//exhaustive:ignore` with a reason
-- [ ] A-026 Comment discipline: comments state constraints only — no narration, no change IDs
-- [ ] A-027 Type narrowing: no `as` casts added in the bridge or parsers
+- [x] A-022 Pattern consistency: new CSS follows the `rk-strip-fx-*` / `rk-strip-*-go` conventions; new TS follows the named-type + `Parse` discipline
+- [x] A-023 No unnecessary duplication: the existing sweep overlay, restart pattern and `@property` model are reused; no parallel motion machinery
+- [x] A-024 No magic numbers: the Harlequin tile is a named constant; timings sit with their keyframes
+- [x] A-025 **N/A**: No switch over either strip type was added. Exhaustive switches: any new switch over `StripEffect`/`StripMotion` lists every case or carries `//exhaustive:ignore` with a reason
+- [x] A-026 Comment discipline: comments state constraints only — no narration, no change IDs
+- [x] A-027 Type narrowing: no `as` casts added in the bridge or parsers
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/desktop-shell/titlebar-strip.tsx:476` — The settings-change effect clears incompatible layer classes, and `restartOneShot` clears the selected class. All 17 lit-band tests passed in an isolated copy with the unconditional two-class removal omitted.
+
+## Deferred Findings
+
+- should-fix — `docs/memory/run-kit/desktop-shell.md:421` — During hydration, update the stored motion list and Glint migration rules here, the effect and arrival descriptions in ui/top-bar.md:336, and the Settings controls in ui/dialogs-and-state.md:221.
+- should-fix — `app/frontend/src/components/desktop-shell/titlebar-strip.test.tsx:428` — The keyboard cleanup failure occurred once during initial review and did not recur in either full frontend run in this pass. Its cause remains unverified.
 
 ## Assumptions
 

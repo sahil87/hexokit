@@ -147,11 +147,13 @@ function parsePrefs(value: unknown): ShellPrefs {
     const strip = value.strip;
     if ("effect" in strip && isStripEffect(strip.effect)) prefs.strip.effect = strip.effect;
     if ("motion" in strip && isStoredStripMotion(strip.motion)) prefs.strip.motion = strip.motion;
-    // An absent glint key (a pre-glint file) resolves as `motion === "sweep"`
+    // An ABSENT glint key (a pre-glint file) resolves as `motion === "sweep"`
     // — the only stored motion that carried the highlight — so a stored plain
-    // slide or cut keeps its no-highlight behaviour.
-    if ("glint" in strip && typeof strip.glint === "boolean") prefs.strip.glint = strip.glint;
-    else prefs.strip.glint = prefs.strip.motion === "sweep";
+    // slide or cut keeps its no-highlight behaviour. A PRESENT but non-boolean
+    // key falls back to the default per key (never discarding the other strip
+    // keys, never inheriting the legacy inference).
+    if (!("glint" in strip)) prefs.strip.glint = prefs.strip.motion === "sweep";
+    else if (typeof strip.glint === "boolean") prefs.strip.glint = strip.glint;
   }
   if ("view" in value && typeof value.view === "object" && value.view !== null) {
     const view = value.view;

@@ -53,7 +53,7 @@ test("loadPrefs falls back per key: an unknown value keeps the other key", () =>
   });
 });
 
-test("an absent glint key infers motion === sweep; a non-boolean glint falls back per key", () => {
+test("an absent glint key infers motion === sweep; a non-boolean glint falls back to the default", () => {
   const dir = tmpDataDir();
   const path = join(dir, "prefs.json");
   writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "sweep" } }));
@@ -61,8 +61,11 @@ test("an absent glint key infers motion === sweep; a non-boolean glint falls bac
   assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "sweep", glint: true });
   writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "slide" } }));
   assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "slide", glint: false });
+  // Present but malformed: the key's default (true), NOT the legacy inference.
   writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "cut", glint: "yes" } }));
-  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "cut", glint: false });
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "cut", glint: true });
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "slide", glint: 1 } }));
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "slide", glint: true });
   writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "sweep", glint: "yes" } }));
   assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "sweep", glint: true });
 });
