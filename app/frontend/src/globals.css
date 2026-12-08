@@ -249,8 +249,9 @@ summary {
   overflow: visible;
   --rk-strip-ring: var(--color-text-primary);
 }
-.rk-strip-motion-slide,
-.rk-strip-motion-sweep {
+/* Slide is the only motion that transitions the anchor variables — every
+   other arrival is a one-shot animation fired from the attach path. */
+.rk-strip-motion-slide {
   transition:
     --rk-ax 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
     --rk-dx 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -401,15 +402,66 @@ summary {
     transparent max(calc(var(--rk-ax) + 440px), 75%)
   );
 }
+/* Harlequin: a fixed-tile diamond lattice in two tones (diamond faces ~78%
+   alpha, corner triangles ~20%, a bright hairline on every diagonal edge)
+   masked through the radial fade at the square. Draws on the layer itself so
+   the fade/wipe one-shots animate the whole pattern. The tile is a fixed
+   constant, not a user setting. */
+.rk-strip-fx-harlequin {
+  --rk-harlequin-tile: 12px;
+}
+.rk-strip-fx-harlequin .rk-strip-layer {
+  background: var(--rk-acc);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' fill='%23fff' opacity='0.2'/%3E%3Cpath d='M10 0.5 19.5 10 10 19.5 0.5 10z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M10 0.5 19.5 10 10 19.5 0.5 10z' fill='none' stroke='%23fff' stroke-width='0.8'/%3E%3C/svg%3E")
+      0 0 / var(--rk-harlequin-tile) var(--rk-harlequin-tile) repeat,
+    radial-gradient(
+        farthest-side at var(--rk-ax) 50%,
+        #000 0,
+        #000 24%,
+        rgba(0, 0, 0, 0.5) 58%,
+        transparent 92%
+      )
+      0 50% / calc(var(--rk-ax) + max(420px, 75%)) 150px no-repeat;
+  mask-composite: intersect;
+}
+/* Rays: thin conic rays fanning from the square, radially masked and faded,
+   with a faint core wash on ::before (the layer's mask clips the pseudo too —
+   the core wash is radially bounded by design). */
+.rk-strip-fx-rays .rk-strip-layer {
+  background: repeating-conic-gradient(
+    from -14deg at var(--rk-ax) 50%,
+    color-mix(in srgb, var(--rk-acc) 78%, transparent) 0deg 1.2deg,
+    transparent 1.2deg 7.6deg
+  );
+  mask: radial-gradient(
+      farthest-side at var(--rk-ax) 50%,
+      #000 0,
+      rgba(0, 0, 0, 0.55) 38%,
+      transparent 88%
+    )
+    0 50% / calc(var(--rk-ax) + max(470px, 78%)) 190px no-repeat;
+}
+.rk-strip-fx-rays .rk-strip-layer::before {
+  background: radial-gradient(
+      farthest-side at var(--rk-ax) 50%,
+      color-mix(in srgb, var(--rk-acc) 26%, transparent) 0%,
+      transparent 100%
+    )
+    0 50% / calc(var(--rk-ax) + max(300px, 75%)) 120px no-repeat;
+}
 
 /* Reduced motion needs no media query here: the strip resolves `cut` for
-   those users (`effectiveMotion`), so neither the transition class nor the
-   sweep ever applies. */
+   those users (`effectiveMotion`) and suppresses the glint (`effectiveGlint`),
+   so the transition class never applies and no one-shot overlay — glint,
+   fade, flash or wipe — ever fires. */
 
 /* Textured treatments halo the nameplate so its text stays legible. */
 .rk-strip-fx-halftone .rk-strip-nameplate,
 .rk-strip-fx-hex .rk-strip-nameplate,
-.rk-strip-fx-scan .rk-strip-nameplate {
+.rk-strip-fx-scan .rk-strip-nameplate,
+.rk-strip-fx-harlequin .rk-strip-nameplate,
+.rk-strip-fx-rays .rk-strip-nameplate {
   text-shadow:
     0 0 2px var(--rk-strip-bg),
     0 0 5px var(--rk-strip-bg),
@@ -417,7 +469,11 @@ summary {
     0 0 14px var(--rk-strip-bg);
 }
 
-/* One-shot sweep highlight on a host switch (motion: sweep). */
+/* One-shot arrival animations, fired from the attach path (a host switch).
+   `*-go` classes restart via the remove → reflow → add pattern. */
+
+/* Glint: the sweep highlight crosses the band from the previous square,
+   composing with ANY motion whenever the glint pref is on. */
 .rk-strip-sweep {
   position: absolute;
   top: 0;
@@ -449,6 +505,56 @@ html[data-theme="light"] .rk-strip-sweep {
   100% {
     opacity: 0;
     transform: translateX(calc(var(--rk-from) + 760px));
+  }
+}
+
+/* Fade: the layer's light fades in over the cut position. */
+.rk-strip-layer.rk-strip-fade-go {
+  animation: rk-strip-fade 0.5s ease-out both;
+}
+@keyframes rk-strip-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Flash: a full-band accent wash pulses once. */
+.rk-strip-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: color-mix(in srgb, var(--rk-acc) 42%, transparent);
+}
+.rk-strip-flash.rk-strip-flash-go {
+  animation: rk-strip-flash 0.55s ease-out both;
+}
+@keyframes rk-strip-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Wipe: a clip-path curtain always travels left→right, whichever way the
+   host switch went. */
+.rk-strip-layer.rk-strip-wipe-go {
+  animation: rk-strip-wipe 0.55s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+@keyframes rk-strip-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
   }
 }
 

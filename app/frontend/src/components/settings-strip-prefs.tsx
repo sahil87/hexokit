@@ -6,7 +6,7 @@ import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
 import type { StripPrefsState } from "@/hooks/use-strip-prefs";
 import { hostColorOutline } from "@/lib/host-colors";
-import { STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip";
+import { DEFAULT_STRIP_MOTION, STRIP_EFFECTS, STRIP_MOTIONS, stripLabelColor } from "@/lib/shell-strip";
 import type { CssVarStyle, StripEffect, StripMotion } from "@/lib/shell-strip";
 import { deriveUIColors } from "@/themes";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
@@ -18,6 +18,8 @@ const EFFECT_LABEL: Record<StripEffect, string> = {
   hex: "Hex mesh",
   scan: "Scanlines",
   edge: "Edge light",
+  harlequin: "Harlequin",
+  rays: "Rays",
   flat: "Flat",
 };
 
@@ -28,14 +30,20 @@ const EFFECT_NOTE: Record<StripEffect, string> = {
   hex: "Honeycomb fading from the square",
   scan: "Scanlines fading across",
   edge: "Light rising from the bottom edge",
+  harlequin: "Diamond lattice in two tones",
+  rays: "Light rays fanning from the square",
   flat: "Even fill across the band",
 };
 
 const MOTION_LABEL: Record<StripMotion, string> = {
-  slide: "Light slides",
-  sweep: "Slide + sweep",
   cut: "Cut",
+  fade: "Fade",
+  slide: "Slide",
+  flash: "Flash",
+  wipe: "Wipe",
 };
+
+const GLINT_HELP = "One highlight crosses the band on every switch. Works with any motion; off leaves the light's arrival bare.";
 
 /** Sample light position/extent inside a preview card. */
 const PREVIEW_AX_PX = 34;
@@ -164,7 +172,12 @@ export function SettingsAppPrefs({ prefs }: { prefs: StripPrefsState }) {
           ))}
         </div>
       </PreferenceRow>
-      <PreferenceRow label="On switch" sublabel="Reduced motion always uses Cut." meta="strip.motion" scope="app">
+      <PreferenceRow
+        label="On switch"
+        sublabel="Reduced motion always uses Cut, without the glint."
+        meta="strip.motion"
+        scope="app"
+      >
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="On switch">
           {STRIP_MOTIONS.map((motion) => (
             <button
@@ -172,6 +185,7 @@ export function SettingsAppPrefs({ prefs }: { prefs: StripPrefsState }) {
               type="button"
               onClick={() => prefs.setMotion(motion)}
               aria-pressed={prefs.motion === motion}
+              aria-label={MOTION_LABEL[motion]}
               className={controlClass({
                 variant: "toggle",
                 base: "px-2 py-1 border rounded text-xs transition-colors",
@@ -179,8 +193,28 @@ export function SettingsAppPrefs({ prefs }: { prefs: StripPrefsState }) {
               })}
             >
               {MOTION_LABEL[motion]}
+              {motion === DEFAULT_STRIP_MOTION && (
+                <span className="ml-1 text-[9px] uppercase tracking-wide text-text-secondary">default</span>
+              )}
             </button>
           ))}
+        </div>
+        <div className="mt-2">
+          <div className="flex items-center gap-2">
+            <input
+              id="strip-glint"
+              type="checkbox"
+              checked={prefs.glint}
+              onChange={(e) => prefs.setGlint(e.currentTarget.checked)}
+              className="size-3.5 accent-[var(--color-accent)]"
+            />
+            {/* The "default on" tag sits outside the label so the checkbox's
+                accessible name stays exactly "Glint highlight". */}
+            <label htmlFor="strip-glint" className="text-xs text-text-primary">Glint highlight</label>
+            <span className="text-[9px] uppercase tracking-wide text-text-secondary">default on</span>
+          </div>
+          <p className="text-[10px] leading-snug text-text-secondary mt-0.5">{GLINT_HELP}</p>
+          <p className="text-[10px] font-mono text-text-secondary/70 mt-0.5">strip.glint</p>
         </div>
       </PreferenceRow>
     </>
