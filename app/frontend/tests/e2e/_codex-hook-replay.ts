@@ -101,11 +101,21 @@ type State = "active" | "waiting" | "idle";
 const INSTALLED = /^\/bin\/sh -c '\( (.*) \) >\/dev\/null 2>&1; exit 0' gig-events:hexokit$/;
 const QUOTE = "'\\''";
 
-// installedArgs recovers the argv gig quoted into an installed command — the
-// executable (argv[0], the launcher or stable path setup chose) included — or
-// [] when the command is not hexokit's `agent hook` line for this agent. The
-// pane's runner execs argv[0] itself, so a dangling install fails the fire.
+// The wrapper an older xk installed itself (the Before side of a demo built
+// from a base ref): its first rung names the executable, agent and state.
+const LEGACY_WRAPPER = /^\/bin\/sh -c '\[ -n "\$TMUX_PANE" \] \|\| exit 0; "(\/[^"]+)" agent hook --agent ([a-z][a-z0-9-]*) (active|waiting|idle|stamp) /;
+
+// installedArgs recovers the argv an installed command runs — the executable
+// (argv[0], the launcher or stable path setup chose) included — or [] when the
+// command is not hexokit's `agent hook` line for this agent. It reads gig's
+// quoted line and, for a recording built from an older ref, the old wrapper.
+// The pane's runner execs argv[0] itself, so a dangling install fails the fire.
 function installedArgs(command: string, agent: string): string[] {
+  const legacy = command.match(LEGACY_WRAPPER);
+  if (legacy) {
+    const [, executable, name, state] = legacy;
+    return name === agent ? [executable, "agent", "hook", "--agent", name, state] : [];
+  }
   const body = command.match(INSTALLED)?.[1];
   if (!body?.startsWith(QUOTE) || !body.endsWith(QUOTE)) return [];
   const argv = body.slice(QUOTE.length, -QUOTE.length).split(`${QUOTE} ${QUOTE}`);

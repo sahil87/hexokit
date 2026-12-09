@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -191,17 +194,25 @@ func TestMarkerFileOwnershipRequiresCompleteWrappers(t *testing.T) {
 	}
 }
 
-// The OpenCode plugin is the old xk's only when its first line is the
-// managed-by header that writer always emitted.
-func TestPluginFileOwnershipNeedsTheHeaderLine(t *testing.T) {
-	if owned, err := markerFileOwnership(legacyPluginFile, "// managed-by: rk agent-setup — installed by `rk agent setup`; do not edit\nconst RK = \"/x\";\n"); err != nil || !owned {
-		t.Errorf("a plugin with the header = %v, %v; want owned", owned, err)
+// The OpenCode plugin is the old xk's only when it opens with the exact
+// two-line header every historical writer emitted.
+func TestPluginFileOwnershipNeedsTheExactHeader(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		owned   bool
+	}{
+		{"historical header", legacyPluginHeader + "const RK = \"/x\";\n", true},
+		{"marker below the first line", "// my plugin\n" + legacyPluginHeader, false},
+		{"marker inside code", "export const x = \"managed-by: rk agent-setup\";\n", false},
+		{"another owner sharing the prefix", "// managed-by: rk agent-setup-helper — installed by `rk agent setup`; do not edit\n", false},
+		{"first header line only", "// managed-by: rk agent-setup — installed by `rk agent setup`; do not edit\nconst RK = \"/x\";\n", false},
 	}
-	if owned, err := markerFileOwnership(legacyPluginFile, "// my plugin\n// managed-by: rk agent-setup\n"); err != nil || owned {
-		t.Errorf("a plugin quoting the marker below its first line = %v, %v; want not owned", owned, err)
-	}
-	if owned, err := markerFileOwnership(legacyPluginFile, "export const x = \"managed-by: rk agent-setup\";\n"); err != nil || owned {
-		t.Errorf("a plugin with the marker inside code = %v, %v; want not owned", owned, err)
+	for _, tc := range cases {
+		owned, err := markerFileOwnership(legacyPluginFile, tc.content)
+		if err != nil || owned != tc.owned {
+			t.Errorf("%s: owned = %v, %v; want %v", tc.name, owned, err, tc.owned)
+		}
 	}
 }
 
@@ -277,7 +288,7 @@ func TestRemoveLegacyTargetMarkerFileAndBlock(t *testing.T) {
 	if err := os.MkdirAll(home+"/hooks", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte("// managed-by: rk agent-setup\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(legacyPluginHeader), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fileTarget := legacyTarget{provider: "opencode", kind: legacyPluginFile, filePath: file}
@@ -459,5 +470,233 @@ func TestReadSkillHasNoLegacyCap(t *testing.T) {
 	}
 	if _, _, err := readLegacyFile(path); !errors.Is(err, errFileTooLarge) {
 		t.Errorf("readLegacyFile = %v, want errFileTooLarge for a legacy config this size", err)
+	}
+}
+
+// writeSettings writes a settings fixture as indented JSON, creating the
+// parent directory — the shape the old installers produced.
+func writeSettings(path string, m map[string]any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := marshalSettings(m)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// legacyWrapperSettings is a settings document holding one historical claude
+// wrapper beside the person's own keys.
+func legacyWrapperSettings(extra map[string]any) map[string]any {
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "claude")
+	doc := map[string]any{"hooks": map[string]any{
+		"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": wrapper}}}},
+	}}
+	for k, v := range extra {
+		doc[k] = v
+	}
+	return doc
+}
+
+// Deleting the old plugin never prunes its parent: a plugins directory that is
+// a symlink into a dotfiles tree stays, with the person's other plugins.
+func TestDeleteLegacyPluginKeepsASymlinkedParent(t *testing.T) {
+	root := t.TempDir()
+	dotfiles := filepath.Join(root, "dotfiles", "plugins")
+	if err := os.MkdirAll(dotfiles, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dotfiles, "mine.js"), []byte("export {};\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dotfiles, "run-kit.js"), []byte(legacyPluginHeader), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "opencode", "plugins")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, link); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "opencode", kind: legacyPluginFile, filePath: filepath.Join(link, "run-kit.js")}
+	if changed, err := removeLegacyTarget(target); err != nil || !changed {
+		t.Fatalf("remove = %v, %v; want the plugin removed", changed, err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the plugins symlink did not survive: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(link, "mine.js")); err != nil {
+		t.Errorf("the person's plugin is unreachable: %v", err)
+	}
+}
+
+// A whole legacy file that is itself a symlink is the person's to remove: a
+// problem, never a deletion.
+func TestWholeLegacyFileSymlinkIsAProblem(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real.js")
+	if err := os.WriteFile(real, []byte(legacyPluginHeader), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "run-kit.js")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "opencode", kind: legacyPluginFile, filePath: link}
+	if _, err := countLegacyEntries(target); !errors.Is(err, errLegacySymlinkedFile) {
+		t.Fatalf("count err = %v, want errLegacySymlinkedFile", err)
+	}
+	if changed, err := removeLegacyTarget(target); changed || !errors.Is(err, errLegacySymlinkedFile) {
+		t.Fatalf("remove = %v, %v; want refused", changed, err)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the symlink was removed: %v", err)
+	}
+	if got, _ := os.ReadFile(real); string(got) != legacyPluginHeader {
+		t.Errorf("the link's target changed: %q", got)
+	}
+}
+
+// A settings file reached through a dotfiles symlink is rewritten behind the
+// link: the link stays a link, the real file keeps its mode, and the person's
+// keys survive.
+func TestWriteLegacyFileFollowsSymlinksAndKeepsMode(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "dotfiles", "settings.json")
+	if err := writeSettings(real, legacyWrapperSettings(map[string]any{"theme": "dark"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(real, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: link}
+	if changed, err := removeLegacyTarget(target); err != nil || !changed {
+		t.Fatalf("remove = %v, %v", changed, err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the settings symlink was replaced: %v", err)
+	}
+	info, err := os.Stat(real)
+	if err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("real file mode = %v, %v; want 0640", info.Mode().Perm(), err)
+	}
+	got, err := readSettings(real)
+	if err != nil || got["theme"] != "dark" || got["hooks"] != nil {
+		t.Errorf("settings after removal = %v, %v; want theme kept and hooks gone", got, err)
+	}
+}
+
+// A write that fails part-way (here a file-size limit, run in a child process)
+// leaves the original settings byte-identical, never a truncated document.
+func TestWriteLegacyFileFailureLeavesTheOriginal(t *testing.T) {
+	if path := os.Getenv("RK_LEGACY_FSIZE_CHILD"); path != "" {
+		signal.Ignore(syscall.SIGXFSZ)
+		limit := syscall.Rlimit{Cur: 64 << 10, Max: 64 << 10}
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+			os.Exit(3)
+		}
+		target := legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: path}
+		if _, err := removeLegacyTarget(target); err == nil {
+			os.Exit(4)
+		}
+		os.Exit(0)
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("RLIMIT_FSIZE behaviour is checked on linux")
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := writeSettings(path, legacyWrapperSettings(map[string]any{"notes": strings.Repeat("x", 100<<10)})); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWriteLegacyFileFailureLeavesTheOriginal$")
+	cmd.Env = append(os.Environ(), "RK_LEGACY_FSIZE_CHILD="+path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("settings changed after a failed write (%d → %d bytes, %v)", len(before), len(after), err)
+	}
+}
+
+// Copilot's hook file is judged fail-closed: any shape or key the old writer
+// never produced is a problem, and the file is never removed for it.
+func TestHookFileOwnershipFailsClosed(t *testing.T) {
+	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
+	handler := map[string]any{"type": "command", "command": wrapper}
+	doc := func(top map[string]any) string {
+		data, _ := json.Marshal(top)
+		return string(data)
+	}
+	cases := []struct {
+		name    string
+		content string
+		owned   bool
+		err     error
+	}{
+		{"historical file", doc(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": []any{handler}}}), true, nil},
+		{"an event shaped as an object", doc(map[string]any{"version": 1, "hooks": map[string]any{
+			"preToolUse":  []any{handler},
+			"postToolUse": map[string]any{"type": "command", "command": "/usr/bin/mine"},
+		}}), false, errLegacyUnrecognized},
+		{"an object-shaped event and no wrapper", doc(map[string]any{"hooks": map[string]any{
+			"postToolUse": map[string]any{"type": "command", "command": "/usr/bin/mine"},
+		}}), false, errLegacyUnrecognized},
+		{"an extra top-level key", doc(map[string]any{"version": 1, "mine": true, "hooks": map[string]any{"agentStop": []any{handler}}}), false, errLegacyUnrecognized},
+		{"another version", doc(map[string]any{"version": 2, "hooks": map[string]any{"agentStop": []any{handler}}}), false, errLegacyUnrecognized},
+		{"an extra handler key", doc(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": []any{
+			map[string]any{"type": "command", "command": wrapper, "timeout": 5},
+		}}}), false, nil},
+		{"a valid file of the person's own", doc(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": []any{
+			map[string]any{"type": "command", "command": "/usr/bin/mine"},
+		}}}), false, nil},
+	}
+	for _, tc := range cases {
+		owned, err := markerFileOwnership(legacyHookFile, tc.content)
+		if owned != tc.owned || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
+			t.Errorf("%s: owned = %v, err = %v; want %v, %v", tc.name, owned, err, tc.owned, tc.err)
+		}
+	}
+}
+
+// agy's "run-kit" key is removed only when every handler under it is the old
+// xk's; anything else keeps the key and is a problem.
+func TestNamedHookOwnershipFailsClosed(t *testing.T) {
+	wrapper := legacyAgentStateHookCommandJSON("", "/opt/homebrew/bin/rk", "idle", "agy")
+	ours := map[string]any{"type": "command", "command": wrapper, "timeout": 30}
+	if err := namedHookOwnership(map[string]any{"Stop": []any{ours}}); err != nil {
+		t.Errorf("the historical value = %v, want owned", err)
+	}
+	if err := namedHookOwnership(map[string]any{"Stop": []any{ours, map[string]any{"type": "command", "command": "/usr/bin/mine"}}}); !errors.Is(err, errLegacyMixedFile) {
+		t.Errorf("a mixed value = %v, want errLegacyMixedFile", err)
+	}
+	if err := namedHookOwnership("run my thing"); !errors.Is(err, errLegacyUnrecognized) {
+		t.Errorf("a string value = %v, want errLegacyUnrecognized", err)
+	}
+
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	if err := writeSettings(path, map[string]any{"run-kit": "mine", "other": map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	target := legacyTarget{provider: "agy", kind: legacyNamedJSON, settingsPath: path}
+	if changed, err := removeLegacyTarget(target); changed || !errors.Is(err, errLegacyUnrecognized) {
+		t.Fatalf("remove = %v, %v; want refused", changed, err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("the file changed although its run-kit key was not the old xk's")
 	}
 }

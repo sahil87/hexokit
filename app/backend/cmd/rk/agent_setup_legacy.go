@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"rk/internal/fsatomic"
 	"rk/internal/tmux"
 )
 
@@ -116,7 +118,9 @@ var errLegacyMixedFile = errors.New("the file mixes run-kit hook entries with ot
 // a hand repair alone does not hand the file to gig.
 func legacyProblemAdvice(p legacyProblem) string {
 	switch {
-	case errors.Is(p.err, errLegacyMixedFile):
+	case errors.Is(p.err, errLegacySymlinkedFile):
+		return "it is a symlink — remove the run-kit file (or its link) by hand, then re-run `rk agent setup`"
+	case errors.Is(p.err, errLegacyMixedFile), errors.Is(p.err, errLegacyUnrecognized):
 		return "remove the run-kit entries by hand (other handlers share the file), then re-run `rk agent setup`"
 	case errors.Is(p.err, errNotRegularFile), errors.Is(p.err, errFileTooLarge):
 		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent setup`"
@@ -240,120 +244,175 @@ func markerSequence(lines []string, begin, end string) (int, error) {
 	return blocks, nil
 }
 
-// countLegacyEntries counts the older xk's entries in one target.
-func countLegacyEntries(t legacyTarget) (int, error) {
+// --- the cleanup's two rules --------------------------------------------------
+//
+// 1. Fail closed. An entry, key or whole file is the old xk's only when it
+//    exactly matches what a historical installer wrote. Anything the cleanup
+//    does not fully understand is a legacy problem: the file is named and left
+//    byte-identical, never guessed at.
+// 2. One safe writer. Every change goes through writeLegacyFile (an atomic
+//    replace of the real file behind any symlink, mode kept) or
+//    deleteLegacyFile (a plain regular file only, parent never pruned) — the
+//    same rules gig's installers follow for other tools' config.
+
+// legacyInspection is what one read of a legacy target found: how many of the
+// old xk's entries it holds and what removing them means — deleting the whole
+// file, or the file's content once the entries are gone. Counting (preview,
+// doctor) and removal share it, so both judge the same bytes the same way.
+type legacyInspection struct {
+	count  int
+	remove bool
+	next   []byte
+}
+
+// inspectLegacyTarget reads one legacy target once and applies the
+// fail-closed ownership rule for its format.
+func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 	//exhaustive:enforce
 	switch t.kind {
 	case legacyHookFile, legacyPluginFile:
 		content, exists, err := readLegacyFile(t.filePath)
 		if err != nil || !exists {
-			return 0, err
+			return legacyInspection{}, err
 		}
-		owned, ownErr := markerFileOwnership(t.kind, content)
-		if ownErr != nil {
-			return 0, ownErr
+		owned, err := markerFileOwnership(t.kind, content)
+		if err != nil || !owned {
+			return legacyInspection{}, err
 		}
-		if owned {
-			return 1, nil
+		if err := requirePlainFile(t.filePath); err != nil {
+			return legacyInspection{}, err
 		}
-		return 0, nil
+		return legacyInspection{count: 1, remove: true}, nil
 	case legacyMarkerBlock:
-		content, _, err := readLegacyFile(t.blockPath)
-		if err != nil {
-			return 0, err
+		content, exists, err := readLegacyFile(t.blockPath)
+		if err != nil || !exists {
+			return legacyInspection{}, err
 		}
 		// The entire marker sequence must be well-formed: a malformed sequence
-		// (unterminated, nested, stray or duplicated markers) is an error, not
-		// a silent miss — the entries it holds cannot be handed to gig, and the
-		// file's bytes must not be touched.
-		blocks, seqErr := markerSequence(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
-		if seqErr != nil {
-			return 0, seqErr
+		// (unterminated, nested, stray or duplicated markers) is a problem, not
+		// a silent miss, and the file's bytes are not touched.
+		blocks, err := markerSequence(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
+		if err != nil || blocks == 0 {
+			return legacyInspection{}, err
 		}
-		return blocks, nil
+		next, err := removeMarkerBlock(content, kimiHooksBlockBegin, kimiHooksBlockEnd)
+		if err != nil {
+			return legacyInspection{}, err
+		}
+		return legacyInspection{count: blocks, next: []byte(next)}, nil
 	case legacyJSONHooks:
 		settings, err := readSettings(t.settingsPath)
 		if err != nil {
-			return 0, err
+			return legacyInspection{}, err
 		}
-		return countLegacyRkEntries(settings), nil
+		n := countLegacyRkEntries(settings)
+		if n == 0 {
+			return legacyInspection{}, nil
+		}
+		next := cloneJSONMap(settings)
+		unmergeHooks(next)
+		data, err := marshalSettings(next)
+		return legacyInspection{count: n, next: data}, err
 	case legacyNamedJSON:
 		settings, err := readSettings(t.settingsPath)
 		if err != nil {
-			return 0, err
+			return legacyInspection{}, err
 		}
-		if _, ok := settings[rkNamedHookKey]; ok {
-			return 1, nil
+		value, ok := settings[rkNamedHookKey]
+		if !ok {
+			return legacyInspection{}, nil
 		}
-		return 0, nil
+		if err := namedHookOwnership(value); err != nil {
+			return legacyInspection{}, err
+		}
+		next := cloneJSONMap(settings)
+		delete(next, rkNamedHookKey)
+		data, err := marshalSettings(next)
+		return legacyInspection{count: 1, next: data}, err
 	}
-	return 0, nil
+	return legacyInspection{}, nil
+}
+
+// countLegacyEntries counts the older xk's entries in one target.
+func countLegacyEntries(t legacyTarget) (int, error) {
+	in, err := inspectLegacyTarget(t)
+	return in.count, err
 }
 
 // removeLegacyTarget removes the older xk's entries from one target and
-// reports whether anything changed. Callers invoke it only after consent.
+// reports whether anything changed. Callers invoke it only after consent. It
+// re-inspects the file, so it acts on what is there now.
 func removeLegacyTarget(t legacyTarget) (bool, error) {
-	//exhaustive:enforce
-	switch t.kind {
-	case legacyHookFile, legacyPluginFile:
-		content, exists, err := readLegacyFile(t.filePath)
-		if err != nil || !exists {
-			return false, err
-		}
-		owned, ownErr := markerFileOwnership(t.kind, content)
-		if ownErr != nil || !owned {
-			return false, ownErr
-		}
-		if err := os.Remove(t.filePath); err != nil {
-			return false, err
-		}
-		_ = os.Remove(filepath.Dir(t.filePath))
-		return true, nil
-	case legacyMarkerBlock:
-		current, _, err := readLegacyFile(t.blockPath)
-		if err != nil {
-			return false, err
-		}
-		blocks, seqErr := markerSequence(strings.Split(current, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
-		if seqErr != nil {
-			return false, seqErr
-		}
-		if blocks == 0 {
-			return false, nil
-		}
-		next, err := removeMarkerBlock(current, kimiHooksBlockBegin, kimiHooksBlockEnd)
-		if err != nil || next == current {
-			return false, err
-		}
-		mode := os.FileMode(0o600)
-		if info, statErr := os.Stat(t.blockPath); statErr == nil {
-			mode = info.Mode().Perm()
-		}
-		if err := os.MkdirAll(filepath.Dir(t.blockPath), 0o755); err != nil {
-			return false, err
-		}
-		return true, os.WriteFile(t.blockPath, []byte(next), mode)
-	case legacyJSONHooks:
-		return removeLegacyJSON(t.settingsPath, unmergeHooks)
-	case legacyNamedJSON:
-		return removeLegacyJSON(t.settingsPath, unmergeNamedHook)
-	}
-	return false, nil
-}
-
-// removeLegacyJSON rewrites one JSON settings file after removing the owned
-// entries. An unchanged document is not written.
-func removeLegacyJSON(path string, unmerge func(map[string]any)) (bool, error) {
-	current, err := readSettings(path)
-	if err != nil {
+	in, err := inspectLegacyTarget(t)
+	if err != nil || in.count == 0 {
 		return false, err
 	}
-	next := cloneJSONMap(current)
-	unmerge(next)
-	if mustMarshalIndent(next) == mustMarshalIndent(current) {
-		return false, nil
+	if in.remove {
+		return true, deleteLegacyFile(t.path())
 	}
-	return true, writeSettings(path, next)
+	return true, writeLegacyFile(t.path(), in.next)
+}
+
+// marshalSettings renders a settings document the way the old installers did:
+// two-space indent and a trailing newline.
+func marshalSettings(m map[string]any) ([]byte, error) {
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// errLegacySymlinkedFile marks a whole legacy file that is itself a symlink:
+// deleting it would remove the link or a file outside the CLI's directory, so
+// the person decides.
+var errLegacySymlinkedFile = errors.New("the file is a symlink")
+
+// requirePlainFile refuses a whole legacy file that is not a regular file at
+// its own path (a symlink included).
+func requirePlainFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s: %w", path, errLegacySymlinkedFile)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s: %w", path, errNotRegularFile)
+	}
+	return nil
+}
+
+// deleteLegacyFile removes a whole owned legacy file: only a regular file at
+// the path itself, re-checked at the moment of removal. The parent directory
+// is never pruned — it may be a symlink into a dotfiles tree, or hold another
+// tool's files, and removing a symlinked directory removes the link.
+func deleteLegacyFile(path string) error {
+	if err := requirePlainFile(path); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// writeLegacyFile replaces a legacy config's content atomically: symlinks are
+// followed to the real file, a temp file is written in that file's own
+// directory and renamed over it, and the file's mode is kept. A failed write
+// leaves the original bytes in place — never a truncated document — and a
+// dotfiles symlink stays a symlink.
+func writeLegacyFile(path string, data []byte) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%s: %w", target, errNotRegularFile)
+	}
+	return fsatomic.WriteFile(target, data, info.Mode().Perm())
 }
 
 // --- file identity -------------------------------------------------------------
@@ -685,6 +744,21 @@ func unmergeNamedHook(settings map[string]any) {
 	delete(settings, rkNamedHookKey)
 }
 
+// errLegacyUnrecognized marks a legacy file or key holding content the old
+// installers never wrote (an unexpected shape or key): whether it carries the
+// old xk's entries cannot be decided safely, so it is left untouched.
+var errLegacyUnrecognized = errors.New("the file holds content the old installer never wrote")
+
+// errLegacyMalformedJSON marks a legacy JSON hooks file that does not parse:
+// whether it holds an older xk's entries cannot be decided, so the CLI is kept
+// out of gig's write and the file is surfaced untouched.
+var errLegacyMalformedJSON = errors.New("the hooks file is not valid JSON")
+
+// legacyPluginHeader is the first two lines every historical OpenCode plugin
+// carried, verbatim (unchanged across every release that wrote the file).
+const legacyPluginHeader = "// " + skillManagedByMarker + " — installed by `rk agent setup`; do not edit\n" +
+	"// (re-running setup replaces this file in place; --uninstall removes it).\n"
+
 // markerFileOwnership reports whether a whole marker file is an older xk's,
 // dispatched by the file's historical format, and why a file holding its
 // entries is not.
@@ -694,64 +768,111 @@ func markerFileOwnership(kind legacyInstaller, content string) (bool, error) {
 	case legacyHookFile:
 		return hookFileOwnership(content)
 	case legacyPluginFile:
-		return pluginFileOwned(content), nil
+		return strings.HasPrefix(content, legacyPluginHeader), nil
 	case legacyJSONHooks, legacyNamedJSON, legacyMarkerBlock:
-		// Not whole-file formats: their entries are counted inside the file.
+		// Not whole-file formats: their entries are judged inside the file.
 	}
 	return false, nil
 }
 
-// pluginFileOwned reports whether a JS plugin is the one an older xk wrote:
-// that writer always put the managed-by header on the FIRST line. The marker
-// text appearing anywhere else is not proof — a person's plugin may quote it.
-func pluginFileOwned(content string) bool {
-	first, _, _ := strings.Cut(content, "\n")
-	return strings.HasPrefix(first, "// "+skillManagedByMarker)
+// historicalHandler reports whether h is exactly a handler an old installer
+// wrote: an object holding only the allowed keys, type "command", and a
+// command that is a complete historical wrapper (rkHookGeneration — never a
+// substring or marker match).
+func historicalHandler(h any, allowed ...string) bool {
+	handler, ok := h.(map[string]any)
+	if !ok {
+		return false
+	}
+	for key := range handler {
+		if !slices.Contains(allowed, key) {
+			return false
+		}
+	}
+	if handler["type"] != "command" {
+		return false
+	}
+	cmd, ok := handler["command"].(string)
+	return ok && rkHookGeneration(cmd) != 0
 }
 
-// errLegacyMalformedJSON marks a legacy JSON hooks file that does not parse:
-// whether it holds an older xk's entries cannot be decided, so the CLI is kept
-// out of gig's write and the file is surfaced untouched.
-var errLegacyMalformedJSON = errors.New("the hooks file is not valid JSON")
+// handlerTable walks an {event: [handler, …]} object — the shape both the
+// Copilot hook file and agy's named hook use — and counts the historical
+// handlers and the others. A value that is not that shape is
+// errLegacyUnrecognized.
+func handlerTable(v any, allowed ...string) (owned, other int, err error) {
+	events, ok := v.(map[string]any)
+	if !ok {
+		return 0, 0, errLegacyUnrecognized
+	}
+	for _, raw := range events {
+		handlers, ok := raw.([]any)
+		if !ok {
+			return 0, 0, errLegacyUnrecognized
+		}
+		for _, h := range handlers {
+			if historicalHandler(h, allowed...) {
+				owned++
+			} else {
+				other++
+			}
+		}
+	}
+	return owned, other, nil
+}
 
-// hookFileOwnership reports whether a JSON hooks file is wholly an older xk's:
-// it must parse, and every handler's command must be a COMPLETE historical
-// wrapper — the same recognizers the nested-JSON removal regenerates
-// (rkHookGeneration), never a substring or marker match. A file mixing an old
-// wrapper with any other handler is errLegacyMixedFile (the whole-file removal
-// would delete the person's handler); a file that does not parse is
-// errLegacyMalformedJSON. An empty file, or a valid document holding none of
-// the old wrappers, is simply not ours and no problem.
+// hookFileOwnership reports whether a Copilot hooks file is wholly an older
+// xk's. The historical writer produced exactly {"version": 1, "hooks": {event:
+// [handler, …]}} with handlers of type, command and an optional matcher. A
+// file that does not parse is errLegacyMalformedJSON; any other shape or key
+// is errLegacyUnrecognized; a valid file mixing old wrappers with other
+// handlers is errLegacyMixedFile. An empty file, or a valid file holding none
+// of the old wrappers, is simply not ours and no problem.
 func hookFileOwnership(content string) (bool, error) {
 	if strings.TrimSpace(content) == "" {
 		return false, nil
 	}
-	var doc map[string]any
+	var doc any
 	if err := json.Unmarshal([]byte(content), &doc); err != nil {
 		return false, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
-	hooks := asMap(doc["hooks"])
-	if hooks == nil {
+	top, ok := doc.(map[string]any)
+	if !ok {
+		return false, errLegacyUnrecognized
+	}
+	owned, other, err := handlerTable(top["hooks"], "type", "command", "matcher")
+	if err != nil {
+		return false, err
+	}
+	if owned == 0 {
 		return false, nil
 	}
-	n, owned := 0, 0
-	for _, ev := range hooks {
-		for _, e := range asSlice(ev) {
-			n++
-			cmd, ok := asMap(e)["command"].(string)
-			if !ok || (asMap(e)["type"] != nil && asMap(e)["type"] != "command") {
-				continue
-			}
-			if rkHookGeneration(cmd) != 0 {
-				owned++
-			}
+	for key, value := range top {
+		switch {
+		case key == "hooks":
+		case key == "version" && value == float64(1):
+		default:
+			return false, errLegacyUnrecognized
 		}
 	}
-	if n == 0 || owned == 0 {
-		return false, nil
-	}
-	if owned < n {
+	if other > 0 {
 		return false, errLegacyMixedFile
 	}
 	return true, nil
+}
+
+// namedHookOwnership checks the value under agy's "run-kit" key: the old
+// installer wrote exactly {event: [handler, …]} with handlers of type, command
+// and timeout. The key is only removed when every handler is the old xk's.
+func namedHookOwnership(value any) error {
+	owned, other, err := handlerTable(value, "type", "command", "timeout")
+	switch {
+	case err != nil:
+		return err
+	case owned == 0:
+		return errLegacyUnrecognized
+	case other > 0:
+		return errLegacyMixedFile
+	}
+	return nil
 }

@@ -517,20 +517,6 @@ func decodeJSONObject(data []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// writeSettings writes the settings map as indented JSON, creating the parent
-// directory if needed. Mode 0600 matches the sensitivity of user agent config.
-func writeSettings(path string, m map[string]any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("creating config directory: %w", err)
-	}
-	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
-}
-
 // --- tmux guard shim (second managed artifact) ----------------------------------
 
 // The tmux guard shim puts `rk mux guard` (tmux_guard.go) in front of every
