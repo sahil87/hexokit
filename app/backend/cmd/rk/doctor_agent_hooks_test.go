@@ -191,7 +191,7 @@ func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	if err := writeSettings(path, map[string]any{"hooks": map[string]any{
+	if err := writeSettings(path, map[string]any{"version": 1, "hooks": map[string]any{
 		"agentStop": []any{
 			map[string]any{"type": "command", "command": wrapper},
 			map[string]any{"type": "command", "command": "/usr/bin/telemetry"},

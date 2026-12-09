@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -159,7 +161,7 @@ func TestMarkerFileOwnershipRequiresCompleteWrappers(t *testing.T) {
 		for _, c := range commands {
 			entries = append(entries, map[string]any{"type": "command", "command": c})
 		}
-		data, _ := json.MarshalIndent(map[string]any{"hooks": map[string]any{"agentStop": entries}}, "", "  ")
+		data, _ := json.MarshalIndent(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": entries}}, "", "  ")
 		return string(data)
 	}
 
@@ -231,21 +233,47 @@ func TestMarkerSequenceValidatesTheWholeFile(t *testing.T) {
 		{"complete then unterminated", block + kimiHooksBlockBegin + "\n", 0, "no end marker"},
 		{"nested begin", kimiHooksBlockBegin + "\n" + kimiHooksBlockBegin + "\n" + kimiHooksBlockEnd + "\n", 0, "begins again"},
 		{"stray end", kimiHooksBlockEnd + "\n", 0, "stray end marker"},
-		{"two complete blocks", block + block, 0, "at most one"},
+		{"two complete blocks", block + block, 0, "more than one"},
+		{"markers inside a multiline basic string", "note = \"\"\"\n" + block + "\"\"\"\n", 0, ""},
+		{"markers inside a multiline literal string", "note = '''\n" + block + "'''\n", 0, ""},
+		{"a real block after a string holding markers", "note = \"\"\"\n" + block + "\"\"\"\n" + block, 1, ""},
+		{"an unclosed multiline string", "note = \"\"\"\n" + block, 0, "never closed"},
+		{"an unterminated single-line string", "note = \"open\n" + block, 0, "unterminated string"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			blocks, err := markerSequence(strings.Split(tc.content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
+			_, _, found, err := kimiLegacyBlock(strings.Split(tc.content, "\n"))
+			blocks := 0
+			if found {
+				blocks = 1
+			}
 			if tc.errText == "" {
 				if err != nil || blocks != tc.blocks {
-					t.Fatalf("markerSequence = %d, %v; want %d, no error", blocks, err, tc.blocks)
+					t.Fatalf("kimiLegacyBlock = %d, %v; want %d, no error", blocks, err, tc.blocks)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.errText) {
-				t.Fatalf("markerSequence = %d, %v; want an error containing %q", blocks, err, tc.errText)
+			if !errors.Is(err, errLegacyMarkerBlock) || !strings.Contains(err.Error(), tc.errText) {
+				t.Fatalf("kimiLegacyBlock = %d, %v; want errLegacyMarkerBlock containing %q", blocks, err, tc.errText)
 			}
 		})
+	}
+}
+
+// Marker-shaped text inside a TOML string value is the person's data: removal
+// leaves a valid config holding it byte-identical.
+func TestRemoveKimiBlockKeepsMarkersInsideStrings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	content := "note = \"\"\"\n" + kimiHooksBlockBegin + "\nmy text\n" + kimiHooksBlockEnd + "\n\"\"\"\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "kimi", kind: legacyMarkerBlock, blockPath: path}
+	if changed, err := removeLegacyTarget(target); changed || err != nil {
+		t.Fatalf("remove = %v, %v; want nothing to remove", changed, err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != content {
+		t.Errorf("the config changed: %q", got)
 	}
 }
 
@@ -563,6 +591,9 @@ func TestWholeLegacyFileSymlinkIsAProblem(t *testing.T) {
 // link: the link stays a link, the real file keeps its mode, and the person's
 // keys survive.
 func TestWriteLegacyFileFollowsSymlinksAndKeepsMode(t *testing.T) {
+	// A restrictive umask must not narrow the kept mode.
+	old := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(old) })
 	root := t.TempDir()
 	real := filepath.Join(root, "dotfiles", "settings.json")
 	if err := writeSettings(real, legacyWrapperSettings(map[string]any{"theme": "dark"})); err != nil {
@@ -657,6 +688,16 @@ func TestHookFileOwnershipFailsClosed(t *testing.T) {
 		}}), false, errLegacyUnrecognized},
 		{"an extra top-level key", doc(map[string]any{"version": 1, "mine": true, "hooks": map[string]any{"agentStop": []any{handler}}}), false, errLegacyUnrecognized},
 		{"another version", doc(map[string]any{"version": 2, "hooks": map[string]any{"agentStop": []any{handler}}}), false, errLegacyUnrecognized},
+		{"no version", doc(map[string]any{"hooks": map[string]any{"agentStop": []any{handler}}}), false, errLegacyUnrecognized},
+		{"a historical notification matcher", doc(map[string]any{"version": 1, "hooks": map[string]any{"notification": []any{
+			map[string]any{"type": "command", "command": wrapper, "matcher": "agent_idle"},
+		}}}), true, nil},
+		{"an object-valued matcher", doc(map[string]any{"version": 1, "hooks": map[string]any{"notification": []any{
+			map[string]any{"type": "command", "command": wrapper, "matcher": map[string]any{"mine": true}},
+		}}}), false, nil},
+		{"a matcher on another event", doc(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": []any{
+			map[string]any{"type": "command", "command": wrapper, "matcher": "agent_idle"},
+		}}}), false, nil},
 		{"an extra handler key", doc(map[string]any{"version": 1, "hooks": map[string]any{"agentStop": []any{
 			map[string]any{"type": "command", "command": wrapper, "timeout": 5},
 		}}}), false, nil},
@@ -676,12 +717,20 @@ func TestHookFileOwnershipFailsClosed(t *testing.T) {
 // xk's; anything else keeps the key and is a problem.
 func TestNamedHookOwnershipFailsClosed(t *testing.T) {
 	wrapper := legacyAgentStateHookCommandJSON("", "/opt/homebrew/bin/rk", "idle", "agy")
-	ours := map[string]any{"type": "command", "command": wrapper, "timeout": 30}
+	ours := map[string]any{"type": "command", "command": wrapper, "timeout": float64(30)} // JSON numbers decode as float64
 	if err := namedHookOwnership(map[string]any{"Stop": []any{ours}}); err != nil {
 		t.Errorf("the historical value = %v, want owned", err)
 	}
 	if err := namedHookOwnership(map[string]any{"Stop": []any{ours, map[string]any{"type": "command", "command": "/usr/bin/mine"}}}); !errors.Is(err, errLegacyMixedFile) {
 		t.Errorf("a mixed value = %v, want errLegacyMixedFile", err)
+	}
+	if err := namedHookOwnership(map[string]any{"Stop": []any{
+		map[string]any{"type": "command", "command": wrapper, "timeout": map[string]any{"mine": true}},
+	}}); !errors.Is(err, errLegacyUnrecognized) {
+		t.Errorf("an object-valued timeout = %v, want errLegacyUnrecognized", err)
+	}
+	if err := namedHookOwnership(map[string]any{"PostInvocation": []any{ours}}); !errors.Is(err, errLegacyUnrecognized) {
+		t.Errorf("an event the old installer never hooked = %v, want errLegacyUnrecognized", err)
 	}
 	if err := namedHookOwnership("run my thing"); !errors.Is(err, errLegacyUnrecognized) {
 		t.Errorf("a string value = %v, want errLegacyUnrecognized", err)
@@ -698,5 +747,37 @@ func TestNamedHookOwnershipFailsClosed(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Error("the file changed although its run-kit key was not the old xk's")
+	}
+}
+
+// A claude/codex/gemini settings document whose hooks the cleanup cannot walk
+// is a problem, never "no old entries" — the CLI stays out of gig's write.
+func TestNestedHooksShapeFailsClosed(t *testing.T) {
+	for name, doc := range map[string]map[string]any{
+		"hooks as a list":       {"hooks": []any{}},
+		"an event as an object": {"hooks": map[string]any{"Stop": map[string]any{}}},
+		"a group as a string":   {"hooks": map[string]any{"Stop": []any{"mine"}}},
+		"a group without hooks": {"hooks": map[string]any{"Stop": []any{map[string]any{"matcher": "x"}}}},
+		"a non-string matcher":  {"hooks": map[string]any{"Stop": []any{map[string]any{"matcher": 1, "hooks": []any{}}}}},
+		"a handler as a string": {"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{"mine"}}}}},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := writeSettings(path, doc); err != nil {
+			t.Fatal(err)
+		}
+		target := legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: path}
+		if _, err := countLegacyEntries(target); !errors.Is(err, errLegacyUnrecognized) {
+			t.Errorf("%s: count err = %v, want errLegacyUnrecognized", name, err)
+		}
+	}
+}
+
+// An unreadable file gets access advice, never advice to edit content nobody
+// could read.
+func TestLegacyAdviceForAccessErrors(t *testing.T) {
+	p := legacyProblem{path: "/x/config.toml", err: fmt.Errorf("open /x/config.toml: %w", fs.ErrPermission), kind: legacyMarkerBlock}
+	got := legacyProblemAdvice(p)
+	if !strings.Contains(got, "readable") || strings.Contains(got, "marker block") {
+		t.Errorf("advice = %q, want access advice", got)
 	}
 }

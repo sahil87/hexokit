@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"rk/internal/fsatomic"
@@ -110,26 +109,24 @@ type legacyProblem struct {
 // so the file is left intact and surfaced instead.
 var errLegacyMixedFile = errors.New("the file mixes run-kit hook entries with other handlers")
 
-// legacyProblemAdvice names the repair appropriate to the problem: a marker
-// file mixing the older xk's entries with other handlers is repaired by
-// removing only those entries, a target that is not a readable regular file by
-// replacing the file itself, a TOML marker block by hand, and a settings file
-// that failed to parse by fixing its JSON. Every branch ends with the retry —
+// legacyProblemAdvice names the repair for the problem's error class, never
+// for the file's format alone — an unreadable file gets access advice, not
+// advice to edit content nobody could read. Every branch ends with the retry:
 // a hand repair alone does not hand the file to gig.
 func legacyProblemAdvice(p legacyProblem) string {
 	switch {
 	case errors.Is(p.err, errLegacySymlinkedFile):
 		return "it is a symlink — remove the run-kit file (or its link) by hand, then re-run `rk agent setup`"
 	case errors.Is(p.err, errLegacyMixedFile), errors.Is(p.err, errLegacyUnrecognized):
-		return "remove the run-kit entries by hand (other handlers share the file), then re-run `rk agent setup`"
+		return "remove the run-kit entries by hand (the file holds other content too), then re-run `rk agent setup`"
 	case errors.Is(p.err, errNotRegularFile), errors.Is(p.err, errFileTooLarge):
 		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent setup`"
-	case p.kind == legacyMarkerBlock:
-		return "repair or remove the run-kit marker block by hand, then re-run `rk agent setup`"
-	case p.kind == legacyPluginFile:
-		return "make the plugin file readable (or remove it) by hand, then re-run `rk agent setup`"
-	default:
+	case errors.Is(p.err, errLegacyMalformedJSON):
 		return "fix the file's JSON, then re-run `rk agent setup`"
+	case errors.Is(p.err, errLegacyMarkerBlock):
+		return "repair or remove the run-kit marker block by hand, then re-run `rk agent setup`"
+	default:
+		return "make the file readable (or remove it) by hand, then re-run `rk agent setup`"
 	}
 }
 
@@ -209,39 +206,106 @@ func (t legacyTarget) path() string {
 	return ""
 }
 
-// markerSequence validates the WHOLE legacy marker sequence in lines, the way
-// gig validates its own toml-block files: every begin marker must be closed by
-// the next end marker, no begin may nest, no end may appear outside a block,
-// and the file may hold at most one block (the old installer wrote exactly
-// one; two are ambiguous). It returns the number of well-formed blocks —
-// anything else is an error, so the file is never touched on a partial read of
-// its markers (a complete first block must not approve a file whose second
-// block is unterminated).
-func markerSequence(lines []string, begin, end string) (int, error) {
-	blocks := 0
-	inside := false
-	for i, line := range lines {
-		switch strings.TrimSpace(line) {
-		case begin:
-			if inside {
-				return 0, fmt.Errorf("marker %q begins again before its end marker %q (line %d) — the block is malformed", begin, end, i+1)
+// errLegacyMarkerBlock marks a Kimi config whose old run-kit marker block
+// cannot be located unambiguously; the file is left untouched.
+var errLegacyMarkerBlock = errors.New("the run-kit marker block is malformed")
+
+// tomlCommentLines reports, per line, whether the line starts outside a TOML
+// multiline string — the only place a marker line can be a comment. It tracks
+// basic and literal strings (single-line and multiline, escapes in basic
+// strings) and comments; an unterminated single-line string or a multiline
+// string still open at the end of the file is errLegacyMarkerBlock, since the
+// file's comment positions cannot then be known.
+func tomlCommentLines(lines []string) ([]bool, error) {
+	eligible := make([]bool, len(lines))
+	inMulti := "" // the closing delimiter of the open multiline string, if any
+	for n, line := range lines {
+		eligible[n] = inMulti == ""
+		for i := 0; i < len(line); {
+			if inMulti != "" {
+				if inMulti == `"""` && line[i] == '\\' {
+					i += 2
+					continue
+				}
+				if strings.HasPrefix(line[i:], inMulti) {
+					i += len(inMulti)
+					inMulti = ""
+					continue
+				}
+				i++
+				continue
 			}
-			inside = true
-		case end:
-			if !inside {
-				return 0, fmt.Errorf("stray end marker %q without a begin marker %q (line %d) — the block is malformed", end, begin, i+1)
+			switch {
+			case line[i] == '#':
+				i = len(line)
+			case strings.HasPrefix(line[i:], `"""`), strings.HasPrefix(line[i:], "'''"):
+				inMulti = line[i : i+3]
+				i += 3
+			case line[i] == '"' || line[i] == '\'':
+				quote := line[i]
+				j := i + 1
+				for ; j < len(line) && line[j] != quote; j++ {
+					if quote == '"' && line[j] == '\\' {
+						j++
+					}
+				}
+				if j >= len(line) {
+					return nil, fmt.Errorf("%w: an unterminated string on line %d", errLegacyMarkerBlock, n+1)
+				}
+				i = j + 1
+			default:
+				i++
 			}
-			inside = false
-			blocks++
 		}
 	}
-	if inside {
-		return 0, fmt.Errorf("marker block %q has no end marker %q — the block is malformed", begin, end)
+	if inMulti != "" {
+		return nil, fmt.Errorf("%w: a multiline string is never closed", errLegacyMarkerBlock)
 	}
-	if blocks > 1 {
-		return 0, fmt.Errorf("the file holds %d marker blocks %q — at most one is unambiguous", blocks, begin)
+	return eligible, nil
+}
+
+// kimiLegacyBlock locates the old run-kit block in a Kimi config, validating
+// the WHOLE marker sequence the way gig validates its own toml-block files:
+// markers count only as comment lines outside TOML strings (marker-shaped text
+// inside a string value is the person's data), every begin is closed by the
+// next end, no begin nests, no end stands alone, and at most one block exists
+// (the old installer wrote exactly one). Anything else is errLegacyMarkerBlock,
+// so a block whose extent is uncertain is never removed.
+func kimiLegacyBlock(lines []string) (start, stop int, found bool, err error) {
+	eligible, err := tomlCommentLines(lines)
+	if err != nil {
+		return 0, 0, false, err
 	}
-	return blocks, nil
+	start = -1
+	for i, line := range lines {
+		if !eligible[i] {
+			continue
+		}
+		switch strings.TrimSpace(line) {
+		case kimiHooksBlockBegin:
+			if start >= 0 && !found {
+				return 0, 0, false, fmt.Errorf("%w: it begins again before its end marker (line %d)", errLegacyMarkerBlock, i+1)
+			}
+			if found {
+				for j := i + 1; j < len(lines); j++ {
+					if eligible[j] && strings.TrimSpace(lines[j]) == kimiHooksBlockEnd {
+						return 0, 0, false, fmt.Errorf("%w: the file holds more than one block", errLegacyMarkerBlock)
+					}
+				}
+				return 0, 0, false, fmt.Errorf("%w: a second block on line %d has no end marker", errLegacyMarkerBlock, i+1)
+			}
+			start = i
+		case kimiHooksBlockEnd:
+			if start < 0 || found {
+				return 0, 0, false, fmt.Errorf("%w: a stray end marker on line %d", errLegacyMarkerBlock, i+1)
+			}
+			stop, found = i, true
+		}
+	}
+	if start >= 0 && !found {
+		return 0, 0, false, fmt.Errorf("%w: the block has no end marker", errLegacyMarkerBlock)
+	}
+	return start, stop, found, nil
 }
 
 // --- the cleanup's two rules --------------------------------------------------
@@ -288,21 +352,19 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 		if err != nil || !exists {
 			return legacyInspection{}, err
 		}
-		// The entire marker sequence must be well-formed: a malformed sequence
-		// (unterminated, nested, stray or duplicated markers) is a problem, not
-		// a silent miss, and the file's bytes are not touched.
-		blocks, err := markerSequence(strings.Split(content, "\n"), kimiHooksBlockBegin, kimiHooksBlockEnd)
-		if err != nil || blocks == 0 {
+		lines := strings.Split(content, "\n")
+		start, stop, found, err := kimiLegacyBlock(lines)
+		if err != nil || !found {
 			return legacyInspection{}, err
 		}
-		next, err := removeMarkerBlock(content, kimiHooksBlockBegin, kimiHooksBlockEnd)
-		if err != nil {
-			return legacyInspection{}, err
-		}
-		return legacyInspection{count: blocks, next: []byte(next)}, nil
+		kept := append(append(make([]string, 0, len(lines)), lines[:start]...), lines[stop+1:]...)
+		return legacyInspection{count: 1, next: []byte(strings.Join(kept, "\n"))}, nil
 	case legacyJSONHooks:
 		settings, err := readSettings(t.settingsPath)
 		if err != nil {
+			return legacyInspection{}, err
+		}
+		if err := validateNestedHooks(settings); err != nil {
 			return legacyInspection{}, err
 		}
 		n := countLegacyRkEntries(settings)
@@ -412,7 +474,13 @@ func writeLegacyFile(path string, data []byte) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: %w", target, errNotRegularFile)
 	}
-	return fsatomic.WriteFile(target, data, info.Mode().Perm())
+	perm := info.Mode().Perm()
+	if err := fsatomic.WriteFile(target, data, perm); err != nil {
+		return err
+	}
+	// The temp file's creation mode passes through the umask; restore the
+	// original mode on the published file (it can only have been stricter).
+	return os.Chmod(target, perm)
 }
 
 // --- file identity -------------------------------------------------------------
@@ -775,43 +843,69 @@ func markerFileOwnership(kind legacyInstaller, content string) (bool, error) {
 	return false, nil
 }
 
-// historicalHandler reports whether h is exactly a handler an old installer
-// wrote: an object holding only the allowed keys, type "command", and a
-// command that is a complete historical wrapper (rkHookGeneration — never a
-// substring or marker match).
-func historicalHandler(h any, allowed ...string) bool {
-	handler, ok := h.(map[string]any)
-	if !ok {
-		return false
-	}
-	for key := range handler {
-		if !slices.Contains(allowed, key) {
+// handlerShape decides whether one handler, under one event, is exactly what an
+// old installer wrote for that format: required keys present with their
+// historical values, no other keys, and a command that is a complete
+// historical wrapper (rkHookGeneration — never a substring or marker match).
+type handlerShape func(event string, handler map[string]any) bool
+
+// copilotHandler is the old Copilot writer's handler: {type: "command",
+// command} plus, on "notification" only, one of its two matchers.
+func copilotHandler(event string, h map[string]any) bool {
+	for key := range h {
+		switch key {
+		case "type", "command":
+		case "matcher":
+			m, ok := h[key].(string)
+			if !ok || event != "notification" || (m != "permission_prompt|elicitation_dialog" && m != "agent_idle") {
+				return false
+			}
+		default:
 			return false
 		}
 	}
-	if handler["type"] != "command" {
+	return historicalCommand(h)
+}
+
+// agyHandler is the old agy writer's handler: exactly {type: "command",
+// command, timeout: 30} under PreInvocation or Stop.
+func agyHandler(event string, h map[string]any) bool {
+	if event != "PreInvocation" && event != "Stop" || len(h) != 3 || h["timeout"] != float64(30) {
 		return false
 	}
-	cmd, ok := handler["command"].(string)
+	return historicalCommand(h)
+}
+
+// historicalCommand reports a handler of type "command" whose command is a
+// complete historical wrapper.
+func historicalCommand(h map[string]any) bool {
+	if h["type"] != "command" {
+		return false
+	}
+	cmd, ok := h["command"].(string)
 	return ok && rkHookGeneration(cmd) != 0
 }
 
 // handlerTable walks an {event: [handler, …]} object — the shape both the
-// Copilot hook file and agy's named hook use — and counts the historical
-// handlers and the others. A value that is not that shape is
-// errLegacyUnrecognized.
-func handlerTable(v any, allowed ...string) (owned, other int, err error) {
+// Copilot hook file and agy's named hook use — counting the handlers that are
+// exactly historical and the others. A value, event list or handler that is
+// not that shape is errLegacyUnrecognized.
+func handlerTable(v any, shape handlerShape) (owned, other int, err error) {
 	events, ok := v.(map[string]any)
 	if !ok {
 		return 0, 0, errLegacyUnrecognized
 	}
-	for _, raw := range events {
+	for event, raw := range events {
 		handlers, ok := raw.([]any)
 		if !ok {
 			return 0, 0, errLegacyUnrecognized
 		}
 		for _, h := range handlers {
-			if historicalHandler(h, allowed...) {
+			handler, ok := h.(map[string]any)
+			if !ok {
+				return 0, 0, errLegacyUnrecognized
+			}
+			if shape(event, handler) {
 				owned++
 			} else {
 				other++
@@ -823,11 +917,11 @@ func handlerTable(v any, allowed ...string) (owned, other int, err error) {
 
 // hookFileOwnership reports whether a Copilot hooks file is wholly an older
 // xk's. The historical writer produced exactly {"version": 1, "hooks": {event:
-// [handler, …]}} with handlers of type, command and an optional matcher. A
-// file that does not parse is errLegacyMalformedJSON; any other shape or key
-// is errLegacyUnrecognized; a valid file mixing old wrappers with other
-// handlers is errLegacyMixedFile. An empty file, or a valid file holding none
-// of the old wrappers, is simply not ours and no problem.
+// [handler, …]}}. A file that does not parse is errLegacyMalformedJSON; any
+// other shape, key or value is errLegacyUnrecognized; a valid file mixing old
+// wrappers with other handlers is errLegacyMixedFile. An empty file, or a
+// valid file holding none of the old wrappers, is simply not ours and no
+// problem.
 func hookFileOwnership(content string) (bool, error) {
 	if strings.TrimSpace(content) == "" {
 		return false, nil
@@ -840,20 +934,15 @@ func hookFileOwnership(content string) (bool, error) {
 	if !ok {
 		return false, errLegacyUnrecognized
 	}
-	owned, other, err := handlerTable(top["hooks"], "type", "command", "matcher")
+	owned, other, err := handlerTable(top["hooks"], copilotHandler)
 	if err != nil {
 		return false, err
 	}
 	if owned == 0 {
 		return false, nil
 	}
-	for key, value := range top {
-		switch {
-		case key == "hooks":
-		case key == "version" && value == float64(1):
-		default:
-			return false, errLegacyUnrecognized
-		}
+	if len(top) != 2 || top["version"] != float64(1) {
+		return false, errLegacyUnrecognized
 	}
 	if other > 0 {
 		return false, errLegacyMixedFile
@@ -861,11 +950,10 @@ func hookFileOwnership(content string) (bool, error) {
 	return true, nil
 }
 
-// namedHookOwnership checks the value under agy's "run-kit" key: the old
-// installer wrote exactly {event: [handler, …]} with handlers of type, command
-// and timeout. The key is only removed when every handler is the old xk's.
+// namedHookOwnership checks the value under agy's "run-kit" key. The key is
+// only removed when every handler under it is exactly the old xk's.
 func namedHookOwnership(value any) error {
-	owned, other, err := handlerTable(value, "type", "command", "timeout")
+	owned, other, err := handlerTable(value, agyHandler)
 	switch {
 	case err != nil:
 		return err
@@ -873,6 +961,49 @@ func namedHookOwnership(value any) error {
 		return errLegacyUnrecognized
 	case other > 0:
 		return errLegacyMixedFile
+	}
+	return nil
+}
+
+// validateNestedHooks checks the claude/codex/gemini document shape the old
+// installer merged into — {"hooks": {event: [{matcher?: string, hooks:
+// [handler-object, …]}, …]}} — before its entries are counted. A shape the
+// cleanup cannot walk (a hooks array, a non-list event, a non-object group or
+// handler) is errLegacyUnrecognized, never "no old entries".
+func validateNestedHooks(settings map[string]any) error {
+	raw, ok := settings["hooks"]
+	if !ok {
+		return nil
+	}
+	events, ok := raw.(map[string]any)
+	if !ok {
+		return errLegacyUnrecognized
+	}
+	for _, v := range events {
+		groups, ok := v.([]any)
+		if !ok {
+			return errLegacyUnrecognized
+		}
+		for _, g := range groups {
+			group, ok := g.(map[string]any)
+			if !ok {
+				return errLegacyUnrecognized
+			}
+			if m, has := group["matcher"]; has {
+				if _, ok := m.(string); !ok {
+					return errLegacyUnrecognized
+				}
+			}
+			handlers, ok := group["hooks"].([]any)
+			if !ok {
+				return errLegacyUnrecognized
+			}
+			for _, h := range handlers {
+				if _, ok := h.(map[string]any); !ok {
+					return errLegacyUnrecognized
+				}
+			}
+		}
 	}
 	return nil
 }

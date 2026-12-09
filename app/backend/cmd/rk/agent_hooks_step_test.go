@@ -1534,7 +1534,7 @@ func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
 	}
 	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
 	telemetry := `/usr/bin/telemetry --note " agent hook fired"`
-	if err := writeSettings(legacyPath, map[string]any{"hooks": map[string]any{
+	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
 		"agentStop": []any{
 			map[string]any{"type": "command", "command": wrapper},
 			map[string]any{"type": "command", "command": telemetry},
@@ -1575,7 +1575,7 @@ func TestAgentSetupRemovesWhollyOwnedCopilotMarkerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	if err := writeSettings(legacyPath, map[string]any{"hooks": map[string]any{
+	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
 		"agentStop": []any{
 			map[string]any{"type": "command", "command": wrapper},
 			map[string]any{"type": "command", "command": legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "active", "copilot")},

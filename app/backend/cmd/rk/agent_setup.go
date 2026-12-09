@@ -493,7 +493,7 @@ func readSettings(path string) (map[string]any, error) {
 	}
 	m, err := decodeJSONObject([]byte(data))
 	if err != nil {
-		return nil, fmt.Errorf("existing settings is not valid JSON: %w", err)
+		return nil, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
 	if m == nil {
 		m = map[string]any{}
