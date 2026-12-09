@@ -1066,12 +1066,13 @@ describe("setShellNameplate", () => {
 });
 
 describe("shell app prefs", () => {
-  const good = { ok: true, prefs: { strip: { effect: "hex", motion: "cut" } } };
+  const good = { ok: true, prefs: { strip: { effect: "hex", motion: "cut", glint: false } } };
 
   it("is absent in a browser and on a shell without the prefs group", async () => {
     expect(canUseShellPrefs()).toBe(false);
     expect(await getShellStripPrefs()).toBeNull();
     expect(await setShellPref("strip.effect", "hex")).toBe(false);
+    expect(await setShellPref("strip.glint", false)).toBe(false);
     shellWith({ prefs: { get: () => Promise.resolve(good) } });
     expect(canUseShellPrefs()).toBe(false); // set is missing
   });
@@ -1080,9 +1081,14 @@ describe("shell app prefs", () => {
     const set = vi.fn().mockResolvedValue({ ok: true });
     shellWith({ prefs: { get: () => Promise.resolve(good), set } });
     expect(canUseShellPrefs()).toBe(true);
-    expect(await getShellStripPrefs()).toEqual({ effect: "hex", motion: "cut" });
+    expect(await getShellStripPrefs()).toEqual({ effect: "hex", motion: "cut", glint: false });
+    expect(await setShellPref("strip.motion", "fade")).toBe(true);
+    expect(set).toHaveBeenCalledWith("strip.motion", "fade");
+    expect(await setShellPref("strip.glint", true)).toBe(true);
+    expect(set).toHaveBeenCalledWith("strip.glint", true);
+    // A stored `sweep` still forwards raw (an older host SPA's Settings writes it).
     expect(await setShellPref("strip.motion", "sweep")).toBe(true);
-    expect(set).toHaveBeenCalledWith("strip.motion", "sweep");
+    expect(set).toHaveBeenLastCalledWith("strip.motion", "sweep");
   });
 
   it("degrades to null/false on rejection, refusal and malformed payloads", async () => {
@@ -1090,6 +1096,7 @@ describe("shell app prefs", () => {
       { ok: false, error: "Not allowed" },
       { ok: true },
       { ok: true, prefs: { strip: { effect: "plaid", motion: "cut" } } },
+      { ok: true, prefs: { strip: { effect: "hex", motion: "cut", glint: "yes" } } },
       "nope",
       null,
     ]) {
@@ -1122,11 +1129,16 @@ describe("shell app prefs", () => {
     });
     const handler = vi.fn();
     onShellPrefsChange(handler);
-    push?.({ strip: { effect: "scan", motion: "slide" } });
+    push?.({ strip: { effect: "scan", motion: "slide", glint: true } });
+    push?.({ strip: { effect: "scan", motion: "slide" } }); // pre-glint shell: glint infers false
+    push?.({ strip: { effect: "scan", motion: "sweep" } }); // legacy: resolves slide + glint on
     push?.({ strip: { effect: "scan" } });
+    push?.({ strip: { effect: "scan", motion: "slide", glint: 1 } });
     push?.(undefined);
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler).toHaveBeenCalledWith({ effect: "scan", motion: "slide" });
+    expect(handler).toHaveBeenCalledTimes(3);
+    expect(handler).toHaveBeenNthCalledWith(1, { effect: "scan", motion: "slide", glint: true });
+    expect(handler).toHaveBeenNthCalledWith(2, { effect: "scan", motion: "slide", glint: false });
+    expect(handler).toHaveBeenNthCalledWith(3, { effect: "scan", motion: "slide", glint: true });
   });
 });
 

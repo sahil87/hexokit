@@ -5,7 +5,7 @@
  * shell, so a choice made on one host would vanish on switching) nor in a
  * host's config.yaml (the app is not a property of any host).
  *
- * The SPA mirrors the titlebar strip's effect and motion sets in
+ * The SPA mirrors the titlebar strip's effect, motion and glint sets in
  * lib/shell-strip.ts. The View menu and the page's `view.change` own `view.zoomLevel`.
  *
  * Deliberately electron-free — the data directory is a parameter (main.ts
@@ -18,11 +18,17 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const STRIP_EFFECTS = ["glow", "livery", "halftone", "hex", "scan", "edge", "flat"] as const;
+export const STRIP_EFFECTS = ["glow", "livery", "halftone", "hex", "scan", "edge", "harlequin", "rays", "flat"] as const;
 export type StripEffect = (typeof STRIP_EFFECTS)[number];
 
-export const STRIP_MOTIONS = ["slide", "sweep", "cut"] as const;
+export const STRIP_MOTIONS = ["cut", "fade", "slide", "flash", "wipe"] as const;
 export type StripMotion = (typeof STRIP_MOTIONS)[number];
+
+/** A motion this store may hold: the five above plus the retired `sweep`,
+ *  which older host SPAs still write; it stays stored and broadcast raw so
+ *  those SPAs keep rendering it, and normalizes to slide + glint on the next
+ *  `strip.motion`/`strip.glint` write (setPref). */
+export type StoredStripMotion = StripMotion | "sweep";
 
 interface ViewerValues {
   terminalFontSize: number | null;
@@ -37,7 +43,7 @@ type ViewerPrefs = Partial<ViewerValues>;
 type ViewerKey = keyof ViewerValues;
 
 export interface ShellPrefs {
-  strip: { effect: StripEffect; motion: StripMotion };
+  strip: { effect: StripEffect; motion: StoredStripMotion; glint: boolean };
   view: { zoomLevel: number };
   viewer: ViewerPrefs;
 }
@@ -46,6 +52,7 @@ const FILE_NAME = "prefs.json";
 
 export const DEFAULT_STRIP_EFFECT: StripEffect = "glow";
 export const DEFAULT_STRIP_MOTION: StripMotion = "slide";
+export const DEFAULT_STRIP_GLINT = true;
 export const DEFAULT_ZOOM_LEVEL = 0;
 export const ZOOM_LEVEL_STEP = 0.5;
 // The menu's half-level steps nearest Chromium's 0.25× and 5× limits.
@@ -79,7 +86,7 @@ export function clampZoomLevel(level: number): number {
 
 export function defaultPrefs(): ShellPrefs {
   return {
-    strip: { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION },
+    strip: { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION, glint: DEFAULT_STRIP_GLINT },
     view: { zoomLevel: DEFAULT_ZOOM_LEVEL },
     viewer: {},
   };
@@ -91,6 +98,10 @@ export function isStripEffect(value: unknown): value is StripEffect {
 
 export function isStripMotion(value: unknown): value is StripMotion {
   return typeof value === "string" && STRIP_MOTIONS.some((m) => m === value);
+}
+
+export function isStoredStripMotion(value: unknown): value is StoredStripMotion {
+  return isStripMotion(value) || value === "sweep";
 }
 
 // Keep these viewer bounds aligned with app/frontend/src/lib/viewer-prefs.ts.
@@ -135,7 +146,14 @@ function parsePrefs(value: unknown): ShellPrefs {
   if ("strip" in value && typeof value.strip === "object" && value.strip !== null) {
     const strip = value.strip;
     if ("effect" in strip && isStripEffect(strip.effect)) prefs.strip.effect = strip.effect;
-    if ("motion" in strip && isStripMotion(strip.motion)) prefs.strip.motion = strip.motion;
+    if ("motion" in strip && isStoredStripMotion(strip.motion)) prefs.strip.motion = strip.motion;
+    // An ABSENT glint key (a pre-glint file) resolves as `motion === "sweep"`
+    // — the only stored motion that carried the highlight — so a stored plain
+    // slide or cut keeps its no-highlight behaviour. A PRESENT but non-boolean
+    // key falls back to the default per key (never discarding the other strip
+    // keys, never inheriting the legacy inference).
+    if (!("glint" in strip)) prefs.strip.glint = prefs.strip.motion === "sweep";
+    else if (typeof strip.glint === "boolean") prefs.strip.glint = strip.glint;
   }
   if ("view" in value && typeof value.view === "object" && value.view !== null) {
     const view = value.view;
@@ -175,6 +193,15 @@ export function savePrefs(dir: string, prefs: ShellPrefs): void {
   renameSync(tmp, target);
 }
 
+/** A new-style strip write first rewrites a stored legacy `sweep` to slide +
+ *  glint on, then the incoming key lands on top — so a stored `sweep` never
+ *  silently swallows a Glint toggle or a motion change. */
+function normalizeStoredSweep(prefs: ShellPrefs): void {
+  if (prefs.strip.motion !== "sweep") return;
+  prefs.strip.motion = "slide";
+  prefs.strip.glint = true;
+}
+
 /**
  * Apply one validated update and persist it. Returns the new prefs, or null
  * when the key or value is invalid (nothing written).
@@ -183,8 +210,13 @@ export function setPref(dir: string, key: unknown, value: unknown): ShellPrefs |
   if (typeof key !== "string") return null;
   const prefs = loadPrefs(dir);
   if (key === "strip.effect" && isStripEffect(value)) prefs.strip.effect = value;
-  else if (key === "strip.motion" && isStripMotion(value)) prefs.strip.motion = value;
-  else if (key.startsWith("viewer.")) {
+  else if (key === "strip.motion" && isStoredStripMotion(value)) {
+    normalizeStoredSweep(prefs);
+    prefs.strip.motion = value;
+  } else if (key === "strip.glint" && typeof value === "boolean") {
+    normalizeStoredSweep(prefs);
+    prefs.strip.glint = value;
+  } else if (key.startsWith("viewer.")) {
     const viewerKey = key.slice("viewer.".length);
     if (!isViewerKey(viewerKey) || !applyViewerValue(prefs.viewer, viewerKey, value)) return null;
   } else return null;

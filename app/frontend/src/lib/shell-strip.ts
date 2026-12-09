@@ -423,13 +423,19 @@ export function lightDx(lastFieldRight: number | null, ax: number): number {
 
 // ── Strip prefs (mirrors app/desktop/src/prefs.ts) ───────────────────────────
 
-export const STRIP_EFFECTS = ["glow", "livery", "halftone", "hex", "scan", "edge", "flat"] as const;
+export const STRIP_EFFECTS = ["glow", "livery", "halftone", "hex", "scan", "edge", "harlequin", "rays", "flat"] as const;
 export type StripEffect = (typeof STRIP_EFFECTS)[number];
-export const STRIP_MOTIONS = ["slide", "sweep", "cut"] as const;
+export const STRIP_MOTIONS = ["cut", "fade", "slide", "flash", "wipe"] as const;
 export type StripMotion = (typeof STRIP_MOTIONS)[number];
+
+/** A motion the store may still hold: the five above plus the retired
+ *  `sweep`, which older host SPAs still write and which resolves to
+ *  slide + glint on (see resolveLegacyMotion). */
+export type StoredStripMotion = StripMotion | "sweep";
 
 export const DEFAULT_STRIP_EFFECT: StripEffect = "glow";
 export const DEFAULT_STRIP_MOTION: StripMotion = "slide";
+export const DEFAULT_STRIP_GLINT = true;
 
 export function isStripEffect(value: unknown): value is StripEffect {
   return typeof value === "string" && STRIP_EFFECTS.some((e) => e === value);
@@ -439,23 +445,56 @@ export function isStripMotion(value: unknown): value is StripMotion {
   return typeof value === "string" && STRIP_MOTIONS.some((m) => m === value);
 }
 
+export function isStoredStripMotion(value: unknown): value is StoredStripMotion {
+  return isStripMotion(value) || value === "sweep";
+}
+
 export interface StripPrefs {
   effect: StripEffect;
   motion: StripMotion;
+  glint: boolean;
 }
 
-/** Strict parse of the shell's `{ strip: { effect, motion } }` payload; any
- *  malformed or unknown value rejects the whole payload (null). */
+/**
+ * The retired `sweep` motion: slide with the highlight on by definition, so
+ * it resolves to motion `slide` + glint `true` and overrides any stored glint
+ * value. Every other motion keeps the given glint as-is.
+ */
+export function resolveLegacyMotion(
+  motion: StoredStripMotion,
+  glint: boolean,
+): { motion: StripMotion; glint: boolean } {
+  return motion === "sweep" ? { motion: "slide", glint: true } : { motion, glint };
+}
+
+/**
+ * Strict parse of the shell's `{ strip: { effect, motion, glint } }` payload;
+ * any malformed or unknown value rejects the whole payload (null). `glint` is
+ * additive — an older store's payload without the key resolves it as
+ * `motion === "sweep"` (the only stored motion that carried the highlight), so
+ * a stored plain `slide` or `cut` keeps its no-highlight behaviour.
+ */
 export function parseStripPrefs(value: unknown): StripPrefs | null {
   if (typeof value !== "object" || value === null || !("strip" in value)) return null;
   const strip = value.strip;
   if (typeof strip !== "object" || strip === null) return null;
   if (!("effect" in strip) || !("motion" in strip)) return null;
-  if (!isStripEffect(strip.effect) || !isStripMotion(strip.motion)) return null;
-  return { effect: strip.effect, motion: strip.motion };
+  if (!isStripEffect(strip.effect) || !isStoredStripMotion(strip.motion)) return null;
+  let glint = strip.motion === "sweep";
+  if ("glint" in strip) {
+    if (typeof strip.glint !== "boolean") return null;
+    glint = strip.glint;
+  }
+  const resolved = resolveLegacyMotion(strip.motion, glint);
+  return { effect: strip.effect, motion: resolved.motion, glint: resolved.glint };
 }
 
 /** Reduced-motion users always get `cut`, whatever they chose. */
 export function effectiveMotion(motion: StripMotion, reducedMotion: boolean): StripMotion {
   return reducedMotion ? "cut" : motion;
+}
+
+/** Reduced-motion users never get the glint highlight, whatever they chose. */
+export function effectiveGlint(glint: boolean, reducedMotion: boolean): boolean {
+  return reducedMotion ? false : glint;
 }

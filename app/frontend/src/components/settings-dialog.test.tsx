@@ -973,7 +973,7 @@ describe("SettingsDialog", () => {
       shellWithPrefs();
       renderDialog(undefined, "appearance");
       const group = await screen.findByRole("group", { name: "Host strip effect" });
-      expect(within(group).getAllByRole("button")).toHaveLength(7);
+      expect(within(group).getAllByRole("button")).toHaveLength(9);
       expect(screen.getByRole("group", { name: "On switch" })).toBeInTheDocument();
       expect(within(screen.getByRole("group", { name: "Where settings are stored" })).getAllByRole("button"))
         .toEqual([

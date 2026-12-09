@@ -30,7 +30,7 @@
  */
 import { test as base, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -210,15 +210,21 @@ export const test = base.extend<{
   extraHosts: { id: string; name: string; url: string; accentColor?: string }[];
   /** Extra shell launch inputs (switches, preloads, env) for a spec's rig. */
   launchExtras: LaunchExtras;
+  /** A prefs.json body written into the isolated userData store before the
+   *  shell launches (a spec proving a stored legacy value opts in with
+   *  `test.use`). */
+  seedPrefs: unknown;
   configHome: string;
   app: ElectronApplication;
   hostPage: Page;
 }>({
   extraHosts: [[], { option: true }],
   launchExtras: [{}, { option: true }],
-  configHome: async ({ extraHosts }, use) => {
+  seedPrefs: [undefined, { option: true }],
+  configHome: async ({ extraHosts, seedPrefs }, use) => {
     const dir = mkdtempSync(join(tmpdir(), "rk-desktop-demo-"));
     seedHosts(dir, extraHosts);
+    if (seedPrefs !== undefined) writeFileSync(join(dir, "prefs.json"), JSON.stringify(seedPrefs) + "\n");
     await use(dir);
     rmSync(dir, { recursive: true, force: true });
   },

@@ -59,13 +59,16 @@ import { useHostNameplate } from "./use-host-nameplate";
  * square per shell host switches with a click; hovering previews the host in
  * the nameplate; the nameplate always NAMES the active host, so colour never
  * works alone. The band itself is neutral chrome lit from the active square by
- * a CSS light effect (`strip.effect`, `strip.motion` from the shell's own
- * prefs) — three `@property` variables (`--rk-ax` square centre, `--rk-dx`
- * nameplate end, `--rk-acc` host colour) are set imperatively so a change
- * transitions. A host switch is a detach/attach flip between per-host
+ * a CSS light effect (`strip.effect`, `strip.motion`, `strip.glint` from the
+ * shell's own prefs) — three `@property` variables (`--rk-ax` square centre,
+ * `--rk-dx` nameplate end, `--rk-acc` host colour) are set imperatively so a
+ * change transitions. A host switch is a detach/attach flip between per-host
  * renderer views; the shell tells the newly shown view which host it replaced
- * (`onShellAttached`) so the light can slide from that square — absent the
- * signal it cuts.
+ * (`onShellAttached`), and the arrival plays from that square: `slide` is the
+ * only motion that transitions the seat, `fade`/`flash`/`wipe` are one-shot
+ * animations, and the glint overlay (the sweep) composes with any motion,
+ * including `cut`. Absent the signal — or under reduced motion, which forces
+ * `cut` and suppresses the glint — the light just cuts.
  *
  * Nothing here ever moves a square or the nameplate: squares are fixed-size
  * (the active host is a ring), the pill's space is always reserved, digits sit
@@ -99,6 +102,14 @@ interface ActionsState {
   requestId: number;
 }
 
+/** Restart a one-shot `*-go` animation: drop the class, force a reflow so an
+ *  animation still holding it restarts from its first frame, then re-add it. */
+function restartOneShot(el: HTMLElement, className: string): void {
+  el.classList.remove(className);
+  void el.offsetWidth;
+  el.classList.add(className);
+}
+
 export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   const { stripeHex, titlebarHex } = useInstanceAccent();
   const { theme } = useTheme();
@@ -114,7 +125,9 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
   const [pillHover, setPillHover] = useState(false);
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const sweepRef = useRef<HTMLDivElement>(null);
+  const flashRef = useRef<HTMLDivElement>(null);
   const squaresRef = useRef<HostSquaresHandle>(null);
   const menuReturnRef = useRef<HTMLElement | null>(null);
   const actionsReturnRef = useRef<HTMLElement | null>(null);
@@ -397,12 +410,37 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
     return () => observer.disconnect();
   }, [measureLight]);
 
-  // Cross-view slide: this view was just shown over another host's. Re-seat
-  // the light at the previous square without a transition, then measure the
-  // real position so the transition slides it here (and sweeps, if chosen).
+  // Cross-view arrival: this view was just shown over another host's. Slide
+  // re-seats the light at the previous square without a transition, then
+  // measures the real position so the transition slides it here; every other
+  // motion plays its one-shot from the attach, and the glint overlay composes
+  // with any motion, including cut. Nothing runs at all when cut carries no
+  // glint. Without a previous square (host removed) the one-shots still play;
+  // glint has no origin to sweep from, so it alone is skipped.
   const appliedMotion = prefs.appliedMotion;
+  const appliedGlint = prefs.appliedGlint;
+
+  // A settings change can strand a one-shot mid-flight: the attach handler is
+  // the only other place that clears the classes, and a rapidly reattached
+  // view may never receive an animation-end event — so a stale wipe keeps
+  // clipping, or a stale flash/sweep keeps playing, under the new settings.
+  // Cancel every one-shot the new settings no longer call for (all of them
+  // once motion resolves to cut with the glint off). Arrivals still start only
+  // from the attach path, so the idle cut path stays unsubscribed.
   useEffect(() => {
-    if (appliedMotion === "cut") return;
+    const layer = layerRef.current;
+    if (layer) {
+      if (appliedMotion !== "fade") layer.classList.remove("rk-strip-fade-go");
+      if (appliedMotion !== "wipe") layer.classList.remove("rk-strip-wipe-go");
+    }
+    const flash = flashRef.current;
+    if (flash && appliedMotion !== "flash") flash.classList.remove("rk-strip-flash-go");
+    const sweep = sweepRef.current;
+    if (sweep && !appliedGlint) sweep.classList.remove("rk-strip-sweep-go");
+  }, [appliedMotion, appliedGlint]);
+
+  useEffect(() => {
+    if (appliedMotion === "cut" && !appliedGlint) return;
     return onShellAttached((previousId) => {
       const root = rootRef.current;
       if (!root) return;
@@ -410,29 +448,39 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
       for (const el of root.querySelectorAll<HTMLElement>("[data-host-id]")) {
         if (el.dataset.hostId === previousId) previous = el;
       }
-      if (!previous) return;
       const rootLeft = root.getBoundingClientRect().left;
-      const rect = previous.getBoundingClientRect();
-      const fromAx = lightAx(rect.left - rootLeft, rect.width);
-      root.classList.add("rk-strip-notrans");
-      root.style.setProperty("--rk-ax", `${fromAx}px`);
-      const previousColor = servers?.find((s) => s.id === previousId)?.accentColor;
-      if (previousColor !== undefined) root.style.setProperty("--rk-acc", previousColor);
-      void root.offsetWidth; // commit the seat before re-enabling the transition
-      root.classList.remove("rk-strip-notrans");
-      // Slide position AND colour to this host's own values, independent of any
+      const rect = previous?.getBoundingClientRect();
+      const fromAx = previous && rect ? lightAx(rect.left - rootLeft, rect.width) : null;
+      if (appliedMotion === "slide" && fromAx !== null) {
+        root.classList.add("rk-strip-notrans");
+        root.style.setProperty("--rk-ax", `${fromAx}px`);
+        const previousColor = servers?.find((s) => s.id === previousId)?.accentColor;
+        if (previousColor !== undefined) root.style.setProperty("--rk-acc", previousColor);
+        void root.offsetWidth; // commit the seat before re-enabling the transition
+        root.classList.remove("rk-strip-notrans");
+      }
+      // Seat this host's own colour and position, independent of any
       // servers:changed re-render.
       if (stripeHex !== null) root.style.setProperty("--rk-acc", stripeHex);
       measureLight();
       const sweep = sweepRef.current;
-      if (appliedMotion === "sweep" && sweep) {
+      if (appliedGlint && fromAx !== null && sweep) {
         sweep.style.setProperty("--rk-from", `${fromAx}px`);
-        sweep.classList.remove("rk-strip-sweep-go");
-        void sweep.offsetWidth;
-        sweep.classList.add("rk-strip-sweep-go");
+        restartOneShot(sweep, "rk-strip-sweep-go");
       }
+      // A layer arrival still running from a fast previous switch would win
+      // the cascade over this one (both keyframes target the same element), so
+      // cancel both layer one-shots before starting the current arrival.
+      const layer = layerRef.current;
+      if (layer) {
+        layer.classList.remove("rk-strip-fade-go", "rk-strip-wipe-go");
+        if (appliedMotion === "fade") restartOneShot(layer, "rk-strip-fade-go");
+        if (appliedMotion === "wipe") restartOneShot(layer, "rk-strip-wipe-go");
+      }
+      const flash = flashRef.current;
+      if (appliedMotion === "flash" && flash) restartOneShot(flash, "rk-strip-flash-go");
     });
-  }, [appliedMotion, measureLight, servers, stripeHex]);
+  }, [appliedMotion, appliedGlint, measureLight, servers, stripeHex]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -502,8 +550,14 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
         .join(" ")}
       style={style}
     >
-      <div aria-hidden="true" className="rk-strip-layer" />
+      <div
+        ref={layerRef}
+        aria-hidden="true"
+        className="rk-strip-layer"
+        onAnimationEnd={(e) => e.currentTarget.classList.remove("rk-strip-fade-go", "rk-strip-wipe-go")}
+      />
       <div ref={sweepRef} aria-hidden="true" className="rk-strip-sweep" onAnimationEnd={(e) => e.currentTarget.classList.remove("rk-strip-sweep-go")} />
+      <div ref={flashRef} aria-hidden="true" className="rk-strip-flash" onAnimationEnd={(e) => e.currentTarget.classList.remove("rk-strip-flash-go")} />
       <div className="rk-strip-row">
         <KeyHintPill platform={platform} onHoverChange={setPillHover} />
         <HostSquares

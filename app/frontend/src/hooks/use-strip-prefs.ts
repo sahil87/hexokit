@@ -7,7 +7,9 @@ import {
 } from "@/lib/shell";
 import {
   DEFAULT_STRIP_EFFECT,
+  DEFAULT_STRIP_GLINT,
   DEFAULT_STRIP_MOTION,
+  effectiveGlint,
   effectiveMotion,
 } from "@/lib/shell-strip";
 import type { StripEffect, StripMotion, StripPrefs } from "@/lib/shell-strip";
@@ -15,20 +17,29 @@ import { prefersReducedMotion } from "@/lib/motion";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-const DEFAULT_PREFS: StripPrefs = { effect: DEFAULT_STRIP_EFFECT, motion: DEFAULT_STRIP_MOTION };
+const DEFAULT_PREFS: StripPrefs = {
+  effect: DEFAULT_STRIP_EFFECT,
+  motion: DEFAULT_STRIP_MOTION,
+  glint: DEFAULT_STRIP_GLINT,
+};
 
 export interface StripPrefsState {
   /** The stored effect (the default Glow until the shell answers). */
   effect: StripEffect;
   /** The stored motion choice — what Settings shows as selected. */
   motion: StripMotion;
+  /** The stored glint (a stored legacy `sweep` resolves to slide + glint on). */
+  glint: boolean;
   /** The motion actually applied: reduced-motion users always get `cut`. */
   appliedMotion: StripMotion;
+  /** The glint actually applied: reduced-motion users never get the highlight. */
+  appliedGlint: boolean;
   /** True when the shell carries the prefs invokers (the Settings group
    *  renders only then; without them the defaults apply). */
   canSet: boolean;
   setEffect: (effect: StripEffect) => void;
   setMotion: (motion: StripMotion) => void;
+  setGlint: (on: boolean) => void;
 }
 
 /**
@@ -36,8 +47,8 @@ export interface StripPrefsState {
  * localStorage: each host is a separate origin in the shell, so a per-origin
  * value would not follow host switches). Seeds from `prefs.get`, then follows
  * the shell's `prefs:changed` broadcast, so a change made from any host in any
- * window repaints every strip. Without the bridge the defaults (Glow + Light
- * slides) hold and `canSet` is false.
+ * window repaints every strip. Without the bridge the defaults (Glow + Slide
+ * with glint) hold and `canSet` is false.
  */
 export function useStripPrefs(): StripPrefsState {
   const canSet = canUseShellPrefs();
@@ -76,13 +87,19 @@ export function useStripPrefs(): StripPrefsState {
   const setMotion = useCallback((motion: StripMotion) => {
     void setShellPref("strip.motion", motion);
   }, []);
+  const setGlint = useCallback((on: boolean) => {
+    void setShellPref("strip.glint", on);
+  }, []);
 
   return {
     effect: prefs.effect,
     motion: prefs.motion,
+    glint: prefs.glint,
     appliedMotion: effectiveMotion(prefs.motion, reduced),
+    appliedGlint: effectiveGlint(prefs.glint, reduced),
     canSet,
     setEffect,
     setMotion,
+    setGlint,
   };
 }

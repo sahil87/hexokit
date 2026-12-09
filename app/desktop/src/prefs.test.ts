@@ -25,9 +25,9 @@ function tmpDataDir(): string {
   return mkdtempSync(join(tmpdir(), "rk-desktop-prefs-"));
 }
 
-test("loadPrefs defaults to glow, slide and Actual Size for a missing file", () => {
+test("loadPrefs defaults to glow, slide, glint on and Actual Size for a missing file", () => {
   assert.deepEqual(loadPrefs(tmpDataDir()), {
-    strip: { effect: "glow", motion: "slide" },
+    strip: { effect: "glow", motion: "slide", glint: true },
     view: { zoomLevel: 0 },
     viewer: {},
   });
@@ -43,14 +43,31 @@ test("loadPrefs falls back per key: an unknown value keeps the other key", () =>
   const dir = tmpDataDir();
   writeFileSync(
     join(dir, "prefs.json"),
-    JSON.stringify({ version: 1, strip: { effect: "plaid", motion: "cut" } }),
+    JSON.stringify({ version: 1, strip: { effect: "plaid", motion: "cut", glint: true } }),
     "utf8",
   );
   assert.deepEqual(loadPrefs(dir), {
-    strip: { effect: "glow", motion: "cut" },
+    strip: { effect: "glow", motion: "cut", glint: true },
     view: { zoomLevel: 0 },
     viewer: {},
   });
+});
+
+test("an absent glint key infers motion === sweep; a non-boolean glint falls back to the default", () => {
+  const dir = tmpDataDir();
+  const path = join(dir, "prefs.json");
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "sweep" } }));
+  // A stored sweep keeps its highlight; the motion stays raw for older host SPAs.
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "sweep", glint: true });
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "slide" } }));
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "slide", glint: false });
+  // Present but malformed: the key's default (true), NOT the legacy inference.
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "cut", glint: "yes" } }));
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "cut", glint: true });
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "slide", glint: 1 } }));
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "slide", glint: true });
+  writeFileSync(path, JSON.stringify({ strip: { effect: "edge", motion: "sweep", glint: "yes" } }));
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "edge", motion: "sweep", glint: true });
 });
 
 test("loadPrefs tolerates a wrong-shape strip value", () => {
@@ -61,7 +78,7 @@ test("loadPrefs tolerates a wrong-shape strip value", () => {
 
 test("savePrefs round-trips and leaves no tmp file behind", () => {
   const dir = tmpDataDir();
-  const prefs = { strip: { effect: "hex", motion: "sweep" }, view: { zoomLevel: 1.25 }, viewer: {} } as const;
+  const prefs = { strip: { effect: "hex", motion: "sweep", glint: true }, view: { zoomLevel: 1.25 }, viewer: {} } as const;
   savePrefs(dir, prefs);
   assert.deepEqual(loadPrefs(dir), prefs);
   assert.deepEqual(readdirSync(dir), ["prefs.json"]);
@@ -71,26 +88,58 @@ test("savePrefs round-trips and leaves no tmp file behind", () => {
 test("setPref persists a valid update and returns the new prefs", () => {
   const dir = tmpDataDir();
   const next = setPref(dir, "strip.effect", "edge");
-  assert.deepEqual(next, { ...defaultPrefs(), strip: { effect: "edge", motion: "slide" } });
+  assert.deepEqual(next, { ...defaultPrefs(), strip: { effect: "edge", motion: "slide", glint: true } });
   assert.equal(loadPrefs(dir).strip.effect, "edge");
   assert.equal(setPref(dir, "strip.motion", "cut")?.strip.motion, "cut");
-  assert.deepEqual(loadPrefs(dir), { ...defaultPrefs(), strip: { effect: "edge", motion: "cut" } });
+  assert.deepEqual(loadPrefs(dir), { ...defaultPrefs(), strip: { effect: "edge", motion: "cut", glint: true } });
 });
 
 test("setPref rejects keys and values outside the closed sets without writing", () => {
   const dir = tmpDataDir();
   assert.equal(setPref(dir, "strip.effect", "plaid"), null);
   assert.equal(setPref(dir, "strip.motion", "glow"), null);
+  assert.equal(setPref(dir, "strip.glint", "yes"), null);
+  assert.equal(setPref(dir, "strip.glint", 1), null);
   assert.equal(setPref(dir, "strip.size", "glow"), null);
   assert.equal(setPref(dir, "view.zoomLevel", 1), null);
   assert.equal(setPref(dir, 7, "glow"), null);
   assert.deepEqual(readdirSync(dir), []);
 });
 
+test("a stored sweep stays raw on load and write, and normalizes on the next strip write", () => {
+  const dir = tmpDataDir();
+  const path = join(dir, "prefs.json");
+  writeFileSync(path, JSON.stringify({ strip: { effect: "glow", motion: "sweep", glint: true } }));
+  // An older host SPA's write of `sweep` is still accepted and stored raw.
+  assert.equal(setPref(dir, "strip.motion", "sweep")?.strip.motion, "sweep");
+  assert.equal(loadPrefs(dir).strip.motion, "sweep");
+  // A new-style motion write rewrites the legacy pair first, then applies.
+  assert.deepEqual(setPref(dir, "strip.motion", "fade")?.strip, { effect: "glow", motion: "fade", glint: true });
+  // A Glint toggle while sweep is stored is applied, not swallowed.
+  writeFileSync(path, JSON.stringify({ strip: { effect: "glow", motion: "sweep", glint: true } }));
+  assert.deepEqual(setPref(dir, "strip.glint", false)?.strip, { effect: "glow", motion: "slide", glint: false });
+  // A plain stored motion is untouched by the glint write.
+  writeFileSync(path, JSON.stringify({ strip: { effect: "glow", motion: "slide", glint: true } }));
+  assert.deepEqual(setPref(dir, "strip.glint", false)?.strip, { effect: "glow", motion: "slide", glint: false });
+});
+
+test("the new effect and motion ids round-trip through the store", () => {
+  const dir = tmpDataDir();
+  for (const effect of ["harlequin", "rays"] as const) {
+    assert.equal(setPref(dir, "strip.effect", effect)?.strip.effect, effect);
+  }
+  for (const motion of ["cut", "fade", "slide", "flash", "wipe"] as const) {
+    assert.equal(setPref(dir, "strip.motion", motion)?.strip.motion, motion);
+  }
+  assert.equal(setPref(dir, "strip.glint", false)?.strip.glint, false);
+  assert.equal(setPref(dir, "strip.glint", true)?.strip.glint, true);
+  assert.deepEqual(loadPrefs(dir).strip, { effect: "rays", motion: "wipe", glint: true });
+});
+
 test("loadPrefs validates stored zoom independently of strip settings", () => {
   const dir = tmpDataDir();
   const path = join(dir, "prefs.json");
-  const strip = { effect: "edge", motion: "cut" };
+  const strip = { effect: "edge", motion: "cut", glint: false };
   for (const [rawLevel, zoomLevel] of [
     ["100", ZOOM_LEVEL_MAX],
     ["-100", ZOOM_LEVEL_MIN],
@@ -107,13 +156,13 @@ test("strip and zoom updates preserve each other", () => {
   const dir = tmpDataDir();
   setPref(dir, "strip.effect", "edge");
   assert.deepEqual(setZoomLevelPref(dir, 100), {
-    strip: { effect: "edge", motion: "slide" },
+    strip: { effect: "edge", motion: "slide", glint: true },
     view: { zoomLevel: ZOOM_LEVEL_MAX },
     viewer: {},
   });
   assert.equal(setPref(dir, "strip.motion", "cut")?.view.zoomLevel, ZOOM_LEVEL_MAX);
   assert.deepEqual(setZoomLevelPref(dir, NaN), {
-    strip: { effect: "edge", motion: "cut" },
+    strip: { effect: "edge", motion: "cut", glint: true },
     view: { zoomLevel: 0 },
     viewer: {},
   });
@@ -129,7 +178,7 @@ test("viewer keys round-trip with clamping and retain the other preference block
   setPref(dir, "viewer.sidebarWidth", -100);
   const prefs = loadPrefs(dir);
   assert.deepEqual(prefs, {
-    strip: { effect: "glow", motion: "cut" },
+    strip: { effect: "glow", motion: "cut", glint: true },
     view: { zoomLevel: 2 },
     viewer: { terminalFontSize: 24, sidebarOpen: false, sidebarWidth: 160 },
   });
@@ -143,7 +192,7 @@ test("viewer keys round-trip with clamping and retain the other preference block
 test("invalid viewer values leave adjacent keys and the other blocks intact", () => {
   const dir = tmpDataDir();
   writeFileSync(join(dir, "prefs.json"), '{"strip":{"motion":"cut"},"view":{"zoomLevel":1},"viewer":{"terminalFontSize":1e309,"sidebarOpen":"false","sidebarWidth":260}}');
-  const expected = { strip: { effect: "glow", motion: "cut" }, view: { zoomLevel: 1 }, viewer: { sidebarWidth: 260 } };
+  const expected = { strip: { effect: "glow", motion: "cut", glint: false }, view: { zoomLevel: 1 }, viewer: { sidebarWidth: 260 } };
   assert.deepEqual(loadPrefs(dir), expected);
   assert.equal(setPref(dir, "viewer.terminalFontSize", Infinity), null);
   assert.equal(setPref(dir, "viewer.sidebarWidth", "240"), null);

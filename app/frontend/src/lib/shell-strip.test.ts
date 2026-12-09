@@ -4,6 +4,7 @@ import {
   activeShellHostName,
   adjacentShellServer,
   dragTarget,
+  effectiveGlint,
   effectiveMotion,
   hostAcceleratorHint,
   hostReach,
@@ -18,10 +19,13 @@ import {
   osLabel,
   parseStripPrefs,
   previewNameplate,
+  resolveLegacyMotion,
   shellHostMenuRows,
   slotWhileDragging,
   SQUARE_PITCH_PX,
   squareDigit,
+  STRIP_EFFECTS,
+  STRIP_MOTIONS,
   visibleFieldCount,
   stripInsets,
   stripLabelColor,
@@ -317,21 +321,79 @@ describe("light geometry", () => {
 });
 
 describe("strip prefs", () => {
+  it("lists the nine effects and five motions in display order", () => {
+    expect(STRIP_EFFECTS).toEqual([
+      "glow", "livery", "halftone", "hex", "scan", "edge", "harlequin", "rays", "flat",
+    ]);
+    expect(STRIP_MOTIONS).toEqual(["cut", "fade", "slide", "flash", "wipe"]);
+  });
+
   it("parses a well-formed payload and rejects anything else", () => {
-    expect(parseStripPrefs({ strip: { effect: "hex", motion: "cut" } })).toEqual({
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "cut", glint: false } })).toEqual({
       effect: "hex",
       motion: "cut",
+      glint: false,
     });
+    expect(parseStripPrefs({ strip: { effect: "harlequin", motion: "rays" } })).toBeNull();
     expect(parseStripPrefs({ strip: { effect: "plaid", motion: "cut" } })).toBeNull();
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "swoosh" } })).toBeNull();
     expect(parseStripPrefs({ strip: { effect: "hex" } })).toBeNull();
     expect(parseStripPrefs({ strip: null })).toBeNull();
     expect(parseStripPrefs(null)).toBeNull();
     expect(parseStripPrefs("glow")).toBeNull();
   });
 
-  it("reduced motion forces cut", () => {
-    expect(effectiveMotion("sweep", true)).toBe("cut");
-    expect(effectiveMotion("sweep", false)).toBe("sweep");
+  it("accepts the new ids and every motion of the five", () => {
+    for (const effect of ["harlequin", "rays"] as const) {
+      expect(parseStripPrefs({ strip: { effect, motion: "fade", glint: true } })).toEqual({
+        effect,
+        motion: "fade",
+        glint: true,
+      });
+    }
+    for (const motion of STRIP_MOTIONS) {
+      expect(parseStripPrefs({ strip: { effect: "glow", motion, glint: true } })?.motion).toBe(motion);
+    }
+  });
+
+  it("a non-boolean glint rejects the whole payload; an absent glint resolves as motion === sweep", () => {
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "cut", glint: "yes" } })).toBeNull();
+    // Pre-glint stores: only sweep carried the highlight, so plain slide/cut
+    // keep their no-highlight behaviour.
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "cut" } })).toEqual({
+      effect: "hex",
+      motion: "cut",
+      glint: false,
+    });
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "slide" } })).toEqual({
+      effect: "hex",
+      motion: "slide",
+      glint: false,
+    });
+    expect(parseStripPrefs({ strip: { effect: "hex", motion: "sweep" } })).toEqual({
+      effect: "hex",
+      motion: "slide",
+      glint: true,
+    });
+  });
+
+  it("a stored sweep resolves to slide + glint on, overriding any stored glint", () => {
+    expect(parseStripPrefs({ strip: { effect: "glow", motion: "sweep", glint: false } })).toEqual({
+      effect: "glow",
+      motion: "slide",
+      glint: true,
+    });
+    expect(resolveLegacyMotion("sweep", false)).toEqual({ motion: "slide", glint: true });
+    expect(resolveLegacyMotion("fade", true)).toEqual({ motion: "fade", glint: true });
+    expect(resolveLegacyMotion("cut", false)).toEqual({ motion: "cut", glint: false });
+  });
+
+  it("reduced motion forces cut and suppresses the glint", () => {
+    expect(effectiveMotion("slide", true)).toBe("cut");
+    expect(effectiveMotion("slide", false)).toBe("slide");
+    expect(effectiveGlint(true, true)).toBe(false);
+    expect(effectiveGlint(false, false)).toBe(false);
+    expect(effectiveGlint(true, false)).toBe(true);
   });
 });
 

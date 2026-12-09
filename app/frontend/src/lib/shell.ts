@@ -15,7 +15,7 @@
 
 import { getHealth } from "@/api/client";
 import type { AppZoomStep } from "./app-zoom";
-import { parseStripPrefs, type StripPrefs } from "./shell-strip";
+import { parseStripPrefs, type StripEffect, type StripPrefs, type StoredStripMotion } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
 import { daemonLoopbackOrigin, type WebNativeMode } from "./web-url";
 
@@ -869,7 +869,19 @@ async function writeAppPref(key: string, value: unknown): Promise<boolean> {
   }
 }
 
-export function setShellPref(key: "strip.effect" | "strip.motion", value: string): Promise<boolean> {
+/** The strip pref keys the SPA may write, each narrowed to its value type
+ *  (`strip.motion` also accepts the legacy `sweep` an older SPA's Settings
+ *  still writes; the store keeps it raw). */
+type ShellStripPrefValue = {
+  "strip.effect": StripEffect;
+  "strip.motion": StoredStripMotion;
+  "strip.glint": boolean;
+};
+
+export function setShellPref<K extends keyof ShellStripPrefValue>(
+  key: K,
+  value: ShellStripPrefValue[K],
+): Promise<boolean> {
   return writeAppPref(key, value);
 }
 
