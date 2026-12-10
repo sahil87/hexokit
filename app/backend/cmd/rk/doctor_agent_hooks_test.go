@@ -179,7 +179,7 @@ func TestAgentHooksCheckNonRegularLegacyFileFails(t *testing.T) {
 	}
 }
 
-// A mixed run-kit.json (one historical wrapper, one user handler) is a legacy
+// A run-kit.json that is the old file plus a user handler is a legacy
 // problem doctor surfaces with the hand-removal advice.
 func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 	home := t.TempDir()
@@ -190,20 +190,14 @@ func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	if err := writeSettings(path, map[string]any{"version": 1, "hooks": map[string]any{
-		"agentStop": []any{
-			map[string]any{"type": "command", "command": wrapper},
-			map[string]any{"type": "command", "command": "/usr/bin/telemetry"},
-		},
-	}}); err != nil {
+	if err := os.WriteFile(path, []byte(copilotFileWith(t, "/usr/bin/telemetry")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got := hooksRow(t, home, nil, nil)
 	if got.OK {
 		t.Fatal("a mixed marker file must fail the row")
 	}
-	for _, want := range []string{path, "mixes", "remove the run-kit entries by hand"} {
+	for _, want := range []string{path, "changed", "remove the run-kit entries by hand"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}

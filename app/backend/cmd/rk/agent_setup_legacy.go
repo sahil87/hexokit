@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"rk/internal/fsatomic"
@@ -104,11 +106,6 @@ type legacyProblem struct {
 	kind legacyInstaller
 }
 
-// errLegacyMixedFile marks a marker file that holds both an older xk's wrapper
-// and another handler: the whole-file removal would delete the user's handler,
-// so the file is left intact and surfaced instead.
-var errLegacyMixedFile = errors.New("the file mixes run-kit hook entries with other handlers")
-
 // legacyProblemAdvice names the repair for the problem's error class, never
 // for the file's format alone — an unreadable file gets access advice, not
 // advice to edit content nobody could read. Every branch ends with the retry:
@@ -117,8 +114,8 @@ func legacyProblemAdvice(p legacyProblem) string {
 	switch {
 	case errors.Is(p.err, errLegacySymlinkedFile):
 		return "it is a symlink — remove the run-kit file (or its link) by hand, then re-run `rk agent setup`"
-	case errors.Is(p.err, errLegacyMixedFile), errors.Is(p.err, errLegacyUnrecognized):
-		return "remove the run-kit entries by hand (the file holds other content too), then re-run `rk agent setup`"
+	case errors.Is(p.err, errLegacyChanged):
+		return "remove the run-kit entries by hand (they no longer match what the old installer wrote), then re-run `rk agent setup`"
 	case errors.Is(p.err, errNotRegularFile), errors.Is(p.err, errFileTooLarge):
 		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent setup`"
 	case errors.Is(p.err, errLegacyMalformedJSON):
@@ -210,118 +207,24 @@ func (t legacyTarget) path() string {
 // cannot be located unambiguously; the file is left untouched.
 var errLegacyMarkerBlock = errors.New("the run-kit marker block is malformed")
 
-// tomlCommentLines reports, per line, whether the line starts outside a TOML
-// multiline string — the only place a marker line can be a comment. It tracks
-// basic and literal strings (single-line and multiline, escapes in basic
-// strings) and comments; an unterminated single-line string or a multiline
-// string still open at the end of the file is errLegacyMarkerBlock, since the
-// file's comment positions cannot then be known.
-func tomlCommentLines(lines []string) ([]bool, error) {
-	eligible := make([]bool, len(lines))
-	inMulti := "" // the closing delimiter of the open multiline string, if any
-	for n, line := range lines {
-		eligible[n] = inMulti == ""
-		for i := 0; i < len(line); {
-			if inMulti != "" {
-				if inMulti == `"""` && line[i] == '\\' {
-					i += 2
-					continue
-				}
-				if strings.HasPrefix(line[i:], inMulti) {
-					i += len(inMulti)
-					inMulti = ""
-					continue
-				}
-				i++
-				continue
-			}
-			switch {
-			case line[i] == '#':
-				i = len(line)
-			case strings.HasPrefix(line[i:], `"""`), strings.HasPrefix(line[i:], "'''"):
-				inMulti = line[i : i+3]
-				i += 3
-			case line[i] == '"' || line[i] == '\'':
-				quote := line[i]
-				j := i + 1
-				for ; j < len(line) && line[j] != quote; j++ {
-					if quote == '"' && line[j] == '\\' {
-						j++
-					}
-				}
-				if j >= len(line) {
-					return nil, fmt.Errorf("%w: an unterminated string on line %d", errLegacyMarkerBlock, n+1)
-				}
-				i = j + 1
-			default:
-				i++
-			}
-		}
-	}
-	if inMulti != "" {
-		return nil, fmt.Errorf("%w: a multiline string is never closed", errLegacyMarkerBlock)
-	}
-	return eligible, nil
-}
-
-// kimiLegacyBlock locates the old run-kit block in a Kimi config, validating
-// the WHOLE marker sequence the way gig validates its own toml-block files:
-// markers count only as comment lines outside TOML strings (marker-shaped text
-// inside a string value is the person's data), every begin is closed by the
-// next end, no begin nests, no end stands alone, and at most one block exists
-// (the old installer wrote exactly one). Anything else is errLegacyMarkerBlock,
-// so a block whose extent is uncertain is never removed.
-func kimiLegacyBlock(lines []string) (start, stop int, found bool, err error) {
-	eligible, err := tomlCommentLines(lines)
-	if err != nil {
-		return 0, 0, false, err
-	}
-	start = -1
-	for i, line := range lines {
-		if !eligible[i] {
-			continue
-		}
-		switch strings.TrimSpace(line) {
-		case kimiHooksBlockBegin:
-			if start >= 0 && !found {
-				return 0, 0, false, fmt.Errorf("%w: it begins again before its end marker (line %d)", errLegacyMarkerBlock, i+1)
-			}
-			if found {
-				for j := i + 1; j < len(lines); j++ {
-					if eligible[j] && strings.TrimSpace(lines[j]) == kimiHooksBlockEnd {
-						return 0, 0, false, fmt.Errorf("%w: the file holds more than one block", errLegacyMarkerBlock)
-					}
-				}
-				return 0, 0, false, fmt.Errorf("%w: a second block on line %d has no end marker", errLegacyMarkerBlock, i+1)
-			}
-			start = i
-		case kimiHooksBlockEnd:
-			if start < 0 || found {
-				return 0, 0, false, fmt.Errorf("%w: a stray end marker on line %d", errLegacyMarkerBlock, i+1)
-			}
-			stop, found = i, true
-		}
-	}
-	if start >= 0 && !found {
-		return 0, 0, false, fmt.Errorf("%w: the block has no end marker", errLegacyMarkerBlock)
-	}
-	return start, stop, found, nil
-}
-
 // --- the cleanup's two rules --------------------------------------------------
 //
-// 1. Fail closed. An entry, key or whole file is the old xk's only when it
-//    exactly matches what a historical installer wrote. Anything the cleanup
-//    does not fully understand is a legacy problem: the file is named and left
-//    byte-identical, never guessed at.
+// 1. Exact regeneration. A unit — one nested hook group, agy's named key, the
+//    Copilot file, the Kimi block, the OpenCode plugin — is the old xk's only
+//    when it is exactly what an old installer generates for the paths,
+//    provider and state parsed from it. And every old wrapper in a file must
+//    sit inside such a unit: a wrapper anywhere else (an entry someone edited,
+//    moved or copied) makes the whole file a named problem, left
+//    byte-identical. The rest of a config file is not judged here — gig
+//    refuses what it cannot parse.
 // 2. One safe writer. Every change goes through writeLegacyFile (an atomic
 //    replace of the real file behind any symlink, mode kept) or
 //    deleteLegacyFile (a plain regular file only, parent never pruned) — the
 //    same rules gig's installers follow for other tools' config.
 
 // legacyInspection is what one read of a legacy target found: how many of the
-// old xk's entries it holds and what removing them means — deleting the whole
-// file, or the file's content once the entries are gone. Counting (preview,
+// old xk's units it holds and what removing them means — deleting the whole
+// file, or the file's content once the units are gone. Counting (preview,
 // doctor) and removal share it, so both judge the same bytes the same way.
 type legacyInspection struct {
 	count  int
@@ -329,8 +232,8 @@ type legacyInspection struct {
 	next   []byte
 }
 
-// inspectLegacyTarget reads one legacy target once and applies the
-// fail-closed ownership rule for its format.
+// inspectLegacyTarget reads one legacy target once and applies the exact
+// regeneration rule for its format.
 func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 	//exhaustive:enforce
 	switch t.kind {
@@ -352,27 +255,20 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 		if err != nil || !exists {
 			return legacyInspection{}, err
 		}
-		lines := strings.Split(content, "\n")
-		start, stop, found, err := kimiLegacyBlock(lines)
+		next, found, err := removeExactKimiBlock(content)
 		if err != nil || !found {
 			return legacyInspection{}, err
 		}
-		kept := append(append(make([]string, 0, len(lines)), lines[:start]...), lines[stop+1:]...)
-		return legacyInspection{count: 1, next: []byte(strings.Join(kept, "\n"))}, nil
+		return legacyInspection{count: 1, next: []byte(next)}, nil
 	case legacyJSONHooks:
 		settings, err := readSettings(t.settingsPath)
 		if err != nil {
 			return legacyInspection{}, err
 		}
-		if err := validateNestedHooks(settings); err != nil {
+		next, n, err := removeExactNestedGroups(settings)
+		if err != nil || n == 0 {
 			return legacyInspection{}, err
 		}
-		n := countLegacyRkEntries(settings)
-		if n == 0 {
-			return legacyInspection{}, nil
-		}
-		next := cloneJSONMap(settings)
-		unmergeHooks(next)
 		data, err := marshalSettings(next)
 		return legacyInspection{count: n, next: data}, err
 	case legacyNamedJSON:
@@ -380,15 +276,10 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 		if err != nil {
 			return legacyInspection{}, err
 		}
-		value, ok := settings[rkNamedHookKey]
-		if !ok {
-			return legacyInspection{}, nil
-		}
-		if err := namedHookOwnership(value); err != nil {
+		next, found, err := removeExactAgyKey(settings)
+		if err != nil || !found {
 			return legacyInspection{}, err
 		}
-		next := cloneJSONMap(settings)
-		delete(next, rkNamedHookKey)
 		data, err := marshalSettings(next)
 		return legacyInspection{count: 1, next: data}, err
 	}
@@ -613,11 +504,12 @@ const (
 // its pid.
 const legacyPIDWalk = `p=$PPID; i=0; while [ $i -lt 3 ] && [ -n "$p" ] && [ "$(ps -o comm= -p "$p" 2>/dev/null)" != "claude" ]; do p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d " "); i=$((i+1)); done; [ "$(ps -o comm= -p "$p" 2>/dev/null)" = "claude" ] || p=""; `
 
-func legacyOwnedHook(cmd string) bool {
+// legacyInlineState reports the state an exact gen-1 inline wrapper writes.
+func legacyInlineState(cmd string) (string, bool) {
 	const guard = `sh -c '[ -n "$TMUX_PANE" ] || exit 0; `
 	body, wrapped := strings.CutPrefix(cmd, guard)
 	if !wrapped {
-		return false
+		return "", false
 	}
 	// Match each historical wrapper including its state payload and closing
 	// quote. A command before or after the tmux write makes it user-authored.
@@ -626,10 +518,16 @@ func legacyOwnedHook(cmd string) bool {
 		end := `" 2>/dev/null || true'`
 		switch body {
 		case set + end, set + ":$PPID" + end, legacyPIDWalk + set + "${p:+:$p}" + end:
-			return true
+			return state, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// legacyOwnedHook reports an exact gen-1 inline wrapper.
+func legacyOwnedHook(cmd string) bool {
+	_, ok := legacyInlineState(cmd)
+	return ok
 }
 
 var hookInvocation = regexp.MustCompile(`"(/[^"]+)" (agent-hook|agent hook) --agent ([a-z][a-z0-9-]*) (active|idle|waiting|stamp) `)
@@ -700,15 +598,6 @@ func rkHookGeneration(cmd string) int {
 	return delegatedHookGeneration(cmd)
 }
 
-func rkHandlerCommand(value any) (string, bool) {
-	handler := asMap(value)
-	cmd, ok := handler["command"].(string)
-	if !ok || (handler["type"] != nil && handler["type"] != "command") {
-		return "", false
-	}
-	return cmd, rkHookGeneration(cmd) != 0
-}
-
 // legacyAgentStateHookCommand is the gen-3 wrapper format, kept only so the
 // recognizer can regenerate it. The installers no longer write it.
 func legacyAgentStateHookCommand(launcherPath, stablePath, state, provider string) string {
@@ -739,190 +628,296 @@ func legacyAgentStateHookCommandJSON(launcherPath, stablePath, state, provider s
 	)
 }
 
-// --- removal -------------------------------------------------------------------
+// --- exact regeneration --------------------------------------------------------
 
-// unmergeHooks removes exactly the owned hook entries from every event array,
-// leaving non-owned entries and all other config untouched.
-func unmergeHooks(settings map[string]any) {
-	hooksRoot := asMap(settings["hooks"])
-	if hooksRoot == nil {
-		return
-	}
-	for event, v := range hooksRoot {
-		groups := asSlice(v)
-		if len(groups) == 0 {
-			continue
-		}
-		arr := removeRkEntries(groups)
-		if len(arr) == 0 {
-			delete(hooksRoot, event)
-		} else {
-			hooksRoot[event] = arr
-		}
-	}
-	if len(hooksRoot) == 0 {
-		delete(settings, "hooks")
-	} else {
-		settings["hooks"] = hooksRoot
-	}
-}
-
-// removeRkEntries keeps a matcher group's other handlers in order; a group
-// left with no handlers is dropped.
-func removeRkEntries(arr []any) []any {
-	var out []any
-	for _, raw := range arr {
-		entry := asMap(raw)
-		handlers := asSlice(entry["hooks"])
-		var user []any
-		for _, h := range handlers {
-			if _, owned := rkHandlerCommand(h); !owned {
-				user = append(user, h)
-			}
-		}
-		switch {
-		case len(user) == len(handlers):
-			out = append(out, raw)
-		case len(user) > 0:
-			entry["hooks"] = user
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-// countLegacyRkEntries counts hook groups holding an owned handler.
-func countLegacyRkEntries(settings map[string]any) int {
-	n := 0
-	for _, v := range asMap(settings["hooks"]) {
-		for _, e := range asSlice(v) {
-			for _, h := range asSlice(asMap(e)["hooks"]) {
-				if _, owned := rkHandlerCommand(h); owned {
-					n++
-					break
-				}
-			}
-		}
-	}
-	return n
-}
-
-// unmergeNamedHook removes exactly the old agy named entry.
-func unmergeNamedHook(settings map[string]any) {
-	delete(settings, rkNamedHookKey)
-}
-
-// errLegacyUnrecognized marks a legacy file or key holding content the old
-// installers never wrote (an unexpected shape or key): whether it carries the
-// old xk's entries cannot be decided safely, so it is left untouched.
-var errLegacyUnrecognized = errors.New("the file holds content the old installer never wrote")
+// errLegacyChanged marks a legacy file holding an old wrapper outside any unit
+// an old installer would generate — an entry someone edited, moved or copied.
+// It is never removed automatically.
+var errLegacyChanged = errors.New("an old run-kit hook entry was changed, moved or copied")
 
 // errLegacyMalformedJSON marks a legacy JSON hooks file that does not parse:
 // whether it holds an older xk's entries cannot be decided, so the CLI is kept
 // out of gig's write and the file is surfaced untouched.
 var errLegacyMalformedJSON = errors.New("the hooks file is not valid JSON")
 
-// legacyPluginHeader is the first two lines every historical OpenCode plugin
-// carried, verbatim (unchanged across every release that wrote the file).
-const legacyPluginHeader = "// " + skillManagedByMarker + " — installed by `rk agent setup`; do not edit\n" +
-	"// (re-running setup replaces this file in place; --uninstall removes it).\n"
+// historicalRow is one hook an old installer registered: the native event, its
+// matcher ("" for none) and the state token the wrapper passes.
+type historicalRow struct {
+	event, matcher, state string
+}
 
-// markerFileOwnership reports whether a whole marker file is an older xk's,
-// dispatched by the file's historical format, and why a file holding its
-// entries is not.
+// historicalRows is the union of every hook table any release wrote, per
+// provider, in each table's order (the Copilot and Kimi orders are the files'
+// byte order). Rows were only ever added; none changed meaning.
+var historicalRows = map[string][]historicalRow{
+	"claude": {
+		{"UserPromptSubmit", "", agentStateActive},
+		{"PreToolUse", "", agentStateActive},
+		{"Notification", "permission_prompt|elicitation_dialog|agent_needs_input", agentStateWaiting},
+		{"Notification", "idle_prompt", agentStateIdle},
+		{"Stop", "", agentStateIdle},
+		{"SessionStart", "", agentHookStampToken},
+	},
+	"codex": {
+		{"UserPromptSubmit", "", agentStateActive},
+		{"PreToolUse", "", agentStateActive},
+		{"PermissionRequest", "", agentStateWaiting},
+		{"PostToolUse", "", agentStateActive},
+		{"Interrupt", "", agentStateIdle},
+		{"Stop", "", agentStateIdle},
+		{"SessionEnd", "", agentStateIdle},
+		{"SessionStart", "", agentHookStampToken},
+	},
+	"gemini": {
+		{"BeforeAgent", "", agentStateActive},
+		{"BeforeTool", "", agentStateActive},
+		{"Notification", "ToolPermission", agentStateWaiting},
+		{"AfterAgent", "", agentStateIdle},
+		{"SessionEnd", "", agentStateIdle},
+		{"SessionStart", "", agentHookStampToken},
+	},
+	"copilot": {
+		{"sessionStart", "", agentHookStampToken},
+		{"userPromptSubmitted", "", agentStateActive},
+		{"preToolUse", "", agentStateActive},
+		{"permissionRequest", "", agentStateWaiting},
+		{"notification", "permission_prompt|elicitation_dialog", agentStateWaiting},
+		{"notification", "agent_idle", agentStateIdle},
+		{"agentStop", "", agentStateIdle},
+	},
+	"kimi": {
+		{"SessionStart", "", agentHookStampToken},
+		{"TurnStarted", "", agentStateActive},
+		{"PreToolUse", "", agentStateActive},
+		{"PermissionRequest", "", agentStateWaiting},
+		{"Stop", "", agentStateIdle},
+	},
+}
+
+// wrapperFacts is what a historical wrapper encodes: the provider and state it
+// reports and the binary paths it execs (launcher empty for a single path).
+type wrapperFacts struct {
+	provider, state, launcher, stable string
+}
+
+// parseWrapper reads a complete historical wrapper's facts; ok is false for
+// anything rkHookGeneration does not recognize exactly.
+func parseWrapper(cmd string) (wrapperFacts, bool) {
+	if state, ok := legacyInlineState(cmd); ok {
+		return wrapperFacts{provider: "claude", state: state}, true
+	}
+	if delegatedHookGeneration(cmd) == 0 {
+		return wrapperFacts{}, false
+	}
+	calls := hookInvocation.FindAllStringSubmatch(cmd, 3)
+	f := wrapperFacts{provider: calls[0][3], state: calls[0][4], stable: calls[len(calls)-1][1]}
+	if len(calls) == 2 {
+		f.launcher = calls[0][1]
+	}
+	return f, true
+}
+
+// countWrappers counts the complete historical wrappers anywhere in a decoded
+// JSON value — every string, at any depth.
+func countWrappers(v any) int {
+	switch x := v.(type) {
+	case string:
+		if rkHookGeneration(x) != 0 {
+			return 1
+		}
+	case map[string]any:
+		n := 0
+		for _, e := range x {
+			n += countWrappers(e)
+		}
+		return n
+	case []any:
+		n := 0
+		for _, e := range x {
+			n += countWrappers(e)
+		}
+		return n
+	}
+	return 0
+}
+
+// firstWrapper finds the first complete historical wrapper for provider in a
+// decoded JSON value, depth first in key order.
+func firstWrapper(v any, provider string) (wrapperFacts, bool) {
+	switch x := v.(type) {
+	case string:
+		if f, ok := parseWrapper(x); ok && f.provider == provider {
+			return f, true
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if f, ok := firstWrapper(x[k], provider); ok {
+				return f, true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if f, ok := firstWrapper(e, provider); ok {
+				return f, true
+			}
+		}
+	}
+	return wrapperFacts{}, false
+}
+
+// sameJSON compares two JSON values by their canonical encoding (sorted keys;
+// a json.Number and the int it spells encode alike).
+func sameJSON(a, b any) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(x, y)
+}
+
+// legacyNestedGroup is the group the old installer merged for one row: one
+// command handler, plus the row's matcher when it has one.
+func legacyNestedGroup(row historicalRow, cmd string) map[string]any {
+	group := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": cmd}}}
+	if row.matcher != "" {
+		group["matcher"] = row.matcher
+	}
+	return group
+}
+
+// nestedProviders are the CLIs whose old installer merged groups into a nested
+// settings document. A group is judged by its own wrapper's provider, not by
+// which CLI's path reached the file: a symlinked or hard-linked settings file
+// legitimately holds another nested CLI's groups.
+var nestedProviders = map[string]bool{"claude": true, "codex": true, "gemini": true}
+
+// exactNestedGroup reports whether g, under event, is exactly a group an old
+// installer wrote: its one handler's command is a historical wrapper for a
+// nested CLI, and the group equals the regenerated group of that CLI's
+// historical row with this event and the wrapper's state.
+func exactNestedGroup(event string, g any) bool {
+	group, ok := g.(map[string]any)
+	if !ok {
+		return false
+	}
+	handlers, ok := group["hooks"].([]any)
+	if !ok || len(handlers) != 1 {
+		return false
+	}
+	cmd, _ := asMap(handlers[0])["command"].(string)
+	f, ok := parseWrapper(cmd)
+	if !ok || !nestedProviders[f.provider] {
+		return false
+	}
+	for _, row := range historicalRows[f.provider] {
+		if row.event == event && row.state == f.state && sameJSON(group, legacyNestedGroup(row, cmd)) {
+			return true
+		}
+	}
+	return false
+}
+
+// removeExactNestedGroups removes every exact old group from a
+// claude/codex/gemini settings document, dropping an event (and the hooks
+// object) left empty. Every old wrapper in the document must be inside an
+// exact group, or the document is errLegacyChanged and untouched.
+func removeExactNestedGroups(settings map[string]any) (map[string]any, int, error) {
+	total := countWrappers(settings)
+	if total == 0 {
+		return nil, 0, nil
+	}
+	next := cloneJSONMap(settings)
+	events, _ := next["hooks"].(map[string]any)
+	removed := 0
+	for event, v := range events {
+		groups, ok := v.([]any)
+		if !ok {
+			continue
+		}
+		kept := make([]any, 0, len(groups))
+		for _, g := range groups {
+			if exactNestedGroup(event, g) {
+				removed++
+			} else {
+				kept = append(kept, g)
+			}
+		}
+		switch {
+		case len(kept) == len(groups):
+			// Nothing of ours here; an event array the person left empty stays.
+		case len(kept) == 0:
+			delete(events, event)
+		default:
+			events[event] = kept
+		}
+	}
+	if removed != total {
+		return nil, 0, errLegacyChanged
+	}
+	if len(events) == 0 {
+		delete(next, "hooks")
+	}
+	return next, removed, nil
+}
+
+// removeExactAgyKey removes agy's "run-kit" key when its value is exactly the
+// old installer's and it holds every old wrapper in the document.
+func removeExactAgyKey(settings map[string]any) (map[string]any, bool, error) {
+	total := countWrappers(settings)
+	value, ok := settings[rkNamedHookKey]
+	if !ok {
+		if total > 0 {
+			return nil, false, errLegacyChanged
+		}
+		return nil, false, nil
+	}
+	f, found := firstWrapper(value, "agy")
+	if !found || !sameJSON(value, legacyAgyEntry(f.launcher, f.stable)) || countWrappers(value) != total {
+		return nil, false, errLegacyChanged
+	}
+	next := cloneJSONMap(settings)
+	delete(next, rkNamedHookKey)
+	return next, true, nil
+}
+
+// legacyAgyEntry is the value the old agy installer wrote under "run-kit".
+func legacyAgyEntry(launcherPath, rkPath string) map[string]any {
+	handler := func(state string) map[string]any {
+		return map[string]any{
+			"type":    "command",
+			"command": legacyAgentStateHookCommandJSON(launcherPath, rkPath, state, "agy"),
+			"timeout": 30,
+		}
+	}
+	return map[string]any{
+		"PreInvocation": []any{handler(agentStateActive)},
+		"Stop":          []any{handler(agentStateIdle)},
+	}
+}
+
+// markerFileOwnership reports whether a whole marker file is byte-for-byte the
+// old installer's, and names a file that holds its wrapper otherwise.
 func markerFileOwnership(kind legacyInstaller, content string) (bool, error) {
 	//exhaustive:enforce
 	switch kind {
 	case legacyHookFile:
-		return hookFileOwnership(content)
+		return copilotFileOwnership(content)
 	case legacyPluginFile:
-		return strings.HasPrefix(content, legacyPluginHeader), nil
+		return opencodePluginOwnership(content)
 	case legacyJSONHooks, legacyNamedJSON, legacyMarkerBlock:
-		// Not whole-file formats: their entries are judged inside the file.
+		// Not whole-file formats: their units are judged inside the file.
 	}
 	return false, nil
 }
 
-// handlerShape decides whether one handler, under one event, is exactly what an
-// old installer wrote for that format: required keys present with their
-// historical values, no other keys, and a command that is a complete
-// historical wrapper (rkHookGeneration — never a substring or marker match).
-type handlerShape func(event string, handler map[string]any) bool
-
-// copilotHandler is the old Copilot writer's handler: {type: "command",
-// command} plus, on "notification" only, one of its two matchers.
-func copilotHandler(event string, h map[string]any) bool {
-	for key := range h {
-		switch key {
-		case "type", "command":
-		case "matcher":
-			m, ok := h[key].(string)
-			if !ok || event != "notification" || (m != "permission_prompt|elicitation_dialog" && m != "agent_idle") {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return historicalCommand(h)
-}
-
-// agyHandler is the old agy writer's handler: exactly {type: "command",
-// command, timeout: 30} under PreInvocation or Stop.
-func agyHandler(event string, h map[string]any) bool {
-	if event != "PreInvocation" && event != "Stop" || len(h) != 3 || h["timeout"] != float64(30) {
-		return false
-	}
-	return historicalCommand(h)
-}
-
-// historicalCommand reports a handler of type "command" whose command is a
-// complete historical wrapper.
-func historicalCommand(h map[string]any) bool {
-	if h["type"] != "command" {
-		return false
-	}
-	cmd, ok := h["command"].(string)
-	return ok && rkHookGeneration(cmd) != 0
-}
-
-// handlerTable walks an {event: [handler, …]} object — the shape both the
-// Copilot hook file and agy's named hook use — counting the handlers that are
-// exactly historical and the others. A value, event list or handler that is
-// not that shape is errLegacyUnrecognized.
-func handlerTable(v any, shape handlerShape) (owned, other int, err error) {
-	events, ok := v.(map[string]any)
-	if !ok {
-		return 0, 0, errLegacyUnrecognized
-	}
-	for event, raw := range events {
-		handlers, ok := raw.([]any)
-		if !ok {
-			return 0, 0, errLegacyUnrecognized
-		}
-		for _, h := range handlers {
-			handler, ok := h.(map[string]any)
-			if !ok {
-				return 0, 0, errLegacyUnrecognized
-			}
-			if shape(event, handler) {
-				owned++
-			} else {
-				other++
-			}
-		}
-	}
-	return owned, other, nil
-}
-
-// hookFileOwnership reports whether a Copilot hooks file is wholly an older
-// xk's. The historical writer produced exactly {"version": 1, "hooks": {event:
-// [handler, …]}}. A file that does not parse is errLegacyMalformedJSON; any
-// other shape, key or value is errLegacyUnrecognized; a valid file mixing old
-// wrappers with other handlers is errLegacyMixedFile. An empty file, or a
-// valid file holding none of the old wrappers, is simply not ours and no
-// problem.
-func hookFileOwnership(content string) (bool, error) {
+// copilotFileOwnership: the file is the old xk's only when it equals the file
+// the old installer generates for the paths its first wrapper names. A file
+// that does not parse is errLegacyMalformedJSON; any other file holding an old
+// wrapper is errLegacyChanged; a file without one is not ours.
+func copilotFileOwnership(content string) (bool, error) {
 	if strings.TrimSpace(content) == "" {
 		return false, nil
 	}
@@ -930,80 +925,343 @@ func hookFileOwnership(content string) (bool, error) {
 	if err := json.Unmarshal([]byte(content), &doc); err != nil {
 		return false, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
-	top, ok := doc.(map[string]any)
-	if !ok {
-		return false, errLegacyUnrecognized
-	}
-	owned, other, err := handlerTable(top["hooks"], copilotHandler)
-	if err != nil {
-		return false, err
-	}
-	if owned == 0 {
+	if countWrappers(doc) == 0 {
 		return false, nil
 	}
-	if len(top) != 2 || top["version"] != float64(1) {
-		return false, errLegacyUnrecognized
+	if f, ok := firstWrapper(doc, "copilot"); ok && content == legacyCopilotFile(f.launcher, f.stable) {
+		return true, nil
 	}
-	if other > 0 {
-		return false, errLegacyMixedFile
-	}
-	return true, nil
+	return false, errLegacyChanged
 }
 
-// namedHookOwnership checks the value under agy's "run-kit" key. The key is
-// only removed when every handler under it is exactly the old xk's.
-func namedHookOwnership(value any) error {
-	owned, other, err := handlerTable(value, agyHandler)
+// legacyCopilotFile is the hooks file the old Copilot installer wrote.
+func legacyCopilotFile(launcherPath, rkPath string) string {
+	hooks := map[string]any{}
+	for _, row := range historicalRows["copilot"] {
+		entry := map[string]any{
+			"type":    "command",
+			"command": legacyAgentStateHookCommand(launcherPath, rkPath, row.state, "copilot"),
+		}
+		if row.matcher != "" {
+			entry["matcher"] = row.matcher
+		}
+		hooks[row.event] = append(asSlice(hooks[row.event]), entry)
+	}
+	data, err := json.MarshalIndent(map[string]any{"version": 1, "hooks": hooks}, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(append(data, '\n'))
+}
+
+var (
+	opencodeRK         = regexp.MustCompile(`(?m)^const RK = "([^"]*)";$`)
+	opencodeRKFallback = regexp.MustCompile(`(?m)^const RK_FALLBACK = "([^"]*)";$`)
+)
+
+// opencodePluginOwnership: the plugin is the old xk's only when it equals one
+// of the two plugin versions the old installer generated, regenerated for the
+// paths it names. A plugin carrying the old header or an `agent hook` call
+// otherwise is errLegacyChanged; anything else is not ours.
+func opencodePluginOwnership(content string) (bool, error) {
+	if rk := opencodeRK.FindStringSubmatch(content); rk != nil {
+		want := legacyOpencodePluginSinglePath(rk[1])
+		if fb := opencodeRKFallback.FindStringSubmatch(content); fb != nil {
+			want = legacyOpencodePlugin(rk[1], fb[1])
+		}
+		if content == want {
+			return true, nil
+		}
+	}
+	if strings.Contains(content, skillManagedByMarker) || strings.Contains(content, `"agent", "hook", "--agent", "opencode"`) {
+		return false, errLegacyChanged
+	}
+	return false, nil
+}
+
+// removeExactKimiBlock removes the old run-kit block from a Kimi config when
+// it is exactly the block the old installer generated for the paths it names.
+// The file must hold exactly one begin and one end marker, in order; any other
+// marker arrangement is errLegacyMarkerBlock, and a block that differs from
+// the regenerated one is errLegacyChanged — either way the file is untouched.
+func removeExactKimiBlock(content string) (string, bool, error) {
+	lines := strings.Split(content, "\n")
+	var begins, ends []int
+	for i, line := range lines {
+		switch strings.TrimSpace(line) {
+		case kimiHooksBlockBegin:
+			begins = append(begins, i)
+		case kimiHooksBlockEnd:
+			ends = append(ends, i)
+		}
+	}
+	if len(begins) == 0 && len(ends) == 0 {
+		return "", false, nil
+	}
 	switch {
-	case err != nil:
-		return err
-	case owned == 0:
-		return errLegacyUnrecognized
-	case other > 0:
-		return errLegacyMixedFile
+	case len(begins) > len(ends):
+		return "", false, fmt.Errorf("%w: a block has no end marker", errLegacyMarkerBlock)
+	case len(ends) > len(begins):
+		return "", false, fmt.Errorf("%w: a stray end marker without a begin marker", errLegacyMarkerBlock)
+	case len(begins) > 1:
+		return "", false, fmt.Errorf("%w: the file holds more than one block", errLegacyMarkerBlock)
+	case ends[0] < begins[0]:
+		return "", false, fmt.Errorf("%w: the end marker comes before the begin marker", errLegacyMarkerBlock)
 	}
-	return nil
+	block := strings.Join(lines[begins[0]:ends[0]+1], "\n") + "\n"
+	f, ok := kimiBlockWrapper(lines[begins[0]:ends[0]])
+	if !ok || block != legacyKimiBlock(f.launcher, f.stable) {
+		return "", false, errLegacyChanged
+	}
+	kept := append(append(make([]string, 0, len(lines)), lines[:begins[0]]...), lines[ends[0]+1:]...)
+	return strings.Join(kept, "\n"), true, nil
 }
 
-// validateNestedHooks checks the claude/codex/gemini document shape the old
-// installer merged into — {"hooks": {event: [{matcher?: string, hooks:
-// [handler-object, …]}, …]}} — before its entries are counted. A shape the
-// cleanup cannot walk (a hooks array, a non-list event, a non-object group or
-// handler) is errLegacyUnrecognized, never "no old entries".
-func validateNestedHooks(settings map[string]any) error {
-	raw, ok := settings["hooks"]
-	if !ok {
-		return nil
-	}
-	events, ok := raw.(map[string]any)
-	if !ok {
-		return errLegacyUnrecognized
-	}
-	for _, v := range events {
-		groups, ok := v.([]any)
+// kimiBlockWrapper reads the wrapper from the block's first command line.
+func kimiBlockWrapper(lines []string) (wrapperFacts, bool) {
+	for _, line := range lines {
+		value, ok := strings.CutPrefix(line, "command = ")
 		if !ok {
-			return errLegacyUnrecognized
+			continue
 		}
-		for _, g := range groups {
-			group, ok := g.(map[string]any)
-			if !ok {
-				return errLegacyUnrecognized
-			}
-			if m, has := group["matcher"]; has {
-				if _, ok := m.(string); !ok {
-					return errLegacyUnrecognized
-				}
-			}
-			handlers, ok := group["hooks"].([]any)
-			if !ok {
-				return errLegacyUnrecognized
-			}
-			for _, h := range handlers {
-				if _, ok := h.(map[string]any); !ok {
-					return errLegacyUnrecognized
-				}
-			}
+		cmd, ok := tomlBasicUnquote(value)
+		if !ok {
+			return wrapperFacts{}, false
+		}
+		f, ok := parseWrapper(cmd)
+		return f, ok && f.provider == "kimi"
+	}
+	return wrapperFacts{}, false
+}
+
+// legacyKimiBlock is the marker block the old Kimi installer wrote.
+func legacyKimiBlock(launcherPath, rkPath string) string {
+	var b strings.Builder
+	b.WriteString(kimiHooksBlockBegin + "\n")
+	for _, row := range historicalRows["kimi"] {
+		b.WriteString("[[hooks]]\n")
+		fmt.Fprintf(&b, "event = %s\n", tomlBasicString(row.event))
+		if row.matcher != "" {
+			fmt.Fprintf(&b, "matcher = %s\n", tomlBasicString(row.matcher))
+		}
+		fmt.Fprintf(&b, "command = %s\n", tomlBasicString(legacyAgentStateHookCommand(launcherPath, rkPath, row.state, "kimi")))
+		b.WriteString("\n")
+	}
+	b.WriteString(kimiHooksBlockEnd + "\n")
+	return b.String()
+}
+
+// tomlBasicString quotes s the way the old Kimi installer did.
+func tomlBasicString(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
+}
+
+// tomlBasicUnquote reverses tomlBasicString exactly; any other escape or shape
+// is not a value the old installer wrote.
+func tomlBasicUnquote(s string) (string, bool) {
+	inner, ok := strings.CutPrefix(s, `"`)
+	if !ok {
+		return "", false
+	}
+	inner, ok = strings.CutSuffix(inner, `"`)
+	if !ok {
+		return "", false
+	}
+	var b strings.Builder
+	for i := 0; i < len(inner); i++ {
+		switch c := inner[i]; {
+		case c == '\\' && i+1 < len(inner) && (inner[i+1] == '\\' || inner[i+1] == '"'):
+			b.WriteByte(inner[i+1])
+			i++
+		case c == '\\' || c == '"':
+			return "", false
+		default:
+			b.WriteByte(c)
 		}
 	}
-	return nil
+	return b.String(), true
+}
+
+// legacyOpencodePlugin is the two-path OpenCode plugin the old installer wrote
+// (every release from the launcher's introduction on).
+func legacyOpencodePlugin(launcherPath, rkPath string) string {
+	if launcherPath == "" {
+		// No rk-owned launcher to exec (see runAgentSetup): both rungs carry the
+		// stable path so the plugin's fallback chain stays well-formed.
+		launcherPath = rkPath
+	}
+	return `// ` + skillManagedByMarker + ` — installed by ` + "`rk agent setup`" + `; do not edit
+// (re-running setup replaces this file in place; --uninstall removes it).
+//
+// Reports OpenCode ROOT-session lifecycle events to run-kit through the stable
+// ` + "`rk agent hook`" + ` interface (the same binary entry point the other harnesses'
+// installed wrappers call). Child/subagent sessions (Session.parentID set) and
+// unresolvable session ids are ignored, so a subagent can never replace the
+// pane's root identity or complete its turn. Never fails the agent: no-ops
+// outside tmux and swallows every error.
+//
+// Two binary paths, each covering the other's upgrade hole: RK is the rk-owned
+// launcher symlink (live through Homebrew's unlink→install→link window),
+// RK_FALLBACK is the brew-prefix stable symlink (live again after link).
+const RK = "` + launcherPath + `";
+const RK_FALLBACK = "` + rkPath + `";
+
+const EVENT_TOKEN = {
+  "session.created": "stamp",
+  "session.idle": "idle",
+  "permission.updated": "waiting",
+};
+
+// rootCache memoizes sessionID → isRoot for the life of the opencode process:
+// one parentage lookup per session, not per event.
+const rootCache = new Map();
+
+async function isRootSession(client, id) {
+  if (!id || !client || !client.session || typeof client.session.get !== "function") return false;
+  if (rootCache.has(id)) return rootCache.get(id);
+  let root = false;
+  try {
+    const res = await client.session.get({ path: { id } });
+    root = !!(res && res.data && !res.data.parentID);
+  } catch {
+    root = false; // unresolvable session: fail closed (never stamp a maybe-child)
+  }
+  rootCache.set(id, root);
+  return root;
+}
+
+function sessionIDOf(event) {
+  const p = event.properties || {};
+  return p.sessionID || (p.info && p.info.id) || "";
+}
+
+// report invokes the stable rk hook interface with the payload on stdin,
+// via node:child_process (Bun-compatible; also runs under plain node, which is
+// how the isolated test drives this file). Never throws. The launcher is tried
+// first; ONLY a spawn-level exec failure (ENOENT — the binary missing
+// mid-upgrade) falls back to the stable path, never a non-zero exit from a
+// binary that ran.
+async function report(token, id) {
+  try {
+    const { spawn } = await import("node:child_process");
+    const run = (bin) => new Promise((resolve) => {
+      let settled = false;
+      const done = (spawned) => { if (!settled) { settled = true; resolve(spawned); } };
+      const child = spawn(bin, ["agent", "hook", "--agent", "opencode", token], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => done(false));
+      child.on("close", () => done(true));
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify({ session_id: id }));
+    });
+    if (!(await run(RK))) {
+      await run(RK_FALLBACK);
+    }
+  } catch {
+    // never-fail: a hook error must never break the agent
+  }
+}
+
+export const runKit = async ({ client }) => ({
+  event: async ({ event }) => {
+    try {
+      if (!process.env.TMUX_PANE) return;
+      let token = EVENT_TOKEN[event.type];
+      const status = event.properties && event.properties.status;
+      if (event.type === "session.status" && status && status.type === "busy") {
+        token = "active";
+      }
+      if (!token) return;
+      const id = sessionIDOf(event);
+      if (!(await isRootSession(client, id))) return;
+      await report(token, id);
+    } catch {
+      // never-fail
+    }
+  },
+});
+`
+}
+
+// legacyOpencodePluginSinglePath is the first OpenCode plugin release, before
+// the launcher.
+func legacyOpencodePluginSinglePath(rkPath string) string {
+	return `// ` + skillManagedByMarker + ` — installed by ` + "`rk agent setup`" + `; do not edit
+// (re-running setup replaces this file in place; --uninstall removes it).
+//
+// Reports OpenCode ROOT-session lifecycle events to run-kit through the stable
+// ` + "`rk agent hook`" + ` interface (the same binary entry point the other harnesses'
+// installed wrappers call). Child/subagent sessions (Session.parentID set) and
+// unresolvable session ids are ignored, so a subagent can never replace the
+// pane's root identity or complete its turn. Never fails the agent: no-ops
+// outside tmux and swallows every error.
+const RK = "` + rkPath + `";
+
+const EVENT_TOKEN = {
+  "session.created": "stamp",
+  "session.idle": "idle",
+  "permission.updated": "waiting",
+};
+
+// rootCache memoizes sessionID → isRoot for the life of the opencode process:
+// one parentage lookup per session, not per event.
+const rootCache = new Map();
+
+async function isRootSession(client, id) {
+  if (!id || !client || !client.session || typeof client.session.get !== "function") return false;
+  if (rootCache.has(id)) return rootCache.get(id);
+  let root = false;
+  try {
+    const res = await client.session.get({ path: { id } });
+    root = !!(res && res.data && !res.data.parentID);
+  } catch {
+    root = false; // unresolvable session: fail closed (never stamp a maybe-child)
+  }
+  rootCache.set(id, root);
+  return root;
+}
+
+function sessionIDOf(event) {
+  const p = event.properties || {};
+  return p.sessionID || (p.info && p.info.id) || "";
+}
+
+// report invokes the stable rk hook interface with the payload on stdin,
+// via node:child_process (Bun-compatible; also runs under plain node, which is
+// how the isolated test drives this file). Never throws.
+async function report(token, id) {
+  try {
+    const { spawn } = await import("node:child_process");
+    await new Promise((resolve) => {
+      const child = spawn(RK, ["agent", "hook", "--agent", "opencode", token], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => resolve());
+      child.on("close", () => resolve());
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify({ session_id: id }));
+    });
+  } catch {
+    // never-fail: a hook error must never break the agent
+  }
+}
+
+export const runKit = async ({ client }) => ({
+  event: async ({ event }) => {
+    try {
+      if (!process.env.TMUX_PANE) return;
+      let token = EVENT_TOKEN[event.type];
+      const status = event.properties && event.properties.status;
+      if (event.type === "session.status" && status && status.type === "busy") {
+        token = "active";
+      }
+      if (!token) return;
+      const id = sessionIDOf(event);
+      if (!(await isRootSession(client, id))) return;
+      await report(token, id);
+    } catch {
+      // never-fail
+    }
+  },
+});
+`
 }

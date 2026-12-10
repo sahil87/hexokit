@@ -195,3 +195,14 @@ func TestHookGenerationFollowsWrapperForm(t *testing.T) {
 		})
 	}
 }
+
+// rkHandlerCommand reads one handler the way the recognizer tests probe it: a
+// command handler whose command is a complete historical wrapper.
+func rkHandlerCommand(value any) (string, bool) {
+	handler := asMap(value)
+	cmd, ok := handler["command"].(string)
+	if !ok || (handler["type"] != nil && handler["type"] != "command") {
+		return "", false
+	}
+	return cmd, rkHookGeneration(cmd) != 0
+}

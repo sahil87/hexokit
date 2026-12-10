@@ -1103,10 +1103,7 @@ func TestAgentSetupKeepsCopilotLegacyHookWhenGigRefusesItsDestination(t *testing
 		if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-		if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
-			"agentStop": []any{map[string]any{"type": "command", "command": wrapper}},
-		}}); err != nil {
+		if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
@@ -1163,10 +1160,7 @@ func TestAgentSetupKeepsCopilotLegacyHookWhenRealInstallFails(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
-		"agentStop": []any{map[string]any{"type": "command", "command": wrapper}},
-	}}); err != nil {
+	if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
@@ -1202,7 +1196,7 @@ func TestAgentSetupRealInstallIsRestrictedToApprovedCLIs(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	kimiBlock := kimiHooksBlockBegin + "\n[[hooks]]\ncommand = \"x\"\n" + kimiHooksBlockEnd + "\n"
+	kimiBlock := testKimiBlock()
 	if err := os.WriteFile(kimiPath, []byte(kimiBlock), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1521,9 +1515,9 @@ func TestAgentSetupNonTTYRefusalKeepsRecordDiagnostics(t *testing.T) {
 
 // --- review 2: ownership, launcher lifetime, bounded reads, cache repair ----
 
-// run-kit.json holds one complete historical wrapper and one user telemetry
-// command whose text merely contains the words " agent hook ": the file is
-// not wholly the older xk's, so the whole-file removal must not run. It is a
+// run-kit.json is the old installer's file plus one user telemetry command
+// whose text merely contains the words " agent hook ": the file is no longer
+// exactly the older xk's, so the whole-file removal must not run. It is a
 // per-file problem with hand-removal advice, and gig is never asked to write
 // Copilot.
 func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
@@ -1532,14 +1526,7 @@ func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	telemetry := `/usr/bin/telemetry --note " agent hook fired"`
-	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
-		"agentStop": []any{
-			map[string]any{"type": "command", "command": wrapper},
-			map[string]any{"type": "command", "command": telemetry},
-		},
-	}}); err != nil {
+	if err := os.WriteFile(legacyPath, []byte(copilotFileWith(t, `/usr/bin/telemetry --note " agent hook fired"`)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(legacyPath)
@@ -1547,8 +1534,8 @@ func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
 
 	var out bytes.Buffer
 	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), legacyPath) || !strings.Contains(err.Error(), "mixes") {
-		t.Fatalf("error = %v, want the mixed file surfaced as a problem", err)
+	if err == nil || !strings.Contains(err.Error(), legacyPath) || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("error = %v, want the changed file surfaced as a problem", err)
 	}
 	after, _ := os.ReadFile(legacyPath)
 	if !bytes.Equal(before, after) {
@@ -1566,21 +1553,15 @@ func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
 	}
 }
 
-// A run-kit.json whose every handler is a complete historical wrapper stays
-// wholly owned: the hand-over still deletes it after gig accepts Copilot.
+// A run-kit.json exactly as the old installer wrote it is wholly owned: the
+// hand-over deletes it after gig accepts Copilot.
 func TestAgentSetupRemovesWhollyOwnedCopilotMarkerFile(t *testing.T) {
 	home, _ := setupSandbox(t, &testutil.GigStub{})
 	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
 	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wrapper := legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "idle", "copilot")
-	if err := writeSettings(legacyPath, map[string]any{"version": 1, "hooks": map[string]any{
-		"agentStop": []any{
-			map[string]any{"type": "command", "command": wrapper},
-			map[string]any{"type": "command", "command": legacyAgentStateHookCommand(testLauncherPath, "/opt/homebrew/bin/rk", "active", "copilot")},
-		},
-	}}); err != nil {
+	if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1820,4 +1801,21 @@ func TestAgentSetupNonTTYRefusalWritesNoCache(t *testing.T) {
 	if _, cacheErr := gigfacts.ReadCache(); cacheErr == nil {
 		t.Error("a refused run wrote the facts cache")
 	}
+}
+
+// copilotFileWith is the old installer's Copilot file with one more handler a
+// person added under agentStop.
+func copilotFileWith(t *testing.T, command string) string {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(legacyCopilotFile(testLauncherPath, testStable)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	hooks := asMap(doc["hooks"])
+	hooks["agentStop"] = append(asSlice(hooks["agentStop"]), map[string]any{"type": "command", "command": command})
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data) + "\n"
 }
