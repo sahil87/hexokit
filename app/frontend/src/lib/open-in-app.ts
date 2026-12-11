@@ -46,14 +46,19 @@ export const DEEPLINK_APPS: DeeplinkApp[] = [
  * (`wt open`) path applies and deeplinks are pointless. Keyed on
  * `location.hostname`; jsdom and dev/e2e all resolve to `localhost`.
  * (`location.hostname` reports the bracketed `[::1]` form for IPv6 URLs; the
- * bare `::1` is included defensively.)
+ * bare `::1` is included defensively.) The unspecified addresses `0.0.0.0` /
+ * `[::]` count too: browsers route them to this machine, so reaching the
+ * dashboard by them still means the client IS the host.
  */
 export function isLocalHostname(hostname: string): boolean {
   return (
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
     hostname === "[::1]" ||
-    hostname === "::1"
+    hostname === "::1" ||
+    hostname === "0.0.0.0" ||
+    hostname === "[::]" ||
+    hostname === "::"
   );
 }
 
