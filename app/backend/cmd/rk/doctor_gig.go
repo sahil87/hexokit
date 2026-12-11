@@ -71,11 +71,36 @@ func readGigVersion(ctx context.Context) (string, error) {
 	return version, nil
 }
 
+// gigMeetsFloor reports whether an installed gig version satisfies the floor.
+// AnyIncrease compares numeric components; a prerelease of the minimum still
+// predates that release.
+func gigMeetsFloor(version string) bool {
+	installed := strings.TrimPrefix(version, "v")
+	minimum := strings.TrimPrefix(minGigVersion, "v")
+	return !updatecheck.AnyIncrease(installed, minimum) && !strings.HasPrefix(installed, minimum+"-")
+}
+
+// gigVersionProblem turns a version probe into the one user-facing error: the
+// install hint, an unreadable probe, or a too-old gig naming both versions.
+// nil means the version is fine.
+func gigVersionProblem(version string, err error) error {
+	if err != nil {
+		if errors.Is(err, gigsettings.ErrNotInstalled) {
+			return errors.New("gig is not installed — install it with shll install (brew install sahil87/tap/gig)")
+		}
+		return fmt.Errorf("gig --version failed: %w", err)
+	}
+	if !gigMeetsFloor(version) {
+		return fmt.Errorf("gig %s is too old: hexokit needs gig %s or newer — update gig with shll update gig", version, minGigVersion)
+	}
+	return nil
+}
+
 // gigVersionCheck enforces gig's version floor: the release that carries the
-// agent-facts commands (`clis --json --full`, `skills dirs`) and the preset
-// editor. gig is required, so a missing binary fails with the install hint
-// rather than skipping.
-func gigVersionCheck() doctorCheck {
+// agent-facts commands (`clis --json --full`, `skills dirs`, `events`) and the
+// preset editor. The probe's raw result travels back so the agent-hooks row
+// reuses it instead of running gig again.
+func gigVersionCheck() (doctorCheck, string, error) {
 	const name = "gig version"
 	ctx, cancel := context.WithTimeout(context.Background(), gigVersionDoctorTimeout)
 	defer cancel()
@@ -84,20 +109,16 @@ func gigVersionCheck() doctorCheck {
 		return doctorCheck{
 			Name: name, failLabel: name + " not installed",
 			Hint: "install gig with shll install (brew install sahil87/tap/gig)",
-		}
+		}, version, err
 	}
 	if err != nil {
-		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}
+		return doctorCheck{Name: name, failLabel: name + " unreadable", Hint: err.Error()}, version, err
 	}
-	installed := strings.TrimPrefix(version, "v")
-	minimum := strings.TrimPrefix(minGigVersion, "v")
-	// AnyIncrease compares numeric components. A prerelease of the minimum
-	// version still predates that release.
-	if updatecheck.AnyIncrease(installed, minimum) || strings.HasPrefix(installed, minimum+"-") {
+	if !gigMeetsFloor(version) {
 		return doctorCheck{
 			Name: name, failLabel: name + " " + version,
-			Hint: "hexokit needs gig " + minGigVersion + " or newer (installed " + version + "). Update gig with shll update gig.",
-		}
+			Hint: fmt.Sprintf("hexokit needs gig %s or newer (installed %s). Update gig with shll update gig.", minGigVersion, version),
+		}, version, nil
 	}
-	return doctorCheck{Name: name, OK: true}
+	return doctorCheck{Name: name, OK: true}, version, nil
 }

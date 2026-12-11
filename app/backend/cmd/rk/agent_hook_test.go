@@ -336,7 +336,7 @@ func TestRunAgentHookNoPaneNoWrite(t *testing.T) {
 	}
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", "active")
+	runAgentHook(context.Background(), "claude", "active", hookFlagSet{})
 	if rec.called {
 		t.Error("no $TMUX_PANE must mean no write")
 	}
@@ -345,18 +345,20 @@ func TestRunAgentHookNoPaneNoWrite(t *testing.T) {
 func TestRunAgentHookUnknownStateNoWrite(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%3")
 	rec := captureWrite(t)
-	runAgentHook(context.Background(), "claude", "busy") // not a canonical state
+	runAgentHook(context.Background(), "claude", "busy", hookFlagSet{}) // not a canonical state
 	if rec.called {
 		t.Error("an unknown state must not write")
 	}
 }
 
-func TestRunAgentHookUnknownAgentNoWrite(t *testing.T) {
+func TestRunAgentHookInvalidAgentNameNoWrite(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%3")
 	rec := captureWrite(t)
-	runAgentHook(context.Background(), "nope", "active") // not in the registry
+	// gig's name grammar is the only gate now: any well-formed token is
+	// accepted (a new CLI needs no hexokit release), an ill-formed one no-ops.
+	runAgentHook(context.Background(), "Not An Agent", "active", hookFlagSet{})
 	if rec.called {
-		t.Error("an unknown --agent must not write")
+		t.Error("an ill-formed --agent must not write")
 	}
 }
 
@@ -374,7 +376,7 @@ func TestRunAgentHookWritesWithResolvedPid(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", "waiting")
+	runAgentHook(context.Background(), "claude", "waiting", hookFlagSet{})
 	if !rec.called {
 		t.Fatal("a valid invocation inside tmux must write")
 	}
@@ -397,7 +399,7 @@ func TestRunAgentHookWritesTwoSegmentWhenWalkFails(t *testing.T) {
 	processPPIDFn = func(_ context.Context, _ int) int { return 0 } // chain breaks immediately
 	t.Cleanup(func() { processCommFn, processPPIDFn = origComm, origPPID })
 
-	runAgentHook(context.Background(), "claude", "idle")
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
 	if !rec.called {
 		t.Fatal("a valid state inside tmux must still write, just without a pid")
 	}
@@ -500,7 +502,7 @@ func TestRunAgentHookStampsAgentSessionOnStateFire(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", "active")
+	runAgentHook(context.Background(), "claude", "active", hookFlagSet{})
 
 	if !rec.called || rec.state != agentStateActive {
 		t.Errorf("agent-state write: called=%v state=%q, want true/active", rec.called, rec.state)
@@ -522,7 +524,7 @@ func TestRunAgentHookStateFireNoSessionIDNoAgentSession(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", "idle")
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
 
 	if !rec.called {
 		t.Error("agent-state must still be written when there is no session id")
@@ -542,7 +544,7 @@ func TestRunAgentHookStampTokenWritesAgentSessionAndIdle(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", agentHookStampToken)
+	runAgentHook(context.Background(), "claude", agentHookStampToken, hookFlagSet{})
 
 	// The stamp token's boot write: idle agent-state (the boot-ready signal),
 	// with the resolved pid, overwriting any stale state from a previous agent.
@@ -584,7 +586,7 @@ func TestRunAgentHookStampTokenBootWriteSources(t *testing.T) {
 			processCommFn = func(_ context.Context, _ int) string { return "claude" }
 			t.Cleanup(func() { processCommFn = origComm })
 
-			runAgentHook(context.Background(), "claude", agentHookStampToken)
+			runAgentHook(context.Background(), "claude", agentHookStampToken, hookFlagSet{})
 
 			if rec.called != tc.wantState {
 				t.Errorf("state write = %v, want %v", rec.called, tc.wantState)
@@ -606,7 +608,7 @@ func TestRunAgentHookStampTokenNoSessionIDNoWrite(t *testing.T) {
 	rec := captureWrite(t)
 	sess := captureAgentSession(t)
 	setHookStdin(t, ``) // no stdin → no session id
-	runAgentHook(context.Background(), "claude", agentHookStampToken)
+	runAgentHook(context.Background(), "claude", agentHookStampToken, hookFlagSet{})
 	if rec.called || sess.called {
 		t.Errorf("stamp with no session id must write nothing (state=%v session=%v)", rec.called, sess.called)
 	}
@@ -617,7 +619,7 @@ func TestRunAgentHookUnknownTokenNoWrite(t *testing.T) {
 	rec := captureWrite(t)
 	sess := captureAgentSession(t)
 	setHookStdin(t, `{"session_id":"abc-123"}`)
-	runAgentHook(context.Background(), "claude", "busy") // neither a state nor stamp
+	runAgentHook(context.Background(), "claude", "busy", hookFlagSet{}) // neither a state nor stamp
 	if rec.called || sess.called {
 		t.Errorf("an unknown token must write nothing (state=%v session=%v)", rec.called, sess.called)
 	}
@@ -632,7 +634,7 @@ func TestRunAgentHookMalformedSessionIDNotStamped(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "claude", "active")
+	runAgentHook(context.Background(), "claude", "active", hookFlagSet{})
 	if sess.called {
 		t.Error("a whitespace-bearing session id must never be stamped")
 	}
@@ -689,101 +691,6 @@ func TestParseProcStatusPPID(t *testing.T) {
 	for _, c := range cases {
 		if got := parseProcStatusPPID(c.content); got != c.want {
 			t.Errorf("%s: parseProcStatusPPID = %d, want %d", c.name, got, c.want)
-		}
-	}
-}
-
-func TestAgentRuntimeForNameResolvesComms(t *testing.T) {
-	// The comm literal resolves the same descriptor as the provider token
-	// (legacy installed lines pass the comm).
-	rt, ok := agentRuntimeForName("kimi-code")
-	if !ok || rt.provider != "kimi" {
-		t.Errorf("agentRuntimeForName(kimi-code comm) = %+v, %v, want the kimi descriptor", rt, ok)
-	}
-	if _, ok := agentRuntimeForName("nosuchagent"); ok {
-		t.Error("an unregistered name must not resolve")
-	}
-}
-
-// TestAgentRuntimeResolvesCommAmongCandidates: a comm name may be carried by
-// several CLIs — a custom definition extending a provider lists the provider's
-// comms too. The resolver must try every candidate and pick one with a
-// registered hook runtime, so a custom definition (a-kimi extending kimi)
-// cannot hide the provider it extends.
-func TestAgentRuntimeResolvesCommAmongCandidates(t *testing.T) {
-	orig := gigFactsCacheFn
-	gigFactsCacheFn = func() (gigfacts.Facts, error) {
-		return gigfacts.Facts{CLIs: []gigfacts.CLI{
-			// gig lists the custom definition first; it has no registered
-			// hook runtime.
-			{Name: "a-kimi", Process: gigfacts.Process{Binary: "a-kimi", Comm: []string{"a-kimi", "kimi-code"}}},
-			{Name: "kimi", Process: gigfacts.Process{Binary: "kimi", Comm: []string{"kimi", "kimi-code"}}},
-		}}, nil
-	}
-	t.Cleanup(func() { gigFactsCacheFn = orig })
-
-	rt, ok := agentRuntimeForName("kimi-code")
-	if !ok || rt.provider != "kimi" {
-		t.Errorf("agentRuntimeForName(kimi-code among candidates) = %+v, %v, want the kimi descriptor", rt, ok)
-	}
-	// A name only the runtime-less custom definition carries still resolves
-	// nothing — the silent no-op path.
-	if _, ok := agentRuntimeForName("a-kimi"); ok {
-		t.Error("agentRuntimeForName(a-kimi) resolved; a CLI with no registered runtime must not")
-	}
-}
-
-func TestAgentRuntimeForNameResolvesEveryRegisteredProvider(t *testing.T) {
-	// Every registry provider resolves by its provider token, and every comm
-	// name gig lists for it resolves to the same descriptor.
-	for _, rt := range agentRuntimes() {
-		got, ok := agentRuntimeForName(rt.provider)
-		if !ok || got.provider != rt.provider {
-			t.Errorf("agentRuntimeForName(%q) = %+v, %v", rt.provider, got, ok)
-		}
-	}
-	for _, comm := range []string{"claude-code", "antigravity", "kimi-code"} {
-		if rt, ok := agentRuntimeForName(comm); !ok {
-			t.Errorf("comm %q did not resolve", comm)
-		} else if rt.provider == "" {
-			t.Errorf("comm %q resolved an empty provider", comm)
-		}
-	}
-	if _, ok := agentRuntimeForName("node"); ok {
-		t.Error("the host interpreter node must not resolve a provider")
-	}
-}
-
-func TestHookSessionIDPerProviderCasing(t *testing.T) {
-	in := hookInput{SessionID: "snake-id", SessionIDCamel: "camel-id"}
-	// snake_case providers read session_id; copilot's camelCase format reads
-	// sessionId — the two never cross.
-	for _, provider := range []string{"claude", "codex", "gemini", "kimi", "opencode"} {
-		rt, _ := agentRuntimeForName(provider)
-		if got := rt.hookSessionID(in); got != "snake-id" {
-			t.Errorf("%s hookSessionID = %q, want snake-id", provider, got)
-		}
-	}
-	rt, _ := agentRuntimeForName("copilot")
-	if got := rt.hookSessionID(in); got != "camel-id" {
-		t.Errorf("copilot hookSessionID = %q, want camel-id", got)
-	}
-}
-
-func TestIsCompactSourcePerProvider(t *testing.T) {
-	// claude and codex withhold the boot idle write for source=compact;
-	// providers with no mid-turn source never match (their SessionStart
-	// matcher set has no compact value at all).
-	for _, provider := range []string{"claude", "codex"} {
-		rt, _ := agentRuntimeForName(provider)
-		if !rt.isCompactSource("compact") {
-			t.Errorf("%s: source=compact must gate the boot write", provider)
-		}
-	}
-	for _, provider := range []string{"gemini", "copilot", "kimi", "opencode"} {
-		rt, _ := agentRuntimeForName(provider)
-		if rt.isCompactSource("compact") {
-			t.Errorf("%s: has no mid-turn compaction source, must never gate", provider)
 		}
 	}
 }
@@ -862,6 +769,26 @@ func TestAgentHookCmdAliasParityOnWritePath(t *testing.T) {
 		if rec.pid <= 0 {
 			t.Errorf("%s: pid = %d, want the resolved (>0) claude pid", form.name, rec.pid)
 		}
+	}
+}
+
+// The gig-installed line carries --hook-format; it must be a declared flag, or
+// it would fall through as an argument and turn every fire into a no-op.
+func TestAgentHookAcceptsTheHookFormatFlag(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%7")
+	setHookStdin(t, "")
+	origComm := processCommFn
+	processCommFn = func(_ context.Context, _ int) string { return "claude" }
+	t.Cleanup(func() { processCommFn = origComm })
+
+	rec := captureWrite(t)
+	rootCmd.SetArgs([]string{"agent", "hook", "--agent", "claude", "--chat-field=session_id",
+		"--mid-turn-sources=compact", "--idle-field=", "--hook-format=" + gigfacts.HookFormat, "turn_start"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("Execute() = %v, want nil (never-fail)", err)
+	}
+	if !rec.called || rec.state != agentStateActive {
+		t.Errorf("write = (called=%v state=%q), want an active write", rec.called, rec.state)
 	}
 }
 
@@ -1001,7 +928,7 @@ func TestRunAgentHookCodexStampCompactGate(t *testing.T) {
 	setHookStdin(t, `{"session_id":"1a06319-6a63-7791-84df-86736cd58e2e","source":"compact","hook_event_name":"SessionStart"}`)
 	stateRec := captureWrite(t)
 	sessRec := captureAgentSession(t)
-	runAgentHook(context.Background(), "codex", agentHookStampToken)
+	runAgentHook(context.Background(), "codex", agentHookStampToken, hookFlagSet{})
 	if stateRec.called {
 		t.Error("source=compact must withhold the boot idle write")
 	}
@@ -1019,7 +946,7 @@ func TestRunAgentHookCodexStampStartupWritesIdle(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "codex" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "codex", agentHookStampToken)
+	runAgentHook(context.Background(), "codex", agentHookStampToken, hookFlagSet{})
 	if !stateRec.called || stateRec.state != agentStateIdle {
 		t.Errorf("startup stamp must write the boot idle state, got %+v", stateRec)
 	}
@@ -1038,7 +965,7 @@ func TestRunAgentHookCopilotCamelCasePayload(t *testing.T) {
 	setHookStdin(t, `{"sessionId":"0dd0cf59-31dd-4565-9973-3b34f665b354","cwd":"/tmp","timestamp":1788900000000}`)
 	stateRec := captureWrite(t)
 	sessRec := captureAgentSession(t)
-	runAgentHook(context.Background(), "copilot", "active")
+	runAgentHook(context.Background(), "copilot", "active", hookFlagSet{})
 	if !stateRec.called || stateRec.state != agentStateActive {
 		t.Errorf("state write = %+v, want active", stateRec)
 	}
@@ -1053,7 +980,7 @@ func TestRunAgentHookCopilotSnakePayloadNotStamped(t *testing.T) {
 	// no stamp (the state write still proceeds; never-fail, never-guess).
 	setHookStdin(t, `{"session_id":"0dd0cf59-31dd-4565-9973-3b34f665b354"}`)
 	sessRec := captureAgentSession(t)
-	runAgentHook(context.Background(), "copilot", "active")
+	runAgentHook(context.Background(), "copilot", "active", hookFlagSet{})
 	if sessRec.called {
 		t.Errorf("snake_case payload must not stamp for copilot, got %+v", sessRec)
 	}
@@ -1069,7 +996,7 @@ func TestRunAgentHookKimiStampsProviderTokenNotComm(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "kimi-code" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "kimi", agentHookStampToken)
+	runAgentHook(context.Background(), "kimi", agentHookStampToken, hookFlagSet{})
 	if !sessRec.called || sessRec.provider != "kimi" {
 		t.Errorf("stamp = %+v, want the kimi provider token (never kimi-code)", sessRec)
 	}
@@ -1085,21 +1012,28 @@ func TestRunAgentHookGeminiWalksToNodeAncestor(t *testing.T) {
 	processArgsFn = func(_ context.Context, _ int) []string { return []string{"node", "/usr/local/bin/gemini"} }
 	t.Cleanup(func() { processCommFn, processArgsFn = origComm, origArgs })
 
-	runAgentHook(context.Background(), "gemini", "active")
+	runAgentHook(context.Background(), "gemini", "active", hookFlagSet{})
 	if !rec.called || rec.pid <= 0 {
 		t.Errorf("gemini fire = %+v, want active with the resolved node pid", rec)
 	}
 }
 
-func TestRunAgentHookUnknownProviderSilentNoOp(t *testing.T) {
+func TestRunAgentHookUncachedAgentWritesStateWithoutSession(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%17")
 	stateRec := captureWrite(t)
 	sessRec := captureAgentSession(t)
 	setHookStdin(t, `{"session_id":"abc"}`)
-	runAgentHook(context.Background(), "no-such-provider", "active")
-	runAgentHook(context.Background(), "no-such-provider", agentHookStampToken)
+	// A well-formed CLI name gig's cache does not know: the state write still
+	// proceeds, but no chat field is known, so the session stamp is skipped and
+	// the stamp token's boot idle write is withheld.
+	runAgentHook(context.Background(), "future-cli", "active", hookFlagSet{})
+	if !stateRec.called || stateRec.state != agentStateActive {
+		t.Fatalf("state write = %+v, want active", stateRec)
+	}
+	stateRec.called = false
+	runAgentHook(context.Background(), "future-cli", agentHookStampToken, hookFlagSet{})
 	if stateRec.called || sessRec.called {
-		t.Errorf("an unregistered provider must write nothing, got state=%+v session=%+v", stateRec, sessRec)
+		t.Errorf("an uncached agent must stamp nothing, got state=%+v session=%+v", stateRec, sessRec)
 	}
 }
 
@@ -1110,7 +1044,7 @@ func TestRunAgentHookCommAliasWritesState(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%18")
 	rec := captureWrite(t)
 	setHookStdin(t, "")
-	runAgentHook(context.Background(), "antigravity", "active")
+	runAgentHook(context.Background(), "antigravity", "active", hookFlagSet{})
 	if !rec.called || rec.state != "active" {
 		t.Errorf("antigravity fire = %+v, want an active state write", rec)
 	}
@@ -1129,7 +1063,7 @@ func TestRunAgentHookAgyConversationIDStamp(t *testing.T) {
 	processCommFn = func(_ context.Context, _ int) string { return "agy" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	runAgentHook(context.Background(), "agy", "active")
+	runAgentHook(context.Background(), "agy", "active", hookFlagSet{})
 	if !stateRec.called || stateRec.state != agentStateActive {
 		t.Errorf("state write = %+v, want active", stateRec)
 	}
@@ -1149,7 +1083,7 @@ func TestRunAgentHookAgyStopFullyIdleGate(t *testing.T) {
 	setHookStdin(t, `{"conversationId":"ec33ebf9-0cba-4100-8142-c61503f6c587","terminationReason":"model_stop"}`)
 	stateRec := captureWrite(t)
 	sessRec := captureAgentSession(t)
-	runAgentHook(context.Background(), "agy", "idle")
+	runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
 	if stateRec.called {
 		t.Error("Stop without fullyIdle must not write idle")
 	}
@@ -1159,54 +1093,15 @@ func TestRunAgentHookAgyStopFullyIdleGate(t *testing.T) {
 
 	setHookStdin(t, `{"conversationId":"ec33ebf9-0cba-4100-8142-c61503f6c587","fullyIdle":false}`)
 	stateRec2 := captureWrite(t)
-	runAgentHook(context.Background(), "agy", "idle")
+	runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
 	if stateRec2.called {
 		t.Error("fullyIdle=false must not write idle")
 	}
 
 	setHookStdin(t, `{"conversationId":"ec33ebf9-0cba-4100-8142-c61503f6c587","fullyIdle":true}`)
 	stateRec3 := captureWrite(t)
-	runAgentHook(context.Background(), "agy", "idle")
+	runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
 	if !stateRec3.called || stateRec3.state != agentStateIdle {
 		t.Errorf("fullyIdle=true must write idle, got %+v", stateRec3)
-	}
-}
-
-func TestAgentStateHookCommandJSONShape(t *testing.T) {
-	const launcher = "/home/u/.local/share/rk/bin/run-kit"
-	const stable = "/opt/homebrew/bin/rk"
-	cmd := agentStateHookCommandJSON(launcher, stable, "idle", "agy")
-	// Emits {} (a well-formed no-decision result) even outside tmux, and never
-	// fails: the trailing echo is the last command.
-	if !strings.Contains(cmd, `echo "{}"`) {
-		t.Errorf("JSON wrapper must echo {} — agy parses hook stdout as a result object: %s", cmd)
-	}
-	if !strings.HasSuffix(cmd, `; echo "{}"'`) {
-		t.Errorf("the {} echo must be unconditional (not gated on tmux): %s", cmd)
-	}
-	// Never emits a decision field.
-	if strings.Contains(cmd, "decision") || strings.Contains(cmd, "allow") || strings.Contains(cmd, "deny") || strings.Contains(cmd, "force_continue") {
-		t.Errorf("telemetry hook must never emit a decision: %s", cmd)
-	}
-	// Both embedded paths, launcher first, stable second — each covering the
-	// other's brew-upgrade hole.
-	launcherInvocation := `"` + launcher + `" agent hook --agent agy idle 2>/dev/null`
-	stableInvocation := `"` + stable + `" agent hook --agent agy idle 2>/dev/null`
-	li := strings.Index(cmd, launcherInvocation)
-	si := strings.Index(cmd, stableInvocation)
-	if li < 0 || si < 0 {
-		t.Fatalf("wrapper must embed both invocations (launcher %q, stable %q): %s", launcher, stable, cmd)
-	}
-	if li > si {
-		t.Errorf("launcher invocation must precede the stable fallback: %s", cmd)
-	}
-	// The ` agent hook ` family marker appears twice and keeps isRkEntry
-	// recognition, so a gen-3 single-path installed line is still replaced
-	// in place.
-	if n := strings.Count(cmd, " agent hook "); n != 2 {
-		t.Errorf(`" agent hook " marker count = %d, want 2: %s`, n, cmd)
-	}
-	if !isRkEntry(map[string]any{"hooks": []any{map[string]any{"type": "command", "command": cmd}}}) {
-		t.Errorf("two-path JSON wrapper must be recognized by isRkEntry: %s", cmd)
 	}
 }

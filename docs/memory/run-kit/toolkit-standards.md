@@ -64,16 +64,18 @@ convention plus the per-command rows):
   run with nothing to report is silent under `--quiet`. Built on
   `cmd.OutOrStdout()`/`cmd.ErrOrStderr()` (never bare `os.Stdout`/`os.Stderr`) so
   gating is unit-testable — the idiom `doctor.go`/`agent_setup.go` already used.
-- **Three commands adopt the sink** (the audit-named chatter carriers): `update`
-  (`upgrade.go`), `doctor` (`doctor.go`), `agent setup` (`agent_setup.go`).
+- **The chatter carriers adopt the sink**: `update`
+  (`upgrade.go`), `doctor` (`doctor.go`), and `agent setup` / `agent teardown`
+  (`agent_setup.go`, `agent_teardown.go`).
   `update`'s progress lines route to stderr on non-quiet runs — a consequence of
   "decide the convention once", aligning with Principle 2 (stdout is data).
-- **A consent-mode diff-routing nuance in `rk agent setup`**: the consent context
-  (a semantic summary on the interactive and `--yes` paths; the full body diff
-  under `--dry-run` — see [agent-state](/run-kit/agent-state.md) § the hooks
-  merge) routes **per consent mode** via `consent.diffWriter` — on the
+- **A consent-mode preview-routing nuance in `rk agent setup`/`rk agent teardown`**:
+  the consent context (gig's per-CLI preview rows plus the legacy files to clean
+  on the interactive and `--yes` paths; the full body under `--dry-run` — see
+  [agent-state](/run-kit/agent-state.md) § Hook Placement Through gig)
+  routes **per consent mode** via `consent.diffWriter` — on the
   interactive-prompt and `--dry-run` paths it is **data** (never gated: a consent
-  prompt without the context it asks about is a dark pattern, and a dry-run's diff
+  prompt without the context it asks about is a dark pattern, and a dry-run's preview
   is the requested output), while on the **`--yes`** path (write already
   authorized) it is **chatter**, so `--yes --quiet` is fully silent on success
   while `--yes` non-quiet still shows the context on stderr. The interactive
@@ -395,32 +397,32 @@ surface measured against the same checks
   carries the topic-index line plus the two one-line capability rows teaching
   both verbs' report contracts.
 
-The `rk agent` family (`setup`/`hook` — see
+The `rk agent` family (`setup`/`teardown`/`hook` — see
 [cli](/run-kit/architecture/cli.md) § CLI Subcommands, `agent` row; full
 contract in [agent-state](/run-kit/agent-state.md)) is the eighth surface
 measured against the same checks (260815-r2wp-agent-family):
 
-- **help-dump: the family dumps; the aliases don't.** `agentCmd` and both
+- **help-dump: the family dumps; the aliases don't.** `agentCmd` and its
   children are registered unconditionally with `Long:` blocks, so the cobra tree
-  walk picks up the `agent` subtree with exactly {`setup`, `hook`} and no
-  help-dump code change. Both root aliases are `Hidden: true` — hidden nodes are
-  dropped from the dump at every level — so neither `agent-setup` nor
+  walk picks up the `agent` subtree with exactly {`setup`, `teardown`, `hook`}
+  and no help-dump code change. Both root aliases are `Hidden: true` — hidden
+  nodes are dropped from the dump at every level — so neither `agent-setup` nor
   `agent-hook` appears (the visible root count drops by one net: two verbs
   removed, one family added). The help-dump test asserts the subtree and the
   exclusions dynamically, mirroring the mux assertions.
-- **Surface help enumerates the supported harnesses.** `rk agent setup`'s
-  `Long` help (`agentSetupLong`) names every supported harness and its config
-  target, kept honest by `TestAgentSetupLongListsEveryProvider`; `rk agent
-  hook`'s `--agent` flag help lists the seven providers. Both enumerations live
-  in the `Long:`/flag help the cobra walk already picks up, so the dump's tree
-  shape and alias exclusions stand as asserted above. (nnqu)
+- **Surface help names the delegation, not a harness list.** `rk agent setup`'s
+  `Long` help (`agentSetupLong`) says hook placement is delegated to `gig events
+  install --by hexokit` and describes the other artifact families; `rk agent
+  hook`'s `--agent` flag help names gig's CLI name and the cache canonicalization
+  instead of enumerating providers. Which CLIs exist is gig's data, so hexokit's
+  help cannot drift from it. (nnqu) (261207-nwno-hooks-through-gig-events)
 - **Principle 2/9: the deprecation pointer is chatter; the hook is silent.**
   The `agent-setup` alias's cobra `Deprecated` pointer prints to stderr (a
   diagnostic, not data) and the command still runs with unchanged exit codes;
   the machine-invoked `agent-hook` alias prints nothing ever — the never-fail
-  contract outranks any alias warning. `agent setup`'s own output keeps the
-  existing sink routing (status lines are chatter, the consent diff routes
-  per-mode — see the P9 section above).
+  contract outranks any alias warning. `agent setup`/`agent teardown` output
+  keeps the sink routing (status lines are chatter, the preview routes per-mode —
+  see the P9 section above).
 - **Exit-code convention (P4)** — usage stays 2 on both forms (`agent setup x`
   and `agent-setup x` both exit 2; the family member wraps its own
   `usageArgs(cobra.NoArgs)` because root's wrap loop covers only direct
@@ -1122,12 +1124,14 @@ The remaining relative forms are correct and stay relative: README →
 `README.md` + `docs/site/**` shows zero escapes.
 (260717-c424-toolkit-standards-conformance)
 
-The README agent-state section and `docs/site/install.md` describe the
-multi-harness install reality — `rk agent setup` supports seven agent harnesses —
-and link `docs/site/agent-hooks.md`, the versioned per-harness capability
-matrix. `agent-hooks` is a non-reserved page name inside the published set, and
+The README agent-state section and `docs/site/install.md` describe the install
+reality — `rk agent setup` delegates hook placement to `gig events install`, so
+any CLI gig supports is wired without a hexokit release — and link
+`docs/site/agent-hooks.md`, which carries the moment→state table and a link to
+gig's supported-CLI lifecycle page. `agent-hooks` is a non-reserved page name
+inside the published set, and
 its outbound links (vendor documentation) are absolute, so link closure still
-holds. (nnqu)
+holds. (nnqu) (261207-nwno-hooks-through-gig-events)
 
 **HexoKit README head.** The readme-extraction standard's canonical README
 blockquote is
@@ -1152,8 +1156,8 @@ the embed mechanism and drift guard.
 
 **Setup/skill ownership split.** `shll setup agent` places the shared bootstrap
 skill and delegates hook installation to `rk agent setup`; `rk agent setup`
-installs no skill — the `rk skill` bundle owns usage knowledge. The legacy
-`rk-display` skill cleanup is a one-release courtesy removal. (nnqu)
+installs no capability skill — the `rk skill` bundle owns usage knowledge — and
+places only the marker-owned `/operator` pointer skill. (nnqu)
 
 **Topic pages.** The shll skill standard has **topic pages** (`<tool> skill
 <topic>`, each canonical at `docs/site/skill/<topic>.md`, ≤150 lines, static-only,
@@ -1709,19 +1713,19 @@ to each caller. A briefing alias at the same path would conflict with the
 command family's help.
 *Introduced by*: 261205-5g9b-rk-context-save-load
 
-### Three installer kinds share the existing consent/diff/ownership machinery
-**Decision**: `rk agent setup` installs native hooks/plugins for the seven
-supported harnesses via three installer kinds — jsonHooksMerge, markerFile,
-markerBlock — all sharing the existing consent/diff/dry-run/uninstall machinery.
-**Why**: the verified native config formats fall into exactly these three shapes,
-and sharing the machinery keeps the P1/P5 conformance posture (non-interactive
-consent via `--yes`, visible mutation boundaries via `--dry-run`) uniform across
-every harness.
-**Rejected**: a TOML parser dependency for kimi (only the documented fields are
-emitted; marker blocks preserve user content byte-exactly) and JSON-merging into
-a foreign copilot file (its hooks dir is one-file-per-source — whole-file
-ownership is the native shape).
-*Introduced by*: `260908-nnqu-fix-agent-neutral-detection`
+### Hook placement is delegated to gig; setup keeps the consent posture
+**Decision**: `rk agent setup` asks `gig events install --by hexokit` to place
+hooks and `gig events status` for its doctor row, keeping the existing
+consent/dry-run/preview machinery for that step and every other artifact family.
+**Why**: hook placement needs per-CLI config knowledge, which gig owns
+(Constitution III); delegating keeps the P1/P5 conformance posture
+(non-interactive consent via `--yes`, visible mutation boundaries via `--dry-run`)
+uniform while removing hexokit's own per-harness installers.
+**Rejected**: keeping a private installer table in hexokit (a second
+implementation that drifts, and a hexokit release per CLI or vendor event);
+letting setup edit the entries an older xk wrote (an automatic hand-over proved
+unreliable — `xk agent teardown` does it explicitly, with a preview).
+*Introduced by*: `260908-nnqu-fix-agent-neutral-detection`; `261207-nwno-hooks-through-gig-events`
 
 ### `rk skill operator` is exempt from the ≤150-line topic budget
 **Decision**: `TestSkillTopicsWithinLineBudget` skips topics in `skillTopicsOverBudget` — only `operator`. Every other page keeps the budget and the drift guards.

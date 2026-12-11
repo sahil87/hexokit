@@ -17,8 +17,8 @@ import (
 	"rk/internal/tmux"
 )
 
-// This opt-in compatibility test uses the installed Codex and the real hook
-// registry. It spends one model turn, using a read-only sandbox, a temporary
+// This opt-in compatibility test uses the installed Codex and the hook argv
+// gig installs (writeCodexHooks). It spends one model turn, using a read-only sandbox, a temporary
 // CODEX_HOME, and a private tmux server. The only requested mutation is creation
 // of probe.txt in the disposable workspace. No user configuration is installed
 // or changed. A temporary copy of existing login credentials is removed by the
@@ -119,11 +119,9 @@ func TestCodexRuntimeAutoReview(t *testing.T) {
 	if err := os.WriteFile(shim, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, cfg := range agentRegistry(rig) {
-		if cfg.provider == "codex" {
-			applyYes(t, cfg, shim, false)
-		}
-	}
+	// The hooks an older Codex trust state needs are the moments gig installs,
+	// with the shim standing in for the rk binary.
+	writeCodexHooks(t, codexHome, shim)
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	version, err := exec.CommandContext(ctx, "codex", "--version").Output()

@@ -1,22 +1,35 @@
 # Agent hook integrations
 
-HexoKit learns what an agent pane is doing from **harness hooks**: small entries `rk agent setup` writes into each agent CLI's native config, which fire `rk agent hook` on lifecycle events. The hook writes two tmux pane options — `@rk_pane_agent_state` (`active|waiting|idle` with a timestamp) and `@rk_pane_agent_session` (the `provider:session-id` identity). Codex also uses bounded, read-only transcript and runtime observations to distinguish human attention from autonomous work.
+HexoKit learns what an agent pane is doing from **harness hooks**: small entries written into each agent CLI's native config, which fire `rk agent hook` on lifecycle events. The hook writes two tmux pane options — `@rk_pane_agent_state` (`active|waiting|idle` with a timestamp) and `@rk_pane_agent_session` (the `agent:session-id` identity). Codex also uses bounded, read-only transcript and runtime observations to distinguish human attention from autonomous work.
 
-Every installed hook is a thin `/bin/sh -c` wrapper delegating to the `rk agent hook` binary, so hook *logic* fixes ship with `rk update`. Changes to the registered events require `rk agent setup` and the harness's activation steps. Installs are idempotent, preserve your existing configuration, show a diff before writing, and `--uninstall` removes exactly the HexoKit-owned artifacts. Only harnesses whose binary is on `PATH` are wired.
+**gig owns the per-CLI half.** `rk agent setup` asks `gig events install --by hexokit` to place one command for every lifecycle moment of every installed CLI; it no longer carries a table of agent CLIs, their config formats or their native events. Adding a CLI or a vendor event needs a gig update, not a hexokit release. Which native event a CLI reports, where its config lives, and the version its facts were verified against are on gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page (§ Lifecycle events); `gig events status` shows what is installed, current and runnable on this machine.
 
-## Capability matrix
+Every CLI gets the **same installed command** — `rk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `rk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration and show a summary before writing. Only CLIs gig considers installed are wired.
 
-Codex 0.164.0 is verified with isolated runtime exercises on 2026-10-26. The other rows retain their 2026-09-09 documentation and local-version verification.
+**Upgrading xk needs no setup.** The installed line calls the xk binary, so new hook behavior arrives with the upgrade. The line carries `--hook-format=N`, which changes only when the line itself does — re-running `rk agent setup` after an ordinary upgrade writes nothing, so Codex does not ask you to re-trust its hooks and no session needs a restart.
 
-| Harness | Verified | Mechanism | Install target | Identity | Lifecycle events | Transcript | Activation |
-|---------|----------|-----------|----------------|----------|------------------|------------|------------|
-| **Claude Code** | 2.1.263 | settings.json hooks | `~/.claude/settings.json` | `session_id` | prompt/tool → active · Notification → waiting/idle · Stop → idle · SessionStart → stamp | `projects/*/<id>.jsonl` glob | new sessions |
-| **Codex** | 0.164.0 ([hooks](https://developers.openai.com/codex/hooks)) | hooks + bounded transcript/runtime reads | `$CODEX_HOME/hooks.json` | `session_id` with confirmed-child guard | prompt/tool → active · human-review permission or pending question → waiting · Interrupt/SessionEnd → idle · Stop → idle unless async questions remain · SessionStart → stamp (details below) | `sessions/*/*/*/rollout-*-<id>.jsonl` glob; hook/runtime paths for lifecycle projection | **`/hooks` trust review required**, including PostToolUse/Interrupt entries |
-| **Gemini CLI** | 0.54.4 ([hooks](https://geminicli.com/docs/hooks/)) | settings.json hooks | `~/.gemini/settings.json` | `session_id` | BeforeAgent/BeforeTool → active · Notification(`ToolPermission`) → waiting · AfterAgent/SessionEnd → idle · SessionStart → stamp | `tmp/*/chats/session-*-<id8>.jsonl` glob + full-id verification | new sessions |
-| **GitHub Copilot CLI** | 1.0.78 ([hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)) | hook files | `$COPILOT_HOME/hooks/run-kit.json` | `sessionId` (camelCase events) | userPromptSubmitted/preToolUse → active · permissionRequest/notification → waiting · notification(`agent_idle`)/agentStop → idle · sessionStart → stamp | **not available** (see gaps) | CLI restart |
-| **Kimi Code** | 0.41.0 ([hooks](https://moonshotai.github.io/kimi-code/en/customization/hooks.md)) | `[[hooks]]` in config.toml | `$KIMI_CODE_HOME/config.toml` | `session_id` | TurnStarted/PreToolUse → active · PermissionRequest → waiting · Stop → idle · SessionStart → stamp | `session_index.jsonl` → `agents/main/wire.jsonl` | new sessions |
-| **OpenCode** | 1.18.25 ([plugins](https://opencode.ai/docs/plugins/)) | JS plugin event stream | `~/.config/opencode/plugins/run-kit.js` | event `sessionID` (root sessions only) | session.status busy → active · permission.updated → waiting · session.idle → idle · session.created → stamp | `opencode export <id> --sanitize`, materialized per request (see gaps) | process restart |
-| **Antigravity CLI** | agy 1.1.11 ([hooks](https://antigravity.google/docs/hooks)) | named hooks in hooks.json | `~/.gemini/config/hooks.json` | `conversationId` | PreInvocation → active · Stop(fullyIdle) → idle · **no waiting signal** (see gaps) | `brain/<id>/.system_generated/logs/transcript.jsonl` (deterministic) | new sessions |
+**`rk agent teardown`** removes every hook HexoKit installed: gig's (`gig events rm --by hexokit`) and the ones an older `xk` wrote itself under the run-kit mark. It shows what it will remove first and keeps everything else in each file. Machines set up before hooks moved to gig run it once:
+
+```sh
+rk agent teardown && rk agent setup
+```
+
+Until then the old hooks keep working beside gig's — both write the same state — and `rk agent setup` and `rk doctor` point at teardown. `rk agent setup --uninstall` removes the hooks the same way, plus everything else setup installed.
+
+## What each hook writes
+
+`rk agent hook` maps gig's moments onto hexokit's two pane options:
+
+| Moment (or legacy token) | Writes |
+|--------------------------|--------|
+| `turn_start`, `tool_start`, `tool_end`, `active` | `@rk_pane_agent_state = active:<epoch>[:<pid>]` |
+| `waiting` | `@rk_pane_agent_state = waiting:<epoch>[:<pid>]` |
+| `idle`, `session_end` | `@rk_pane_agent_state = idle:<epoch>[:<pid>]` |
+| `session_start`, `stamp` | `@rk_pane_agent_session` stamp **plus** the boot `idle` state, unless the SessionStart source is a mid-turn source |
+
+The per-CLI payload facts (the chat-id field, the mid-turn sources, agy's `fullyIdle` idle gate) are written into the installed line as flags, so a hook fire never runs gig. A line written by an older `xk` reads the same facts from the seed cache gig's install left on disk.
+
+`rk doctor`'s `agent hooks` row reads `gig events status`: a stale or dangling hexokit entry fails with a re-run hint, and hooks an older `xk` installed fail naming their count and path, with `rk agent teardown && rk agent setup` as the fix.
 
 ## Codex human attention
 
@@ -83,17 +96,17 @@ labeled **Codex 0.164.0 event replay**. Full results and limitations are in the
 
 ## Honest gaps
 
-- **Copilot CLI — no transcript-backed actions.** On the verified 1.0.78 install, a session's identity does not determine a conversation file: `transcriptPath` rides only the agentStop/preCompact/subagent payloads (none of which HexoKit hooks), and `~/.copilot/session-state/<id>/` holds workspace metadata (workspace.yaml, checkpoints, files, research) with no observed per-session transcript file. Fix tab name uses the agent pane’s visible output when a transcript is unavailable. Actions that require a transcript, such as Annotate tab, remain unavailable for Copilot panes.
+- **Copilot CLI — no transcript-backed actions.** On the verified 1.0.78 install, a session's identity does not determine a conversation file: `transcriptPath` rides only the agentStop/preCompact/subagent payloads, and `~/.copilot/session-state/<id>/` holds workspace metadata (workspace.yaml, checkpoints, files, research) with no observed per-session transcript file. Fix tab name uses the agent pane’s visible output when a transcript is unavailable. Actions that require a transcript, such as Annotate tab, remain unavailable for Copilot panes.
 - **OpenCode — transcript via export, not a file path.** Sessions have no on-disk transcript file; the adapter runs the native `opencode export --sanitize -- <sessionID>` and materializes the JSON **at request time only** — never on the dashboard's derive tick (the sidebar advertises the capability from a cheap ref+binary probe, and the POST/queue-drain paths revalidate for real). Artifacts land in the user-private `$XDG_STATE_HOME/hexokit/opencode-export/` (0700, symlink-refusing atomic replace, 32 MiB output cap, 15s timeout). Retention is consumer-aware: every returned path stays valid for a one-hour grace window (past-grace artifacts are pruned; when 16 in-grace artifacts are reached a new export is refused instead of evicting a path already handed out) — disposable request-derived data, never authoritative state. An export adds one bounded subprocess to a user-initiated action; that is the price of the path-based transcript contract here.
-- **Antigravity CLI — no waiting signal, no startup event.** HexoKit deliberately does not hook agy's PreToolUse/PostToolUse: their contract answers permission decisions, and telemetry must never emit allow/deny. Permission prompts therefore never flip an agy pane to `waiting`. There is also no SessionStart event; identity lands on the first model invocation (PreInvocation), and Stop only writes `idle` when the payload reports `fullyIdle` (background tasks may still be running otherwise). Hook config reload timing is not documented; assume a new session is required.
-- **Gemini CLI** reports as comm `node` (it is a bundled node script): process validation matches the ancestor node process, and its `Notification` hook is observability-only — it cannot answer permission prompts, only signal them.
+- **Antigravity CLI — no waiting signal.** gig deliberately does not hook agy's PreToolUse/PostToolUse: their contract answers permission decisions, and telemetry must never emit allow/deny. Permission prompts therefore never flip an agy pane to `waiting`. Which native events each CLI reports — agy's SessionStart and Stop included — is gig's [lifecycle table](https://hexokit.com/gig/clis/#lifecycle-events); Stop only writes `idle` when the payload reports `fullyIdle` (background tasks may still be running otherwise). Hook config reload timing is not documented; assume a new session is required.
+- **Gemini CLI** is a bundled node script; the process walk matches it through gig's `host` rule (a `node` ancestor whose first argument is `gemini`). Its `Notification` hook is observability-only — it cannot answer permission prompts, only signal them.
 - **Codex** requires its native trust review: after `rk agent setup` writes `hooks.json`, open `codex`, run `/hooks`, and trust the HexoKit entries. Until then they are installed but inactive — by Codex's design, not a HexoKit limitation.
 
 ## The shared contract
 
 All providers write the same two pane options. Shared dashboard consumers use
 that contract; available lifecycle signals and transcript-backed actions depend
-on the capabilities and gaps above:
+on what each CLI reports (gig's Supported agent CLIs page) and the gaps above:
 
 ```text
 @rk_pane_agent_session = <provider>:<session-ref>

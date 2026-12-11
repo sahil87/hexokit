@@ -36,6 +36,7 @@ type CLI struct {
 	// riff.ParseStartPrompt; the raw form stays on the row so a cache round
 	// trip loses nothing.
 	StartPrompt string `json:"start_prompt"`
+	Events      Events `json:"events"`
 }
 
 // Can is a CLI's conversation capabilities, derived by gig from its chat
@@ -58,6 +59,23 @@ type Chat struct {
 type ChatLocate struct {
 	Reader string   `json:"reader"`
 	Export []string `json:"export"`
+}
+
+// Events is the CLI's lifecycle-events definition subset hexokit reads: the
+// payload facts a hook fire needs. The moments, installer and native-event
+// mapping are gig's and never arrive in hexokit.
+type Events struct {
+	Payload EventPayload `json:"payload"`
+}
+
+// EventPayload names the hook payload fields a CLI uses. ChatField is the
+// field carrying the session identity, MidTurnSources are the SessionStart
+// sources that fire mid-turn (the boot idle write is withheld for them), and
+// IdleField is a boolean that must be true before an idle write.
+type EventPayload struct {
+	ChatField      string   `json:"chat_field"`
+	MidTurnSources []string `json:"mid_turn_sources"`
+	IdleField      string   `json:"idle_field"`
 }
 
 // Process is the process a CLI runs as. Comm defaults to [Binary] when gig

@@ -278,8 +278,8 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 		t.Errorf("cron has %d captured subcommands, want exactly 7 (add, edit, list, rm, mute, pin, tick)", len(cron.Commands))
 	}
 
-	// The agent family is captured to full depth with exactly its two members;
-	// the hidden root aliases (agent-setup / agent-hook) are excluded.
+	// The agent family is captured to full depth with exactly its three
+	// members; the hidden root aliases (agent-setup / agent-hook) are excluded.
 	agent, ok := childByName(n, "agent")
 	if !ok {
 		t.Fatal("agent should be present in the real tree")
@@ -290,8 +290,11 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if _, ok := childByName(agent, "hook"); !ok {
 		t.Error("agent should have its 'hook' subcommand captured")
 	}
-	if len(agent.Commands) != 2 {
-		t.Errorf("agent has %d captured subcommands, want exactly 2 (setup, hook)", len(agent.Commands))
+	if _, ok := childByName(agent, "teardown"); !ok {
+		t.Error("agent should have its 'teardown' subcommand captured")
+	}
+	if len(agent.Commands) != 3 {
+		t.Errorf("agent has %d captured subcommands, want exactly 3 (setup, teardown, hook)", len(agent.Commands))
 	}
 	if _, ok := childByName(n, "agent-setup"); ok {
 		t.Error("the hidden agent-setup alias should be excluded from the dump")

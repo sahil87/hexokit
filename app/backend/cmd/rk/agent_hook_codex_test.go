@@ -244,7 +244,7 @@ func TestCodexHookRejectsChildAndMismatchedIdentity(t *testing.T) {
 			t.Setenv("TMUX_PANE", "%7")
 			state, session := captureWrite(t), captureAgentSession(t)
 			setHookStdin(t, string(raw))
-			runAgentHook(context.Background(), "codex", agentStateIdle)
+			runAgentHook(context.Background(), "codex", agentStateIdle, hookFlagSet{})
 			if state.called || session.called {
 				t.Fatal("child wrote pane state or root identity")
 			}
@@ -297,7 +297,7 @@ func TestClaudeHookLifecycleUnaffectedByCodexContext(t *testing.T) {
 	setHookStdin(t, string(raw))
 	for _, state := range []string{agentStateActive, agentStateWaiting, agentStateActive, agentStateIdle} {
 		rec.called = false
-		runAgentHook(context.Background(), "claude", state)
+		runAgentHook(context.Background(), "claude", state, hookFlagSet{})
 		if !rec.called || rec.state != state {
 			t.Fatalf("Claude state=%q called=%v, want %q", rec.state, rec.called, state)
 		}

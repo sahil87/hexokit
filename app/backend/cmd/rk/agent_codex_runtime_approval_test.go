@@ -118,7 +118,7 @@ func TestCodexRuntimeHumanApproval(t *testing.T) {
 		"cwd": workspace, "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": map[string]string{"command": command},
 	})
 	setHookStdin(t, string(payload))
-	runAgentHook(ctx, "codex", "waiting")
+	runAgentHook(ctx, "codex", "waiting", hookFlagSet{})
 	state, err := tmux.PaneAgentState(ctx, pane, server)
 	if err != nil || state != "waiting" {
 		t.Fatalf("before real approval: state=%q, error=%v; expected waiting", state, err)

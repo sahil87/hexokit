@@ -8,6 +8,13 @@
 # "not found" (exit 1) exactly as gig does for an absent conversation. Set
 # GIG_STUB_SYNTHETIC_CHATS=1 to keep the old always-found behavior where a rig
 # only needs a plausible path. Nothing prints chat content.
+#
+# `events install|rm|status` play gig's lifecycle-events contract for the two
+# nested-json CLIs a rig fakes (claude, codex): install writes a FRESH config
+# (never a merge) holding gig's v0.5.3 moment mapping and its installed-command
+# shape for the caller's argv, records events.d/<tool>.yaml, and reports the
+# other CLIs skipped. Only CLIs whose binary is on PATH (or named with --cli)
+# are installed.
 case "$1" in
   --version) echo 'gig version v0.5.3' ;;
   clis) cat "${0%/*}/clis-full.json" ;;
@@ -113,6 +120,124 @@ case "$1" in
         printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown chat subcommand"}}'
         echo "gig: unknown chat subcommand $2" >&2
         exit 2 ;;
+    esac
+    ;;
+  events)
+    sub="$2"; shift 2
+    by=''; dry=''; named=''
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --by) by="$2"; shift 2 ;;
+        --cli) named="$named $2"; shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        --json) shift ;;
+        --) shift; break ;;
+        *) shift ;;
+      esac
+    done
+    cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+    record="$cfg/gig/events.d/$by.yaml"
+    conf() {
+      case "$1" in
+        claude) printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ;;
+        codex) printf '%s' "${CODEX_HOME:-$HOME/.codex}/hooks.json" ;;
+      esac
+    }
+    wanted() {
+      if [ -n "$named" ]; then
+        case " $named " in *" $1 "*) return 0 ;; esac
+        return 1
+      fi
+      command -v "$1" >/dev/null 2>&1
+    }
+    case "$sub" in
+      install)
+        # The installed command, exactly as gig builds it: each argv element
+        # POSIX-quoted, the whole body single-quoted again for sh -c.
+        command_for() {
+          body='('
+          for a in "$@"; do
+            a=$(printf '%s' "$a" | sed -e "s/{cli}/$cli/g" -e "s/{moment}/$moment/g" \
+              -e "s/{chat_field}/session_id/g" -e "s/{mid_turn_sources}/compact/g" -e "s/{idle_field}//g")
+            body="$body '\\''$a'\\''"
+          done
+          printf "/bin/sh -c '%s ) >/dev/null 2>&1; exit 0' gig-events:%s" "$body" "$by" |
+            sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+        }
+        group() { # moment event [matcher] -- argv
+          moment="$1"; ev="$2"; m="$3"; shift 4
+          c=$(command_for "$@")
+          if [ -n "$m" ]; then
+            printf '{"matcher":"%s","hooks":[{"type":"command","command":"%s"}]}' "$m" "$c"
+          else
+            printf '{"hooks":[{"type":"command","command":"%s"}]}' "$c"
+          fi
+        }
+        doc_for() {
+          if [ "$cli" = claude ]; then
+            printf '{"hooks":{"SessionStart":[%s],"UserPromptSubmit":[%s],"PreToolUse":[%s],"PostToolUse":[%s],"Notification":[%s,%s],"Stop":[%s],"StopFailure":[%s],"SessionEnd":[%s]}}\n' \
+              "$(group session_start SessionStart '' -- "$@")" "$(group turn_start UserPromptSubmit '' -- "$@")" \
+              "$(group tool_start PreToolUse '' -- "$@")" "$(group tool_end PostToolUse '' -- "$@")" \
+              "$(group waiting Notification 'permission_prompt|elicitation_dialog|agent_needs_input' -- "$@")" \
+              "$(group idle Notification idle_prompt -- "$@")" "$(group idle Stop '' -- "$@")" \
+              "$(group idle StopFailure '' -- "$@")" "$(group session_end SessionEnd '' -- "$@")"
+          else
+            printf '{"hooks":{"SessionStart":[%s],"UserPromptSubmit":[%s],"PreToolUse":[%s],"PostToolUse":[%s],"PermissionRequest":[%s],"Interrupt":[%s],"Stop":[%s],"SessionEnd":[%s]}}\n' \
+              "$(group session_start SessionStart '' -- "$@")" "$(group turn_start UserPromptSubmit '' -- "$@")" \
+              "$(group tool_start PreToolUse '' -- "$@")" "$(group tool_end PostToolUse '' -- "$@")" \
+              "$(group waiting PermissionRequest '' -- "$@")" "$(group idle Interrupt '' -- "$@")" \
+              "$(group idle Stop '' -- "$@")" "$(group session_end SessionEnd '' -- "$@")"
+          fi
+        }
+        rows=''; wrote=''
+        for cli in agy claude codex copilot gemini kimi opencode; do
+          case "$cli" in
+            claude|codex)
+              if wanted "$cli"; then
+                path=$(conf "$cli"); doc=$(doc_for "$@")
+                if [ -f "$path" ] && [ "$(cat "$path")" = "$doc" ]; then action=unchanged
+                elif [ -n "$dry" ]; then action=would-write
+                else mkdir -p "${path%/*}" && printf '%s\n' "$doc" > "$path" && action=written
+                fi
+                wrote=1
+                row='{"cli":"'"$cli"'","path":"'"$path"'","action":"'"$action"'"}'
+              else
+                row='{"cli":"'"$cli"'","action":"skipped","reason":"not installed"}'
+              fi ;;
+            *) row='{"cli":"'"$cli"'","action":"skipped","reason":"not installed"}' ;;
+          esac
+          rows="$rows${rows:+,}$row"
+        done
+        if [ -n "$wrote" ] && [ -z "$dry" ]; then
+          mkdir -p "${record%/*}" && printf 'argv: []\n' > "$record"
+        fi
+        printf '{"schema":1,"result":{"by":"%s","argv":[],"dry_run":%s,"record":"%s","clis":[%s]},"warnings":[]}\n' \
+          "$by" "$([ -n "$dry" ] && echo true || echo false)" "$record" "$rows" ;;
+      rm)
+        rows=''
+        for cli in claude codex; do
+          path=$(conf "$cli")
+          if [ -f "$path" ] && grep -q "gig-events:$by" "$path"; then
+            if [ -n "$dry" ]; then action=would-remove; else rm -f "$path"; action=removed; fi
+          else action=absent
+          fi
+          rows="$rows${rows:+,}"'{"cli":"'"$cli"'","path":"'"$path"'","action":"'"$action"'"}'
+        done
+        removed=false
+        if [ -z "$dry" ] && [ -f "$record" ]; then rm -f "$record"; removed=true; fi
+        printf '{"schema":1,"result":{"by":"%s","dry_run":%s,"record":"%s","record_removed":%s,"clis":[%s]},"warnings":[]}\n' \
+          "$by" "$([ -n "$dry" ] && echo true || echo false)" "$record" "$removed" "$rows" ;;
+      status)
+        rows=''
+        for cli in claude codex; do
+          path=$(conf "$cli")
+          if [ -f "$path" ] && grep -q 'gig-events:' "$path"; then
+            tool=$(sed -n 's/.*gig-events:\([a-z0-9-]*\).*/\1/p' "$path" | head -1)
+            rows="$rows${rows:+,}"'{"cli":"'"$cli"'","tool":"'"$tool"'","path":"'"$path"'","present":true,"current":true,"runnable":true,"detail":""}'
+          fi
+        done
+        printf '{"schema":1,"result":[%s],"warnings":[]}\n' "$rows" ;;
+      *) exit 2 ;;
     esac
     ;;
   *) exit 2 ;;

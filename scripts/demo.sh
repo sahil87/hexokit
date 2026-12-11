@@ -354,6 +354,18 @@ case "\$1" in
       *) printf '%s\n' '{"schema":1,"result":{"cli":"claude","command":{"start":["claude","--permission-mode","bypassPermissions"],"run":["claude","-p"]},"can":{"run":true,"resume":true,"fork":true},"skill_prefix":"/","start_prompt":"argument","registered":true},"warnings":[]}' ;;
     esac ;;
   chat) printf 'fake gig: %s\n' "\$*" ;;
+  events)
+    case "\$2" in
+      install)
+        case "\$*" in
+          *--dry-run*) printf '%s\n' '{"schema":1,"result":{"by":"hexokit","dry_run":true,"clis":[{"cli":"claude","path":"~/.claude/settings.json","action":"would-write","entries":[{"moment":"session_start","event":"SessionStart"},{"moment":"turn_start","event":"UserPromptSubmit"}],"note":"Claude Code reads hooks at session start: restart running sessions to pick them up."}]}}' ;;
+          *) printf '%s\n' '{"schema":1,"result":{"by":"hexokit","dry_run":false,"clis":[{"cli":"claude","path":"~/.claude/settings.json","action":"written","entries":[{"moment":"session_start","event":"SessionStart"}],"note":"Claude Code reads hooks at session start: restart running sessions to pick them up."}]}}' ;;
+        esac ;;
+      rm) printf '%s\n' '{"schema":1,"result":{"by":"hexokit","dry_run":true,"clis":[{"cli":"claude","action":"absent"}]}}' ;;
+      status) printf '%s\n' '{"schema":1,"result":[{"cli":"claude","tool":"hexokit","path":"~/.claude/settings.json","present":true,"current":true,"runnable":true,"detail":""}]}' ;;
+    esac ;;
+  # Everything else keeps the harness's generic stub contract (the isolation
+  # probe expects the generic "fake gig:" line).
   *) printf 'fake gig: %s\n' "\$*" ;;
 esac
 STUB

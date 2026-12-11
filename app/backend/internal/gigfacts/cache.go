@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/apphome"
+	"rk/internal/boundedfile"
 	"rk/internal/fsatomic"
 	"rk/internal/gigsettings"
 )
@@ -21,7 +22,14 @@ import (
 // Version 2 added the can/chat/start_prompt rows; a version-1 (KA-era) cache
 // lacks them and would answer every capability question as false, so it is
 // refused and re-read.
-const cacheVersion = 2
+// Version 3 added the events payload rows (chat field, mid-turn sources,
+// idle field) the hook writer reads for a flagless hook line; a version-2
+// cache lacks them, so it is refused and re-read.
+const cacheVersion = 3
+
+// cacheReadLimit bounds a seed-cache read. The facts for every shipped CLI
+// are a few tens of KiB; anything near this size is not a cache gig wrote.
+const cacheReadLimit = 4 << 20
 
 // cacheFileName is the seed cache under the state home.
 const cacheFileName = "gig-facts.json"
@@ -107,7 +115,10 @@ func readCacheFile() (cacheDoc, error) {
 	if err != nil {
 		return cacheDoc{}, err
 	}
-	data, err := os.ReadFile(path)
+	// Bounded and non-blocking: the hook writer reads the seed on every fire,
+	// outside any subprocess timeout, so a FIFO or an oversized file at the
+	// path must read as an unusable cache, never a hang.
+	data, err := boundedfile.Read(path, cacheReadLimit)
 	if err != nil {
 		return cacheDoc{}, fmt.Errorf("%w: %v", ErrCacheUnusable, err)
 	}
@@ -164,6 +175,21 @@ func Load(ctx context.Context) (Facts, error) {
 		return Facts{}, err
 	}
 	_ = WriteCache(facts, id)
+	return facts, nil
+}
+
+// Reload always reads through gig — never the seed — and rewrites the cache,
+// returning a failed write instead of swallowing it. It is for an explicit,
+// consented refresh: a CLI definition edited by hand changes gig's facts while
+// gig's executable, and so the seed's identity, stays the same.
+func Reload(ctx context.Context) (Facts, error) {
+	facts, id, err := readAndIdentify(ctx)
+	if err != nil {
+		return Facts{}, err
+	}
+	if err := WriteCache(facts, id); err != nil {
+		return Facts{}, fmt.Errorf("write the gig facts cache: %w", err)
+	}
 	return facts, nil
 }
 

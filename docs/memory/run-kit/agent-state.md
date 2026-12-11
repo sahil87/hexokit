@@ -1,5 +1,5 @@
 ---
-description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, seven-harness runtime registry, hook binary and installer, and process facts from gig (comm lists and the host rule via the facts cache). Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
+description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, the `xk agent hook` writer with its per-fire facts, hook placement delegated to gig (`gig events install --by hexokit`), and `xk agent teardown` for entries an older xk wrote. Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
 type: memory
 ---
 # Agent-State Tier (`@rk_pane_agent_state`)
@@ -192,22 +192,25 @@ or client polling loop. (a24w)
 
 ## `rk agent hook` — Hook Logic in the Binary (`cmd/rk/agent_hook.go`)
 
-The hook body installed into harness settings is a stable
-*interface* (`agentStateHookCommand` above). Runtime logic lives in this Go
+The hook body gig installs into each CLI's config is a stable
+*interface*: `gigfacts.HookArgv` builds `<rk> agent hook --agent {cli}
+--chat-field={chat_field} --mid-turn-sources={mid_turn_sources}
+--idle-field={idle_field} --hook-format=1 {moment}` and gig substitutes its
+placeholders per CLI and moment at install time. Runtime logic lives in this Go
 subcommand and its shared projection packages; binary-only fixes apply to
-existing installed commands. Event-mapping changes require `rk agent setup`
-and the harness's activation steps. (260707-qfps) (a24w) The canonical
-invocation is `rk agent hook --agent <name> <state>` — the `hook` member of the
-`agent` family (`agent.go`); the old root form `rk agent-hook <state>` is a
-**permanent hidden alias** (never deprecated, never warns — installed
-settings.json hook lines carry that literal frozen at install time, so it must
-resolve silently forever; cli-layering delegation rule 3). Both instances are
-factory-built (`newAgentHookCmd`) off the one `runAgentHook` core with the
-`--agent` flag bound per-instance, and both carry the complete never-fail
-machinery below. (260815-r2wp-agent-family) `<state>` ∈ `active | waiting |
-idle`, `--agent` selects the harness
-whose runtime descriptor drives pid resolution and payload parsing (default
-`claude`; the flag help lists all seven providers). (nnqu)
+existing installed lines, and an ordinary xk upgrade needs no setup because the
+line's format constant (`gigfacts.HookFormat`) changes only when the line does.
+(260707-qfps) (a24w) The canonical invocation is `rk agent hook … <moment>` —
+the `hook` member of the `agent` family (`agent.go`); the old root form
+`rk agent-hook <state>` is a **permanent hidden alias** (never deprecated, never
+warns — installed hook lines carry that literal frozen at install time, so it
+must resolve silently forever; cli-layering delegation rule 3). Both instances
+are factory-built (`newAgentHookCmd`) off the one `runAgentHook` core with the
+flags bound per-instance, and both carry the complete never-fail machinery
+below. (260815-r2wp-agent-family) `--agent` is gig's CLI name (any token
+matching gig's grammar `^[a-z][a-z0-9-]*$`; a process name such as `kimi-code`
+canonicalizes to the CLI through the seed cache). The positional is one of
+gig's moments or a legacy token — see § Moment and Fact Resolution.
 
 **Never-fail contract — always exit 0.** Claude Code treats hook exit code 2 as
 blocking and other non-zero exits as warnings, copilot's preToolUse command hooks
@@ -227,39 +230,45 @@ surfaces four distinct classes before `RunE`, each needing its own neutralizer:
 Plus `SilenceErrors`/`SilenceUsage` so cobra prints nothing on any of these
 paths. (Locked in by `TestAgentHookCmdNeverErrorsOnMalformedInvocation`.)
 
-**Runtime registry** (`cmd/rk/agent_registry.go`, shared by the hook writer, the
-installer, and `rk doctor`): one `agentRuntime` descriptor per provider —
-claude, codex, gemini, copilot, kimi, opencode, agy — carrying only the hook
-payload shape: `provider` (the canonical wire token: the
-`@rk_pane_agent_session` prefix and gig's chat-locate routing),
-`sessionIDField`, `compactSource`, `needsJSONOutput`, and
-`idleRequiresFullyIdle`. Process facts — `binary`, `comm`, `host` — are gig's
-(`internal/gigfacts`): the hook writer's ancestor walk reads them from the seed
-cache, and the installer's PATH gate (`agentBinaryOnPath`) and display binary
-(`providerBinary`) read `process.binary` through `gigfacts.Load` (one-shot
-verbs). The payload's session-identity field is per-provider: `session_id` for
-claude/codex/gemini/kimi/opencode, camelCase `sessionId` for copilot, protojson
-`conversationId` for agy (the descriptor's `sessionIDField` picks the
-authoritative field). `agentRuntimeForName` resolves a provider token directly,
-or a comm name through `gigfacts.ReadCache()` + `LookupComms`: every CLI
-carrying the name is tried in gig's order and the first with a registered hook
-runtime wins, so a custom definition extending a provider (a-kimi over kimi)
-cannot hide it. An unknown `--agent` is a silent no-op (exit 0, writes
-nothing). Runtime handling and installation are orthogonal axes: a provider
-resolves in the runtime registry with **no** installer entry. (nnqu)
-(261206-2f3x-agent-cli-facts-from-gig)
+### Moment and Fact Resolution
+
+There is no runtime registry and no table of agent CLIs in the hook path.
+`agentHookMoment` is a named type with constants, `parseAgentHookMoment` and an
+`//exhaustive:enforce` `token()` switch:
+
+| Positional | Writes |
+|------------|--------|
+| `active`, `turn_start`, `tool_start`, `tool_end` | `active` |
+| `waiting` | `waiting` |
+| `idle`, `session_end` | `idle` |
+| `stamp`, `session_start` | the session stamp plus the boot `idle` write (withheld on a mid-turn source) |
+| anything else | silent no-op |
+
+Each fire resolves three payload facts — the chat-id field, the mid-turn
+sources, and the optional idle-gate field — by one rule (`resolveHookFacts`):
+a **present** flag (`cmd.Flags().Changed`) is authoritative even when empty; an
+**absent** flag is read from the seed cache's `events.payload` (a line an older
+xk wrote carries no flags); with neither, the facts stay empty and
+`midTurnKnown` is false. gig is never run on a hook fire. A fire with unknown
+facts still writes the state and stamps nothing it cannot resolve: no chat id →
+no session stamp; unknown mid-turn sources → the boot `idle` write is withheld
+(fail-safe against clobbering a live `active`).
+
+`cachedHookCLI` reads the seed cache once (`gigfacts.ReadCache`) and resolves
+the CLI by name, then by process name (`LookupComm`) — so a hand-written
+`--agent kimi-code` line still resolves to `kimi`. `canonicalAgentName` accepts
+any token matching gig's grammar and uses the resolved CLI name as the
+`@rk_pane_agent_session` prefix. An unknown or malformed `--agent` is a silent
+no-op (exit 0, writes nothing). Process facts for the ancestor walk come from
+the same cached CLI's `process` block.
 
 **Flow** (`runAgentHook`, the testable core): (1) `$TMUX_PANE` guard — unset →
-exit 0 with no subprocess (defense in depth; the wrapper also short-circuits on
-it); (2) validate `<state>` via the aliased `isAgentState` (unknown → no write);
-(3) resolve the agent's runtime descriptor from the shared runtime registry via
-`agentRuntimeForName(agent)` — by provider token or comm name through the
-cache (unknown `--agent` → no write); (4) read the stdin payload once (`readHookInput`) and
-apply the per-provider gates (Codex lifecycle/ownership projection, the agy
-`idleRequiresFullyIdle` gate and the stamp token's `compactSource` gate — see
-§ Codex Lifecycle Projection and § Agent Session Identity → Writer); (5)
-resolve the pid via the ancestor walk; (6) write the pane option. Every failure
-path is
+exit 0 with no subprocess; (2) parse the moment (unknown → no write) and resolve
+the CLI from the cache; (3) canonicalize `--agent`; (4) read the stdin payload
+once (`readHookInput`) and apply the gates (Codex lifecycle/ownership
+projection, the idle-gate field, the mid-turn-source boot gate — see § Codex
+Lifecycle Projection and § Agent Session Identity → Writer); (5) resolve the pid
+via the ancestor walk; (6) write the pane option(s). Every failure path is
 silent and returns without error.
 
 **Comm-validated ancestor walk** (`resolveAgentPID(ctx, startPPID, proc gigfacts.Process)`, bound
@@ -315,13 +324,13 @@ same one `riff.go` / `context.go` use. Deriving `-S` from it (rather than relyin
 on the child re-exporting `$TMUX`) also survives hook contexts like
 `tmux run-shell` that set `$TMUX_PANE` but not `$TMUX`. `tmuxSocketArgs` splits
 the `<socket>,<pid>,<session>` `$TMUX` value on the first comma; empty/malformed →
-bare invocation (default socket, best effort — the wrapper's `|| true` holds).
+bare invocation (default socket, best effort — the never-fail contract holds).
 
 **Known gap — the tmux exec has the same upgrade-window class.** `rk agent hook`
 execs `tmux` via PATH (through the tmux guard shim → brew symlink), so a **tmux**
 upgrade re-opens the same dangling-binary window for the write itself that the
-two-path wrapper closes for the rk binary. Not addressed — recorded as the
-residual gap.
+launcher-first hook line narrows for the rk binary. Not addressed — recorded as
+the residual gap.
 
 ## Codex Lifecycle Projection
 
@@ -369,12 +378,12 @@ have deterministic production regressions based on observed payloads, without
 a fresh live async-dialog or child-overwrite claim. Detailed test results and
 coverage limits live in the change's `verification.md`. (a24w)
 
-## `rk agent setup` — Hook Installer (`cmd/rk/agent_setup.go`)
+## `rk agent setup` — Hook Setup (`cmd/rk/agent_setup.go`)
 
 `rk agent setup` (the `setup` member of the `agent` family in `agent.go`) is
 the explicit opt-in
-installer that writes into an agent harness's **user-global** config so any
-session of that agent, anywhere, reports state. The old root form
+command that registers an agent harness's **user-global** hooks (through gig) so
+any session of that agent, anywhere, reports state. The old root form
 `rk agent-setup` survives as a **hidden deprecation alias** — a second
 factory-built instance (`newAgentSetupCmd`) sharing the `runAgentSetup` core,
 `Hidden` + cobra `Deprecated`, printing a one-line stderr pointer naming the new
@@ -384,10 +393,10 @@ form while running identically with the same flags and exit codes.
 
 **Consent flags** (toolkit Principle 1/5): because it mutates user-global
 harness config (`~/.claude/settings.json`, `$CODEX_HOME/hooks.json`, and the
-other registry targets), the confirmation is
+other CLI configs gig writes), the confirmation is
 gated through a `consent` struct (`yes` / `dryRun` / `stdinIsTTY`) resolved once
-per run in the `RunE` and threaded through `runAgentSetup` → `applyAgentConfig`
-→ `applyAgentHooks` / `removeLegacySkill`. The single decision point is
+per run in the `RunE` and threaded through `runAgentSetup` → the hooks step and
+every other artifact family. The single decision point is
 `consent.authorizeWrite(out, reader, dryRunNote, promptSuffix) (bool, error)`:
 (260717-c424)
 
@@ -416,11 +425,13 @@ terminal, which would make the refusal silently not fire. A non-`*os.File` reade
 non-interactive path unless they set `stdinIsTTY` explicitly. Pinned by
 `TestIsTerminalRejectsNonTTYFiles`.
 
-The installer owns five artifact families.
+The command owns six artifact families.
 
 - The **launcher pointer** at `~/.local/share/rk/bin/run-kit` targets the
   resolved Cellar binary. Setup writes it ahead of the hooks that use it.
-- **Per-agent hooks and plugins** use the three installer kinds below.
+- **Agent hooks** are placed by gig (`gig events install --by hexokit`; see
+  below). Setup writes no agent CLI config itself; it only reports the entries an
+  older xk wrote.
 - **User-global shims** include `tmux`, `rk-browser`, and Linux `xdg-open`.
   Each install or update has a named consent summary. The opener lines use the
   `browser opener` prefix and name the shim. `--dry-run` shows the script diffs.
@@ -430,6 +441,8 @@ The installer owns five artifact families.
 - The **GUI display block** evaluates `rk gui env` through the launcher pointer
   inside tmux panes, so enabled GUI displays reach new shells via `DISPLAY` and
   `RK_GUI_SOCKET`. See [GUI agent verbs](/run-kit/gui.md#agent-verbs).
+- The **gig context hook** (`gig hook add hexokit -- xk gig-context`) is
+  registered when gig is installed.
 - The **`/operator` pointer skill** is installed by `agent_setup_operator_skill.go`.
 
 The command surface is `rk agent setup` / `rk agent setup --uninstall`, and
@@ -457,223 +470,124 @@ cache), so a definition added after the cache was written is still cleaned up. O
 summary (the full body under `--dry-run`) and asks; uninstall is ungated, removes
 only `SKILL.md`, and prunes the directory only when empty. `rk operator` types
 `/operator` only when the harness's copy is rk-owned
-([cli](/run-kit/architecture/cli.md) § `rk operator` runs without fab). The
-other skill trace is a **one-release legacy cleanup** that removes a stale
-`rk-display` copy left by an older run-kit (see § Legacy `rk-display` Cleanup).
+([cli](/run-kit/architecture/cli.md) § `rk operator` runs without fab).
 (260717-agst)
 
-**Per-agent installer registry** (`agentRegistry(home) []agentConfig`): one entry
-per supported harness — **Claude Code** (`~/.claude/settings.json`), **Codex**
-(`$CODEX_HOME/hooks.json`, default `~/.codex`), **Gemini CLI**
-(`~/.gemini/settings.json`), **GitHub Copilot CLI**
-(`$COPILOT_HOME/hooks/run-kit.json`, default `~/.copilot`), **Kimi Code**
-(`$KIMI_CODE_HOME/config.toml`, default `~/.kimi-code`), **OpenCode**
-(`~/.config/opencode/plugins/run-kit.js`), and **Antigravity CLI** (`agy`,
-`~/.gemini/config/hooks.json`). Each `agentConfig`
-carries a display `name`, the registry provider token (the installed
-wrapper's `--agent` value), an **installer kind** with its target path(s), an
-ordered `[]agentHook` (event + optional matcher + fixed state token), and a
-`postInstallNote` naming the harness-side activation step (below). Installs are
-**PATH-gated** (a harness whose `process.binary` — read from gig's facts
-through `gigfacts.Load`, probed through the `agentBinaryOnPathFn` seam — is not
-on PATH is skipped with a note); uninstalls are **ungated** so removal still
-works after the harness itself is gone. The command's Long help (`agentSetupLong`) names every supported
-harness and its config target (kept honest by
-`TestAgentSetupLongListsEveryProvider`). (nnqu)
+### Hook Placement Through gig
 
-**Three installer kinds** (`installerKind`) share the one consent/diff/dry-run/
-uninstall machinery: (nnqu)
+The events client lives in `internal/gigfacts`; the steps are `agentInstallStep`
+and `agentTeardownStep` in `agent_setup.go`. Setup runs
+`gig events install --by hexokit --json -- <hookBin> agent hook …` (a dry run
+first), and the real call names exactly the CLIs the preview approved
+(`would-write`/`written`/`unchanged`) with `--cli`, so a CLI that appears on PATH
+while the prompt is open is not rediscovered. `EventsInstall`, `EventsRemove` and
+`EventsStatus` live in `gigfacts` and run through `gigsettings.Exec`; a non-zero
+exit carrying a valid schema-1 envelope is data (gig exits 1 for a stale status
+or a failed row while printing a usable result), and a missing gig is the
+`gigsettings.ErrNotInstalled` sentinel with the install hint. `EventsTimeout`
+(30 s) bounds install/rm, which rewrite up to seven config files.
 
-- **jsonHooksMerge** — a nested
-  `hooks → <Event> → [{matcher?, hooks:[{type:"command", command}]}]` merge
-  preserving everything non-rk: claude, codex, gemini. The agy variant
-  (`namedHooksDoc`, targeting `~/.gemini/config/hooks.json`) handles a document
-  whose top level is named hooks: rk owns exactly the `run-kit` key, holding
-  flat PreInvocation/Stop handler arrays.
-- **markerFile** — a whole marker-owned file, the native one-file-per-source
-  shape: copilot's hooks file (mode **0600**, flat camelCase entries, matcher on
-  the entry) and opencode's JS plugin (mode **0644** — over opencode's event
-  stream, the only hook surface; the plugin pipes each event payload to
-  `rk agent hook` itself). Ownership is **every-entry**
-  (`markerFileOwned`, `cmd/rk/agent_setup_markers.go`): a managed-by comment
-  marker means rk-authored outright; a JSON hooks file is rk-owned only when it
-  parses AND every hook entry's command carries an rk marker. A mixed user+rk
-  file is never overwritten or removed — install and uninstall both leave it
-  byte-exact with a narrated skip.
-- **markerBlock** — kimi's `$KIMI_CODE_HOME/config.toml`: a marker-owned
-  `[[hooks]]` block upserted/removed via the shared
-  `upsertMarkerBlock`/`markerBlockBounds` machinery (no TOML parser; only the
-  four documented fields `event`/`matcher`/`command`/`timeout` are emitted —
-  unknown fields fail the whole config load; surrounding content is preserved
-  byte-exactly). Dry-run previews render **only the managed block region**,
-  never unrelated config values (credentials never printed).
+The installed line is one argv — `<rk> agent hook --agent {cli}
+--chat-field={chat_field} --mid-turn-sources={mid_turn_sources}
+--idle-field={idle_field} --hook-format=1 {moment}` — with gig's placeholders
+left verbatim; gig substitutes them per CLI and moment and builds the native
+entry: a `/bin/sh -c` wrapper that discards output and always exits 0, with
+agy's `{}` no-decision reply, and OpenCode's plugin spawning the argv directly.
+There is no second path and no shell `||` chain: `<rk>` is a single absolute
+path, the rk-owned launcher (`selfpath.LauncherFor(home)`) when the
+launcher-pointer step reports it in place, else the `resolveRkPath()` stable
+path. Both are `validateHookPath`-validated before gig is called. The line
+carries no `$TMUX_PANE` shell short-circuit; `runAgentHook` returns on an empty
+`$TMUX_PANE` (one extra process spawn per fire outside tmux, accepted).
 
-The Claude event→state mapping:
+`agentInstallStep` keeps setup's consent model: gig's dry run is the preview
+(one line per CLI: path, action, moments), one prompt covers the write, and
+nothing — the seed cache included — is written before consent. On consent the
+seed is refreshed through `gigfacts.Reload` (always a fresh gig read, never the
+cache) so a hand-edited CLI definition reaches the hook writer. A CLI gig
+reports `failed` is printed with gig's reason, the remaining setup steps still
+run, and `xk agent setup` exits non-zero with every reason joined. When every
+row is `unchanged`/`skipped`/`absent` and gig's registration is present the step
+says "agent hooks already installed — nothing to do" without prompting, though a
+consented rerun still repairs a seed whose facts differ from gig's.
 
-| Event | Matcher | State |
-|-------|---------|-------|
-| `UserPromptSubmit` | — | `active` |
-| `PreToolUse` | — | `active` (heartbeat; also covers subagent tool churn) |
-| `Notification` | `permission_prompt\|elicitation_dialog\|agent_needs_input` | `waiting` |
-| `Notification` | `idle_prompt` | `idle` (backstop — `Stop` doesn't fire on every turn-end path, e.g. Esc-interrupt) |
-| `Stop` | — | `idle` |
+**Setup never edits the entries an older xk wrote.** When the legacy scan finds
+any, setup's preview names their files and points at `xk agent teardown && xk
+agent setup`; both sets fire until then and write the same state.
 
-The other six harnesses (the verified per-harness capability matrix — versions,
-mechanisms, install targets, identity fields, transcript support, activation —
-lives in [`docs/site/agent-hooks.md`](../../site/agent-hooks.md)): (nnqu)
+### Teardown
 
-- **codex**: UserPromptSubmit/PreToolUse/PostToolUse→active,
-  PermissionRequest→waiting, Interrupt/Stop/SessionEnd→idle,
-  SessionStart→stamp (sources startup\|resume\|clear\|compact). These are
-  installed default tokens; § Codex Lifecycle Projection defines the effective
-  reviewer, question, and ownership gates. PostToolUse/Interrupt coverage
-  requires those entries to be installed and trusted through Codex `/hooks`.
-- **gemini**: BeforeAgent/BeforeTool→active, Notification(ToolPermission)→waiting
-  (**observability-only** — Gemini permission prompts cannot be answered by hooks,
-  but the event fires before the prompt), AfterAgent/SessionEnd→idle,
-  SessionStart→stamp (sources startup\|resume\|clear only — no mid-turn compact
-  source).
-- **copilot** (camelCase event names): sessionStart→stamp,
-  userPromptSubmitted/preToolUse→active, permissionRequest and
-  notification(permission_prompt\|elicitation_dialog)→waiting,
-  notification(agent_idle)/agentStop→idle. Identity + lifecycle **only** —
-  gig's facts carry no `chat.locate` for copilot (a session's identity does
-  not determine a conversation file), so transcript-backed actions stay gated
-  off; see [agent-send](/run-kit/agent-send.md).
-- **kimi**: SessionStart→stamp, TurnStarted/PreToolUse→active,
-  PermissionRequest→waiting, Stop→idle.
-- **opencode**: session.created→stamp, session.status busy→active,
-  permission.updated→waiting, session.idle→idle — via the installed JS plugin,
-  which resolves every event's session through the SDK (`client.session.get`)
-  and ignores any with a `parentID` (child/subagent sessions never reach rk;
-  resumed roots work with no new session.created). The plugin no-ops outside
-  tmux (`TMUX_PANE` unset) and swallows every error.
-- **agy**: PreInvocation→active + identity stamp, Stop→idle (fullyIdle-gated).
-  There is **no waiting signal** (PreToolUse/PostToolUse are deliberately not
-  hooked — their contract answers permission decisions, and telemetry must never
-  emit allow/deny) and **no SessionStart event** (identity lands on the first
-  model invocation).
+`xk agent teardown` (`agent_teardown.go`, also what `setup --uninstall`
+runs for the hooks family) removes every hook hexokit installed, in two
+independent halves under one preview and one prompt: gig's (`gig events rm --by
+hexokit`) and the entries an older xk wrote. The old entries are recognized by
+exactly what the old installers wrote:
 
-Subagent/child harness events (Codex SubagentStart/Stop, Kimi
-SubagentStart/Stop, Copilot subagentStart/Stop) are registered by **no**
-installer — enforced by a registry-wide assertion test. Codex also suppresses
-ordinary lifecycle events with a confirmed subagent transcript source;
-OpenCode filters `parentID` in its plugin. These guards do not establish
-ownership between independent non-subagent Codex roots sharing a pane. (nnqu) (a24w)
+- a handler command calling `agent hook --agent` or `agent-hook --agent`, or
+  the exact released inline `@rk_agent_state` writes — anything carrying gig's
+  `gig-events:` mark is gig's and never matched;
+- Copilot's whole `hooks/run-kit.json`, OpenCode's `plugins/run-kit.js` (its
+  `managed-by: rk agent-setup` header), Kimi's `# >>> rk agent hooks >>>`
+  marker block, and agy's `"run-kit"` key in `~/.gemini/config/hooks.json`.
 
-**Post-install activation** (`postInstallNote`, printed on install whenever the
-harness has a step rk cannot perform): the native activation steps stay **user
-actions** — Codex skips non-managed hooks until trusted (the user runs `codex`,
-opens `/hooks`, and trusts the run-kit entries; until then the hooks are
-installed but **INACTIVE**); Gemini, Kimi, and agy read hook config at session
-start (restart or new session); Copilot loads hook config at CLI start; OpenCode
-loads plugins at startup. (nnqu)
+Only those entries are removed; the rest of each file is kept. A file the
+cleanup cannot edit safely is named and left **byte-identical** — invalid JSON,
+a repeated JSON member, a symlinked or hard-linked whole file, non-UTF-8 bytes,
+a non-regular or oversized file, an ambiguous Kimi marker sequence, TOML
+multiline strings that could hold marker-shaped text, an old command outside the
+Kimi block, or an OpenCode plugin calling the old invocation without the header.
+Every change goes through one safe writer: `writeLegacyFile` (atomic replace of
+the real file behind any symlink, mode kept) or `deleteLegacyFile` (a plain
+regular single-link file only; the parent is never pruned). Reads go through
+`internal/boundedfile` (non-blocking, regular-file, 4 MiB cap), so a FIFO or
+device at a legacy path cannot hang the scan.
 
-**Doctor aggregation**: `rk doctor`'s `agent hooks` row (`agentHooksCheck`)
-aggregates across **every** registry agent — per-agent generation
-classification including marker-file/marker-block presence and staleness —
-instead of returning after the first entry. (nnqu) For the JSON-hooks agents
-(`jsonHooksStatus`) the row inspects exactly what setup would replace or
-remove, because its failure hints say "re-run `rk agent setup`": the handlers
-`rkEntryCommands` returns for each matcher group of Claude, Codex and Gemini,
-and the commands under agy's `run-kit` key. Each command's generation comes
-from `rkHookGeneration` and its binary paths from `installerHookPaths`, both
-read off the recognized wrapper, so text inside a quoted path changes neither.
-A user-owned command, a handler of another type and another tool's named hook
-are not rk installs and never fail the row. (my1f) The path check is
-**multi-path**: a two-path wrapper carries two paths. For the marker-file and
-marker-block agents `hookRkPaths` extracts every double-quoted token immediately
-before each ` agent hook ` occurrence, and the
-opencode plugin is parsed for both of its consts via `extractRkHookCommands`.
-The row **fails only when every embedded path dangles**; a dangling launcher
-with a live stable path (the expected state between brew cleanup and the next
-daemon start) or a dangling stable path with a live launcher passes with an
-advisory note (`launcher <path> dangling — re-run rk agent setup`), and a
-single-path wrapper passes with the note `single-path wrapper — re-run rk agent
-setup to add the launcher fallback`. There are three generations — the
-two-path shape is generation 3, like the single-path `agent hook` wrapper.
-An agent with no rk artifacts whose harness binary is on PATH (the installer's
-`agentBinaryOnPath` gate, injected as the check's `onPath` seam) turns the row
-WARN-shaped — still OK, with a `WARNING: <name> (<binary>) on PATH without
-hooks — run \`rk agent setup\`` note — because its pane state can never arrive;
-with no agent CLI on PATH the row keeps the optional "not installed" note
-([daemon-lifecycle](/run-kit/daemon-lifecycle.md) § `rk doctor` `agent hooks` row).
+The halves are independent: the old entries are removed on consent even when gig
+is missing or its preview failed, and a gig failure never undoes them. A CLI
+whose gig config is a file the old-entry scan protected is kept out of the real
+`gig events rm` (with `--cli`), and protection only grows — a file that becomes
+unsafe while the prompt is open is re-scanned and added before the write. The
+step reports whether gig's entries are confirmed gone; the launcher pointer is
+removed on uninstall only when they are, because the installed line may exec it.
 
-**Hook command** (`agentStateHookCommand(launcherPath, stablePath, state, provider)`): a **stable
-delegating wrapper** that keeps all logic in the rk binary (see § `rk agent hook`
-above) —
+### Doctor
 
-```sh
-/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent claude <state> 2>/dev/null || "<stable>" agent hook --agent claude <state> 2>/dev/null || true'
-```
+`rk doctor`'s `agent hooks` row (`agentHooksCheck`) is computed
+from `gig events status --json` over an injected status reader plus the legacy
+scan's findings (file reads only), so tests never depend on the host's gig:
 
-Two machine-derived absolute paths, each covering the other's upgrade hole:
-**`<launcher>`** is the rk-owned launcher symlink (`selfpath.LauncherFor(home)` =
-`~/.local/share/rk/bin/run-kit`), whose target is the resolved Cellar binary —
-live through Homebrew's unlink→install→link window, in which the brew-prefix
-symlink dangles (see [build-and-release](/run-kit/build-and-release.md)
-§ Homebrew Distribution). **`<stable>`** is the `resolveRkPath()` result (the
-brew-prefix stable symlink), re-linked in Homebrew's `finish` — it covers the
-gap between the old keg's cleanup and the daemon's next re-point of the
-launcher. The `||` chain advances **only on exec failure** (127/126): `rk agent
-hook` itself always exits 0, so a binary that runs is never retried on the
-second path. Both paths are validated by `validateHookPath` before any file is
-written, and both sit double-quoted inside the single-quoted `sh -c` body. The
-brew daemon re-points the launcher at every `rk serve` start — see
-[daemon-lifecycle](/run-kit/daemon-lifecycle.md) § `rk serve` Wiring.
+| Situation | Row |
+|-----------|-----|
+| gig missing or below the floor | skipped-OK, naming the gig version row (one cause, one failure) |
+| a stale, dangling or file-level (`""`/`"*"` tool) hexokit row | **FAIL**, naming the CLI and path with `re-run xk agent setup`; repair advice is chosen from the reported ownership |
+| legacy entries still present | **FAIL** naming the count and paths, with `xk agent teardown && xk agent setup` |
+| a recorded installed CLI with `present:false` | OK with a `WARNING: <cli> installed without hooks` |
+| all hexokit rows current | OK naming the CLIs, `installed via gig: …` |
+| no rows and no record | OK, `not installed (optional)` |
 
-The single-path and two-path wrappers are both third-generation installer commands. Rerunning setup replaces recognized wrappers with the current generated form. Harnesses load the updated hooks at session start. (my1f)
-
-The interpreter is absolute like both rk paths: hooks fire under the
-harness's environment, and a bare `sh` fails on sessions whose PATH lacks /bin.
-
-The `$TMUX_PANE` guard stays in the wrapper as a cheap short-circuit (no binary
-spawn outside tmux); `|| true` preserves the never-fail contract even if both
-binaries are missing or moved (silent no-op is acceptable — the PID-liveness
-reconciler clears stranded values, and `active`'s exposed age flags the
-live-idle-agent case). state and provider are fixed registry literals;
-the only machine-derived interpolations are the two paths, closed by
-`validateHookPath` (below). Delegating to the binary means hook *logic* changes
-ship with the binary on `brew upgrade rk`, no settings churn, no session
-restarts. (260707-qfps) Every installer kind carries the same two-path fallback
-in its own syntax: the JSON hooks merge and copilot's marker-owned file embed
-the shell wrapper verbatim, kimi's TOML block embeds it through
-`tomlBasicString`, and the opencode plugin declares `const RK` (launcher) plus
-`const RK_FALLBACK` (stable) and retries **only on a spawn-level exec failure**
-(the child `error` event — the exact equivalent of the shell's 127, since a
-spawned process's non-zero exit never retries).
-
-**agy wrapper variant** (`agentStateHookCommandJSON`): agy's hooks.json handler
-contract parses stdout as a JSON result object, so this variant runs the
-identical two-path report (braced `{ … || …; }` group) and then echoes `{}` — a
-well-formed **no-decision** result (an empty object carries no allow/deny/continue field,
-so native permission and termination behavior is preserved exactly). It always
-exits 0 — the trailing echo is the last command. (nnqu)
-
-**Install-time path resolution** (`resolveRkPath()`): the `<stable>` path
-embedded in the wrapper is resolved once per `runAgentSetup` invocation. It prefers
-`exec.LookPath("run-kit")` (a long alias the formula installs), then falls back to
-`exec.LookPath("rk")`, then `os.Executable()`. Either LookPath hit yields the
+**Install-time path resolution** (`resolveRkPath()`): the stable path is
+resolved once per `runAgentSetup` invocation. It prefers
+`exec.LookPath("run-kit")` (a long alias the formula installs), then falls back
+to `exec.LookPath("rk")`, then `os.Executable()`. Either LookPath hit yields the
 STABLE Homebrew symlink (`/home/linuxbrew/.linuxbrew/bin/{run-kit,rk}` or
 `/opt/homebrew/bin/{run-kit,rk}`, NOT the version-pinned Cellar path) — both
 stable symlinks resolve to the same binary, so the order is functionally
 equivalent, and the `resolveRkPath` test is order-agnostic (asserts only
 non-empty + absolute). The `os.Executable()` fallback runs **without**
-`filepath.EvalSymlinks` (resolution would pin the Cellar version and re-freeze the
-hook's stable path). **Installed hooks embedding `…/bin/rk` remain valid indefinitely**: `rk`
+`filepath.EvalSymlinks` (resolution would pin the Cellar version). **Installed
+hooks embedding `…/bin/rk` remain valid indefinitely**: `rk`
 stays a real on-PATH symlink (per the canonical-swap invariants — see
 [build-and-release](/run-kit/build-and-release.md) § Homebrew Distribution), so a hook
-resolved to `/opt/homebrew/bin/rk` keeps working. (260709-gidk) Before any merge
-BOTH paths — the `<stable>` result and the home-derived `<launcher>` path — are
-run through `validateHookPath`: a path containing any of `' " $ ` backslash (all
-shell-active inside the wrapper's double-in-single quoting) **fails the install
-with a clear error** — reject-don't-escape (escaping would have to survive three
-nested quoting layers; such paths never occur under Homebrew/conventional
-layouts, so the error is essentially unreachable in practice and a caller — human
-at a TTY or agent passing `--yes` — sees it and acts).
+resolved to `/opt/homebrew/bin/rk` keeps working. (260709-gidk) Both candidate
+executables — the `<stable>` result and the home-derived `<launcher>` path — are
+run through `validateHookPath` before gig is called: a path containing any of
+`' " $ ` backslash **fails the install with a clear error** —
+reject-don't-escape (such paths never occur under Homebrew/conventional layouts,
+so the error is essentially unreachable in practice and a caller — human at a
+TTY or agent passing `--yes` — sees it and acts).
 
-The **launcher's own target** is resolved separately from the path embedded in
-the wrapper: `filepath.EvalSymlinks(rkPath)` of the validated PATH-found stable
+The **launcher's own target** is resolved separately from the path in the hook
+line: `filepath.EvalSymlinks(rkPath)` of the validated PATH-found stable
 symlink — the resolved Cellar binary — falling back to `rkPath` unchanged when
 it does not resolve. The running setup binary's own location is deliberately
 not trusted: a dev-worktree `bin/rk agent setup` still points the machine's
@@ -681,48 +595,7 @@ launcher at the installed Homebrew binary (the same posture `resolveRkPath`
 takes). The serve-time re-point, which runs from the installed daemon, uses
 `selfpath.Resolve()` instead.
 
-**jsonHooksMerge install** (`mergeHooks`/`unmergeHooks`, pure functions over
-`map[string]any` so tests skip the filesystem/prompt):
-
-- Merges under the nested shape
-  `hooks → <Event> → [ { matcher?, hooks: [ { type:"command", command } ] } ]`
-  (the claude/codex/gemini targets). The agy `namedHooksDoc` variant merges into
-  a document whose top level is named hooks: rk owns exactly the `run-kit` key,
-  holding flat PreInvocation/Stop handler arrays. (nnqu)
-- For Claude, Codex and Gemini, setup matches individual handlers against complete installer commands (`rkHandlerCommand` → `rkHookGeneration` in `agent_setup_ownership.go`). A handler is rk's only when its `type` is absent or `command` and its command equals, in full, a wrapper form a release wrote: the inline `tmux set-option` state write (generation 1: plain, with `$PPID`, or with the Claude ancestor walk), the `agent-hook` delegate under `sh` or `/bin/sh` (generation 2), or the single-path or two-path `agent hook` wrapper, plain or with the JSON result (generation 3). The wrapper must name a registry provider token (a process name such as `node` does not count) and a state token, and embed a binary path its releases accepted: absolute with none of `' " $ ` \`, and for the two-path forms also free of control characters. Everything else is user-owned: a command that reads the legacy state option, a wrapper with a shell operation added before, after or inside it, a bare `tmux set-option` write, a hand-edited wrapper. Setup leaves a user-owned handler in place and installs its own beside it.
-- Setup removes managed handlers once per touched event, then appends the configured entries. Uninstall removes managed handlers from every event and prunes groups and containers that empty as a result; an event whose array was already empty stays. In mixed groups, user handlers retain their content and order, and the group's matcher and other fields survive. Dry runs preview the same merge. (my1f)
-- `TestHookOwnershipCoversEveryReleasedWrapper` pins each released form as a string literal, so a change to the generators cannot drop an installed form out of recognition; a form that falls out is left in place beside the new hook and every event writes state twice. A new wrapper form adds a literal case there.
-- **Consent context + confirm before write**: `applyAgentHooks` (the hooks step
-  `applyAgentConfig` runs — see § Installer Structure) renders a **semantic
-  per-entry summary** on the interactive and `--yes` paths (`renderHooksSummary`:
-  one `+ {event} ({matcher}) → {state}` line per registry row — the SessionStart
-  row displays as `session stamp + idle (boot-ready)` — plus a preservation note and a replace/remove
-  count computed by `countRkEntries` over the CURRENT settings, never hardcoded;
-  the uninstall form is a single `- removes N rk-owned hook entries` line). The
-  **full** `current` vs `proposed` sorted-indented-JSON bodies render only under
-  `--dry-run` (the shared `renderArtifactDiff` helper — the explicitly-requested
-  preview data). A no-op (identical) is reported and skipped without prompting;
-  otherwise the write decision routes through `consent.authorizeWrite` (see the
-  § `rk agent setup` consent flags above) — `--dry-run` skips the write,
-  `--yes`/`-y` writes without prompting, an interactive TTY reads a `[y/N]` answer
-  (`confirm`, default No) from the injected `io.Reader` (testable without a TTY),
-  and a non-TTY invocation with neither flag **refuses** (error naming `--yes`,
-  nothing written). On confirm, `writeSettings` writes mode **0600** (matching
-  user-config sensitivity), creating `~/.claude/` via `MkdirAll` if absent. The
-  legacy-skill cleanup (`removeLegacySkill`) is gated through the same
-  `authorizeWrite` seam, so `--yes` authorizes the `os.RemoveAll` of the legacy
-  `rk-display/` directory and `--dry-run` leaves it in place.
-
-**Tolerant read** (`readSettings`): a missing, empty, or all-whitespace settings
-file is treated as an empty object (never an error — install must work on a fresh
-machine). A genuinely malformed (non-empty, non-JSON) file **surfaces an error
-without writing** — anti-clobber: silently treating it as empty would overwrite
-user config. Setup rewrites the whole file, so `decodeJSONObject` keeps every
-number as written (`json.Number`): an integer beyond 2^53 or a value such as
-`1e400` in another tool's settings reaches disk unchanged. `cloneJSONMap` and
-the doctor JSON-hooks row decode through the same function. (my1f)
-
-## Installer Structure — Per-Agent Loop, then the User-Global Blocks (`runAgentSetup`)
+## Setup Structure — Hooks Step, then the User-Global Blocks (`runAgentSetup`)
 
 `runAgentSetup` resolves the home dir, `$ZDOTDIR`, the absolute rk path, and
 the launcher path once at its boundary (both paths `validateHookPath`-validated
@@ -732,11 +605,11 @@ paths), then runs:
 1. **The launcher pointer step** (`installLauncherPointer`, its own consent
    prompt, `launcher:`-prefixed messages) — links `~/.local/share/rk/bin/run-kit`
    → `filepath.EvalSymlinks(rkPath)` (the resolved Cellar binary; falls back to
-   `rkPath` unchanged when it does not resolve). It runs FIRST, ahead of every
-   per-agent hook install, the shim, and the gui block (artifact before the
+   `rkPath` unchanged when it does not resolve). It runs FIRST, ahead of the
+   hooks step, the shim, and the gui block (artifact before the
    things that exec it — the tmux-shim ordering precedent), because the
-   installed hook wrappers exec it first. A declined or foreign pointer never
-   blocks the hooks — the wrapper's second path covers a missing launcher. The
+   installed hook line execs it first. A declined or foreign pointer never
+   blocks the hooks — the line then carries the stable path alone. The
    flow is the pointer flow the gui display artifact established: probe →
    consent → `MkdirAll` after consent → re-probe → atomic replace via
    `selfpath.ReplaceSymlink` (temp symlink + rename, stale-temp sweep); an
@@ -744,9 +617,15 @@ paths), then runs:
    install, a dangling brew-rename leftover, an older install's stable-path
    target) is relinked on consent; a non-symlink is foreign and left untouched.
    Its verdict (`guiPointerState`: InPlace / Foreign / Declined) is threaded
-   into step 4. Skipped entirely on uninstall.
-2. **The per-agent loop** — `applyAgentConfig` for each registry row.
-3. **`applyTmuxShim`** calls `applyManagedShims` once after the loop. It applies
+   into step 4 and selects the hook line's executable: a foreign pointer leaves
+   `launcherPath` empty and the line carries the stable path. Skipped entirely
+   on uninstall.
+2. **The hooks step** — `agentHooksStep`: install through gig (or, on
+   `--uninstall`, the same `agentTeardownStep` teardown `xk agent teardown`
+   runs). Its failure is accumulated and returned after the later steps, never
+   aborting them; its result (whether gig's entries are confirmed gone) gates
+   the launcher pointer's removal at step 4.
+3. **`applyTmuxShim`** calls `applyManagedShims` once after the hooks step. It applies
    the tmux and browser scripts before the shared PATH block, which requires
    all platform shims to be in place. See the
    [install/uninstall contract](/run-kit/tmux-guard-shim.md#requirement-rk-agent-setup-installuninstall-contract).
@@ -763,54 +642,17 @@ paths), then runs:
    host — and the validated rk path lives only in the pointer, so dotfile-synced
    startup files converge. On uninstall it strips the blocks first, then removes
    the pointer LAST (`removeLauncherPointer`, after the hooks and the gui block
-   that reference it), running with `rkPath=""` (removal
+   that reference it) and only when the hooks step confirms gig's entries gone,
+   running with `rkPath=""` (removal
    needs no path). See [gui](/run-kit/gui.md) § Agent verbs. (bbv1) (r7v8)
+5. **`applyGigContextHook`** (`agent_setup_gig_hook.go`) — `gig hook add hexokit
+   -- xk gig-context` when gig is installed (`gig hook rm hexokit` on uninstall),
+   its own consent, 10 s bound; a gig failure is a note and never aborts the
+   other steps.
+6. **`applyOperatorSkill`** — the `/operator` pointer skill (above).
 
-`applyAgentConfig` is the thin per-agent wrapper, running in order:
-
-1. **The installer-kind dispatch** — `applyAgentHooks` (jsonHooksMerge),
-   `applyAgentMarkerFile` (markerFile), or `applyAgentMarkerBlock` (markerBlock),
-   as described above. Always runs. On install, the agent's `postInstallNote` is
-   printed (chatter) whenever the harness has an activation step rk cannot
-   perform. (nnqu)
-2. **`removeLegacySkill`** — the one-release cleanup of the legacy `rk-display`
-   skill (below). Runs only when the agent's `skillsDir` is non-empty.
-
-Each step runs **independently** — its own tolerant read, diff/prompt, and no-op
-report — so declining or no-op-ing one does not skip the others. `agentConfig`
-carries a `skillsDir string` field; the Claude Code registry row sets it to
-`filepath.Join(home, ".claude", "skills")`, and an **empty `skillsDir` means "no
-legacy skill to clean for that agent"** — only the hooks install runs (every
-non-claude row leaves it empty). `skillsDir` exists
-**solely to locate the legacy skill for cleanup**.
-
-### Legacy `rk-display` Cleanup (`removeLegacySkill`, one release only)
-
-`removeLegacySkill` is a **cleanup-only** flow that removes a stale
-user-global Claude Code skill at `{skillsDir}/rk-display/SKILL.md` (so
-`~/.claude/skills/rk-display/SKILL.md` for Claude Code) left by an older run-kit
-that once installed it. The visual-display context-injection role belongs to the
-**`rk skill` bundle**, aggregated by the coming `shll agent-setup`. (260717-agst)
-
-- **Runs on BOTH the install and uninstall passes.** `removeLegacySkill` is called
-  from `applyAgentConfig` regardless of `--uninstall`. Rationale: re-running plain
-  `rk agent setup` is the documented upgrade action (`docs/site/install.md`), so
-  most machines only ever reach the install path — a cleanup gated on `--uninstall`
-  would never fire for them, stranding the file forever.
-- **Uniform behavior across both passes** (keyed on the file's state, not the mode):
-  - **Absent** file → **silent** in both modes. A fresh machine produces zero
-    rk-display output.
-  - **Marker-less** (user-rewritten) file → **left untouched with a skip note** (rk
-    only removes files it owns).
-  - **Marker-owned** file → **offer removal** (confirm prompt), then `os.RemoveAll`
-    the whole `rk-display/` directory. Confirmed first because it deletes the entire
-    directory, including any user-added files within it.
-- **Recognition machinery**: the marker constants `rkDisplaySkillDir`/`rkDisplaySkillFile`/
-  `skillManagedByMarker`, the tolerant `readSkill` (missing → empty, never an
-  error), and the whole-file `skillHasMarker` predicate (the whole-file analogue of
-  `isRkEntry` — rk owns the entire file, so a `managed-by: rk agent-setup`
-  frontmatter-marker presence check gates the destructive removal). No content
-  literal exists — the cleanup only LOCATEs and RECOGNIZEs, never writes.
+Each step runs **independently** — its own consent decision and no-op report —
+so declining or no-op-ing one does not skip the others.
 
 ## Lifecycle
 
@@ -882,9 +724,9 @@ a new state**. A pane is **boot-ready** when:
 
 - **State-present** (preferred): its reconciled `@rk_pane_agent_state` is
   present (any of `idle`/`waiting`/`active`) — presence means the agent's hooks
-  fired, so its TUI finished booting. The SessionStart registry row's `idle`
-  stamp (see § Installer: SessionStart registry row) is what makes this true at
-  boot for registry agents, with no new state value and no schema change (agy,
+  fired, so its TUI finished booting. The `session_start` moment's `idle`
+  stamp (see § Hook Entry: the `session_start` moment) is what makes this true at
+  boot for hooked agents, with no new state value and no schema change (agy,
   which has no session-start event, reaches state-presence on its first
   PreInvocation `active` fire). (nnqu)
 - **Capture-settle** (fallback for agents without installed hooks): the pane's
@@ -941,17 +783,18 @@ hooks.
 | Value | `"<provider>:<session-ref>"` |
 | Example | `claude:6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37` |
 
-- **`<provider>`** — a lowercase token (`[a-z][a-z0-9_-]*`) equal to the runtime
-  registry's canonical provider token — one of `claude`, `codex`, `gemini`,
-  `copilot`, `kimi`, `opencode`, `agy` (`cmd/rk/agent_registry.go`).
-  The backend routes on this prefix; the frontend gates on presence. (nnqu)
+- **`<provider>`** — a lowercase token (`[a-z][a-z0-9_-]*`) equal to gig's CLI
+  definition name for the agent (e.g. `claude`, `codex`, `copilot`, `kimi`), as
+  resolved by the hook writer from the seed cache. The backend routes on this
+  prefix; the frontend gates on presence. (nnqu)
 - **`<session-ref>`** — a provider-defined opaque reference. For `claude` it is
   the **session UUID only** — NOT the transcript path (the path is derivable from
   the UUID by glob, so Principle X says carry only the UUID; a colon-free value
-  also keeps parsing trivial). Other providers carry their native session
+  also keeps parsing trivial). Other CLIs carry their native session
   identifier (copilot's camelCase `sessionId`, agy's protojson `conversationId`,
-  opencode's `ses_…` id) — the writer stamps whatever the payload's per-provider
-  `sessionIDField` yields; per-provider transcript/conversation resolution is
+  opencode's `ses_…` id) — the writer stamps whatever the payload field named by
+  the line's `--chat-field` (or the cache's `events.payload.chat_field`) yields;
+  per-provider transcript/conversation resolution is
   documented in [agent-send](/run-kit/agent-send.md). (nnqu) The value is split on the **first** colon
   (providers never contain a colon; a ref might in principle, so the tail is the
   ref verbatim).
@@ -1007,11 +850,12 @@ hooks.
 ### Writer: `rk agent hook` stdin-JSON seam + session stamp (`cmd/rk/agent_hook.go`)
 
 The hook reads the session identity from the harness's hook JSON on stdin (the
-field varies per provider — the runtime descriptor's `sessionIDField` picks the
-authoritative one). The positional token supplies the default state and the
-process tree supplies the pid. Codex refines that state and validates ownership
-through the shared transcript projection before writing either option; other
-provider gates include compaction and agy's `fullyIdle`. The stdin seam:
+field varies per CLI — the resolved facts' `chatField`, from the line's
+`--chat-field` flag or the seed cache). The positional moment supplies the
+default state and the process tree supplies the pid. Codex refines that state
+and validates ownership through the shared transcript projection before writing
+either option; other gates include the mid-turn source and the idle field. The
+stdin seam:
 
 - **`readHookInput(r io.Reader) (hookInput, bool)`** — the conservative stdin parse:
   - **TTY guard** — if `r` is an `*os.File` in char-device mode
@@ -1020,14 +864,15 @@ provider gates include compaction and agy's `fullyIdle`. The stdin seam:
   - **Bounded** — reads through `io.LimitReader(r, hookStdinReadLimit)` where
     `hookStdinReadLimit = 1 << 20` (~1 MiB), so a hung/pathological producer can't
     stall the agent's turn.
-  - **Single object** — `json.Decoder.Decode` into `hookInput` (fields
-    `session_id` / `sessionId` / `conversationId` / `source` / `fullyIdle`, plus
-    Codex `transcript_path`, `hook_event_name`, `turn_id`, `tool_name`,
-    `tool_use_id`, `tool_input`, `tool_response`, and `prompt`)
+  - **Single object** — `json.Decoder.Decode` into `hookInput`, which keeps the
+    object's fields as raw values and is looked up **by name** (`stringField`,
+    `boolField`) for the chat id and the idle field, plus the typed `source` and
+    the Codex fields (`transcript_path`, `hook_event_name`, `turn_id`,
+    `tool_name`, `tool_use_id`, `tool_input`, `tool_response`, `prompt`). It
     returns after ONE complete JSON object, with no dependence
     on stdin EOF (which the harness docs don't guarantee). Unknown JSON keys are
-    tolerated. The provider's runtime descriptor picks the authoritative
-    session-identity field (`rt.hookSessionID(in)`). (nnqu)
+    tolerated; a value one typed field cannot hold degrades that field alone.
+    (nnqu)
   - **Validated** — `isValidSessionID` (non-empty, no whitespace/control) mirrors
     the reader's `isAgentSessionRef` so a value the reader would reject is never
     stamped.
@@ -1049,8 +894,8 @@ provider gates include compaction and agy's `fullyIdle`. The stdin seam:
   via `exec.CommandContext` + `agentHookCmdTimeout` (5s),
   socket derived from **`tmux.OriginalTMUX`** (not `os.Getenv("TMUX")`, same
   reason as the agent-state write — see § Target the pane's server). `provider` is
-  the runtime registry's canonical provider token (never a process comm —
-  kimi's comm is `kimi-code` but its provider token is `kimi`) and `sessionID` a
+  the resolved CLI's canonical name from gig's facts (never a process comm —
+  kimi's comm is `kimi-code` but its CLI name is `kimi`) and `sessionID` a
   pre-validated discrete argv
   element — nothing user-derived is interpolated into a shell string
   (Constitution I). Errors are swallowed (never-fail).
@@ -1063,25 +908,24 @@ provider gates include compaction and agy's `fullyIdle`. The stdin seam:
      if stdin yielded a session id. The session stamp is
      **ordered after** the agent-state write, so the reader always has the pid it
      needs to judge agent-session liveness.
-  2. **stamp token** (`agentHookStampToken = "stamp"`) → stamp
-     `@rk_pane_agent_session`
-     (`@rk_pane_chat`), **and** — when the parsed stdin payload's `source` does
-     NOT equal the provider's **`compactSource`** — write
-     `@rk_pane_agent_state idle:<epoch>[:<pid>]` (the
-     boot-ready write: claude's SessionStart fires on
-     `startup`/`resume`/`clear`/`compact`,
-     and `compact` fires **mid-turn**, where an `idle` write would clobber a live
-     `active`; providers with no mid-turn source never trip the gate). An
-     unparseable payload withholds both writes: the idle write
-     (fail-safe against the mid-turn clobber) and the session stamp (no session id
-     can be decoded). This is the token the
-     SessionStart row uses; the idle write doubles as a **stale-state clear**,
-     overwriting a `waiting`/`active` left in the pane by a previous agent.
+  2. **stamp token** (`agentHookStampToken = "stamp"`; gig's `session_start`
+     maps to it) → stamp `@rk_pane_agent_session` (`@rk_pane_chat`), **and** —
+     when the parsed stdin payload's `source` is not one of the CLI's mid-turn
+     sources — write `@rk_pane_agent_state idle:<epoch>[:<pid>]` (the
+     boot-ready write: a CLI's SessionStart fires on `startup`/`resume`/`clear`
+     and, for some CLIs, a mid-turn compaction source, where an `idle` write
+     would clobber a live `active`; CLIs with no mid-turn source never trip the
+     gate). Unknown facts (no flag, no cache) withhold the idle write, and an
+     unparseable payload withholds both writes (fail-safe against the mid-turn
+     clobber, and no session id can be decoded). The idle write doubles as a
+     **stale-state clear**, overwriting a `waiting`/`active` left in the pane by
+     a previous agent.
   3. anything else → no-op.
-- **agy payload gates** — an `idle` write lands only when the Stop payload
-  carries `fullyIdle: true` (`idleRequiresFullyIdle`: agy's loop termination can
-  leave background tasks running, so anything less stays unknown rather than
-  manufacturing an at-rest signal); the identity stamp still proceeds. (nnqu)
+- **idle-field gate** — when the resolved facts name an idle field (agy's
+  `fullyIdle`), an `idle` write lands only when the payload's field is `true`:
+  agy's loop termination can leave background tasks running, so anything less
+  stays unknown rather than manufacturing an at-rest signal; the identity stamp
+  still proceeds. (nnqu)
 - **Stamp on every accepted fire that yields a session id** (states and the stamp
   token alike), with Codex ownership rejection suppressing the entire fire.
   **Session ids rotate on `/clear` and
@@ -1093,35 +937,28 @@ provider gates include compaction and agy's `fullyIdle`. The stdin seam:
   (`TestAgentHookCmdNeverErrorsOnMalformedInvocation`) holds — the stdin
   seam adds no new error path.
 
-### Installer: SessionStart registry row (`cmd/rk/agent_setup.go`)
+### Hook Entry: the `session_start` moment (`cmd/rk/agent_setup.go`)
 
-Every harness with a session-start event carries a stamp row in its installer
-entry (claude/codex/gemini/kimi `SessionStart`, copilot `sessionStart`, opencode
-`session.created` via the plugin; **agy has no session-start event** — its
-identity lands on the first PreInvocation `active` fire). (nnqu) The claude row:
+gig installs a `session_start` entry for every CLI whose definition carries a
+session-start event (claude/codex/gemini/kimi `SessionStart`, copilot
+`sessionStart`, opencode `session.created` via the plugin; **agy has no
+session-start event** — its identity lands on the first PreInvocation `active`
+fire). The entry writes:
 
-| Event | Matcher | Writes |
-|-------|---------|--------|
-| `SessionStart` | — | `@rk_pane_agent_session`/`@rk_pane_chat` stamp **plus** `@rk_pane_agent_state idle:<epoch>[:<pid>]` (token `stamp`; the idle write is withheld when `source` equals the provider's `compactSource`) |
+| Moment | Writes |
+|--------|--------|
+| `session_start` (token `stamp`) | `@rk_pane_agent_session`/`@rk_pane_chat` stamp **plus** `@rk_pane_agent_state idle:<epoch>[:<pid>]`, the idle write withheld when `source` is one of the CLI's mid-turn sources |
 
-- The installed command uses the standard `agentStateHookCommand(launcherPath, stablePath, state, provider)`
-  wrapper — the positional-token `state` parameter carries the
-  `stamp` literal from `h.state = agentHookStampToken`, producing
-  `/bin/sh -c '[ -n "$TMUX_PANE" ] || exit 0; "<launcher>" agent hook --agent claude stamp 2>/dev/null || "<stable>" agent hook --agent claude stamp 2>/dev/null || true'`.
-  Setup recognizes the complete stamp wrapper during reinstallation and removal.
 - **SessionStart's idle write is the boot-ready signal** (see § Boot-Ready
   Signal): `idle` is semantically true of a freshly started/resumed session, and
   the stamp lands within seconds of session start — **before any prompt is
   submitted** (the acceptance bar) — and re-stamps on every session-id rotation.
   It also **clears a stale `waiting`/`active`** left in the pane by a previous
-  agent. The write is gated on the hook payload's `source` against the provider's
-  `compactSource` because a mid-turn compaction source (claude/codex `compact`)
-  fires **mid-turn** — an `idle` write there would clobber a
-  live `active` state; the other sources (`startup`/`resume`/`clear`) all
-  stamp it. The idle write ships inside the `rk agent hook` binary, so it reaches
+  agent. The write ships inside the `rk agent hook` binary, so it reaches
   running fleets on `brew upgrade rk` with no settings churn (the § Migration
-  binary-vs-settings split).
-- **Session-end handling is provider-specific**: Claude has no SessionEnd row;
+  binary-vs-settings split); which sources are mid-turn comes from the flags gig
+  wrote into the line, or from the seed cache for a line an older xk wrote.
+- **Session-end handling is provider-specific**: Claude has no SessionEnd entry;
   Codex and Gemini map it to idle. Session identity remains subject to the
   reader's process-liveness reconciliation; an idle write does not delete it.
 
@@ -1178,8 +1015,9 @@ week of updates; it removes the exported `LegacyAgentStateOption`/
 `LegacyAgentSessionOption`
 constants, the legacy format fields and parser fallbacks, the dual-write second
 `set-option`, the `CopyOnly` rows (unset-only for one further release, then
-deleted), and `rk agent setup`'s gen-1 recogniser `rkHookMarker` (bound to
-`tmux.LegacyAgentStateOption`). The run-kit checklist lives in
+deleted), and `xk agent teardown`'s gen-1 recogniser `rkHookMarker` (bound to
+`tmux.LegacyAgentStateOption`, in `agent_setup_legacy.go`, deleted one release
+on). The run-kit checklist lives in
 [tmux-sessions](/run-kit/tmux-sessions.md) § Deprecation Ledger; the cross-repo
 contract + gate is reproduced in
 [`docs/specs/agent-state.md`](../../specs/agent-state.md) § Naming / Deprecation
@@ -1191,13 +1029,13 @@ Mirrors the agent-state binary-vs-settings split:
 
 - **Every-fire stamping is binary-only** — it ships in `rk agent hook` and reaches
   already-running agents on `brew upgrade rk` with **no settings churn and no
-  session restarts** (the installed wrappers already pipe stdin through).
-- **The `SessionStart` registry row is an event-mapping change** and follows the
-  established rule: **one `rk agent setup` re-run + session restarts** (harnesses
+  session restarts** (gig's installed line pipes stdin through).
+- **A new event registration is an event-mapping change** and follows the
+  established rule: **one `xk agent setup` re-run + session restarts** (harnesses
   snapshot hook config at session start). Until that re-run lands, running agents
   still get `@rk_pane_agent_session` (dual-written with `@rk_pane_chat`) from the
   every-fire stamping on their existing
-  `active`/`waiting`/`idle` hooks; the SessionStart row only advances *when* the
+  `active`/`waiting`/`idle` hooks; a session-start entry only advances *when* the
   first stamp lands (within seconds of start, before any prompt).
 
 ## Daemon-Derived Pane Options (`@rk_pane_git_*`)
@@ -1257,46 +1095,48 @@ set and split the rule from its data); computing the rollup in `internal/tmux`
 ### Explicit `rk agent setup` opt-in, not silent sync
 **Decision**: an explicit installer command that shows a diff and asks for
 confirmation before mutating user-global config, with `--uninstall`. Every artifact
-— the per-agent hooks merge and the cleanup-only `removeLegacySkill` under
-`applyAgentConfig`, the user-global tmux guard shim under `applyTmuxShim`, and
-the user-global gui display pointer and block under `applyGuiDisplayBlocks` —
-runs its own diff-and-confirm through the shared `consent`/`authorizeWrite` seam,
-so declining or no-op-ing one does not skip the others.
+— the gig hooks step (and `xk agent teardown`), the user-global tmux guard shim
+under `applyTmuxShim`, the gui display pointer and block under
+`applyGuiDisplayBlocks`, the gig context hook, and the operator skill — runs its
+own consent through the shared `consent`/`authorizeWrite` seam, so declining or
+no-op-ing one does not skip the others.
 **Why**: it mutates user-global state (`~/.claude/settings.json`, the shims dir,
 shell startup files) — the user chose "explicit feels honest" over agentdock's
-silent sync. Matching complete nested JSON hook commands and delimiting owned PATH blocks preserve user additions across installation and removal.
+silent sync. Delimiting owned PATH blocks and letting gig own each CLI's config
+preserve user additions across installation and removal.
 **Rejected**: silent background sync (surprising for a user-config mutation);
 per-project install (defeats the "any session anywhere" goal — the whole point is
 user-global registration).
 *Introduced by*: `260705-dmex-generic-agent-state-tier`
 
-### Hook ownership is whole-command equality with a released wrapper
-**Decision**: in the nested hooks shape a handler is rk's only when its command
-equals, in full, a wrapper form a release wrote (`rkHookGeneration`). Removal is
-per handler, so a matcher group keeps every handler that is not rk's.
-**Why**: setup edits a user-global file other tools also write. Anything looser
-deletes a handler rk did not write: another tool's handler sharing a group, or
-the user's own command that wraps or mentions an rk hook.
+### Teardown claims only what the old installers wrote
+**Decision**: `xk agent teardown` removes an old entry only when it is exactly a
+shape a released xk wrote: a handler calling `agent hook --agent` or `agent-hook
+--agent` without gig's `gig-events:` mark, one of the exact released inline
+`@rk_agent_state` commands, Copilot's `hooks/run-kit.json`, OpenCode's
+`plugins/run-kit.js` with its managed-by header, Kimi's marker block, or agy's
+`"run-kit"` key. Everything else in each file is kept, and a file it cannot edit
+safely is named and left byte-identical.
+**Why**: teardown edits a user-global file other tools also write. A looser rule
+deletes an entry rk did not write — another tool's handler, or the user's own
+command that wraps or mentions an rk hook. The preview shows exactly what goes,
+so the person confirms a concrete list rather than a promise.
 **Rejected**: marker substrings with whole-group removal (deletes foreign
-handlers and user wrappers on every run and on uninstall); recognizing shapes
-no release wrote, such as a bare `tmux set-option` write (a hand-written
-command is the user's, and claiming it deletes it).
-*Introduced by*: `261205-my1f-preserve-foreign-hook-handlers`
+handlers and user wrappers); recognizing shapes no release wrote, such as a bare
+`tmux set-option` write (a hand-written command is the user's).
+*Introduced by*: `261207-nwno-hooks-through-gig-events`
 
-### Doctor reuses setup's ownership and traversal
-**Decision**: the JSON-hooks doctor row collects commands the way setup does
-(`rkEntryCommands` per matcher group; only the `run-kit` entry of agy's
-document) and takes each command's generation and binary paths from the
-recognized wrapper (`rkHookGeneration`, `installerHookPaths`).
-**Why**: the row's stale and dangling hints tell the user to re-run
-`rk agent setup`, which only helps for commands setup will replace. One
-definition of ownership keeps the two from disagreeing, and values read off the
-wrapper form cannot be changed by text inside a quoted path.
-**Rejected**: marker substrings over every `command` string in the file (a user
-command mentioning `@rk_agent_state`, another tool's named hook, or a path
-containing a marker fails or mislabels the row, and setup leaves all of them in
-place).
-*Introduced by*: `261205-my1f-preserve-foreign-hook-handlers`
+### Doctor reads gig's status; the legacy scan adds what gig cannot see
+**Decision**: the `agent hooks` doctor row is computed from `gig events status
+--json` over an injected reader, and the legacy scan contributes only its own
+findings (old entries still present, files it could not read safely).
+**Why**: gig owns the entries, so its status is the truth for installed, current
+and runnable; re-deriving per-CLI config parsing in doctor would be the second
+implementation the change exists to delete. The legacy scan is the one thing gig
+cannot report — entries under a mark gig never wrote.
+**Rejected**: parsing each CLI's config in doctor (a copy of the installers);
+trusting only the legacy scan (blind to gig's own staleness and dangling paths).
+*Introduced by*: `261207-nwno-hooks-through-gig-events`
 
 ### Non-interactive consent: `--yes`/`--dry-run` + non-TTY refusal (not a silent decline)
 **Decision**: gate every `rk agent setup` write through a `consent` struct
@@ -1326,64 +1166,64 @@ still writes when combined with `--yes` (violates the preview promise); a bare
 
 ### Consent context is a semantic summary; full bodies are `--dry-run`-only
 **Decision**: on the interactive and `--yes` paths every `rk agent setup` pending
-write renders a semantic summary — the per-entry hooks list with computed
-replace/remove counts, a one-line tmux-shim summary, the exact 3-line PATH block
-plus placement — and the full current+proposed bodies render only under
-`--dry-run`. Each render site branches locally on `cons.dryRun`; the writer stays
-`cons.diffWriter(sink)`, so channel routing and the `--yes --quiet` silent-success
-net effect are untouched. Counts derive from the actual current settings
-(`countRkEntries`) and the rendered script, never literals.
+write renders a semantic summary — gig's per-CLI preview rows (path, action,
+moments) plus the legacy files to clean, a one-line tmux-shim summary, the exact
+3-line PATH block plus placement — and the full current+proposed bodies render
+only under `--dry-run`. Each render site branches locally on `cons.dryRun`; the
+writer stays `cons.diffWriter(sink)`, so channel routing and the `--yes --quiet`
+silent-success net effect are untouched. Counts come from gig's reported rows and
+the rendered script, never literals.
 **Why**: a fresh run printed ~230 lines before the first `[y/N]` prompt, drowning
 the consent question the output exists to support (and `shll agent-setup`
 aggregates runs per tool, multiplying the noise). The full dump protected
-nothing: rk never overwrites marker-less files, so the diff only ever showed
-rk-owned or fresh content — and for user-authored startup files the honest unit
-of change is the owned block, not the user's file echoed back.
+nothing: gig preserves everything it did not write, and for user-authored
+startup files the honest unit of change is the owned block, not the user's file
+echoed back.
 **Rejected**: a unified-diff rendering (needs new diff machinery contra
 Constitution III for less legibility than the semantic form); a new `--verbose`
 flag (extra surface for what `--dry-run` already provides); hardcoded entry
-counts (drift the moment the registry grows).
+counts (drift the moment a CLI definition changes).
 *Introduced by*: `260812-7a58-condense-agent-setup-consent-output`
 
-### Whole-file skill ownership by frontmatter marker; thin pointer, not embedded recipe
-**Decision**: the legacy `rk-display` skill is a whole file rk owns outright (no
-merge), recognized by the `managed-by: rk agent-setup` frontmatter marker checked
-by `skillHasMarker`. `removeLegacySkill` uses that marker to gate the destructive
-directory removal (`os.RemoveAll` on `rk-display/`).
-**Why**: the marker is the whole-file analogue of `isRkEntry` — it gates the
-destructive removal so a user rewrite that drops the marker is left untouched,
-without any out-of-band ownership manifest (Constitution §II — no persistent state
-store). The visual-display capability content ships in the binary via the `rk skill`
-bundle / `rk context` rather than a frozen skill file (the **same anti-freeze
-principle as `rk agent hook`**): capability content reaches agents on
-`brew upgrade rk` with no skill-file churn.
+### The operator skill is a marker-owned whole file; capability content stays in the binary
+**Decision**: the `/operator` pointer skill is a whole file rk owns outright (no
+merge), recognized by the `metadata: managed-by: rk agent setup` marker; a
+marker-less file at either placement is never written or removed.
+**Why**: the marker gates the removal so a user rewrite that drops it is left
+untouched, without any out-of-band ownership manifest (Constitution §II — no
+persistent state store). The pointer carries no content — it tells the agent to
+run `rk skill operator` — so the capability content ships in the binary and
+reaches agents on `brew upgrade rk` with no skill-file churn (the **same
+anti-freeze principle as `rk agent hook`**).
 **Rejected**: tracking ownership in a manifest/state file (Constitution §II);
-embedding the recipe/server-URL/pane-identity in a skill body (re-freezes the exact
-content `rk context` exists to keep current); a SessionStart hook / CLAUDE.md
-pointer / launch-time `--append-system-prompt` injection / MCP `display_html` tool
-(all rejected in intake — compaction cost, passivity, missing hand-launched agents,
-and Constitution §IV minimal surface respectively).
-*Introduced by*: `260714-popk-rk-display-skill-agent-setup` (marker-recognition
-repurposed for cleanup by `260717-agst`)
+embedding the recipe/server-URL/pane-identity in a skill body (re-freezes the
+exact content `rk skill operator` exists to keep current); a SessionStart hook /
+CLAUDE.md pointer / launch-time `--append-system-prompt` injection / MCP
+`display_html` tool (all rejected in intake — compaction cost, passivity, missing
+hand-launched agents, and Constitution §IV minimal surface respectively).
+*Introduced by*: `260714-popk-rk-display-skill-agent-setup` (repurposed for the operator pointer by `260717-agst`)
 
 ### Public convention constants and the Codex leaf package
 **Decision**: `cmd/rk/agent_setup.go` aliases `tmux.LegacyAgentStateOption` /
 `tmux.AgentStateOption` +
 `tmux.AgentState*` rather than re-declaring `"@rk_agent_state"` and the state
 literals locally; `cmd/rk/agent_hook.go` (the writer) likewise aliases the same
-`tmux.AgentState*` constants and resolves providers through the shared runtime
-registry (`agent_registry.go`). `internal/codexstate` holds three matching private
-wire-token constants.
-**Why**: the installer and hook share the public convention, while the leaf
+`tmux.AgentState*` constants and resolves the CLI through `internal/gigfacts`.
+`internal/codexstate` holds three matching private
+wire-token constants and exports `CLIName` so the hook writer carries no Codex
+literal.
+**Why**: the hook and the convention share the public constants, while the leaf
 Codex projection must avoid an import cycle with its tmux consumer.
-**Rejected**: independent installer constants; importing tmux from codexstate.
-*Introduced by*: 260705-dmex-generic-agent-state-tier; 261026-a24w-fix-codex-waiting-indicator
+**Rejected**: independent constants; importing tmux from codexstate; a CLI-name
+literal in `agent_hook.go`.
+*Introduced by*: 260705-dmex-generic-agent-state-tier; 261026-a24w-fix-codex-waiting-indicator; 261207-nwno-hooks-through-gig-events
 
 ### Stable interface in settings, logic in the binary (`rk agent hook`)
-**Decision**: install a thin, never-changing wrapper into harness settings that
-delegates to the `rk agent hook` subcommand (also permanently invocable as the
-hidden root alias `agent-hook`); put ALL logic (comm-validated
-ancestor walk, value formatting, `tmux set-option` write) in the Go binary.
+**Decision**: gig installs a thin, never-changing line that delegates to the
+`rk agent hook` subcommand (also permanently invocable as the hidden root alias
+`agent-hook`); put ALL logic (moment mapping, per-fire fact resolution,
+comm-validated ancestor walk, value formatting, `tmux set-option` write) in the
+Go binary.
 **Why**: a hook logic fix reaches every running agent on `brew upgrade rk`, with
 no settings churn and no session restarts. An inlined one-liner would be frozen
 twice (in `~/.claude/settings.json` at install time and in the harness's
@@ -1391,65 +1231,71 @@ session-start snapshot), letting a binary-updated reconciler and a settings-froz
 writer skew and suppress agent state fleet-wide.
 **Rejected**: keep raw one-liners + drift detection (a doctor check / UI
 surfacing — mitigates *discovery* of the skew, not the fleet-wide migration
-itself); dual-path hook (binary-if-present + pure-tmux fallback inline — the
-fallback string IS the frozen logic being removed, and doubles the surface; the
-shipped two-path form is launcher-vs-stable — two SPELLINGS of the same binary
-delegation, not an inline-logic fallback). No
+itself); binary-if-present + pure-tmux fallback inline (the fallback string IS
+the frozen logic being removed, and doubles the surface). No
 pure-tmux fallback when the binary is missing: silence is acceptable because the
 PID-liveness reconciler already clears state from dead agents and a stranded
 value clears when the agent/pane dies; the residual live-idle-agent case (a lost
 write on a still-running agent) is surfaced instead by `active`'s exposed age on
 the machine surfaces.
-*Migration*: *logic* changes need no re-setup or restart. Matcher / event-mapping
-changes still need re-setup + restart (that mapping lives in the settings matchers).
+*Migration*: *logic* changes need no re-setup or restart. Event-registration
+changes need one `xk agent setup` re-run plus session restarts (the mapping lives
+in the harness configs gig writes).
 *Introduced by*: `260707-qfps-rk-agent-hook-indirection`
 
-### Installed event defaults with provider-specific lifecycle projection
-**Decision**: settings map events to fixed state tokens plus `--agent <provider>`.
-The binary applies provider-specific payload gates; Codex uses effective
-transcript reviewer, question, and ownership facts before writing state/identity.
-**Why**: a raw Codex permission event precedes reviewer selection and does not
-prove a human dialog. The stable command shape supports binary logic updates;
-additional event registrations still require installation and activation.
+### Installed moments map to fixed state tokens; lifecycle projection stays in the binary
+**Decision**: gig's moments map to hexokit's tokens — `session_start`→`stamp`,
+`turn_start`/`tool_start`/`tool_end`→`active`, `waiting`→`waiting`,
+`idle`/`session_end`→`idle` — and the binary applies the payload gates (the
+mid-turn source, the idle field, and Codex's effective reviewer, question and
+ownership facts) before writing state or identity.
+**Why**: the moment vocabulary describes the CLIs (gig's), while what each
+moment writes is hexokit's policy. A raw Codex permission event precedes reviewer
+selection and does not prove a human dialog. The stable command shape supports
+binary logic updates; a new registration still needs setup and harness
+activation.
 **Rejected**: treating every permission check as human waiting; using global
 configuration in place of effective per-turn context; embedding lifecycle
 projection in generated shell commands.
-*Introduced by*: 260707-qfps-rk-agent-hook-indirection; 261026-a24w-fix-codex-waiting-indicator
+*Introduced by*: 260707-qfps-rk-agent-hook-indirection; 261026-a24w-fix-codex-waiting-indicator; 261207-nwno-hooks-through-gig-events
 
-### Reject (don't escape) shell-unsafe rk paths; the wrapper's stable path never Cellar-pins
-**Decision**: resolve the wrapper's `<stable>` path via `LookPath("run-kit")` →
+### Reject (don't escape) shell-unsafe rk paths; the stable path never Cellar-pins
+**Decision**: resolve the stable path via `LookPath("run-kit")` →
 `LookPath("rk")` →
 `os.Executable()` without `EvalSymlinks`, and `validateHookPath`-reject any path
 containing `' " $ ` backslash with a clear install-time error rather than escaping
 it or silently falling back to bare `rk`. The `<launcher>` path is the deliberate
 complement: it DOES resolve to the Cellar binary, via `EvalSymlinks(rkPath)` —
-see § Design Decisions → Two paths in the wrapper, each covering the other's hole.
+see § Design Decisions → The hook line execs one executable.
 **Why**: hook-env PATH is untrustworthy, so the absolute path must be embedded;
 `EvalSymlinks` on the stable path would pin the version-locked Cellar path and
 re-freeze the hook
-(defeating the whole change); escaping would have to survive three nested quoting
-layers (shell-in-shell-in-JSON — fragile to write and review); a bare-`rk`
+(defeating the whole change); escaping would have to survive several nested
+quoting layers (shell-in-JSON — fragile to write and review); a bare-`rk`
 fallback reintroduces the PATH dependency the absolute path exists to remove. Such
 paths never occur under Homebrew/conventional layouts, so the install-time error is
 essentially unreachable, and whatever caller triggered the install — a human at a
 TTY or an agent passing `--yes` — sees the error and can act.
 *Introduced by*: `260707-qfps-rk-agent-hook-indirection`
 
-### Two paths in the wrapper, each covering the other's hole
-**Decision**: the hook wrapper execs the rk-owned launcher (Cellar-targeted)
-first and the brew stable symlink second; the `||` chain advances only on exec
-failure because `rk agent hook` always exits 0.
-**Why**: Homebrew unlinks the stable symlink before the network-bound install
-phase and relinks in `finish`, but deletes the old keg only in cleanup after
-link; the launcher is live exactly when the stable symlink is not, and the
-stable symlink covers the moment after cleanup before the daemon re-points.
+### The hook line execs one executable: the launcher when rk owns it
+**Decision**: the installed line names a single absolute executable — the
+rk-owned launcher (Cellar-targeted) when the launcher-pointer step reports it in
+place, else the brew stable symlink from `resolveRkPath()`.
+**Why**: gig's installed argv runs as ONE command, so the old `launcher || stable`
+shell fallback cannot be expressed. The launcher is the smaller upgrade hole:
+Homebrew unlinks the stable symlink before the network-bound install phase and
+relinks in `finish`, while the Cellar target survives until post-link cleanup —
+after which the restarted daemon has re-pointed the launcher. code-server's
+`RK_BIN` uses the same launcher for the same window. A foreign or declined
+pointer falls back to the stable path, which covers the cleanup-to-re-point gap.
 Exposing `active`'s age on the machine surfaces is the defense in depth against
 any lost write that still slips through.
-**Rejected**: inline `tmux set-option` fallback (re-freezes option name/format
-into settings.json); retry-with-sleep (covers seconds, not the multi-minute
-network-dependent window); Cellar path pinned as the wrapper's only path at
-install (re-freezes the hook).
-*Introduced by*: 260916-la8z-hook-launcher-upgrade-window
+**Rejected**: a second path in the argv (gig's argv is a single command; a shell
+chain would re-freeze logic in settings); inline `tmux set-option` fallback
+(re-freezes option name/format); Cellar path pinned as the only path at install
+(re-freezes the hook).
+*Introduced by*: 260916-la8z-hook-launcher-upgrade-window; 261207-nwno-hooks-through-gig-events
 
 ### The launcher's install-time target resolves the PATH-found stable symlink
 **Decision**: the launcher's target at install time is
@@ -1659,31 +1505,56 @@ parallel to the option name `@rk_pane_agent_session`.
 disambiguating (exactly one provider/ref pair per pane).
 *Introduced by*: `260904-bf1l-agent-session-identity-rename`
 
-### Runtime registry split from installer shape
-**Decision**: one runtime descriptor per provider in `cmd/rk/agent_registry.go`
-referenced by the hook writer; installer entries add config placement/format on
-top; a provider can exist in the runtime registry without an installer.
-**Why**: hook firing must not depend on whether the harness was installed through
-`rk agent setup` — runtime handling and installation are orthogonal axes, and
-coupling writer resolution to installer entries would reject any provider lacking
-a Claude-shaped config target.
-**Rejected**: a new `internal/harness` package (hook, setup, and doctor all live
-in `cmd/rk`; extraction removes no concrete coupling).
-*Introduced by*: 260908-nnqu-fix-agent-neutral-detection
+### gig owns hook placement; hexokit keeps only the writer
+**Decision**: `xk agent setup` installs hooks only through `gig events install --by
+hexokit` and reads status through `gig events status`; the hook writer resolves
+its per-CLI facts from the installed line's flags or gig's seed cache. No table of
+agent CLIs, config formats or native events remains in hexokit.
+**Why**: hook placement needs intimate knowledge of every agent CLI, which gig
+now owns (Constitution III) — a new CLI or vendor event needs a gig update, not a
+hexokit release. Keeping the writer in the binary keeps hook *logic* fixes free of
+settings churn.
+**Rejected**: keeping a private installer for one release as a fallback (Rule 4);
+running gig on a hook fire (a fire must never spawn gig — the flags and the seed
+cache carry the facts).
+*Introduced by*: 261207-nwno-hooks-through-gig-events
 
-### Three installer kinds over one Claude-shaped merge
-**Decision**: jsonHooksMerge / markerFile / markerBlock, all sharing the existing
-consent/diff/ownership machinery.
-**Why**: the verified native formats fall into exactly these three shapes.
-**Rejected**: a TOML parser dependency for kimi (only documented fields are
-emitted; marker blocks preserve user content byte-exactly) and JSON-merging into
-a foreign copilot file (its hooks dir is one-file-per-source — whole-file
-ownership is the native shape).
-*Introduced by*: 260908-nnqu-fix-agent-neutral-detection
+### Old hooks are removed by an explicit teardown, not by setup
+**Decision**: `xk agent setup` only installs through gig; it never edits an entry
+an older xk wrote, and names those files with `xk agent teardown && xk agent
+setup`. `xk agent teardown` removes every hook hexokit installed — gig's through
+`gig events rm`, and the old entries found by their released shapes — after a
+preview and consent.
+**Why**: an automatic hand-over inside setup had to prove ownership of entries in
+other tools' configs with no person in the loop, and each review round found
+another edge case (aliases, races, customized or copied entries, value types). An
+explicit, previewed command can use a simple greppable rule: the person sees
+exactly what goes and confirms it.
+**Rejected**: the automatic hand-over in setup — first removal-before-install with
+snapshot/restore, then install-first with per-file approval, then shape checks,
+then exact regeneration — each correct only as far as its edge cases were
+anticipated.
+*Introduced by*: 261207-nwno-hooks-through-gig-events
+
+### The hook line carries a format version, not the release version
+**Decision**: the installed argv carries `--hook-format=<N>` (`gigfacts.HookFormat`),
+bumped only when the line changes. `xk agent hook` declares the flag and reads
+nothing from it.
+**Why**: gig compares installed entries exactly, so a release version in the line
+would rewrite every entry on each upgrade — Codex would ask to re-trust its hooks
+and harnesses would need restarts — although nothing about the hook changed. A
+format constant gives the same grep handle and keeps an upgrade a no-op; gig's
+`gig-events:hexokit` mark identifies the owner.
+**Rejected**: `--version=<xk release>` (churn on every release); teaching gig to
+ignore a version token (a caller-specific rule, which gig's Constitution IV
+forbids); leaving the flag undeclared on the hook (it would fall through as an
+argument and turn every fire into a no-op).
+*Introduced by*: 261207-nwno-hooks-through-gig-events
 
 ### agy telemetry never answers decisions
-**Decision**: agy's PreToolUse/PostToolUse are not hooked and Stop's idle write
-requires `fullyIdle`; the wrapper emits `{}` (no-decision JSON).
+**Decision**: gig does not hook agy's PreToolUse/PostToolUse, and Stop's idle
+write requires the payload's `fullyIdle` (the line's `--idle-field=fullyIdle`);
+gig's agy entry replies `{}` (no-decision JSON).
 **Why**: agy's tool-permission hooks are decision contracts; emitting allow/deny
 for telemetry would hijack user permissions, and a stop with background tasks
 running is not at rest.

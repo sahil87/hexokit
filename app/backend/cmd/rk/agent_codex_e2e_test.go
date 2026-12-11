@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/gigfacts"
+	"rk/internal/shellq"
 	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
@@ -19,25 +20,75 @@ import (
 // agent_codex_e2e_test.go — the Codex end-to-end proof, fully isolated: an
 // isolated tmux server (rk-test-codex-<pid>-<ns>) and an isolated $CODEX_HOME,
 // never touching a live user agent or the user's real codex config. The test
-// installs via the REAL registry row, extracts the INSTALLED hook command from
-// the written hooks.json, and executes it verbatim (the sh -c wrapper, exactly
-// as Codex would post-trust) with a codex-shaped payload on stdin and
-// TMUX/TMUX_PANE pointed at the isolated pane — proving the whole chain:
-// install → hook fire → @rk_pane_agent_session/@rk_pane_agent_state on the
-// pane → transcript resolution of the session's rollout file.
-//
-// The installed command embeds a shim path (not a real rk binary): the shim
-// re-execs the test binary with a guard env var, and the child branch below
-// dispatches the argv through the REAL cobra tree (execute()), so the
-// production runAgentHook runs unmodified (the RK_RIFF_SUBPROC precedent in
-// root_test.go).
-//
-// Codex's native trust review (non-managed hooks are skipped until trusted via
-// /hooks) is an install-time user step the test does not simulate — executing
-// the installed command directly IS the post-trust behavior. The
-// --dangerously-bypass-hook-trust flag is not used anywhere.
+// fires the hook argv gig installs — gigfacts.HookArgv with gig's placeholders
+// substituted per CLI and moment — through a shim that re-execs the test
+// binary, so the production runAgentHook runs unmodified through the real
+// cobra dispatch (the RK_RIFF_SUBPROC precedent in root_test.go), with
+// TMUX/TMUX_PANE pointed at the isolated pane — proving the chain: installed
+// line → hook fire → @rk_pane_agent_session/@rk_pane_agent_state on the pane →
+// transcript resolution of the session's rollout file. Which native event each
+// moment lands on, and the wrapper gig builds around the argv, are gig's
+// contract and tested there.
 
-// TestCodexHookEndToEnd runs the isolated install→fire→resolve chain.
+// hookArgvFor builds one CLI's installed hook argv: gig's HookArgv with the
+// placeholders substituted the way gig substitutes them at install time.
+func hookArgvFor(rk, cli, chatField, midTurnSources, idleField, moment string) []string {
+	argv := gigfacts.HookArgv(rk)
+	for i, a := range argv {
+		switch a {
+		case "{cli}":
+			argv[i] = cli
+		case "--chat-field={chat_field}":
+			argv[i] = "--chat-field=" + chatField
+		case "--mid-turn-sources={mid_turn_sources}":
+			argv[i] = "--mid-turn-sources=" + midTurnSources
+		case "--idle-field={idle_field}":
+			argv[i] = "--idle-field=" + idleField
+		case "{moment}":
+			argv[i] = moment
+		}
+	}
+	return argv
+}
+
+// codexHookArgv is the line gig installs for Codex at one moment.
+func codexHookArgv(rk, moment string) []string {
+	return hookArgvFor(rk, "codex", "session_id", "compact", "", moment)
+}
+
+// agyHookArgv is the line gig installs for agy at one moment.
+func agyHookArgv(rk, moment string) []string {
+	return hookArgvFor(rk, "agy", "conversationId", "", "fullyIdle", moment)
+}
+
+// writeCodexHooks writes a Codex hooks.json carrying the moments gig installs,
+// with the shim as the binary — the fixture the runtime test's real Codex
+// session fires.
+func writeCodexHooks(t *testing.T, codexHome, shim string) {
+	t.Helper()
+	moments := map[string]string{
+		"SessionStart":      "session_start",
+		"UserPromptSubmit":  "turn_start",
+		"PreToolUse":        "tool_start",
+		"PostToolUse":       "tool_end",
+		"PermissionRequest": "waiting",
+		"Interrupt":         "idle",
+		"Stop":              "idle",
+		"SessionEnd":        "session_end",
+	}
+	hooks := map[string]any{}
+	for event, moment := range moments {
+		hooks[event] = []any{map[string]any{"hooks": []any{map[string]any{
+			"type":    "command",
+			"command": shellq.QuoteArgv(codexHookArgv(shim, moment)),
+		}}}}
+	}
+	if err := writeSettings(filepath.Join(codexHome, "hooks.json"), map[string]any{"hooks": hooks}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCodexHookEndToEnd runs the isolated fire→resolve chain.
 func TestCodexHookEndToEnd(t *testing.T) {
 	if os.Getenv("RK_HOOK_SUBPROC") == "1" {
 		// Child: run the installed argv through the real CLI dispatch. The shim
@@ -74,20 +125,11 @@ func TestCodexHookEndToEnd(t *testing.T) {
 	socket := tmuxOut("display-message", "-p", "#{socket_path}")
 	pane := tmuxOut("display-message", "-p", "#{pane_id}")
 
-	// Isolated codex home + the registry's codex row installed with --yes.
+	// Isolated codex home carrying the moments gig installs.
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
 	t.Setenv("COPILOT_HOME", "")
 	t.Setenv("KIMI_CODE_HOME", "")
-	var codexCfg agentConfig
-	for _, ac := range agentRegistry(t.TempDir()) {
-		if ac.provider == "codex" {
-			codexCfg = ac
-		}
-	}
-	if codexCfg.provider == "" {
-		t.Fatal("codex registry row missing")
-	}
 
 	// The shim stands in for the rk binary: it re-execs the test binary into
 	// the child branch above with the hook argv carried after `--`.
@@ -99,35 +141,17 @@ func TestCodexHookEndToEnd(t *testing.T) {
 	if err := validateHookPath(shim); err != nil {
 		t.Fatalf("shim path must pass validateHookPath: %v", err)
 	}
-	applyYes(t, codexCfg, shim, false)
-
-	// Extract the INSTALLED SessionStart command verbatim from hooks.json —
-	// the test executes what the install wrote, not a reconstructed string.
-	settings, err := readSettings(codexCfg.settingsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hookCommandFor := func(event string) string {
-		t.Helper()
-		for _, e := range asSlice(asMap(settings["hooks"])[event]) {
-			for _, h := range asSlice(asMap(e)["hooks"]) {
-				if cmd, _ := asMap(h)["command"].(string); strings.Contains(cmd, " agent hook ") {
-					return cmd
-				}
-			}
-		}
-		t.Fatalf("no rk command installed for %s", event)
-		return ""
-	}
+	writeCodexHooks(t, codexHome, shim)
 
 	sessionID := "01a06319-6a63-7791-84df-86736cd58e2e"
-	fire := func(command, payload string) {
+	fire := func(moment, payload string) {
 		t.Helper()
 		c, cxl := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cxl()
-		// Execute the installed sh -c wrapper verbatim — exactly what Codex
-		// runs for a command hook.
-		cmd := exec.CommandContext(c, "/bin/sh", "-c", command)
+		// Fire the installed argv exactly as gig's wrapper does: exec argv[0]
+		// with argv[1:], payload on stdin.
+		argv := codexHookArgv(shim, moment)
+		cmd := exec.CommandContext(c, argv[0], argv[1:]...)
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"),
 			"TMUX=" + socket + ",1,0",
@@ -136,15 +160,15 @@ func TestCodexHookEndToEnd(t *testing.T) {
 		}
 		cmd.Stdin = strings.NewReader(payload)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("installed hook command failed: %v\n%s", err, string(out))
+			t.Fatalf("installed hook argv failed: %v\n%s", err, string(out))
 		}
 	}
 	paneOption := func(name string) string {
 		return tmuxOut("show-options", "-pqv", "-t", pane, name)
 	}
 
-	// 1. SessionStart (startup): stamps identity AND the boot idle state.
-	fire(hookCommandFor("SessionStart"),
+	// 1. session_start (startup): stamps identity AND the boot idle state.
+	fire("session_start",
 		`{"session_id":"`+sessionID+`","transcript_path":null,"cwd":"/tmp","hook_event_name":"SessionStart","source":"startup"}`)
 	if got := paneOption(tmux.AgentSessionOption); got != "codex:"+sessionID {
 		t.Errorf("@rk_pane_agent_session = %q, want codex:%s", got, sessionID)
@@ -158,15 +182,15 @@ func TestCodexHookEndToEnd(t *testing.T) {
 		t.Errorf("@rk_pane_agent_state = %q, want the boot idle write", state)
 	}
 
-	// 2. A PreToolUse fire moves the pane to active.
-	fire(hookCommandFor("PreToolUse"),
+	// 2. A tool_start fire moves the pane to active.
+	fire("tool_start",
 		`{"session_id":"`+sessionID+`","hook_event_name":"PreToolUse","tool_name":"Bash","turn_id":"t1"}`)
 	if got := paneOption(tmux.AgentStateOption); !strings.HasPrefix(got, "active:") {
-		t.Errorf("after PreToolUse @rk_pane_agent_state = %q, want active:*", got)
+		t.Errorf("after tool_start @rk_pane_agent_state = %q, want active:*", got)
 	}
 
 	// 3. A mid-turn compaction re-stamps identity but must NOT clobber active.
-	fire(hookCommandFor("SessionStart"),
+	fire("session_start",
 		`{"session_id":"`+sessionID+`","hook_event_name":"SessionStart","source":"compact"}`)
 	if got := paneOption(tmux.AgentStateOption); !strings.HasPrefix(got, "active:") {
 		t.Errorf("source=compact clobbered the live state: %q, want active:* preserved", got)
@@ -175,8 +199,8 @@ func TestCodexHookEndToEnd(t *testing.T) {
 		t.Errorf("identity after compact = %q, want re-stamped codex identity", got)
 	}
 
-	// 4. A Stop fire lands idle (turn end).
-	fire(hookCommandFor("Stop"),
+	// 4. An idle fire lands idle (turn end).
+	fire("idle",
 		`{"session_id":"`+sessionID+`","hook_event_name":"Stop","stop_hook_active":false}`)
 	if got := paneOption(tmux.AgentStateOption); !strings.HasPrefix(got, "idle:") {
 		t.Errorf("after Stop @rk_pane_agent_state = %q, want idle:*", got)
@@ -206,12 +230,12 @@ func TestCodexHookEndToEnd(t *testing.T) {
 }
 
 // TestAgyHookEndToEnd is the Antigravity arm of the isolated end-to-end proof:
-// isolated tmux server + isolated HOME; the registry's agy row installed for
-// real; the INSTALLED PreInvocation/Stop commands extracted from the written
-// hooks.json and executed verbatim (as agy runs them post-install), with
-// protojson payloads on stdin. Asserts identity + active, the fullyIdle gate
-// on Stop, the {} no-decision stdout contract, and the stamped identity
-// composing a chat reference gig's chat seam accepts. No live agent touched.
+// isolated tmux server + isolated HOME; the hook argv gig installs for agy
+// fired through the shim with protojson payloads on stdin. Asserts identity +
+// active (PreInvocation, moment turn_start), the fullyIdle gate on Stop
+// (moment idle), and the stamped identity composing a chat reference gig's
+// chat seam accepts. No live agent touched. The {} no-decision stdout
+// contract belongs to gig's wrapper and is tested there.
 func TestAgyHookEndToEnd(t *testing.T) {
 	if os.Getenv("RK_HOOK_SUBPROC") == "agy" {
 		rootCmd.SetArgs(flag.Args())
@@ -250,48 +274,20 @@ func TestAgyHookEndToEnd(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("COPILOT_HOME", "")
 	t.Setenv("KIMI_CODE_HOME", "")
-	var agyCfg agentConfig
-	for _, ac := range agentRegistry(home) {
-		if ac.provider == "agy" {
-			agyCfg = ac
-		}
-	}
-	if agyCfg.provider == "" {
-		t.Fatal("agy registry row missing")
-	}
 
 	shim := filepath.Join(t.TempDir(), "rk-shim")
 	shimBody := "#!/bin/sh\nexec " + os.Args[0] + " -test.run '^TestAgyHookEndToEnd$' -- \"$@\"\n"
 	if err := os.WriteFile(shim, []byte(shimBody), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	applyYes(t, agyCfg, shim, false)
-
-	settings, err := readSettings(agyCfg.settingsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rkEntry := asMap(settings[rkNamedHookKey])
-	if rkEntry == nil {
-		t.Fatal("run-kit named hook missing from installed hooks.json")
-	}
-	flatCommand := func(event string) string {
-		t.Helper()
-		for _, h := range asSlice(rkEntry[event]) {
-			if cmd, _ := asMap(h)["command"].(string); strings.Contains(cmd, " agent hook ") {
-				return cmd
-			}
-		}
-		t.Fatalf("no rk command installed for %s", event)
-		return ""
-	}
 
 	conversationID := "ec33ebf9-0cba-4100-8142-c61503f6c587"
-	fire := func(command, payload string) string {
+	fire := func(moment, payload string) {
 		t.Helper()
 		c, cxl := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cxl()
-		cmd := exec.CommandContext(c, "/bin/sh", "-c", command)
+		argv := agyHookArgv(shim, moment)
+		cmd := exec.CommandContext(c, argv[0], argv[1:]...)
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"),
 			"HOME=" + home,
@@ -300,22 +296,17 @@ func TestAgyHookEndToEnd(t *testing.T) {
 			"RK_HOOK_SUBPROC=agy",
 		}
 		cmd.Stdin = strings.NewReader(payload)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("installed hook command failed: %v\n%s", err, string(out))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("installed hook argv failed: %v\n%s", err, string(out))
 		}
-		return string(out)
 	}
 	paneOption := func(name string) string {
 		return tmuxOut("show-options", "-pqv", "-t", pane, name)
 	}
 
-	// PreInvocation: active + identity, and the {} no-decision stdout contract.
-	out := fire(flatCommand("PreInvocation"),
+	// PreInvocation (moment turn_start): active + identity.
+	fire("turn_start",
 		`{"conversationId":"`+conversationID+`","invocationNum":1,"modelName":"auto","workspacePaths":["/tmp"]}`)
-	if strings.TrimSpace(out) != "{}" {
-		t.Errorf("hook stdout = %q, want exactly {} (the no-decision result)", out)
-	}
 	if got := paneOption(tmux.AgentSessionOption); got != "agy:"+conversationID {
 		t.Errorf("@rk_pane_agent_session = %q, want agy:%s", got, conversationID)
 	}
@@ -324,14 +315,14 @@ func TestAgyHookEndToEnd(t *testing.T) {
 	}
 
 	// Stop with fullyIdle=false must NOT idle (background tasks may run).
-	fire(flatCommand("Stop"),
+	fire("idle",
 		`{"conversationId":"`+conversationID+`","terminationReason":"model_stop","fullyIdle":false}`)
 	if got := paneOption(tmux.AgentStateOption); !strings.HasPrefix(got, "active:") {
 		t.Errorf("Stop(fullyIdle=false) clobbered state: %q, want active:* preserved", got)
 	}
 
 	// Stop with fullyIdle=true lands idle.
-	fire(flatCommand("Stop"),
+	fire("idle",
 		`{"conversationId":"`+conversationID+`","terminationReason":"model_stop","fullyIdle":true}`)
 	if got := paneOption(tmux.AgentStateOption); !strings.HasPrefix(got, "idle:") {
 		t.Errorf("after Stop(fullyIdle) @rk_pane_agent_state = %q, want idle:*", got)

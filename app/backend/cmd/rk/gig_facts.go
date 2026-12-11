@@ -26,6 +26,15 @@ var gigFactsReadFn = gigfacts.Read
 // never runs gig. It is a seam for the same reason.
 var gigFactsCacheFn = gigfacts.ReadCache
 
+// gigFactsCurrentCacheFn reads the seed cache only when it names the gig
+// executable on PATH — setup's check that a cache repair landed. It never runs
+// gig, and is a seam for the same reason.
+var gigFactsCurrentCacheFn = gigfacts.LoadCache
+
+// gigFactsReloadFn reads gig's facts afresh and rewrites the seed — setup's
+// consented refresh. It is a seam for the same reason.
+var gigFactsReloadFn = gigfacts.Reload
+
 // installHint renders the one install-hint sentence for a facts-dependent
 // feature. gigfacts owns the sentence; this delegate keeps the cmd/rk call
 // sites short.
@@ -75,4 +84,18 @@ func applyGigFacts(facts gigfacts.Facts) {
 	// locator's misses clear with it; found paths never do (a chat's file does
 	// not move).
 	chatLocator.FactsRefreshed()
+}
+
+// requireGigVersion enforces the gig floor for a verb that needs gig's
+// facts commands: a missing gig gets the install hint, a too-old one names
+// both versions. The comparison is doctor_gig.go's one definition.
+func requireGigVersion(ctx context.Context, what string) error {
+	version, err := gigVersionFn(ctx)
+	if problem := gigVersionProblem(version, err); problem != nil {
+		if errors.Is(err, gigsettings.ErrNotInstalled) {
+			return errors.New(installHint(what))
+		}
+		return fmt.Errorf("%s: %w", what, problem)
+	}
+	return nil
 }
