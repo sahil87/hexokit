@@ -130,9 +130,17 @@ func HookArgv(rk string) []string {
 		"--chat-field={chat_field}",
 		"--mid-turn-sources={mid_turn_sources}",
 		"--idle-field={idle_field}",
+		"--hook-format=" + HookFormat,
 		"{moment}",
 	}
 }
+
+// HookFormat versions the installed hook line itself — never the xk release.
+// It changes only when the line's argv changes, so an ordinary upgrade leaves
+// every installed entry exactly as it was: re-running setup finds them
+// unchanged and writes nothing (no Codex /hooks re-trust, no restarts). It is
+// also a stable grep handle for the line.
+const HookFormat = "1"
 
 // EventsInstall asks gig to install hexokit's hook line into every installed
 // CLI, or only the named ones (a CLI whose config file must not be touched is

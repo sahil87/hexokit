@@ -178,6 +178,21 @@ func Load(ctx context.Context) (Facts, error) {
 	return facts, nil
 }
 
+// Reload always reads through gig — never the seed — and rewrites the cache,
+// returning a failed write instead of swallowing it. It is for an explicit,
+// consented refresh: a CLI definition edited by hand changes gig's facts while
+// gig's executable, and so the seed's identity, stays the same.
+func Reload(ctx context.Context) (Facts, error) {
+	facts, id, err := readAndIdentify(ctx)
+	if err != nil {
+		return Facts{}, err
+	}
+	if err := WriteCache(facts, id); err != nil {
+		return Facts{}, fmt.Errorf("write the gig facts cache: %w", err)
+	}
+	return facts, nil
+}
+
 // readAndIdentify reads through gig and captures the identity of the executable
 // the read used.
 func readAndIdentify(ctx context.Context) (Facts, Identity, error) {

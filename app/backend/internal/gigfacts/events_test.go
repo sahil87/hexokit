@@ -85,7 +85,7 @@ func TestEventsInstallArgv(t *testing.T) {
 		"events", "install", "--by", "hexokit", "--json", "--dry-run", "--",
 		"/usr/bin/rk", "agent", "hook", "--agent", "{cli}",
 		"--chat-field={chat_field}", "--mid-turn-sources={mid_turn_sources}",
-		"--idle-field={idle_field}", "{moment}",
+		"--idle-field={idle_field}", "--hook-format=" + HookFormat, "{moment}",
 	}
 	calls := testutil.ReadGigCalls(t, log)
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, want) {
@@ -209,7 +209,7 @@ func TestEventsInstallPassesExplicitCLIList(t *testing.T) {
 		"events", "install", "--by", "hexokit", "--cli", "codex", "--cli", "kimi", "--json", "--",
 		"/usr/bin/rk", "agent", "hook", "--agent", "{cli}",
 		"--chat-field={chat_field}", "--mid-turn-sources={mid_turn_sources}",
-		"--idle-field={idle_field}", "{moment}",
+		"--idle-field={idle_field}", "--hook-format=" + HookFormat, "{moment}",
 	}
 	calls := testutil.ReadGigCalls(t, log)
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, want) {

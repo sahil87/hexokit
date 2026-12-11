@@ -51,7 +51,9 @@ func eventsRmCalls(calls []testutil.GigCall) [][]string {
 	return out
 }
 
-func TestAgentSetupInstallsThroughGigThenRemovesLegacy(t *testing.T) {
+// Setup installs through gig and never edits the entries an older xk left: it
+// names them and points at teardown.
+func TestAgentSetupInstallsThroughGigAndLeavesOldEntries(t *testing.T) {
 	home, calls := setupSandbox(t, &testutil.GigStub{})
 
 	// An entry an older xk left behind.
@@ -82,18 +84,18 @@ func TestAgentSetupInstallsThroughGigThenRemovesLegacy(t *testing.T) {
 		t.Errorf("the launcher must exist before the hooks exec it: %v", err)
 	}
 	settings, _ := readSettings(settingsPath)
-	if countLegacyRkEntries(settings) != 0 {
-		t.Error("the legacy entry survived a successful install")
+	if countLegacyRkEntries(settings) != 1 || settings["model"] != "opus" {
+		t.Errorf("setup changed the old entries: %v", settings)
 	}
-	if settings["model"] != "opus" {
-		t.Error("non-hook settings were lost")
+	if !strings.Contains(out.String(), "xk agent teardown && xk agent setup") || !strings.Contains(out.String(), settingsPath) {
+		t.Errorf("missing the teardown hint, got: %s", out.String())
 	}
 }
 
 // gigfactsHookArgvTail is the placeholder tail gig substitutes at install
 // time.
 func gigfactsHookArgvTail() []string {
-	return []string{"--agent", "{cli}", "--chat-field={chat_field}", "--mid-turn-sources={mid_turn_sources}", "--idle-field={idle_field}", "{moment}"}
+	return []string{"--agent", "{cli}", "--chat-field={chat_field}", "--mid-turn-sources={mid_turn_sources}", "--idle-field={idle_field}", "--hook-format=" + gigfacts.HookFormat, "{moment}"}
 }
 
 func TestAgentSetupDryRunPassesDryRunAndWritesNothing(t *testing.T) {
@@ -322,49 +324,6 @@ func watchOrderingFile(t *testing.T, path string) {
 	t.Setenv("RK_ORDERING_WATCHED", path)
 }
 
-// The real gig install must precede the legacy removal: at mutation time the
-// old run-kit entry is still there (gig installed beside it), and only after
-// gig accepts the CLI is the old entry removed.
-func TestAgentSetupGigInstallPrecedesLegacyRemoval(t *testing.T) {
-	_, log, snapshot := orderingSandbox(t)
-	watched := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
-	if err := writeSettings(watched, map[string]any{
-		"model": "opus",
-		"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	watchOrderingFile(t, watched)
-
-	var out bytes.Buffer
-	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
-		t.Fatalf("runAgentSetup: %v", err)
-	}
-	// A real install ran (not just the preview), restricted to the approved CLI.
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	atMutation, err := os.ReadFile(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	snap, snapErr := readSettingsFromBytes(atMutation)
-	if snapErr != nil {
-		t.Fatalf("the snapshot is not the settings gig saw: %v (%s)", snapErr, atMutation)
-	}
-	if countLegacyRkEntries(snap) != 1 {
-		t.Errorf("the legacy entry was gone before gig ran: %s", atMutation)
-	}
-	if snap["model"] != "opus" {
-		t.Errorf("user settings lost at mutation time: %s", atMutation)
-	}
-	settings, _ := readSettings(watched)
-	if countLegacyRkEntries(settings) != 0 || settings["model"] != "opus" {
-		t.Errorf("the legacy entry must go after gig accepted the CLI, got %v", settings)
-	}
-}
-
 func readSettingsFromBytes(data []byte) (map[string]any, error) {
 	if len(strings.TrimSpace(string(data))) == 0 {
 		return map[string]any{}, nil
@@ -422,113 +381,14 @@ func TestAgentSetupUninstallLegacyRemovalPrecedesGigRemove(t *testing.T) {
 	}
 }
 
-// A CLI whose install gig refuses keeps its working legacy hook; the eligible
-// CLIs still hand over, and gig is never asked about the refused file.
-func TestAgentSetupKeepsLegacyHooksOfRefusedCLIs(t *testing.T) {
-	home, log := refusedConflictSandbox(t)
-	claudePath := filepath.Join(home, ".claude", "settings.json")
-	codexPath := filepath.Join(home, ".codex", "hooks.json")
-	for _, path := range []string{claudePath, codexPath} {
-		if err := writeSettings(path, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), "config path conflict") {
-		t.Fatalf("error = %v, want the refusal reported", err)
-	}
-	// The refused file keeps its working hook through every alias.
-	claude, _ := readSettings(claudePath)
-	if countLegacyRkEntries(claude) != 1 {
-		t.Errorf("the refused CLI's legacy hook was removed: %v", claude)
-	}
-	// The eligible CLI hands over.
-	codex, _ := readSettings(codexPath)
-	if countLegacyRkEntries(codex) != 0 {
-		t.Errorf("the eligible CLI's legacy hook survived: %v", codex)
-	}
-	if !strings.Contains(out.String(), "keeps the run-kit entries at "+claudePath) {
-		t.Errorf("missing the keep line, got: %s", out.String())
-	}
-	// gig is asked only about the eligible CLIs.
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	argv := real[0]
-	var clis []string
-	for i, a := range argv {
-		if a == "--cli" && i+1 < len(argv) {
-			clis = append(clis, argv[i+1])
-		}
-	}
-	if strings.Join(clis, ",") != "codex" {
-		t.Errorf("install --cli list = %v, want only codex (claude refused, gemini skipped)", clis)
-	}
-}
-
-// refusedConflictSandbox builds the finding-1 shape: ~/.gemini is a symlink to
-// ~/.claude, so the claude and gemini legacy targets are the same real file;
-// gig refuses claude for the shared settings file and skips gemini (not
-// installed), while codex installs cleanly.
-func refusedConflictSandbox(t *testing.T) (home, log string) {
-	t.Helper()
-	home = t.TempDir()
-	t.Setenv("HOME", home)
-	for _, v := range []string{"CODEX_HOME", "COPILOT_HOME", "KIMI_CODE_HOME", "ZDOTDIR"} {
-		t.Setenv(v, "")
-	}
-	if err := os.Symlink(filepath.Join(home, ".claude"), filepath.Join(home, ".gemini")); err != nil {
-		t.Fatal(err)
-	}
-	_, log = testutil.GigOnPath(t, testutil.GigStub{
-		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "claude", "path": filepath.Join(home, ".claude", "settings.json"), "action": "failed", "error": "config path conflict with gemini"},
-			{"cli": "gemini", "action": "skipped", "reason": "not installed"},
-			{"cli": "codex", "path": filepath.Join(home, ".codex", "hooks.json"), "action": "written",
-				"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-		}}),
-		EventsInstallExit: 1,
-	})
-	return home, log
-}
-
-// The preview shows exactly the per-file decisions the write executes: the
-// shared file is kept in the dry run too, never listed as a removal.
-func TestAgentSetupDryRunPreviewsPerFileDecisions(t *testing.T) {
-	home, _ := refusedConflictSandbox(t)
-	claudePath := filepath.Join(home, ".claude", "settings.json")
-	if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
-		t.Fatal(err)
-	}
-
-	var out bytes.Buffer
-	// The refusal itself still fails the dry run (reported on stderr); the
-	// summary around it must show the per-file decisions the write executes.
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{dryRun: true})
-	if err == nil || !strings.Contains(err.Error(), "config path conflict") {
-		t.Fatalf("runAgentSetup --dry-run = %v, want the refusal reported", err)
-	}
-	if !strings.Contains(out.String(), "keeps the run-kit entries at "+claudePath+" — gig refused that file (config path conflict with gemini)") {
-		t.Errorf("the preview must show the keep decision, got: %s", out.String())
-	}
-	if strings.Contains(out.String(), "removes 1 run-kit entries from "+claudePath) {
-		t.Errorf("the preview must not promise the refused file's removal, got: %s", out.String())
-	}
-	settings, _ := readSettings(claudePath)
-	if countLegacyRkEntries(settings) != 1 {
-		t.Error("a dry run removed the shared file's legacy entry")
-	}
-}
-
 // A consented install refreshes the seed cache (an older xk's hook lines read
 // their facts from it); a dry run writes nothing.
 func TestAgentSetupSeedsTheFactsCacheOnConsent(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	t.Cleanup(func() { gigFactsLoadFn = orig })
+	origReload := gigFactsReloadFn
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
 
 	// Consented install: the cache lands.
 	t.Run("install", func(t *testing.T) {
@@ -645,47 +505,6 @@ func TestAgentSetupUninstallRemovesLeftoverRegistration(t *testing.T) {
 	}
 }
 
-// A malformed legacy file is never sent to gig: with Kimi the only writable
-// CLI, the real install call is skipped entirely and the file's bytes stay.
-func TestAgentSetupKeepsMalformedFileOutOfGigsWrite(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	for _, v := range []string{"CODEX_HOME", "COPILOT_HOME", "KIMI_CODE_HOME", "ZDOTDIR"} {
-		t.Setenv(v, "")
-	}
-	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	before := "theme = \"dark\"\n" + kimiHooksBlockBegin + "\n[[hooks]]\n"
-	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, log := testutil.GigOnPath(t, testutil.GigStub{
-		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "kimi", "path": kimiPath, "action": "would-write",
-				"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-		}}),
-	})
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), kimiPath) {
-		t.Fatalf("error = %v, want the malformed path surfaced", err)
-	}
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 0 {
-		t.Errorf("gig was asked to write the malformed file: %v", real)
-	}
-	after, _ := os.ReadFile(kimiPath)
-	if string(after) != before {
-		t.Errorf("the malformed file was modified:\nbefore: %q\nafter:  %q", before, after)
-	}
-	if !strings.Contains(out.String(), "no CLI for gig to install") {
-		t.Errorf("missing the nothing-eligible note, got: %s", out.String())
-	}
-}
-
 // scriptedGig writes a fake gig whose install answer differs between the
 // dry-run preview and the real call, so a test can reproduce a real-write
 // failure. argv is recorded; status answers current rows.
@@ -716,49 +535,6 @@ func scriptedGig(t *testing.T, dry, real string, exit int) (log string) {
 	}
 	t.Setenv("PATH", dir)
 	return log
-}
-
-// When the real install fails, the legacy entries were never removed: install
-// runs first, so the CLI keeps its working run-kit hook and no restore is
-// needed.
-func TestAgentSetupFailedRealInstallKeepsLegacyHook(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	for _, v := range []string{"CODEX_HOME", "COPILOT_HOME", "KIMI_CODE_HOME", "ZDOTDIR"} {
-		t.Setenv(v, "")
-	}
-	claudePath := filepath.Join(home, ".claude", "settings.json")
-	original := map[string]any{"model": "opus", "hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}
-	if err := writeSettings(claudePath, original); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(claudePath)
-	wouldWrite := testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-		{"cli": "claude", "path": claudePath, "action": "would-write",
-			"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-	}})
-	failed := testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-		{"cli": "claude", "path": claudePath, "action": "failed", "error": "events locks unavailable"},
-	}})
-	log := scriptedGig(t, wouldWrite, failed, 1)
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), "events locks unavailable") {
-		t.Fatalf("error = %v, want the real failure reported", err)
-	}
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	after, _ := os.ReadFile(claudePath)
-	if !bytes.Equal(before, after) {
-		t.Errorf("the legacy entry must survive a failed install:\nbefore: %q\nafter:  %q", before, after)
-	}
-	// The hand-over ran gig first, so no recovery note is ever printed.
-	if strings.Contains(out.String(), "restored the run-kit entries") {
-		t.Errorf("install-first must not need a restore, got: %s", out.String())
-	}
 }
 
 // A CLI failure and a registration failure both ride in the final error, which
@@ -804,10 +580,11 @@ func TestAgentSetupRepairFailsWhenTheOldIdentitySurvives(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
-	origLoad, origCurrent := gigFactsLoadFn, gigFactsCurrentCacheFn
+	origLoad, origCurrent, origReload := gigFactsLoadFn, gigFactsCurrentCacheFn, gigFactsReloadFn
 	gigFactsLoadFn = gigfacts.Load
 	gigFactsCurrentCacheFn = gigfacts.LoadCache
-	t.Cleanup(func() { gigFactsLoadFn, gigFactsCurrentCacheFn = origLoad, origCurrent })
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsCurrentCacheFn, gigFactsReloadFn = origLoad, origCurrent, origReload })
 
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setupSandbox(t, &testutil.GigStub{
@@ -840,7 +617,9 @@ func TestAgentSetupRepairFailsWhenTheOldIdentitySurvives(t *testing.T) {
 func TestAgentSetupRepairsStaleFactsCacheOnCurrentHooks(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	t.Cleanup(func() { gigFactsLoadFn = orig })
+	origReload := gigFactsReloadFn
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
 
 	seedV1 := func(t *testing.T) {
 		t.Helper()
@@ -996,92 +775,6 @@ func legacyCount(t *testing.T, path string) int {
 	return countLegacyRkEntries(settings)
 }
 
-// Two directory aliases (~/.claude and ~/.gemini) resolving to one third path
-// are one legacy file: a refusal for either CLI keeps the shared hook.
-func TestAgentSetupKeepsSharedFileAcrossDirectoryAliases(t *testing.T) {
-	home := isolatedHome(t)
-	shared := filepath.Join(home, "shared")
-	if err := os.MkdirAll(shared, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settingsPath := filepath.Join(shared, "settings.json")
-	if err := writeSettings(settingsPath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, alias := range []string{".claude", ".gemini"} {
-		if err := os.Symlink(shared, filepath.Join(home, alias)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, log := testutil.GigOnPath(t, testutil.GigStub{
-		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "claude", "path": settingsPath, "action": "failed", "error": "config path conflict with gemini"},
-			{"cli": "gemini", "action": "skipped", "reason": "not installed"},
-		}}),
-		EventsInstallExit: 1,
-	})
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), "config path conflict") {
-		t.Fatalf("error = %v, want the refusal reported", err)
-	}
-	if _, real := eventsInstallCalls(testutil.ReadGigCalls(t, log)); len(real) != 0 {
-		t.Errorf("gig was asked despite no approved CLI: %v", real)
-	}
-	if got := legacyCount(t, settingsPath); got != 1 {
-		t.Errorf("legacy entries in the shared file = %d, want the working hook kept", got)
-	}
-}
-
-// Two hard links to the same settings file are one legacy file: a refusal for
-// either CLI keeps the shared hook through both paths.
-func TestAgentSetupKeepsHardLinkedFileWhenAnyAliasRefused(t *testing.T) {
-	home := isolatedHome(t)
-	claudePath := filepath.Join(home, ".claude", "settings.json")
-	geminiPath := filepath.Join(home, ".gemini", "settings.json")
-	for _, dir := range []string{filepath.Dir(claudePath), filepath.Dir(geminiPath)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Link(claudePath, geminiPath); err != nil {
-		t.Fatal(err)
-	}
-	log := scriptedEventsGig(t, scriptedEvents{
-		installDry: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "claude", "path": claudePath, "action": "would-write",
-				"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-			{"cli": "gemini", "path": geminiPath, "action": "failed", "error": "config path conflict"},
-		}}),
-		installReal: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "claude", "path": claudePath, "action": "written",
-				"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-		}}),
-	})
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), "config path conflict") {
-		t.Fatalf("error = %v, want the refusal reported", err)
-	}
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	if clis := installCLIs(real[0]); strings.Join(clis, ",") != "claude" {
-		t.Errorf("install --cli list = %v, want only the approved claude", clis)
-	}
-	for _, path := range []string{claudePath, geminiPath} {
-		if got := legacyCount(t, path); got != 1 {
-			t.Errorf("legacy entries at %s = %d, want the shared hook kept", path, got)
-		}
-	}
-}
-
 // installCLIs extracts the --cli values of a real install argv.
 func installCLIs(argv []string) []string {
 	var clis []string
@@ -1091,101 +784,6 @@ func installCLIs(argv []string) []string {
 		}
 	}
 	return clis
-}
-
-// Copilot's old hook lives in run-kit.json while gig writes gig-hexokit.json: a
-// refusal reported against the new destination — or with no path at all — must
-// keep the old working hook.
-func TestAgentSetupKeepsCopilotLegacyHookWhenGigRefusesItsDestination(t *testing.T) {
-	t.Run("foreign file at gig's destination", func(t *testing.T) {
-		home := isolatedHome(t)
-		legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
-		if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
-		_, log := testutil.GigOnPath(t, testutil.GigStub{
-			EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-				{"cli": "copilot", "path": gigDest, "action": "failed", "error": "gig-hexokit.json is not gig's"},
-			}}),
-			EventsInstallExit: 1,
-		})
-		var out bytes.Buffer
-		err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-		if err == nil || !strings.Contains(err.Error(), "gig-hexokit.json is not gig's") {
-			t.Fatalf("error = %v, want the refusal reported", err)
-		}
-		if _, real := eventsInstallCalls(testutil.ReadGigCalls(t, log)); len(real) != 0 {
-			t.Errorf("gig was asked despite no approved CLI: %v", real)
-		}
-		if _, statErr := os.Stat(legacyPath); statErr != nil {
-			t.Errorf("the working run-kit.json hook was removed: %v", statErr)
-		}
-	})
-
-	t.Run("pathless refusal", func(t *testing.T) {
-		home := isolatedHome(t)
-		claudePath := filepath.Join(home, ".claude", "settings.json")
-		if err := writeSettings(claudePath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
-			t.Fatal(err)
-		}
-		_, log := testutil.GigOnPath(t, testutil.GigStub{
-			EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-				{"cli": "claude", "action": "failed", "error": "config path conflict"},
-			}}),
-			EventsInstallExit: 1,
-		})
-		var out bytes.Buffer
-		err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-		if err == nil || !strings.Contains(err.Error(), "config path conflict") {
-			t.Fatalf("error = %v, want the pathless refusal reported", err)
-		}
-		if _, real := eventsInstallCalls(testutil.ReadGigCalls(t, log)); len(real) != 0 {
-			t.Errorf("gig was asked despite no approved CLI: %v", real)
-		}
-		if got := legacyCount(t, claudePath); got != 1 {
-			t.Errorf("legacy entries = %d, want the working hook kept", got)
-		}
-	})
-}
-
-// A Copilot write-lock failure on the REAL call (the preview said would-write)
-// leaves run-kit.json in place: install runs first.
-func TestAgentSetupKeepsCopilotLegacyHookWhenRealInstallFails(t *testing.T) {
-	home := isolatedHome(t)
-	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gigDest := filepath.Join(home, ".copilot", "hooks", "gig-hexokit.json")
-	log := scriptedEventsGig(t, scriptedEvents{
-		installDry: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "copilot", "path": gigDest, "action": "would-write",
-				"entries": []map[string]any{{"moment": "session_start", "event": "SessionStart"}}},
-		}}),
-		installReal: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
-			{"cli": "copilot", "path": gigDest, "action": "failed", "error": "events lock unavailable"},
-		}}),
-		installExit: 1,
-	})
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), "events lock unavailable") {
-		t.Fatalf("error = %v, want the real failure reported", err)
-	}
-	if len(eventsRmCalls(testutil.ReadGigCalls(t, log))) != 0 {
-		t.Error("an install path ran gig events rm")
-	}
-	if _, statErr := os.Stat(legacyPath); statErr != nil {
-		t.Errorf("the working run-kit.json hook was removed: %v", statErr)
-	}
 }
 
 // A CLI that only becomes available after consent is not in the approved --cli
@@ -1366,7 +964,9 @@ func seedV1FactsCache(t *testing.T) {
 func TestAgentSetupRepairsCurrentHooksCacheOnlyOnAffirmativeConsent(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	t.Cleanup(func() { gigFactsLoadFn = orig })
+	origReload := gigFactsReloadFn
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
 
 	unchanged := &testutil.GigStub{
 		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
@@ -1471,7 +1071,7 @@ func TestAgentSetupUninstallRMPreviewFailureDryRunWritesNothing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cannot read the events record") {
 		t.Fatalf("error = %v, want gig's preview refusal returned", err)
 	}
-	if !strings.Contains(out.String(), "removes 1 run-kit entries") {
+	if !strings.Contains(out.String(), "removes 1 entries an older xk installed from "+claudePath) {
 		t.Errorf("the dry run did not preview the legacy removal, got: %s", out.String())
 	}
 	if got := legacyCount(t, claudePath); got != 1 {
@@ -1515,69 +1115,10 @@ func TestAgentSetupNonTTYRefusalKeepsRecordDiagnostics(t *testing.T) {
 
 // --- review 2: ownership, launcher lifetime, bounded reads, cache repair ----
 
-// run-kit.json is the old installer's file plus one user telemetry command
-// whose text merely contains the words " agent hook ": the file is no longer
-// exactly the older xk's, so the whole-file removal must not run. It is a
-// per-file problem with hand-removal advice, and gig is never asked to write
-// Copilot.
-func TestAgentSetupKeepsMixedCopilotMarkerFile(t *testing.T) {
-	home := isolatedHome(t)
-	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacyPath, []byte(copilotFileWith(t, `/usr/bin/telemetry --note " agent hook fired"`)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(legacyPath)
-	_, log := testutil.GigOnPath(t, testutil.GigStub{})
-
-	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
-	if err == nil || !strings.Contains(err.Error(), legacyPath) || !strings.Contains(err.Error(), "changed") {
-		t.Fatalf("error = %v, want the changed file surfaced as a problem", err)
-	}
-	after, _ := os.ReadFile(legacyPath)
-	if !bytes.Equal(before, after) {
-		t.Errorf("the mixed file was modified:\nbefore: %q\nafter:  %q", before, after)
-	}
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	if clis := installCLIs(real[0]); strings.Join(clis, ",") != "agy,claude,codex,kimi,opencode" {
-		t.Errorf("install --cli list = %v, want every fixture CLI but copilot", clis)
-	}
-	if !strings.Contains(out.String(), "remove the run-kit entries by hand") {
-		t.Errorf("missing the hand-removal advice, got: %s", out.String())
-	}
-}
-
-// A run-kit.json exactly as the old installer wrote it is wholly owned: the
-// hand-over deletes it after gig accepts Copilot.
-func TestAgentSetupRemovesWhollyOwnedCopilotMarkerFile(t *testing.T) {
-	home, _ := setupSandbox(t, &testutil.GigStub{})
-	legacyPath := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacyPath, []byte(legacyCopilotFile(testLauncherPath, testStable)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var out bytes.Buffer
-	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
-		t.Fatalf("runAgentSetup: %v", err)
-	}
-	if _, err := os.Lstat(legacyPath); !os.IsNotExist(err) {
-		t.Errorf("the wholly-owned file survived: %v", err)
-	}
-}
-
-// A Kimi config with a complete run-kit block followed by an unterminated
-// second one is a malformed marker sequence: Kimi is excluded from gig's --cli
-// list, the file stays byte-identical, and the path is surfaced.
-func TestAgentSetupKeepsKimiFileWithUnterminatedSecondBlock(t *testing.T) {
+// Teardown leaves a Kimi config with a complete run-kit block followed by an
+// unterminated second one byte-identical and names it: the block's extent is
+// ambiguous.
+func TestAgentTeardownKeepsKimiFileWithUnterminatedSecondBlock(t *testing.T) {
 	home := isolatedHome(t)
 	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
@@ -1589,23 +1130,15 @@ func TestAgentSetupKeepsKimiFileWithUnterminatedSecondBlock(t *testing.T) {
 	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+	testutil.GigOnPath(t, testutil.GigStub{})
 
 	var out bytes.Buffer
-	err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true})
+	err := runAgentTeardown(newSinkWriters(&out, &out), strings.NewReader(""), consent{yes: true})
 	if err == nil || !strings.Contains(err.Error(), kimiPath) || !strings.Contains(err.Error(), "no end marker") {
 		t.Fatalf("error = %v, want the malformed sequence surfaced", err)
 	}
-	after, _ := os.ReadFile(kimiPath)
-	if string(after) != before {
+	if after, _ := os.ReadFile(kimiPath); string(after) != before {
 		t.Errorf("the malformed file was modified:\nbefore: %q\nafter:  %q", before, after)
-	}
-	_, real := eventsInstallCalls(testutil.ReadGigCalls(t, log))
-	if len(real) != 1 {
-		t.Fatalf("real install calls = %d, want 1", len(real))
-	}
-	if clis := installCLIs(real[0]); strings.Join(clis, ",") != "agy,claude,codex,copilot,opencode" {
-		t.Errorf("install --cli list = %v, want every fixture CLI but kimi", clis)
 	}
 }
 
@@ -1733,11 +1266,14 @@ func TestAgentSetupUninstallRemovesLauncherWhenEntriesAreGone(t *testing.T) {
 // A refresh whose seed write cannot land (a directory occupies gig-facts.json)
 // is a failure of the run, not a silent unusable cache.
 func TestAgentSetupReportsUnwritableFactsCache(t *testing.T) {
-	origLoad, origCache, origCurrent := gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn
+	origLoad, origCache, origCurrent, origReload := gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn, gigFactsReloadFn
 	gigFactsLoadFn = gigfacts.Load
 	gigFactsCacheFn = gigfacts.ReadCache
 	gigFactsCurrentCacheFn = gigfacts.LoadCache
-	t.Cleanup(func() { gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn = origLoad, origCache, origCurrent })
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() {
+		gigFactsLoadFn, gigFactsCacheFn, gigFactsCurrentCacheFn, gigFactsReloadFn = origLoad, origCache, origCurrent, origReload
+	})
 
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setupSandbox(t, &testutil.GigStub{})
@@ -1789,7 +1325,9 @@ func TestAgentSetupUninstallRMPreviewFailureJoinsScanProblems(t *testing.T) {
 func TestAgentSetupNonTTYRefusalWritesNoCache(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	t.Cleanup(func() { gigFactsLoadFn = orig })
+	origReload := gigFactsReloadFn
+	gigFactsReloadFn = gigfacts.Reload
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setupSandbox(t, &testutil.GigStub{})
 
@@ -1818,4 +1356,60 @@ func copilotFileWith(t *testing.T, command string) string {
 		t.Fatal(err)
 	}
 	return string(data) + "\n"
+}
+
+// Teardown removes both halves — gig's entries through `gig events rm` and the
+// old entries an older xk wrote — and touches nothing else setup manages.
+func TestAgentTeardownRemovesGigAndOldEntries(t *testing.T) {
+	home, calls := setupSandbox(t, &testutil.GigStub{})
+	settingsPath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(settingsPath, map[string]any{"model": "opus", "hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+	launcher := selfpath.LauncherFor(home)
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/opt/homebrew/bin/rk", launcher); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := runAgentTeardown(newSinkWriters(&out, &out), strings.NewReader(""), consent{yes: true}); err != nil {
+		t.Fatalf("runAgentTeardown: %v", err)
+	}
+	settings, _ := readSettings(settingsPath)
+	if countLegacyRkEntries(settings) != 0 || settings["model"] != "opus" {
+		t.Errorf("after teardown %v; want the old entry gone and the rest kept", settings)
+	}
+	if got := realRmCalls(calls()); got != 1 {
+		t.Errorf("gig events rm calls = %d, want 1", got)
+	}
+	if _, err := os.Lstat(launcher); err != nil {
+		t.Errorf("teardown removed the launcher, which only --uninstall removes: %v", err)
+	}
+}
+
+// A dry run previews both halves and writes nothing.
+func TestAgentTeardownDryRunWritesNothing(t *testing.T) {
+	home, calls := setupSandbox(t, &testutil.GigStub{})
+	settingsPath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(settingsPath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(settingsPath)
+
+	var out bytes.Buffer
+	if err := runAgentTeardown(newSinkWriters(&out, &out), strings.NewReader(""), consent{dryRun: true}); err != nil {
+		t.Fatalf("runAgentTeardown --dry-run: %v", err)
+	}
+	if after, _ := os.ReadFile(settingsPath); !bytes.Equal(before, after) {
+		t.Error("the dry run changed the settings")
+	}
+	if got := realRmCalls(calls()); got != 0 {
+		t.Errorf("gig events rm (real) calls = %d, want none", got)
+	}
+	if !strings.Contains(out.String(), "removes 1 entries an older xk installed from "+settingsPath) {
+		t.Errorf("missing the old-entry preview, got: %s", out.String())
+	}
 }

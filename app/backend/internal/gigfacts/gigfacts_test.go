@@ -858,3 +858,46 @@ func TestReadCacheFIFODoesNotBlock(t *testing.T) {
 		t.Fatal("ReadCache blocked on a FIFO at the cache path")
 	}
 }
+
+// Reload always reads gig and rewrites the seed, even when the seed already
+// names the gig on PATH: a hand-edited CLI definition changes the facts, not
+// gig's identity.
+func TestReloadRewritesAMatchingSeed(t *testing.T) {
+	isolateState(t)
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+	id, err := CurrentIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := Facts{CLIs: []CLI{{Name: "claude", Events: Events{Payload: EventPayload{ChatField: "chat_id"}}}}}
+	if err := WriteCache(stale, id); err != nil {
+		t.Fatal(err)
+	}
+	facts, err := Reload(context.Background())
+	if err != nil || len(facts.CLIs) != 7 {
+		t.Fatalf("Reload = %d CLIs, %v; want gig's seven", len(facts.CLIs), err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 1 {
+		t.Fatalf("gig calls = %d, want one read despite the matching seed", len(calls))
+	}
+	cached, err := ReadCache()
+	if err != nil || len(cached.CLIs) != 7 {
+		t.Fatalf("seed after Reload = %d CLIs, %v; want the fresh facts", len(cached.CLIs), err)
+	}
+}
+
+// A seed that cannot be written fails Reload instead of being swallowed.
+func TestReloadReportsAFailedWrite(t *testing.T) {
+	isolateState(t)
+	testutil.GigOnPath(t, testutil.GigStub{})
+	path, err := CachePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil { // a directory where the seed belongs
+		t.Fatal(err)
+	}
+	if _, err := Reload(context.Background()); err == nil {
+		t.Fatal("Reload succeeded although the seed could not be written")
+	}
+}

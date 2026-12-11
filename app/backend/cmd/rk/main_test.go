@@ -58,6 +58,7 @@ func TestMain(m *testing.M) {
 	}
 	gigFactsCacheFn = func() (gigfacts.Facts, error) { return facts, nil }
 	gigFactsCurrentCacheFn = func() (gigfacts.Facts, error) { return facts, nil }
+	gigFactsReloadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
 	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
 	gigSkillDirsFn = fixtureSkillDirs
 	applyGigFacts(facts)

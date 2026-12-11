@@ -247,7 +247,7 @@ const agentSessionOption = tmux.AgentSessionOption
 // shadows root's usage-error func (see root.go) — because a hook-fire path must
 // exit 0 with no output no matter which installed generation invoked it.
 func newAgentHookCmd(use string) *cobra.Command {
-	var agentFlag, chatField, midTurnSources, idleField string
+	var agentFlag, chatField, midTurnSources, idleField, hookFormat string
 	c := &cobra.Command{
 		Use:   use,
 		Short: "Report an agent's lifecycle state to run-kit (invoked by installed hooks)",
@@ -293,6 +293,11 @@ func newAgentHookCmd(use string) *cobra.Command {
 	c.Flags().StringVar(&chatField, "chat-field", "", "Hook payload field holding the chat id (written into the installed line by gig)")
 	c.Flags().StringVar(&midTurnSources, "mid-turn-sources", "", "Comma-separated SessionStart sources that fire mid-turn")
 	c.Flags().StringVar(&idleField, "idle-field", "", "Hook payload boolean that must be true before an idle write")
+	// --hook-format versions the installed line (gigfacts.HookFormat): a grep
+	// handle that changes only when the line itself does. The writer reads
+	// nothing from it, but it must be declared — an undeclared flag would fall
+	// through as an argument and turn every fire into a no-op.
+	c.Flags().StringVar(&hookFormat, "hook-format", "", "Format of the installed hook line (informational)")
 	// KNOWN-flag parse errors (e.g. `--agent` present but its value missing) are
 	// returned by pflag BEFORE RunE and are NOT covered by ArbitraryArgs (arg-count
 	// only) or FParseErrWhitelist (unknown flags only). Swallowing them here is the

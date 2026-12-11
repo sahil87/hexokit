@@ -13,7 +13,7 @@
 
 | Layer | Tool | Owns |
 |-------|------|------|
-| **Substrate** | `rk` | tmux conventions (the `@rk_*` option registry), agent instrumentation (`agent setup`, which delegates hook placement to `gig events install --by hexokit`, and `agent hook`, the `@rk_pane_agent_state` lifecycle), pane interaction verbs (`mux send`/`mux await`; future `capture`/`kill`/`process`), server hygiene (guard shim, reaper, layout snapshots, tmux.conf scaffold) — with the daemon, web UI, and desktop shell as consumers of this layer, not its definition. The MCP proxy (`rk mcp`, the daemon's `/mcp` route — [mcp.md](mcp.md)) is one more consumer: a mechanical, allowlisted door onto the same verbs, never a second contract |
+| **Substrate** | `rk` | tmux conventions (the `@rk_*` option registry), agent instrumentation (`agent setup`, which delegates hook placement to `gig events install --by hexokit`; `agent teardown`, which removes every hook hexokit installed; and `agent hook`, the `@rk_pane_agent_state` lifecycle), pane interaction verbs (`mux send`/`mux await`; future `capture`/`kill`/`process`), server hygiene (guard shim, reaper, layout snapshots, tmux.conf scaffold) — with the daemon, web UI, and desktop shell as consumers of this layer, not its definition. The MCP proxy (`rk mcp`, the daemon's `/mcp` route — [mcp.md](mcp.md)) is one more consumer: a mechanical, allowlisted door onto the same verbs, never a second contract |
 | **Agent CLI facts** | `gig` | who the agent CLIs are and how each behaves — roles, start/resume/fork argv, chats and transcripts, lifecycle events and their installers, skills directories, screen facts (composer glyphs, chips, walls, popups). gig knows nothing about tmux, panes or the dashboard |
 | **Choreography** | `fab` | changes, stages, dispatch records, provider/profile resolution, confidence scoring, memory indexes, PR metadata — everything keyed to a change or a pipeline stage |
 
@@ -50,6 +50,7 @@ The persistent root flag `--host <name|url>` dispatches allowlisted verbs throug
 | Member | From | Cost |
 |--------|------|------|
 | `rk agent setup` | `rk agent-setup` | rename + deprecation alias (human-typed). Hook placement is delegated: `gig events install --by hexokit -- <rk> agent hook … {moment}` writes each installed CLI's config, and `gig events status` is the doctor's source |
+| `rk agent teardown` | — | new: removes every hook hexokit installed — gig's (`gig events rm --by hexokit`) and the entries an older xk wrote itself — after a preview and consent |
 | `rk agent hook` | `rk agent-hook` | move + **permanent hidden root alias** (installed settings hooks carry the literal command line; setup writes the new form going forward) |
 
 `role` stays at root — it marks the operator window, an operator-workflow verb, not instrumentation.

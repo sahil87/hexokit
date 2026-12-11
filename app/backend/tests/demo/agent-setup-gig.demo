@@ -2,3 +2,5 @@
 rk agent setup --dry-run
 # Doctor's agent hooks row reads `gig events status` rather than parsing seven config formats.
 rk doctor 2>&1 | grep 'agent hooks'
+# Teardown previews removing every hook hexokit installed — gig's and an older xk's — and writes nothing under --dry-run.
+rk agent teardown --dry-run

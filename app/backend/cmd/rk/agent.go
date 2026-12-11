@@ -21,11 +21,12 @@ import (
 
 var agentCmd = &cobra.Command{
 	Use:   "agent",
-	Short: "Agent instrumentation (state hooks setup and reporting)",
+	Short: "Agent instrumentation (state hooks setup, teardown and reporting)",
 	Long: "Agent instrumentation: `setup` installs the agent-harness hooks that " +
 		"write the " + tmux.AgentStateOption + " tmux pane option (so run-kit can show any " +
-		"agent's active/waiting/idle state); `hook` is the stable interface those " +
-		"installed hooks invoke at fire time.",
+		"agent's active/waiting/idle state); `teardown` removes every hook hexokit " +
+		"installed, old and new; `hook` is the stable interface those installed hooks " +
+		"invoke at fire time.",
 }
 
 func init() {

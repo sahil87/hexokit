@@ -171,17 +171,21 @@ targets the pane's own tmux server via the socket captured from `$TMUX` before
 the process strips it, so it works regardless of whether the hook context
 re-exports `$TMUX`.
 
-> **Migration**: re-running `rk agent setup` hands the CLIs to gig. For one
-> release the command first runs `gig events install --by hexokit`, restricted
-> to the CLIs the person approved, and only then removes the entries an older
-> `xk` wrote under the run-kit mark — from a file only when every CLI whose
-> legacy target resolves to it was accepted by gig, so a refused, skipped or
-> failed CLI keeps its working hook. Existing sessions keep their old lines
-> until they restart (harnesses snapshot hook config at session start).
-> **Hook *logic* changes need neither setup nor a restart** — they ship in the
-> rk binary and take effect on `brew upgrade rk`. Only **which native event
-> maps to which moment** changes require a setup re-run, and that mapping is
-> gig's now.
+> **Migration**: `rk agent setup` installs through gig and never edits the
+> entries an older `xk` wrote itself under the run-kit mark — it reports them,
+> and so does doctor. `rk agent teardown && rk agent setup` moves a machine
+> once: teardown removes every hook hexokit installed (gig's, via `gig events
+> rm --by hexokit`, and the old ones, found by their `agent hook --agent` /
+> `agent-hook --agent` invocation or inline `@rk_agent_state` write, the
+> run-kit file names, Kimi markers and agy key) after a preview and consent.
+> Existing sessions keep their old lines until they restart (harnesses
+> snapshot hook config at session start).
+> **Upgrades need no setup.** Hook *logic* ships in the rk binary and takes
+> effect on `brew upgrade rk`. The installed line carries `--hook-format=N`,
+> which changes only when the line itself does, so re-running setup after an
+> upgrade finds every entry unchanged and writes nothing (no Codex `/hooks`
+> re-trust, no restarts). Only a new hook format or a changed native-event
+> mapping (gig's) needs a setup re-run.
 
 ---
 
@@ -265,10 +269,10 @@ after the fab-kit dual-read change ships** and the operator's fleet shows
 3. The dual-write second `set-option` in `rk agent hook`.
 4. The CopyOnly semantics on the two pane migration rows (they become
    unset-only for one further release, then are deleted).
-5. `cmd/rk/agent_setup_legacy.go` as a whole: the run-kit hand-over, which
-   carries `legacyOwnedHook`, `rkHookMarker` and every older-generation
-   recogniser, and the doctor `agent hooks` row's legacy-entry check
-   (`legacyFindings`). The row itself stays; it reads `gig events status`.
+5. `cmd/rk/agent_setup_legacy.go` as a whole — the removal of the entries an
+   older xk installed — with teardown's legacy half, setup's old-entry note
+   and the doctor `agent hooks` row's legacy-entry check (`legacyFindings`).
+   `rk agent teardown` itself and the row stay; they then cover gig's entries.
 
 ---
 

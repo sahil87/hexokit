@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -466,195 +465,156 @@ func testOpencodePlugin() string { return legacyOpencodePlugin(testLauncherPath,
 // testKimiBlock is a Kimi block exactly as the old installer wrote it.
 func testKimiBlock() string { return legacyKimiBlock(testLauncherPath, testStable) }
 
-// countLegacyRkEntries counts the old wrappers left anywhere in a settings
+// countLegacyRkEntries counts the old hook commands left anywhere in a decoded
 // document — the tests' "did removal take every old entry" probe.
-func countLegacyRkEntries(settings map[string]any) int { return countWrappers(settings) }
+func countLegacyRkEntries(v any) int {
+	switch x := v.(type) {
+	case string:
+		if legacyHookCommand(x) {
+			return 1
+		}
+	case map[string]any:
+		n := 0
+		for _, e := range x {
+			n += countLegacyRkEntries(e)
+		}
+		return n
+	case []any:
+		n := 0
+		for _, e := range x {
+			n += countLegacyRkEntries(e)
+		}
+		return n
+	}
+	return 0
+}
 
-// Exact old groups come out of a nested settings document, every generation
-// included; the person's groups, keys and already-empty event arrays stay.
-func TestRemoveExactNestedGroups(t *testing.T) {
-	settings := map[string]any{
+// Old handlers come out of a nested settings document — every generation, in
+// mixed groups too — while the person's handlers, groups, keys and empty event
+// arrays stay, and gig's entries are never touched.
+func TestStripNestedHooks(t *testing.T) {
+	gigCmd := "/bin/sh -c '( '\\''/x/xk'\\'' '\\''agent'\\'' '\\''hook'\\'' '\\''--agent'\\'' '\\''claude'\\'' ) >/dev/null 2>&1; exit 0' gig-events:hexokit"
+	mixed := map[string]any{"matcher": "Bash", "hooks": []any{
+		map[string]any{"type": "command", "command": "/usr/local/bin/guard.sh"},
+		asSlice(gen3RkEntry("active")["hooks"])[0],
+	}}
+	doc := map[string]any{
 		"model": "opus",
 		"hooks": map[string]any{
 			"UserPromptSubmit": []any{legacyRkEntry("active"), gen2RkEntry("active"), gen3RkEntry("active")},
-			"Notification": []any{
-				legacyNestedGroup(historicalRow{"Notification", "idle_prompt", agentStateIdle}, legacyAgentStateHookCommand(testLauncherPath, testStable, agentStateIdle, "claude")),
-			},
-			"PreToolUse": []any{nonRkGroup("/usr/local/bin/guard.sh")},
-			"Stop":       []any{},
+			"PreToolUse":       []any{mixed},
+			"Stop":             []any{},
+			"SessionStart":     []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": gigCmd}}}},
 		},
 	}
-	next, n, err := removeExactNestedGroups(settings)
-	if err != nil || n != 4 {
-		t.Fatalf("removed %d, %v; want 4 groups", n, err)
+	if n := stripNestedHooks(doc); n != 4 {
+		t.Fatalf("removed %d handlers, want 4", n)
 	}
-	events := asMap(next["hooks"])
+	events := asMap(doc["hooks"])
 	if _, ok := events["UserPromptSubmit"]; ok {
-		t.Error("an event we emptied survived")
+		t.Error("an event teardown emptied survived")
 	}
-	if len(asSlice(events["PreToolUse"])) != 1 || next["model"] != "opus" {
-		t.Errorf("the person's content changed: %v", next)
+	pre := asMap(asSlice(events["PreToolUse"])[0])
+	if len(asSlice(pre["hooks"])) != 1 || pre["matcher"] != "Bash" {
+		t.Errorf("the mixed group lost the person's handler or matcher: %v", pre)
 	}
 	if stop, ok := events["Stop"].([]any); !ok || len(stop) != 0 {
 		t.Errorf("the person's empty Stop array was not kept: %v", events["Stop"])
 	}
-	if countWrappers(next) != 0 {
-		t.Error("an old wrapper survived")
+	if len(asSlice(events["SessionStart"])) != 1 || doc["model"] != "opus" {
+		t.Errorf("gig's entry or the person's keys changed: %v", doc)
 	}
-	onlyOurs := map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}
-	if next, _, _ := removeExactNestedGroups(onlyOurs); next["hooks"] != nil {
-		t.Errorf("an emptied hooks object survived: %v", next)
+	only := map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}
+	if stripNestedHooks(only); only["hooks"] != nil {
+		t.Errorf("an emptied hooks object survived: %v", only)
 	}
-}
-
-// Any old wrapper outside an exactly regenerated group leaves the whole
-// document untouched and named: an edited handler, a mixed group, a moved or
-// copied entry, another provider's wrapper, a wrong matcher.
-func TestRemoveExactNestedGroupsRefusesChangedEntries(t *testing.T) {
-	cmd := legacyAgentStateHookCommand(testLauncherPath, testStable, agentStateIdle, "claude")
-	handler := func(extra map[string]any) map[string]any {
-		h := map[string]any{"type": "command", "command": cmd}
-		for k, v := range extra {
-			h[k] = v
-		}
-		return h
-	}
-	cases := map[string]map[string]any{
-		"a handler with added keys":                  {"Stop": []any{map[string]any{"hooks": []any{handler(map[string]any{"timeout": 5, "statusMessage": "x"})}}}},
-		"a group with added keys":                    {"Stop": []any{map[string]any{"hooks": []any{handler(nil)}, "note": "mine"}}},
-		"a mixed group":                              {"Stop": []any{map[string]any{"hooks": []any{handler(nil), map[string]any{"type": "command", "command": "/usr/bin/mine"}}}}},
-		"an event never hooked":                      {"PostToolUse": []any{map[string]any{"hooks": []any{handler(nil)}}}},
-		"a state on the wrong event":                 {"UserPromptSubmit": []any{map[string]any{"hooks": []any{handler(nil)}}}},
-		"a wrong matcher":                            {"Stop": []any{map[string]any{"matcher": "Bash", "hooks": []any{handler(nil)}}}},
-		"a wrapper whose CLI never hooked the event": {"Stop": []any{gen3RkEntryFor("gemini", agentStateIdle)}},
-		"a whole-file CLI's wrapper":                 {"Stop": []any{gen3RkEntryFor("copilot", agentStateIdle)}},
-		"a wrapper in an odd shape":                  {"Stop": map[string]any{"hooks": []any{handler(nil)}}},
-	}
-	for name, hooks := range cases {
-		if _, _, err := removeExactNestedGroups(map[string]any{"hooks": hooks}); !errors.Is(err, errLegacyChanged) {
-			t.Errorf("%s: err = %v, want errLegacyChanged", name, err)
-		}
-	}
-	for name, doc := range map[string]map[string]any{
-		"no hooks":         {"model": "opus"},
-		"hooks as a list":  {"hooks": []any{}},
-		"the person's own": {"hooks": map[string]any{"Stop": []any{nonRkGroup("/usr/bin/mine")}}},
-	} {
-		if _, n, err := removeExactNestedGroups(doc); n != 0 || err != nil {
-			t.Errorf("%s: removed %d, %v; want nothing, no problem", name, n, err)
+	for _, odd := range []map[string]any{{"hooks": []any{}}, {"hooks": map[string]any{"Stop": map[string]any{}}}} {
+		if n := stripNestedHooks(odd); n != 0 {
+			t.Errorf("a shape teardown cannot walk lost %d entries: %v", n, odd)
 		}
 	}
 }
 
-// gen3RkEntryFor builds a gen-3 group for another provider.
-func gen3RkEntryFor(provider, state string) map[string]any {
-	return map[string]any{"hooks": []any{map[string]any{
-		"type": "command", "command": legacyAgentStateHookCommand(testLauncherPath, testStable, state, provider),
-	}}}
-}
-
-// agy's key is judged through the real file reader, whose numbers decode as
-// json.Number: the exact old value is removed, anything else is named.
-func TestRemoveExactAgyKeyThroughTheReader(t *testing.T) {
-	write := func(t *testing.T, doc map[string]any) legacyTarget {
+// Copilot's run-kit.json: deleted when only old handlers remain, rewritten
+// keeping the person's handlers otherwise; an unparseable or duplicate-key
+// file is a problem left as it is.
+func TestTeardownCopilotFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run-kit.json")
+	target := legacyTarget{provider: "copilot", kind: legacyHookFile, filePath: path}
+	write := func(t *testing.T, content string) {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "hooks.json")
-		if err := writeSettings(path, doc); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return legacyTarget{provider: "agy", kind: legacyNamedJSON, settingsPath: path}
 	}
-	for _, paths := range [][2]string{{testLauncherPath, testStable}, {"", testStable}} {
-		target := write(t, map[string]any{rkNamedHookKey: legacyAgyEntry(paths[0], paths[1]), "lint": map[string]any{}})
-		if changed, err := removeLegacyTarget(target); err != nil || !changed {
-			t.Fatalf("launcher %q: remove = %v, %v; want the old key removed", paths[0], changed, err)
-		}
-		got, _ := readSettings(target.settingsPath)
-		if _, ok := got[rkNamedHookKey]; ok || got["lint"] == nil {
-			t.Errorf("launcher %q: after removal %v", paths[0], got)
-		}
+
+	write(t, legacyCopilotFile(testLauncherPath, testStable))
+	if changed, err := removeLegacyTarget(target); err != nil || !changed {
+		t.Fatalf("old file: remove = %v, %v", changed, err)
 	}
-	edited := legacyAgyEntry(testLauncherPath, testStable)
-	asMap(asSlice(edited["Stop"])[0])["timeout"] = map[string]any{"mine": true}
-	for name, doc := range map[string]map[string]any{
-		"an edited value":     {rkNamedHookKey: edited},
-		"a string value":      {rkNamedHookKey: "mine"},
-		"a wrapper elsewhere": {"mine": legacyAgyEntry(testLauncherPath, testStable)},
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("a file of old handlers survived")
+	}
+
+	write(t, copilotFileWith(t, "/usr/bin/mine"))
+	if changed, err := removeLegacyTarget(target); err != nil || !changed {
+		t.Fatalf("mixed file: remove = %v, %v", changed, err)
+	}
+	got, _ := os.ReadFile(path)
+	if !strings.Contains(string(got), "/usr/bin/mine") || strings.Contains(string(got), "agent hook --agent") {
+		t.Errorf("mixed file after teardown = %s; want only the person's handler", got)
+	}
+
+	for name, content := range map[string]string{
+		"whitespace only":   " \n",
+		"not JSON":          `{"hooks": {`,
+		"a repeated member": `{"version": 1, "note": "a", "note": "b", "hooks": {"agentStop": [{"type": "command", "command": "/x/rk agent hook --agent copilot idle"}, {"type": "command", "command": "/usr/bin/mine"}]}}`,
 	} {
-		target := write(t, doc)
-		before, _ := os.ReadFile(target.settingsPath)
-		if changed, err := removeLegacyTarget(target); changed || !errors.Is(err, errLegacyChanged) {
-			t.Errorf("%s: remove = %v, %v; want errLegacyChanged", name, changed, err)
+		write(t, content)
+		if _, err := countLegacyEntries(target); !errors.Is(err, errLegacyMalformedJSON) && !errors.Is(err, errLegacyDuplicateKeys) {
+			t.Errorf("%s: err = %v, want a JSON problem", name, err)
 		}
-		if after, _ := os.ReadFile(target.settingsPath); !bytes.Equal(before, after) {
+		if after, _ := os.ReadFile(path); string(after) != content {
 			t.Errorf("%s: the file changed", name)
 		}
 	}
 }
 
-// Copilot's file is the old xk's only byte-for-byte; any other file holding an
-// old wrapper is named, and a file without one is not ours.
-func TestCopilotFileOwnershipIsExact(t *testing.T) {
-	exact := legacyCopilotFile(testLauncherPath, testStable)
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(exact), &doc); err != nil {
-		t.Fatal(err)
-	}
-	copied := cloneJSONMap(doc)
-	hooks := asMap(copied["hooks"])
-	hooks["postToolUse"] = hooks["preToolUse"]
-	withCopy, _ := json.MarshalIndent(copied, "", "  ")
+// The OpenCode plugin is deleted when its first line is the old managed-by
+// header; a plugin calling the old invocation without it is left for the
+// person, and a look-alike owner is not ours.
+func TestTeardownOpencodePlugin(t *testing.T) {
 	cases := []struct {
 		name    string
 		content string
-		owned   bool
+		count   int
 		err     error
 	}{
-		{"the old file", exact, true, nil},
-		{"the old single-path file", legacyCopilotFile("", testStable), true, nil},
-		{"an entry copied to another event", string(withCopy) + "\n", false, errLegacyChanged},
-		{"reformatted", strings.ReplaceAll(exact, "  ", "    "), false, errLegacyChanged},
-		{"the person's own", `{"version": 1, "hooks": {"agentStop": [{"type": "command", "command": "/usr/bin/mine"}]}}`, false, nil},
-		{"not JSON", `{"hooks": {`, false, errLegacyMalformedJSON},
-		{"empty", "  \n", false, nil},
+		{"the two-path plugin", testOpencodePlugin(), 1, nil},
+		{"the single-path plugin", legacyOpencodePluginSinglePath(testStable), 1, nil},
+		{"an edited old plugin", testOpencodePlugin() + "// my change\n", 1, nil},
+		{"another owner sharing the prefix", "// managed-by: rk agent-setup-helper\nexport {};\n", 0, nil},
+		{"a copy without the header", "export const x = [\"agent\", \"hook\", \"--agent\", \"opencode\"];\n", 0, errLegacyByHand},
+		{"the person's own plugin", "export const x = 1;\n", 0, nil},
 	}
 	for _, tc := range cases {
-		owned, err := markerFileOwnership(legacyHookFile, tc.content)
-		if owned != tc.owned || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
-			t.Errorf("%s: owned = %v, %v; want %v, %v", tc.name, owned, err, tc.owned, tc.err)
+		path := filepath.Join(t.TempDir(), "run-kit.js")
+		if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		n, err := countLegacyEntries(legacyTarget{provider: "opencode", kind: legacyPluginFile, filePath: path})
+		if n != tc.count || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
+			t.Errorf("%s: count = %d, %v; want %d, %v", tc.name, n, err, tc.count, tc.err)
 		}
 	}
 }
 
-// The OpenCode plugin is the old xk's only when it equals one of the two
-// plugin versions the old installer generated.
-func TestOpencodePluginOwnershipIsExact(t *testing.T) {
-	cases := []struct {
-		name    string
-		content string
-		owned   bool
-		err     error
-	}{
-		{"the two-path plugin", testOpencodePlugin(), true, nil},
-		{"the two-path plugin without a launcher", legacyOpencodePlugin("", testStable), true, nil},
-		{"the single-path plugin", legacyOpencodePluginSinglePath(testStable), true, nil},
-		{"an edited plugin", testOpencodePlugin() + "// my change\n", false, errLegacyChanged},
-		{"another owner sharing the prefix", "// managed-by: rk agent-setup-helper\nexport {};\n", false, errLegacyChanged},
-		{"the person's own plugin", "export const x = 1;\n", false, nil},
-	}
-	for _, tc := range cases {
-		owned, err := markerFileOwnership(legacyPluginFile, tc.content)
-		if owned != tc.owned || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
-			t.Errorf("%s: owned = %v, %v; want %v, %v", tc.name, owned, err, tc.owned, tc.err)
-		}
-	}
-}
-
-// The Kimi block is removed only when it equals the block the old installer
-// generated; any other marker arrangement or block content leaves the file.
-func TestRemoveExactKimiBlock(t *testing.T) {
+// The Kimi block is removed when its markers are plain and unambiguous; a
+// file with TOML multiline strings, or an old command outside the block, is
+// left for the person.
+func TestStripKimiBlock(t *testing.T) {
 	block := testKimiBlock()
-	edited := strings.Replace(block, "event = \"Stop\"", "event = \"Stop\"\nmatcher = \"mine\"", 1)
+	stray := "[[hooks]]\nevent = \"Stop\"\ncommand = \"/bin/sh -c '\\\"/x/rk\\\" agent hook --agent kimi idle'\"\n"
 	cases := []struct {
 		name    string
 		content string
@@ -663,20 +623,53 @@ func TestRemoveExactKimiBlock(t *testing.T) {
 	}{
 		{"no markers", "theme = \"dark\"\n", false, nil},
 		{"the old block", "theme = \"dark\"\n" + block, true, nil},
-		{"the old single-path block", legacyKimiBlock("", testStable), true, nil},
-		{"an edited block", edited, false, errLegacyChanged},
-		{"markers inside a string value", "note = \"\"\"\n" + kimiHooksBlockBegin + "\nmine\n" + kimiHooksBlockEnd + "\n\"\"\"\n", false, errLegacyChanged},
+		{"an edited block", strings.Replace(block, "[[hooks]]", "# mine\n[[hooks]]", 1), true, nil},
+		{"markers inside a string value", "note = \"\"\"\n" + block + "\"\"\"\n", false, errLegacyByHand},
+		{"an old command outside the block", block + stray, false, errLegacyByHand},
+		{"an old command and no block", stray, false, errLegacyByHand},
 		{"an unterminated block", kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
 		{"two blocks", block + block, false, errLegacyMarkerBlock},
 		{"end before begin", kimiHooksBlockEnd + "\n" + kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
 	}
 	for _, tc := range cases {
-		next, found, err := removeExactKimiBlock(tc.content)
+		next, found, err := stripKimiBlock(tc.content)
 		if found != tc.found || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
 			t.Errorf("%s: found = %v, %v; want %v, %v", tc.name, found, err, tc.found, tc.err)
 		}
 		if tc.name == "the old block" && next != "theme = \"dark\"\n" {
 			t.Errorf("after removal %q, want the person's line only", next)
+		}
+	}
+}
+
+// agy's "run-kit" key is removed through the real reader (numbers decode as
+// json.Number); other keys stay.
+func TestTeardownAgyKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	if err := writeSettings(path, map[string]any{rkNamedHookKey: legacyAgyEntry(testLauncherPath, testStable), "lint": map[string]any{"Stop": []any{}}}); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "agy", kind: legacyNamedJSON, settingsPath: path}
+	if changed, err := removeLegacyTarget(target); err != nil || !changed {
+		t.Fatalf("remove = %v, %v", changed, err)
+	}
+	got, _ := readSettings(path)
+	if _, ok := got[rkNamedHookKey]; ok || got["lint"] == nil {
+		t.Errorf("after teardown %v", got)
+	}
+}
+
+// A repeated member name anywhere in a document is caught, at any depth.
+func TestHasDuplicateKeys(t *testing.T) {
+	for doc, want := range map[string]bool{
+		`{"a": 1, "b": 2}`:                              false,
+		`{"a": 1, "a": 2}`:                              true,
+		`{"a": {"x": 1, "x": 2}}`:                       true,
+		`{"a": [{"x": 1}, {"x": 2}], "b": []}`:          false,
+		`{"a": [{"x": 1, "y": [1, {"x": 2}], "x": 3}]}`: true,
+	} {
+		if got := hasDuplicateKeys([]byte(doc)); got != want {
+			t.Errorf("hasDuplicateKeys(%s) = %v, want %v", doc, got, want)
 		}
 	}
 }

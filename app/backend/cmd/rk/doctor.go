@@ -1403,9 +1403,9 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 		installed = append(installed, row.CLI)
 	}
 
-	// The legacy reader adds what gig cannot see: run-kit entries still to hand
-	// over, and files it could not understand at all (gig reports those only
-	// when its own markers are the problem).
+	// The legacy reader adds what gig cannot see: entries an older xk installed
+	// (teardown removes them), and files it could not read safely (gig reports
+	// those only when its own markers are the problem).
 	var legacyTotal int
 	var legacyPaths []string
 	var problemHints []string
@@ -1419,7 +1419,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	}
 	if legacyTotal > 0 {
 		check.OK = false
-		check.Hint = fmt.Sprintf("%d %s from an older xk in %s — re-run `rk agent setup` to hand them to gig",
+		check.Hint = fmt.Sprintf("%d %s an older xk installed in %s — run `rk agent teardown && rk agent setup` to replace them with gig's",
 			legacyTotal, pluralWord(legacyTotal, "entry", "entries"), strings.Join(legacyPaths, ", "))
 		return check
 	}

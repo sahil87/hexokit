@@ -4,7 +4,17 @@ HexoKit learns what an agent pane is doing from **harness hooks**: small entries
 
 **gig owns the per-CLI half.** `rk agent setup` asks `gig events install --by hexokit` to place one command for every lifecycle moment of every installed CLI; it no longer carries a table of agent CLIs, their config formats or their native events. Adding a CLI or a vendor event needs a gig update, not a hexokit release. Which native event a CLI reports, where its config lives, and the version its facts were verified against are on gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page (§ Lifecycle events); `gig events status` shows what is installed, current and runnable on this machine.
 
-Every CLI gets the **same installed command** — `rk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `rk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration, show a summary before writing, and `--uninstall` removes exactly the HexoKit-owned artifacts (plus the entries an older `xk` left, for one release). Only CLIs gig considers installed are wired.
+Every CLI gets the **same installed command** — `rk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `rk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration and show a summary before writing. Only CLIs gig considers installed are wired.
+
+**Upgrading xk needs no setup.** The installed line calls the xk binary, so new hook behavior arrives with the upgrade. The line carries `--hook-format=N`, which changes only when the line itself does — re-running `rk agent setup` after an ordinary upgrade writes nothing, so Codex does not ask you to re-trust its hooks and no session needs a restart.
+
+**`rk agent teardown`** removes every hook HexoKit installed: gig's (`gig events rm --by hexokit`) and the ones an older `xk` wrote itself under the run-kit mark. It shows what it will remove first and keeps everything else in each file. Machines set up before hooks moved to gig run it once:
+
+```sh
+rk agent teardown && rk agent setup
+```
+
+Until then the old hooks keep working beside gig's — both write the same state — and `rk agent setup` and `rk doctor` point at teardown. `rk agent setup --uninstall` removes the hooks the same way, plus everything else setup installed.
 
 ## What each hook writes
 
@@ -19,7 +29,7 @@ Every CLI gets the **same installed command** — `rk agent hook` with that CLI'
 
 The per-CLI payload facts (the chat-id field, the mid-turn sources, agy's `fullyIdle` idle gate) are written into the installed line as flags, so a hook fire never runs gig. A line written by an older `xk` reads the same facts from the seed cache gig's install left on disk.
 
-`rk doctor`'s `agent hooks` row reads `gig events status`: a stale or dangling hexokit entry fails with a re-run hint, and an entry still bearing the old run-kit mark fails naming its count and path.
+`rk doctor`'s `agent hooks` row reads `gig events status`: a stale or dangling hexokit entry fails with a re-run hint, and hooks an older `xk` installed fail naming their count and path, with `rk agent teardown && rk agent setup` as the fix.
 
 ## Codex human attention
 

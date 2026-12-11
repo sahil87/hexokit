@@ -772,6 +772,26 @@ func TestAgentHookCmdAliasParityOnWritePath(t *testing.T) {
 	}
 }
 
+// The gig-installed line carries --hook-format; it must be a declared flag, or
+// it would fall through as an argument and turn every fire into a no-op.
+func TestAgentHookAcceptsTheHookFormatFlag(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%7")
+	setHookStdin(t, "")
+	origComm := processCommFn
+	processCommFn = func(_ context.Context, _ int) string { return "claude" }
+	t.Cleanup(func() { processCommFn = origComm })
+
+	rec := captureWrite(t)
+	rootCmd.SetArgs([]string{"agent", "hook", "--agent", "claude", "--chat-field=session_id",
+		"--mid-turn-sources=compact", "--idle-field=", "--hook-format=" + gigfacts.HookFormat, "turn_start"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("Execute() = %v, want nil (never-fail)", err)
+	}
+	if !rec.called || rec.state != agentStateActive {
+		t.Errorf("write = (called=%v state=%q), want an active write", rec.called, rec.state)
+	}
+}
+
 func TestTmuxSocketArgs(t *testing.T) {
 	cases := []struct {
 		in   string

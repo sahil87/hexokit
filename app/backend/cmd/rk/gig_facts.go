@@ -31,6 +31,10 @@ var gigFactsCacheFn = gigfacts.ReadCache
 // gig, and is a seam for the same reason.
 var gigFactsCurrentCacheFn = gigfacts.LoadCache
 
+// gigFactsReloadFn reads gig's facts afresh and rewrites the seed — setup's
+// consented refresh. It is a seam for the same reason.
+var gigFactsReloadFn = gigfacts.Reload
+
 // installHint renders the one install-hint sentence for a facts-dependent
 // feature. gigfacts owns the sentence; this delegate keeps the cmd/rk call
 // sites short.

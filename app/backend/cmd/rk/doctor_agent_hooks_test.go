@@ -172,15 +172,16 @@ func TestAgentHooksCheckNonRegularLegacyFileFails(t *testing.T) {
 	if got.OK {
 		t.Fatal("a non-regular legacy target must fail the row")
 	}
-	for _, want := range []string{fifo, "not a regular file", "regular file", "re-run `rk agent setup`"} {
+	for _, want := range []string{fifo, "not a regular file", "regular file", "re-run `rk agent teardown`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
 	}
 }
 
-// A run-kit.json that is the old file plus a user handler is a legacy
-// problem doctor surfaces with the hand-removal advice.
+// A run-kit.json holding old handlers beside a person's is still old entries
+// teardown can remove (keeping the person's): doctor fails the row and points
+// at teardown.
 func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -197,7 +198,7 @@ func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 	if got.OK {
 		t.Fatal("a mixed marker file must fail the row")
 	}
-	for _, want := range []string{path, "changed", "remove the run-kit entries by hand"} {
+	for _, want := range []string{path, "an older xk installed", "rk agent teardown && rk agent setup"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
