@@ -803,7 +803,7 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	// A file the old-entry scan could not edit safely is left byte-identical by
 	// gig's half too: the CLIs whose gig config is that file are kept out of
 	// the real rm, and gig's registration stays until they are fixed.
-	protected, _ := protectGigRows(preview, problems)
+	protected := protectGigRows(preview, problems)
 
 	gigPending, recordPending := false, false
 	if gigErr == nil {
@@ -885,7 +885,7 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	// stays kept even if its file was repaired meanwhile, since the person
 	// agreed to exactly what was shown.
 	_, rescanned := scanLegacy(home)
-	newly, _ := protectGigRows(preview, rescanned)
+	newly := protectGigRows(preview, rescanned)
 	for cli, path := range newly {
 		protected[cli] = path
 	}
@@ -942,19 +942,16 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	return outcome, hooksFailure(failures, problems)
 }
 
-// protectGigRows splits gig's rm rows into the CLIs whose gig config is a
-// file the old-entry scan protected (CLI → that file) and the rest.
-func protectGigRows(preview gigfacts.EventsResult, problems []legacyProblem) (map[string]string, []string) {
+// protectGigRows names the CLIs among gig's rm rows whose gig config is a file
+// the old-entry scan protected (CLI → that file).
+func protectGigRows(preview gigfacts.EventsResult, problems []legacyProblem) map[string]string {
 	protected := map[string]string{}
-	var allowed []string
 	for _, row := range preview.CLIs {
 		if p, ok := problemAt(problems, row.Path); ok {
 			protected[row.CLI] = p.path
-			continue
 		}
-		allowed = append(allowed, row.CLI)
 	}
-	return protected, allowed
+	return protected
 }
 
 // mergeProblems adds the problems in more whose file a is not already naming.

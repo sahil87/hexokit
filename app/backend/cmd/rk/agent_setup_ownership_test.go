@@ -114,16 +114,18 @@ func TestLegacyHookCommandSparesGigAndOthers(t *testing.T) {
 	}
 }
 
-// The inline write is recognized by its option operand, whatever flags and
-// target precede it.
-func TestLegacyInlineWriteReadsTheOptionOperand(t *testing.T) {
+// The inline form is recognized by what the old installers wrote — their
+// $TMUX_PANE guard and their write together — so a person's own command that
+// mentions set-option or the option is never claimed, quoted or not.
+func TestLegacyInlineWriteNeedsTheInstallerForm(t *testing.T) {
 	for _, cmd := range []string{
 		"tmux set-option -p @rk_agent_state active",
-		`tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:$(date +%s)"`,
-		`tmux set-option -p -t "$TMUX_PANE" '@rk_agent_state' waiting`,
+		"grep -F 'tmux set-option -p @rk_agent_state' settings.history >> hook-audit.log",
+		`grep -F 'tmux set-option -pt "$TMUX_PANE" @rk_agent_state ' notes`,
+		`sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux show-options -pqv @rk_agent_state'`,
 	} {
-		if !legacyHookCommand(cmd) {
-			t.Errorf("not recognized as the old inline write: %s", cmd)
+		if legacyHookCommand(cmd) {
+			t.Errorf("claimed as an old entry: %s", cmd)
 		}
 	}
 }

@@ -634,7 +634,7 @@ func TestStripKimiBlock(t *testing.T) {
 		{"markers inside a string value", "note = \"\"\"\n" + block + "\"\"\"\n", false, errLegacyByHand},
 		{"an old command outside the block", block + stray, false, errLegacyByHand},
 		{"an old command and no block", stray, false, errLegacyByHand},
-		{"an old inline write outside the block", block + "[[hooks]]\nevent = \"Stop\"\ncommand = \"tmux set-option -p @rk_agent_state active\"\n", false, errLegacyByHand},
+		{"an old inline write outside the block", block + "[[hooks]]\nevent = \"Stop\"\ncommand = " + tomlBasicString(asMap(asSlice(legacyRkEntry("active")["hooks"])[0])["command"].(string)) + "\n", false, errLegacyByHand},
 		{"a read-only hook outside the block", "theme = \"dark\"\n" + block + "[[hooks]]\ncommand = \"tmux show-options -pqv @rk_agent_state\"\n", true, nil},
 		{"an unterminated block", kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
 		{"two blocks", block + block, false, errLegacyMarkerBlock},
