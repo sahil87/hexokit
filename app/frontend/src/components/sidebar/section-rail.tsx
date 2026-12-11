@@ -1,6 +1,9 @@
 import type { ComponentType } from "react";
 import { Tip } from "@/components/tip";
 import { controlClass } from "@/components/control";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { chordHintFor } from "@/lib/keybindings";
 import {
   SIDEBAR_SECTIONS,
   useSidebarSectionVisible,
@@ -8,6 +11,7 @@ import {
 } from "@/hooks/use-sidebar-sections";
 import {
   BoardsSectionIcon,
+  GearIcon,
   HostSectionIcon,
   PaneSectionIcon,
   ServerSectionIcon,
@@ -21,35 +25,77 @@ const SECTION_ICONS: Record<SidebarSection, ComponentType<{ size?: number }>> = 
 };
 
 /**
- * Section-visibility micro-rail — a horizontal row of icon-only toggle
- * buttons (Boards · Server · Pane · Host) rendered as the FIRST child
- * of the sidebar's `<nav>`. Toggling flips the section's persisted visibility
- * boolean; the rail itself always renders (not self-hideable). Sessions has
- * no toggle — the session tree is the always-on core nav surface.
+ * Section-visibility & settings rail — `[ ⚙ Settings ··· ⊞ | ⊟ | ⬒ | 〽 ]`.
+ * On desktop it renders in the bottom-left `sidebarRailWidth` slot of
+ * `StatusBar` (`showSettings = true`); on mobile it renders at the bottom of
+ * the drawer above `SidebarFooter` (`showSettings = false`, since `TopBar`
+ * keeps its in-bar Settings gear on mobile). Toggling a segment flips the
+ * section's persisted visibility boolean; Sessions has no toggle.
  */
-export function SectionRail() {
+export function SectionRail({ showSettings = true }: { showSettings?: boolean }) {
+  const { isOpen, openSettings, closeSettings } = useSettingsDialog();
+  const { bindings, host } = useKeybindings();
+  const chord = chordHintFor("settings-open", bindings, host.platform);
+
   return (
     <div
-      role="group"
-      aria-label="Sidebar sections"
       data-testid="section-rail"
-      className="flex items-center gap-1 px-2 py-1 shrink-0"
+      className="flex items-center justify-between gap-1.5 w-full shrink-0"
     >
-      {SIDEBAR_SECTIONS.map((entry) => (
-        <SectionRailButton key={entry.section} entry={entry} />
-      ))}
+      {showSettings && (
+        <Tip label="Settings" kbd={chord} placement="top">
+          <button
+            type="button"
+            onClick={() => (isOpen ? closeSettings() : openSettings())}
+            aria-label="Open settings"
+            aria-pressed={isOpen}
+            className={controlClass({
+              variant: "toggle",
+              base: "inline-flex items-center gap-1 rounded border px-1.5 h-[22px] coarse:h-[30px] text-[11px] font-mono transition-colors shrink-0",
+              rest: "border-border text-text-secondary hover:border-text-secondary hover:text-text-primary",
+              pressed: isOpen,
+            })}
+          >
+            <GearIcon size={12} />
+            <span>Settings</span>
+          </button>
+        </Tip>
+      )}
+      <div
+        role="group"
+        aria-label="Sidebar sections"
+        className="ml-auto inline-flex items-stretch h-[22px] coarse:h-[30px] rounded border border-border shrink-0"
+      >
+        {SIDEBAR_SECTIONS.map((entry, idx) => (
+          <SectionRailButton
+            key={entry.section}
+            entry={entry}
+            isFirst={idx === 0}
+            isLast={idx === SIDEBAR_SECTIONS.length - 1}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-function SectionRailButton({ entry }: { entry: (typeof SIDEBAR_SECTIONS)[number] }) {
+function SectionRailButton({
+  entry,
+  isFirst,
+  isLast,
+}: {
+  entry: (typeof SIDEBAR_SECTIONS)[number];
+  isFirst: boolean;
+  isLast: boolean;
+}) {
   const [visible, setVisible] = useSidebarSectionVisible(entry.section);
   const Icon = SECTION_ICONS[entry.section];
+  const cornerClass = `${isFirst ? "rounded-l-[3px]" : "border-l border-border"} ${isLast ? "rounded-r-[3px]" : ""}`;
   return (
     // Tier-1 Tip (fine pointers only — suppressed on coarse): the label names
     // what a CLICK does (state-flipping, the scope-chip pattern), so no
     // native `title` (never both); the aria-label stays state-stable.
-    <Tip label={visible ? `Hide ${entry.label} section` : `Show ${entry.label} section`} placement="right">
+    <Tip label={visible ? `Hide ${entry.label} section` : `Show ${entry.label} section`} placement="top">
       <button
         type="button"
         onClick={() => setVisible(!visible)}
@@ -57,7 +103,7 @@ function SectionRailButton({ entry }: { entry: (typeof SIDEBAR_SECTIONS)[number]
         aria-pressed={visible}
         className={controlClass({
           variant: "toggle",
-          base: "flex items-center justify-center rounded-sm px-0.5 min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] transition-colors",
+          base: `flex items-center justify-center w-[25px] h-[20px] coarse:w-[30px] coarse:h-[28px] p-0 transition-colors ${cornerClass}`,
           rest: "text-text-secondary hover:text-text-primary",
           ringed: true,
           pressed: visible,

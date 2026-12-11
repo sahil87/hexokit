@@ -27,7 +27,7 @@
 @custom-variant coarse (@media (any-pointer: coarse));
 
 :root {
-  --rk-status-bar-height: 24px;
+  --rk-status-bar-height: 28px;
 }
 
 /* The corner card clears whichever is tallest of the status bar, the toast
@@ -759,6 +759,19 @@ html[data-theme="light"] .rk-strip-sweep {
   .overflow-auto:not(:hover):not(:focus-within) {
     overflow-y: auto;
   }
+}
+
+/* Sidebar vertical scroll containers hide the native 6px scrollbar track and
+   reserve no `scrollbar-gutter` (`rk-scroll-fade-bottom` is the overflow cue),
+   so full-bleed workspace headers, group rows, and selected tab rows span 100%
+   of `sidebarWidth` up to the resize sash without a 6px right-edge gap. */
+nav[aria-label="Groups"] .overflow-y-auto {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+  overflow-y: auto;
+}
+nav[aria-label="Groups"] .overflow-y-auto::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes logo-chase {

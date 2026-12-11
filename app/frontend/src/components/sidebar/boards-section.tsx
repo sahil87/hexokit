@@ -53,8 +53,10 @@ function fleetDotClass(memberCount: number, activeCount = 0, waitingCount = 0) {
 
 /**
  * Always-on 2-column command strip for the built-in `Conductors` and
- * `Operators` role boards, rendered directly below `SectionRail` so collapsing
- * or hiding `BoardsSection` never hides the fleet views.
+ * `Operators` role boards, rendered as the first desktop row of `Sidebar`
+ * (`33px` tall so the `border-t-[3px]` of the section below aligns with the
+ * `>_ Terminal` tile header's `h-[35px] border-b-[3px]`) so collapsing or
+ * hiding `BoardsSection` never hides the fleet views.
  */
 export function FleetStrip() {
   const builtins = useBuiltinBoardSummaries();
@@ -64,7 +66,7 @@ export function FleetStrip() {
   return (
     <ul
       data-testid="fleet-strip"
-      className="grid grid-cols-2 gap-1 px-1.5 py-1 shrink-0 border-t border-border"
+      className="grid grid-cols-2 gap-1 px-1.5 h-[33px] coarse:h-auto coarse:py-1 items-center shrink-0"
     >
       {builtins.map((board) => {
         const { name, label, memberCount } = board;

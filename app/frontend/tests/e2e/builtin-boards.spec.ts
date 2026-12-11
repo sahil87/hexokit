@@ -53,9 +53,9 @@ for (const mobile of [false, true]) {
     await expect(rows.nth(0)).toHaveText(/^Conductors/);
     await expect(rows.nth(1)).toHaveText(/^Operators/);
     expect(await conductors.getAttribute("draggable")).toBeNull();
-    await sidebar.getByRole("button", { name: "Toggle Boards section" }).click();
+    await page.getByRole("button", { name: "Toggle Boards section" }).click();
     await expect(conductors).toBeVisible();
-    await sidebar.getByRole("button", { name: "Toggle Boards section" }).click();
+    await page.getByRole("button", { name: "Toggle Boards section" }).click();
     await conductors.click();
     await expect(page).toHaveURL("/board/conductors");
     if (!mobile) {

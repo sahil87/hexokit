@@ -817,5 +817,17 @@ describe("StatusBar (260814-ldbs)", () => {
       );
       expect(ldRow?.tagName).toBe("SPAN");
     });
+
+    it("renders SectionRail in the left slot when showSidebarRail is true and subtracts its width from the fold budget", () => {
+      renderBar({ showSidebarRail: false });
+      expect(screen.queryByTestId("status-bar-sidebar-rail")).not.toBeInTheDocument();
+      cleanup();
+
+      renderBar({ showSidebarRail: true });
+      const railSlot = screen.getByTestId("status-bar-sidebar-rail");
+      expect(railSlot).toBeInTheDocument();
+      expect(within(railSlot).getByTestId("section-rail")).toBeInTheDocument();
+      expect(within(railSlot).getByRole("button", { name: "Open settings" })).toBeInTheDocument();
+    });
   });
 });

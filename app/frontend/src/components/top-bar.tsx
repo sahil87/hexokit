@@ -40,6 +40,7 @@ import {
   POPOVER_SHELL,
 } from "@/components/controls";
 import { GearIcon, HeadsetIcon } from "@/components/sidebar/icons";
+import { useAnnouncements } from "@/contexts/announcements-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import {
   SplitVerticalGlyph,
@@ -50,6 +51,7 @@ import {
   AutofitGlyph,
   TerminalFontGlyph,
   MagnifierPlusGlyph,
+  SparklesGlyph,
 } from "@/components/top-bar-icons";
 import { LayoutChip, LayoutMenuRows } from "@/components/layout-chip";
 import { QuakeLauncher, QuakeLauncherFocusCapture } from "@/components/quake-launcher";
@@ -1242,14 +1244,28 @@ export function TopBar({
       barRender: () => <RefreshButton />,
       menuRender: () => <RefreshMenuRow />,
     },
-    // Settings gear (260812-d1at) — relocated from the sidebar footer to the
-    // right cluster on ALL modes (app-global chrome, not a terminal control).
-    // The LAST fit candidate (L3 tail): it survives longest in-bar and, when
-    // the cluster can't fit it, degrades to the Settings menu row — never
-    // shrinks or clips. Order in the bar: … · Refresh · Gear · chevron ▾.
+    // What's new — replaces the Settings gear's in-bar L3 slot while the
+    // desktop sidebar head is shown (`headShown`: the Settings button is
+    // visible in the bottom-left `SectionRail` then); when the head is not
+    // shown (sidebar collapsed, Host route `/`, mobile, or narrow window) it
+    // yields back to `menuOnly` so `SettingsGearButton` occupies the L3 slot.
+    {
+      id: "whats-new",
+      modes: ["terminal", "board", "server", "host"],
+      menuOnly: !headShown,
+      menuGroup: "app",
+      barRender: (probe) => <WhatsNewButton probe={probe} />,
+      menuRender: () => <WhatsNewMenuRow />,
+    },
+    // Settings gear — when `headShown` is true, `[ ⚙ Settings ]` is visible in
+    // the bottom-left `SectionRail`, so the top-bar gear yields to `menuOnly`
+    // (its `Settings` row stays in the `▾` menu); when `headShown` is false
+    // (sidebar collapsed via `⌘\`, Host route `/`, mobile, or narrow window)
+    // it renders in-bar in L3.
     {
       id: "settings",
       modes: ["terminal", "board", "server", "host"],
+      menuOnly: headShown,
       menuGroup: "app",
       barRender: () => <SettingsGearButton />,
       menuRender: () => <SettingsMenuRow />,
@@ -1278,14 +1294,6 @@ export function TopBar({
       menuGroup: "app",
       barRender: () => null,
       menuRender: () => <HelpTopicsMenuRow external={mode !== "terminal"} />,
-    },
-    {
-      id: "whats-new",
-      modes: ["terminal", "board", "server", "host"],
-      menuOnly: true,
-      menuGroup: "app",
-      barRender: () => null,
-      menuRender: () => <WhatsNewMenuRow />,
     },
     {
       id: "keyboard",
@@ -3358,6 +3366,30 @@ function RefreshMenuRow() {
  *  the gear toggles — the `settings-open` chord, palette entry and menu row
  *  stay pure openers. The LAST fit candidate, so it survives longest in-bar
  *  and degrades to the Settings menu row under width pressure. */
+function WhatsNewButton({ probe = false }: { probe?: boolean }) {
+  const { unreadCount, openHelp } = useAnnouncements();
+  const tipLabel = unreadCount > 0 ? `What's new (${unreadCount} unread)` : "What's new";
+  return (
+    <Tip label={tipLabel}>
+      <button
+        type="button"
+        onClick={openHelp}
+        aria-label="What's new"
+        className={`relative ${controlClass({ variant: "icon" })}`}
+      >
+        <SparklesGlyph />
+        {unreadCount > 0 && (
+          <span
+            aria-hidden="true"
+            data-testid={probe ? undefined : "whats-new-unread-dot"}
+            className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-green"
+          />
+        )}
+      </button>
+    </Tip>
+  );
+}
+
 function SettingsGearButton() {
   const { isOpen, openSettings, closeSettings } = useSettingsDialog();
   const chord = useActionChord("settings-open");

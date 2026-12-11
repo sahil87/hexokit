@@ -116,7 +116,7 @@ function intersects(
 type NameMatcher = string | RegExp;
 const L1: NameMatcher[] = ["Layout"];
 const L2: NameMatcher[] = [];
-const L3: NameMatcher[] = ["Refresh page", "Open settings"];
+const L3: NameMatcher[] = ["Refresh page", /^(Open settings|What's new)$/];
 // The surface-toggle group is the cluster's `dropLast` entry ON DESKTOP: it
 // keeps its leftmost slot but sits at the TAIL of the fit order, so it is the
 // last fit candidate to overflow — it must still be in-bar while ANY pyramid
@@ -568,15 +568,16 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     // …but never the demoted set (split included) nor the chrome rows.
     expect(await inBarCount(page, MENU_ONLY)).toBe(0);
     expect(await inBarCount(page, ["Help — HexoKit docs", "Keyboard shortcuts"])).toBe(0);
-    // The Settings gear IS in-bar (a real fit candidate), immediately left of
-    // the chevron (Refresh · Gear · chevron order).
-    const gear = byRoleName(page, "Open settings");
-    await expect(gear).toBeVisible();
-    const gearBox = (await gear.boundingBox())!;
+    // At 1440px with the sidebar open (`headShown === true`), `What's new`
+    // occupies the L3 slot between Refresh and the chevron while `Settings`
+    // lives in the bottom-left `SectionRail` (and `Settings` row in the menu).
+    const whatsNew = byRoleName(page, "What's new");
+    await expect(whatsNew).toBeVisible();
+    const whatsNewBox = (await whatsNew.boundingBox())!;
     const refreshBox = (await byRoleName(page, "Refresh page").boundingBox())!;
     const chevronBox = (await page.getByRole("button", { name: "More controls" }).boundingBox())!;
-    expect(gearBox.x).toBeGreaterThan(refreshBox.x);
-    expect(gearBox.x).toBeLessThan(chevronBox.x);
+    expect(whatsNewBox.x).toBeGreaterThan(refreshBox.x);
+    expect(whatsNewBox.x).toBeLessThan(chevronBox.x);
 
     await page.getByRole("button", { name: "More controls" }).click();
     const menu = page.getByRole("menu", { name: "More controls" });
@@ -590,8 +591,10 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     // the menu, wide width included (the mobile path + muscle-memory fallback).
     await expect(menu.getByRole("menuitem", { name: "Split horizontal" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Split vertical" })).toBeVisible();
-    // The in-bar gear contributes no menu row while in-bar.
-    await expect(menu.getByRole("menuitem", { name: "Settings" })).toHaveCount(0);
+    // While `headShown` is true, `What's new` is in-bar (so it contributes no
+    // menu row) and `Settings` is menuOnly in the top bar (its row is present).
+    await expect(menu.getByRole("menuitem", { name: "What's new" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Settings" })).toHaveCount(1);
   });
 
   /**
@@ -773,7 +776,7 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
         if (form === "glyph") {
           await expect(launcher).toHaveAttribute("aria-label", "Operator");
           await expect(byRoleName(page, "Refresh page")).toHaveCount(1);
-          await expect(byRoleName(page, "Open settings")).toHaveCount(1);
+          await expect(byRoleName(page, /^(Open settings|What's new)$/)).toHaveCount(1);
         }
         if (form === "menu") {
           await page.getByRole("button", { name: "More controls" }).click();

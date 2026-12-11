@@ -19,6 +19,7 @@ import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { Tip } from "@/components/tip";
 import { HELP_URL, HelpIcon } from "@/components/global-chrome";
+import { SparklesGlyph } from "@/components/top-bar-icons";
 import { HeadsetIcon, KeyboardIcon } from "@/components/sidebar/icons";
 import { requestQuakeTerminal } from "@/lib/quake-terminal";
 import { useQuakeLauncher, type LauncherProps } from "@/components/quake-launcher";
@@ -104,7 +105,7 @@ export function WhatsNewMenuRow() {
   const { unreadCount, openHelp } = useAnnouncements();
   return (
     <button type="button" role="menuitem" tabIndex={-1} className={controlClass({ variant: "menu-row" })} onClick={openHelp}>
-      <HelpIcon />
+      <SparklesGlyph />
       <span className="flex-1">What's new</span>
       {unreadCount > 0 && <span className="rounded border border-border px-1.5 text-accent-green-ink" aria-label={`${unreadCount} unread`}>{unreadCount}</span>}
     </button>

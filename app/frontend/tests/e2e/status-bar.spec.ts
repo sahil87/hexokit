@@ -98,6 +98,13 @@ const hostCluster = (page: Page) => page.getByTestId("status-bar-host");
 const keyToolbar = (page: Page) => page.getByRole("toolbar", { name: "Terminal keys" });
 
 test.describe("Status bar (260814-ldbs)", () => {
+  // With the sidebar open on desktop, the left 232px of StatusBar hosts
+  // `SectionRail` (`status-bar-sidebar-rail`, mirroring `TopBar`'s
+  // `SidebarHead`), so a maximal 14-segment fixture (~1220px of segments +
+  // 232px rail = ~1452px) needs a 1600px viewport to fit every segment
+  // unfolded.
+  test.use({ viewport: { width: 1600, height: 800 } });
+
   test.beforeEach(async ({ page }) => {
     await mockBackend(page);
   });
@@ -202,8 +209,10 @@ test.describe("Status bar (260814-ldbs)", () => {
     await page.goto(`/${SERVER}/1`);
     await expect(windowCluster(page)).toBeVisible({ timeout: 10_000 });
 
-    // Wide (1440): every window segment shows, no chevron in the DOM.
-    await page.setViewportSize({ width: 1440, height: 800 });
+    // Wide (1600): every window segment shows alongside the 232px sidebar
+    // rail, no chevron in the DOM.
+    await page.setViewportSize({ width: 1600, height: 800 });
+    await expect(statusBar(page).getByTestId("status-bar-sidebar-rail")).toBeVisible();
     await expect(windowCluster(page).getByText("%1", { exact: true })).toBeVisible();
     await expect(windowCluster(page).getByText("wt")).toBeVisible();
     await expect(statusBar(page).getByTestId("status-bar-overflow")).toHaveCount(0);
