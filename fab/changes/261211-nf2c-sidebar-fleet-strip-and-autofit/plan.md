@@ -75,35 +75,39 @@ The sidebar tree header in `app/frontend/src/components/sidebar/index.tsx` MUST 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `defaultBoardAutofit("conductors")` returns `true`, `defaultBoardAutofit("operators")` and pinned boards return `false`, and `useBoardAutofit("conductors")` defaults to `true` and persists `"off"` when toggled off
-- [ ] A-002 R2: Sidebar tree header renders `Groups & Tabs` via `TypedLabel` while `<nav aria-label="Groups">` is preserved
-- [ ] A-003 R3: `ConductorIcon` is exported from `sidebar/icons.tsx` and `useBuiltinBoardSummaries` provides `memberCount`, `activeCount`, and `waitingCount`
-- [ ] A-004 R4: `FleetStrip` renders `Conductors` and `Operators` pills below `SectionRail` (remaining visible when `Boards` is toggled off), and `BoardsSection` renders only user-pinned boards
+- [x] A-001 R1: `defaultBoardAutofit("conductors")` returns `true`, `defaultBoardAutofit("operators")` and pinned boards return `false`, and `useBoardAutofit("conductors")` defaults to `true` and persists `"off"` when toggled off
+- [x] A-002 R2: Sidebar tree header renders `Groups & Tabs` via `TypedLabel` while `<nav aria-label="Groups">` is preserved
+- [x] A-003 R3: `ConductorIcon` is exported from `sidebar/icons.tsx` and `useBuiltinBoardSummaries` provides `memberCount`, `activeCount`, and `waitingCount`
+- [x] A-004 R4: `FleetStrip` renders `Conductors` and `Operators` pills below `SectionRail` (remaining visible when `Boards` is toggled off), and `BoardsSection` renders only user-pinned boards
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: Toggling autofit off on a default-off board removes its `localStorage` key, while toggling autofit off on `conductors` stores `"off"` and survives reload
-- [ ] A-006 R4: Clicking `Conductors` or `Operators` in `FleetStrip` navigates to `/board/conductors` or `/board/operators` and sets `aria-current="page"` on the active pill
+- [x] A-005 R1: Toggling autofit off on a default-off board removes its `localStorage` key, while toggling autofit off on `conductors` stores `"off"` and survives reload
+- [x] A-006 R4: Clicking `Conductors` or `Operators` in `FleetStrip` navigates to `/board/conductors` or `/board/operators` and sets `aria-current="page"` on the active pill
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests in `use-board-autofit.test.ts` cover `conductors` default-on, toggle-off persistence (`"off"`), and toggle-back-on key removal
-- [ ] A-008 R4: Unit tests in `boards-section.test.tsx` and e2e tests in `builtin-boards.spec.ts` verify `FleetStrip` role pills, live counts, and `Conductors` default autofit
+- [x] A-007 R1: Unit tests in `use-board-autofit.test.ts` cover `conductors` default-on, toggle-off persistence (`"off"`), and toggle-back-on key removal
+- [x] A-008 R4: Unit tests in `boards-section.test.tsx` and e2e tests in `builtin-boards.spec.ts` verify `FleetStrip` role pills, live counts, and `Conductors` default autofit
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1: Case-insensitive built-in board names (`"Conductors"`) share the canonical `hexokit:board-autofit:conductors` storage key, and malformed stored values read as `false`
+- [x] A-009 R1: Case-insensitive built-in board names (`"Conductors"`) share the canonical `hexokit:board-autofit:conductors` storage key, and malformed stored values read as `false`
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New components and icons follow surrounding sidebar conventions (`strokeWidth={2}`, 24-unit viewBox, TypeScript narrowing)
-- [ ] A-011 No unnecessary duplication: Reuses `WaitingBadge`, `HeadsetIcon`, `builtinBoard`, and `deriveRoleBoardEntries`
+- [x] A-010 Pattern consistency: New components and icons follow surrounding sidebar conventions (`strokeWidth={2}`, 24-unit viewBox, TypeScript narrowing)
+- [x] A-011 No unnecessary duplication: Reuses `WaitingBadge`, `HeadsetIcon`, `builtinBoard`, and `deriveRoleBoardEntries`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
