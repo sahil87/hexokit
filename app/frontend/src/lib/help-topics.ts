@@ -1,6 +1,6 @@
 /**
  * Help topics — the curated list of published documentation pages the
- * chevron menu's `Help topics` disclosure and the `Help: <topic>` palette
+ * chevron menu's `Help` disclosure and the `Help: <topic>` palette
  * actions open, plus the one open path both entry points share.
  *
  * Pure data and DOM-event helpers only (no React import): the registry is the

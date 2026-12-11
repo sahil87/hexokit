@@ -440,7 +440,7 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
    * rows, horizontal first), the overflowed ▦ Layout chip's
    * `Layout: Single` radio row (one row per arity-valid shape; this 1-tile
    * window has just the one), the menuOnly trio's rows, and the relocated
-   * App-section chrome rows (Help — HexoKit docs, Keyboard shortcuts; the
+   * App-section chrome rows (Help, Keyboard shortcuts; the
    * Theme… row is gone — theme switching lives in the settings dialog and
    * the palette), plus the always-present version row — grouped under the
    * View / Tab / App uppercase section labels. The TILES section is ABSENT
@@ -507,7 +507,7 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     // in the settings dialog, 260724-6j1v), and so does Theme… — theme
     // switching lives in the settings dialog's inline picker and the palette
     // (260819-qkow).
-    await expect(menu.getByRole("menuitem", { name: /Help — HexoKit docs/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Help", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Keyboard shortcuts" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /Theme…/ })).toHaveCount(0);
     await expect(menu.getByRole("menuitem", { name: /notification/i })).toHaveCount(0);
@@ -567,7 +567,7 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     expect(tileBox.x, "toggle group left of the ▦ Layout chip").toBeLessThan(layoutBox.x);
     // …but never the demoted set (split included) nor the chrome rows.
     expect(await inBarCount(page, MENU_ONLY)).toBe(0);
-    expect(await inBarCount(page, ["Help — HexoKit docs", "Keyboard shortcuts"])).toBe(0);
+    expect(await inBarCount(page, ["Help", "HexoKit docs", "Keyboard shortcuts"])).toBe(0);
     // At 1440px with the sidebar open (`headShown === true`), `What's new`
     // occupies the L3 slot between Refresh and the chevron while `Settings`
     // lives in the bottom-left `SectionRail` (and `Settings` row in the menu).
@@ -585,7 +585,7 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     await expect(menu.getByRole("menuitemcheckbox", { name: /Fixed width/ })).toBeVisible();
     await expect(menu.getByRole("group", { name: "Terminal font size" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Close pane" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /Help — HexoKit docs/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Help", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Keyboard shortcuts" })).toBeVisible();
     // The split rows are menuOnly in terminal mode (260813-w1lf) — ALWAYS in
     // the menu, wide width included (the mobile path + muscle-memory fallback).
@@ -599,15 +599,16 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
 
   /**
    * Proves: the relocated chrome rows are functional, not just present —
-   * Help is a safe external link, and Keyboard shortcuts deep-links into
+   * Help's first entry is a safe external link to the docs, and Keyboard shortcuts deep-links into
    * the settings dialog's Shortcuts tab (the standalone overlay and its
    * `shortcuts-overlay:open` event seam are retired).
    *
    * Steps:
    * 1. Navigate to the terminal window; set 375×800; open the
    *    `More controls` menu.
-   * 2. Assert the Help row's `href` / `target="_blank"` /
-   *    `rel="noopener…"`.
+   * 2. Click `Help` to expand it; assert its first entry, `HexoKit docs`,
+   *    has the docs `href` / `target="_blank"` / `rel="noopener…"`.
+   *    Click `Help` again to collapse it.
    * 3. Click `Keyboard shortcuts`; assert the `Settings` dialog is visible
    *    with the `settings-shortcuts-panel` testid inside; Escape-close it.
    */
@@ -624,11 +625,16 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     const menu = page.getByRole("menu", { name: "More controls" });
     await expect(menu).toBeVisible();
 
-    // Help — an external-link row (never unloads the live dashboard).
-    const help = menu.getByRole("menuitem", { name: /Help — HexoKit docs/ });
+    // Help — its first entry is an external-link row (never unloads the live
+    // dashboard).
+    const helpRow = menu.getByRole("menuitem", { name: "Help", exact: true });
+    await helpRow.click();
+    const help = menu.getByRole("group", { name: "Help", exact: true }).getByRole("menuitem").first();
+    await expect(help).toHaveText(/^HexoKit docs/);
     await expect(help).toHaveAttribute("href", "https://hexokit.com/docs/");
     await expect(help).toHaveAttribute("target", "_blank");
     await expect(help).toHaveAttribute("rel", /noopener/);
+    await helpRow.click();
 
     // Keyboard shortcuts — deep-links into the settings dialog's Shortcuts
     // tab directly via the settings context (the `shortcuts-overlay:open`

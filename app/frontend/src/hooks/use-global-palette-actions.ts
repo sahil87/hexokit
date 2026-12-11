@@ -200,7 +200,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   );
 
   // Help topics — one `Help: <topic>` twin per curated docs page, so the
-  // chevron menu's Help topics rows are palette-reachable (Constitution V).
+  // chevron menu's Help topic rows are palette-reachable (Constitution V).
   // Route-agnostic: `openHelpTopic` opens in the current window's web tile
   // when a shell claims the event, else in a browser tab. No chords.
   const helpTopicActions: PaletteAction[] = useMemo(
