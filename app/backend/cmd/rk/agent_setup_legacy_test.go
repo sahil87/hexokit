@@ -570,10 +570,14 @@ func TestTeardownCopilotFile(t *testing.T) {
 		"not JSON":          `{"hooks": {`,
 		"a repeated member": `{"version": 1, "note": "a", "note": "b", "hooks": {"agentStop": [{"type": "command", "command": "/x/rk agent hook --agent copilot idle"}, {"type": "command", "command": "/usr/bin/mine"}]}}`,
 		"two hooks members": `{"version": 1, "hooks": {"agentStop": [{"type": "command", "command": "/usr/bin/mine"}]}, "hooks": {"agentStop": [{"type": "command", "command": "\"/x/rk\" agent hook --agent copilot idle"}]}}`,
+		"invalid UTF-8":     "{\"version\": 1, \"hooks\": {\"agentStop\": [{\"type\": \"command\", \"command\": \"\\\"/x/rk\\\" agent hook --agent copilot idle\", \"note\": \"\xff\"}]}}",
 	} {
 		write(t, content)
-		if _, err := countLegacyEntries(target); !errors.Is(err, errLegacyMalformedJSON) && !errors.Is(err, errLegacyDuplicateKeys) {
+		if _, err := countLegacyEntries(target); !errors.Is(err, errLegacyMalformedJSON) && !errors.Is(err, errLegacyDuplicateKeys) && !errors.Is(err, errLegacyNotUTF8) {
 			t.Errorf("%s: err = %v, want a JSON problem", name, err)
+		}
+		if _, err := removeLegacyTarget(target); err == nil {
+			t.Errorf("%s: removal went ahead", name)
 		}
 		if after, _ := os.ReadFile(path); string(after) != content {
 			t.Errorf("%s: the file changed", name)
@@ -597,6 +601,7 @@ func TestTeardownOpencodePlugin(t *testing.T) {
 		{"another owner sharing the prefix", "// managed-by: rk agent-setup-helper\nexport {};\n", 0, nil},
 		{"a copy without the header", "export const x = [\"agent\", \"hook\", \"--agent\", \"opencode\"];\n", 0, errLegacyByHand},
 		{"a copy in single quotes", "spawn(RK, ['agent','hook','--agent','opencode', t]);\n", 0, errLegacyByHand},
+		{"a copy calling the agent-hook alias", "spawn(RK, [\"agent-hook\", \"--agent\", \"opencode\", t]);\n", 0, errLegacyByHand},
 		{"the person's own plugin", "export const x = 1;\n", 0, nil},
 	}
 	for _, tc := range cases {

@@ -796,18 +796,14 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	cancel()
 	removals, problems := scanLegacy(home)
 
+	if gigErr == nil {
+		failures = append(failures, eventRowFailures(preview)...)
+	}
+
 	// A file the old-entry scan could not edit safely is left byte-identical by
 	// gig's half too: the CLIs whose gig config is that file are kept out of
 	// the real rm, and gig's registration stays until they are fixed.
-	protected := map[string]string{}
-	var allowed []string
-	for _, row := range preview.CLIs {
-		if p, ok := problemAt(problems, row.Path); ok {
-			protected[row.CLI] = p.path
-			continue
-		}
-		allowed = append(allowed, row.CLI)
-	}
+	protected, _ := protectGigRows(preview, problems)
 
 	gigPending := false
 	if gigErr == nil {
@@ -828,7 +824,10 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	}
 	if gigErr == nil && !gigPending && len(removals) == 0 {
 		sink.Notef("agent hooks: nothing to remove.\n")
-		outcome.gigEntriesGone = true
+		outcome.gigEntriesGone = len(protected) == 0
+		if !outcome.gigEntriesGone {
+			outcome.keepWhy = "gig's hooks stay in files that could not be edited safely — they may still exec it"
+		}
 		return outcome, hooksFailure(failures, problems)
 	}
 
@@ -857,8 +856,6 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	if gigErr != nil {
 		failures = append(failures, "agent hooks: ask gig to remove the hooks: "+reasonGigCannotRemove(gigErr))
 		outcome.keepWhy = "the hooks gig installed may still exec it — " + reasonGigCannotRemove(gigErr)
-	} else {
-		failures = append(failures, eventRowFailures(preview)...)
 	}
 	if err != nil {
 		if outcome.keepWhy == "" {
@@ -882,8 +879,15 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	if err := removeLegacyPlan(sink, removals); err != nil {
 		failures = append(failures, err.Error())
 	}
+	// A file may have become unsafe while the prompt was open: re-scan, and
+	// keep gig away from it too.
+	_, problems = scanLegacy(home)
+	protected, allowed := protectGigRows(preview, problems)
 	if gigErr != nil || !gigPending {
-		outcome.gigEntriesGone = gigErr == nil
+		outcome.gigEntriesGone = gigErr == nil && len(protected) == 0
+		if gigErr == nil && !outcome.gigEntriesGone {
+			outcome.keepWhy = "gig's hooks stay in files that could not be edited safely — they may still exec it"
+		}
 		return outcome, hooksFailure(failures, problems)
 	}
 	// Naming the CLIs keeps gig's registration; it is only named when a CLI
@@ -920,6 +924,21 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	return outcome, hooksFailure(failures, problems)
 }
 
+// protectGigRows splits gig's rm rows into the CLIs whose gig config is a
+// file the old-entry scan protected (CLI → that file) and the rest.
+func protectGigRows(preview gigfacts.EventsResult, problems []legacyProblem) (map[string]string, []string) {
+	protected := map[string]string{}
+	var allowed []string
+	for _, row := range preview.CLIs {
+		if p, ok := problemAt(problems, row.Path); ok {
+			protected[row.CLI] = p.path
+			continue
+		}
+		allowed = append(allowed, row.CLI)
+	}
+	return protected, allowed
+}
+
 // problemAt reports the scan problem on the file path names, if any (the same
 // real file, through any alias).
 func problemAt(problems []legacyProblem, path string) (legacyProblem, bool) {
@@ -945,7 +964,9 @@ func factsCacheStale() bool {
 	defer cancel()
 	current, err := gigFactsReadFn(ctx)
 	if err != nil {
-		return false // gig cannot say; nothing to repair against
+		// Unknown is treated as stale: a consented run then refreshes, and the
+		// refresh reports gig's failure rather than this check hiding it.
+		return true
 	}
 	a, errA := json.Marshal(cached.CLIs)
 	b, errB := json.Marshal(current.CLIs)

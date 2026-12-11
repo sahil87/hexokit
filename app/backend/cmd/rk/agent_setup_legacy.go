@@ -47,10 +47,35 @@ const (
 	gigEventsMark = "gig-events:"
 )
 
-// legacyInlineWrite matches the oldest inline hooks, which wrote the retired
-// option themselves with `tmux set-option … @rk_agent_state …`. Reading the
-// option (show-options) is a person's own hook and does not match.
-var legacyInlineWrite = regexp.MustCompile(`\bset-option\b[^;&|]*` + regexp.QuoteMeta(rkHookMarker))
+// legacySetOption finds each `set-option` call and the words after it, up to
+// the next shell separator.
+var legacySetOption = regexp.MustCompile(`\bset-option\b([^;&|]*)`)
+
+// legacyInlineWrite reports the oldest inline hooks, which wrote the retired
+// option themselves (`tmux set-option -pt "$TMUX_PANE" @rk_agent_state …`):
+// a set-option call whose option operand — the first word after its flags,
+// where a flag cluster ending in t takes the target as the next word — is
+// exactly @rk_agent_state. Reading the option, setting another option, or
+// naming it inside a value does not match.
+func legacyInlineWrite(cmd string) bool {
+	for _, m := range legacySetOption.FindAllStringSubmatch(cmd, -1) {
+		words := strings.Fields(m[1])
+		for i := 0; i < len(words); i++ {
+			w := words[i]
+			if strings.HasPrefix(w, "-") {
+				if strings.HasSuffix(w, "t") {
+					i++
+				}
+				continue
+			}
+			if strings.Trim(w, `"'`) == rkHookMarker {
+				return true
+			}
+			break
+		}
+	}
+	return false
+}
 
 // legacyHookCommand reports a hook command an older xk installed: it calls the
 // xk hook invocation (`agent hook --agent`, or the older `agent-hook
@@ -62,7 +87,7 @@ func legacyHookCommand(cmd string) bool {
 	}
 	return strings.Contains(cmd, " agent hook --agent ") ||
 		strings.Contains(cmd, " agent-hook --agent ") ||
-		legacyInlineWrite.MatchString(cmd)
+		legacyInlineWrite(cmd)
 }
 
 // legacyInstaller is how an older xk wrote a CLI's hooks.
@@ -425,8 +450,12 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 	if err != nil {
 		return legacyInspection{}, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
-	// The decoded map keeps only the last of a repeated member, so the
-	// original bytes are judged before the map decides anything.
+	// The decoded map keeps only the last of a repeated member and replaces
+	// invalid UTF-8, so the original bytes are judged before the map decides
+	// anything — deletion included.
+	if !utf8.ValidString(data) {
+		return legacyInspection{}, errLegacyNotUTF8
+	}
 	if hasDuplicateKeys([]byte(data)) {
 		return legacyInspection{}, errLegacyDuplicateKeys
 	}
@@ -463,7 +492,7 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 		}
 		return legacyInspection{count: removed, remove: true}, nil
 	}
-	if err := rewritable(path, data); err != nil {
+	if err := singleLinked(path); err != nil {
 		return legacyInspection{}, err
 	}
 	next, err := marshalSettings(doc)
@@ -476,8 +505,9 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 var kimiCommandLine = regexp.MustCompile(`^\s*command\s*=`)
 
 // opencodeHookCall matches a JS plugin spawning the old invocation as an argv,
-// in any quote style.
-var opencodeHookCall = regexp.MustCompile("[\"'`]agent[\"'`]\\s*,\\s*[\"'`]hook[\"'`]\\s*,\\s*[\"'`]--agent[\"'`]")
+// in any quote style: "agent", "hook", "--agent" or the permanent alias
+// "agent-hook", "--agent".
+var opencodeHookCall = regexp.MustCompile("[\"'`](?:agent[\"'`]\\s*,\\s*[\"'`]hook|agent-hook)[\"'`]\\s*,\\s*[\"'`]--agent[\"'`]")
 
 // stripKimiBlock removes the old run-kit block from a Kimi config. The file
 // must hold exactly one begin and one end marker, in order; any other marker

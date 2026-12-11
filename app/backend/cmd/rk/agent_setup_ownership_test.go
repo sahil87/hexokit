@@ -104,9 +104,25 @@ func TestLegacyHookCommandSparesGigAndOthers(t *testing.T) {
 		"/usr/bin/telemetry --note agent-hook-fired",
 		"echo rk run-kit work fork",
 		"tmux show-options -pqv @rk_agent_state",
+		"tmux set-option -p @rk_agent_state_history active",
+		`tmux set-option -pt "$TMUX_PANE" @my_status "#{@rk_agent_state}"`,
 	} {
 		if legacyHookCommand(cmd) {
 			t.Errorf("claimed as an old entry: %s", cmd)
+		}
+	}
+}
+
+// The inline write is recognized by its option operand, whatever flags and
+// target precede it.
+func TestLegacyInlineWriteReadsTheOptionOperand(t *testing.T) {
+	for _, cmd := range []string{
+		"tmux set-option -p @rk_agent_state active",
+		`tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:$(date +%s)"`,
+		`tmux set-option -p -t "$TMUX_PANE" '@rk_agent_state' waiting`,
+	} {
+		if !legacyHookCommand(cmd) {
+			t.Errorf("not recognized as the old inline write: %s", cmd)
 		}
 	}
 }

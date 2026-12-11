@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1524,5 +1526,116 @@ func TestAgentSetupRefreshesASeedWithChangedFacts(t *testing.T) {
 	cached, err := gigfacts.ReadCache()
 	if err != nil || len(cached.CLIs) != 7 {
 		t.Fatalf("seed after the rerun = %d CLIs, %v; want gig's current facts", len(cached.CLIs), err)
+	}
+}
+
+// protectedKimiSandbox is a home whose only gig CLI is Kimi, with a config
+// file the old-entry scan protects (a TOML multiline string beside the old
+// block); gig's rm rows name that file.
+func protectedKimiSandbox(t *testing.T, previewAction, failure string) (home, kimiPath, before, log string) {
+	t.Helper()
+	home = isolatedHome(t)
+	kimiPath = filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before = "note = \"\"\"\nmine\n\"\"\"\n" + testKimiBlock()
+	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := map[string]any{"cli": "kimi", "path": kimiPath, "action": previewAction}
+	if failure != "" {
+		row["error"] = failure
+	}
+	log = scriptedEventsGig(t, scriptedEvents{
+		rmDry:  testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{row}}),
+		rmReal: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{{"cli": "kimi", "path": kimiPath, "action": "removed"}}}),
+	})
+	return home, kimiPath, before, log
+}
+
+// While a protected CLI keeps gig's hook, the launcher it may exec stays —
+// on the early return as on the full one.
+func TestAgentTeardownKeepsLauncherForProtectedCLI(t *testing.T) {
+	home, kimiPath, before, _ := protectedKimiSandbox(t, "would-remove", "")
+	outcome, err := agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(strings.NewReader("")), home, consent{yes: true})
+	if err == nil {
+		t.Fatal("the protected file must be reported")
+	}
+	if outcome.gigEntriesGone {
+		t.Error("gig's entries were declared gone although Kimi's stayed")
+	}
+	if after, _ := os.ReadFile(kimiPath); string(after) != before {
+		t.Error("the protected file changed")
+	}
+}
+
+// gig's own preview failure for a protected CLI is still returned.
+func TestAgentTeardownReturnsGigPreviewFailures(t *testing.T) {
+	home, _, _, _ := protectedKimiSandbox(t, "failed", "expected an object key at byte 1")
+	_, err := agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(strings.NewReader("")), home, consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), "expected an object key at byte 1") {
+		t.Fatalf("error = %v, want gig's failure joined", err)
+	}
+}
+
+// editOnRead answers the consent prompt and, while doing so, edits the Kimi
+// file the way a person might while the prompt is open.
+type editOnRead struct {
+	path, add string
+	done      bool
+}
+
+func (e *editOnRead) Read(p []byte) (int, error) {
+	if e.done {
+		return 0, io.EOF
+	}
+	e.done = true
+	f, err := os.OpenFile(e.path, os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, _ = f.WriteString(e.add)
+		_ = f.Close()
+	}
+	return copy(p, "y\n"), nil
+}
+
+// A file that becomes unsafe while the prompt is open stays out of gig's real
+// rm too.
+func TestAgentTeardownRescansAfterConsent(t *testing.T) {
+	home := isolatedHome(t)
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kimiPath, []byte(testKimiBlock()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{
+		{"cli": "claude", "path": filepath.Join(home, ".claude", "settings.json"), "action": "would-remove"},
+		{"cli": "kimi", "path": kimiPath, "action": "would-remove"},
+	}})
+	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows, rmReal: rows})
+	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n\"\"\"\n"}
+
+	_, _ = agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(in), home, consent{stdinIsTTY: true})
+	var real []string
+	for _, call := range eventsRmCalls(testutil.ReadGigCalls(t, log)) {
+		if !slices.Contains(call, "--dry-run") {
+			real = call
+		}
+	}
+	if real == nil || slices.Contains(real, "kimi") || !slices.Contains(real, "claude") {
+		t.Errorf("real rm argv = %v, want --cli claude only, Kimi kept out after it became unsafe", real)
+	}
+}
+
+// A failed live read of gig's facts counts as a stale seed, so a consented run
+// refreshes and reports the outcome instead of silently passing.
+func TestFactsCacheStaleWhenGigCannotBeRead(t *testing.T) {
+	origRead := gigFactsReadFn
+	gigFactsReadFn = func(context.Context) (gigfacts.Facts, error) { return gigfacts.Facts{}, errors.New("gig clis failed") }
+	t.Cleanup(func() { gigFactsReadFn = origRead })
+	if !factsCacheStale() {
+		t.Error("an unreadable gig must count as a stale seed")
 	}
 }
