@@ -271,8 +271,14 @@ export function useDataTableViewState(
 
   const setters = useMemo(
     () => ({
-      write: (state: DataTableViewState) => writeDataTableViewState(tableId, state),
-      reset: () => resetDataTableViewState(tableId),
+      write: (state: DataTableViewState) => {
+        writeDataTableViewState(tableId, state);
+        setValue(readDataTableViewState(tableId, columnsRef.current));
+      },
+      reset: () => {
+        resetDataTableViewState(tableId);
+        setValue(readDataTableViewState(tableId, columnsRef.current));
+      },
     }),
     [tableId],
   );

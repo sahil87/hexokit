@@ -87,6 +87,7 @@ function rowOrder(): (string | null)[] {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 describe("CronList operator loop row", () => {
