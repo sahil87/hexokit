@@ -754,7 +754,7 @@
           "\u003e"
         ],
         "paste_chips": [
-          "\\[paste#\\d+chars?\\]"
+          "\\[paste#\\d+(?:\\+\\d+lines?|chars?)\\]"
         ]
       },
       "chat": {

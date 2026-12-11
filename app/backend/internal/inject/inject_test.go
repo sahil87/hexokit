@@ -1313,6 +1313,7 @@ func TestSendObservedAgentChipEchoes(t *testing.T) {
 		name, chip, text string
 	}{
 		{"kimi", "[paste #1 1433 chars]", payload},
+		{"pi lines", "[paste #1 +13 lines]", strings.Repeat("row\n", 12) + "row"},
 		{"agy", "[Pasted text #1 1433 chars]", payload},
 		{"opencode", "[Pasted ~1 lines]", payload},
 		{"gemini characters", "[Pasted Text: 1433 chars]", payload},
@@ -1367,6 +1368,49 @@ func TestSendGeminiRepeatedChipEcho(t *testing.T) {
 	if got := countCalls(ft.callStream(), "send-keys"); got != 1 {
 		t.Fatalf("Enter count = %d, want 1", got)
 	}
+}
+
+func TestSendPiUnattendedKickoffAndMultiLineChip(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+	divider := strings.Repeat("─", 80)
+	footer := "\n~/code/sahil87/hexokit (main)\n0.0%/1.0M (auto)  gemini-4-argon • medium"
+	piFrame := func(top, input string) tmux.PaneCapture {
+		return tmux.PaneCapture{
+			Text:      top + "\n" + input + "\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer,
+			CursorRow: 1, Width: 80,
+		}
+	}
+	workingTop := "── ⠸ Working " + strings.Repeat("─", 67)
+
+	t.Run("unattended kickoff /skill:operator", func(t *testing.T) {
+		ft := &fakeTmux{captureFrames: []tmux.PaneCapture{
+			piFrame(divider, ""),
+			piFrame(divider, "/skill:operator"),
+			piFrame(workingTop, ""),
+		}}
+		if err := NewEngine("rk-pi-kickoff").Send(context.Background(), ft, "default", "%5", "/skill:operator", SendOpts{Submit: true, Unattended: true}); err != nil {
+			t.Fatalf("Send(/skill:operator): %v", err)
+		}
+		if !ft.enterCalled {
+			t.Fatal("Enter was not sent for /skill:operator")
+		}
+	})
+
+	t.Run("unattended 13-line fix-tab-name collapses to +13 lines chip", func(t *testing.T) {
+		fixTabPrompt := strings.Repeat("line\n", 12) + "Do not reply to this message or take any other action."
+		ft := &fakeTmux{captureFrames: []tmux.PaneCapture{
+			piFrame(divider, ""),
+			piFrame(divider, "[paste #1 +13 lines]"),
+			piFrame(workingTop, ""),
+		}}
+		if err := NewEngine("rk-pi-fix-tab").Send(context.Background(), ft, "default", "%5", fixTabPrompt, SendOpts{Submit: true, Unattended: true}); err != nil {
+			t.Fatalf("Send(fix-tab-name): %v", err)
+		}
+		if !ft.enterCalled {
+			t.Fatal("Enter was not sent for [paste #1 +13 lines]")
+		}
+	})
 }
 
 func TestPopupNewlyOpen(t *testing.T) {
