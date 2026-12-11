@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { mockStateSocket } from "./_state-socket-mock";
 
-/** `POST /api/restart` bodies the stub saw, in order. */
+/** Count of `POST /api/restart` requests the stub has answered. */
 export type RestartStub = { posts: number };
 
 /**

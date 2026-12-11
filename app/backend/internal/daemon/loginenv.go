@@ -29,14 +29,17 @@ const (
 	// loginEnvDefaultPath is the near-empty PATH the capture starts from; the
 	// profile builds the rest (brew shellenv, nvm, ...).
 	loginEnvDefaultPath = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-	loginEnvWaitDelay   = 2 * time.Second
 	loginShellTimeout   = 3 * time.Second
 	loginShellFallback  = "/bin/sh"
 )
 
-// loginEnvTimeout bounds the login-shell capture. A var so tests can shrink it
-// to drive the timeout fallback.
-var loginEnvTimeout = 10 * time.Second
+// loginEnvTimeout bounds the login-shell capture and loginEnvWaitDelay how long
+// the wait lingers on inherited stdout after the shell exits. Vars so tests can
+// shrink them to drive the timeout and lingering-child branches.
+var (
+	loginEnvTimeout   = 10 * time.Second
+	loginEnvWaitDelay = 2 * time.Second
+)
 
 // loginEnvPassthrough names the variables a fresh ssh/terminal login gets from
 // PAM or the session manager, which a profile does not recreate (the XDG
@@ -47,6 +50,7 @@ var loginEnvPassthrough = []string{
 	"HOME", "USER", "LOGNAME", "LANG", "TZ",
 	"XDG_RUNTIME_DIR", "XDG_SESSION_ID", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS",
 	"DBUS_SESSION_BUS_ADDRESS", "TMPDIR", "TMUX_TMPDIR",
+	"SSH_AUTH_SOCK", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
 }
 
 // loginEnvDropped are per-process or per-terminal variables that describe the
@@ -78,6 +82,15 @@ var (
 		return u.Username, nil
 	}
 	loginShellGetenvFn = os.Getenv
+	// accountHomeFn returns the home directory the account database lists for
+	// the current user ("" when it cannot answer).
+	accountHomeFn = func() string {
+		u, err := user.Current()
+		if err != nil {
+			return ""
+		}
+		return u.HomeDir
+	}
 )
 
 // LoginEnv returns the user's fresh environment as KEY=VALUE entries, read
@@ -88,9 +101,18 @@ var (
 // caller's session-local variables (CLAUDECODE, TMUX, ...) cannot ride along.
 //
 // A capture that cannot complete (timeout, non-zero exit, missing marker, no
-// HOME/PATH) returns the current process environment — same filtering — and a
-// non-nil warning; the caller decides whether that fallback may be applied.
+// HOME/PATH, no tmux on the captured PATH) returns the current process
+// environment — same filtering — and a non-nil warning; the caller decides
+// whether that fallback may be applied.
+//
+// A caller whose HOME is not the account's own is an isolated rig or sandbox
+// (the CLI demo rig, a test harness): a login shell there would read the rig's
+// empty profile and strip its stub PATH and XDG isolation, so the caller's
+// environment, filtered the same way, is returned as-is with no warning.
 func LoginEnv(ctx context.Context) ([]string, error) {
+	if isolatedCaller(loginEnvEnvironFn()) {
+		return filterLoginEnv(loginEnvEnvironFn()), nil
+	}
 	env, err := captureLoginEnv(ctx)
 	if err != nil {
 		return filterLoginEnv(loginEnvEnvironFn()), err
@@ -105,7 +127,10 @@ func captureLoginEnv(ctx context.Context) ([]string, error) {
 	shell := loginEnvShellFn(ctx)
 	base := loginBaseEnv(loginEnvEnvironFn(), shell)
 	out, err := loginEnvRunFn(ctx, shell, loginEnvScript, base)
-	if err != nil {
+	// A profile that backgrounds a process holding stdout ends the wait with
+	// ErrWaitDelay after the shell itself succeeded; the records are judged on
+	// their own below.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("%s -lc timed out after %s", filepath.Base(shell), loginEnvTimeout)
 		}
@@ -119,7 +144,55 @@ func captureLoginEnv(ctx context.Context) ([]string, error) {
 	if !envHas(env, "HOME") || !envHas(env, "PATH") {
 		return nil, errors.New("the login shell reported no HOME or PATH")
 	}
+	if !onPath(envValueOf(env, "PATH"), "tmux") {
+		return nil, errors.New("tmux is not on the PATH the login shell built")
+	}
 	return env, nil
+}
+
+// isolatedCaller reports whether environ's HOME differs from the account's
+// home directory. An unknown account home or an unset HOME is not isolation:
+// the capture runs and falls back on its own failure.
+func isolatedCaller(environ []string) bool {
+	home := envValueOf(environ, "HOME")
+	account := accountHomeFn()
+	if home == "" || account == "" {
+		return false
+	}
+	return !sameDir(home, account)
+}
+
+func sameDir(a, b string) bool {
+	resolve := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return filepath.Clean(p)
+	}
+	return resolve(a) == resolve(b)
+}
+
+// onPath reports whether name is an executable regular file in one of pathVar's
+// directories.
+func onPath(pathVar, name string) bool {
+	for _, dir := range filepath.SplitList(pathVar) {
+		if dir == "" {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func envValueOf(env []string, key string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // runLoginShell executes `<shell> -lc <script>` with exactly env, stdin on
@@ -141,6 +214,9 @@ func runLoginShell(ctx context.Context, shell, script string, env []string) ([]b
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			err = fmt.Errorf("%w: %s", err, lastLine(msg))
+		}
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return out, err
 		}
 		return nil, err
 	}
@@ -180,6 +256,9 @@ func parseLoginEnv(out []byte) ([]string, error) {
 	_, after, found := bytes.Cut(out, []byte(loginEnvMarker+"\x00"))
 	if !found {
 		return nil, errors.New("the login shell did not reach the capture command (profile exited early?)")
+	}
+	if len(after) == 0 || after[len(after)-1] != 0 {
+		return nil, errors.New("the login shell's environment listing was cut short")
 	}
 	var records []string
 	for _, rec := range bytes.Split(after, []byte{0}) {

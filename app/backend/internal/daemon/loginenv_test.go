@@ -23,6 +23,13 @@ func withLoginShell(t *testing.T, shell string) {
 	t.Cleanup(func() { loginEnvShellFn = orig })
 }
 
+func withAccountHome(t *testing.T, home string) {
+	t.Helper()
+	orig := accountHomeFn
+	accountHomeFn = func() string { return home }
+	t.Cleanup(func() { accountHomeFn = orig })
+}
+
 func envValue(env []string, key string) (string, bool) {
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, key+"="); ok {
@@ -83,11 +90,11 @@ func TestLoginBaseEnv_Allowlist(t *testing.T) {
 	environ := []string{
 		"HOME=/home/u", "USER=u", "LOGNAME=u", "SHELL=/bin/stale", "LANG=en_US.UTF-8", "LC_TIME=C", "TZ=UTC",
 		"PATH=/agent/bin", "XDG_RUNTIME_DIR=/run/user/1000", "XDG_SESSION_ID=3", "DBUS_SESSION_BUS_ADDRESS=unix:path=/x",
-		"TMPDIR=/tmp/u", "TMUX_TMPDIR=/tmp/t", "TMUX=/s,1,0", "TMUX_PANE=%3",
+		"TMPDIR=/tmp/u", "TMUX_TMPDIR=/tmp/t", "SSH_AUTH_SOCK=/run/agent.sock", "DISPLAY=:0", "WAYLAND_DISPLAY=wayland-0", "XAUTHORITY=/home/u/.Xauthority", "TMUX=/s,1,0", "TMUX_PANE=%3",
 		"CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=abc", "AI_AGENT=x", "EMPTY_ALLOWED=", "AWS_SECRET=zzz",
 	}
 	got := loginBaseEnv(environ, "/usr/bin/zsh")
-	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "LC_TIME", "TZ", "XDG_RUNTIME_DIR", "XDG_SESSION_ID", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR", "TMUX_TMPDIR"} {
+	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "LC_TIME", "TZ", "XDG_RUNTIME_DIR", "XDG_SESSION_ID", "DBUS_SESSION_BUS_ADDRESS", "TMPDIR", "TMUX_TMPDIR", "SSH_AUTH_SOCK", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"} {
 		if _, ok := envValue(got, key); !ok {
 			t.Errorf("base env missing %s: %q", key, got)
 		}
@@ -121,6 +128,7 @@ func TestLoginEnv_RealLoginShell(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-1/default,1,0")
 	t.Setenv(config.PortEnvVar, "9")
 	withLoginShell(t, "/bin/sh")
+	withAccountHome(t, home)
 
 	env, err := LoginEnv(context.Background())
 	if err != nil {
@@ -148,6 +156,8 @@ func TestLoginEnv_FallbackOnFailure(t *testing.T) {
 		{"non-zero exit", "#!/bin/sh\necho boom >&2\nexit 3\n", "boom"},
 		{"missing marker", "#!/bin/sh\nexit 0\n", "capture command"},
 		{"no PATH or HOME", "#!/bin/sh\nprintf '" + loginEnvMarker + "\\0FOO=1\\0'\n", "HOME or PATH"},
+		{"tmux not on the captured PATH", "#!/bin/sh\nprintf '" + loginEnvMarker + "\\0HOME=/h\\0PATH=/nonexistent-rk-dir\\0'\n", "tmux is not on the PATH"},
+		{"truncated listing", "#!/bin/sh\nprintf '" + loginEnvMarker + "\\0HOME=/h\\0PATH=/us'\n", "cut short"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -230,5 +240,103 @@ func TestWithDeploymentBinding(t *testing.T) {
 	}
 	if len(in) != 1 {
 		t.Error("withDeploymentBinding mutated its input")
+	}
+}
+
+// A profile that backgrounds a process holding stdout ends the wait with
+// ErrWaitDelay after the shell succeeded; the intact capture is still used.
+func TestLoginEnv_AcceptsCaptureAfterWaitDelay(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteStub(t, dir, "lingersh", "#!/bin/sh\nprintf '"+loginEnvMarker+"\\0HOME=/h\\0PATH="+os.Getenv("PATH")+"\\0LINGER_OK=1\\0'\nsleep 5 &\nexit 0\n")
+	withLoginShell(t, filepath.Join(dir, "lingersh"))
+	orig := loginEnvWaitDelay
+	loginEnvWaitDelay = 200 * time.Millisecond
+	t.Cleanup(func() { loginEnvWaitDelay = orig })
+
+	start := time.Now()
+	env, err := LoginEnv(context.Background())
+	if err != nil {
+		t.Fatalf("LoginEnv = %v, want the intact capture accepted", err)
+	}
+	if v, _ := envValue(env, "LINGER_OK"); v != "1" {
+		t.Errorf("LINGER_OK = %q, want 1 from the capture", v)
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Errorf("LoginEnv took %s, want it bounded by the wait delay", elapsed)
+	}
+}
+
+// A caller whose HOME is not the account's is an isolated rig: no login shell
+// runs, its environment (stub PATH included) is returned filtered, silently.
+func TestLoginEnv_IsolatedCallerKeepsOwnEnv(t *testing.T) {
+	withAccountHome(t, "/home/real-account")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "/rig/bin:/usr/bin")
+	t.Setenv("RIG_MARKER", "1")
+	t.Setenv("TMUX", "/s,1,0")
+	ran := false
+	origRun := loginEnvRunFn
+	loginEnvRunFn = func(context.Context, string, string, []string) ([]byte, error) {
+		ran = true
+		return nil, errors.New("must not run")
+	}
+	t.Cleanup(func() { loginEnvRunFn = origRun })
+
+	env, err := LoginEnv(context.Background())
+	if err != nil {
+		t.Fatalf("LoginEnv for an isolated caller = %v, want no warning", err)
+	}
+	if ran {
+		t.Error("a login shell ran for an isolated caller")
+	}
+	if v, _ := envValue(env, "PATH"); v != "/rig/bin:/usr/bin" {
+		t.Errorf("PATH = %q, want the rig's", v)
+	}
+	if v, _ := envValue(env, "RIG_MARKER"); v != "1" {
+		t.Errorf("RIG_MARKER = %q, want 1", v)
+	}
+	if _, ok := envValue(env, "TMUX"); ok {
+		t.Error("isolated env kept TMUX (R2 filtering must still apply)")
+	}
+}
+
+func TestIsolatedCaller(t *testing.T) {
+	home := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(home, link); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, account string
+		environ       []string
+		want          bool
+	}{
+		{"same home", home, []string{"HOME=" + home}, false},
+		{"symlinked home", home, []string{"HOME=" + link}, false},
+		{"rig home", home, []string{"HOME=/tmp/rig/home"}, true},
+		{"account unknown", "", []string{"HOME=/tmp/rig/home"}, false},
+		{"HOME unset", home, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			withAccountHome(t, c.account)
+			if got := isolatedCaller(c.environ); got != c.want {
+				t.Errorf("isolatedCaller = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestOnPath(t *testing.T) {
+	dir := t.TempDir()
+	testutil.WriteStub(t, dir, "tmux", "#!/bin/sh\n")
+	if err := os.WriteFile(filepath.Join(dir, "notexec"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !onPath("/nonexistent:"+dir, "tmux") {
+		t.Error("onPath missed an executable on the PATH")
+	}
+	if onPath(dir, "notexec") || onPath("", "tmux") || onPath("/nonexistent", "tmux") {
+		t.Error("onPath accepted a non-executable or absent file")
 	}
 }

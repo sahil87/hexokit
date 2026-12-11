@@ -77,6 +77,7 @@ if read -r value; then echo 'stdin was open'; else echo 'stdin was closed'; fi
 test "$(command -v rk)" = "${HOME%/home}/bin/rk" && test "$(readlink "$(command -v rk)")" = hexokit && rk completion --help
 gh pr view && gig roster && fab status && wt list && code-server --help && claude --help && codex --help
 command -v launchctl systemctl
+rk daemon start && tmux -L rk-daemon show-environment -g PATH
 printf '```\n'
 tmux -f /dev/null -L "$DEMO_TMUX_SERVER" new-session -d -s demo 'sleep 60' && tmux -L "$DEMO_TMUX_SERVER" display-message -p 'pid=#{pid}'
 tmux -f /dev/null -S "$TMUX_TMPDIR/extra" new-session -d -s demo 'sleep 60' && tmux -S "$TMUX_TMPDIR/extra" display-message -p 'pid=#{pid}'
@@ -159,6 +160,10 @@ assert_line "$transcript" "server=${family}0"
 tmux_bin="$(type -P tmux)"
 git_bin="$(type -P git)"
 assert_line "$transcript" "path=$rig/bin:/usr/bin:/bin:${tmux_bin%/*}:${git_bin%/*}"
+# A rig `rk daemon start` keeps the rig's stub PATH in the rk-daemon server's
+# global env: the rig's HOME is not the account home, so no login shell
+# replaces it with the host's PATH.
+assert_line "$transcript" "PATH=$rig/bin:/usr/bin:/bin:${tmux_bin%/*}:${git_bin%/*}"
 grep -Fq 'Generate the autocompletion script' "$transcript" || fail "Built rk command failed"
 for stub in 'gh: pr view' 'gig: roster' 'fab: status' 'wt: list' 'code-server: --help' 'claude: --help' 'codex: --help'; do
   assert_line "$transcript" "fake $stub"

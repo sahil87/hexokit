@@ -155,9 +155,10 @@ func TestStartSession_CallerBindingBeatsProfile(t *testing.T) {
 	rig := newStartEnvRig(t)
 	rig.birthWith(t)
 	dir := t.TempDir()
-	testutil.WriteStub(t, dir, "fakesh", "#!/bin/sh\nprintf '"+loginEnvMarker+"\\0HOME=/h\\0PATH=/usr/bin:/bin\\0RK_PORT=555\\0RK_HOST=profile-host\\0PROFILE_VAR=p\\0'\n")
+	testutil.WriteStub(t, dir, "fakesh", "#!/bin/sh\nprintf '"+loginEnvMarker+"\\0HOME=/h\\0PATH="+os.Getenv("PATH")+"\\0RK_PORT=555\\0RK_HOST=profile-host\\0PROFILE_VAR=p\\0'\n")
 	withLoginShell(t, filepath.Join(dir, "fakesh"))
 	withLoginEnv(t, LoginEnv)
+	withAccountHome(t, os.Getenv("HOME"))
 	t.Setenv(config.PortEnvVar, "3991")
 	t.Setenv(config.HostEnvVar, "")
 
@@ -215,6 +216,43 @@ func TestStartSession_SyncFailureDoesNotFailStart(t *testing.T) {
 
 	if err := startSession(rig.exe); err != nil {
 		t.Fatalf("startSession: %v, want the sync failure swallowed", err)
+	}
+	rig.serveEnv(t)
+}
+
+// An isolated caller (HOME is not the account home — the CLI demo rig) births
+// the rk-daemon server with its own PATH, not a login shell's: the rig's stub
+// binaries stay first, and no warning prints.
+func TestStartSession_IsolatedCallerKeepsRigPath(t *testing.T) {
+	rig := newStartEnvRig(t)
+	rigBin := t.TempDir()
+	rigPath := rigBin + string(os.PathListSeparator) + os.Getenv("PATH")
+	t.Setenv("PATH", rigPath)
+	t.Setenv("RIG_ONLY_VAR", "1")
+	withAccountHome(t, "/home/not-the-rig-home")
+	withLoginEnv(t, LoginEnv)
+	ran := false
+	origRun := loginEnvRunFn
+	loginEnvRunFn = func(context.Context, string, string, []string) ([]byte, error) {
+		ran = true
+		return nil, errors.New("must not run")
+	}
+	t.Cleanup(func() { loginEnvRunFn = origRun })
+
+	if err := startSession(rig.exe); err != nil {
+		t.Fatalf("startSession: %v", err)
+	}
+	if ran {
+		t.Error("a login shell ran for an isolated caller")
+	}
+	if v, _ := globalEnvOn(t, rig.socket, "PATH"); v != rigPath {
+		t.Errorf("global PATH = %q, want the rig's %q", v, rigPath)
+	}
+	if v, _ := globalEnvOn(t, rig.socket, "RIG_ONLY_VAR"); v != "1" {
+		t.Errorf("global RIG_ONLY_VAR = %q, want 1", v)
+	}
+	if rig.warn.Len() != 0 {
+		t.Errorf("unexpected warning: %q", rig.warn)
 	}
 	rig.serveEnv(t)
 }
