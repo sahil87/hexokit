@@ -1427,7 +1427,7 @@ func TestAgentTeardownKeepsProtectedFileOutOfGigsRemoval(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before := "note = \"\"\"\nmine\n\"\"\"\n" + testKimiBlock()
+	before := "note = \"\"\"\nmine\n" + testKimiBlock()
 	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1530,8 +1530,8 @@ func TestAgentSetupRefreshesASeedWithChangedFacts(t *testing.T) {
 }
 
 // protectedKimiSandbox is a home whose only gig CLI is Kimi, with a config
-// file the old-entry scan protects (a TOML multiline string beside the old
-// block); gig's rm rows name that file.
+// file the old-entry scan protects (an unterminated TOML multiline string
+// before the old block); gig's rm rows name that file.
 func protectedKimiSandbox(t *testing.T, previewAction, failure string) (home, kimiPath, before, log string) {
 	t.Helper()
 	home = isolatedHome(t)
@@ -1539,7 +1539,7 @@ func protectedKimiSandbox(t *testing.T, previewAction, failure string) (home, ki
 	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before = "note = \"\"\"\nmine\n\"\"\"\n" + testKimiBlock()
+	before = "note = \"\"\"\nmine\n" + testKimiBlock()
 	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1616,7 +1616,7 @@ func TestAgentTeardownRescansAfterConsent(t *testing.T) {
 		{"cli": "kimi", "path": kimiPath, "action": "would-remove"},
 	}})
 	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows, rmReal: rows})
-	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n\"\"\"\n"}
+	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n"}
 
 	_, _ = agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(in), home, consent{stdinIsTTY: true})
 	var real []string
@@ -1657,7 +1657,7 @@ func TestAgentTeardownSkipsGigWhenEveryCLIBecomesProtected(t *testing.T) {
 		{"cli": "kimi", "path": kimiPath, "action": "would-remove"},
 	}})
 	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows, rmReal: rows})
-	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n\"\"\"\n"}
+	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n"}
 
 	outcome, _ := agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(in), home, consent{stdinIsTTY: true})
 	if got := realRmCalls(testutil.ReadGigCalls(t, log)); got != 0 {
@@ -1676,7 +1676,7 @@ func TestAgentTeardownKeepsWhatThePreviewKept(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(kimiPath, []byte("note = \"\"\"\nmine\n\"\"\"\n"+testKimiBlock()), 0o600); err != nil {
+	if err := os.WriteFile(kimiPath, []byte("note = \"\"\"\nmine\n"+testKimiBlock()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rows := testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{

@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-11T12:34:46Z"}
+{"args":"let xk agent teardown remove old-format run-kit Kimi hooks by matching their content, not only inside the comment-marked block","cmd":"fab-new","event":"command","ts":"2026-12-11T12:34:46Z"}
+{"delta":"+3.9","event":"confidence","score":3.9,"trigger":"calc-score","ts":"2026-12-11T12:36:55Z"}
+{"action":"exit","duration_s":129,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T12:36:55Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T12:37:10Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T12:37:12Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1234,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T12:57:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T12:57:46Z"}
