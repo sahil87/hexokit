@@ -66,6 +66,21 @@
         ]
       },
       "screen": {
+        "layouts": [
+          {
+            "frame": "divider",
+            "glyph": "\u003e",
+            "indent": 2,
+            "wrap_margin": 2
+          },
+          {
+            "frame": "side-border",
+            "glyph": "\u003e"
+          }
+        ],
+        "dialogs": [
+          "Trust this project?"
+        ],
         "paste_chips": [
           "\\[Pastedtext#\\d+(?:\\+\\d+lines?|\\d+chars?)?\\]"
         ]
@@ -201,6 +216,21 @@
       "screen": {
         "composer": [
           "❯"
+        ],
+        "layouts": [
+          {
+            "frame": "divider",
+            "glyph": "❯",
+            "indent": 2,
+            "wrap_margin": 2
+          },
+          {
+            "frame": "glyph",
+            "glyph": "❯"
+          }
+        ],
+        "dialogs": [
+          "Trust this project?"
         ],
         "walls": [
           {
@@ -379,6 +409,23 @@
         "composer": [
           "›"
         ],
+        "layouts": [
+          {
+            "frame": "divider",
+            "glyph": "›",
+            "indent": 2,
+            "wrap_margin": 3
+          },
+          {
+            "frame": "codex",
+            "glyph": "›",
+            "indent": 2,
+            "wrap_margin": 2
+          }
+        ],
+        "dialogs": [
+          "Confirm folder trust"
+        ],
         "paste_chips": [
           "\\[PastedContent\\d+chars?\\](?:#\\d+)?"
         ],
@@ -521,6 +568,24 @@
       "screen": {
         "composer": [
           "❯"
+        ],
+        "layouts": [
+          {
+            "frame": "divider",
+            "glyph": "❯",
+            "indent": 2,
+            "wrap_margin": 6,
+            "top_marker": "Run on: ",
+            "bottom_marker": " · @ files/ses"
+          },
+          {
+            "frame": "glyph",
+            "glyph": "❯"
+          }
+        ],
+        "dialogs": [
+          "Copilot needs information.",
+          "Confirm folder trust"
         ]
       },
       "chat": {
@@ -639,6 +704,22 @@
         "composer": [
           "\u003e"
         ],
+        "layouts": [
+          {
+            "frame": "divider",
+            "glyph": "\u003e",
+            "indent": 2,
+            "wrap_margin": 2
+          },
+          {
+            "frame": "side-border",
+            "glyph": "\u003e"
+          }
+        ],
+        "dialogs": [
+          "Welcome back! You are currently not signed in.",
+          "Trust this project?"
+        ],
         "paste_chips": [
           "\\[PastedText:\\d+(?:chars?|lines?)(?:#\\d+)?\\]"
         ]
@@ -752,6 +833,15 @@
       "screen": {
         "composer": [
           "\u003e"
+        ],
+        "layouts": [
+          {
+            "frame": "box",
+            "glyph": "\u003e",
+            "indent": 3,
+            "wrap_margin": 5,
+            "dim_border_keeps_text": true
+          }
         ],
         "paste_chips": [
           "\\[paste#\\d+(?:\\+\\d+lines?|chars?)\\]"
@@ -871,6 +961,18 @@
         ]
       },
       "screen": {
+        "layouts": [
+          {
+            "frame": "opencode",
+            "indent": 2,
+            "wrap_margin": 5,
+            "placeholder_rgb": [
+              128,
+              128,
+              128
+            ]
+          }
+        ],
         "paste_chips": [
           "\\[Pasted~\\d+lines?\\]"
         ]
@@ -927,6 +1029,146 @@
       },
       "start_prompt": "flag:--prompt",
       "verified": "2.4.4",
+      "installed": true
+    },
+    {
+      "name": "pi",
+      "source": "shipped",
+      "description": "pi coding agent; uses its default model unless a preset names one",
+      "start": [
+        "pi",
+        "--model",
+        "{model}",
+        "--thinking",
+        "{effort}"
+      ],
+      "run": [
+        "pi",
+        "-p",
+        "--model",
+        "{model}",
+        "--thinking",
+        "{effort}"
+      ],
+      "prompt": "stdin",
+      "roles": {},
+      "can": {
+        "run": true,
+        "effort": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "resume": true,
+        "fork": true,
+        "native": false
+      },
+      "env": {},
+      "skill_prefix": "/skill:",
+      "discover": {
+        "reader": "pi"
+      },
+      "process": {
+        "binary": "pi",
+        "comm": [
+          "pi"
+        ],
+        "version": [
+          "pi",
+          "--version"
+        ]
+      },
+      "skills": {
+        "dirs": [
+          "${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills",
+          "~/.agents/skills"
+        ],
+        "project": [
+          ".pi/skills",
+          ".agents/skills"
+        ]
+      },
+      "screen": {
+        "layouts": [
+          {
+            "frame": "divider",
+            "indent": 0,
+            "wrap_margin": 1,
+            "status_top": true,
+            "scroll_borders": true
+          }
+        ],
+        "paste_chips": [
+          "\\[paste#\\d+(?:\\+\\d+lines?|chars?)\\]"
+        ]
+      },
+      "chat": {
+        "id": "(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "locate": {
+          "reader": "pi"
+        },
+        "resume": [
+          "--session",
+          "{id}"
+        ],
+        "fork": [
+          "--fork",
+          "{id}"
+        ]
+      },
+      "events": {
+        "installer": {
+          "reader": "pi-extension"
+        },
+        "path": "${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions",
+        "moments": {
+          "idle": [
+            {
+              "event": "agent_settled"
+            }
+          ],
+          "session_end": [
+            {
+              "event": "session_shutdown"
+            }
+          ],
+          "session_start": [
+            {
+              "event": "session_start"
+            }
+          ],
+          "tool_end": [
+            {
+              "event": "tool_execution_end"
+            }
+          ],
+          "tool_start": [
+            {
+              "event": "tool_execution_start"
+            }
+          ],
+          "turn_start": [
+            {
+              "event": "agent_start"
+            }
+          ],
+          "waiting": [
+            {
+              "event": "ui_prompt_start"
+            }
+          ]
+        },
+        "payload": {
+          "chat_field": "session_id"
+        },
+        "note": "pi loads extensions at startup: run /reload or restart running sessions to pick it up."
+      },
+      "start_prompt": "argument",
+      "verified": "1.9.0",
       "installed": true
     }
   ],

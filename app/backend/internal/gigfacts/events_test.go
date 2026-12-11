@@ -63,13 +63,13 @@ func TestLoadRefusesCacheV1AndRefetches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(facts.CLIs) != 7 {
-		t.Fatalf("CLIs after refetch = %d, want 7", len(facts.CLIs))
+	if len(facts.CLIs) != 8 {
+		t.Fatalf("CLIs after refetch = %d, want 8", len(facts.CLIs))
 	}
 	if after := len(testutil.ReadGigCalls(t, log)); after != before+1 {
 		t.Errorf("v1 cache did not trigger a gig read: %d → %d", before, after)
 	}
-	if cached, err := ReadCache(); err != nil || len(cached.CLIs) != 7 {
+	if cached, err := ReadCache(); err != nil || len(cached.CLIs) != 8 {
 		t.Errorf("rewritten cache = %d CLIs, %v", len(cached.CLIs), err)
 	}
 }

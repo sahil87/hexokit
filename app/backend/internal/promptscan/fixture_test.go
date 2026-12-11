@@ -27,7 +27,13 @@ func applyFixtureGlyphs() {
 	if err != nil {
 		panic(err)
 	}
-	SetComposerGlyphs(facts.ScreenSet().Composer)
+	set := facts.ScreenSet()
+	SetComposerGlyphs(set.Composer)
+	layouts := make([]Layout, len(set.Layouts))
+	for i, l := range set.Layouts {
+		layouts[i] = Layout(l)
+	}
+	SetScreenLayouts(layouts, set.Dialogs)
 }
 
 // coldStartScan exercises ordinary scans in the package's initial state: no
@@ -86,5 +92,25 @@ func TestGlyphClassEscapesEveryRune(t *testing.T) {
 	}
 	if got := ScanComposerAtCursor("- anything\n", 0, 0); !got.Found {
 		t.Errorf("hyphen glyph composer = %+v, want found", got)
+	}
+}
+
+func TestSetScreenLayoutsDrivesCustomComposerAndDialog(t *testing.T) {
+	ClearComposerGlyphs()
+	SetScreenLayouts([]Layout{
+		{Frame: FrameDivider, Glyph: "~", Indent: 4, WrapMargin: 7},
+	}, []string{"Custom permission prompt?"})
+	t.Cleanup(applyFixtureGlyphs)
+
+	const divider = "────────────────────────"
+	frame := divider + "\n~ " + "12345678901234567\n    890\n" + divider
+	c := ScanComposerAtCursor(frame, 0, 2)
+	if !c.Found || c.Text != "12345678901234567\n890" || !c.MatchesInput("12345678901234567890", 24) {
+		t.Fatalf("custom divider layout = %+v (matches=%v), want wrapped match at width-7 with 4-space indent", c, c.MatchesInput("12345678901234567890", 24))
+	}
+
+	dialogFrame := divider + "\n Custom permission prompt?\n ~ 1. Allow\n" + divider
+	if got := ScanComposer(dialogFrame); got.Found {
+		t.Fatalf("custom dialog title read as composer: %+v", got)
 	}
 }

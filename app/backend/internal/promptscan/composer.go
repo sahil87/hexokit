@@ -46,6 +46,62 @@ const (
 	codexComposer
 )
 
+// Frame kind tokens for Layout.Frame.
+const (
+	FrameDivider    = "divider"
+	FrameBox        = "box"
+	FrameHalfBlock  = "half-block"
+	FrameIndented   = "indented"
+	FrameSideBorder = "side-border"
+	FrameGlyph      = "glyph"
+)
+
+var defaultScreenLayouts = []Layout{
+	{Frame: FrameDivider, Glyph: "❯", Indent: 2, WrapMargin: 6, TopMarker: "Run on: ", BottomMarker: " · @ files/ses"},
+	{Frame: FrameDivider, Glyph: "❯", Indent: 2, WrapMargin: 2},
+	{Frame: FrameDivider, Glyph: "›", Indent: 2, WrapMargin: 3},
+	{Frame: FrameDivider, Glyph: ">", Indent: 2, WrapMargin: 2},
+	{Frame: FrameDivider, Indent: 0, WrapMargin: 1, StatusTop: true, ScrollBorders: true},
+	{Frame: FrameBox, Glyph: ">", Indent: 3, WrapMargin: 5, DimBorderKeepsText: true},
+	{Frame: FrameHalfBlock, Indent: 2, WrapMargin: 5, PlaceholderRGB: []int{128, 128, 128}},
+	{Frame: FrameIndented, Glyph: "›", Indent: 2, WrapMargin: 2},
+	{Frame: FrameSideBorder, Glyph: ">"},
+	{Frame: FrameGlyph, Glyph: "❯"},
+}
+
+var defaultDialogTitles = []string{
+	"Copilot needs information.",
+	"Confirm folder trust",
+	"Welcome back! You are currently not signed in.",
+	"Trust this project?",
+}
+
+func activeLayouts() []Layout {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	if len(screenLayouts) > 0 {
+		return screenLayouts
+	}
+	return defaultScreenLayouts
+}
+
+func activeDialogs() []string {
+	glyphMu.RLock()
+	defer glyphMu.RUnlock()
+	if len(dialogTitles) > 0 {
+		return dialogTitles
+	}
+	return defaultDialogTitles
+}
+
+func isHalfBlockFrame(frame string) bool {
+	return frame == FrameHalfBlock || strings.HasSuffix(frame, "code")
+}
+
+func isIndentedFrame(frame string) bool {
+	return frame == FrameIndented || strings.HasSuffix(frame, "dex")
+}
+
 // MarshalJSON renders an unfound composer as null.
 func (c Composer) MarshalJSON() ([]byte, error) {
 	if !c.Found {
@@ -94,8 +150,8 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 	if dialogEnd >= 0 {
 		for bottom := len(rows) - 1; bottom >= dialogEnd && bottom > 0; bottom-- {
 			line := strings.TrimSpace(rows[bottom].text)
-			if strings.HasPrefix(line, "╰─") {
-				if c := scanBorderedComposer(rows[:bottom], true, false, false, cursorRow, utf8.RuneCountInString(line)); c.Found {
+		if strings.HasPrefix(line, "╰─") {
+				if c := scanBorderedComposer(rows[:bottom], true, false, "", cursorRow, utf8.RuneCountInString(line)); c.Found {
 					c.lastRow += visibleStart
 					return c
 				}
@@ -110,6 +166,7 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 			cursorRow -= dialogEnd + 1
 		}
 	}
+	_, allowScroll := dividerBorderFlags()
 	for bottom := len(rows) - 1; bottom >= 0; bottom-- {
 		switch line := strings.TrimSpace(rows[bottom].text); {
 		case strings.HasPrefix(line, "╹▀"):
@@ -117,12 +174,13 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 				c.lastRow += visibleStart
 				return c
 			}
-		case composerBottomDivider(line) || strings.HasPrefix(line, "╰─"):
-			// At narrower widths Copilot truncates the files/sessions
-			// shortcut in its composer footer.
-			copilot := bottom+1 < len(rows) && strings.Contains(rows[bottom+1].text, " · @ files/ses")
+		case composerBottomDivider(line, allowScroll) || strings.HasPrefix(line, "╰─"):
+			bottomAfter := ""
+			if bottom+1 < len(rows) {
+				bottomAfter = rows[bottom+1].text
+			}
 			nearBottom := bottom >= len(rows)-3
-			if c := scanBorderedComposer(rows[:bottom], strings.HasPrefix(line, "╰"), copilot, nearBottom, cursorRow, utf8.RuneCountInString(line)); c.Found {
+			if c := scanBorderedComposer(rows[:bottom], strings.HasPrefix(line, "╰"), nearBottom, bottomAfter, cursorRow, utf8.RuneCountInString(line)); c.Found {
 				c.lastRow += visibleStart
 				return c
 			}
@@ -131,18 +189,20 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
-		if strings.HasPrefix(row.text, "›") && !row.attrs[0].dim {
+		if layout, ok := matchIndentedLayout(row); ok {
 			if start, ok := row.prompt(); ok {
-				rest := codexContinuation(row, rows[i+1:], cursorRow-(i+1))
+				indent := max(1, layout.Indent)
+				rest := codexContinuation(row, rows[i+1:], cursorRow-(i+1), indent)
 				if cursorRow >= 0 && (cursorRow < i || cursorRow > i+len(rest)) {
 					continue
 				}
 				contents := []composerRow{row.afterPrompt(start)}
 				for _, continuation := range rest {
-					contents = append(contents, continuation.afterIndent(2))
+					contents = append(contents, continuation.afterIndent(indent))
 				}
 				c := readComposer(contents)
 				c.layout = codexComposer
+				c.wrapWidth = max(1, layout.WrapMargin)
 				c.lastRow = visibleStart + i + len(rest)
 				return c
 			}
@@ -190,10 +250,7 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 func lastDialogRow(rows []composerRow) int {
 	for i := len(rows) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(rows[i].text)
-		switch strings.TrimSpace(strings.Trim(line, "│")) {
-		case "Copilot needs information.", "Confirm folder trust",
-			"Welcome back! You are currently not signed in.", "Trust this project?":
-		default:
+		if !isDialogTitle(strings.TrimSpace(strings.Trim(line, "│"))) {
 			continue
 		}
 		loginTitle := strings.Contains(line, "You are currently not signed in.")
@@ -316,16 +373,102 @@ func leftBorderDim(r composerRow) bool {
 	return false
 }
 
+func isDialogTitle(title string) bool {
+	if title == "" {
+		return false
+	}
+	for _, d := range activeDialogs() {
+		if d == title {
+			return true
+		}
+	}
+	return false
+}
+
+func dividerBorderFlags() (allowStatus, allowScroll bool) {
+	for _, l := range activeLayouts() {
+		if l.Frame == FrameDivider {
+			allowStatus = allowStatus || l.StatusTop
+			allowScroll = allowScroll || l.ScrollBorders
+		}
+	}
+	return allowStatus, allowScroll
+}
+
+func boxLayoutFor(glyph string) Layout {
+	for _, l := range activeLayouts() {
+		if l.Frame == FrameBox && (l.Glyph == glyph || l.Glyph == "") {
+			return l
+		}
+	}
+	return Layout{Frame: FrameBox, Glyph: glyph, Indent: 3, WrapMargin: 5, DimBorderKeepsText: true}
+}
+
+func dividerLayoutFor(glyph, topBefore, bottomAfter string) Layout {
+	var fallback *Layout
+	for i := range activeLayouts() {
+		l := activeLayouts()[i]
+		if l.Frame != FrameDivider || l.Glyph != glyph {
+			continue
+		}
+		if l.TopMarker != "" || l.BottomMarker != "" {
+			if (l.TopMarker != "" && strings.Contains(topBefore, l.TopMarker)) ||
+				(l.BottomMarker != "" && strings.Contains(bottomAfter, l.BottomMarker)) {
+				return l
+			}
+			continue
+		}
+		if fallback == nil {
+			copied := l
+			fallback = &copied
+		}
+	}
+	if fallback != nil {
+		return *fallback
+	}
+	return Layout{Frame: FrameDivider, Glyph: glyph, Indent: 2, WrapMargin: 2}
+}
+
+func glyphlessDividerLayout() (Layout, bool) {
+	for _, l := range activeLayouts() {
+		if l.Frame == FrameDivider && l.Glyph == "" {
+			return l, true
+		}
+	}
+	return Layout{}, false
+}
+
+func halfBlockLayout() (Layout, bool) {
+	for _, l := range activeLayouts() {
+		if isHalfBlockFrame(l.Frame) {
+			return l, true
+		}
+	}
+	return Layout{}, false
+}
+
+func matchIndentedLayout(row composerRow) (Layout, bool) {
+	if len(row.attrs) == 0 || row.attrs[0].dim {
+		return Layout{}, false
+	}
+	for _, l := range activeLayouts() {
+		if isIndentedFrame(l.Frame) && l.Glyph != "" && strings.HasPrefix(row.text, l.Glyph) {
+			return l, true
+		}
+	}
+	return Layout{}, false
+}
+
 func composerDivider(s string) bool {
 	return len(s) >= 24 && strings.Trim(s, "─") == ""
 }
 
-func composerBottomDivider(s string) bool {
-	return composerDivider(s) || scrollDivider(s, "↓")
+func composerBottomDivider(s string, allowScroll bool) bool {
+	return composerDivider(s) || (allowScroll && scrollDivider(s, "↓"))
 }
 
-func composerTopDivider(s string, width int) bool {
-	return composerDivider(s) || scrollDivider(s, "↑") || statusDivider(s, width)
+func composerTopDivider(s string, width int, allowStatus, allowScroll bool) bool {
+	return composerDivider(s) || (allowScroll && scrollDivider(s, "↑")) || (allowStatus && statusDivider(s, width))
 }
 
 func scrollDivider(s, arrow string) bool {
@@ -367,60 +510,68 @@ func selectorRows(rows []composerRow) bool {
 	return false
 }
 
-func scanBorderedComposer(rows []composerRow, boxed, copilot, nearBottom bool, cursorRow, width int) Composer {
+func scanBorderedComposer(rows []composerRow, boxed, nearBottom bool, bottomAfter string, cursorRow, width int) Composer {
 	if cursorRow >= len(rows) {
 		return Composer{}
 	}
+	allowStatus, allowScroll := dividerBorderFlags()
 	for top := len(rows) - 2; top >= 0; top-- {
 		line := strings.TrimSpace(rows[top].text)
-		if (boxed && strings.HasPrefix(line, "╭─")) || (!boxed && composerTopDivider(line, width)) {
+		if (boxed && strings.HasPrefix(line, "╭─")) || (!boxed && composerTopDivider(line, width, allowStatus, allowScroll)) {
 			if cursorRow >= 0 && cursorRow <= top {
 				break
 			}
 			first := rows[top+1]
 			if start, ok := first.prompt(); ok && (boxed || composerDivider(line)) {
+				glyph := string(first.cells[start-1])
 				contents := []composerRow{first.afterPrompt(start)}
 				if boxed {
+					layout := boxLayoutFor(glyph)
+					indent := max(0, layout.Indent)
 					contents[0] = contents[0].withoutRightBorder()
 					for _, row := range rows[top+2:] {
-						contents = append(contents, row.insideLeftBorder().withoutRightBorder().afterIndent(3))
+						contents = append(contents, row.insideLeftBorder().withoutRightBorder().afterIndent(indent))
 					}
 					c := readComposer(contents)
-					if c.Ghost && leftBorderDim(first) {
-						// Kimi dims its whole box (border and text) while the
-						// pane is unfocused, so dim text inside a dim border
-						// says nothing about a placeholder. Read it as typed:
-						// at worst a placeholder is refused, never a draft sent.
+					if c.Ghost && layout.DimBorderKeepsText && leftBorderDim(first) {
 						c.Ghost = false
 					}
 					c.layout = boxComposer
-					c.wrapWidth = width - 5
+					c.wrapWidth = width - layout.WrapMargin
 					c.lastRow = len(rows) - 1
 					return c
 				}
+				topBefore := ""
+				if top > 0 {
+					topBefore = rows[top-1].text
+				}
+				layout := dividerLayoutFor(glyph, topBefore, bottomAfter)
+				indent := max(0, layout.Indent)
 				for _, row := range rows[top+2:] {
-					contents = append(contents, row.afterIndent(2))
+					contents = append(contents, row.afterIndent(indent))
 				}
 				c := readComposer(contents)
 				c.layout = dividerComposer
-				c.wrapWidth = width - 2
+				c.wrapWidth = width - layout.WrapMargin
 				c.lastRow = len(rows) - 1
-				switch {
-				case first.cells[start-1] == '›':
-					// Bordered Codex leaves one column for the cursor.
-					c.wrapWidth--
-				case copilot || (top > 0 && strings.Contains(rows[top-1].text, "Run on: ")):
-					// Copilot reserves four more columns inside the dividers.
-					c.wrapWidth -= 4
-				}
 				return c
 			}
 			if !boxed && !selectorRows(rows[top+1:]) && (cursorRow >= 0 || nearBottom || !composerDivider(line)) {
-				c := readComposer(rows[top+1:])
-				c.layout = dividerComposer
-				c.wrapWidth = width - 1
-				c.lastRow = len(rows) - 1
-				return c
+				if layout, ok := glyphlessDividerLayout(); ok {
+					indent := max(0, layout.Indent)
+					contents := make([]composerRow, len(rows[top+1:]))
+					for i, row := range rows[top+1:] {
+						if indent > 0 {
+							row = row.afterIndent(indent)
+						}
+						contents[i] = row
+					}
+					c := readComposer(contents)
+					c.layout = dividerComposer
+					c.wrapWidth = width - layout.WrapMargin
+					c.lastRow = len(rows) - 1
+					return c
+				}
 			}
 			break
 		}
@@ -429,9 +580,10 @@ func scanBorderedComposer(rows []composerRow, boxed, copilot, nearBottom bool, c
 }
 
 func scanOpenCode(rows []composerRow, cursorRow, width int) Composer {
-	// OpenCode uses a heavy left border and a half-block bottom border.
-	// The last bordered row is its mode/model footer. The default theme uses
-	// a grey placeholder, while typed text uses the normal foreground.
+	layout, ok := halfBlockLayout()
+	if !ok {
+		return Composer{}
+	}
 	if len(rows) < 2 || !strings.HasPrefix(strings.TrimSpace(rows[len(rows)-1].text), "┃") {
 		return Composer{}
 	}
@@ -443,20 +595,18 @@ func scanOpenCode(rows []composerRow, cursorRow, width int) Composer {
 	if start == end || (cursorRow >= 0 && (cursorRow < start || cursorRow >= end)) {
 		return Composer{}
 	}
+	indent := max(0, layout.Indent)
 	contents := make([]composerRow, 0, end-start)
 	for i, row := range rows[start:end] {
-		input := row.insideLeftBorder().afterIndent(2)
+		input := row.insideLeftBorder().afterIndent(indent)
 		if (i == 0 || i == end-start-1) && strings.TrimSpace(input.text) == "" {
-			continue // the OpenCode input has an empty padding row on either side
+			continue
 		}
 		contents = append(contents, input)
 	}
 	c := readComposer(contents)
 	c.layout = openCodeComposer
-	// Measured live (opencode 2.4.4, panes 80/100/120 wide): text wraps at
-	// the bottom border's width minus 5 — the ┃, two padding cells on the
-	// left and two on the right.
-	c.wrapWidth = width - 5
+	c.wrapWidth = width - layout.WrapMargin
 	c.lastRow = end - 1
 	if c.Text != "" && !c.Ghost {
 		c.Ghost = openCodeGhost(contents)
@@ -486,7 +636,7 @@ func openCodeGhost(rows []composerRow) bool {
 // likely to be refused). Without the fill the cursor extends the input only
 // to the empty row directly below it and above a found footer, never across
 // blank rows: a stray › in a plain terminal is not an input.
-func codexContinuation(prompt composerRow, rows []composerRow, cursor int) []composerRow {
+func codexContinuation(prompt composerRow, rows []composerRow, cursor, indent int) []composerRow {
 	end := 0
 	if prompt.filled {
 		for i, row := range rows {
@@ -499,9 +649,10 @@ func codexContinuation(prompt composerRow, rows []composerRow, cursor int) []com
 		}
 		return rows[:end]
 	}
+	prefix := strings.Repeat(" ", max(1, indent))
 	block := len(rows)
 	for i, row := range rows {
-		if row.text != "" && !strings.HasPrefix(row.text, "  ") {
+		if row.text != "" && !strings.HasPrefix(row.text, prefix) {
 			block = i
 			break
 		}
@@ -604,7 +755,11 @@ func (c Composer) MatchesInput(source string, paneWidth int) bool {
 	}
 	width := c.wrapWidth
 	if c.layout == codexComposer {
-		width = paneWidth - 2
+		margin := c.wrapWidth
+		if margin <= 0 {
+			margin = 2
+		}
+		width = paneWidth - margin
 	}
 	offsets := map[int]bool{0: true}
 	for i, row := range c.inputRows {
@@ -845,7 +1000,7 @@ func applySGR(params string, state cellAttr) cellAttr {
 		case "38", "48", "58":
 			if head == "38" {
 				state.openCodePlaceholder = !colon && k+4 < len(parts) &&
-					parts[k+1] == "2" && parts[k+2] == "128" && parts[k+3] == "128" && parts[k+4] == "128"
+					parts[k+1] == "2" && matchesPlaceholderRGB(parts[k+2], parts[k+3], parts[k+4])
 			}
 			if colon {
 				_ = sub // colon form carries its sub-parameters in this token
@@ -862,4 +1017,20 @@ func applySGR(params string, state cellAttr) cellAttr {
 		}
 	}
 	return state
+}
+
+func matchesPlaceholderRGB(rStr, gStr, bStr string) bool {
+	r, errR := strconv.Atoi(rStr)
+	g, errG := strconv.Atoi(gStr)
+	b, errB := strconv.Atoi(bStr)
+	if errR != nil || errG != nil || errB != nil {
+		return false
+	}
+	for _, l := range activeLayouts() {
+		if len(l.PlaceholderRGB) == 3 &&
+			l.PlaceholderRGB[0] == r && l.PlaceholderRGB[1] == g && l.PlaceholderRGB[2] == b {
+			return true
+		}
+	}
+	return false
 }

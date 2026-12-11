@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-11T16:30:38Z"}
+{"args":"Consume gig screen.layouts and screen.dialogs in gigfacts and promptscan so composer and dialog recognition is fully data-driven from gig","cmd":"fab-draft","event":"command","ts":"2026-12-11T16:30:38Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T16:31:25Z"}
+{"action":"exit","duration_s":47,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T16:31:25Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T17:19:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T17:19:24Z"}
+{"action":"exit","driver":"fab-fff","duration_s":967,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T17:35:31Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T17:35:31Z"}

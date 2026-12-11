@@ -190,7 +190,7 @@ case "$1" in
           fi
         }
         rows=''; wrote=''
-        for cli in agy claude codex copilot gemini kimi opencode; do
+        for cli in agy claude codex copilot gemini kimi opencode pi; do
           case "$cli" in
             claude|codex)
               if wanted "$cli"; then

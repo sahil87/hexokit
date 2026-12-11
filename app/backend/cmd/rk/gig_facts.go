@@ -76,6 +76,11 @@ func applyGigFacts(facts gigfacts.Facts) {
 	set := facts.ScreenSet()
 	proctree.SetAgentCommNames(facts.CommNames())
 	promptscan.SetComposerGlyphs(set.Composer)
+	layouts := make([]promptscan.Layout, len(set.Layouts))
+	for i, l := range set.Layouts {
+		layouts[i] = promptscan.Layout(l)
+	}
+	promptscan.SetScreenLayouts(layouts, set.Dialogs)
 	inject.SetScreenPatterns(set.PasteChips, set.ImageChips, set.WallTexts(), set.Popups)
 	// Snapshot offers mark a window resumable when its recorded command names
 	// a CLI that can resume a chat — process facts mapped to can.resume.

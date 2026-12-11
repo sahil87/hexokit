@@ -57,6 +57,11 @@ func TestMain(m *testing.M) {
 	set := facts.ScreenSet()
 	inject.SetScreenPatterns(set.PasteChips, set.ImageChips, set.WallTexts(), set.Popups)
 	promptscan.SetComposerGlyphs(set.Composer)
+	layouts := make([]promptscan.Layout, len(set.Layouts))
+	for i, l := range set.Layouts {
+		layouts[i] = promptscan.Layout(l)
+	}
+	promptscan.SetScreenLayouts(layouts, set.Dialogs)
 	proctree.SetAgentCommNames(facts.CommNames())
 
 	code := m.Run()

@@ -101,14 +101,30 @@ type Wall struct {
 	Text string `json:"text"`
 }
 
+// ScreenLayout describes one composer layout a CLI renders on screen.
+type ScreenLayout struct {
+	Frame              string `json:"frame"`
+	Glyph              string `json:"glyph,omitempty"`
+	Indent             int    `json:"indent,omitempty"`
+	WrapMargin         int    `json:"wrap_margin,omitempty"`
+	TopMarker          string `json:"top_marker,omitempty"`
+	BottomMarker       string `json:"bottom_marker,omitempty"`
+	StatusTop          bool   `json:"status_top,omitempty"`
+	ScrollBorders      bool   `json:"scroll_borders,omitempty"`
+	DimBorderKeepsText bool   `json:"dim_border_keeps_text,omitempty"`
+	PlaceholderRGB     []int  `json:"placeholder_rgb,omitempty"`
+}
+
 // Screen is a CLI's screen patterns. Chip patterns are RE2 expressions matched
 // against the whitespace-stripped capture; popups are literal row prefixes.
 type Screen struct {
-	Composer   []string `json:"composer"`
-	Walls      []Wall   `json:"walls"`
-	PasteChips []string `json:"paste_chips"`
-	ImageChips []string `json:"image_chips"`
-	Popups     []string `json:"popups"`
+	Composer   []string       `json:"composer"`
+	Layouts    []ScreenLayout `json:"layouts"`
+	Dialogs    []string       `json:"dialogs"`
+	Walls      []Wall         `json:"walls"`
+	PasteChips []string       `json:"paste_chips"`
+	ImageChips []string       `json:"image_chips"`
+	Popups     []string       `json:"popups"`
 }
 
 // Facts is every decoded CLI definition.
@@ -339,6 +355,8 @@ func (f Facts) ResumableComm(command string) bool {
 // the engine packages' setters.
 type ScreenSet struct {
 	Composer   []rune
+	Layouts    []ScreenLayout
+	Dialogs    []string
 	Walls      []Wall
 	PasteChips []*regexp.Regexp
 	ImageChips []*regexp.Regexp
@@ -354,12 +372,38 @@ func (s ScreenSet) WallTexts() []string {
 	return out
 }
 
+func screenLayoutKey(l ScreenLayout) string {
+	var rgb string
+	for i, v := range l.PlaceholderRGB {
+		if i > 0 {
+			rgb += ","
+		}
+		rgb += string(rune(v))
+	}
+	return strings.Join([]string{
+		l.Frame, l.Glyph,
+		string(rune(l.Indent)), string(rune(l.WrapMargin)),
+		l.TopMarker, l.BottomMarker,
+		boolKey(l.StatusTop), boolKey(l.ScrollBorders), boolKey(l.DimBorderKeepsText),
+		rgb,
+	}, "\x00")
+}
+
+func boolKey(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
 // ScreenSet builds the union across CLIs. Multi-rune composer entries are
 // skipped (the composer engine is rune-based) and a chip pattern that fails to
 // compile is skipped (gig validates them; this is defensive only).
 func (f Facts) ScreenSet() ScreenSet {
 	var set ScreenSet
 	glyphs := map[rune]bool{}
+	layouts := map[string]bool{}
+	dialogs := map[string]bool{}
 	walls := map[string]bool{}
 	popups := map[string]bool{}
 	pasteSeen := map[string]bool{}
@@ -371,6 +415,26 @@ func (f Facts) ScreenSet() ScreenSet {
 				set.Composer = append(set.Composer, runes[0])
 			}
 		}
+		for _, layout := range cli.Screen.Layouts {
+			if layout.Frame == "" {
+				continue
+			}
+			key := screenLayoutKey(layout)
+			if !layouts[key] {
+				layouts[key] = true
+				copied := layout
+				if len(layout.PlaceholderRGB) > 0 {
+					copied.PlaceholderRGB = append([]int(nil), layout.PlaceholderRGB...)
+				}
+				set.Layouts = append(set.Layouts, copied)
+			}
+		}
+		for _, dialog := range cli.Screen.Dialogs {
+			if dialog != "" && !dialogs[dialog] {
+				dialogs[dialog] = true
+				set.Dialogs = append(set.Dialogs, dialog)
+			}
+		}
 		for _, wall := range cli.Screen.Walls {
 			key := wall.Kind + "\x00" + wall.Text
 			if wall.Text != "" && !walls[key] {
@@ -379,9 +443,6 @@ func (f Facts) ScreenSet() ScreenSet {
 			}
 		}
 		for _, pattern := range cli.Screen.PasteChips {
-			if pattern == `\[paste#\d+chars?\]` {
-				pattern = `\[paste#\d+(?:\+\d+lines?|chars?)\]`
-			}
 			if pasteSeen[pattern] {
 				continue
 			}
@@ -404,6 +465,12 @@ func (f Facts) ScreenSet() ScreenSet {
 				popups[popup] = true
 				set.Popups = append(set.Popups, popup)
 			}
+		}
+	}
+	for _, layout := range set.Layouts {
+		if runes := []rune(layout.Glyph); len(runes) == 1 && !glyphs[runes[0]] {
+			glyphs[runes[0]] = true
+			set.Composer = append(set.Composer, runes[0])
 		}
 	}
 	sort.Strings(set.Popups)
