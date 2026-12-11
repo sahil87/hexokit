@@ -90,40 +90,45 @@ A shared `useSidebarResize` hook (`app/frontend/src/hooks/use-sidebar-resize.tsx
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/desktop/src/prefs.ts` validates, clamps, and persists all 13 left-panel `viewer.*` keys and routes them to `"prefs:viewer-changed"`
-- [ ] A-002 R2: `viewer-prefs.ts`, `viewer-prefs-cache.ts`, and `viewer-prefs-store.ts` parse, seed, cache, and sync the 13 left-panel keys, falling back cleanly on older shells (`v3.26.0`–`v3.35.0`)
-- [ ] A-003 R2: `useLocalStorageBoolean` and `useLocalStorageEnum` sync mapped left-panel section visibility, panel open/closed state, and `ALL`/`CUR` sessions scope across hosts via `useViewerPrefs`
-- [ ] A-004 R3: `CollapsiblePanel` reactively syncs panel heights via `useViewerPrefs`, supports `autoHeightWhenUnset`, captures pointers on drag, and `BoardsSection`, `WindowPanel`, and `HostPanel` are vertically resizable
-- [ ] A-005 R4: `useSidebarResize` captures pointers, registers transient occlusion during drag, disables `<main>` pointer events while dragging, and mounts the sidebar resize handle on both `AppShell` and `BoardPage`
+- [x] A-001 R1: `app/desktop/src/prefs.ts` validates, clamps, and persists all 13 left-panel `viewer.*` keys and routes them to `"prefs:viewer-changed"`
+- [x] A-002 R2: `viewer-prefs.ts`, `viewer-prefs-cache.ts`, and `viewer-prefs-store.ts` parse, seed, cache, and sync the 13 left-panel keys, falling back cleanly on older shells (`v3.26.0`–`v3.35.0`)
+- [x] A-003 R2: `useLocalStorageBoolean` and `useLocalStorageEnum` sync mapped left-panel section visibility, panel open/closed state, and `ALL`/`CUR` sessions scope across hosts via `useViewerPrefs`
+- [x] A-004 R3: `CollapsiblePanel` reactively syncs panel heights via `useViewerPrefs`, supports `autoHeightWhenUnset`, captures pointers on drag, and `BoardsSection`, `WindowPanel`, and `HostPanel` are vertically resizable
+- [x] A-005 R4: `useSidebarResize` captures pointers, registers transient occlusion during drag, disables `<main>` pointer events while dragging, and mounts the sidebar resize handle on both `AppShell` and `BoardPage`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R3: `BoardsSection`, `WindowPanel`, and `HostPanel` hug their natural content height (`maxHeight: 200px`) before being resized and switch to explicit pixel `height` with scroll once resized or synced
-- [ ] A-007 R4: Dragging the sidebar resize handle across an adjacent content area commits the final width on release and syncs across hosts
+- [x] A-006 R3: `BoardsSection`, `WindowPanel`, and `HostPanel` hug their natural content height (`maxHeight: 200px`) before being resized and switch to explicit pixel `height` with scroll once resized or synced
+- [x] A-007 R4: Dragging the sidebar resize handle across an adjacent content area commits the final width on release and syncs across hosts
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: `app/desktop/src/prefs.test.ts` covers round-tripping, clamping, invalid-value rejection, and `"prefs:viewer-changed"` routing for the 13 left-panel keys
-- [ ] A-009 R2: `app/frontend/src/lib/viewer-prefs-store.test.tsx` covers seeding, live updates, and older-shell fallback for the new left-panel keys
-- [ ] A-010 R3: `app/frontend/src/components/sidebar/collapsible-panel.test.tsx` covers `autoHeightWhenUnset` and reactive viewer-prefs height updates
-- [ ] A-011 R4: `app/desktop/tests/e2e/viewer-prefs.spec.ts` verifies that left-panel section toggles, panel collapse states, panel heights, and sessions scope sync across warm hosts in the desktop app
+- [x] A-008 R1: `app/desktop/src/prefs.test.ts` covers round-tripping, clamping, invalid-value rejection, and `"prefs:viewer-changed"` routing for the 13 left-panel keys
+- [x] A-009 R2: `app/frontend/src/lib/viewer-prefs-store.test.tsx` covers seeding, live updates, and older-shell fallback for the new left-panel keys
+- [x] A-010 R3: `app/frontend/src/components/sidebar/collapsible-panel.test.tsx` covers `autoHeightWhenUnset` and reactive viewer-prefs height updates
+- [x] A-011 R4: `app/desktop/tests/e2e/viewer-prefs.spec.ts` verifies that left-panel section toggles, panel collapse states, panel heights, and sessions scope sync across warm hosts in the desktop app
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: An older desktop shell rejecting unknown `viewer.*` keys on `prefs:seed` still receives the 5 legacy viewer keys and falls back to `localStorage` for the new keys without throwing or reverting UI edits
+- [x] A-012 R2: An older desktop shell rejecting unknown `viewer.*` keys on `prefs:seed` still receives the 5 legacy viewer keys and falls back to `localStorage` for the new keys without throwing or reverting UI edits
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-014 No unnecessary duplication: Shared sidebar resize logic lives in `use-sidebar-resize.tsx` and shared viewer-pref key mappings live in `viewer-prefs.ts` / `viewer-prefs-cache.ts`
-- [ ] A-015 Type safety: Frontend code uses type narrowing over type assertions (`as` casts avoided)
-- [ ] A-016 Test intent comments: Modified Playwright e2e tests in `app/desktop/tests/e2e/viewer-prefs.spec.ts` carry updated Proves/Steps JSDoc comments
+- [x] A-013 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-014 No unnecessary duplication: Shared sidebar resize logic lives in `use-sidebar-resize.tsx` and shared viewer-pref key mappings live in `viewer-prefs.ts` / `viewer-prefs-cache.ts`
+- [x] A-015 Type safety: Frontend code uses type narrowing over type assertions (`as` casts avoided)
+- [x] A-016 Test intent comments: Modified Playwright e2e tests in `app/desktop/tests/e2e/viewer-prefs.spec.ts` carry updated Proves/Steps JSDoc comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/hooks/use-sessions-scope.ts:7-14` (`SESSIONS_SCOPE_KEY`, `SESSIONS_SCOPES`, `SessionsScope`) — Now defined in `app/frontend/src/lib/viewer-prefs.ts` and `app/frontend/src/lib/viewer-prefs-cache.ts`; `use-sessions-scope.ts` can re-export or import them directly.
+- `app/frontend/src/components/sidebar/status-panel.tsx:24` (`PANE_PANEL_OPEN_STORAGE_KEY`) and `app/frontend/src/hooks/use-sidebar-sections.ts:17-20` (inline `hexokit-sidebar-section-*` strings) — Can reference the canonical storage key constants exported from `app/frontend/src/lib/viewer-prefs-cache.ts`.
 
 ## Assumptions
 
