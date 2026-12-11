@@ -76,6 +76,11 @@ func runConductor(cmd *cobra.Command) error {
 	if parent == nil {
 		parent = context.Background()
 	}
+	// The kickoff's unattended send identifies the agent's input from gig's
+	// screen facts; without them every composer reads as unrecognized.
+	if err := loadGigFacts(parent, "rk conductor"); err != nil {
+		return err
+	}
 	setupCtx, cancelSetup := context.WithTimeout(parent, operatorSetupTimeout)
 	defer cancelSetup()
 	daemonSession, err := conductorDaemonSessionFn(setupCtx, conductorHomeServer)

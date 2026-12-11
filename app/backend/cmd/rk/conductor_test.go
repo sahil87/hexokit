@@ -17,7 +17,10 @@ import (
 	"rk/internal/apphome"
 	"rk/internal/daemon"
 	"rk/internal/filelock"
+	"rk/internal/gigfacts"
+	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/inject"
+	"rk/internal/promptscan"
 	"rk/internal/riff"
 	"rk/internal/tmux"
 
@@ -165,6 +168,55 @@ func TestConductorCreate(t *testing.T) {
 				t.Errorf("stderr = %q, want the paste note followed by %q", stderr, line)
 			}
 		})
+	}
+}
+
+// TestConductorKickoffLoadsScreenFacts: the kickoff's unattended send can
+// only identify the agent's input once gig's screen facts are applied, so the
+// command loads them itself rather than relying on an earlier install.
+func TestConductorKickoffLoadsScreenFacts(t *testing.T) {
+	dir, exit := stubConductor(t)
+	promptscan.ClearComposerGlyphs()
+	t.Cleanup(func() {
+		facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		applyGigFacts(facts)
+	})
+	cmd, stdout, _ := conductorTestCommand(t.Context(), true)
+	calls := stubConductorCreate(t, dir, stdout, nil)
+	deliver := conductorDeliverFn
+	conductorDeliverFn = func(ctx context.Context, e *inject.Engine, tm inject.Tmux, server, pane, prompt string, opts inject.ReadyOpts) (inject.Readiness, error) {
+		if !promptscan.ScanComposerAtCursor("❯ \n", 0, 0).Found {
+			t.Error("kickoff delivered without gig's composer facts applied")
+		}
+		return deliver(ctx, e, tm, server, pane, prompt, opts)
+	}
+	if err := runConductorWithExitCode(cmd, nil); err != nil || *exit != 0 {
+		t.Fatalf("error = %v, exit = %d, want success", err, *exit)
+	}
+	if *calls != 1 {
+		t.Errorf("kickoff calls = %d, want 1", *calls)
+	}
+}
+
+// TestConductorStopsWithoutGig: with no gig there are no screen facts, so the
+// command stops with the install hint before probing or launching anything.
+func TestConductorStopsWithoutGig(t *testing.T) {
+	dir, _ := stubConductor(t)
+	stubNoGig(t)
+	conductorDaemonSessionFn = func(context.Context, string) (string, error) {
+		t.Error("daemon probed without gig")
+		return daemon.SessionName, nil
+	}
+	cmd, _, _ := conductorTestCommand(t.Context(), false)
+	err := runConductor(cmd)
+	if err == nil || !strings.Contains(err.Error(), "gig is required for rk conductor") {
+		t.Fatalf("error = %v, want the install hint", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("working directory touched without gig: stat error = %v", err)
 	}
 }
 
