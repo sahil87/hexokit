@@ -83,6 +83,9 @@ Refuses to --force-kill the run-kit daemon itself.
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
 time, so editing either and running 'run-kit daemon restart' moves it.
 
+Every start reads a fresh environment from your login shell (<shell> -lc) and
+applies it to the rk-daemon tmux server; see 'run-kit daemon restart --help'.
+
 With --via-launchd (macOS only), the daemon is started by a one-off launchd job
 in your gui domain instead of as a child of this process, so the daemon, its
 tmux server and every agent get their own resource coalition and Activity

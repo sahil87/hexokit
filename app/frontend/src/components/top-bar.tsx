@@ -29,11 +29,13 @@ import {
   HelpTopicsMenuRow,
   WhatsNewMenuRow,
   KeyboardMenuRow,
+  RestartMenuRow,
   QuakeTerminalMenuRow,
   type OverflowMenuRow,
   type MenuGroup,
 } from "@/components/top-bar-overflow-menu";
 import { controlClass } from "@/components/control";
+import { RestartDialog } from "@/components/restart-dialog";
 import {
   MENU_ROW_CHECK_MARK,
   MENU_ROW_KBD_CLASS,
@@ -680,6 +682,10 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
   );
 }
 
+/** Sentinel running version for local builds — hides the Restart HexoKit… row
+ *  (same local-const pattern as lib/palette/update.ts). */
+const DEV_VERSION = "dev";
+
 /**
  * The group's overflow-menu form (Tiles section): one `menuitemcheckbox` row
  * per shown surface — checked = tile open (the one checked treatment: primary
@@ -784,7 +790,10 @@ export function TopBar({
   // qualifying, undismissed, non-dev update). When it does but the chip's
   // registry entry is overflowed into the menu, the version row becomes the
   // update surface and the chevron shows an attention badge (change areas 2–3).
-  const { showChip, key: updateKey } = useUpdateNotification();
+  const { showChip, key: updateKey, daemonVersion } = useUpdateNotification();
+  // The Restart HexoKit… confirm is mounted here, not in its menu row: the row
+  // unmounts when the menu closes on click.
+  const [restartOpen, setRestartOpen] = useState(false);
   const isMobile = useIsMobile();
 
   // Brand-crumb logo hover: the white glow "detach, orbit, land" sweep over
@@ -1303,6 +1312,18 @@ export function TopBar({
       barRender: () => null,
       menuRender: () => <KeyboardMenuRow />,
     },
+    // Restart HexoKit… — the App section's last row, just above the version
+    // row: a maintenance action kept away from Help. Hidden on dev builds
+    // (the palette gate; the backend's /api/restart 409s there).
+    {
+      id: "restart",
+      modes: ["terminal", "board", "server", "host"],
+      menuOnly: true,
+      menuGroup: "app",
+      hidden: daemonVersion === DEV_VERSION,
+      barRender: () => null,
+      menuRender: () => <RestartMenuRow onRequest={() => setRestartOpen(true)} />,
+    },
   ];
 
   // Candidate (non-exempt) entries for the current mode, minus any `hidden` ones.
@@ -1481,6 +1502,7 @@ export function TopBar({
     // (260805-9hn1). isShell() is read once per render: the preload injects
     // window.runkitShell before any SPA script runs, so it is stable for the
     // page's lifetime.
+    <>
     <header
       className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
       // While the head shows, shift the bar's own grid right of the content
@@ -2035,6 +2057,8 @@ export function TopBar({
         </TipGroup>
       </div>
     </header>
+    {restartOpen && <RestartDialog onClose={() => setRestartOpen(false)} />}
+    </>
   );
 }
 

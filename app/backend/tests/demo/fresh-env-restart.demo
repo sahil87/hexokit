@@ -1,0 +1,6 @@
+# A plain restart now reads a fresh environment from your login shell and applies it to the rk-daemon tmux server; --full stays the way to reset the tmux server itself and restart already-running siblings.
+hexokit daemon restart --help | grep -B1 -A 12 'fresh environment from your login shell'
+# The --full flag is now described as a tmux-server reset.
+hexokit daemon restart --help | grep -- '--full'
+# daemon start points at the same behavior.
+hexokit daemon start --help | grep -A 2 'fresh environment from your login shell'

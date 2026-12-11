@@ -18,6 +18,7 @@ import (
 
 	"rk/internal/apphome"
 	"rk/internal/fsatomic"
+	"rk/internal/loginshell"
 )
 
 // The macOS backend: a per-user LaunchAgent in the gui/<uid> domain, run once
@@ -42,6 +43,12 @@ var launchdInjectedEnv = []string{
 	"XPC_SERVICE_NAME",
 	"XPC_FLAGS",
 	"OSLogRateLimit",
+}
+
+// InjectedEnvNames returns the variables launchd sets in every agent process,
+// for callers that must keep them out of a captured environment.
+func InjectedEnvNames() []string {
+	return append([]string(nil), launchdInjectedEnv...)
 }
 
 func init() {
@@ -138,13 +145,8 @@ func (l *launchd) loginShell(ctx context.Context) string {
 	if err != nil || code != 0 {
 		return launchdFallbackShell
 	}
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		if v, ok := strings.CutPrefix(sc.Text(), "UserShell:"); ok {
-			if v = strings.TrimSpace(v); filepath.IsAbs(v) {
-				return v
-			}
-		}
+	if shell, ok := loginshell.ParseDscl(out); ok {
+		return shell
 	}
 	return launchdFallbackShell
 }

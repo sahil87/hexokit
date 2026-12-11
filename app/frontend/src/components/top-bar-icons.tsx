@@ -227,6 +227,18 @@ export function RefreshGlyph() {
   );
 }
 
+/** Restart HexoKit — lucide power (a broken ring with a vertical bar), the
+ *  overflow menu's `Restart HexoKit…` row. Distinct from RefreshGlyph, which
+ *  reloads only the page and sits one row above it. */
+export function RestartGlyph() {
+  return (
+    <ControlGlyph name="restart">
+      <path d="M12 2v10" />
+      <path d="M18.4 6.6a9 9 0 1 1-12.8 0" />
+    </ControlGlyph>
+  );
+}
+
 /** Follow terminal (the code tile header's Follow terminal verb) — a terminal
  *  prompt whose baseline is a rightward arrow: the editor follows the
  *  terminal's folder. Placeholder drawing pending a design pass — one-file

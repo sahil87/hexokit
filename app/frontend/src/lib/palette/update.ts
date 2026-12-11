@@ -161,8 +161,9 @@ const DEV_VERSION = "dev";
  *     Homebrew install (`brew`) AND the version is not the `dev` sentinel. NOT
  *     gated on a qualifying update, so it reaches patch releases and works
  *     before any check has run.
- *   - `HexoKit: Restart Daemon` — bounce the daemon. Included whenever the
- *     version is not `dev` (no brew requirement).
+ *   - `HexoKit: Restart` — bounce the daemon (the overflow menu's `Restart
+ *     HexoKit…` row names it the same way). Included whenever the version is
+ *     not `dev` (no brew requirement).
  * Both fire immediately on select (no confirmation dialog).
  */
 export function buildMaintenanceActions(
@@ -183,7 +184,7 @@ export function buildMaintenanceActions(
   if (!isDev) {
     actions.push({
       id: "run-kit-restart",
-      label: "HexoKit: Restart Daemon",
+      label: "HexoKit: Restart",
       onSelect: onRestart,
     });
   }

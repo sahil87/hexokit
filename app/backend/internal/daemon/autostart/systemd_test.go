@@ -804,24 +804,6 @@ func TestSystemdStatusStale(t *testing.T) {
 	}
 }
 
-func TestSystemdPasswdShell(t *testing.T) {
-	cases := []struct {
-		in        string
-		want      string
-		wantFound bool
-	}{
-		{"sahil:x:1000:1000:Sahil,,,:/home/sahil:/usr/bin/fish\n", "/usr/bin/fish", true},
-		{"sahil:x:1000:1000::/home/sahil:\n", "", true},
-		{"garbage", "", false},
-		{"", "", false},
-	}
-	for _, c := range cases {
-		if got, found := systemdPasswdShell([]byte(c.in)); got != c.want || found != c.wantFound {
-			t.Errorf("systemdPasswdShell(%q) = %q, %v; want %q, %v", c.in, got, found, c.want, c.wantFound)
-		}
-	}
-}
-
 func systemdHasHint(hints []string, sub string) bool {
 	for _, h := range hints {
 		if strings.Contains(h, sub) {

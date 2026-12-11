@@ -259,18 +259,18 @@ describe("filterCheckRelevantTools (the single toast/manual-feed predicate)", ()
 });
 
 describe("buildMaintenanceActions", () => {
-  it("includes both Update Now and Restart Daemon when brew and non-dev", () => {
+  it("includes both Update Now and Restart when brew and non-dev", () => {
     const actions = buildMaintenanceActions(true, "0.5.3", vi.fn(), vi.fn());
     expect(actions.map((a) => a.label)).toEqual([
       "HexoKit: Update Now",
-      "HexoKit: Restart Daemon",
+      "HexoKit: Restart",
     ]);
     expect(actions.map((a) => a.id)).toEqual(["run-kit-force-update", "run-kit-restart"]);
   });
 
-  it("omits Update Now when not a brew install, but keeps Restart Daemon", () => {
+  it("omits Update Now when not a brew install, but keeps Restart", () => {
     const actions = buildMaintenanceActions(false, "0.5.3", vi.fn(), vi.fn());
-    expect(actions.map((a) => a.label)).toEqual(["HexoKit: Restart Daemon"]);
+    expect(actions.map((a) => a.label)).toEqual(["HexoKit: Restart"]);
   });
 
   it("omits BOTH entries on the dev version, even when brew is true", () => {
@@ -283,15 +283,15 @@ describe("buildMaintenanceActions", () => {
 
   it("treats a null version (no version event yet) as non-dev: Restart shows, Update Now gated on brew", () => {
     expect(buildMaintenanceActions(false, null, vi.fn(), vi.fn()).map((a) => a.label)).toEqual([
-      "HexoKit: Restart Daemon",
+      "HexoKit: Restart",
     ]);
     expect(buildMaintenanceActions(true, null, vi.fn(), vi.fn()).map((a) => a.label)).toEqual([
       "HexoKit: Update Now",
-      "HexoKit: Restart Daemon",
+      "HexoKit: Restart",
     ]);
   });
 
-  it("wires Update Now to onForceUpdate and Restart Daemon to onRestart", () => {
+  it("wires Update Now to onForceUpdate and Restart to onRestart", () => {
     const onForceUpdate = vi.fn();
     const onRestart = vi.fn();
     const [update, restart] = buildMaintenanceActions(true, "0.5.3", onForceUpdate, onRestart);

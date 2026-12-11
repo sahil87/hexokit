@@ -112,8 +112,16 @@ func runTmux(ctx context.Context, args ...string) error {
 // tmux.ServerBirthDir() so the born server — which keeps its first client's
 // CWD for life — never sits on rk's own, possibly-later-deleted, CWD.
 func runTmuxInDir(ctx context.Context, dir string, args ...string) error {
+	return runTmuxInDirEnv(ctx, dir, nil, args...)
+}
+
+// runTmuxInDirEnv is runTmuxInDir with an explicit client environment (nil
+// inherits the process environment minus TMUX/TMUX_PANE). A client that BIRTHS
+// the server hands its environment to it as the global environment for life,
+// so server-birthing calls pass the fresh login env here.
+func runTmuxInDirEnv(ctx context.Context, dir string, env []string, args ...string) error {
 	fullArgs := append([]string{"-L", serverSocket}, args...)
-	return tmux.Run(ctx, fullArgs, tmux.RunOpts{Dir: dir})
+	return tmux.Run(ctx, fullArgs, tmux.RunOpts{Dir: dir, Env: env})
 }
 
 // runTmuxOutput executes a tmux command on the daemon server, returning stdout
@@ -464,22 +472,18 @@ func StartWithBinary(binPath string) error {
 // restarts) and builds a new session's environment from the global
 // environment it was born with, not from the calling client — without -e a
 // respawned serve would re-read a stale born-with value. Always passed, so the
-// born-with value can never win. Before the birth, syncServerDeploymentEnv
-// mirrors the caller's raw deployment env into a LIVE server's global
-// environment, so rk-jobs windows (UI update/restart, rk daemon run) — whose
-// env comes from the server's global env — re-resolve the same binding.
+// born-with value can never win. Before the birth, applyDaemonEnv replaces a
+// LIVE server's global environment with a fresh login-shell capture (or, with
+// no server, hands the capture to the birthing client) and
+// syncServerDeploymentEnv mirrors the caller's raw deployment env on top, so
+// rk-jobs windows (UI update/restart, rk daemon run) — whose env comes from
+// the server's global env — re-resolve the same binding.
 func startSession(exe string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 
 	cfg := config.Load()
-	// The sync gets its own bounded context: it is best-effort and must never
-	// consume the session-creation deadline below (a probe or set-environment
-	// call spending the shared budget would make new-session run with an
-	// expired context and fail the start).
-	syncCtx, syncCancel := context.WithTimeout(context.Background(), cmdTimeout)
-	syncServerDeploymentEnv(syncCtx)
-	syncCancel()
+	birthEnv := applyDaemonEnv()
 
 	args := []string{"new-session"}
 	if logPath, ok := resolveDaemonLogPath(); ok {
@@ -497,7 +501,7 @@ func startSession(exe string) error {
 
 	// Create a detached tmux session that runs the resolved binary directly.
 	// When the serve process exits, the session closes automatically.
-	if err := runTmuxInDir(ctx, tmux.ServerBirthDir(), args...); err != nil {
+	if err := runTmuxInDirEnv(ctx, tmux.ServerBirthDir(), birthEnv, args...); err != nil {
 		return fmt.Errorf("creating tmux session: %w", err)
 	}
 
@@ -532,6 +536,47 @@ func startSession(exe string) error {
 	// and nothing else.
 	ensureGHHooks()
 
+	return nil
+}
+
+// syncServerGlobalEnvFn is the seam over syncServerGlobalEnv so tests drive
+// the sync-failure branch.
+var syncServerGlobalEnvFn = syncServerGlobalEnv
+
+// applyDaemonEnv brings the rk-daemon tmux server's environment in line with a
+// fresh login-shell capture and returns the client environment for the
+// birthing new-session (nil when a live server already holds the environment).
+//
+// Live server: its global environment — what every new session, rk-jobs
+// window and later sibling inherits — is replaced by the capture, then the
+// caller's raw deployment binding is mirrored on top. No server: the birthing
+// client's environment becomes the global environment, so the capture plus the
+// binding is returned for it.
+//
+// A capture that failed (warned) never reaches a live server: its fallback is
+// the caller's own env, which may be an agent shell's, so the server keeps its
+// previous environment as the printed warning says. Everything here is
+// best-effort on its own bounded contexts and never fails the start.
+func applyDaemonEnv() []string {
+	loginCtx, loginCancel := context.WithTimeout(context.Background(), loginEnvTimeout+loginEnvWaitDelay)
+	captured, warn := loginEnvFn(loginCtx)
+	loginCancel()
+	if warn != nil {
+		fmt.Fprintf(daemonWarnWriter, "warning: could not read a fresh login environment (%v); the daemon keeps its previous environment\n", warn)
+	}
+	desired := withDeploymentBinding(captured)
+
+	syncCtx, syncCancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer syncCancel()
+	if err := tmux.ServerAlive(syncCtx, serverSocket); err != nil {
+		return desired
+	}
+	if warn == nil {
+		if err := syncServerGlobalEnvFn(syncCtx, desired); err != nil {
+			slog.Warn("daemon server environment sync failed", "err", err)
+		}
+	}
+	syncServerDeploymentEnv(syncCtx)
 	return nil
 }
 
