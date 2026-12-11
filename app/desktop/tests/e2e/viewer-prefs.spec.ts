@@ -51,12 +51,13 @@ async function selectPaletteEntry(page: Page, label: string): Promise<void> {
 
 /**
  * Proves: font and sidebar changes made in the desktop UI reach a host that
- * was already open, including the saved sidebar toggle.
+ * was already open, including the saved sidebar toggle, section visibility,
+ * panel collapse state, panel height, and groups scope.
  * Steps:
  * 1. Visit host B and return to host A.
- * 2. Step the terminal font twice, resize the sidebar, and close it using the top bar.
+ * 2. Step the terminal font twice, toggle the Pane section on, collapse Workspaces, resize the Boards panel height, flip the Groups scope to ALL, resize the sidebar, and close it using the top bar.
  * 3. Switch to B, open Appearance, and check the font and closed sidebar.
- * 4. Reopen the sidebar and check the saved width.
+ * 4. Reopen the sidebar and check the saved width, Pane section visibility, collapsed Workspaces panel, resized Boards height, and ALL groups scope.
  */
 test("font and sidebar preferences follow a switch to a warm host", async ({ profile, path }) => {
   const app = await launchShell(profile);
@@ -71,11 +72,34 @@ test("font and sidebar preferences follow a switch to a warm host", async ({ pro
     await increase.click({ clickCount: 2 });
     await expectFont(first, path, 15);
     await settingsDialog(first).getByRole("button", { name: "Close settings" }).click();
+
+    await first.getByRole("button", { name: "Toggle Pane section" }).click();
+    await first.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true }).click();
+    await first.getByRole("button", { name: "Toggle groups scope" }).click();
+
+    const boardsHandle = first.getByRole("separator", { name: "Resize Boards panel" });
+    await expect(boardsHandle).toBeVisible();
+    const hBox = await boardsHandle.boundingBox();
+    if (!hBox) throw new Error("boards handle has no bounds");
+    const hx = Math.round(hBox.x + hBox.width / 2);
+    const hy = Math.round(hBox.y + hBox.height / 2);
+    await first.mouse.move(hx, hy);
+    await first.mouse.down();
+    await first.mouse.move(hx, hy + 45, { steps: 8 });
+    await first.mouse.up();
+
     const width = await dragSidebar(first, 65);
     await first.getByRole("button", { name: "Toggle navigation" }).click();
     await expect(sidebarHandle(first)).toHaveCount(0);
     await expect.poll(() => diskPrefs(profile)).toMatchObject({
-      viewer: { terminalFontSize: 15, sidebarWidth: width, sidebarOpen: false },
+      viewer: {
+        terminalFontSize: 15,
+        sidebarWidth: width,
+        sidebarOpen: false,
+        sidebarSectionPane: true,
+        panelServerOpen: false,
+        sessionsScope: "all",
+      },
     });
 
     await switchHost(app, first, b);
@@ -85,6 +109,11 @@ test("font and sidebar preferences follow a switch to a warm host", async ({ pro
     await settingsDialog(second).getByRole("button", { name: "Close settings" }).click();
     await second.getByRole("button", { name: "Toggle navigation" }).click();
     await expect(sidebarHandle(second)).toHaveAttribute("aria-valuenow", String(width));
+    await expect(second.getByRole("button", { name: "Toggle Pane section" })).toHaveAttribute("aria-pressed", "true");
+    await expect(second.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await expect(second.getByRole("button", { name: "Toggle groups scope" })).toHaveText("ALL");
+    const savedBoardsHeight = await second.evaluate(() => localStorage.getItem("hexokit-panel-boards-height"));
+    expect(Number(savedBoardsHeight)).toBeGreaterThanOrEqual(48);
   } finally {
     await app.close();
   }

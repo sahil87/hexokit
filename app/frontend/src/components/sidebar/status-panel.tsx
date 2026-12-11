@@ -240,6 +240,9 @@ export function WindowPanel({ window: win, operator }: WindowPanelProps) {
       title="Pane"
       storageKey={PANE_PANEL_OPEN_STORAGE_KEY}
       defaultOpen={PANE_PANEL_DEFAULT_OPEN}
+      resizable
+      minHeight={48}
+      autoHeightWhenUnset
       headerRight={headerRight}
       headerAction={<PaneRefreshButton />}
     >

@@ -47,14 +47,16 @@ async function waitForSample(page: Page, path: string) {
 }
 
 /**
- * Proves: the same terminal and sidebar retain their visual sizing on the
- * second host after an app-wide edit. The base host opens at its defaults.
+ * Proves: left-panel section visibility, panel collapse state, groups scope,
+ * and sidebar width follow a host switch in the desktop app, whereas on the
+ * base build only sidebar width and font followed while the left-panel panes
+ * reset to their per-origin defaults.
  * Steps:
- * 1. Open the terminal and show its starting font setting.
- * 2. Increase the font three times and widen the sidebar.
- * 3. Switch via the host square and show the second host's terminal and font setting.
+ * 1. Open the terminal on host A.
+ * 2. Toggle the Pane section on, collapse Workspaces, flip the Groups scope to ALL, and widen the sidebar.
+ * 3. Switch via the host square to host B and show that the left panel's panes and scope match on the new build.
  */
-test("font and sidebar width follow a host switch", async ({ app, hostPage }) => {
+test("left-panel panes and sidebar width follow a host switch", async ({ app, hostPage }) => {
   const session = "viewer-prefs-demo";
   createSession(session, {
     windows: [{
@@ -64,29 +66,33 @@ test("font and sidebar width follow a host switch", async ({ app, hostPage }) =>
   });
   try {
     const path = terminalPath(session);
-    await openTerminal(hostPage, path, "appearance/terminal-font");
-    await expectFont(hostPage, path, 13);
-    await beat(hostPage);
-    for (let size = 14; size <= 16; size++) {
-      await settingsDialog(hostPage).getByRole("button", { name: "Increase terminal font" }).click();
-      await expectFont(hostPage, path, size);
-      await pace(hostPage);
-    }
-    await beat(hostPage);
-    await settingsDialog(hostPage).getByRole("button", { name: "Close settings" }).click();
-    const width = await dragSidebar(hostPage, 95);
+    await openTerminal(hostPage, path);
     await waitForSample(hostPage, path);
+    await beat(hostPage);
+
+    await hostPage.getByRole("button", { name: "Toggle Pane section" }).click();
+    await pace(hostPage);
+    await hostPage.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true }).click();
+    await pace(hostPage);
+    await hostPage.getByRole("button", { name: "Toggle groups scope" }).click();
+    await pace(hostPage);
+    const width = await dragSidebar(hostPage, 95);
     await beat(hostPage);
 
     const other = await switchHost(app, hostPage, b);
     await openTerminal(other, path);
     await expect(other.getByTestId("shell-nameplate-name")).toHaveText("e2e B");
     await expect(other.getByTestId("shell-titlebar-strip")).toContainText("demo-host-b", { timeout: READY_TIMEOUT });
-    await expect(sidebarHandle(other)).toHaveAttribute("aria-valuenow", String(BEFORE ? 220 : width));
+    await expect(sidebarHandle(other)).toHaveAttribute("aria-valuenow", String(width));
+    await expect(other.getByRole("button", { name: "Toggle Pane section" })).toHaveAttribute(
+      "aria-pressed",
+      BEFORE ? "false" : "true",
+    );
+    await expect(
+      other.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true }),
+    ).toHaveAttribute("aria-expanded", BEFORE ? "true" : "false");
+    await expect(other.getByRole("button", { name: "Toggle groups scope" })).toHaveText(BEFORE ? "CUR" : "ALL");
     await waitForSample(other, path);
-    await beat(other);
-    await openTerminal(other, path, "appearance/terminal-font");
-    await expectFont(other, path, BEFORE ? 13 : 16);
     await beat(other, 1_500);
   } finally {
     killSession(session);

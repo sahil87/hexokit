@@ -30,12 +30,28 @@ export type StripMotion = (typeof STRIP_MOTIONS)[number];
  *  `strip.motion`/`strip.glint` write (setPref). */
 export type StoredStripMotion = StripMotion | "sweep";
 
+export const SESSIONS_SCOPES = ["all", "current"] as const;
+export type SessionsScope = (typeof SESSIONS_SCOPES)[number];
+
 interface ViewerValues {
   terminalFontSize: number | null;
   sidebarOpen: boolean;
   sidebarWidth: number;
   shellNotifications: boolean;
   quakeOpacity: number;
+  sidebarSectionBoards: boolean;
+  sidebarSectionServer: boolean;
+  sidebarSectionPane: boolean;
+  sidebarSectionHost: boolean;
+  panelBoardsOpen: boolean;
+  panelServerOpen: boolean;
+  panelWindowOpen: boolean;
+  panelHostOpen: boolean;
+  panelBoardsHeight: number;
+  panelServerHeight: number;
+  panelWindowHeight: number;
+  panelHostHeight: number;
+  sessionsScope: SessionsScope;
 }
 
 /** An absent key is seedable. An explicit null font is a saved reset. */
@@ -108,6 +124,8 @@ export function isStoredStripMotion(value: unknown): value is StoredStripMotion 
 const FONT_BOUNDS = { min: 8, max: 24 };
 const WIDTH_BOUNDS = { min: 160, max: 400 };
 const QUAKE_OPACITY_BOUNDS = { min: 0.5, max: 1 };
+const PANEL_HEIGHT_BOUNDS = { min: 48, max: 1200 };
+const SERVER_PANEL_HEIGHT_BOUNDS = { min: 50, max: 1200 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
@@ -121,12 +139,38 @@ function parseBoundedNumber(value: unknown, bounds: { min: number; max: number }
   }
 }
 
+function parseRoundedBoundedNumber(value: unknown, bounds: { min: number; max: number }): number | undefined {
+  const clamped = parseBoundedNumber(value, bounds);
+  if (clamped !== undefined) return Math.round(clamped);
+}
+
+function parseBoolean(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+}
+
+function parseSessionsScope(value: unknown): SessionsScope | undefined {
+  if (typeof value === "string") return SESSIONS_SCOPES.find((s) => s === value);
+}
+
 const VIEWER_VALIDATORS: { [K in keyof ViewerValues]: (value: unknown) => ViewerValues[K] | undefined } = {
   terminalFontSize: (value) => value === null ? null : parseBoundedNumber(value, FONT_BOUNDS),
-  sidebarOpen: (value) => typeof value === "boolean" ? value : undefined,
+  sidebarOpen: parseBoolean,
   sidebarWidth: (value) => parseBoundedNumber(value, WIDTH_BOUNDS),
-  shellNotifications: (value) => typeof value === "boolean" ? value : undefined,
+  shellNotifications: parseBoolean,
   quakeOpacity: (value) => parseBoundedNumber(value, QUAKE_OPACITY_BOUNDS),
+  sidebarSectionBoards: parseBoolean,
+  sidebarSectionServer: parseBoolean,
+  sidebarSectionPane: parseBoolean,
+  sidebarSectionHost: parseBoolean,
+  panelBoardsOpen: parseBoolean,
+  panelServerOpen: parseBoolean,
+  panelWindowOpen: parseBoolean,
+  panelHostOpen: parseBoolean,
+  panelBoardsHeight: (value) => parseRoundedBoundedNumber(value, PANEL_HEIGHT_BOUNDS),
+  panelServerHeight: (value) => parseRoundedBoundedNumber(value, SERVER_PANEL_HEIGHT_BOUNDS),
+  panelWindowHeight: (value) => parseRoundedBoundedNumber(value, PANEL_HEIGHT_BOUNDS),
+  panelHostHeight: (value) => parseRoundedBoundedNumber(value, PANEL_HEIGHT_BOUNDS),
+  sessionsScope: parseSessionsScope,
 };
 
 function isViewerKey(key: string): key is ViewerKey {
@@ -240,12 +284,21 @@ export function seedViewerPrefs(dir: string, entries: unknown): { prefs: ShellPr
   return { prefs, changedKeys: missing.map(([key]) => `viewer.${key}`) };
 }
 
+const LEGACY_PREFS_CHANGED_KEYS = new Set<string>([
+  "viewer.terminalFontSize",
+  "viewer.sidebarOpen",
+  "viewer.sidebarWidth",
+]);
+
 export function prefChangeChannels(keys: readonly string[]): Set<"prefs:changed" | "prefs:viewer-changed"> {
   // Older host pages treat every prefs:changed event as a reason to reopen
-  // their sidebar. These two preferences have their own subscription.
-  const channels = keys.map((key) => key === "viewer.shellNotifications" || key === "viewer.quakeOpacity"
-    ? "prefs:viewer-changed"
-    : "prefs:changed");
+  // their sidebar. Only strip keys and the original three viewer keys ride
+  // prefs:changed; newer viewer keys ride prefs:viewer-changed.
+  const channels = keys.map((key) =>
+    key.startsWith("viewer.") && !LEGACY_PREFS_CHANGED_KEYS.has(key)
+      ? "prefs:viewer-changed"
+      : "prefs:changed",
+  );
   return new Set(channels);
 }
 

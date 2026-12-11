@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Link, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { useBoardEntries, useBoards, useRoleBoardEntries } from "@/hooks/use-boards";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useSplitPane } from "@/hooks/use-split-pane";
 import { usePaneWidths, BOARD_PANE_DEFAULT_WIDTH } from "@/hooks/use-pane-widths";
 import { useBoardAutofit } from "@/hooks/use-board-autofit";
@@ -1031,6 +1032,8 @@ function BoardPageContent({ name }: { name: string }) {
   // referentially stable by construction — it passes straight through at the
   // Sidebar call site.
 
+  const { isDragging, handleCornerResizeStart, sidebarResizeHandle } = useSidebarResize();
+
   // Sidebar element shared between desktop grid placement and mobile overlay.
   // `currentServer = null` because the board route has no `$server` param —
   // no group is marked current and all server groups follow persisted toggles.
@@ -1044,6 +1047,7 @@ function BoardPageContent({ name }: { name: string }) {
       onCreateWindow={handleCreateWindow}
       onCreateSession={handleCreateSession}
       onKillServer={requestKillServer}
+      onSidebarResizeStart={isMobile ? undefined : handleCornerResizeStart}
     />
   );
 
@@ -1062,6 +1066,8 @@ function BoardPageContent({ name }: { name: string }) {
     <div className="h-full bg-bg-primary text-text-primary">
       <Shell
         sidebarChildren={sidebarElement}
+        sidebarResizing={isDragging}
+        sidebarResizeHandle={sidebarResizeHandle}
         // Status bar (260814-ldbs): host cluster only on the board route (no
         // current window); the compose hint keeps the board's working
         // `toggleComposeStrip` wiring so the strip stays reachable on
@@ -1117,7 +1123,7 @@ function BoardPageContent({ name }: { name: string }) {
             flush with sidebar.right (no left gutter). */}
         <main
           style={{ gridArea: "content" }}
-          className="min-w-0 overflow-hidden"
+          className={`min-w-0 overflow-hidden${isDragging ? " pointer-events-none select-none" : ""}`}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >

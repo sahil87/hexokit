@@ -67,7 +67,7 @@ import { useKeybindings } from "@/hooks/use-keybindings";
 import { useKeybindingDispatch } from "@/hooks/use-keybinding-dispatch";
 import { useMacros } from "@/hooks/use-macros";
 import { buildFitWindowActions, requestWindowFit } from "@/components/pinned-window-fit";
-import { ChromeProvider, useChromeState, useChromeDispatch, SIDEBAR_WIDTH_BOUNDS } from "@/contexts/chrome-context";
+import { ChromeProvider, useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { ZenProvider, useZenState, useZenDispatch, zenApplies } from "@/contexts/zen-context";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
 import { TopBarSlotProvider, useTopBarSlot, useTopBarPopout, useTopBarPopoutTitle, useRegisterTopBarSlot, useRegisterTopBarPopout, useRegisterTopBarPopoutTitle } from "@/contexts/top-bar-slot-context";
@@ -208,6 +208,7 @@ import { useRecentlyClosed, buildReopenWindowAction, pushRecentlyClosed, popRece
 import { useSessionsScope } from "@/hooks/use-sessions-scope";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
+import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { TopBar, type TopBarMode } from "@/components/top-bar";
@@ -298,8 +299,6 @@ const SwatchPopover = lazy(() => import("@/components/swatch-popover").then(m =>
 const SettingsDialog = lazy(() => import("@/components/settings-dialog").then(m => ({ default: m.SettingsDialog })));
 const QuakeTerminal = lazy(() => import("@/components/quake-terminal").then(m => ({ default: m.QuakeTerminal })));
 const QuakeTerminalTongue = lazy(() => import("@/components/quake-terminal").then(m => ({ default: m.QuakeTerminalTongue })));
-
-const { min: SIDEBAR_MIN_WIDTH, max: SIDEBAR_MAX_WIDTH } = SIDEBAR_WIDTH_BOUNDS;
 
 /** The keyboard-lock capability (Chrome desktop's "all keys to the guest"
  *  mode for the gui fullscreen verb). Absent everywhere else — the `in` guard
@@ -984,14 +983,14 @@ function AppShell() {
   const serversLoaded = ctx.serversLoaded;
   const pendingServer = ctx.pendingServer;
   const sessions = useMergedSessions(rawSessions, server);
-  const { sidebarOpen, sidebarWidth, fixedWidth, composeStripEnabled, scrollLocked } = useChromeState();
+  const { sidebarOpen, fixedWidth, composeStripEnabled, scrollLocked } = useChromeState();
   // The restore router's `restoreFocus` is a stable callback that reads refs
   // and module state only, so the compose preference reaches its first-visit
   // resolver through a ref rather than a dependency that would re-key the
   // per-window restore effect on every toggle.
   const composeStripEnabledRef = useRef(composeStripEnabled);
   composeStripEnabledRef.current = composeStripEnabled;
-  const { setCurrentSession, setCurrentWindow, setSidebarOpen, dismissSidebar, setSidebarWidth, persistSidebarWidth, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
+  const { setCurrentSession, setCurrentWindow, setSidebarOpen, dismissSidebar, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
   const navigate = useNavigate();
   const { addToast } = useToast();
   // The current server's recently-closed mirror — gates the
@@ -2581,54 +2580,7 @@ function AppShell() {
   // it (a drag that ends without moving never renders, and a drag-end whose
   // clamped width equals the current one lets React bail out — the sash would
   // stay lit after pointerup).
-  const [isDragging, setIsDragging] = useState(false);
-  const dragLastWidthRef = useRef<number>(sidebarWidth);
-
-  const handleDragStart = useCallback((startX: number) => {
-    setIsDragging(true);
-    // Force the drag cursor at the document level so it persists when the pointer
-    // leaves the 3px handle mid-drag (implicit pointer-capture workaround). Cleared
-    // in handleEnd below. The corner affordance in CollapsiblePanel may overwrite
-    // this to `nwse-resize` after this write — that's intended (last write wins).
-    document.body.style.cursor = "col-resize";
-    const startWidth = sidebarWidth;
-    dragLastWidthRef.current = startWidth;
-
-    // Pointer events (not mouse/touch): when the corner affordance initiates both
-    // drags, CollapsiblePanel's horizontal handler calls preventDefault() on the
-    // pointerdown, which per the Pointer Events spec suppresses the follow-up mouse
-    // compatibility events (mousemove/mouseup). Listening for pointermove/pointerup
-    // avoids that trap and keeps the same-pointer interaction working end-to-end.
-    const handlePointerMove = (e: PointerEvent) => {
-      const next = startWidth + (e.clientX - startX);
-      dragLastWidthRef.current = next;
-      setSidebarWidth(next);
-    };
-
-    const handleEnd = () => {
-      setIsDragging(false);
-      document.body.style.cursor = "";
-      // Persist the final width once per drag gesture. The in-memory state is
-      // already at this value via the last `setSidebarWidth` call, but
-      // `persistSidebarWidth` writes through to localStorage (clamped).
-      persistSidebarWidth(dragLastWidthRef.current);
-      document.removeEventListener("pointermove", handlePointerMove);
-      document.removeEventListener("pointerup", handleEnd);
-      document.removeEventListener("pointercancel", handleEnd);
-    };
-
-    document.addEventListener("pointermove", handlePointerMove);
-    document.addEventListener("pointerup", handleEnd);
-    document.addEventListener("pointercancel", handleEnd);
-  }, [sidebarWidth, setSidebarWidth, persistSidebarWidth]);
-
-  const handleDragHandlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      handleDragStart(e.clientX);
-    },
-    [handleDragStart],
-  );
+  const { isDragging, handleCornerResizeStart, sidebarResizeHandle } = useSidebarResize();
 
   // tmux owns the viewed window on the home-tab route: the URL `$window`,
   // heading, sidebar selection and Compose target project the SSE-derived
@@ -6004,7 +5956,7 @@ function AppShell() {
       onOperatorCompose={hasOperatorWindow ? handleOperatorCompose : undefined}
       onOperatorPlaceholder={handleOperatorPlaceholder}
       onKillServer={requestKillServer}
-      onSidebarResizeStart={isMobile ? undefined : (e) => handleDragStart(e.clientX)}
+      onSidebarResizeStart={isMobile ? undefined : handleCornerResizeStart}
     />
   );
 
@@ -6058,31 +6010,7 @@ function AppShell() {
         )
       }
       sidebarResizing={isDragging}
-      sidebarResizeHandle={
-        // Drag handle — Shell places it in a zero-width grid item pinned to
-        // the sidebar card's right edge, so the 14px hit zone straddles the
-        // 6px stage gap (the `rk-divider` gap-seam chrome — rest grip dots,
-        // accent sash pill on hover/drag — is the tile-divider vocabulary).
-        // All drag state/handlers stay here in AppShell.
-        <div
-          className={`rk-divider absolute top-0 bottom-0 left-[3px] w-3.5 -translate-x-1/2 cursor-col-resize ${isDragging ? "rk-sash-lit" : ""}`}
-          onPointerDown={handleDragHandlePointerDown}
-          style={{ touchAction: "none" }}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize sidebar"
-          aria-valuenow={sidebarWidth}
-          aria-valuemin={SIDEBAR_MIN_WIDTH}
-          aria-valuemax={SIDEBAR_MAX_WIDTH}
-        >
-          <span aria-hidden="true" className="rk-sash rk-sash-v pointer-events-none" />
-          <span aria-hidden="true" className="rk-grips rk-grips-v pointer-events-none">
-            <i />
-            <i />
-            <i />
-          </span>
-        </div>
-      }
+      sidebarResizeHandle={sidebarResizeHandle}
     >
       {/* The desktop sidebar aside is now Shell-owned (260719-rwqf): AppShell
           passes `sidebarChildren` + `sidebarResizeHandle` and Shell renders the
@@ -6102,7 +6030,7 @@ function AppShell() {
           the SurfaceLayout tiles. Mobile has no stage ground, so no card. */}
       <main
         style={{ gridArea: "content" }}
-        className="min-w-0 flex flex-col overflow-hidden"
+        className={`min-w-0 flex flex-col overflow-hidden${isDragging ? " pointer-events-none select-none" : ""}`}
       >
         {/* The terminal content surface. `viewTransitionName` scopes the
             window-switch slide (260703-l4nf) to this region only — sidebar,

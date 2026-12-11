@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-11T15:37:50Z"}
+{"args":"Sync sidebar width drag and left-panel section visibility, pane expansion, resizable pane heights, and groups scope across desktop hosts","cmd":"fab-proceed","event":"command","ts":"2026-12-11T15:37:50Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T15:41:06Z"}
+{"action":"exit","duration_s":196,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T15:41:06Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-11T15:41:06Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T15:41:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T15:41:52Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1406,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T16:05:18Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T16:05:18Z"}

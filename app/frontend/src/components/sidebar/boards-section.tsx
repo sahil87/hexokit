@@ -51,6 +51,9 @@ export function BoardsSection() {
       title="Boards"
       storageKey="hexokit-panel-boards"
       defaultOpen
+      resizable
+      minHeight={48}
+      autoHeightWhenUnset
       contentClassName=""
       headerRight={
         // The shared PinIcon visually links the window-row pin affordance to

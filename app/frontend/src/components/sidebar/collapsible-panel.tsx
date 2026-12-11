@@ -2,6 +2,9 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useScrollEdgeFade } from "@/hooks/use-scroll-edge-fade";
+import { notifyLocalStorageKey, subscribeLocalStorageKey } from "@/lib/local-storage-subscription";
+import { viewerHeightKeyForStorage } from "@/lib/viewer-prefs-cache";
+import { getViewerPrefsSnapshot, useViewerPrefs, writeViewerPref } from "@/lib/viewer-prefs-store";
 import type { RowTint } from "@/themes";
 import { TypedLabel } from "@/components/typed-label";
 
@@ -37,6 +40,10 @@ type CollapsiblePanelProps = {
   maxHeight?: number | string;
   /** Panel body height in pixels used on mobile single-row layouts. When set, the drag handle is hidden on coarse-pointer / narrow viewports and the content area uses this height. Default 56. */
   mobileHeight?: number;
+  /** When true on a resizable panel, the panel hugs its natural content height
+   *  (up to `defaultHeight` maxHeight) until a user-dragged or host-synced height
+   *  is stored, avoiding empty dead space before the first resize. */
+  autoHeightWhenUnset?: boolean;
   /** When set, renders a small corner element at the right edge of the drag-handle row.
    *  The corner's pointerdown invokes the internal horizontal-drag start, then calls this
    *  callback (which starts a vertical drag in the parent), then overrides the body cursor
@@ -89,6 +96,7 @@ export function CollapsiblePanel({
   minHeight = 80,
   maxHeight = "calc(100vh - 120px)",
   mobileHeight = 56,
+  autoHeightWhenUnset = false,
   tintOnlyWhenCollapsed = false,
   onCornerPointerDown,
   children,
@@ -105,16 +113,31 @@ export function CollapsiblePanel({
   const isMobile = useIsMobile();
 
   const heightStorageKey = `${storageKey}-height`;
-  const [height, setHeight] = useState<number>(() => {
-    if (!resizable) return defaultHeight;
+  const heightViewerKey = viewerHeightKeyForStorage(heightStorageKey);
+  const viewer = useViewerPrefs();
+
+  const readValidLocalHeight = useCallback((): number | null => {
+    if (!resizable) return null;
     const persisted = readPersistedHeight(heightStorageKey);
-    if (persisted == null) return defaultHeight;
-    // Reject persisted values outside [minHeight, maxHeight] — fall back to defaultHeight.
-    // `resolveMaxHeight` reads `window.innerHeight` for `calc(100vh - Npx)` strings.
+    if (persisted == null) return null;
     const ceiling = typeof window !== "undefined" ? resolveMaxHeight(maxHeight) : Number.MAX_SAFE_INTEGER;
-    if (persisted < minHeight || persisted > ceiling) return defaultHeight;
+    if (persisted < minHeight || persisted > ceiling) return null;
     return persisted;
-  });
+  }, [resizable, heightStorageKey, minHeight, maxHeight]);
+
+  const [localHeight, setLocalHeight] = useState<number | null>(readValidLocalHeight);
+
+  useEffect(() => {
+    if (!resizable) return;
+    const unsubscribe = subscribeLocalStorageKey(heightStorageKey, () => {
+      if (heightViewerKey !== undefined && getViewerPrefsSnapshot().sharesSidebarLayout && getViewerPrefsSnapshot().confirmed !== null) {
+        return;
+      }
+      setLocalHeight(readValidLocalHeight());
+    });
+    setLocalHeight(readValidLocalHeight());
+    return unsubscribe;
+  }, [resizable, heightStorageKey, heightViewerKey, readValidLocalHeight]);
 
   const toggle = useCallback(() => {
     const next = !isOpen;
@@ -143,7 +166,12 @@ export function CollapsiblePanel({
   }, [isOpen]);
 
   // ---- Drag-to-resize (desktop only) ----
-  const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const dragStateRef = useRef<{
+    startY: number;
+    startHeight: number;
+    el: HTMLElement;
+    pointerId: number;
+  } | null>(null);
 
   const clampHeight = useCallback(
     (h: number) => {
@@ -173,30 +201,49 @@ export function CollapsiblePanel({
       document.body.style.cursor = "";
       const st = dragStateRef.current;
       if (!st || !contentRef.current) return;
-      const final = clampHeight(st.startHeight + (e.clientY - st.startY));
+      if (st.el.hasPointerCapture?.(st.pointerId)) {
+        st.el.releasePointerCapture(st.pointerId);
+      }
+      const final = Math.round(clampHeight(st.startHeight + (e.clientY - st.startY)));
       dragStateRef.current = null;
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       // Restore the CSS transition (suppressed during drag to prevent the 150ms
       // height animation from chasing each pointermove — see onHandlePointerDown).
       contentRef.current.style.transition = "";
-      setHeight(final);
-      writePersistedHeight(heightStorageKey, final);
+      contentRef.current.style.maxHeight = "";
+      contentRef.current.style.overflowY = "";
+      const saveLocal = () => {
+        setLocalHeight(final);
+        writePersistedHeight(heightStorageKey, final);
+        notifyLocalStorageKey(heightStorageKey, String(final));
+      };
+      if (heightViewerKey !== undefined) {
+        writeViewerPref(heightViewerKey, final, saveLocal);
+      } else {
+        saveLocal();
+      }
     },
-    [clampHeight, heightStorageKey, onPointerMove],
+    [clampHeight, heightStorageKey, heightViewerKey, onPointerMove],
   );
 
   const onHandlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!resizable || !contentRef.current) return;
       e.preventDefault();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
       dragStateRef.current = {
         startY: e.clientY,
         startHeight: contentRef.current.getBoundingClientRect().height,
+        el: e.currentTarget,
+        pointerId: e.pointerId,
       };
       // Disable the height transition during drag so direct style mutations
       // in onPointerMove snap immediately instead of animating toward each value.
       contentRef.current.style.transition = "none";
+      contentRef.current.style.maxHeight = "none";
+      contentRef.current.style.overflowY = "auto";
       // Force the drag cursor at the document level for the duration of the drag.
       // Without this, the pointer can leave the 3px handle mid-drag and the browser
       // reverts to the default cursor (implicit pointer capture loss on thin handles).
@@ -204,6 +251,7 @@ export function CollapsiblePanel({
       document.body.style.cursor = "row-resize";
       document.addEventListener("pointermove", onPointerMove);
       document.addEventListener("pointerup", onPointerUp);
+      document.addEventListener("pointercancel", onPointerUp);
     },
     [resizable, onPointerMove, onPointerUp],
   );
@@ -215,22 +263,37 @@ export function CollapsiblePanel({
     return () => {
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       document.body.style.cursor = "";
     };
   }, [onPointerMove, onPointerUp]);
 
   // ---- Height-style resolution ----
-  // Legacy mode (resizable=false): max-height transition — open clamps to `${defaultHeight}px`, closed to 0.
+  // Legacy mode (resizable=false, or autoHeightWhenUnset before a height is
+  // persisted): max-height transition — open clamps to `${defaultHeight}px`, closed to 0.
   // Resizable desktop: inline height set to the user's value; closed animates to 0.
-  // Resizable mobile: fixed mobileHeight; drag handle hidden.
-  const legacyMode = !resizable;
-  const effectiveResizableHeight = isMobile ? mobileHeight : height;
+  // Resizable mobile: fixed mobileHeight (unless autoHeightWhenUnset); drag handle hidden.
+  const appWide = heightViewerKey !== undefined && viewer.confirmed !== null && viewer.sharesSidebarLayout;
+  const rawViewerHeight = heightViewerKey !== undefined ? viewer.effective[heightViewerKey] : undefined;
+  const persistedHeight =
+    rawViewerHeight !== undefined
+      ? clampHeight(rawViewerHeight)
+      : appWide
+        ? null
+        : localHeight;
+  const useMaxHeightMode = !resizable || (autoHeightWhenUnset && (isMobile || persistedHeight === null));
+  const effectiveResizableHeight = isMobile ? mobileHeight : (persistedHeight ?? defaultHeight);
 
-  const contentStyle = legacyMode
+  const contentStyle = useMaxHeightMode
     ? {
         maxHeight: isOpen ? `${defaultHeight}px` : "0px",
         // Legacy mode keeps overflow visible so descendant popovers (e.g. SwatchPopover) can paint outside the panel.
-        overflow: (transitioning || !isOpen ? "hidden" : "visible") as React.CSSProperties["overflow"],
+        // When `resizable` is true (`autoHeightWhenUnset`), use `overflowY` rather than
+        // shorthand `overflow` so switching to explicit-height mode on drag never
+        // mixes shorthand `overflow` with `overflowY` across React renders.
+        ...(resizable
+          ? { overflowY: (transitioning || !isOpen ? "hidden" : "visible") as React.CSSProperties["overflowY"] }
+          : { overflow: (transitioning || !isOpen ? "hidden" : "visible") as React.CSSProperties["overflow"] }),
       }
     : {
         height: isOpen ? `${effectiveResizableHeight}px` : "0px",
@@ -244,7 +307,7 @@ export function CollapsiblePanel({
         overflowY: (transitioning || !isOpen ? "hidden" : undefined) as React.CSSProperties["overflowY"],
       };
 
-  const transitionClass = legacyMode
+  const transitionClass = useMaxHeightMode
     ? "transition-[max-height] duration-150 ease-in-out"
     : "transition-[height] duration-150 ease-in-out";
 
@@ -317,7 +380,7 @@ export function CollapsiblePanel({
       {/* Content area */}
       <div
         ref={contentRef}
-        className={`${transitionClass}${legacyMode ? "" : " overflow-y-auto overflow-x-hidden"}${!legacyMode && isOpen && !transitioning && contentHasOverflowBelow ? " rk-scroll-fade-bottom" : ""}`}
+        className={`${transitionClass}${useMaxHeightMode ? "" : " overflow-y-auto overflow-x-hidden"}${!useMaxHeightMode && isOpen && !transitioning && contentHasOverflowBelow ? " rk-scroll-fade-bottom" : ""}`}
         style={contentStyle}
       >
         <div className={contentClassName ?? "pl-5 pr-1.5 sm:pr-2 pb-1.5"}>
