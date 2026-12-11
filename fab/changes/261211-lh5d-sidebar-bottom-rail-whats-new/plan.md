@@ -77,39 +77,43 @@ Sidebar vertical scroll containers (`nav[aria-label="Groups"] .overflow-y-auto` 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `SectionRail` renders `[ ⚙ Settings ]` (`aria-label="Open settings"`, `aria-pressed`) on the left and the 4 section toggles (`Boards`, `Workspaces`, `Pane`, `Host`) as a right-aligned flush segmented group on the right
-- [ ] A-002 R2: On desktop with the sidebar open, `StatusBar` renders `SectionRail` in its left `sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX` slot under a single continuous `1px border-t` with no vertical divider line, and on mobile `Sidebar` renders `SectionRail` at the bottom of the drawer above `SidebarFooter`
-- [ ] A-003 R3: `FleetStrip` is the first desktop child of `Sidebar` with `h-[33px]` and no top border so the `3px` top border of the section below it aligns vertically with the `3px` bottom border of the `>_ Terminal` tile header
-- [ ] A-004 R4: `TopBar` renders `WhatsNewButton` (`aria-label="What's new"`, `SparklesGlyph`, unread dot when `unreadCount > 0`) in L3 on desktop, and `SettingsGearButton` is `menuOnly` while `headShown` is true and in-bar when `headShown` is false
-- [ ] A-005 R5: `nav[aria-label="Groups"] .overflow-y-auto` reserves no 6px `scrollbar-gutter` track (`scrollbar-gutter: auto`, `scrollbar-width: none`, `::-webkit-scrollbar { display: none }`), so sidebar rows span 100% of `sidebarWidth`
+- [x] A-001 R1: `SectionRail` renders `[ ⚙ Settings ]` (`aria-label="Open settings"`, `aria-pressed`) on the left and the 4 section toggles (`Boards`, `Workspaces`, `Pane`, `Host`) as a right-aligned flush segmented group on the right
+- [x] A-002 R2: On desktop with the sidebar open, `StatusBar` renders `SectionRail` in its left `sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX` slot under a single continuous `1px border-t` with no vertical divider line, and on mobile `Sidebar` renders `SectionRail` at the bottom of the drawer above `SidebarFooter`
+- [x] A-003 R3: `FleetStrip` is the first desktop child of `Sidebar` with `h-[33px]` and no top border so the `3px` top border of the section below it aligns vertically with the `3px` bottom border of the `>_ Terminal` tile header
+- [x] A-004 R4: `TopBar` renders `WhatsNewButton` (`aria-label="What's new"`, `SparklesGlyph`, unread dot when `unreadCount > 0`) in L3 on desktop, and `SettingsGearButton` is `menuOnly` while `headShown` is true and in-bar when `headShown` is false
+- [x] A-005 R5: `nav[aria-label="Groups"] .overflow-y-auto` reserves no 6px `scrollbar-gutter` track (`scrollbar-gutter: auto`, `scrollbar-width: none`, `::-webkit-scrollbar { display: none }`), so sidebar rows span 100% of `sidebarWidth`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Clicking `Open settings` in `SectionRail` opens and closes the Settings overlay and updates `aria-pressed`
-- [ ] A-007 R2: `StatusBar` subtracts the left `sidebarRailWidth` slot from its fold measurement when `showSidebarRail` is true, and uses full `root.clientWidth` when `showSidebarRail` is false/omitted
-- [ ] A-008 R4: Clicking `What's new` in `TopBar` opens the What's new reader via `openHelp()`, and collapsing the desktop sidebar (`Toggle navigation`) restores `SettingsGearButton` (`Open settings`) to the top-right bar
+- [x] A-006 R1: Clicking `Open settings` in `SectionRail` opens and closes the Settings overlay and updates `aria-pressed`
+- [x] A-007 R2: `StatusBar` subtracts the left `sidebarRailWidth` slot from its fold measurement when `showSidebarRail` is true, and uses full `root.clientWidth` when `showSidebarRail` is false/omitted
+- [x] A-008 R4: Clicking `What's new` in `TopBar` opens the What's new reader via `openHelp()`, and collapsing the desktop sidebar (`Toggle navigation`) restores `SettingsGearButton` (`Open settings`) to the top-right bar
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: Unit tests in `section-rail.test.tsx` verify the Settings toggle button and the 4 flush segmented section toggles
-- [ ] A-010 R2: Unit tests in `status-bar.test.tsx` and e2e tests in `sidebar-section-rail.spec.ts` verify `SectionRail` in `StatusBar` on desktop and in the drawer on mobile
-- [ ] A-011 R4: Unit tests in `top-bar.test.tsx` and e2e tests in `top-bar-overflow.spec.ts` verify `WhatsNewButton` and `SettingsGearButton`'s `headShown`-gated `menuOnly` behavior
+- [x] A-009 R1: Unit tests in `section-rail.test.tsx` verify the Settings toggle button and the 4 flush segmented section toggles
+- [x] A-010 R2: Unit tests in `status-bar.test.tsx` and e2e tests in `sidebar-section-rail.spec.ts` verify `SectionRail` in `StatusBar` on desktop and in the drawer on mobile
+- [x] A-011 R4: Unit tests in `top-bar.test.tsx` and e2e tests in `top-bar-overflow.spec.ts` verify `WhatsNewButton` and `SettingsGearButton`'s `headShown`-gated `menuOnly` behavior
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: On the Host route (`/`) and when zen mode is active (`zenActive === true`), `showSidebarRail` is false/omitted so `StatusBar` renders no `SectionRail` and `TopBar` (when not in zen) renders `SettingsGearButton` in-bar
+- [x] A-012 R2: On the Host route (`/`) and when zen mode is active (`zenActive === true`), `showSidebarRail` is false/omitted so `StatusBar` renders no `SectionRail` and `TopBar` (when not in zen) renders `SettingsGearButton` in-bar
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New code follows naming and structural patterns of surrounding code (`controlClass`, `ControlGlyph`, `Tip`, `useKeybindings`)
-- [ ] A-014 No unnecessary duplication: Shared `SparklesGlyph` in `top-bar-icons.tsx` is reused by both `WhatsNewButton` and `WhatsNewMenuRow`
-- [ ] A-015 Type safety: TypeScript compiles cleanly (`tsc --noEmit`) with no `as` type assertions where narrowing suffices
+- [x] A-013 Pattern consistency: New code follows naming and structural patterns of surrounding code (`controlClass`, `ControlGlyph`, `Tip`, `useKeybindings`)
+- [x] A-014 No unnecessary duplication: Shared `SparklesGlyph` in `top-bar-icons.tsx` is reused by both `WhatsNewButton` and `WhatsNewMenuRow`
+- [x] A-015 Type safety: TypeScript compiles cleanly (`tsc --noEmit`) with no `as` type assertions where narrowing suffices
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

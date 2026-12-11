@@ -5,10 +5,12 @@ import { TMUX_SERVER } from "./_tmux";
 const MOBILE_VIEWPORT = { width: 375, height: 812 };
 
 /**
- * Section-visibility micro-rail: a horizontal row of icon-only aria-pressed
- * toggle buttons — Boards · Server · Pane · Host, in that fixed
- * order — rendered as the first child of the sidebar's <nav>. Each toggle
- * flips a persisted `hexokit-sidebar-section-*` boolean; the gated section
+ * Section-visibility micro-rail: a horizontal row of aria-pressed
+ * toggle buttons — Open settings on the left (desktop) and Boards · Server ·
+ * Pane · Host in a flush segmented group on the right — rendered in the
+ * bottom-left status bar on desktop and at the bottom of the drawer on mobile.
+ * Each section toggle flips a persisted `hexokit-sidebar-section-*` boolean;
+ * the gated section
  * fully unmounts/remounts. Defaults (Boards/Server on, Pane/Host off)
  * reproduce the pre-rail rendering on BOTH viewports, so the mobile drawer is
  * pure nav + footer unless the user opts in. Sessions has no toggle
