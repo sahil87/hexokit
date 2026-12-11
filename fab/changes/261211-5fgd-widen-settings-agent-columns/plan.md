@@ -48,38 +48,42 @@ In `app/frontend/src/components/text-setting-core.tsx` (`textSettingInputClass`)
 
 ### Phase 2: Verification & Tests
 
-- [x] T004 Update unit tests in `app/frontend/src/components/settings-agent-presets.test.tsx` and e2e tests in `app/frontend/tests/e2e/settings-agents.spec.ts` to verify widened `Model` column geometry, `SearchableModelList` non-shrinking display names and `title` attributes, and 375px mobile fit <!-- R1 --> <!-- R2 --> <!-- R3 --> <!-- R4 -->
+- [x] T004 Update unit tests in `app/frontend/src/components/settings-agent-presets.test.tsx` and e2e tests in `app/frontend/tests/e2e/settings-agents.spec.ts` to verify widened `Model` column geometry, `SearchableModelList` non-shrinking display names and `title` attributes, and 375px mobile fit <!-- R1 --> <!-- R2 --> <!-- R3 --> <!-- R4 --> <!-- rework: use nameSpan.parentElement! so firstModelOption is HTMLElement for within(...) -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `RoleTable` in `app/frontend/src/components/settings-agent-roles.tsx` proportions `Role`, `CLI`, `Model`, `Effort`, and `Reset` columns and renders full-width (`w-full`) controls in `CLI`, `Model`, and `Effort` cells
-- [ ] A-002 R2: `SearchableModelList` in `app/frontend/src/components/settings-agent-roles.tsx` renders at `w-full`, keeps the model display name un-shrunk (`shrink-0`) when paired with a secondary model ID, and provides `title` attributes on both the closed trigger and option rows
-- [ ] A-003 R3: `roleSelectBase` uses `py-1 pl-2 pr-6`, `MachineDefaultRow` `<select>` uses `w-full max-w-[32rem]`, and `ExtendsRow` `<select>` uses `w-full max-w-[24rem]`
-- [ ] A-004 R4: `textSettingInputClass`, `ValueSelect`, `SettingsAllPanel` search input, and `GuiWMPicker` `<select>` use `max-w-[420px]`
+- [x] A-001 R1: `RoleTable` in `app/frontend/src/components/settings-agent-roles.tsx` proportions `Role`, `CLI`, `Model`, `Effort`, and `Reset` columns and renders full-width (`w-full`) controls in `CLI`, `Model`, and `Effort` cells
+- [x] A-002 R2: `SearchableModelList` in `app/frontend/src/components/settings-agent-roles.tsx` renders at `w-full`, keeps the model display name un-shrunk (`shrink-0`) when paired with a secondary model ID, and provides `title` attributes on both the closed trigger and option rows
+- [x] A-003 R3: `roleSelectBase` uses `py-1 pl-2 pr-6`, `MachineDefaultRow` `<select>` uses `w-full max-w-[32rem]`, and `ExtendsRow` `<select>` uses `w-full max-w-[24rem]`
+- [x] A-004 R4: `textSettingInputClass`, `ValueSelect`, `SettingsAllPanel` search input, and `GuiWMPicker` `<select>` use `max-w-[420px]`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: On a 375×812 phone viewport, `role-table-wrap` scrolls horizontally with zero document overflow and unknown-role repair elements still fit inside `role-table-wrap` at `scrollLeft === 0`
-- [ ] A-006 R2: On a desktop viewport, the `Model` column and open `SearchableModelList` expand well beyond the old 192px/256px caps
+- [x] A-005 R1: On a 375×812 phone viewport, `role-table-wrap` scrolls horizontally with zero document overflow and unknown-role repair elements still fit inside `role-table-wrap` at `scrollLeft === 0`
+- [x] A-006 R2: On a desktop viewport, the `Model` column and open `SearchableModelList` expand well beyond the old 192px/256px caps
 
 ### Scenario Coverage
 
-- [ ] A-007 R2: Unit tests in `app/frontend/src/components/settings-agent-presets.test.tsx` and e2e tests in `app/frontend/tests/e2e/settings-agents.spec.ts` verify the searchable model list's `title` attributes, display-name non-truncation class (`shrink-0`), and desktop column width
+- [x] A-007 R2: Unit tests in `app/frontend/src/components/settings-agent-presets.test.tsx` and e2e tests in `app/frontend/tests/e2e/settings-agents.spec.ts` verify the searchable model list's `title` attributes, display-name non-truncation class (`shrink-0`), and desktop column width
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Changes follow existing Tailwind class conventions and component patterns in `app/frontend/src/components/`
-- [ ] A-009 No unnecessary duplication: Shared constants (`roleSelectBase`, `textSettingInputClass`) are updated in place without duplicating styles
-- [ ] A-010 Type safety: Frontend TypeScript compilation (`tsc --noEmit`) passes with no errors and no `as` casts added
-- [ ] A-011 Test intent comments: Any added or modified Playwright `test()` in `app/frontend/tests/e2e/settings-agents.spec.ts` carries an accurate JSDoc `Proves:` and `Steps:` comment
+- [x] A-008 Pattern consistency: Changes follow existing Tailwind class conventions and component patterns in `app/frontend/src/components/`
+- [x] A-009 No unnecessary duplication: Shared constants (`roleSelectBase`, `textSettingInputClass`) are updated in place without duplicating styles
+- [x] A-010 Type safety: Frontend TypeScript compilation (`tsc --noEmit`) passes with no errors and no `as` casts added
+- [x] A-011 Test intent comments: Any added or modified Playwright `test()` in `app/frontend/tests/e2e/settings-agents.spec.ts` carries an accurate JSDoc `Proves:` and `Steps:` comment
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `None — this change updates existing layout classes and shared style constants in place without making existing code redundant`
 
 ## Assumptions
 

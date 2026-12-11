@@ -500,7 +500,7 @@ describe("editor — roles", () => {
     const listbox = within(editor()).getByRole("listbox", { name: "review models" });
     expect(listbox.parentElement?.className).toContain("w-full");
     const nameSpan = within(listbox).getByText("Muse Spark 1");
-    const firstModelOption = nameSpan.closest('[role="option"]')!;
+    const firstModelOption = nameSpan.parentElement!;
     expect(firstModelOption).toHaveAttribute("title", "Muse Spark 1 · openrouter/meta/muse-spark-1");
     const idSpan = within(firstModelOption).getByText("openrouter/meta/muse-spark-1");
     expect(nameSpan.className).toContain("shrink-0");
