@@ -54,34 +54,38 @@ The `sessions-scope-toggle` command-palette action (`Groups: Show current worksp
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `resolveScopeServer` resolves `currentServer` on workspace routes (returning `null` for a stale/unlisted route param) and resolves `storedServer` → `focusedServer` → `servers[0].name` on board routes (`currentServer === null`)
-- [ ] A-002 R2: `Sidebar` filters `GROUPS` to `scopeServer` in `CUR` mode on board routes, calls `attachServer(scopeServer)`, defaults `readServerOpen` to `currentServer ?? storedServer`, and keeps `ServerPanel` / `ServerGroup.isCurrent` keyed to `currentServer`
-- [ ] A-003 R3: `useGlobalPaletteActions` registers `sessions-scope-toggle` across Shell routes (including boards) and gates `Workspace: Fold/Unfold {name} groups` using `resolveScopeServer`
+- [x] A-001 R1: `resolveScopeServer` resolves `currentServer` on workspace routes (returning `null` for a stale/unlisted route param) and resolves `storedServer` → `focusedServer` → `servers[0].name` on board routes (`currentServer === null`)
+- [x] A-002 R2: `Sidebar` filters `GROUPS` to `scopeServer` in `CUR` mode on board routes, calls `attachServer(scopeServer)`, defaults `readServerOpen` to `currentServer ?? storedServer`, and keeps `ServerPanel` / `ServerGroup.isCurrent` keyed to `currentServer`
+- [x] A-003 R3: `useGlobalPaletteActions` registers `sessions-scope-toggle` across Shell routes (including boards) and gates `Workspace: Fold/Unfold {name} groups` using `resolveScopeServer`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: Toggling the `GROUPS` scope chip between `CUR` and `ALL` on a board route narrows the tree to one workspace under `CUR` and shows all workspaces under `ALL`
+- [x] A-004 R1: Toggling the `GROUPS` scope chip between `CUR` and `ALL` on a board route narrows the tree to one workspace under `CUR` and shows all workspaces under `ALL`
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: Unit tests in `use-sessions-scope.test.ts` and `sidebar/index.test.tsx` verify `storedServer`, `focusedPane.server`, and `servers[0].name` fallbacks as well as stale route params
+- [x] A-005 R1: Unit tests in `use-sessions-scope.test.ts` and `sidebar/index.test.tsx` verify `storedServer`, `focusedPane.server`, and `servers[0].name` fallbacks as well as stale route params
 
 ### Edge Cases & Error Handling
 
-- [ ] A-006 R1: When `servers` is empty on a board route, `resolveScopeServer` returns `null` and `Sidebar` renders the `"No workspaces"` empty state
+- [x] A-006 R1: When `servers` is empty on a board route, `resolveScopeServer` returns `null` and `Sidebar` renders the `"No workspaces"` empty state
 
 ### Code Quality
 
-- [ ] A-007 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-008 No unnecessary duplication: Existing utilities reused where applicable
-- [ ] A-009 Type narrowing: Frontend code uses type guards and avoids unsafe `as` casts
-- [ ] A-010 Comment discipline: Comments state invariants and constraints without narrating history or citing change IDs
+- [x] A-007 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-008 No unnecessary duplication: Existing utilities reused where applicable
+- [x] A-009 Type narrowing: Frontend code uses type guards and avoids unsafe `as` casts
+- [x] A-010 Comment discipline: Comments state invariants and constraints without narrating history or citing change IDs
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/contexts/session-context.tsx:22` (`SERVER_STORAGE_KEY`) — file-private `"hexokit-server"` constant now duplicated by the exported `LAST_SERVER_STORAGE_KEY` in `app/frontend/src/hooks/use-sessions-scope.ts`
 
 ## Assumptions
 
