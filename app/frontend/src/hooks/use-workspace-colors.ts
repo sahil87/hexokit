@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getAllServerColors, setServerColor } from "@/api/client";
+import { createServer, getAllServerColors, setServerColor } from "@/api/client";
 import { publishWorkspaceColor, subscribeWorkspaceColor } from "@/lib/sidebar-events";
 
 type WorkspaceColors = Record<string, string>;
@@ -47,4 +47,12 @@ export function saveWorkspaceColor(server: string, color: string | null): Promis
     });
   pendingSaves.set(server, save);
   return save;
+}
+
+/** Create a workspace and publish the default color the backend assigned to
+ *  it, so mounted sidebars tint the new tile without refetching settings. */
+export async function createWorkspace(name: string, cwd?: string): ReturnType<typeof createServer> {
+  const result = await createServer(name, cwd);
+  if (result.color) publishWorkspaceColor(name, result.color);
+  return result;
 }

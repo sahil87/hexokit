@@ -1637,7 +1637,7 @@ export async function listServers(): Promise<ServerInfo[]> {
 
 /** Create a workspace. A non-empty `cwd` starts its first group in that folder
  *  (named after it); without one the backend births the legacy "0" group at $HOME. */
-export async function createServer(name: string, cwd?: string): Promise<{ ok: boolean; group?: string }> {
+export async function createServer(name: string, cwd?: string): Promise<{ ok: boolean; group?: string; color?: string }> {
   const res = await fetch("/api/servers", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

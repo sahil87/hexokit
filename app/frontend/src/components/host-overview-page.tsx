@@ -1,10 +1,11 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { createServer, createSession, createWindow, getSessions, isExternalServer, isInfraServer, DAEMON_SERVER } from "@/api/client";
+import { createSession, createWindow, getSessions, isExternalServer, isInfraServer, DAEMON_SERVER } from "@/api/client";
 import { CreateWorkspaceDialog } from "@/components/create-workspace-dialog";
 import { projectRoots } from "@/components/folder-path-input";
 import { controlClass } from "@/components/control";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
+import { createWorkspace } from "@/hooks/use-workspace-colors";
 import { useToast } from "@/components/toast";
 import { useHostMetrics, useHostServices, useSessionContext } from "@/contexts/session-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
@@ -188,7 +189,7 @@ export function HostOverviewPage() {
   const visibleGhosts = ghostServers.filter((g) => !realNames.has(g));
 
   const { execute: executeCreateServer } = useOptimisticAction<[string, string | undefined]>({
-    action: (name, cwd) => createServer(name, cwd),
+    action: (name, cwd) => createWorkspace(name, cwd),
     onOptimistic: (name) => {
       ghostNameRef.current = name;
       setGhostServers((prev) => [...prev, name]);

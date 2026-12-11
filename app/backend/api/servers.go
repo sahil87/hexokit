@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 
+	"rk/internal/settings"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
@@ -140,8 +141,9 @@ const fallbackFirstGroup = "main"
 
 // handleServerCreate creates a workspace (tmux server) by birthing its first
 // group (tmux session). With an optional cwd the group is named after the
-// folder and starts there; without one it is the legacy "0" at $HOME.
-// POST /api/servers ← {"name": "srv", "cwd": "~/code/x"?} → 201 {"ok": true, "group": "x"}
+// folder and starts there; without one it is the legacy "0" at $HOME. The new
+// workspace gets the least-used palette color unless its name already has one.
+// POST /api/servers ← {"name": "srv", "cwd": "~/code/x"?} → 201 {"ok": true, "group": "x", "color": "1+4"}
 func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
@@ -195,7 +197,16 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "group": group})
+	resp := map[string]any{"ok": true, "group": group}
+	// Best-effort: the workspace exists, so a settings write failure leaves it
+	// uncolored rather than failing the create.
+	if color, err := settings.AssignDefaultServerColor(body.Name, live); err != nil {
+		s.logger.Warn("servers: default color not assigned", "server", body.Name, "err", err)
+	} else {
+		resp["color"] = color
+	}
+
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // handleServerOrderPost persists the user-defined server display order by

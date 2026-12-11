@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/settings"
 	"rk/internal/tmux"
 )
 
@@ -1137,6 +1138,7 @@ func postServerCreate(t *testing.T, mock *serversTmuxMock, body string) *httptes
 }
 
 func TestHandleServerCreate_NoCwdKeepsLegacyBirthSession(t *testing.T) {
+	isolateSettings(t)
 	home, _ := os.UserHomeDir()
 	mock := &serversTmuxMock{}
 	rec := postServerCreate(t, mock, `{"name":"work"}`)
@@ -1157,6 +1159,7 @@ func TestHandleServerCreate_NoCwdKeepsLegacyBirthSession(t *testing.T) {
 }
 
 func TestHandleServerCreate_CwdNamesFirstGroupAfterFolder(t *testing.T) {
+	isolateSettings(t)
 	home, _ := os.UserHomeDir()
 	tests := []struct {
 		name      string
@@ -1191,6 +1194,50 @@ func TestHandleServerCreate_CwdNamesFirstGroupAfterFolder(t *testing.T) {
 				t.Errorf("group = %v, want %q", got["group"], tt.wantGroup)
 			}
 		})
+	}
+}
+
+// A new workspace gets the least-used palette color among the live ones and
+// the response carries it; a name that already has a color keeps it.
+func TestHandleServerCreate_AssignsDefaultColor(t *testing.T) {
+	isolateSettings(t)
+	// Every live family but violet is taken; the stale entry for a dead
+	// workspace does not count.
+	for name, color := range map[string]string{
+		"a": "1", "b": "1+3", "c": "3", "d": "1+2", "e": "2",
+		"f": "6", "g": "4", "h": "1+4", "i": "5", "dead": "4+5",
+	} {
+		if err := settings.SetServerColor(name, &color); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mock := &serversTmuxMock{servers: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}}
+	rec := postServerCreate(t, mock, `{"name":"ws"}`)
+
+	if rec.Code != 201 {
+		t.Fatalf("status = %d, want 201. body=%s", rec.Code, rec.Body.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got["color"] != "4+5" {
+		t.Errorf("color = %v, want \"4+5\" (violet)", got["color"])
+	}
+	if stored := settings.GetServerColor("ws"); stored == nil || *stored != "4+5" {
+		t.Errorf("stored color = %v, want 4+5", stored)
+	}
+
+	kept := "teal-dark"
+	if err := settings.SetServerColor("again", &kept); err != nil {
+		t.Fatal(err)
+	}
+	rec = postServerCreate(t, &serversTmuxMock{}, `{"name":"again"}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got["color"] != "teal-dark" {
+		t.Errorf("recreated workspace color = %v, want its stored teal-dark", got["color"])
 	}
 }
 
