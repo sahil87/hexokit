@@ -274,14 +274,14 @@ test.describe("Settings dialog — Agents tab", () => {
   });
 
   /**
-   * Proves: the model list offers the effective CLI's models as `label · id`,
-   * picking one writes it, and the effort options include that model's
-   * additional efforts.
+   * Proves: the model list offers the effective CLI's models as `label · id`
+   * in a widened desktop column, picking one writes it, and the effort options
+   * include that model's additional efforts.
    *
    * Steps:
    * 1. Stub gig with `mine`; open Agents and select `mine`.
-   * 2. Assert the review model list offers gpt-5.6-sol and gpt-5.6-luna as
-   *    `label · id` and a Custom… entry.
+   * 2. Assert the review model select fills its widened column (> 240px) and
+   *    offers gpt-5.6-sol and gpt-5.6-luna as `label · id` plus Custom….
    * 3. Pick gpt-5.6-luna; assert the put carries review.model.
    * 4. Assert the effort select adds luna's ultra to the CLI's efforts.
    */
@@ -294,6 +294,8 @@ test.describe("Settings dialog — Agents tab", () => {
     const model = editor(page).getByLabel("review model");
     await expect(model.locator("option", { hasText: "GPT-5.6 Sol · gpt-5.6-sol" })).toHaveCount(1);
     await expect(model.locator("option", { hasText: "Custom…" })).toHaveCount(1);
+    const modelBox = (await model.boundingBox())!;
+    expect(modelBox.width).toBeGreaterThan(240);
     await model.selectOption("gpt-5.6-luna");
     await expect.poll(() => gig.ops.length).toBe(1);
     const sent = gig.ops[0].body.preset as StubGigPreset;

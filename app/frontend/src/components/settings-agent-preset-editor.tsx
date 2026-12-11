@@ -148,7 +148,7 @@ function ExtendsRow({
         value={value}
         disabled={disabled}
         onChange={(e) => void commit(e.target.value).catch(() => {})}
-        className={`${roleSelectBase} max-w-[16rem] ${value === "" ? "text-text-secondary" : ""}`}
+        className={`${roleSelectBase} w-full max-w-[24rem] ${value === "" ? "text-text-secondary" : ""}`}
       >
         <option value="">{EXTENDS_NONE_LABEL}</option>
         {value !== "" && !others.includes(value) && <option value={value}>{value} (unknown)</option>}

@@ -476,6 +476,38 @@ describe("editor — roles", () => {
     expect(control("triage effort")).toBeEnabled();
     expect(optionTexts(control("triage effort"))).toHaveLength(1);
   });
+
+  it("keeps searchable model display names un-shrunk ahead of secondary IDs and exposes full labels as titles", async () => {
+    const manyModels = Array.from({ length: 32 }, (_, i) => ({
+      id: `openrouter/meta/muse-spark-${i + 1}`,
+      label: `Muse Spark ${i + 1}`,
+      source: "discovered" as const,
+    }));
+    vi.mocked(getGigModels).mockResolvedValueOnce({
+      models: [{ cli: "codex", from: "discovered", models: manyModels }],
+    });
+    await renderPanel();
+    choosePreset("night-shift");
+    await editorReady();
+    const trigger = await waitFor(() => {
+      const el = within(editor()).getByRole("button", { name: "review model" });
+      expect(el).toHaveAttribute("title", "↳ inherit (gpt-5.6-sol)");
+      return el;
+    });
+    expect(trigger.className).toContain("w-full");
+
+    fireEvent.click(trigger);
+    const listbox = within(editor()).getByRole("listbox", { name: "review models" });
+    expect(listbox.parentElement?.className).toContain("w-full");
+    const nameSpan = within(listbox).getByText("Muse Spark 1");
+    const firstModelOption = nameSpan.parentElement!;
+    expect(firstModelOption).toHaveAttribute("title", "Muse Spark 1 · openrouter/meta/muse-spark-1");
+    const idSpan = within(firstModelOption).getByText("openrouter/meta/muse-spark-1");
+    expect(nameSpan.className).toContain("shrink-0");
+    expect(idSpan.className).toContain("min-w-0");
+    expect(idSpan.className).toContain("flex-1");
+    expect(idSpan.className).toContain("truncate");
+  });
 });
 
 describe("editor — every change is one whole-preset put", () => {

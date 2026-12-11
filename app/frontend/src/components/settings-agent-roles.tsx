@@ -36,8 +36,8 @@ const UNSET_ROLE_VALUE = "not set";
 // list instead of a native select.
 const SEARCHABLE_MODEL_THRESHOLD = 30;
 
-const roleSelectClass = `${roleSelectBase} max-w-[9rem]`;
-const modelSelectClass = `${roleSelectBase} max-w-[12rem]`;
+const roleSelectClass = `${roleSelectBase} w-full`;
+const modelSelectClass = `${roleSelectBase} w-full`;
 
 // The model list's sentinel values. Inherit is "" (an empty model is never a
 // pin — gig treats it as unset); custom carries a NUL, which no model id can,
@@ -166,7 +166,7 @@ function CustomModelInput({
     else handleCommit();
   };
   return (
-    <span className="inline-flex flex-col">
+    <span className="inline-flex flex-col w-full">
       <input
         ref={inputRef}
         type="text"
@@ -186,7 +186,7 @@ function CustomModelInput({
             leave();
           }
         }}
-        className={`${textSettingInputClass} max-w-[12rem] p-1 text-xs`}
+        className={`${textSettingInputClass} max-w-none p-1 text-xs`}
       />
     </span>
   );
@@ -258,6 +258,7 @@ function SearchableModelList({
   };
 
   if (!open) {
+    const triggerTitle = current ? current.label : (cell.own ?? "");
     return (
       <button
         ref={triggerRef}
@@ -266,8 +267,9 @@ function SearchableModelList({
         aria-haspopup="listbox"
         aria-expanded={false}
         disabled={busy}
+        title={triggerTitle || undefined}
         onClick={openList}
-        className={`${modelSelectClass} inline-flex items-center gap-1 text-left disabled:opacity-40 ${
+        className={`${modelSelectClass} px-2 inline-flex items-center gap-1 text-left disabled:opacity-40 ${
           cell.own === null ? "text-text-secondary" : ""
         }`}
       >
@@ -278,7 +280,7 @@ function SearchableModelList({
   }
   return (
     <div
-      className="flex flex-col max-w-[16rem]"
+      className="flex flex-col w-full"
       onBlur={(e) => {
         if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) closeList(false);
       }}
@@ -311,7 +313,7 @@ function SearchableModelList({
           }
         }}
         placeholder="Search models…"
-        className={`${textSettingInputClass} p-1 text-xs`}
+        className={`${textSettingInputClass} max-w-none p-1 text-xs`}
       />
       <div
         id={listId}
@@ -323,24 +325,28 @@ function SearchableModelList({
         onMouseDown={(e) => e.preventDefault()}
         className="max-h-48 overflow-y-auto border border-border rounded mt-1 py-0.5"
       >
-        {visible.map((o, i) => (
-          <div
-            key={`${o.kind}:${o.value}`}
-            id={optionId(i)}
-            role="option"
-            aria-selected={i === Math.min(active, visible.length - 1)}
-            onClick={() => choose(o)}
-            onMouseEnter={() => setActive(i)}
-            className={`px-1.5 py-1 text-xs cursor-pointer flex items-baseline gap-1.5 ${
-              i === Math.min(active, visible.length - 1) ? "bg-bg-card text-text-primary" : "text-text-secondary"
-            }`}
-          >
-            <span className="truncate">{optionName(o)}</span>
-            {o.kind === "model" && o.name !== o.value && (
-              <span className="text-[10px] text-text-secondary/70 truncate">{o.value}</span>
-            )}
-          </div>
-        ))}
+        {visible.map((o, i) => {
+          const showId = o.kind === "model" && o.name !== o.value;
+          return (
+            <div
+              key={`${o.kind}:${o.value}`}
+              id={optionId(i)}
+              role="option"
+              aria-selected={i === Math.min(active, visible.length - 1)}
+              title={o.label}
+              onClick={() => choose(o)}
+              onMouseEnter={() => setActive(i)}
+              className={`px-1.5 py-1 text-xs cursor-pointer flex items-baseline gap-1.5 ${
+                i === Math.min(active, visible.length - 1) ? "bg-bg-card text-text-primary" : "text-text-secondary"
+              }`}
+            >
+              <span className={showId ? "shrink-0" : "truncate"}>{optionName(o)}</span>
+              {showId && (
+                <span className="min-w-0 flex-1 truncate text-[10px] text-text-secondary/70">{o.value}</span>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -427,7 +433,7 @@ function RoleRow({
   return (
     <>
       <tr data-testid={`role-row-${row.role}`} className="border-b border-border/40 align-top">
-        <td className="py-1.5 pr-2 text-text-primary">{row.role}</td>
+        <td className="py-1.5 pr-2 text-text-primary whitespace-nowrap">{row.role}</td>
         <td className="py-1.5 pr-2">
           <RoleSelect
             selectRef={cliRef}
@@ -437,7 +443,7 @@ function RoleRow({
             disabled={disabled}
             onChange={change(ROLE_FIELDS.CLI)}
           />
-          <div className="max-w-[9rem]"><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.CLI))} /></div>
+          <div><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.CLI))} /></div>
         </td>
         <td className="py-1.5 pr-2">
           <RoleModelCell
@@ -448,7 +454,7 @@ function RoleRow({
             pick={change(ROLE_FIELDS.MODEL)}
             commit={(v) => write(withRoleField(body, row.role, ROLE_FIELDS.MODEL, v), rowPath)}
           />
-          <div className="max-w-[12rem]">
+          <div>
             <TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.MODEL)) || errorAt(rowPath)} />
           </div>
         </td>
@@ -464,9 +470,9 @@ function RoleRow({
           ) : (
             <span role="img" aria-label={NO_EFFORT_TITLE} title={NO_EFFORT_TITLE} className="text-text-secondary">—</span>
           )}
-          <div className="max-w-[9rem]"><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.EFFORT))} /></div>
+          <div><TextSettingError error={errorAt(roleFieldPath(row.role, ROLE_FIELDS.EFFORT))} /></div>
         </td>
-        <td className="py-1.5">
+        <td className="py-1.5 whitespace-nowrap">
           {overridden && !disabled && (
             <ResetLink label={`Reset ${row.role}`} busy={disabled} onReset={() => run(withoutRole(body, row.role))} />
           )}
@@ -500,7 +506,7 @@ function UnknownRoleChoice({
       value={choice?.action === ROLE_RESOLUTION.MOVE ? choice.to : choice ? REMOVE_ROLE_ACTION : CHOOSE_ROLE_ACTION}
       disabled={disabled}
       onChange={(e) => select(e.target.value)}
-      className={`${roleSelectBase} w-36 max-w-full disabled:opacity-40`}
+      className={`${roleSelectBase} w-36 min-[720px]:w-48 max-w-full disabled:opacity-40`}
     >
       <option value={CHOOSE_ROLE_ACTION}>Choose…</option>
       <option value={REMOVE_ROLE_ACTION}>Remove</option>
@@ -525,7 +531,7 @@ function UnknownRoleRowView({
   return (
     <tr data-testid={`unknown-role-row-${row.role}`} className="border-b border-border/40 align-top">
       <th scope="row" className="py-1.5 pr-2 text-left font-normal text-text-primary">
-        <div className="max-w-36 [overflow-wrap:anywhere]">
+        <div className="max-w-36 min-[720px]:max-w-48 [overflow-wrap:anywhere]">
           <div>{row.role} (unknown)</div>
           {children && <div className="mt-1">{children}</div>}
           <TextSettingError error={error} />
@@ -533,7 +539,7 @@ function UnknownRoleRowView({
       </th>
       {Object.values(ROLE_FIELDS).map((field) => (
         <td key={field} className="py-1.5 pr-2">
-          <div className="max-w-48 [overflow-wrap:anywhere]">
+          <div className="max-w-48 min-[720px]:max-w-none [overflow-wrap:anywhere]">
             {row[field] ?? <span role="img" aria-label={UNSET_ROLE_VALUE} className="text-text-secondary">—</span>}
           </div>
         </td>
@@ -621,11 +627,11 @@ export function RoleTable({
         <table className="min-w-[540px] w-full text-xs">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider text-text-secondary border-b border-border">
-              <th className="py-1 pr-2 font-medium">Role</th>
-              <th className="py-1 pr-2 font-medium">CLI</th>
-              <th className="py-1 pr-2 font-medium">Model</th>
-              <th className="py-1 pr-2 font-medium">Effort</th>
-              <th className="py-1 font-medium">
+              <th className="w-28 py-1 pr-2 font-medium">Role</th>
+              <th className="w-36 min-w-[8rem] py-1 pr-2 font-medium">CLI</th>
+              <th className="min-w-[16rem] py-1 pr-2 font-medium">Model</th>
+              <th className="w-32 min-w-[7rem] py-1 pr-2 font-medium">Effort</th>
+              <th className="w-14 py-1 font-medium">
                 <span className="sr-only">Reset</span>
               </th>
             </tr>

@@ -136,7 +136,7 @@ export function GuiWMPicker({
             setError(err instanceof Error && err.message ? err.message : "Failed to save"),
           );
         }}
-        className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS}`}
+        className={`w-full max-w-[420px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS}`}
       >
         {buildWMOptions(status).map((o) => (
           <option key={o.value === AUTO_WM ? "auto" : o.value} value={o.value} disabled={o.disabled}>

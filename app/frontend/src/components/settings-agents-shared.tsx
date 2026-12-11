@@ -14,7 +14,7 @@ export type Write = (patch: Patch) => Promise<void>;
 
 export const GIG_CONFIG_PATH = "~/.config/gig/";
 
-export const roleSelectBase = `bg-transparent text-text-primary p-1 border border-border rounded text-xs ${INPUT_FOCUS}`;
+export const roleSelectBase = `bg-transparent text-text-primary py-1 pl-2 pr-6 border border-border rounded text-xs ${INPUT_FOCUS}`;
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error && err.message ? err.message : "Failed to save";
