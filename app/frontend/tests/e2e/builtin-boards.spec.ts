@@ -25,14 +25,17 @@ test.afterEach(() => {
 
 for (const mobile of [false, true]) {
   /**
-   * Proves: the built-in boards lead the sidebar and update as roles change.
+   * Proves: the built-in boards render in the always-on FleetStrip at the top of
+   * the sidebar (staying visible even when the Boards section is toggled off),
+   * update as roles change, and Conductors defaults Autofit to ON on desktop.
    * Role panes omit pin controls, and the pin API refuses the reserved name.
    * Steps:
-   * 1. Open the workspace and inspect the first two board rows.
-   * 2. Open Conductors and verify its empty-board help.
-   * 3. Stamp the Conductor window and check its pane and header.
-   * 4. Clear the role and verify the help returns on the same page.
-   * 5. Attempt to pin the window to Operators through the daemon.
+   * 1. Open the workspace and inspect the FleetStrip Conductors and Operators buttons.
+   * 2. Toggle the Boards section off via the section rail and verify FleetStrip stays visible.
+   * 3. Open Conductors, verify Autofit defaults to ON on desktop, and verify empty-board help.
+   * 4. Stamp the Conductor window and check its pane and header.
+   * 5. Clear the role and verify the help returns on the same page.
+   * 6. Attempt to pin the window to Operators through the daemon.
    */
   test(`${mobile ? "mobile" : "desktop"} role boards reflect live tmux roles`, async ({ page }) => {
     const conductor = listWindows(GROUP).find((window) => window.name === CONDUCTOR)!;
@@ -46,14 +49,21 @@ for (const mobile of [false, true]) {
     const sidebar = page.getByRole("navigation", { name: "Groups" });
     const conductorsName = /^Conductors, \d+ members?$/;
     const conductors = sidebar.getByRole("button", { name: conductorsName });
-    const rows = sidebar.getByRole("list")
-      .filter({ has: page.getByRole("button", { name: conductorsName }) })
-      .getByRole("listitem");
+    const rows = sidebar.getByTestId("fleet-strip").getByRole("listitem");
     await expect(rows.nth(0)).toHaveText(/^Conductors/);
     await expect(rows.nth(1)).toHaveText(/^Operators/);
     expect(await conductors.getAttribute("draggable")).toBeNull();
+    await sidebar.getByRole("button", { name: "Toggle Boards section" }).click();
+    await expect(conductors).toBeVisible();
+    await sidebar.getByRole("button", { name: "Toggle Boards section" }).click();
     await conductors.click();
     await expect(page).toHaveURL("/board/conductors");
+    if (!mobile) {
+      await expect(page.getByRole("button", { name: "Toggle board autofit" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
     const help = page.locator("code").filter({ hasText: /^rk conductor$/ });
     await expect(help).toBeVisible({ timeout: READY_TIMEOUT });
 

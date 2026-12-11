@@ -13,12 +13,13 @@ vi.mock("@tanstack/react-router", () => ({
 // hook boundary. useBoardListReorder (the drag hook under test for wiring) stays
 // REAL — it only touches @/api/boards on drag, which is mocked below.
 let mockBoards: { name: string; pinCount: number }[] = [];
+let mockBuiltins: { name: string; label: string; memberCount: number; activeCount?: number; waitingCount?: number }[] = [
+  { name: "conductors", label: "Conductors", memberCount: 0, activeCount: 0, waitingCount: 0 },
+  { name: "operators", label: "Operators", memberCount: 3, activeCount: 1, waitingCount: 0 },
+];
 vi.mock("@/hooks/use-boards", () => ({
   useBoards: () => ({ boards: mockBoards, isLoading: false, error: null }),
-  useBuiltinBoardSummaries: () => [
-    { name: "conductors", label: "Conductors", memberCount: 0 },
-    { name: "operators", label: "Operators", memberCount: 3 },
-  ],
+  useBuiltinBoardSummaries: () => mockBuiltins,
 }));
 
 // API seam: pinWindow (drag-to-pin drop) and setBoardOrder (reorder write) are
@@ -44,7 +45,7 @@ vi.mock("@/components/toast", () => ({
   useToast: () => ({ addToast: addToastMock }),
 }));
 
-import { BoardsSection } from "./boards-section";
+import { BoardsSection, FleetStrip } from "./boards-section";
 
 /** A minimal mutable dataTransfer bag, mirroring index.test.tsx's
  *  makeDataTransfer. */
@@ -71,6 +72,10 @@ const BOARD_LIST_REORDER_MIME = "application/x-board-list-reorder";
 afterEach(() => {
   cleanup();
   mockBoards = [];
+  mockBuiltins = [
+    { name: "conductors", label: "Conductors", memberCount: 0, activeCount: 0, waitingCount: 0 },
+    { name: "operators", label: "Operators", memberCount: 3, activeCount: 1, waitingCount: 0 },
+  ];
   mockNavigate.mockClear();
   pinWindowMock.mockClear();
   setBoardOrderMock.mockClear();
@@ -93,17 +98,41 @@ describe("BoardsSection — reorder wiring", () => {
     expect(review).toHaveAttribute("draggable", "true");
   });
 
-  it("puts role board rows first with member counts and no drag handlers", () => {
+  it("renders FleetStrip role pills with icons, status dots, member counts, and no drag handlers while BoardsSection lists only pinned boards", () => {
     mockBoards = [{ name: "review", pinCount: 1 }];
-    render(<BoardsSection />);
-    const rows = screen.getAllByRole("listitem");
-    expect(rows.map((row) => row.textContent)).toEqual(["Conductors0", "Operators3", "review1"]);
+    render(
+      <>
+        <FleetStrip />
+        <BoardsSection />
+      </>,
+    );
+    const fleetRows = screen.getByTestId("fleet-strip").querySelectorAll("li");
+    expect(Array.from(fleetRows).map((row) => row.textContent)).toEqual(["Conductors0", "Operators3"]);
+    expect(screen.getByTestId("conductor-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("operator-headset-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("fleet-dot-conductors")).toHaveClass("border-dashed");
+    expect(screen.getByTestId("fleet-dot-operators")).toHaveClass("bg-accent-green");
+
     const operators = screen.getByRole("button", { name: "Operators, 3 members" });
     expect(operators).not.toHaveAttribute("draggable");
     const transfer = makeDataTransfer([WINDOW_DRAG_MIME]);
     transfer.setData("application/json", JSON.stringify({ server: "default", windowId: "@1" }));
     fireEvent.drop(operators, { dataTransfer: transfer });
     expect(pinWindowMock).not.toHaveBeenCalled();
+
+    fireEvent.click(operators);
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/board/$name", params: { name: "operators" } });
+  });
+
+  it("renders WaitingBadge and yellow waiting dot on FleetStrip when a role board has waiting members", () => {
+    mockBuiltins = [
+      { name: "conductors", label: "Conductors", memberCount: 1, activeCount: 0, waitingCount: 0 },
+      { name: "operators", label: "Operators", memberCount: 2, activeCount: 0, waitingCount: 1 },
+    ];
+    render(<FleetStrip />);
+    expect(screen.getByTestId("fleet-dot-conductors")).toHaveClass("bg-text-secondary");
+    expect(screen.getByTestId("fleet-dot-operators")).toHaveClass("bg-signal-yellow", "rk-waiting-halo");
+    expect(screen.getByTestId("waiting-badge")).toHaveTextContent("1");
   });
 
   it("marks the active board's row with aria-current=page", () => {

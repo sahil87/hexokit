@@ -1,0 +1,22 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-11T15:47:05Z"}
+{"args":"Default Conductors board autofit to ON, rename Groups header to Groups \u0026 Tabs, and promote Conductors and Operators boards into an always-on 2-up Fleet Strip above sidebar collapsible panels","cmd":"fab-proceed","event":"command","ts":"2026-12-11T15:47:05Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T15:48:25Z"}
+{"action":"exit","duration_s":80,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T15:48:25Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-11T15:48:25Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T15:48:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T15:48:54Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-11T15:59:11Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-11T15:59:11Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-11T15:59:11Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-11T15:59:11Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-11T15:59:11Z"}
+{"action":"exit","driver":"fab-fff","duration_s":617,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T15:59:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T15:59:11Z"}
+{"action":"start","cli":"pi","effort":"xhigh","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-argon","run":"26536957","rung":"pane","stage":"review","ts":"2026-12-11T16:00:17Z"}
+{"action":"end","cli":"pi","duration_s":487,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-argon","run":"26536957","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T16:08:24Z"}
+{"action":"exit","driver":"fab-fff","duration_s":576,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T16:08:47Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T16:08:47Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T16:08:47Z"}
+{"action":"exit","driver":"fab-fff","duration_s":146,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T16:11:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T16:11:13Z"}
+{"action":"exit","driver":"git-pr","duration_s":145,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T16:13:38Z"}

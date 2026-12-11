@@ -1,36 +1,45 @@
 import { useCallback, useEffect, useState } from "react";
+import { builtinBoard, defaultBoardAutofit } from "@/lib/builtin-boards";
 
 /** Per-board autofit-preference localStorage key prefix. */
 export const BOARD_AUTOFIT_LOCALSTORAGE_PREFIX = "hexokit:board-autofit:";
 
 /**
- * The single stored sentinel meaning "autofit on". Any other stored value (or
- * the absence of a value, or a malformed one) reads as off — mirroring the
- * malformed-tolerant discipline of `use-pane-widths.ts`.
+ * Stored sentinels for explicit autofit overrides. When the key is absent
+ * (`null`), `readAutofit` falls back to `defaultBoardAutofit(board)` (`true`
+ * for `conductors`, `false` for `operators` and pinned boards). Any other
+ * malformed value reads as `false`.
  */
 const AUTOFIT_ON = "on";
+const AUTOFIT_OFF = "off";
 
 function storageKey(board: string): string {
-  return `${BOARD_AUTOFIT_LOCALSTORAGE_PREFIX}${board}`;
+  const canonical = builtinBoard(board)?.name ?? board;
+  return `${BOARD_AUTOFIT_LOCALSTORAGE_PREFIX}${canonical}`;
 }
 
 function readAutofit(board: string): boolean {
-  if (typeof window === "undefined") return false;
+  const fallback = defaultBoardAutofit(board);
+  if (typeof window === "undefined") return fallback;
   try {
-    return window.localStorage.getItem(storageKey(board)) === AUTOFIT_ON;
-  } catch {
-    // localStorage unavailable — default off.
+    const raw = window.localStorage.getItem(storageKey(board));
+    if (raw === null) return fallback;
+    if (raw === AUTOFIT_ON) return true;
+    if (raw === AUTOFIT_OFF) return false;
     return false;
+  } catch {
+    // localStorage unavailable — fall back to board default.
+    return fallback;
   }
 }
 
 function writeAutofit(board: string, on: boolean) {
   if (typeof window === "undefined") return;
   try {
-    if (on) {
-      window.localStorage.setItem(storageKey(board), AUTOFIT_ON);
-    } else {
+    if (on === defaultBoardAutofit(board)) {
       window.localStorage.removeItem(storageKey(board));
+    } else {
+      window.localStorage.setItem(storageKey(board), on ? AUTOFIT_ON : AUTOFIT_OFF);
     }
   } catch {
     // localStorage unavailable / quota exceeded — non-fatal.

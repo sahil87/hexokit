@@ -6,6 +6,7 @@ export const BUILTIN_BOARDS = [
     name: "conductors",
     label: "Conductors",
     role: "conductor",
+    defaultAutofit: true,
     command: "rk conductor",
     emptyBeforeCommand: "No Conductor is running. Run ",
     emptyAfterCommand: " in any tab to start it.",
@@ -14,6 +15,7 @@ export const BUILTIN_BOARDS = [
     name: "operators",
     label: "Operators",
     role: "operator",
+    defaultAutofit: false,
     command: "rk operator",
     emptyBeforeCommand: "No operator is running. Run ",
     emptyAfterCommand: " in any tab to start one for that workspace.",
@@ -27,8 +29,38 @@ export function builtinBoard(name: string): BuiltinBoard | undefined {
   return BUILTIN_BOARDS.find((board) => board.name === normalized);
 }
 
+export function defaultBoardAutofit(name: string): boolean {
+  return builtinBoard(name)?.defaultAutofit ?? false;
+}
+
 export function boardLabel(name: string): string {
   return builtinBoard(name)?.label ?? name;
+}
+
+export function deriveRoleBoardStats(
+  servers: readonly { name: string }[],
+  sessionsByServer: ReadonlyMap<string, ProjectSession[]>,
+  role: BuiltinBoard["role"],
+): { memberCount: number; activeCount: number; waitingCount: number } {
+  let memberCount = 0;
+  let activeCount = 0;
+  let waitingCount = 0;
+  for (const server of servers) {
+    const seen = new Set<string>();
+    for (const session of sessionsByServer.get(server.name) ?? []) {
+      for (const win of session.windows) {
+        if (win.role !== role || !win.windowId || seen.has(win.windowId)) continue;
+        seen.add(win.windowId);
+        memberCount++;
+        if (win.agentState === "waiting") {
+          waitingCount++;
+        } else if (win.agentState === "active" || (!win.agentState && win.activity === "active")) {
+          activeCount++;
+        }
+      }
+    }
+  }
+  return { memberCount, activeCount, waitingCount };
 }
 
 export function deriveRoleBoardEntries(
