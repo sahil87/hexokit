@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,13 +32,14 @@ stage_metrics:
     intake: {started_at: "2026-12-11T14:59:52Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T15:01:23Z", first_started_at: "2026-12-11T14:59:52Z", active_s: 63}
     apply: {started_at: "2026-12-11T15:18:48Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T15:19:36Z", first_started_at: "2026-12-11T15:01:23Z", active_s: 807}
     review: {started_at: "2026-12-11T15:19:36Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T15:20:59Z", first_started_at: "2026-12-11T15:14:02Z", active_s: 369}
-    hydrate: {started_at: "2026-12-11T15:20:59Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T15:20:59Z"}
+    hydrate: {started_at: "2026-12-11T15:20:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T15:22:25Z", first_started_at: "2026-12-11T15:20:59Z", active_s: 86}
+    ship: {started_at: "2026-12-11T15:22:25Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T15:22:25Z"}
 prs: []
 base_branch: main
 true_impact:
-    added: 344
+    added: 361
     deleted: 50
-    net: 294
+    net: 311
     excluding:
         added: 90
         deleted: 50
@@ -47,8 +48,9 @@ true_impact:
         added: 7
         deleted: 5
         net: 2
-    computed_at: "2026-12-11T15:19:36Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-11T15:22:25Z"
+    computed_at_stage: hydrate
+summary: Widen Settings agent role columns, searchable model list, select padding, and 420px Settings input/select caps.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T15:20:59Z
+last_updated: 2026-12-11T15:22:25Z
