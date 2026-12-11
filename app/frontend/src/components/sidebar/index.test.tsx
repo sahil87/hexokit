@@ -2103,17 +2103,22 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
     stubDesktopViewport();
   });
 
-  it("default render matches the pre-rail behavior: rail + Boards + Server present, Pane/Host absent", () => {
+  it("default render matches the pre-rail behavior: Boards + Server present, Pane/Host absent; on desktop the rail lives in StatusBar, on mobile at the drawer bottom", () => {
+    renderSidebar();
+    expect(screen.queryByTestId("section-rail")).not.toBeInTheDocument();
+    expect(boardsHeader()).toBeInTheDocument();
+    expect(serverHeader()).toBeInTheDocument();
+    expect(paneHeader()).not.toBeInTheDocument();
+    expect(hostHeader()).not.toBeInTheDocument();
+
+    cleanup();
+    stubMobileViewport();
     renderSidebar();
     expect(screen.getByTestId("section-rail")).toBeInTheDocument();
     expect(railToggle("Boards").getAttribute("aria-pressed")).toBe("true");
     expect(railToggle("Workspaces").getAttribute("aria-pressed")).toBe("true");
     expect(railToggle("Pane").getAttribute("aria-pressed")).toBe("false");
     expect(railToggle("Host").getAttribute("aria-pressed")).toBe("false");
-    expect(boardsHeader()).toBeInTheDocument();
-    expect(serverHeader()).toBeInTheDocument();
-    expect(paneHeader()).not.toBeInTheDocument();
-    expect(hostHeader()).not.toBeInTheDocument();
   });
 
   it("mobile drawer defaults to pure nav + footer (no PANE/HOST panels)", () => {
@@ -2134,6 +2139,7 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
   });
 
   it("rail toggle fully unmounts/remounts a section (Boards header gone, then back)", () => {
+    stubMobileViewport();
     renderSidebar();
     fireEvent.click(railToggle("Boards"));
     expect(boardsHeader()).not.toBeInTheDocument();
@@ -2143,6 +2149,7 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
   });
 
   it("collapse state survives a visibility round-trip untouched", () => {
+    stubMobileViewport();
     localStorage.setItem("hexokit-sidebar-section-pane", "true");
     renderSidebar();
     const header = paneHeader()!;

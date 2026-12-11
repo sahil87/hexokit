@@ -5970,6 +5970,7 @@ function AppShell() {
           onOpenCompose={toggleComposeStrip}
           zenActive={zenOn}
           onExitZen={zenOn ? toggleZen : undefined}
+          showSidebarRail={sidebarOpen && !zenOn}
         />
         )
       }

@@ -1896,11 +1896,6 @@ export function Sidebar({
           selects by label and must stay unique on desktop. */}
       {isMobile && <SidebarBrand />}
 
-      {/* Section-visibility rail (iha5) — the sidebar's first row on desktop,
-          first below the brand row on mobile; toggles the optional sections
-          below. Not self-hideable; Sessions has no toggle. */}
-      <SectionRail />
-
       {/* Always-on 2-up Fleet Strip for the built-in Conductors and Operators
           role boards — independent of BoardsSection visibility/collapse. */}
       <FleetStrip />
@@ -2143,6 +2138,11 @@ export function Sidebar({
           the dot + version and the UpdateChip owns the update surface, so the
           footer would be a third copy; the mobile drawer has no status bar, so
           it keeps the footer byte-identical. */}
+      {isMobile && (
+        <div className="shrink-0 border-t border-border px-2 py-1">
+          <SectionRail showSettings={false} />
+        </div>
+      )}
       {isMobile && <SidebarFooter isConnected={isConnected} />}
 
       {/* Kill confirmation */}

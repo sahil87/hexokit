@@ -29,6 +29,8 @@ import { HostMetrics, normalizeLoadPercent } from "@/components/host-metrics";
 import { displayVersion } from "@/lib/palette/version";
 import { gaugeColor } from "@/lib/gauge";
 import { getAgentLine, getFabParts, getPrSegments, getTmxLabel, splitDatePrefix } from "./sidebar/registers";
+import { SectionRail } from "./sidebar/section-rail";
+import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { controlClass } from "@/components/control";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
@@ -674,9 +676,14 @@ export type StatusBarProps = {
   /** Zen exit body — required for the button to render (same body as the
    *  chord and the palette's `View: Exit Zen Mode` entry). */
   onExitZen?: () => void;
+  /** When true (desktop with the sidebar open and zen off), renders
+   *  `SectionRail` (`[ ⚙ Settings ··· ⊞ | ⊟ | ⬒ | 〽 ]`) in the left
+   *  `sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX` slot of the
+   *  continuous status bar, subtracting that slot from the fold budget. */
+  showSidebarRail?: boolean;
 };
 
-export function StatusBar({ window: win, server, isConnected, onOpenCompose, zenActive, onExitZen }: StatusBarProps) {
+export function StatusBar({ window: win, server, isConnected, onOpenCompose, zenActive, onExitZen, showSidebarRail = false }: StatusBarProps) {
   // Leaf subscriptions (the HostPanel precedent): BOTH hooks are called
   // unconditionally and coalesced AFTER (`??` directly between hook calls
   // would short-circuit the second hook once server metrics arrive — a
@@ -688,7 +695,10 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
   const hostMetrics = useHostMetrics();
   const metrics = serverMetrics ?? hostMetrics;
   const { daemonVersion } = useUpdateNotification();
-  const { composeStripEnabled } = useChromeState();
+  const { composeStripEnabled, sidebarWidth } = useChromeState();
+  const sidebarRailWidth = showSidebarRail
+    ? sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX
+    : 0;
   // Instance display name (o7q8): the host segment shows the settings override
   // over the metrics-reported hostname — display-only, the HOST panel's rule.
   const { instanceName } = useInstanceName();
@@ -798,7 +808,10 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
       }
       const measured = items.map((item) => ({ ...item, widthPx: widths.get(item.id) ?? 0 }));
       const chevronPx = widths.get("chevron") ?? 0;
-      setFold((prev) => computeStatusBarFold(measured, root.clientWidth, chevronPx, prev));
+      const availableWidth = showSidebarRail && root.clientWidth > sidebarRailWidth
+        ? root.clientWidth - sidebarRailWidth
+        : root.clientWidth;
+      setFold((prev) => computeStatusBarFold(measured, availableWidth, chevronPx, prev));
     };
     measure();
     // Observe the bar root AND the probe: an item's own width can change (a
@@ -808,7 +821,7 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
     ro.observe(probe);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidateKey]);
+  }, [candidateKey, showSidebarRail, sidebarRailWidth]);
 
   const neverFoldIds = new Set(items.filter((i) => i.prio === null).map((i) => i.id));
   const foldedIds = new Set(fold?.folded ?? []);
@@ -1109,6 +1122,15 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
       data-testid="status-bar"
       className={`rk-status-bar h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
     >
+      {showSidebarRail && (
+        <div
+          data-testid="status-bar-sidebar-rail"
+          style={{ width: Math.max(0, sidebarRailWidth - 8) }}
+          className="shrink-0 flex items-center pl-1 pr-1.5 mr-2"
+        >
+          <SectionRail />
+        </div>
+      )}
       {/* LEFT — the current-window mirror (terminal route only). No gap on
           the root: the right cluster's `ml-auto` spring supplies the
           separation, and the fit model charges no gap across it. */}

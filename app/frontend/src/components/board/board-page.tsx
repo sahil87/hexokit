@@ -1078,6 +1078,7 @@ function BoardPageContent({ name }: { name: string }) {
             server={null}
             isConnected={boardConnected}
             onOpenCompose={toggleComposeStrip}
+            showSidebarRail={sidebarOpen}
           />
         }
         bottomBarChildren={

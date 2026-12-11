@@ -2356,6 +2356,17 @@ describe("TopBar", () => {
       }
     });
 
+    it("swaps the L3 slot to What's new while the desktop sidebar head is shown, moving Settings to the menu", () => {
+      stubMatchMedia((q) => q.includes("min-width"));
+      renderTopBar({ sidebarOpen: true });
+      expect(screen.getByLabelText("What's new")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Open settings")).not.toBeInTheDocument();
+
+      act(() => fireEvent.click(screen.getByLabelText("More controls")));
+      const menu = within(screen.getByRole("menu", { name: "More controls" }));
+      expect(menu.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
+    });
+
     describe("View-section zoom rows", () => {
       afterEach(() => {
         delete window.runkitShell;

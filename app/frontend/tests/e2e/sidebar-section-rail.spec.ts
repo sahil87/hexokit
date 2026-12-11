@@ -57,30 +57,33 @@ async function ensureDrawerOpen(page: Page) {
 
 test.describe("Sidebar section-visibility rail", () => {
   /**
-   * Proves: the rail mounts at the top of the sidebar with exactly the four
-   * contracted toggles in order, Sessions excluded, and the default
+   * Proves: the rail mounts in the bottom-left status bar on desktop with
+   * Open settings on the left and the four contracted section toggles in a
+   * flush segmented group on the right, Sessions excluded, and the default
    * visibility booleans match the pre-rail rendering (PANE/HOST panels
    * absent).
    *
    * Steps:
    * 1. gotoServerReady(TMUX_SERVER).
-   * 2. Assert the section-rail testid is visible inside the sidebar nav.
-   * 3. Read all rail buttons' aria-labels; assert exact order
+   * 2. Assert the section-rail testid is visible inside the status bar.
+   * 3. Read all section-group buttons' aria-labels; assert exact order
    *    Boards → Server → Pane → Host and that no `Sessions section`
-   *    toggle exists anywhere.
+   *    toggle exists anywhere, while `Open settings` leads the rail.
    * 4. Assert aria-pressed is true/true/false/false across the four
    *    toggles.
    * 5. Assert no /^Pane/ or /^Host/ panel header exists in the sidebar.
    */
-  test("rail renders four toggles in order with the defaults (Boards/Server pressed, Pane/Host not)", async ({
+  test("rail renders Open settings and four toggles in order with the defaults (Boards/Server pressed, Pane/Host not)", async ({
     page,
   }) => {
     const sidebar = await gotoServerReady(page, TMUX_SERVER);
-    const rail = sidebar.getByTestId("section-rail");
+    const rail = page.getByTestId("section-rail");
     await expect(rail).toBeVisible();
+    await expect(rail.getByRole("button", { name: "Open settings" })).toBeVisible();
 
-    // Exactly four toggles, in the fixed order — Sessions has none.
-    const labels = await rail.getByRole("button").evaluateAll((buttons) =>
+    // Exactly four section toggles in the group, in the fixed order — Sessions has none.
+    const group = rail.getByRole("group", { name: "Sidebar sections" });
+    const labels = await group.getByRole("button").evaluateAll((buttons) =>
       buttons.map((b) => b.getAttribute("aria-label")),
     );
     expect(labels).toEqual([
@@ -99,6 +102,15 @@ test.describe("Sidebar section-visibility rail", () => {
     await expect(railToggle(page, "Host")).toHaveAttribute("aria-pressed", "false");
     await expect(sidebar.getByRole("button", { name: /^Pane/ })).toHaveCount(0);
     await expect(sidebar.getByRole("button", { name: /^Host/ })).toHaveCount(0);
+
+    // Full-bleed sidebar rows (R5): the workspace tree reserves 0px scrollbar
+    // gutter (`clientWidth === bounding width`), so workspace headers span 100%
+    // of the sidebar width.
+    const treeWidths = await sidebar.getByRole("tree", { name: "Workspace tree" }).evaluate((el) => ({
+      clientWidth: el.clientWidth,
+      rectWidth: Math.round(el.getBoundingClientRect().width),
+    }));
+    expect(treeWidths.clientWidth).toBe(treeWidths.rectWidth);
   });
 
   /**
@@ -152,7 +164,7 @@ test.describe("Sidebar section-visibility rail", () => {
     await expect(railToggle(page, "Boards")).toHaveAttribute("aria-pressed", "false");
     await expect(sidebar.getByRole("button", { name: /^Boards/ })).toHaveCount(0);
     // The rail itself always renders (not self-hideable).
-    await expect(sidebar.getByTestId("section-rail")).toBeVisible();
+    await expect(page.getByTestId("section-rail")).toBeVisible();
   });
 
   test.describe("mobile drawer (375px, coarse)", () => {
