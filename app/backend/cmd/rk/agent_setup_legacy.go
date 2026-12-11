@@ -47,9 +47,10 @@ const (
 	gigEventsMark = "gig-events:"
 )
 
-// legacySetOption finds each `set-option` call and the words after it, up to
-// the next shell separator.
-var legacySetOption = regexp.MustCompile(`\bset-option\b([^;&|]*)`)
+// legacySetOption finds each `tmux set-option` call and the words after it,
+// up to the next shell separator. The word tmux must name the command: text
+// that merely mentions set-option (a grep pattern, an echo) is not a write.
+var legacySetOption = regexp.MustCompile(`(?:^|[\s;&|("'])tmux\s+set-option\b([^;&|]*)`)
 
 // legacyInlineWrite reports the oldest inline hooks, which wrote the retired
 // option themselves (`tmux set-option -pt "$TMUX_PANE" @rk_agent_state …`):

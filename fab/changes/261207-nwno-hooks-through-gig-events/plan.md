@@ -186,14 +186,14 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 - [x] A-003 R3: setup installs through `gig events install --by hexokit --json -- <launcher|stable> agent hook … {moment}` with the placeholders verbatim — The argv tests passed. In a throwaway home, gig v0.5.4 reported all seven CLIs current and runnable after setup.
 - [x] A-004 R4: every gig moment maps to its token; unknown tokens no-op; the mapping switch is exhaustive — The moment switch covers all seven gig moments. The mapping, unknown-token and Cobra invocation tests passed.
 - [x] A-005 R5: flags beat the cache; absent flags read the cache; no flags and no cache withhold the stamp boot write and skip the session stamp — Flag precedence, cache fallback and the no-cache stamp tests passed. ReadCache also rejected a seed FIFO without blocking.
-- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical — The original duplicate-key, read-only, encoding, hard-link, Kimi and OpenCode examples now pass. Teardown still removes foreign set-option handlers and can delete an invalid-UTF-8 Copilot file. Uninstall can leave a protected hook without its launcher.
-- [ ] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — The quiet setup preview now names old entries, and a lone malformed file produces repair advice. When every failed gig row is protected, teardown drops the failure reason reported by gig. A file that became unsafe during the prompt was also changed by gig.
+- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical — The tested foreign option names and values survive, and Copilot files with invalid UTF-8 stay byte-identical. Teardown still deletes a user handler that searches for quoted set-option text. When the sole gig CLI became protected during consent, teardown modified its protected file.
+- [ ] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — Teardown now joins the gig and legacy preview errors. With a removable sibling, it preserves a file that became unsafe during the prompt. The rescan can still broaden the previewed removal list or invoke an unrestricted removal when every CLI becomes protected.
 - [x] A-008 R8: the `agent hooks` row is computed from `gig events status` over an injected reader — The injected status checks passed, including actionable paths and distinct advice for structural errors and marker errors.
 - [x] A-009 R9: cli-layering, constitution (3.1.0), agent-state and agent-hooks all name gig's ownership — The layering and state specs, constitution 3.1.0 and site guide identify gig’s role. The guide and state spec link to its lifecycle table.
 - [x] A-010 R10: the guard fails on an agent CLI name literal outside the allowlist and on a stale allowlist entry — The repository scan and synthetic literal test passed. The guard checks each allowlist entry against the findings.
 
 - [x] A-026 R11: the installed argv carries `--hook-format=` + `gigfacts.HookFormat`, and a fire with the flag writes the same state as without it — HookArgv includes the HookFormat constant. TestAgentHookAcceptsTheHookFormatFlag observed an active write through Cobra. The browser replay exercised the installed argv.
-- [ ] A-027 R7: the consented install refreshes the seed through `gigfacts.Reload`, so facts changed without a gig identity change reach the seed — With current hooks and an unchanged gig executable, setup --yes updated the seed from session_id to chat_id and a second run preserved its mtime. When the live facts read failed with the same stale seed, setup exited 0 and kept session_id.
+- [x] A-027 R7: the consented install refreshes the seed through `gigfacts.Reload`, so facts changed without a gig identity change reach the seed — With current Claude hooks using chat_id and a matching-identity seed holding session_id, setup --yes returned exit 1 with the gig facts-read failure. After the read recovered, the same command exited 0 and the seed held chat_id.
 
 ### Behavioral Correctness
 
@@ -234,12 +234,12 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ## Deletion Candidates
 
-- `app/backend/cmd/rk/agent_setup_legacy.go:215` — Doctor consumes the path, count, problem and advice. The unused provider and kind fields also leave `legacyProblem.kind` with no reader that acts on its value.
-- `app/backend/cmd/rk/agent_setup.go:489` and `app/backend/cmd/rk/agent_setup.go:1775` — Only tests call `readSettings` and `mustMarshalIndent`. They can live with their callers.
+- `app/backend/cmd/rk/agent_setup_legacy.go:240` — Doctor consumes the path, count, problem and advice. The unused provider and kind fields also leave `legacyProblem.kind` with no reader that acts on its value.
+- `app/backend/cmd/rk/agent_setup.go:489` and `app/backend/cmd/rk/agent_setup.go:1796` — Only tests call `readSettings` and `mustMarshalIndent`. They can live with their callers.
 
 ## Deferred Findings
 
-- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:663` — Apply the original permissions to the staged file before rename. Interruption can leave narrower permissions, and a chmod error is reported after the contents have changed. Deferred by decision.
+- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:693` — Apply the original permissions to the staged file before rename. Interruption can leave narrower permissions, and a chmod error is reported after the contents have changed. Deferred by decision.
 
 ## Assumptions
 

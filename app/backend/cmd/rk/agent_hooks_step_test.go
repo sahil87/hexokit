@@ -1579,11 +1579,11 @@ func TestAgentTeardownReturnsGigPreviewFailures(t *testing.T) {
 	}
 }
 
-// editOnRead answers the consent prompt and, while doing so, edits the Kimi
-// file the way a person might while the prompt is open.
+// editOnRead answers the consent prompt and, while doing so, rewrites a file
+// the way a person might while the prompt is open (content "" leaves it).
 type editOnRead struct {
-	path, add string
-	done      bool
+	path, add, content string
+	done               bool
 }
 
 func (e *editOnRead) Read(p []byte) (int, error) {
@@ -1591,8 +1591,9 @@ func (e *editOnRead) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	e.done = true
-	f, err := os.OpenFile(e.path, os.O_APPEND|os.O_WRONLY, 0)
-	if err == nil {
+	if e.content != "" {
+		_ = os.WriteFile(e.path, []byte(e.content), 0o600)
+	} else if f, err := os.OpenFile(e.path, os.O_APPEND|os.O_WRONLY, 0); err == nil {
 		_, _ = f.WriteString(e.add)
 		_ = f.Close()
 	}
@@ -1637,5 +1638,62 @@ func TestFactsCacheStaleWhenGigCannotBeRead(t *testing.T) {
 	t.Cleanup(func() { gigFactsReadFn = origRead })
 	if !factsCacheStale() {
 		t.Error("an unreadable gig must count as a stale seed")
+	}
+}
+
+// When the re-scan after consent protects every CLI, nothing is left for gig:
+// the real rm is skipped (an rm without --cli would remove everywhere), and
+// the launcher stays.
+func TestAgentTeardownSkipsGigWhenEveryCLIBecomesProtected(t *testing.T) {
+	home := isolatedHome(t)
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kimiPath, []byte(testKimiBlock()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{
+		{"cli": "kimi", "path": kimiPath, "action": "would-remove"},
+	}})
+	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows, rmReal: rows})
+	in := &editOnRead{path: kimiPath, add: "note = \"\"\"\nmine\n\"\"\"\n"}
+
+	outcome, _ := agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(in), home, consent{stdinIsTTY: true})
+	if got := realRmCalls(testutil.ReadGigCalls(t, log)); got != 0 {
+		t.Errorf("real rm calls = %d, want none when every CLI is protected", got)
+	}
+	if outcome.gigEntriesGone {
+		t.Error("gig's entries were declared gone although none were removed")
+	}
+}
+
+// A CLI the preview showed as kept stays kept even if its file is repaired
+// while the prompt is open: the person agreed to exactly what was shown.
+func TestAgentTeardownKeepsWhatThePreviewKept(t *testing.T) {
+	home := isolatedHome(t)
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kimiPath, []byte("note = \"\"\"\nmine\n\"\"\"\n"+testKimiBlock()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{
+		{"cli": "claude", "path": filepath.Join(home, ".claude", "settings.json"), "action": "would-remove"},
+		{"cli": "kimi", "path": kimiPath, "action": "would-remove"},
+	}})
+	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows, rmReal: rows})
+	in := &editOnRead{path: kimiPath, content: testKimiBlock()}
+
+	_, _ = agentTeardownStep(newSinkWriters(io.Discard, io.Discard), bufio.NewReader(in), home, consent{stdinIsTTY: true})
+	var real []string
+	for _, call := range eventsRmCalls(testutil.ReadGigCalls(t, log)) {
+		if !slices.Contains(call, "--dry-run") {
+			real = call
+		}
+	}
+	if real == nil || slices.Contains(real, "kimi") || !slices.Contains(real, "claude") {
+		t.Errorf("real rm argv = %v, want --cli claude only (Kimi stays kept)", real)
 	}
 }

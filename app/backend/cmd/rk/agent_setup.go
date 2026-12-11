@@ -805,12 +805,13 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	// the real rm, and gig's registration stays until they are fixed.
 	protected, _ := protectGigRows(preview, problems)
 
-	gigPending := false
+	gigPending, recordPending := false, false
 	if gigErr == nil {
 		// Lstat, not Stat: a dangling symlink is still a record, and an
 		// inspection error other than not-exist is surfaced, never read as
 		// absence.
-		recordPending, err := eventsRecordPresent(preview.Record)
+		var err error
+		recordPending, err = eventsRecordPresent(preview.Record)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("could not inspect gig's registration at %s: %v", preview.Record, err))
 			recordPending = true
@@ -879,11 +880,28 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	if err := removeLegacyPlan(sink, removals); err != nil {
 		failures = append(failures, err.Error())
 	}
-	// A file may have become unsafe while the prompt was open: re-scan, and
-	// keep gig away from it too.
-	_, problems = scanLegacy(home)
-	protected, allowed := protectGigRows(preview, problems)
-	if gigErr != nil || !gigPending {
+	// A file may have become unsafe while the prompt was open: re-scan and add
+	// it to the CLIs kept out. Protection only grows — a CLI the preview kept
+	// stays kept even if its file was repaired meanwhile, since the person
+	// agreed to exactly what was shown.
+	_, rescanned := scanLegacy(home)
+	newly, _ := protectGigRows(preview, rescanned)
+	for cli, path := range newly {
+		protected[cli] = path
+	}
+	problems = mergeProblems(problems, rescanned)
+	var allowed []string
+	work := recordPending && len(protected) == 0
+	for _, row := range preview.CLIs {
+		if _, kept := protected[row.CLI]; kept {
+			continue
+		}
+		allowed = append(allowed, row.CLI)
+		if !row.Action.NothingToDo() {
+			work = true
+		}
+	}
+	if gigErr != nil || !work {
 		outcome.gigEntriesGone = gigErr == nil && len(protected) == 0
 		if gigErr == nil && !outcome.gigEntriesGone {
 			outcome.keepWhy = "gig's hooks stay in files that could not be edited safely — they may still exec it"
@@ -937,6 +955,17 @@ func protectGigRows(preview gigfacts.EventsResult, problems []legacyProblem) (ma
 		allowed = append(allowed, row.CLI)
 	}
 	return protected, allowed
+}
+
+// mergeProblems adds the problems in more whose file a is not already naming.
+func mergeProblems(a, more []legacyProblem) []legacyProblem {
+	out := append([]legacyProblem(nil), a...)
+	for _, p := range more {
+		if _, ok := problemAt(out, p.path); !ok {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // problemAt reports the scan problem on the file path names, if any (the same

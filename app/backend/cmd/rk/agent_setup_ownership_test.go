@@ -105,6 +105,7 @@ func TestLegacyHookCommandSparesGigAndOthers(t *testing.T) {
 		"echo rk run-kit work fork",
 		"tmux show-options -pqv @rk_agent_state",
 		"tmux set-option -p @rk_agent_state_history active",
+		"grep -F 'set-option -p @rk_agent_state' settings.history >> hook-audit.log",
 		`tmux set-option -pt "$TMUX_PANE" @my_status "#{@rk_agent_state}"`,
 	} {
 		if legacyHookCommand(cmd) {

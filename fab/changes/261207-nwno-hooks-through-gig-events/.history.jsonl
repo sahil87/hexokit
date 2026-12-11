@@ -166,3 +166,10 @@
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-11T06:47:53Z"}
 {"action":"start","cli":"codex","effort":"high","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"4c42c619","rung":"pane","stage":"review","ts":"2026-12-11T06:48:02Z"}
 {"action":"end","cli":"codex","duration_s":243,"effort":"high","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"4c42c619","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T06:52:05Z"}
+{"action":"start","cli":"codex","effort":"high","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"d799a13d","rung":"pane","stage":"review","ts":"2026-12-11T07:03:25Z"}
+{"action":"end","cli":"codex","duration_s":144,"effort":"high","event":"dispatch","kind":"continuation","model":"gpt-6.2-astra","run":"d799a13d","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T07:05:49Z"}
+{"action":"exit","duration_s":1203,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-11T07:07:56Z"}
+{"event":"review","result":"failed","ts":"2026-12-11T07:07:56Z"}
+{"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"apply","ts":"2026-12-11T07:07:56Z"}
+{"action":"exit","driver":"fab-continue","duration_s":512,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T07:16:28Z"}
+{"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-11T07:16:28Z"}
