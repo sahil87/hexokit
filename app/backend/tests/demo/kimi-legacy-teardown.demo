@@ -1,0 +1,8 @@
+# Stage a Kimi config shaped like a real one: Kimi hoisted one copy of the old run-kit hook to the top, then the old installer appended a marked copy.
+C="command = \"/bin/sh -c '[ -n \\\"\$TMUX_PANE\\\" ] || exit 0; \\\"/x/run-kit\\\" agent hook --agent kimi idle 2>/dev/null || true'\""; mkdir -p "$HOME/.kimi-code" && printf '%s\n' 'default_model = "kimi-k2"' '' '[[hooks]]' 'event = "Stop"' "$C" '' '[providers.openrouter]' 'api_key = "sk-x"' '' '# >>> rk agent hooks >>>' '[[hooks]]' 'event = "Stop"' "$C" '' '# <<< rk agent hooks <<<' > "$HOME/.kimi-code/config.toml" && cat "$HOME/.kimi-code/config.toml"
+# Doctor names the old entries as removable instead of a by-hand problem.
+rk doctor 2>&1 | grep 'agent hooks'
+# Teardown previews removing both copies.
+rk agent teardown --dry-run
+# Teardown removes them; the rest of the file is unchanged.
+rk agent teardown --yes >/dev/null 2>&1; cat "$HOME/.kimi-code/config.toml"

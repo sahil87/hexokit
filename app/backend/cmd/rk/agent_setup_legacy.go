@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"rk/internal/fsatomic"
+	"rk/internal/selfpath"
 	"rk/internal/tmux"
 )
 
@@ -180,9 +181,9 @@ var (
 	errLegacyNotUTF8 = errors.New("the file is not valid UTF-8, so it cannot be rewritten safely")
 	// errLegacyByHand marks old entries in a place the cleanup does not edit: an
 	// edited OpenCode plugin, or a Kimi old command that whole-table removal
-	// cannot take cleanly (outside a [[hooks]] table's command, in a table whose
-	// keys run past a marker line, followed by its own sub-table, or beside a
-	// second command key).
+	// cannot take cleanly (not exactly a released command in a [[hooks]]
+	// table's command, in a table whose keys run past a marker line, or with a
+	// sub-table of its own).
 	errLegacyByHand = errors.New("old run-kit hook entries sit where they cannot be removed automatically")
 )
 
@@ -520,90 +521,144 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 // "agent-hook", "--agent".
 var opencodeHookCall = regexp.MustCompile("[\"'`](?:agent[\"'`]\\s*,\\s*[\"'`]hook|agent-hook)[\"'`]\\s*,\\s*[\"'`]--agent[\"'`]")
 
-// tomlMarkerPrefixes start the marker comment lines of the old run-kit block
-// and of gig's blocks.
-var tomlMarkerPrefixes = []string{kimiHooksBlockBegin, kimiHooksBlockEnd, "# >>> gig events:", "# <<< gig events:"}
+// gigTOMLBeginPrefix and gigTOMLEndPrefix start gig's marker lines, for any
+// tool.
+const (
+	gigTOMLBeginPrefix = "# >>> gig events:"
+	gigTOMLEndPrefix   = "# <<< gig events:"
+)
+
+// releasedKimiHook is every hook command a released installer wrote into a
+// Kimi config: the TMUX_PANE guard, then either one rung through the stable
+// path or a rung through the per-home run-kit launcher followed by one through
+// the stable path for the same state, each calling the hook invocation for one
+// of Kimi's fixed states, then `|| true`. Every installer embedded only
+// absolute paths free of the shell-active characters ' " $ ` \
+// (validateHookPath); the two-path releases also refused control characters,
+// and refusing them for the one-path form too is deliberately conservative — a
+// path holding one is left for the person. The launcher is matched by its
+// per-home suffix: hooks are assumed hexokit-written, never hand-edited
+// lookalikes, and no home is "/". legacyHookCommand alone matches the
+// invocation anywhere in a string, so a table is removed only on this exact
+// shape.
+var releasedKimiHook = func() *regexp.Regexp {
+	const path = "/[^'\"$`\\\\\\x00-\\x1f\\x7f]*"
+	launcher := path + "/" + regexp.QuoteMeta(selfpath.LauncherRelDir) + "/run-kit"
+	rung := func(p string) string {
+		return "\"" + p + "\" agent hook --agent kimi (stamp|active|waiting|idle) 2>/dev/null"
+	}
+	return regexp.MustCompile("^/bin/sh -c '\\[ -n \"\\$TMUX_PANE\" \\] \\|\\| exit 0; " +
+		"(?:" + rung(path) + "|" + rung(launcher) + " \\|\\| " + rung(path) + ")" +
+		" \\|\\| true'$")
+}()
+
+// kimiReleasedHook reports a command exactly as a released installer wrote it
+// into a Kimi config; anything carrying gig's mark is gig's.
+func kimiReleasedHook(cmd string) bool {
+	if strings.Contains(cmd, gigEventsMark) {
+		return false
+	}
+	m := releasedKimiHook.FindStringSubmatch(cmd)
+	return m != nil && (m[1] != "" || m[2] == m[3])
+}
 
 // stripKimiLegacy removes the old hexokit hooks from a Kimi config, judged by
-// content: every [[hooks]] table whose command decodes to an old hook command
-// (legacyHookCommand), wherever it sits, plus the run-kit marker lines. Kimi
-// rewrites its own config — dropping comments and hoisting [[hooks]] — so the
-// old block's markers are no boundary. Whole lines are removed and every other
-// byte is kept. count is the number of tables removed; a marker block holding
-// none counts one, so its markers still go. The file is refused, untouched,
-// when its TOML cannot be followed (errLegacyTOML), its run-kit markers do not
-// pair up (errLegacyMarkerBlock), or an old command sits where removing whole
-// tables cannot take it cleanly (errLegacyByHand).
+// content: every [[hooks]] table whose command decodes to a released Kimi hook
+// command (kimiReleasedHook), wherever it sits, plus the run-kit marker lines.
+// Kimi rewrites its own config — dropping comments and hoisting [[hooks]] — so
+// the old block's markers are no boundary. Whole lines are removed with their
+// own line endings and every other byte is kept. count is the number of tables
+// removed plus one for each marker block that held none, so its markers still
+// go. The file is refused, untouched, when its TOML cannot be followed
+// (errLegacyTOML), its run-kit markers do not pair up (errLegacyMarkerBlock),
+// or an old command remains that whole-table removal cannot take cleanly
+// (errLegacyByHand) — any string value still matching legacyHookCommand.
 func stripKimiLegacy(content string) (string, int, error) {
-	lines := strings.Split(content, "\n")
+	segments := strings.SplitAfter(content, "\n")
+	lines := make([]string, len(segments))
+	for i, seg := range segments {
+		lines[i] = strings.TrimSuffix(seg, "\n")
+	}
 	sc, err := scanTOML(lines)
 	if err != nil {
 		return "", 0, err
 	}
-	markers, err := kimiMarkerLines(lines, sc)
+	blocks, err := kimiMarkerBlocks(lines, sc)
 	if err != nil {
 		return "", 0, err
 	}
 	drop := make([]bool, len(lines))
-	for _, i := range markers {
-		drop[i] = true
+	for _, b := range blocks {
+		drop[b[0]], drop[b[1]] = true, true
 	}
-	tables := 0
-	headers := tomlHeaders(lines, sc)
-	for h, start := range headers {
-		if tomlHeaderName(lines[start]) != "[[hooks]]" {
-			continue
-		}
-		next := len(lines)
-		if h+1 < len(headers) {
-			next = headers[h+1]
-		}
-		stop, legacy, err := legacyKimiTable(lines, sc, start, next)
-		if err != nil {
-			return "", 0, err
-		}
-		if !legacy {
-			continue
-		}
-		if next < len(lines) {
-			// A sub-table of this array element would re-attach to the
-			// element before it once the table is gone.
-			if name := tomlHeaderName(lines[next]); strings.HasPrefix(name, "[hooks.") || strings.HasPrefix(name, "[[hooks.") {
-				return "", 0, fmt.Errorf("%w: line %d: a sub-table follows an old run-kit hook", errLegacyByHand, next+1)
+	headers, err := tomlHeaderLines(lines, sc)
+	if err != nil {
+		return "", 0, err
+	}
+	var removed []int
+	ownerRemoved := false // the latest [[hooks]] element is being removed
+	for h, hd := range headers {
+		switch {
+		case hd.array && keyIs(hd.path, "hooks"):
+			next := len(lines)
+			if h+1 < len(headers) {
+				next = headers[h+1].line
 			}
+			stop, legacy, err := legacyKimiTable(lines, sc, hd.line, next)
+			if err != nil {
+				return "", 0, err
+			}
+			ownerRemoved = legacy
+			if legacy {
+				for i := hd.line; i <= stop; i++ {
+					drop[i] = true
+				}
+				removed = append(removed, hd.line)
+			}
+		case len(hd.path) > 1 && hd.path[0] == "hooks" && ownerRemoved:
+			// A sub-table of the element being removed would re-attach to the
+			// element before it.
+			return "", 0, fmt.Errorf("%w: line %d: a sub-table of an old run-kit hook", errLegacyByHand, hd.line+1)
 		}
-		for i := start; i <= stop; i++ {
-			drop[i] = true
-		}
-		tables++
 	}
-	for _, s := range sc.strings {
-		if !drop[s.line] && legacyHookCommand(s.value) {
-			return "", 0, fmt.Errorf("%w: line %d: an old hook command outside a [[hooks]] table's command", errLegacyByHand, s.line+1)
+	headerLine := make(map[int]bool, len(headers))
+	for _, hd := range headers {
+		headerLine[hd.line] = true
+	}
+	for _, at := range sc.order {
+		// Strings in a header are its key parts, never values.
+		if s := sc.strings[at]; !s.key && !headerLine[at.line] && !drop[at.line] && legacyHookCommand(s.value) {
+			return "", 0, fmt.Errorf("%w: line %d: an old hook command that is not a whole old [[hooks]] table", errLegacyByHand, at.line+1)
 		}
 	}
-	count := tables
-	if count == 0 && len(markers) > 0 {
-		count = 1
+	count := len(removed)
+	r := 0 // removed and blocks are both in file order
+	for _, b := range blocks {
+		for r < len(removed) && removed[r] < b[0] {
+			r++
+		}
+		if r == len(removed) || removed[r] > b[1] {
+			count++
+		}
 	}
 	if count == 0 {
 		return content, 0, nil
 	}
-	kept := make([]string, 0, len(lines))
-	for i, line := range lines {
+	var kept strings.Builder
+	for i, seg := range segments {
 		if !drop[i] {
-			kept = append(kept, line)
+			kept.WriteString(seg)
 		}
 	}
-	return strings.Join(kept, "\n"), count, nil
+	return kept.String(), count, nil
 }
 
-// kimiMarkerLines finds the run-kit marker lines, which must pair up into
-// well-formed, non-nested blocks; any other arrangement is
+// kimiMarkerBlocks finds the run-kit marker blocks (begin and end line), which
+// must pair up well-formed and non-nested; any other arrangement is
 // errLegacyMarkerBlock. A marker-shaped line inside a multiline string is the
 // string's text, not a marker.
-func kimiMarkerLines(lines []string, sc tomlScan) ([]int, error) {
-	var out []int
+func kimiMarkerBlocks(lines []string, sc tomlScan) ([][2]int, error) {
+	var out [][2]int
 	open := -1
 	for i, line := range lines {
 		if sc.lines[i].inString {
@@ -619,11 +674,9 @@ func kimiMarkerLines(lines []string, sc tomlScan) ([]int, error) {
 			if open < 0 {
 				return nil, fmt.Errorf("%w: line %d: a stray end marker without a begin marker", errLegacyMarkerBlock, i+1)
 			}
+			out = append(out, [2]int{open, i})
 			open = -1
-		default:
-			continue
 		}
-		out = append(out, i)
 	}
 	if open >= 0 {
 		return nil, fmt.Errorf("%w: line %d: a block has no end marker", errLegacyMarkerBlock, open+1)
@@ -631,58 +684,69 @@ func kimiMarkerLines(lines []string, sc tomlScan) ([]int, error) {
 	return out, nil
 }
 
-// tomlHeaders lists the table header lines: outside any string, array or
-// inline table, starting with "[".
-func tomlHeaders(lines []string, sc tomlScan) []int {
-	var out []int
-	for i, line := range lines {
-		if !sc.lines[i].continuation() && strings.HasPrefix(strings.TrimSpace(line), "[") {
-			out = append(out, i)
-		}
-	}
-	return out
+// tomlHeaderLine is one table header: its line, whether it is an
+// array-of-tables element, and its decoded key path.
+type tomlHeaderLine struct {
+	line  int
+	array bool
+	path  []string
 }
 
-// tomlHeaderName is a header line without its comment and whitespace, e.g.
-// "[[hooks]]".
-func tomlHeaderName(line string) string {
-	head, _, _ := strings.Cut(line, "#")
-	return strings.Join(strings.Fields(head), "")
+// tomlHeaderLines lists the table headers: lines outside any string, array or
+// inline table that start with "[". One that does not parse is errLegacyTOML.
+func tomlHeaderLines(lines []string, sc tomlScan) ([]tomlHeaderLine, error) {
+	var out []tomlHeaderLine
+	for i, line := range lines {
+		if sc.lines[i].continuation() || !strings.HasPrefix(strings.TrimSpace(line), "[") {
+			continue
+		}
+		array, path, ok := tomlHeader(line)
+		if !ok {
+			return nil, fmt.Errorf("%w: line %d: a malformed table header", errLegacyTOML, i+1)
+		}
+		out = append(out, tomlHeaderLine{line: i, array: array, path: path})
+	}
+	return out, nil
+}
+
+// isTOMLMarker reports a trimmed line that is a run-kit marker (the whole
+// line) or a gig marker (gig's prefix, any tool).
+func isTOMLMarker(t string) bool {
+	return t == kimiHooksBlockBegin || t == kimiHooksBlockEnd ||
+		strings.HasPrefix(t, gigTOMLBeginPrefix) || strings.HasPrefix(t, gigTOMLEndPrefix)
 }
 
 // legacyKimiTable judges the [[hooks]] table whose header is at start and
-// whose TOML extent ends before next: legacy when its command decodes to an
-// old hook command, whatever other keys it holds. stop is the last line to
-// remove — its last key/value line, then the blank lines after it; comments
-// after the last key stay. An old table whose keys run past a marker line
-// (its ownership is mixed) or that repeats its command is errLegacyByHand.
+// whose TOML extent ends before next: legacy when its command decodes to a
+// released hook command, whatever other keys it holds. stop is the last line
+// to remove — its last key/value line, then the blank lines after it;
+// comments after the last key stay. A table repeating its command key is
+// errLegacyTOML; an old table whose keys run past a marker line, at any
+// bracket depth (its ownership is mixed), is errLegacyByHand.
 func legacyKimiTable(lines []string, sc tomlScan, start, next int) (stop int, legacy bool, err error) {
 	last, commands := start, 0
 	var marks []int
 	for i := start + 1; i < next; i++ {
 		t := strings.TrimSpace(lines[i])
 		switch {
+		case !sc.lines[i].inString && isTOMLMarker(t):
+			marks = append(marks, i)
 		case sc.lines[i].continuation():
 			last = i
-		case t == "":
-		case strings.HasPrefix(t, "#"):
-			for _, p := range tomlMarkerPrefixes {
-				if strings.HasPrefix(t, p) {
-					marks = append(marks, i)
-					break
-				}
-			}
+		case t == "", strings.HasPrefix(t, "#"):
 		default:
 			key, eq, ok := tomlKey(lines[i])
 			if !ok {
 				return 0, false, fmt.Errorf("%w: line %d: neither a key, a table header nor a comment", errLegacyTOML, i+1)
 			}
 			last = i
-			if key != "command" {
+			if !keyIs(key, "command") {
 				continue
 			}
-			commands++
-			if s, ok := sc.stringAt(i, skipTOMLSpace(lines[i], eq)); ok && legacyHookCommand(s.value) {
+			if commands++; commands > 1 {
+				return 0, false, fmt.Errorf("%w: line %d: a hooks table repeats its command key", errLegacyTOML, i+1)
+			}
+			if s, ok := sc.stringAt(i, skipTOMLSpace(lines[i], eq)); ok && kimiReleasedHook(s.value) {
 				legacy = true
 			}
 		}
@@ -690,17 +754,12 @@ func legacyKimiTable(lines []string, sc tomlScan, start, next int) (stop int, le
 	if !legacy {
 		return 0, false, nil
 	}
-	if commands > 1 {
-		return 0, false, fmt.Errorf("%w: line %d: a hooks table repeats its command key", errLegacyByHand, start+1)
-	}
 	for _, m := range marks {
 		if m < last {
 			return 0, false, fmt.Errorf("%w: line %d: an old run-kit hook's keys run past a marker line", errLegacyByHand, m+1)
 		}
 	}
-	// The final element of a file ending in a newline is the empty text after
-	// it; removing that would drop the file's last newline.
-	for last+1 < next && last+1 < len(lines)-1 && strings.TrimSpace(lines[last+1]) == "" {
+	for last+1 < next && strings.TrimSpace(lines[last+1]) == "" {
 		last++
 	}
 	return last, true, nil

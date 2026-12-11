@@ -42,42 +42,48 @@ type tomlLineState struct {
 // continuation reports a line that belongs to the key/value line above it.
 func (s tomlLineState) continuation() bool { return s.inString || s.depth > 0 }
 
-// tomlString is one string value, decoded, with where its opening quote sits.
+// tomlString is one decoded string; key marks a quoted key (followed by "="
+// or "."), which is a name rather than a value.
 type tomlString struct {
-	line, col int
-	endLine   int
-	value     string
+	value string
+	key   bool
 }
+
+// tomlPos is where a string's opening quote sits.
+type tomlPos struct{ line, col int }
 
 // tomlScan is one pass over a TOML file's lines.
 type tomlScan struct {
 	lines   []tomlLineState
-	strings []tomlString
+	strings map[tomlPos]tomlString
+	// order lists every string's position in file order.
+	order []tomlPos
 }
 
 // stringAt returns the string value whose opening quote is at line, col.
 func (sc tomlScan) stringAt(line, col int) (tomlString, bool) {
-	for _, s := range sc.strings {
-		if s.line == line && s.col == col {
-			return s, true
-		}
-	}
-	return tomlString{}, false
+	s, ok := sc.strings[tomlPos{line, col}]
+	return s, ok
 }
 
 // scanTOML follows strings, comments and brackets across lines. A string the
-// scan cannot close or decode, or a bracket left unbalanced, is errLegacyTOML:
-// the file is refused rather than guessed at.
+// scan cannot close or decode, or a bracket left unbalanced or closed by the
+// wrong kind, is errLegacyTOML: the file is refused rather than guessed at.
 func scanTOML(lines []string) (tomlScan, error) {
-	sc := tomlScan{lines: make([]tomlLineState, len(lines))}
-	state, depth := tomlNoString, 0
-	var open tomlString
+	sc := tomlScan{lines: make([]tomlLineState, len(lines)), strings: map[tomlPos]tomlString{}}
+	state := tomlNoString
+	var brackets []byte // the closer each open [ or { expects
+	var open tomlPos
 	var raw strings.Builder
 	fail := func(n int, format string, args ...any) (tomlScan, error) {
 		return tomlScan{}, fmt.Errorf("%w: line %d: %s", errLegacyTOML, n+1, fmt.Sprintf(format, args...))
 	}
+	add := func(at tomlPos, s tomlString) {
+		sc.strings[at] = s
+		sc.order = append(sc.order, at)
+	}
 	for n, line := range lines {
-		sc.lines[n] = tomlLineState{inString: state != tomlNoString, depth: depth}
+		sc.lines[n] = tomlLineState{inString: state != tomlNoString, depth: len(brackets)}
 		if state != tomlNoString {
 			raw.WriteByte('\n')
 		}
@@ -101,8 +107,7 @@ func scanTOML(lines []string) (tomlScan, error) {
 				if err != nil {
 					return fail(open.line, "%v", err)
 				}
-				open.endLine, open.value = n, v
-				sc.strings = append(sc.strings, open)
+				add(open, tomlString{value: v})
 				state, i = tomlNoString, end
 				continue
 			}
@@ -116,7 +121,7 @@ func scanTOML(lines []string) (tomlScan, error) {
 					if basic {
 						state = tomlMultilineBasic
 					}
-					open = tomlString{line: n, col: i}
+					open = tomlPos{n, i}
 					raw.Reset()
 					i += 3
 					continue
@@ -132,15 +137,21 @@ func scanTOML(lines []string) (tomlScan, error) {
 						return fail(n, "%v", err)
 					}
 				}
-				sc.strings = append(sc.strings, tomlString{line: n, col: i, endLine: n, value: v})
+				next := skipTOMLSpace(line, end+1)
+				key := next < len(line) && (line[next] == '=' || line[next] == '.')
+				add(tomlPos{n, i}, tomlString{value: v, key: key})
 				i = end + 1
-			case '[', '{':
-				depth++
+			case '[':
+				brackets = append(brackets, ']')
+				i++
+			case '{':
+				brackets = append(brackets, '}')
 				i++
 			case ']', '}':
-				if depth--; depth < 0 {
-					return fail(n, "a closing bracket has no opening one")
+				if len(brackets) == 0 || brackets[len(brackets)-1] != c {
+					return fail(n, "a closing %q does not match an open bracket", c)
 				}
+				brackets = brackets[:len(brackets)-1]
 				i++
 			default:
 				i++
@@ -150,7 +161,7 @@ func scanTOML(lines []string) (tomlScan, error) {
 	if state != tomlNoString {
 		return fail(open.line, "a multiline string has no end")
 	}
-	if depth != 0 {
+	if len(brackets) != 0 {
 		return fail(len(lines)-1, "an array or inline table is never closed")
 	}
 	return sc, nil
@@ -234,14 +245,7 @@ func decodeTOMLBasic(s string, multiline bool) (string, error) {
 			return "", errors.New("a string ends in a lone backslash")
 		}
 		if multiline {
-			j := i
-			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r') {
-				j++
-			}
-			if j < len(s) && s[j] == '\n' {
-				for j < len(s) && strings.IndexByte(" \t\r\n", s[j]) >= 0 {
-					j++
-				}
+			if j, ok := tomlLineEndingBackslash(s, i); ok {
 				i = j - 1
 				continue
 			}
@@ -289,22 +293,61 @@ func decodeTOMLBasic(s string, multiline bool) (string, error) {
 	return b.String(), nil
 }
 
-// tomlKey reads the key of a key/value line — bare, quoted and dotted parts,
-// joined with "." — and returns the index just past its "=". ok is false when
-// the line does not start with a key and "=".
-func tomlKey(line string) (key string, eq int, ok bool) {
-	i := skipTOMLSpace(line, 0)
-	var parts []string
+// tomlLineEndingBackslash reports whether the backslash just before i ends a
+// line in a multiline basic string — only spaces or tabs, then LF or CRLF —
+// and returns the index of the first byte after the whitespace that follows.
+// A bare CR is no line ending.
+func tomlLineEndingBackslash(s string, i int) (int, bool) {
+	j := i
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		j++
+	}
+	newline := func(j int) int {
+		switch {
+		case j < len(s) && s[j] == '\n':
+			return 1
+		case j+1 < len(s) && s[j] == '\r' && s[j+1] == '\n':
+			return 2
+		}
+		return 0
+	}
+	if newline(j) == 0 {
+		return 0, false
+	}
+	for j < len(s) {
+		switch {
+		case s[j] == ' ' || s[j] == '\t':
+			j++
+		case newline(j) > 0:
+			j += newline(j)
+		default:
+			return j, true
+		}
+	}
+	return j, true
+}
+
+// tomlKeyPath reads a dotted key starting at i — bare, basic and literal
+// parts, quoted parts decoded — returning its parts and the index after it.
+func tomlKeyPath(line string, i int) (parts []string, next int, ok bool) {
+	i = skipTOMLSpace(line, i)
 	for {
 		if i >= len(line) {
-			return "", 0, false
+			return nil, 0, false
 		}
 		if c := line[i]; c == '"' || c == '\'' {
 			end := findTOMLQuote(line, i+1, string(c), c == '"')
 			if end < 0 {
-				return "", 0, false
+				return nil, 0, false
 			}
-			parts = append(parts, line[i+1:end])
+			part := line[i+1 : end]
+			if c == '"' {
+				var err error
+				if part, err = decodeTOMLBasic(part, false); err != nil {
+					return nil, 0, false
+				}
+			}
+			parts = append(parts, part)
 			i = end + 1
 		} else {
 			j := i
@@ -312,7 +355,7 @@ func tomlKey(line string) (key string, eq int, ok bool) {
 				j++
 			}
 			if j == i {
-				return "", 0, false
+				return nil, 0, false
 			}
 			parts = append(parts, line[i:j])
 			i = j
@@ -322,12 +365,51 @@ func tomlKey(line string) (key string, eq int, ok bool) {
 			i = skipTOMLSpace(line, i+1)
 			continue
 		}
-		break
+		return parts, i, true
 	}
-	if i >= len(line) || line[i] != '=' {
-		return "", 0, false
+}
+
+// tomlKey reads the key of a key/value line and returns the index just past
+// its "=". ok is false when the line does not start with a key and "=".
+func tomlKey(line string) (key []string, eq int, ok bool) {
+	parts, i, ok := tomlKeyPath(line, 0)
+	if !ok || i >= len(line) || line[i] != '=' {
+		return nil, 0, false
 	}
-	return strings.Join(parts, "."), i + 1, true
+	return parts, i + 1, true
+}
+
+// tomlHeader reads a table header line: whether it is an array-of-tables
+// element ([[…]]) and its decoded key path. ok is false for a line that is
+// not a well-formed header.
+func tomlHeader(line string) (array bool, path []string, ok bool) {
+	t := strings.TrimSpace(line)
+	open, close := "[", "]"
+	if strings.HasPrefix(t, "[[") {
+		array, open, close = true, "[[", "]]"
+	}
+	path, i, ok := tomlKeyPath(t, len(open))
+	if !ok || !strings.HasPrefix(t[i:], close) {
+		return false, nil, false
+	}
+	rest := strings.TrimSpace(t[i+len(close):])
+	if rest != "" && !strings.HasPrefix(rest, "#") {
+		return false, nil, false
+	}
+	return array, path, true
+}
+
+// keyIs reports a decoded key path equal to want.
+func keyIs(path []string, want ...string) bool {
+	if len(path) != len(want) {
+		return false
+	}
+	for i := range path {
+		if path[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // bareKeyByte reports a byte a TOML bare key may hold.
