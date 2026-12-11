@@ -1,0 +1,57 @@
+id: hmbu
+name: 261211-hmbu-groups-cur-scope-on-boards
+created: 2026-12-11T15:44:44Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 10
+    acceptance_completed: 10
+confidence:
+    certain: 4
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.5
+        reversibility: 95.0
+        competence: 95.0
+        disambiguation: 95.0
+stage_metrics:
+    intake: {started_at: "2026-12-11T15:44:44Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T15:46:14Z", first_started_at: "2026-12-11T15:44:44Z", active_s: 51}
+    apply: {started_at: "2026-12-11T15:46:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T15:58:38Z", first_started_at: "2026-12-11T15:46:14Z", active_s: 744}
+    review: {started_at: "2026-12-11T15:58:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T16:04:24Z", first_started_at: "2026-12-11T15:58:38Z", active_s: 346}
+    hydrate: {started_at: "2026-12-11T16:04:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T16:06:24Z", first_started_at: "2026-12-11T16:04:24Z", active_s: 120}
+    ship: {started_at: "2026-12-11T16:06:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T16:08:32Z", first_started_at: "2026-12-11T16:06:24Z", active_s: 128}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1339
+base_branch: main
+true_impact:
+    added: 586
+    deleted: 63
+    net: 523
+    excluding:
+        added: 303
+        deleted: 57
+        net: 246
+    tests:
+        added: 92
+        deleted: 7
+        net: 85
+    computed_at: "2026-12-11T16:08:32Z"
+    computed_at_stage: ship
+summary: Keep sidebar GROUPS CUR vs ALL scope working on board routes via stored-workspace fallback and global palette registration
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T16:08:32Z

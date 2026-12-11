@@ -18,10 +18,9 @@ import { TMUX_SERVER, TMUX_FAMILY, createSession, killServer, killSession } from
  * session on the default server and `kill-server`s the second tmux server
  * entirely. All tests use the desktop viewport (1024×768) so the sidebar is
  * rendered as a docked column, not the mobile overlay (the scope logic itself
- * is layout-independent). The `current`-scope-with-no-current-server fallback
- * (board routes render all servers) is covered by unit tests in
- * `src/components/sidebar/index.test.tsx` — board fixtures are out of scope
- * here.
+ * is layout-independent). Board-route scope narrowing (`CUR` vs `ALL` on
+ * `/board/$name` using the remembered `hexokit-server` workspace) is also
+ * exercised below alongside unit coverage in `src/components/sidebar/index.test.tsx`.
  */
 
 const TMUX_SERVER_A = TMUX_SERVER;
@@ -186,5 +185,48 @@ test.describe("Sidebar — sessions-pane scope toggle", () => {
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
     await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible();
+  });
+
+  /**
+   * Proves: on a board route (`/board/conductors`), the `CUR` vs `ALL` scope
+   * chip continues to filter the `GROUPS` tree to the remembered workspace
+   * (`hexokit-server`) under `CUR` and widens to all workspaces under `ALL`.
+   *
+   * Steps:
+   * 1. Set desktop viewport and navigate to `/${TMUX_SERVER_A}` so
+   *    `hexokit-server` records `TMUX_SERVER_A`.
+   * 2. Navigate to `/board/conductors` via the sidebar's `Conductors` board row.
+   * 3. Assert the scope chip reads `CUR`, `[data-server='A']` is visible, and
+   *    `[data-server='B']` has count `0`.
+   * 4. Click the scope chip; assert it reads `ALL` and both `[data-server='A']`
+   *    and `[data-server='B']` are visible.
+   * 5. Click the scope chip again; assert it reads `CUR` and `[data-server='B']`
+   *    returns to count `0`.
+   */
+  test("CUR vs ALL scope toggle continues to filter workspaces when on a board route", async ({
+    page,
+  }) => {
+    test.setTimeout(30_000);
+    await page.setViewportSize(DESKTOP_VIEWPORT);
+    await gotoServerReady(page, TMUX_SERVER_A);
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible({ timeout: 10_000 });
+
+    await page.getByRole("button", { name: /^Conductors/ }).click();
+    await expect(page).toHaveURL(/\/board\/conductors$/);
+
+    const chip = page.getByRole("button", { name: "Toggle groups scope" });
+    await expect(chip).toHaveText("CUR");
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
+
+    await chip.click();
+    await expect(chip).toHaveText("ALL");
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`).first()).toBeVisible({ timeout: 10_000 });
+
+    await chip.click();
+    await expect(chip).toHaveText("CUR");
+    await expect(page.locator(`[data-server='${TMUX_SERVER_A}']`).first()).toBeVisible();
+    await expect(page.locator(`[data-server='${TMUX_SERVER_B}']`)).toHaveCount(0);
   });
 });

@@ -1013,13 +1013,33 @@ describe("useGlobalPaletteActions — workspace header entries", () => {
     unregister();
   });
 
-  it("lists no Fold/Unfold on CUR scope, where the single group is force-open", () => {
+  it("lists no Fold/Unfold on CUR scope, where the single group is force-open (workspace and board routes alike)", () => {
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     mockMatches = [{ params: { server: "alpha" } }, { params: { server: "alpha", window: "@1" } }];
     renderHook(undefined, SERVERS);
 
     expect(ids().filter((id) => id.startsWith("fold-server-"))).toEqual([]);
     expect(ids()).toContain("overview-server-alpha");
+
+    cleanup();
+    mockMatches = [{ params: { name: "main" } }];
+    renderHook(undefined, SERVERS);
+
+    expect(ids().filter((id) => id.startsWith("fold-server-"))).toEqual([]);
+    expect(ids()).toContain("overview-server-alpha");
+  });
+
+  it("registers the Groups: Show current/all workspaces toggle globally (including board routes)", () => {
+    mockMatches = [{ params: { name: "main" } }];
+    renderHook(undefined, SERVERS);
+
+    const toggle = captured.find((a) => a.id === "sessions-scope-toggle");
+    expect(toggle?.label).toBe("Groups: Show current workspace only");
+    act(() => toggle?.onSelect());
+    expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("current");
+    expect(captured.find((a) => a.id === "sessions-scope-toggle")?.label).toBe(
+      "Groups: Show all workspaces",
+    );
   });
 
   it("lists no Fold/Unfold when the page cannot host a sidebar (Host, not-found, zen), even with a route param", () => {

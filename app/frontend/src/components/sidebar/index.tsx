@@ -36,7 +36,7 @@ import { openTabSeed, parseDragSelectionKeys, rangeBetween, selectionKey as wind
 import { executeSelectionMove } from "@/lib/palette/selection";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { useWindowPins } from "@/hooks/use-window-pins";
-import { isCurrentOnlyScope, useSessionsScope } from "@/hooks/use-sessions-scope";
+import { isCurrentOnlyScope, readStoredServer, resolveScopeServer, useSessionsScope } from "@/hooks/use-sessions-scope";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
@@ -281,6 +281,10 @@ export function Sidebar({
   // resolves); `all` (default) lists every server's group. The header chip,
   // this list, and the palette entry are sibling subscribers of the same key.
   const [sessionsScope, setSessionsScope] = useSessionsScope();
+  const focusedPane = useFocusedPane();
+  const storedServer = currentServer === null ? readStoredServer() : null;
+  const scopeServer = resolveScopeServer(currentServer, servers, storedServer, focusedPane?.server);
+  const currentOnly = isCurrentOnlyScope(sessionsScope, scopeServer, servers);
 
   // Server colors from config.yaml (all servers) — color value descriptors
   // ("4" / "1+3").
@@ -373,8 +377,9 @@ export function Sidebar({
   });
 
   /** Read per-server collapse from localStorage (used inside the render loop
-   *  for servers we haven't touched yet). Default: open for currentServer,
-   *  collapsed otherwise. */
+   *  for servers we haven't touched yet). Default: open for the active or
+   *  last-visited workspace, collapsed otherwise. */
+  const defaultOpenServer = currentServer ?? storedServer;
   const readServerOpen = useCallback(
     (server: string): boolean => {
       const cached = serverSectionsOpen[server];
@@ -386,21 +391,22 @@ export function Sidebar({
       } catch {
         // localStorage unavailable
       }
-      return server === currentServer;
+      return server === defaultOpenServer;
     },
-    [serverSectionsOpen, currentServer],
+    [serverSectionsOpen, defaultOpenServer],
   );
 
   // Lazy-attach: ask the provider to subscribe the state socket to any
-  // server whose group is open. The current server is auto-attached by the
-  // provider; this covers user-expanded non-current groups.
+  // server whose group is open (including a board route's force-opened CUR
+  // workspace). The route's currentServer is auto-attached by the provider;
+  // this covers user-expanded non-current groups and board-route CUR scope.
   useEffect(() => {
     for (const s of servers) {
-      if (readServerOpen(s.name)) {
+      if ((currentOnly && s.name === scopeServer) || readServerOpen(s.name)) {
         attachServer(s.name);
       }
     }
-  }, [servers, attachServer, readServerOpen]);
+  }, [servers, attachServer, readServerOpen, currentOnly, scopeServer]);
 
   const toggleServerSection = useCallback((server: string) => {
     // The state updater MUST be pure: under React 19 StrictMode (active via
@@ -1868,12 +1874,9 @@ export function Sidebar({
       });
   }, [refreshServers, addToast]);
 
-  // `current` scope narrows to the resolved current server. When no current
-  // server resolves — board route (`currentServer === null`) or a
-  // stale/deleted route param not in the list — fall back to showing all
-  // servers: never an empty pane or a dead-end hint. Shared by the scope
-  // chip's tooltip and the session-tree filter so they can't disagree.
-  const currentOnly = isCurrentOnlyScope(sessionsScope, currentServer, servers);
+  // `currentOnly` (hoisted above with `scopeServer`) narrows to the resolved
+  // scope workspace, falling back to all workspaces only when none resolves
+  // (e.g. a stale/deleted route param not in the list).
 
   return (
     // TipGroup: the sidebar is one warm-tip cluster (260722-73al) — sweeping
@@ -1977,9 +1980,9 @@ export function Sidebar({
               return <div className="text-text-secondary text-xs py-4 text-center">No workspaces</div>;
             }
             // `currentOnly` (hoisted above the JSX) narrows to the resolved
-            // current server, with the no-current-server fallback to all.
+            // scope workspace, with the unresolved-route fallback to all.
             const visibleServers = currentOnly
-              ? servers.filter((s) => s.name === currentServer)
+              ? servers.filter((s) => s.name === scopeServer)
               : servers;
             return visibleServers.map((srvInfo) => {
               // Derive the displayed order per server: override ?? SSE order.
