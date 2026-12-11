@@ -3,115 +3,117 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Merged a PR? Your screen just got punched.</title>
-  <meta name="description" content="HexoKit hides two Easter eggs: a fist when your PR merges and an eye when an update is ready. Plus 16 animated flairs for your tabs.">
+  <title>pi got past gig's door. tu opened its tab.</title>
+  <meta name="description" content="gig now runs eight agent CLIs, pi the newest, with pi-gemini and opencode-muse presets. tu now counts twelve, adding pi, amp, droid, goose, kilo and qwen.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: screen cracked, fist out, eye peeking, figure mid-hop. Animations only move into it. */
+    /* Resting state: pi through the door, the tab fully printed. */
     .sketch-stage { min-height: 0; padding: 6px; }
-    .sketch { width: 100%; height: auto; max-height: 186px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .screen { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.8; stroke-linejoin: round; }
-    .glass { fill: color-mix(in srgb, var(--bn-fg) 5%, var(--bn-bg)); stroke: none; }
-    .hole { fill: color-mix(in srgb, var(--bn-fg) 80%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2; stroke-linejoin: round; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
-    .fist { fill: color-mix(in srgb, var(--bn-accent) 40%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; stroke-linecap: round; }
-    .fist-line { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; }
-    .crack { fill: none; stroke: var(--bn-fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 160; stroke-dashoffset: 0; animation: crack 5s ease-out infinite; }
-    .shard { fill: color-mix(in srgb, var(--bn-fg) 8%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.6; stroke-linejoin: round; animation: fall 5s ease-in infinite; }
-    .white { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2; }
-    .iris { fill: var(--bn-accent); }
+    .door { fill: color-mix(in srgb, var(--bn-accent) 12%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .sign { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; }
+    .new { fill: color-mix(in srgb, var(--bn-accent) 35%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; }
+    .head { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; }
+    .counter { fill: color-mix(in srgb, var(--bn-muted) 18%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .paper { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2; stroke-linejoin: round; }
+    .board { fill: color-mix(in srgb, var(--bn-muted) 25%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2; }
     .dot { fill: var(--bn-fg); }
+    .tag { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .tag-new { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .signtext { font: 700 14px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .line { font: 9px ui-monospace, monospace; fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .wave { transform-box: fill-box; transform-origin: 0% 100%; animation: wave 1.6s ease-in-out infinite; }
+    .print { transform-box: fill-box; transform-origin: 50% 0%; animation: print 4s ease-out infinite; }
 
-    .punch { transform-box: fill-box; transform-origin: 50% 50%; animation: punch 5s cubic-bezier(.2, 1.4, .4, 1) infinite; }
-    .tagbox { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 1.8; }
-    .tagtext { font: 700 12px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .hop { animation: hop 5s ease-out infinite; }
-    .pupil { animation: look 5s ease-in-out infinite; }
-
-    @keyframes crack { 0%, 18% { stroke-dashoffset: 160; } 34%, 100% { stroke-dashoffset: 0; } }
-    @keyframes punch { 0%, 26% { transform: scale(.15); opacity: 0; } 40%, 100% { transform: none; opacity: 1; } }
-    @keyframes fall { 0%, 30% { transform: translateY(-34px); opacity: 0; } 34% { opacity: 1; } 52%, 100% { transform: none; opacity: 1; } }
-    @keyframes hop { 0%, 30% { transform: translate(-22px, 26px); } 44%, 100% { transform: none; } }
-    @keyframes look { 0%, 50% { transform: translateX(-3px); } 62%, 76% { transform: translateX(3px); } 90%, 100% { transform: none; } }
+    @keyframes wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-16deg); } }
+    @keyframes print { 0%, 10% { transform: scaleY(0.1); } 60%, 100% { transform: scaleY(1); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a green fist, labelled PR merged, punches out through a cracked screen with a hexagon logo on its stand. An eye, labelled update ready, peeks out of a second crack in the corner. A stick figure jumps back, saying: my PR merged?!">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a door signed gig, with a bouncer holding a guest list, saying: pi? you're on the list. A new agent tagged pi waves on its way in, ahead of a queue tagged claude, codex, kimi and opencode. On the right, a bar signed tu, where a bartender prints a long tab reading pi, amp, droid, goose, kilo and qwen, saying: six new tabs, coming up.">
         <defs>
-          <filter id="rough-eggs"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
+          <filter id="rough-party"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="17"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-eggs)">
-          <path class="ink-soft" d="M18 182 Q160 178 300 182 T600 181"></path>
+        <g filter="url(#rough-party)">
+          <path class="ink-soft" d="M8 180 Q170 177 320 180 T612 179"></path>
 
-          <!-- the screen, with a hexagon logo on its stand -->
-          <rect class="screen" x="130" y="14" width="300" height="146" rx="8"></rect>
-          <rect class="glass" x="142" y="24" width="276" height="126" rx="3"></rect>
-          <path class="ink" d="M262 160 L254 180 H306 L298 160"></path>
-          <path class="hex" d="M275 166 L285 166 L290 173 L285 180 L275 180 L270 173 Z" style="stroke-width: 1.8"></path>
+          <!-- the gig door, with its sign -->
+          <rect class="door" x="18" y="56" width="62" height="124" rx="3"></rect>
+          <circle class="dot" cx="70" cy="122" r="2.6"></circle>
+          <rect class="sign" x="24" y="34" width="50" height="20" rx="4"></rect>
 
-          <!-- the big crack the fist comes through -->
-          <path class="hole" d="M244 64 L262 52 L280 60 L300 50 L318 62 L322 84 L312 106 L290 114 L266 110 L248 96 Z"></path>
-          <path class="crack" d="M262 52 L250 34 L240 26 M300 50 L306 30 M318 62 L346 50 L370 46 M322 84 L356 90 L390 100 L410 98 M312 106 L328 126 L336 146 M290 114 L286 140 M266 110 L246 132 L230 138 M248 96 L214 100 L186 112 L156 116 M244 64 L210 54 L176 42"></path>
-          <path class="crack" d="M356 90 L362 110 M210 54 L204 34 M186 112 L190 134" style="stroke-width: 1.5"></path>
+          <!-- the bouncer, with the guest list -->
+          <circle class="head" cx="110" cy="82" r="13"></circle>
+          <circle class="dot" cx="105" cy="80" r="2"></circle><circle class="dot" cx="114" cy="80" r="2"></circle>
+          <path class="ink" d="M104 89 H116"></path>
+          <path class="ink" d="M110 95 L110 136 M110 136 L100 178 M110 136 L122 178"></path>
+          <path class="ink" d="M110 106 L130 112 M110 106 L92 96"></path>
+          <rect class="board" x="128" y="100" width="16" height="22" rx="2"></rect>
+          <path class="ink-soft" d="M132 107 H140 M132 112 H140 M132 117 H138" style="stroke-width: 1.4"></path>
 
-          <!-- the fist, out through the glass -->
-          <g class="punch">
-            <rect class="fist" x="250" y="62" width="64" height="48" rx="13"></rect>
-            <path class="fist" d="M256 64 Q256 46 268 46 Q278 46 278 62 M278 62 Q278 42 290 42 Q300 42 300 60 M300 60 Q300 46 310 48 Q318 50 316 66"></path>
-            <path class="fist-line" d="M262 92 Q282 98 304 90 M232 72 l-14 -6 M230 88 h-16 M334 70 l14 -8 M336 88 h16"></path>
-          </g>
+          <!-- pi, waving on its way in -->
+          <circle class="new" cx="166" cy="96" r="12"></circle>
+          <circle class="dot" cx="162" cy="94" r="2"></circle><circle class="dot" cx="170" cy="94" r="2"></circle>
+          <path class="ink" d="M161 101 Q166 105 171 101"></path>
+          <path class="ink" d="M166 108 L166 144 M166 144 L156 178 M166 144 L176 178 M166 118 L182 128"></path>
+          <path class="ink wave" d="M166 116 L150 104 L146 88"></path>
 
-          <!-- a second, smaller crack in the corner, with an eye in it -->
-          <path class="hole" d="M372 26 L398 24 L410 36 L404 52 L380 54 L368 42 Z"></path>
-          <path class="crack" d="M398 24 L404 14 M410 36 L418 40 M368 42 L356 40" style="stroke-width: 1.5"></path>
-          <ellipse class="white" cx="389" cy="39" rx="14" ry="8"></ellipse>
-          <g class="pupil"><circle class="iris" cx="389" cy="39" r="5"></circle><circle class="dot" cx="389" cy="39" r="2.2"></circle></g>
+          <!-- the queue -->
+          <circle class="head" cx="214" cy="104" r="11"></circle>
+          <path class="ink" d="M214 115 L214 148 M214 148 L206 178 M214 148 L222 178 M214 124 L204 138 M214 124 L224 138"></path>
+          <circle class="head" cx="252" cy="104" r="11"></circle>
+          <path class="ink" d="M252 115 L252 148 M252 148 L244 178 M252 148 L260 178 M252 124 L242 138 M252 124 L262 138"></path>
+          <circle class="head" cx="290" cy="104" r="11"></circle>
+          <path class="ink" d="M290 115 L290 148 M290 148 L282 178 M290 148 L298 178 M290 124 L280 138 M290 124 L300 138"></path>
+          <circle class="head" cx="336" cy="104" r="11"></circle>
+          <path class="ink" d="M336 115 L336 148 M336 148 L328 178 M336 148 L344 178 M336 124 L326 138 M336 124 L346 138"></path>
+          <path class="ink-soft" d="M362 130 h2 M372 130 h2 M382 130 h2"></path>
 
-          <!-- shards, landed -->
-          <path class="shard" d="M108 170 L122 158 L128 176 Z"></path>
-          <path class="shard" d="M88 176 L96 164 L104 178 Z" style="animation-delay: .15s"></path>
-          <path class="shard" d="M450 172 L464 162 L468 180 Z" style="animation-delay: .1s"></path>
-
-          <!-- labelled arrows: PR merged -> fist, update ready -> eye -->
-          <path class="arrow" d="M116 76 Q176 70 240 80 M230 73 L241 80 L231 87"></path>
-          <path class="arrow" d="M440 66 Q426 58 414 48 M424 48 L413 47 L416 58"></path>
-
-          <!-- a stick figure, round head, jumping back with arms up -->
-          <g transform="translate(36 0)"><g class="hop">
-            <circle class="ink" cx="526" cy="62" r="17"></circle>
-            <circle class="dot" cx="520" cy="58" r="2.4"></circle>
-            <circle class="dot" cx="530" cy="58" r="2.4"></circle>
-            <ellipse class="ink" cx="524" cy="70" rx="4" ry="5"></ellipse>
-            <path class="ink" d="M530 79 L540 126"></path>
-            <path class="ink" d="M533 92 L512 74 L506 56 M533 92 L556 76 L566 60"></path>
-            <path class="ink" d="M540 126 L528 148 L536 164 M540 126 L556 146 L568 154"></path>
-            <path class="ink-soft" d="M572 92 l8 -2"></path>
-          </g></g>
+          <!-- the tu bar: bartender, register, and a long tab -->
+          <circle class="head" cx="560" cy="74" r="13"></circle>
+          <circle class="dot" cx="555" cy="72" r="2"></circle><circle class="dot" cx="564" cy="72" r="2"></circle>
+          <path class="ink" d="M554 80 Q560 85 566 80"></path>
+          <path class="ink" d="M560 87 L560 112 M560 96 L538 110 M560 96 L584 110"></path>
+          <rect class="counter" x="420" y="112" width="190" height="68" rx="3"></rect>
+          <rect class="counter" x="488" y="88" width="40" height="24" rx="3"></rect>
+          <path class="paper print" d="M432 112 H468 V170 Q468 180 458 180 H404 Q396 180 398 174 Q402 168 412 172 L432 176 Z"></path>
         </g>
-        <rect class="tagbox" x="12" y="64" width="102" height="24" rx="4"></rect>
-        <text class="tagtext" x="63" y="80">PR merged</text>
-        <rect class="tagbox" x="436" y="64" width="100" height="24" rx="4"></rect>
-        <text class="tagtext" x="486" y="80">update ready</text>
-        <path class="bubble" d="M452 6 H604 Q612 6 612 14 V30 Q612 38 604 38 H572 L560 50 L560 38 H452 Q444 38 444 30 V14 Q444 6 452 6 Z"></path>
-        <text class="say" x="528" y="27" text-anchor="middle">my PR merged?!</text>
+        <text class="signtext" x="49" y="49">gig</text>
+        <text class="tag-new" x="166" y="78">pi</text>
+        <text class="tag" x="214" y="88">claude</text>
+        <text class="tag" x="252" y="88">codex</text>
+        <text class="tag" x="290" y="88">kimi</text>
+        <text class="tag" x="336" y="88">opencode</text>
+        <text class="signtext" x="560" y="152">tu</text>
+        <g class="print">
+          <text class="line" x="437" y="124">pi</text>
+          <text class="line" x="437" y="133">amp</text>
+          <text class="line" x="437" y="142">droid</text>
+          <text class="line" x="437" y="151">goose</text>
+          <text class="line" x="437" y="160">kilo</text>
+          <text class="line" x="437" y="169">qwen</text>
+        </g>
+        <path class="bubble" d="M94 4 H256 Q264 4 264 12 V30 Q264 38 256 38 H128 L116 50 L118 38 H94 Q86 38 86 30 V12 Q86 4 94 4 Z"></path>
+        <text class="say" x="175" y="25" text-anchor="middle">pi? you're on the list</text>
+        <path class="bubble" d="M440 8 H604 Q612 8 612 16 V36 Q612 44 604 44 H566 L558 56 L554 44 H440 Q432 44 432 36 V16 Q432 8 440 8 Z"></path>
+        <text class="say" x="522" y="31" text-anchor="middle">six new tabs, coming up</text>
       </svg>
     </div>
-    <h1>Merged a PR? Your screen just got punched.</h1>
-    <p>HexoKit hides two surprises: a fist when the PR of the tab you are viewing merges, and an eye when an update is ready.</p>
+    <h1>pi got past gig's door. tu opened its tab.</h1>
+    <p>gig now hires eight agent CLIs, and tu adds up the bill for twelve (gig 0.5.7+, tu 0.12.8+).</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span>Once per PR, once per update, in windows 640 px or wider.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Calmer fun: <b>Change color…</b> on a tab's card hides 16 animated flairs.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Not your thing? Settings → General → <b>Easter eggs</b>.</span></li>
-      <li><span class="tooltag">hexokit</span><span>No merge handy? <kbd>⌘K</kbd> → <b>Easter egg: Smash</b> or <b>Easter egg: Peek</b>.</span></li>
+      <li><span class="tooltag">gig</span><span>pi is the newest of eight. <code>gig clis</code> lists the rest.</span></li>
+      <li><span class="tooltag">gig</span><span>New crews: <code>pi-gemini</code> and <code>opencode-muse</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span>HexoKit starts any of them, and resumes every one gig can.</span></li>
+      <li><span class="tooltag">tu</span><span>New tabs: pi, amp, droid, goose, kilo, qwen. Try <code>tu pi</code>.</span></li>
     </ul>
   </main>
 </body>
