@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
+	"unicode/utf8"
 
 	"rk/internal/fsatomic"
 	"rk/internal/tmux"
@@ -45,6 +47,11 @@ const (
 	gigEventsMark = "gig-events:"
 )
 
+// legacyInlineWrite matches the oldest inline hooks, which wrote the retired
+// option themselves with `tmux set-option … @rk_agent_state …`. Reading the
+// option (show-options) is a person's own hook and does not match.
+var legacyInlineWrite = regexp.MustCompile(`\bset-option\b[^;&|]*` + regexp.QuoteMeta(rkHookMarker))
+
 // legacyHookCommand reports a hook command an older xk installed: it calls the
 // xk hook invocation (`agent hook --agent`, or the older `agent-hook
 // --agent`), or it is the oldest inline form that wrote the retired
@@ -55,7 +62,7 @@ func legacyHookCommand(cmd string) bool {
 	}
 	return strings.Contains(cmd, " agent hook --agent ") ||
 		strings.Contains(cmd, " agent-hook --agent ") ||
-		strings.Contains(cmd, rkHookMarker)
+		legacyInlineWrite.MatchString(cmd)
 }
 
 // legacyInstaller is how an older xk wrote a CLI's hooks.
@@ -144,6 +151,12 @@ var (
 	errLegacyDuplicateKeys = errors.New("the file repeats a JSON member name, so it cannot be rewritten safely")
 	// errLegacySymlinkedFile marks a whole legacy file that is itself a symlink.
 	errLegacySymlinkedFile = errors.New("the file is a symlink")
+	// errLegacyHardLinked marks a file with more than one name: replacing or
+	// removing one name would leave the old entries under the others.
+	errLegacyHardLinked = errors.New("the file has more than one hard link")
+	// errLegacyNotUTF8 marks a JSON file holding bytes that are not UTF-8: a
+	// rewrite would replace them with U+FFFD.
+	errLegacyNotUTF8 = errors.New("the file is not valid UTF-8, so it cannot be rewritten safely")
 	// errLegacyByHand marks old entries in a place the cleanup does not edit: an
 	// edited OpenCode plugin, a Kimi command outside its block, or a Kimi file
 	// holding TOML multiline strings that could contain marker-shaped text.
@@ -157,11 +170,13 @@ func legacyProblemAdvice(p legacyProblem) string {
 	switch {
 	case errors.Is(p.err, errLegacySymlinkedFile):
 		return "it is a symlink — remove the run-kit file (or its link) by hand, then re-run `rk agent teardown`"
+	case errors.Is(p.err, errLegacyHardLinked):
+		return "it has several hard links — remove the run-kit entries by hand, then re-run `rk agent teardown`"
 	case errors.Is(p.err, errLegacyByHand):
 		return "remove the run-kit entries by hand, then re-run `rk agent teardown`"
 	case errors.Is(p.err, errNotRegularFile), errors.Is(p.err, errFileTooLarge):
 		return "replace it with a readable regular file (or remove it) by hand, then re-run `rk agent teardown`"
-	case errors.Is(p.err, errLegacyMalformedJSON), errors.Is(p.err, errLegacyDuplicateKeys):
+	case errors.Is(p.err, errLegacyMalformedJSON), errors.Is(p.err, errLegacyDuplicateKeys), errors.Is(p.err, errLegacyNotUTF8):
 		return "fix the file's JSON (or remove the run-kit entries by hand), then re-run `rk agent teardown`"
 	case errors.Is(p.err, errLegacyMarkerBlock):
 		return "repair or remove the run-kit marker block by hand, then re-run `rk agent teardown`"
@@ -270,8 +285,8 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 		if n == 0 {
 			return legacyInspection{}, nil
 		}
-		if hasDuplicateKeys([]byte(data)) {
-			return legacyInspection{}, errLegacyDuplicateKeys
+		if err := rewritable(t.settingsPath, data); err != nil {
+			return legacyInspection{}, err
 		}
 		next, err := marshalSettings(doc)
 		return legacyInspection{count: n, next: next}, err
@@ -293,7 +308,7 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 			}
 			return legacyInspection{count: 1, remove: true}, nil
 		}
-		if strings.Contains(data, `"agent", "hook", "--agent"`) {
+		if legacyHookCommand(data) || opencodeHookCall.MatchString(data) {
 			return legacyInspection{}, errLegacyByHand
 		}
 		return legacyInspection{}, nil
@@ -304,6 +319,9 @@ func inspectLegacyTarget(t legacyTarget) (legacyInspection, error) {
 		}
 		next, found, err := stripKimiBlock(data)
 		if err != nil || !found {
+			return legacyInspection{}, err
+		}
+		if err := singleLinked(t.blockPath); err != nil {
 			return legacyInspection{}, err
 		}
 		return legacyInspection{count: 1, next: []byte(next)}, nil
@@ -407,6 +425,11 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 	if err != nil {
 		return legacyInspection{}, fmt.Errorf("%w: %v", errLegacyMalformedJSON, err)
 	}
+	// The decoded map keeps only the last of a repeated member, so the
+	// original bytes are judged before the map decides anything.
+	if hasDuplicateKeys([]byte(data)) {
+		return legacyInspection{}, errLegacyDuplicateKeys
+	}
 	events, _ := doc["hooks"].(map[string]any)
 	removed := 0
 	for event, v := range events {
@@ -440,16 +463,21 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 		}
 		return legacyInspection{count: removed, remove: true}, nil
 	}
-	if hasDuplicateKeys([]byte(data)) {
-		return legacyInspection{}, errLegacyDuplicateKeys
+	if err := rewritable(path, data); err != nil {
+		return legacyInspection{}, err
 	}
 	next, err := marshalSettings(doc)
 	return legacyInspection{count: removed, next: next}, err
 }
 
-// kimiCommandLine matches a Kimi hooks table's command line calling the old
-// hook invocation.
-var kimiCommandLine = regexp.MustCompile(`^\s*command\s*=.*agent[ -]hook --agent `)
+// kimiCommandLine matches a Kimi hooks table's command line; one carrying an
+// old hook command (legacyHookCommand) outside the block is left for the
+// person.
+var kimiCommandLine = regexp.MustCompile(`^\s*command\s*=`)
+
+// opencodeHookCall matches a JS plugin spawning the old invocation as an argv,
+// in any quote style.
+var opencodeHookCall = regexp.MustCompile("[\"'`]agent[\"'`]\\s*,\\s*[\"'`]hook[\"'`]\\s*,\\s*[\"'`]--agent[\"'`]")
 
 // stripKimiBlock removes the old run-kit block from a Kimi config. The file
 // must hold exactly one begin and one end marker, in order; any other marker
@@ -470,7 +498,7 @@ func stripKimiBlock(content string) (string, bool, error) {
 	}
 	outside := func(lo, hi int) bool {
 		for i, line := range lines {
-			if (i < lo || i > hi) && kimiCommandLine.MatchString(line) {
+			if (i < lo || i > hi) && kimiCommandLine.MatchString(line) && legacyHookCommand(line) {
 				return true
 			}
 		}
@@ -573,7 +601,34 @@ func requirePlainFile(path string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("%s: %w", path, errNotRegularFile)
 	}
+	return singleLinked(path)
+}
+
+// singleLinked refuses a file with more than one hard link: the atomic
+// replace and the delete each act on one name, so the old entries would
+// survive under the others.
+func singleLinked(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && uint64(st.Nlink) > 1 {
+		return fmt.Errorf("%s: %w", path, errLegacyHardLinked)
+	}
 	return nil
+}
+
+// rewritable is the check every JSON rewrite passes before the decoded map is
+// written back: valid UTF-8 (a rewrite would replace other bytes with U+FFFD),
+// no repeated member (decoding keeps only the last), and one hard link.
+func rewritable(path, data string) error {
+	if !utf8.ValidString(data) {
+		return errLegacyNotUTF8
+	}
+	if hasDuplicateKeys([]byte(data)) {
+		return errLegacyDuplicateKeys
+	}
+	return singleLinked(path)
 }
 
 // deleteLegacyFile removes a whole old file: only a regular file at the path

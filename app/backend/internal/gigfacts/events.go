@@ -56,12 +56,6 @@ func (a EventAction) Approved() bool {
 	return a == EventWouldWrite || a == EventWritten || a == EventUnchanged
 }
 
-// Accepted reports whether gig's real run left the CLI in place: written now or
-// already current. Only an accepted CLI's legacy file may be handed over.
-func (a EventAction) Accepted() bool {
-	return a == EventWritten || a == EventUnchanged
-}
-
 // EventEntry is one entry gig would write for a CLI: the moment, the native
 // event and matcher, and the full installed command.
 type EventEntry struct {
@@ -158,9 +152,14 @@ func EventsInstall(ctx context.Context, rk string, dryRun bool, clis []string) (
 	return readEventsResult(ctx, args)
 }
 
-// EventsRemove asks gig to remove only hexokit's entries.
-func EventsRemove(ctx context.Context, dryRun bool) (EventsResult, error) {
-	args := []string{"events", "rm", "--by", ToolName, "--json"}
+// EventsRemove asks gig to remove only hexokit's entries, from every CLI or
+// only the named ones. With CLIs named, gig keeps its events.d registration.
+func EventsRemove(ctx context.Context, dryRun bool, clis []string) (EventsResult, error) {
+	args := []string{"events", "rm", "--by", ToolName}
+	for _, cli := range clis {
+		args = append(args, "--cli", cli)
+	}
+	args = append(args, "--json")
 	if dryRun {
 		args = append(args, "--dry-run")
 	}

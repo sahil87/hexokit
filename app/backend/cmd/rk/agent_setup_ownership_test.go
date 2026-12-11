@@ -103,6 +103,7 @@ func TestLegacyHookCommandSparesGigAndOthers(t *testing.T) {
 		"/usr/local/bin/guard.sh",
 		"/usr/bin/telemetry --note agent-hook-fired",
 		"echo rk run-kit work fork",
+		"tmux show-options -pqv @rk_agent_state",
 	} {
 		if legacyHookCommand(cmd) {
 			t.Errorf("claimed as an old entry: %s", cmd)

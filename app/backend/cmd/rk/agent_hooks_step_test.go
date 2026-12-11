@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -617,9 +618,10 @@ func TestAgentSetupRepairFailsWhenTheOldIdentitySurvives(t *testing.T) {
 func TestAgentSetupRepairsStaleFactsCacheOnCurrentHooks(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	origReload := gigFactsReloadFn
+	origReload, origCurrent := gigFactsReloadFn, gigFactsCurrentCacheFn
 	gigFactsReloadFn = gigfacts.Reload
-	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
+	gigFactsCurrentCacheFn = gigfacts.LoadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn, gigFactsCurrentCacheFn = orig, origReload, origCurrent })
 
 	seedV1 := func(t *testing.T) {
 		t.Helper()
@@ -964,9 +966,10 @@ func seedV1FactsCache(t *testing.T) {
 func TestAgentSetupRepairsCurrentHooksCacheOnlyOnAffirmativeConsent(t *testing.T) {
 	orig := gigFactsLoadFn
 	gigFactsLoadFn = gigfacts.Load
-	origReload := gigFactsReloadFn
+	origReload, origCurrent := gigFactsReloadFn, gigFactsCurrentCacheFn
 	gigFactsReloadFn = gigfacts.Reload
-	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn = orig, origReload })
+	gigFactsCurrentCacheFn = gigfacts.LoadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn, gigFactsCurrentCacheFn = orig, origReload, origCurrent })
 
 	unchanged := &testutil.GigStub{
 		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
@@ -1411,5 +1414,115 @@ func TestAgentTeardownDryRunWritesNothing(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "removes 1 entries an older xk installed from "+settingsPath) {
 		t.Errorf("missing the old-entry preview, got: %s", out.String())
+	}
+}
+
+// gig's half of teardown never edits a file the old-entry scan protected: the
+// CLI whose gig config is that file is kept out of the real rm by --cli.
+func TestAgentTeardownKeepsProtectedFileOutOfGigsRemoval(t *testing.T) {
+	home := isolatedHome(t)
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := "note = \"\"\"\nmine\n\"\"\"\n" + testKimiBlock()
+	if err := os.WriteFile(kimiPath, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows := func(action string) string {
+		return testutil.GigResult(map[string]any{"by": "hexokit", "record": filepath.Join(home, "events.d", "hexokit.yaml"), "clis": []map[string]any{
+			{"cli": "claude", "path": filepath.Join(home, ".claude", "settings.json"), "action": action},
+			{"cli": "kimi", "path": kimiPath, "action": action},
+		}})
+	}
+	log := scriptedEventsGig(t, scriptedEvents{rmDry: rows("would-remove"), rmReal: rows("removed")})
+
+	var out bytes.Buffer
+	err := runAgentTeardown(newSinkWriters(&out, &out), strings.NewReader(""), consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), kimiPath) {
+		t.Fatalf("error = %v, want the protected Kimi file named", err)
+	}
+	if after, _ := os.ReadFile(kimiPath); string(after) != before {
+		t.Errorf("the protected file changed")
+	}
+	var real []string
+	for _, call := range eventsRmCalls(testutil.ReadGigCalls(t, log)) {
+		if !slices.Contains(call, "--dry-run") {
+			real = call
+		}
+	}
+	if real == nil || slices.Contains(real, "kimi") || !slices.Contains(real, "claude") {
+		t.Errorf("real rm argv = %v, want --cli claude only", real)
+	}
+	if !strings.Contains(out.String(), "kimi: kept") {
+		t.Errorf("the preview must say Kimi is kept, got: %s", out.String())
+	}
+}
+
+// Setup's preview names the old hooks and the teardown command on the
+// requested channel, so a dry run shows them even when status chatter is
+// dropped.
+func TestAgentSetupPreviewNamesOldHooks(t *testing.T) {
+	home, _ := setupSandbox(t, &testutil.GigStub{})
+	settingsPath := filepath.Join(home, ".claude", "settings.json")
+	if err := writeSettings(settingsPath, map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}}); err != nil {
+		t.Fatal(err)
+	}
+	var data, chatter bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&data, &chatter), strings.NewReader(""), false, consent{dryRun: true}); err != nil {
+		t.Fatalf("runAgentSetup --dry-run: %v", err)
+	}
+	if !strings.Contains(data.String(), settingsPath) || !strings.Contains(data.String(), "xk agent teardown && xk agent setup") {
+		t.Errorf("the dry-run preview must name the old hooks and teardown, got: %s", data.String())
+	}
+}
+
+// A teardown whose only finding is an unreadable Copilot file still returns
+// the file and its repair advice.
+func TestAgentTeardownReturnsRepairAdvice(t *testing.T) {
+	home, _ := setupSandbox(t, &testutil.GigStub{})
+	path := filepath.Join(home, ".copilot", "hooks", "run-kit.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"hooks": {`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := runAgentTeardown(newSinkWriters(&out, &out), strings.NewReader(""), consent{yes: true})
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "fix the file's JSON") {
+		t.Fatalf("error = %v, want the path and the repair advice", err)
+	}
+}
+
+// A seed that names the current gig but holds facts gig no longer reports (a
+// hand-edited CLI definition) is refreshed by a consented rerun on current
+// hooks.
+func TestAgentSetupRefreshesASeedWithChangedFacts(t *testing.T) {
+	origLoad, origReload, origCurrent := gigFactsLoadFn, gigFactsReloadFn, gigFactsCurrentCacheFn
+	gigFactsLoadFn, gigFactsReloadFn, gigFactsCurrentCacheFn = gigfacts.Load, gigfacts.Reload, gigfacts.LoadCache
+	t.Cleanup(func() { gigFactsLoadFn, gigFactsReloadFn, gigFactsCurrentCacheFn = origLoad, origReload, origCurrent })
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	setupSandbox(t, &testutil.GigStub{
+		EventsInstall: testutil.GigResult(map[string]any{"by": "hexokit", "clis": []map[string]any{
+			{"cli": "claude", "path": "/home/u/.claude/settings.json", "action": "unchanged"},
+		}}),
+	})
+	id, err := gigfacts.CurrentIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := gigfacts.Facts{CLIs: []gigfacts.CLI{{Name: "claude", Events: gigfacts.Events{Payload: gigfacts.EventPayload{ChatField: "chat_id"}}}}}
+	if err := gigfacts.WriteCache(stale, id); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runAgentSetup(newSinkWriters(&out, &out), strings.NewReader(""), false, consent{yes: true}); err != nil {
+		t.Fatalf("runAgentSetup: %v", err)
+	}
+	cached, err := gigfacts.ReadCache()
+	if err != nil || len(cached.CLIs) != 7 {
+		t.Fatalf("seed after the rerun = %d CLIs, %v; want gig's current facts", len(cached.CLIs), err)
 	}
 }

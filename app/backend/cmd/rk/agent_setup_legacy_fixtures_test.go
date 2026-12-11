@@ -65,7 +65,6 @@ var historicalRows = map[string][]historicalRow{
 	},
 }
 
-
 func legacyAgentStateHookCommand(launcherPath, stablePath, state, provider string) string {
 	if launcherPath == "" {
 		return fmt.Sprintf(
@@ -324,4 +323,3 @@ export const runKit = async ({ client }) => ({
 });
 `
 }
-

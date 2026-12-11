@@ -696,8 +696,6 @@ func agentInstallStep(sink outputSink, reader *bufio.Reader, home, hookBin strin
 	if err != nil {
 		return fmt.Errorf("agent hooks: ask gig to install them: %w", err)
 	}
-	reportLegacyEntries(sink, home)
-
 	// Entries can be exactly current while the events.d record behind them is
 	// missing or stale (gig compares the config, not the record).
 	registrationPending, err := eventsRegistrationPending()
@@ -715,19 +713,21 @@ func agentInstallStep(sink outputSink, reader *bufio.Reader, home, hookBin strin
 			approved = append(approved, row.CLI)
 		}
 	}
+	out := cons.diffWriter(sink)
 	if !pending {
 		sink.Notef("agent hooks already installed — nothing to do.\n")
-		// A current-hooks rerun still repairs an unusable seed cache, but only
-		// on affirmative consent.
+		reportLegacyEntries(out, home)
+		// A current-hooks rerun still refreshes a seed that differs from gig's
+		// facts, but only on affirmative consent.
 		repairFactsCacheOnConsent(sink, reader, cons, &failures)
 		return hooksFailure(failures, nil)
 	}
 
-	out := cons.diffWriter(sink)
 	fmt.Fprintf(out, "agent hooks: will install through gig (`%s`):\n", gigEventsCommandLine(false))
 	for _, row := range preview.CLIs {
 		fmt.Fprintf(out, "  - %s\n", summarizeEventRow(row))
 	}
+	reportLegacyEntries(out, home)
 	ok, err := cons.authorizeWrite(sink.data, reader, "agent hooks: dry run — no changes written.", "\nWrite these changes? [y/N] ")
 	// The preview's failures are diagnostics already obtained; they travel
 	// with a consent refusal (the non-TTY error, for one), never dropped.
@@ -763,19 +763,21 @@ func agentInstallStep(sink outputSink, reader *bufio.Reader, home, hookBin strin
 	return hooksFailure(failures, nil)
 }
 
-// reportLegacyEntries tells setup's user about hooks an older xk installed:
-// setup leaves them, and teardown is the way to replace them.
-func reportLegacyEntries(sink outputSink, home string) {
+// reportLegacyEntries adds to setup's preview the hooks an older xk installed
+// (setup leaves them; teardown replaces them) and the config files the scan
+// could not inspect. It writes to the preview's channel, so a dry run shows it
+// even under --quiet.
+func reportLegacyEntries(out io.Writer, home string) {
 	removals, problems := scanLegacy(home)
 	var paths []string
 	for _, r := range removals {
 		paths = append(paths, r.target.path())
 	}
-	for _, p := range problems {
-		paths = append(paths, p.path)
-	}
 	if len(paths) > 0 {
-		sink.Notef("agent hooks: hooks an older xk installed are still in %s — run `xk agent teardown && xk agent setup` to replace them.\n", strings.Join(paths, ", "))
+		fmt.Fprintf(out, "agent hooks: hooks an older xk installed are still in %s — run `xk agent teardown && xk agent setup` to replace them.\n", strings.Join(paths, ", "))
+	}
+	for _, p := range problems {
+		fmt.Fprintf(out, "agent hooks: could not inspect %s for hooks an older xk installed: %v — %s\n", p.path, p.err, legacyProblemAdvice(p))
 	}
 }
 
@@ -790,9 +792,22 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	var failures []string
 	outcome := hooksStepResult{gigEntriesGone: cons.dryRun}
 	ctx, cancel := context.WithTimeout(context.Background(), gigfacts.EventsTimeout)
-	preview, gigErr := gigfacts.EventsRemove(ctx, true)
+	preview, gigErr := gigfacts.EventsRemove(ctx, true, nil)
 	cancel()
 	removals, problems := scanLegacy(home)
+
+	// A file the old-entry scan could not edit safely is left byte-identical by
+	// gig's half too: the CLIs whose gig config is that file are kept out of
+	// the real rm, and gig's registration stays until they are fixed.
+	protected := map[string]string{}
+	var allowed []string
+	for _, row := range preview.CLIs {
+		if p, ok := problemAt(problems, row.Path); ok {
+			protected[row.CLI] = p.path
+			continue
+		}
+		allowed = append(allowed, row.CLI)
+	}
 
 	gigPending := false
 	if gigErr == nil {
@@ -804,9 +819,9 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 			failures = append(failures, fmt.Sprintf("could not inspect gig's registration at %s: %v", preview.Record, err))
 			recordPending = true
 		}
-		gigPending = recordPending
+		gigPending = recordPending && len(protected) == 0
 		for _, row := range preview.CLIs {
-			if !row.Action.NothingToDo() {
+			if _, kept := protected[row.CLI]; !kept && !row.Action.NothingToDo() {
 				gigPending = true
 			}
 		}
@@ -824,6 +839,10 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 	} else if gigPending {
 		fmt.Fprintf(out, "  - through gig (`%s`):\n", gigEventsCommandLine(true))
 		for _, row := range preview.CLIs {
+			if path, kept := protected[row.CLI]; kept {
+				fmt.Fprintf(out, "      %s: kept — %s could not be edited safely (see below)\n", row.CLI, path)
+				continue
+			}
 			fmt.Fprintf(out, "      %s\n", summarizeEventRow(row))
 		}
 	}
@@ -867,8 +886,14 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 		outcome.gigEntriesGone = gigErr == nil
 		return outcome, hooksFailure(failures, problems)
 	}
+	// Naming the CLIs keeps gig's registration; it is only named when a CLI
+	// must be kept out.
+	var only []string
+	if len(protected) > 0 {
+		only = allowed
+	}
 	ctx, cancel = context.WithTimeout(context.Background(), gigfacts.EventsTimeout)
-	res, err := gigfacts.EventsRemove(ctx, false)
+	res, err := gigfacts.EventsRemove(ctx, false, only)
 	cancel()
 	for _, row := range res.CLIs {
 		reportEventRow(sink, row)
@@ -886,19 +911,55 @@ func agentTeardownStep(sink outputSink, reader *bufio.Reader, home string, cons 
 			outcome.gigEntriesGone = false
 		}
 	}
+	if len(protected) > 0 {
+		outcome.gigEntriesGone = false
+	}
 	if !outcome.gigEntriesGone {
 		outcome.keepWhy = "gig could not remove every hook entry — the entries may still exec it"
 	}
 	return outcome, hooksFailure(failures, problems)
 }
 
-// repairFactsCacheOnConsent repairs the seed cache on the already-current
-// path, but only with affirmative consent: --yes, or an interactive prompt
-// answered yes. --dry-run always wins and writes nothing, a non-TTY run
-// without --yes writes nothing, and a prompt not answered yes writes nothing. A
-// usable cache needs no repair, so it is not even mentioned.
+// problemAt reports the scan problem on the file path names, if any (the same
+// real file, through any alias).
+func problemAt(problems []legacyProblem, path string) (legacyProblem, bool) {
+	for _, p := range problems {
+		if sameConfigFile(path, p.path) {
+			return p, true
+		}
+	}
+	return legacyProblem{}, false
+}
+
+// factsCacheStale reports a seed that cannot stand in for gig's facts: missing,
+// another format, written for another gig executable, or holding facts that
+// differ from what gig reports now (a CLI definition edited by hand changes
+// the facts while gig's executable stays the same). It reads gig; it writes
+// nothing.
+func factsCacheStale() bool {
+	cached, err := gigFactsCurrentCacheFn()
+	if err != nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), gigsettings.Timeout)
+	defer cancel()
+	current, err := gigFactsReadFn(ctx)
+	if err != nil {
+		return false // gig cannot say; nothing to repair against
+	}
+	a, errA := json.Marshal(cached.CLIs)
+	b, errB := json.Marshal(current.CLIs)
+	return errA != nil || errB != nil || !bytes.Equal(a, b)
+}
+
+// repairFactsCacheOnConsent refreshes the seed cache on the already-current
+// path when it is stale (factsCacheStale), but only with affirmative consent:
+// --yes, or an interactive prompt answered yes. --dry-run always wins and
+// writes nothing, a non-TTY run without --yes writes nothing, and a prompt not
+// answered yes writes nothing. A seed matching gig's facts needs no refresh, so
+// it is not even mentioned.
 func repairFactsCacheOnConsent(sink outputSink, reader *bufio.Reader, cons consent, failures *[]string) {
-	if _, err := gigfacts.LoadCache(); err == nil {
+	if !factsCacheStale() {
 		return
 	}
 	if cons.dryRun {
@@ -1014,7 +1075,7 @@ func eventRowFailures(res gigfacts.EventsResult) []string {
 func hooksProblemMsgs(problems []legacyProblem) []string {
 	msgs := make([]string, 0, len(problems))
 	for _, p := range problems {
-		msgs = append(msgs, fmt.Sprintf("%s: %v", p.path, p.err))
+		msgs = append(msgs, fmt.Sprintf("%s: %v — %s", p.path, p.err, legacyProblemAdvice(p)))
 	}
 	return msgs
 }

@@ -569,6 +569,7 @@ func TestTeardownCopilotFile(t *testing.T) {
 		"whitespace only":   " \n",
 		"not JSON":          `{"hooks": {`,
 		"a repeated member": `{"version": 1, "note": "a", "note": "b", "hooks": {"agentStop": [{"type": "command", "command": "/x/rk agent hook --agent copilot idle"}, {"type": "command", "command": "/usr/bin/mine"}]}}`,
+		"two hooks members": `{"version": 1, "hooks": {"agentStop": [{"type": "command", "command": "/usr/bin/mine"}]}, "hooks": {"agentStop": [{"type": "command", "command": "\"/x/rk\" agent hook --agent copilot idle"}]}}`,
 	} {
 		write(t, content)
 		if _, err := countLegacyEntries(target); !errors.Is(err, errLegacyMalformedJSON) && !errors.Is(err, errLegacyDuplicateKeys) {
@@ -595,6 +596,7 @@ func TestTeardownOpencodePlugin(t *testing.T) {
 		{"an edited old plugin", testOpencodePlugin() + "// my change\n", 1, nil},
 		{"another owner sharing the prefix", "// managed-by: rk agent-setup-helper\nexport {};\n", 0, nil},
 		{"a copy without the header", "export const x = [\"agent\", \"hook\", \"--agent\", \"opencode\"];\n", 0, errLegacyByHand},
+		{"a copy in single quotes", "spawn(RK, ['agent','hook','--agent','opencode', t]);\n", 0, errLegacyByHand},
 		{"the person's own plugin", "export const x = 1;\n", 0, nil},
 	}
 	for _, tc := range cases {
@@ -627,6 +629,8 @@ func TestStripKimiBlock(t *testing.T) {
 		{"markers inside a string value", "note = \"\"\"\n" + block + "\"\"\"\n", false, errLegacyByHand},
 		{"an old command outside the block", block + stray, false, errLegacyByHand},
 		{"an old command and no block", stray, false, errLegacyByHand},
+		{"an old inline write outside the block", block + "[[hooks]]\nevent = \"Stop\"\ncommand = \"tmux set-option -p @rk_agent_state active\"\n", false, errLegacyByHand},
+		{"a read-only hook outside the block", "theme = \"dark\"\n" + block + "[[hooks]]\ncommand = \"tmux show-options -pqv @rk_agent_state\"\n", true, nil},
 		{"an unterminated block", kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
 		{"two blocks", block + block, false, errLegacyMarkerBlock},
 		{"end before begin", kimiHooksBlockEnd + "\n" + kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
@@ -671,5 +675,40 @@ func TestHasDuplicateKeys(t *testing.T) {
 		if got := hasDuplicateKeys([]byte(doc)); got != want {
 			t.Errorf("hasDuplicateKeys(%s) = %v, want %v", doc, got, want)
 		}
+	}
+}
+
+// A JSON rewrite never changes bytes it did not mean to: a file holding
+// invalid UTF-8, or one with several hard links, is left for the person.
+func TestRewriteRefusesUnsafeFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	doc, _ := marshalSettings(map[string]any{"hooks": map[string]any{"Stop": []any{gen3RkEntry("idle")}}})
+	bad := append([]byte("{\"note\": \"\xff\","), doc[1:]...)
+	if err := os.WriteFile(path, bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: path}
+	if changed, err := removeLegacyTarget(target); changed || !errors.Is(err, errLegacyNotUTF8) {
+		t.Errorf("invalid UTF-8: remove = %v, %v; want errLegacyNotUTF8", changed, err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(after, bad) {
+		t.Error("the invalid-UTF-8 file changed")
+	}
+
+	linked := filepath.Join(dir, "linked.json")
+	if err := os.WriteFile(linked, doc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other.json")
+	if err := os.Link(linked, other); err != nil {
+		t.Skipf("hard link: %v", err)
+	}
+	target = legacyTarget{provider: "claude", kind: legacyJSONHooks, settingsPath: linked}
+	if changed, err := removeLegacyTarget(target); changed || !errors.Is(err, errLegacyHardLinked) {
+		t.Errorf("hard-linked: remove = %v, %v; want errLegacyHardLinked", changed, err)
+	}
+	if after, _ := os.ReadFile(other); !bytes.Equal(after, doc) {
+		t.Error("the other hard link changed")
 	}
 }

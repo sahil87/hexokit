@@ -66,7 +66,7 @@ A present flag SHALL be authoritative even when empty; an absent flag SHALL be r
 - **THEN** the file is byte-identical afterwards and its path and repair advice are reported
 
 #### R7: Consent, dry-run and output
-The setup install step and teardown SHALL keep setup's consent model: gig's dry run (and, for teardown, the old entries found) as the preview, one prompt, `--yes` or an interactive yes to write, `--dry-run` writes nothing, a non-TTY run without `--yes` refuses and keeps the diagnostics already obtained. Nothing is written before consent — the gig-facts seed cache included; on the consented install path the seed is refreshed by reading gig afresh (`gigfacts.Reload`), never reused because gig's identity is unchanged, so a hand-edited CLI definition reaches hook lines an older xk wrote. A CLI gig reports `failed` SHALL be reported on stderr, the remaining steps SHALL still run, and the command SHALL exit non-zero with every reason joined. Teardown decides whether gig's registration remains from the record path gig reports (Lstat; an inspection error other than not-exist is returned). The events timeout SHALL be a named 30 s constant.
+The setup install step and teardown SHALL keep setup's consent model: gig's dry run (and, for teardown, the old entries found) as the preview, one prompt, `--yes` or an interactive yes to write, `--dry-run` writes nothing, a non-TTY run without `--yes` refuses and keeps the diagnostics already obtained. Nothing is written before consent — the gig-facts seed cache included; on the consented install path the seed is refreshed by reading gig afresh (`gigfacts.Reload`), never reused because gig's identity is unchanged, so a hand-edited CLI definition reaches hook lines an older xk wrote. A CLI gig reports `failed` SHALL be reported on stderr, the remaining steps SHALL still run, and the command SHALL exit non-zero with every reason joined. Teardown decides whether gig's registration remains from the record path gig reports (Lstat; an inspection error other than not-exist is returned), and keeps gig's real rm away (with `--cli`) from any CLI whose gig config is a file the old-entry scan protected. On the already-current install path a consented rerun refreshes a seed whose facts differ from gig's, not only an unusable one. The events timeout SHALL be a named 30 s constant.
 
 - **GIVEN** `--dry-run`
 - **WHEN** setup or teardown runs
@@ -158,9 +158,9 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 - [x] T012 Add `app/backend/internal/agentnameguard/` (`doc.go`, `guard_test.go`) reading the fixture names, with a per-path allowlist and stale-entry failure. <!-- rework: review: scan build/ and every non-test file; exclusions only per intake 2c --> <!-- R10 -->
 - [x] T013 Add `app/backend/tests/demo/agent-setup-gig.demo`; extend `scripts/demo.sh`'s gig stub with `events` answers. <!-- R3, R7, R8 -->
 
-- [x] T015 Add `xk agent teardown` (`cmd/rk/agent_teardown.go`) and the shared `agentTeardownStep`; make setup's hooks step install-only with the old-entry note; rewrite `agent_setup_legacy.go` as pattern-based removal with the safe writer; move the old generators into `agent_setup_legacy_fixtures_test.go`. <!-- R6, R7 -->
+- [x] T015 Add `xk agent teardown` (`cmd/rk/agent_teardown.go`) and the shared `agentTeardownStep`; make setup's hooks step install-only with the old-entry note; rewrite `agent_setup_legacy.go` as pattern-based removal with the safe writer; move the old generators into `agent_setup_legacy_fixtures_test.go`. <!-- rework: teardown review: gig rm restricted by --cli away from files the scan protects; inline pattern limited to the set-option write; Kimi/OpenCode detection widened; duplicate members judged before any decision; UTF-8 and single-link checks before a rewrite; old hooks and inspection failures in the preview; advice on every returned problem --> <!-- R6, R7 -->
 - [x] T016 Add `--hook-format` (`gigfacts.HookFormat`) to the installed argv and declare it on `xk agent hook`. <!-- R11 -->
-- [x] T017 Add `gigfacts.Reload` and refresh the seed through it on the consented install path. <!-- R7 -->
+- [x] T017 Add `gigfacts.Reload` and refresh the seed through it on the consented install path. <!-- rework: teardown review: the current-hooks rerun refreshes a seed whose facts differ from gig's (not only an unusable one) --> <!-- R7 -->
 
 ### Phase 4: Verification
 
@@ -186,14 +186,14 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 - [x] A-003 R3: setup installs through `gig events install --by hexokit --json -- <launcher|stable> agent hook … {moment}` with the placeholders verbatim — The argv tests passed. In a throwaway home, gig v0.5.4 reported all seven CLIs current and runnable after setup.
 - [x] A-004 R4: every gig moment maps to its token; unknown tokens no-op; the mapping switch is exhaustive — The moment switch covers all seven gig moments. The mapping, unknown-token and Cobra invocation tests passed.
 - [x] A-005 R5: flags beat the cache; absent flags read the cache; no flags and no cache withhold the stamp boot write and skip the session stamp — Flag precedence, cache fallback and the no-cache stamp tests passed. ReadCache also rejected a seed FIFO without blocking.
-- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical
-- [x] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — The dry run and non-TTY refusal left fresh homes empty. The separate R7 cache-refresh defect is recorded in the review result.
+- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical — The ordinary seven-CLI teardown passed. Separate CLI runs deleted a foreign read-only handler and a duplicate-key Copilot file, changed unsafe files, and left hooks behind at a hard-linked path.
+- [ ] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — The consent and failed-row tests passed. In a quiet setup dry run the legacy migration notice disappeared from the preview. A teardown with only a malformed Copilot file omitted the repair advice.
 - [x] A-008 R8: the `agent hooks` row is computed from `gig events status` over an injected reader — The injected status checks passed, including actionable paths and distinct advice for structural errors and marker errors.
 - [x] A-009 R9: cli-layering, constitution (3.1.0), agent-state and agent-hooks all name gig's ownership — The layering and state specs, constitution 3.1.0 and site guide identify gig’s role. The guide and state spec link to its lifecycle table.
 - [x] A-010 R10: the guard fails on an agent CLI name literal outside the allowlist and on a stale allowlist entry — The repository scan and synthetic literal test passed. The guard checks each allowlist entry against the findings.
 
-- [ ] A-026 R11: the installed argv carries `--hook-format=` + `gigfacts.HookFormat`, and a fire with the flag writes the same state as without it
-- [ ] A-027 R7: the consented install refreshes the seed through `gigfacts.Reload`, so facts changed without a gig identity change reach the seed
+- [x] A-026 R11: the installed argv carries `--hook-format=` + `gigfacts.HookFormat`, and a fire with the flag writes the same state as without it — HookArgv includes the HookFormat constant. TestAgentHookAcceptsTheHookFormatFlag observed an active write through Cobra. The browser replay exercised the installed argv.
+- [ ] A-027 R7: the consented install refreshes the seed through `gigfacts.Reload`, so facts changed without a gig identity change reach the seed — With current Claude hooks and an unchanged gig executable, setup --yes exited 0 with chat_field still set to session_id in the seed. The installed line and live definition both used chat_id.
 
 ### Behavioral Correctness
 
@@ -204,11 +204,11 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ### Removal Verification
 
-- [x] A-015 R6: no installer builder, `agentRegistry`, `agentRuntimes`, `providerRuntime`, `agentRuntimeForName`, `agentBinaryOnPath`, `registeredProvider` or `removeLegacySkill` remains — The listed registry, installer and runtime symbols are absent from production code. Historical wrapper formatting remains in the removal recognizer.
+- [x] A-015 R6: no installer builder, `agentRegistry`, `agentRuntimes`, `providerRuntime`, `agentRuntimeForName`, `agentBinaryOnPath`, `registeredProvider` or `removeLegacySkill` remains — The removed production symbols are absent. Historical wrapper generators now live in test fixtures.
 
 ### Scenario Coverage
 
-- [x] A-016 R4: a test exercises every moment→token pair and every token's write path — The mapping tests and state-write tests passed. All 11 targeted browser cases passed across two runs, including the desktop and mobile approval cases with an isolated runtime socket.
+- [x] A-016 R4: a test exercises every moment→token pair and every token's write path — The mapping and write-path tests passed. All nine browser cases passed, including desktop and mobile approval with a private runtime socket.
 - [x] A-017 R8: a table test covers every row of intake 1e — The doctor suite covers every intake 1e outcome, including foreign rows, structural errors and both marker owners.
 - [x] A-018 R10: the guard runs green against the tree and fails on a synthetic table row — TestNoAgentCLITables and TestScanFindsExactLiteralsOnly passed. The scanner includes production Go files under build/.
 
@@ -220,7 +220,7 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ### Code Quality
 
-- [x] A-022 Pattern consistency: new code follows the surrounding naming, output-sink and seam patterns — Setup and doctor use the existing output sink and injection seams. The access-error advice test passed, including for an unreadable Kimi file.
+- [ ] A-022 Pattern consistency: new code follows the surrounding naming, output-sink and seam patterns — The injection seams follow the existing pattern. The setup preview sends the legacy-file notice through the quiet-gated chatter sink, so a requested dry run can omit the teardown instruction.
 - [x] A-023 No unnecessary duplication: the events argv and the run-kit recognizers each live in one place — HookArgv owns the installed command. Setup and doctor share the same legacy ownership recognizers.
 - [x] A-024 Closed sets: the moment type and the legacy installer kind are named types with constants; enforced switches are default-less — The moment and installer types use named constants and default-less enforced switches. Lint reported zero issues.
 
@@ -234,14 +234,14 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ## Deletion Candidates
 
-- `app/backend/cmd/rk/agent_setup_legacy.go:153` — Doctor reads the path, count, problem and advice. It never reads `legacyFinding.provider` or `legacyFinding.kind`. The latter is the last destination of `legacyProblem.kind`.
-- `app/backend/cmd/rk/agent_setup.go:1924` — The production callers of `cloneJSONMap` already own the map they decoded for this inspection. The remaining test can construct its own copy.
-- `app/backend/cmd/rk/agent_setup.go:1938` — Only a test assertion calls `mustMarshalIndent`. It can move into that test file.
+- `app/backend/internal/gigfacts/events.go:61` — The removed automatic hand-over was the only intended consumer of `EventAction.Accepted`. There are no callers.
+- `app/backend/cmd/rk/agent_setup_legacy.go:200` — Doctor consumes the path, count, problem and advice. The unused provider and kind fields also leave `legacyProblem.kind` with no reader that acts on its value.
+- `app/backend/cmd/rk/agent_setup.go:489` and `app/backend/cmd/rk/agent_setup.go:1714` — Only tests call `readSettings` and `mustMarshalIndent`. They can live with their callers.
 
 ## Deferred Findings
 
-- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:374` — Apply the original mode to the staged file before rename. Interruption after publication can leave narrower permissions, and a chmod error is reported after the contents have changed. This remains deferred by decision.
-- should-fix — `app/backend/cmd/rk/agent_setup_legacy_test.go:464` — The positive Kimi, OpenCode and Copilot compatibility cases use the production regeneration functions to construct their inputs. A change to a historical template changes both sides of the comparison. Pin representative files from the released installers as independent test fixtures.
+- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:608` — Apply the original permissions to the staged file before rename. Interruption can leave narrower permissions, and a chmod error is reported after the contents have changed. Deferred by decision.
+- should-fix — `app/backend/cmd/rk/agent_setup.go:774` — Setup describes every scan problem as a confirmed old installation. An unreadable or malformed config alone does not establish ownership. Report the inspection error separately so the operator knows what to check.
 
 ## Assumptions
 

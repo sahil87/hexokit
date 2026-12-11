@@ -101,7 +101,7 @@ func TestEventsInstallArgv(t *testing.T) {
 
 func TestEventsRemoveArgv(t *testing.T) {
 	_, log := testutil.GigOnPath(t, testutil.GigStub{})
-	res, err := EventsRemove(context.Background(), true)
+	res, err := EventsRemove(context.Background(), true, nil)
 	if err != nil {
 		t.Fatalf("EventsRemove: %v", err)
 	}
