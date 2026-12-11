@@ -61,34 +61,38 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `promptscan.ScanComposerAtCursor` recognizes `pi`'s glyph-less divider composer (idle, working-status top border, and scroll borders) with `wrapWidth = width - 1`
-- [ ] A-002 R2: `gigfacts.Facts.ScreenSet()` and `inject` recognize `pi`'s `[paste #N +M lines]` and `[paste #N M chars]` paste chips
+- [x] A-001 R1: `promptscan.ScanComposerAtCursor` recognizes `pi`'s glyph-less divider composer (idle, working-status top border, and scroll borders) with `wrapWidth = width - 1`
+- [x] A-002 R2: `gigfacts.Facts.ScreenSet()` and `inject` recognize `pi`'s `[paste #N +M lines]` and `[paste #N M chars]` paste chips
 
 ### Behavioral Correctness
 
-- [ ] A-003 R1: Unattended `inject.DeliverWhenReady` and `inject.Engine.Send` succeed against a `pi` composer for both single-line kickoffs (`/skill:operator`) and multi-line requests (`fix-tab-name`)
-- [ ] A-004 R2: A 13-line paste that `pi` collapses into `[paste #1 +13 lines]` passes `probeEcho` and `verifyStagedComposer` (`composerIsChip`) and submits with Enter
+- [x] A-003 R1: Unattended `inject.DeliverWhenReady` and `inject.Engine.Send` succeed against a `pi` composer for both single-line kickoffs (`/skill:operator`) and multi-line requests (`fix-tab-name`)
+- [x] A-004 R2: A 13-line paste that `pi` collapses into `[paste #1 +13 lines]` passes `probeEcho` and `verifyStagedComposer` (`composerIsChip`) and submits with Enter
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: Unit tests in `app/backend/internal/promptscan/composer_test.go` cover empty `pi` composer with inverse-video cursor space, typed/wrapped input, working-status border, scroll borders, `#rk-ready-probe` ownership, and selector dialog rejection
-- [ ] A-006 R2: Unit tests in `app/backend/internal/inject/inject_test.go` cover fresh `[paste #1 +13 lines]` chip submission, stale chip fail-closed, and unattended `pi` delivery
+- [x] A-005 R1: Unit tests in `app/backend/internal/promptscan/composer_test.go` cover empty `pi` composer with inverse-video cursor space, typed/wrapped input, working-status border, scroll borders, `#rk-ready-probe` ownership, and selector dialog rejection
+- [x] A-006 R2: Unit tests in `app/backend/internal/inject/inject_test.go` cover fresh `[paste #1 +13 lines]` chip submission, stale chip fail-closed, and unattended `pi` delivery
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R1: Historical `───` dividers in scrollback above the cursor (or above the bottom of a cursor-less capture) and `pi` selector dialogs (`↑↓ navigate`) are not mistaken for a live composer
+- [x] A-007 R1: Historical `───` dividers in scrollback above the cursor (or above the bottom of a cursor-less capture) and `pi` selector dialogs (`↑↓ navigate`) are not mistaken for a live composer
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Changes follow existing `promptscan`, `gigfacts`, and `inject` conventions and pass `internal/agentnameguard`
-- [ ] A-009 No unnecessary duplication: Existing border/chip helpers are reused without duplicating scanner logic
-- [ ] A-010 Verification gates: `just lint` and `cd app/backend && go test ./...` pass cleanly
+- [x] A-008 Pattern consistency: Changes follow existing `promptscan`, `gigfacts`, and `inject` conventions and pass `internal/agentnameguard`
+- [x] A-009 No unnecessary duplication: Existing border/chip helpers are reused without duplicating scanner logic
+- [x] A-010 Verification gates: `just lint` and `cd app/backend && go test ./...` pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
