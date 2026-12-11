@@ -49,15 +49,15 @@ func TestInstallHint(t *testing.T) {
 
 func TestParseFixture(t *testing.T) {
 	facts := fixtureFacts(t)
-	if len(facts.CLIs) != 7 {
-		t.Fatalf("CLIs = %d, want 7", len(facts.CLIs))
+	if len(facts.CLIs) != 8 {
+		t.Fatalf("CLIs = %d, want 8", len(facts.CLIs))
 	}
 	var names []string
 	for _, cli := range facts.CLIs {
 		names = append(names, cli.Name)
 	}
 	sort.Strings(names)
-	want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode"}
+	want := []string{"agy", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "pi"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
@@ -95,8 +95,8 @@ func TestReadThroughGig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	if len(facts.CLIs) != 7 {
-		t.Errorf("CLIs = %d, want 7", len(facts.CLIs))
+	if len(facts.CLIs) != 8 {
+		t.Errorf("CLIs = %d, want 8", len(facts.CLIs))
 	}
 }
 
@@ -310,7 +310,7 @@ func TestResumableComm(t *testing.T) {
 
 func TestCommNames(t *testing.T) {
 	names := fixtureFacts(t).CommNames()
-	want := []string{"agy", "antigravity", "claude", "claude-code", "codex", "copilot", "gemini", "kimi", "kimi-code", "opencode"}
+	want := []string{"agy", "antigravity", "claude", "claude-code", "codex", "copilot", "gemini", "kimi", "kimi-code", "opencode", "pi"}
 	got := make([]string, 0, len(names))
 	for name := range names {
 		got = append(got, name)
@@ -369,6 +369,18 @@ func TestScreenSet(t *testing.T) {
 	if got := string(set.Composer); got != "❯›>" {
 		t.Errorf("composer = %q, want ❯›>", got)
 	}
+	if len(set.Layouts) == 0 {
+		t.Error("layouts empty, want deduplicated screen layouts from fixture")
+	}
+	wantDialogs := []string{
+		"Trust this project?",
+		"Confirm folder trust",
+		"Copilot needs information.",
+		"Welcome back! You are currently not signed in.",
+	}
+	if !reflect.DeepEqual(set.Dialogs, wantDialogs) {
+		t.Errorf("dialogs = %v, want %v", set.Dialogs, wantDialogs)
+	}
 	if len(set.PasteChips) != 5 {
 		t.Errorf("paste chips = %d, want 5", len(set.PasteChips))
 	}
@@ -385,7 +397,8 @@ func TestScreenSet(t *testing.T) {
 
 func TestEmptyFacts(t *testing.T) {
 	facts := Facts{}
-	if len(facts.CommNames()) != 0 || len(facts.ScreenSet().Composer) != 0 {
+	set := facts.ScreenSet()
+	if len(facts.CommNames()) != 0 || len(set.Composer) != 0 || len(set.Layouts) != 0 || len(set.Dialogs) != 0 {
 		t.Error("empty facts produced non-empty derived views")
 	}
 	if _, ok := facts.LookupComm("claude"); ok {
@@ -401,7 +414,7 @@ func TestLoadWritesCacheAndReusesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(facts.CLIs) != 7 {
+	if len(facts.CLIs) != 8 {
 		t.Fatalf("CLIs = %d", len(facts.CLIs))
 	}
 	calls := testutil.ReadGigCalls(t, log)
@@ -492,7 +505,7 @@ func TestLoadCacheRefusesVersion1(t *testing.T) {
 		t.Fatalf("LoadCache version-1 error = %v, want ErrCacheUnusable", err)
 	}
 	facts, err := Load(context.Background())
-	if err != nil || len(facts.CLIs) != 7 {
+	if err != nil || len(facts.CLIs) != 8 {
 		t.Fatalf("Load over version-1 cache = %d CLIs, %v", len(facts.CLIs), err)
 	}
 	// The re-read rewrites the cache at the current version.
@@ -520,7 +533,7 @@ func TestCacheCorruptOrMissingFallsThrough(t *testing.T) {
 		t.Errorf("ReadCache corrupt error = %v, want ErrCacheUnusable", err)
 	}
 	facts, err := Load(context.Background())
-	if err != nil || len(facts.CLIs) != 7 {
+	if err != nil || len(facts.CLIs) != 8 {
 		t.Fatalf("Load over corrupt cache = %d CLIs, %v", len(facts.CLIs), err)
 	}
 	if len(testutil.ReadGigCalls(t, log)) != 1 {
@@ -578,8 +591,8 @@ func TestReadCacheNeverRunsGig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadCache: %v", err)
 	}
-	if len(facts.CLIs) != 7 {
-		t.Errorf("ReadCache CLIs = %d, want 7", len(facts.CLIs))
+	if len(facts.CLIs) != 8 {
+		t.Errorf("ReadCache CLIs = %d, want 8", len(facts.CLIs))
 	}
 }
 
@@ -593,7 +606,7 @@ func TestStoreRefreshAndIdentity(t *testing.T) {
 	if err := store.Refresh(context.Background(), nil); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
-	if len(store.Get().CLIs) != 7 {
+	if len(store.Get().CLIs) != 8 {
 		t.Fatalf("store CLIs = %d", len(store.Get().CLIs))
 	}
 	if store.IdentityChanged() {
@@ -614,8 +627,8 @@ func TestStoreRefreshWithApplies(t *testing.T) {
 	if err := store.Refresh(context.Background(), func(f Facts) { applied = f }); err != nil {
 		t.Fatalf("RefreshWith: %v", err)
 	}
-	if len(applied.CLIs) != 7 || len(store.Get().CLIs) != 7 {
-		t.Errorf("applied/store CLIs = %d/%d, want 7/7", len(applied.CLIs), len(store.Get().CLIs))
+	if len(applied.CLIs) != 8 || len(store.Get().CLIs) != 8 {
+		t.Errorf("applied/store CLIs = %d/%d, want 8/8", len(applied.CLIs), len(store.Get().CLIs))
 	}
 }
 
@@ -874,14 +887,14 @@ func TestReloadRewritesAMatchingSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts, err := Reload(context.Background())
-	if err != nil || len(facts.CLIs) != 7 {
-		t.Fatalf("Reload = %d CLIs, %v; want gig's seven", len(facts.CLIs), err)
+	if err != nil || len(facts.CLIs) != 8 {
+		t.Fatalf("Reload = %d CLIs, %v; want gig's eight", len(facts.CLIs), err)
 	}
 	if calls := testutil.ReadGigCalls(t, log); len(calls) != 1 {
 		t.Fatalf("gig calls = %d, want one read despite the matching seed", len(calls))
 	}
 	cached, err := ReadCache()
-	if err != nil || len(cached.CLIs) != 7 {
+	if err != nil || len(cached.CLIs) != 8 {
 		t.Fatalf("seed after Reload = %d CLIs, %v; want the fresh facts", len(cached.CLIs), err)
 	}
 }

@@ -31,8 +31,13 @@ func applyFixtureScreen() {
 	}
 	set := facts.ScreenSet()
 	SetScreenPatterns(set.PasteChips, set.ImageChips, set.WallTexts(), set.Popups)
-	// The composer scan inside the engine reads promptscan's installed glyphs.
+	// The composer scan inside the engine reads promptscan's installed glyphs and layouts.
 	promptscan.SetComposerGlyphs(set.Composer)
+	layouts := make([]promptscan.Layout, len(set.Layouts))
+	for i, l := range set.Layouts {
+		layouts[i] = promptscan.Layout(l)
+	}
+	promptscan.SetScreenLayouts(layouts, set.Dialogs)
 }
 
 // TestPopupNewlyOpenStaleMatchDoesNotHideNew: a stale footer already in the

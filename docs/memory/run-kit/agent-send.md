@@ -294,8 +294,12 @@ and the mode guard, and raw paste shares the buffer lock.
 `tmux.CapturePaneInputCtx` reads cursor row, cursor column, height and width
 with the attributed `capture-pane -e` frame in one tmux invocation. It returns
 a `PaneCapture` with the viewport start and cursor row in capture coordinates.
-`promptscan.ScanComposerAtCursor` uses those positions to select the live
-input region and exclude scrollback and dialog controls.
+`promptscan.ScanComposerAtCursor` uses those positions together with the
+declarative composer layouts and dialog titles installed from gig's
+`screen.layouts` and `screen.dialogs` facts (`promptscan.SetScreenLayouts`,
+with built-in structural fallback tables for glyph-only unit tests and older
+gig definitions) to select the live input region and exclude scrollback and
+dialog controls.
 
 - Claude Code and Copilot use glyph-prefixed divider-framed input, Pi uses
   glyph-less divider-framed input (`wrapWidth = width - 1`, including its
@@ -347,8 +351,7 @@ Antigravity's char-count variant `[Pasted text #N 1426 chars]` (the same
 pattern's optional digit-run-plus-`chars` alternative), Codex's
 `[Pasted Content 1433 chars]` with a ` #K` repeat suffix on an identical repaste,
 Kimi's `[paste #1 1426 chars]` and Pi's `[paste #1 +13 lines]` /
-`[paste #1 1426 chars]` (`\[paste#\d+(?:\+\d+lines?|chars?)\]`, normalized in
-`gigfacts.ScreenSet()` when a definition still carries `\[paste#\d+chars?\]`),
+`[paste #1 1426 chars]` (`\[paste#\d+(?:\+\d+lines?|chars?)\]`),
 OpenCode's `[Pasted ~1 lines]`, and Gemini's
 `[Pasted Text: 1433 chars]` / `[Pasted Text: 20 lines]` with repeats numbered
 inside the bracket (gig ports the observed forms verbatim — observed forms and

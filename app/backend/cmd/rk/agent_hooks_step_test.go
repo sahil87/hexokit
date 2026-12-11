@@ -77,7 +77,7 @@ func TestAgentSetupInstallsThroughGigAndLeavesOldEntries(t *testing.T) {
 	// The real call is restricted to exactly the CLIs the preview approved:
 	// every installed fixture CLI, in gig's order.
 	want := append([]string{"events", "install", "--by", "hexokit",
-		"--cli", "agy", "--cli", "claude", "--cli", "codex", "--cli", "copilot", "--cli", "kimi", "--cli", "opencode",
+		"--cli", "agy", "--cli", "claude", "--cli", "codex", "--cli", "copilot", "--cli", "kimi", "--cli", "opencode", "--cli", "pi",
 		"--json", "--", launcher, "agent", "hook"}, gigfactsHookArgvTail()...)
 	_, real := eventsInstallCalls(calls())
 	if len(real) != 1 || !reflect.DeepEqual(real[0], want) {
@@ -403,7 +403,7 @@ func TestAgentSetupSeedsTheFactsCacheOnConsent(t *testing.T) {
 			t.Fatalf("runAgentSetup: %v", err)
 		}
 		cached, err := gigfacts.ReadCache()
-		if err != nil || len(cached.CLIs) != 7 {
+		if err != nil || len(cached.CLIs) != 8 {
 			t.Fatalf("cache after install = %d CLIs, %v; want the seeded v2 cache", len(cached.CLIs), err)
 		}
 	})
@@ -665,7 +665,7 @@ func TestAgentSetupRepairsStaleFactsCacheOnCurrentHooks(t *testing.T) {
 			t.Errorf("expected the nothing-to-do line, got: %s", out.String())
 		}
 		cached, err := gigfacts.ReadCache()
-		if err != nil || len(cached.CLIs) != 7 {
+		if err != nil || len(cached.CLIs) != 8 {
 			t.Fatalf("cache after the rerun = %d CLIs, %v; want the refreshed v2 cache", len(cached.CLIs), err)
 		}
 		if _, ok := cached.LookupComm("claude"); !ok {
@@ -1034,7 +1034,7 @@ func TestAgentSetupRepairsCurrentHooksCacheOnlyOnAffirmativeConsent(t *testing.T
 			t.Fatalf("agentHooksStep: %v", err)
 		}
 		cached, err := gigfacts.ReadCache()
-		if err != nil || len(cached.CLIs) != 7 {
+		if err != nil || len(cached.CLIs) != 8 {
 			t.Fatalf("cache after consenting = %d CLIs, %v; want the refreshed cache", len(cached.CLIs), err)
 		}
 	})
@@ -1524,7 +1524,7 @@ func TestAgentSetupRefreshesASeedWithChangedFacts(t *testing.T) {
 		t.Fatalf("runAgentSetup: %v", err)
 	}
 	cached, err := gigfacts.ReadCache()
-	if err != nil || len(cached.CLIs) != 7 {
+	if err != nil || len(cached.CLIs) != 8 {
 		t.Fatalf("seed after the rerun = %d CLIs, %v; want gig's current facts", len(cached.CLIs), err)
 	}
 }

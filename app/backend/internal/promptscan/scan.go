@@ -76,11 +76,25 @@ var (
 	selectMenuFooterPattern = regexp.MustCompile(`(?i)(enter to select|↑/↓ to navigate|arrow keys to navigate|use arrow keys)`)
 )
 
-// Composer glyph facts installed by the gig facts loader. The pattern class is
-// built from the set; until the loader applies facts the class matches nothing,
-// so neither pattern matches (no hardcoded fallback). The patterns are
-// initialized to their never-match form so a scan before the first setter
-// cannot dereference a nil regexp.
+// Layout describes one composer layout a CLI renders on screen.
+type Layout struct {
+	Frame              string
+	Glyph              string
+	Indent             int
+	WrapMargin         int
+	TopMarker          string
+	BottomMarker       string
+	StatusTop          bool
+	ScrollBorders      bool
+	DimBorderKeepsText bool
+	PlaceholderRGB     []int
+}
+
+// Composer glyph and layout facts installed by the gig facts loader. The
+// pattern class is built from the set; until the loader applies facts the class
+// matches nothing, so neither pattern matches (no hardcoded fallback). The
+// patterns are initialized to their never-match form so a scan before the first
+// setter cannot dereference a nil regexp.
 var (
 	glyphMu sync.RWMutex
 	// composerFactsApplied records that the loader has applied a fact set —
@@ -88,6 +102,8 @@ var (
 	// composer entry (OpenCode only) still owes the layout parsers a run.
 	composerFactsApplied    bool
 	composerGlyphs          []rune
+	screenLayouts           []Layout
+	dialogTitles            []string
 	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
 	composerLinePattern     = composerLineReFor(noGlyphClass)
 )
@@ -116,6 +132,39 @@ func SetComposerGlyphs(glyphs []rune) {
 	composerLinePattern = composerLineReFor(class)
 }
 
+// SetScreenLayouts installs the declarative composer layouts and dialog titles
+// from gig's `screen.layouts` and `screen.dialogs` facts. Any single-rune
+// layout glyph not already present in the installed glyph set is added so
+// prompt() recognizes it even when a definition omits `screen.composer`.
+func SetScreenLayouts(layouts []Layout, dialogs []string) {
+	glyphMu.Lock()
+	defer glyphMu.Unlock()
+	composerFactsApplied = true
+	screenLayouts = make([]Layout, len(layouts))
+	for i, l := range layouts {
+		if len(l.PlaceholderRGB) > 0 {
+			l.PlaceholderRGB = append([]int(nil), l.PlaceholderRGB...)
+		}
+		screenLayouts[i] = l
+		if runes := []rune(l.Glyph); len(runes) == 1 && !containsRune(composerGlyphs, runes[0]) {
+			composerGlyphs = append(composerGlyphs, runes[0])
+		}
+	}
+	dialogTitles = append([]string(nil), dialogs...)
+	class := glyphClass(composerGlyphs)
+	selectMenuCursorPattern = selectMenuCursorReFor(class)
+	composerLinePattern = composerLineReFor(class)
+}
+
+func containsRune(s []rune, target rune) bool {
+	for _, r := range s {
+		if r == target {
+			return true
+		}
+	}
+	return false
+}
+
 // ClearComposerGlyphs restores the package's no-facts state: no composer —
 // layout parsers included — is found until a loaded set is applied again. The
 // loader calls this when the facts it holds are unavailable (no gig, no seed,
@@ -125,6 +174,8 @@ func ClearComposerGlyphs() {
 	defer glyphMu.Unlock()
 	composerFactsApplied = false
 	composerGlyphs = nil
+	screenLayouts = nil
+	dialogTitles = nil
 	selectMenuCursorPattern = selectMenuCursorReFor(noGlyphClass)
 	composerLinePattern = composerLineReFor(noGlyphClass)
 }
