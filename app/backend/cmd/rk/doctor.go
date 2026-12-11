@@ -1419,8 +1419,9 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	}
 	if legacyTotal > 0 {
 		check.OK = false
-		check.Hint = fmt.Sprintf("%d %s an older xk installed in %s — run `rk agent teardown && rk agent setup` to replace them with gig's",
-			legacyTotal, pluralWord(legacyTotal, "entry", "entries"), strings.Join(legacyPaths, ", "))
+		check.Hint = fmt.Sprintf("%d %s an older xk installed in %s — run `%s && %s agent setup` to replace them with gig's",
+			legacyTotal, pluralWord(legacyTotal, "entry", "entries"), strings.Join(legacyPaths, ", "),
+			teardownCommand(), invokedName())
 		return check
 	}
 	if len(problemHints) > 0 {

@@ -527,15 +527,40 @@ exactly what the old installers wrote:
   the exact released inline `@rk_agent_state` writes — anything carrying gig's
   `gig-events:` mark is gig's and never matched;
 - Copilot's whole `hooks/run-kit.json`, OpenCode's `plugins/run-kit.js` (its
-  `managed-by: rk agent-setup` header), Kimi's `# >>> rk agent hooks >>>`
-  marker block, and agy's `"run-kit"` key in `~/.gemini/config/hooks.json`.
+  `managed-by: rk agent-setup` header), and agy's `"run-kit"` key in
+  `~/.gemini/config/hooks.json`;
+- in Kimi's `config.toml`, every `[[hooks]]` table whose `command` decodes to
+  exactly a command a released installer wrote for Kimi (`kimiReleasedHook`):
+  the `$TMUX_PANE` guard, then one stable-path rung, or a
+  `<home>/.local/share/rk/bin/run-kit` launcher rung plus a stable-path rung for
+  the same state, each `"<absolute path>" agent hook --agent kimi
+  <stamp|active|waiting|idle> 2>/dev/null`, then `|| true` — wherever the table
+  sits, plus the `# >>> rk agent hooks >>>` / `# <<< rk agent hooks <<<` marker
+  lines. Kimi rewrites its own config (dropping comments, hoisting `[[hooks]]`),
+  so the same old tables can sit both unmarked at the top and inside a marked
+  block; both go. The whole table goes, whatever keys Kimi added to it, header
+  through its last key plus the blank lines after; other lines keep their exact
+  bytes, line endings included. The count is the tables removed plus one per
+  marker block that held none.
 
-Only those entries are removed; the rest of each file is kept. A file the
-cleanup cannot edit safely is named and left **byte-identical** — invalid JSON,
-a repeated JSON member, a symlinked or hard-linked whole file, non-UTF-8 bytes,
-a non-regular or oversized file, an ambiguous Kimi marker sequence, TOML
-multiline strings that could hold marker-shaped text, an old command outside the
-Kimi block, or an OpenCode plugin calling the old invocation without the header.
+Only those entries are removed; the rest of each file is kept. Kimi's file is
+read line by line with a TOML-aware scan (`agent_setup_legacy_toml.go`): it
+follows basic, literal and multiline strings (so text inside them is never read
+as a marker, header or key), bracket nesting by kind, decoded quoted keys and
+header paths (`[["hooks"]]`, `"c\u006fmmand"`), and decodes every string escape.
+A file the cleanup cannot edit safely is named and left **byte-identical** —
+invalid JSON, a repeated JSON member, a symlinked or hard-linked whole file,
+non-UTF-8 bytes, a non-regular or oversized file, an OpenCode plugin calling the
+old invocation without the header, and for Kimi: run-kit markers that do not
+pair into well-formed, non-nested blocks; TOML the scan cannot follow
+(`errLegacyTOML`: an unterminated string, an invalid escape, an unbalanced or
+mismatched bracket, a malformed header, a `[[hooks]]` table repeating its
+`command`); or an old command whole-table removal cannot take cleanly
+(`errLegacyByHand`: any remaining string value matching `legacyHookCommand` —
+a lookalike that is not a released shape, an inline table, a command under
+another table — an old table whose keys run past a marker line, or a `hooks.…`
+sub-table belonging to a removed element). Repair advice names the retry under
+the name the person ran (`hexokit`, `rk` or `xk`; `hexokit` otherwise).
 Every change goes through one safe writer: `writeLegacyFile` (atomic replace of
 the real file behind any symlink, mode kept) or `deleteLegacyFile` (a plain
 regular single-link file only; the parent is never pruned). Reads go through
@@ -560,7 +585,7 @@ scan's findings (file reads only), so tests never depend on the host's gig:
 |-----------|-----|
 | gig missing or below the floor | skipped-OK, naming the gig version row (one cause, one failure) |
 | a stale, dangling or file-level (`""`/`"*"` tool) hexokit row | **FAIL**, naming the CLI and path with `re-run xk agent setup`; repair advice is chosen from the reported ownership |
-| legacy entries still present | **FAIL** naming the count and paths, with `xk agent teardown && xk agent setup` |
+| legacy entries still present | **FAIL** naming the count and paths, with `<name> agent teardown && <name> agent setup` under the invoked name |
 | a recorded installed CLI with `present:false` | OK with a `WARNING: <cli> installed without hooks` |
 | all hexokit rows current | OK naming the CLIs, `installed via gig: …` |
 | no rows and no record | OK, `not installed (optional)` |
@@ -1114,9 +1139,10 @@ user-global registration).
 shape a released xk wrote: a handler calling `agent hook --agent` or `agent-hook
 --agent` without gig's `gig-events:` mark, one of the exact released inline
 `@rk_agent_state` commands, Copilot's `hooks/run-kit.json`, OpenCode's
-`plugins/run-kit.js` with its managed-by header, Kimi's marker block, or agy's
-`"run-kit"` key. Everything else in each file is kept, and a file it cannot edit
-safely is named and left byte-identical.
+`plugins/run-kit.js` with its managed-by header, a Kimi `[[hooks]]` table whose
+command is exactly a released Kimi hook (wherever the table sits) with the run-kit
+marker lines, or agy's `"run-kit"` key. Everything else in each file is kept, and
+a file it cannot edit safely is named and left byte-identical.
 **Why**: teardown edits a user-global file other tools also write. A looser rule
 deletes an entry rk did not write — another tool's handler, or the user's own
 command that wraps or mentions an rk hook. The preview shows exactly what goes,
@@ -1125,6 +1151,26 @@ so the person confirms a concrete list rather than a promise.
 handlers and user wrappers); recognizing shapes no release wrote, such as a bare
 `tmux set-option` write (a hand-written command is the user's).
 *Introduced by*: `261207-nwno-hooks-through-gig-events`
+
+### Kimi old hooks are judged by content, not by the marker block
+**Decision**: Kimi's old entries are the `[[hooks]]` tables whose decoded
+command is exactly a released Kimi hook command, wherever they sit, removed as
+whole lines with every other byte kept; the run-kit marker lines go with them.
+The launcher rung is matched by its `/.local/share/rk/bin/run-kit` suffix, on
+the standing assumptions that such tables are hexokit-written (no hand-added
+lookalikes) and no home directory is `/`.
+**Why**: Kimi rewrites its own `config.toml` — dropping comments and hoisting
+`[[hooks]]` to the top — so after one rewrite and one more old install the same
+old tables sit both unmarked and inside a fresh marked block. A marker-bounded
+cleanup refused that file, and the refusal also kept gig's Kimi row out of
+`gig events rm`, so teardown left Kimi untouched. `legacyHookCommand`'s
+substring test is too loose to delete unmarked tables on (it matches a person's
+notification text), so only released shapes are claimed and lookalikes are
+refused for the person.
+**Rejected**: a TOML parse and re-marshal (reformats the person's file);
+widening the marker rule to adjacent tables (fails when Kimi reorders);
+refusing any file holding `"""`/`'''` (blocks ordinary Kimi configs).
+*Introduced by*: `261211-epda-kimi-legacy-hooks-content-match`
 
 ### Doctor reads gig's status; the legacy scan adds what gig cannot see
 **Decision**: the `agent hooks` doctor row is computed from `gig events status

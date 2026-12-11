@@ -616,42 +616,6 @@ func TestTeardownOpencodePlugin(t *testing.T) {
 	}
 }
 
-// The Kimi block is removed when its markers are plain and unambiguous; a
-// file with TOML multiline strings, or an old command outside the block, is
-// left for the person.
-func TestStripKimiBlock(t *testing.T) {
-	block := testKimiBlock()
-	stray := "[[hooks]]\nevent = \"Stop\"\ncommand = \"/bin/sh -c '\\\"/x/rk\\\" agent hook --agent kimi idle'\"\n"
-	cases := []struct {
-		name    string
-		content string
-		found   bool
-		err     error
-	}{
-		{"no markers", "theme = \"dark\"\n", false, nil},
-		{"the old block", "theme = \"dark\"\n" + block, true, nil},
-		{"an edited block", strings.Replace(block, "[[hooks]]", "# mine\n[[hooks]]", 1), true, nil},
-		{"markers inside a string value", "note = \"\"\"\n" + block + "\"\"\"\n", false, errLegacyByHand},
-		{"an old command outside the block", block + stray, false, errLegacyByHand},
-		{"an old command and no block", stray, false, errLegacyByHand},
-		{"a command line with a \\u escape", block + "[[hooks]]\nevent = \"Stop\"\ncommand = \"sh -c '[ -n \\u0022$TMUX_PANE\\u0022 ] || exit 0; tmux'\"\n", false, errLegacyByHand},
-		{"an old inline write outside the block", block + "[[hooks]]\nevent = \"Stop\"\ncommand = " + tomlBasicString(asMap(asSlice(legacyRkEntry("active")["hooks"])[0])["command"].(string)) + "\n", false, errLegacyByHand},
-		{"a read-only hook outside the block", "theme = \"dark\"\n" + block + "[[hooks]]\ncommand = \"tmux show-options -pqv @rk_agent_state\"\n", true, nil},
-		{"an unterminated block", kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
-		{"two blocks", block + block, false, errLegacyMarkerBlock},
-		{"end before begin", kimiHooksBlockEnd + "\n" + kimiHooksBlockBegin + "\n", false, errLegacyMarkerBlock},
-	}
-	for _, tc := range cases {
-		next, found, err := stripKimiBlock(tc.content)
-		if found != tc.found || !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
-			t.Errorf("%s: found = %v, %v; want %v, %v", tc.name, found, err, tc.found, tc.err)
-		}
-		if tc.name == "the old block" && next != "theme = \"dark\"\n" {
-			t.Errorf("after removal %q, want the person's line only", next)
-		}
-	}
-}
-
 // agy's "run-kit" key is removed through the real reader (numbers decode as
 // json.Number); other keys stay.
 func TestTeardownAgyKey(t *testing.T) {

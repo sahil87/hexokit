@@ -172,7 +172,7 @@ func TestAgentHooksCheckNonRegularLegacyFileFails(t *testing.T) {
 	if got.OK {
 		t.Fatal("a non-regular legacy target must fail the row")
 	}
-	for _, want := range []string{fifo, "not a regular file", "regular file", "re-run `rk agent teardown`"} {
+	for _, want := range []string{fifo, "not a regular file", "regular file", "re-run `hexokit agent teardown`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
@@ -198,7 +198,7 @@ func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 	if got.OK {
 		t.Fatal("a mixed marker file must fail the row")
 	}
-	for _, want := range []string{path, "an older xk installed", "rk agent teardown && rk agent setup"} {
+	for _, want := range []string{path, "an older xk installed", "hexokit agent teardown && hexokit agent setup"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
