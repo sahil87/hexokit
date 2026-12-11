@@ -1,14 +1,14 @@
 import { useCallback, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { createServer } from "@/api/client";
 import { useToast } from "@/components/toast";
 import { useOptimisticContext } from "@/contexts/optimistic-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
+import { createWorkspace } from "@/hooks/use-workspace-colors";
 
 /**
  * The create-workspace lifecycle shared by every opener: optimistic ghost,
- * `createServer(name, cwd)`, `markServerPending` so the route guard shows the
+ * `createWorkspace(name, cwd)` (which publishes the assigned default color), `markServerPending` so the route guard shows the
  * brief waiting state (not "Workspace not found") until the refreshed list
  * includes the new name, then navigation to `/$server`. Returns a stable
  * `(name, cwd) => void`.
@@ -21,7 +21,7 @@ export function useCreateWorkspace(): (name: string, cwd: string | undefined) =>
   const ghostServerIdRef = useRef<string | null>(null);
 
   const { execute } = useOptimisticAction<[string, string | undefined]>({
-    action: (name, cwd) => createServer(name, cwd),
+    action: (name, cwd) => createWorkspace(name, cwd),
     onOptimistic: (name) => {
       ghostServerIdRef.current = addGhostServer(name);
     },
