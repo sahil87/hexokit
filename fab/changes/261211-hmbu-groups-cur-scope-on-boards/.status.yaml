@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-11T15:44:44Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T15:46:14Z", first_started_at: "2026-12-11T15:44:44Z", active_s: 51}
     apply: {started_at: "2026-12-11T15:46:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T15:58:38Z", first_started_at: "2026-12-11T15:46:14Z", active_s: 744}
     review: {started_at: "2026-12-11T15:58:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T16:04:24Z", first_started_at: "2026-12-11T15:58:38Z", active_s: 346}
-    hydrate: {started_at: "2026-12-11T16:04:24Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T16:04:24Z"}
+    hydrate: {started_at: "2026-12-11T16:04:24Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T16:06:24Z", first_started_at: "2026-12-11T16:04:24Z", active_s: 120}
+    ship: {started_at: "2026-12-11T16:06:24Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T16:06:24Z"}
 prs: []
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 569
+    deleted: 57
+    net: 512
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 303
+        deleted: 57
+        net: 246
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-11T15:58:38Z"
-    computed_at_stage: apply
+        added: 92
+        deleted: 7
+        net: 85
+    computed_at: "2026-12-11T16:06:24Z"
+    computed_at_stage: hydrate
+summary: Keep sidebar GROUPS CUR vs ALL scope working on board routes via stored-workspace fallback and global palette registration
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T16:04:24Z
+last_updated: 2026-12-11T16:06:24Z
