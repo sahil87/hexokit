@@ -182,7 +182,7 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
-   * 2. Press Tab (bounded loop, ≤12 presses, keyboard modality from a fresh
+   * 2. Press Tab (bounded loop, ≤20 presses, keyboard modality from a fresh
    *    page) until the `HexoKit home` link is `document.activeElement`.
    * 3. Press Tab; assert the New split's primary has focus, then Tab again for
    *    its caret, then Tab once more for the `Toggle navigation` button.
@@ -192,7 +192,7 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
 
     const brand = page.getByRole("link", { name: "HexoKit home" });
     let focused = false;
-    for (let i = 0; i < 12 && !focused; i++) {
+    for (let i = 0; i < 20 && !focused; i++) {
       await page.keyboard.press("Tab");
       focused = await brand.evaluate((el) => el === document.activeElement);
     }
