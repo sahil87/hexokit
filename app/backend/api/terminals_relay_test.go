@@ -751,6 +751,16 @@ func TestTerminals_IsoSharedSessionSurvivesFirstClientDeath(t *testing.T) {
 	if !isoSessionAlive(t, tmuxServer, iso) {
 		t.Fatalf("iso session %q missing after two isolated opens", iso)
 	}
+	// `opened` is enqueued as soon as the tmux attach child is forked; wait for
+	// both attach clients to register on the tmux server before killing the
+	// first, otherwise connA's exit can drop the attached count 1→0 while
+	// connB's child is still connecting under -race load.
+	if !testutil.WaitUntil(t, 5*time.Second, func() bool {
+		n, err := tmux.SessionClientCount(context.Background(), tmuxServer, iso)
+		return err == nil && n >= 2
+	}) {
+		t.Fatalf("iso session %q never reached 2 attached clients before teardown", iso)
+	}
 
 	// Kill the first viewer (socket teardown SIGKILLs its attach client): the
 	// second viewer still holds the session, so it must survive.
