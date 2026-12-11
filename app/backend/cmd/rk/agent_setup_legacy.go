@@ -47,21 +47,30 @@ const (
 	gigEventsMark = "gig-events:"
 )
 
-// legacyInlineGuard and legacyInlineSet are what every released inline hook
-// carried: the $TMUX_PANE guard the old installers opened with, and their
-// write of the retired option to the hook's own pane.
-const (
-	legacyInlineGuard = `[ -n "$TMUX_PANE" ] || exit 0; `
-	legacyInlineSet   = `tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` `
-)
+// legacyInlineCommands is every inline hook a release wrote, exactly: three
+// forms (plain, with the parent pid, with the ancestor walk to the Claude
+// process) for each of the three states. Only an exact command is claimed —
+// a person's hook that adds, reorders or quotes any part of it is theirs.
+var legacyInlineCommands = func() map[string]bool {
+	const (
+		guard = `sh -c '[ -n "$TMUX_PANE" ] || exit 0; `
+		walk  = `p=$PPID; i=0; while [ $i -lt 3 ] && [ -n "$p" ] && [ "$(ps -o comm= -p "$p" 2>/dev/null)" != "claude" ]; do p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d " "); i=$((i+1)); done; [ "$(ps -o comm= -p "$p" 2>/dev/null)" = "claude" ] || p=""; `
+		end   = `" 2>/dev/null || true'`
+	)
+	set := map[string]bool{}
+	for _, state := range []string{"active", "waiting", "idle"} {
+		write := `tmux set-option -pt "$TMUX_PANE" ` + rkHookMarker + ` "` + state + `:$(date +%s)`
+		set[guard+write+end] = true
+		set[guard+write+":$PPID"+end] = true
+		set[guard+walk+write+"${p:+:$p}"+end] = true
+	}
+	return set
+}()
 
-// legacyInlineWrite reports the oldest inline hooks, which wrote the retired
-// option themselves. It matches what the old installers wrote — their guard
-// and their write together — rather than parsing shell, so a person's hook
-// that only mentions set-option or the option (a grep, an echo, a read) is
-// never claimed.
+// legacyInlineWrite reports one of the released inline hooks, which wrote the
+// retired option themselves.
 func legacyInlineWrite(cmd string) bool {
-	return strings.Contains(cmd, legacyInlineGuard) && strings.Contains(cmd, legacyInlineSet)
+	return legacyInlineCommands[cmd]
 }
 
 // legacyHookCommand reports a hook command an older xk installed: it calls the
@@ -491,6 +500,29 @@ func inspectCopilotFile(path, data string) (legacyInspection, error) {
 // person.
 var kimiCommandLine = regexp.MustCompile(`^\s*command\s*=`)
 
+// kimiCommandValue is the command a `command = …` line holds: a basic string
+// unescaped, a literal string as written, or the raw line when it is neither.
+func kimiCommandValue(line string) string {
+	_, value, _ := strings.Cut(line, "=")
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 {
+		switch {
+		case value[0] == '"' && value[len(value)-1] == '"':
+			return tomlUnescape(value[1 : len(value)-1])
+		case value[0] == '\'' && value[len(value)-1] == '\'':
+			return value[1 : len(value)-1]
+		}
+	}
+	return value
+}
+
+// tomlEscapeUnsure reports a command line using a TOML escape other than \"
+// and \\ (\u0022, \t, …): what it decodes to is not judged here, so the file is
+// left for the person rather than read wrongly.
+func tomlEscapeUnsure(line string) bool {
+	return strings.Contains(strings.NewReplacer(`\\`, "", `\"`, "").Replace(line), `\`)
+}
+
 // tomlUnescape undoes the two escapes a TOML basic string uses for a shell
 // command (\" and \\), so a command line can be judged as the command it holds.
 func tomlUnescape(s string) string {
@@ -521,7 +553,7 @@ func stripKimiBlock(content string) (string, bool, error) {
 	}
 	outside := func(lo, hi int) bool {
 		for i, line := range lines {
-			if (i < lo || i > hi) && kimiCommandLine.MatchString(line) && legacyHookCommand(tomlUnescape(line)) {
+			if (i < lo || i > hi) && kimiCommandLine.MatchString(line) && (tomlEscapeUnsure(line) || legacyHookCommand(kimiCommandValue(line))) {
 				return true
 			}
 		}

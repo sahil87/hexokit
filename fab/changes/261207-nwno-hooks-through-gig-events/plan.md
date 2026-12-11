@@ -186,7 +186,7 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 - [x] A-003 R3: setup installs through `gig events install --by hexokit --json -- <launcher|stable> agent hook … {moment}` with the placeholders verbatim — The argv tests passed. In a throwaway home, gig v0.5.4 reported all seven CLIs current and runnable after setup.
 - [x] A-004 R4: every gig moment maps to its token; unknown tokens no-op; the mapping switch is exhaustive — The moment switch covers all seven gig moments. The mapping, unknown-token and Cobra invocation tests passed.
 - [x] A-005 R5: flags beat the cache; absent flags read the cache; no flags and no cache withhold the stamp boot write and skip the session stamp — Flag precedence, cache fallback and the no-cache stamp tests passed. ReadCache also rejected a seed FIFO without blocking.
-- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical — Teardown preserved the original grep example. When the quoted search string included tmux set-option -p @rk_agent_state, teardown exited 0 and deleted the user-owned handler, leaving an empty Claude settings object.
+- [ ] A-006 R6: `agent_registry.go` and every install builder are gone; setup never edits old entries and names them with the teardown hint; `xk agent teardown` removes gig's and the old entries (pattern, rest of each file kept) and leaves unsafe files byte-identical — The original grep reproduction survived and a released inline wrapper was removed. Teardown still deleted a guarded grep handler whose search argument contained the installer’s setter. It also changed a Kimi file whose outside-block command decoded to the released wrapper when quote characters used TOML Unicode escapes.
 - [x] A-007 R7: preview/consent/no-write dry-run/failed-row/non-TTY behaviour match the intake — In isolated CLI runs, teardown preserved the sole Kimi config and registration when it became unsafe at the prompt. A Kimi config marked as kept stayed byte-identical after repair at the prompt while Claude’s approved gig hooks were removed. Uninstall kept the launcher runnable in the corresponding legacy-only Claude case.
 - [x] A-008 R8: the `agent hooks` row is computed from `gig events status` over an injected reader — The injected status checks passed, including actionable paths and distinct advice for structural errors and marker errors.
 - [x] A-009 R9: cli-layering, constitution (3.1.0), agent-state and agent-hooks all name gig's ownership — The layering and state specs, constitution 3.1.0 and site guide identify gig’s role. The guide and state spec link to its lifecycle table.
@@ -234,13 +234,12 @@ A Go test in a new package `internal/agentnameguard` SHALL parse every non-test 
 
 ## Deletion Candidates
 
-- `app/backend/cmd/rk/agent_setup.go:947` — Both callers discard the allowed-CLI slice returned by `protectGigRows`. Teardown computes that list after merging the two protected sets.
-- `app/backend/cmd/rk/agent_setup_legacy.go:241` — Doctor consumes the path, count, problem and advice. The unused provider and kind fields also leave `legacyProblem.kind` with no reader that acts on its value.
-- `app/backend/cmd/rk/agent_setup.go:489` and `app/backend/cmd/rk/agent_setup.go:1825` — Only tests call `readSettings` and `mustMarshalIndent`. They can live with their callers.
+- `app/backend/cmd/rk/agent_setup_legacy.go:227` — Doctor consumes the path, count, problem and advice. The unused provider and kind fields also leave `legacyProblem.kind` with no reader that acts on its value.
+- `app/backend/cmd/rk/agent_setup.go:489` and `app/backend/cmd/rk/agent_setup.go:1822` — Only tests call `readSettings` and `mustMarshalIndent`. They can live with their callers.
 
 ## Deferred Findings
 
-- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:694` — Apply the original permissions to the staged file before rename. Interruption can leave narrower permissions, and a chmod error is reported after the contents have changed. Deferred by decision.
+- should-fix — `app/backend/cmd/rk/agent_setup_legacy.go:686` — Apply the original permissions to the staged file before rename. Interruption can leave narrower permissions, and a chmod error is reported after the contents have changed. Deferred by decision.
 
 ## Assumptions
 

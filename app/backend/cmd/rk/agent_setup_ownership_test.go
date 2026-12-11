@@ -123,6 +123,8 @@ func TestLegacyInlineWriteNeedsTheInstallerForm(t *testing.T) {
 		"grep -F 'tmux set-option -p @rk_agent_state' settings.history >> hook-audit.log",
 		`grep -F 'tmux set-option -pt "$TMUX_PANE" @rk_agent_state ' notes`,
 		`sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux show-options -pqv @rk_agent_state'`,
+		`[ -n "$TMUX_PANE" ] || exit 0; grep -F 'tmux set-option -pt "$TMUX_PANE" @rk_agent_state ' settings.history >> hook-audit.log`,
+		`sh -c '[ -n "$TMUX_PANE" ] || exit 0; tmux set-option -pt "$TMUX_PANE" @rk_agent_state "idle:$(date +%s)" 2>/dev/null || true'; echo done`,
 	} {
 		if legacyHookCommand(cmd) {
 			t.Errorf("claimed as an old entry: %s", cmd)
