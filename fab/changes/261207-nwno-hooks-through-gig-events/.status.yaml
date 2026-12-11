@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-11T07:31:19Z", driver: fab-continue, iterations: 15, completed_at: "2026-12-11T08:08:46Z", first_started_at: "2026-12-07T03:35:54Z", active_s: 244422}
     review: {started_at: "2026-12-11T08:08:46Z", driver: fab-continue, iterations: 15, completed_at: "2026-12-11T08:08:46Z", first_started_at: "2026-12-07T04:23:06Z", active_s: 6393}
     hydrate: {started_at: "2026-12-11T08:08:46Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-11T08:19:16Z", first_started_at: "2026-12-11T08:08:46Z", active_s: 630}
-    ship: {started_at: "2026-12-11T08:19:16Z", driver: fab-continue, iterations: 1, first_started_at: "2026-12-11T08:19:16Z"}
-prs: []
+    ship: {started_at: "2026-12-11T08:19:16Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-11T08:22:07Z", first_started_at: "2026-12-11T08:19:16Z", active_s: 171}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1321
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 7760
-    deleted: 5597
-    net: 2163
+    added: 8271
+    deleted: 6219
+    net: 2052
     excluding:
         added: 6819
         deleted: 5454
@@ -49,9 +50,9 @@ true_impact:
         added: 4184
         deleted: 3263
         net: 921
-    computed_at: "2026-12-11T08:19:16Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-11T08:22:07Z"
+    computed_at_stage: ship
 summary: Agent hooks install through gig events; xk agent teardown removes gig's and old run-kit entries; the hook writer reads per-fire flags or the seed cache; doctor reads gig events status
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T08:19:16Z
+last_updated: 2026-12-11T08:22:07Z
