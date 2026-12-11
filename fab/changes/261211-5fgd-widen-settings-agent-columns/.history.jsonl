@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-11T14:59:52Z"}
+{"args":"Widen Settings agent role columns, searchable model list, select controls, and settings inputs for better readability","cmd":"fab-proceed","event":"command","ts":"2026-12-11T14:59:52Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-11T15:00:55Z"}
+{"action":"exit","duration_s":63,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T15:00:55Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-11T15:01:05Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T15:01:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T15:01:23Z"}
+{"action":"exit","driver":"fab-fff","duration_s":759,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T15:14:02Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T15:14:02Z"}

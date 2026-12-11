@@ -145,7 +145,7 @@ function ValueSelect({
             setError(err instanceof Error && err.message ? err.message : "Failed to save"),
           );
         }}
-        className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS}`}
+        className={`w-full max-w-[420px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS}`}
       >
         {options.map((o) => (
           <option key={o.id} value={o.id}>
@@ -512,7 +512,7 @@ export function SettingsAllPanel({ registry, initialQuery }: { registry: Setting
         placeholder="Search settings"
         value={query}
         onChange={(e) => setSearch({ initial: resolvedQuery, query: e.target.value })}
-        className={`w-full max-w-[320px] bg-transparent text-text-primary p-2 mb-3 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`}
+        className={`w-full max-w-[420px] bg-transparent text-text-primary p-2 mb-3 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`}
       />
       {(registry.entries.length === 0 || (groups.length === 0 && keptElsewhere.length === 0)) && (
         <p className="text-xs text-text-secondary py-2">

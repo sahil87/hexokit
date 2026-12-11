@@ -371,7 +371,7 @@ function MachineDefaultRow({ doc, run, error, busy }: { doc: GigDocument; run: (
         value={current}
         disabled={busy}
         onChange={(e) => run(e.target.value === "" ? null : e.target.value)}
-        className={`${roleSelectBase} max-w-[16rem] ${current === "" ? "text-text-secondary" : ""}`}
+        className={`${roleSelectBase} w-full max-w-[32rem] ${current === "" ? "text-text-secondary" : ""}`}
       >
         <option value="">{builtin ? `${PRESET_UNSET_LABEL} (${builtin})` : PRESET_UNSET_LABEL}</option>
         {current !== "" && !listed && <option value={current}>{current} (unknown)</option>}
