@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-11T12:34:46Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T12:37:12Z", first_started_at: "2026-12-11T12:34:46Z", active_s: 129}
     apply: {started_at: "2026-12-11T13:39:07Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-11T13:39:07Z", first_started_at: "2026-12-11T12:37:12Z", active_s: 1642}
     review: {started_at: "2026-12-11T13:46:56Z", iterations: 5, completed_at: "2026-12-11T13:46:56Z", first_started_at: "2026-12-11T12:57:46Z", active_s: 2398}
-    hydrate: {started_at: "2026-12-11T13:46:56Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T13:46:56Z"}
+    hydrate: {started_at: "2026-12-11T13:46:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T13:47:54Z", first_started_at: "2026-12-11T13:46:56Z", active_s: 58}
+    ship: {started_at: "2026-12-11T13:47:54Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T13:47:54Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1127
-    deleted: 128
-    net: 999
+    added: 1344
+    deleted: 127
+    net: 1217
     excluding:
-        added: 761
-        deleted: 128
-        net: 633
+        added: 935
+        deleted: 127
+        net: 808
     tests:
-        added: 207
+        added: 233
         deleted: 45
-        net: 162
-    computed_at: "2026-12-11T13:39:07Z"
-    computed_at_stage: apply
+        net: 188
+    computed_at: "2026-12-11T13:47:54Z"
+    computed_at_stage: hydrate
+summary: Kimi legacy hooks are removed by content — released hook shapes wherever Kimi moved them — with a TOML-aware line scan
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T13:46:56Z
+last_updated: 2026-12-11T13:47:54Z
