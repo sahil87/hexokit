@@ -205,7 +205,6 @@ import { useDialogState } from "@/hooks/use-dialog-state";
 import { useOccludes } from "@/hooks/use-occludes";
 import { useSplitPane } from "@/hooks/use-split-pane";
 import { useRecentlyClosed, buildReopenWindowAction, pushRecentlyClosed, popRecentlyClosed } from "@/hooks/use-recently-closed";
-import { useSessionsScope } from "@/hooks/use-sessions-scope";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
@@ -4846,24 +4845,6 @@ function AppShell() {
     [currentRegularIdx, regularOrder, server, addToast],
   );
 
-  // Sessions-pane scope toggle — palette parity for the sidebar's SESSIONS
-  // header chip (Constitution V). A single toggle entry labeled by its TARGET
-  // state; the sidebar re-renders reactively via the shared hook's pub/sub.
-  const [sessionsScope, setSessionsScope] = useSessionsScope();
-  const sessionsScopeActions: PaletteAction[] = useMemo(
-    () => [
-      {
-        id: "sessions-scope-toggle",
-        label:
-          sessionsScope === "all"
-            ? "Groups: Show current workspace only"
-            : "Groups: Show all workspaces",
-        onSelect: () => setSessionsScope(sessionsScope === "all" ? "current" : "all"),
-      },
-    ],
-    [sessionsScope, setSessionsScope],
-  );
-
   // Home navigation is `Go: Host` from the nav builder
   // (lib/palette/nav.ts) — one entry on every palette-bearing mode.
   const serverActions: PaletteAction[] = useMemo(
@@ -5384,11 +5365,11 @@ function AppShell() {
           // formatted per platform and reflecting overrides; disabled bindings
           // (user-disabled or browser-reserved) render no hint.
           withShortcutHints(
-            [...sessionActions, ...agentPresetActions, ...sessionsScopeActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...webEngineActions, ...webInspectActions, ...pushActions, ...windowSwitchActions, ...switchWaitActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...buildDataTableActions(mountedDataTables), ...macroPaletteActions],
+            [...sessionActions, ...agentPresetActions, ...windowActions, ...reopenActions, ...windowCycleActions, ...sessionJumpActions, ...boardActions, ...selectionActions, ...viewActions, ...guiActions, ...openActions, ...themeActions, ...configActions, ...statusRefreshActions, ...serverActions, ...shellServerActions, ...webEngineActions, ...webInspectActions, ...pushActions, ...windowSwitchActions, ...switchWaitActions, ...agentActions, ...agentSpawnActions, ...operatorComposeActions, ...cronActions, ...buildDataTableActions(mountedDataTables), ...macroPaletteActions],
             bindingByAction,
             bindingHost.platform,
           ),
-    [popoutPosture, sessionActions, agentPresetActions, sessionsScopeActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, webEngineActions, webInspectActions, pushActions, windowSwitchActions, switchWaitActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, mountedDataTables, macroPaletteActions, bindingByAction, bindingHost],
+    [popoutPosture, sessionActions, agentPresetActions, windowActions, reopenActions, windowCycleActions, sessionJumpActions, boardActions, selectionActions, viewActions, guiActions, openActions, themeActions, configActions, statusRefreshActions, serverActions, shellServerActions, webEngineActions, webInspectActions, pushActions, windowSwitchActions, switchWaitActions, agentActions, agentSpawnActions, operatorComposeActions, cronActions, mountedDataTables, macroPaletteActions, bindingByAction, bindingHost],
   );
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders

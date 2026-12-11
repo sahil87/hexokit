@@ -5,12 +5,49 @@ import { useLocalStorageEnum } from "./use-local-storage-enum";
  *  the SERVER panel's own collapse state, not scope intent. */
 export const SESSIONS_SCOPE_KEY = "hexokit-panel-sessions-scope";
 
+/** localStorage key holding the last-visited workspace name, written by
+ *  SessionContext when visiting a workspace route. */
+export const LAST_SERVER_STORAGE_KEY = "hexokit-server";
+
 export const SESSIONS_SCOPES = ["all", "current"] as const;
 
 /** Which servers' session groups the sidebar's SESSIONS pane lists:
  *  `all` — every server; `current` (default) — the resolved current server
  *  only, falling back to all when no current server resolves. */
 export type SessionsScope = (typeof SESSIONS_SCOPES)[number];
+
+/** Tolerant read of the persisted last-visited workspace name. */
+export function readStoredServer(): string | null {
+  try {
+    const v = localStorage.getItem(LAST_SERVER_STORAGE_KEY);
+    return v && v.length > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the effective workspace for the GROUPS tree's `current` scope.
+ * On workspace routes (`currentServer !== null`), returns `currentServer` only
+ * when present in `servers` (a stale/deleted route param returns `null` so the
+ * tree falls back to all workspaces). On board routes (`currentServer === null`),
+ * resolves through `storedServer` → `focusedServer` → `servers[0]?.name`.
+ */
+export function resolveScopeServer(
+  currentServer: string | null,
+  servers: ReadonlyArray<{ name: string }>,
+  storedServer?: string | null,
+  focusedServer?: string | null,
+): string | null {
+  const hasServer = (name: string | null | undefined): name is string =>
+    typeof name === "string" && name.length > 0 && servers.some((s) => s.name === name);
+  if (currentServer !== null) {
+    return hasServer(currentServer) ? currentServer : null;
+  }
+  if (hasServer(storedServer)) return storedServer;
+  if (hasServer(focusedServer)) return focusedServer;
+  return servers[0]?.name ?? null;
+}
 
 /**
  * Persisted sessions-pane scope, shared reactively across the SESSIONS-header

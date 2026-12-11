@@ -172,6 +172,7 @@ type RenderOpts = {
   /** Wire the operator placeholder row's activation handler (the shell's
    *  drawer opener) — absent ⇒ no placeholder renders (the board route). */
   onOperatorPlaceholder?: (server: string) => void;
+  attachServer?: (name: string) => void;
 };
 
 /** Mounts BoardPage's registration seam inside the provider (260720-zx4i). */
@@ -203,6 +204,7 @@ function sidebarTree(opts: RenderOpts = {}) {
               currentServer,
               servers,
               refreshServers: vi.fn(),
+              attachServer: opts.attachServer,
             }}
           >
             <MetricsProvider value={null}>
@@ -337,16 +339,63 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(screen.queryByRole("button", { name: /(Collapse|Expand) primary groups/ })).toBeNull();
   });
 
-  it("falls back to all servers in `current` scope when currentServer is null (board route) — no hint", () => {
+  it("narrows to the stored workspace in `current` scope on a board route (currentServer is null), force-opened and attached without marking it current", () => {
+    const attachServer = vi.fn();
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
-    renderSidebar({ currentServer: null });
+    localStorage.setItem("hexokit-server", "alpha");
+    renderSidebar({
+      currentServer: null,
+      attachServer,
+      sessionsByServer: new Map([
+        ["primary", []],
+        ["alpha", PRIMARY_SESSIONS],
+        ["beta", []],
+      ]),
+    });
 
+    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
+    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
+    expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
+    expect(getScopeChip()).toHaveTextContent("CUR");
+    expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /(Collapse|Expand) alpha groups/ })).toBeNull();
+    expect(attachServer).toHaveBeenCalledWith("alpha");
+    expect(
+      document.querySelector('[data-server="alpha"]')?.getAttribute("aria-current"),
+    ).toBeNull();
+
+    // Toggling the chip on a board route switches between CUR and ALL.
+    fireEvent.click(getScopeChip());
+    expect(getScopeChip()).toHaveTextContent("ALL");
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Select a server above to see its sessions."),
-    ).not.toBeInTheDocument();
+    // In ALL mode on a board route, the stored workspace stays expanded by default.
+    expect(screen.getByRole("button", { name: "Collapse alpha groups" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand primary groups" })).toBeInTheDocument();
+  });
+
+  it("falls back to focusedPane.server then servers[0] in `current` scope on a board route when hexokit-server is unset", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
+    const { unmount } = renderSidebar({
+      currentServer: null,
+      focusedPane: {
+        server: "beta",
+        windowId: "@1",
+        windowName: "worker",
+        panes: [],
+      },
+    });
+
+    expect(getServerGroupHeader("beta")).toBeInTheDocument();
+    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    unmount();
+
+    renderSidebar({ currentServer: null });
+    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
   });
 
   it("falls back to all servers in `current` scope when currentServer is missing from the list", () => {
