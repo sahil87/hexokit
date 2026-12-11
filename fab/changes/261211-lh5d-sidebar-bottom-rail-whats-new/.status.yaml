@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-11T18:47:12Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T18:49:32Z", first_started_at: "2026-12-11T18:47:12Z", active_s: 97}
     apply: {started_at: "2026-12-11T18:49:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:20:18Z", first_started_at: "2026-12-11T18:49:32Z", active_s: 1846}
     review: {started_at: "2026-12-11T19:20:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:33:41Z", first_started_at: "2026-12-11T19:20:18Z", active_s: 803}
-    hydrate: {started_at: "2026-12-11T19:33:41Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T19:33:41Z"}
+    hydrate: {started_at: "2026-12-11T19:33:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T19:36:06Z", first_started_at: "2026-12-11T19:33:41Z", active_s: 145}
+    ship: {started_at: "2026-12-11T19:36:06Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T19:36:06Z"}
 prs: []
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 583
+    deleted: 79
+    net: 504
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 289
+        deleted: 79
+        net: 210
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-11T19:20:18Z"
-    computed_at_stage: apply
+        added: 55
+        deleted: 29
+        net: 26
+    computed_at: "2026-12-11T19:36:06Z"
+    computed_at_stage: hydrate
+summary: Move SectionRail ([Settings | Boards·Workspaces·Pane·Host]) to bottom-left status bar on desktop and drawer bottom on mobile, align FleetStrip 3px rule with terminal header, add What's new top-bar button, and remove sidebar scrollbar gutter gap
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T19:33:41Z
+last_updated: 2026-12-11T19:36:06Z
