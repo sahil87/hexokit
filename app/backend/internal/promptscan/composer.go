@@ -95,7 +95,7 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 		for bottom := len(rows) - 1; bottom >= dialogEnd && bottom > 0; bottom-- {
 			line := strings.TrimSpace(rows[bottom].text)
 			if strings.HasPrefix(line, "╰─") {
-				if c := scanBorderedComposer(rows[:bottom], true, false, cursorRow, utf8.RuneCountInString(line)); c.Found {
+				if c := scanBorderedComposer(rows[:bottom], true, false, false, cursorRow, utf8.RuneCountInString(line)); c.Found {
 					c.lastRow += visibleStart
 					return c
 				}
@@ -117,11 +117,12 @@ func ScanComposerAtCursor(escaped string, visibleStart, cursorRow int) Composer 
 				c.lastRow += visibleStart
 				return c
 			}
-		case composerDivider(line) || strings.HasPrefix(line, "╰─"):
+		case composerBottomDivider(line) || strings.HasPrefix(line, "╰─"):
 			// At narrower widths Copilot truncates the files/sessions
 			// shortcut in its composer footer.
 			copilot := bottom+1 < len(rows) && strings.Contains(rows[bottom+1].text, " · @ files/ses")
-			if c := scanBorderedComposer(rows[:bottom], strings.HasPrefix(line, "╰"), copilot, cursorRow, utf8.RuneCountInString(line)); c.Found {
+			nearBottom := bottom >= len(rows)-3
+			if c := scanBorderedComposer(rows[:bottom], strings.HasPrefix(line, "╰"), copilot, nearBottom, cursorRow, utf8.RuneCountInString(line)); c.Found {
 				c.lastRow += visibleStart
 				return c
 			}
@@ -204,8 +205,7 @@ func lastDialogRow(rows []composerRow) int {
 			if bordered && (composerDivider(content) || strings.HasPrefix(content, "╰─")) {
 				return j
 			}
-			if strings.Contains(content, "↑/↓") &&
-				(strings.Contains(content, "select") || strings.Contains(content, "navigate")) {
+			if selectorHint(content) {
 				return j
 			}
 			if loginTitle && content == "Select login method:" {
@@ -320,18 +320,65 @@ func composerDivider(s string) bool {
 	return len(s) >= 24 && strings.Trim(s, "─") == ""
 }
 
-func scanBorderedComposer(rows []composerRow, boxed, copilot bool, cursorRow, width int) Composer {
+func composerBottomDivider(s string) bool {
+	return composerDivider(s) || scrollDivider(s, "↓")
+}
+
+func composerTopDivider(s string, width int) bool {
+	return composerDivider(s) || scrollDivider(s, "↑") || statusDivider(s, width)
+}
+
+func scrollDivider(s, arrow string) bool {
+	if len(s) < 24 || !strings.HasPrefix(s, "───") || !strings.HasSuffix(s, "───") {
+		return false
+	}
+	before, after, ok := strings.Cut(s, " "+arrow+" ")
+	if !ok || strings.Trim(before, "─") != "" {
+		return false
+	}
+	digits, tail, ok := strings.Cut(after, " more ")
+	if !ok || digits == "" || strings.Trim(tail, "─") != "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func statusDivider(s string, width int) bool {
+	return width >= 8 && utf8.RuneCountInString(s) == width &&
+		strings.HasPrefix(s, "── ") && strings.HasSuffix(s, "───")
+}
+
+func selectorHint(s string) bool {
+	return (strings.Contains(s, "↑/↓") || strings.Contains(s, "↑↓")) &&
+		(strings.Contains(s, "select") || strings.Contains(s, "navigate"))
+}
+
+func selectorRows(rows []composerRow) bool {
+	for _, row := range rows {
+		if selectorHint(row.text) {
+			return true
+		}
+	}
+	return false
+}
+
+func scanBorderedComposer(rows []composerRow, boxed, copilot, nearBottom bool, cursorRow, width int) Composer {
 	if cursorRow >= len(rows) {
 		return Composer{}
 	}
 	for top := len(rows) - 2; top >= 0; top-- {
 		line := strings.TrimSpace(rows[top].text)
-		if (boxed && strings.HasPrefix(line, "╭─")) || (!boxed && composerDivider(line)) {
+		if (boxed && strings.HasPrefix(line, "╭─")) || (!boxed && composerTopDivider(line, width)) {
 			if cursorRow >= 0 && cursorRow <= top {
 				break
 			}
 			first := rows[top+1]
-			if start, ok := first.prompt(); ok {
+			if start, ok := first.prompt(); ok && (boxed || composerDivider(line)) {
 				contents := []composerRow{first.afterPrompt(start)}
 				if boxed {
 					contents[0] = contents[0].withoutRightBorder()
@@ -366,6 +413,13 @@ func scanBorderedComposer(rows []composerRow, boxed, copilot bool, cursorRow, wi
 					// Copilot reserves four more columns inside the dividers.
 					c.wrapWidth -= 4
 				}
+				return c
+			}
+			if !boxed && !selectorRows(rows[top+1:]) && (cursorRow >= 0 || nearBottom || !composerDivider(line)) {
+				c := readComposer(rows[top+1:])
+				c.layout = dividerComposer
+				c.wrapWidth = width - 1
+				c.lastRow = len(rows) - 1
 				return c
 			}
 			break

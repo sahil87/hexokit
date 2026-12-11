@@ -379,6 +379,9 @@ func (f Facts) ScreenSet() ScreenSet {
 			}
 		}
 		for _, pattern := range cli.Screen.PasteChips {
+			if pattern == `\[paste#\d+chars?\]` {
+				pattern = `\[paste#\d+(?:\+\d+lines?|chars?)\]`
+			}
 			if pasteSeen[pattern] {
 				continue
 			}

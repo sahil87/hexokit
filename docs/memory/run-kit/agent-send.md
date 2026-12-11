@@ -297,10 +297,14 @@ a `PaneCapture` with the viewport start and cursor row in capture coordinates.
 `promptscan.ScanComposerAtCursor` uses those positions to select the live
 input region and exclude scrollback and dialog controls.
 
-- Claude Code and Copilot use divider-framed input, Kimi uses a boxed prompt,
-  and Gemini's recognized forms include a `>` row with two side borders.
-  OpenCode uses a heavy left border and bottom rule with its mode/model
-  footer outside the input. Copilot dialog controls do not count as input.
+- Claude Code and Copilot use glyph-prefixed divider-framed input, Pi uses
+  glyph-less divider-framed input (`wrapWidth = width - 1`, including its
+  `── <status> ───...` working top border and `─── ↑/↓ N more ───` scroll
+  borders), Kimi uses a boxed prompt, and Gemini's recognized forms include a
+  `>` row with two side borders. OpenCode uses a heavy left border and bottom
+  rule with its mode/model footer outside the input. Copilot and Pi selector
+  dialog controls (`↑/↓` or `↑↓` with `select`/`navigate`) do not count as
+  input.
 - Codex's flush-left `›` can be divider-framed or followed by continuation
   rows. For a filled unframed prompt, the first row without background fill
   ends the input. SGR background state carries across capture rows. The
@@ -342,8 +346,10 @@ into `CountOccurrences` beside the raw needle: Claude's
 Antigravity's char-count variant `[Pasted text #N 1426 chars]` (the same
 pattern's optional digit-run-plus-`chars` alternative), Codex's
 `[Pasted Content 1433 chars]` with a ` #K` repeat suffix on an identical repaste,
-Kimi's `[paste #1 1426 chars]` (ordinal and count merge into one digit run once
-whitespace-stripped), OpenCode's `[Pasted ~1 lines]`, and Gemini's
+Kimi's `[paste #1 1426 chars]` and Pi's `[paste #1 +13 lines]` /
+`[paste #1 1426 chars]` (`\[paste#\d+(?:\+\d+lines?|chars?)\]`, normalized in
+`gigfacts.ScreenSet()` when a definition still carries `\[paste#\d+chars?\]`),
+OpenCode's `[Pasted ~1 lines]`, and Gemini's
 `[Pasted Text: 1433 chars]` / `[Pasted Text: 20 lines]` with repeats numbered
 inside the bracket (gig ports the observed forms verbatim — observed forms and
 versions: § Design Decisions; until facts are applied the set is empty, no
@@ -739,7 +745,8 @@ variant (`[Pasted text #N 1426 chars]`, agy 1.4.7 — the optional
 digit-run-plus-`chars` alternative; repeats increment #N exactly like Claude's);
 Codex's `[Pasted Content 1433 chars]` (one chip for a long single-line OR
 multiline paste; an identical repaste appends ` #K`, codex 0.164.0); Kimi's
-`[paste #1 1426 chars]` (kimi 2.3.2); OpenCode's `[Pasted ~1 lines]`, an
+`[paste #1 1426 chars]` (kimi 2.3.2) and Pi's `[paste #1 +13 lines]` /
+`[paste #1 1426 chars]` (pi 1.9.0, `> 10` lines or `> 1000` chars); OpenCode's `[Pasted ~1 lines]`, an
 approximate line count rendered even for a collapsed long single line (opencode
 1.18.25); Gemini's `[Pasted Text: 1433 chars]` / `[Pasted Text: 20 lines]` with
 repeats numbered inside the bracket (gemini 0.65.0). gig ports the observed

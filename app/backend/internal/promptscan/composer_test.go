@@ -280,3 +280,62 @@ func TestKimiDimBoxTextIsTyped(t *testing.T) {
 		t.Fatalf("dim text inside an undimmed box should stay a placeholder: %+v", c)
 	}
 }
+
+func TestPiGlyphlessDividerComposer(t *testing.T) {
+	divider := strings.Repeat("─", 40)
+	footer := "\n~/code/sahil87/hexokit (main)\n↑21k ↓111 2.0%/1.0M (auto)  gemini-4-argon • medium"
+
+	emptyFrame := " Operator ready.\n\n" + divider + "\n\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer
+	empty := ScanComposerAtCursor(emptyFrame, 0, 3)
+	if !empty.Found || empty.Ghost || empty.Text != "" || !empty.PadsInput() {
+		t.Fatalf("empty pi composer = %+v (pads=%v), want found empty padded composer", empty, empty.PadsInput())
+	}
+	if !empty.EmptyAtCursor(3, 0, empty.PadsInput()) {
+		t.Fatal("empty pi composer with inverse-video cursor space did not report EmptyAtCursor")
+	}
+
+	probeFrame := " Operator ready.\n\n" + divider + "\n#rk-ready-probe\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer
+	probe := ScanComposerAtCursor(probeFrame, 0, 3)
+	if !probe.MatchesSingleLineAtCursor("#rk-ready-probe", 3, len("#rk-ready-probe"), empty.PadsInput()) {
+		t.Fatalf("pi readiness probe not owned at cursor: %+v", probe)
+	}
+
+	typedFrame := " Operator ready.\n\n" + divider + "\n/skill:operator\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer
+	typed := ScanComposerAtCursor(typedFrame, 0, 3)
+	if !typed.Found || typed.Ghost || typed.Text != "/skill:operator" || !typed.MatchesInput("/skill:operator", 40) {
+		t.Fatalf("typed pi composer = %+v, want /skill:operator", typed)
+	}
+
+	// Pi reserves 1 column for the cursor (layoutWidth = width - 1 = 39).
+	line1 := strings.Repeat("a", 39)
+	wrappedFrame := divider + "\n" + line1 + "\nbc\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer
+	wrapped := ScanComposerAtCursor(wrappedFrame, 0, 2)
+	if !wrapped.Found || !wrapped.MatchesInput(line1+"bc", 40) {
+		t.Fatalf("wrapped pi composer at width-1 did not match: %+v", wrapped)
+	}
+
+	// Working status embedded in top border and scroll borders.
+	workingTop := "── ⠸ Working " + strings.Repeat("─", 27)
+	workingFrame := workingTop + "\n\x1b[7m\x1b[39m \x1b[0m\n" + divider + footer
+	if c := ScanComposerAtCursor(workingFrame, 0, 1); !c.Found || c.Text != "" || !c.SameLayout(typed) {
+		t.Fatalf("pi working-border composer = %+v, want empty same-layout composer", c)
+	}
+	scrollTop := strings.Repeat("─", 14) + " ↑ 2 more " + strings.Repeat("─", 16)
+	scrollBottom := strings.Repeat("─", 14) + " ↓ 1 more " + strings.Repeat("─", 16)
+	scrollFrame := scrollTop + "\nvisible line\x1b[7m\x1b[39m \x1b[0m\n" + scrollBottom + footer
+	if c := ScanComposerAtCursor(scrollFrame, 0, 1); !c.Found || c.Text != "visible line" {
+		t.Fatalf("pi scroll-border composer = %+v, want visible line", c)
+	}
+
+	// Selector dialog inside dividers must not be mistaken for a composer.
+	selectorFrame := divider + "\n Select model\n → gemini-4-argon\n ↑↓ navigate  enter select  escape cancel\n" + divider + footer
+	if c := ScanComposerAtCursor(selectorFrame, 0, 2); c.Found {
+		t.Fatalf("pi selector dialog read as composer: %+v", c)
+	}
+
+	// Historical dividers in scrollback above the bottom must stay opaque without cursor evidence.
+	scrollback := divider + "\nmarkdown section\n" + divider + "\n\nplain output\nmore output\nlast output\nfinal line"
+	if c := ScanComposer(scrollback); c.Found {
+		t.Fatalf("scrollback dividers read as composer without cursor: %+v", c)
+	}
+}
