@@ -66,35 +66,39 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gigfacts.Facts.ScreenSet()` decodes and deduplicates `Layouts` and `Dialogs` from `gig clis --json --full` and `testdata/clis-full.json` includes all 8 shipped CLIs (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`, `pi`)
-- [ ] A-002 R2: `promptscan.ScanComposerAtCursor` derives frame rules, wrap margins, continuation indents, marker disambiguators, placeholder RGB, and dialog titles from `SetScreenLayouts`
-- [ ] A-003 R3: `cmd/rk/gig_facts.go` and test fixtures wire `ScreenSet().Layouts` and `ScreenSet().Dialogs` into `promptscan.SetScreenLayouts`
+- [x] A-001 R1: `gigfacts.Facts.ScreenSet()` decodes and deduplicates `Layouts` and `Dialogs` from `gig clis --json --full` and `testdata/clis-full.json` includes all 8 shipped CLIs (`agy`, `claude`, `codex`, `copilot`, `gemini`, `kimi`, `opencode`, `pi`)
+- [x] A-002 R2: `promptscan.ScanComposerAtCursor` derives frame rules, wrap margins, continuation indents, marker disambiguators, placeholder RGB, and dialog titles from `SetScreenLayouts`
+- [x] A-003 R3: `cmd/rk/gig_facts.go` and test fixtures wire `ScreenSet().Layouts` and `ScreenSet().Dialogs` into `promptscan.SetScreenLayouts`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R2: Custom composer layouts and dialog titles installed via `SetScreenLayouts` are recognized by `ScanComposerAtCursor` without code changes in `promptscan`
-- [ ] A-005 R2: Calling `SetComposerGlyphs` without `SetScreenLayouts` (or with empty layouts/dialogs on a minimal CLI stub) preserves fallback layout and dialog behavior
+- [x] A-004 R2: Custom composer layouts and dialog titles installed via `SetScreenLayouts` are recognized by `ScanComposerAtCursor` without code changes in `promptscan`
+- [x] A-005 R2: Calling `SetComposerGlyphs` without `SetScreenLayouts` (or with empty layouts/dialogs on a minimal CLI stub) preserves fallback layout and dialog behavior
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: `TestParseFixture` and `TestScreenSet` in `app/backend/internal/gigfacts/gigfacts_test.go` verify the 8-CLI fixture, `Layouts`, `Dialogs`, and `PasteChips`
-- [ ] A-007 R2: Unit tests in `app/backend/internal/promptscan/fixture_test.go` cover custom `SetScreenLayouts` composer and dialog recognition as well as `ClearComposerGlyphs()` reset
+- [x] A-006 R1: `TestParseFixture` and `TestScreenSet` in `app/backend/internal/gigfacts/gigfacts_test.go` verify the 8-CLI fixture, `Layouts`, `Dialogs`, and `PasteChips`
+- [x] A-007 R2: Unit tests in `app/backend/internal/promptscan/fixture_test.go` cover custom `SetScreenLayouts` composer and dialog recognition as well as `ClearComposerGlyphs()` reset
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R1: `Facts{}.ScreenSet()` returns empty `Layouts` and `Dialogs` slices, and `ClearComposerGlyphs()` leaves `promptscan` in its no-facts state (`ScanComposerAtCursor` returns `Found: false` for all frames)
+- [x] A-008 R1: `Facts{}.ScreenSet()` returns empty `Layouts` and `Dialogs` slices, and `ClearComposerGlyphs()` leaves `promptscan` in its no-facts state (`ScanComposerAtCursor` returns `Found: false` for all frames)
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: Changes follow `gigfacts` and `promptscan` conventions and pass `internal/agentnameguard` (`TestNoAgentCLITables`)
-- [ ] A-010 No unnecessary duplication: Per-CLI layout constants are consolidated into the layout table rather than duplicated across scanner branches
-- [ ] A-011 Verification gates: `just lint` and `cd app/backend && go test ./...` pass cleanly
+- [x] A-009 Pattern consistency: Changes follow `gigfacts` and `promptscan` conventions and pass `internal/agentnameguard` (`TestNoAgentCLITables`)
+- [x] A-010 No unnecessary duplication: Per-CLI layout constants are consolidated into the layout table rather than duplicated across scanner branches
+- [x] A-011 Verification gates: `just lint` and `cd app/backend && go test ./...` pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/promptscan/composer.go:59-77` (`defaultScreenLayouts`, `defaultDialogTitles`) — Retained only as a structural fallback for unit tests that call `SetComposerGlyphs` without `SetScreenLayouts`; can be removed if those tests install layouts directly or via `applyFixtureGlyphs`.
 
 ## Assumptions
 
