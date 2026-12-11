@@ -3,118 +3,97 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your agent has a question. You are on the couch.</title>
-  <meta name="description" content="HexoKit on a phone: swipe to scroll back, lock the keyboard away, reach Esc and F1–F12, and get a ping when an agent has waited on you for 15 seconds.">
+  <title>New workspaces no longer show up in gray sweatpants.</title>
+  <meta name="description" content="HexoKit gives every new workspace a color the moment it is created: the one its siblings use least. Re-create one and its old color comes back.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: notification shown, swipe arrow centred, couch figure holding the phone up. */
+    /* Resting state: the new workspace fully painted amber, roller at rest. */
     .sketch-stage { min-height: 0; padding: 6px; }
-    .sketch { width: 100%; height: auto; max-height: 180px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .ink-faint { fill: none; stroke: var(--bn-line); stroke-width: 3; stroke-linecap: round; }
-    .dash { fill: none; stroke: var(--bn-muted); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 2 6; }
-    .couch { fill: color-mix(in srgb, var(--bn-warning) 14%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
-    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
-    .screen { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-line); stroke-width: 1.6; }
-    .chip { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; stroke-linejoin: round; }
-    .pill { fill: color-mix(in srgb, var(--bn-accent) 12%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
-    .swipe { fill: none; stroke: var(--bn-accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.8; stroke-linejoin: round; }
     .dot { fill: var(--bn-fg); }
-    .tiny { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
-    .tiny-muted { font: 10px ui-monospace, monospace; fill: var(--bn-muted); }
+    .tile { stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .red { fill: color-mix(in srgb, #d24b4b 45%, var(--bn-bg)); }
+    .teal { fill: color-mix(in srgb, #1e9c8f 45%, var(--bn-bg)); }
+    .blue { fill: color-mix(in srgb, #3b74d4 45%, var(--bn-bg)); }
+    .gray { fill: color-mix(in srgb, var(--bn-muted) 30%, var(--bn-bg)); }
+    .amber { fill: color-mix(in srgb, #e0a020 55%, var(--bn-bg)); }
+    .paint { transform-box: fill-box; transform-origin: 0 50%; animation: paint 4s ease-in-out infinite; }
+    .roller-head { fill: color-mix(in srgb, #e0a020 70%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .drip { fill: color-mix(in srgb, #e0a020 70%, var(--bn-bg)); }
+    .name { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .roller { animation: roll 4s ease-in-out infinite; }
 
-    .notify { animation: notify 5s ease-out infinite; }
-    .finger { animation: finger 2.4s ease-in-out infinite; }
-    .held { transform-box: fill-box; transform-origin: 50% 100%; animation: held 2.4s ease-in-out infinite; }
-
-    @keyframes notify {
-      0% { opacity: 0; transform: translateY(-8px); }
-      10%, 100% { opacity: 1; transform: none; }
-    }
-    @keyframes finger {
-      0%, 100% { transform: none; }
-      50% { transform: translateY(8px); }
-    }
-    @keyframes held {
-      0%, 100% { transform: none; }
-      50% { transform: translateY(-2px); }
-    }
+    @keyframes paint { 0%, 8% { transform: scaleX(0); } 55%, 100% { transform: scaleX(1); } }
+    @keyframes roll { 0%, 8% { transform: translateY(-34px); } 55%, 100% { transform: translateY(0); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure lies on a couch holding a phone up and says it is on it from here. A zoomed-in phone shows a terminal, a notification from the hexagon-headed HexoKit saying an agent has waited 15 seconds, a swipe arrow, and the bottom bar with a padlock chip and an F key chip.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: three workspace tiles on legs, red api, teal web and blue docs, stand together. A new workspace tile arrives in gray. HexoKit, a hexagon-headed stick figure, paints it amber with a paint roller and says: nobody has amber yet. The new tile says: no more gray?">
         <defs>
-          <filter id="rough-phone"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
+          <filter id="rough-colors"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="5"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-phone)">
-          <path class="ink-soft" d="M18 182 Q160 178 300 182 T450 181"></path>
+        <g filter="url(#rough-colors)">
+          <path class="ink-soft" d="M12 178 Q170 175 320 178 T610 177"></path>
 
-          <!-- couch: back, seat, two armrests, stubby legs -->
-          <rect class="couch" x="132" y="100" width="256" height="40" rx="9"></rect>
-          <rect class="couch" x="120" y="132" width="280" height="30" rx="7"></rect>
-          <rect class="couch" x="104" y="112" width="34" height="50" rx="11"></rect>
-          <rect class="couch" x="382" y="112" width="34" height="50" rx="11"></rect>
-          <path class="ink" d="M126 162 V176 M394 162 V176"></path>
+          <!-- three workspaces already at the party -->
+          <rect class="tile red" x="24" y="88" width="58" height="46" rx="6"></rect>
+          <circle class="dot" cx="44" cy="102" r="2.2"></circle><circle class="dot" cx="58" cy="102" r="2.2"></circle>
+          <path class="ink" d="M44 134 L38 176 M62 134 L68 176"></path>
+          <rect class="tile teal" x="96" y="80" width="58" height="46" rx="6"></rect>
+          <circle class="dot" cx="116" cy="94" r="2.2"></circle><circle class="dot" cx="130" cy="94" r="2.2"></circle>
+          <path class="ink" d="M116 126 L110 176 M134 126 L140 176"></path>
+          <rect class="tile blue" x="168" y="88" width="58" height="46" rx="6"></rect>
+          <circle class="dot" cx="188" cy="102" r="2.2"></circle><circle class="dot" cx="202" cy="102" r="2.2"></circle>
+          <path class="ink" d="M188 134 L182 176 M206 134 L212 176"></path>
 
-          <!-- the person, lying back: head on the left arm, knees up, feet over the right arm -->
-          <circle class="box" cx="160" cy="106" r="14"></circle>
-          <circle class="dot" cx="165" cy="101" r="2.2"></circle>
-          <circle class="dot" cx="172" cy="103" r="2.2"></circle>
-          <path class="ink" d="M162 112 Q168 116 173 111"></path>
-          <path class="ink" d="M174 116 L284 128"></path>
-          <path class="ink" d="M284 128 L334 100 L372 128 M284 128 L392 120 L416 104"></path>
-          <path class="ink" d="M196 119 L206 96 L216 80 M214 121 L226 100 L222 82"></path>
-          <g class="held">
-            <rect class="box" x="208" y="58" width="22" height="30" rx="4"></rect>
-            <path class="ink-soft" d="M213 66 h10 M213 72 h7"></path>
+          <!-- the new workspace: gray underneath, amber painted over it -->
+          <rect class="tile gray" x="290" y="76" width="74" height="58" rx="6"></rect>
+          <rect class="amber paint" x="291" y="77" width="72" height="56" rx="5"></rect>
+          <rect class="tile" x="290" y="76" width="74" height="58" rx="6" style="fill: none"></rect>
+          <circle class="dot" cx="314" cy="94" r="2.4"></circle><circle class="dot" cx="332" cy="94" r="2.4"></circle>
+          <ellipse class="ink" cx="323" cy="106" rx="3" ry="4"></ellipse>
+          <path class="ink" d="M312 134 L306 176 M342 134 L348 176"></path>
+          <circle class="drip" cx="372" cy="150" r="3"></circle>
+          <circle class="drip" cx="368" cy="166" r="2.4"></circle>
+
+          <!-- HexoKit with a paint roller -->
+          <path class="hex" d="M444 52 L468 52 L480 73 L468 94 L444 94 L432 73 Z"></path>
+          <circle class="dot" cx="446" cy="69" r="2.4"></circle>
+          <circle class="dot" cx="456" cy="69" r="2.4"></circle>
+          <path class="ink" d="M446 81 Q452 85 459 80"></path>
+          <path class="ink" d="M456 94 L456 138 M456 138 L444 176 M456 138 L470 176"></path>
+          <g class="roller">
+            <path class="ink" d="M456 106 L420 112 L396 108 M456 112 L424 122 L398 116"></path>
+            <path class="ink" d="M396 108 L384 108 L384 92"></path>
+            <rect class="roller-head" x="374" y="78" width="14" height="40" rx="6"></rect>
           </g>
-
-          <!-- zoom lines from the little phone to the big one -->
-          <path class="dash" d="M234 62 Q350 26 468 30 M234 86 Q360 120 468 170"></path>
-
-          <!-- the big phone -->
-          <rect class="box" x="470" y="10" width="124" height="184" rx="16"></rect>
-          <rect class="screen" x="480" y="26" width="104" height="148" rx="4"></rect>
-          <path class="ink-faint" d="M490 78 h48 M490 88 h70 M490 98 h36 M490 108 h58 M490 118 h44"></path>
-          <!-- swipe arrow with a fingertip -->
-          <g class="finger">
-            <path class="swipe" d="M568 80 V120 M561 87 L568 79 L575 87 M561 113 L568 121 L575 113"></path>
-          </g>
-          <!-- bottom bar: padlock chip and F key chip -->
-          <rect class="chip" x="488" y="146" width="28" height="20" rx="4"></rect>
-          <rect class="chip" x="548" y="146" width="28" height="20" rx="4"></rect>
-          <path class="ink-soft" d="M498 155 v-3 a4 4 0 0 1 8 0 v3"></path>
-          <rect class="ink" x="496" y="155" width="12" height="8" rx="1.5" style="stroke-width: 1.8"></rect>
         </g>
-
-        <!-- notification sits outside the wobble so its text stays crisp -->
-        <g class="notify">
-          <rect class="pill" x="484" y="32" width="96" height="34" rx="7"></rect>
-          <path class="hex" d="M495 41 L503 41 L507 49 L503 57 L495 57 L491 49 Z"></path>
-          <text class="tiny" x="512" y="46">agent #3</text>
-          <text class="tiny-muted" x="512" y="59">waited 15s</text>
-        </g>
-        <text class="tiny" x="562" y="160" text-anchor="middle">F&#x25B4;</text>
-
-        <path class="bubble" d="M30 16 H186 Q194 16 194 24 V46 Q194 54 186 54 H170 L158 80 L150 54 H30 Q22 54 22 46 V24 Q22 16 30 16 Z"></path>
-        <text class="say" x="108" y="40" text-anchor="middle">on it. from here.</text>
+        <text class="name" x="53" y="124">api</text>
+        <text class="name" x="125" y="116">web</text>
+        <text class="name" x="197" y="124">docs</text>
+        <text class="name" x="327" y="125">new</text>
+        <path class="bubble" d="M440 8 H604 Q612 8 612 16 V36 Q612 44 604 44 H484 L466 52 L470 44 H440 Q432 44 432 36 V16 Q432 8 440 8 Z"></path>
+        <text class="say" x="522" y="31" text-anchor="middle">nobody has amber yet</text>
+        <path class="bubble" d="M262 22 H366 Q374 22 374 30 V48 Q374 56 366 56 H334 L326 68 L322 56 H262 Q254 56 254 48 V30 Q254 22 262 22 Z"></path>
+        <text class="say" x="314" y="44" text-anchor="middle">no more gray?</text>
       </svg>
     </div>
-    <h1>Your agent has a question. You are on the couch.</h1>
-    <p>Fine. HexoKit works in your phone's browser, touch tricks included.</p>
+    <h1>New workspaces no longer show up in gray sweatpants.</h1>
+    <p>A new workspace used to stay gray until you picked a color. Now HexoKit picks one the moment it is created.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span>Swipe the terminal to scroll tmux history: down is older, up is newer.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Hold <kbd>⌨</kbd> for half a second to lock it. Taps stop summoning the keyboard.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Tap <kbd>F&#x25B4;</kbd> for Esc, arrows, F1&ndash;F12, <kbd>⌥</kbd>, PgUp, PgDn, Home and End.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Agent waiting on you for 15&nbsp;s? One push; tap it to open that tab. Tap <kbd>⌘K</kbd> &rarr; <code>Notifications: Enable push</code> (needs HTTPS).</span></li>
+      <li><span class="tooltag">hexokit</span><span>It gets the color its running siblings use least.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Ten hues first, then their light and dark shades. Gray is yours to pick.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Delete a workspace and make it again: its old color comes back.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Try it: <b>+ New workspace</b> on the Host page.</span></li>
     </ul>
   </main>
 </body>
