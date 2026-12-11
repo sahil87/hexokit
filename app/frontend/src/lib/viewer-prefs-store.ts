@@ -9,18 +9,25 @@ import {
   setShellViewerPref,
 } from "./shell";
 import { cacheViewerPrefs, readViewerSeed } from "./viewer-prefs-cache";
-import type { ViewerPrefs, ViewerPrefKey, ViewerPrefValue } from "./viewer-prefs";
+import {
+  isSidebarLayoutViewerKey,
+  type ViewerPrefs,
+  type ViewerPrefKey,
+  type ViewerPrefValue,
+} from "./viewer-prefs";
 
 type Snapshot = {
   confirmed: ViewerPrefs | null;
   effective: ViewerPrefs;
   sidebarOpenRevision: number;
   sharesNotificationsAndOpacity: boolean;
+  sharesSidebarLayout: boolean;
 };
 
 type Edit = {
   projection: ViewerPrefs;
   send: () => Promise<boolean>;
+  useLocal: () => void;
 };
 
 const EMPTY: Snapshot = {
@@ -28,11 +35,13 @@ const EMPTY: Snapshot = {
   effective: {},
   sidebarOpenRevision: 0,
   sharesNotificationsAndOpacity: false,
+  sharesSidebarLayout: false,
 };
 let snapshot = EMPTY;
 let confirmed: ViewerPrefs | null = null;
 let sidebarOpenRevision = 0;
 let sharesNotificationsAndOpacity = false;
+let sharesSidebarLayout = false;
 let probing = false;
 let maySupportViewer = false;
 let seedProjection: ViewerPrefs = {};
@@ -48,13 +57,36 @@ export function getViewerPrefsSnapshot(): Snapshot {
 function publish(): void {
   const effective = { ...seedProjection, ...confirmed };
   for (const edit of edits.values()) Object.assign(effective, edit.projection);
-  snapshot = { confirmed, effective, sidebarOpenRevision, sharesNotificationsAndOpacity };
+  snapshot = {
+    confirmed,
+    effective,
+    sidebarOpenRevision,
+    sharesNotificationsAndOpacity,
+    sharesSidebarLayout,
+  };
   for (const listener of listeners) listener();
 }
 
+function stripSidebarLayoutKeys(prefs: ViewerPrefs): ViewerPrefs {
+  return Object.fromEntries(
+    Object.entries(prefs).filter(([key]) => !isSidebarLayoutViewerKey(key)),
+  );
+}
+
 function receive(prefs: ViewerPrefs): void {
-  const { shellNotifications, quakeOpacity, ...legacy } = prefs;
-  confirmed = sharesNotificationsAndOpacity ? prefs : legacy;
+  const { shellNotifications, quakeOpacity, ...rest } = prefs;
+  const withoutSidebar = stripSidebarLayoutKeys(rest);
+  if (!sharesNotificationsAndOpacity) {
+    confirmed = withoutSidebar;
+  } else if (!sharesSidebarLayout) {
+    confirmed = {
+      ...withoutSidebar,
+      ...(shellNotifications !== undefined ? { shellNotifications } : {}),
+      ...(quakeOpacity !== undefined ? { quakeOpacity } : {}),
+    };
+  } else {
+    confirmed = prefs;
+  }
   cacheViewerPrefs(confirmed);
   publish();
 }
@@ -62,7 +94,12 @@ function receive(prefs: ViewerPrefs): void {
 async function sendEdit(key: ViewerPrefKey, edit: Edit): Promise<void> {
   // Main sends the confirmed snapshot before acknowledging a write. Keep the
   // latest local edit visible while earlier broadcasts are still in flight.
-  await edit.send();
+  const ok = await edit.send();
+  if (!ok && isSidebarLayoutViewerKey(key)) {
+    sharesSidebarLayout = false;
+    if (confirmed !== null) confirmed = stripSidebarLayoutKeys(confirmed);
+    edit.useLocal();
+  }
   if (edits.get(key) === edit) {
     edits.delete(key);
     publish();
@@ -78,10 +115,13 @@ function connect(): () => void {
     if (sharesNotificationsAndOpacity) onChange(prefs);
   });
   sharesNotificationsAndOpacity = disposeDesktopViewer !== null;
+  sharesSidebarLayout = sharesNotificationsAndOpacity;
   const cached = readViewerSeed(sharesNotificationsAndOpacity);
   function onChange(prefs: ViewerPrefs): void {
     if (!active) return;
-    if (probing) seedProjection = cached;
+    if (probing) {
+      seedProjection = sharesSidebarLayout ? cached : stripSidebarLayoutKeys(cached);
+    }
     if (confirmed !== null && confirmed.sidebarOpen !== prefs.sidebarOpen) sidebarOpenRevision++;
     receive(prefs);
   }
@@ -94,7 +134,7 @@ function connect(): () => void {
     const current = confirmed ?? initial;
     if (current === null) {
       for (const key of edits.keys()) {
-        if (key !== "quakeOpacity") edits.delete(key);
+        if (key !== "quakeOpacity" && !isSidebarLayoutViewerKey(key)) edits.delete(key);
       }
       pendingBrowserDismissal?.();
       pendingBrowserDismissal = undefined;
@@ -108,14 +148,24 @@ function connect(): () => void {
     seedProjection = seed;
     receive(current);
     if (Object.keys(seed).length > 0) {
-      void seedShellViewerPrefs(seed).then(() => {
+      void seedShellViewerPrefs(seed).then(async (ok) => {
         if (!active) return;
+        if (!ok && sharesSidebarLayout && Object.keys(seed).some(isSidebarLayoutViewerKey)) {
+          sharesSidebarLayout = false;
+          const legacySeed = stripSidebarLayoutKeys(seed);
+          seedProjection = legacySeed;
+          publish();
+          if (Object.keys(legacySeed).length > 0) {
+            await seedShellViewerPrefs(legacySeed);
+            if (!active) return;
+          }
+        }
         seedProjection = {};
         publish();
       });
     }
     for (const [key, edit] of edits) {
-      if (key !== "quakeOpacity") void sendEdit(key, edit);
+      if (key !== "quakeOpacity" && !isSidebarLayoutViewerKey(key)) void sendEdit(key, edit);
     }
   });
   return () => {
@@ -138,6 +188,7 @@ function subscribeViewerPrefs(listener: () => void): () => void {
     confirmed = null;
     sidebarOpenRevision = 0;
     sharesNotificationsAndOpacity = false;
+    sharesSidebarLayout = false;
     snapshot = EMPTY;
     seedProjection = {};
     edits.clear();
@@ -160,6 +211,11 @@ export function writeViewerPref<K extends Exclude<ViewerPrefKey, "shellNotificat
       useLocal();
       return;
     }
+  } else if (isSidebarLayoutViewerKey(key)) {
+    if (!sharesSidebarLayout) {
+      useLocal();
+      return;
+    }
   } else if (confirmed === null) {
     // Persist the legacy value immediately even while capability detection is pending.
     useLocal();
@@ -167,10 +223,10 @@ export function writeViewerPref<K extends Exclude<ViewerPrefKey, "shellNotificat
   }
   const projection: ViewerPrefs = {};
   projection[key] = value;
-  const edit = { projection, send: () => setShellViewerPref(key, value) };
+  const edit = { projection, send: () => setShellViewerPref(key, value), useLocal };
   edits.set(key, edit);
   publish();
-  if (!probing || key === "quakeOpacity") void sendEdit(key, edit);
+  if (!probing || key === "quakeOpacity" || isSidebarLayoutViewerKey(key)) void sendEdit(key, edit);
 }
 
 /** Automatic drawer dismissals are transient once the shell reports viewer prefs. */

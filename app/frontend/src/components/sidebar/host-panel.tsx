@@ -114,6 +114,9 @@ export function HostPanel() {
       title="Host"
       storageKey="hexokit-panel-host"
       defaultOpen={true}
+      resizable
+      minHeight={48}
+      autoHeightWhenUnset
       headerRight={hostnameHeader}
       titleAction={paletteAction}
     >

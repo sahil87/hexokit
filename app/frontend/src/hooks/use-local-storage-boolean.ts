@@ -1,30 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-
-// In-module pub/sub keyed on storage key. The native `storage` event fires
-// only across tabs, so same-tab sibling components (e.g., Sidebar reading the
-// Server Pane's open state) need this dispatch to re-render on updates.
-const subscribers = new Map<string, Set<(value: boolean) => void>>();
-
-function notify(storageKey: string, value: boolean): void {
-  const listeners = subscribers.get(storageKey);
-  if (!listeners) return;
-  for (const listener of listeners) listener(value);
-}
-
-function subscribe(storageKey: string, listener: (value: boolean) => void): () => void {
-  let listeners = subscribers.get(storageKey);
-  if (!listeners) {
-    listeners = new Set();
-    subscribers.set(storageKey, listeners);
-  }
-  listeners.add(listener);
-  return () => {
-    const set = subscribers.get(storageKey);
-    if (!set) return;
-    set.delete(listener);
-    if (set.size === 0) subscribers.delete(storageKey);
-  };
-}
+import { notifyLocalStorageKey, subscribeLocalStorageKey } from "@/lib/local-storage-subscription";
+import { viewerBooleanKeyForStorage } from "@/lib/viewer-prefs-cache";
+import { getViewerPrefsSnapshot, useViewerPrefs, writeViewerPref } from "@/lib/viewer-prefs-store";
 
 function readPersisted(storageKey: string, defaultValue: boolean): boolean {
   try {
@@ -38,46 +15,65 @@ function readPersisted(storageKey: string, defaultValue: boolean): boolean {
 }
 
 /**
- * Persisted boolean backed by `localStorage[storageKey]`. Multiple components
- * subscribing to the same key stay in sync within a single tab via an
- * in-module pub/sub; cross-tab sync rides the native `storage` event for free.
+ * Persisted boolean backed by `localStorage[storageKey]`, and synced across
+ * desktop hosts via `viewer.*` when `storageKey` is a mapped left-panel key.
+ * Multiple components subscribing to the same key stay in sync within a single
+ * tab via `local-storage-subscription`; cross-tab sync rides the native
+ * `storage` event.
  */
 export function useLocalStorageBoolean(
   storageKey: string,
   defaultValue: boolean,
 ): [boolean, (next: boolean) => void] {
+  const viewerKey = viewerBooleanKeyForStorage(storageKey);
+  const viewer = useViewerPrefs();
   const [value, setValue] = useState(() => readPersisted(storageKey, defaultValue));
 
   useEffect(() => {
-    const unsubscribe = subscribe(storageKey, setValue);
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== storageKey) return;
+    const unsubscribe = subscribeLocalStorageKey(storageKey, (raw) => {
+      if (viewerKey !== undefined && getViewerPrefsSnapshot().sharesSidebarLayout && getViewerPrefsSnapshot().confirmed !== null) {
+        return;
+      }
+      if (raw === "true") {
+        setValue(true);
+        return;
+      }
+      if (raw === "false") {
+        setValue(false);
+        return;
+      }
       setValue(readPersisted(storageKey, defaultValue));
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("storage", onStorage);
-    }
+    });
     // Resync in case another subscriber wrote between mount and effect.
     setValue(readPersisted(storageKey, defaultValue));
-    return () => {
-      unsubscribe();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("storage", onStorage);
-      }
-    };
-  }, [storageKey, defaultValue]);
+    return unsubscribe;
+  }, [storageKey, defaultValue, viewerKey]);
 
   const setter = useCallback(
     (next: boolean) => {
-      try {
-        localStorage.setItem(storageKey, String(next));
-      } catch {
-        // localStorage unavailable
+      const saveLocal = () => {
+        try {
+          localStorage.setItem(storageKey, String(next));
+        } catch {
+          // localStorage unavailable
+        }
+        setValue(next);
+        notifyLocalStorageKey(storageKey, String(next));
+      };
+      if (viewerKey !== undefined) {
+        writeViewerPref(viewerKey, next, saveLocal);
+        return;
       }
-      notify(storageKey, next);
+      saveLocal();
     },
-    [storageKey],
+    [storageKey, viewerKey],
   );
 
-  return [value, setter];
+  const appWide = viewerKey !== undefined && viewer.confirmed !== null && viewer.sharesSidebarLayout;
+  const effectiveValue =
+    viewerKey !== undefined
+      ? (viewer.effective[viewerKey] ?? (appWide ? defaultValue : value))
+      : value;
+
+  return [effectiveValue, setter];
 }

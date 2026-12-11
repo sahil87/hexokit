@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { renderHook, act, cleanup } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { renderHook, act, cleanup, waitFor } from "@testing-library/react";
 import {
   SIDEBAR_SECTIONS,
   useSidebarSectionVisible,
@@ -8,11 +8,13 @@ import {
 
 beforeEach(() => {
   localStorage.clear();
+  delete window.runkitShell;
 });
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  delete window.runkitShell;
 });
 
 function renderSection(section: SidebarSection) {
@@ -83,5 +85,36 @@ describe("useSidebarSectionVisible", () => {
     first.unmount();
 
     expect(renderSection("pane").result.current[0]).toBe(true);
+  });
+
+  it("syncs through desktop viewer prefs when runkitShell.prefs.onViewerChange is present", async () => {
+    let push: (payload: unknown) => void = () => {};
+    const set = vi.fn(async (_key: string, val: boolean) => {
+      push({ viewer: { sidebarSectionPane: val } });
+      return { ok: true };
+    });
+    window.runkitShell = {
+      version: "test",
+      platform: "linux",
+      prefs: {
+        get: async () => ({ ok: true, prefs: { viewer: { sidebarSectionBoards: false } } }),
+        set,
+        seed: vi.fn(async () => ({ ok: true })),
+        onChange: () => () => {},
+        onViewerChange: (receive: typeof push) => {
+          push = receive;
+          return () => {};
+        },
+      },
+    };
+    const boards = renderSection("boards");
+    const pane = renderSection("pane");
+    await waitFor(() => expect(boards.result.current[0]).toBe(false));
+    expect(pane.result.current[0]).toBe(false);
+
+    await act(async () => pane.result.current[1](true));
+    expect(set).toHaveBeenCalledWith("viewer.sidebarSectionPane", true);
+    expect(pane.result.current[0]).toBe(true);
+    expect(localStorage.getItem("hexokit-sidebar-section-pane")).toBe("true");
   });
 });

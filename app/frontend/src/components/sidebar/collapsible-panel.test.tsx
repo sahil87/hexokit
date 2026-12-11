@@ -1,14 +1,16 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { CollapsiblePanel } from "./collapsible-panel";
 
 beforeEach(() => {
   localStorage.clear();
+  delete window.runkitShell;
 });
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  delete window.runkitShell;
 });
 
 describe("CollapsiblePanel", () => {
@@ -360,6 +362,98 @@ describe("CollapsiblePanel", () => {
 
       fireEvent.click(button); // re-expand
       expect(contentArea.style.height).toBe("260px");
+    });
+
+    it("uses maxHeight until resized when autoHeightWhenUnset is true, then switches to explicit height", () => {
+      const { container } = render(
+        <CollapsiblePanel
+          title="Boards"
+          storageKey="hexokit-panel-boards"
+          defaultOpen={true}
+          resizable
+          defaultHeight={200}
+          minHeight={48}
+          maxHeight={400}
+          autoHeightWhenUnset
+        >
+          <span>Content</span>
+        </CollapsiblePanel>,
+      );
+
+      const handle = screen.getByRole("separator", { name: /Resize Boards panel/ });
+      expect(handle).toBeInTheDocument();
+      const beforeDrag = container.querySelector("[class*='transition-[max-height]']") as HTMLElement;
+      expect(beforeDrag).toBeTruthy();
+      expect(beforeDrag.style.maxHeight).toBe("200px");
+
+      vi.spyOn(beforeDrag, "getBoundingClientRect").mockReturnValue({
+        top: 0, left: 0, right: 0, bottom: 72, width: 240, height: 72,
+        x: 0, y: 0, toJSON: () => ({}),
+      } as DOMRect);
+
+      fireEvent.pointerDown(handle, { clientY: 200 });
+      fireEvent.pointerMove(document, { clientY: 260 }); // +60 -> 132px
+      fireEvent.pointerUp(document, { clientY: 260 });
+
+      expect(localStorage.getItem("hexokit-panel-boards-height")).toBe("132");
+      const afterDrag = container.querySelector("[class*='transition-[height]']") as HTMLElement;
+      expect(afterDrag).toBeTruthy();
+      expect(afterDrag.style.height).toBe("132px");
+    });
+
+    it("syncs panel open state and height through desktop viewer prefs", async () => {
+      let push: (payload: unknown) => void = () => {};
+      const set = vi.fn(async (key: string, val: unknown) => {
+        if (key === "viewer.panelServerHeight") push({ viewer: { panelServerHeight: val } });
+        if (key === "viewer.panelServerOpen") push({ viewer: { panelServerOpen: val } });
+        return { ok: true };
+      });
+      window.runkitShell = {
+        version: "test",
+        platform: "linux",
+        prefs: {
+          get: async () => ({ ok: true, prefs: { viewer: { panelServerHeight: 150, panelServerOpen: true } } }),
+          set,
+          seed: vi.fn(async () => ({ ok: true })),
+          onChange: () => () => {},
+          onViewerChange: (receive: typeof push) => {
+            push = receive;
+            return () => {};
+          },
+        },
+      };
+      const { container } = render(
+        <CollapsiblePanel
+          title="Workspaces"
+          storageKey="hexokit-panel-server"
+          defaultOpen={true}
+          resizable
+          defaultHeight={50}
+          minHeight={50}
+          maxHeight={400}
+        >
+          <span>Content</span>
+        </CollapsiblePanel>,
+      );
+
+      const contentArea = container.querySelector("[class*='transition-[height]']") as HTMLElement;
+      await waitFor(() => expect(contentArea.style.height).toBe("150px"));
+
+      const handle = screen.getByRole("separator", { name: /Resize Workspaces panel/ });
+      vi.spyOn(contentArea, "getBoundingClientRect").mockReturnValue({
+        top: 0, left: 0, right: 0, bottom: 150, width: 240, height: 150,
+        x: 0, y: 0, toJSON: () => ({}),
+      } as DOMRect);
+
+      fireEvent.pointerDown(handle, { clientY: 200 });
+      fireEvent.pointerMove(document, { clientY: 230 });
+      await act(async () => fireEvent.pointerUp(document, { clientY: 230 }));
+
+      expect(set).toHaveBeenCalledWith("viewer.panelServerHeight", 180);
+      expect(contentArea.style.height).toBe("180px");
+
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /Workspaces/ })));
+      expect(set).toHaveBeenCalledWith("viewer.panelServerOpen", false);
     });
   });
 

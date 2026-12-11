@@ -264,6 +264,53 @@ test("new keys use only their dedicated channel, including seeds that skip prese
   assert.deepEqual(prefChangeChannels([]), new Set());
 });
 
+test("left-panel section, panel open, panel height, and sessions-scope keys round-trip and use prefs:viewer-changed", () => {
+  const dir = tmpDataDir();
+  assert.equal(setPref(dir, "viewer.sidebarSectionBoards", false)?.viewer.sidebarSectionBoards, false);
+  assert.equal(setPref(dir, "viewer.sidebarSectionServer", false)?.viewer.sidebarSectionServer, false);
+  assert.equal(setPref(dir, "viewer.sidebarSectionPane", true)?.viewer.sidebarSectionPane, true);
+  assert.equal(setPref(dir, "viewer.sidebarSectionHost", true)?.viewer.sidebarSectionHost, true);
+  assert.equal(setPref(dir, "viewer.panelBoardsOpen", false)?.viewer.panelBoardsOpen, false);
+  assert.equal(setPref(dir, "viewer.panelServerOpen", false)?.viewer.panelServerOpen, false);
+  assert.equal(setPref(dir, "viewer.panelWindowOpen", false)?.viewer.panelWindowOpen, false);
+  assert.equal(setPref(dir, "viewer.panelHostOpen", false)?.viewer.panelHostOpen, false);
+  assert.equal(setPref(dir, "viewer.panelBoardsHeight", 10)?.viewer.panelBoardsHeight, 48);
+  assert.equal(setPref(dir, "viewer.panelServerHeight", 10)?.viewer.panelServerHeight, 50);
+  assert.equal(setPref(dir, "viewer.panelWindowHeight", 142.6)?.viewer.panelWindowHeight, 143);
+  assert.equal(setPref(dir, "viewer.panelHostHeight", 5000)?.viewer.panelHostHeight, 1200);
+  assert.equal(setPref(dir, "viewer.sessionsScope", "all")?.viewer.sessionsScope, "all");
+
+  assert.equal(setPref(dir, "viewer.sidebarSectionBoards", "false"), null);
+  assert.equal(setPref(dir, "viewer.panelBoardsHeight", NaN), null);
+  assert.equal(setPref(dir, "viewer.sessionsScope", "bogus"), null);
+
+  assert.deepEqual(loadPrefs(dir).viewer, {
+    sidebarSectionBoards: false,
+    sidebarSectionServer: false,
+    sidebarSectionPane: true,
+    sidebarSectionHost: true,
+    panelBoardsOpen: false,
+    panelServerOpen: false,
+    panelWindowOpen: false,
+    panelHostOpen: false,
+    panelBoardsHeight: 48,
+    panelServerHeight: 50,
+    panelWindowHeight: 143,
+    panelHostHeight: 1200,
+    sessionsScope: "all",
+  });
+
+  assert.deepEqual(
+    prefChangeChannels([
+      "viewer.sidebarSectionBoards",
+      "viewer.panelServerOpen",
+      "viewer.panelServerHeight",
+      "viewer.sessionsScope",
+    ]),
+    new Set(["prefs:viewer-changed"]),
+  );
+});
+
 test("parseZoomStep accepts only in, out and reset", () => {
   assert.equal(parseZoomStep("in"), "in");
   assert.equal(parseZoomStep("out"), "out");
