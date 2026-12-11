@@ -49,7 +49,7 @@ import { useMergedSessions } from "@/contexts/optimistic-context";
 import { countWaitingInSessions } from "@/lib/waiting";
 import { deriveEffectiveSessionOrder } from "@/lib/palette/move";
 import { readLastWindow, resolveServerLandingWindow } from "@/lib/last-window-per-server";
-import { BoardsSection, WINDOW_DRAG_MIME } from "./boards-section";
+import { BoardsSection, FleetStrip, WINDOW_DRAG_MIME } from "./boards-section";
 import { SectionRail } from "./section-rail";
 import { HostPanel } from "./host-panel";
 import { KillDialog } from "./kill-dialog";
@@ -1901,6 +1901,10 @@ export function Sidebar({
           below. Not self-hideable; Sessions has no toggle. */}
       <SectionRail />
 
+      {/* Always-on 2-up Fleet Strip for the built-in Conductors and Operators
+          role boards — independent of BoardsSection visibility/collapse. */}
+      <FleetStrip />
+
       {/* Boards — cross-server section, visibility-gated (default on; renders
           an empty-state hint when no boards exist). Boards are curated
           workspaces; placing them above Servers reflects their
@@ -1934,7 +1938,7 @@ export function Sidebar({
       {/* Sessions — flex-grows to fill remaining space; per-server groups inside */}
       <div className="border-t-[3px] border-border flex flex-col flex-1 min-h-0">
         <div className="flex items-center gap-1.5 w-full pl-1.5 pr-1.5 sm:pr-2 py-1 text-xs text-text-secondary shrink-0 border-b border-border">
-          <TypedLabel text="Groups" className="font-bold uppercase tracking-wide" />
+          <TypedLabel text="Groups & Tabs" className="font-bold uppercase tracking-wide" />
           <span className="ml-auto flex items-center gap-1.5 min-w-0">
             {currentServer && currentSession && (
               <span className="truncate text-text-primary font-mono">{currentSession}</span>

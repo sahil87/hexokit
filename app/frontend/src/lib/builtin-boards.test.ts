@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_BOARDS, boardLabel, builtinBoard, deriveRoleBoardEntries } from "./builtin-boards";
+import {
+  BUILTIN_BOARDS,
+  boardLabel,
+  builtinBoard,
+  defaultBoardAutofit,
+  deriveRoleBoardEntries,
+  deriveRoleBoardStats,
+} from "./builtin-boards";
 import type { ProjectSession, WindowInfo } from "@/types";
 
 function window(windowId: string, index: number, role: WindowInfo["role"]): WindowInfo {
@@ -22,6 +29,41 @@ describe("built-in boards", () => {
     expect(boardLabel("CONDUCTORS")).toBe("Conductors");
     expect(builtinBoard("operators2")).toBeUndefined();
     expect(boardLabel("main")).toBe("main");
+    expect(defaultBoardAutofit("conductors")).toBe(true);
+    expect(defaultBoardAutofit("CONDUCTORS")).toBe(true);
+    expect(defaultBoardAutofit("operators")).toBe(false);
+    expect(defaultBoardAutofit("main")).toBe(false);
+  });
+
+  it("derives memberCount, activeCount, and waitingCount across deduplicated role windows", () => {
+    const payload = new Map<string, ProjectSession[]>([
+      ["alpha", [{
+        name: "main",
+        windows: [
+          { ...window("@1", 0, "operator"), agentState: "waiting" },
+          { ...window("@2", 1, "operator"), agentState: "active" },
+          { ...window("@1", 2, "operator"), agentState: "waiting" }, // duplicate windowId on same server
+        ],
+      }]],
+      ["beta", [{
+        name: "_rk-operator",
+        hidden: true,
+        windows: [
+          { ...window("@3", 0, "operator"), activity: "idle" },
+          { ...window("@4", 1, "conductor"), activity: "active" },
+        ],
+      }]],
+    ]);
+    expect(deriveRoleBoardStats([{ name: "alpha" }, { name: "beta" }], payload, "operator")).toEqual({
+      memberCount: 3,
+      activeCount: 1,
+      waitingCount: 1,
+    });
+    expect(deriveRoleBoardStats([{ name: "alpha" }, { name: "beta" }], payload, "conductor")).toEqual({
+      memberCount: 1,
+      activeCount: 1,
+      waitingCount: 0,
+    });
   });
 
   it("includes hidden sessions and orders exact-role windows by server, session and index", () => {

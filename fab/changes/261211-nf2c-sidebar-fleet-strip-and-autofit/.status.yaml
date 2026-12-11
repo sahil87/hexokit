@@ -1,0 +1,54 @@
+id: nf2c
+name: 261211-nf2c-sidebar-fleet-strip-and-autofit
+created: 2026-12-11T15:47:05Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 11
+    acceptance_completed: 0
+confidence:
+    certain: 5
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 92.8
+        reversibility: 93.0
+        competence: 94.0
+        disambiguation: 95.6
+stage_metrics:
+    intake: {started_at: "2026-12-11T15:47:05Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T15:48:54Z", first_started_at: "2026-12-11T15:47:05Z", active_s: 80}
+    apply: {started_at: "2026-12-11T15:48:54Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T15:59:11Z", first_started_at: "2026-12-11T15:48:54Z", active_s: 617}
+    review: {started_at: "2026-12-11T15:59:11Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-11T15:59:11Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-11T15:59:11Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T15:59:11Z

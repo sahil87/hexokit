@@ -11,6 +11,8 @@ import { builtinBoard } from "@/lib/builtin-boards";
 import { useActiveBoardName } from "@/hooks/use-active-board";
 import { useToast } from "@/components/toast";
 import { PinIcon } from "@/components/pin-icon";
+import { WaitingBadge } from "@/components/waiting-badge";
+import { ConductorIcon, HeadsetIcon } from "./icons";
 import { CollapsiblePanel } from "./collapsible-panel";
 
 /** Marker MIME the window-row drag start (sidebar/index.tsx) sets alongside
@@ -28,9 +30,84 @@ function boardRowClass(active: boolean) {
   }`;
 }
 
+function fleetPillClass(active: boolean) {
+  return `w-full flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border text-left transition-colors min-h-[26px] coarse:min-h-[36px] ${
+    active
+      ? "bg-accent-green/15 border-accent-green text-text-primary font-medium"
+      : "bg-bg-card border-border text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised"
+  }`;
+}
+
+function fleetDotClass(memberCount: number, activeCount = 0, waitingCount = 0) {
+  if (waitingCount > 0) {
+    return "w-[7px] h-[7px] rounded-full shrink-0 bg-signal-yellow rk-waiting-halo";
+  }
+  if (activeCount > 0) {
+    return "w-[7px] h-[7px] rounded-full shrink-0 bg-accent-green";
+  }
+  if (memberCount > 0) {
+    return "w-[7px] h-[7px] rounded-full shrink-0 bg-text-secondary";
+  }
+  return "w-[7px] h-[7px] rounded-full shrink-0 border border-dashed border-text-secondary/60";
+}
+
+/**
+ * Always-on 2-column command strip for the built-in `Conductors` and
+ * `Operators` role boards, rendered directly below `SectionRail` so collapsing
+ * or hiding `BoardsSection` never hides the fleet views.
+ */
+export function FleetStrip() {
+  const builtins = useBuiltinBoardSummaries();
+  const navigate = useNavigate();
+  const activeBoardName = useActiveBoardName();
+
+  return (
+    <ul
+      data-testid="fleet-strip"
+      className="grid grid-cols-2 gap-1 px-1.5 py-1 shrink-0 border-t border-border"
+    >
+      {builtins.map((board) => {
+        const { name, label, memberCount } = board;
+        const activeCount = "activeCount" in board && typeof board.activeCount === "number" ? board.activeCount : 0;
+        const waitingCount = "waitingCount" in board && typeof board.waitingCount === "number" ? board.waitingCount : 0;
+        const isActive = activeBoardName !== null && builtinBoard(activeBoardName)?.name === name;
+        return (
+          <li key={name} className="min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/board/$name", params: { name } })}
+              aria-current={isActive ? "page" : undefined}
+              aria-label={`${label}, ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+              className={fleetPillClass(isActive)}
+            >
+              <span className="flex items-center gap-1 min-w-0">
+                <span
+                  data-testid={`fleet-dot-${name}`}
+                  aria-hidden="true"
+                  className={fleetDotClass(memberCount, activeCount, waitingCount)}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`shrink-0 inline-flex ${name === "conductors" ? "text-signal-purple" : ""}`}
+                >
+                  {name === "conductors" ? <ConductorIcon /> : <HeadsetIcon />}
+                </span>
+                <span className="truncate text-xs">{label}</span>
+              </span>
+              <span className="flex items-center gap-1 shrink-0">
+                {waitingCount > 0 ? <WaitingBadge count={waitingCount} /> : null}
+                <span className="text-xs text-text-secondary shrink-0 tabular-nums">{memberCount}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function BoardsSection() {
   const { boards } = useBoards();
-  const builtins = useBuiltinBoardSummaries();
   const { addToast } = useToast();
   const { orderedBoards, getTileProps, isDragging, draggingName } = useBoardListReorder(
     boards,
@@ -64,25 +141,12 @@ export function BoardsSection() {
         </span>
       }
     >
-      <>
+      {isHintMode ? (
+        <div className="pl-5 pr-2 py-2 text-xs text-text-secondary">
+          Pin a tab to start a board
+        </div>
+      ) : (
         <ul className="flex flex-col">
-          {builtins.map(({ name, label, memberCount }) => {
-            const isActive = activeBoardName !== null && builtinBoard(activeBoardName)?.name === name;
-            return (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => navigate({ to: "/board/$name", params: { name } })}
-                  aria-current={isActive ? "page" : undefined}
-                  aria-label={`${label}, ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
-                  className={boardRowClass(isActive)}
-                >
-                  <span className="truncate text-xs">{label}</span>
-                  <span className="text-xs text-text-secondary shrink-0">{memberCount}</span>
-                </button>
-              </li>
-            );
-          })}
           {orderedBoards.map((b) => {
             const isActive = b.name === activeBoardName;
             const drag = getTileProps(b.name);
@@ -177,12 +241,7 @@ export function BoardsSection() {
             );
           })}
         </ul>
-        {isHintMode && (
-          <div className="pl-5 pr-2 py-2 text-xs text-text-secondary">
-            Pin a tab to start a board
-          </div>
-        )}
-      </>
+      )}
     </CollapsiblePanel>
   );
 }

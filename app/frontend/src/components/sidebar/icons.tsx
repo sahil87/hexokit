@@ -66,6 +66,28 @@ export function HeadsetIcon({ size = 13 }: { size?: number }) {
   );
 }
 
+/** Conductor identity glyph for the sidebar FleetStrip — a 4-point command
+ *  star silhouette in the file's fixed stroke-SVG idiom (`currentColor`
+ *  stroke, `strokeWidth={2}`, 24-unit viewBox, 13px default size). */
+export function ConductorIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      data-testid="conductor-icon"
+    >
+      <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z" />
+    </svg>
+  );
+}
+
 /** Small gear icon for the settings trigger (the top-bar right-cluster chip
  *  since 260812-d1at, the sidebar footer before) — a lucide
  *  `settings` silhouette (cog outline + hub dot). Line-art matching the

@@ -6,7 +6,7 @@ import {
   type BoardEntry,
 } from "@/api/boards";
 import { useSessionContext } from "@/contexts/session-context";
-import { BUILTIN_BOARDS, deriveRoleBoardEntries, type BuiltinBoard } from "@/lib/builtin-boards";
+import { BUILTIN_BOARDS, deriveRoleBoardEntries, deriveRoleBoardStats, type BuiltinBoard } from "@/lib/builtin-boards";
 
 /** Debounce window for coalescing rapid state-socket events into one re-fetch. */
 const REFETCH_DEBOUNCE_MS = 50;
@@ -53,7 +53,7 @@ export function useBuiltinBoardSummaries() {
   const { servers, sessionsByServer } = useBoardServers(true);
   return useMemo(() => BUILTIN_BOARDS.map((board) => ({
     ...board,
-    memberCount: deriveRoleBoardEntries(servers, sessionsByServer, board.role).length,
+    ...deriveRoleBoardStats(servers, sessionsByServer, board.role),
   })), [servers, sessionsByServer]);
 }
 

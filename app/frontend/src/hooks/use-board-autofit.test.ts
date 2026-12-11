@@ -78,4 +78,26 @@ describe("useBoardAutofit", () => {
     const { result } = renderHook(() => useBoardAutofit("boardA"));
     expect(result.current.autofit).toBe(false);
   });
+
+  it("defaults Conductors board to on and persists an explicit off override", () => {
+    const { result } = renderHook(() => useBoardAutofit("conductors"));
+    expect(result.current.autofit).toBe(true);
+    expect(window.localStorage.getItem(key("conductors"))).toBeNull();
+
+    act(() => result.current.toggleAutofit());
+    expect(result.current.autofit).toBe(false);
+    expect(window.localStorage.getItem(key("conductors"))).toBe("off");
+
+    const remount = renderHook(() => useBoardAutofit("Conductors"));
+    expect(remount.result.current.autofit).toBe(false);
+
+    act(() => remount.result.current.toggleAutofit());
+    expect(remount.result.current.autofit).toBe(true);
+    expect(window.localStorage.getItem(key("conductors"))).toBeNull();
+  });
+
+  it("keeps Operators board defaulting to off", () => {
+    const { result } = renderHook(() => useBoardAutofit("operators"));
+    expect(result.current.autofit).toBe(false);
+  });
 });

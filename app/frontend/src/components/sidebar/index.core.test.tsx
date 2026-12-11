@@ -705,7 +705,7 @@ describe("Sidebar", () => {
       // `document.body.querySelectorAll("*")`.
       const boardsHeader = screen.getByText("Boards");
       const serverHeader = screen.getByText("Workspaces", { selector: "span" });
-      const sessionsHeader = screen.getByText("Groups", { selector: "span" });
+      const sessionsHeader = screen.getByText("Groups & Tabs", { selector: "span" });
 
       // Node.DOCUMENT_POSITION_FOLLOWING (4): the argument node follows the
       // reference node in document order.

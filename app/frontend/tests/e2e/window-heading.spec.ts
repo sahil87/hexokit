@@ -594,7 +594,7 @@ test.describe("Window heading (centered, editable) + hover vocabulary", () => {
     // state.
     const reducedLabel = reducedPage
       .locator("nav[aria-label='Groups'] .rk-typed-label", {
-        hasText: /^Groups$/,
+        hasText: /^Groups & Tabs$/,
       })
       .first();
     // Dispatched event (not real hover) — same churn-proof seam as the
