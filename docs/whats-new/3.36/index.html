@@ -27,9 +27,11 @@
     .dot { fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .pow { font: 700 14px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-accent); }
 
     .punch { transform-box: fill-box; transform-origin: 50% 50%; animation: punch 5s cubic-bezier(.2, 1.4, .4, 1) infinite; }
+    .tagbox { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 1.8; }
+    .tagtext { font: 700 12px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .hop { animation: hop 5s ease-out infinite; }
     .pupil { animation: look 5s ease-in-out infinite; }
 
@@ -43,7 +45,7 @@
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a green fist punches out through a cracked screen with a hexagon logo on its stand. An eye peeks out of a second crack in the corner. A stick figure jumps back, saying: my PR merged?!">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a green fist, labelled PR merged, punches out through a cracked screen with a hexagon logo on its stand. An eye, labelled update ready, peeks out of a second crack in the corner. A stick figure jumps back, saying: my PR merged?!">
         <defs>
           <filter id="rough-eggs"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="11"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.6"></feDisplacementMap></filter>
         </defs>
@@ -79,8 +81,12 @@
           <path class="shard" d="M88 176 L96 164 L104 178 Z" style="animation-delay: .15s"></path>
           <path class="shard" d="M450 172 L464 162 L468 180 Z" style="animation-delay: .1s"></path>
 
+          <!-- labelled arrows: PR merged -> fist, update ready -> eye -->
+          <path class="arrow" d="M116 76 Q176 70 240 80 M230 73 L241 80 L231 87"></path>
+          <path class="arrow" d="M440 66 Q426 58 414 48 M424 48 L413 47 L416 58"></path>
+
           <!-- a stick figure, round head, jumping back with arms up -->
-          <g class="hop">
+          <g transform="translate(36 0)"><g class="hop">
             <circle class="ink" cx="526" cy="62" r="17"></circle>
             <circle class="dot" cx="520" cy="58" r="2.4"></circle>
             <circle class="dot" cx="530" cy="58" r="2.4"></circle>
@@ -88,11 +94,14 @@
             <path class="ink" d="M530 79 L540 126"></path>
             <path class="ink" d="M533 92 L512 74 L506 56 M533 92 L556 76 L566 60"></path>
             <path class="ink" d="M540 126 L528 148 L536 164 M540 126 L556 146 L568 154"></path>
-            <path class="ink-soft" d="M500 60 l-8 -4 M500 72 h-10 M572 92 l10 -2"></path>
-          </g>
+            <path class="ink-soft" d="M572 92 l8 -2"></path>
+          </g></g>
         </g>
-        <text class="pow" x="196" y="30" text-anchor="middle">merged</text>
-        <path class="bubble" d="M452 6 H604 Q612 6 612 14 V30 Q612 38 604 38 H546 L534 48 L536 38 H452 Q444 38 444 30 V14 Q444 6 452 6 Z"></path>
+        <rect class="tagbox" x="12" y="64" width="102" height="24" rx="4"></rect>
+        <text class="tagtext" x="63" y="80">PR merged</text>
+        <rect class="tagbox" x="436" y="64" width="100" height="24" rx="4"></rect>
+        <text class="tagtext" x="486" y="80">update ready</text>
+        <path class="bubble" d="M452 6 H604 Q612 6 612 14 V30 Q612 38 604 38 H572 L560 50 L560 38 H452 Q444 38 444 30 V14 Q444 6 452 6 Z"></path>
         <text class="say" x="528" y="27" text-anchor="middle">my PR merged?!</text>
       </svg>
     </div>
