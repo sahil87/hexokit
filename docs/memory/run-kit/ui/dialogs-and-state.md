@@ -269,7 +269,7 @@ The strip is a group of Tab-reachable buttons with `aria-pressed`. Click, Enter 
 - **Escape-hatch footer**: renders the constant path `~/.config/hexokit/config.yaml` (displayable as a constant by the fixed-config-root decision — no API resolves it) with a copy-to-clipboard button and a one-line hint that map/list keys and comments are edited there; no open-in-editor mechanism.
 - **`CopyValueButton`** (exported from `settings-all-panel.tsx`) is the dialog's one copy control — `copyToClipboard` (`lib/clipboard.ts`), a `Tip` + `aria-label` from its `label`, text `Copy` → `Copied` for 1.5 s with the timer cleared on unmount; the escape-hatch footer and General's MCP endpoint and daemon autostart rows use it.
 
-**Openers.** The chevron's **Settings** row, the `settings-open` chord and **Settings: Open** issue a tab-less request — pure openers that never close. The top-bar gear is the one toggle: closed, it issues the same tab-less request; open, it calls `closeSettings()`. It exposes `aria-pressed` and uses the Control latch while Settings is open. The chevron's **Keyboard shortcuts** row explicitly requests `shortcuts`. The `shortcuts-overlay` chord and **Help: Keyboard Shortcuts** open there from closed, switch there from another tab, and close from any address on the Shortcuts tab. [Keyboard & Palette](/run-kit/ui/keyboard-and-palette.md)
+**Openers.** The chevron's **Settings** row and **Settings: Open** issue a tab-less request — pure openers that never close. The top-bar gear and the `settings-open` chord toggle: closed, they issue the same tab-less request; open, they call `closeSettings()` from any tab. The gear exposes `aria-pressed` and uses the Control latch while Settings is open. The chevron's **Keyboard shortcuts** row explicitly requests `shortcuts`. The `shortcuts-overlay` chord and **Help: Keyboard Shortcuts** open there from closed, switch there from another tab, and close from any address on the Shortcuts tab. [Keyboard & Palette](/run-kit/ui/keyboard-and-palette.md)
 
 **In-context links.** The preset chooser's header cog, **Manage presets…** footer and `,` key, a sidebar card's preset name and the spawn dialog's **Edit presets** open a named preset or the list. The chooser and spawn dialog close on selection. Flyout cards close through their dismiss handler. **Edit presets** uses the explicit named choice or the inherited name. The HOST color popover's **More in Settings** opens `appearance/host-color`. The system card's **Settings** button opens `general/autostart`. Theme, the zoom rows' cog, SSH host and the desktop strip have [top-bar entry points](/run-kit/ui/top-bar.md). (3n73)
 
@@ -783,10 +783,10 @@ which does not fit the cell width — the gloss is retained as the headings' acc
 **Rejected**: Putting both preset names and the New form under `agents/presets/<item>` makes `new` ambiguous.
 *Introduced by*: 261203-3n73-settings-full-stage-deep-links
 
-### Chord semantics stay per-binding: toggle for shortcuts, pure opener for settings-open
-**Decision**: `shortcuts-overlay` keeps its documented TOGGLE behavior, refined for tabs (closed→open on Shortcuts; open-on-Shortcuts→close; open-elsewhere→switch to Shortcuts). `settings-open` stays a pure opener (re-fire = no-op, never closes, never yanks the tab).
-**Why**: Each binding preserves its established semantics — settings-open is open-only per the macOS ⌘, convention (260801-mqim); the overlay chord toggles — so muscle memory survives the consolidation. Switch-not-close on the third state: a user pressing "show me shortcuts" while looking at Appearance wants shortcuts, not a closed dialog.
-**Rejected**: making both toggles (contradicts the settings-open decision); close-on-any-tab for the shortcuts chord (punishes the switch intent).
+### Chord semantics: settings-open toggles, shortcuts-overlay switches then toggles
+**Decision**: `settings-open` is a plain toggle, matching the top-bar gear: closed → open on General; open on any tab → close. `shortcuts-overlay` is three-state (closed→open on Shortcuts; open-on-Shortcuts→close; open-elsewhere→switch to Shortcuts).
+**Why**: The same chord that opens Settings should dismiss it, as the gear does. Switch-not-close on the shortcuts chord's third state: a user pressing "show me shortcuts" while looking at Appearance wants shortcuts, not a closed dialog.
+**Rejected**: keeping `settings-open` a pure opener per the macOS ⌘, convention (a re-fire did nothing, leaving Escape or the gear as the only ways out); close-on-any-tab for the shortcuts chord (punishes the switch intent).
 *Introduced by*: 260818-bncw-tabbed-settings-dialog
 
 ### Curated tabs and the full registry list

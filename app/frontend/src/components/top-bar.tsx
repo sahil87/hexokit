@@ -3362,9 +3362,9 @@ function RefreshMenuRow() {
 /** Settings gear (260812-d1at) — the sidebar footer's gear relocated to the
  *  top-bar right cluster, immediately before the overflow chevron. A toggle
  *  over the single AppLayout-mounted Settings overlay via `useSettingsDialog()`:
- *  closed → opens on General; open → closes (latched via `aria-pressed`). Only
- *  the gear toggles — the `settings-open` chord, palette entry and menu row
- *  stay pure openers. The LAST fit candidate, so it survives longest in-bar
+ *  closed → opens on General; open → closes (latched via `aria-pressed`). The
+ *  `settings-open` chord toggles the same way; the palette entry and menu
+ *  row stay pure openers. The LAST fit candidate, so it survives longest in-bar
  *  and degrades to the Settings menu row under width pressure. */
 function WhatsNewButton({ probe = false }: { probe?: boolean }) {
   const { unreadCount, openHelp } = useAnnouncements();

@@ -363,7 +363,7 @@ function BoardPageContent({ name }: { name: string }) {
   // Settings dialog trigger (o7q8) — the dialog mounts once in AppLayout; the
   // board twin registers both the chord handler (below) and the palette
   // opener. Lifted above the handler memo for the dep (260801-mqim).
-  const { openSettings } = useSettingsDialog();
+  const { isOpen: settingsOpen, openSettings, closeSettings } = useSettingsDialog();
   const cyclePane = useCallback((delta: -1 | 1) => {
     if (entries.length < 2) return;
     cancelOperatorHandoff();
@@ -388,11 +388,11 @@ function BoardPageContent({ name }: { name: string }) {
       // never dead-presses; on + focused → toggle off (closing is lossless
       // via the draft store).
       "compose-toggle": () => runComposeToggleChord(composeStripEnabled, toggleComposeStrip),
-      // ⇧⌘,/⌘, settings (260801-mqim) — the board twin mounts the same
-      // shared-context opener as AppShell (the board route renders no
-      // AppShell, so a handler registered only there would leave the chord
-      // dead here); a re-fire while the dialog is open is a no-op.
-      "settings-open": openSettings,
+      // ⇧⌘,/⌘, settings — the board twin mounts the same shared-context
+      // toggle as AppShell (the board route renders no AppShell, so a handler
+      // registered only there would leave the chord dead here): closed →
+      // open on General; open → close.
+      "settings-open": settingsOpen ? closeSettings : () => openSettings(),
       // ⌘N / ⇧⌘W app-window pair (260820-lfla) — the board route renders no
       // AppShell, so the chord resolves the layout-global bridge-backed
       // palette bodies here (the shortcuts-overlay convention above);
@@ -400,7 +400,7 @@ function BoardPageContent({ name }: { name: string }) {
       "new-app-window": paletteGlobals.find((a) => a.id === "new-app-window")?.onSelect,
       "close-app-window": paletteGlobals.find((a) => a.id === "close-app-window")?.onSelect,
     };
-  }, [entries.length, cyclePane, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings]);
+  }, [entries.length, cyclePane, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings, settingsOpen, closeSettings]);
   useKeybindingDispatch(boardKeyHandlers);
 
   // Drag-resize state — separate from the persisted widths; live during drag.

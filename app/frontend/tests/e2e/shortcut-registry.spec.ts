@@ -441,7 +441,7 @@ test.describe("shortcuts overlay", () => {
 });
 
 // Tabbed settings dialog (260818-bncw): the two chords' deep-link semantics —
-// `settings-open` a pure opener, `shortcuts-overlay` a three-state toggle —
+// `settings-open` a toggle, `shortcuts-overlay` a three-state toggle —
 // plus the per-tab palette action and the pointer/arrow tab navigation.
 test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
   const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "Settings" });
@@ -450,19 +450,20 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
 
   /**
    * Proves: the per-binding deep-link semantics: `settings-open` (⇧Ctrl+,) is
-   * a pure opener that lands on General and never closes or yanks the tab on
-   * re-fire; `shortcuts-overlay` (⇧Ctrl+/) is a three-state toggle — closed →
-   * open on Shortcuts, open on another tab → switch to Shortcuts, open on
-   * Shortcuts → close.
+   * a toggle that opens on General and closes from any tab on re-fire;
+   * `shortcuts-overlay` (⇧Ctrl+/) is a three-state toggle — closed → open on
+   * Shortcuts, open on another tab → switch to Shortcuts, open on Shortcuts →
+   * close.
    *
    * Steps:
    * 1. Open `/default/1`; press Shift+Ctrl+, → the dialog opens on General
    *    (Instance name visible).
    * 2. Press Shift+Ctrl+/ → the dialog stays open, now on the Shortcuts tab.
-   * 3. Press Shift+Ctrl+, → nothing changes (still open on Shortcuts).
-   * 4. Press Shift+Ctrl+/ → the dialog closes.
+   * 3. Press Shift+Ctrl+, → the dialog closes (from the Shortcuts tab).
+   * 4. Press Shift+Ctrl+/ → the dialog opens on Shortcuts.
+   * 5. Press Shift+Ctrl+/ → the dialog closes.
    */
-  test("settings-open lands on General; the shortcuts chord switches tabs without closing; re-fire is a no-op", async ({
+  test("settings-open toggles from any tab; the shortcuts chord switches tabs without closing", async ({
     page,
   }) => {
     await mockBackend(page);
@@ -480,9 +481,12 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
     await expect(tab(page, "Shortcuts")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("settings-shortcuts-panel")).toBeVisible();
 
-    // ⇧Ctrl+, while open on Shortcuts: no-op — never closes, never yanks.
+    // ⇧Ctrl+, while open (on Shortcuts) closes — the settings toggle.
     await page.keyboard.press("Shift+Control+Comma");
-    await expect(settingsDialog(page)).toBeVisible();
+    await expect(settingsDialog(page)).toHaveCount(0);
+
+    // ⇧Ctrl+/ from closed opens straight onto Shortcuts.
+    await page.keyboard.press("Shift+Control+Slash");
     await expect(tab(page, "Shortcuts")).toHaveAttribute("aria-selected", "true");
 
     // ⇧Ctrl+/ while open on Shortcuts closes (the toggle's second state).
