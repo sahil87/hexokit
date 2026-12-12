@@ -487,7 +487,10 @@ test.describe("Cross-tab tiles — borrow, placeholder, send home, prune", () =>
     await expectWindowLayout(a, `h(tty,${b}/tty)`);
     await expect(foreignTtyTile(page, b)).toHaveClass(/border-accent-green/, { timeout: 10_000 });
 
-    // Flyout card split register + "Remove from split" action.
+    // Flyout card split register + "Remove from split" action. Move the
+    // pointer away first so hovering rowB fires a fresh pointerenter even
+    // though the cursor was already resting on rowB after Alt+click.
+    await rowA.hover();
     await rowB.hover();
     const card = page.getByTestId("row-flyout-card");
     await expect(card).toBeVisible({ timeout: 5_000 });
