@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T20:25:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T20:55:11Z", first_started_at: "2026-12-12T20:25:23Z", active_s: 1788}
     review: {started_at: "2026-12-12T20:55:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:11:20Z", first_started_at: "2026-12-12T20:55:11Z", active_s: 969}
     hydrate: {started_at: "2026-12-12T21:11:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:14:09Z", first_started_at: "2026-12-12T21:11:20Z", active_s: 169}
-    ship: {started_at: "2026-12-12T21:14:09Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T21:14:09Z"}
-prs: []
+    ship: {started_at: "2026-12-12T21:14:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:16:04Z", first_started_at: "2026-12-12T21:14:09Z", active_s: 115}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1365
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 9202
-    deleted: 95
-    net: 9107
+    added: 9299
+    deleted: 99
+    net: 9200
     excluding:
         added: 7804
         deleted: 73
@@ -49,9 +50,9 @@ true_impact:
         added: 3500
         deleted: 15
         net: 3485
-    computed_at: "2026-12-12T21:14:09Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T21:16:04Z"
+    computed_at_stage: ship
 summary: Add shared ~/.config/hexokit/hosts.yaml store, xk hosts CLI, /api/hosts endpoints, /api/health version field, and hosts.yaml-first --host resolution
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T21:14:09Z
+last_updated: 2026-12-12T21:16:04Z
