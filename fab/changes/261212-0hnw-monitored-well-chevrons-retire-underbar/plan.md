@@ -59,33 +59,46 @@ When a non-ghost sidebar window row has `win.monitored === true` and no explicit
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `StatusDot` and `dotLabel` accept no `watched` prop, render no `[data-testid="status-dot-watched-bar"]`, and `.rk-watched-underbar` is removed from `globals.css`
-- [ ] A-002 R2: `derivedMonitoredMarker(win)` maps `win.monitored === true` + `monitoredStage`/`fabStage` to `{ mode: "auto", stage: 1 | 2 | 3 }` and `WindowRow` renders `MarkerChevrons` in the left well when no explicit `marker` is set
+- [x] A-001 R1: `StatusDot` and `dotLabel` accept no `watched` prop, render no `[data-testid="status-dot-watched-bar"]`, and `.rk-watched-underbar` is removed from `globals.css`
+- [x] A-002 R2: `derivedMonitoredMarker(win)` maps `win.monitored === true` + `monitoredStage`/`fabStage` to `{ mode: "auto", stage: 1 | 2 | 3 }` and `WindowRow` renders `MarkerChevrons` in the left well when no explicit `marker` is set
 
 ### Behavioral Correctness
 
-- [ ] A-003 R2: An explicit `marker` prop on `WindowRow` overrides `derivedMonitoredMarker(win)`, and `MarkerPad` / wheel-stepping still read the explicit `parsedMarker`
-- [ ] A-004 R2: When a row's marker is derived from `win.monitored` (`!parsedMarker`) and `operatorStale` is true, `[data-testid="marker-fill"]` carries `opacity-50` and `data-stale="true"`
+- [x] A-003 R2: An explicit `marker` prop on `WindowRow` overrides `derivedMonitoredMarker(win)`, and `MarkerPad` / wheel-stepping still read the explicit `parsedMarker`
+- [x] A-004 R2: When a row's marker is derived from `win.monitored` (`!parsedMarker`) and `operatorStale` is true, `[data-testid="marker-fill"]` carries `opacity-50` and `data-stale="true"`
 
 ### Removal Verification
 
-- [ ] A-005 R1: `WatchedFlag`, `status-dot-watched-bar`, `rk-watched-underbar`, and `rk-watched-underbar-stale` have zero remaining references in `app/frontend/src/`
+- [x] A-005 R1: `WatchedFlag`, `status-dot-watched-bar`, `rk-watched-underbar`, and `rk-watched-underbar-stale` have zero remaining references in `app/frontend/src/`
 
 ### Scenario Coverage
 
-- [ ] A-006 R2: Unit tests in `marker.test.ts` and `window-row.test.tsx` verify stage 1/2/3 chevron counts, explicit marker precedence, ghost suppression, and `operatorStale` dimming
+- [x] A-006 R2: Unit tests in `marker.test.ts` and `window-row.test.tsx` verify stage 1/2/3 chevron counts, explicit marker precedence, ghost suppression, and `operatorStale` dimming
 
 ### Code Quality
 
-- [ ] A-007 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-008 No unnecessary duplication: Reuses `MarkerChevrons` and `Marker` types in `marker.tsx`
-- [ ] A-009 Type safety: Frontend type check (`tsc --noEmit`) passes cleanly
+- [x] A-007 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-008 No unnecessary duplication: Reuses `MarkerChevrons` and `Marker` types in `marker.tsx`
+- [x] A-009 Type safety: Frontend type check (`tsc --noEmit`) passes cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `docs/wiki/tab-cli-and-status-studies.html:231-238` (`.underbar` CSS rule) and `renderCliWithPip`'s `watched` parameter (`line 651`) — now unused after removing `<span class="underbar"></span>` from the study markup.
+- `app/frontend/src/components/watched-table.tsx:168` (`stale` in `columns` `useMemo` deps) — no longer referenced inside `columns` after removing `watched={{ stale }}` from `<StatusDot>`.
+- `docs/wiki/watched-row-indicator-studies.html` and `docs/img/status-dot-reference.svg:66` — legacy design study and SVG legend still depicting the retired `StatusDot` watched underbar.
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/components/watched-table.tsx:168` — `stale` remains in the `columns` `useMemo` dependency array even though `columns` no longer reads `stale` after removing `watched={{ stale }}` from `<StatusDot>`.
+- should-fix — `app/frontend/src/components/sidebar/window-row.tsx:188-190,1018-1020,1069` — Three comments (`operatorStale` JSDoc and two inline StatusDot comments) still refer to the retired watched underbar on `StatusDot` instead of derived left-well chevrons.
+- should-fix — `docs/site/status-dot.md:111,124,166-168,222,255` and `docs/specs/status-pyramid.md:81,128,356,438-442` — Lower sections still describe the retired watched underbar and `— watched` aria-label suffix, contradicting the updated summary/channel table at the top of both docs.
+- should-fix — `docs/memory/run-kit/ui/sidebar.md:14,190,203` and `docs/memory/run-kit/cron.md:11,777,1055` — Cross-reference note for hydrate: these memory files also reference the sidebar watched underbar alongside `docs/memory/run-kit/ui/status-signals.md`.
 
 ## Assumptions
 
