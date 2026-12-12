@@ -1860,8 +1860,9 @@ describe("BottomPanels — board-route focused-pane fallback + HOST dot (zx4i)",
     expect(paneHeader().textContent).toContain("pin-only");
     expect(screen.getByText(/%88/)).toBeInTheDocument();
     expect(screen.getByText("orphan-branch")).toBeInTheDocument();
+    expect(screen.getByTestId("register-run")).toHaveTextContent("vim");
     // Enrichment-only registers honestly absent.
-    expect(screen.queryByTestId("register-agent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("register-model")).not.toBeInTheDocument();
     expect(screen.queryByText(/· apply/)).not.toBeInTheDocument();
   });
 
