@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T21:19:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T21:26:36Z", first_started_at: "2026-12-12T21:19:12Z", active_s: 138}
     apply: {started_at: "2026-12-12T22:23:50Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-12T22:28:55Z", first_started_at: "2026-12-12T21:26:36Z", active_s: 2783}
     review: {started_at: "2026-12-12T22:28:55Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-12T22:30:31Z", first_started_at: "2026-12-12T22:03:36Z", active_s: 1052}
-    hydrate: {started_at: "2026-12-12T22:30:31Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T22:30:31Z"}
+    hydrate: {started_at: "2026-12-12T22:30:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T22:32:34Z", first_started_at: "2026-12-12T22:30:31Z", active_s: 123}
+    ship: {started_at: "2026-12-12T22:32:34Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T22:32:34Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 13209
-    deleted: 113
-    net: 13096
+    added: 13455
+    deleted: 119
+    net: 13336
     excluding:
-        added: 11178
-        deleted: 87
-        net: 11091
+        added: 11391
+        deleted: 93
+        net: 11298
     tests:
-        added: 3991
-        deleted: 15
-        net: 3976
-    computed_at: "2026-12-12T22:28:55Z"
-    computed_at_stage: apply
+        added: 4005
+        deleted: 21
+        net: 3984
+    computed_at: "2026-12-12T22:32:34Z"
+    computed_at_stage: hydrate
+summary: 'Added Settings → Remote UI tab (embedded Tailscale + unified hosts + remote peers), event: tailscale state-socket seam, remote palette actions, and optional health instanceColor'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T22:30:31Z
+last_updated: 2026-12-12T22:32:34Z
