@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T07:42:07Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T08:14:17Z", first_started_at: "2026-12-12T07:42:07Z", active_s: 136}
     apply: {started_at: "2026-12-12T08:14:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:46:17Z", first_started_at: "2026-12-12T08:14:17Z", active_s: 1920}
     review: {started_at: "2026-12-12T08:46:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:52:35Z", first_started_at: "2026-12-12T08:46:17Z", active_s: 378}
-    hydrate: {started_at: "2026-12-12T08:52:35Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T08:52:35Z"}
+    hydrate: {started_at: "2026-12-12T08:52:35Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:53:48Z", first_started_at: "2026-12-12T08:52:35Z", active_s: 73}
+    ship: {started_at: "2026-12-12T08:53:48Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T08:53:48Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 530
+    deleted: 16
+    net: 514
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 245
+        deleted: 16
+        net: 229
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-12T08:46:17Z"
-    computed_at_stage: apply
+        added: 180
+        deleted: 3
+        net: 177
+    computed_at: "2026-12-12T08:53:48Z"
+    computed_at_stage: hydrate
+summary: Skip gh pr list on merged branch entries with unchanged HEAD and throttle outside-index closed/open PR lookups to 10m
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T08:52:35Z
+last_updated: 2026-12-12T08:53:48Z
