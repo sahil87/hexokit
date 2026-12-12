@@ -39,7 +39,6 @@ import {
   leafIds,
   leaves,
   legacyTranslationDecision,
-  NOMINAL_BOX,
   openTileKinds,
   parseLayoutTree,
   promote,
