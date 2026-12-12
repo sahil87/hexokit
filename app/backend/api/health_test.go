@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -335,25 +334,6 @@ func TestHealthEndpointOS(t *testing.T) {
 	}
 }
 
-type stubTailnetController struct {
-	status tailnet.Status
-}
-
-func (s *stubTailnetController) Status() tailnet.Status                         { return s.status }
-func (s *stubTailnetController) ApplyConfig(context.Context, tailnet.Config)    {}
-func (s *stubTailnetController) Login(context.Context, string) (tailnet.Status, error) {
-	return s.status, nil
-}
-func (s *stubTailnetController) Logout(context.Context) (tailnet.Status, error) {
-	return s.status, nil
-}
-func (s *stubTailnetController) Rename(context.Context, string) (tailnet.Status, error) {
-	return s.status, nil
-}
-func (s *stubTailnetController) Retry(context.Context) (tailnet.Status, error) {
-	return s.status, nil
-}
-
 func TestHealthEndpointCanonicalURL(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -375,7 +355,7 @@ func TestHealthEndpointCanonicalURL(t *testing.T) {
 	t.Run("prefers tsnet ready URL over host tailscale serve URL", func(t *testing.T) {
 		isolateSettings(t)
 		_, s := NewTestRouterAndServer(logger, nil, nil, "test-host")
-		tc := &stubTailnetController{
+		tc := &mockTailnetController{
 			status: tailnet.Status{
 				State:                 tailnet.StateReady,
 				Enabled:               true,

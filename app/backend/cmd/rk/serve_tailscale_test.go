@@ -197,7 +197,7 @@ func TestWatchTailscaleSettingsReconcilesExternalEdits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	mgr.Start(ctx, tailnetConfigFromSettings(settings.Load()))
+	mgr.Start(ctx, settings.Load().TailscaleConfig())
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && mgr.Status().State != tailnet.StateReady {
 		time.Sleep(5 * time.Millisecond)

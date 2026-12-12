@@ -552,15 +552,6 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 
 const tailscaleSettingsWatchInterval = 5 * time.Second
 
-func tailnetConfigFromSettings(s settings.Settings) tailnet.Config {
-	return tailnet.Config{
-		Enabled:             s.TailscaleEnabled,
-		Hostname:            s.TailscaleHostname,
-		AllowTailnetMembers: s.TailscaleAllowTailnetMembers,
-		ControlURL:          s.TailscaleControlURL,
-	}
-}
-
 func setupTailscale(ctx context.Context, apiServer *api.Server, router http.Handler, listenPort int, logger *slog.Logger) *tailnet.Manager {
 	stateDir, err := apphome.TailnetDir()
 	if err != nil {
@@ -576,7 +567,7 @@ func setupTailscale(ctx context.Context, apiServer *api.Server, router http.Hand
 	})
 	mgr.OnStatusChange(apiServer.SetTailscaleStatus)
 	apiServer.SetTailnet(mgr)
-	mgr.Start(ctx, tailnetConfigFromSettings(settings.Load()))
+	mgr.Start(ctx, settings.Load().TailscaleConfig())
 	apiServer.SetTailscaleStatus(mgr.Status())
 	return mgr
 }
@@ -598,7 +589,7 @@ func watchTailscaleSettings(ctx context.Context, mgr *tailnet.Manager, every tim
 				continue
 			}
 			last = stamp
-			mgr.ApplyConfig(ctx, tailnetConfigFromSettings(settings.Load()))
+			mgr.ApplyConfig(ctx, settings.Load().TailscaleConfig())
 		}
 	}
 }

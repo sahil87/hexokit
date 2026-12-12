@@ -174,15 +174,6 @@ func (s *Server) applyTailscaleSettings(ctx context.Context, current settings.Se
 	if s.tailnet == nil {
 		return
 	}
-	s.tailnet.ApplyConfig(ctx, tailnetConfigFromSettings(current))
+	s.tailnet.ApplyConfig(ctx, current.TailscaleConfig())
 	s.SetTailscaleStatus(s.tailnet.Status())
-}
-
-func tailnetConfigFromSettings(s settings.Settings) tailnet.Config {
-	return tailnet.Config{
-		Enabled:             s.TailscaleEnabled,
-		Hostname:            s.TailscaleHostname,
-		AllowTailnetMembers: s.TailscaleAllowTailnetMembers,
-		ControlURL:          s.TailscaleControlURL,
-	}
 }

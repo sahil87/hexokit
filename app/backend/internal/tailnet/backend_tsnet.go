@@ -183,7 +183,7 @@ func (b *tsnetBackend) WhoIs(ctx context.Context, remoteAddr string) (*CallerIde
 	return &CallerIdentity{
 		UserID:    int64(res.UserProfile.ID),
 		LoginName: res.UserProfile.LoginName,
-		Tagged:    len(res.Node.Tags) > 0,
+		Tagged:    res.Node.IsTagged(),
 	}, nil
 }
 

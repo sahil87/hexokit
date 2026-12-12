@@ -89,6 +89,13 @@ type evalRequest struct {
 	done chan struct{}
 }
 
+type detachedSupervisor struct {
+	cancel  context.CancelFunc
+	done    chan struct{}
+	srv     *http.Server
+	backend Backend
+}
+
 // Manager owns the embedded tsnet lifecycle, WhoIs-guarded HTTPS server,
 // cert-gated state machine, and status broadcasts.
 type Manager struct {
@@ -107,17 +114,22 @@ type Manager struct {
 	// Rename, Retry, Close).
 	opMu sync.Mutex
 
+	// teardownWG tracks detached post-request teardowns/evals so Close(ctx)
+	// waits for them within its deadline.
+	teardownWG sync.WaitGroup
+
 	// mu guards status, config, active run generation, and callback pointers.
 	// Never hold mu while invoking onStatusChange or blocking on Backend.
-	mu             sync.RWMutex
-	rootCtx        context.Context
-	cfg            Config
-	status         Status
-	self           SelfIdentity
-	hostServeURL   string
-	onStatusChange func(Status)
-	statusNotifyCh chan struct{}
-	closed         bool
+	mu              sync.RWMutex
+	rootCtx         context.Context
+	cfg             Config
+	status          Status
+	self            SelfIdentity
+	hostServeURL    string
+	onStatusChange  func(Status)
+	statusNotifyCh  chan struct{}
+	pendingTeardown chan struct{}
+	closed          bool
 
 	runGen      uint64
 	runCancel   context.CancelFunc
@@ -218,12 +230,13 @@ func (m *Manager) Start(ctx context.Context, cfg Config) {
 	m.hostServeURL = hostServe
 	m.cfg = cfg
 	committed, cb, changed := m.commitStatusLocked(m.offStatusLocked())
+	closed := m.closed
 	m.mu.Unlock()
 	if changed && cb != nil {
 		cb(committed)
 	}
 
-	if cfg.Enabled && !m.closed {
+	if cfg.Enabled && !closed {
 		m.startSupervisorLocked("")
 	}
 }
@@ -243,12 +256,23 @@ func (m *Manager) ApplyConfig(ctx context.Context, cfg Config) {
 		return
 	}
 	prev := m.cfg
-	running := m.runDone != nil
+	running := !isDoneClosed(m.runDone)
 	m.mu.RUnlock()
 
+	reqDone, fromTsnet := tsnetRequestDone(ctx)
+
 	if !cfg.Enabled {
-		m.stopSupervisorLocked()
+		hostServe := m.detectHostServe(ctx, m.listenPort)
+		if fromTsnet {
+			d := m.detachSupervisorLocked()
+			m.scheduleAfterRequest(reqDone, func() {
+				m.finishDetached(context.Background(), d)
+			})
+		} else {
+			m.stopSupervisorLocked(ctx)
+		}
 		m.mu.Lock()
+		m.hostServeURL = hostServe
 		m.cfg = cfg
 		m.self = SelfIdentity{}
 		committed, cb, changed := m.commitStatusLocked(m.offStatusLocked())
@@ -268,7 +292,14 @@ func (m *Manager) ApplyConfig(ctx context.Context, cfg Config) {
 	}
 
 	if cfg.ControlURL != prev.ControlURL {
-		m.stopSupervisorLocked()
+		if fromTsnet {
+			d := m.detachSupervisorLocked()
+			m.scheduleAfterRequest(reqDone, func() {
+				m.finishDetached(context.Background(), d)
+			})
+		} else {
+			m.stopSupervisorLocked(ctx)
+		}
 		m.mu.Lock()
 		m.cfg = cfg
 		m.self = SelfIdentity{}
@@ -277,20 +308,22 @@ func (m *Manager) ApplyConfig(ctx context.Context, cfg Config) {
 		return
 	}
 
-	hostnameChanged := cfg.Hostname != prev.Hostname
+	prevDesired := effectiveHostname(prev.Hostname, m.defaultHostname)
+	desired := effectiveHostname(cfg.Hostname, m.defaultHostname)
+	hostnameChanged := desired != prevDesired
+
 	m.mu.Lock()
 	m.cfg = cfg
 	cur := m.status
 	cur.AllowTailnetMembers = cfg.AllowTailnetMembers
-	cur.DesiredHostname = effectiveHostname(cfg.Hostname, m.defaultHostname)
+	cur.DesiredHostname = desired
 	if cur.AssignedHostname != "" {
-		cur.HostnameSuffixed = cur.AssignedHostname != cur.DesiredHostname
+		cur.HostnameSuffixed = cur.AssignedHostname != desired
 	}
 	committed, cb, changed := m.commitStatusLocked(cur)
 	backend := m.backend
 	evalCh := m.evalCh
 	runDone := m.runDone
-	desired := committed.DesiredHostname
 	m.mu.Unlock()
 	if changed && cb != nil {
 		cb(committed)
@@ -298,7 +331,13 @@ func (m *Manager) ApplyConfig(ctx context.Context, cfg Config) {
 
 	if hostnameChanged && backend != nil {
 		_ = backend.SetHostname(ctx, desired)
-		m.triggerEval(ctx, evalCh, runDone)
+		if fromTsnet {
+			m.scheduleAfterRequest(reqDone, func() {
+				m.triggerEval(context.Background(), evalCh, runDone)
+			})
+		} else {
+			m.triggerEval(ctx, evalCh, runDone)
+		}
 	}
 }
 
@@ -323,15 +362,27 @@ func (m *Manager) Login(ctx context.Context, authKey string) (Status, error) {
 		return st, ErrDisabled
 	}
 
+	reqDone, fromTsnet := tsnetRequestDone(ctx)
 	waitCh := m.registerStatusWaiter()
-	if authKey != "" {
-		m.stopSupervisorLocked()
+	if authKey != "" || isDoneClosed(runDone) || st.State == StateError || st.State == StateOff {
+		if fromTsnet {
+			d := m.detachSupervisorLocked()
+			m.scheduleAfterRequest(reqDone, func() {
+				m.finishDetached(context.Background(), d)
+			})
+			m.startSupervisorLocked(authKey)
+			return m.Status(), nil
+		}
+		m.stopSupervisorLocked(ctx)
 		m.startSupervisorLocked(authKey)
-	} else if runDone == nil || st.State == StateError || st.State == StateOff {
-		m.stopSupervisorLocked()
-		m.startSupervisorLocked("")
 	} else if backend != nil {
 		_ = backend.StartLoginInteractive(ctx)
+		if fromTsnet {
+			m.scheduleAfterRequest(reqDone, func() {
+				m.triggerEval(context.Background(), evalCh, runDone)
+			})
+			return m.Status(), nil
+		}
 		m.triggerEval(ctx, evalCh, runDone)
 	}
 
@@ -348,27 +399,51 @@ func (m *Manager) Logout(ctx context.Context) (Status, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
-	m.mu.RLock()
-	backend := m.backend
-	m.mu.RUnlock()
+	hostServe := m.detectHostServe(ctx, m.listenPort)
+	reqDone, fromTsnet := tsnetRequestDone(ctx)
 
-	if backend != nil {
-		logoutCtx, cancel := context.WithTimeout(ctx, m.shutdownTimeout)
-		if err := backend.Logout(logoutCtx); err != nil {
-			m.logger.Warn("tailnet logout error", "err", err)
+	if fromTsnet {
+		d := m.detachSupervisorLocked()
+		stateDir := m.stateDir
+		m.scheduleAfterRequest(reqDone, func() {
+			if d.backend != nil {
+				logoutCtx, cancel := context.WithTimeout(context.Background(), m.shutdownTimeout)
+				if err := d.backend.Logout(logoutCtx); err != nil {
+					m.logger.Warn("tailnet logout error", "err", err)
+				}
+				cancel()
+			}
+			m.finishDetached(context.Background(), d)
+			if stateDir != "" {
+				if err := clearStateDir(stateDir); err != nil {
+					m.logger.Warn("tailnet state cleanup failed", "dir", stateDir, "err", err)
+				}
+			}
+		})
+	} else {
+		m.mu.RLock()
+		backend := m.backend
+		m.mu.RUnlock()
+
+		if backend != nil {
+			logoutCtx, cancel := context.WithTimeout(ctx, m.shutdownTimeout)
+			if err := backend.Logout(logoutCtx); err != nil {
+				m.logger.Warn("tailnet logout error", "err", err)
+			}
+			cancel()
 		}
-		cancel()
-	}
 
-	m.stopSupervisorLocked()
+		m.stopSupervisorLocked(ctx)
 
-	if m.stateDir != "" {
-		if err := clearStateDir(m.stateDir); err != nil {
-			m.logger.Warn("tailnet state cleanup failed", "dir", m.stateDir, "err", err)
+		if m.stateDir != "" {
+			if err := clearStateDir(m.stateDir); err != nil {
+				m.logger.Warn("tailnet state cleanup failed", "dir", m.stateDir, "err", err)
+			}
 		}
 	}
 
 	m.mu.Lock()
+	m.hostServeURL = hostServe
 	m.cfg.Enabled = false
 	m.self = SelfIdentity{}
 	committed, cb, changed := m.commitStatusLocked(m.offStatusLocked())
@@ -419,6 +494,12 @@ func (m *Manager) Rename(ctx context.Context, hostname string) (Status, error) {
 	if err := backend.SetHostname(ctx, desired); err != nil {
 		return m.Status(), err
 	}
+	if reqDone, fromTsnet := tsnetRequestDone(ctx); fromTsnet {
+		m.scheduleAfterRequest(reqDone, func() {
+			m.triggerEval(context.Background(), evalCh, runDone)
+		})
+		return m.Status(), nil
+	}
 	m.triggerEval(ctx, evalCh, runDone)
 	return m.Status(), nil
 }
@@ -443,23 +524,28 @@ func (m *Manager) Retry(ctx context.Context) (Status, error) {
 		return st, ErrDisabled
 	}
 
-	if runDone == nil {
+	if isDoneClosed(runDone) {
 		m.startSupervisorLocked("")
 		return m.Status(), nil
 	}
-	select {
-	case <-runDone:
-		m.startSupervisorLocked("")
+
+	if reqDone, fromTsnet := tsnetRequestDone(ctx); fromTsnet {
+		m.scheduleAfterRequest(reqDone, func() {
+			m.triggerEval(context.Background(), evalCh, runDone)
+		})
 		return m.Status(), nil
-	default:
 	}
 
 	m.triggerEval(ctx, evalCh, runDone)
 	return m.Status(), nil
 }
 
-// Close gracefully stops the TLS listener and tsnet backend.
+// Close gracefully stops the TLS listener, tsnet backend, and any pending
+// post-request teardowns, honoring ctx's deadline.
 func (m *Manager) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
@@ -467,8 +553,19 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.closed = true
 	m.mu.Unlock()
 
-	m.stopSupervisorLocked()
-	return nil
+	m.stopSupervisorLocked(ctx)
+
+	wgDone := make(chan struct{})
+	go func() {
+		m.teardownWG.Wait()
+		close(wgDone)
+	}()
+	select {
+	case <-wgDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (m *Manager) startSupervisorLocked(authKey string) {
@@ -486,6 +583,7 @@ func (m *Manager) startSupervisorLocked(authKey string) {
 	runCtx, runCancel := context.WithCancel(root)
 	runDone := make(chan struct{})
 	evalCh := make(chan evalRequest, 8)
+	waitTeardown := m.pendingTeardown
 	m.runCancel = runCancel
 	m.runDone = runDone
 	m.evalCh = evalCh
@@ -505,16 +603,18 @@ func (m *Manager) startSupervisorLocked(authKey string) {
 		cb(committed)
 	}
 
-	go m.runSupervisor(gen, runCtx, runDone, evalCh, cfg, authKey)
+	go m.runSupervisor(gen, runCtx, runDone, waitTeardown, evalCh, cfg, authKey)
 }
 
-func (m *Manager) stopSupervisorLocked() {
+func (m *Manager) detachSupervisorLocked() detachedSupervisor {
 	m.mu.Lock()
 	m.runGen++
-	cancel := m.runCancel
-	done := m.runDone
-	srv := m.tlsServer
-	backend := m.backend
+	d := detachedSupervisor{
+		cancel:  m.runCancel,
+		done:    m.runDone,
+		srv:     m.tlsServer,
+		backend: m.backend,
+	}
 	m.runCancel = nil
 	m.runDone = nil
 	m.evalCh = nil
@@ -522,32 +622,90 @@ func (m *Manager) stopSupervisorLocked() {
 	m.servingFQDN = ""
 	m.backend = nil
 	m.mu.Unlock()
+	return d
+}
 
-	if cancel != nil {
-		cancel()
+func (m *Manager) stopSupervisorLocked(ctx context.Context) {
+	d := m.detachSupervisorLocked()
+	m.finishDetached(ctx, d)
+}
+
+func (m *Manager) finishDetached(ctx context.Context, d detachedSupervisor) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	if srv != nil {
-		shCtx, shCancel := context.WithTimeout(context.Background(), m.shutdownTimeout)
-		_ = srv.Shutdown(shCtx)
+	if d.cancel != nil {
+		d.cancel()
+	}
+	if d.srv != nil {
+		shCtx, shCancel := context.WithTimeout(ctx, m.shutdownTimeout)
+		_ = d.srv.Shutdown(shCtx)
 		shCancel()
 	}
-	if backend != nil {
-		_ = backend.Close()
+	if d.backend != nil {
+		_ = d.backend.Close()
 	}
-	if done != nil {
-		<-done
+	if d.done != nil {
+		select {
+		case <-d.done:
+		case <-ctx.Done():
+		}
 	}
+}
+
+func (m *Manager) scheduleAfterRequest(reqDone <-chan struct{}, fn func()) {
+	m.mu.Lock()
+	prev := m.pendingTeardown
+	next := make(chan struct{})
+	m.pendingTeardown = next
+	root := m.rootCtx
+	if root == nil {
+		root = context.Background()
+	}
+	m.mu.Unlock()
+
+	m.teardownWG.Add(1)
+	go func() {
+		defer m.teardownWG.Done()
+		defer close(next)
+
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-root.Done():
+			}
+		}
+
+		timer := time.NewTimer(m.shutdownTimeout)
+		select {
+		case <-reqDone:
+			timer.Stop()
+		case <-timer.C:
+		case <-root.Done():
+			timer.Stop()
+		}
+		fn()
+	}()
 }
 
 func (m *Manager) runSupervisor(
 	gen uint64,
 	runCtx context.Context,
 	runDone chan struct{},
+	waitTeardown <-chan struct{},
 	evalCh chan evalRequest,
 	cfg Config,
 	authKey string,
 ) {
 	defer close(runDone)
+
+	if waitTeardown != nil {
+		select {
+		case <-waitTeardown:
+		case <-runCtx.Done():
+			return
+		}
+	}
 
 	if m.stateDir == "" {
 		m.publishIfCurrent(gen, Status{
@@ -641,6 +799,9 @@ func (m *Manager) evaluateBackend(
 	if runCtx.Err() != nil || !m.isCurrentGen(gen) {
 		return
 	}
+	hostServe := m.detectHostServe(runCtx, m.listenPort)
+	m.setHostServeIfCurrent(gen, hostServe)
+
 	stCtx, cancel := context.WithTimeout(runCtx, statusQueryTimeout)
 	snap, err := backend.Status(stCtx)
 	cancel()
@@ -706,156 +867,7 @@ func (m *Manager) evaluateBackend(
 		}, SelfIdentity{})
 
 	case "Running":
-		if snap.TailnetLockEnabled && !snap.NodeKeySigned {
-			m.closeTLSIfCurrent(gen)
-			m.publishTailnetLock(gen, snap)
-			return
-		}
-		if len(snap.CertDomains) == 0 {
-			m.closeTLSIfCurrent(gen)
-			m.publishIfCurrent(gen, Status{
-				State:   StateError,
-				Enabled: true,
-				Error:   "HTTPS certificates are not enabled on this tailnet",
-				Hint:    "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
-				DocsURL: adminDNSURL,
-			}, SelfIdentity{})
-			return
-		}
-		fqdn := strings.TrimSuffix(snap.FQDN, ".")
-		if fqdn == "" {
-			fqdn = strings.TrimSuffix(snap.CertDomains[0], ".")
-		}
-		assigned, _, _ := strings.Cut(fqdn, ".")
-		tailnet := snap.Tailnet
-		if tailnet == "" {
-			if _, rest, ok := strings.Cut(fqdn, "."); ok {
-				tailnet = rest
-			}
-		}
-		account := snap.Account
-		if snap.Tagged && account == "" {
-			account = "tagged"
-		}
-		self := SelfIdentity{
-			UserID:    snap.SelfUserID,
-			LoginName: account,
-			Tagged:    snap.Tagged,
-		}
-		desired := m.desiredHostname()
-		suffixed := assigned != "" && assigned != desired
-
-		m.mu.RLock()
-		alreadyServing := m.runGen == gen && m.tlsServer != nil && m.servingFQDN == fqdn
-		m.mu.RUnlock()
-		if alreadyServing {
-			m.publishIfCurrent(gen, Status{
-				State:            StateReady,
-				Enabled:          true,
-				AssignedHostname: assigned,
-				HostnameSuffixed: suffixed,
-				FQDN:             fqdn,
-				URL:              "https://" + fqdn,
-				Account:          account,
-				Tailnet:          tailnet,
-				Tagged:           snap.Tagged,
-			}, self)
-			return
-		}
-
-		// Close any stale listener (e.g., before rename re-provisioning).
-		m.closeTLSIfCurrent(gen)
-
-		m.publishIfCurrent(gen, Status{
-			State:            StateWaitingCert,
-			Enabled:          true,
-			AssignedHostname: assigned,
-			HostnameSuffixed: suffixed,
-			FQDN:             fqdn,
-			Account:          account,
-			Tailnet:          tailnet,
-			Tagged:           snap.Tagged,
-			Hint:             "Provisioning Let's Encrypt HTTPS certificate...",
-		}, self)
-
-		certCtx, certCancel := context.WithTimeout(runCtx, m.certTimeout)
-		certErr := backend.EnsureCert(certCtx, fqdn)
-		certCancel()
-		if runCtx.Err() != nil || !m.isCurrentGen(gen) {
-			return
-		}
-		if certErr != nil {
-			m.publishIfCurrent(gen, Status{
-				State:            StateError,
-				Enabled:          true,
-				AssignedHostname: assigned,
-				HostnameSuffixed: suffixed,
-				FQDN:             fqdn,
-				Account:          account,
-				Tailnet:          tailnet,
-				Tagged:           snap.Tagged,
-				Error:            "failed to provision HTTPS certificate: " + certErr.Error(),
-				Hint:             "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
-				DocsURL:          adminDNSURL,
-			}, self)
-			return
-		}
-
-		ln, err := backend.ListenTLS("tcp", ":443")
-		if err != nil {
-			if runCtx.Err() != nil || !m.isCurrentGen(gen) {
-				return
-			}
-			m.publishIfCurrent(gen, Status{
-				State:            StateError,
-				Enabled:          true,
-				AssignedHostname: assigned,
-				HostnameSuffixed: suffixed,
-				FQDN:             fqdn,
-				Account:          account,
-				Tailnet:          tailnet,
-				Tagged:           snap.Tagged,
-				Error:            "failed to bind tsnet TLS listener: " + err.Error(),
-				Hint:             "Retry or check Tailscale DNS / HTTPS settings.",
-				DocsURL:          adminDNSURL,
-			}, self)
-			return
-		}
-
-		handler := m.router
-		if handler == nil {
-			handler = http.NotFoundHandler()
-		}
-		guarded := WhoIsMiddleware(backend.WhoIs, m.selfIdentity, m.allowMembers, m.logger, handler)
-		srv := &http.Server{Handler: guarded}
-
-		m.mu.Lock()
-		if m.runGen != gen || runCtx.Err() != nil {
-			m.mu.Unlock()
-			_ = ln.Close()
-			return
-		}
-		m.tlsServer = srv
-		m.servingFQDN = fqdn
-		m.mu.Unlock()
-
-		go func() {
-			if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				m.logger.Warn("tailnet TLS server exited", "err", serveErr)
-			}
-		}()
-
-		m.publishIfCurrent(gen, Status{
-			State:            StateReady,
-			Enabled:          true,
-			AssignedHostname: assigned,
-			HostnameSuffixed: suffixed,
-			FQDN:             fqdn,
-			URL:              "https://" + fqdn,
-			Account:          account,
-			Tailnet:          tailnet,
-			Tagged:           snap.Tagged,
-		}, self)
+		m.evaluateRunning(runCtx, gen, backend, snap)
 
 	default:
 		m.closeTLSIfCurrent(gen)
@@ -871,6 +883,159 @@ func (m *Manager) evaluateBackend(
 	}
 }
 
+func (m *Manager) evaluateRunning(runCtx context.Context, gen uint64, backend Backend, snap BackendSnapshot) {
+	if snap.TailnetLockEnabled && !snap.NodeKeySigned {
+		m.closeTLSIfCurrent(gen)
+		m.publishTailnetLock(gen, snap)
+		return
+	}
+	if len(snap.CertDomains) == 0 {
+		m.closeTLSIfCurrent(gen)
+		m.publishIfCurrent(gen, Status{
+			State:   StateError,
+			Enabled: true,
+			Error:   "HTTPS certificates are not enabled on this tailnet",
+			Hint:    "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
+			DocsURL: adminDNSURL,
+		}, SelfIdentity{})
+		return
+	}
+	fqdn := strings.TrimSuffix(snap.FQDN, ".")
+	if fqdn == "" {
+		fqdn = strings.TrimSuffix(snap.CertDomains[0], ".")
+	}
+	assigned, _, _ := strings.Cut(fqdn, ".")
+	tailnet := snap.Tailnet
+	if tailnet == "" {
+		if _, rest, ok := strings.Cut(fqdn, "."); ok {
+			tailnet = rest
+		}
+	}
+	account := snap.Account
+	if snap.Tagged && account == "" {
+		account = "tagged"
+	}
+	self := SelfIdentity{
+		UserID:    snap.SelfUserID,
+		LoginName: account,
+		Tagged:    snap.Tagged,
+	}
+	desired := m.desiredHostname()
+	suffixed := assigned != "" && assigned != desired
+
+	m.mu.RLock()
+	alreadyServing := m.runGen == gen && m.tlsServer != nil && m.servingFQDN == fqdn
+	m.mu.RUnlock()
+	if alreadyServing {
+		m.publishIfCurrent(gen, Status{
+			State:            StateReady,
+			Enabled:          true,
+			AssignedHostname: assigned,
+			HostnameSuffixed: suffixed,
+			FQDN:             fqdn,
+			URL:              "https://" + fqdn,
+			Account:          account,
+			Tailnet:          tailnet,
+			Tagged:           snap.Tagged,
+		}, self)
+		return
+	}
+
+	// Close any stale listener (e.g., before rename re-provisioning).
+	m.closeTLSIfCurrent(gen)
+
+	m.publishIfCurrent(gen, Status{
+		State:            StateWaitingCert,
+		Enabled:          true,
+		AssignedHostname: assigned,
+		HostnameSuffixed: suffixed,
+		FQDN:             fqdn,
+		Account:          account,
+		Tailnet:          tailnet,
+		Tagged:           snap.Tagged,
+		Hint:             "Provisioning Let's Encrypt HTTPS certificate...",
+	}, self)
+
+	certCtx, certCancel := context.WithTimeout(runCtx, m.certTimeout)
+	certErr := backend.EnsureCert(certCtx, fqdn)
+	certCancel()
+	if runCtx.Err() != nil || !m.isCurrentGen(gen) {
+		return
+	}
+	if certErr != nil {
+		m.publishIfCurrent(gen, Status{
+			State:            StateError,
+			Enabled:          true,
+			AssignedHostname: assigned,
+			HostnameSuffixed: suffixed,
+			FQDN:             fqdn,
+			Account:          account,
+			Tailnet:          tailnet,
+			Tagged:           snap.Tagged,
+			Error:            "failed to provision HTTPS certificate: " + certErr.Error(),
+			Hint:             "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
+			DocsURL:          adminDNSURL,
+		}, self)
+		return
+	}
+
+	ln, err := backend.ListenTLS("tcp", ":443")
+	if err != nil {
+		if runCtx.Err() != nil || !m.isCurrentGen(gen) {
+			return
+		}
+		m.publishIfCurrent(gen, Status{
+			State:            StateError,
+			Enabled:          true,
+			AssignedHostname: assigned,
+			HostnameSuffixed: suffixed,
+			FQDN:             fqdn,
+			Account:          account,
+			Tailnet:          tailnet,
+			Tagged:           snap.Tagged,
+			Error:            "failed to bind tsnet TLS listener: " + err.Error(),
+			Hint:             "Retry or check Tailscale DNS / HTTPS settings.",
+			DocsURL:          adminDNSURL,
+		}, self)
+		return
+	}
+
+	handler := m.router
+	if handler == nil {
+		handler = http.NotFoundHandler()
+	}
+	guarded := WhoIsMiddleware(backend.WhoIs, m.selfIdentity, m.allowMembers, m.logger, handler)
+	srv := &http.Server{Handler: guarded}
+
+	m.mu.Lock()
+	if m.runGen != gen || runCtx.Err() != nil {
+		m.mu.Unlock()
+		_ = ln.Close()
+		return
+	}
+	m.tlsServer = srv
+	m.servingFQDN = fqdn
+	m.mu.Unlock()
+
+	go func() {
+		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			m.logger.Warn("tailnet TLS server exited", "err", serveErr)
+		}
+	}()
+
+	m.publishIfCurrent(gen, Status{
+		State:            StateReady,
+		Enabled:          true,
+		AssignedHostname: assigned,
+		HostnameSuffixed: suffixed,
+		FQDN:             fqdn,
+		URL:              "https://" + fqdn,
+		Account:          account,
+		Tailnet:          tailnet,
+		Tagged:           snap.Tagged,
+	}, self)
+}
+
 func (m *Manager) publishTailnetLock(gen uint64, snap BackendSnapshot) {
 	cmd := "tailscale lock sign <nodekey>"
 	if snap.LockNodeKey != "" {
@@ -882,6 +1047,14 @@ func (m *Manager) publishTailnetLock(gen uint64, snap BackendSnapshot) {
 		LockCommand: cmd,
 		Hint:        "Sign this node key with a trusted Tailnet Lock device, then retry.",
 	}, SelfIdentity{})
+}
+
+func (m *Manager) setHostServeIfCurrent(gen uint64, hostServe string) {
+	m.mu.Lock()
+	if m.runGen == gen {
+		m.hostServeURL = hostServe
+	}
+	m.mu.Unlock()
 }
 
 func (m *Manager) publishIfCurrent(gen uint64, next Status, self SelfIdentity) {
@@ -1013,6 +1186,18 @@ func (m *Manager) triggerEval(ctx context.Context, evalCh chan evalRequest, runD
 	case <-req.done:
 	case <-runDone:
 	case <-ctx.Done():
+	}
+}
+
+func isDoneClosed(ch <-chan struct{}) bool {
+	if ch == nil {
+		return true
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }
 

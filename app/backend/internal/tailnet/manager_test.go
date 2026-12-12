@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func (f *fakeBackend) SetHostname(ctx context.Context, hostname string) error {
 	f.mu.Lock()
 	f.setHostCalls = append(f.setHostCalls, hostname)
 	if f.snap.FQDN != "" {
-		_, rest, ok := stringsCutDot(f.snap.FQDN)
+		_, rest, ok := strings.Cut(f.snap.FQDN, ".")
 		if ok {
 			f.snap.FQDN = hostname + "." + rest
 			f.snap.CertDomains = []string{f.snap.FQDN}
@@ -139,15 +140,6 @@ func (f *fakeBackend) setSnap(snap BackendSnapshot) {
 	case f.busCh <- BusEvent{BackendState: snap.BackendState}:
 	default:
 	}
-}
-
-func stringsCutDot(s string) (string, string, bool) {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '.' {
-			return s[:i], s[i+1:], true
-		}
-	}
-	return s, "", false
 }
 
 // fakeListener is an in-memory net.Listener that accepts connections injected
@@ -549,4 +541,351 @@ func TestManagerDiagnosticsAndErrors(t *testing.T) {
 			t.Errorf("AuthKey = %q, want tskey-auth-oneshot", seen[len(seen)-1].AuthKey)
 		}
 	})
+}
+
+func TestManagerApplyConfigHostnameResolutionAndHaltedRestart(t *testing.T) {
+	t.Run("unset to explicit default is no-op and reset passes derived default", func(t *testing.T) {
+		var fb *fakeBackend
+		m := NewManager(ManagerOptions{
+			StateDir:   filepath.Join(t.TempDir(), "tsnet"),
+			OSHostname: "Loom2.local",
+			Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				fb = newFakeBackend(opts)
+				fb.snap = BackendSnapshot{
+					BackendState: "Running",
+					FQDN:         "hk-loom2.tail1234.ts.net.",
+					CertDomains:  []string{"hk-loom2.tail1234.ts.net"},
+				}
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = m.Close(context.Background()) }()
+
+		m.Start(context.Background(), Config{Enabled: true})
+		waitForState(t, m, StateReady)
+
+		// "" -> "hk-loom2" (same effective hostname): must NOT call SetHostname.
+		m.ApplyConfig(context.Background(), Config{Enabled: true, Hostname: "hk-loom2"})
+		fb.mu.Lock()
+		callsAfterDefault := append([]string(nil), fb.setHostCalls...)
+		fb.mu.Unlock()
+		if len(callsAfterDefault) != 0 {
+			t.Fatalf("\"\" -> hk-loom2 called SetHostname(%v), want no-op", callsAfterDefault)
+		}
+
+		// "hk-loom2" -> "hk-custom" -> "": reset must pass "hk-loom2", never "".
+		m.ApplyConfig(context.Background(), Config{Enabled: true, Hostname: "hk-custom"})
+		m.ApplyConfig(context.Background(), Config{Enabled: true, Hostname: ""})
+		fb.mu.Lock()
+		calls := append([]string(nil), fb.setHostCalls...)
+		fb.mu.Unlock()
+		if !reflect.DeepEqual(calls, []string{"hk-custom", "hk-loom2"}) {
+			t.Fatalf("SetHostname calls = %v, want [hk-custom hk-loom2]", calls)
+		}
+	})
+
+	t.Run("ApplyConfig restarts halted supervisor after Start failure", func(t *testing.T) {
+		var attempt int
+		m := NewManager(ManagerOptions{
+			StateDir:   filepath.Join(t.TempDir(), "tsnet"),
+			OSHostname: "box",
+			Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				attempt++
+				fb := newFakeBackend(opts)
+				if attempt == 1 {
+					fb.startErr = errors.New("boot failed")
+				} else {
+					fb.snap = BackendSnapshot{
+						BackendState: "Running",
+						FQDN:         "hk-box.tail1234.ts.net.",
+						CertDomains:  []string{"hk-box.tail1234.ts.net"},
+					}
+				}
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = m.Close(context.Background()) }()
+
+		m.Start(context.Background(), Config{Enabled: true})
+		waitForState(t, m, StateError)
+
+		// Wait until the first supervisor goroutine exits.
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			m.mu.RLock()
+			exited := isDoneClosed(m.runDone)
+			m.mu.RUnlock()
+			if exited {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		m.ApplyConfig(context.Background(), Config{Enabled: true, AllowTailnetMembers: true})
+		st := waitForState(t, m, StateReady)
+		if !st.AllowTailnetMembers || st.URL != "https://hk-box.tail1234.ts.net" {
+			t.Errorf("status after halted restart = %+v", st)
+		}
+	})
+}
+
+func TestManagerTsnetSelfListenerNoDeadlock(t *testing.T) {
+	dialThroughFake := func(fb *fakeBackend) *http.Client {
+		return &http.Client{
+			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					fb.mu.Lock()
+					var ln *fakeListener
+					if len(fb.listeners) > 0 {
+						ln = fb.listeners[len(fb.listeners)-1]
+					}
+					fb.mu.Unlock()
+					if ln == nil {
+						return nil, errors.New("no listener")
+					}
+					clientConn, serverConn := net.Pipe()
+					select {
+					case ln.conns <- serverConn:
+						return clientConn, nil
+					case <-ln.closed:
+						_ = clientConn.Close()
+						_ = serverConn.Close()
+						return nil, net.ErrClosed
+					case <-ctx.Done():
+						_ = clientConn.Close()
+						_ = serverConn.Close()
+						return nil, ctx.Err()
+					}
+				},
+			},
+		}
+	}
+
+	t.Run("disable, rename, login(authKey), and logout over tsnet return immediately with 200", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "tsnet")
+		var mu sync.Mutex
+		var backends []*fakeBackend
+
+		mux := http.NewServeMux()
+		var mgr *Manager
+		mux.HandleFunc("/disable", func(w http.ResponseWriter, r *http.Request) {
+			mgr.ApplyConfig(r.Context(), Config{Enabled: false})
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("disabled"))
+		})
+		mux.HandleFunc("/rename", func(w http.ResponseWriter, r *http.Request) {
+			if _, err := mgr.Rename(r.Context(), "hk-renamed"); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("renamed"))
+		})
+		mux.HandleFunc("/login-key", func(w http.ResponseWriter, r *http.Request) {
+			if _, err := mgr.Login(r.Context(), "tskey-oneshot"); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("login-restarted"))
+		})
+		mux.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) {
+			if _, err := mgr.Logout(r.Context()); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("logged-out"))
+		})
+
+		mgr = NewManager(ManagerOptions{
+			StateDir:        stateDir,
+			OSHostname:      "box",
+			Router:          mux,
+			ShutdownTimeout: 5 * time.Second,
+			Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				fb := newFakeBackend(opts)
+				fb.whoisResp = &CallerIdentity{UserID: 100, LoginName: "alice@example.com"}
+				fb.snap = BackendSnapshot{
+					BackendState: "Running",
+					FQDN:         opts.Hostname + ".tail1234.ts.net.",
+					CertDomains:  []string{opts.Hostname + ".tail1234.ts.net"},
+					SelfUserID:   100,
+					Account:      "alice@example.com",
+				}
+				mu.Lock()
+				backends = append(backends, fb)
+				mu.Unlock()
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = mgr.Close(context.Background()) }()
+
+		mgr.Start(context.Background(), Config{Enabled: true})
+		waitForState(t, mgr, StateReady)
+
+		// 1. Rename over tsnet must not deadlock and must reach StateReady with new FQDN.
+		mu.Lock()
+		fb1 := backends[len(backends)-1]
+		mu.Unlock()
+		start := time.Now()
+		resp, err := dialThroughFake(fb1).Post("http://tsnet.local/rename", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /rename over tsnet: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/rename status = %d, want 200", resp.StatusCode)
+		}
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("/rename took %s, expected < 500ms (no self-deadlock)", elapsed)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && mgr.Status().FQDN != "hk-renamed.tail1234.ts.net" {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if mgr.Status().FQDN != "hk-renamed.tail1234.ts.net" {
+			t.Fatalf("FQDN after tsnet rename = %q, want hk-renamed.tail1234.ts.net", mgr.Status().FQDN)
+		}
+
+		// 2. Disable over tsnet must return 200 immediately without 5s shutdown deadlock.
+		start = time.Now()
+		resp, err = dialThroughFake(fb1).Post("http://tsnet.local/disable", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /disable over tsnet: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/disable status = %d, want 200", resp.StatusCode)
+		}
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("/disable took %s, expected < 500ms", elapsed)
+		}
+		if mgr.Status().State != StateOff {
+			t.Fatalf("state after /disable = %q, want off", mgr.Status().State)
+		}
+
+		// 3. Re-enable, then Login(authKey) over tsnet must return 200 immediately and restart.
+		mgr.ApplyConfig(context.Background(), Config{Enabled: true, Hostname: "hk-renamed"})
+		waitForState(t, mgr, StateReady)
+		mu.Lock()
+		fb2 := backends[len(backends)-1]
+		mu.Unlock()
+		start = time.Now()
+		resp, err = dialThroughFake(fb2).Post("http://tsnet.local/login-key", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /login-key over tsnet: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/login-key status = %d, want 200", resp.StatusCode)
+		}
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("/login-key took %s, expected < 500ms", elapsed)
+		}
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			count := len(backends)
+			mu.Unlock()
+			if count >= 3 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		waitForState(t, mgr, StateReady)
+
+		// 4. Logout over tsnet must return 200 immediately, call backend.Logout, and clear stateDir.
+		stateFile := filepath.Join(stateDir, "tailscaled.state")
+		if err := os.WriteFile(stateFile, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		fb3 := backends[len(backends)-1]
+		mu.Unlock()
+		start = time.Now()
+		resp, err = dialThroughFake(fb3).Post("http://tsnet.local/logout", "application/json", nil)
+		if err != nil {
+			t.Fatalf("POST /logout over tsnet: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/logout status = %d, want 200", resp.StatusCode)
+		}
+		if elapsed := time.Since(start); elapsed >= 500*time.Millisecond {
+			t.Fatalf("/logout took %s, expected < 500ms", elapsed)
+		}
+		deadline = time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			fb3.mu.Lock()
+			lo := fb3.loggedOut
+			fb3.mu.Unlock()
+			_, statErr := os.Stat(stateFile)
+			if lo && os.IsNotExist(statErr) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		fb3.mu.Lock()
+		lo := fb3.loggedOut
+		fb3.mu.Unlock()
+		if !lo {
+			t.Error("async Logout over tsnet did not invoke backend.Logout")
+		}
+		if _, err := os.Stat(stateFile); !os.IsNotExist(err) {
+			t.Errorf("async Logout over tsnet did not remove state file (err=%v)", err)
+		}
+	})
+}
+
+func TestManagerRefreshesHostServeOnTransitionsAndCloseHonorsCtx(t *testing.T) {
+	var hostServeMu sync.Mutex
+	hostServe := "https://serve1.tail1234.ts.net"
+
+	m := NewManager(ManagerOptions{
+		StateDir:   filepath.Join(t.TempDir(), "tsnet"),
+		OSHostname: "box",
+		ListenPort: 6123,
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		NewBackend: func(opts BackendOptions) Backend {
+			fb := newFakeBackend(opts)
+			fb.snap = BackendSnapshot{
+				BackendState: "NeedsLogin",
+				AuthURL:      "https://login.example.com/a",
+			}
+			return fb
+		},
+		DetectHostServe: func(context.Context, int) string {
+			hostServeMu.Lock()
+			defer hostServeMu.Unlock()
+			return hostServe
+		},
+	})
+	defer func() { _ = m.Close(context.Background()) }()
+
+	m.Start(context.Background(), Config{Enabled: false})
+	if got := m.Status().HostTailscaleServeURL; got != "https://serve1.tail1234.ts.net" {
+		t.Fatalf("initial HostTailscaleServeURL = %q", got)
+	}
+
+	hostServeMu.Lock()
+	hostServe = "https://serve2.tail1234.ts.net"
+	hostServeMu.Unlock()
+
+	m.ApplyConfig(context.Background(), Config{Enabled: true})
+	st := waitForState(t, m, StateNeedsLogin)
+	if st.HostTailscaleServeURL != "https://serve2.tail1234.ts.net" || st.CanonicalURL != "https://serve2.tail1234.ts.net" {
+		t.Errorf("transition did not refresh HostTailscaleServeURL: %+v", st)
+	}
+
+	// Close honors an already-expired context without blocking.
+	expiredCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = m.Close(expiredCtx)
 }

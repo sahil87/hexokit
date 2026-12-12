@@ -1882,6 +1882,10 @@ func TestTailscaleSettings(t *testing.T) {
 			!got.TailscaleAllowTailnetMembers || got.TailscaleControlURL != "https://headscale.example.com" {
 			t.Errorf("round-trip = %+v", got)
 		}
+		cfg := got.TailscaleConfig()
+		if !cfg.Enabled || cfg.Hostname != "hk-loom2" || !cfg.AllowTailnetMembers || cfg.ControlURL != "https://headscale.example.com" {
+			t.Errorf("TailscaleConfig() = %+v", cfg)
+		}
 	})
 
 	t.Run("malformed values dropped on parse and rejected on apply", func(t *testing.T) {

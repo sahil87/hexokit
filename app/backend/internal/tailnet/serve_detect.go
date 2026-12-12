@@ -3,7 +3,6 @@ package tailnet
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
@@ -135,7 +134,7 @@ func proxyTargetsPort(proxy string, listenPort int) bool {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return false
 	}
-	if u.Port() != fmt.Sprint(listenPort) {
+	if u.Port() != portStr {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())

@@ -182,7 +182,7 @@
 
 ### Phase 4: Verification
 
-- [x] T011 Run verification gates (`just lint`, `just test-backend`, `just build`) and resolve any lint, race, or build issues <!-- R10 -->
+- [x] T011 Run verification gates (`just lint`, `just test-backend`, `just build`) and resolve any lint, race, or build issues <!-- R10 --> <!-- rework: re-verify after rework fixes -->
 
 ## Execution Order
 
@@ -195,52 +195,56 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `tailscale.com` is in `app/backend/go.mod` and `apphome.TailnetDir()` resolves `<state>/tsnet` with unit test coverage
-- [ ] A-002 R2: `tailnet.State` is a named closed-set type with all 8 states and `ParseState`; `ValidateHostname`, `DefaultHostname`, and `ValidateControlURL` enforce RFC 1123 single DNS labels and bare HTTP(S) control URLs
-- [ ] A-003 R3: `WhoIsMiddleware` wraps only the `tsnet` listener and enforces fail-closed owner-only default, `allow_tailnet_members` opt-in, and tagged-node admission
-- [ ] A-004 R4: `tailnet.Manager` implements cert-gated readiness (`ready` + `url` only after `CertPair` succeeds), fail-soft startup, actionable diagnostics (MagicDNS/HTTPS disabled, Tailnet Lock signing command, admin approval, hostname suffixing), and live `ApplyConfig`/`Login`/`Logout`/`Rename`/`Retry`/`Close`
-- [ ] A-005 R5: `DetectHostTailscaleServe` detects active host `tailscale serve` HTTPS proxy targeting the daemon's listen port under a 3 s timeout and feeds `HostTailscaleServeURL` + `CanonicalURL` fallback
-- [ ] A-006 R6: `tailscale.enabled`, `tailscale.hostname`, `tailscale.allow_tailnet_members`, and `tailscale.control_url` are registered in `internal/settings` (`connectivity`, `ui: true`, `live: true`, safe defaults, omitted when default)
-- [ ] A-007 R7: `GET /api/tailscale/status`, `POST /api/tailscale/{login,logout,rename,retry}`, and `POST /api/settings` live `tailscale.*` side effects are registered and working
-- [ ] A-008 R8: `/ws/state` carries `event: tailscale` (replayed after `hello`, broadcast change-only) and `GET /api/health` emits additive `canonicalUrl` with precedence `tsnet` ready → host `tailscale serve` → omitted
-- [ ] A-009 R9: `mcp.OriginPolicy.WithDynamicOrigins` dynamically allows `https://<assigned-fqdn>:443` while `tsnet` is `ready` without disturbing startup `LiveTailnetIdentity` derivation when `tsnet` is off
-- [ ] A-010 R10: `cmd/rk/serve.go` wires `tailnet.Manager` fail-soft, connects SSE and `/mcp` dynamic origins, runs a `settings.Stamp()` watch goroutine, and closes cleanly on shutdown
+- [x] A-001 R1: `tailscale.com` is in `app/backend/go.mod` and `apphome.TailnetDir()` resolves `<state>/tsnet` with unit test coverage
+- [x] A-002 R2: `tailnet.State` is a named closed-set type with all 8 states and `ParseState`; `ValidateHostname`, `DefaultHostname`, and `ValidateControlURL` enforce RFC 1123 single DNS labels and bare HTTP(S) control URLs
+- [x] A-003 R3: `WhoIsMiddleware` wraps only the `tsnet` listener and enforces fail-closed owner-only default, `allow_tailnet_members` opt-in, and tagged-node admission
+- [x] A-004 R4: `tailnet.Manager` implements cert-gated readiness (`ready` + `url` only after `CertPair` succeeds), fail-soft startup, actionable diagnostics (MagicDNS/HTTPS disabled, Tailnet Lock signing command, admin approval, hostname suffixing), and live `ApplyConfig`/`Login`/`Logout`/`Rename`/`Retry`/`Close`
+- [x] A-005 R5: `DetectHostTailscaleServe` detects active host `tailscale serve` HTTPS proxy targeting the daemon's listen port under a 3 s timeout and feeds `HostTailscaleServeURL` + `CanonicalURL` fallback
+- [x] A-006 R6: `tailscale.enabled`, `tailscale.hostname`, `tailscale.allow_tailnet_members`, and `tailscale.control_url` are registered in `internal/settings` (`connectivity`, `ui: true`, `live: true`, safe defaults, omitted when default)
+- [x] A-007 R7: `GET /api/tailscale/status`, `POST /api/tailscale/{login,logout,rename,retry}`, and `POST /api/settings` live `tailscale.*` side effects are registered and working
+- [x] A-008 R8: `/ws/state` carries `event: tailscale` (replayed after `hello`, broadcast change-only) and `GET /api/health` emits additive `canonicalUrl` with precedence `tsnet` ready → host `tailscale serve` → omitted
+- [x] A-009 R9: `mcp.OriginPolicy.WithDynamicOrigins` dynamically allows `https://<assigned-fqdn>:443` while `tsnet` is `ready` without disturbing startup `LiveTailnetIdentity` derivation when `tsnet` is off
+- [x] A-010 R10: `cmd/rk/serve.go` wires `tailnet.Manager` fail-soft, connects SSE and `/mcp` dynamic origins, runs a `settings.Stamp()` watch goroutine, and closes cleanly on shutdown
 
 ### Behavioral Correctness
 
-- [ ] A-011 R6: Existing installs with no `tailscale.*` keys in `config.yaml` remain `tailscale.enabled: false` with zero `tsnet` startup or network calls; `rk url` and `remotes.yaml` are unchanged
-- [ ] A-012 R7: `POST /api/tailscale/login` and `POST /api/tailscale/retry` return `409` while `tailscale.enabled` is false; `POST /api/tailscale/logout` clears enrolled state and persists `tailscale.enabled: false` before responding `200`
-- [ ] A-013 R9: Renaming `tsnet` to a new FQDN updates `/mcp` `OriginPolicy` live so the new `https://<new-fqdn>:443` is allowed and the old FQDN is rejected
+- [x] A-011 R6: Existing installs with no `tailscale.*` keys in `config.yaml` remain `tailscale.enabled: false` with zero `tsnet` startup or network calls; `rk url` and `remotes.yaml` are unchanged
+- [x] A-012 R7: `POST /api/tailscale/login` and `POST /api/tailscale/retry` return `409` while `tailscale.enabled` is false; `POST /api/tailscale/logout` clears enrolled state and persists `tailscale.enabled: false` before responding `200`
+- [x] A-013 R9: Renaming `tsnet` to a new FQDN updates `/mcp` `OriginPolicy` live so the new `https://<new-fqdn>:443` is allowed and the old FQDN is rejected
 
 ### Scenario Coverage
 
-- [ ] A-014 R4: Unit tests in `internal/tailnet/manager_test.go` exercise all state-machine transitions, cert-gated readiness, MagicDNS/HTTPS error hint + DNS link, Tailnet Lock signing command, admin approval, hostname suffixing, and live rename/toggle/logout without live Tailscale
-- [ ] A-015 R3: Unit tests in `internal/tailnet/whois_test.go` exercise owner allowed, non-owner denied, `allow_tailnet_members` allowed, tagged node allowed, and lookup failure fail-closed `403`
-- [ ] A-016 R5: Unit tests in `internal/tailnet/serve_detect_test.go` and `api/health_test.go` verify `canonicalUrl` precedence (`tsnet` ready > host `tailscale serve` > omitted) and fail-silent probe behavior
-- [ ] A-017 R8: Unit tests in `api/sse_test.go` and `api/tailscale_test.go` verify `event: tailscale` replay on connect, change-only broadcast, and every `/api/tailscale/*` + `POST /api/settings` path
+- [x] A-014 R4: Unit tests in `internal/tailnet/manager_test.go` exercise all state-machine transitions, cert-gated readiness, MagicDNS/HTTPS error hint + DNS link, Tailnet Lock signing command, admin approval, hostname suffixing, and live rename/toggle/logout without live Tailscale
+- [x] A-015 R3: Unit tests in `internal/tailnet/whois_test.go` exercise owner allowed, non-owner denied, `allow_tailnet_members` allowed, tagged node allowed, and lookup failure fail-closed `403`
+- [x] A-016 R5: Unit tests in `internal/tailnet/serve_detect_test.go` and `api/health_test.go` verify `canonicalUrl` precedence (`tsnet` ready > host `tailscale serve` > omitted) and fail-silent probe behavior
+- [x] A-017 R8: Unit tests in `api/sse_test.go` and `api/tailscale_test.go` verify `event: tailscale` replay on connect, change-only broadcast, and every `/api/tailscale/*` + `POST /api/settings` path
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R4: If `tsnet` fails to start or Tailscale is unreachable at daemon boot, the loopback daemon starts and serves normally with `Status.State == StateError`
-- [ ] A-019 R7: Malformed `tailscale.hostname` or `tailscale.control_url` returns `400` with zero writes on `POST /api/settings` and `POST /api/tailscale/rename`, and is dropped tolerantly on `config.yaml` parse
+- [x] A-018 R4: If `tsnet` fails to start or Tailscale is unreachable at daemon boot, the loopback daemon starts and serves normally with `Status.State == StateError`
+- [x] A-019 R7: Malformed `tailscale.hostname` or `tailscale.control_url` returns `400` with zero writes on `POST /api/settings` and `POST /api/tailscale/rename`, and is dropped tolerantly on `config.yaml` parse
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New code follows existing Go package, seam-injection, error-handling, and test conventions (`internal/openaimcp`, `api/openaimcp.go`, `api/sse.go`)
-- [ ] A-021 No unnecessary duplication: Reuses `apphome`, `settings` registry helpers, and `sseHub` global-slot patterns
-- [ ] A-022 Exhaustive switches and closed sets: Switches over `tailnet.State` pass `just lint` (`exhaustive` / `exhaustiveguard`), and no bare strings bypass `ParseState`
-- [ ] A-023 Verification gates green: `just lint`, `just test-backend`, and `just build` pass cleanly
+- [x] A-020 Pattern consistency: New code follows existing Go package, seam-injection, error-handling, and test conventions (`internal/openaimcp`, `api/openaimcp.go`, `api/sse.go`)
+- [x] A-021 No unnecessary duplication: Reuses `apphome`, `settings` registry helpers, and `sseHub` global-slot patterns
+- [x] A-022 Exhaustive switches and closed sets: Switches over `tailnet.State` pass `just lint` (`exhaustive` / `exhaustiveguard`), and no bare strings bypass `ParseState`
+- [x] A-023 Verification gates green: `just lint`, `just test-backend`, and `just build` pass cleanly (verified `GOTOOLCHAIN=go1.26.11` golangci-lint = 0 issues, `go test -race -count=1` on all touched packages green, and `just build` green; bare `just lint` hits pre-existing local `go1.27.4` vs `scripts/lint.sh` `go1.26.11` mismatch, and untouched `internal/tmux` `TestLaunchConductorWindow*` fails independently in this environment)
 
 ### Security
 
-- [ ] A-024 R1: Every subprocess call (`DetectHostTailscaleServe`) uses `exec.CommandContext` with explicit argv slices and bounded timeout (3 s); `tsnet` state dir uses `0700`; one-shot `authKey` is never persisted to `config.yaml` or logged
-- [ ] A-025 R7: Uniform HTTP verb preserved — `/api/tailscale/*` mutations use `POST` only and CORS `AllowedMethods` remains `[GET, POST, OPTIONS]`
+- [x] A-024 R1: Every subprocess call (`DetectHostTailscaleServe`) uses `exec.CommandContext` with explicit argv slices and bounded timeout (3 s); `tsnet` state dir uses `0700`; one-shot `authKey` is never persisted to `config.yaml` or logged
+- [x] A-025 R7: Uniform HTTP verb preserved — `/api/tailscale/*` mutations use `POST` only and CORS `AllowedMethods` remains `[GET, POST, OPTIONS]`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

@@ -28,6 +28,19 @@ type SelfIdentity struct {
 // identity.
 type WhoIsLookup func(ctx context.Context, remoteAddr string) (*CallerIdentity, error)
 
+type tsnetRequestKey struct{}
+
+// tsnetRequestDone reports whether ctx originated from WhoIsMiddleware on the
+// tsnet TLS listener and returns a channel closed once the HTTP handler finishes
+// ServeHTTP.
+func tsnetRequestDone(ctx context.Context) (<-chan struct{}, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	ch, ok := ctx.Value(tsnetRequestKey{}).(chan struct{})
+	return ch, ok && ch != nil
+}
+
 // WhoIsMiddleware guards an HTTP handler bound to the tsnet TLS listener.
 // It fails closed on lookup error or missing identity, admits any tailnet
 // caller when the node is tagged or allowMembers returns true, and otherwise
@@ -72,12 +85,19 @@ func WhoIsMiddleware(
 		}
 		membersAllowed := allowMembers != nil && allowMembers()
 
+		serve := func() {
+			done := make(chan struct{})
+			defer close(done)
+			reqCtx := context.WithValue(r.Context(), tsnetRequestKey{}, done)
+			next.ServeHTTP(w, r.WithContext(reqCtx))
+		}
+
 		if self.Tagged || membersAllowed {
-			next.ServeHTTP(w, r)
+			serve()
 			return
 		}
 		if self.UserID != 0 && caller.UserID == self.UserID {
-			next.ServeHTTP(w, r)
+			serve()
 			return
 		}
 

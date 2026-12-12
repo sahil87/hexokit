@@ -177,6 +177,17 @@ type Settings struct {
 	LogLevel string
 }
 
+// TailscaleConfig projects the tailscale.* settings into the leaf tailnet
+// package's Config struct.
+func (s Settings) TailscaleConfig() tailnet.Config {
+	return tailnet.Config{
+		Enabled:             s.TailscaleEnabled,
+		Hostname:            s.TailscaleHostname,
+		AllowTailnetMembers: s.TailscaleAllowTailnetMembers,
+		ControlURL:          s.TailscaleControlURL,
+	}
+}
+
 // Default returns the default settings.
 func Default() Settings {
 	return Settings{
