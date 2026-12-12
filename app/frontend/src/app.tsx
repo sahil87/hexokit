@@ -1,4 +1,6 @@
 import { BUILTIN_BOARDS, boardLabel } from "@/lib/builtin-boards";
+import { useActiveBoardName } from "@/hooks/use-active-board";
+import { computeRoleBoardToggleTarget, recordNonRoleBoardRoute } from "@/lib/role-board-toggle";
 import { AnnouncementsProvider, useAnnouncements } from "@/contexts/announcements-context";
 import { AnnouncementPreview, useAnnouncementPreviewPlacement } from "@/components/announcement-preview";
 import { NoticeStrip } from "@/components/notice-strip";
@@ -216,7 +218,7 @@ import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
 import { HeadsetIcon } from "@/components/sidebar/icons";
 import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
-import { canFixTabName, canRequestWindowOperatorAction } from "@/components/sidebar/row-flyout-card";
+import { canFixTabName, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { buildForkWindowActions } from "@/lib/palette/fork";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
@@ -490,13 +492,42 @@ function AppLayoutContent() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const topBarSlot = useTopBarSlot();
   const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
+  const navigate = useNavigate();
 
-  // ⌘N / ⇧⌘W app-window chords (260820-lfla) — dispatched at the LAYOUT, not
-  // AppShell/BoardPage, because those route shells never mount on the host
-  // overview or NotFound routes and the app-window pair must work everywhere
-  // the SPA runs. Bridge-gated exactly like the palette bodies: an absent
-  // invoker leaves the entry undefined and the chord falls through untouched.
+  const { zenActive } = useZenState();
+  const matches = useMatches();
+  const activeBoardName = useActiveBoardName();
+  let layoutServerParam: string | undefined;
+  let zenWindowParam: string | undefined;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const p = (matches[i]?.params ?? {}) as { server?: string; window?: string };
+    if (layoutServerParam === undefined && typeof p.server === "string") layoutServerParam = p.server;
+    if (zenWindowParam === undefined && typeof p.window === "string") zenWindowParam = p.window;
+  }
+  useEffect(() => {
+    if (activeBoardName !== null) {
+      recordNonRoleBoardRoute({ to: "/board/$name", params: { name: activeBoardName } });
+    } else if (layoutServerParam !== undefined && zenWindowParam !== undefined) {
+      recordNonRoleBoardRoute({
+        to: "/$server/$window",
+        params: { server: layoutServerParam, window: zenWindowParam },
+      });
+    } else if (layoutServerParam !== undefined) {
+      recordNonRoleBoardRoute({ to: "/$server", params: { server: layoutServerParam } });
+    } else {
+      recordNonRoleBoardRoute({ to: "/" });
+    }
+  }, [activeBoardName, layoutServerParam, zenWindowParam]);
+
+  // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘D / ⇧⌘D role-board
+  // toggles — dispatched at the LAYOUT so they work on every route (including
+  // the host overview and NotFound routes, which mount no AppShell/BoardPage).
   useKeybindingDispatch({
+    "create-server": globalActions.find((a) => a.id === "create-server")?.onSelect,
+    "board-switch-conductors": () =>
+      navigate(computeRoleBoardToggleTarget("conductors", activeBoardName)),
+    "board-switch-operators": () =>
+      navigate(computeRoleBoardToggleTarget("operators", activeBoardName)),
     "new-app-window": canNewShellWindow() ? () => void newShellWindow() : undefined,
     "close-app-window": canCloseShellWindow() ? () => void closeShellWindow() : undefined,
     // The quake terminal chord works from everywhere the SPA runs (Host,
@@ -511,25 +542,6 @@ function AppLayoutContent() {
     "terminal-font-decrease": decreaseTerminalFont,
     "terminal-font-reset": resetTerminalFont,
   });
-
-  // Zen hide seam (260820-o8cr R2): the zen flag crosses the root-layout
-  // boundary through ZenContext; the applies-flag is DERIVED per render from
-  // the same deepest-first route-param walk `RootTopBar` uses, never stored —
-  // so the hide flips in the same frame as the route change and never flashes
-  // stale chrome on navigation. Zen is desktop-only (AppShell's chord/palette
-  // gates own the isMobile term) and mobile shows no sidebar/statusbar chrome
-  // anyway. The instance-accent stripe/wash KEEP rendering — they are chrome
-  // identity, not the bar.
-  const { zenActive } = useZenState();
-  const matches = useMatches();
-  let zenWindowParam: string | undefined;
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const p = (matches[i]?.params ?? {}) as { window?: string };
-    if (typeof p.window === "string") {
-      zenWindowParam = p.window;
-      break;
-    }
-  }
   // The popout posture (AppShell publishes it through the slot context): the
   // `?pop=` terminal-route window renders chrome-less — no top bar, no quake
   // drawer/tongue, no command palette (spec surface-layout.md § Verbs → Pop
@@ -5468,10 +5480,38 @@ function AppShell() {
       "create-session": fromPalette("create-session"),
       "create-window": fromPalette("create-window"),
       "kill-window": fromPalette("kill-window"),
+      "create-server": fromPalette("create-server"),
+      "board-switch-conductors": () => navigate(computeRoleBoardToggleTarget("conductors", null)),
+      "board-switch-operators": () => navigate(computeRoleBoardToggleTarget("operators", null)),
       // ⇧⌘T reopen closed tab (mac shell) — the palette entry's stack gating
       // IS the chord gating: an empty mirror mounts no entry, so fromPalette
       // yields no handler and the chord falls through untouched.
       "reopen-window": fromPalette("reopen-window"),
+      "fork-window": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onFork;
+        if (flyout) {
+          void flyout();
+          return;
+        }
+        fromPalette("fork-window")?.();
+      },
+      "fork-window-worktree": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onForkWorktree;
+        if (flyout) {
+          void flyout();
+          return;
+        }
+        fromPalette("fork-window-worktree")?.();
+      },
+      "window-fix-name-operator": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onFixTabName;
+        if (flyout) {
+          void flyout();
+          return;
+        }
+        fromPalette("window-fix-name-operator")?.();
+      },
+      "rename-window": fromPalette("rename-window"),
       "agent-next-waiting": fromPalette("agent-next-waiting"),
       "go-back": fromPalette("go-back"),
       "go-forward": fromPalette("go-forward"),
@@ -5607,8 +5647,16 @@ function AppShell() {
       // template ring) gates the chord for free.
       "layout-cycle": fromPalette("layout-cycle"),
     };
-  }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange]);
+  }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange, navigate]);
   useKeybindingDispatch(keybindingHandlers);
+
+  useEffect(() => {
+    if (windowParam !== undefined) {
+      recordNonRoleBoardRoute({ to: "/$server/$window", params: { server, window: windowParam } });
+    } else {
+      recordNonRoleBoardRoute({ to: "/$server", params: { server } });
+    }
+  }, [server, windowParam]);
 
   const displayName = currentWindow?.name ?? windowParam ?? "";
   const displaySession = sessionName ?? "";

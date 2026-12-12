@@ -8,7 +8,11 @@ import { writeLastPinnedBoard } from "@/lib/last-pinned-board";
 import { parseDragSelectionKeys } from "@/lib/selection";
 import { batchToast, executeSelectionBatch } from "@/lib/palette/selection";
 import { builtinBoard } from "@/lib/builtin-boards";
+import { computeRoleBoardToggleTarget, type RoleBoardName } from "@/lib/role-board-toggle";
+import { chordHintFor } from "@/lib/keybindings";
+import { useKeybindings } from "@/hooks/use-keybindings";
 import { useActiveBoardName } from "@/hooks/use-active-board";
+import { Tip, TipGroup } from "@/components/tip";
 import { useToast } from "@/components/toast";
 import { PinIcon } from "@/components/pin-icon";
 import { WaitingBadge } from "@/components/waiting-badge";
@@ -62,49 +66,55 @@ export function FleetStrip() {
   const builtins = useBuiltinBoardSummaries();
   const navigate = useNavigate();
   const activeBoardName = useActiveBoardName();
+  const { bindings, host } = useKeybindings();
 
   return (
-    <ul
-      data-testid="fleet-strip"
-      className="grid grid-cols-2 gap-1 px-1.5 h-[33px] coarse:h-auto coarse:py-1 items-center shrink-0"
-    >
-      {builtins.map((board) => {
-        const { name, label, memberCount } = board;
-        const activeCount = "activeCount" in board && typeof board.activeCount === "number" ? board.activeCount : 0;
-        const waitingCount = "waitingCount" in board && typeof board.waitingCount === "number" ? board.waitingCount : 0;
-        const isActive = activeBoardName !== null && builtinBoard(activeBoardName)?.name === name;
-        return (
-          <li key={name} className="min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate({ to: "/board/$name", params: { name } })}
-              aria-current={isActive ? "page" : undefined}
-              aria-label={`${label}, ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
-              className={fleetPillClass(isActive)}
-            >
-              <span className="flex items-center gap-1 min-w-0">
-                <span
-                  data-testid={`fleet-dot-${name}`}
-                  aria-hidden="true"
-                  className={fleetDotClass(memberCount, activeCount, waitingCount)}
-                />
-                <span
-                  aria-hidden="true"
-                  className={`shrink-0 inline-flex ${name === "conductors" ? "text-signal-purple" : ""}`}
+    <TipGroup>
+      <ul
+        data-testid="fleet-strip"
+        className="grid grid-cols-2 gap-1 px-1.5 h-[33px] coarse:h-auto coarse:py-1 items-center shrink-0"
+      >
+        {builtins.map((board) => {
+          const { name, label, memberCount } = board;
+          const activeCount = "activeCount" in board && typeof board.activeCount === "number" ? board.activeCount : 0;
+          const waitingCount = "waitingCount" in board && typeof board.waitingCount === "number" ? board.waitingCount : 0;
+          const isActive = activeBoardName !== null && builtinBoard(activeBoardName)?.name === name;
+          const chord = chordHintFor(`board-switch-${name}`, bindings, host.platform);
+          return (
+            <li key={name} className="min-w-0">
+              <Tip label={label} kbd={chord}>
+                <button
+                  type="button"
+                  onClick={() => navigate(computeRoleBoardToggleTarget(name as RoleBoardName, activeBoardName))}
+                  aria-current={isActive ? "page" : undefined}
+                  aria-label={`${label}, ${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+                  className={fleetPillClass(isActive)}
                 >
-                  {name === "conductors" ? <ConductorIcon /> : <HeadsetIcon />}
-                </span>
-                <span className="truncate text-xs">{label}</span>
-              </span>
-              <span className="flex items-center gap-1 shrink-0">
-                {waitingCount > 0 ? <WaitingBadge count={waitingCount} /> : null}
-                <span className="text-xs text-text-secondary shrink-0 tabular-nums">{memberCount}</span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+                  <span className="flex items-center gap-1 min-w-0">
+                    <span
+                      data-testid={`fleet-dot-${name}`}
+                      aria-hidden="true"
+                      className={fleetDotClass(memberCount, activeCount, waitingCount)}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`shrink-0 inline-flex ${name === "conductors" ? "text-signal-purple" : ""}`}
+                    >
+                      {name === "conductors" ? <ConductorIcon /> : <HeadsetIcon />}
+                    </span>
+                    <span className="truncate text-xs">{label}</span>
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {waitingCount > 0 ? <WaitingBadge count={waitingCount} /> : null}
+                    <span className="text-xs text-text-secondary shrink-0 tabular-nums">{memberCount}</span>
+                  </span>
+                </button>
+              </Tip>
+            </li>
+          );
+        })}
+      </ul>
+    </TipGroup>
   );
 }
 

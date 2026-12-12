@@ -1503,6 +1503,18 @@ describe("desktop operator route and role boards", () => {
       ]));
   });
 
+  it("toggles into /board/conductors on Shift+Ctrl+D and back to the tab on a second press", async () => {
+    const router = renderAt(["/srv/0"]);
+    await screen.findByTestId("mock-surface-layout");
+    expect(router.state.location.href).toBe("/srv/0");
+
+    fireEvent.keyDown(window, { code: "KeyD", key: "D", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(router.state.location.href).toBe("/board/conductors"));
+
+    fireEvent.keyDown(window, { code: "KeyD", key: "D", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(router.state.location.href).toBe("/srv/0"));
+  });
+
   it("shows the Conductors start command as code after sessions have loaded", async () => {
     renderAt(["/board/Conductors"]);
     expect(await screen.findByText("rk conductor", { selector: "code" })).toBeInTheDocument();

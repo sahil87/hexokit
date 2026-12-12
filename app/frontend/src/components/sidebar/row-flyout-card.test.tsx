@@ -20,6 +20,7 @@ import {
   FORK_WORKTREE_TOOLTIP,
   canForkWindow,
   canRequestWindowOperatorAction,
+  getActiveFlyoutWindowActions,
 } from "./row-flyout-card";
 
 // safePolygon is wrapped with a delegating spy (behavior unchanged) because
@@ -668,6 +669,45 @@ describe("Fix tab name action row (260822-fih1)", () => {
     const row = screen.getByTestId("row-flyout-fix-name-action");
     expect(row).toHaveTextContent("Fix tab name");
     expect(row).toHaveTextContent("asks the operator");
+  });
+
+  it("renders <kbd> shortcut hints on fork and fix-tab-name rows on macOS and registers getActiveFlyoutWindowActions while mounted", () => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
+    try {
+      const onFork = fixNameResolved();
+      const onForkWorktree = fixNameResolved();
+      const onFixTabName = fixNameResolved();
+      const { unmount } = render(
+        <Row
+          win={makeWindow({
+            agentCanFork: true,
+            agentProvider: "claude",
+            agentSessionRef: "ref-1",
+            conversationAvailable: true,
+          })}
+          hasOperator
+          onFork={onFork}
+          onForkWorktree={onForkWorktree}
+          onFixTabName={onFixTabName}
+        />,
+      );
+      expect(getActiveFlyoutWindowActions()).toBeNull();
+      hoverOpen();
+
+      expect(screen.getByTestId("row-flyout-fork-action").querySelector("kbd")).toHaveTextContent("⌘B");
+      expect(screen.getByTestId("row-flyout-fork-worktree-action").querySelector("kbd")).toHaveTextContent("⇧⌘B");
+      expect(screen.getByTestId("row-flyout-fix-name-action").querySelector("kbd")).toHaveTextContent("⌘E");
+      expect(getActiveFlyoutWindowActions()).toEqual({
+        onFork,
+        onForkWorktree,
+        onFixTabName,
+      });
+
+      unmount();
+      expect(getActiveFlyoutWindowActions()).toBeNull();
+    } finally {
+      delete (navigator as { platform?: string }).platform;
+    }
   });
 
   it("is absent without an operator on the server", () => {

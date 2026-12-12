@@ -157,13 +157,13 @@ test.describe("overlay add-macro flow", () => {
    *    on it); click `+ bind a key to a palette action or riff preset…`.
    * 3. Search targets for "discuss"; pick `riff: discuss`; the name input
    *    pre-fills with the target label; click `add + capture key`.
-   * 4. Capture arms on the fresh row (`press keys…`); press Shift+Ctrl+D.
+   * 4. Capture arms on the fresh row (`press keys…`); press Shift+Ctrl+U.
    * 5. Assert `hexokit-macros` holds the definition (`macro:riff-discuss` →
    *    riff preset `discuss`) and `hexokit-keybindings` holds
-   *    `{code: "KeyD", tier: "shifted"}`; the row shows the preview
+   *    `{code: "KeyU", tier: "shifted"}`; the row shows the preview
    *    `rk riff --riff-preset discuss`.
    * 6. Escape closes the dialog (focus returns to the compose strip); move
-   *    focus out of the text input; press Shift+Ctrl+D.
+   *    focus out of the text input; press Shift+Ctrl+U.
    * 7. Assert exactly one POST with body `{session: "dev", riff_preset: "discuss"}`
    *    (riff preset name only — no shell text), the `Spawned riff-swift-fox` toast,
    *    and navigation to `/default/9`.
@@ -186,14 +186,14 @@ test.describe("overlay add-macro flow", () => {
 
     // Capture armed on the fresh row — land the chord.
     await expect(panel.getByText("press keys…")).toBeVisible();
-    await page.keyboard.press("Shift+Control+KeyD");
+    await page.keyboard.press("Shift+Control+KeyU");
 
     // Definition + combo persisted to their two stores.
     const storedMacros = await page.evaluate(() => localStorage.getItem("hexokit-macros"));
     expect(JSON.parse(storedMacros ?? "[]")).toEqual([DISCUSS_MACRO]);
     const storedBindings = await page.evaluate(() => localStorage.getItem("hexokit-keybindings"));
     expect(JSON.parse(storedBindings ?? "{}")).toEqual({
-      "macro:riff-discuss": { code: "KeyD", tier: "shifted" },
+      "macro:riff-discuss": { code: "KeyU", tier: "shifted" },
     });
     // The row renders the resolved-command preview.
     await expect(panel.getByText("rk riff --riff-preset discuss")).toBeVisible();
@@ -203,7 +203,7 @@ test.describe("overlay add-macro flow", () => {
     await leaveTextInput(page);
 
     // The chord POSTs the riff preset name only and navigates to the spawned window.
-    await page.keyboard.press("Shift+Control+KeyD");
+    await page.keyboard.press("Shift+Control+KeyU");
     await expect(page.getByText("Spawned riff-swift-fox")).toBeVisible();
     expect(spawnBodies).toEqual([{ session: "dev", riff_preset: "discuss" }]);
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/9(?:$|[/?#])`));
@@ -218,24 +218,24 @@ test.describe("palette exposure", () => {
    * it runs the same execution path as the chord.
    *
    * Steps:
-   * 1. Seed the `discuss` macro bound to ⇧Ctrl+D; mock the backend; open
+   * 1. Seed the `discuss` macro bound to ⇧Ctrl+U; mock the backend; open
    *    `/default/1`.
    * 2. Open the palette (`openPalette`) and filter for "Macro".
-   * 3. Assert `Macro: riff: discuss` is listed with the hint `Shift+Ctrl+D`
+   * 3. Assert `Macro: riff: discuss` is listed with the hint `Shift+Ctrl+U`
    *    (non-mac host formatting).
    * 4. Press Enter to select it; assert the spawn toast and the single POST
    *    body `{session: "dev", riff_preset: "discuss"}`.
    */
   test("a seeded macro appears as a kind-tagged Macro: entry with its hint and executes", async ({ page }) => {
-    await seedMacro(page, DISCUSS_MACRO, "KeyD");
+    await seedMacro(page, DISCUSS_MACRO, "KeyU");
     const spawnBodies = await mockBackend(page);
     await gotoWindowOne(page);
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Macro");
     await expect(page.getByText("Macro: riff: discuss")).toBeVisible();
-    // The effective combo decorates the entry (non-mac host → Shift+Ctrl+D).
-    await expect(page.getByText("Shift+Ctrl+D")).toBeVisible();
+    // The effective combo decorates the entry (non-mac host → Shift+Ctrl+U).
+    await expect(page.getByText("Shift+Ctrl+U")).toBeVisible();
 
     await page.keyboard.press("Enter");
     await expect(page.getByText("Spawned riff-swift-fox")).toBeVisible();
@@ -303,21 +303,21 @@ test.describe("legacy stored macro", () => {
    *
    * Steps:
    * 1. Seed the `discuss` macro in the legacy shape (`target: {type: "riff",
-   *    preset: "discuss"}`) bound to ⇧Ctrl+D; mock the backend; open
+   *    preset: "discuss"}`) bound to ⇧Ctrl+U; mock the backend; open
    *    `/default/1`.
    * 2. Assert `hexokit-macros` now holds the definition with `riff_preset`
    *    and no `preset` key.
    * 3. Open the Shortcuts tab (⇧Ctrl+/); assert the macro row previews
    *    `rk riff --riff-preset discuss`; Escape closes the dialog; move focus
    *    out of the compose strip's text input.
-   * 4. Press Shift+Ctrl+D; assert the spawn toast and the single POST body
+   * 4. Press Shift+Ctrl+U; assert the spawn toast and the single POST body
    *    `{session: "dev", riff_preset: "discuss"}`.
    */
   test("a legacy macro runs with riff_preset and is rewritten in the new shape", async ({ page }) => {
     await seedMacro(
       page,
       { ...DISCUSS_MACRO, target: { type: "riff", preset: "discuss" } },
-      "KeyD",
+      "KeyU",
     );
     const spawnBodies = await mockBackend(page);
     await gotoWindowOne(page);
@@ -336,7 +336,7 @@ test.describe("legacy stored macro", () => {
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
     await leaveTextInput(page);
 
-    await page.keyboard.press("Shift+Control+KeyD");
+    await page.keyboard.press("Shift+Control+KeyU");
     await expect(page.getByText("Spawned riff-swift-fox")).toBeVisible();
     expect(spawnBodies).toEqual([{ session: "dev", riff_preset: "discuss" }]);
   });

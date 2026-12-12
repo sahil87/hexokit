@@ -720,16 +720,16 @@ test.describe("macOS per-platform defaults (spoofed platform)", () => {
 
   /**
    * Proves: the `sidebar-toggle` `macTier: "cmd"` demotion applies in a mac
-   * browser host (⌘B is page-interceptable; no claimed-keys entry on KeyB),
+   * browser host (⌘S is page-interceptable; no claimed-keys entry on KeyS),
    * so the binding reaches the sidebar action.
    *
    * Steps:
    * 1. Spoof the mac platform; mock the backend; open `/default/1`; the
    *    current window's row carries `aria-current="page"`.
-   * 2. Press Meta+B; assert the row takes DOM focus and the sidebar remains
+   * 2. Press Meta+S; assert the row takes DOM focus and the sidebar remains
    *    visible.
    */
-  test("⌘B resolves to the sidebar action on a mac browser host", async ({ page }) => {
+  test("⌘S resolves to the sidebar action on a mac browser host", async ({ page }) => {
     await spoofMacPlatform(page);
     await mockBackend(page);
     await gotoWindowOne(page);
@@ -741,7 +741,7 @@ test.describe("macOS per-platform defaults (spoofed platform)", () => {
     await expect(currentRow).toBeVisible();
 
     await expect(sidebar).toBeVisible();
-    await page.keyboard.press("Meta+KeyB");
+    await page.keyboard.press("Meta+KeyS");
     await expect(currentRow).toBeFocused();
     await expect(sidebar).toBeVisible();
   });
@@ -867,30 +867,30 @@ test.describe("split chords (260807-rbx5)", () => {
   });
 
   /**
-   * Proves: on macOS (spoofed platform) both splits refine to the D keycap
-   * (`macCode`), with `split-horizontal` also demoting to the unshifted ⌘
-   * tier while `split-vertical` keeps the shifted ⇧⌘ tier — so the pair fires
-   * from one keycap on different modifiers, ⌘D exercising the mac cmd-tier
-   * seam refusal and ⇧⌘D the shifted-tier one.
+   * Proves: on macOS (spoofed platform) both splits refine to the Backslash
+   * keycap, with `split-horizontal` also demoting to the unshifted ⌘ tier
+   * while `split-vertical` keeps the shifted ⇧⌘ tier — so the pair fires
+   * from one keycap on different modifiers, ⌘\ exercising the mac cmd-tier
+   * seam refusal and ⇧⌘\ the shifted-tier one.
    *
    * Steps:
    * 1. Spoof the mac platform; mock the backend plus the split-capturing
    *    route; open `/default/1`.
-   * 2. Press Meta+D → one POST; press Shift+Meta+D → a second POST.
+   * 2. Press Meta+Backslash → one POST; press Shift+Meta+Backslash → a second POST.
    * 3. Assert the two bodies are `{horizontal: true, cwd: "/tmp/win-one"}`
    *    then `{horizontal: false, cwd: "/tmp/win-one"}`.
    */
-  test("⌘D and ⇧⌘D split horizontally then vertically on a mac host", async ({ page }) => {
+  test("⌘\\ and ⇧⌘\\ split horizontally then vertically on a mac host", async ({ page }) => {
     await spoofMacPlatform(page);
     await mockBackend(page);
     const splits = await mockSplit(page);
     await gotoWindowOne(page);
 
-    // Both chords land while the terminal owns focus — ⌘D exercises the mac
-    // cmd-tier seam refusal, ⇧⌘D the shifted-tier one.
-    await page.keyboard.press("Meta+KeyD");
+    // Both chords land while the terminal owns focus — ⌘\ exercises the mac
+    // cmd-tier seam refusal, ⇧⌘\ the shifted-tier one.
+    await page.keyboard.press("Meta+Backslash");
     await expect.poll(() => splits.length).toBe(1);
-    await page.keyboard.press("Shift+Meta+KeyD");
+    await page.keyboard.press("Shift+Meta+Backslash");
     await expect.poll(() => splits.length).toBe(2);
     expect(splits).toEqual([
       { horizontal: true, cwd: "/tmp/win-one" },
@@ -899,13 +899,13 @@ test.describe("split chords (260807-rbx5)", () => {
   });
 });
 
-test.describe("VS Code-aligned chrome chords (B / 2 / Backquote)", () => {
+test.describe("VS Code-aligned chrome chords (S / 2 / Backquote)", () => {
   const sidebar = (page: Page) => page.locator('aside[aria-label="Sidebar"]');
   const codeTile = (page: Page) => page.getByTestId("surface-tile-code");
   const ttyTile = (page: Page) => page.getByTestId("surface-tile-tty");
 
   /**
-   * Proves: the `sidebar-toggle` binding lives on the B keycap — the shifted
+   * Proves: the `sidebar-toggle` binding lives on the S keycap — the shifted
    * tier on Win/Linux — and fires the STATEFUL chord from the component-local
    * shell listener while the terminal owns focus: visible + focus outside →
    * focus the current window's row (the sidebar stays open); focus inside →
@@ -915,14 +915,14 @@ test.describe("VS Code-aligned chrome chords (B / 2 / Backquote)", () => {
    * 1. Mock the backend; open `/default/1`; assert the
    *    `aside[aria-label="Sidebar"]` is visible and the current window's row
    *    carries `aria-current="page"`.
-   * 2. Press Shift+Ctrl+B → the row takes DOM focus; the sidebar stays
+   * 2. Press Shift+Ctrl+S → the row takes DOM focus; the sidebar stays
    *    visible.
-   * 3. Press Shift+Ctrl+B again (focus inside the sidebar) → the sidebar
+   * 3. Press Shift+Ctrl+S again (focus inside the sidebar) → the sidebar
    *    unmounts.
-   * 4. Press Shift+Ctrl+B a third time → the sidebar returns and the row is
+   * 4. Press Shift+Ctrl+S a third time → the sidebar returns and the row is
    *    focused again.
    */
-  test("Shift+Ctrl+B runs the stateful sidebar chord: focus the current row, then hide, then reopen+focus", async ({ page }) => {
+  test("Shift+Ctrl+S runs the stateful sidebar chord: focus the current row, then hide, then reopen+focus", async ({ page }) => {
     await mockBackend(page);
     await gotoWindowOne(page);
 
@@ -934,14 +934,14 @@ test.describe("VS Code-aligned chrome chords (B / 2 / Backquote)", () => {
     // First press (visible, focus outside): focus the current window's row —
     // the sidebar stays open (the stateful chord, 260819-qwr7 R5).
     await expect(sidebar(page)).toBeVisible();
-    await page.keyboard.press("Shift+Control+KeyB");
+    await page.keyboard.press("Shift+Control+KeyS");
     await expect(currentRow).toBeFocused();
     await expect(sidebar(page)).toBeVisible();
     // Second press (focus inside): hide + return. Third (hidden): reopen +
     // refocus the row.
-    await page.keyboard.press("Shift+Control+KeyB");
+    await page.keyboard.press("Shift+Control+KeyS");
     await expect(sidebar(page)).toHaveCount(0);
-    await page.keyboard.press("Shift+Control+KeyB");
+    await page.keyboard.press("Shift+Control+KeyS");
     await expect(sidebar(page)).toBeVisible();
     await expect(currentRow).toBeFocused();
   });
@@ -1189,5 +1189,159 @@ test.describe("reopen closed tab chord", () => {
 
     await page.keyboard.press("Shift+Control+KeyN");
     await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  /**
+   * Proves: the sidebar toggle button and FleetStrip pills expose their
+   * shortcuts via tooltips (`Toggle sidebar` + `⌘S`, `Conductors` + `⌘D`,
+   * `Operators` + `⇧⌘D`), `⌘D`/`⇧⌘D` toggle into `/board/conductors` and
+   * `/board/operators` and return to the prior tab on a second press, and the
+   * Shortcuts tab renders the 4-row key map including the number row and ANSI
+   * punctuation cells.
+   *
+   * Steps:
+   * 1. Spoof the mac platform; mock the backend; open `/default/1`.
+   * 2. Hover the top-bar `Toggle navigation` button and assert the tooltip
+   *    shows `Toggle sidebar` and `⌘S`.
+   * 3. Hover the `Conductors` pill in `FleetStrip` and assert the tooltip
+   *    shows `Conductors` and `⌘D`.
+   * 4. Press Meta+D to enter `/board/conductors`, then Shift+Meta+D to switch
+   *    to `/board/operators`, then Shift+Meta+D again to return to
+   *    `/default/1`.
+   * 5. Open Settings → Shortcuts (`Meta+Slash`) and assert the 4-row key map
+   *    renders `split h` on `\`, `sidebar` on `S`, `conductors` on `D`,
+   *    `fork` on `B`, `fix name` on `E`, and switches to `⇧ ⌘` to verify
+   *    `split v` on `\`, `operators` on `D`, `fork wt` on `B`, `rename` on
+   *    `E`, and individual number-row cells `3`, `4`, `5` (`screenshot`).
+   */
+  test("sidebar and FleetStrip tooltips, ⌘D/⇧⌘D role-board toggle, and 4-row key map", async ({ page }) => {
+    await spoofMacPlatform(page);
+    await mockBackend(page);
+    await gotoWindowOne(page);
+
+    await page.getByLabel("Toggle navigation").hover();
+    const toggleTip = page.getByTestId("tip");
+    await expect(toggleTip).toContainText("Toggle sidebar");
+    await expect(toggleTip).toContainText("⌘S");
+
+    await page.getByTestId("fleet-strip").getByRole("button", { name: /Conductors/ }).hover();
+    await expect(toggleTip).toContainText("Conductors");
+    await expect(toggleTip).toContainText("⌘D");
+
+    await page.keyboard.press("Meta+KeyD");
+    await expect(page).toHaveURL(/\/board\/conductors$/);
+    await expect(page.getByRole("group", { name: "Board Conductors" })).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
+
+    await page.keyboard.press("Shift+Meta+KeyD");
+    await expect(page).toHaveURL(/\/board\/operators$/);
+    await expect(page.getByRole("group", { name: "Board Operators" })).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
+
+    await page.keyboard.press("Shift+Meta+KeyD");
+    await expect(page).toHaveURL(new RegExp(`/${SERVER}/1(?:$|[/?#])`));
+
+    await page.keyboard.press("Meta+Slash");
+    const panel = page.getByTestId("settings-shortcuts-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[title="split h"]')).toContainText("\\");
+    await expect(panel.locator('[title="sidebar"]')).toContainText("S");
+    await expect(panel.locator('[title="conductors"]')).toContainText("D");
+    await expect(panel.locator('[title="fork"]')).toContainText("B");
+    await expect(panel.locator('[title="fix name"]')).toContainText("E");
+    await panel.getByRole("group", { name: "Keyboard map modifier" }).getByText("⇧ ⌘").click();
+    await expect(panel.locator('[title="split v"]')).toContainText("\\");
+    await expect(panel.locator('[title="operators"]')).toContainText("D");
+    await expect(panel.locator('[title="fork wt"]')).toContainText("B");
+    await expect(panel.locator('[title="rename"]')).toContainText("E");
+    await expect(panel.locator('[title="screenshot"]')).toHaveCount(3);
+  });
+
+  /**
+   * Proves: hovering a background tab's flyout card displays `<kbd>` shortcut
+   * badges (`⌘B`, `⇧⌘B`, `⌘E`) on its fork and fix-tab-name action rows, and
+   * pressing `⌘B` while that flyout card is open forks the hovered tab (`@2`)
+   * rather than the active tab (`@1`).
+   *
+   * Steps:
+   * 1. Spoof the mac platform; mock the backend with `@1` (active), `@2`
+   *    (forkable agent tab), and `@9` (operator tab); intercept fork POSTs;
+   *    open `/default/1`.
+   * 2. Hover tab `@2` in the sidebar so its flyout card opens.
+   * 3. Assert `row-flyout-fork-action`, `row-flyout-fork-worktree-action`, and
+   *    `row-flyout-fix-name-action` render `<kbd>` hints `⌘B`, `⇧⌘B`, and `⌘E`.
+   * 4. Press Meta+B while the flyout card for `@2` is open and assert the
+   *    fork POST targeted `/api/windows/%402/fork`.
+   */
+  test("tab hover flyout shows ⌘B/⇧⌘B/⌘E kbd badges and ⌘B targets the hovered tab", async ({ page }) => {
+    await spoofMacPlatform(page);
+    const forkPayload = JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "win-one",
+            worktreePath: "/tmp/win-one",
+            activity: "active",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            agentState: "idle",
+            agentCanFork: true,
+          },
+          {
+            windowId: "@2",
+            index: 1,
+            name: "win-two",
+            worktreePath: "/tmp/win-two",
+            activity: "idle",
+            isActiveWindow: false,
+            activityTimestamp: 0,
+            agentState: "idle",
+            agentProvider: "claude",
+            agentCanFork: true,
+            agentPaneAvailable: true,
+            conversationAvailable: true,
+          },
+          {
+            windowId: "@9",
+            index: 2,
+            name: "operator",
+            worktreePath: "/tmp/op",
+            activity: "idle",
+            isActiveWindow: false,
+            activityTimestamp: 0,
+            agentState: "idle",
+            role: "operator",
+          },
+        ],
+      },
+    ]);
+    await mockBackend(page, forkPayload);
+    const forkedUrls: string[] = [];
+    await page.route("**/api/windows/*/fork*", (route) => {
+      forkedUrls.push(route.request().url());
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ server: SERVER, session: "dev", window: "win-two-fork", windowId: "@2" }),
+      });
+    });
+    await gotoWindowOne(page);
+
+    const rowTwo = page.locator("nav[aria-label='Groups']").locator('[data-window-id="@2"]');
+    await rowTwo.hover();
+
+    const forkRow = page.getByTestId("row-flyout-fork-action");
+    const forkWtRow = page.getByTestId("row-flyout-fork-worktree-action");
+    const fixNameRow = page.getByTestId("row-flyout-fix-name-action");
+    await expect(forkRow.locator("kbd")).toHaveText("⌘B");
+    await expect(forkWtRow.locator("kbd")).toHaveText("⇧⌘B");
+    await expect(fixNameRow.locator("kbd")).toHaveText("⌘E");
+
+    await page.keyboard.press("Meta+KeyB");
+    await expect.poll(() => forkedUrls.length).toBe(1);
+    expect(forkedUrls[0]).toContain("/api/windows/%402/fork");
   });
 });

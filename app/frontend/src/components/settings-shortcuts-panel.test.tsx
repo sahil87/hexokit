@@ -132,6 +132,20 @@ describe("SettingsShortcutsPanel", () => {
     expect(within(globalSection).queryByText("PgUp")).toBeNull();
   });
 
+  it("renders the 4-row keyboard map with the full number row and ANSI punctuation cells", () => {
+    renderPanel();
+    expect(screen.getByTitle("split h")).toHaveTextContent("\\");
+    expect(screen.getByTitle("split v")).toHaveTextContent("-");
+    expect(screen.getByTitle("tty")).toHaveTextContent("1");
+    expect(screen.getByTitle("code")).toHaveTextContent("2");
+    expect(screen.getByTitle("web")).toHaveTextContent("3");
+    expect(screen.getByTitle("gui")).toHaveTextContent("4");
+    expect(screen.getByTitle("settings")).toHaveTextContent(",");
+    expect(screen.getByTitle("sidebar")).toHaveTextContent("S");
+    expect(screen.getByTitle("conductors")).toHaveTextContent("D");
+    expect(screen.getByTitle("fork")).toHaveTextContent("B");
+  });
+
   it("macOS display offers the ⌘ map layer via the modifier picker; Win·Linux display omits it (260801-r8j2)", () => {
     renderPanel();
     // jsdom host → Win·Linux display by default: no modifier picker (plain
@@ -393,16 +407,16 @@ describe("SettingsShortcutsPanel desktop-pill rows (260823-c5yq)", () => {
     spoofMacHost();
     try {
       renderPanel();
-      // Ten pills — the six canonical-chord rows (N/T/W/, + the app-window
-      // pair's ⌘N/⇧⌘W, reserved in a mac browser) plus the four surface
-      // digits (⌘1–4 are the browser's tab accelerators). Rows stay
-      // visible; no amber "browser" pill and no "in browser:/in desktop
-      // app:" divergence text anywhere.
-      expect(screen.getAllByText("desktop")).toHaveLength(10);
+      // Eleven pills — the seven canonical-chord rows (create-server ⌘N,
+      // create-window ⌘T, kill-window ⌘W, reopen-window ⇧⌘T, settings-open ⌘,
+      // + the app-window pair's ⇧⌘N/⇧⌘W, reserved in a mac browser) plus the
+      // four surface digits (⌘1–4 are the browser's tab accelerators).
+      expect(screen.getAllByText("desktop")).toHaveLength(11);
       expect(screen.queryByText("browser")).toBeNull();
       expect(screen.queryByText(/^in (browser|desktop app):/)).toBeNull();
       // The app-window pair renders its canonical mac keycaps here (no
       // longer "unbound") — the learn-why-⌘W-did-the-browser-thing row.
+      expect(screen.getByLabelText("Change binding for New workspace")).toBeInTheDocument();
       expect(screen.getByLabelText("Change binding for New app window")).toBeInTheDocument();
       expect(screen.getByLabelText("Change binding for Close app window")).toBeInTheDocument();
     } finally {
@@ -523,9 +537,9 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     // Capture armed on the fresh row.
     expect(screen.getByText("press keys…")).toBeInTheDocument();
     // Land a chord — the combo persists as an ordinary keybindings diff.
-    fireEvent.keyDown(window, { code: "KeyD", key: "D", shiftKey: true, ctrlKey: true });
+    fireEvent.keyDown(window, { code: "KeyU", key: "U", shiftKey: true, ctrlKey: true });
     expect(JSON.parse(localStorage.getItem(KEYBINDINGS_STORAGE_KEY) ?? "{}")).toEqual({
-      "macro:riff-discuss": { code: "KeyD", tier: "shifted" },
+      "macro:riff-discuss": { code: "KeyU", tier: "shifted" },
     });
   });
 

@@ -144,9 +144,9 @@ describe("Shell", () => {
 
     it("the sidebar chord leaves hexokit-sidebar-open untouched without sidebar children", () => {
       // jsdom's UA resolves to platform "other", so the registry default for
-      // `sidebar-toggle` is the shifted tier: Shift+Ctrl+KeyB.
+      // `sidebar-toggle` is the shifted tier: Shift+Ctrl+KeyS.
       const pressSidebarChord = () =>
-        fireEvent.keyDown(document.body, { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true });
+        fireEvent.keyDown(document.body, { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true });
 
       renderShell({ open: true, mobile: false, sidebarChildren: null });
       pressSidebarChord();
@@ -343,7 +343,7 @@ describe("Shell", () => {
       expect(set).not.toHaveBeenCalled();
       expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
 
-      const chord = { code: "KeyB", key: "B", shiftKey: true, ctrlKey: true };
+      const chord = { code: "KeyS", key: "S", shiftKey: true, ctrlKey: true };
       fireEvent.keyDown(window, chord);
       await waitFor(() => expect(screen.getByRole("dialog", { name: "Navigation" })).toBeInTheDocument());
       expect(set).toHaveBeenLastCalledWith("viewer.sidebarOpen", true);
