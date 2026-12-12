@@ -59,36 +59,40 @@ On a regular refresh tick (`onlyURLs == nil`), after the default-branch exclusio
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `refreshWhere` skips `r.exec` on regular ticks when a branch entry's standing `pr` is `MERGED` with `HeadRefOid != ""` and the repo's local `HEAD` matches `HeadRefOid`, and re-runs `r.exec` when local `HEAD` moves
-- [ ] A-002 R2: `refreshWhere` stamps `branchEntry.checkedAt` on positive `r.exec` resolutions and skips `r.exec` on regular ticks within `branchPRNegativeTTL` when local `HEAD` matches `HeadRefOid`, while `RefreshURLs` bypasses `checkedAt`
-- [ ] A-003 R3: `refreshURL` stamps `urlEntry.checkedAt` on `r.viewExec` resolutions and skips `r.viewExec` on regular ticks within `branchPRNegativeTTL` when `!covered`, while `RefreshURLs` bypasses `checkedAt`
+- [x] A-001 R1: `refreshWhere` skips `r.exec` on regular ticks when a branch entry's standing `pr` is `MERGED` with `HeadRefOid != ""` and the repo's local `HEAD` matches `HeadRefOid`, and re-runs `r.exec` when local `HEAD` moves
+- [x] A-002 R2: `refreshWhere` stamps `branchEntry.checkedAt` on positive `r.exec` resolutions and skips `r.exec` on regular ticks within `branchPRNegativeTTL` when local `HEAD` matches `HeadRefOid`, while `RefreshURLs` bypasses `checkedAt`
+- [x] A-003 R3: `refreshURL` stamps `urlEntry.checkedAt` on `r.viewExec` resolutions and skips `r.viewExec` on regular ticks within `branchPRNegativeTTL` when `!covered`, while `RefreshURLs` bypasses `checkedAt`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: Both the `MERGED` head-match skip and the `checkedAt` TTL skip run before `ghAvailableNow()` so a fully-throttled pass issues zero `gh` availability probes
-- [ ] A-005 R2: `checkedAt` is in-memory only and does not alter `prstatus.json` persistence DTOs or schema
+- [x] A-004 R1: Both the `MERGED` head-match skip and the `checkedAt` TTL skip run before `ghAvailableNow()` so a fully-throttled pass issues zero `gh` availability probes
+- [x] A-005 R2: `checkedAt` is in-memory only and does not alter `prstatus.json` persistence DTOs or schema
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: `TestBranchRefresher_MergedBranchSkippedUntilHeadMoves` verifies 0 `gh pr list` calls while `headExec` returns `HeadRefOid` and re-resolution when `headExec` returns a new SHA
-- [ ] A-007 R3: `TestBranchRefresher_ClosedAndOutsideIndexOpenThrottled` verifies `CLOSED` and `OPEN` branch and URL entries skip `gh` within `branchPRNegativeTTL` on regular ticks and re-resolve immediately via `RefreshURLs`
+- [x] A-006 R1: `TestBranchRefresher_MergedBranchSkippedUntilHeadMoves` verifies 0 `gh pr list` calls while `headExec` returns `HeadRefOid` and re-resolution when `headExec` returns a new SHA
+- [x] A-007 R3: `TestBranchRefresher_ClosedAndOutsideIndexOpenThrottled` verifies `CLOSED` and `OPEN` branch and URL entries skip `gh` within `branchPRNegativeTTL` on regular ticks and re-resolve immediately via `RefreshURLs`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R1: When `headExec` fails (`!head.ok`) or `HeadRefOid` is empty, `refreshWhere` falls through to `r.exec` rather than falsely skipping
+- [x] A-008 R1: When `headExec` fails (`!head.ok`) or `HeadRefOid` is empty, `refreshWhere` falls through to `r.exec` rather than falsely skipping
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: New code follows naming and structural patterns of `internal/prstatus`
-- [ ] A-010 No unnecessary duplication: `repoHead` memoization is shared between `refreshWhere` and `ownedCandidates`
-- [ ] A-011 Subprocess safety: All `git` and `gh` calls continue using `exec.CommandContext` with explicit argument slices and timeouts
-- [ ] A-012 Comment discipline: Comments state invariants and constraints without narrating the next line or citing change IDs
+- [x] A-009 Pattern consistency: New code follows naming and structural patterns of `internal/prstatus`
+- [x] A-010 No unnecessary duplication: `repoHead` memoization is shared between `refreshWhere` and `ownedCandidates`
+- [x] A-011 Subprocess safety: All `git` and `gh` calls continue using `exec.CommandContext` with explicit argument slices and timeouts
+- [x] A-012 Comment discipline: Comments state invariants and constraints without narrating the next line or citing change IDs
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
