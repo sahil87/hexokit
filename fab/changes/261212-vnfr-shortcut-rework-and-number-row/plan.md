@@ -110,44 +110,48 @@ Each pill in `FleetStrip` (`app/frontend/src/components/sidebar/boards-section.t
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `split-horizontal` and `split-vertical` resolve to `⌘\` and `⇧⌘\` on macOS and `⇧Ctrl+\` and `⇧Ctrl+-` on Windows/Linux with zero conflicts in `findConflicts`
-- [ ] A-002 R1: `SettingsShortcutsPanel` renders a 4-row `KEY_ROWS` grid whose first row contains `Backquote`, `Digit1`–`Digit0`, `Minus`, and `Equal`, and whose remaining rows include `Backslash`, `Quote`, `Comma`, `Period`, and `Slash`
-- [ ] A-003 R2: `sidebar-toggle` resolves to `⌘S` on macOS and `⇧Ctrl+S` on Windows/Linux, and both `Toggle navigation` buttons in `TopBar` render a `<Tip>` with `Toggle sidebar (<chord>)`
-- [ ] A-004 R3: `board-switch-conductors` (`⌘D` / `⇧Ctrl+D`) and `board-switch-operators` (`⇧⌘D`) toggle into `/board/conductors` and `/board/operators` and return to the prior non-role-board route (or landing fallback) when pressed or clicked again while active, and `FleetStrip` pills display `<Tip>` tooltips with their chords
-- [ ] A-005 R4: `fork-window` (`⌘B` / `⇧Ctrl+B`), `fork-window-worktree` (`⇧⌘B`), `window-fix-name-operator` (`⌘E`), and `rename-window` (`⇧⌘E`) are registered in `DEFAULT_BINDINGS`, the tab flyout card renders `<kbd>` hints on its fork and fix-tab-name rows, and pressing those chords while a tab's flyout card is open acts on the hovered tab
-- [ ] A-006 R5: `create-server` (`⌘N` on macOS) and `new-app-window` (`⇧⌘N` on macOS) are registered in `DEFAULT_BINDINGS` and `create-server` opens the New Workspace sheet from any route
+- [x] A-001 R1: `split-horizontal` and `split-vertical` resolve to `⌘\` and `⇧⌘\` on macOS and `⇧Ctrl+\` and `⇧Ctrl+-` on Windows/Linux with zero conflicts in `findConflicts`
+- [x] A-002 R1: `SettingsShortcutsPanel` renders a 4-row `KEY_ROWS` grid whose first row contains `Backquote`, `Digit1`–`Digit0`, `Minus`, and `Equal`, and whose remaining rows include `Backslash`, `Quote`, `Comma`, `Period`, and `Slash`
+- [x] A-003 R2: `sidebar-toggle` resolves to `⌘S` on macOS and `⇧Ctrl+S` on Windows/Linux, and both `Toggle navigation` buttons in `TopBar` render a `<Tip>` with `Toggle sidebar (<chord>)`
+- [x] A-004 R3: `board-switch-conductors` (`⌘D` / `⇧Ctrl+D`) and `board-switch-operators` (`⇧⌘D`) toggle into `/board/conductors` and `/board/operators` and return to the prior non-role-board route (or landing fallback) when pressed or clicked again while active, and `FleetStrip` pills display `<Tip>` tooltips with their chords
+- [x] A-005 R4: `fork-window` (`⌘B` / `⇧Ctrl+B`), `fork-window-worktree` (`⇧⌘B`), `window-fix-name-operator` (`⌘E`), and `rename-window` (`⇧⌘E`) are registered in `DEFAULT_BINDINGS`, the tab flyout card renders `<kbd>` hints on its fork and fix-tab-name rows, and pressing those chords while a tab's flyout card is open acts on the hovered tab
+- [x] A-006 R5: `create-server` (`⌘N` on macOS) and `new-app-window` (`⇧⌘N` on macOS) are registered in `DEFAULT_BINDINGS` and `create-server` opens the New Workspace sheet from any route
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: `findConflicts` reports zero conflicts across all four host combinations (`mac`/`other` × `shell`/`browser`)
-- [ ] A-008 R2: `shell.tsx`'s `useSidebarKeyboardToggle` responds to the updated `sidebar-toggle` default (`KeyS`)
-- [ ] A-009 R3: Switching between `/board/conductors` and `/board/operators` preserves the last non-role-board return route so toggling out of the second role board returns to the workspace/tab rather than bouncing to the first role board
+- [x] A-007 R1: `findConflicts` reports zero conflicts across all four host combinations (`mac`/`other` × `shell`/`browser`)
+- [x] A-008 R2: `shell.tsx`'s `useSidebarKeyboardToggle` responds to the updated `sidebar-toggle` default (`KeyS`)
+- [x] A-009 R3: Switching between `/board/conductors` and `/board/operators` preserves the last non-role-board return route so toggling out of the second role board returns to the workspace/tab rather than bouncing to the first role board
 
 ### Scenario Coverage
 
-- [ ] A-010 R1: Unit tests in `keybindings.test.ts` and `settings-shortcuts-panel.test.tsx` verify the `⌘\`/`⇧⌘\` split bindings and the 4-row `KEY_ROWS` rendering
-- [ ] A-011 R2: Unit tests in `top-bar.test.tsx` and `shell.test.tsx` verify the `Toggle sidebar` tooltip on both hamburger mounts and the `KeyS` keyboard toggle
-- [ ] A-012 R3: Unit tests in `boards-section.test.tsx` and `app.test.tsx` verify `FleetStrip` tooltips and role-board toggle entry/exit
-- [ ] A-013 R4: Unit tests in `row-flyout-card.test.tsx` and `app.test.tsx` verify `<kbd>` shortcut badges on the flyout rows and hover-target precedence when a flyout card is open
-- [ ] A-014 R5: Unit tests in `keybindings.test.ts` and `settings-shortcuts-panel.test.tsx` verify `create-server` (`⌘N`) and `new-app-window` (`⇧⌘N`) resolution and browser-reserved desktop pills
+- [x] A-010 R1: Unit tests in `keybindings.test.ts` and `settings-shortcuts-panel.test.tsx` verify the `⌘\`/`⇧⌘\` split bindings and the 4-row `KEY_ROWS` rendering
+- [x] A-011 R2: Unit tests in `top-bar.test.tsx` and `shell.test.tsx` verify the `Toggle sidebar` tooltip on both hamburger mounts and the `KeyS` keyboard toggle
+- [x] A-012 R3: Unit tests in `boards-section.test.tsx` and `app.test.tsx` verify `FleetStrip` tooltips and role-board toggle entry/exit
+- [x] A-013 R4: Unit tests in `row-flyout-card.test.tsx` and `app.test.tsx` verify `<kbd>` shortcut badges on the flyout rows and hover-target precedence when a flyout card is open
+- [x] A-014 R5: Unit tests in `keybindings.test.ts` and `settings-shortcuts-panel.test.tsx` verify `create-server` (`⌘N`) and `new-app-window` (`⇧⌘N`) resolution and browser-reserved desktop pills
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R3: Landing cold on `/board/conductors` or `/board/operators` with no prior in-session route exits cleanly to the active/stored server's landing window or `/` when toggled off
-- [ ] A-016 R4: When no flyout card is open (or the open flyout card's tab does not support fork / fix-tab-name), pressing `⌘B`, `⇧⌘B`, or `⌘E` falls back to the current tab's palette action (or no-ops when the current tab does not support it)
+- [x] A-015 R3: Landing cold on `/board/conductors` or `/board/operators` with no prior in-session route exits cleanly to the active/stored server's landing window or `/` when toggled off
+- [x] A-016 R4: When no flyout card is open (or the open flyout card's tab does not support fork / fix-tab-name), pressing `⌘B`, `⇧⌘B`, or `⌘E` falls back to the current tab's palette action (or no-ops when the current tab does not support it)
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-018 No unnecessary duplication: Existing utilities (`chordHintFor`, `withShortcutHints`, `MENU_ROW_KBD_CLASS`, `Tip`) are reused
-- [ ] A-019 Readability and maintainability: Functions remain small, focused, and free of narration comments
-- [ ] A-020 Type safety: Frontend code uses strict TypeScript types and narrowing without unsafe casts
+- [x] A-017 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-018 No unnecessary duplication: Existing utilities (`chordHintFor`, `withShortcutHints`, `MENU_ROW_KBD_CLASS`, `Tip`) are reused
+- [x] A-019 Readability and maintainability: Functions remain small, focused, and free of narration comments
+- [x] A-020 Type safety: Frontend code uses strict TypeScript types and narrowing without unsafe casts
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/settings-shortcuts-panel.tsx:569-584` — `if (code === "…")` branch in `keyCell` (and its `idx` parameter) is now unreachable because `KEY_ROWS` renders individual `Digit1`–`Digit0` cells on the number row instead of the collapsed `"…"` placeholder.
 
 ## Assumptions
 
