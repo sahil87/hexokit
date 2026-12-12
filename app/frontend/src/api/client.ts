@@ -2805,13 +2805,79 @@ export interface HostCheckResult {
   error?: string;
 }
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseHostTransport(value: unknown): HostTransport | null {
+  switch (value) {
+    case "tailnet":
+    case "https":
+    case "http":
+    case "ssh":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseHostSelfInfo(value: unknown): HostSelfInfo {
+  if (!isObjectRecord(value)) return { hostname: "", os: "" };
+  return {
+    hostname: typeof value.hostname === "string" ? value.hostname : "",
+    ...(typeof value.instanceName === "string" ? { instanceName: value.instanceName } : {}),
+    ...(typeof value.canonicalUrl === "string" ? { canonicalUrl: value.canonicalUrl } : {}),
+    ...(typeof value.version === "string" ? { version: value.version } : {}),
+    os: typeof value.os === "string" ? value.os : "",
+  };
+}
+
+function parseHostListEntry(value: unknown): HostListEntry | null {
+  if (!isObjectRecord(value)) return null;
+  const transport = parseHostTransport(value.transport);
+  if (typeof value.name !== "string" || typeof value.url !== "string" || transport === null) {
+    return null;
+  }
+  return {
+    name: value.name,
+    url: value.url,
+    ...(typeof value.canonicalUrl === "string" ? { canonicalUrl: value.canonicalUrl } : {}),
+    ...(typeof value.target === "string" ? { target: value.target } : {}),
+    transport,
+    source: typeof value.source === "string" ? value.source : "hosts",
+    readOnly: value.readOnly === true,
+  };
+}
+
+function parseHostCheckResult(value: unknown): HostCheckResult | null {
+  if (!isObjectRecord(value)) return null;
+  const transport = parseHostTransport(value.transport);
+  if (typeof value.name !== "string" || typeof value.url !== "string" || transport === null) {
+    return null;
+  }
+  return {
+    name: value.name,
+    url: value.url,
+    transport,
+    reachable: value.reachable === true,
+    ...(typeof value.version === "string" ? { version: value.version } : {}),
+    ...(typeof value.canonicalUrl === "string" ? { canonicalUrl: value.canonicalUrl } : {}),
+    ...(typeof value.storedCanonicalUrl === "string" ? { storedCanonicalUrl: value.storedCanonicalUrl } : {}),
+    drift: value.drift === true,
+    ...(typeof value.latencyMs === "number" && Number.isFinite(value.latencyMs) ? { latencyMs: value.latencyMs } : {}),
+    ...(typeof value.error === "string" ? { error: value.error } : {}),
+  };
+}
+
 export async function getHosts(): Promise<HostsListResponse> {
   const res = await fetch("/api/hosts");
   if (!res.ok) await throwOnError(res);
-  const data = (await res.json()) as Partial<HostsListResponse>;
+  const data: unknown = await res.json();
+  if (!isObjectRecord(data)) return { self: { hostname: "", os: "" }, hosts: [] };
+  const rawHosts = Array.isArray(data.hosts) ? data.hosts : [];
   return {
-    self: data.self ?? { hostname: "", os: "" },
-    hosts: Array.isArray(data.hosts) ? data.hosts : [],
+    self: parseHostSelfInfo(data.self),
+    hosts: rawHosts.map(parseHostListEntry).filter((entry): entry is HostListEntry => entry !== null),
   };
 }
 
@@ -2845,8 +2911,13 @@ export async function checkHosts(req?: {
     body: JSON.stringify(req ?? {}),
   });
   if (!res.ok) await throwOnError(res);
-  const data = (await res.json()) as { results?: HostCheckResult[] };
-  return { results: Array.isArray(data.results) ? data.results : [] };
+  const data: unknown = await res.json();
+  const rawResults = isObjectRecord(data) && Array.isArray(data.results) ? data.results : [];
+  return {
+    results: rawResults
+      .map(parseHostCheckResult)
+      .filter((entry): entry is HostCheckResult => entry !== null),
+  };
 }
 
 const REMOTE_HEALTH_PROBE_TIMEOUT_MS = 5000;

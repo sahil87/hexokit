@@ -173,53 +173,57 @@ Section 2 MUST render the unified host list:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `GET /api/health` emits `"instanceColor"` when `instance_color` is set and omits it when unset
-- [ ] A-002 R2: `Settings → Remote` appears right after `Agents` in the Settings tab rail, is URL-addressable via `?settings=remote`, and leaves `Settings → General`'s `MCP endpoint` row intact
-- [ ] A-003 R3: `SessionProvider` handles `event: tailscale` with raw-payload dedup and `useTailscale()` exposes the narrowed `TailscaleSignal` (returning `null` outside the provider)
-- [ ] A-004 R4: `app/frontend/src/api/client.ts` exports typed Tailscale, Hosts, updated `HealthResponse`, and `probeRemoteHealth` helpers
-- [ ] A-005 R5: Section 1 (`This host ({hostName})`, `scope="host"`) renders the Tailscale switch, coexistence banner, hostname rename input + suffix note, 3-step live progress strip, sign-in link + copy, actionable state/error cards + Retry, cert-gated Canonical URL & MCP rows, access control toggle, and collapsed Advanced (control URL + confirmed sign out)
-- [ ] A-006 R6: Compact `Peers on {hostName}` with `+ Share from this computer` renders inside Section 1 ONLY in Desktop Shell when viewing a remote host and is hidden for local host and browser surfaces
-- [ ] A-007 R7: Section 2 (`Other hosts`) carries `scope="app"` in Desktop Shell and `scope="host"` in browser, with `+ Add host` live `/api/health` probe preview (resolved name + color swatch) and Save wiring
-- [ ] A-008 R8: Unified host list renders color square, reachability dot, transport badge (`tailnet`/`https`/`http`/`ssh`/`local`), Open/Switch, Copy URL, and Remove (with `rk remote remove <name>` guidance on read-only SSH entries)
-- [ ] A-009 R9: Command palette registers `Settings: Remote` always and `Remote: Copy canonical URL` only when a non-empty canonical URL is present
-- [ ] A-010 R10: Desktop (`1280×800`) and mobile (`375×812`) viewports render `Settings → Remote` without horizontal overflow or clipped controls, verified by Playwright e2e and `just demo settings-remote --before`
+- [x] A-001 R1: `GET /api/health` emits `"instanceColor"` when `instance_color` is set and omits it when unset
+- [x] A-002 R2: `Settings → Remote` appears right after `Agents` in the Settings tab rail, is URL-addressable via `?settings=remote`, and leaves `Settings → General`'s `MCP endpoint` row intact
+- [x] A-003 R3: `SessionProvider` handles `event: tailscale` with raw-payload dedup and `useTailscale()` exposes the narrowed `TailscaleSignal` (returning `null` outside the provider)
+- [x] A-004 R4: `app/frontend/src/api/client.ts` exports typed Tailscale, Hosts, updated `HealthResponse`, and `probeRemoteHealth` helpers
+- [x] A-005 R5: Section 1 (`This host ({hostName})`, `scope="host"`) renders the Tailscale switch, coexistence banner, hostname rename input + suffix note, 3-step live progress strip, sign-in link + copy, actionable state/error cards + Retry, cert-gated Canonical URL & MCP rows, access control toggle, and collapsed Advanced (control URL + confirmed sign out)
+- [x] A-006 R6: Compact `Peers on {hostName}` with `+ Share from this computer` renders inside Section 1 ONLY in Desktop Shell when viewing a remote host and is hidden for local host and browser surfaces
+- [x] A-007 R7: Section 2 (`Other hosts`) carries `scope="app"` in Desktop Shell and `scope="host"` in browser, with `+ Add host` live `/api/health` probe preview (resolved name + color swatch) and Save wiring
+- [x] A-008 R8: Unified host list renders color square, reachability dot, transport badge (`tailnet`/`https`/`http`/`ssh`/`local`), Open/Switch, Copy URL, and Remove (with `rk remote remove <name>` guidance on read-only SSH entries)
+- [x] A-009 R9: Command palette registers `Settings: Remote` always and `Remote: Copy canonical URL` only when a non-empty canonical URL is present
+- [x] A-010 R10: Desktop (`1280×800`) and mobile (`375×812`) viewports render `Settings → Remote` without horizontal overflow or clipped controls, verified by Playwright e2e and `just demo settings-remote --before`
 
 ### Behavioral Correctness
 
-- [ ] A-011 R5: Canonical URL and MCP endpoint rows in `Settings → Remote` never display an unready `tsnet` URL before `canonicalUrl` is populated (cert-gated readiness)
-- [ ] A-012 R6: Desktop Shell viewing a local host (`hostReach(url).kind === "local"`) does not duplicate the host list under Section 1
-- [ ] A-013 R9: `Remote: Copy canonical URL` copies the active canonical URL via `copyToClipboard` and raises a toast; it disappears immediately when canonical URL clears
+- [x] A-011 R5: Canonical URL and MCP endpoint rows in `Settings → Remote` never display an unready `tsnet` URL before `canonicalUrl` is populated (cert-gated readiness)
+- [x] A-012 R6: Desktop Shell viewing a local host (`hostReach(url).kind === "local"`) does not duplicate the host list under Section 1
+- [x] A-013 R9: `Remote: Copy canonical URL` copies the active canonical URL via `copyToClipboard` and raises a toast; it disappears immediately when canonical URL clears
 
 ### Scenario Coverage
 
-- [ ] A-014 R3: Unit tests cover `event: tailscale` replay, raw-payload dedup, and malformed-payload narrowing to safe `off` defaults
-- [ ] A-015 R5: Unit tests cover all 8 `TailscaleState` values (`off`, `starting`, `needs_login`, `needs_approval`, `tailnet_lock`, `waiting_cert`, `ready`, `error`), coexistence banner, hostname suffixing, and sign-out confirmation
-- [ ] A-016 R7: Unit tests cover `+ Add host` live probe success, unreachable fallback, save success, and error handling across browser and Desktop Shell surfaces
-- [ ] A-017 R10: `app/frontend/tests/e2e/settings-remote.spec.ts` carries file-header and per-test Proves/Steps JSDoc comments and passes on the worktree e2e rig
+- [x] A-014 R3: Unit tests cover `event: tailscale` replay, raw-payload dedup, and malformed-payload narrowing to safe `off` defaults
+- [x] A-015 R5: Unit tests cover all 8 `TailscaleState` values (`off`, `starting`, `needs_login`, `needs_approval`, `tailnet_lock`, `waiting_cert`, `ready`, `error`), coexistence banner, hostname suffixing, and sign-out confirmation
+- [x] A-016 R7: Unit tests cover `+ Add host` live probe success, unreachable fallback, save success, and error handling across browser and Desktop Shell surfaces
+- [x] A-017 R10: `app/frontend/tests/e2e/settings-remote.spec.ts` carries file-header and per-test Proves/Steps JSDoc comments and passes on the worktree e2e rig
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R4: `probeRemoteHealth` rejects malformed, non-HTTP(S), or credential-bearing URLs client-side and cancels in-flight probes on input edit or unmount
-- [ ] A-019 R5: Failed Tailscale rename, logout, retry, or settings commits render inline errors without dropping user input or crashing the panel
-- [ ] A-020 R8: Unreachable peers render a red reachability indicator and failed `GET /api/hosts` or `POST /api/hosts/add` errors surface inline
+- [x] A-018 R4: `probeRemoteHealth` rejects malformed, non-HTTP(S), or credential-bearing URLs client-side and cancels in-flight probes on input edit or unmount
+- [x] A-019 R5: Failed Tailscale rename, logout, retry, or settings commits render inline errors without dropping user input or crashing the panel
+- [x] A-020 R8: Unreachable peers render a red reachability indicator and failed `GET /api/hosts` or `POST /api/hosts/add` errors surface inline
 
 ### Code Quality
 
-- [ ] A-021 Pattern consistency: New components, hooks, palette builders, and tests follow existing Settings (`settings-openai-mcp.tsx`, `text-setting-core.tsx`, `settings-scope-mark.tsx`) and palette (`lib/palette/openai-mcp.ts`) conventions
-- [ ] A-022 No unnecessary duplication: Reuses `BoolToggle`, `CopyValueButton`, `PreferenceRow`, `SettingsTopic`, `useTextSettingDraft`, `controlClass`, `copyToClipboard`, `hostColorOutline`, `resolveHostColor`, and `hostReach`
-- [ ] A-023 Type narrowing over assertions: Uses structural narrowing guards rather than unsafe `as` casts for wire payloads and shell bridge checks
-- [ ] A-024 No client polling: Live Tailscale status rides `/ws/state` `event: tailscale` with a one-shot mount seed, and host reachability checks run on mount/explicit action only (no `setInterval`)
-- [ ] A-025 Focused functions & clean verification gates: Functions stay focused (<50 lines where practical), comments state constraints not narration, and `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e`, and `just build` pass
+- [x] A-021 Pattern consistency: New components, hooks, palette builders, and tests follow existing Settings (`settings-openai-mcp.tsx`, `text-setting-core.tsx`, `settings-scope-mark.tsx`) and palette (`lib/palette/openai-mcp.ts`) conventions
+- [x] A-022 No unnecessary duplication: Reuses `BoolToggle`, `CopyValueButton`, `PreferenceRow`, `SettingsTopic`, `useTextSettingDraft`, `controlClass`, `copyToClipboard`, `hostColorOutline`, `resolveHostColor`, and `hostReach`
+- [x] A-023 Type narrowing over assertions: Uses structural narrowing guards rather than unsafe `as` casts for wire payloads and shell bridge checks
+- [x] A-024 No client polling: Live Tailscale status rides `/ws/state` `event: tailscale` with a one-shot mount seed, and host reachability checks run on mount/explicit action only (no `setInterval`)
+- [x] A-025 Focused functions & clean verification gates: Functions stay focused (<50 lines where practical), comments state constraints not narration, and `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e`, and `just build` pass
 
 ### Security
 
-- [ ] A-026 R4: External links (`authUrl`, `docsUrl`, browser **Open**) validate `http:`/`https:` scheme and open with `rel="noopener noreferrer"` (no `javascript:` injection)
+- [x] A-026 R4: External links (`authUrl`, `docsUrl`, browser **Open**) validate `http:`/`https:` scheme and open with `rel="noopener noreferrer"` (no `javascript:` injection)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

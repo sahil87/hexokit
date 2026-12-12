@@ -19,7 +19,7 @@ import {
 } from "@/components/text-setting-core";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 import type { ShellServer } from "@/lib/shell";
-import type { TailscaleSignal, TailscaleState } from "@/lib/tailscale-signal";
+import type { TailscaleSignal } from "@/lib/tailscale-signal";
 
 const ADMIN_MACHINES_URL = "https://login.tailscale.com/admin/machines";
 const chipClass = controlClass({ variant: "chip" });
@@ -122,81 +122,89 @@ function TailscaleStateActionCard({
 
   if (status.state === "needs_login" && authUrl) {
     return (
-      <div data-testid="tailscale-login-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
-        <p className="text-xs text-text-primary">Sign in to connect this node to your tailnet.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <a href={authUrl} target="_blank" rel="noopener noreferrer" className={chipClass}>
-            Sign in to Tailscale ↗
-          </a>
-          <CopyValueButton value={authUrl} label="Copy sign-in URL" />
+      <ScopeRow scope="host" className="py-1">
+        <div data-testid="tailscale-login-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
+          <p className="text-xs text-text-primary">Sign in to connect this node to your tailnet.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={authUrl} target="_blank" rel="noopener noreferrer" className={chipClass}>
+              Sign in to Tailscale ↗
+            </a>
+            <CopyValueButton value={authUrl} label="Copy sign-in URL" />
+          </div>
         </div>
-      </div>
+      </ScopeRow>
     );
   }
 
   if (status.state === "needs_approval") {
     return (
-      <div data-testid="tailscale-approval-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
-        <p className="text-xs text-text-primary">This tailnet requires admin device approval before joining.</p>
-        <a href={docsUrl ?? ADMIN_MACHINES_URL} target="_blank" rel="noopener noreferrer" className={chipClass}>
-          Open admin machines ↗
-        </a>
-      </div>
+      <ScopeRow scope="host" className="py-1">
+        <div data-testid="tailscale-approval-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
+          <p className="text-xs text-text-primary">This tailnet requires admin device approval before joining.</p>
+          <a href={docsUrl ?? ADMIN_MACHINES_URL} target="_blank" rel="noopener noreferrer" className={chipClass}>
+            Open admin machines ↗
+          </a>
+        </div>
+      </ScopeRow>
     );
   }
 
   if (status.state === "tailnet_lock") {
     return (
-      <div data-testid="tailscale-lock-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
-        <p className="text-xs text-text-primary">Tailnet Lock requires signing this node from a trusted device.</p>
-        {status.lockCommand && (
-          <div className="flex flex-wrap items-start gap-2">
-            <code data-testid="tailscale-lock-command" className="min-w-0 break-all text-xs text-text-primary pt-1">
-              {status.lockCommand}
-            </code>
-            <CopyValueButton value={status.lockCommand} label="Copy lock command" />
-          </div>
-        )}
-        {status.hint && <p className="text-[10px] text-text-secondary">{status.hint}</p>}
-      </div>
+      <ScopeRow scope="host" className="py-1">
+        <div data-testid="tailscale-lock-card" className="my-2 rounded border border-border bg-bg-card p-3 space-y-2">
+          <p className="text-xs text-text-primary">Tailnet Lock requires signing this node from a trusted device.</p>
+          {status.lockCommand && (
+            <div className="flex flex-wrap items-start gap-2">
+              <code data-testid="tailscale-lock-command" className="min-w-0 break-all text-xs text-text-primary pt-1">
+                {status.lockCommand}
+              </code>
+              <CopyValueButton value={status.lockCommand} label="Copy lock command" />
+            </div>
+          )}
+          {status.hint && <p className="text-[10px] text-text-secondary">{status.hint}</p>}
+        </div>
+      </ScopeRow>
     );
   }
 
   if (status.state === "error") {
     return (
-      <div
-        role="alert"
-        data-testid="tailscale-error-card"
-        className="my-2 rounded border border-signal-red bg-bg-card p-3 space-y-2"
-      >
-        <p className="text-xs text-signal-red break-words">{status.error || "Tailscale encountered an error."}</p>
-        {status.hint && <p className="text-[10px] text-text-secondary break-words">{status.hint}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={chipClass}
-            disabled={retrying}
-            onClick={() => {
-              setRetrying(true);
-              setRetryError("");
-              void postTailscaleRetry()
-                .then((next) => onStatusUpdate(next))
-                .catch((err: unknown) =>
-                  setRetryError(err instanceof Error && err.message ? err.message : "Retry failed"),
-                )
-                .finally(() => setRetrying(false));
-            }}
-          >
-            {retrying ? "Retrying…" : "Retry"}
-          </button>
-          {docsUrl && (
-            <a href={docsUrl} target="_blank" rel="noopener noreferrer" className={chipClass}>
-              Open docs ↗
-            </a>
-          )}
+      <ScopeRow scope="host" className="py-1">
+        <div
+          role="alert"
+          data-testid="tailscale-error-card"
+          className="my-2 rounded border border-signal-red bg-bg-card p-3 space-y-2"
+        >
+          <p className="text-xs text-signal-red break-words">{status.error || "Tailscale encountered an error."}</p>
+          {status.hint && <p className="text-[10px] text-text-secondary break-words">{status.hint}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={chipClass}
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                setRetryError("");
+                void postTailscaleRetry()
+                  .then((next) => onStatusUpdate(next))
+                  .catch((err: unknown) =>
+                    setRetryError(err instanceof Error && err.message ? err.message : "Retry failed"),
+                  )
+                  .finally(() => setRetrying(false));
+              }}
+            >
+              {retrying ? "Retrying…" : "Retry"}
+            </button>
+            {docsUrl && (
+              <a href={docsUrl} target="_blank" rel="noopener noreferrer" className={chipClass}>
+                Open docs ↗
+              </a>
+            )}
+          </div>
+          <TextSettingError error={retryError} />
         </div>
-        <TextSettingError error={retryError} />
-      </div>
+      </ScopeRow>
     );
   }
 
@@ -337,17 +345,19 @@ function TailscaleAdvancedDisclosure({
   const canSignOut = enabled || status.account !== "" || status.fqdn !== "";
 
   return (
-    <ScopeRow scope="host" className="py-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="text-xs text-text-secondary hover:text-text-primary transition-colors"
-      >
-        {open ? "▾ Advanced" : "▸ Advanced"}
-      </button>
+    <>
+      <ScopeRow scope="host" className="py-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="text-xs text-text-secondary hover:text-text-primary transition-colors"
+        >
+          {open ? "▾ Advanced" : "▸ Advanced"}
+        </button>
+      </ScopeRow>
       {open && (
-        <div className="mt-2 divide-y divide-border/40 border-t border-border/40">
+        <>
           <PreferenceRow
             label="Control server URL"
             sublabel="Optional Headscale or self-hosted control plane URL"
@@ -416,9 +426,9 @@ function TailscaleAdvancedDisclosure({
               <TextSettingError error={logoutError} />
             </PreferenceRow>
           )}
-        </div>
+        </>
       )}
-    </ScopeRow>
+    </>
   );
 }
 
@@ -533,16 +543,6 @@ function RemotePeersSubsection({
   );
 }
 
-const ACTIVE_STRIP_STATES: ReadonlySet<TailscaleState> = new Set([
-  "starting",
-  "needs_login",
-  "needs_approval",
-  "tailnet_lock",
-  "waiting_cert",
-  "ready",
-  "error",
-]);
-
 export function SettingsRemoteThisHost({
   hostName,
   status,
@@ -558,7 +558,7 @@ export function SettingsRemoteThisHost({
 }: SettingsRemoteThisHostProps) {
   const regEnabled = registry.settingValue("tailscale.enabled");
   const enabled = typeof regEnabled === "boolean" ? regEnabled : status.enabled;
-  const showStrip = enabled || ACTIVE_STRIP_STATES.has(status.state);
+  const showStrip = enabled || status.state !== "off";
 
   return (
     <SettingsTopic label={`This host (${hostName})`} anchor={SETTINGS_PLACES.remoteThisHost}>
@@ -601,14 +601,7 @@ export function SettingsRemoteThisHost({
           <TailscaleProgressStrip status={status} />
         </ScopeRow>
       )}
-      {(status.state === "needs_login" ||
-        status.state === "needs_approval" ||
-        status.state === "tailnet_lock" ||
-        status.state === "error") && (
-        <ScopeRow scope="host" className="py-1">
-          <TailscaleStateActionCard status={status} onStatusUpdate={onStatusUpdate} />
-        </ScopeRow>
-      )}
+      <TailscaleStateActionCard status={status} onStatusUpdate={onStatusUpdate} />
       {status.canonicalUrl !== "" && (
         <>
           <PreferenceRow label="Canonical URL" sublabel="Verified HTTPS address for this host" scope="host">

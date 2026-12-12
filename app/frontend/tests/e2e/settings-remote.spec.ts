@@ -39,11 +39,15 @@ function snapshot(path: string): Buffer | undefined {
 }
 
 function restore(path: string, data: Buffer | undefined) {
-  if (data !== undefined) {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, data);
-  } else {
-    rmSync(path, { force: true });
+  try {
+    if (data !== undefined) {
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, data);
+    } else {
+      rmSync(path, { force: true });
+    }
+  } catch (err) {
+    console.warn(`settings-remote e2e: could not restore ${path}:`, err);
   }
 }
 

@@ -304,7 +304,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
 
   const tailscaleSignal = useTailscale();
   const healthCanonicalUrl = useHealthCanonicalUrl();
-  const remoteCanonicalUrl = tailscaleSignal?.canonicalUrl || healthCanonicalUrl || null;
+  const remoteCanonicalUrl =
+    tailscaleSignal !== null ? (tailscaleSignal.canonicalUrl || null) : healthCanonicalUrl;
   const remoteActions: PaletteAction[] = useMemo(
     () =>
       buildRemoteActions({

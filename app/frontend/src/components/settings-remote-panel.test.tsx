@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { SettingsScopeProvider } from "@/components/settings-scope-mark";
 import { TipGroup } from "@/components/tip";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
+import { stubMatchMedia } from "@/test-utils/match-media";
 import type { RemoteRegistrySlice } from "./settings-remote-this-host";
 import { SettingsRemotePanel } from "./settings-remote-panel";
 
@@ -98,20 +100,24 @@ function renderPanel({
   registry?: RemoteRegistrySlice;
 } = {}) {
   return render(
-    <ToastProvider>
-      <TipGroup>
-        <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
-          <SettingsScopeProvider surface={surface} hostName={hostName} appAvailable={surface === "shell"}>
-            <SettingsRemotePanel registry={registry} />
-          </SettingsScopeProvider>
-        </StandaloneSessionContextProvider>
-      </TipGroup>
-    </ToastProvider>,
+    <ThemeProvider>
+      <ToastProvider>
+        <TipGroup>
+          <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
+            <SettingsScopeProvider surface={surface} hostName={hostName} appAvailable={surface === "shell"}>
+              <SettingsRemotePanel registry={registry} />
+            </SettingsScopeProvider>
+          </StandaloneSessionContextProvider>
+        </TipGroup>
+      </ToastProvider>
+    </ThemeProvider>,
   );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stubMatchMedia();
+  localStorage.clear();
   delete window.runkitShell;
   vi.mocked(getTailscaleStatus).mockResolvedValue(makeStatus());
   vi.mocked(getHosts).mockResolvedValue({ self: { hostname: "loom", os: "linux" }, hosts: [] });
@@ -138,6 +144,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
   delete window.runkitShell;
 });
 
@@ -341,6 +349,8 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
 
     const controlInput = screen.getByLabelText("Control server URL");
+    // Expanded Advanced rows are siblings, never nested inside another ScopeRow.
+    expect(controlInput.closest("[data-setting-scope]")?.parentElement?.closest("[data-setting-scope]")).toBeNull();
     fireEvent.change(controlInput, { target: { value: "https://hs.example.com" } });
     fireEvent.keyDown(controlInput, { key: "Enter" });
     await waitFor(() =>
@@ -354,6 +364,21 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm sign out" }));
     await waitFor(() => expect(postTailscaleLogout).toHaveBeenCalledTimes(1));
     expect(registry.syncEntryValue).toHaveBeenCalledWith("tailscale.enabled", false);
+  });
+
+  it("omits empty ScopeRow wrapper when needs_login has no safe http/https authUrl", () => {
+    renderPanel({
+      tailscale: makeStatus({
+        state: "needs_login",
+        enabled: true,
+        authUrl: "javascript:alert(1)",
+      }),
+    });
+    expect(screen.queryByTestId("tailscale-login-card")).not.toBeInTheDocument();
+    const thisHostRegion = screen.getByRole("region", { name: /^This host/ });
+    for (const row of thisHostRegion.querySelectorAll("[data-setting-scope]")) {
+      expect(row.textContent?.trim() ?? "").not.toBe("");
+    }
   });
 });
 
@@ -527,6 +552,52 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     fireEvent.click(within(remoteRow).getByRole("button", { name: "Remove" }));
     fireEvent.click(within(remoteRow).getByRole("button", { name: "Confirm remove" }));
     await waitFor(() => expect(removeConfirmedFn).toHaveBeenCalledWith("remote-id"));
+  });
+
+  it("handles Desktop Shell + Add host via addDirect (both error and success)", async () => {
+    const serversList = [
+      { id: "local-id", name: "MacBook", url: "http://127.0.0.1:6123", active: true, current: true },
+    ];
+    const listFn = vi.fn().mockImplementation(async () => ({ ok: true, servers: [...serversList] }));
+    const addDirectFn = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "Could not reach /api/health" })
+      .mockImplementationOnce(async (name: string, url: string) => {
+        serversList.push({ id: "box3-id", name: name || "Box 3", url, active: false, current: false });
+        return { ok: true };
+      });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: listFn,
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        addDirect: addDirectFn,
+      },
+    };
+
+    renderPanel({ surface: "shell", hostName: "MacBook", tailscale: makeStatus() });
+    await waitFor(() => expect(listFn).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-box3.tail1234.ts.net" },
+    });
+    fireEvent.change(screen.getByLabelText("Name (optional)"), {
+      target: { value: "Box 3" },
+    });
+
+    // First attempt fails -> inline error rendered and form stays open with typed inputs.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach /api/health");
+    expect(screen.getByTestId("add-host-form")).toBeInTheDocument();
+    expect(screen.getByLabelText("Host URL")).toHaveValue("https://hk-box3.tail1234.ts.net");
+
+    // Second attempt succeeds -> refreshes shell servers, renders new row, and closes form.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(addDirectFn).toHaveBeenLastCalledWith("Box 3", "https://hk-box3.tail1234.ts.net"));
+    expect(await screen.findByTestId("other-host-row-Box 3")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-host-form")).not.toBeInTheDocument();
   });
 
   it("renders Peers on {hostName} with + Share from this computer ONLY when Desktop Shell views a remote host", async () => {

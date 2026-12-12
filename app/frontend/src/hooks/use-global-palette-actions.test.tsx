@@ -1192,4 +1192,63 @@ describe("useGlobalPaletteActions — Remote settings & canonical URL copy", () 
       expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("https://loom2.tail1234.ts.net"),
     );
   });
+
+  it("drops Remote: Copy canonical URL when live event: tailscale clears canonicalUrl despite stale health canonicalUrl", () => {
+    const cleared = narrowTailscaleSignal({
+      state: "off",
+      enabled: false,
+      canonicalUrl: "",
+    });
+    const { rerender } = render(
+      <ToastProvider>
+        <ChromeProvider>
+          <InstanceNameValueProvider
+            value={{
+              hostname: "loom2",
+              instanceName: null,
+              displayName: "loom2",
+              canonicalUrl: "https://loom2.tail1234.ts.net",
+              setInstanceName: vi.fn(),
+            }}
+          >
+            <TestSettingsDialogProvider>
+              <NewSheetProvider>
+                <StandaloneSessionContextProvider value={{}} tailscale={null}>
+                  <Probe />
+                </StandaloneSessionContextProvider>
+              </NewSheetProvider>
+            </TestSettingsDialogProvider>
+          </InstanceNameValueProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+
+    expect(captured.find((a) => a.id === "remote-copy-canonical-url")).toBeDefined();
+
+    rerender(
+      <ToastProvider>
+        <ChromeProvider>
+          <InstanceNameValueProvider
+            value={{
+              hostname: "loom2",
+              instanceName: null,
+              displayName: "loom2",
+              canonicalUrl: "https://loom2.tail1234.ts.net",
+              setInstanceName: vi.fn(),
+            }}
+          >
+            <TestSettingsDialogProvider>
+              <NewSheetProvider>
+                <StandaloneSessionContextProvider value={{}} tailscale={cleared}>
+                  <Probe />
+                </StandaloneSessionContextProvider>
+              </NewSheetProvider>
+            </TestSettingsDialogProvider>
+          </InstanceNameValueProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+
+    expect(captured.find((a) => a.id === "remote-copy-canonical-url")).toBeUndefined();
+  });
 });

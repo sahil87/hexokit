@@ -42,7 +42,7 @@ function asString(value: unknown): string {
 }
 
 function isTailscaleState(value: unknown): value is TailscaleState {
-  return typeof value === "string" && (TAILSCALE_STATES as readonly string[]).includes(value);
+  return typeof value === "string" && TAILSCALE_STATES.some((state) => state === value);
 }
 
 /**

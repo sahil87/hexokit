@@ -19,6 +19,8 @@ import {
 } from "@/components/text-setting-core";
 import { hostColorOutline, normalizeHostHex, resolveHostColor } from "@/lib/host-colors";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
+import { useTheme } from "@/contexts/theme-context";
+import { deriveUIColors } from "@/themes";
 import {
   addShellHost,
   addShellHostDirect,
@@ -58,7 +60,6 @@ export interface SettingsRemoteOtherHostsProps {
 
 const chipClass = controlClass({ variant: "chip" });
 const PROBE_DEBOUNCE_MS = 300;
-const CONTRAST_CHROME_BG = "#111827";
 
 export function deriveShellTransport(url: string): OtherHostTransport {
   const reach = hostReach(url);
@@ -77,7 +78,8 @@ function resolvePreviewHex(value: string | undefined): string | null {
   return normalizeHostHex(value) ?? resolveHostColor(value)?.hex ?? null;
 }
 
-function HostColorSquare({ color }: { color?: string }) {
+function HostColorSquare({ color, surface = "card" }: { color?: string; surface?: "card" | "primary" }) {
+  const { theme } = useTheme();
   const hex = resolvePreviewHex(color);
   if (!hex) {
     return (
@@ -87,7 +89,9 @@ function HostColorSquare({ color }: { color?: string }) {
       />
     );
   }
-  const outline = hostColorOutline(hex, CONTRAST_CHROME_BG);
+  const colors = deriveUIColors(theme.palette, theme.category);
+  const surfaceBg = surface === "primary" ? colors.bgPrimary : colors.bgCard;
+  const outline = hostColorOutline(hex, surfaceBg);
   return (
     <span
       aria-hidden="true"
@@ -250,7 +254,7 @@ function AddHostForm({
           data-testid="add-host-probe-preview"
           className="flex flex-wrap items-center gap-2 rounded border border-border/70 bg-bg-primary px-2.5 py-1.5 text-xs"
         >
-          <HostColorSquare color={probe.health.instanceColor} />
+          <HostColorSquare color={probe.health.instanceColor} surface="primary" />
           <span className="text-text-primary font-medium">{probedName || "Reachable"}</span>
           {(probe.health.version || probe.health.os) && (
             <span className="text-[10px] text-text-secondary">
