@@ -141,43 +141,52 @@ The change MUST conform to `shll standards` (`principles`, `help-dump`, `skill`,
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `rootCmd` registers `tailscaleCmd` and `whoamiCmd` unconditionally and accepts `-q`/`--quiet` as a persistent shorthand with zero collisions; `main_test.go` stubs `tailscaleDoctorStatusFn`
-- [ ] A-002 R2: `xk tailscale` exposes `on`, `off`, `logout`, `status`, and `rename` with all specified flags, `--json` `outputSink.Envelope` support, `usageArgs`-wrapped arg validators, and HTTP seams
-- [ ] A-003 R3: `xk whoami` exposes `--json` and `-q`/`--quiet`, resolves `tsnet` → `tailscale-serve` → `local-only` via closed-set `whoamiTransport`, and leaves `app/backend/cmd/rk/url.go` untouched
-- [ ] A-004 R4: `xk doctor` includes a verdict-neutral (`OK: true`) `"tailscale"` row immediately after `"mcp route"` covering all 8 `tailnet.State` values plus daemon-unreachable disabled/enabled states
-- [ ] A-005 R5: `help_dump_test.go`, `docs/site/skill.md` (≤150 lines, synced to `app/backend/cmd/rk/skill/skill.md`), `README.md`, and `app/backend/tests/demo/tailscale-cli.demo` are updated and verified
+- [x] A-001 R1: `rootCmd` registers `tailscaleCmd` and `whoamiCmd` unconditionally and accepts `-q`/`--quiet` as a persistent shorthand with zero collisions; `main_test.go` stubs `tailscaleDoctorStatusFn`
+- [x] A-002 R2: `xk tailscale` exposes `on`, `off`, `logout`, `status`, and `rename` with all specified flags, `--json` `outputSink.Envelope` support, `usageArgs`-wrapped arg validators, and HTTP seams
+- [x] A-003 R3: `xk whoami` exposes `--json` and `-q`/`--quiet`, resolves `tsnet` → `tailscale-serve` → `local-only` via closed-set `whoamiTransport`, and leaves `app/backend/cmd/rk/url.go` untouched
+- [x] A-004 R4: `xk doctor` includes a verdict-neutral (`OK: true`) `"tailscale"` row immediately after `"mcp route"` covering all 8 `tailnet.State` values plus daemon-unreachable disabled/enabled states
+- [x] A-005 R5: `help_dump_test.go`, `docs/site/skill.md` (≤150 lines, synced to `app/backend/cmd/rk/skill/skill.md`), `README.md`, and `app/backend/tests/demo/tailscale-cli.demo` are updated and verified
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: `xk tailscale on` sends optional settings keys ONLY when their flags were explicitly passed, waits until `tailnet.StateReady` before printing the URL (unless `--no-wait`), and reports `StateError`/timeout with exit `1`
-- [ ] A-007 R3: `xk whoami -q` prints only the bare canonical URL on stdout with empty stderr and exit `0` when ready, and prints empty stdout with exit `0` when `local-only` (`--quiet` never changes exit codes)
+- [x] A-006 R2: `xk tailscale on` sends optional settings keys ONLY when their flags were explicitly passed, waits until `tailnet.StateReady` before printing the URL (unless `--no-wait`), and reports `StateError`/timeout with exit `1`
+- [x] A-007 R3: `xk whoami -q` prints only the bare canonical URL on stdout with empty stderr and exit `0` when ready, and prints empty stdout with exit `0` when `local-only` (`--quiet` never changes exit codes)
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: Unit tests in `tailscale_test.go` exercise `on` state progression (`starting` → `needs_login` → `waiting_cert` → `ready`), `--auth-key-file` (file and stdin `-`), `--no-wait`, `StateError`, timeout, `off`, `logout`, `status` (online + offline), and `rename`
-- [ ] A-009 R3: Unit tests in `whoami_test.go` exercise `tsnet`, `tailscale-serve`, `local-only`, daemon-unreachable fallback, `-q`/`--quiet`, and `--json` envelope output
-- [ ] A-010 R4: Unit tests in `doctor_test.go` exercise all 8 `tailnet.State` values, host `tailscale serve` coexistence, daemon-down disabled/enabled, placement right after `mcp route`, and verdict neutrality (`OK: true`)
+- [x] A-008 R2: Unit tests in `tailscale_test.go` exercise `on` state progression (`starting` → `needs_login` → `waiting_cert` → `ready`), `--auth-key-file` (file and stdin `-`), `--no-wait`, `StateError`, timeout, `off`, `logout`, `status` (online + offline), and `rename`
+- [x] A-009 R3: Unit tests in `whoami_test.go` exercise `tsnet`, `tailscale-serve`, `local-only`, daemon-unreachable fallback, `-q`/`--quiet`, and `--json` envelope output
+- [x] A-010 R4: Unit tests in `doctor_test.go` exercise all 8 `tailnet.State` values, host `tailscale serve` coexistence, daemon-down disabled/enabled, placement right after `mcp route`, and verdict neutrality (`OK: true`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: Invalid hostnames, invalid control URLs, non-positive `--timeout`, empty auth-key files, and bad arg counts exit `2` client-side before any HTTP request; daemon transport failures on mutating verbs exit `1` naming `'rk daemon start'`
+- [x] A-011 R2: Invalid hostnames, invalid control URLs, non-positive `--timeout`, empty auth-key files, and bad arg counts exit `2` client-side before any HTTP request; daemon transport failures on mutating verbs exit `1` naming `'rk daemon start'`
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New Go code follows `cmd/rk/` conventions (seam vars, `newSink`, `usageArgs`, no backticks in flag help text, focused helpers) and passes `just lint` (`golangci-lint`, including `exhaustive`)
-- [ ] A-013 Closed-set enum discipline: `whoamiTransport` is a named type with constants and `parseWhoamiTransport`, and every `switch` over `tailnet.State` carries `//exhaustive:enforce` with no `default`
-- [ ] A-014 No unnecessary duplication: Reuses `tailnet.ValidateHostname`, `tailnet.ValidateControlURL`, `tailnet.DefaultHostname`, `resolveOrigin`, `newSink`, `usageArgs`, and `mcp.HTTPRoutePath`
-- [ ] A-015 Verification gates pass: `just lint`, `just test-backend`, `just test-demo`, and `just build` succeed cleanly
+- [x] A-012 Pattern consistency: New Go code follows `cmd/rk/` conventions (seam vars, `newSink`, `usageArgs`, no backticks in flag help text, focused helpers) and passes `just lint` (`golangci-lint`, including `exhaustive`)
+- [x] A-013 Closed-set enum discipline: `whoamiTransport` is a named type with constants and `parseWhoamiTransport`, and every `switch` over `tailnet.State` carries `//exhaustive:enforce` with no `default`
+- [x] A-014 No unnecessary duplication: Reuses `tailnet.ValidateHostname`, `tailnet.ValidateControlURL`, `tailnet.DefaultHostname`, `resolveOrigin`, `newSink`, `usageArgs`, and `mcp.HTTPRoutePath`
+- [x] A-015 Verification gates pass: `just lint`, `just test-backend`, `just test-demo`, and `just build` succeed cleanly
 
 ### Security
 
-- [ ] A-016 R2: Auth keys enter ONLY via `--auth-key-file <path|->` (never a CLI value flag), stdin reads are size-bounded, and auth keys are never echoed to stdout/stderr, logged, or persisted to `config.yaml`; all HTTP requests carry context timeouts
+- [x] A-016 R2: Auth keys enter ONLY via `--auth-key-file <path|->` (never a CLI value flag), stdin reads are size-bounded, and auth keys are never echoed to stdout/stderr, logged, or persisted to `config.yaml`; all HTTP requests carry context timeouts
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/cmd/rk/code.go:263` (`codeContext`), `app/backend/cmd/rk/tab_web.go:213` (`tabContext`), `app/backend/cmd/rk/operator_track.go:437` (`operatorTrackContext`) — identical nil-safe `cmd.Context()` fallback helpers in `package main` that can be consolidated onto a single shared `cmdContext` helper (`app/backend/cmd/rk/tailscale.go:628`).
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/rk/tailscale.go:628-633` — `reuse-existing-utility`: `cmdContext` duplicates existing package-local `cmd.Context()` fallback helpers (`codeContext` in `code.go:263`, `tabContext` in `tab_web.go:213`, `operatorTrackContext` in `operator_track.go:437`); reuse one shared helper instead of adding a fourth copy.
+- should-fix — `app/backend/cmd/rk/tailscale.go:383-390` — `waitForTailscaleReady` prints `st.DocsURL` for `tailnet.StateNeedsApproval` but omits `st.Hint` (which `internal/tailnet/manager.go:852` populates alongside `DocsURL`); including `st.Hint` gives operators the full approval remediation text during wait.
 
 ## Assumptions
 
