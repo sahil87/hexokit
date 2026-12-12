@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T20:17:32Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T20:25:23Z", first_started_at: "2026-12-12T20:17:32Z", active_s: 181}
     apply: {started_at: "2026-12-12T20:25:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T20:55:11Z", first_started_at: "2026-12-12T20:25:23Z", active_s: 1788}
     review: {started_at: "2026-12-12T20:55:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:11:20Z", first_started_at: "2026-12-12T20:55:11Z", active_s: 969}
-    hydrate: {started_at: "2026-12-12T21:11:20Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T21:11:20Z"}
+    hydrate: {started_at: "2026-12-12T21:11:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:14:09Z", first_started_at: "2026-12-12T21:11:20Z", active_s: 169}
+    ship: {started_at: "2026-12-12T21:14:09Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T21:14:09Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 5431
-    deleted: 54
-    net: 5377
+    added: 9202
+    deleted: 95
+    net: 9107
     excluding:
-        added: 4684
-        deleted: 41
-        net: 4643
+        added: 7804
+        deleted: 73
+        net: 7731
     tests:
-        added: 2072
-        deleted: 3
-        net: 2069
-    computed_at: "2026-12-12T20:55:11Z"
-    computed_at_stage: apply
+        added: 3500
+        deleted: 15
+        net: 3485
+    computed_at: "2026-12-12T21:14:09Z"
+    computed_at_stage: hydrate
+summary: Add shared ~/.config/hexokit/hosts.yaml store, xk hosts CLI, /api/hosts endpoints, /api/health version field, and hosts.yaml-first --host resolution
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T21:11:20Z
+last_updated: 2026-12-12T21:14:09Z
