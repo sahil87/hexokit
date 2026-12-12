@@ -276,7 +276,7 @@ func lastDialogRow(rows []composerRow) int {
 				}
 				break
 			}
-			if composerDivider(content) || strings.HasPrefix(content, "╭─") {
+			if composerDivider(content) || namedDivider(content, utf8.RuneCountInString(content)) || strings.HasPrefix(content, "╭─") {
 				break
 			}
 		}
@@ -468,7 +468,15 @@ func composerBottomDivider(s string, allowScroll bool) bool {
 }
 
 func composerTopDivider(s string, width int, allowStatus, allowScroll bool) bool {
-	return composerDivider(s) || (allowScroll && scrollDivider(s, "↑")) || (allowStatus && statusDivider(s, width))
+	return composerDivider(s) || namedDivider(s, width) || (allowScroll && scrollDivider(s, "↑")) || (allowStatus && statusDivider(s, width))
+}
+
+func namedDivider(s string, width int) bool {
+	if width < 8 || utf8.RuneCountInString(s) != width || !strings.HasPrefix(s, "───") || !strings.HasSuffix(s, " ─") {
+		return false
+	}
+	label := strings.TrimSuffix(strings.TrimLeft(s, "─"), " ─")
+	return strings.HasPrefix(label, " ") && strings.TrimSpace(label) != ""
 }
 
 func scrollDivider(s, arrow string) bool {
@@ -522,7 +530,7 @@ func scanBorderedComposer(rows []composerRow, boxed, nearBottom bool, bottomAfte
 				break
 			}
 			first := rows[top+1]
-			if start, ok := first.prompt(); ok && (boxed || composerDivider(line)) {
+			if start, ok := first.prompt(); ok && (boxed || composerDivider(line) || namedDivider(line, width)) {
 				glyph := string(first.cells[start-1])
 				contents := []composerRow{first.afterPrompt(start)}
 				if boxed {
@@ -556,7 +564,7 @@ func scanBorderedComposer(rows []composerRow, boxed, nearBottom bool, bottomAfte
 				c.lastRow = len(rows) - 1
 				return c
 			}
-			if !boxed && !selectorRows(rows[top+1:]) && (cursorRow >= 0 || nearBottom || !composerDivider(line)) {
+			if !boxed && !namedDivider(line, width) && !selectorRows(rows[top+1:]) && (cursorRow >= 0 || nearBottom || !composerDivider(line)) {
 				if layout, ok := glyphlessDividerLayout(); ok {
 					indent := max(0, layout.Indent)
 					contents := make([]composerRow, len(rows[top+1:]))
