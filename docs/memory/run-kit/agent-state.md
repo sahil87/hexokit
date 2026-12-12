@@ -1,5 +1,5 @@
 ---
-description: "Agent lifecycle and session identity: the three-state tmux convention, liveness reconciliation, window rollup and duration, the `xk agent hook` writer with its per-fire facts, hook placement delegated to gig (`gig events install --by hexokit`), and `xk agent teardown` for entries an older xk wrote. Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
+description: "Agent lifecycle, session identity, and context usage: the three-state tmux convention, @rk_pane_context_usage and @rk_pane_step_start, liveness reconciliation, window rollup and duration, the `xk agent hook` writer, hook placement delegated to gig (`gig events install --by hexokit`), and `xk agent teardown`. Covers Codex effective-reviewer and question projection, root ownership, bounded read-only runtime reconciliation, fallback limits, and unknown transition epochs."
 type: memory
 ---
 # Agent-State Tier (`@rk_pane_agent_state`)
@@ -1607,3 +1607,17 @@ running is not at rest.
 **Rejected**: mapping a permission event to `waiting` (no honest signal exists);
 treating every Stop as idle.
 *Introduced by*: 260908-nnqu-fix-agent-neutral-detection
+
+## Context Usage and Step TPS (`@rk_pane_context_usage`, `@rk_pane_step_start`)
+
+At turn boundaries (`idle`, `tool_start`, `waiting`, `session_end`), `rk agent hook` resolves the pane's `<cli>:<id>` reference (from the hook stdin payload's `chatField` or the pane's existing `@rk_pane_agent_session`) and calls `gigfacts.ChatStats(ctx, ref)` (`gig chat stats <ref> --json`) to read the latest turn's `used_tokens`, `capacity_tokens`, `output_tokens`, `tps`, `model`, and `observed_at`. Lifecycle state (`@rk_pane_agent_state`) and session identity (`@rk_pane_agent_session`) always write first so a slow or failing stats read cannot delay the state transition.
+
+- **Step-TPS bracketing (`@rk_pane_step_start`, `tmux.PaneStepStartOption`)**: On `turn_start`, `tool_end`, and `active`, `rk agent hook` writes `<epoch_ms>:<pid>` to `@rk_pane_step_start`. When `gig chat stats` returns `output_tokens > 0` with `tps == nil` (for CLIs whose transcripts record completion timestamps only), `rk agent hook` computes step-level TPS as `round1(output_tokens / ((now_ms - step_start_ms) / 1000.0))` when the step PID matches and the elapsed duration lies in `[200ms, 600_000ms]`. If a subsequent fire (such as Claude Code's `Notification(idle_prompt)` after `Stop`) observes the same `(observed_unix, pid, session_ref)` after `@rk_pane_step_start` was cleared, the existing TPS for that observation is preserved.
+- **Compaction and session rotation**: On `session_start` / `stamp` with `source == "clear"` or a mid-turn source (`compact`), or when the incoming `<cli>:<id>` differs from the pane's existing `@rk_pane_context_usage` session reference, `rk agent hook` unsets `@rk_pane_context_usage` and `@rk_pane_step_start`. When `gigfacts.ChatStats` returns `ErrChatStatsUnavailable` (`gig` exit 1 — no valid current-window measurement), `@rk_pane_context_usage` is unset; when `gig` is older (`ErrInvalidChat` on exit 2) or not installed, `@rk_pane_context_usage` is left untouched and the hook exits 0.
+- **Read and reconciliation (`internal/tmux`, `internal/sessions`, `cmd/rk`)**: `#{@rk_pane_context_usage}` is field 12 of `paneFormat` (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>]`), parsed by `parsePaneContextUsage` into `PaneInfo.ContextUsage *PaneContextUsage` (`UsedTokens`, `CapacityTokens`, `Percent`, `OutputTokens`, `TPS`, `Model`, `ObservedAt`, `AgentSession`). `parsePanes` zeroes `ContextUsage` whenever the agent PID is stale/dead, differs from `@rk_pane_agent_state`'s PID, or `AgentSession` differs from the pane's reconciled `AgentProvider:AgentSessionRef`. `sessions.FetchSessions` rolls `ContextUsage` up to `WindowInfo.ContextUsage` (active pane first, else first set), and `rk mux panes --json` and `rk status --json` project the `snake_case` `CLIContextUsage` (`ToCLI()`) under `context_usage`.
+
+### Hook-time `@rk_pane_context_usage` stamp instead of daemon derive-tick polling
+**Decision**: Query `gig chat stats` inside `rk agent hook` at turn transitions and store the compact result in the `@rk_pane_context_usage` tmux pane option, read by the daemon in the existing `list-panes` batch call.
+**Why**: Constitution Principle III forbids running `gig` on the daemon derive tick, and reading a tmux pane option adds zero subprocesses or file I/O to the SSE loop.
+**Rejected**: Polling `gig chat stats` or transcript files inside `sessions.FetchSessions` — violates Constitution Principle III and adds per-pane I/O latency to every SSE tick.
+*Introduced by*: 261212-q983-pane-context-stats-backend
