@@ -54,36 +54,40 @@ Unit tests in `registers.test.ts` and `status-panel.test.tsx`, e2e coverage in `
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T004 Add e2e coverage in `app/frontend/tests/e2e/pane-register-panel.spec.ts` and web demo spec `app/frontend/tests/demo/pane-context-row.demo.ts` <!-- R4 -->
+- [x] T004 Add e2e coverage in `app/frontend/tests/e2e/pane-register-panel.spec.ts` and web demo spec `app/frontend/tests/demo/pane-context-row.demo.ts` <!-- R4 --> <!-- rework: fix mobile drawer toggle and session active-window in pane-context-row.demo.ts -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `PaneContextUsage` is defined in `app/frontend/src/types.ts` and wired onto `PaneInfo` and `WindowInfo`.
-- [ ] A-002 R2: `formatCompactTokens`, `getContextParts`, and `getContextLine` format `<1000`, `k`, and `M` token counts, apply `<70%` / `70–84%` / `>=85%` color tokens, and degrade cleanly when capacity or TPS is absent.
-- [ ] A-003 R3: `status-panel.tsx` renders the single-line `ctx` `CopyableRow` below `agt` with `<Tip label="Context usage">`, threshold coloring, and click-to-copy, and `row-flyout-card.tsx` renders the matching `ctx` `RegisterLine`.
-- [ ] A-004 R4: Unit tests (`registers.test.ts`, `status-panel.test.tsx`), Playwright e2e test (`pane-register-panel.spec.ts` with Proves/Steps JSDoc), and demo spec (`pane-context-row.demo.ts`) pass.
+- [x] A-001 R1: `PaneContextUsage` is defined in `app/frontend/src/types.ts` and wired onto `PaneInfo` and `WindowInfo`.
+- [x] A-002 R2: `formatCompactTokens`, `getContextParts`, and `getContextLine` format `<1000`, `k`, and `M` token counts, apply `<70%` / `70–84%` / `>=85%` color tokens, and degrade cleanly when capacity or TPS is absent.
+- [x] A-003 R3: `status-panel.tsx` renders the single-line `ctx` `CopyableRow` below `agt` with `<Tip label="Context usage">`, threshold coloring, and click-to-copy, and `row-flyout-card.tsx` renders the matching `ctx` `RegisterLine`.
+- [x] A-004 R4: Unit tests (`registers.test.ts`, `status-panel.test.tsx`), Playwright e2e test (`pane-register-panel.spec.ts` with Proves/Steps JSDoc), and demo spec (`pane-context-row.demo.ts`) pass.
 
 ### Scenario Coverage
 
-- [ ] A-005 R2: Threshold boundaries (`69%` primary, `70%` yellow, `84%` yellow, `85%` red) and missing-capacity / missing-TPS cases are covered by unit tests.
-- [ ] A-006 R3: Clicking the `ctx` row in `status-panel.tsx` copies `contextParts.copyValue` and shows inline `copied ✓` feedback.
+- [x] A-005 R2: Threshold boundaries (`69%` primary, `70%` yellow, `84%` yellow, `85%` red) and missing-capacity / missing-TPS cases are covered by unit tests.
+- [x] A-006 R3: Clicking the `ctx` row in `status-panel.tsx` copies `contextParts.copyValue` and shows inline `copied ✓` feedback.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R2: `getContextParts` returns `null` when `contextUsage` is undefined or `usedTokens <= 0`.
+- [x] A-007 R2: `getContextParts` returns `null` when `contextUsage` is undefined or `usedTokens <= 0`.
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Uses existing `CopyableRow`, `ICON_CLASS`, `Tip`, and `RegisterLine` components and follows `registers.ts` pure-resolver conventions.
-- [ ] A-009 Type safety: `cd app/frontend && npx tsc --noEmit` passes with zero errors and no `as` type casts.
+- [x] A-008 Pattern consistency: Uses existing `CopyableRow`, `ICON_CLASS`, `Tip`, and `RegisterLine` components and follows `registers.ts` pure-resolver conventions.
+- [x] A-009 Type safety: `cd app/frontend && npx tsc --noEmit` passes with zero errors and no `as` type casts.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `None — this change adds new functionality without making existing code redundant` — adds the `ctx` context-usage register row alongside existing registers.
 
 ## Assumptions
 

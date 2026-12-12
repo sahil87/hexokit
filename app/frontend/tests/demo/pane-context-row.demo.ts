@@ -4,11 +4,12 @@
  * viewports.
  *
  * Shared setup: seeds `hexokit-sidebar-section-pane = "true"` and mocks
- * `/api/servers` and `/ws/state` with two agent windows (`@1` normal 43%
- * occupancy, `@2` high 85% red-threshold occupancy). Navigates to `@1` then
- * `@2` (opening the mobile navigation drawer on the mobile project) so Before
- * shows the PANE section without `ctx` and After shows the `ctx` row in both
- * states.
+ * `/api/servers` and `/ws/state` with two agent sessions (`api/@1` normal 43%
+ * occupancy, `exhausted/@2` high 85% red-threshold occupancy, each with
+ * `isActiveWindow: true` so neither route reverts after the switch overlay
+ * window). Navigates to `@1` then `@2` (opening the mobile navigation drawer
+ * only when not already open) so Before shows the PANE section without `ctx`
+ * and After shows the `ctx` row in both states.
  */
 import { test, expect, beat } from "./_demo";
 import { mockStateSocket } from "../e2e/_state-socket-mock";
@@ -17,7 +18,7 @@ const SERVER = "default";
 
 const sessionsPayload = JSON.stringify([
   {
-    name: "dev",
+    name: "api",
     windows: [
       {
         windowId: "@1",
@@ -52,13 +53,18 @@ const sessionsPayload = JSON.stringify([
           },
         ],
       },
+    ],
+  },
+  {
+    name: "exhausted",
+    windows: [
       {
         windowId: "@2",
-        index: 1,
+        index: 0,
         name: "worker-exhausted",
         worktreePath: "/home/sahil/code/sahil87/hexokit",
         activity: "idle",
-        isActiveWindow: false,
+        isActiveWindow: true,
         activityTimestamp: 0,
         agentState: "waiting",
         agentIdleDuration: "2m",
@@ -102,27 +108,22 @@ test.describe("pane-context-row demo", () => {
       route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([{ name: SERVER, sessionCount: 1 }]),
+        body: JSON.stringify([{ name: SERVER, sessionCount: 2 }]),
       }),
     );
     await mockStateSocket(page, { sessions: sessionsPayload });
 
-    await page.goto(`/${SERVER}/1`);
-    if (info.project.name === "mobile") {
-      const toggle = page.getByRole("button", { name: "Toggle navigation" });
-      await expect(toggle).toBeVisible({ timeout: 10_000 });
-      await toggle.click();
+    for (const winSegment of ["1", "2"]) {
+      await page.goto(`/${SERVER}/${winSegment}`);
+      if (info.project.name === "mobile") {
+        const toggle = page.getByRole("button", { name: "Toggle navigation" });
+        await expect(toggle).toBeVisible({ timeout: 10_000 });
+        if (!(await page.getByRole("dialog").isVisible())) {
+          await toggle.click();
+        }
+      }
+      await expect(page.getByTestId("register-output")).toBeVisible({ timeout: 10_000 });
+      await beat(page, 1_500);
     }
-    await expect(page.getByTestId("register-output")).toBeVisible({ timeout: 10_000 });
-    await beat(page, 1_500);
-
-    await page.goto(`/${SERVER}/2`);
-    if (info.project.name === "mobile") {
-      const toggle = page.getByRole("button", { name: "Toggle navigation" });
-      await expect(toggle).toBeVisible({ timeout: 10_000 });
-      await toggle.click();
-    }
-    await expect(page.getByTestId("register-output")).toBeVisible({ timeout: 10_000 });
-    await beat(page, 1_500);
   });
 });
