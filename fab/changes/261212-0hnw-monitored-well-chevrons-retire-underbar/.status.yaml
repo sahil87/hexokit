@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T14:03:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T14:07:55Z", first_started_at: "2026-12-12T14:03:31Z", active_s: 264}
     review: {started_at: "2026-12-12T14:07:55Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T14:14:37Z", first_started_at: "2026-12-12T14:07:55Z", active_s: 402}
     hydrate: {started_at: "2026-12-12T14:14:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T14:15:46Z", first_started_at: "2026-12-12T14:14:37Z", active_s: 69}
-    ship: {started_at: "2026-12-12T14:15:46Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T14:15:46Z"}
-prs: []
+    ship: {started_at: "2026-12-12T14:15:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T14:18:22Z", first_started_at: "2026-12-12T14:15:46Z", active_s: 156}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1359
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 400
-    deleted: 175
-    net: 225
+    added: 413
+    deleted: 178
+    net: 235
     excluding:
         added: 137
         deleted: 171
@@ -49,9 +50,9 @@ true_impact:
         added: 37
         deleted: 0
         net: 37
-    computed_at: "2026-12-12T14:15:46Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T14:18:22Z"
+    computed_at_stage: ship
 summary: Retire the watched underbar from StatusDot and derive fallback auto chevrons in WindowRow's left marker well when win.monitored is true.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T14:15:46Z
+last_updated: 2026-12-12T14:18:22Z
