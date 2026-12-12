@@ -1,0 +1,10 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-12T07:59:56Z"}
+{"args":"Skip ambient harness and gig hooks in RK_OPERATOR_RUN_LOG self-logging and preserve launcher errors in failure-note tails","cmd":"fab-proceed","event":"command","ts":"2026-12-12T07:59:56Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T08:00:49Z"}
+{"action":"exit","duration_s":53,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T08:00:49Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T08:01:09Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T08:01:32Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-12T08:03:56Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-12T08:03:56Z"}
+{"action":"exit","driver":"fab-fff","duration_s":535,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T08:10:27Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T08:10:27Z"}
