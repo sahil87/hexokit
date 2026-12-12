@@ -2072,3 +2072,81 @@ describe("tab card agent preset", () => {
     expect(screen.queryByTestId("agent-preset-marker")).toBeNull();
   });
 });
+
+describe("WindowRow Option 4A split cues", () => {
+  beforeEach(() => {
+    mockMatchMedia();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("renders on-screen partner wash/rail, host badge, away badge and forwards alt on click", () => {
+    const onRowClick = vi.fn().mockReturnValue(true);
+    const { rerender } = render(
+      <ThemeProvider>
+        <ToastProvider>
+          <WindowRow
+            win={makeWindow({ windowId: "@2", name: "partner" })}
+            session="alpha"
+            server="srv"
+            isSelected={false}
+            isDragOver={false}
+            editingWindow={null}
+            editingName=""
+            inputRef={{ current: null }}
+            onSelectWindow={vi.fn()}
+            onStartEditing={vi.fn()}
+            onWindowNameChange={vi.fn()}
+            onRenameKeyDown={vi.fn()}
+            onRenameBlur={vi.fn()}
+            onKillClick={vi.fn()}
+            isOnScreenSplitPartner={true}
+            splitAwayHolderName="host-tab"
+            onRowClick={onRowClick}
+          />
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const btn = document.querySelector<HTMLButtonElement>('[data-window-id="@2"] > button')!;
+    expect(btn).toBeTruthy();
+    expect(btn).toHaveAttribute("data-split-partner", "true");
+    expect(btn.className).toContain("border-dashed");
+    expect(btn.className).toContain("border-accent-green");
+    expect(screen.getByTestId("row-split-away-badge")).toHaveAttribute("title", "In split on host-tab");
+
+    fireEvent.click(btn, { altKey: true });
+    expect(onRowClick).toHaveBeenCalledWith("srv", "alpha", "@2", {
+      meta: false,
+      ctrl: false,
+      shift: false,
+      alt: true,
+    });
+
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <WindowRow
+            win={makeWindow({ windowId: "@1", name: "host-tab" })}
+            session="alpha"
+            server="srv"
+            isSelected={true}
+            isDragOver={false}
+            editingWindow={null}
+            editingName=""
+            inputRef={{ current: null }}
+            onSelectWindow={vi.fn()}
+            onStartEditing={vi.fn()}
+            onWindowNameChange={vi.fn()}
+            onRenameKeyDown={vi.fn()}
+            onRenameBlur={vi.fn()}
+            onKillClick={vi.fn()}
+            splitHostCount={3}
+          />
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId("row-split-host-badge")).toHaveTextContent("◫3");
+  });
+});

@@ -64,6 +64,10 @@ export const EDGE_BAND_FRACTION = 0.25;
 /** …clamped to [28, 110] px. */
 export const EDGE_BAND_MIN_PX = 28;
 export const EDGE_BAND_MAX_PX = 110;
+/** External sidebar drags use full-canvas directional zones (zero dead center):
+ *  top/bottom 22% bands tapered at corners, with left/right splitting the rest. */
+export const EXTERNAL_VERT_BAND_FRACTION = 0.22;
+export const EXTERNAL_CORNER_SLOPE = 1.4;
 /** The per-viewport size floor gating drops: no drop may leave a leaf
  *  narrower than MIN_TILE_W or shorter than MIN_TILE_H in THIS viewer. */
 export const MIN_TILE_W = 150;
@@ -128,6 +132,25 @@ export function zoneAt(rect: Rect, point: DropPoint): "center" | DropSide {
   return zone;
 }
 
+/**
+ * Full-canvas directional zone inside one tile for an EXTERNAL sidebar drag
+ * (a tab not yet in the tree — center swap is meaningless there, so every
+ * point resolves to a split side with zero dead center). Top/bottom 22% bands
+ * taper at corners; the remaining interior splits 50/50 between left and right.
+ */
+export function externalZoneAt(rect: Rect, point: DropPoint): DropSide {
+  const rx = (point.x - rect.x) / Math.max(1, rect.w);
+  const ry = (point.y - rect.y) / Math.max(1, rect.h);
+  const horizEdge = Math.min(rx, 1 - rx);
+  if (ry < EXTERNAL_VERT_BAND_FRACTION && ry <= horizEdge * EXTERNAL_CORNER_SLOPE) {
+    return "top";
+  }
+  if (1 - ry < EXTERNAL_VERT_BAND_FRACTION && 1 - ry <= horizEdge * EXTERNAL_CORNER_SLOPE) {
+    return "bottom";
+  }
+  return rx < 0.5 ? "left" : "right";
+}
+
 /** Where a mid-drag pointer sits: a layout-edge band, a tile's center or
  *  edge band, the dragged tile itself (no zone — release cancels), or null
  *  (outside the layout box, or in a gutter between tiles). */
@@ -141,10 +164,10 @@ export type DropHit =
  * Hit-test a point (layout-box coordinates) against the layout box and the
  * leaf rects: null outside the box or in a gutter; a `root` hit in a
  * layout-edge band (winning over tile bands); `self` over the dragged tile's
- * own rect; otherwise the center/edge zone of the tile under the point.
- * `dragged` is the dragged leaf's id, or the full `LayoutLeaf` for an
- * external leaf not yet in the tree — its address is no rect key, so an
- * external drag never hits `self`.
+ * own rect; otherwise the zone of the tile under the point.
+ * `dragged` is the dragged leaf's id (internal header drag: `zoneAt`, where
+ * center swaps), or the full `LayoutLeaf` for an external leaf not yet in the
+ * tree (`externalZoneAt`: full-canvas directional zones, zero dead center).
  */
 export function hitTest(
   rects: Map<string, Rect>,
@@ -152,7 +175,8 @@ export function hitTest(
   point: DropPoint,
   dragged: string | LayoutLeaf,
 ): DropHit | null {
-  const draggedId = typeof dragged === "string" ? dragged : leafAddress(dragged);
+  const isExternal = typeof dragged !== "string";
+  const draggedId = isExternal ? leafAddress(dragged) : dragged;
   if (point.x < box.x || point.x > box.x + box.w || point.y < box.y || point.y > box.y + box.h) {
     return null;
   }
@@ -168,6 +192,9 @@ export function hitTest(
       continue;
     }
     if (id === draggedId) return { kind: "self" };
+    if (isExternal) {
+      return { kind: "edge", targetId: id, side: externalZoneAt(rect, point) };
+    }
     const zone = zoneAt(rect, point);
     return zone === "center"
       ? { kind: "center", targetId: id }
@@ -177,12 +204,13 @@ export function hitTest(
 }
 
 /** The resolution of a drop: `move` carries the canonical result tree, its
- *  pre-order sizes, and the dragged tile's leaf id AT ITS NEW POSITION;
+ *  pre-order sizes, the primary dragged tile's leaf id (`destId`), and
+ *  optionally all inserted leaf ids (`destIds`) for multi-tab set drops;
  *  `noop` is a result identical to the current tree (serialized form — a
  *  size-only rebalance still reads "no change"); `too-small` breaks the
  *  size floor and is never offered; `cancel` writes nothing. */
 export type DropResult =
-  | { kind: "move"; tree: LayoutNode; sizes: LayoutSizes; destId: string }
+  | { kind: "move"; tree: LayoutNode; sizes: LayoutSizes; destId: string; destIds?: string[] }
   | { kind: "noop" }
   | { kind: "too-small" }
   | { kind: "cancel" };
@@ -354,6 +382,84 @@ function resolveExternalDrop(
     if (rect.w < MIN_TILE_W || rect.h < MIN_TILE_H) return { kind: "too-small" };
   }
   return { kind: "move", tree: resultTree, sizes: resultSizes, destId };
+}
+
+function replaceAtPath(
+  root: LayoutNode,
+  path: number[],
+  replacement: LayoutNode,
+): LayoutNode {
+  if (path.length === 0) return replacement;
+  if (isLeaf(root)) return root;
+  const [head, ...tail] = path;
+  return {
+    dir: root.dir,
+    ...(root.sizes ? { sizes: root.sizes } : {}),
+    children: root.children.map((child, i) =>
+      i === head ? replaceAtPath(child, tail, replacement) : child,
+    ),
+  };
+}
+
+/**
+ * Resolve dropping 1..N external leaves (e.g. a multi-selected sidebar set)
+ * onto `hit`: wraps the target on `hit.side` with equal shares across the
+ * target and all inserted leaves (reproducing exact 50/50 `resolveExternalDrop`
+ * for 1 leaf), normalises, and gates against `MIN_TILE_W` / `MIN_TILE_H`.
+ */
+export function resolveMultiExternalDrop(
+  tree: LayoutNode,
+  sizes: LayoutSizes | undefined,
+  leavesToInsert: readonly LayoutLeaf[],
+  hit: DropHit | null,
+  box: Rect,
+): DropResult {
+  if (hit === null || hit.kind === "self" || leavesToInsert.length === 0) {
+    return { kind: "cancel" };
+  }
+  if (leavesToInsert.length === 1) {
+    return resolveExternalDrop(tree, sizes, leavesToInsert[0], hit, box);
+  }
+  if (hit.kind === "center") return { kind: "noop" };
+  const sized = attachSizes(tree, sizes);
+  const targetPath = hit.kind === "root" ? [] : pathOf(sized, hit.targetId);
+  if (targetPath === null) return { kind: "cancel" };
+  const target = getAt(sized, targetPath);
+  if (target === null) return { kind: "cancel" };
+
+  const dir: SplitDir = hit.side === "left" || hit.side === "right" ? "h" : "v";
+  const before = hit.side === "left" || hit.side === "top";
+  // Clone leaves so each inserted node has a unique object identity for
+  // reading-order destId lookup after normalise().
+  const clones: LayoutLeaf[] = leavesToInsert.map((l) => ({ ...l }));
+  const total = clones.length + 1;
+  const equalShare = 1 / total;
+  const wrapped: LayoutSplit = {
+    dir,
+    children: before ? [...clones, target] : [target, ...clones],
+    sizes: Array.from({ length: total }, () => equalShare),
+  };
+  const inserted = normalise(replaceAtPath(sized, targetPath, wrapped));
+  const resultSizes = extractSizes(inserted);
+  const resultTree = stripSizes(inserted);
+  const allIds = leafIds(resultTree);
+  const destIds: string[] = [];
+  for (const clone of clones) {
+    const p = pathOfNode(inserted, clone);
+    if (p === null) return { kind: "cancel" };
+    destIds.push(allIds[leafIndexAtPath(inserted, p)]);
+  }
+  const resultRects = layoutRects(resultTree, box, resultSizes, SPLIT_GAP_PX);
+  for (const rect of resultRects.values()) {
+    if (rect.w < MIN_TILE_W || rect.h < MIN_TILE_H) return { kind: "too-small" };
+  }
+  return {
+    kind: "move",
+    tree: resultTree,
+    sizes: resultSizes,
+    destId: destIds[0],
+    destIds,
+  };
 }
 
 /**

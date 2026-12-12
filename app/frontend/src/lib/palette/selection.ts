@@ -33,6 +33,9 @@ export const SELECTION_MOVE_ACTION_PREFIX = "selection-move-to-";
 export const SELECTION_CLOSE_ACTION_ID = "selection-close";
 export const SELECTION_SEND_PROMPT_ACTION_ID = "selection-send-prompt";
 
+/** Stable id for the single-server multi-tab split action. */
+export const SELECTION_SPLIT_ACTION_ID = "selection-split-view";
+
 /**
  * The selection gestures, rendered as the palette entries' `shortcut` badge.
  *
@@ -106,6 +109,27 @@ export function buildSelectionSendPromptAction(
     id: SELECTION_SEND_PROMPT_ACTION_ID,
     label: `Selection: Send prompt to ${agentCount(keys.length)}`,
     onSelect: () => onCompose(keys),
+  };
+}
+
+/**
+ * Build the Chrome-style `Selection: Split view (N tabs)` palette action.
+ * Requires >= 2 selected tabs on a single workspace (foreign `@N/tty` leaves
+ * are same-server only). Returns null otherwise.
+ */
+export function buildSelectionSplitAction(
+  selectedKeys: ReadonlySet<string>,
+  onSplit: (server: string, keys: string[]) => void,
+): PaletteAction | null {
+  if (selectedKeys.size < 2) return null;
+  const server = singleSelectedServer(selectedKeys);
+  if (server === null) return null;
+  const keys = [...selectedKeys];
+  return {
+    id: SELECTION_SPLIT_ACTION_ID,
+    label: `Selection: Split view (${tabCount(keys.length)})`,
+    shortcut: SELECTION_GESTURE_HINT,
+    onSelect: () => onSplit(server, keys),
   };
 }
 

@@ -58,6 +58,9 @@
     { "verb": "cycle", "start": "tty", "expect": "tty" },
     { "verb": "template", "start": "h(tty,v(code,web))", "name": "main-bottom", "expect": "v(h(code,web),tty)" },
     { "verb": "template", "start": "h(tty,web)", "name": "col", "expect": "v(tty,web)" },
-    { "verb": "template", "start": "h(tty,web)", "name": "main-left", "expect": null }
+    { "verb": "template", "start": "h(tty,web)", "name": "main-left", "expect": null },
+    { "verb": "template", "start": "h(tty,@12/tty,@15/tty,@19/tty)", "name": "grid", "expect": "v(h(tty,@12/tty),h(@15/tty,@19/tty))" },
+    { "verb": "template", "start": "h(tty,code,web)", "name": "grid", "expect": null },
+    { "verb": "cycle", "start": "h(tty,@12/tty)", "expect": "v(tty,@12/tty)" }
   ]
 }

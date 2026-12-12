@@ -98,10 +98,13 @@ import {
   boundingBox,
   closeSurface,
   fitsFloor,
+  isForeignLeaf,
   swapDirectional,
   leafIds,
+  leafNodes,
   leaves,
   slotOrder,
+  stripForeignLeaves,
   templatesFor,
   zoomLeafKind,
   NOMINAL_BOX,
@@ -116,6 +119,8 @@ import {
 } from "../surface-layout";
 import { leafAddress, parseLeafAddress, type LayoutLeaf } from "../layout-tree";
 import { popoutToggleTarget } from "../popout";
+
+export const LAYOUT_UNSPLIT_ALL_ACTION_ID = "layout-unsplit-all";
 
 export type LayoutPaletteAction = {
   id: string;
@@ -536,6 +541,16 @@ export function buildLayoutActions(
       id: "layout-cycle",
       label: "Layout: Cycle Template",
       onSelect: opts.onCycleTemplate,
+    });
+  }
+
+  // `Layout: Unsplit all` — strips every foreign `@N/<kind>` leaf in one
+  // layout write, returning every borrowed tab home without killing any tab.
+  if (leafNodes(layout).some(isForeignLeaf)) {
+    actions.push({
+      id: LAYOUT_UNSPLIT_ALL_ACTION_ID,
+      label: "Layout: Unsplit all",
+      onSelect: () => opts.onApply(stripForeignLeaves(layout)),
     });
   }
 

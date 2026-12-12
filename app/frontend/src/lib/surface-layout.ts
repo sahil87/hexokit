@@ -31,6 +31,7 @@ import {
   isLeaf,
   leafAddress,
   leafIds,
+  leafNodes,
   leaves,
   layoutRects,
   normalise,
@@ -39,6 +40,7 @@ import {
   pathOf,
   removeLeaf,
   serializeLayoutTree,
+  slotLeaves,
   slotOrder,
   structureSig,
   swapLeaves,
@@ -61,13 +63,16 @@ import { hasCode, hasGui, type GuiHost, type ViewWindow } from "./window-view";
 export type { LayoutNode, LayoutSizes, Rect, SurfaceKind, TemplateName };
 export {
   bareLeaves,
+  isForeignLeaf,
   isLeaf,
   leafIds,
+  leafNodes,
   leaves,
   layoutRects,
   parseLayoutTree,
   pathOf,
   serializeLayoutTree,
+  slotLeaves,
   slotOrder,
   structureSig,
   templateOf,
@@ -597,27 +602,68 @@ export function swapDirectional(
 
 /**
  * Template jump (the ▦ chip's popover): rebuild `TEMPLATES[name](n)` from the
- * current slot order — lossy for a custom tree. Returns `null` when the name
- * is not a template for the current tile count.
+ * current slot order — lossy for a custom tree, preserving foreign `@N/<kind>`
+ * leaf identities. Returns `null` when the name is not a template for the
+ * current tile count.
  */
 export function applyTemplate(tree: Layout, name: TemplateName): Layout | null {
   const n = leaves(tree).length;
   if (!templatesFor(n).includes(name)) return null;
-  return TEMPLATES[name](slotOrder(tree));
+  return TEMPLATES[name](slotLeaves(tree));
 }
 
 /**
  * ▦ Cycle template: the next entry of `templatesFor(n)` after the current
- * template (wrapping). A custom tree cycles to the first template; one tile
- * is a no-op.
+ * template (wrapping), preserving foreign `@N/<kind>` leaf identities. A
+ * custom tree cycles to the first template; one tile is a no-op.
  */
 export function cycleTemplate(tree: Layout): Layout {
   const n = leaves(tree).length;
   const ring = templatesFor(n);
   if (ring.length === 0) return tree;
-  const slots = slotOrder(tree);
+  const slots = slotLeaves(tree);
   const current = templateOf(tree).name;
   const idx = ring.findIndex((t) => t === current);
   const next = ring[(idx + 1) % ring.length];
   return TEMPLATES[next](slots);
+}
+
+/**
+ * Build the default multi-tab split tree for an anchor tab (`hostLeaf`,
+ * defaulting to bare `tty`) plus 0..N same-workspace guest window IDs:
+ *  - 0 guests → host alone
+ *  - 1–2 guests (2–3 tabs) → equal horizontal `row`
+ *  - 3+ guests (4+ tabs) → `grid` (2×2 at 4, balanced 2-row at 5+)
+ */
+export function buildMultiTabSplitLayout(
+  guestWindowIds: readonly string[],
+  hostLeaf: LayoutLeaf = { leaf: "tty" },
+): Layout {
+  const uniqueGuests = Array.from(new Set(guestWindowIds)).filter((id) => id.length > 0);
+  if (uniqueGuests.length === 0) return hostLeaf;
+  const slots: LayoutLeaf[] = [
+    hostLeaf,
+    ...uniqueGuests.map((home): LayoutLeaf => ({ leaf: "tty", home })),
+  ];
+  return slots.length >= 4 ? TEMPLATES.grid(slots) : TEMPLATES.row(slots);
+}
+
+/**
+ * Remove every foreign `@N/<kind>` leaf from `tree`, normalising surviving
+ * bare leaves and falling back to bare `tty` when all leaves were foreign.
+ */
+export function stripForeignLeaves(tree: Layout): Layout {
+  const walk = (node: LayoutNode): LayoutNode | null => {
+    if (isLeaf(node)) return isForeignLeaf(node) ? null : node;
+    const kept: LayoutNode[] = [];
+    for (const child of node.children) {
+      const next = walk(child);
+      if (next !== null) kept.push(next);
+    }
+    if (kept.length === 0) return null;
+    if (kept.length === 1) return kept[0];
+    return { dir: node.dir, children: kept };
+  };
+  const stripped = walk(tree);
+  return stripped === null ? { leaf: "tty" } : normalise(stripped);
 }

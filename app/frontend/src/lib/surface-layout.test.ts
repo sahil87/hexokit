@@ -3,6 +3,7 @@ import {
   addSurface,
   applyTemplate,
   availableTiles,
+  buildMultiTabSplitLayout,
   closeSurface,
   cycleTemplate,
   degradeLayout,
@@ -16,6 +17,7 @@ import {
   readStoredZoom,
   serializeLayoutTree,
   sizesStorageKey,
+  stripForeignLeaves,
   structureSig,
   swapDirectional,
   templatesFor,
@@ -447,6 +449,31 @@ describe("mutations beyond the fixture table", () => {
   it("template-built layouts serialize to the tree form (sizes never persist)", () => {
     const t = TEMPLATES["main-left"](["tty", "code", "web"]);
     expect(serializeLayoutTree(t)).toBe("h(tty,v(code,web))");
+  });
+
+  it("applyTemplate and cycleTemplate preserve foreign @N/tty leaves", () => {
+    expect(ser(cycleTemplate(parse("h(tty,@12/tty)")))).toBe("v(tty,@12/tty)");
+    expect(ser(applyTemplate(parse("h(tty,@12/tty,@15/tty,@19/tty)"), "grid"))).toBe(
+      "v(h(tty,@12/tty),h(@15/tty,@19/tty))",
+    );
+  });
+
+  it("buildMultiTabSplitLayout produces row for 2-3 tabs and grid for 4+ tabs", () => {
+    expect(ser(buildMultiTabSplitLayout([]))).toBe("tty");
+    expect(ser(buildMultiTabSplitLayout(["@2"]))).toBe("h(tty,@2/tty)");
+    expect(ser(buildMultiTabSplitLayout(["@2", "@3"]))).toBe("h(tty,@2/tty,@3/tty)");
+    expect(ser(buildMultiTabSplitLayout(["@2", "@3", "@4"]))).toBe(
+      "v(h(tty,@2/tty),h(@3/tty,@4/tty))",
+    );
+    expect(ser(buildMultiTabSplitLayout(["@2", "@3", "@4", "@5"]))).toBe(
+      "v(h(tty,@2/tty,@3/tty),h(@4/tty,@5/tty))",
+    );
+  });
+
+  it("stripForeignLeaves removes all foreign leaves and falls back to bare tty when empty", () => {
+    expect(ser(stripForeignLeaves(parse("h(tty,v(@2/tty,@3/tty))")))).toBe("tty");
+    expect(ser(stripForeignLeaves(parse("h(tty,code,@2/tty)")))).toBe("h(tty,code)");
+    expect(ser(stripForeignLeaves(parse("@2/tty")))).toBe("tty");
   });
 });
 

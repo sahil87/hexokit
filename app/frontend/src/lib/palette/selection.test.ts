@@ -6,12 +6,14 @@ import {
   buildSelectionCloseAction,
   buildSelectionMoveActions,
   buildSelectionSendPromptAction,
+  buildSelectionSplitAction,
   executeSelectionBatch,
   executeSelectionMove,
   SELECT_ALL_MERGED_ACTION_ID,
   SELECTION_CLOSE_ACTION_ID,
   SELECTION_MOVE_ACTION_PREFIX,
   SELECTION_SEND_PROMPT_ACTION_ID,
+  SELECTION_SPLIT_ACTION_ID,
   SELECTION_GESTURE_HINT,
   type SelectableSession,
 } from "./selection";
@@ -399,5 +401,25 @@ describe("batchToast", () => {
     expect(
       batchToast(copy, 2, { failedKeys: ["a:@1"], firstError: "nope" }).message,
     ).toBe("Moved 1 of 2 windows to work — 1 failed: nope");
+  });
+});
+
+describe("buildSelectionSplitAction", () => {
+  it("returns null for empty, single-tab, or cross-server selections", () => {
+    const onSplit = vi.fn();
+    expect(buildSelectionSplitAction(new Set(), onSplit)).toBeNull();
+    expect(buildSelectionSplitAction(new Set(["srv:@1"]), onSplit)).toBeNull();
+    expect(buildSelectionSplitAction(new Set(["a:@1", "b:@2"]), onSplit)).toBeNull();
+  });
+
+  it("builds a Split view action for >=2 same-server selected tabs", () => {
+    const onSplit = vi.fn();
+    const action = buildSelectionSplitAction(new Set(["srv:@1", "srv:@2", "srv:@3"]), onSplit);
+    expect(action).not.toBeNull();
+    expect(action?.id).toBe(SELECTION_SPLIT_ACTION_ID);
+    expect(action?.label).toBe("Selection: Split view (3 tabs)");
+    expect(action?.shortcut).toBe(SELECTION_GESTURE_HINT);
+    action?.onSelect();
+    expect(onSplit).toHaveBeenCalledWith("srv", ["srv:@1", "srv:@2", "srv:@3"]);
   });
 });

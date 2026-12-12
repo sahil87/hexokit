@@ -34,6 +34,7 @@ import { useSelectionStore } from "@/store/selection-store";
 // different concept from the multi-select's composite row key.
 import { openTabSeed, parseDragSelectionKeys, rangeBetween, selectionKey as windowSelectionKey, singleSelectedServer, splitSelectionKey } from "@/lib/selection";
 import { executeSelectionMove } from "@/lib/palette/selection";
+import { EMPTY_SIDEBAR_SPLIT_STATE, type SidebarSplitState } from "@/lib/sidebar-split";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { isCurrentOnlyScope, readStoredServer, resolveScopeServer, useSessionsScope } from "@/hooks/use-sessions-scope";
@@ -221,6 +222,14 @@ export type SidebarProps = {
    *  the bottom-right of the server panel drag handle that also starts a
    *  sidebar-width drag. */
   onSidebarResizeStart?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  /** Option 4A split state derived from SSE layouts + active optimistic layout. */
+  splitState?: SidebarSplitState;
+  /** VS Code `⌥+click` and flyout `Open beside` / `Remove from split` toggle
+   *  seam (desktop terminal routes only). */
+  onToggleSplitTab?: (server: string, windowId: string) => void;
+  /** Chrome-style multi-select Split view action (SelectionIndicator inline
+   *  `◫ Split` chip, desktop only). */
+  onSplitSelection?: (server: string, keys: string[]) => void;
 };
 
 export function Sidebar({
@@ -243,6 +252,9 @@ export function Sidebar({
   onKillServer,
   onWaitingBadgeClick,
   onSidebarResizeStart,
+  splitState = EMPTY_SIDEBAR_SPLIT_STATE,
+  onToggleSplitTab,
+  onSplitSelection,
 }: SidebarProps) {
   const ctx = useSessionContext();
   const { servers, sessionsByServer, isConnectedByServer, refreshServers, attachServer } = ctx;
@@ -1536,19 +1548,33 @@ export function Sidebar({
     [getLiveWindowKeys, seedSelection],
   );
 
+  const onToggleSplitTabRef = useRef(onToggleSplitTab);
+  onToggleSplitTabRef.current = onToggleSplitTab;
+
   /** Modifier-aware row click, passed to every WindowRow as a single stable
    *  identity-arg handler (the memo contract). Returns `true` when the click was
-   *  CONSUMED as a selection gesture — the row then does not navigate. A plain
-   *  click is never consumed: it navigates as before, and additionally clears a
-   *  live selection (the user has moved on). */
+   *  CONSUMED as a selection or split gesture — the row then does not navigate.
+   *  A plain click is never consumed: it navigates as before, and additionally
+   *  clears a live selection (the user has moved on). */
   const handleWindowRowClick = useCallback(
     (
       server: string,
       _session: string,
       windowId: string,
-      mods: { meta: boolean; ctrl: boolean; shift: boolean },
+      mods: { meta: boolean; ctrl: boolean; shift: boolean; alt: boolean },
     ): boolean => {
       if (windowId === "") return false; // ghost row — never selectable
+      // VS Code `⌥+click` / `Alt+click` toggle: split/unsplit without
+      // navigating or altering multi-select.
+      if (mods.alt && !mods.meta && !mods.ctrl && !mods.shift) {
+        const toggle = onToggleSplitTabRef.current;
+        if (!toggle) return false;
+        const route = overviewRouteRef.current;
+        if (route.currentServer === server && route.currentWindowId !== null && route.currentWindowId !== windowId) {
+          toggle(server, windowId);
+        }
+        return true;
+      }
       const key = windowSelectionKey(server, windowId);
       if (mods.shift || mods.meta || mods.ctrl) {
         if (seedFromOpenTab(key)) return true;
@@ -1877,6 +1903,10 @@ export function Sidebar({
   // `currentOnly` (hoisted above with `scopeServer`) narrows to the resolved
   // scope workspace, falling back to all workspaces only when none resolves
   // (e.g. a stale/deleted route param not in the list).
+  const splitSelectionServer =
+    !isMobile && selectedWindows.size >= 2 && onSplitSelection
+      ? singleSelectedServer(selectedWindows)
+      : null;
 
   return (
     // TipGroup: the sidebar is one warm-tip cluster (260722-73al) — sweeping
@@ -2077,6 +2107,8 @@ export function Sidebar({
                 onForkWindow={onForkWindow}
                 onFixTabName={onFixTabName}
                 tabPopout={tabPopout}
+                splitState={splitState}
+                onToggleSplitTab={onToggleSplitTab}
                 onOperatorCompose={onOperatorCompose}
                 onOperatorPlaceholder={onOperatorPlaceholder}
                 onWindowDragStart={handleDragStart}
@@ -2108,6 +2140,11 @@ export function Sidebar({
         <SelectionIndicator
           count={selectedWindows.size}
           hasSelectionActions={currentServer !== null}
+          onSplitSelection={
+            splitSelectionServer !== null && onSplitSelection
+              ? () => onSplitSelection(splitSelectionServer, [...selectedWindows])
+              : undefined
+          }
         />
       </div>
 
@@ -2191,9 +2228,11 @@ export function Sidebar({
 function SelectionIndicator({
   count,
   hasSelectionActions,
+  onSplitSelection,
 }: {
   count: number;
   hasSelectionActions: boolean;
+  onSplitSelection?: () => void;
 }) {
   // ⇧click extension and the palette chord are keyboard/mouse affordances —
   // neither hint renders on coarse pointers (the app's chord-hints-off-touch
@@ -2206,17 +2245,30 @@ function SelectionIndicator({
       ? formatCombo({ code: paletteBinding.code, tier: paletteBinding.tier }, keybindingHost.platform)
       : undefined;
   if (count === 0) return null;
+  const showSplitChip = !coarsePointer && count >= 2 && onSplitSelection !== undefined;
   return (
     <div
       role="status"
       data-testid="selection-indicator"
-      className="shrink-0 border-t border-border px-2 py-1 text-[10px] font-mono text-text-secondary truncate"
+      className="shrink-0 border-t border-border px-2 py-1 text-[10px] font-mono text-text-secondary flex items-center gap-1.5 min-w-0"
     >
-      <span className="text-text-primary">{count} selected</span>
-      {coarsePointer ? "" : " · ⇧click extends"}
-      {" · x to toggle"}
-      {hasSelectionActions && paletteChord ? ` · ${paletteChord} → Selection:` : ""}
-      {" · Esc to clear"}
+      <span className="truncate min-w-0 flex-1">
+        <span className="text-text-primary">{count} selected</span>
+        {coarsePointer ? "" : " · ⇧click extends"}
+        {" · x to toggle"}
+        {hasSelectionActions && paletteChord ? ` · ${paletteChord} → Selection:` : ""}
+        {" · Esc to clear"}
+      </span>
+      {showSplitChip && (
+        <button
+          type="button"
+          data-testid="selection-split-btn"
+          onClick={onSplitSelection}
+          className="shrink-0 inline-flex items-center gap-1 rounded border border-accent-green/60 bg-accent-green/10 px-1.5 py-px text-[10px] font-mono font-medium text-accent-green hover:bg-accent-green/20 cursor-pointer"
+        >
+          ◫ Split
+        </button>
+      )}
     </div>
   );
 }
@@ -2488,8 +2540,10 @@ type ServerGroupProps = {
     server: string,
     session: string,
     windowId: string,
-    mods: { meta: boolean; ctrl: boolean; shift: boolean },
+    mods: { meta: boolean; ctrl: boolean; shift: boolean; alt: boolean },
   ) => boolean;
+  splitState: SidebarSplitState;
+  onToggleSplitTab?: (server: string, windowId: string) => void;
 
   onToggleSession: (server: string, name: string) => void;
   onSelectWindow: (server: string, session: string, windowId: string) => void;
@@ -2607,6 +2661,8 @@ function ServerGroupInner(props: ServerGroupProps) {
     collapsed,
     selectedWindows,
     onWindowRowClick,
+    splitState,
+    onToggleSplitTab,
     onToggleSession,
     onSelectWindow,
     onWaitingBadgeClick,
@@ -3203,6 +3259,10 @@ function ServerGroupInner(props: ServerGroupProps) {
               isBulkSelected={selectedWindows.has(`${server}:${operatorEntry.win.windowId}`)}
               selectionActive={selectedWindows.size > 0}
               onRowClick={onWindowRowClick}
+              isOnScreenSplitPartner={splitState.onScreenPartnerKeys.has(`${server}:${operatorEntry.win.windowId}`)}
+              splitHostCount={splitState.hostCountByKey.get(`${server}:${operatorEntry.win.windowId}`)}
+              splitAwayHolderName={splitState.awayHolderNameByKey.get(`${server}:${operatorEntry.win.windowId}`)}
+              onToggleSplitTab={isCurrent ? onToggleSplitTab : undefined}
               onSelectWindow={onSelectWindow}
               onStartEditing={onWindowStartEditing}
               onWindowNameChange={onWindowNameChange}
@@ -3434,6 +3494,10 @@ function ServerGroupInner(props: ServerGroupProps) {
                             isBulkSelected={!ghost && selectedWindows.has(winRowKey)}
                             selectionActive={selectedWindows.size > 0}
                             onRowClick={ghost ? undefined : onWindowRowClick}
+                            isOnScreenSplitPartner={!ghost && splitState.onScreenPartnerKeys.has(winRowKey)}
+                            splitHostCount={ghost ? undefined : splitState.hostCountByKey.get(winRowKey)}
+                            splitAwayHolderName={ghost ? undefined : splitState.awayHolderNameByKey.get(winRowKey)}
+                            onToggleSplitTab={!ghost && isCurrent ? onToggleSplitTab : undefined}
                             onSelectWindow={onSelectWindow}
                             onStartEditing={onWindowStartEditing}
                             onWindowNameChange={onWindowNameChange}

@@ -1,0 +1,2301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab Split View Studies</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8690a3;
+    --tm: #5c6578;
+    --border: #384057;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --accent: #5b8af0;
+    --green: #22c55e;
+    --yellow: #facc15;
+    --purple: #c084fc;
+    --blue: #60a5fa;
+    --red: #f87171;
+    --amber: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7fb;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --inset: #e4e8f0;
+    --tp: #151923;
+    --ts: #535d72;
+    --tm: #7d8699;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --accent: #2563eb;
+    --green: #15803d;
+    --yellow: #b45309;
+    --purple: #7e22ce;
+    --blue: #1d4ed8;
+    --red: #dc2626;
+    --amber: #d97706;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 14px/1.55 var(--sans);
+    padding: 24px 28px 80px;
+  }
+  @media (max-width: 700px) { body { padding: 16px 14px 60px; } }
+
+  h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 {
+    font-size: 15px;
+    margin: 38px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h3 {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ts);
+    margin: 18px 0 8px;
+    font-weight: 600;
+  }
+  p, li { color: var(--ts); font-size: 13px; max-width: 86ch; }
+  p b, li b { color: var(--tp); font-weight: 600; }
+  .sub { margin: 0 0 16px; color: var(--ts); }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--inset);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--tp);
+    border: 1px solid var(--border-dim);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--tp);
+    white-space: nowrap;
+  }
+
+  .tag {
+    display: inline-block;
+    font: 600 10px/1 var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 3px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    vertical-align: middle;
+  }
+  .tag.rec { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+  .tag.now { border-color: var(--ts); color: var(--ts); }
+  .tag.bug { border-color: var(--red); color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+  .tag.new { border-color: var(--blue); color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+
+  /* Sticky toolbar */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    padding: 10px 0;
+    margin: 0 0 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font: 11px var(--mono);
+    color: var(--ts);
+  }
+  .tb-label {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 10px;
+    margin-right: 3px;
+    color: var(--tm);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .seg button, .btn {
+    font: 11.5px var(--mono);
+    color: var(--ts);
+    background: transparent;
+    border: 0;
+    padding: 4px 9px;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+  }
+  .seg button + button { border-left: 1px solid var(--border-dim); }
+  .seg button:hover, .btn:hover { color: var(--tp); background: color-mix(in srgb, var(--tp) 6%, transparent); }
+  .seg button[aria-pressed="true"] {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 14%, var(--card));
+    font-weight: 600;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+  }
+  .btn.accent {
+    border-color: var(--green);
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 10%, var(--card));
+  }
+  .btn.accent:hover {
+    background: color-mix(in srgb, var(--green) 18%, var(--card));
+  }
+
+  /* Gesture cheat bar */
+  .cheat {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    padding: 8px 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 7px 7px 0 0;
+    border-bottom: 0;
+    font: 11.5px var(--mono);
+    color: var(--ts);
+  }
+  .cheat .item { display: inline-flex; align-items: center; gap: 5px; }
+  .cheat .presets { margin-left: auto; display: inline-flex; gap: 5px; flex-wrap: wrap; }
+  .cheat .presets button {
+    font: 11px var(--mono);
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .cheat .presets button:hover { color: var(--tp); border-color: var(--green); }
+
+  /* Live HexoKit Frame */
+  .app-frame {
+    border: 1px solid var(--border);
+    border-radius: 0 0 8px 8px;
+    overflow: hidden;
+    background: var(--chrome);
+    display: flex;
+    flex-direction: column;
+    height: 540px;
+    user-select: none;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    position: relative;
+  }
+  .topbar {
+    height: 36px;
+    background: var(--chrome);
+    border-bottom: 2px solid var(--border);
+    display: grid;
+    grid-template-columns: 248px 1fr auto;
+    align-items: center;
+    padding: 0 10px 0 0;
+    font: 12px var(--mono);
+    flex: none;
+  }
+  .topbar-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 0 12px;
+    height: 100%;
+  }
+  .brand { font-weight: 700; letter-spacing: 0.04em; color: var(--tp); display: flex; align-items: center; gap: 6px; }
+  .hex-dot {
+    width: 15px; height: 15px; display: inline-grid; place-items: center;
+    border: 1.5px solid var(--green); border-radius: 3px; color: var(--green); font-size: 9px; font-weight: 700;
+  }
+  .topbar-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .topbar-center .prefix { color: var(--ts); }
+  .topbar-center .title { color: var(--tp); font-weight: 600; }
+  .layout-pill {
+    font: 10.5px var(--mono);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--green);
+    max-width: 340px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tb-chip {
+    font: 11px var(--mono);
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .tb-chip:hover { color: var(--tp); border-color: var(--green); }
+  .tb-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+  .tb-chip.active { color: var(--green); border-color: var(--green); }
+
+  .stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    gap: 6px;
+    padding: 6px;
+    background: var(--chrome);
+  }
+
+  /* Sidebar */
+  .sidebar {
+    background: var(--card);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    font: 12px var(--mono);
+    overflow: hidden;
+    position: relative;
+  }
+  .sidebar-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  .group-hdr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ts);
+    letter-spacing: 0.02em;
+  }
+  .group-hdr .cnt { margin-left: auto; font-size: 10px; color: var(--tm); font-weight: 400; }
+
+  .wrow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 27px;
+    padding: 0 8px 0 12px;
+    color: var(--ts);
+    cursor: pointer;
+    border-left: 2px solid transparent;
+    transition: background 90ms, color 90ms;
+  }
+  .wrow:hover { background: color-mix(in srgb, var(--tp) 6%, transparent); color: var(--tp); }
+  .wrow.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-left-color: var(--accent);
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .wrow.bulk-sel {
+    background: color-mix(in srgb, var(--amber) 20%, transparent);
+    border-left-color: var(--amber);
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .wrow.onscreen:not(.active):not(.bulk-sel) {
+    background: color-mix(in srgb, var(--green) 11%, transparent);
+    border-left: 2px dashed var(--green);
+    color: var(--tp);
+  }
+  .wrow.away-rest:not(.active):not(.onscreen):not(.bulk-sel) {
+    color: var(--tm);
+  }
+  .wrow.dragging { opacity: 0.45; }
+
+  /* 4B adjacent bracket */
+  .wrow.brk-top::before,
+  .wrow.brk-mid::before,
+  .wrow.brk-bot::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    width: 4px;
+    border-left: 2px solid var(--green);
+    pointer-events: none;
+  }
+  .wrow.brk-top::before { top: 4px; bottom: 0; border-top: 2px solid var(--green); border-top-left-radius: 3px; }
+  .wrow.brk-mid::before { top: 0; bottom: 0; }
+  .wrow.brk-bot::before { top: 0; bottom: 4px; border-bottom: 2px solid var(--green); border-bottom-left-radius: 3px; }
+
+  /* 4C nested child row */
+  .subrow {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px 0 26px;
+    font-size: 11px;
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 7%, transparent);
+    border-left: 2px solid color-mix(in srgb, var(--green) 45%, transparent);
+  }
+  .subrow .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subrow button {
+    font: 10px var(--mono);
+    background: transparent;
+    border: 0;
+    color: var(--ts);
+    cursor: pointer;
+    padding: 0 3px;
+  }
+  .subrow button:hover { color: var(--red); }
+
+  .cli-ic {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    font-size: 10px;
+    border-radius: 3px;
+    background: var(--inset);
+    color: var(--ts);
+    border: 1px solid var(--border-dim);
+  }
+  .cli-ic .pip {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    border: 1px solid var(--card);
+  }
+  .pip.working { background: var(--blue); }
+  .pip.waiting { background: var(--yellow); }
+  .pip.unread { background: var(--green); }
+
+  .wrow .wname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .split-badge {
+    font: 600 9.5px/1 var(--mono);
+    padding: 2px 4px;
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--green) 55%, var(--border));
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 10%, transparent);
+    flex: none;
+  }
+  .split-badge.away {
+    border-color: var(--border);
+    color: var(--ts);
+    background: var(--inset);
+    font-weight: 400;
+  }
+  .row-actions {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .wrow:hover .row-actions { display: inline-flex; }
+  .wrow:hover .split-badge.hide-hover { display: none; }
+  .row-act-btn {
+    font: 10.5px var(--mono);
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .row-act-btn:hover { color: var(--green); border-color: var(--green); }
+
+  /* Selection indicator bar */
+  .sel-bar {
+    flex: none;
+    border-top: 1px solid var(--border);
+    background: var(--inset);
+    padding: 6px 8px;
+    font: 11px var(--mono);
+    color: var(--ts);
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sel-bar.show { display: flex; }
+  .sel-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sel-bar-top b { color: var(--tp); }
+  .sel-bar-acts {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .sel-chip {
+    font: 600 10.5px var(--mono);
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .sel-chip.primary {
+    border-color: var(--green);
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 12%, var(--card));
+  }
+  .sel-chip.primary:hover { background: color-mix(in srgb, var(--green) 22%, var(--card)); }
+  .sel-chip:hover { color: var(--tp); }
+  .sel-hint { font-size: 10px; color: var(--tm); }
+
+  /* SurfaceLayout Canvas */
+  .canvas-wrap {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background: var(--chrome);
+  }
+  .tile {
+    position: absolute;
+    background: var(--bg);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: border-color 100ms;
+  }
+  .tile.focused { border-color: var(--green); }
+  .tile.multi-one { border-color: var(--border-dim); }
+  .tile-hdr {
+    height: 30px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-bottom: 2px solid var(--border);
+    font: 11px var(--mono);
+    background: var(--bg);
+    cursor: grab;
+  }
+  .tile-hdr:active { cursor: grabbing; }
+  .tile-hdr .glyph { color: var(--ts); }
+  .tile.focused .tile-hdr .glyph { color: var(--green); }
+  .tile-hdr .tlabel { color: var(--tp); font-weight: 600; }
+  .tile-hdr .home-chip {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    color: var(--ts);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tile-hdr .spacer { flex: 1; }
+  .tile-verb {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ts);
+    font: 12px var(--mono);
+    cursor: pointer;
+    display: inline-grid;
+    place-items: center;
+  }
+  .tile-verb:hover { background: var(--card); color: var(--tp); }
+  .tile-verb.danger:hover { color: var(--red); }
+  .tile-verb.lit { color: var(--green); }
+
+  .tile-body {
+    flex: 1;
+    min-height: 0;
+    padding: 10px 12px;
+    font: 11.5px/1.55 var(--mono);
+    color: var(--ts);
+    overflow: hidden;
+    white-space: pre-wrap;
+  }
+  .tile-body .prompt { color: var(--green); }
+  .tile-body .cmd { color: var(--tp); }
+  .tile-body .dim { color: var(--tm); }
+  .tile-body .hl { color: var(--blue); }
+
+  /* Away placeholder */
+  .away-box {
+    position: absolute;
+    inset: 0;
+    border: 1.5px dashed var(--border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--inset) 70%, var(--bg));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px;
+    text-align: center;
+    font: 12px var(--mono);
+  }
+  .away-box .msg { color: var(--tp); }
+  .away-box .submsg { color: var(--ts); font-size: 11px; }
+  .away-box .btns { display: flex; gap: 8px; }
+
+  /* Divider */
+  .divider {
+    position: absolute;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .divider.h { cursor: col-resize; }
+  .divider.v { cursor: row-resize; }
+  .divider .sash {
+    border-radius: 99px;
+    background: var(--border);
+    opacity: 0.45;
+    transition: background 120ms, opacity 120ms;
+  }
+  .divider.h .sash { width: 3px; height: 28px; }
+  .divider.v .sash { height: 3px; width: 28px; }
+  .divider:hover .sash, .divider.active .sash {
+    background: var(--green);
+    opacity: 1;
+  }
+
+  /* Drop catcher & overlay */
+  .drop-catcher {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+  }
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+  }
+  .drop-rect {
+    position: absolute;
+    border-radius: 6px;
+    border: 1.5px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 65%, transparent);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font: 11.5px var(--mono);
+    color: var(--ts);
+    padding: 6px;
+    text-align: center;
+  }
+  .drop-rect.dest {
+    border-color: var(--green);
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+    color: var(--green);
+    font-weight: 600;
+  }
+  .drop-rect.noop {
+    border-color: var(--border);
+    background: color-mix(in srgb, var(--inset) 72%, transparent);
+    color: var(--ts);
+  }
+  .drop-rect.bad {
+    border-color: var(--red);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
+    color: var(--red);
+  }
+  .drop-rect .small { font-size: 10px; opacity: 0.85; font-weight: 400; }
+
+  /* Status bar */
+  .statusbar {
+    height: 24px;
+    flex: none;
+    background: var(--inset);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 10px;
+    font: 11px var(--mono);
+    color: var(--ts);
+  }
+  .statusbar b { color: var(--tp); font-weight: 500; }
+  .statusbar .toast-slot { margin-left: auto; color: var(--green); }
+
+  /* Flyout card popover in playground */
+  .flyout-pop {
+    position: absolute;
+    z-index: 60;
+    width: 240px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+    font: 11.5px var(--mono);
+    overflow: hidden;
+  }
+  .flyout-pop .fhdr {
+    padding: 6px 9px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    color: var(--tp);
+    font-weight: 600;
+  }
+  .flyout-pop .fhdr span:last-child { color: var(--ts); font-weight: 400; }
+  .flyout-pop .fmeta { padding: 6px 9px; color: var(--ts); font-size: 11px; line-height: 1.5; }
+  .flyout-pop .facts { border-top: 1px solid var(--border-dim); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+  .flyout-pop .fact-btn {
+    width: 100%;
+    text-align: left;
+    font: 11.5px var(--mono);
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--tp);
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .flyout-pop .fact-btn:hover { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
+  .flyout-pop .fact-btn .hint { font-size: 10px; color: var(--ts); }
+
+  /* Section 2: Drop zone heatmap comparison */
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    min-width: 0;
+  }
+  .card-hdr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tp);
+  }
+  .cap {
+    font-size: 11.5px;
+    color: var(--ts);
+    margin-top: 10px;
+    line-height: 1.55;
+  }
+  .cap b { color: var(--tp); font-weight: 600; }
+
+  .zone-box {
+    position: relative;
+    height: 240px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    overflow: hidden;
+    cursor: crosshair;
+    font: 11px var(--mono);
+  }
+  .zone-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .zone-readout {
+    position: absolute;
+    bottom: 8px;
+    left: 8px;
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    border: 1px solid var(--border);
+    font: 11px var(--mono);
+    color: var(--tp);
+    pointer-events: none;
+  }
+  .rec-dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--red);
+    border: 2px solid #fff;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 28%, transparent);
+  }
+  .rec-label {
+    position: absolute;
+    font: 10px var(--mono);
+    color: var(--red);
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 60%, var(--border));
+    padding: 1px 5px;
+    border-radius: 3px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  /* Mini layout diagrams (Section 3) */
+  .mini-layout {
+    height: 116px;
+    background: var(--chrome);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    gap: 5px;
+    font: 600 11px var(--mono);
+  }
+  .mini-layout.col { flex-direction: column; }
+  .mini-row { flex: 1; display: flex; gap: 5px; }
+  .mini-cell {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--ts);
+  }
+  .mini-cell.host { border-color: var(--accent); color: var(--tp); }
+  .mini-cell.guest { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 7%, var(--bg)); }
+  .mini-cell span { font-size: 9.5px; font-weight: 400; color: var(--tm); }
+
+  /* Static sidebar mock in Section 4 */
+  .side-mock {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 0;
+    font: 12px var(--mono);
+    overflow: hidden;
+  }
+
+  /* Table */
+  .tablewrap { overflow-x: auto; }
+  table {
+    border-collapse: collapse;
+    font-size: 12px;
+    width: 100%;
+    max-width: 1080px;
+    margin-top: 6px;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: top;
+    color: var(--ts);
+  }
+  th { color: var(--tp); background: var(--card); font-weight: 600; }
+  td b { color: var(--tp); }
+</style>
+</head>
+<body>
+
+<h1>Tab Split View Studies <span class="tag rec">proposal</span></h1>
+<p class="sub">
+  Showing 2–4+ tabs side-by-side inside the same workspace over the shipped <code>@rk_win_layout</code> split tree (foreign <code>@N/tty</code> leaves, zero backend changes).
+  Fixes the 82% dead-center drop zone from the recording, adds Chrome-style multi-select Split + VS Code <kbd>⌥+click</kbd>, and compares three sidebar grouping treatments.
+</p>
+
+<!-- Sticky Controls -->
+<div class="toolbar">
+  <div class="tb-group">
+    <span class="tb-label">Drop zones</span>
+    <div class="seg" id="dropModeSeg">
+      <button data-mode="proposed" aria-pressed="true">Proposed: Full-canvas</button>
+      <button data-mode="today" aria-pressed="false">Today: 110px edge (dead center)</button>
+    </div>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">Sidebar</span>
+    <div class="seg" id="sideModeSeg">
+      <button data-smode="4a" aria-pressed="true">4A · Tint + badge</button>
+      <button data-smode="4b" aria-pressed="false">4B · + Bracket</button>
+      <button data-smode="4c" aria-pressed="false">4C · Nested rows</button>
+    </div>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">Theme</span>
+    <div class="seg" id="themeSeg">
+      <button data-theme="dark" aria-pressed="true">Dark</button>
+      <button data-theme="light" aria-pressed="false">Light</button>
+    </div>
+  </div>
+  <button class="btn" id="resetBtn" style="margin-left:auto">Reset playground</button>
+</div>
+
+<!-- SECTION 1: LIVE PLAYGROUND -->
+<h2>1. Live Interactive Playground <span class="tag new">try every gesture</span></h2>
+<p>
+  Try dragging <code>tile-header-telemetry</code> straight into the middle of the terminal (then toggle <b>Drop zones → Today</b> above to reproduce your recording!).
+  Also try <kbd>⌥+click</kbd> (Alt+click) on any tab, <kbd>⌘-click</kbd> / <kbd>⇧-click</kbd> to multi-select → <b>◫ Split</b> (or drag the selected set onto the canvas), or click a borrowed tab in the sidebar to see its away placeholder.
+</p>
+
+<div class="cheat">
+  <span class="item"><kbd>Drag row → canvas</kbd> drop anywhere to split</span>
+  <span class="item"><kbd>⌥+click</kbd> toggle tab in/out of split</span>
+  <span class="item"><kbd>⌘/⇧+click</kbd> multi-select → <b>◫ Split</b></span>
+  <span class="item"><kbd>⋯</kbd> flyout → <b>Open beside</b></span>
+  <span class="item"><kbd>⌘;</kbd> cycle layout</span>
+  <div class="presets">
+    <button data-preset="split2">Demo: 2-tab</button>
+    <button data-preset="split3">Demo: 3-tab</button>
+    <button data-preset="split4">Demo: 4-tab 2×2</button>
+    <button data-preset="unsplit">Unsplit</button>
+  </div>
+</div>
+
+<div class="app-frame" id="appFrame">
+  <div class="topbar">
+    <div class="topbar-head">
+      <span class="brand"><span class="hex-dot">H</span> HexoKit</span>
+      <span style="color:var(--tm);font-size:10px;margin-left:auto">hexokit</span>
+    </div>
+    <div class="topbar-center">
+      <span class="prefix">Tab:</span>
+      <span class="title" id="topTabTitle">tab-split-view</span>
+      <span class="layout-pill" id="topLayoutPill">@rk_win_layout = tty</span>
+    </div>
+    <div class="topbar-right">
+      <button class="tb-chip" id="cycleBtn" title="Cycle template (⌘;)">▦ Cycle</button>
+      <button class="tb-chip" id="unsplitAllBtn" title="Return all borrowed tabs home">↩ Unsplit all</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-scroll" id="sidebarScroll"></div>
+      <div class="sel-bar" id="selBar">
+        <div class="sel-bar-top">
+          <span id="selCountText"><b>2 selected</b></span>
+          <button class="sel-chip" id="selClearBtn" title="Esc">Esc</button>
+        </div>
+        <div class="sel-bar-acts">
+          <button class="sel-chip primary" id="selSplitBtn">◫ Split view</button>
+          <button class="sel-chip" id="selMoveBtn" title="Existing bulk action">Move…</button>
+          <button class="sel-chip" id="selCloseBtn" title="Existing bulk action">Close</button>
+        </div>
+        <div class="sel-hint">Drag set onto canvas · ⇧click extends · ⌘K → Selection:</div>
+      </div>
+    </aside>
+
+    <main class="canvas-wrap" id="canvasWrap"></main>
+  </div>
+
+  <div class="statusbar">
+    <span>ws <b>hexokit</b></span>
+    <span>active <b id="sbActive">@71 tab-split-view</b></span>
+    <span>tiles <b id="sbTiles">1</b></span>
+    <span>focused <b id="sbFocused">tab-split-view</b></span>
+    <span class="toast-slot" id="toastSlot"></span>
+  </div>
+</div>
+
+<!-- SECTION 2: DROP ZONE HEATMAP -->
+<h2>2. Why Drag-to-Split Failed in Your Recording <span class="tag bug">82% dead zone today</span></h2>
+<p>
+  Move your pointer over both canvases below. For an <b>internal header drag</b> (rearranging tiles already on screen), the center zone means <i>swap</i>.
+  For an <b>external sidebar tab drag</b>, there is nothing to swap — so today's <code>EDGE_BAND_MAX_PX = 110px</code> cap turns the entire middle 82% of a wide terminal into a dead <code>No change</code> zone.
+</p>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-hdr"><span class="tag now">today</span><code>lib/layout-drop.ts</code> — 110px edge band, dead center</div>
+    <div class="zone-box" id="zoneToday">
+      <svg class="zone-svg" viewBox="0 0 600 240" preserveAspectRatio="none">
+        <!-- Scaled 1200x720 -> 600x240 (110px -> 55px horiz, 37px vert) -->
+        <rect x="0" y="0" width="600" height="240" fill="rgba(128,128,128,0.10)"/>
+        <!-- Left 55 -->
+        <polygon points="0,0 55,37 55,203 0,240" fill="rgba(34,197,94,0.16)" stroke="rgba(34,197,94,0.55)" stroke-width="1"/>
+        <!-- Right 55 -->
+        <polygon points="600,0 545,37 545,203 600,240" fill="rgba(34,197,94,0.16)" stroke="rgba(34,197,94,0.55)" stroke-width="1"/>
+        <!-- Top 37 -->
+        <polygon points="0,0 600,0 545,37 55,37" fill="rgba(34,197,94,0.16)" stroke="rgba(34,197,94,0.55)" stroke-width="1"/>
+        <!-- Bottom 37 -->
+        <polygon points="0,240 600,240 545,203 55,203" fill="rgba(34,197,94,0.16)" stroke="rgba(34,197,94,0.55)" stroke-width="1"/>
+        <!-- Center dead zone -->
+        <rect x="55" y="37" width="490" height="166" fill="rgba(248,113,113,0.08)" stroke="rgba(248,113,113,0.45)" stroke-dasharray="4 4" stroke-width="1.2"/>
+        <text x="300" y="114" text-anchor="middle" fill="var(--ts)" font-size="13" font-family="var(--mono)">NO CHANGE (DEAD ZONE)</text>
+        <text x="300" y="132" text-anchor="middle" fill="var(--red)" font-size="11" font-family="var(--mono)">~82% of a 1200px terminal rejects the drop</text>
+        <text x="27" y="123" text-anchor="middle" fill="var(--green)" font-size="10" font-family="var(--mono)">110px</text>
+        <text x="573" y="123" text-anchor="middle" fill="var(--green)" font-size="10" font-family="var(--mono)">110px</text>
+      </svg>
+      <!-- Exact spot from recording -->
+      <div class="rec-dot" style="left:17%;top:43%"></div>
+      <div class="rec-label" style="left:19%;top:37%">your recording drop (~200px from left)</div>
+      <div class="zone-readout" id="zoneTodayOut">Hover to test hitTest()</div>
+    </div>
+    <p class="cap">
+      <b>What happened in the recording:</b> dropping <code>tile-header-telemetry</code> ~200px into the terminal landed inside the dashed center box, so <code>resolveDrop</code> returned <code>{ kind: "noop" }</code> and cancelled on release.
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr"><span class="tag rec">proposed</span>Full-canvas external drop — zero dead center</div>
+    <div class="zone-box" id="zoneProposed">
+      <svg class="zone-svg" viewBox="0 0 600 240" preserveAspectRatio="none">
+        <!-- Top 22% (52px) -->
+        <polygon points="0,0 600,0 540,52 60,52" fill="rgba(96,165,250,0.14)" stroke="rgba(96,165,250,0.55)" stroke-width="1"/>
+        <!-- Bottom 22% (52px) -->
+        <polygon points="0,240 600,240 540,188 60,188" fill="rgba(96,165,250,0.14)" stroke="rgba(96,165,250,0.55)" stroke-width="1"/>
+        <!-- Left half -->
+        <polygon points="0,0 60,52 300,52 300,188 60,188 0,240" fill="rgba(34,197,94,0.14)" stroke="rgba(34,197,94,0.55)" stroke-width="1"/>
+        <!-- Right half -->
+        <polygon points="300,52 540,52 600,0 600,240 540,188 300,188" fill="rgba(34,197,94,0.22)" stroke="rgba(34,197,94,0.7)" stroke-width="1"/>
+        <text x="300" y="31" text-anchor="middle" fill="var(--blue)" font-size="11" font-family="var(--mono)">TOP (22%) · v(new, tile)</text>
+        <text x="300" y="218" text-anchor="middle" fill="var(--blue)" font-size="11" font-family="var(--mono)">BOTTOM (22%) · v(tile, new)</text>
+        <text x="155" y="123" text-anchor="middle" fill="var(--green)" font-size="12" font-family="var(--mono)">LEFT HALF · h(new, tile)</text>
+        <text x="445" y="123" text-anchor="middle" fill="var(--green)" font-size="12" font-family="var(--mono)">RIGHT HALF · h(tile, new)</text>
+      </svg>
+      <div class="rec-dot" style="left:17%;top:43%;background:var(--green);box-shadow:0 0 0 4px color-mix(in srgb, var(--green) 28%, transparent)"></div>
+      <div class="rec-label" style="left:19%;top:37%;color:var(--green);border-color:var(--green)">same drop → splits Left immediately!</div>
+      <div class="zone-readout" id="zoneProposedOut">Hover to test externalZoneAt()</div>
+    </div>
+    <p class="cap">
+      <b>Zero dead zone for external sidebar drags:</b> top/bottom 22% bands split vertically; the entire middle splits cleanly at 50% between Left and Right.
+      <b>Internal tile-header drags are untouched</b> — they still keep center = swap.
+    </p>
+  </div>
+</div>
+
+<!-- SECTION 3: AUTO-LAYOUT SHAPES -->
+<h2>3. Auto-Layout Shapes by Tab Count (Multi-Select &amp; Set Drag)</h2>
+<p>
+  When splitting N tabs from multi-select (<code>Selection: Split view</code> or dragging a selected set onto the canvas), the anchor tab (current tab if selected, else first selected) keeps bare <code>tty</code> and the rest enter as foreign <code>@N/tty</code> leaves.
+  <kbd>⌘;</kbd> cycles through all valid templates for that count immediately afterward.
+</p>
+
+<div class="grid-4">
+  <div class="card">
+    <div class="card-hdr">2 tabs <code style="margin-left:auto">h(tty,@B/tty)</code></div>
+    <div class="mini-layout">
+      <div class="mini-cell host">A<span>anchor · 50%</span></div>
+      <div class="mini-cell guest">@B<span>50%</span></div>
+    </div>
+    <p class="cap">Side-by-side 50/50. <kbd>⌘;</kbd> flips to stacked <code>v(A,@B)</code>.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">3 tabs <code style="margin-left:auto">h(tty,@B,@C)</code></div>
+    <div class="mini-layout">
+      <div class="mini-cell host">A<span>33%</span></div>
+      <div class="mini-cell guest">@B<span>33%</span></div>
+      <div class="mini-cell guest">@C<span>33%</span></div>
+    </div>
+    <p class="cap">3 equal columns. <kbd>⌘;</kbd> cycles to Main Left <code>h(A,v(@B,@C))</code>, etc.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">4 tabs <code style="margin-left:auto">v(h(A,@B),h(@C,@D))</code></div>
+    <div class="mini-layout col">
+      <div class="mini-row">
+        <div class="mini-cell host">A<span>25%</span></div>
+        <div class="mini-cell guest">@B<span>25%</span></div>
+      </div>
+      <div class="mini-row">
+        <div class="mini-cell guest">@C<span>25%</span></div>
+        <div class="mini-cell guest">@D<span>25%</span></div>
+      </div>
+    </div>
+    <p class="cap">2×2 grid (new <code>grid</code> template at N=4). Fits cleanly on standard laptops without pinching columns below ~80 cols.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">5–6 tabs <code style="margin-left:auto">v(h(3),h(2..3))</code></div>
+    <div class="mini-layout col">
+      <div class="mini-row">
+        <div class="mini-cell host">A</div>
+        <div class="mini-cell guest">@B</div>
+        <div class="mini-cell guest">@C</div>
+      </div>
+      <div class="mini-row">
+        <div class="mini-cell guest">@D</div>
+        <div class="mini-cell guest">@E</div>
+      </div>
+    </div>
+    <p class="cap">Balanced 2-row grid, gated by the existing <code>150×100 px</code> per-tile size floor (<code>fitsFloor</code>).</p>
+  </div>
+</div>
+
+<!-- SECTION 4: SIDEBAR GROUPING COMPARISON -->
+<h2>4. Sidebar Grouping Comparison (Same State, Three Treatments)</h2>
+<p>
+  All three cards below show the exact same live state: you are viewing <code>tab-split-view</code> hosting <code>tile-header-telemetry</code> (non-adjacent in the same group) and <code>fab-core</code> (in a <i>different</i> group!).
+  Use the toolbar's <b>Sidebar</b> toggle to also test all three live in the playground above.
+</p>
+
+<div class="grid-3">
+  <!-- 4A -->
+  <div class="card">
+    <div class="card-hdr"><span class="tag rec">4A · recommended</span>On-screen tint + compact badge</div>
+    <div class="side-mock">
+      <div class="group-hdr">▾ hexokit <span class="cnt">4</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">hexokit</span></div>
+      <div class="wrow onscreen"><span class="cli-ic">P<span class="pip working"></span></span><span class="wname">tile-header-telemetry</span><span class="split-badge away">◫</span></div>
+      <div class="wrow"><span class="cli-ic">P</span><span class="wname">cmd-t-launcher</span></div>
+      <div class="wrow active"><span class="cli-ic">P<span class="pip unread"></span></span><span class="wname">tab-split-view</span><span class="split-badge">◫3</span></div>
+      <div class="group-hdr">▾ fab-kit <span class="cnt">2</span></div>
+      <div class="wrow onscreen"><span class="cli-ic">C<span class="pip waiting"></span></span><span class="wname">fab-core</span><span class="split-badge away">◫</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">docs-index</span></div>
+    </div>
+    <p class="cap">
+      <b>Consistent everywhere:</b> works identically for adjacent, non-adjacent, and cross-group splits.
+      Active host keeps its solid highlight + <code>◫3</code> badge; borrowed partners currently visible on screen get a soft green wash + dashed left rail. Zero extra height, zero name truncation.
+    </p>
+  </div>
+
+  <!-- 4B -->
+  <div class="card">
+    <div class="card-hdr"><span class="tag now">4B</span>4A + left bracket when adjacent</div>
+    <div class="side-mock">
+      <div class="group-hdr">▾ hexokit <span class="cnt">4</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">hexokit</span></div>
+      <div class="wrow onscreen"><span class="cli-ic">P<span class="pip working"></span></span><span class="wname">tile-header-telemetry</span><span class="split-badge away">◫</span></div>
+      <div class="wrow onscreen brk-top"><span class="cli-ic">P</span><span class="wname">cmd-t-launcher</span><span class="split-badge away">◫</span></div>
+      <div class="wrow active brk-bot"><span class="cli-ic">P<span class="pip unread"></span></span><span class="wname">tab-split-view</span><span class="split-badge">◫3</span></div>
+      <div class="group-hdr">▾ fab-kit <span class="cnt">2</span></div>
+      <div class="wrow onscreen"><span class="cli-ic">C<span class="pip waiting"></span></span><span class="wname">fab-core</span><span class="split-badge away">◫</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">docs-index</span></div>
+    </div>
+    <p class="cap">
+      <b>Two rules for one state:</b> looks tidy when partners happen to sit next to each other (<code>cmd-t-launcher</code> + <code>tab-split-view</code>), but cannot bracket non-adjacent or cross-group partners (<code>tile-header-telemetry</code>, <code>fab-core</code>).
+    </p>
+  </div>
+
+  <!-- 4C -->
+  <div class="card">
+    <div class="card-hdr"><span class="tag now">4C</span>Nested child sub-rows under host</div>
+    <div class="side-mock">
+      <div class="group-hdr">▾ hexokit <span class="cnt">4</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">hexokit</span></div>
+      <div class="wrow away-rest"><span class="cli-ic">P<span class="pip working"></span></span><span class="wname">tile-header-telemetry</span><span class="split-badge away">→</span></div>
+      <div class="wrow"><span class="cli-ic">P</span><span class="wname">cmd-t-launcher</span></div>
+      <div class="wrow active"><span class="cli-ic">P<span class="pip unread"></span></span><span class="wname">tab-split-view</span><span class="split-badge">◫3</span></div>
+      <div class="subrow"><span>↳</span><span class="sname">tile-header-telemetry</span><button title="Unsplit">↩</button></div>
+      <div class="subrow"><span>↳</span><span class="sname">fab-core</span><button title="Unsplit">↩</button></div>
+      <div class="group-hdr">▾ fab-kit <span class="cnt">2</span></div>
+      <div class="wrow away-rest"><span class="cli-ic">C<span class="pip waiting"></span></span><span class="wname">fab-core</span><span class="split-badge away">→</span></div>
+      <div class="wrow"><span class="cli-ic">&gt;_</span><span class="wname">docs-index</span></div>
+    </div>
+    <p class="cap">
+      <b>Very explicit membership &amp; inline <code>↩</code></b> right in the sidebar, at the cost of extra vertical height and listing borrowed tabs twice in the tree (once dimmed at home, once under the host).
+    </p>
+  </div>
+</div>
+
+<!-- SECTION 5: IMPLEMENTATION MAP -->
+<h2>5. Entry-Point &amp; Implementation Map (Zero Backend Changes)</h2>
+<div class="tablewrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Capability</th>
+        <th>Gesture / Surface</th>
+        <th>Codebase Seam</th>
+        <th>Status / Delta</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Full-canvas drag-to-split</b></td>
+        <td>Drag 1 tab row onto <i>anywhere</i> on the terminal canvas</td>
+        <td><code>lib/layout-drop.ts</code> (<code>externalZoneAt</code>) + <code>surface-layout.tsx</code></td>
+        <td><b>Delta:</b> remove dead center for external drags (22% top/bottom, 50/50 left/right). Internal tile-header drags keep center = swap.</td>
+      </tr>
+      <tr>
+        <td><b>Multi-select set drag → split</b></td>
+        <td>Select 2–4 tabs (<kbd>⌘/⇧+click</kbd>) and drag the set onto the canvas</td>
+        <td><code>surface-layout.tsx</code> (<code>onDragStart</code> / <code>onRowDrop</code> reads <code>data.keys</code>)</td>
+        <td><b>Delta:</b> today only reads single <code>windowId</code>; extend to insert all selected same-server tabs via auto-layout.</td>
+      </tr>
+      <tr>
+        <td><b>Chrome-exact Split View</b></td>
+        <td><kbd>⌘/⇧+click</kbd> → <b>◫ Split view</b> chip on <code>SelectionIndicator</code> or <kbd>⌘K</kbd> <code>Selection: Split view (N tabs)</code></td>
+        <td><code>sidebar/index.tsx</code> + <code>lib/palette/selection.ts</code> + <code>app.tsx</code></td>
+        <td><b>Delta:</b> add selection split builder (same-server gate, auto-shape 2/3/4+) and inline action chip in selection bar.</td>
+      </tr>
+      <tr>
+        <td><b>VS Code ⌥+click toggle</b></td>
+        <td><kbd>⌥+click</kbd> (Alt+click) any same-workspace sidebar tab row</td>
+        <td><code>sidebar/window-row.tsx</code> + <code>sidebar/index.tsx</code> + <code>app.tsx</code></td>
+        <td><b>Delta:</b> forward <code>alt: e.altKey</code> in <code>onRowClick</code>; toggle <code>@N/tty</code> into/out of current tab's layout.</td>
+      </tr>
+      <tr>
+        <td><b>Flyout Open beside</b></td>
+        <td>Hover tab → flyout card → <b>Open beside</b> / <b>Remove from split</b></td>
+        <td><code>sidebar/window-flyout.tsx</code></td>
+        <td><b>Delta:</b> add single action row calling the same toggle callback as <kbd>⌥+click</kbd>.</td>
+      </tr>
+      <tr>
+        <td><b>4-tab 2×2 grid template</b></td>
+        <td>Auto-shape at N=4 + <kbd>⌘;</kbd> cycle</td>
+        <td><code>lib/layout-tree.ts</code> (<code>TEMPLATES</code>)</td>
+        <td><b>Delta:</b> add <code>grid</code> template for N=4 (<code>v(h(a,b),h(c,d))</code>) alongside existing templates.</td>
+      </tr>
+      <tr>
+        <td><b>Sidebar split cues (4A)</b></td>
+        <td>On-screen partner wash + dashed rail; <code>◫N</code> / <code>◫</code> badges at rest</td>
+        <td><code>sidebar/window-row.tsx</code> + <code>sidebar/index.tsx</code></td>
+        <td><b>Delta:</b> derive host/partner maps from existing SSE <code>layout</code> &amp; <code>awayIn</code> fields. No smart-click; clicking a borrowed tab keeps today's away placeholder.</td>
+      </tr>
+      <tr>
+        <td><b>Palette Unsplit all</b></td>
+        <td><kbd>⌘K</kbd> <code>Layout: Unsplit all</code> (and top-bar/header return)</td>
+        <td><code>lib/palette/layout.ts</code></td>
+        <td><b>Delta:</b> strip all foreign <code>@N/tty</code> leaves from current tab's layout in one <code>applyLayout</code> write.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+(() => {
+  // ── Sample workspace data ──────────────────────────────────────────────
+  const GROUPS = [
+    {
+      name: "hexokit",
+      tabs: [
+        { id: "@61", name: "hexokit", cli: ">_", pip: null, cmd: "just dev", out: "vite v8.0.1 ready in 190ms\ngo backend listening on :21042\nsse hub attached (rk-hexokit)" },
+        { id: "@62", name: "riff-tinted-okapi", cli: "P", pip: "waiting", cmd: "pi --session okapi", out: "PR #1204 checks green.\nWaiting for your merge approval..." },
+        { id: "@63", name: "model_on_pane", cli: "P", pip: null, cmd: "git status -sb", out: "## 261210-model-pane\n M app/backend/internal/tmux/panes.go" },
+        { id: "@67", name: "tile-header-telemetry", cli: "P", pip: "working", cmd: "just test-frontend", out: "RUN  v4.0.2  app/frontend\n✓ surface-layout.test.tsx (48 tests)\n✓ layout-drop.test.ts (32 tests)" },
+        { id: "@70", name: "cmd-t-launcher", cli: "P", pip: "unread", cmd: "pi --session cmd-t", out: "Drafted tap-vs-hold 2x3 matrix spec.\nReady for review on timing curve." },
+        { id: "@71", name: "tab-split-view", cli: "P", pip: "unread", cmd: "pi --session split", out: "Exploring Chrome-style Split View over\n@rk_win_layout foreign @N/tty leaves.\nTry dragging a tab or ⌥+clicking one!" },
+      ]
+    },
+    {
+      name: "fab-kit",
+      tabs: [
+        { id: "@80", name: "fab-core", cli: "C", pip: "waiting", cmd: "claude --resume", out: "Question: keep --or-none exit code 0\nwhen resolution is ambiguous? [y/n]" },
+        { id: "@81", name: "docs-index", cli: ">_", pip: null, cmd: "fab docs-index --check", out: "docs/memory/index.md OK (61 files)\ndocs/specs/index.md  OK" },
+      ]
+    }
+  ];
+
+  const ALL_TABS = new Map();
+  const TAB_ORDER = [];
+  for (const g of GROUPS) {
+    for (const t of g.tabs) {
+      ALL_TABS.set(t.id, { ...t, group: g.name });
+      TAB_ORDER.push(t.id);
+    }
+  }
+
+  // ── Minimal canonical split-tree engine (matches lib/layout-tree.ts) ───
+  const GAP = 6;
+  const leafId = (n) => n.home ? `${n.home}/${n.leaf}` : n.leaf;
+  const isLeaf = (n) => "leaf" in n;
+  const isSplit = (n) => "split" in n;
+
+  function cloneTree(n) {
+    if (isLeaf(n)) return { ...n };
+    return { split: n.split, sizes: n.sizes ? [...n.sizes] : undefined, children: n.children.map(cloneTree) };
+  }
+
+  function normalise(node) {
+    if (isLeaf(node)) return node;
+    const flat = [];
+    const flatSizes = [];
+    const origSizes = node.sizes && node.sizes.length === node.children.length
+      ? node.sizes
+      : node.children.map(() => 1 / node.children.length);
+    for (let i = 0; i < node.children.length; i++) {
+      const c = normalise(node.children[i]);
+      const share = origSizes[i];
+      if (isSplit(c) && c.split === node.split) {
+        const cs = c.sizes && c.sizes.length === c.children.length
+          ? c.sizes
+          : c.children.map(() => 1 / c.children.length);
+        for (let j = 0; j < c.children.length; j++) {
+          flat.push(c.children[j]);
+          flatSizes.push(share * cs[j]);
+        }
+      } else {
+        flat.push(c);
+        flatSizes.push(share);
+      }
+    }
+    if (flat.length === 1) return flat[0];
+    const sum = flatSizes.reduce((a, b) => a + b, 0) || 1;
+    return { split: node.split, children: flat, sizes: flatSizes.map((s) => s / sum) };
+  }
+
+  function collectLeaves(node, out = []) {
+    if (isLeaf(node)) { out.push(node); return out; }
+    for (const c of node.children) collectLeaves(c, out);
+    return out;
+  }
+
+  function serializeTree(node) {
+    if (isLeaf(node)) return leafId(node);
+    return `${node.split}(${node.children.map(serializeTree).join(",")})`;
+  }
+
+  function removeLeafById(node, targetId) {
+    if (isLeaf(node)) return leafId(node) === targetId ? null : node;
+    const origSizes = node.sizes && node.sizes.length === node.children.length
+      ? node.sizes
+      : node.children.map(() => 1 / node.children.length);
+    const nextC = [];
+    const nextS = [];
+    for (let i = 0; i < node.children.length; i++) {
+      const r = removeLeafById(node.children[i], targetId);
+      if (r !== null) { nextC.push(r); nextS.push(origSizes[i]); }
+    }
+    if (nextC.length === 0) return null;
+    if (nextC.length === 1) return nextC[0];
+    const sum = nextS.reduce((a, b) => a + b, 0) || 1;
+    return normalise({ split: node.split, children: nextC, sizes: nextS.map((s) => s / sum) });
+  }
+
+  function insertBeside(node, targetId, side, newLeaf) {
+    if (isLeaf(node)) {
+      if (leafId(node) !== targetId) return node;
+      const dir = (side === "left" || side === "right") ? "h" : "v";
+      const before = (side === "left" || side === "top");
+      return normalise({
+        split: dir,
+        sizes: [0.5, 0.5],
+        children: before ? [newLeaf, node] : [node, newLeaf],
+      });
+    }
+    return normalise({
+      split: node.split,
+      sizes: node.sizes,
+      children: node.children.map((c) => insertBeside(c, targetId, side, newLeaf)),
+    });
+  }
+
+  function swapLeaves(node, idA, idB) {
+    const all = collectLeaves(node);
+    const a = all.find((l) => leafId(l) === idA);
+    const b = all.find((l) => leafId(l) === idB);
+    if (!a || !b || idA === idB) return node;
+    function walk(n) {
+      if (isLeaf(n)) {
+        if (leafId(n) === idA) return { ...b };
+        if (leafId(n) === idB) return { ...a };
+        return n;
+      }
+      return { split: n.split, sizes: n.sizes, children: n.children.map(walk) };
+    }
+    return walk(node);
+  }
+
+  function computeRects(node, box, out = new Map(), dividers = [], path = []) {
+    if (isLeaf(node)) {
+      out.set(leafId(node), { ...box, leaf: node });
+      return { rects: out, dividers };
+    }
+    const n = node.children.length;
+    const sizes = node.sizes && node.sizes.length === n ? node.sizes : Array(n).fill(1 / n);
+    const totalGap = GAP * (n - 1);
+    const horiz = node.split === "h";
+    const avail = (horiz ? box.w : box.h) - totalGap;
+    let cursor = horiz ? box.x : box.y;
+    for (let i = 0; i < n; i++) {
+      const span = Math.max(0, avail * sizes[i]);
+      const childBox = horiz
+        ? { x: cursor, y: box.y, w: span, h: box.h }
+        : { x: box.x, y: cursor, w: box.w, h: span };
+      computeRects(node.children[i], childBox, out, dividers, [...path, i]);
+      if (i < n - 1) {
+        dividers.push({
+          dir: node.split,
+          path,
+          index: i,
+          parentSpan: avail,
+          x: horiz ? cursor + span : box.x,
+          y: horiz ? box.y : cursor + span,
+          w: horiz ? GAP : box.w,
+          h: horiz ? box.h : GAP,
+        });
+      }
+      cursor += span + GAP;
+    }
+    return { rects: out, dividers };
+  }
+
+  function buildAutoLayout(leafList) {
+    const n = leafList.length;
+    if (n <= 1) return leafList[0] || { leaf: "tty" };
+    if (n === 2) return normalise({ split: "h", children: leafList });
+    if (n === 3) return normalise({ split: "h", children: leafList });
+    if (n === 4) {
+      return normalise({
+        split: "v",
+        children: [
+          { split: "h", children: [leafList[0], leafList[1]] },
+          { split: "h", children: [leafList[2], leafList[3]] },
+        ]
+      });
+    }
+    const topCount = Math.ceil(n / 2);
+    return normalise({
+      split: "v",
+      children: [
+        { split: "h", children: leafList.slice(0, topCount) },
+        { split: "h", children: leafList.slice(topCount) },
+      ]
+    });
+  }
+
+  function cycleTemplateTree(tree) {
+    const ls = collectLeaves(tree);
+    const n = ls.length;
+    if (n <= 1) return tree;
+    const templates = [];
+    if (n === 2) {
+      templates.push(
+        { name: "Row", tree: normalise({ split: "h", children: ls }) },
+        { name: "Column", tree: normalise({ split: "v", children: ls }) },
+      );
+    } else if (n === 3) {
+      templates.push(
+        { name: "Row", tree: normalise({ split: "h", children: ls }) },
+        { name: "Main Left", tree: normalise({ split: "h", sizes: [0.58, 0.42], children: [ls[0], { split: "v", children: [ls[1], ls[2]] }] }) },
+        { name: "Main Top", tree: normalise({ split: "v", sizes: [0.58, 0.42], children: [ls[0], { split: "h", children: [ls[1], ls[2]] }] }) },
+        { name: "Column", tree: normalise({ split: "v", children: ls }) },
+      );
+    } else if (n === 4) {
+      templates.push(
+        { name: "2×2 Grid", tree: normalise({ split: "v", children: [{ split: "h", children: [ls[0], ls[1]] }, { split: "h", children: [ls[2], ls[3]] }] }) },
+        { name: "Row", tree: normalise({ split: "h", children: ls }) },
+        { name: "Main Left", tree: normalise({ split: "h", sizes: [0.55, 0.45], children: [ls[0], { split: "v", children: ls.slice(1) }] }) },
+      );
+    } else {
+      const topCount = Math.ceil(n / 2);
+      templates.push(
+        { name: "Grid", tree: normalise({ split: "v", children: [{ split: "h", children: ls.slice(0, topCount) }, { split: "h", children: ls.slice(topCount) }] }) },
+        { name: "Row", tree: normalise({ split: "h", children: ls }) },
+      );
+    }
+    const curSer = serializeTree(tree);
+    const idx = templates.findIndex((t) => serializeTree(t.tree) === curSer);
+    const next = templates[(idx + 1) % templates.length];
+    showToast(`Template → ${next.name}`);
+    return next.tree;
+  }
+
+  // ── Drop zone math: Today vs Proposed ──────────────────────────────────
+  function hitZoneToday(rect, pt) {
+    const bx = Math.min(110, Math.max(28, rect.w * 0.25));
+    const by = Math.min(110, Math.max(28, rect.h * 0.25));
+    const dl = pt.x - rect.x;
+    const dr = rect.x + rect.w - pt.x;
+    const dt = pt.y - rect.y;
+    const db = rect.y + rect.h - pt.y;
+    const cands = [];
+    if (dl < bx) cands.push(["left", dl / bx]);
+    if (dr < bx) cands.push(["right", dr / bx]);
+    if (dt < by) cands.push(["top", dt / by]);
+    if (db < by) cands.push(["bottom", db / by]);
+    if (cands.length === 0) return "center";
+    cands.sort((a, b) => a[1] - b[1]);
+    return cands[0][0];
+  }
+
+  function hitZoneProposedExternal(rect, pt) {
+    const rx = (pt.x - rect.x) / Math.max(1, rect.w);
+    const ry = (pt.y - rect.y) / Math.max(1, rect.h);
+    // Top / bottom 22% bands (tapered at corners so edges feel natural)
+    const vertBand = 0.22;
+    const horizEdge = Math.min(rx, 1 - rx);
+    if (ry < vertBand && ry <= horizEdge * 1.4) return "top";
+    if (1 - ry < vertBand && (1 - ry) <= horizEdge * 1.4) return "bottom";
+    return rx < 0.5 ? "left" : "right";
+  }
+
+  // ── Playground state ───────────────────────────────────────────────────
+  let state = {
+    activeTab: "@71",
+    layouts: new Map(), // tabId -> LayoutNode
+    focusedLeaf: "tty",
+    selected: new Set(),
+    anchor: null,
+    dropMode: "proposed", // "proposed" | "today"
+    sideMode: "4a", // "4a" | "4b" | "4c"
+    dragExternal: null, // { tabIds: string[], preview: ... }
+    dragInternal: null, // { leafId: string, preview: ... }
+    flyoutTab: null, // { id, top }
+  };
+
+  function getLayout(tabId) {
+    return state.layouts.get(tabId) || { leaf: "tty" };
+  }
+
+  function setLayout(tabId, tree) {
+    const ls = collectLeaves(tree);
+    if (ls.length === 1 && !ls[0].home && ls[0].leaf === "tty") {
+      state.layouts.delete(tabId);
+    } else {
+      state.layouts.set(tabId, normalise(tree));
+    }
+  }
+
+  // Derive awayIn: tabId -> holderTabId (exactly like tmux.DeriveAwayIn)
+  function deriveAwayMap() {
+    const away = new Map();
+    for (const [holderId, tree] of state.layouts.entries()) {
+      for (const l of collectLeaves(tree)) {
+        if (l.home && l.home !== holderId && !away.has(l.home)) {
+          away.set(l.home, holderId);
+        }
+      }
+    }
+    return away;
+  }
+
+  // Remove a borrowed leaf from whichever tab currently holds it (borrow semantics)
+  function unholdElsewhere(targetHomeId, exceptHolderId) {
+    const addr = `${targetHomeId}/tty`;
+    for (const [holderId, tree] of state.layouts.entries()) {
+      if (holderId === exceptHolderId) continue;
+      if (collectLeaves(tree).some((l) => leafId(l) === addr)) {
+        const next = removeLeafById(tree, addr) || { leaf: "tty" };
+        setLayout(holderId, next);
+      }
+    }
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById("toastSlot");
+    el.textContent = msg;
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => { el.textContent = ""; }, 2600);
+  }
+
+  // Toggle tabId into/out of current tab's split (VS Code ⌥+click & Flyout)
+  function toggleInCurrentSplit(tabId) {
+    if (tabId === state.activeTab) {
+      showToast("Already the host tab");
+      return;
+    }
+    const tree = getLayout(state.activeTab);
+    const addr = `${tabId}/tty`;
+    const existing = collectLeaves(tree).some((l) => leafId(l) === addr);
+    if (existing) {
+      const next = removeLeafById(tree, addr) || { leaf: "tty" };
+      setLayout(state.activeTab, next);
+      if (state.focusedLeaf === addr) state.focusedLeaf = leafId(collectLeaves(next)[0]);
+      showToast(`Returned ${ALL_TABS.get(tabId).name} home`);
+    } else {
+      unholdElsewhere(tabId, state.activeTab);
+      const target = collectLeaves(tree).some((l) => leafId(l) === state.focusedLeaf)
+        ? state.focusedLeaf
+        : leafId(collectLeaves(tree)[0]);
+      const next = insertBeside(tree, target, "right", { leaf: "tty", home: tabId });
+      setLayout(state.activeTab, next);
+      state.focusedLeaf = addr;
+      showToast(`Split ${ALL_TABS.get(tabId).name} beside ${ALL_TABS.get(state.activeTab).name}`);
+    }
+    render();
+  }
+
+  // Chrome-exact Split View from selected tabs
+  function splitSelectedTabs(tabIds) {
+    const ids = [...new Set(tabIds)].filter((id) => ALL_TABS.has(id));
+    if (ids.length < 2) return;
+    const hostId = ids.includes(state.activeTab) ? state.activeTab : ids[0];
+    const guests = ids.filter((id) => id !== hostId);
+    for (const g of guests) unholdElsewhere(g, hostId);
+    const leafList = [{ leaf: "tty" }, ...guests.map((g) => ({ leaf: "tty", home: g }))];
+    const next = buildAutoLayout(leafList);
+    state.activeTab = hostId;
+    setLayout(hostId, next);
+    state.focusedLeaf = `${guests[0]}/tty`;
+    state.selected.clear();
+    state.anchor = null;
+    showToast(`Split ${ids.length} tabs → ${serializeTree(next)}`);
+    render();
+  }
+
+  function unsplitAllCurrent() {
+    const tree = getLayout(state.activeTab);
+    const foreignCount = collectLeaves(tree).filter((l) => l.home).length;
+    if (foreignCount === 0) return;
+    setLayout(state.activeTab, { leaf: "tty" });
+    state.focusedLeaf = "tty";
+    showToast(`Returned ${foreignCount} tab${foreignCount > 1 ? "s" : ""} home`);
+    render();
+  }
+
+  // ── Render Sidebar ─────────────────────────────────────────────────────
+  function renderSidebar() {
+    const scroll = document.getElementById("sidebarScroll");
+    scroll.innerHTML = "";
+    const awayMap = deriveAwayMap();
+    const activeTree = getLayout(state.activeTab);
+    const activeLeaves = collectLeaves(activeTree);
+    const onScreenGuests = new Set(activeLeaves.filter((l) => l.home).map((l) => l.home));
+    const bulkActive = state.selected.size > 0;
+
+    // For 4B adjacency detection: find contiguous runs of (activeTab + onScreenGuests) inside each group
+    const activeSplitSet = onScreenGuests.size > 0
+      ? new Set([state.activeTab, ...onScreenGuests])
+      : new Set();
+
+    for (const g of GROUPS) {
+      const gh = document.createElement("div");
+      gh.className = "group-hdr";
+      gh.innerHTML = `<span>▾ ${g.name}</span><span class="cnt">${g.tabs.length}</span>`;
+      scroll.appendChild(gh);
+
+      g.tabs.forEach((t, idx) => {
+        const isCurrent = t.id === state.activeTab;
+        const isBulk = state.selected.has(t.id);
+        const isOnScreen = onScreenGuests.has(t.id);
+        const holder = awayMap.get(t.id);
+        const hostTree = getLayout(t.id);
+        const hostCount = collectLeaves(hostTree).length;
+        const isHost = hostCount > 1;
+
+        const row = document.createElement("div");
+        const cls = ["wrow"];
+        if (bulkActive) {
+          if (isBulk) cls.push("bulk-sel");
+        } else {
+          if (isCurrent) cls.push("active");
+          else if (isOnScreen && state.sideMode !== "4c") cls.push("onscreen");
+          else if (holder) cls.push("away-rest");
+        }
+
+        // 4B bracket
+        if (state.sideMode === "4b" && !bulkActive && activeSplitSet.has(t.id)) {
+          const prevIn = idx > 0 && activeSplitSet.has(g.tabs[idx - 1].id);
+          const nextIn = idx < g.tabs.length - 1 && activeSplitSet.has(g.tabs[idx + 1].id);
+          if (prevIn && nextIn) cls.push("brk-mid");
+          else if (!prevIn && nextIn) cls.push("brk-top");
+          else if (prevIn && !nextIn) cls.push("brk-bot");
+        }
+
+        row.className = cls.join(" ");
+        row.draggable = true;
+        row.dataset.tabId = t.id;
+        row.title = holder
+          ? `Split inside ${ALL_TABS.get(holder).name} — click to inspect away placeholder, ⌥+click to toggle`
+          : `Click to open · ⌥+click to split beside · ⌘-click to multi-select · drag onto canvas`;
+
+        const pipHtml = t.pip ? `<span class="pip ${t.pip}"></span>` : "";
+        let badgeHtml = "";
+        if (isHost) {
+          badgeHtml = `<span class="split-badge hide-hover" title="Hosting ${hostCount}-tab split">◫${hostCount}</span>`;
+        } else if (holder) {
+          badgeHtml = `<span class="split-badge away hide-hover" title="In split on ${ALL_TABS.get(holder).name}">${state.sideMode === "4c" ? "→" : "◫"}</span>`;
+        }
+
+        const actLabel = isOnScreen ? "↩" : "◫";
+        const actTitle = isOnScreen ? "Remove from split (⌥+click)" : "Open beside current (⌥+click)";
+        const actHtml = !isCurrent
+          ? `<span class="row-actions">
+               <button class="row-act-btn" data-act="toggle" title="${actTitle}">${actLabel}</button>
+               <button class="row-act-btn" data-act="flyout" title="Tab actions card">⋯</button>
+             </span>`
+          : `<span class="row-actions">
+               <button class="row-act-btn" data-act="flyout" title="Tab actions card">⋯</button>
+             </span>`;
+
+        row.innerHTML = `
+          <span class="cli-ic">${t.cli}${pipHtml}</span>
+          <span class="wname">${t.name}</span>
+          ${badgeHtml}
+          ${actHtml}
+        `;
+
+        // Click handlers: plain, ⌥+click (VS Code), ⌘/Ctrl-click, ⇧-click (Chrome multi-select)
+        row.addEventListener("click", (e) => {
+          const btn = e.target.closest("button[data-act]");
+          if (btn) {
+            e.stopPropagation();
+            if (btn.dataset.act === "toggle") {
+              toggleInCurrentSplit(t.id);
+            } else if (btn.dataset.act === "flyout") {
+              const rect = row.getBoundingClientRect();
+              const frameRect = document.getElementById("appFrame").getBoundingClientRect();
+              state.flyoutTab = state.flyoutTab?.id === t.id ? null : { id: t.id, top: Math.min(frameRect.height - 170, Math.max(40, rect.top - frameRect.top)) };
+              renderFlyout();
+            }
+            return;
+          }
+          state.flyoutTab = null;
+          renderFlyout();
+
+          if (e.altKey) {
+            e.preventDefault();
+            toggleInCurrentSplit(t.id);
+            return;
+          }
+          if (e.metaKey || e.ctrlKey) {
+            e.preventDefault();
+            if (state.selected.size === 0 && t.id !== state.activeTab) {
+              state.selected.add(state.activeTab);
+              state.anchor = state.activeTab;
+            }
+            if (state.selected.has(t.id)) state.selected.delete(t.id);
+            else { state.selected.add(t.id); state.anchor = t.id; }
+            if (state.selected.size === 1 && state.selected.has(state.activeTab)) {
+              state.selected.clear();
+              state.anchor = null;
+            }
+            render();
+            return;
+          }
+          if (e.shiftKey) {
+            e.preventDefault();
+            if (state.selected.size === 0) {
+              state.selected.add(state.activeTab);
+              state.anchor = state.activeTab;
+            }
+            const aIdx = TAB_ORDER.indexOf(state.anchor || state.activeTab);
+            const bIdx = TAB_ORDER.indexOf(t.id);
+            const lo = Math.min(aIdx, bIdx), hi = Math.max(aIdx, bIdx);
+            state.selected.clear();
+            for (let k = lo; k <= hi; k++) state.selected.add(TAB_ORDER[k]);
+            render();
+            return;
+          }
+
+          // Plain click: honest navigation (no smart-click per Q2!)
+          state.selected.clear();
+          state.anchor = null;
+          state.activeTab = t.id;
+          const nextTree = getLayout(t.id);
+          state.focusedLeaf = leafId(collectLeaves(nextTree)[0]);
+          render();
+        });
+
+        // HTML5 Drag start (single tab OR multi-select set!)
+        row.addEventListener("dragstart", (e) => {
+          state.flyoutTab = null;
+          renderFlyout();
+          const setIds = state.selected.size >= 2 && state.selected.has(t.id)
+            ? TAB_ORDER.filter((id) => state.selected.has(id))
+            : [t.id];
+          state.dragExternal = { tabIds: setIds, preview: null };
+          e.dataTransfer.effectAllowed = "copyMove";
+          e.dataTransfer.setData("text/plain", JSON.stringify(setIds));
+          row.classList.add("dragging");
+          renderCanvas(); // arms drop catcher
+        });
+        row.addEventListener("dragend", () => {
+          row.classList.remove("dragging");
+          state.dragExternal = null;
+          renderCanvas();
+        });
+
+        scroll.appendChild(row);
+
+        // 4C: nested child sub-rows under host tab
+        if (state.sideMode === "4c" && isHost) {
+          for (const lf of collectLeaves(hostTree)) {
+            if (!lf.home) continue;
+            const childTab = ALL_TABS.get(lf.home);
+            const sub = document.createElement("div");
+            sub.className = "subrow";
+            sub.innerHTML = `<span>↳</span><span class="sname">${childTab.name}</span><button title="Return ${childTab.name} home">↩</button>`;
+            sub.querySelector("button").addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              const next = removeLeafById(hostTree, `${lf.home}/tty`) || { leaf: "tty" };
+              setLayout(t.id, next);
+              if (state.activeTab === t.id && state.focusedLeaf === `${lf.home}/tty`) {
+                state.focusedLeaf = leafId(collectLeaves(next)[0]);
+              }
+              showToast(`Returned ${childTab.name} home`);
+              render();
+            });
+            scroll.appendChild(sub);
+          }
+        }
+      });
+    }
+
+    // Selection indicator bar
+    const selBar = document.getElementById("selBar");
+    if (state.selected.size >= 1) {
+      selBar.classList.add("show");
+      document.getElementById("selCountText").innerHTML = `<b>${state.selected.size} selected</b>`;
+      document.getElementById("selSplitBtn").style.display = state.selected.size >= 2 ? "" : "none";
+    } else {
+      selBar.classList.remove("show");
+    }
+  }
+
+  function renderFlyout() {
+    const old = document.getElementById("flyoutPop");
+    if (old) old.remove();
+    if (!state.flyoutTab) return;
+    const t = ALL_TABS.get(state.flyoutTab.id);
+    const activeTree = getLayout(state.activeTab);
+    const inCurrent = collectLeaves(activeTree).some((l) => l.home === t.id);
+    const awayMap = deriveAwayMap();
+    const holder = awayMap.get(t.id);
+
+    const pop = document.createElement("div");
+    pop.id = "flyoutPop";
+    pop.className = "flyout-pop";
+    pop.style.left = "258px";
+    pop.style.top = `${state.flyoutTab.top}px`;
+
+    const splitStateLine = holder
+      ? `<div>split: <b>in ${ALL_TABS.get(holder).name}</b></div>`
+      : collectLeaves(getLayout(t.id)).length > 1
+        ? `<div>split: <b>hosting ${collectLeaves(getLayout(t.id)).length} tabs</b></div>`
+        : "";
+
+    pop.innerHTML = `
+      <div class="fhdr"><span>${t.name}</span><span>${t.id}</span></div>
+      <div class="fmeta">
+        <div>grp: ${t.group} · cli: ${t.cli}</div>
+        ${splitStateLine}
+      </div>
+      <div class="facts">
+        ${t.id !== state.activeTab ? `<button class="fact-btn" id="flySplitBtn"><span>${inCurrent ? "↩ Remove from split" : "◫ Open beside current"}</span><span class="hint">⌥+click</span></button>` : ""}
+        ${holder ? `<button class="fact-btn" id="flyBringBackBtn"><span>↩ Bring back home</span><span class="hint">return</span></button>` : ""}
+        <button class="fact-btn" id="flyCloseBtn"><span>Close card</span><span class="hint">Esc</span></button>
+      </div>
+    `;
+    document.getElementById("appFrame").appendChild(pop);
+
+    const sb = document.getElementById("flySplitBtn");
+    if (sb) sb.onclick = () => { state.flyoutTab = null; toggleInCurrentSplit(t.id); };
+    const bb = document.getElementById("flyBringBackBtn");
+    if (bb) bb.onclick = () => {
+      state.flyoutTab = null;
+      const hTree = getLayout(holder);
+      setLayout(holder, removeLeafById(hTree, `${t.id}/tty`) || { leaf: "tty" });
+      showToast(`Brought ${t.name} back home`);
+      render();
+    };
+    document.getElementById("flyCloseBtn").onclick = () => { state.flyoutTab = null; renderFlyout(); };
+  }
+
+  // ── Render Canvas (SurfaceLayout) ──────────────────────────────────────
+  function renderCanvas() {
+    const wrap = document.getElementById("canvasWrap");
+    wrap.innerHTML = "";
+    const box = { x: 0, y: 0, w: wrap.clientWidth || 720, h: wrap.clientHeight || 460 };
+    const awayMap = deriveAwayMap();
+    const tree = getLayout(state.activeTab);
+    const { rects, dividers } = computeRects(tree, box);
+    const allLeaves = collectLeaves(tree);
+    const arity = allLeaves.length;
+
+    // Render tiles
+    for (const [id, r] of rects.entries()) {
+      const leaf = r.leaf;
+      const isForeign = Boolean(leaf.home);
+      const tileTabId = leaf.home || state.activeTab;
+      const tileTab = ALL_TABS.get(tileTabId);
+
+      // Away placeholder when bare tty of activeTab is borrowed elsewhere
+      if (!isForeign && awayMap.has(state.activeTab)) {
+        const holderId = awayMap.get(state.activeTab);
+        const holderTab = ALL_TABS.get(holderId);
+        const el = document.createElement("div");
+        el.className = "away-box";
+        el.style.left = `${r.x}px`;
+        el.style.top = `${r.y}px`;
+        el.style.width = `${r.w}px`;
+        el.style.height = `${r.h}px`;
+        el.innerHTML = `
+          <div class="msg"><b>Terminal</b> is in tab <code>${holderTab.name}</code></div>
+          <div class="submsg">Live in one place — your session is running inside ${holderTab.name}'s split.</div>
+          <div class="btns">
+            <button class="btn accent" data-away="bring">↩ Bring back</button>
+            <button class="btn" data-away="goto">Go to ${holderTab.name} →</button>
+          </div>
+        `;
+        el.querySelector('[data-away="bring"]').onclick = () => {
+          const hTree = getLayout(holderId);
+          setLayout(holderId, removeLeafById(hTree, `${state.activeTab}/tty`) || { leaf: "tty" });
+          showToast(`Brought ${tileTab.name} back home`);
+          render();
+        };
+        el.querySelector('[data-away="goto"]').onclick = () => {
+          state.activeTab = holderId;
+          state.focusedLeaf = `${state.activeTab}/tty`;
+          render();
+        };
+        wrap.appendChild(el);
+        continue;
+      }
+
+      const tile = document.createElement("div");
+      const focused = id === state.focusedLeaf;
+      tile.className = `tile ${arity === 1 ? "multi-one" : focused ? "focused" : ""}`;
+      tile.style.left = `${r.x}px`;
+      tile.style.top = `${r.y}px`;
+      tile.style.width = `${r.w}px`;
+      tile.style.height = `${r.h}px`;
+      tile.addEventListener("pointerdown", () => {
+        if (state.focusedLeaf !== id) {
+          state.focusedLeaf = id;
+          render();
+        }
+      });
+
+      const hdr = document.createElement("div");
+      hdr.className = "tile-hdr";
+      hdr.draggable = arity > 1;
+      hdr.innerHTML = `
+        <span class="glyph">${tileTab.cli}</span>
+        <span class="tlabel">${tileTab.name}</span>
+        ${isForeign ? `<span class="home-chip">${tileTab.id} · ${tileTab.group}</span>` : `<span class="home-chip">host · ${tileTab.id}</span>`}
+        <span class="spacer"></span>
+        ${isForeign ? `<button class="tile-verb" data-v="return" title="Send back home (unsplit)">↩</button>` : ""}
+        ${arity > 1 ? `<button class="tile-verb danger" data-v="close" title="${isForeign ? "Close tile (tab stays alive)" : "Close tile"}">✕</button>` : ""}
+      `;
+
+      // Internal header drag (rearrange / swap)
+      if (arity > 1) {
+        hdr.addEventListener("dragstart", (e) => {
+          if (e.target.closest("button")) { e.preventDefault(); return; }
+          state.dragInternal = { leafId: id, preview: null };
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", id);
+          setTimeout(() => renderCanvas(), 0);
+        });
+        hdr.addEventListener("dragend", () => {
+          state.dragInternal = null;
+          renderCanvas();
+        });
+      }
+
+      hdr.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-v]");
+        if (!b) return;
+        e.stopPropagation();
+        if (b.dataset.v === "return" || b.dataset.v === "close") {
+          const next = removeLeafById(tree, id);
+          if (!next) return;
+          setLayout(state.activeTab, next);
+          if (state.focusedLeaf === id) state.focusedLeaf = leafId(collectLeaves(next)[0]);
+          showToast(isForeign ? `Returned ${tileTab.name} home` : `Closed tile`);
+          render();
+        }
+      });
+
+      const body = document.createElement("div");
+      body.className = "tile-body";
+      body.innerHTML = `<span class="prompt">~/code/${tileTab.group}</span> <span class="cmd">$ ${tileTab.cmd}</span>\n\n${tileTab.out}\n\n<span class="dim">${isForeign ? `[isolated _rk-iso attach → ${tileTab.id}]` : `[primary tty · ${tileTab.id}]`}</span>`;
+
+      tile.appendChild(hdr);
+      tile.appendChild(body);
+      wrap.appendChild(tile);
+    }
+
+    // Dividers (drag-resizable!)
+    for (const d of dividers) {
+      const div = document.createElement("div");
+      div.className = `divider ${d.dir}`;
+      div.style.left = `${d.x - (d.dir === "h" ? 4 : 0)}px`;
+      div.style.top = `${d.y - (d.dir === "v" ? 4 : 0)}px`;
+      div.style.width = `${d.w + (d.dir === "h" ? 8 : 0)}px`;
+      div.style.height = `${d.h + (d.dir === "v" ? 8 : 0)}px`;
+      div.innerHTML = `<div class="sash"></div>`;
+      div.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        div.classList.add("active");
+        const startPos = d.dir === "h" ? e.clientX : e.clientY;
+        const snap = cloneTree(getLayout(state.activeTab));
+        // locate parent split node by path
+        let parent = snap;
+        for (const pi of d.path) parent = parent.children[pi];
+        const orig = parent.sizes ? [...parent.sizes] : Array(parent.children.length).fill(1 / parent.children.length);
+        const pairSum = orig[d.index] + orig[d.index + 1];
+
+        const onMove = (ev) => {
+          const delta = ((d.dir === "h" ? ev.clientX : ev.clientY) - startPos) / Math.max(1, d.parentSpan);
+          const minFrac = Math.min(pairSum * 0.4, 150 / Math.max(1, d.parentSpan));
+          const a = Math.max(minFrac, Math.min(pairSum - minFrac, orig[d.index] + delta));
+          const b = pairSum - a;
+          const nextTree = cloneTree(snap);
+          let p2 = nextTree;
+          for (const pi of d.path) p2 = p2.children[pi];
+          p2.sizes = [...orig];
+          p2.sizes[d.index] = a;
+          p2.sizes[d.index + 1] = b;
+          setLayout(state.activeTab, nextTree);
+          renderCanvas();
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          render();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+      wrap.appendChild(div);
+    }
+
+    // Active drag overlay + drop catcher (external sidebar drag OR internal header drag)
+    if (state.dragExternal || state.dragInternal) {
+      const preview = state.dragExternal ? state.dragExternal.preview : state.dragInternal.preview;
+      if (preview) {
+        const ov = document.createElement("div");
+        ov.className = "drop-overlay";
+        if (preview.kind === "move") {
+          const { rects: pRects } = computeRects(preview.tree, box);
+          for (const [pid, pr] of pRects.entries()) {
+            const isDest = preview.destIds.has(pid);
+            const tab = ALL_TABS.get(pr.leaf.home || state.activeTab);
+            const boxEl = document.createElement("div");
+            boxEl.className = `drop-rect ${isDest ? "dest" : ""}`;
+            boxEl.style.left = `${pr.x}px`;
+            boxEl.style.top = `${pr.y}px`;
+            boxEl.style.width = `${pr.w}px`;
+            boxEl.style.height = `${pr.h}px`;
+            boxEl.innerHTML = `<div>${tab.cli} ${tab.name}</div><div class="small">${isDest ? (preview.hint || "Drop to split here") : "stays"}</div>`;
+            ov.appendChild(boxEl);
+          }
+        } else if (preview.kind === "noop") {
+          const boxEl = document.createElement("div");
+          boxEl.className = "drop-rect noop";
+          boxEl.style.left = `${preview.rect.x}px`;
+          boxEl.style.top = `${preview.rect.y}px`;
+          boxEl.style.width = `${preview.rect.w}px`;
+          boxEl.style.height = `${preview.rect.h}px`;
+          boxEl.innerHTML = `<div>No change</div><div class="small">${preview.reason}</div>`;
+          ov.appendChild(boxEl);
+        }
+        wrap.appendChild(ov);
+      }
+
+      const catcher = document.createElement("div");
+      catcher.className = "drop-catcher";
+      catcher.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const cr = wrap.getBoundingClientRect();
+        const pt = { x: e.clientX - cr.left, y: e.clientY - cr.top };
+        // find hovered tile rect
+        let hitId = null, hitRect = null;
+        for (const [tid, tr] of rects.entries()) {
+          if (pt.x >= tr.x && pt.x <= tr.x + tr.w && pt.y >= tr.y && pt.y <= tr.y + tr.h) {
+            hitId = tid; hitRect = tr; break;
+          }
+        }
+        if (!hitId) return;
+
+        if (state.dragExternal) {
+          const ids = state.dragExternal.tabIds.filter((id) => id !== state.activeTab && !allLeaves.some((l) => l.home === id));
+          if (ids.length === 0) {
+            state.dragExternal.preview = { kind: "noop", rect: hitRect, reason: "Already on screen" };
+            renderOverlayOnly(wrap, box);
+            return;
+          }
+          const zone = state.dropMode === "today"
+            ? hitZoneToday(hitRect, pt)
+            : hitZoneProposedExternal(hitRect, pt);
+          if (zone === "center") {
+            state.dragExternal.preview = {
+              kind: "noop",
+              rect: hitRect,
+              reason: "Today's dead center zone (hug the outer 110px edge!)",
+            };
+          } else {
+            let nextTree = cloneTree(tree);
+            let target = hitId;
+            const destIds = new Set();
+            for (const gid of ids) {
+              const lf = { leaf: "tty", home: gid };
+              nextTree = insertBeside(nextTree, target, zone, lf);
+              const lid = leafId(lf);
+              destIds.add(lid);
+              target = lid;
+            }
+            state.dragExternal.preview = {
+              kind: "move",
+              tree: nextTree,
+              destIds,
+              ids,
+              hint: `Drop to split ${zone}${ids.length > 1 ? ` (${ids.length} tabs)` : ""}`,
+            };
+          }
+          renderOverlayOnly(wrap, box);
+        } else if (state.dragInternal) {
+          const srcId = state.dragInternal.leafId;
+          if (hitId === srcId) {
+            state.dragInternal.preview = null;
+            renderOverlayOnly(wrap, box);
+            return;
+          }
+          const zone = hitZoneToday(hitRect, pt);
+          let nextTree;
+          if (zone === "center") {
+            nextTree = swapLeaves(tree, srcId, hitId);
+          } else {
+            const srcLeaf = allLeaves.find((l) => leafId(l) === srcId);
+            const inserted = insertBeside(tree, hitId, zone, { ...srcLeaf, _clone: true });
+            // simple remove of original non-clone
+            function stripOrig(n) {
+              if (isLeaf(n)) return (leafId(n) === srcId && !n._clone) ? null : (n._clone ? { leaf: n.leaf, ...(n.home ? { home: n.home } : {}) } : n);
+              const ch = n.children.map(stripOrig).filter(Boolean);
+              if (ch.length === 0) return null;
+              if (ch.length === 1) return ch[0];
+              return normalise({ split: n.split, children: ch });
+            }
+            nextTree = stripOrig(inserted);
+          }
+          state.dragInternal.preview = {
+            kind: "move",
+            tree: nextTree,
+            destIds: new Set([srcId]),
+            hint: zone === "center" ? "Swap" : `Move ${zone}`,
+          };
+          renderOverlayOnly(wrap, box);
+        }
+      });
+
+      catcher.addEventListener("drop", (e) => {
+        e.preventDefault();
+        if (state.dragExternal?.preview?.kind === "move") {
+          const p = state.dragExternal.preview;
+          for (const gid of p.ids) unholdElsewhere(gid, state.activeTab);
+          setLayout(state.activeTab, p.tree);
+          state.focusedLeaf = `${p.ids[0]}/tty`;
+          state.selected.clear();
+          state.anchor = null;
+          showToast(`Split ${p.ids.map((i) => ALL_TABS.get(i).name).join(", ")} onto screen`);
+        } else if (state.dragInternal?.preview?.kind === "move") {
+          setLayout(state.activeTab, state.dragInternal.preview.tree);
+          showToast("Rearranged split");
+        }
+        state.dragExternal = null;
+        state.dragInternal = null;
+        render();
+      });
+      wrap.appendChild(catcher);
+    }
+
+    // Update topbar & statusbar
+    const activeTabObj = ALL_TABS.get(state.activeTab);
+    document.getElementById("topTabTitle").textContent = activeTabObj.name;
+    document.getElementById("topLayoutPill").textContent = `@rk_win_layout = ${serializeTree(tree)}`;
+    document.getElementById("cycleBtn").disabled = arity <= 1;
+    document.getElementById("unsplitAllBtn").disabled = !allLeaves.some((l) => l.home);
+    document.getElementById("sbActive").textContent = `${activeTabObj.id} ${activeTabObj.name}`;
+    document.getElementById("sbTiles").textContent = String(arity);
+    const focLeaf = allLeaves.find((l) => leafId(l) === state.focusedLeaf) || allLeaves[0];
+    document.getElementById("sbFocused").textContent = ALL_TABS.get(focLeaf.home || state.activeTab).name;
+  }
+
+  function renderOverlayOnly(wrap, box) {
+    const old = wrap.querySelector(".drop-overlay");
+    if (old) old.remove();
+    const preview = state.dragExternal ? state.dragExternal.preview : state.dragInternal?.preview;
+    if (!preview) return;
+    const ov = document.createElement("div");
+    ov.className = "drop-overlay";
+    if (preview.kind === "move") {
+      const { rects: pRects } = computeRects(preview.tree, box);
+      for (const [pid, pr] of pRects.entries()) {
+        const isDest = preview.destIds.has(pid);
+        const tab = ALL_TABS.get(pr.leaf.home || state.activeTab);
+        const boxEl = document.createElement("div");
+        boxEl.className = `drop-rect ${isDest ? "dest" : ""}`;
+        boxEl.style.left = `${pr.x}px`;
+        boxEl.style.top = `${pr.y}px`;
+        boxEl.style.width = `${pr.w}px`;
+        boxEl.style.height = `${pr.h}px`;
+        boxEl.innerHTML = `<div>${tab.cli} ${tab.name}</div><div class="small">${isDest ? (preview.hint || "Drop to split here") : "stays"}</div>`;
+        ov.appendChild(boxEl);
+      }
+    } else if (preview.kind === "noop") {
+      const boxEl = document.createElement("div");
+      boxEl.className = "drop-rect noop";
+      boxEl.style.left = `${preview.rect.x}px`;
+      boxEl.style.top = `${preview.rect.y}px`;
+      boxEl.style.width = `${preview.rect.w}px`;
+      boxEl.style.height = `${preview.rect.h}px`;
+      boxEl.innerHTML = `<div>No change</div><div class="small">${preview.reason}</div>`;
+      ov.appendChild(boxEl);
+    }
+    wrap.insertBefore(ov, wrap.querySelector(".drop-catcher"));
+  }
+
+  function render() {
+    renderSidebar();
+    renderCanvas();
+    renderFlyout();
+  }
+
+  // ── Toolbar & button wiring ────────────────────────────────────────────
+  function wireSeg(id, attr, onChange) {
+    const el = document.getElementById(id);
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      for (const x of el.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+      onChange(b.dataset[attr]);
+    });
+  }
+
+  wireSeg("dropModeSeg", "mode", (m) => {
+    state.dropMode = m;
+    showToast(m === "today" ? "Today mode: 110px edge band (center = No change)" : "Proposed mode: full-canvas drop zones");
+  });
+  wireSeg("sideModeSeg", "smode", (m) => {
+    state.sideMode = m;
+    renderSidebar();
+  });
+  wireSeg("themeSeg", "theme", (t) => {
+    document.documentElement.dataset.theme = t;
+  });
+
+  document.getElementById("resetBtn").onclick = () => {
+    state.activeTab = "@71";
+    state.layouts.clear();
+    state.focusedLeaf = "tty";
+    state.selected.clear();
+    state.anchor = null;
+    state.flyoutTab = null;
+    showToast("Reset to single tab");
+    render();
+  };
+
+  document.getElementById("cycleBtn").onclick = () => {
+    const next = cycleTemplateTree(getLayout(state.activeTab));
+    setLayout(state.activeTab, next);
+    render();
+  };
+  document.getElementById("unsplitAllBtn").onclick = unsplitAllCurrent;
+
+  document.getElementById("selSplitBtn").onclick = () => {
+    splitSelectedTabs(TAB_ORDER.filter((id) => state.selected.has(id)));
+  };
+  document.getElementById("selClearBtn").onclick = () => {
+    state.selected.clear();
+    state.anchor = null;
+    render();
+  };
+  document.getElementById("selMoveBtn").onclick = () => showToast("Existing Selection: Move to group…");
+  document.getElementById("selCloseBtn").onclick = () => showToast("Existing Selection: Close N tabs (confirm)");
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.onclick = () => {
+      const p = btn.dataset.preset;
+      state.layouts.clear();
+      state.selected.clear();
+      state.activeTab = "@71";
+      if (p === "split2") splitSelectedTabs(["@71", "@67"]);
+      else if (p === "split3") splitSelectedTabs(["@71", "@67", "@80"]);
+      else if (p === "split4") splitSelectedTabs(["@71", "@67", "@70", "@80"]);
+      else { state.focusedLeaf = "tty"; showToast("Unsplit"); render(); }
+    };
+  });
+
+  // Keyboard shortcuts: ⌘; cycle template, Esc clears selection/flyout
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.code === "Semicolon") {
+      e.preventDefault();
+      const tree = getLayout(state.activeTab);
+      if (collectLeaves(tree).length > 1) {
+        setLayout(state.activeTab, cycleTemplateTree(tree));
+        render();
+      }
+    } else if (e.key === "Escape") {
+      if (state.flyoutTab) { state.flyoutTab = null; renderFlyout(); }
+      else if (state.selected.size > 0) { state.selected.clear(); state.anchor = null; render(); }
+    }
+  });
+
+  // ── Section 2 interactive hover heatmaps ───────────────────────────────
+  function wireZoneBox(boxId, outId, mode) {
+    const box = document.getElementById(boxId);
+    const out = document.getElementById(outId);
+    box.addEventListener("pointermove", (e) => {
+      const r = box.getBoundingClientRect();
+      // Scale to nominal 1200x720 for authentic 110px comparison
+      const nx = ((e.clientX - r.left) / r.width) * 1200;
+      const ny = ((e.clientY - r.top) / r.height) * 720;
+      const virt = { x: 0, y: 0, w: 1200, h: 720 };
+      const z = mode === "today" ? hitZoneToday(virt, { x: nx, y: ny }) : hitZoneProposedExternal(virt, { x: nx, y: ny });
+      if (z === "center") {
+        out.innerHTML = `<span style="color:var(--red)">center → No change</span> (${Math.round(nx)}px, ${Math.round(ny)}px)`;
+      } else {
+        out.innerHTML = `<span style="color:var(--green)">${z} → split ${z}</span> (${Math.round(nx)}px, ${Math.round(ny)}px)`;
+      }
+    });
+    box.addEventListener("pointerleave", () => {
+      out.textContent = mode === "today" ? "Hover to test hitTest()" : "Hover to test externalZoneAt()";
+    });
+  }
+  wireZoneBox("zoneToday", "zoneTodayOut", "today");
+  wireZoneBox("zoneProposed", "zoneProposedOut", "proposed");
+
+  // Re-measure on resize
+  new ResizeObserver(() => renderCanvas()).observe(document.getElementById("canvasWrap"));
+
+  render();
+})();
+</script>
+</body>
+</html>

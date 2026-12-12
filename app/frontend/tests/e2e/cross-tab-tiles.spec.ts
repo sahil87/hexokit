@@ -415,6 +415,140 @@ test.describe("Cross-tab tiles — borrow, placeholder, send home, prune", () =>
     await expect(terminal(page)).toBeVisible({ timeout: 10_000 });
     expect(windowOption(b, "@rk_win_layout")).toBe(`h(tty,${a}/tty)`);
   });
+
+  /**
+   * Proves: Dragging a sidebar tab into the interior of a wide terminal uses
+   * full-canvas directional drop zones (no dead center), Option 4A sidebar
+   * cues reflect the live split, template cycling preserves foreign leaves,
+   * and both `⌥+click` (Alt+click) and the row flyout card toggle the tab
+   * into and out of the split without navigating away.
+   *
+   * Steps:
+   * 1. Create A and B and open A; drag B's sidebar row to the interior
+   *    right-of-center of A's terminal (outside the former 110px edge band)
+   *    and drop; assert `@rk_win_layout` becomes `h(tty,@B/tty)`.
+   * 2. Assert Option 4A sidebar cues: A renders `row-split-host-badge` (`◫2`)
+   *    and B renders `data-split-partner="true"` + `row-split-away-badge`.
+   * 3. Run `Layout: Cycle Template` via the command palette and assert A's
+   *    layout becomes `v(tty,@B/tty)` with the foreign leaf preserved.
+   * 4. `Alt+click` B's sidebar row to remove it from the split (`tty`), then
+   *    `Alt+click` B again to add it back (`h(tty,@B/tty)`), staying on A.
+   * 5. Hover B to open its flyout card, verify `row-flyout-split` and click
+   *    `row-flyout-split-action` ("Remove from split"); assert A returns to `tty`.
+   */
+  test("full-canvas interior drag, Option 4A cues, template cycle preservation, Alt+click, and flyout split toggle", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const aName = `xt-sa-${Date.now()}`;
+    const bName = `xt-sb-${Date.now()}`;
+    const a = await makeWindow(page, aName);
+    const b = await makeWindow(page, bName);
+
+    await gotoWindow(page, a);
+    const ttyBox = await tile(page, "surface-tile-tty").boundingBox();
+    expect(ttyBox).not.toBeNull();
+    const rowB = page.locator(`[data-row-key="${TMUX_SERVER}:${b}"]`);
+    const rowA = page.locator(`[data-row-key="${TMUX_SERVER}:${a}"]`);
+    await expect(rowB).toBeVisible({ timeout: 10_000 });
+    const rowBox = await rowB.boundingBox();
+    expect(rowBox).not.toBeNull();
+
+    // Drop squarely in the interior (60% across, 50% down — well outside 110px).
+    const dropX = ttyBox!.x + ttyBox!.width * 0.6;
+    const dropY = ttyBox!.y + ttyBox!.height * 0.5;
+    await page.mouse.move(rowBox!.x + rowBox!.width / 2, rowBox!.y + rowBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(dropX - 40, dropY, { steps: 6 });
+    await page.mouse.move(dropX, dropY, { steps: 6 });
+    await expect(page.getByTestId("tile-drop-dest")).toBeVisible({ timeout: 5_000 });
+    await page.mouse.up();
+
+    await expectWindowLayout(a, `h(tty,${b}/tty)`);
+    await expect(foreignTtyTile(page, b)).toBeVisible({ timeout: 10_000 });
+
+    // Option 4A sidebar cues: host badge on A, partner highlight + away badge on B.
+    await expect(rowA.getByTestId("row-split-host-badge")).toHaveText("◫2");
+    await expect(rowB.locator("button").first()).toHaveAttribute("data-split-partner", "true");
+    await expect(rowB.getByTestId("row-split-away-badge")).toBeVisible();
+
+    // Template cycling preserves foreign leaf identity (`v(tty,@B/tty)`).
+    const pal = await openPalette(page);
+    await pal.fill("Layout: Cycle Template");
+    await page.getByRole("option", { name: /Layout: Cycle Template/ }).click();
+    await expectWindowLayout(a, `v(tty,${b}/tty)`);
+
+    // VS Code Alt+click toggles B out and back in without leaving A.
+    await rowB.locator("button").first().click({ modifiers: ["Alt"] });
+    await expectWindowLayout(a, "tty");
+    expect(page.url()).toContain(encodeURIComponent(a));
+
+    await rowB.locator("button").first().click({ modifiers: ["Alt"] });
+    await expectWindowLayout(a, `h(tty,${b}/tty)`);
+    await expect(foreignTtyTile(page, b)).toHaveClass(/border-accent-green/, { timeout: 10_000 });
+
+    // Flyout card split register + "Remove from split" action. Move the
+    // pointer away first so hovering rowB fires a fresh pointerenter even
+    // though the cursor was already resting on rowB after Alt+click.
+    await rowA.hover();
+    await rowB.hover();
+    const card = page.getByTestId("row-flyout-card");
+    await expect(card).toBeVisible({ timeout: 5_000 });
+    await expect(card.getByTestId("row-flyout-split")).toContainText(`in ${aName}`);
+    const splitAction = card.getByTestId("row-flyout-split-action");
+    await expect(splitAction).toContainText("Remove from split");
+    await splitAction.click();
+    await expectWindowLayout(a, "tty");
+  });
+
+  /**
+   * Proves: Multi-selecting 4 same-workspace tabs exposes the Chrome-style
+   * `◫ Split` chip in `SelectionIndicator`, builds the 2×2 `grid` layout
+   * `v(h(tty,@B/tty),h(@C/tty,@D/tty))` and clears selection, and `Layout:
+   * Unsplit all` dissolves the split back to `tty` in one write.
+   *
+   * Steps:
+   * 1. Create 4 windows A, B, C, D and open A.
+   * 2. ControlOrMeta-click B, C, D (seeding `{A, B, C, D}`) and verify
+   *    `selection-split-btn` appears in `selection-indicator`.
+   * 3. Click `selection-split-btn`; assert A's `@rk_win_layout` becomes
+   *    `v(h(tty,@B/tty),h(@C/tty,@D/tty))`, `selection-indicator` disappears,
+   *    and A displays `row-split-host-badge` (`◫4`).
+   * 4. Open the command palette and run `Layout: Unsplit all`; assert A's
+   *    `@rk_win_layout` returns to `tty`.
+   */
+  test("Chrome-style multi-select Split chip creates a 4-tab 2×2 grid and Layout: Unsplit all dissolves it", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const ts = Date.now();
+    const a = await makeWindow(page, `xt-ga-${ts}`);
+    const b = await makeWindow(page, `xt-gb-${ts}`);
+    const c = await makeWindow(page, `xt-gc-${ts}`);
+    const d = await makeWindow(page, `xt-gd-${ts}`);
+
+    await gotoWindow(page, a);
+    const row = (id: string) => page.locator(`[data-row-key="${TMUX_SERVER}:${id}"]`);
+    for (const id of [b, c, d]) {
+      await expect(row(id)).toBeVisible({ timeout: 10_000 });
+      await row(id).locator("button").first().click({ modifiers: ["ControlOrMeta"] });
+    }
+
+    const splitBtn = page.getByTestId("selection-split-btn");
+    await expect(splitBtn).toBeVisible();
+    await splitBtn.click();
+
+    await expectWindowLayout(a, `v(h(tty,${b}/tty),h(${c}/tty,${d}/tty))`);
+    await expect(foreignTtyTile(page, b)).toHaveClass(/border-accent-green/, { timeout: 10_000 });
+    await expect(page.getByTestId("selection-indicator")).toHaveCount(0);
+    await expect(row(a).getByTestId("row-split-host-badge")).toHaveText("◫4");
+
+    // Dissolve the 4-tab split with `Layout: Unsplit all`.
+    const pal = await openPalette(page);
+    await pal.fill("Layout: Unsplit all");
+    await page.getByRole("option", { name: /Layout: Unsplit all/ }).click();
+    await expectWindowLayout(a, "tty");
+  });
 });
 
 /** A window's display name from the backend snapshot (the header home chip

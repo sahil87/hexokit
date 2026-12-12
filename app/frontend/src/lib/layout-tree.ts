@@ -139,6 +139,11 @@ function leaf(kind: SurfaceKind): LayoutLeaf {
   return { leaf: kind };
 }
 
+function toLeaf(slot: SurfaceKind | LayoutLeaf): LayoutLeaf {
+  if (typeof slot === "string") return { leaf: slot };
+  return slot.home !== undefined ? { leaf: slot.leaf, home: slot.home } : { leaf: slot.leaf };
+}
+
 /** Build a split; a single-child split lifts to the child (canonical form). */
 function splitNode(
   dir: SplitDir,
@@ -209,7 +214,7 @@ export function leaves(node: LayoutNode): SurfaceKind[] {
 }
 
 /** The leaf nodes in reading order (depth-first, left-to-right). */
-function leafNodes(node: LayoutNode): LayoutLeaf[] {
+export function leafNodes(node: LayoutNode): LayoutLeaf[] {
   if (isLeaf(node)) return [node];
   return node.children.flatMap(leafNodes);
 }
@@ -681,7 +686,8 @@ export type TemplateName =
   | "main-left"
   | "main-right"
   | "main-top"
-  | "main-bottom";
+  | "main-bottom"
+  | "grid";
 
 /** Registry order — drives `templateOf` matching, `templatesFor`, the ▦ chip
  *  popover, and the cycle chord. */
@@ -692,6 +698,7 @@ export const TEMPLATE_NAMES: TemplateName[] = [
   "main-right",
   "main-top",
   "main-bottom",
+  "grid",
 ];
 
 /** Human labels for the templates — the ▦ chip rows, the overflow menu's
@@ -703,55 +710,72 @@ export const TEMPLATE_LABEL: Record<TemplateName, string> = {
   "main-right": "Main Right",
   "main-top": "Main Top",
   "main-bottom": "Main Bottom",
+  grid: "Grid",
 };
 
 /**
  * The template registry (the study's `TEMPLATES`): each builds a tree for
- * any N from a slot order; slot 0 is the template's main tile. Template trees
- * carry their default sizes on the nodes (main fraction 0.58).
+ * any N from a slot order; slot 0 is the template's main tile. Accepts either
+ * bare `SurfaceKind`s or full `LayoutLeaf`s (preserving foreign `home`).
+ * Template trees carry their default sizes on the nodes (main fraction 0.58).
  */
-export const TEMPLATES: Record<TemplateName, (slots: SurfaceKind[]) => LayoutNode> = {
-  row: (slots) => splitNode("h", slots.map(leaf)),
-  col: (slots) => splitNode("v", slots.map(leaf)),
+export const TEMPLATES: Record<
+  TemplateName,
+  (slots: readonly (SurfaceKind | LayoutLeaf)[]) => LayoutNode
+> = {
+  row: (slots) => splitNode("h", slots.map(toLeaf)),
+  col: (slots) => splitNode("v", slots.map(toLeaf)),
   "main-left": (slots) =>
     slots.length < 3
-      ? splitNode("h", slots.map(leaf))
+      ? splitNode("h", slots.map(toLeaf))
       : splitNode(
           "h",
-          [leaf(slots[0]), splitNode("v", slots.slice(1).map(leaf))],
+          [toLeaf(slots[0]), splitNode("v", slots.slice(1).map(toLeaf))],
           [TEMPLATE_MAIN_FRACTION, 1 - TEMPLATE_MAIN_FRACTION],
         ),
   "main-right": (slots) =>
     slots.length < 3
-      ? splitNode("h", slots.map(leaf))
+      ? splitNode("h", slots.map(toLeaf))
       : splitNode(
           "h",
-          [splitNode("v", slots.slice(1).map(leaf)), leaf(slots[0])],
+          [splitNode("v", slots.slice(1).map(toLeaf)), toLeaf(slots[0])],
           [1 - TEMPLATE_MAIN_FRACTION, TEMPLATE_MAIN_FRACTION],
         ),
   "main-top": (slots) =>
     slots.length < 3
-      ? splitNode("v", slots.map(leaf))
+      ? splitNode("v", slots.map(toLeaf))
       : splitNode(
           "v",
-          [leaf(slots[0]), splitNode("h", slots.slice(1).map(leaf))],
+          [toLeaf(slots[0]), splitNode("h", slots.slice(1).map(toLeaf))],
           [TEMPLATE_MAIN_FRACTION, 1 - TEMPLATE_MAIN_FRACTION],
         ),
   "main-bottom": (slots) =>
     slots.length < 3
-      ? splitNode("v", slots.map(leaf))
+      ? splitNode("v", slots.map(toLeaf))
       : splitNode(
           "v",
-          [splitNode("h", slots.slice(1).map(leaf)), leaf(slots[0])],
+          [splitNode("h", slots.slice(1).map(toLeaf)), toLeaf(slots[0])],
           [1 - TEMPLATE_MAIN_FRACTION, TEMPLATE_MAIN_FRACTION],
         ),
+  grid: (slots) => {
+    if (slots.length < 4) {
+      return slots.length < 3
+        ? splitNode("h", slots.map(toLeaf))
+        : splitNode("v", [splitNode("h", slots.slice(1).map(toLeaf)), toLeaf(slots[0])]);
+    }
+    const topCount = Math.ceil(slots.length / 2);
+    return splitNode("v", [
+      splitNode("h", slots.slice(0, topCount).map(toLeaf)),
+      splitNode("h", slots.slice(topCount).map(toLeaf)),
+    ]);
+  },
 };
 
 /** Distinct stand-in kinds for structure comparisons and slot mapping. It only
- *  has to be as long as the largest template (N ≤ 5 slots — foreign leaves let
+ *  has to be as long as the largest template (N ≤ 6 slots — foreign leaves let
  *  a tree hold more tiles than there are surface kinds), so the entries are
  *  opaque placeholders, not a registry: they never reach a rendered layout. */
-const INDEX_KINDS = ["s0", "s1", "s2", "s3", "s4"] as unknown as SurfaceKind[];
+const INDEX_KINDS = ["s0", "s1", "s2", "s3", "s4", "s5"] as unknown as SurfaceKind[];
 
 export interface TemplateMatch {
   name: TemplateName | "single" | "custom";
@@ -799,6 +823,13 @@ function matchTemplateSlots<T>(
  *  tile; reading order for a custom tree. */
 export function slotOrder(node: LayoutNode): SurfaceKind[] {
   return templateOf(node).slots;
+}
+
+/** The tree's full `LayoutLeaf` records (preserving foreign `home`) in
+ *  template slot order — used by `applyTemplate`/`cycleTemplate` so foreign
+ *  `@N/<kind>` leaves survive template rebuilds. */
+export function slotLeaves(node: LayoutNode): LayoutLeaf[] {
+  return matchTemplateSlots(node, leafNodes(node)).slots;
 }
 
 /** The structurally distinct templates at N, in registry order. */
