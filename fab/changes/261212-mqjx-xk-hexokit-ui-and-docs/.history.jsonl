@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-12T05:31:53Z"}
+{"args":"In both the UI and the documentation, replace rk references with xk or HexoKit/hexokit depending on context, and render CLI commands like xk conductor in styled code pills","cmd":"fab-proceed","event":"command","ts":"2026-12-12T05:31:53Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T05:33:02Z"}
+{"action":"exit","duration_s":69,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T05:33:02Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-12T05:33:02Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T05:33:41Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T05:34:05Z"}
+{"action":"exit","driver":"fab-fff","duration_s":6084,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T07:15:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T07:15:29Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-argon","run":"14c3f7e3","rung":"pane","stage":"review","ts":"2026-12-12T07:16:54Z"}
+{"action":"end","cli":"pi","duration_s":2365,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-argon","run":"14c3f7e3","rung":"pane","stage":"review","state":"done","ts":"2026-12-12T07:56:19Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2489,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-12T07:56:58Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-12T07:56:58Z"}
+{"event":"review","result":"passed","ts":"2026-12-12T07:56:58Z"}
+{"action":"exit","driver":"fab-fff","duration_s":130,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-12T07:59:08Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-12T07:59:08Z"}
+{"action":"exit","driver":"git-pr","duration_s":656,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-12T08:10:04Z"}

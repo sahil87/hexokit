@@ -51,7 +51,7 @@ describe("DaemonAutostartRow", () => {
     render(<DaemonAutostartRow />);
     const row = await screen.findByTestId("settings-daemon-autostart");
     for (const button of within(row).getAllByRole("button")) {
-      expect(button).toHaveAccessibleName(/^Copy rk daemon autostart (on|off)$/);
+      expect(button).toHaveAccessibleName(/^Copy xk daemon autostart (on|off)$/);
     }
     expect(within(row).queryByRole("checkbox")).toBeNull();
     expect(within(row).queryByRole("switch")).toBeNull();

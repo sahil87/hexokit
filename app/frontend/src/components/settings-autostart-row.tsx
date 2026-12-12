@@ -4,8 +4,8 @@ import { useDaemonAutostart } from "@/hooks/use-daemon-autostart";
 import type { DaemonAutostartResponse } from "@/api/client";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 
-export const AUTOSTART_ON_COMMAND = "rk daemon autostart on";
-export const AUTOSTART_OFF_COMMAND = "rk daemon autostart off";
+export const AUTOSTART_ON_COMMAND = "xk daemon autostart on";
+export const AUTOSTART_OFF_COMMAND = "xk daemon autostart off";
 
 function autostartSublabel(platform: string | undefined): string {
   const base = "Read-only here — run a command below in a terminal on the machine running HexoKit.";

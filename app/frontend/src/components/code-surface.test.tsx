@@ -79,7 +79,7 @@ describe("CodeSurface", () => {
       <CodeSurface gitRoot="/repo" workspaceSrc={codeServerSrc("/repo")} reachable={false} />,
     );
     expect(getByTestId("code-surface-empty")).toHaveTextContent(
-      "code-server not running — check rk doctor",
+      "code-server not running — check xk doctor",
     );
     expect(queryByTitle("Code editor")).toBeNull();
   });
@@ -553,7 +553,7 @@ describe("CodeSurface", () => {
       expect(fetcher).toHaveBeenCalledTimes(2);
       expect(reload).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0][0]).toContain("rk code-server install");
+      expect(warn.mock.calls[0][0]).toContain("xk code-server install");
       // Settled: no re-check, and a later load neither re-fetches nor re-warns.
       fireEvent.load(iframe);
       await expireWait(CODE_BOOT_RESCUE_WAIT_MS + CODE_BOOT_RESCUE_RECHECK_MS);

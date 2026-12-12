@@ -363,7 +363,7 @@ export function CronCreateDialog({
             onChange={(e) => setRespawn(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
             aria-label="Respawn argv"
-            placeholder='argv — e.g. "rk operator"'
+            placeholder='argv — e.g. "xk operator"'
             className={inputClass}
           />
         )}

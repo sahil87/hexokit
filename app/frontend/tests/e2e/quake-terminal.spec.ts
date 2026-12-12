@@ -1320,7 +1320,7 @@ test.describe("Quake terminal", () => {
     await expect(drawer(page)).toBeVisible();
     const empty = page.getByTestId("quake-terminal-empty");
     await expect(empty.getByTestId("quake-terminal-start-operator")).toBeVisible();
-    await expect(empty).toContainText("no operator on this workspace — run rk operator");
+    await expect(empty).toContainText("no operator on this workspace — run xk operator");
     await expect(drawer(page).locator(".xterm")).toHaveCount(0);
 
     await expect(composeInput(page)).toHaveAttribute("readonly", "");
@@ -2291,7 +2291,7 @@ test.describe("Quake terminal", () => {
         .click();
     }
 
-    await expect(page.getByText("no operator on this workspace — run rk operator")).toHaveCount(1);
+    await expect(page.getByText("no operator on this workspace — run xk operator")).toHaveCount(1);
     expect(page.url()).toContain(WINDOW_URL);
     await expect(drawer(page)).toHaveCount(0);
   });
@@ -2324,7 +2324,7 @@ test.describe("Quake terminal", () => {
     const zone = page.getByTestId("clock-zone-cron");
     await expect(zone).toBeVisible({ timeout: 10_000 });
     await expect(zone.getByTestId("cron-list-row-a3f9")).toBeVisible();
-    await expect(page.getByText("no operator on this workspace — run rk operator")).toHaveCount(0);
+    await expect(page.getByText("no operator on this workspace — run xk operator")).toHaveCount(0);
     await expect(drawer(page)).toHaveCount(0);
   });
 

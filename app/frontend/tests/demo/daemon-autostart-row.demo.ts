@@ -91,7 +91,7 @@ test.describe("daemon-autostart-row demo", () => {
     if (process.env.DEMO_VARIANT === "before") {
       await expect(row).toContainText("on (login only — enable lingering for boot)");
     } else {
-      await expect(row).toContainText("off (lingering is off) — rk daemon autostart on");
+      await expect(row).toContainText("off (lingering is off) — xk daemon autostart on");
     }
     await row.scrollIntoViewIfNeeded();
     await beat(page, 3_000);
@@ -99,8 +99,8 @@ test.describe("daemon-autostart-row demo", () => {
     if (process.env.DEMO_VARIANT !== "before") {
       for (const scenario of [
         { summary: "on (boot)", expected: "on (boot)" },
-        { summary: "off (lingering unknown)", expected: "off (lingering unknown) — rk daemon autostart on" },
-        { summary: "off (registered but disabled)", expected: "off (registered but disabled) — rk daemon autostart on" },
+        { summary: "off (lingering unknown)", expected: "off (lingering unknown) — xk daemon autostart on" },
+        { summary: "off (registered but disabled)", expected: "off (registered but disabled) — xk daemon autostart on" },
       ]) {
         autostartSummary = scenario.summary;
         await page.reload();

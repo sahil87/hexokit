@@ -1454,7 +1454,7 @@ export function useSessionContext(): SessionContextType {
  *  legacy `rk`/`run-kit` older shll reports. The self row is the single tool
  *  that keeps today's `⬆ v{latest}` chip form (any other single tool, or
  *  multiple, uses a count form). Mirrors the backend's `isSelfTool` names. */
-const SELF_TOOL_NAMES: ReadonlySet<string> = new Set(["hexokit", "rk", "run-kit"]);
+const SELF_TOOL_NAMES: ReadonlySet<string> = new Set(["hexokit", "xk", "rk", "run-kit"]);
 
 /** Frozen module-level empty tools list — the stable fallback for
  *  `updateAvailable?.tools ?? EMPTY_TOOLS` in `useUpdateNotification`, so a

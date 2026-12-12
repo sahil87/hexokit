@@ -3,7 +3,7 @@
 Save your working context for another agent or pick up a note on the same host. A context is a summary of the conversation plus working notes. The next agent can start fresh in any harness. For the other workflows, see the [core bundle](../skill.md).
 
 ```sh
-command -v rk >/dev/null 2>&1 || exit 0
+command -v xk >/dev/null 2>&1 || exit 0
 ```
 
 ## Save a handoff
@@ -11,7 +11,7 @@ command -v rk >/dev/null 2>&1 || exit 0
 Use the template below and pass the Markdown body on stdin. HexoKit stamps the id, time, and available agent, session, original transcript path, cwd, repository, branch and commit in the YAML header.
 
 ```sh
-rk context save --name auth-refactor <<'EOF_NOTE'
+xk context save --name auth-refactor <<'EOF_NOTE'
 # Move session checks into middleware
 
 ## Current state
@@ -26,11 +26,11 @@ Write a concise summary in UTF-8. The body must contain text, fit within 64 KiB 
 ## Load and list notes
 
 ```sh
-rk context load 261205-k7q2
-rk context load auth-refactor
-rk context list
-rk context list --name auth-refactor --all
-rk context list --json
+xk context load 261205-k7q2
+xk context load auth-refactor
+xk context list
+xk context list --name auth-refactor --all
+xk context list --json
 ```
 
 Pass the id or name you were given. When a name has several saves, `load` picks the newest and identifies it on stderr. List by name to see the other saves. The default table shows the newest ten rows. `--all` shows the full table and `--json` includes every matching record.

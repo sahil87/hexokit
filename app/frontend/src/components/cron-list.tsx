@@ -198,7 +198,13 @@ export function CronListView({
             className="flex h-full items-center justify-center px-4 text-xs text-text-secondary"
             data-testid="cron-list-empty"
           >
-            Agents can schedule prompts too — rk cron add.
+            <span>
+              Agents can schedule prompts too —{" "}
+              <code className="bg-bg-inset border border-border rounded px-1.5 py-0.5 text-[11px] text-text-primary">
+                xk cron add
+              </code>
+              .
+            </span>
           </div>
         ) : (
           <DataTable

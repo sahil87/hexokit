@@ -120,7 +120,7 @@ describe("macroToBinding", () => {
       scope: "global",
       kind: "macro",
       label: "riff: discuss",
-      description: "rk riff --riff-preset discuss",
+      description: "xk riff --riff-preset discuss",
       mapLabel: "riff: discuss",
     });
   });
@@ -128,7 +128,7 @@ describe("macroToBinding", () => {
 
 describe("macroCommandPreview", () => {
   it("renders riff and palette previews", () => {
-    expect(macroCommandPreview(DISCUSS.target)).toBe("rk riff --riff-preset discuss");
+    expect(macroCommandPreview(DISCUSS.target)).toBe("xk riff --riff-preset discuss");
     expect(macroCommandPreview(PALETTE.target)).toBe("palette: create-window");
   });
 });

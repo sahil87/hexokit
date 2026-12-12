@@ -857,8 +857,8 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
     } else {
       els.localDot.className = "dot";
       els.localStatus.textContent = "stopped";
-      const installedAs = status.version !== null ? `rk v${status.version}` : "rk";
-      els.localDetail.textContent = `${installedAs} installed · runs \`rk daemon start\``;
+      const installedAs = status.version !== null ? `HexoKit v${status.version}` : "HexoKit";
+      els.localDetail.textContent = `${installedAs} installed · runs \`xk daemon start\``;
       els.localConnect.textContent = "Start the daemon";
       els.localStop.hidden = true;
     }

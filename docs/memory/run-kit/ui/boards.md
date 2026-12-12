@@ -12,12 +12,12 @@ type: memory
 
 | Board | Route | Exact window role | Default autofit | Start command |
 |-------|-------|-------------------|-----------------|---------------|
-| Conductors | `/board/conductors` | `conductor` | `true` | `rk conductor` |
-| Operators | `/board/operators` | `operator` | `false` | `rk operator` |
+| Conductors | `/board/conductors` | `conductor` | `true` | `xk conductor` |
+| Operators | `/board/operators` | `operator` | `false` | `xk operator` |
 
 `lib/builtin-boards.ts` defines the routes, labels, roles, `defaultAutofit` flags (`defaultBoardAutofit(name)`), and empty-state copy. Built-in names match case-insensitively. `useRoleBoardEntries` derives membership from `SessionContext`, attaches every listed workspace, and waits for the workspace list and each workspace's first sessions payload before showing empty-state help. Matching role windows appear in workspace, session, and window-index order, including windows in hidden sessions. Each workspace/window ID pair appears once. Rows without a window ID and roles such as `operator-run` are excluded. Entries carry the home session and a synthetic sort key for display. `deriveRoleBoardStats` and `useBuiltinBoardSummaries` compute `memberCount`, `activeCount` (`agentState === "active"` or active terminal output when `agentState` is unset), and `waitingCount` (`agentState === "waiting"`) across deduplicated role windows. Role stamps and removals update membership through the sessions stream without a board fetch.
 
-Built-in pane headers show `{workspace} › {window}`. Terminal panes request isolated relay attach via `TerminalClient`. They share the board's layout, focus cycling, widths, autofit, suspension, Split, and compose behavior. Pane drag, drop, unpin, and move actions are available on pinned boards only. Once loading finishes, an empty role board shows its start command as inline code and a back link. The empty pinned board shows the pinning hint.
+Built-in pane headers show `{workspace} › {window}`. Terminal panes request isolated relay attach via `TerminalClient`. They share the board's layout, focus cycling, widths, autofit, suspension, Split, and compose behavior. Pane drag, drop, unpin, and move actions are available on pinned boards only. Once loading finishes, an empty role board shows its start command inside a styled `<code>` pill (`bg-bg-inset border border-border rounded px-1.5 py-0.5 text-xs text-text-primary`) and a back link. The empty pinned board shows the pinning hint.
 
 The sidebar renders Conductors and Operators in the always-on 2-column `FleetStrip` above `BoardsSection`, while the Host BOARDS zone and board switcher list Conductors then Operators before pinned boards. Pin surfaces use the pin-only hooks `useBoards`, `useBoardEntries`, and `useWindowPins`. The pin popover rejects either reserved name inline for new pins. See [the tmux pin contract](/run-kit/tmux-sessions.md).
 

@@ -1597,7 +1597,7 @@ export function IframeWindow({
                 <b className="text-text-primary font-semibold">Ask your agent to show something.</b>{" "}
                 &quot;Present this as a page&quot; — the agent runs{" "}
                 <code className="bg-bg-inset border border-border rounded px-[5px] text-[10.5px] text-text-primary whitespace-nowrap">
-                  rk present ./report.html
+                  xk present ./report.html
                 </code>{" "}
                 and it appears here. Works for HTML files, diagrams, mocks, directories.
               </span>
@@ -1613,7 +1613,7 @@ export function IframeWindow({
                 </code>{" "}
                 in the address bar above (proxied through HexoKit, works from any device) — or have the agent run{" "}
                 <code className="bg-bg-inset border border-border rounded px-[5px] text-[10.5px] text-text-primary whitespace-nowrap">
-                  rk present :3000
+                  xk present :3000
                 </code>
                 .
               </span>

@@ -1,24 +1,24 @@
 # Agent hook integrations
 
-HexoKit learns what an agent pane is doing from **harness hooks**: small entries written into each agent CLI's native config, which fire `rk agent hook` on lifecycle events. The hook writes two tmux pane options — `@rk_pane_agent_state` (`active|waiting|idle` with a timestamp) and `@rk_pane_agent_session` (the `agent:session-id` identity). Codex also uses bounded, read-only transcript and runtime observations to distinguish human attention from autonomous work.
+HexoKit learns what an agent pane is doing from **harness hooks**: small entries written into each agent CLI's native config, which fire `xk agent hook` on lifecycle events. The hook writes two tmux pane options — `@rk_pane_agent_state` (`active|waiting|idle` with a timestamp) and `@rk_pane_agent_session` (the `agent:session-id` identity). Codex also uses bounded, read-only transcript and runtime observations to distinguish human attention from autonomous work.
 
-**gig owns the per-CLI half.** `rk agent setup` asks `gig events install --by hexokit` to place one command for every lifecycle moment of every installed CLI; it no longer carries a table of agent CLIs, their config formats or their native events. Adding a CLI or a vendor event needs a gig update, not a hexokit release. Which native event a CLI reports, where its config lives, and the version its facts were verified against are on gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page (§ Lifecycle events); `gig events status` shows what is installed, current and runnable on this machine.
+**gig owns the per-CLI half.** `xk agent setup` asks `gig events install --by hexokit` to place one command for every lifecycle moment of every installed CLI; it no longer carries a table of agent CLIs, their config formats or their native events. Adding a CLI or a vendor event needs a gig update, not a hexokit release. Which native event a CLI reports, where its config lives, and the version its facts were verified against are on gig's [Supported agent CLIs](https://hexokit.com/gig/clis/#lifecycle-events) page (§ Lifecycle events); `gig events status` shows what is installed, current and runnable on this machine.
 
-Every CLI gets the **same installed command** — `rk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `rk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration and show a summary before writing. Only CLIs gig considers installed are wired.
+Every CLI gets the **same installed command** — `xk agent hook` with that CLI's payload facts as flags — so hook *logic* fixes ship with `xk update`. gig builds each entry in the CLI's native config format: a `/bin/sh -c` wrapper that discards output and always exits 0 (OpenCode is the one exception — gig's plugin there spawns the argv directly, with no shell wrapper). Installs are idempotent, preserve your existing configuration and show a summary before writing. Only CLIs gig considers installed are wired.
 
-**Upgrading xk needs no setup.** The installed line calls the xk binary, so new hook behavior arrives with the upgrade. The line carries `--hook-format=N`, which changes only when the line itself does — re-running `rk agent setup` after an ordinary upgrade writes nothing, so Codex does not ask you to re-trust its hooks and no session needs a restart.
+**Upgrading xk needs no setup.** The installed line calls the xk binary, so new hook behavior arrives with the upgrade. The line carries `--hook-format=N`, which changes only when the line itself does — re-running `xk agent setup` after an ordinary upgrade writes nothing, so Codex does not ask you to re-trust its hooks and no session needs a restart.
 
-**`rk agent teardown`** removes every hook HexoKit installed: gig's (`gig events rm --by hexokit`) and the ones an older `xk` wrote itself under the run-kit mark. It shows what it will remove first and keeps everything else in each file. Machines set up before hooks moved to gig run it once:
+**`xk agent teardown`** removes every hook HexoKit installed: gig's (`gig events rm --by hexokit`) and the ones an older `xk` wrote itself under the run-kit mark. It shows what it will remove first and keeps everything else in each file. Machines set up before hooks moved to gig run it once:
 
 ```sh
-rk agent teardown && rk agent setup
+xk agent teardown && xk agent setup
 ```
 
-Until then the old hooks keep working beside gig's — both write the same state — and `rk agent setup` and `rk doctor` point at teardown. `rk agent setup --uninstall` removes the hooks the same way, plus everything else setup installed.
+Until then the old hooks keep working beside gig's — both write the same state — and `xk agent setup` and `xk doctor` point at teardown. `xk agent setup --uninstall` removes the hooks the same way, plus everything else setup installed.
 
 ## What each hook writes
 
-`rk agent hook` maps gig's moments onto hexokit's two pane options:
+`xk agent hook` maps gig's moments onto hexokit's two pane options:
 
 | Moment (or legacy token) | Writes |
 |--------------------------|--------|
@@ -29,7 +29,7 @@ Until then the old hooks keep working beside gig's — both write the same state
 
 The per-CLI payload facts (the chat-id field, the mid-turn sources, agy's `fullyIdle` idle gate) are written into the installed line as flags, so a hook fire never runs gig. A line written by an older `xk` reads the same facts from the seed cache gig's install left on disk.
 
-`rk doctor`'s `agent hooks` row reads `gig events status`: a stale or dangling hexokit entry fails with a re-run hint, and hooks an older `xk` installed fail naming their count and path, with `rk agent teardown && rk agent setup` as the fix.
+`xk doctor`'s `agent hooks` row reads `gig events status`: a stale or dangling hexokit entry fails with a re-run hint, and hooks an older `xk` installed fail naming their count and path, with `xk agent teardown && xk agent setup` as the fix.
 
 ## Codex human attention
 
@@ -70,7 +70,7 @@ Compatibility limits for the verified 0.164.0 integration:
 - Transcript reads use a 64 KiB metadata head and an 8 MiB tail. Only a complete,
   valid root transcript can prove that no question remains. These fields are
   version-sensitive.
-- Runtime lookup uses the **rk process's** `CODEX_HOME` (default `~/.codex`),
+- Runtime lookup uses the **HexoKit process's** `CODEX_HOME` (default `~/.codex`),
   not per-pane overrides. One connection shares a 300 ms batch budget, at most
   32 distinct session IDs, a 2 MiB message limit, and a 64-message response-loop
   cap for intervening notifications.
@@ -83,7 +83,7 @@ Compatibility limits for the verified 0.164.0 integration:
   suppress both lifecycle and identity writes. Independent non-subagent roots
   sharing a pane/process are not disambiguated.
 - PostToolUse and Interrupt handling require the corresponding entries from
-  `rk agent setup` and Codex's `/hooks` trust review. A binary update alone does
+  `xk agent setup` and Codex's `/hooks` trust review. A binary update alone does
   not add those registrations.
 
 Verification includes real isolated Codex automatic-review and manual-approval
@@ -100,7 +100,7 @@ labeled **Codex 0.164.0 event replay**. Full results and limitations are in the
 - **OpenCode — transcript via export, not a file path.** Sessions have no on-disk transcript file; the adapter runs the native `opencode export --sanitize -- <sessionID>` and materializes the JSON **at request time only** — never on the dashboard's derive tick (the sidebar advertises the capability from a cheap ref+binary probe, and the POST/queue-drain paths revalidate for real). Artifacts land in the user-private `$XDG_STATE_HOME/hexokit/opencode-export/` (0700, symlink-refusing atomic replace, 32 MiB output cap, 15s timeout). Retention is consumer-aware: every returned path stays valid for a one-hour grace window (past-grace artifacts are pruned; when 16 in-grace artifacts are reached a new export is refused instead of evicting a path already handed out) — disposable request-derived data, never authoritative state. An export adds one bounded subprocess to a user-initiated action; that is the price of the path-based transcript contract here.
 - **Antigravity CLI — no waiting signal.** gig deliberately does not hook agy's PreToolUse/PostToolUse: their contract answers permission decisions, and telemetry must never emit allow/deny. Permission prompts therefore never flip an agy pane to `waiting`. Which native events each CLI reports — agy's SessionStart and Stop included — is gig's [lifecycle table](https://hexokit.com/gig/clis/#lifecycle-events); Stop only writes `idle` when the payload reports `fullyIdle` (background tasks may still be running otherwise). Hook config reload timing is not documented; assume a new session is required.
 - **Gemini CLI** is a bundled node script; the process walk matches it through gig's `host` rule (a `node` ancestor whose first argument is `gemini`). Its `Notification` hook is observability-only — it cannot answer permission prompts, only signal them.
-- **Codex** requires its native trust review: after `rk agent setup` writes `hooks.json`, open `codex`, run `/hooks`, and trust the HexoKit entries. Until then they are installed but inactive — by Codex's design, not a HexoKit limitation.
+- **Codex** requires its native trust review: after `xk agent setup` writes `hooks.json`, open `codex`, run `/hooks`, and trust the HexoKit entries. Until then they are installed but inactive — by Codex's design, not a HexoKit limitation.
 
 ## The shared contract
 
@@ -115,4 +115,4 @@ on what each CLI reports (gig's Supported agent CLIs page) and the gaps above:
 
 State on a pane whose agent process died is reconciled away at read time (PID liveness for pid-carrying values; a plain-shell pane never reports an agent), so a crashed or killed agent never leaves a live-looking row. Distinct subagent events are not hooked. Codex also filters ordinary events with a confirmed subagent transcript source, and OpenCode's plugin resolves every event's session through the SDK and ignores any with a `parentID`. The Codex independent-root limitation is described above. A mid-turn compaction does not stamp idle.
 
-Hooks fire for sessions launched by hand in any shell — the integration does not depend on HexoKit owning the launch (`rk riff`-spawned agents are simply the common case).
+Hooks fire for sessions launched by hand in any shell — the integration does not depend on HexoKit owning the launch (`xk riff`-spawned agents are simply the common case).

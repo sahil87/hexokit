@@ -217,7 +217,7 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
    *
    * Steps:
    * 1. Stub the autostart endpoint with `off (lingering is off)` and open `/`.
-   * 2. Assert the row reads that exact reason followed by `rk daemon autostart on`.
+   * 2. Assert the row reads that exact reason followed by `xk daemon autostart on`.
    * 3. Assert the row remains read-only.
    */
   test("appends the enable command to an off-prefixed autostart reason", async ({ page }) => {
@@ -229,7 +229,7 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
 
     const row = page.getByTestId("system-card-autostart");
     await expect(row).toBeVisible({ timeout: 10_000 });
-    await expect(row).toContainText("off (lingering is off) — rk daemon autostart on");
+    await expect(row).toContainText("off (lingering is off) — xk daemon autostart on");
     await expect(row.locator("button, a")).toHaveCount(0);
   });
 
@@ -258,10 +258,10 @@ test.describe("HexoKit system card (HOST HEALTH zone)", () => {
           const row = page.getByTestId("system-card-autostart");
           await expect(row).toBeVisible({ timeout: 10_000 });
           const expected = scenario.remediation
-            ? `${scenario.summary} — rk daemon autostart on`
+            ? `${scenario.summary} — xk daemon autostart on`
             : scenario.summary;
           await expect(row).toContainText(expected);
-          if (!scenario.remediation) await expect(row).not.toContainText("rk daemon autostart on");
+          if (!scenario.remediation) await expect(row).not.toContainText("xk daemon autostart on");
           await expect(row.locator("button, a")).toHaveCount(0);
         });
       }

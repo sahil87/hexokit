@@ -4,7 +4,7 @@ A **board** brings live terminal panes from multiple tmux workspaces into one vi
 
 ## Conductors and Operators
 
-The dashboard lists **Conductors** and **Operators** first in the sidebar and on the Host page. They update as windows gain or lose their roles. Open an empty board to see the command that starts its agent, `rk conductor` or `rk operator`.
+The dashboard lists **Conductors** and **Operators** first in the sidebar and on the Host page. They update as windows gain or lose their roles. Open an empty board to see the command that starts its agent, `xk conductor` or `xk operator`.
 
 On desktop, the operator window opens as a regular terminal tab. Use the quake drawer to see Tasks, Activity, and Cron, or use **Open Operators board** in the drawer to focus that workspace's operator alongside the others. On mobile, the operator tab includes the segment strip. Cron notification links select Cron in the desktop drawer or on the mobile operator tab.
 
@@ -12,9 +12,9 @@ On desktop, the operator window opens as a regular terminal tab. Use the quake d
 
 Use the sidebar pin popover or the command palette's `Pin: Current Tab` actions to add a window to a personal board. You can also drag a tab onto a pinned board in the sidebar. The board's pane headers let you unpin windows.
 
-From the shell, use `rk board pin <name> @N` with the daemon running. `rk board show` lists pin-based boards. `rk board unpin` and `rk board reorder` manage their panes.
+From the shell, use `xk board pin <name> @N` with the daemon running. `xk board show` lists pin-based boards. `xk board unpin` and `xk board reorder` manage their panes.
 
-The names `conductors` and `operators` are reserved in any letter case. Pinning and reordering under these names is refused. Older pins with either name are hidden from the list. To recover one, pin its window to a different board or remove it with `rk board unpin <original-name> @N`.
+The names `conductors` and `operators` are reserved in any letter case. Pinning and reordering under these names is refused. Older pins with either name are hidden from the list. To recover one, pin its window to a different board or remove it with `xk board unpin <original-name> @N`.
 
 ## Inside a board
 

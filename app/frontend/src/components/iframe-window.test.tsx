@@ -530,7 +530,7 @@ describe("IframeWindow", () => {
       expect(box.textContent).toContain("Nothing to show yet");
       expect(box.textContent).toContain("this tile follows the window's active web tab (@rk_win_web_N)");
       expect(box.textContent).toContain("Ask your agent to show something.");
-      expect(box.textContent).toContain("rk present ./report.html");
+      expect(box.textContent).toContain("xk present ./report.html");
       expect(box.textContent).toContain("Preview a dev server.");
       expect(box.textContent).toContain("Open any URL.");
       expect(box.textContent).toContain("the tile goes live automatically when an address lands");

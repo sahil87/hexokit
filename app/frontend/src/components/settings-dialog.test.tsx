@@ -717,10 +717,10 @@ describe("SettingsDialog", () => {
     renderDialog();
     const hostSection = await screen.findByRole("region", { name: "Daemon" });
     expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
-    const button = within(hostSection).getByRole("button", { name: "Copy rk daemon autostart on" });
+    const button = within(hostSection).getByRole("button", { name: "Copy xk daemon autostart on" });
     fireEvent.click(button);
-    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("rk daemon autostart on"));
-    expect(within(hostSection).getByRole("button", { name: "Copy rk daemon autostart off" })).toBeInTheDocument();
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("xk daemon autostart on"));
+    expect(within(hostSection).getByRole("button", { name: "Copy xk daemon autostart off" })).toBeInTheDocument();
   });
 
   it("commits the instance name through the context (empty clears)", async () => {

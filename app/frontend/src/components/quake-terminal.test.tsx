@@ -349,7 +349,7 @@ describe("QuakeTerminal", () => {
     expect(button).toHaveTextContent("Start operator");
     // The hint survives as the sub-line.
     expect(screen.getByTestId("quake-terminal-empty")).toHaveTextContent(
-      "no operator on this workspace — run rk operator",
+      "no operator on this workspace — run xk operator",
     );
 
     fireEvent.click(button);
@@ -526,7 +526,7 @@ describe("QuakeTerminal", () => {
       const note = screen.getByTestId("quake-terminal-start-error");
       expect(note).toHaveAttribute("role", "alert");
       expect(note).toHaveTextContent(
-        "operator did not appear — check the operator terminal or run rk operator",
+        "operator did not appear — check the operator terminal or run xk operator",
       );
     } finally {
       vi.useRealTimers();
@@ -909,7 +909,7 @@ describe("QuakeTerminal", () => {
     openDrawer();
 
     expect(screen.getByTestId("quake-terminal-empty")).toHaveTextContent(
-      "no operator on this workspace — run rk operator",
+      "no operator on this workspace — run xk operator",
     );
     expect(screen.queryByTestId("embedded-terminal")).toBeNull();
 
@@ -2262,7 +2262,7 @@ describe("QuakeTerminal (mobile navigation)", () => {
 
     expect(mockNavigate).not.toHaveBeenCalled();
     // Repeated activations within one toast lifetime do not stack.
-    expect(screen.getAllByText("no operator on this workspace — run rk operator")).toHaveLength(1);
+    expect(screen.getAllByText("no operator on this workspace — run xk operator")).toHaveLength(1);
   });
 
   it("a cron-segment request on an operator-less server navigates to the Server page's Cron section, no toast", () => {
@@ -2278,7 +2278,7 @@ describe("QuakeTerminal (mobile navigation)", () => {
     for (const call of mockNavigate.mock.calls) {
       expect(call[0]).toEqual({ to: "/$server", params: { server: "srv1" }, hash: "cron" });
     }
-    expect(screen.queryByText("no operator on this workspace — run rk operator")).toBeNull();
+    expect(screen.queryByText("no operator on this workspace — run xk operator")).toBeNull();
   });
 
   it("terminal and tasks requests on an operator-less server still toast and never navigate", () => {
@@ -2294,7 +2294,7 @@ describe("QuakeTerminal (mobile navigation)", () => {
     });
 
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getAllByText("no operator on this workspace — run rk operator")).toHaveLength(1);
+    expect(screen.getAllByText("no operator on this workspace — run xk operator")).toHaveLength(1);
   });
 
   it("a cron-segment request with no resolvable server toasts and never navigates", () => {
@@ -2304,7 +2304,7 @@ describe("QuakeTerminal (mobile navigation)", () => {
     });
 
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getAllByText("no operator on this workspace — run rk operator")).toHaveLength(1);
+    expect(screen.getAllByText("no operator on this workspace — run xk operator")).toHaveLength(1);
   });
 
   it("a cron-segment request before the server's sessions have loaded toasts — an empty slice is not operator-less", () => {
@@ -2318,7 +2318,7 @@ describe("QuakeTerminal (mobile navigation)", () => {
     });
 
     expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.getAllByText("no operator on this workspace — run rk operator")).toHaveLength(1);
+    expect(screen.getAllByText("no operator on this workspace — run xk operator")).toHaveLength(1);
   });
 });
 

@@ -1914,11 +1914,11 @@ async function pingServer(
   try {
     body = await res.json();
   } catch {
-    return { ok: false, error: "Health response was not JSON — is this an rk server?" };
+    return { ok: false, error: "Health response was not JSON — is this a HexoKit server?" };
   }
   const health = parseHealthBody(body);
   if (!health) {
-    return { ok: false, error: 'Health response missing status "ok" — is this an rk server?' };
+    return { ok: false, error: 'Health response missing status "ok" — is this a HexoKit server?' };
   }
   return { ok: true, origin, hostname: health.hostname };
 }
@@ -2015,7 +2015,7 @@ async function probeDaemonStatusUncached(): Promise<DaemonStatusResult> {
   if (!urlRun.ok) return { ok: false, error: urlRun.error };
   const normalized = normalizeOrigin(urlRun.stdout.trim());
   if (!normalized.ok) {
-    return { ok: false, error: `rk url printed "${urlRun.stdout.trim()}" — not a valid URL` };
+    return { ok: false, error: `xk url printed "${urlRun.stdout.trim()}" — not a valid URL` };
   }
   const origin = normalized.origin;
   const ping = await pingServer(origin);
@@ -2285,7 +2285,7 @@ async function connectRemoteHost(
   }
   const info = parseRemoteAddOutput(added.stdout);
   if (!info) {
-    return { ok: false, error: "Unexpected `rk remote add` output — update HexoKit and retry" };
+    return { ok: false, error: "Unexpected `xk remote add` output — update HexoKit and retry" };
   }
 
   const connected = await runRkStreaming(

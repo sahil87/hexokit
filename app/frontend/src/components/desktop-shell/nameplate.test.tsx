@@ -77,7 +77,7 @@ describe("Nameplate", () => {
   it("labels the kind glyph for assistive tech and draws it before the OS text", () => {
     render(<Nameplate data={{ ...data, kind: "tunnel" }} />);
     const os = document.querySelector('[data-np-shown="os"]');
-    expect(os?.querySelector('svg[role="img"]')).toHaveAttribute("aria-label", "rk remote · SSH tunnel");
+    expect(os?.querySelector('svg[role="img"]')).toHaveAttribute("aria-label", "xk remote · SSH tunnel");
     expect(os?.textContent).toBe("linux");
   });
 

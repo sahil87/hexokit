@@ -350,7 +350,7 @@ test.describe("Web view lens — iframe as a per-viewer lens", () => {
    *    the terminal.
    * 2. Press `Shift+Control+Digit3`.
    * 3. Assert `web-tile-onboarding` renders with the "Nothing to show yet"
-   *    heading and the `rk present ./report.html` instruction row; no iframe.
+   *    heading and the `xk present ./report.html` instruction row; no iframe.
    * 4. Assert the address input is visible with the
    *    `localhost:3000 · /present/… · https://…` placeholder, Refresh
    *    renders, and Back/Forward/Find in page/Open in browser render nowhere.
@@ -373,7 +373,7 @@ test.describe("Web view lens — iframe as a per-viewer lens", () => {
     const onboarding = page.getByTestId("web-tile-onboarding");
     await expect(onboarding).toBeVisible({ timeout: 10_000 });
     await expect(onboarding).toContainText("Nothing to show yet");
-    await expect(onboarding).toContainText("rk present ./report.html");
+    await expect(onboarding).toContainText("xk present ./report.html");
     await expect(iframe(page)).toHaveCount(0);
     // Tile-scoped: the top bar carries its own "Refresh page" button.
     const webTile = page.getByTestId("surface-tile-web");

@@ -1,6 +1,6 @@
-# `rk riff` — spawn agent workspaces
+# `xk riff` — spawn agent workspaces
 
-`rk riff` creates a git worktree, opens a new tmux window inside it, and launches one or more Claude Code panes — all in a single command. It's the primary way to start agent work in HexoKit.
+`xk riff` creates a git worktree, opens a new tmux window inside it, and launches one or more Claude Code panes — all in a single command. It's the primary way to start agent work in HexoKit.
 
 A "riff" is one disposable workspace: one branch, one worktree, one tmux window, one or more agent panes. Tear it down by closing the window and deleting the worktree (`wt delete`).
 
@@ -16,9 +16,9 @@ The launcher is resolved through [`gig`](https://github.com/sahil87/gig), which 
 ## Quick start
 
 ```bash
-rk riff                                   # 1 pane, default skill (/fab-discuss)
-rk riff --skill /review                   # 1 pane, specific slash-command
-rk riff --skill /fab-fff --cmd "just dev" # 2 panes (agent + dev server)
+xk riff                                   # 1 pane, default skill (/fab-discuss)
+xk riff --skill /review                   # 1 pane, specific slash-command
+xk riff --skill /fab-fff --cmd "just dev" # 2 panes (agent + dev server)
 ```
 
 Open the resulting window in the browser to drive it from the HexoKit UI, or stay in tmux — both work, since the agent is just a tmux pane.
@@ -28,7 +28,7 @@ Open the resulting window in the browser to drive it from the HexoKit UI, or sta
 `--skill` and `--cmd` are repeatable. Argv order (left to right) becomes pane order (pane 0, pane 1, …). The flags can be interleaved:
 
 ```bash
-rk riff --skill /a --cmd htop --skill /b --cmd "tail -f log"
+xk riff --skill /a --cmd htop --skill /b --cmd "tail -f log"
 # pane 0: claude /a   pane 1: htop   pane 2: claude /b   pane 3: tail
 ```
 
@@ -49,7 +49,7 @@ rk riff --skill /a --cmd htop --skill /b --cmd "tail -f log"
 | `main-vertical` | `deck-v` | main on left, deck on right |
 
 ```bash
-rk riff --skill /a --cmd x --cmd y --layout main-vertical
+xk riff --skill /a --cmd x --cmd y --layout main-vertical
 ```
 
 ## Riff presets
@@ -58,7 +58,7 @@ Three built-in riff presets ship with the binary: `discuss` (→ `/fab-discuss`)
 
 ```yaml
 riff_presets:
-  review: "/code-review high"   # an addition: rk riff review
+  review: "/code-review high"   # an addition: xk riff review
   blank: "/fab-discuss"         # an override of the built-in
 ```
 
@@ -67,9 +67,9 @@ Each riff preset is exactly one skill pane (`""` = a bare agent).
 Invoke by name (positional or via `--riff-preset`):
 
 ```bash
-rk riff incognito              # positional riff preset name
-rk riff --riff-preset blank    # explicit form
-rk riff --list-riff-presets    # list the merged riff presets (built-ins + user)
+xk riff incognito              # positional riff preset name
+xk riff --riff-preset blank    # explicit form
+xk riff --list-riff-presets    # list the merged riff presets (built-ins + user)
 ```
 
 CLI `--skill` / `--cmd` flags **replace** the riff preset's pane entirely.
@@ -78,7 +78,7 @@ The older spellings `--preset` and `--list-presets` still work for one more rele
 
 ## Agent presets
 
-`--agent-preset <name>` picks the gig preset the new window's agent resolves under — a name from `gig preset ls`, or `none` for gig's built-in default. The pick is recorded on the new tab (`@rk_win_agent_preset`), and gig's context hook (registered by `rk agent setup`) answers with it for any `gig` lookup made in that tab, whether from the agent, a fab worker or a command you type.
+`--agent-preset <name>` picks the gig preset the new window's agent resolves under — a name from `gig preset ls`, or `none` for gig's built-in default. The pick is recorded on the new tab (`@rk_win_agent_preset`), and gig's context hook (registered by `xk agent setup`) answers with it for any `gig` lookup made in that tab, whether from the agent, a fab worker or a command you type.
 
 Without the flag, a group's preset (`@rk_ses_agent_preset`) applies, then the workspace's (`@rk_srv_agent_preset`), then gig's own configuration; the web UI sets both from the command palette (`Group: Set Agent Preset…`, `Workspace: Set Agent Preset…`) and from each card's `Agent preset…` row. A tab can also carry its own preset after it is created — the tab card's `Agent preset…` row or `Tab: Set Agent Preset…` — which takes precedence over its group's; a tab's `inherit` entry reads group, then workspace, then the machine default. The same inheritance applies to the spawn dialog, the autopilot and the operator. Resumed and forked conversations ignore group and workspace presets. A group or workspace still holding a preset name gig does not define (fab's old `codex-review` and `codex-workers`) falls through to gig's own configuration; an unknown `--agent-preset` name (checked against `gig preset ls`) exits `2` before anything is created, and without gig the check is skipped.
 
@@ -89,8 +89,8 @@ The operator chat resolves gig's `orchestrator` role using the preset inherited 
 `-N <N>` (or `--count <N>`) creates N worktree/window pairs in parallel, each with the same pane shape:
 
 ```bash
-rk riff discuss --count 3   # 3 parallel discuss workspaces
-rk riff -N 5 --skill /fab-fff
+xk riff discuss --count 3   # 3 parallel discuss workspaces
+xk riff -N 5 --skill /fab-fff
 ```
 
 Worktree names come from `wt`'s adjective-noun generator (e.g. `swift-fox`, `zippy-yak`). On any failure, successful worktrees and windows are rolled back before exit.
@@ -100,9 +100,9 @@ Worktree names come from `wt`'s adjective-noun generator (e.g. `swift-fox`, `zip
 Anything after `--` is forwarded verbatim to `wt create`. Useful for:
 
 ```bash
-rk riff -- --name pacing-canyon            # name the worktree
-rk riff -- --base main                     # branch off main
-rk riff -- --reuse                         # reuse an existing branch
+xk riff -- --name pacing-canyon            # name the worktree
+xk riff -- --base main                     # branch off main
+xk riff -- --reuse                         # reuse an existing branch
 ```
 
 Run `wt create --help` for the full passthrough flag list.
@@ -120,17 +120,17 @@ Run `wt create --help` for the full passthrough flag list.
 
 ```bash
 # Solo planning session
-rk riff --skill /fab-discuss
+xk riff --skill /fab-discuss
 
 # Implement + watch dev server + watch tests
-rk riff --skill /fab-fff --cmd "just dev" --cmd "just test-watch" --layout main-vertical
+xk riff --skill /fab-fff --cmd "just dev" --cmd "just test-watch" --layout main-vertical
 
 # Three parallel attempts at the same change
-rk riff discuss --count 3
+xk riff discuss --count 3
 
 # Investigate a bug with a shell pane handy
-rk riff --skill /fab-discuss --cmd
+xk riff --skill /fab-discuss --cmd
 
 # Branch off a specific base
-rk riff --skill /fab-fff -- --base release/v2
+xk riff --skill /fab-fff -- --base release/v2
 ```
