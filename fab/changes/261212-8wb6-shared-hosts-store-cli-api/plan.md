@@ -163,47 +163,56 @@ The daemon router SHALL mount four routes under Constitution IX (`GET` reads, `P
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/hosts` resolves `~/.config/hexokit/hosts.yaml` via `apphome.ConfigDir()` + `RK_CONFIG_DIR` (ignoring `$XDG_CONFIG_HOME`), enforces schema `version: 1`, closed-set `Transport` with `ParseTransport`, atomic locked writes (`fsatomic.AcquireLock` + `fsatomic.WriteFile`), and strict read/write validation
-- [ ] A-002 R2: `NormalizeOrigin`, `ValidateOrigin`, `DeriveName`, and `IsSelf` handle scheme/host casing, default ports, IPv6, path stripping, credential rejection, health-derived naming, and self-dedupe
-- [ ] A-003 R3: `Probe` (5 s bounded timeout, 64 KiB body cap, `status == "ok"`) and `CheckAll` (bounded concurrency, input order preserved, version extraction, `canonicalUrl` drift detection) pass unit tests
-- [ ] A-004 R4: `GET /api/health` emits `"version"` when `Server.version` is non-empty and omits it when empty
-- [ ] A-005 R5: `hexokit hosts add|list|remove|check` subcommands are registered on `rootCmd`, support `--json` envelopes and `--quiet` data-vs-chatter split, wrap child arg validators with `usageArgs`, and appear in `help-dump`
-- [ ] A-006 R6: `--host` resolves `hosts.yaml` → `remotes.yaml` → raw HTTP(S) URL, `"hosts"` is in `internal/mcp` `neverTools`, and `docs/specs/mcp.md` documents the new lookup precedence
-- [ ] A-007 R7: `GET /api/hosts`, `POST /api/hosts/add`, `POST /api/hosts/remove`, and `POST /api/hosts/check` are mounted on the chi router (uniform HTTP verb, Constitution IX) and pass unit tests
-- [ ] A-008 R8: `app/backend/tests/demo/hosts-store.demo` exists and executes cleanly via `just demo hosts-store`
+- [x] A-001 R1: `internal/hosts` resolves `~/.config/hexokit/hosts.yaml` via `apphome.ConfigDir()` + `RK_CONFIG_DIR` (ignoring `$XDG_CONFIG_HOME`), enforces schema `version: 1`, closed-set `Transport` with `ParseTransport`, atomic locked writes (`fsatomic.AcquireLock` + `fsatomic.WriteFile`), and strict read/write validation
+- [x] A-002 R2: `NormalizeOrigin`, `ValidateOrigin`, `DeriveName`, and `IsSelf` handle scheme/host casing, default ports, IPv6, path stripping, credential rejection, health-derived naming, and self-dedupe
+- [x] A-003 R3: `Probe` (5 s bounded timeout, 64 KiB body cap, `status == "ok"`) and `CheckAll` (bounded concurrency, input order preserved, version extraction, `canonicalUrl` drift detection) pass unit tests
+- [x] A-004 R4: `GET /api/health` emits `"version"` when `Server.version` is non-empty and omits it when empty
+- [x] A-005 R5: `hexokit hosts add|list|remove|check` subcommands are registered on `rootCmd`, support `--json` envelopes and `--quiet` data-vs-chatter split, wrap child arg validators with `usageArgs`, and appear in `help-dump`
+- [x] A-006 R6: `--host` resolves `hosts.yaml` → `remotes.yaml` → raw HTTP(S) URL, `"hosts"` is in `internal/mcp` `neverTools`, and `docs/specs/mcp.md` documents the new lookup precedence
+- [x] A-007 R7: `GET /api/hosts`, `POST /api/hosts/add`, `POST /api/hosts/remove`, and `POST /api/hosts/check` are mounted on the chi router (uniform HTTP verb, Constitution IX) and pass unit tests
+- [x] A-008 R8: `app/backend/tests/demo/hosts-store.demo` exists and executes cleanly via `just demo hosts-store`
 
 ### Behavioral Correctness
 
-- [ ] A-009 R6: Existing `--host <ssh-remote>` and `--host <url>` invocations continue working identically; `remotes.yaml` v1 and `rk url` are completely untouched
-- [ ] A-010 R5: `hosts add` allows offline registration with a stderr warning when `--name` is explicit, fails exit 1 with a `--name` hint when offline without `--name`, requires `--name` with `--no-probe` (exit 2), refuses self, and handles idempotent re-add vs name collision
+- [x] A-009 R6: Existing `--host <ssh-remote>` and `--host <url>` invocations continue working identically; `remotes.yaml` v1 and `rk url` are completely untouched
+- [x] A-010 R5: `hosts add` allows offline registration with a stderr warning when `--name` is explicit, fails exit 1 with a `--name` hint when offline without `--name`, requires `--name` with `--no-probe` (exit 2), refuses self, and handles idempotent re-add vs name collision
 
 ### Scenario Coverage
 
-- [ ] A-011 R1: Unit test pins `hosts.DefaultPath()` against `$XDG_CONFIG_HOME` override and verifies `RK_CONFIG_DIR` isolation
-- [ ] A-012 R5: Unit tests cover `hosts add` (probed, offline w/ and w/o `--name`, `--no-probe`, self-dedupe, idempotent re-add, collision), `list` (merged `hosts.yaml` + `remotes.yaml`), `remove` (direct, SSH hint, unknown), and `check` (reachable, unreachable exit 1, drift, `--json` verdict envelope)
-- [ ] A-013 R6: Unit tests verify `--host` precedence (`hosts.yaml` wins over same-named `remotes.yaml`, falls through to `remotes.yaml`, accepts raw URLs, lists both stores on unknown host)
+- [x] A-011 R1: Unit test pins `hosts.DefaultPath()` against `$XDG_CONFIG_HOME` override and verifies `RK_CONFIG_DIR` isolation
+- [x] A-012 R5: Unit tests cover `hosts add` (probed, offline w/ and w/o `--name`, `--no-probe`, self-dedupe, idempotent re-add, collision), `list` (merged `hosts.yaml` + `remotes.yaml`), `remove` (direct, SSH hint, unknown), and `check` (reachable, unreachable exit 1, drift, `--json` verdict envelope)
+- [x] A-013 R6: Unit tests verify `--host` precedence (`hosts.yaml` wins over same-named `remotes.yaml`, falls through to `remotes.yaml`, accepts raw URLs, lists both stores on unknown host)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R1: Hand-edited `hosts.yaml` with invalid URL, embedded credentials, invalid host name, duplicate names, or unsupported version is rejected at `Load` without rewriting the file
-- [ ] A-015 R7: `POST /api/hosts/add` returns `400` on invalid input/`noProbe` without name, `502` on offline target without name, `409` on self or name collision; `POST /api/hosts/remove` returns `409` for SSH-only remote and `404` for unknown
+- [x] A-014 R1: Hand-edited `hosts.yaml` with invalid URL, embedded credentials, invalid host name, duplicate names, or unsupported version is rejected at `Load` without rewriting the file
+- [x] A-015 R7: `POST /api/hosts/add` returns `400` on invalid input/`noProbe` without name, `502` on offline target without name, `409` on self or name collision; `POST /api/hosts/remove` returns `409` for SSH-only remote and `404` for unknown
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: New Go code follows existing codebase conventions (`internal/remote`, `api/tailscale.go`, `cmd/rk/remote.go`, `outputSink`), passes `just lint` (including `exhaustive` on `Transport`), `just test-backend`, and `just build`
-- [ ] A-017 No unnecessary duplication: Reuses `internal/apphome`, `internal/fsatomic`, `internal/validate.ValidateRemoteName`, and `outputSink` rather than reimplementing them
-- [ ] A-018 Closed-set & comment hygiene: `Transport` enters through `ParseTransport`/`ClassifyTransport` (no raw conversions outside `internal/hosts`); comments state invariants/"why" without narration or change-ID citations
+- [x] A-016 Pattern consistency: New Go code follows existing codebase conventions (`internal/remote`, `api/tailscale.go`, `cmd/rk/remote.go`, `outputSink`), passes `just lint` (including `exhaustive` on `Transport`), `just test-backend`, and `just build`
+- [x] A-017 No unnecessary duplication: Reuses `internal/apphome`, `internal/fsatomic`, `internal/validate.ValidateRemoteName`, and `outputSink` rather than reimplementing them
+- [x] A-018 Closed-set & comment hygiene: `Transport` enters through `ParseTransport`/`ClassifyTransport` (no raw conversions outside `internal/hosts`); comments state invariants/"why" without narration or change-ID citations
 
 ### Security
 
-- [ ] A-019 R1: `hosts.yaml` is validated on both write and read paths (Constitution I input-boundary posture), rejecting embedded URL credentials and invalid names before any value is used
-- [ ] A-020 R6: `"hosts"` is listed in `internal/mcp` `neverTools` so remote MCP clients cannot mutate a daemon's local host list
+- [x] A-019 R1: `hosts.yaml` is validated on both write and read paths (Constitution I input-boundary posture), rejecting embedded URL credentials and invalid names before any value is used
+- [x] A-020 R6: `"hosts"` is listed in `internal/mcp` `neverTools` so remote MCP clients cannot mutate a daemon's local host list
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/hosts.go:230-257`, `app/backend/cmd/rk/hosts.go:258-285` — Idempotent upsert and rename/name-collision checks inside `hosts.Update` (plus `hosts.CheckTarget` assembly at `api/hosts.go:356-393` and `cmd/rk/hosts.go:425-462`) are duplicated between the HTTP API and CLI; extracting a `File.Upsert(entry Host, explicitName string)` helper with typed conflict errors into `internal/hosts/store.go` would keep upsert semantics in one place and trim both `handleHostsAdd` and `runHostsAdd`.
+- should-fix — `app/backend/internal/hosts/validate.go:63-79` — `NormalizeOrigin` validates the parsed port integer `n` via `strconv.Atoi(port)` but compares and joins the raw `port` string instead of `strconv.Itoa(n)`, so leading-zero ports such as `:0443` or `:08080` are not stripped or canonicalized.
 
 ## Assumptions
 
