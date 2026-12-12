@@ -1139,6 +1139,7 @@ func TestRunAgentHookStepTPSAndContextUsageStamping(t *testing.T) {
 	// stamps @rk_pane_context_usage, and clears @rk_pane_step_start.
 	hookNowFn = func() time.Time { return t0.Add(4 * time.Second) }
 	model := "claude-opus-4-6"
+	effort := "high"
 	capTokens := 200000
 	outTokens := 400
 	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
@@ -1147,6 +1148,7 @@ func TestRunAgentHookStepTPSAndContextUsageStamping(t *testing.T) {
 			CLI:            "claude",
 			ID:             uuid,
 			Model:          &model,
+			Effort:         &effort,
 			UsedTokens:     86000,
 			CapacityTokens: &capTokens,
 			OutputTokens:   &outTokens,
@@ -1160,8 +1162,8 @@ func TestRunAgentHookStepTPSAndContextUsageStamping(t *testing.T) {
 		t.Errorf("after idle: @rk_pane_step_start = %q, want cleared", options[tmux.PaneStepStartOption])
 	}
 	gotUsage := options[tmux.PaneContextUsageOption]
-	if !strings.HasPrefix(gotUsage, "86000|200000|100|") || !strings.HasSuffix(gotUsage, "|claude-opus-4-6|400") {
-		t.Errorf("@rk_pane_context_usage = %q, want 86000|200000|100|...|claude-opus-4-6|400", gotUsage)
+	if !strings.HasPrefix(gotUsage, "86000|200000|100|") || !strings.HasSuffix(gotUsage, "|claude-opus-4-6|400|high") {
+		t.Errorf("@rk_pane_context_usage = %q, want 86000|200000|100|...|claude-opus-4-6|400|high", gotUsage)
 	}
 
 	// 3. A second idle fire for the SAME observation (e.g. Notification(idle_prompt)

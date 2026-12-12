@@ -1016,6 +1016,7 @@ type PaneContextUsage struct {
 	OutputTokens   *int     `json:"outputTokens,omitempty"`
 	TPS            *float64 `json:"tps,omitempty"`
 	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
 	ObservedAt     string   `json:"observedAt"`
 	AgentSession   string   `json:"agentSession"`
 }
@@ -1029,6 +1030,7 @@ type CLIContextUsage struct {
 	OutputTokens   *int     `json:"output_tokens,omitempty"`
 	TPS            *float64 `json:"tps,omitempty"`
 	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
 	ObservedAt     string   `json:"observed_at"`
 	AgentSession   string   `json:"agent_session"`
 }
@@ -1045,6 +1047,7 @@ func (u *PaneContextUsage) ToCLI() *CLIContextUsage {
 		OutputTokens:   u.OutputTokens,
 		TPS:            u.TPS,
 		Model:          u.Model,
+		Effort:         u.Effort,
 		ObservedAt:     u.ObservedAt,
 		AgentSession:   u.AgentSession,
 	}
@@ -1066,9 +1069,9 @@ func SanitizeContextModel(model string) string {
 }
 
 // FormatPaneContextUsage formats the @rk_pane_context_usage value:
-// "<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>]".
+// "<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>[|<effort>]]".
 // capacityTokens, outputTokens, and tps encode as 0 when unknown/unset.
-func FormatPaneContextUsage(usedTokens, capacityTokens, outputTokens int, tps float64, observedUnix int64, pid int, sessionRef, model string) string {
+func FormatPaneContextUsage(usedTokens, capacityTokens, outputTokens int, tps float64, observedUnix int64, pid int, sessionRef, model string, effort ...string) string {
 	if capacityTokens < 0 {
 		capacityTokens = 0
 	}
@@ -1083,6 +1086,15 @@ func FormatPaneContextUsage(usedTokens, capacityTokens, outputTokens int, tps fl
 		}
 	}
 	cleanModel := SanitizeContextModel(model)
+	rawEffort := ""
+	if len(effort) > 0 {
+		rawEffort = effort[0]
+	}
+	cleanEffort := SanitizeContextModel(rawEffort)
+	if cleanEffort != "" {
+		return fmt.Sprintf("%d|%d|%s|%d|%d|%s|%s|%d|%s",
+			usedTokens, capacityTokens, tpsStr, observedUnix, pid, sessionRef, cleanModel, outputTokens, cleanEffort)
+	}
 	if outputTokens > 0 {
 		return fmt.Sprintf("%d|%d|%s|%d|%d|%s|%s|%d",
 			usedTokens, capacityTokens, tpsStr, observedUnix, pid, sessionRef, cleanModel, outputTokens)
@@ -1101,7 +1113,7 @@ func parsePaneContextUsage(raw string, nowUnix int64) (*PaneContextUsage, int) {
 		return nil, 0
 	}
 	parts := strings.Split(raw, "|")
-	if len(parts) != 7 && len(parts) != 8 {
+	if len(parts) < 7 || len(parts) > 9 {
 		return nil, 0
 	}
 	used, err := strconv.Atoi(parts[0])
@@ -1133,7 +1145,7 @@ func parsePaneContextUsage(raw string, nowUnix int64) (*PaneContextUsage, int) {
 		return nil, 0
 	}
 	var outPtr *int
-	if len(parts) == 8 && parts[7] != "" {
+	if len(parts) >= 8 && parts[7] != "" {
 		outVal, err := strconv.Atoi(parts[7])
 		if err != nil || outVal < 0 {
 			return nil, 0
@@ -1142,10 +1154,18 @@ func parsePaneContextUsage(raw string, nowUnix int64) (*PaneContextUsage, int) {
 			outPtr = &outVal
 		}
 	}
+	var effort string
+	if len(parts) == 9 && parts[8] != "" {
+		effort = SanitizeContextModel(parts[8])
+		if effort != parts[8] {
+			return nil, 0
+		}
+	}
 	u := &PaneContextUsage{
 		UsedTokens:   used,
 		OutputTokens: outPtr,
 		Model:        model,
+		Effort:       effort,
 		ObservedAt:   time.Unix(observedUnix, 0).UTC().Format(time.RFC3339),
 		AgentSession: provider + ":" + ref,
 	}

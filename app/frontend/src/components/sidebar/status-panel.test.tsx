@@ -265,7 +265,7 @@ describe("StatusPanel", () => {
     expect(screen.getByText(/claude · idle 1h/)).toBeInTheDocument();
   });
 
-  it("run row still shows idle duration when an agent is present", () => {
+  it("run row shows <cli> · <agentState [duration]> when an agent is present", () => {
     const win = makeWindow({
       activity: "idle",
       activityTimestamp: 100,
@@ -277,8 +277,7 @@ describe("StatusPanel", () => {
     });
     vi.setSystemTime(3_700_000);
     render(<StatusPanel window={win} />);
-    expect(screen.getByText(/claude · idle 1h/)).toBeInTheDocument();
-    expect(screen.getByText(/waiting 2m/)).toBeInTheDocument();
+    expect(screen.getByTestId("register-run")).toHaveTextContent(/claude · waiting 2m/);
   });
 });
 
@@ -393,7 +392,7 @@ describe("StatusPanel copy behavior", () => {
     getSelectionSpy.mockRestore();
   });
 
-  it("output register (L0) is not rendered as a button (informational, always present)", () => {
+  it("run register is not rendered as a button (informational, always present)", () => {
     const win = makeWindowWithPanes({
       fabChange: undefined,
       fabStage: undefined,
@@ -403,17 +402,13 @@ describe("StatusPanel copy behavior", () => {
     });
     render(<StatusPanel window={win} />);
 
-    // The L0 register uses the fixed-width 3-char key "out" (status-pyramid.md
-    // § Row Minimalism) and is a div, not a button.
-    const outputText = screen.getByText("out");
-    expect(outputText.closest("button")).toBeNull();
-    expect(outputText.closest("div")).not.toBeNull();
+    // The unified L0/L1 register uses the fixed-width 3-char key "run" and is a div, not a button.
+    const runText = screen.getByText("run");
+    expect(runText.closest("button")).toBeNull();
+    expect(runText.closest("div")).not.toBeNull();
   });
 
-  it("renders the fixed-width 3-char register keys out/agt (not output/agent)", () => {
-    // Row Minimalism (status-pyramid.md): the L0/L1 register keys are normalized
-    // to 3 chars — `out`/`agt` — matching tmx/cwd/git. The old `output`/`agent`
-    // prefixes must be gone.
+  it("renders the unified 3-char register key run (not out/agt/output/agent)", () => {
     const win = makeWindowWithPanes({
       agentState: "waiting",
       agentIdleDuration: "3m",
@@ -423,8 +418,12 @@ describe("StatusPanel copy behavior", () => {
     });
     render(<StatusPanel window={win} />);
 
-    expect(screen.getByText("out")).toBeInTheDocument();
-    expect(screen.getByText("agt")).toBeInTheDocument();
+    expect(screen.getByText("run")).toBeInTheDocument();
+    expect(screen.getByTestId("register-run")).toHaveTextContent("claude · waiting 3m");
+    expect(screen.queryByTestId("register-output")).toBeNull();
+    expect(screen.queryByTestId("register-agent")).toBeNull();
+    expect(screen.queryByText("out")).toBeNull();
+    expect(screen.queryByText("agt")).toBeNull();
     expect(screen.queryByText("output")).toBeNull();
     expect(screen.queryByText("agent")).toBeNull();
   });
@@ -970,9 +969,9 @@ describe("Register-label tips (260723-fm08)", () => {
   // jsdom has no matchMedia → useCoarsePointer reads a fine pointer, so Tip
   // is active by default.
 
-  it("hovering the out register label opens its tip after the delay", () => {
+  it("hovering the run register label opens its tip after the delay", () => {
     render(<StatusPanel window={makeWindowWithPanes()} />);
-    const label = screen.getByText("out");
+    const label = screen.getByText("run");
     act(() => {
       fireEvent.mouseEnter(label);
     });
@@ -981,7 +980,7 @@ describe("Register-label tips (260723-fm08)", () => {
     act(() => {
       vi.advanceTimersByTime(TIP_OPEN_DELAY_MS);
     });
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Output activity");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Run state");
     // The label stays a non-focusable span — no new tab stop was added.
     expect(label.tagName).toBe("SPAN");
     expect(label).not.toHaveAttribute("tabindex");
@@ -1104,42 +1103,58 @@ describe("StatusPanel register key column", () => {
   });
 });
 
-describe("ctx register row (261212-fsu4)", () => {
-  it("omits the ctx row when contextUsage is absent", () => {
+describe("mdl & ctx register rows", () => {
+  it("omits mdl and ctx rows when contextUsage is absent", () => {
     render(<StatusPanel window={makeWindow({ agentState: "idle" })} />);
+    expect(screen.queryByTestId("register-model")).toBeNull();
     expect(screen.queryByTestId("register-context")).toBeNull();
   });
 
-  it("renders a single-line ctx row below agt, colors thresholds, and copies full breakdown on click", async () => {
+  it("renders mdl above ctx, shortens model name on display, and copies full model + effort on click", async () => {
     const { copyToClipboard } = await import("@/lib/clipboard");
     vi.mocked(copyToClipboard).mockClear();
 
     const win = makeWindow({
       agentState: "idle",
       agentIdleDuration: "2m",
+      agentProvider: "pi",
       contextUsage: {
         usedTokens: 170000,
         capacityTokens: 200000,
         percent: 85,
         tps: 68.4,
-        model: "claude-opus-4-6",
+        model: "google-vertex/gemini-4-argon",
+        effort: "high",
         observedAt: "2026-12-12T05:07:46Z",
-        agentSession: "claude:sess-1",
+        agentSession: "pi:sess-1",
       },
     });
     render(<StatusPanel window={win} />);
+    const runDiv = screen.getByTestId("register-run");
+    expect(runDiv).toHaveTextContent("pi · idle 2m");
+
+    const mdlSpan = screen.getByTestId("register-model");
+    expect(mdlSpan).toHaveTextContent("gemini-4-argon · high");
+    const mdlButton = mdlSpan.closest("button") as HTMLButtonElement;
+    expect(mdlButton).not.toBeNull();
+    expect(mdlButton).toHaveAttribute("title", "google-vertex/gemini-4-argon · high");
+    fireEvent.click(mdlButton);
+    expect(copyToClipboard).toHaveBeenCalledWith("google-vertex/gemini-4-argon · high");
+    expect(mdlButton.textContent).toMatch(/^copied \u2713 /);
+
     const ctxSpan = screen.getByTestId("register-context");
     expect(ctxSpan).toHaveTextContent("85% · 170k/200k · 68t/s");
     expect(screen.getByText("85%").className).toContain("text-signal-red");
+    expect(mdlButton.compareDocumentPosition(ctxSpan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const ctxButton = ctxSpan.closest("button") as HTMLButtonElement;
     expect(ctxButton).not.toBeNull();
     fireEvent.click(ctxButton);
-    expect(copyToClipboard).toHaveBeenCalledWith("85% · 170,000 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6");
+    expect(copyToClipboard).toHaveBeenCalledWith("85% · 170,000 / 200,000 tokens · 68.4 tok/s");
     expect(ctxButton.textContent).toMatch(/^copied \u2713 /);
   });
 
-  it("the register label tip reads 'Context usage'", () => {
+  it("the mdl and ctx register label tips read 'Model & effort' and 'Context usage'", () => {
     render(
       <StatusPanel
         window={makeWindow({
@@ -1147,15 +1162,27 @@ describe("ctx register row (261212-fsu4)", () => {
             usedTokens: 50000,
             capacityTokens: 200000,
             percent: 25,
+            model: "claude-opus-4-6",
+            effort: "high",
             observedAt: "2026-12-12T05:07:46Z",
             agentSession: "claude:sess-1",
           },
         })}
       />,
     );
-    const label = screen.getByText("ctx");
+    const mdlLabel = screen.getByText("mdl");
     act(() => {
-      fireEvent.mouseEnter(label);
+      fireEvent.mouseEnter(mdlLabel);
+      vi.advanceTimersByTime(TIP_OPEN_DELAY_MS);
+    });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Model & effort");
+    act(() => {
+      fireEvent.mouseLeave(mdlLabel);
+    });
+
+    const ctxLabel = screen.getByText("ctx");
+    act(() => {
+      fireEvent.mouseEnter(ctxLabel);
       vi.advanceTimersByTime(TIP_OPEN_DELAY_MS);
     });
     expect(screen.getByRole("tooltip")).toHaveTextContent("Context usage");

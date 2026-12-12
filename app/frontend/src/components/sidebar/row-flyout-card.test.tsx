@@ -1802,4 +1802,28 @@ describe("edge-anchored mount (edgeAnchor)", () => {
     expect(nav2Rect).not.toHaveBeenCalled();
     nav2.remove();
   });
+
+  it("renders row-flyout-mdl above row-flyout-ctx when contextUsage carries a model", () => {
+    render(
+      <WindowFlyoutContent
+        win={makeWindow({
+          contextUsage: {
+            usedTokens: 388000,
+            capacityTokens: 1000000,
+            percent: 39,
+            tps: 9.2,
+            model: "google-vertex/gemini-4-argon",
+            effort: "high",
+            observedAt: "2026-12-12T05:07:46Z",
+            agentSession: "pi:sess-1",
+          },
+        })}
+      />,
+    );
+    const mdl = screen.getByTestId("row-flyout-mdl");
+    const ctx = screen.getByTestId("row-flyout-ctx");
+    expect(mdl).toHaveTextContent("mdl gemini-4-argon · high");
+    expect(ctx).toHaveTextContent("ctx 39% · 388k/1M · 9t/s");
+    expect(mdl.compareDocumentPosition(ctx) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

@@ -3,6 +3,10 @@ import {
   formatCompactTokens,
   getOutputLine,
   getAgentLine,
+  getRunLine,
+  shortenModelName,
+  getModelParts,
+  getModelLine,
   getContextLine,
   getContextParts,
   getFabParts,
@@ -124,6 +128,114 @@ describe("getAgentLine (L1)", () => {
 
   it("active with a duration renders bare — the duration shows only on the rest states", () => {
     expect(getAgentLine(makeWindow({ agentState: "active", agentIdleDuration: "12m" }))).toBe("active");
+  });
+});
+
+describe("getRunLine (unified L0/L1 run register)", () => {
+  it("agent pane prefers activePane.agentProvider, then win.agentProvider, then command", () => {
+    const winWithPaneProvider = makeWindow({
+      agentState: "active",
+      agentProvider: "claude",
+      paneCommand: "zsh",
+      panes: [
+        {
+          paneId: "%1",
+          paneIndex: 0,
+          cwd: "/home",
+          command: "node",
+          agentProvider: "pi",
+          isActive: true,
+        },
+      ],
+    });
+    expect(getRunLine(winWithPaneProvider, 1000)).toBe("pi · active");
+
+    const winWithWinProvider = makeWindow({
+      agentState: "waiting",
+      agentIdleDuration: "3m",
+      agentProvider: "claude",
+      paneCommand: "zsh",
+    });
+    expect(getRunLine(winWithWinProvider, 1000)).toBe("claude · waiting 3m");
+
+    const winWithCommand = makeWindowWithPanes({
+      agentState: "idle",
+      agentIdleDuration: "12m",
+    });
+    expect(getRunLine(winWithCommand, 1000)).toBe("zsh · idle 12m");
+  });
+
+  it("agent pane with no cli or command falls back to bare stateText", () => {
+    expect(getRunLine(makeWindow({ agentState: "active" }), 1000)).toBe("active");
+  });
+
+  it("non-agent pane delegates to getOutputLine", () => {
+    expect(getRunLine(makeWindowWithPanes({ activity: "active" }), 1000)).toBe("zsh · flowing");
+    expect(getRunLine(makeWindowWithPanes({ activity: "idle", activityTimestamp: 700 }), 1000)).toBe("zsh · idle 5m");
+  });
+});
+
+describe("shortenModelName, getModelParts, & getModelLine (mdl register)", () => {
+  it("shortens provider prefixes, date suffixes, -preview/-latest, and leading claude-", () => {
+    expect(shortenModelName("google-vertex/gemini-4-argon")).toBe("gemini-4-argon");
+    expect(shortenModelName("openrouter/moonshotai/kimi-k3.1-pro")).toBe("kimi-k3.1-pro");
+    expect(shortenModelName("claude-opus-4-6")).toBe("opus-4-6");
+    expect(shortenModelName("claude-sonnet-4-5-20250929")).toBe("sonnet-4-5");
+    expect(shortenModelName("gemini-3-flash-preview")).toBe("gemini-3-flash");
+    expect(shortenModelName("gpt-6.2-astra-latest")).toBe("gpt-6.2-astra");
+    expect(shortenModelName("  ")).toBe("");
+  });
+
+  it("returns null when contextUsage or model is absent/empty", () => {
+    expect(getModelParts(makeWindow({}))).toBeNull();
+    expect(
+      getModelParts(
+        makeWindow({
+          contextUsage: { usedTokens: 50000, observedAt: "2026-12-12T05:00:00Z", agentSession: "claude:1" },
+        }),
+      ),
+    ).toBeNull();
+    expect(getModelLine(makeWindow({}))).toBeNull();
+  });
+
+  it("composes shortened displayText and full un-shortened copyValue/titleText with effort", () => {
+    const win = makeWindow({
+      contextUsage: {
+        usedTokens: 388000,
+        capacityTokens: 1000000,
+        model: "google-vertex/gemini-4-argon",
+        effort: "high",
+        observedAt: "2026-12-12T05:07:46Z",
+        agentSession: "pi:1",
+      },
+    });
+    expect(getModelParts(win)).toEqual({
+      modelText: "gemini-4-argon",
+      effortText: "high",
+      displayText: "gemini-4-argon · high",
+      copyValue: "google-vertex/gemini-4-argon · high",
+      titleText: "google-vertex/gemini-4-argon · high",
+    });
+    expect(getModelLine(win)).toBe("gemini-4-argon · high");
+  });
+
+  it("omits effort when absent", () => {
+    const win = makeWindow({
+      contextUsage: {
+        usedTokens: 86136,
+        capacityTokens: 200000,
+        model: "claude-opus-4-6-20250929",
+        observedAt: "2026-12-12T05:07:46Z",
+        agentSession: "claude:1",
+      },
+    });
+    expect(getModelParts(win)).toEqual({
+      modelText: "opus-4-6",
+      displayText: "opus-4-6",
+      copyValue: "claude-opus-4-6-20250929",
+      titleText: "claude-opus-4-6-20250929",
+    });
+    expect(getModelLine(win)).toBe("opus-4-6");
   });
 });
 
@@ -489,8 +601,8 @@ describe("getContextParts & getContextLine (ctx register)", () => {
       percentColor: "text-text-primary",
       tokensText: "86k/200k",
       tpsText: "68t/s",
-      copyValue: "43% · 86,136 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6",
-      titleText: "43% · 86,136 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6",
+      copyValue: "43% · 86,136 / 200,000 tokens · 68.4 tok/s",
+      titleText: "43% · 86,136 / 200,000 tokens · 68.4 tok/s",
     });
     expect(getContextLine(win)).toBe("43% · 86k/200k · 68t/s");
 

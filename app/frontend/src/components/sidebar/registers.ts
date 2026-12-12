@@ -81,6 +81,76 @@ export function getAgentLine(win: WindowInfo): string | null {
   return win.agentState;
 }
 
+/** Build the unified `run` register string for the PANE panel:
+ *  - When `win.agentState` is non-empty: `<cli> · <agentState [duration]>`
+ *    (where `<cli>` is `activePane.agentProvider || win.agentProvider || activePane.command || win.paneCommand`).
+ *  - When `win.agentState` is absent/empty: delegates to `getOutputLine(win, nowSeconds)`. */
+export function getRunLine(win: WindowInfo, nowSeconds: number): string {
+  const stateText = getAgentLine(win);
+  if (stateText) {
+    const activePane = win.panes?.find((p) => p.isActive);
+    const cli =
+      activePane?.agentProvider ||
+      win.agentProvider ||
+      activePane?.command ||
+      win.paneCommand ||
+      "";
+    return cli ? `${cli} · ${stateText}` : stateText;
+  }
+  return getOutputLine(win, nowSeconds);
+}
+
+/** Shorten a model identifier for compact display on the `mdl` register:
+ *  1. Strip `<provider>/` prefix through the last `/`
+ *  2. Strip trailing `-YYYYMMDD` 8-digit date stamp
+ *  3. Strip trailing `-preview` or `-latest`
+ *  4. Strip leading `claude-` */
+export function shortenModelName(model: string): string {
+  let s = model.trim();
+  if (!s) return "";
+  const slash = s.lastIndexOf("/");
+  if (slash >= 0) s = s.slice(slash + 1);
+  s = s.replace(/-\d{8}$/, "");
+  s = s.replace(/-(?:preview|latest)$/, "");
+  s = s.replace(/^claude-/, "");
+  return s;
+}
+
+export type ModelParts = {
+  modelText: string;
+  effortText?: string;
+  displayText: string;
+  copyValue: string;
+  titleText: string;
+};
+
+/** Resolve the `mdl` register into its shortened display parts and full
+ *  copy/title strings. Reads the active pane's `contextUsage` first, falling
+ *  back to `win.contextUsage`. Returns `null` when `usage?.model` is empty. */
+export function getModelParts(win: WindowInfo): ModelParts | null {
+  const usage = win.panes?.find((p) => p.isActive && p.contextUsage)?.contextUsage ?? win.contextUsage;
+  const fullModel = usage?.model?.trim();
+  if (!fullModel) return null;
+  const modelText = shortenModelName(fullModel);
+  if (!modelText) return null;
+  const effortText = usage?.effort?.trim() || undefined;
+  const displayText = effortText ? `${modelText} · ${effortText}` : modelText;
+  const fullText = effortText ? `${fullModel} · ${effortText}` : fullModel;
+  const parts: ModelParts = {
+    modelText,
+    displayText,
+    copyValue: fullText,
+    titleText: fullText,
+  };
+  if (effortText) parts.effortText = effortText;
+  return parts;
+}
+
+/** Build the single-line `mdl` register string (`opus-4-6 · high`, `gemini-4-argon`). */
+export function getModelLine(win: WindowInfo): string | null {
+  return getModelParts(win)?.displayText ?? null;
+}
+
 export type ContextParts = {
   percentText?: string;
   percentColor: string;
@@ -127,7 +197,6 @@ export function getContextParts(win: WindowInfo): ContextParts | null {
     percentText,
     exactTokens,
     usage.tps && usage.tps > 0 ? `${Math.round(usage.tps * 10) / 10} tok/s` : undefined,
-    usage.model || undefined,
   ]
     .filter(Boolean)
     .join(" · ");

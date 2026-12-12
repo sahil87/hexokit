@@ -110,6 +110,7 @@ type GigChatStats struct {
 	CLI            string
 	ID             string
 	Model          *string
+	Effort         *string
 	UsedTokens     int
 	CapacityTokens *int
 	OutputTokens   *int
@@ -142,6 +143,7 @@ func (a GigChatStats) JSON(ref string) string {
 		"cli":             cli,
 		"id":              id,
 		"model":           a.Model,
+		"effort":          a.Effort,
 		"used_tokens":     a.UsedTokens,
 		"capacity_tokens": a.CapacityTokens,
 		"output_tokens":   a.OutputTokens,
