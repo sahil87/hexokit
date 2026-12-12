@@ -572,3 +572,36 @@ func TestForkHeadCommitRealRepo(t *testing.T) {
 		t.Errorf("forkHeadCommit = %q, want %q", got, want)
 	}
 }
+
+func TestForkDetachedQueryParam(t *testing.T) {
+	t.Run("detached=true threaded to riff options", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		sf := &mockSessionFetcher{result: forkSessions("dev", "@7", "w", "claude", testForkRef, repo)}
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "dev", WindowName: "w-fork", WindowID: "@11"}}
+		router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
+		req := httptest.NewRequest(http.MethodPost, "/api/windows/%407/fork?server=work&detached=true", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if !engine.gotOpts.Detached {
+			t.Error("engine.gotOpts.Detached = false, want true")
+		}
+	})
+
+	t.Run("invalid detached returns 400 before resolve", func(t *testing.T) {
+		sf := &mockSessionFetcher{err: errors.New("should not call FetchSessions")}
+		engine := &mockRiffEngine{}
+		router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
+		req := httptest.NewRequest(http.MethodPost, "/api/windows/%407/fork?server=work&detached=maybe", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called on invalid detached param")
+		}
+	})
+}

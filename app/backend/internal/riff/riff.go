@@ -109,6 +109,27 @@ const (
 	PaneKindCmd   = "cmd"
 )
 
+// SpawnKind selects whether a riff spawn launches an agent or a bare shell.
+type SpawnKind string
+
+const (
+	SpawnKindAgent SpawnKind = "agent"
+	SpawnKindShell SpawnKind = "shell"
+)
+
+// ParseSpawnKind parses a raw spawn kind string. An empty string defaults to
+// SpawnKindAgent.
+func ParseSpawnKind(raw string) (SpawnKind, error) {
+	//exhaustive:enforce
+	switch SpawnKind(raw) {
+	case "", SpawnKindAgent:
+		return SpawnKindAgent, nil
+	case SpawnKindShell:
+		return SpawnKindShell, nil
+	}
+	return "", fmt.Errorf("invalid spawn kind %q — must be \"agent\" or \"shell\"", raw)
+}
+
 // EffectiveSpec is the fully-resolved plan for spawning riff windows on a
 // target. Server/RepoRoot are the explicit targeting inputs; OriginalTMUX (used
 // only when Server is empty) restores the CLI caller's $TMUX so bare tmux calls
@@ -190,6 +211,9 @@ type EffectiveSpec struct {
 	// copy would be write-only provenance — the same reason Role lives on
 	// Options only.
 	WindowNameBase string
+	// Detached passes `-d` to `tmux new-window` so the session's active window
+	// stays unchanged (used when creating split tiles alongside an active tab).
+	Detached bool
 }
 
 // Result is the outcome of a single spawned window, returned by Spawn for the
@@ -287,6 +311,11 @@ type Options struct {
 	// existing resolveWindowName collision suffixing (-2, -3, …) still applies.
 	// Empty = today's path-derived base. The CLI never sets this.
 	WindowNameBase string
+	// Kind selects agent (default) vs bare-shell spawn (`SpawnKindShell`).
+	Kind SpawnKind
+	// Detached passes `-d` to `tmux new-window` so tmux does not switch the
+	// session's active window away from the host tab.
+	Detached bool
 }
 
 // isCheckout reports whether opts requests checkout (non-isolated) mode.
@@ -350,6 +379,16 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		return Result{}, ValidationErr("run-kit riff: worktree subdir %q must be a local relative path", opts.WorktreeSubdir)
 	}
 
+	kind, err := ParseSpawnKind(string(opts.Kind))
+	if err != nil {
+		return Result{}, ValidationErr("run-kit riff: %s", err.Error())
+	}
+	if kind == SpawnKindShell {
+		if opts.Task != "" || opts.RiffPreset != "" || opts.Role != "" || opts.AgentPreset != "" || opts.Chat != "" || opts.ChatMode != "" {
+			return Result{}, ValidationErr("run-kit riff: shell spawn cannot carry task, preset, role, or chat")
+		}
+	}
+
 	// Chat-spawn validation is pure and precedes every subprocess: a
 	// malformed reference, a missing mode, or a mode with no reference (a
 	// caller bug that would otherwise silently spawn a FRESH agent where a
@@ -366,48 +405,58 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 		}
 	}
 
-	presetName, err := spawnAgentPreset(ctx, opts)
-	if err != nil {
-		return Result{}, err
-	}
-
-	// The launcher: a chat spawn asks gig for the conversation itself (the
-	// chat's CLI selects the agent, so the preset ladder is skipped); anything
-	// else resolves the role under the resolved preset.
 	var agent ResolvedAgent
-	if opts.Chat != "" {
-		agent, err = resolveChatAgent(ctx, opts.RepoRoot, opts.Chat, opts.ChatMode)
-	} else {
-		agent, err = ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
-	}
-	if err != nil {
-		// A resolution failure never reaches a creation subprocess: gig
-		// missing is a precondition (CLI exit 1, API 500), anything else the
-		// subprocess class (CLI exit 3, API 500 through riffStatusForError).
-		if errors.Is(err, ErrGigMissing) {
+	var cliPanes []PaneSpec
+	var preset *RiffPreset
+	//exhaustive:enforce
+	switch kind {
+	case SpawnKindShell:
+		// Bare shell mode skips gig launcher/preset resolution completely so it
+		// succeeds even when gig is absent.
+		cliPanes = []PaneSpec{{Kind: PaneKindCmd, Value: ""}}
+	case SpawnKindAgent:
+		presetName, err := spawnAgentPreset(ctx, opts)
+		if err != nil {
 			return Result{}, err
 		}
-		var ece *ExitCodeError
-		if errors.As(err, &ece) {
-			return Result{}, ece
+
+		// The launcher: a chat spawn asks gig for the conversation itself (the
+		// chat's CLI selects the agent, so the preset ladder is skipped); anything
+		// else resolves the role under the resolved preset.
+		if opts.Chat != "" {
+			agent, err = resolveChatAgent(ctx, opts.RepoRoot, opts.Chat, opts.ChatMode)
+		} else {
+			agent, err = ResolveAgent(ctx, opts.RepoRoot, opts.Role, presetName)
 		}
-		return Result{}, &ExitCodeError{Code: ExitSubprocess, Msg: err.Error()}
+		if err != nil {
+			// A resolution failure never reaches a creation subprocess: gig
+			// missing is a precondition (CLI exit 1, API 500), anything else the
+			// subprocess class (CLI exit 3, API 500 through riffStatusForError).
+			if errors.Is(err, ErrGigMissing) {
+				return Result{}, err
+			}
+			var ece *ExitCodeError
+			if errors.As(err, &ece) {
+				return Result{}, ece
+			}
+			return Result{}, &ExitCodeError{Code: ExitSubprocess, Msg: err.Error()}
+		}
+
+		if opts.RiffPreset != "" {
+			available := settings.RiffPresetMap(loadRiffPresets())
+			skill, ok := available[opts.RiffPreset]
+			if !ok {
+				return Result{}, ValidationErr("run-kit riff: unknown riff preset %q (defined: %s)", opts.RiffPreset, joinRiffPresetNames(available))
+			}
+			preset = &RiffPreset{Name: opts.RiffPreset, Skill: skill}
+		}
+
+		// composePanes maps the (task, preset) pair to the endpoint's CLI-pane input
+		// for ResolveEffectiveSpec (the blank-agent-vs-/fab-discuss distinction).
+		cliPanes = composePanes(opts.Task, preset)
 	}
+
 	launcher := agent.Launcher
-
-	var preset *RiffPreset
-	if opts.RiffPreset != "" {
-		available := settings.RiffPresetMap(loadRiffPresets())
-		skill, ok := available[opts.RiffPreset]
-		if !ok {
-			return Result{}, ValidationErr("run-kit riff: unknown riff preset %q (defined: %s)", opts.RiffPreset, joinRiffPresetNames(available))
-		}
-		preset = &RiffPreset{Name: opts.RiffPreset, Skill: skill}
-	}
-
-	// composePanes maps the (task, preset) pair to the endpoint's CLI-pane input
-	// for ResolveEffectiveSpec (the blank-agent-vs-/fab-discuss distinction).
-	cliPanes := composePanes(opts.Task, preset)
 
 	// layoutExplicit=false (the endpoint exposes no --layout) so the layout is
 	// auto-by-count; a single pane forces "" either way.
@@ -417,9 +466,10 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 	}
 	spec.Launcher = launcher
 	spec.Provider = agent.Provider
-	if opts.Chat == "" {
+	if opts.Chat == "" && kind == SpawnKindAgent {
 		spec.AgentPreset = opts.AgentPreset
 	}
+	spec.Detached = opts.Detached
 	spec.Server = opts.Server
 	spec.Session = opts.Session
 	spec.RepoRoot = opts.RepoRoot

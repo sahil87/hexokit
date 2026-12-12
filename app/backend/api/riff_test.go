@@ -766,3 +766,53 @@ func TestRiffPresetsAgentPresetFields(t *testing.T) {
 		}
 	})
 }
+
+func TestRiffSpawnShellKindAndDetached(t *testing.T) {
+	t.Run("shell kind + detached forwarded", func(t *testing.T) {
+		repo := gitRepoDir(t)
+		ops := &mockTmuxOps{listWindowsResult: windowsWithActivePaneCwd(repo)}
+		engine := &mockRiffEngine{result: riff.Result{Server: "work", Session: "s", WindowName: "riff-wt", WindowID: "@9"}}
+		rec := postRiff(t, ops, engine, `{"session":"s","where":"worktree","kind":"shell","detached":true}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.gotOpts.Kind != riff.SpawnKindShell {
+			t.Errorf("Kind = %q, want shell", engine.gotOpts.Kind)
+		}
+		if !engine.gotOpts.Detached {
+			t.Error("Detached = false, want true")
+		}
+	})
+
+	t.Run("unknown kind rejected 400 before tmux", func(t *testing.T) {
+		ops := &mockTmuxOps{listWindowsErr: errors.New("should not call tmux")}
+		engine := &mockRiffEngine{}
+		rec := postRiff(t, ops, engine, `{"session":"s","kind":"invalid"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called on invalid kind")
+		}
+	})
+
+	for _, body := range []string{
+		`{"session":"s","kind":"shell","task":"hi"}`,
+		`{"session":"s","kind":"shell","riff_preset":"discuss"}`,
+		`{"session":"s","kind":"shell","preset":"discuss"}`,
+		`{"session":"s","kind":"shell","role":"review"}`,
+		`{"session":"s","kind":"shell","agent_preset":"claude"}`,
+	} {
+		t.Run("shell kind rejects agent field: "+body, func(t *testing.T) {
+			ops := &mockTmuxOps{listWindowsErr: errors.New("should not call tmux")}
+			engine := &mockRiffEngine{}
+			rec := postRiff(t, ops, engine, body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+			}
+			if engine.called {
+				t.Error("engine.Spawn called when shell combined with agent field")
+			}
+		})
+	}
+}

@@ -151,6 +151,15 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid where %q — must be %q or %q", where, forkWhereCheckout, forkWhereWorktree))
 		return
 	}
+	detached := false
+	switch detachedRaw := r.URL.Query().Get("detached"); detachedRaw {
+	case "", "false":
+	case "true":
+		detached = true
+	default:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid detached %q — must be \"true\" or \"false\"", detachedRaw))
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), forkResolveTimeout)
 	src, found, err := s.resolveForkSource(ctx, server, windowID)
@@ -228,6 +237,7 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		Chat:           src.Provider + ":" + src.Ref,
 		ChatMode:       riff.ChatFork,
 		WindowNameBase: src.WindowName + forkWindowNameSuffix,
+		Detached:       detached,
 	}
 	if where == forkWhereWorktree {
 		// Branch the new worktree from the commit the source checkout is on, so

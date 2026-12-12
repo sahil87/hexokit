@@ -142,7 +142,8 @@ describe("SettingsShortcutsPanel", () => {
     expect(screen.getByTitle("gui")).toHaveTextContent("4");
     expect(screen.getByTitle("settings")).toHaveTextContent(",");
     expect(screen.getByTitle("sidebar")).toHaveTextContent("S");
-    expect(screen.getByTitle("conductors")).toHaveTextContent("D");
+    expect(screen.getByTitle("conductors")).toHaveTextContent("O");
+    expect(screen.getByTitle("split tab")).toHaveTextContent("D");
     expect(screen.getByTitle("fork")).toHaveTextContent("B");
   });
 

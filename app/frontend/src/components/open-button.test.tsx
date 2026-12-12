@@ -282,7 +282,8 @@ describe("OpenButton primary tip kbd (260811-ke2s)", () => {
     vi.useRealTimers();
   });
 
-  it("carries the registry-resolved open-last-used keycap on the primary tip", () => {
+  it("carries the registry-resolved open-last-used keycap on the primary tip when bound", () => {
+    localStorage.setItem("hexokit-keybindings", JSON.stringify({ "open-last-used": { code: "KeyO", tier: "shifted" } }));
     localStorage.setItem(LAST_USED_OPEN_TARGET_KEY, "host:iterm");
     renderButton([deeplinkTarget, hostTarget]);
     const primary = screen.getByRole("button", { name: "Open in iTerm" });
@@ -292,12 +293,11 @@ describe("OpenButton primary tip kbd (260811-ke2s)", () => {
     });
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip).toHaveTextContent("Open in iTerm");
-    // jsdom's platform resolves "other" — ⇧O default renders as Shift+Ctrl+O.
+    // jsdom's platform resolves "other" — ⇧O override renders as Shift+Ctrl+O.
     expect(tooltip.querySelector("kbd")).toHaveTextContent("Shift+Ctrl+O");
   });
 
-  it("omits the keycap chip when open-last-used is unbound — a dead chord would lie", () => {
-    localStorage.setItem("hexokit-keybindings", JSON.stringify({ "open-last-used": null }));
+  it("omits the keycap chip when open-last-used is unbound by default — a dead chord would lie", () => {
     localStorage.setItem(LAST_USED_OPEN_TARGET_KEY, "host:iterm");
     renderButton([deeplinkTarget, hostTarget]);
     const primary = screen.getByRole("button", { name: "Open in iTerm" });

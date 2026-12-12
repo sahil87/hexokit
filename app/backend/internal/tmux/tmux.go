@@ -2814,6 +2814,46 @@ func CreateWindow(session, name, cwd string, server string) error {
 	return err
 }
 
+// buildCreateWindowReturningIDArgs composes the argv for
+// `new-window -P -F '#{window_id}' -a [-d] -t =<session>: [-n <name>] [-c <cwd>]`.
+// When detached is true, `-d` is passed so the session's active window selection
+// stays unchanged. Pure for unit testing.
+func buildCreateWindowReturningIDArgs(session, name, cwd string, detached bool) []string {
+	args := []string{"new-window", "-P", "-F", "#{window_id}", "-a"}
+	if detached {
+		args = append(args, "-d")
+	}
+	args = append(args, "-t", ExactSessionTarget(session))
+	if name != "" {
+		args = append(args, "-n", name)
+	}
+	if cwd != "" {
+		args = append(args, "-c", cwd)
+	}
+	return args
+}
+
+// CreateWindowReturningID creates a new window in an existing session on the
+// specified server and returns the created window's `@N` id. When detached is
+// true, `-d` prevents tmux from switching the session's active window.
+func CreateWindowReturningID(session, name, cwd, server string, detached bool) (string, error) {
+	ctx, cancel := withTimeout()
+	defer cancel()
+
+	lines, err := tmuxExecServer(ctx, server, buildCreateWindowReturningIDArgs(session, name, cwd, detached)...)
+	if err != nil {
+		return "", err
+	}
+	if len(lines) == 0 {
+		return "", fmt.Errorf("new-window -P returned no window ID")
+	}
+	id := strings.TrimSpace(lines[0])
+	if !ValidWindowID(id) {
+		return "", fmt.Errorf("new-window -P returned invalid window ID %q", id)
+	}
+	return id, nil
+}
+
 // killAudit emits a loud, durable WARN line before any tmux teardown so that
 // post-mortem analysis can answer "who killed this server/session?". It is
 // deliberately WARN (not Debug) because the failures it diagnoses — a real

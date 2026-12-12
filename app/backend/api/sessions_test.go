@@ -57,10 +57,12 @@ type mockTmuxOps struct {
 	renameSessionSession string
 	renameSessionName    string
 
-	createWindowCalled  bool
-	createWindowSession string
-	createWindowName    string
-	createWindowCwd     string
+	createWindowCalled   bool
+	createWindowSession  string
+	createWindowName     string
+	createWindowCwd      string
+	createWindowDetached bool
+	createWindowResult   string
 	killWindowCalled    bool
 	killWindowID        string
 	killWindowErr       error
@@ -378,6 +380,20 @@ func (m *mockTmuxOps) CreateWindow(session, name, cwd, server string) error {
 	m.createWindowName = name
 	m.createWindowCwd = cwd
 	return m.err
+}
+func (m *mockTmuxOps) CreateWindowReturningID(session, name, cwd, server string, detached bool) (string, error) {
+	m.createWindowCalled = true
+	m.createWindowSession = session
+	m.createWindowName = name
+	m.createWindowCwd = cwd
+	m.createWindowDetached = detached
+	if m.err != nil {
+		return "", m.err
+	}
+	if m.createWindowResult != "" {
+		return m.createWindowResult, nil
+	}
+	return "@1", nil
 }
 func (m *mockTmuxOps) KillWindow(windowID, server string) error {
 	m.killWindowCalled = true

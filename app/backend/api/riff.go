@@ -133,6 +133,8 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		WorktreeName string `json:"worktreeName"`
 		Role         string `json:"role"`
 		AgentPreset  string `json:"agent_preset"`
+		Kind         string `json:"kind"`
+		Detached     bool   `json:"detached"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON body")
@@ -148,6 +150,17 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	} else if body.LegacyPreset != "" && body.LegacyPreset != riffPreset {
 		writeError(w, http.StatusBadRequest, "riff_preset and preset disagree")
 		return
+	}
+	kind, err := riff.ParseSpawnKind(body.Kind)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if kind == riff.SpawnKindShell {
+		if body.Task != "" || riffPreset != "" || body.Role != "" || body.AgentPreset != "" {
+			writeError(w, http.StatusBadRequest, "kind \"shell\" cannot be combined with task, riff_preset, role, or agent_preset")
+			return
+		}
 	}
 	// Validate the mockup-v2 fields BEFORE deriving the repo root or touching any
 	// subprocess (constitution §I — nothing is created on a 400). where/
@@ -231,6 +244,8 @@ func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 		WorktreeName: body.WorktreeName,
 		Role:         body.Role,
 		AgentPreset:  body.AgentPreset,
+		Kind:         kind,
+		Detached:     body.Detached,
 	})
 	if err != nil {
 		writeError(w, riffStatusForError(err), err.Error())

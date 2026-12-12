@@ -744,6 +744,18 @@ interface SurfaceLayoutProps {
    *  registers a focus-by-kind setter here (the FIRST leaf of that kind),
    *  cleared on unmount — the `zoomToggleRef` pattern. */
   focusTileRef?: React.MutableRefObject<((kind: SurfaceKind) => void) | null>;
+  /** Focus an exact leaf id (e.g. a newly split foreign leaf `@9/tty`). */
+  focusLeafRef?: React.MutableRefObject<((leafId: string) => void) | null>;
+  /** Live container box, measurement state, current divider sizes, and zoom
+   *  status — read by `TabLauncherOverlay` to compute exact split previews. */
+  layoutMetricsRef?: React.MutableRefObject<
+    (() => { box: Rect; measured: boolean; sizes: LayoutSizes | undefined; zoomed: boolean }) | null
+  >;
+  /** One-shot CSS transform slide-in for a newly created split leaf. */
+  enteringSplitLeaf?: { leafId: string; dir: SplitDir } | null;
+  /** Optional stage-scoped overlay (e.g. `TabLauncherOverlay`) rendered inside
+   *  the grid container so split target highlights align 1:1 with tile rects. */
+  overlayContent?: React.ReactNode;
   /** The SSE `WindowInfo` for the tty header's status dot (260812-wfic R6).
    *  The FULL record because `StatusDot` consumes `WindowInfo` — the `window`
    *  prop stays the pure-lib narrow `ViewWindow`. Null/non-tty → no dot. */
@@ -1126,6 +1138,10 @@ export function SurfaceLayout({
   onFocusedKindChange,
   onFocusedLeafChange,
   focusTileRef,
+  focusLeafRef,
+  layoutMetricsRef,
+  enteringSplitLeaf,
+  overlayContent,
   statusWindow,
   ttyDockContent,
   themePalette = DEFAULT_DARK_THEME.palette,
@@ -2021,6 +2037,27 @@ export function SurfaceLayout({
     };
   }, [focusTileRef, layout]);
 
+  useEffect(() => {
+    if (!focusLeafRef) return;
+    focusLeafRef.current = (leafId: string) => {
+      if (!leafIds(layout).includes(leafId)) return;
+      recordTtyLeaf(leafId);
+      requestAnimationFrame(() => {
+        const safeId =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(leafId)
+            : leafId.replace(/"/g, '\\"');
+        const ta = gridRef.current?.querySelector<HTMLElement>(
+          `[data-leaf-id="${safeId}"] .xterm-helper-textarea`,
+        );
+        ta?.focus();
+      });
+    };
+    return () => {
+      focusLeafRef.current = null;
+    };
+  }, [focusLeafRef, layout]);
+
   // ── Container measure + geometry ─────────────────────────────────────────
   // Tiles are absolutely positioned from `layoutRects` over the measured
   // container; until the first measure (jsdom has no layout) the NOMINAL_BOX
@@ -2096,6 +2133,23 @@ export function SurfaceLayout({
     layoutRectsRef.current = () => layoutRects(tree, currentBox, currentSizes, SPLIT_GAP_PX);
     return () => {
       layoutRectsRef.current = null;
+    };
+  });
+
+  useEffect(() => {
+    if (!layoutMetricsRef) return;
+    const currentBox = box;
+    const isMeasured = measured;
+    const currentSizes = effSizes;
+    const isZoomed = zoomed;
+    layoutMetricsRef.current = () => ({
+      box: currentBox,
+      measured: isMeasured,
+      sizes: currentSizes,
+      zoomed: isZoomed,
+    });
+    return () => {
+      layoutMetricsRef.current = null;
     };
   });
 
@@ -3257,6 +3311,7 @@ export function SurfaceLayout({
               : `${kind}${suffix}:${tileWinId}`
         }
         data-testid={testId}
+        {...(tile.visible && !retainedCode ? { "data-leaf-id": leafId } : {})}
         {...(retainedCode ? { "data-window-id": tile.frame?.windowId } : {})}
         // Mobile tiles MUST carry flex-1: the single visible leaf fills the
         // column. Without it the tile is content-sized — xterm's own canvas
@@ -3275,6 +3330,12 @@ export function SurfaceLayout({
                 // The dragged tile dims for the drag's duration — the overlay
                 // previews where it lands.
                 draggingTile === leafId ? " opacity-50" : ""
+              }${
+                enteringSplitLeaf?.leafId === leafId
+                  ? enteringSplitLeaf.dir === "h"
+                    ? " rk-split-slide-in-h"
+                    : " rk-split-slide-in-v"
+                  : ""
               }`
         }`}
         style={positionStyle}
@@ -4080,6 +4141,7 @@ export function SurfaceLayout({
           onDrop={onRowDrop}
         />
       )}
+      {overlayContent}
     </div>
     </TileDragContext.Provider>
   );

@@ -70,6 +70,7 @@ type TmuxOps interface {
 	KillSessionCtx(ctx context.Context, server, session string) error
 	RenameSession(session, name, server string) error
 	CreateWindow(session, name, cwd, server string) error
+	CreateWindowReturningID(session, name, cwd, server string, detached bool) (string, error)
 	KillWindow(windowID, server string) error
 	MoveWindow(windowID string, targetIndex int, server string) error
 	MoveWindowToSession(windowID, dstSession, server string) error
@@ -594,6 +595,9 @@ func (p *prodTmuxOps) RenameSession(session, name, server string) error {
 }
 func (p *prodTmuxOps) CreateWindow(session, name, cwd, server string) error {
 	return tmux.CreateWindow(session, name, cwd, server)
+}
+func (p *prodTmuxOps) CreateWindowReturningID(session, name, cwd, server string, detached bool) (string, error) {
+	return tmux.CreateWindowReturningID(session, name, cwd, server, detached)
 }
 func (p *prodTmuxOps) KillWindow(windowID, server string) error {
 	return tmux.KillWindow(windowID, server)

@@ -1193,8 +1193,8 @@ test.describe("reopen closed tab chord", () => {
 
   /**
    * Proves: the sidebar toggle button and FleetStrip pills expose their
-   * shortcuts via tooltips (`Toggle sidebar` + `⌘S`, `Conductors` + `⌘D`,
-   * `Operators` + `⇧⌘D`), `⌘D`/`⇧⌘D` toggle into `/board/conductors` and
+   * shortcuts via tooltips (`Toggle sidebar` + `⌘S`, `Conductors` + `⌘O`,
+   * `Operators` + `⇧⌘O`), `⌘O`/`⇧⌘O` toggle into `/board/conductors` and
    * `/board/operators` and return to the prior tab on a second press, and the
    * Shortcuts tab renders the 4-row key map including the number row and ANSI
    * punctuation cells.
@@ -1204,17 +1204,18 @@ test.describe("reopen closed tab chord", () => {
    * 2. Hover the top-bar `Toggle navigation` button and assert the tooltip
    *    shows `Toggle sidebar` and `⌘S`.
    * 3. Hover the `Conductors` pill in `FleetStrip` and assert the tooltip
-   *    shows `Conductors` and `⌘D`.
-   * 4. Press Meta+D to enter `/board/conductors`, then Shift+Meta+D to switch
-   *    to `/board/operators`, then Shift+Meta+D again to return to
+   *    shows `Conductors` and `⌘O`.
+   * 4. Press Meta+O to enter `/board/conductors`, then Shift+Meta+O to switch
+   *    to `/board/operators`, then Shift+Meta+O again to return to
    *    `/default/1`.
    * 5. Open Settings → Shortcuts (`Meta+Slash`) and assert the 4-row key map
-   *    renders `split h` on `\`, `sidebar` on `S`, `conductors` on `D`,
-   *    `fork` on `B`, `fix name` on `E`, and switches to `⇧ ⌘` to verify
-   *    `split v` on `\`, `operators` on `D`, `fork wt` on `B`, `rename` on
-   *    `E`, and individual number-row cells `3`, `4`, `5` (`screenshot`).
+   *    renders `split h` on `\`, `sidebar` on `S`, `conductors` on `O`,
+   *    `split tab` on `D`, `fork` on `B`, `fix name` on `E`, and switches to
+   *    `⇧ ⌘` to verify `split v` on `\`, `operators` on `O`, `fork wt` on `B`,
+   *    `rename` on `E`, and individual number-row cells `3`, `4`, `5`
+   *    (`screenshot`).
    */
-  test("sidebar and FleetStrip tooltips, ⌘D/⇧⌘D role-board toggle, and 4-row key map", async ({ page }) => {
+  test("sidebar and FleetStrip tooltips, ⌘O/⇧⌘O role-board toggle, and 4-row key map", async ({ page }) => {
     await spoofMacPlatform(page);
     await mockBackend(page);
     await gotoWindowOne(page);
@@ -1226,19 +1227,19 @@ test.describe("reopen closed tab chord", () => {
 
     await page.getByTestId("fleet-strip").getByRole("button", { name: /Conductors/ }).hover();
     await expect(toggleTip).toContainText("Conductors");
-    await expect(toggleTip).toContainText("⌘D");
+    await expect(toggleTip).toContainText("⌘O");
 
-    await page.keyboard.press("Meta+KeyD");
+    await page.keyboard.press("Meta+KeyO");
     await expect(page).toHaveURL(/\/board\/conductors$/);
     await expect(page.getByRole("group", { name: "Board Conductors" })).toBeVisible();
     await expect(page.getByRole("main")).toBeVisible();
 
-    await page.keyboard.press("Shift+Meta+KeyD");
+    await page.keyboard.press("Shift+Meta+KeyO");
     await expect(page).toHaveURL(/\/board\/operators$/);
     await expect(page.getByRole("group", { name: "Board Operators" })).toBeVisible();
     await expect(page.getByRole("main")).toBeVisible();
 
-    await page.keyboard.press("Shift+Meta+KeyD");
+    await page.keyboard.press("Shift+Meta+KeyO");
     await expect(page).toHaveURL(new RegExp(`/${SERVER}/1(?:$|[/?#])`));
 
     await page.keyboard.press("Meta+Slash");
@@ -1246,12 +1247,13 @@ test.describe("reopen closed tab chord", () => {
     await expect(panel).toBeVisible();
     await expect(panel.locator('[title="split h"]')).toContainText("\\");
     await expect(panel.locator('[title="sidebar"]')).toContainText("S");
-    await expect(panel.locator('[title="conductors"]')).toContainText("D");
+    await expect(panel.locator('[title="conductors"]')).toContainText("O");
+    await expect(panel.locator('[title="split tab"]')).toContainText("D");
     await expect(panel.locator('[title="fork"]')).toContainText("B");
     await expect(panel.locator('[title="fix name"]')).toContainText("E");
     await panel.getByRole("group", { name: "Keyboard map modifier" }).getByText("⇧ ⌘").click();
     await expect(panel.locator('[title="split v"]')).toContainText("\\");
-    await expect(panel.locator('[title="operators"]')).toContainText("D");
+    await expect(panel.locator('[title="operators"]')).toContainText("O");
     await expect(panel.locator('[title="fork wt"]')).toContainText("B");
     await expect(panel.locator('[title="rename"]')).toContainText("E");
     await expect(panel.locator('[title="screenshot"]')).toHaveCount(3);

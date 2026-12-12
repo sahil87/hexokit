@@ -54,7 +54,7 @@ export function parseActiveBoardPathname(pathname: string): string | null {
   }
 }
 
-/** Compute the destination for a role-board toggle (`⌘D` / `⇧⌘D` or clicking a
+/** Compute the destination for a role-board toggle (`⌘O` / `⇧⌘O` or clicking a
  *  `FleetStrip` pill): enters `/board/<target>` when elsewhere, and exits back
  *  to the last non-role-board route (or fallback) when already on `<target>`. */
 export function computeRoleBoardToggleTarget(

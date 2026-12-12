@@ -159,6 +159,9 @@ func buildSpawnArgvs(worktreePath, resolvedName string, spec EffectiveSpec) [][]
 		return argvs
 	}
 	newWindow := []string{"new-window"}
+	if spec.Detached {
+		newWindow = append(newWindow, "-d")
+	}
 	if t := sessionTarget(spec); t != "" {
 		newWindow = append(newWindow, "-t", t)
 	}
@@ -192,6 +195,9 @@ func buildNewWindowCaptureArgs(worktreePath, resolvedName string, spec Effective
 		"new-window",
 		"-P",
 		"-F", "#{pane_id}",
+	}
+	if spec.Detached {
+		argv = append(argv, "-d")
 	}
 	if t := sessionTarget(spec); t != "" {
 		argv = append(argv, "-t", t)

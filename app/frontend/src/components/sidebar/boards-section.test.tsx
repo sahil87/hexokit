@@ -145,7 +145,7 @@ describe("BoardsSection — reorder wiring", () => {
     fireEvent.focus(conductorsBtn);
     const tip = screen.getByRole("tooltip");
     expect(tip).toHaveTextContent("Conductors");
-    expect(tip).toHaveTextContent("Shift+Ctrl+D");
+    expect(tip).toHaveTextContent("Shift+Ctrl+O");
 
     // When already on /board/conductors, clicking the active Conductors pill exits back to the recorded non-role-board route.
     cleanup();
