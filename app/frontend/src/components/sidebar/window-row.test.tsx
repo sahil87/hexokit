@@ -1796,20 +1796,21 @@ describe("coarse pointer: rest glyph, rail target, and plain status dot", () => 
   });
 });
 
-describe("Watched underbar (the dot carries the flag)", () => {
-  // Watched-by-operator renders as the StatusDot's additive underbar overlay:
-  // rendered only for non-ghost windows on the operator's watchlist, dimmed
-  // AND dashed while the owning session's operator loop is stale.
+describe("Monitored left-well auto chevrons (retires StatusDot watched underbar)", () => {
   beforeEach(() => {
     mockMatchMedia();
   });
 
-  function renderRowWithStaleness(win: WindowInfo, operatorStale?: boolean) {
+  function renderRowWithMonitored(
+    win: WindowInfo,
+    opts: { operatorStale?: boolean; marker?: string } = {},
+  ) {
     return render(
       <WindowRow
         win={win}
         session="alpha"
-        operatorStale={operatorStale}
+        marker={opts.marker}
+        operatorStale={opts.operatorStale}
         isSelected={false}
         isDragOver={false}
         editingWindow={null}
@@ -1829,50 +1830,67 @@ describe("Watched underbar (the dot carries the flag)", () => {
     );
   }
 
-  function dotInRow(): HTMLElement {
-    return screen.getByTestId("status-dot-tap").querySelector("[role='img']")!;
-  }
-
-  it("renders the underbar on the StatusDot when win.monitored is true, and the label ends with '— watched'", () => {
-    renderRowWithStaleness(makeWindow({ monitored: true, monitoredStage: "apply" }));
-    expect(screen.getByTestId("status-dot-watched-bar")).toBeInTheDocument();
-    expect(dotInRow().getAttribute("aria-label")).toMatch(/— watched$/);
-    // The retired glyph surface is gone.
-    expect(screen.queryByTestId("row-watched-indicator")).toBeNull();
+  it("renders auto chevrons in the left well when win.monitored is true and no explicit marker is set", () => {
+    renderRowWithMonitored(makeWindow({ monitored: true, monitoredStage: "apply" }));
+    const fill = screen.getByTestId("marker-fill");
+    expect(fill.querySelectorAll("path")).toHaveLength(2);
+    expect(fill.getAttribute("data-stale")).toBeNull();
+    expect(fill.className).not.toContain("opacity-50");
   });
 
-  it("renders no bar (zero extra DOM) when win.monitored is false or absent, and the label is unchanged", () => {
-    renderRowWithStaleness(makeWindow({}));
-    expect(screen.queryByTestId("status-dot-watched-bar")).toBeNull();
-    expect(dotInRow().getAttribute("aria-label")).not.toContain("watched");
+  it("maps intake → 1 chevron and ship → 3 chevrons", () => {
+    renderRowWithMonitored(makeWindow({ monitored: true, monitoredStage: "intake" }));
+    expect(screen.getByTestId("marker-fill").querySelectorAll("path")).toHaveLength(1);
+    cleanup();
+
+    renderRowWithMonitored(makeWindow({ monitored: true, monitoredStage: "ship" }));
+    expect(screen.getByTestId("marker-fill").querySelectorAll("path")).toHaveLength(3);
+  });
+
+  it("explicit marker overrides derived monitored chevrons", () => {
+    renderRowWithMonitored(
+      makeWindow({ monitored: true, monitoredStage: "apply" }),
+      { marker: "manual:3" },
+    );
+    const fill = screen.getByTestId("marker-fill");
+    expect(fill.querySelector("svg")).toBeNull();
+  });
+
+  it("renders no marker fill when win.monitored is false/absent and no marker is set", () => {
+    renderRowWithMonitored(makeWindow({}));
+    expect(screen.queryByTestId("marker-fill")).toBeNull();
 
     cleanup();
-    renderRowWithStaleness(makeWindow({ monitored: false }));
-    expect(screen.queryByTestId("status-dot-watched-bar")).toBeNull();
+    renderRowWithMonitored(makeWindow({ monitored: false }));
+    expect(screen.queryByTestId("marker-fill")).toBeNull();
   });
 
-  it("renders no bar for an owner-only window — owner carries no dot semantics", () => {
-    renderRowWithStaleness(makeWindow({ owner: "operator" }), true);
-    expect(screen.queryByTestId("status-dot-watched-bar")).toBeNull();
-    expect(dotInRow().getAttribute("aria-label")).not.toContain("watched");
-  });
+  it("renders no marker fill for an owner-only window or a ghost row", () => {
+    renderRowWithMonitored(makeWindow({ owner: "operator" }), { operatorStale: true });
+    expect(screen.queryByTestId("marker-fill")).toBeNull();
 
-  it("renders no bar on ghost rows even when monitored is set", () => {
+    cleanup();
     renderGhostRow(makeGhostWindow({ monitored: true }));
-    expect(screen.queryByTestId("status-dot-watched-bar")).toBeNull();
+    expect(screen.queryByTestId("marker-fill")).toBeNull();
   });
 
-  it("stale prop ⇒ dashed + dimmed bar with data-stale, and the label ends with '— watched (operator stale)'", () => {
-    renderRowWithStaleness(makeWindow({ monitored: true }), true);
-    const bar = screen.getByTestId("status-dot-watched-bar");
-    expect(bar.className).toContain("rk-watched-underbar-stale");
-    expect(bar.className).toContain("opacity-50");
-    expect(bar.getAttribute("data-stale")).toBe("true");
-    expect(dotInRow().getAttribute("aria-label")).toMatch(/— watched \(operator stale\)$/);
+  it("dims derived monitored chevrons with opacity-50 and data-stale when operatorStale is true", () => {
+    renderRowWithMonitored(makeWindow({ monitored: true, monitoredStage: "review" }), {
+      operatorStale: true,
+    });
+    const fill = screen.getByTestId("marker-fill");
+    expect(fill.className).toContain("opacity-50");
+    expect(fill.getAttribute("data-stale")).toBe("true");
 
     cleanup();
-    renderRowWithStaleness(makeWindow({ monitored: true }), false);
-    expect(screen.getByTestId("status-dot-watched-bar").className).not.toContain("opacity-50");
+    // Explicit auto marker is user-owned and not stale-dimmed by operatorStale.
+    renderRowWithMonitored(
+      makeWindow({ monitored: true, monitoredStage: "review" }),
+      { marker: "auto:2", operatorStale: true },
+    );
+    const explicitFill = screen.getByTestId("marker-fill");
+    expect(explicitFill.className).not.toContain("opacity-50");
+    expect(explicitFill.getAttribute("data-stale")).toBeNull();
   });
 });
 

@@ -657,8 +657,7 @@ function renderCliWithPip(cli, tabStatus, watched = false, customSize = null) {
   if (tabStatus === "waiting" || tabStatus === "working" || tabStatus === "unread") {
     pip = `<span class="corner-pip ${tabStatus}" style="width:${pipSize}px;height:${pipSize}px"></span>`;
   }
-  const bar = watched ? `<span class="underbar"></span>` : "";
-  return `<span class="cli-pip-wrap" style="width:${size}px;height:${size}px">${svg}${pip}${bar}</span>`;
+  return `<span class="cli-pip-wrap" style="width:${size}px;height:${size}px">${svg}${pip}</span>`;
 }
 
 function renderPrGlyph(pr) {

@@ -1,12 +1,10 @@
 import { CliIcon } from "@/components/cli-icons";
 import { statusDotState, PIP_COLOR } from "@/components/pr-status-model";
 import { dotLabel } from "@/components/status-dot-label";
-import type { WatchedFlag } from "@/components/status-dot-label";
 import { resolveUnreadState, useWindowUnread } from "@/lib/tab-unread";
 import type { WindowInfo } from "@/types";
 
 export { dotLabel };
-export type { WatchedFlag };
 
 /**
  * Unified CLI icon + 4-state bottom-right presence pip (`none` · `working` ·
@@ -26,23 +24,18 @@ export type { WatchedFlag };
  *                   pulsing ring (static 2px yellow ring under reduced motion)
  *       `unread`  → solid green pip (`bg-accent-green`) when an agent turn
  *                   completed in the background; clears to `none` once read
- *   - Watched Underbar: optional `1px` neutral bar (`text-text-secondary`)
- *     beneath the icon when `watched` is passed (`opacity-50` + dashed when
- *     `watched.stale` is true).
  */
 export function StatusDot({
   win,
   server,
   unread,
   isSelected,
-  watched,
   decorative = false,
 }: {
   win: WindowInfo;
   server?: string;
   unread?: boolean;
   isSelected?: boolean;
-  watched?: WatchedFlag;
   /** Render with NO accessible identity (no `role`, no `aria-label`) — for
    *  hidden measurement copies (the status bar's probe row). */
   decorative?: boolean;
@@ -52,7 +45,7 @@ export function StatusDot({
     ? (unread ?? false)
     : resolveUnreadState(server, win, isSelected, unread);
   const state = statusDotState(win, { unread: isUnread });
-  const label = dotLabel(win, state, watched);
+  const label = dotLabel(win, state);
   const halo = state.waiting ? " rk-waiting-halo" : "";
 
   const common = decorative
@@ -62,7 +55,7 @@ export function StatusDot({
         "aria-label": label,
       };
 
-  const dot = (
+  return (
     <span
       {...common}
       className={`relative inline-flex items-center justify-center w-[15px] h-[15px] rounded-full shrink-0 text-text-secondary${halo}`}
@@ -81,22 +74,6 @@ export function StatusDot({
           className={`absolute -right-[2px] -bottom-[1px] w-[6px] h-[6px] rounded-full ring-[1.5px] ring-bg-chrome pointer-events-none ${PIP_COLOR[state.status]}`}
         />
       )}
-    </span>
-  );
-
-  if (!watched) return dot;
-
-  return (
-    <span className="relative inline-flex items-center justify-center shrink-0">
-      {dot}
-      <span
-        aria-hidden="true"
-        data-testid="status-dot-watched-bar"
-        data-stale={watched.stale ? "true" : undefined}
-        className={`absolute left-0 right-0 h-px text-text-secondary rk-watched-underbar${
-          watched.stale ? " rk-watched-underbar-stale opacity-50" : ""
-        } -bottom-[4px]`}
-      />
     </span>
   );
 }

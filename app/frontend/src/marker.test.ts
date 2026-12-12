@@ -15,6 +15,7 @@ import {
   MARKER_STAGES,
   MARKER_STAGE_GLOSS,
   MarkerChevrons,
+  derivedMonitoredMarker,
   formatMarker,
   markerFillStyle,
   parseMarker,
@@ -154,5 +155,41 @@ describe("marker rendering", () => {
     expect(Number(html.match(/stroke-width="([^"]+)"/)?.[1])).toBeCloseTo(
       MARKER_CHEVRON_STROKE * MARKER_COARSE_SCALE,
     );
+  });
+});
+
+describe("derivedMonitoredMarker", () => {
+  it("returns null when monitored is false or absent", () => {
+    expect(derivedMonitoredMarker({})).toBeNull();
+    expect(derivedMonitoredMarker({ monitored: false, monitoredStage: "apply" })).toBeNull();
+  });
+
+  it.each([
+    { monitoredStage: "intake", want: 1 },
+    { monitoredStage: "plan", want: 1 },
+    { monitoredStage: undefined, want: 1 },
+    { monitoredStage: "custom", want: 1 },
+    { monitoredStage: "apply", want: 2 },
+    { monitoredStage: "review", want: 2 },
+    { monitoredStage: "hydrate", want: 2 },
+    { monitoredStage: "ship", want: 3 },
+    { monitoredStage: "review-pr", want: 3 },
+    { monitoredStage: "done", want: 3 },
+  ] as const)("maps monitoredStage $monitoredStage to stage $want", ({ monitoredStage, want }) => {
+    expect(derivedMonitoredMarker({ monitored: true, monitoredStage })).toEqual({
+      mode: "auto",
+      stage: want,
+    });
+  });
+
+  it("falls back to fabStage when monitoredStage is empty", () => {
+    expect(derivedMonitoredMarker({ monitored: true, fabStage: "review" })).toEqual({
+      mode: "auto",
+      stage: 2,
+    });
+    expect(derivedMonitoredMarker({ monitored: true, fabStage: "ship" })).toEqual({
+      mode: "auto",
+      stage: 3,
+    });
   });
 });
