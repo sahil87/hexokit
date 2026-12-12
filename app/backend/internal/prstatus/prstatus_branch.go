@@ -441,6 +441,11 @@ type branchEntry struct {
 	// branchPRNegativeTTL) the pass skips the pair's gh fallback; the exclusion
 	// and index join still run first and override immediately.
 	negativeAt time.Time
+	// checkedAt is the wall-clock time THIS process's gh fallback (r.exec) last
+	// resolved a positive PR for the pair. While fresh (within
+	// branchPRNegativeTTL) on a regular tick, outside-index CLOSED and OPEN
+	// entries whose local HEAD still matches headRefOid skip r.exec.
+	checkedAt time.Time
 	// seeded marks an entry whose pr came from the DISK SEED rather than from this
 	// process's own derivation — either seeded directly (SeedEntries) or resolved
 	// from a seed-originated head-index. It is cleared the moment a pass writes a
@@ -454,11 +459,13 @@ type branchEntry struct {
 
 // urlEntry is the last-good resolution for one recorded fab PR URL. observedAt
 // drives the same liveness TTLs as branch entries; failedAt backs off failed gh
-// lookups without discarding the last-good PR.
+// lookups without discarding the last-good PR; checkedAt throttles outside-index
+// CLOSED and OPEN gh pr view calls on regular ticks.
 type urlEntry struct {
 	pr         *BranchPR
 	observedAt time.Time
 	failedAt   time.Time
+	checkedAt  time.Time
 }
 
 // originEntry is a per-repo cached origin-identity verdict. Like
@@ -1119,6 +1126,9 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 	type pending struct {
 		key             string
 		repoDir, branch string
+		pr              *BranchPR
+		checkedAt       time.Time
+		seeded          bool
 		// freshNegative carries the entry's gh-confirmed-negative freshness,
 		// captured under the same lock that built the todo list, so the gh
 		// fallback below can skip the pair without re-taking r.mu per pair.
@@ -1136,7 +1146,7 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 				continue
 			}
 			repoDir, branch := splitBranchPRKey(key)
-			todo = append(todo, pending{key: key, repoDir: repoDir, branch: branch})
+			todo = append(todo, pending{key: key, repoDir: repoDir, branch: branch, pr: e.pr, checkedAt: e.checkedAt, seeded: e.seeded})
 			continue
 		}
 		age := now.Sub(e.observedAt)
@@ -1155,6 +1165,9 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 		liveRepos[repoDir] = struct{}{}
 		todo = append(todo, pending{
 			key: key, repoDir: repoDir, branch: branch,
+			pr:        e.pr,
+			checkedAt: e.checkedAt,
+			seeded:    e.seeded,
 			freshNegative: !e.negativeAt.IsZero() && now.Sub(e.negativeAt) < branchPRNegativeTTL,
 		})
 	}
@@ -1259,6 +1272,7 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 				// A different negative kind: re-derived from the local cache each
 				// pass, never via gh — it carries no gh-confirmation clock.
 				e.negativeAt = time.Time{}
+				e.checkedAt = time.Time{}
 				r.entries[p.key] = e
 			}
 			r.mu.Unlock()
@@ -1295,10 +1309,29 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 				// An index hit is a positive resolution — it overrides (and
 				// clears) any standing gh-confirmed negative immediately.
 				e.negativeAt = time.Time{}
+				e.checkedAt = time.Time{}
 				r.entries[p.key] = e
 			}
 			r.mu.Unlock()
 			continue
+		}
+
+		// Outside the viewer index on a regular tick: a MERGED entry whose local
+		// HEAD still equals headRefOid is terminal and never re-queries gh until
+		// HEAD moves; a CLOSED or OPEN entry checked within branchPRNegativeTTL
+		// skips r.exec while HEAD is unchanged (Detector's RefreshURLs passes
+		// non-nil onlyURLs and bypasses both). Checked before ghAvailableNow so
+		// throttled passes spawn zero gh subprocesses.
+		if onlyURLs == nil && !p.seeded && p.pr != nil && p.pr.HeadRefOid != "" {
+			if strings.EqualFold(p.pr.State, "MERGED") {
+				if head := r.repoHead(ctx, p.repoDir, headMemo); head.ok && head.sha == p.pr.HeadRefOid {
+					continue
+				}
+			} else if !p.checkedAt.IsZero() && now.Sub(p.checkedAt) < branchPRNegativeTTL {
+				if head := r.repoHead(ctx, p.repoDir, headMemo); head.ok && head.sha == p.pr.HeadRefOid {
+					continue
+				}
+			}
 		}
 
 		// gh path: only reachable for a non-default branch the index did not cover.
@@ -1349,8 +1382,10 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 				// clock so subsequent passes skip this pair's fallback until
 				// branchPRNegativeTTL elapses.
 				e.negativeAt = now
+				e.checkedAt = time.Time{}
 			} else {
 				e.negativeAt = time.Time{}
+				e.checkedAt = now
 			}
 			r.entries[p.key] = e
 		}
@@ -1358,7 +1393,7 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 	}
 
 	for _, rawURL := range urlTodo {
-		r.refreshURL(ctx, rawURL, ghAvailableNow)
+		r.refreshURL(ctx, rawURL, onlyURLs != nil, ghAvailableNow)
 	}
 
 	// Mirror the new last-good derivations to the disk cache. Nil for every
@@ -1376,8 +1411,10 @@ func (r *BranchRefresher) refreshWhere(ctx context.Context, onlyURLs map[string]
 
 // refreshURL resolves one recorded URL from viewer data or gh pr view. It keeps
 // the recorded key while storing the canonical PR URL, treats MERGED as terminal,
-// and suppresses failing gh lookups for branchPRNegativeTTL.
-func (r *BranchRefresher) refreshURL(ctx context.Context, rawURL string, ghAvailableNow func() bool) {
+// throttles outside-index CLOSED and OPEN gh lookups for branchPRNegativeTTL on
+// regular ticks (bypassed when targeted is true), and suppresses failing gh
+// lookups for branchPRNegativeTTL.
+func (r *BranchRefresher) refreshURL(ctx context.Context, rawURL string, targeted bool, ghAvailableNow func() bool) {
 	r.mu.RLock()
 	entry, present := r.urlEntries[rawURL]
 	lookupURL := rawURL
@@ -1391,8 +1428,12 @@ func (r *BranchRefresher) refreshURL(ctx context.Context, rawURL string, ghAvail
 	}
 
 	pr := viewerPR
+	var checkedAt time.Time
 	if !covered {
 		now := r.now()
+		if !targeted && entry.pr != nil && !entry.checkedAt.IsZero() && now.Sub(entry.checkedAt) < branchPRNegativeTTL {
+			return
+		}
 		if !entry.failedAt.IsZero() && now.Sub(entry.failedAt) < branchPRNegativeTTL {
 			return
 		}
@@ -1409,12 +1450,14 @@ func (r *BranchRefresher) refreshURL(ctx context.Context, rawURL string, ghAvail
 			r.mu.Unlock()
 			return
 		}
+		checkedAt = now
 	}
 
 	r.mu.Lock()
 	if current, ok := r.urlEntries[rawURL]; ok {
 		current.pr = &pr
 		current.failedAt = time.Time{}
+		current.checkedAt = checkedAt
 		r.urlEntries[rawURL] = current
 	}
 	r.mu.Unlock()
@@ -1468,6 +1511,22 @@ func (r *BranchRefresher) defaultBranch(ctx context.Context, now time.Time, repo
 	return name, ok
 }
 
+// repoHead returns the repository's local HEAD SHA, memoized once per repo per
+// refresh pass.
+func (r *BranchRefresher) repoHead(ctx context.Context, repoDir string, headMemo map[string]branchHeadResult) branchHeadResult {
+	head, memoized := headMemo[repoDir]
+	if !memoized {
+		if r.headExec != nil {
+			if out, err := r.headExec(ctx, repoDir); err == nil {
+				head.sha = strings.TrimSpace(string(out))
+				head.ok = head.sha != ""
+			}
+		}
+		headMemo[repoDir] = head
+	}
+	return head
+}
+
 // ownedCandidates filters terminal PRs by commit ancestry before ranking. Any
 // URL-bearing OPEN candidate short-circuits all git work. HEAD is memoized per
 // repo per pass, definite verdicts are cached, and unknown results tell the
@@ -1494,14 +1553,7 @@ func (r *BranchRefresher) ownedCandidates(ctx context.Context, repoDir string, c
 			continue
 		}
 
-		head, memoized := headMemo[repoDir]
-		if !memoized {
-			if out, err := r.headExec(ctx, repoDir); err == nil {
-				head.sha = strings.TrimSpace(string(out))
-				head.ok = head.sha != ""
-			}
-			headMemo[repoDir] = head
-		}
+		head := r.repoHead(ctx, repoDir, headMemo)
 		if !head.ok {
 			unknown = true
 			continue
