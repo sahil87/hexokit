@@ -339,3 +339,30 @@ func TestPiGlyphlessDividerComposer(t *testing.T) {
 		t.Fatalf("scrollback dividers read as composer without cursor: %+v", c)
 	}
 }
+
+func TestClaudeNamedDividerComposer(t *testing.T) {
+	top := strings.Repeat("─", 68) + " conductor ─"
+	bottom := strings.Repeat("─", 80)
+	footer := "\n  Claude Sonnet 5.5\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+
+	empty := ScanComposerAtCursor(top+"\n❯\u00a0\n"+bottom+footer, 0, 1)
+	if !empty.Found || empty.Ghost || empty.Text != "" {
+		t.Fatalf("empty named-divider composer = %+v, want found empty composer", empty)
+	}
+
+	const kickoff = "Run `rk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop."
+	wrappedFrame := top + "\n" +
+		"❯\u00a0Run `rk skill conductor` and follow its output as your Conductor skill for\n" +
+		"  this session. If the command fails, tell the user and stop.\n" +
+		bottom + footer
+	staged := ScanComposerAtCursor(wrappedFrame, 0, 2)
+	if !staged.Found || staged.Ghost || !empty.SameLayout(staged) || !staged.MatchesInput(kickoff, 80) {
+		t.Fatalf("wrapped named-divider composer = %+v, want same-layout match for kickoff", staged)
+	}
+
+	title := "Welcome back! You are currently not signed in.\nSelect login method:\n"
+	if got := ScanComposerAtCursor(title+top+"\n❯ 1. my draft\n"+bottom+footer, 0, 3); !got.Found || got.Text != "1. my draft" {
+		t.Fatalf("transcript login picker hid numbered draft inside named-divider composer: %+v", got)
+	}
+}
+
