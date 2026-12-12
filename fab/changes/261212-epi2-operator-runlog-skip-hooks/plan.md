@@ -42,33 +42,37 @@ In `internal/operatorloop`, `logTail` SHALL strip a leading `run-exec: ` header 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `skipRunLog` in `app/backend/cmd/rk/run_log.go` returns true for `agentHookFamilyCmd`, `agentHookAliasCmd`, and `gigContextCmd`, and `execute()` in `app/backend/cmd/rk/root.go` skips recording them to `RK_OPERATOR_RUN_LOG`
-- [ ] A-002 R2: `logTail` in `app/backend/internal/operatorloop/exec.go` strips a leading `run-exec: ` header line and caps the whitespace-collapsed tail at `failureTailBytes = 400` bytes
+- [x] A-001 R1: `skipRunLog` in `app/backend/cmd/rk/run_log.go` returns true for `agentHookFamilyCmd`, `agentHookAliasCmd`, and `gigContextCmd`, and `execute()` in `app/backend/cmd/rk/root.go` skips recording them to `RK_OPERATOR_RUN_LOG`
+- [x] A-002 R2: `logTail` in `app/backend/internal/operatorloop/exec.go` strips a leading `run-exec: ` header line and caps the whitespace-collapsed tail at `failureTailBytes = 400` bytes
 
 ### Behavioral Correctness
 
-- [ ] A-003 R1: Ordinary `rk` subcommands still write their self-log record when `RK_OPERATOR_RUN_LOG` is set
-- [ ] A-004 R2: A failing launcher that prints nothing after the `run-exec:` header produces `run failed: exit <n> — no output`, and a 365-byte provider error retains its opening error line in the failure note
+- [x] A-003 R1: Ordinary `rk` subcommands still write their self-log record when `RK_OPERATOR_RUN_LOG` is set
+- [x] A-004 R2: A failing launcher that prints nothing after the `run-exec:` header produces `run failed: exit <n> — no output`, and a 365-byte provider error retains its opening error line in the failure note
 
 ### Scenario Coverage
 
-- [ ] A-005 R1: Unit tests in `app/backend/cmd/rk/run_log_test.go` verify that `rk agent hook`, `rk agent-hook`, and `rk gig-context` write no run-log record under `RK_OPERATOR_RUN_LOG`
-- [ ] A-006 R2: Unit tests in `app/backend/internal/operatorloop/exec_test.go` verify header stripping on silent launcher failure and preservation of multi-line startup errors within the 400-byte tail
+- [x] A-005 R1: Unit tests in `app/backend/cmd/rk/run_log_test.go` verify that `rk agent hook`, `rk agent-hook`, and `rk gig-context` write no run-log record under `RK_OPERATOR_RUN_LOG`
+- [x] A-006 R2: Unit tests in `app/backend/internal/operatorloop/exec_test.go` verify header stripping on silent launcher failure and preservation of multi-line startup errors within the 400-byte tail
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R2: `logTail` handles logs without a `run-exec: ` header, header-only logs without a trailing newline, and multi-byte UTF-8 boundary truncation within 400 bytes
+- [x] A-007 R2: `logTail` handles logs without a `run-exec: ` header, header-only logs without a trailing newline, and multi-byte UTF-8 boundary truncation within 400 bytes
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: New code follows naming and structural patterns of surrounding code in `cmd/rk` and `internal/operatorloop`
-- [ ] A-009 No unnecessary duplication: Existing helpers and test rigs are reused without comment narration
+- [x] A-008 Pattern consistency: New code follows naming and structural patterns of surrounding code in `cmd/rk` and `internal/operatorloop`
+- [x] A-009 No unnecessary duplication: Existing helpers and test rigs are reused without comment narration
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
