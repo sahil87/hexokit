@@ -29,7 +29,7 @@ describe("DEEPLINK_APPS", () => {
 });
 
 describe("isLocalHostname", () => {
-  it.each(["localhost", "127.0.0.1", "[::1]", "::1"])("%s is local", (h) => {
+  it.each(["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0", "[::]", "::"])("%s is local", (h) => {
     expect(isLocalHostname(h)).toBe(true);
   });
 
