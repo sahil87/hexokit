@@ -422,6 +422,31 @@ describe("templates", () => {
     expect(serializeLayoutTree(normed)).toBe("h(tty,v(code,web))");
     expect(isCanonicalTree(normed)).toBe(true);
   });
+
+  it("grid template is deduplicated at N<=3 and produces a 2x2 / 2-row balanced grid at N=4..6", () => {
+    expect(templatesFor(2)).not.toContain("grid");
+    expect(templatesFor(3)).not.toContain("grid");
+    expect(templatesFor(4)).toContain("grid");
+    expect(templatesFor(5)).toContain("grid");
+    expect(templatesFor(6)).toContain("grid");
+    const four = TEMPLATES.grid([
+      { leaf: "tty" },
+      { leaf: "tty", home: "@2" },
+      { leaf: "tty", home: "@3" },
+      { leaf: "tty", home: "@4" },
+    ]);
+    expect(serializeLayoutTree(four)).toBe("v(h(tty,@2/tty),h(@3/tty,@4/tty))");
+    expect(templateOf(four).name).toBe("grid");
+    const five = TEMPLATES.grid([
+      { leaf: "tty" },
+      { leaf: "tty", home: "@2" },
+      { leaf: "tty", home: "@3" },
+      { leaf: "tty", home: "@4" },
+      { leaf: "tty", home: "@5" },
+    ]);
+    expect(serializeLayoutTree(five)).toBe("v(h(tty,@2/tty,@3/tty),h(@4/tty,@5/tty))");
+    expect(templateOf(five).name).toBe("grid");
+  });
 });
 
 // ── geometry ────────────────────────────────────────────────────────────────

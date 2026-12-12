@@ -546,3 +546,23 @@ export function BringBackIcon({ size = 13 }: { size?: number }) {
     </svg>
   );
 }
+
+/** Split view — side-by-side two-pane frame at the sidebar's 13px / 24-viewBox weight. */
+export function SplitViewIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 4v16" />
+    </svg>
+  );
+}

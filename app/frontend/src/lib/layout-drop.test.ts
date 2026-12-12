@@ -5,11 +5,15 @@ import {
   EDGE_BAND_FRACTION,
   EDGE_BAND_MIN_PX,
   EDGE_BAND_MAX_PX,
+  EXTERNAL_VERT_BAND_FRACTION,
+  EXTERNAL_CORNER_SLOPE,
   MIN_TILE_W,
   MIN_TILE_H,
   edgeBand,
+  externalZoneAt,
   hitTest,
   resolveDrop,
+  resolveMultiExternalDrop,
   rootZoneAt,
   zoneAt,
   zoneRegion,
@@ -410,20 +414,92 @@ describe("resolveDrop — external leaf (not yet in the tree)", () => {
     expect(result.destId).toBe("tty");
   });
 
-  it("hitTest accepts the external leaf — its address is no rect key, so no self hit", () => {
+  it("hitTest uses full-canvas externalZoneAt for external leaves (no dead center, no self hit) while internal ids keep center", () => {
     const box: Rect = { x: 0, y: 0, w: 1200, h: 800 };
     const rects = new Map<string, Rect>([
       ["tty", { x: 0, y: 0, w: 597, h: 800 }],
       ["code", { x: 603, y: 0, w: 597, h: 800 }],
     ]);
+    // External leaf at (300, 400) inside tty (w=597 → rx > 0.5) resolves to right split, never center.
     expect(hitTest(rects, box, { x: 300, y: 400 }, foreign)).toEqual({
-      kind: "center",
+      kind: "edge",
       targetId: "tty",
+      side: "right",
     });
+    // Left half of tty resolves to left split.
+    expect(hitTest(rects, box, { x: 200, y: 400 }, foreign)).toEqual({
+      kind: "edge",
+      targetId: "tty",
+      side: "left",
+    });
+    // Internal string id still resolves to center (swap).
     expect(hitTest(rects, box, { x: 300, y: 400 }, "@3/tty")).toEqual({
       kind: "center",
       targetId: "tty",
     });
+  });
+
+  it("externalZoneAt covers 100% of a 1200x720 tile with top/bottom 22% bands and left/right halves", () => {
+    expect(EXTERNAL_VERT_BAND_FRACTION).toBe(0.22);
+    expect(EXTERNAL_CORNER_SLOPE).toBe(1.4);
+    const tile: Rect = { x: 0, y: 0, w: 1200, h: 720 };
+    // Exact interior drop spot from recording: (200, 310) -> left
+    expect(externalZoneAt(tile, { x: 200, y: 310 })).toBe("left");
+    // Dead-center right -> right
+    expect(externalZoneAt(tile, { x: 650, y: 360 })).toBe("right");
+    // Top 22% band (y=80, ry=0.111) -> top
+    expect(externalZoneAt(tile, { x: 600, y: 80 })).toBe("top");
+    // Bottom 22% band (y=660, 1-ry=0.083) -> bottom
+    expect(externalZoneAt(tile, { x: 600, y: 660 })).toBe("bottom");
+    // Corner taper: near left wall at y=100 (rx=0.04, ry=0.139 > 0.04*1.4) -> left wins
+    expect(externalZoneAt(tile, { x: 48, y: 100 })).toBe("left");
+  });
+
+  it("resolveMultiExternalDrop inserts multiple external tabs with equal shares and returns all destIds", () => {
+    const f1: LayoutLeaf = { leaf: "tty", home: "@3" };
+    const f2: LayoutLeaf = { leaf: "tty", home: "@4" };
+    const res = resolveMultiExternalDrop(
+      parse("tty"),
+      undefined,
+      [f1, f2],
+      { kind: "edge", targetId: "tty", side: "right" },
+      BIG_BOX,
+    );
+    expect(res.kind).toBe("move");
+    if (res.kind !== "move") return;
+    expect(ser(res.tree)).toBe("h(tty,@3/tty,@4/tty)");
+    expect(res.destId).toBe("@3/tty");
+    expect(res.destIds).toEqual(["@3/tty", "@4/tty"]);
+    expect(res.sizes[0][0]).toBeCloseTo(1 / 3, 5);
+    expect(res.sizes[0][1]).toBeCloseTo(1 / 3, 5);
+    expect(res.sizes[0][2]).toBeCloseTo(1 / 3, 5);
+  });
+
+  it("resolveMultiExternalDrop preserves order on left drop and enforces size floor", () => {
+    const f1: LayoutLeaf = { leaf: "tty", home: "@3" };
+    const f2: LayoutLeaf = { leaf: "tty", home: "@4" };
+    const left = resolveMultiExternalDrop(
+      parse("tty"),
+      undefined,
+      [f1, f2],
+      { kind: "edge", targetId: "tty", side: "left" },
+      BIG_BOX,
+    );
+    expect(left.kind).toBe("move");
+    if (left.kind === "move") {
+      expect(ser(left.tree)).toBe("h(@3/tty,@4/tty,tty)");
+      expect(left.destIds).toEqual(["@3/tty", "@4/tty"]);
+    }
+    const tiny: Rect = { x: 0, y: 0, w: 400, h: 400 };
+    expect(
+      resolveMultiExternalDrop(
+        parse("tty"),
+        undefined,
+        [f1, f2],
+        { kind: "edge", targetId: "tty", side: "right" },
+        tiny,
+      ).kind,
+    ).toBe("too-small");
   });
 
   it("an internal drag of a foreign leaf keeps its home (the clone carries the whole leaf)", () => {

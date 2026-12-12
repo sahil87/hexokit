@@ -107,8 +107,15 @@ type WindowRowProps = {
     server: string,
     session: string,
     windowId: string,
-    mods: { meta: boolean; ctrl: boolean; shift: boolean },
+    mods: { meta: boolean; ctrl: boolean; shift: boolean; alt: boolean },
   ) => boolean;
+  /** Option 4A split cues — derived from SSE `layout`/`awayIn` + optimistic layout. */
+  isOnScreenSplitPartner?: boolean;
+  splitHostCount?: number;
+  splitAwayHolderName?: string;
+  /** Toggle this tab into/out of the active tab's split (flyout Open beside /
+   *  Remove from split). Identity-arg so memo comparison holds. */
+  onToggleSplitTab?: (server: string, windowId: string) => void;
   /** True when this row is in the sidebar's bulk selection — drives
    *  `aria-selected` on the treeitem, and the selected treatment while
    *  `selectionActive`. Independent of `isSelected`, which is the URL-derived
@@ -258,6 +265,10 @@ function WindowRowInner({
   inputRef,
   onSelectWindow,
   onRowClick,
+  isOnScreenSplitPartner = false,
+  splitHostCount,
+  splitAwayHolderName,
+  onToggleSplitTab,
   isBulkSelected = false,
   selectionActive = false,
   onStartEditing,
@@ -451,6 +462,17 @@ function WindowRowInner({
         onForkWorktree={handleForkWorktree}
         onFixTabName={handleFixTabName}
         hasOperator={hasOperator}
+        splitHostCount={splitHostCount}
+        splitAwayHolderName={splitAwayHolderName}
+        isInCurrentSplit={isOnScreenSplitPartner}
+        onToggleSplit={
+          !ghost && !isSelected && onToggleSplitTab
+            ? () => {
+                close();
+                onToggleSplitTab(srv, win.windowId);
+              }
+            : undefined
+        }
         // Popout rows: close the card, then act — synchronously, so the
         // browser still sees the click's user gesture when window.open runs.
         onOpenInNewWindow={
@@ -776,6 +798,13 @@ function WindowRowInner({
       // + bold + brightened text. No border (removed in the axis split).
       return `${base} text-text-primary font-medium`;
     }
+    if (isOnScreenSplitPartner) {
+      // Option 4A on-screen split partner cue: soft green wash (when untinted)
+      // + dashed green left rail so active split partners read at a glance.
+      return `${base} border-l-2 border-dashed border-accent-green text-text-primary${
+        tint ? "" : " bg-accent-green/10"
+      }`;
+    }
     if (tint) {
       // Plain hover brightens text only; the open flyout holds the background shade.
       return `${base} text-text-secondary hover:text-text-primary${flyout.open ? " text-text-primary" : ""}`;
@@ -784,7 +813,7 @@ function WindowRowInner({
     return `${base} text-text-secondary hover:text-text-primary${
       flyout.open ? " text-text-primary bg-bg-chrome-raised" : ""
     }`;
-  }, [tint, highlighted, showPinIcon, poppedOut, coarse, ghost, flyout.open]);
+  }, [tint, highlighted, isOnScreenSplitPartner, showPinIcon, poppedOut, coarse, ghost, flyout.open]);
 
   // Rail background: the bg-inset band by default (a class); a SELECTED row
   // deepens it by mixing the row's own selected tint (tint.selected, or the
@@ -988,6 +1017,7 @@ function WindowRowInner({
               meta: e.metaKey,
               ctrl: e.ctrlKey,
               shift: e.shiftKey,
+              alt: e.altKey,
             })
           ) {
             e.preventDefault();
@@ -1002,6 +1032,7 @@ function WindowRowInner({
         }}
         className={buttonClass}
         style={buttonStyle}
+        data-split-partner={isOnScreenSplitPartner && !highlighted ? "true" : undefined}
         aria-current={isSelected ? "page" : undefined}
       >
         {/* No `truncate` on this wrapper: the dot's waiting halo is a
@@ -1141,6 +1172,35 @@ function WindowRowInner({
             )}
           </>
         )}
+        {/* Option 4A rest-state split badges (hidden on hover when row actions
+            appear): compact `◫N` on host tabs, muted `◫` on borrowed tabs. */}
+        {!ghost && !coarse && splitHostCount !== undefined && splitHostCount > 1 && (
+          <span
+            data-testid="row-split-host-badge"
+            title={`Hosting ${splitHostCount}-tab split`}
+            aria-label={`Hosting ${splitHostCount}-tab split`}
+            className={`absolute ${
+              prOwnsGlyph(win) ? (otherOpenPr.count > 0 ? "right-10" : "right-6") : "right-1"
+            } top-1/2 -translate-y-1/2 px-1 py-px rounded border border-accent-green/50 bg-accent-green/10 text-[9.5px] font-mono leading-none text-accent-green pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden`}
+          >
+            ◫{splitHostCount}
+          </span>
+        )}
+        {!ghost &&
+          !coarse &&
+          !(splitHostCount !== undefined && splitHostCount > 1) &&
+          splitAwayHolderName && (
+            <span
+              data-testid="row-split-away-badge"
+              title={`In split on ${splitAwayHolderName}`}
+              aria-label={`In split on ${splitAwayHolderName}`}
+              className={`absolute ${
+                prOwnsGlyph(win) ? (otherOpenPr.count > 0 ? "right-10" : "right-6") : "right-1"
+              } top-1/2 -translate-y-1/2 px-1 py-px rounded border border-border bg-bg-inset text-[9.5px] font-mono leading-none text-text-secondary pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden`}
+            >
+              ◫
+            </span>
+          )}
         {onOperatorCompose && (
           <button
             type="button"

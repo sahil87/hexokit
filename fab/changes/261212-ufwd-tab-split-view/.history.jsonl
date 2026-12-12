@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-12T15:06:31Z"}
+{"args":"Implement the full Tab Split View package from docs/wiki/tab-split-view-studies.html","cmd":"fab-proceed","event":"command","ts":"2026-12-12T15:06:31Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T15:08:03Z"}
+{"action":"exit","duration_s":92,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T15:08:03Z"}
+{"cmd":"git-branch","event":"command","ts":"2026-12-12T15:08:24Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T15:08:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T15:08:50Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2971,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T15:58:21Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T15:58:21Z"}

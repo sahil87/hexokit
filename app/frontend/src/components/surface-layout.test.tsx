@@ -149,6 +149,7 @@ type LayoutOverrides = {
   onSendHome?: (from: string, leafAddr: string) => void;
   onGoToWindow?: (windowId: string) => void;
   onBorrowDrop?: (leafAddr: string, tree: Layout) => void;
+  onBorrowSetDrop?: (leafAddrs: string[], tree: Layout) => void;
   onSplitPane?: (horizontal: boolean) => void;
   onClosePane?: () => void;
   onRatioChange?: (index: number, pct: number) => void;
@@ -238,6 +239,7 @@ function layoutElement(overrides: LayoutOverrides = {}) {
       onSendHome={overrides.onSendHome}
       onGoToWindow={overrides.onGoToWindow}
       onBorrowDrop={overrides.onBorrowDrop}
+      onBorrowSetDrop={overrides.onBorrowSetDrop}
       onSplitPane={overrides.onSplitPane ?? vi.fn()}
       onClosePane={overrides.onClosePane ?? vi.fn()}
       onRatioChange={overrides.onRatioChange}
@@ -3791,6 +3793,7 @@ describe("SurfaceLayout sidebar row-drag borrow (drop-catcher)", () => {
     index: number;
     windowId: string;
     name: string;
+    keys: string[];
   }> = {}) {
     const dt = makeDataTransfer();
     const payload = {
@@ -3865,18 +3868,56 @@ describe("SurfaceLayout sidebar row-drag borrow (drop-catcher)", () => {
     expect(onBorrowDrop).not.toHaveBeenCalled();
   });
 
-  it("a center-zone hover previews 'no change' and the drop writes nothing", () => {
+  it("an interior hover over a tile uses full-canvas directional zones (no dead center) and splits on drop", () => {
     measureGrid(1200, 800);
     const onBorrowDrop = vi.fn();
     renderLayout({ layout: layoutOf("h(tty,web)"), onBorrowDrop });
     const dt = makeRowDrag();
     startRowDrag(dt);
     const catcher = screen.getByTestId("row-drop-catcher");
-    // (300, 400) is the tty tile's center — a no-op zone for external leaves.
+    // (300, 400) is the tty tile's interior (w=597 -> rx > 0.5 -> right split).
     fireDrag(catcher, "dragover", dt, 300, 400);
-    expect(screen.getByTestId("tile-drop-noop").textContent).toBe("No change");
+    expect(screen.getByTestId("tile-drop-dest").textContent).toContain("Terminal");
     fireDrag(catcher, "drop", dt, 300, 400);
-    expect(onBorrowDrop).not.toHaveBeenCalled();
+    expect(onBorrowDrop).toHaveBeenCalledTimes(1);
+    const [addr, tree] = onBorrowDrop.mock.calls[0] as [string, Layout];
+    expect(addr).toBe("@3/tty");
+    expect(serializeLayoutTree(tree)).toBe("h(tty,@3/tty,web)");
+  });
+
+  it("a multi-select set drag inserts all eligible same-server tabs and highlights all destinations", () => {
+    measureGrid(1200, 800);
+    const onBorrowSetDrop = vi.fn();
+    renderLayout({ layout: layoutOf("tty"), onBorrowSetDrop });
+    const dt = makeRowDrag({
+      windowId: "@3",
+      keys: ["srv:@1", "srv:@3", "srv:@4"],
+    });
+    startRowDrag(dt);
+    const catcher = screen.getByTestId("row-drop-catcher");
+    fireDrag(catcher, "dragover", dt, 800, 400);
+    expect(screen.getAllByTestId("tile-drop-dest")).toHaveLength(2);
+    fireDrag(catcher, "drop", dt, 800, 400);
+    expect(onBorrowSetDrop).toHaveBeenCalledTimes(1);
+    const [addrs, tree] = onBorrowSetDrop.mock.calls[0] as [string[], Layout];
+    expect(addrs).toEqual(["@3/tty", "@4/tty"]);
+    expect(serializeLayoutTree(tree)).toBe("h(tty,@3/tty,@4/tty)");
+  });
+
+  it("refuses a cross-server multi-select set drag with 'No change'", () => {
+    measureGrid(1200, 800);
+    const onBorrowSetDrop = vi.fn();
+    renderLayout({ layout: layoutOf("tty"), onBorrowSetDrop });
+    const dt = makeRowDrag({
+      windowId: "@3",
+      keys: ["srv:@3", "other:@4"],
+    });
+    startRowDrag(dt);
+    const catcher = screen.getByTestId("row-drop-catcher");
+    fireDrag(catcher, "dragover", dt, 800, 400);
+    expect(screen.getByTestId("tile-drop-noop").textContent).toBe("No change");
+    fireDrag(catcher, "drop", dt, 800, 400);
+    expect(onBorrowSetDrop).not.toHaveBeenCalled();
   });
 
   it("refused drops preview 'no change': the route window's own row, an address already in the layout, a cross-server drag", () => {

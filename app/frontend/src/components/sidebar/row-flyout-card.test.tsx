@@ -1824,4 +1824,32 @@ describe("edge-anchored mount (edgeAnchor)", () => {
     expect(ctx).toHaveTextContent("ctx 39% · 388k/1M · 9t/s");
     expect(mdl.compareDocumentPosition(ctx) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it("renders split register line and Open beside / Remove from split action row", () => {
+    const onToggleSplit = vi.fn();
+    const { rerender } = render(
+      <WindowFlyoutContent
+        win={makeWindow()}
+        onToggleSplit={onToggleSplit}
+        isInCurrentSplit={false}
+        splitHostCount={3}
+      />,
+    );
+    expect(screen.getByTestId("row-flyout-split")).toHaveTextContent("split hosting 3 tabs");
+    const action = screen.getByTestId("row-flyout-split-action");
+    expect(action).toHaveTextContent("Open beside");
+    fireEvent.click(action);
+    expect(onToggleSplit).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <WindowFlyoutContent
+        win={makeWindow()}
+        onToggleSplit={onToggleSplit}
+        isInCurrentSplit={true}
+        splitAwayHolderName="tab-split-view"
+      />,
+    );
+    expect(screen.getByTestId("row-flyout-split")).toHaveTextContent("split in tab-split-view");
+    expect(screen.getByTestId("row-flyout-split-action")).toHaveTextContent("Remove from split");
+  });
 });

@@ -20,7 +20,7 @@ import { PinIcon } from "@/components/pin-icon";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import type { ForkWhere } from "@/api/client";
-import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
+import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon, SplitViewIcon } from "./icons";
 import {
   formatPrIdent,
   getModelParts,
@@ -811,6 +811,10 @@ export function WindowFlyoutContent({
   onForkWorktree,
   onFixTabName,
   hasOperator = false,
+  onToggleSplit,
+  isInCurrentSplit = false,
+  splitHostCount,
+  splitAwayHolderName,
   onOpenInNewWindow,
   onFocusPopout,
   onBringBack,
@@ -840,6 +844,16 @@ export function WindowFlyoutContent({
   /** Whether the server has an operator window — availability input (a) for
    *  the Fix tab name row. */
   hasOperator?: boolean;
+  /** Toggle this tab into/out of the current tab's split layout (Open beside
+   *  / Remove from split). Wired only on desktop terminal routes for
+   *  same-workspace non-current tabs. */
+  onToggleSplit?: () => void;
+  /** True while this tab is currently a foreign tile in the active tab's split. */
+  isInCurrentSplit?: boolean;
+  /** Total tile count when this tab hosts >=1 foreign leaf (shows `split hosting N tabs`). */
+  splitHostCount?: number;
+  /** Holder tab display name when this tab's terminal is borrowed into another tab. */
+  splitAwayHolderName?: string;
   /** Pop the tab's terminal out into its own window (the card's Open in new
    *  window row). OPTIONAL: the consumer passes it only while the terminal
    *  is NOT popped out, and wires no seam where popouts are unavailable. */
@@ -939,9 +953,26 @@ export function WindowFlyoutContent({
       </ContinuationLine>
     );
   };
+  const coarsePointer = useCoarsePointer();
+  const splitLineText =
+    splitHostCount !== undefined && splitHostCount > 1
+      ? `hosting ${splitHostCount} tabs`
+      : splitAwayHolderName
+        ? `in ${splitAwayHolderName}`
+        : null;
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(modelParts || contextParts || fabParts || prEntries.length > 0 || win.note || win.monitored || win.owner === "operator" || showPresetLine);
+  const hasBody = Boolean(
+    modelParts ||
+      contextParts ||
+      fabParts ||
+      prEntries.length > 0 ||
+      win.note ||
+      win.monitored ||
+      win.owner === "operator" ||
+      showPresetLine ||
+      splitLineText,
+  );
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
@@ -1098,13 +1129,18 @@ export function WindowFlyoutContent({
             </>
           )}
           {showPresetLine && agentPresetLine}
+          {splitLineText && (
+            <RegisterLine prefix="split " testid="row-flyout-split">
+              <span className="text-text-secondary">{splitLineText}</span>
+            </RegisterLine>
+          )}
         </>
       )}
       {/* Sectioned action rows — the card's last block, rendered for ALL
           pointer types: the color/pin/kill home on coarse (where the in-row
           cluster is fine-pointer-only), additive + Tab-reachable on desktop
           (the FloatingFocusManager order). One row per action in a fixed
-          change-color → fork → fix-tab-name → popout → pin → kill order
+          change-color → fork → fix-tab-name → split → popout → pin → kill order
           (Change color… is the FIRST
           action row of every tier's card; Agent preset… follows it). The popout slot is Open in new
           window, or — while the tab's terminal is popped out — Focus window +
@@ -1116,6 +1152,7 @@ export function WindowFlyoutContent({
         forkHandler ||
         forkWorktreeHandler ||
         fixNameHandler ||
+        onToggleSplit ||
         onOpenInNewWindow ||
         onFocusPopout ||
         onBringBack ||
@@ -1141,6 +1178,15 @@ export function WindowFlyoutContent({
           )}
           {fixNameHandler && (
             <FixTabNameActionRow onFixTabName={fixNameHandler} shortcut={fixNameShortcut} />
+          )}
+          {onToggleSplit && (
+            <CardActionRow
+              icon={isInCurrentSplit ? <BringBackIcon /> : <SplitViewIcon />}
+              label={isInCurrentSplit ? "Remove from split" : "Open beside"}
+              hint={!coarsePointer ? (keybindingHost.platform === "mac" ? "⌥+click" : "Alt+click") : undefined}
+              testid="row-flyout-split-action"
+              onClick={onToggleSplit}
+            />
           )}
           {onOpenInNewWindow && (
             <CardActionRow

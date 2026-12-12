@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { buildLayoutActions, buildTileSwitchActions, type BringWindow } from "./layout";
+import {
+  buildLayoutActions,
+  buildTileSwitchActions,
+  LAYOUT_UNSPLIT_ALL_ACTION_ID,
+  type BringWindow,
+} from "./layout";
 import { leaves, type Layout, type Rect, type SurfaceKind } from "../surface-layout";
 
 /**
@@ -839,5 +844,41 @@ describe("buildLayoutActions — popout verbs", () => {
     const popped = build(MAIN_LEFT, { ...popOpts, poppedIds: ["web"] }).map((a) => a.id);
     expect(popped.some((id) => id.startsWith("layout-template-"))).toBe(false);
     expect(popped).not.toContain("layout-cycle");
+  });
+});
+
+describe("Layout: Unsplit all", () => {
+  it("is omitted when no foreign leaves are present", () => {
+    const ids = build(SPLIT_H_TTY_CODE).map((a) => a.id);
+    expect(ids).not.toContain(LAYOUT_UNSPLIT_ALL_ACTION_ID);
+  });
+
+  it("strips all foreign leaves in one onApply write when foreign leaves exist", () => {
+    const onApply = vi.fn();
+    const split: Layout = {
+      dir: "h",
+      children: [
+        { leaf: "tty" },
+        { leaf: "code" },
+        { dir: "v", children: [{ leaf: "tty", home: "@2" }, { leaf: "tty", home: "@3" }] },
+      ],
+    };
+    const actions = build(split, { onApply });
+    const entry = actions.find((a) => a.id === LAYOUT_UNSPLIT_ALL_ACTION_ID);
+    expect(entry).toBeDefined();
+    expect(entry?.label).toBe("Layout: Unsplit all");
+    entry?.onSelect();
+    expect(onApply).toHaveBeenCalledWith({
+      dir: "h",
+      children: [{ leaf: "tty" }, { leaf: "code" }],
+    });
+  });
+
+  it("falls back to bare tty when every leaf was foreign", () => {
+    const onApply = vi.fn();
+    const actions = build({ leaf: "tty", home: "@2" }, { onApply });
+    const entry = actions.find((a) => a.id === LAYOUT_UNSPLIT_ALL_ACTION_ID);
+    entry?.onSelect();
+    expect(onApply).toHaveBeenCalledWith({ leaf: "tty" });
   });
 });

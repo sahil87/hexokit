@@ -461,6 +461,13 @@ func TestTemplatesFor(t *testing.T) {
 	if got := TemplatesFor(3); !reflect.DeepEqual(got, want3) {
 		t.Errorf("TemplatesFor(3) = %v", got)
 	}
+	want4 := []string{"row", "col", "main-left", "main-right", "main-top", "main-bottom", "grid"}
+	if got := TemplatesFor(4); !reflect.DeepEqual(got, want4) {
+		t.Errorf("TemplatesFor(4) = %v, want %v", got, want4)
+	}
+	if got := TemplatesFor(6); !reflect.DeepEqual(got, want4) {
+		t.Errorf("TemplatesFor(6) = %v, want %v", got, want4)
+	}
 }
 
 // ── verb sentinels (fixture table covers the happy paths) ──────────────────

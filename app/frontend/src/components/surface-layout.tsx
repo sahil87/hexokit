@@ -52,10 +52,16 @@ import {
   DRAG_THRESHOLD_PX,
   hitTest,
   resolveDrop,
+  resolveMultiExternalDrop,
   zoneRegion,
   type DropHit,
   type DropResult,
 } from "@/lib/layout-drop";
+import {
+  parseDragSelectionKeys,
+  singleSelectedServer,
+  splitSelectionKey,
+} from "@/lib/selection";
 import { WINDOW_DRAG_MIME } from "@/components/sidebar/boards-section";
 import { SurfacePlaceholder } from "@/components/surface-placeholder";
 import { clampSiblingFraction } from "@/lib/right-panel";
@@ -708,6 +714,11 @@ interface SurfaceLayoutProps {
    *  address and the result tree; the viewer's sizes for the new structure
    *  signature are already written when it fires. */
   onBorrowDrop?: (leafAddr: string, tree: Layout) => void;
+  /** Multi-select set drag borrow seam: fired when a dragged selection of
+   *  >=2 tabs lands on the canvas, carrying every newly inserted `@N/tty`
+   *  address and the resolved tree so the parent can release third-tab
+   *  holders, apply the tree, and clear the selection. */
+  onBorrowSetDrop?: (leafAddrs: string[], tree: Layout) => void;
   /** Pane-segment callbacks (260813-w1lf content verbs — tty tiles only):
    *  the parent routes these through its `executeSplit`/`executeClosePane`
    *  optimistic actions (the palette split/close path). Both required for
@@ -1129,6 +1140,7 @@ export function SurfaceLayout({
   onSendHome,
   onGoToWindow,
   onBorrowDrop,
+  onBorrowSetDrop,
   onSplitPane,
   onClosePane,
   onRatioChange,
@@ -2606,8 +2618,9 @@ export function SurfaceLayout({
     box: Rect;
   } | null>(null);
   const rowDragRef = useRef<{
-    leaf: LayoutLeaf;
-    addr: string;
+    leaves: LayoutLeaf[];
+    addrs: string[];
+    isSet: boolean;
     refused: boolean;
     originX: number;
     originY: number;
@@ -2640,6 +2653,7 @@ export function SurfaceLayout({
       const raw = dt.getData("application/json");
       let serverField: string | null = null;
       let windowField: string | null = null;
+      let rawKeys: unknown = undefined;
       try {
         const parsed: unknown = JSON.parse(raw);
         if (typeof parsed === "object" && parsed !== null) {
@@ -2648,6 +2662,9 @@ export function SurfaceLayout({
           }
           if ("windowId" in parsed && typeof parsed.windowId === "string") {
             windowField = parsed.windowId;
+          }
+          if ("keys" in parsed) {
+            rawKeys = parsed.keys;
           }
         }
       } catch {
@@ -2659,14 +2676,45 @@ export function SurfaceLayout({
       const rect = grid.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return; // unmeasured (jsdom)
       const tree = layoutRef.current;
-      const addr = `${windowField}/tty`;
-      rowDragRef.current = {
-        leaf: { leaf: "tty", home: windowField },
-        addr,
-        refused:
+      const existingIds = leafIds(tree);
+      const parsedKeys = parseDragSelectionKeys(rawKeys);
+
+      let leavesToInsert: LayoutLeaf[];
+      let addrs: string[];
+      let refused: boolean;
+      if (parsedKeys !== null) {
+        const singleSrv = singleSelectedServer(parsedKeys);
+        const seen = new Set<string>();
+        const eligible: string[] = [];
+        if (singleSrv === server) {
+          for (const key of parsedKeys) {
+            const target = splitSelectionKey(key);
+            if (!target) continue;
+            if (target.windowId === windowId) continue;
+            const addr = `${target.windowId}/tty`;
+            if (existingIds.includes(addr) || seen.has(target.windowId)) continue;
+            seen.add(target.windowId);
+            eligible.push(target.windowId);
+          }
+        }
+        leavesToInsert = eligible.map((home): LayoutLeaf => ({ leaf: "tty", home }));
+        addrs = eligible.map((home) => `${home}/tty`);
+        refused = singleSrv !== server || leavesToInsert.length === 0;
+      } else {
+        const addr = `${windowField}/tty`;
+        leavesToInsert = [{ leaf: "tty", home: windowField }];
+        addrs = [addr];
+        refused =
           serverField !== server ||
           windowField === windowId ||
-          leafIds(tree).includes(addr),
+          existingIds.includes(addr);
+      }
+
+      rowDragRef.current = {
+        leaves: leavesToInsert,
+        addrs,
+        isSet: parsedKeys !== null,
+        refused,
         originX: rect.left,
         originY: rect.top,
         box: { x: 0, y: 0, w: rect.width, h: rect.height },
@@ -2701,12 +2749,13 @@ export function SurfaceLayout({
     if (!d) return;
     e.preventDefault(); // the catcher accepts the drop — a refused one no-ops
     const point = { x: e.clientX - d.originX, y: e.clientY - d.originY };
-    const hit = hitTest(d.rects, d.box, point, d.leaf);
+    const hitLeaf: LayoutLeaf = d.leaves[0] ?? { leaf: "tty", home: windowId };
+    const hit = hitTest(d.rects, d.box, point, hitLeaf);
     const result: DropResult = d.refused
       ? hit === null
         ? { kind: "cancel" }
         : { kind: "noop" }
-      : resolveDrop(d.layout, d.sizes, d.leaf, hit, d.box);
+      : resolveMultiExternalDrop(d.layout, d.sizes, d.leaves, hit, d.box);
     d.result = result;
     e.dataTransfer.dropEffect = result.kind === "move" ? "copy" : "none";
     const key = `${d.refused}:${dropHitKey(hit)}`;
@@ -2720,13 +2769,20 @@ export function SurfaceLayout({
     if (!d) return;
     e.preventDefault();
     const result = d.result;
-    const addr = d.addr;
+    const addrs = d.addrs;
+    const isSet = d.isSet;
     endRowDrag();
     if (result.kind !== "move") return;
     // Sizes go down BEFORE the layout write so the first render under the
     // new structure signature reads them (the header drag's commit order).
     writeStoredSizes(server, windowId, structureSig(result.tree), result.sizes);
-    onBorrowDrop?.(addr, result.tree);
+    if (isSet && onBorrowSetDrop) {
+      onBorrowSetDrop(addrs, result.tree);
+    } else if (addrs.length === 1) {
+      onBorrowDrop?.(addrs[0], result.tree);
+    } else {
+      onBorrowSetDrop?.(addrs, result.tree);
+    }
     focusLeaf(result.destId);
   };
 
@@ -2734,7 +2790,7 @@ export function SurfaceLayout({
   // container's coordinate space (a same-arrangement drop would lie as a
   // half-tile highlight whenever siblings reshape). `move` draws every leaf
   // rect of the result tree at the result sizes, the dragged tile's
-  // destination filled accent-green; `noop`/`too-small` highlight the hovered
+  // destination(s) filled accent-green; `noop`/`too-small` highlight the hovered
   // zone's region; `cancel` draws nothing. One renderer serves both drag
   // species — the tile header drag's state and the sidebar row-drag's.
   const dropOverlay = (() => {
@@ -2755,7 +2811,7 @@ export function SurfaceLayout({
           {resultIds.map((id, i) => {
             const r = resultRects.get(id);
             if (!r) return null;
-            const dest = id === result.destId;
+            const dest = result.destIds ? result.destIds.includes(id) : id === result.destId;
             return (
               <div
                 key={id}

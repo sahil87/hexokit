@@ -172,6 +172,8 @@ type RenderOpts = {
   /** Wire the operator placeholder row's activation handler (the shell's
    *  drawer opener) — absent ⇒ no placeholder renders (the board route). */
   onOperatorPlaceholder?: (server: string) => void;
+  onToggleSplitTab?: (server: string, windowId: string) => void;
+  onSplitSelection?: (server: string, keys: string[]) => void;
   attachServer?: (name: string) => void;
 };
 
@@ -226,6 +228,8 @@ function sidebarTree(opts: RenderOpts = {}) {
                         onKillServer={opts.onKillServer ?? vi.fn()}
                         agentPresetControls={opts.agentPresetControls}
                         onOperatorPlaceholder={opts.onOperatorPlaceholder}
+                        onToggleSplitTab={opts.onToggleSplitTab}
+                        onSplitSelection={opts.onSplitSelection}
                       />
                   </ChromeProvider>
                 </FocusedPaneProvider>
@@ -4228,6 +4232,33 @@ describe("Sidebar — the open tab seeds the selection", () => {
     fireEvent.click(rowButton("@1"), { metaKey: true });
 
     expect(selected()).toEqual(["primary:@1"]);
+  });
+
+  it("renders SelectionIndicator Split chip for >=2 same-server tabs and invokes onSplitSelection", () => {
+    const onSplitSelection = vi.fn();
+    renderSidebar({ sessionsByServer: SESSIONS, onSplitSelection });
+
+    fireEvent.click(rowButton("@1"), { metaKey: true });
+    const splitBtn = screen.getByTestId("selection-split-btn");
+    expect(splitBtn).toHaveTextContent("Split");
+    fireEvent.click(splitBtn);
+    expect(onSplitSelection).toHaveBeenCalledWith("primary", ["primary:@0", "primary:@1"]);
+  });
+
+  it("Alt-click toggles same-server non-current tab in split without navigating or selecting", () => {
+    const onSelectWindow = vi.fn();
+    const onToggleSplitTab = vi.fn();
+    renderSidebar({ sessionsByServer: SESSIONS, onSelectWindow, onToggleSplitTab });
+
+    fireEvent.click(rowButton("@1"), { altKey: true });
+    expect(onToggleSplitTab).toHaveBeenCalledWith("primary", "@1");
+    expect(onSelectWindow).not.toHaveBeenCalled();
+    expect(selected()).toEqual([]);
+
+    // Alt-click on the currently active tab is a consumed no-op.
+    fireEvent.click(rowButton("@0"), { altKey: true });
+    expect(onToggleSplitTab).toHaveBeenCalledTimes(1);
+    expect(onSelectWindow).not.toHaveBeenCalled();
   });
 
   it("does not re-seed once a selection is live: Cmd-click removes the open tab", () => {

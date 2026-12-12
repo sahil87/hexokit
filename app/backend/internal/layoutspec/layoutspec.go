@@ -690,15 +690,15 @@ func swapLeaves(n Node, a, b string) Node {
 
 // templateNames is the registry order — it drives TemplateOf matching,
 // TemplatesFor, and the Cycle walk.
-var templateNames = []string{"row", "col", "main-left", "main-right", "main-top", "main-bottom"}
+var templateNames = []string{"row", "col", "main-left", "main-right", "main-top", "main-bottom", "grid"}
 
 // indexKinds are distinct stand-in slots for structure comparisons and slot
 // mapping. It is NOT the surface registry — surfaceKindList is — and its
 // entries are deliberately not surface kinds: they are placeholders that only
 // have to be distinct, and the list only has to be as long as the largest
-// template, which matches at N ≤ 5 (foreign leaves let a tree exceed the
+// template, which matches at N ≤ 6 (foreign leaves let a tree exceed the
 // registry's size). Adding or removing a surface does not belong here.
-var indexKinds = []string{"s0", "s1", "s2", "s3", "s4"}
+var indexKinds = []string{"s0", "s1", "s2", "s3", "s4", "s5"}
 
 // buildTemplate builds a template's tree for any N from a slot order; slot 0
 // is the template's main tile. Slots are LEAF IDS (TemplateOf's output form):
@@ -734,6 +734,15 @@ func buildTemplate(name string, slots []string) Node {
 			return splitNode("v", leaves...)
 		}
 		return splitNode("v", splitNode("h", leaves[1:]...), leaves[0])
+	case "grid":
+		if len(leaves) < 4 {
+			if len(leaves) < 3 {
+				return splitNode("h", leaves...)
+			}
+			return splitNode("v", splitNode("h", leaves[1:]...), leaves[0])
+		}
+		topCount := (len(leaves) + 1) / 2
+		return splitNode("v", splitNode("h", leaves[:topCount]...), splitNode("h", leaves[topCount:]...))
 	}
 	return Node{}
 }

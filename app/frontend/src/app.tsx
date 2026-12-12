@@ -30,12 +30,16 @@ import {
   applyTemplate,
   availableTiles,
   bareLeaves,
+  boundingBox,
+  buildMultiTabSplitLayout,
   closeSurface,
   cycleTemplate,
   effectiveLayout,
+  fitsFloor,
   leafIds,
   leaves,
   legacyTranslationDecision,
+  NOMINAL_BOX,
   openTileKinds,
   parseLayoutTree,
   promote,
@@ -125,11 +129,13 @@ import {
   buildSelectionCloseAction,
   buildSelectionMoveActions,
   buildSelectionSendPromptAction,
+  buildSelectionSplitAction,
   batchToast,
   executeSelectionBatch,
   executeSelectionMove,
 } from "@/lib/palette/selection";
-import { singleSelectedServer } from "@/lib/selection";
+import { singleSelectedServer, splitSelectionKey } from "@/lib/selection";
+import { deriveSidebarSplitState } from "@/lib/sidebar-split";
 import { useSelectionStore } from "@/store/selection-store";
 import { buildServerKillActions } from "@/lib/palette/server-kill";
 import { buildServerProtectActions } from "@/lib/palette/server-protect";
@@ -4387,6 +4393,157 @@ function AppShell() {
     [addToast, settleBatchSelection],
   );
 
+  // Multi-select set drag borrow: release any guest held by a third tab,
+  // apply the resolved tree optimistically, and clear multi-select.
+  const borrowSetInto = useCallback(
+    (leafAddrs: string[], tree: Layout) => {
+      if (!windowParam) return;
+      const key = `${server}:${windowParam}`;
+      const value = serializeLayoutTree(tree);
+      setPendingLayout({ key, value });
+      useSelectionStore.getState().clear();
+      void (async () => {
+        try {
+          for (const addr of leafAddrs) {
+            const parsed = parseLeafAddress(addr);
+            if (!parsed) continue;
+            const holder = windowsById.get(parsed.home)?.awayIn?.[parsed.kind];
+            if (holder !== undefined && holder !== windowParam) {
+              await returnLayout(server, { from: holder, leaf: addr });
+            }
+          }
+          await setWindowOptions(server, windowParam, { "@rk_win_layout": value });
+        } catch (err) {
+          setPendingLayout((p) => (p?.key === key && p.value === value ? null : p));
+          addToast(err instanceof Error ? err.message : "Failed to split tabs", "error");
+        }
+      })();
+    },
+    [server, windowParam, windowsById, addToast],
+  );
+
+  // VS Code `⌥+click` / flyout `Open beside` / `Remove from split` toggle:
+  // adds target tab beside the focused tile or returns it home if already in
+  // the active tab's split. Never navigates away from the current tab.
+  const handleToggleSplitTab = useCallback(
+    (targetServer: string, targetWindowId: string) => {
+      if (isMobile || !windowParam || targetServer !== server || targetWindowId === windowParam) {
+        return;
+      }
+      const addr = `${targetWindowId}/tty`;
+      if (leafIds(layout).includes(addr)) {
+        const next = closeSurface(layout, addr);
+        if (next) {
+          const key = `${server}:${windowParam}`;
+          const value = serializeLayoutTree(next);
+          setPendingLayout({ key, value });
+          returnLayout(server, { from: windowParam, leaf: addr }).catch((err: Error) => {
+            setPendingLayout((p) => (p?.key === key && p.value === value ? null : p));
+            addToast(err.message || "Failed to remove tab from split", "error");
+          });
+        }
+        return;
+      }
+      const rects = layoutRectsRef.current?.() ?? undefined;
+      const sizes = readStoredSizes(server, windowParam, layout);
+      const next = addSurface(
+        layout,
+        { leaf: "tty", home: targetWindowId },
+        rects,
+        focusedLeafId,
+        sizes,
+      );
+      if (next === null) {
+        addToast("Not enough room to split another tab", "error");
+        return;
+      }
+      borrowInto(addr, next);
+    },
+    [isMobile, windowParam, server, layout, focusedLeafId, borrowInto, addToast],
+  );
+
+  // Chrome-style multi-select Split View (SelectionIndicator chip + palette):
+  // anchors on the currently open tab if selected (else the first selected
+  // tab), builds the auto-layout (2-3 row, 4+ grid), releases any third-tab
+  // holders, writes `@rk_win_layout`, clears selection, and opens the anchor.
+  const executeSplitSelection = useCallback(
+    (targetServer: string, keys: string[]) => {
+      if (isMobile) return;
+      const seen = new Set<string>();
+      const winIds: string[] = [];
+      for (const k of keys) {
+        const parsed = splitSelectionKey(k);
+        if (!parsed || parsed.server !== targetServer || seen.has(parsed.windowId)) continue;
+        seen.add(parsed.windowId);
+        winIds.push(parsed.windowId);
+      }
+      if (winIds.length < 2) return;
+      const hostId =
+        targetServer === server && windowParam && winIds.includes(windowParam)
+          ? windowParam
+          : winIds[0];
+      const guests = winIds.filter((id) => id !== hostId);
+      const tree = buildMultiTabSplitLayout(guests);
+      const liveRects = layoutRectsRef.current?.();
+      const offerBox = (liveRects && liveRects.size > 0 ? boundingBox(liveRects) : null) ?? NOMINAL_BOX;
+      if (!fitsFloor(tree, undefined, offerBox)) {
+        addToast(`Not enough room to split ${winIds.length} tabs`, "error");
+        return;
+      }
+
+      const targetSessions =
+        targetServer === server ? sessions : ctx.sessionsByServer.get(targetServer) ?? [];
+      const targetWinById = new Map<string, (typeof targetSessions)[number]["windows"][number]>();
+      for (const s of targetSessions) {
+        for (const w of s.windows) {
+          if (w.windowId) targetWinById.set(w.windowId, w);
+        }
+      }
+
+      useSelectionStore.getState().clear();
+      const value = serializeLayoutTree(tree);
+      const isActiveHost = targetServer === server && hostId === windowParam;
+      const pendingKey = `${targetServer}:${hostId}`;
+      if (isActiveHost) setPendingLayout({ key: pendingKey, value });
+
+      void (async () => {
+        try {
+          for (const guest of guests) {
+            const holder = targetWinById.get(guest)?.awayIn?.tty;
+            if (holder !== undefined && holder !== hostId) {
+              await returnLayout(targetServer, { from: holder, leaf: `${guest}/tty` });
+            }
+          }
+          await setWindowOptions(targetServer, hostId, { "@rk_win_layout": value });
+          if (targetServer !== server) {
+            navigate({ to: "/$server/$window", params: { server: targetServer, window: hostId } });
+          } else if (hostId !== windowParam) {
+            navigateToWindow(hostId);
+          }
+        } catch (err) {
+          if (isActiveHost) {
+            setPendingLayout((p) => (p?.key === pendingKey && p.value === value ? null : p));
+          }
+          addToast(err instanceof Error ? err.message : "Failed to split tabs", "error");
+        }
+      })();
+    },
+    [isMobile, server, windowParam, sessions, ctx.sessionsByServer, addToast, navigate, navigateToWindow],
+  );
+
+  // Option 4A sidebar split cues derived from streamed per-window layouts +
+  // the active tab's optimistic layout.
+  const sidebarSplitState = useMemo(() => {
+    const mergedMap = new Map(ctx.sessionsByServer);
+    if (server) mergedMap.set(server, sessions);
+    return deriveSidebarSplitState(
+      mergedMap,
+      server || null,
+      windowParam ?? null,
+      windowParam ? layout : null,
+    );
+  }, [ctx.sessionsByServer, server, sessions, windowParam, layout]);
+
   const selectionActions: PaletteAction[] = useMemo(() => {
     const actions: PaletteAction[] = [];
     // `Selection: Select all merged (N)` — current-server-scoped (a cross-server
@@ -4398,6 +4555,16 @@ function AppShell() {
       selectOnlySelection,
     );
     if (selectAllMerged) actions.push(selectAllMerged);
+
+    // Chrome-style `Selection: Split view (N tabs)` — desktop, >=2 tabs on one
+    // workspace (Constitution V parity for SelectionIndicator's `◫ Split` chip).
+    if (!isMobile) {
+      const splitSelection = buildSelectionSplitAction(
+        selectedWindows,
+        executeSplitSelection,
+      );
+      if (splitSelection) actions.push(splitSelection);
+    }
 
     // Close/send carry their own server on every selected key, so unlike move
     // they remain eligible for a cross-server selection.
@@ -4466,6 +4633,8 @@ function AppShell() {
     selectOnlySelection,
     executeBulkMove,
     executeBulkClose,
+    executeSplitSelection,
+    isMobile,
     composeStripEnabled,
     toggleComposeStrip,
   ]);
@@ -6198,6 +6367,9 @@ function AppShell() {
       onOperatorPlaceholder={handleOperatorPlaceholder}
       onKillServer={requestKillServer}
       onSidebarResizeStart={isMobile ? undefined : handleCornerResizeStart}
+      splitState={sidebarSplitState}
+      onToggleSplitTab={!isMobile && windowParam ? handleToggleSplitTab : undefined}
+      onSplitSelection={!isMobile ? executeSplitSelection : undefined}
     />
   );
 
@@ -6563,6 +6735,7 @@ function AppShell() {
               onSendHome={sendHome}
               onGoToWindow={navigateToWindow}
               onBorrowDrop={borrowInto}
+              onBorrowSetDrop={borrowSetInto}
               // tty pane-segment verbs (260813-w1lf): the tile header's
               // Split H / Split V / Close Pane buttons ride the same
               // optimistic actions the palette split/close entries use,
