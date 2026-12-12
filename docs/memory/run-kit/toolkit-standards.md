@@ -1056,6 +1056,25 @@ surface and topic checks.
   and fenced command examples have drift guards. The README command reference
   and canonical topic follow the readme-extraction rules.
 
+The `rk tailscale` (`on`/`off`/`logout`/`status`/`rename`) and `rk whoami`
+commands conform to the same toolkit standards (261212-9ep1-tailscale-whoami-cli-doctor):
+
+- **help-dump**: `tailscale` (all 5 children) and `whoami` register
+  unconditionally on `rootCmd` with `Short`/`Long`/`Example` text and no
+  backticks in flag help; root's persistent `--quiet` adds the `-q` shorthand
+  with zero conflicts, and `TestTailscaleAndWhoamiHelpDump` pins the subtree.
+- **Principles 1, 2, 4, 6, 8, 9**: `logout` is non-interactive; `whoami` writes
+  only the bare canonical URL to stdout (`Dataf`) and labeled metadata to stderr
+  (`Notef`, dropped by `-q`/`--quiet` without altering exit codes); all `--json`
+  flags emit `outputSink.Envelope`; nested `tailscale` children re-wrap `Args`
+  with `usageArgs` (exit `2` client-side validation, exit `1` operational daemon
+  errors); `on` patches only explicitly changed optional flags (retry-safe);
+  read-only `status`/`whoami`/`doctor` degrade cleanly when the daemon is down.
+- **skill & readme-extraction**: `docs/site/skill.md` documents `xk whoami` and
+  `xk tailscale` concisely within the ≤150-line budget (synced to
+  `app/backend/cmd/rk/skill/skill.md`, no extra topic page), and `README.md`
+  adds command-reference rows for both.
+
 #### Scenario: A new subcommand group keeps the help tree platform-stable
 - **GIVEN** the `rk desktop` group on a Linux host
 - **WHEN** `rk desktop install` runs
