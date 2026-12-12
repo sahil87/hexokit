@@ -1706,16 +1706,27 @@ describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () 
     });
     const ttyTile = screen.getByTestId("surface-tile-tty");
     const ttyHeader = ttyTile.firstElementChild!;
-    expect(within(ttyTile).getByRole("img")).toBeTruthy();
+    const statusDotImg = within(ttyTile).getByRole("img");
+    expect(statusDotImg).toBeTruthy();
+    // Focused leading icon wrapper carries the green focus tint at arity > 1.
+    expect(statusDotImg.parentElement?.className).toContain("[&_[role='img']]:text-accent-green");
     // Option B: no separate >_ surface glyph alongside StatusDot.
     expect(ttyHeader.textContent).not.toContain(">_");
     // Proper Case CLI label + focused accent at arity > 1.
     const label = within(ttyHeader as HTMLElement).getByText("Claude");
     expect(label.className).toContain("text-accent-green");
-    // Hybrid pane/agent telemetry strip.
+    // Hybrid pane/agent telemetry strip is wrapped in an overflow-contained min-w-0 container.
+    const telemetry = within(ttyHeader as HTMLElement).getByTestId("tty-hdr-telemetry");
+    expect(telemetry.className).toContain("min-w-0");
+    expect(telemetry.className).toContain("overflow-hidden");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-state").textContent).toBe("active");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-model").textContent).toContain("opus-4-6");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+    // Right-side verb buttons and pane segment stay shrink-0 so telemetry never crushes them.
+    expect(within(ttyHeader as HTMLElement).getByTestId("pane-segment").className).toContain("shrink-0");
+    for (const btn of within(ttyHeader as HTMLElement).getAllByRole("button")) {
+      expect(btn.className).toContain("shrink-0");
+    }
     expect(
       within(screen.getByTestId("surface-tile-code")).queryByRole("img"),
     ).toBeNull();

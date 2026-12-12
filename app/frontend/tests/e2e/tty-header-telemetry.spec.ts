@@ -10,17 +10,19 @@ import { mockStateSocket } from "./_state-socket-mock";
 // `note`), live width-based priority folding, and mobile non-regression (mobile
 // renders no tile header chrome).
 //
-// Shared setup: one server `default` with four sessions (each window marked
+// Shared setup: one server `default` with three sessions (each window marked
 // `isActiveWindow: true` so route navigation does not bounce):
 //   - `@1` plain active shell (`zsh`, no agent) — verifies single `>_` icon
 //     and `Terminal · zsh · flowing`
 //   - `@2` active Pi agent (`google-vertex/gemini-2.5-pro`, `medium` effort,
 //     43% · 86k/200k · 68t/s, note) — verifies Proper Case `Pi` label, full
-//     Hybrid telemetry at desktop width, and width-based priority folding
+//     Hybrid telemetry at desktop width, width-based priority folding, and
+//     unclipped right-side verb buttons in both narrowed and split layouts
 //   - `@3` waiting Claude agent (`claude-opus-4-6`, `high` effort, 89% red
-//     context, 2/3 panes, `cwdMissing: true`, `monitored: true`) — verifies
-//     waiting/red hues, watched underbar, multi-pane ordinal, and deleted-cwd
-//     alert
+//     context, 2/3 panes, `cwdMissing: true`, split layout `h(tty,web)`) —
+//     verifies waiting/red hues, multi-pane ordinal, deleted-cwd alert, and
+//     that all right-side verb buttons remain >=24px wide and within the tile
+//     bounding box in a 50/50 desktop split
 //
 // No host-global state is mutated.
 
@@ -102,7 +104,9 @@ const sessionsPayload = JSON.stringify([
         agentProvider: "claude",
         agentState: "waiting",
         agentIdleDuration: "2m",
-        monitored: true,
+        layout: "h(tty,web)",
+        webTabs: ["https://example.com"],
+        webActive: 1,
         contextUsage: {
           usedTokens: 178000,
           capacityTokens: 200000,
@@ -214,28 +218,35 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     await expect(header.getByTestId("tty-hdr-ctx").locator("button")).toHaveCount(0);
 
     // Narrow viewport (desktop breakpoint >= 640px, sidebar open → tile ~440px wide):
-    // note, t/s, bar, tokens, and effort fold away while state + model + ctx% remain.
+    // note and t/s fold away while state + ctx% remain, and all right-side verb
+    // buttons remain >=24px wide and strictly inside the tile's right edge.
     await page.setViewportSize({ width: 680, height: 800 });
     await expect(header.getByTestId("tty-hdr-note")).toHaveCount(0);
     await expect(header.getByTestId("tty-hdr-ctx-tps")).toHaveCount(0);
     await expect(header.getByTestId("tty-hdr-state")).toHaveText("active");
     await expect(header.getByTestId("tty-hdr-ctx")).toContainText("43%");
+    await assertHeaderVerbsWithinBounds(ttyTile, header);
   });
 
   /**
    * Proves: Conditional alerts and high-severity states render properly on the
    * tty tile header (Proper Case `Claude`, yellow `waiting 2m`, red `89%`
-   * context, `2/3` pane ordinal, and red `cwd deleted` pill).
+   * context, `2/3` pane ordinal, and red `cwd deleted` pill) and right-side
+   * verb buttons (Find, Export, Split H/V, Close pane, Pop out, Expand, Close)
+   * stay uncrushed (>=24px) and inside the tile bounding box in a 50/50 split.
    *
    * Steps:
-   * 1. Navigate to `@3` (waiting Claude agent, 89% context, 2/3 panes, cwdMissing).
-   * 2. Assert Proper Case `Claude`, `waiting 2m`, `89%`, `2/3`, and `cwd deleted`.
+   * 1. Navigate to `@3` (waiting Claude agent, 89% context, 2/3 panes, cwdMissing, `h(tty,web)` split) at 1280×800.
+   * 2. Assert both `surface-tile-tty` and `surface-tile-web` are visible (real 2-tile split).
+   * 3. Assert Proper Case `Claude`, `waiting 2m`, `89%`, `2/3`, and `cwd deleted`.
+   * 4. Assert every right-side verb button (Find, Export, Split H/V, Close pane, Pop out, Expand, Close) has rendered width >= 24px and stays within the tty tile's right edge.
    */
-  test("surfaces waiting state, high context warning, multi-pane ordinal, and cwd deleted", async ({ page }) => {
+  test("surfaces waiting state, high context warning, multi-pane ordinal, and cwd deleted without clipping split verbs", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/${SERVER}/3`);
     const ttyTile = page.getByTestId("surface-tile-tty");
     await expect(ttyTile).toBeVisible();
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible();
 
     const header = ttyTile.locator("> div").first();
     await expect(header.getByTestId("status-cli-icon")).toHaveAttribute("data-cli", "claude");
@@ -245,8 +256,27 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     await expect(header.getByTestId("tty-hdr-ctx")).toContainText("89%");
     await expect(header.getByTestId("tty-hdr-panes")).toHaveText("2/3");
     await expect(header.getByTestId("tty-hdr-cwd-deleted")).toHaveText("cwd deleted");
+    await assertHeaderVerbsWithinBounds(ttyTile, header, 8);
   });
 });
+
+async function assertHeaderVerbsWithinBounds(
+  ttyTile: ReturnType<Page["getByTestId"]>,
+  header: ReturnType<ReturnType<Page["getByTestId"]>["locator"]>,
+  minButtons = 5,
+) {
+  const tileBox = await ttyTile.boundingBox();
+  expect(tileBox).not.toBeNull();
+  const buttons = header.getByRole("button");
+  const count = await buttons.count();
+  expect(count).toBeGreaterThanOrEqual(minButtons);
+  for (let i = 0; i < count; i++) {
+    const box = await buttons.nth(i).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(23.5);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(tileBox!.x + tileBox!.width + 0.5);
+  }
+}
 
 test.describe("tty tile header — mobile unaffected", () => {
   test.use({ hasTouch: true, viewport: { width: 375, height: 812 } });

@@ -151,7 +151,11 @@ export function getModelLine(win: WindowInfo): string | null {
   return getModelParts(win)?.displayText ?? null;
 }
 
+export const CONTEXT_WARN_PERCENT = 70;
+export const CONTEXT_HIGH_PERCENT = 85;
+
 export type ContextParts = {
+  percent?: number;
   percentText?: string;
   percentColor: string;
   tokensText: string;
@@ -181,8 +185,8 @@ export function getContextParts(win: WindowInfo): ContextParts | null {
   const percentText = pct !== undefined ? `${pct}%` : undefined;
   let percentColor = "text-text-primary";
   if (pct !== undefined) {
-    if (pct >= 85) percentColor = "text-signal-red";
-    else if (pct >= 70) percentColor = "text-signal-yellow";
+    if (pct >= CONTEXT_HIGH_PERCENT) percentColor = "text-signal-red";
+    else if (pct >= CONTEXT_WARN_PERCENT) percentColor = "text-signal-yellow";
   }
 
   const tokensText = cap
@@ -207,6 +211,7 @@ export function getContextParts(win: WindowInfo): ContextParts | null {
     copyValue: fullSummary,
     titleText: fullSummary,
   };
+  if (pct !== undefined) parts.percent = pct;
   if (percentText) parts.percentText = percentText;
   if (tpsText) parts.tpsText = tpsText;
   return parts;

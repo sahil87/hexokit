@@ -781,7 +781,7 @@ interface SurfaceLayoutProps {
  *  - `VERB_BUTTON_CLASS` — the default composition (base + hover) used by
  *    every plain verb. */
 const VERB_BUTTON_BASE =
-  "inline-flex items-center justify-center h-[24px] w-[24px] coarse:h-[26px] coarse:w-[26px] rounded transition-colors";
+  "inline-flex shrink-0 items-center justify-center h-[24px] w-[24px] coarse:h-[26px] coarse:w-[26px] rounded transition-colors";
 const VERB_BUTTON_CLASS = `${VERB_BUTTON_BASE} hover:bg-bg-card`;
 
 /** Tty progress colors (260819-1vxq, design study state 03): green = running,
@@ -3426,7 +3426,7 @@ export function SurfaceLayout({
                 separates the session cluster from the tile verbs. */}
             {kind === "gui" && gui && tile.visible && (
               <>
-                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 <Tip label={guiTileFullscreen ? "Exit fullscreen" : "Enter fullscreen"}>
                   <button
                     type="button"
@@ -3567,7 +3567,7 @@ export function SurfaceLayout({
                 <div
                   data-testid="pane-segment"
                   data-no-tile-drag
-                  className="inline-flex items-center h-[26px] rounded border border-border"
+                  className="inline-flex shrink-0 items-center h-[26px] rounded border border-border"
                 >
                   <Tip label="Split pane horizontally">
                     <button
@@ -3601,7 +3601,7 @@ export function SurfaceLayout({
                   </Tip>
                 </div>
                 {showVerbs && (
-                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
               </>
             )}
@@ -3642,7 +3642,7 @@ export function SurfaceLayout({
                   </Tip>
                 )}
                 {showVerbs && (
-                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
               </>
             )}
@@ -3675,7 +3675,7 @@ export function SurfaceLayout({
                   </button>
                 </Tip>
                 {showVerbs && (
-                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
               </>
             )}
@@ -3698,7 +3698,7 @@ export function SurfaceLayout({
                   </button>
                 </Tip>
                 {showVerbs && (
-                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
               </>
             )}
@@ -3740,7 +3740,7 @@ export function SurfaceLayout({
                 </Tip>
                 {/* A 1px hairline separates the destructive ✕ from the safe
                     verbs; its hover turns signal-red. */}
-                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 <Tip label={`Close ${label}`}>
                   <button
                     type="button"

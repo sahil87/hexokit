@@ -1,5 +1,7 @@
 import { useNow } from "@/hooks/use-now";
 import {
+  CONTEXT_HIGH_PERCENT,
+  CONTEXT_WARN_PERCENT,
   getAgentLine,
   getContextParts,
   getModelParts,
@@ -20,9 +22,6 @@ export const TTY_TELEMETRY_FOLD_WIDTHS = {
   tps: 600,
   note: 720,
 } as const;
-
-const CTX_WARN_PERCENT = 70;
-const CTX_HIGH_PERCENT = 85;
 
 /** Leaf clock subscriber for plain-shell idle durations so the 1s interval
  *  re-renders only this text node and never mounts on agent windows. */
@@ -71,14 +70,14 @@ export function TtyHeaderTelemetry({ win, tileWidth }: TtyHeaderTelemetryProps) 
   const showEffort = showModel && Boolean(modelParts.effortText) && width >= TTY_TELEMETRY_FOLD_WIDTHS.effort;
   const showNote = note !== null && width >= TTY_TELEMETRY_FOLD_WIDTHS.note;
 
-  const parsedPct = contextParts?.percentText
-    ? Math.max(0, Math.min(100, Number.parseInt(contextParts.percentText, 10)))
-    : undefined;
-  const ctxPct = parsedPct !== undefined && !Number.isNaN(parsedPct) ? parsedPct : undefined;
+  const ctxPct =
+    contextParts?.percent !== undefined
+      ? Math.max(0, Math.min(100, contextParts.percent))
+      : undefined;
   const ctxTier =
-    ctxPct !== undefined && ctxPct >= CTX_HIGH_PERCENT
+    ctxPct !== undefined && ctxPct >= CONTEXT_HIGH_PERCENT
       ? "high"
-      : ctxPct !== undefined && ctxPct >= CTX_WARN_PERCENT
+      : ctxPct !== undefined && ctxPct >= CONTEXT_WARN_PERCENT
         ? "warn"
         : "ok";
   const ctxPctColor =
@@ -113,7 +112,10 @@ export function TtyHeaderTelemetry({ win, tileWidth }: TtyHeaderTelemetryProps) 
         : "text-text-secondary";
 
   return (
-    <>
+    <span
+      data-testid="tty-hdr-telemetry"
+      className="inline-flex min-w-0 items-center gap-1.5 overflow-hidden"
+    >
       <span aria-hidden="true" className="shrink-0 text-text-secondary/50">
         ·
       </span>
@@ -131,18 +133,18 @@ export function TtyHeaderTelemetry({ win, tileWidth }: TtyHeaderTelemetryProps) 
           <span
             data-testid="tty-hdr-model"
             title={modelParts.titleText}
-            className="inline-flex shrink-0 items-center gap-1"
+            className="inline-flex min-w-0 items-center gap-1"
           >
-            <span aria-hidden="true" className="text-[10px] text-text-secondary/60">
+            <span aria-hidden="true" className="shrink-0 text-[10px] text-text-secondary/60">
               ✦
             </span>
-            <span className="text-text-primary">{modelParts.modelText}</span>
+            <span className="min-w-0 truncate text-text-primary">{modelParts.modelText}</span>
             {showEffort && modelParts.effortText && (
               <>
-                <span aria-hidden="true" className="text-text-secondary/50">
+                <span aria-hidden="true" className="shrink-0 text-text-secondary/50">
                   ·
                 </span>
-                <span className="text-text-secondary">{modelParts.effortText}</span>
+                <span className="shrink-0 text-text-secondary">{modelParts.effortText}</span>
               </>
             )}
           </span>
@@ -227,6 +229,6 @@ export function TtyHeaderTelemetry({ win, tileWidth }: TtyHeaderTelemetryProps) 
           {note}
         </span>
       )}
-    </>
+    </span>
   );
 }

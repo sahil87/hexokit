@@ -126,39 +126,43 @@ Every telemetry element rendered by `TtyHeaderTelemetry` MUST be a passive non-i
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `CLI_DISPLAY_NAME` covers all 15 `CliIconId` values in Proper Case and `resolveWindowCliDisplayName` title-cases unknown `gig` CLI providers and falls back to `"Agent"` / `"Terminal"`
-- [ ] A-002 R2: Desktop `tty` tile header omits `SURFACE_GLYPH["tty"]` when `tileStatusWindow` is present, displays the Proper Case CLI/Terminal label, passes `server`/`isSelected` to `StatusDot`, tints leading slot green when focused at `arity > 1`, and `SurfacePlaceholder` omits duplicate `>_` when `statusWindow` is present
-- [ ] A-003 R3: `TtyHeaderTelemetry` renders run/agent state, model & effort (`✦`), context mini-bar + `%` + tokens + `t/s`, and conditional `panes` / `cwd deleted` / `note` chips with semantic colors and native `title` tooltips
-- [ ] A-004 R4: `TtyHeaderTelemetry` renders zero `<button>` elements and zero `data-no-tile-drag` attributes so header drag-to-snap remains intact
-- [ ] A-005 R5: `TtyHeaderTelemetry` folds segments strictly per the width table (`720` / `600` / `520` / `490` / `450` / `360` px) using `SurfaceLayout`'s live tile width while keeping unconstrained behavior at `width <= 0` and preserving the `flex-1 min-w-[12px]` spacer
+- [x] A-001 R1: `CLI_DISPLAY_NAME` covers all 15 `CliIconId` values in Proper Case and `resolveWindowCliDisplayName` title-cases unknown `gig` CLI providers and falls back to `"Agent"` / `"Terminal"`
+- [x] A-002 R2: Desktop `tty` tile header omits `SURFACE_GLYPH["tty"]` when `tileStatusWindow` is present, displays the Proper Case CLI/Terminal label, passes `server`/`isSelected` to `StatusDot`, tints leading slot green when focused at `arity > 1`, and `SurfacePlaceholder` omits duplicate `>_` when `statusWindow` is present
+- [x] A-003 R3: `TtyHeaderTelemetry` renders run/agent state, model & effort (`✦`), context mini-bar + `%` + tokens + `t/s`, and conditional `panes` / `cwd deleted` / `note` chips with semantic colors and native `title` tooltips
+- [x] A-004 R4: `TtyHeaderTelemetry` renders zero `<button>` elements and zero `data-no-tile-drag` attributes so header drag-to-snap remains intact
+- [x] A-005 R5: `TtyHeaderTelemetry` folds segments strictly per the width table (`720` / `600` / `520` / `490` / `450` / `360` px) using `SurfaceLayout`'s live tile width while keeping unconstrained behavior at `width <= 0` and preserving the `flex-1 min-w-[12px]` spacer
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: Plain shell / booting `tty` windows display exactly one `>_` icon (inside `StatusDot`) and never two side-by-side `>_` glyphs
-- [ ] A-007 R3: Existing `registers.ts` resolvers (`getAgentLine`, `getOutputLine`, `getModelParts`, `getContextParts`) are reused without duplicating formatting logic
+- [x] A-006 R2: Plain shell / booting `tty` windows display exactly one `>_` icon (inside `StatusDot`) and never two side-by-side `>_` glyphs
+- [x] A-007 R3: Existing `registers.ts` resolvers (`getAgentLine`, `getOutputLine`, `getModelParts`, `getContextParts`) are reused without duplicating formatting logic
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests verify `resolveWindowCliDisplayName` for known CLIs, custom `gig` CLI title-casing, and plain shell fallback
-- [ ] A-009 R3: Unit tests verify `TtyHeaderTelemetry` across plain shell, active/waiting/idle agent, ≥70% warn / ≥85% high context, missing capacity (tokens-only fallback), multi-pane, deleted cwd, and tab note states
-- [ ] A-010 R5: Unit tests verify every fold threshold (`800`, `650`, `550`, `500`, `470`, `400`, `320` px) and `tileWidth = 0` unconstrained fallback
-- [ ] A-011 R2: Playwright e2e spec verifies live rendered desktop tty tile header (no duplicate `>_`, Proper Case agent name, Hybrid telemetry strip, responsive narrow split folding, mobile unaffected) with Constitution § Test Intent Comments
+- [x] A-008 R1: Unit tests verify `resolveWindowCliDisplayName` for known CLIs, custom `gig` CLI title-casing, and plain shell fallback
+- [x] A-009 R3: Unit tests verify `TtyHeaderTelemetry` across plain shell, active/waiting/idle agent, ≥70% warn / ≥85% high context, missing capacity (tokens-only fallback), multi-pane, deleted cwd, and tab note states
+- [x] A-010 R5: Unit tests verify every fold threshold (`800`, `650`, `550`, `500`, `470`, `400`, `320` px) and `tileWidth = 0` unconstrained fallback
+- [x] A-011 R2: Playwright e2e spec verifies live rendered desktop tty tile header (no duplicate `>_`, Proper Case agent name, Hybrid telemetry strip, responsive narrow split folding, mobile unaffected) with Constitution § Test Intent Comments
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: When `tileStatusWindow` is null/absent, `SurfaceLayout` still falls back cleanly to `SURFACE_GLYPH["tty"]` + `"Terminal"` without throwing
-- [ ] A-013 R3: When `contextUsage` has `usedTokens > 0` without `capacityTokens` (`percentText` undefined), `tokensText` remains visible even below 490px so the context segment never renders empty
-- [ ] A-014 R3: Whitespace-only `win.note` renders no note chip
+- [x] A-012 R2: When `tileStatusWindow` is null/absent, `SurfaceLayout` still falls back cleanly to `SURFACE_GLYPH["tty"]` + `"Terminal"` without throwing
+- [x] A-013 R3: When `contextUsage` has `usedTokens > 0` without `capacityTokens` (`percentText` undefined), `tokensText` remains visible even below 490px so the context segment never renders empty
+- [x] A-014 R3: Whitespace-only `win.note` renders no note chip
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New code follows surrounding TypeScript/React/Tailwind conventions, avoids type assertions (`as`) in favor of narrowing, and carries concise non-narrating comments
-- [ ] A-016 Verification gates pass: `tsc --noEmit`, `just test-frontend`, Playwright e2e for the affected specs, and `just build` succeed cleanly
+- [x] A-015 Pattern consistency: New code follows surrounding TypeScript/React/Tailwind conventions, avoids type assertions (`as`) in favor of narrowing, and carries concise non-narrating comments
+- [x] A-016 Verification gates pass: `tsc --noEmit`, `just test-frontend`, Playwright e2e for the affected specs, and `just build` succeed cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

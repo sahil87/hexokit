@@ -91,6 +91,24 @@ function hasFreshAgentState(win: WindowInfo): boolean {
   return win.agentState === "active" || win.agentState === "waiting" || win.agentState === "idle";
 }
 
+/** Resolve the first non-empty normalized provider token across window/pane/watchlist sources. */
+function resolveRawProvider(win: WindowInfo): string {
+  const winProvider = normalizeToken(win.agentProvider);
+  if (winProvider) return winProvider;
+
+  const activePaneProvider = normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider);
+  if (activePaneProvider) return activePaneProvider;
+
+  if (win.panes) {
+    for (const pane of win.panes) {
+      const p = normalizeToken(pane.agentProvider);
+      if (p) return p;
+    }
+  }
+
+  return normalizeToken(win.monitoredAgent);
+}
+
 /**
  * Resolve which CLI / terminal icon owns the window:
  *   1. `win.agentProvider` (from `@rk_pane_agent_session`) — known CLI or `"agent"` fallback.
@@ -100,26 +118,9 @@ function hasFreshAgentState(win: WindowInfo): boolean {
  *   5. Otherwise → `"terminal"` (`>_`).
  */
 export function resolveWindowCli(win: WindowInfo): CliIconId {
-  const provider = normalizeToken(win.agentProvider);
+  const provider = resolveRawProvider(win);
   if (provider) {
     return KNOWN_CLI_ALIASES[provider] ?? "agent";
-  }
-
-  const activePaneProvider = normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider);
-  if (activePaneProvider) {
-    return KNOWN_CLI_ALIASES[activePaneProvider] ?? "agent";
-  }
-
-  if (win.panes) {
-    for (const pane of win.panes) {
-      const p = normalizeToken(pane.agentProvider);
-      if (p) return KNOWN_CLI_ALIASES[p] ?? "agent";
-    }
-  }
-
-  const monitored = normalizeToken(win.monitoredAgent);
-  if (monitored) {
-    return KNOWN_CLI_ALIASES[monitored] ?? "agent";
   }
 
   // Check active pane command first, then window paneCommand, then remaining panes.
@@ -161,12 +162,7 @@ export function resolveWindowCliDisplayName(win: WindowInfo): string {
     return CLI_DISPLAY_NAME[cli];
   }
 
-  const rawProvider =
-    normalizeToken(win.agentProvider) ||
-    normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider) ||
-    normalizeToken(win.panes?.find((p) => normalizeToken(p.agentProvider) !== "")?.agentProvider) ||
-    normalizeToken(win.monitoredAgent);
-
+  const rawProvider = resolveRawProvider(win);
   if (rawProvider) {
     return rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1);
   }
