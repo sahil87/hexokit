@@ -109,7 +109,9 @@ describe("CronZone", () => {
   it("renders `no entries` and the list's own empty hint for an empty registry", () => {
     renderZone();
     expect(screen.getByTestId("clock-zone-cron")).toHaveTextContent("no entries");
-    expect(screen.getByText("Agents can schedule prompts too — rk cron add.")).toBeInTheDocument();
+    expect(screen.getByTestId("cron-list-empty")).toHaveTextContent(
+      "Agents can schedule prompts too — xk cron add.",
+    );
   });
 
   it("mounts the staleness banner above the list when a session reports operatorStale", () => {

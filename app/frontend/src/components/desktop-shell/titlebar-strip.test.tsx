@@ -1552,7 +1552,7 @@ describe("ShellTitlebarStrip host squares", () => {
     const nameplate = screen.getByTestId("shell-nameplate");
     expect(nameplate).toHaveTextContent("linux");
     expect(nameplate).toHaveTextContent("ssh tunnel :3142");
-    expect(within(nameplate).getAllByRole("img", { name: "rk remote · SSH tunnel" }).length).toBeGreaterThan(0);
+    expect(within(nameplate).getAllByRole("img", { name: "xk remote · SSH tunnel" }).length).toBeGreaterThan(0);
   });
 });
 

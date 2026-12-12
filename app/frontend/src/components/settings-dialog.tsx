@@ -603,7 +603,7 @@ function McpEndpointRow() {
   return (
     <PreferenceRow
       label="MCP endpoint"
-      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> rk mcp instead."
+      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> xk mcp instead."
       anchor={SETTINGS_PLACES.mcp}
     >
       <div className="flex items-start gap-2 min-[480px]:pt-0.5">

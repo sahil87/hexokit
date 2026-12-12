@@ -21,7 +21,7 @@ case.
    - Equivalent: `Cmd+K` → **Notifications: Send test notification**.
 4. Fire one from any shell on the box:
    ```sh
-   rk notify "hello from the box"
+   xk notify "hello from the box"
    ```
 
 ## "It says it sent, but I see nothing"
@@ -71,14 +71,14 @@ then reload and enable again.
   HexoKit is reached on) — otherwise registration or subscription can fail even
   though the page loads.
 - **One feed per subscription.** Each browser that opts in is its own
-  subscription; `rk notify` fans out to all of them. Subscriptions that have
+  subscription; `xk notify` fans out to all of them. Subscriptions that have
   expired or been revoked are pruned automatically on the next send (you'll see
   `pruned` count in `/api/notify`'s response).
 
 ## How it works (for the curious)
 
 ```
-rk notify "msg"
+xk notify "msg"
   → POST /api/notify              (local HexoKit server)
   → webpush-go signs with VAPID   (server-held private key)
   → browser push service (e.g. FCM)

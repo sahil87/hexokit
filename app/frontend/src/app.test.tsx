@@ -1517,7 +1517,9 @@ describe("desktop operator route and role boards", () => {
 
   it("shows the Conductors start command as code after sessions have loaded", async () => {
     renderAt(["/board/Conductors"]);
-    expect(await screen.findByText("rk conductor", { selector: "code" })).toBeInTheDocument();
+    const code = await screen.findByText("xk conductor", { selector: "code" });
+    expect(code).toBeInTheDocument();
+    expect(code).toHaveClass("bg-bg-inset", "border", "border-border", "rounded");
     expect(screen.getByText(/No Conductor is running/)).toBeInTheDocument();
     expect(screen.queryByText(/No panes pinned/)).not.toBeInTheDocument();
   });

@@ -308,9 +308,9 @@ test("non-timeout failures are NOT classified as timeouts", () => {
   assert.equal(isExecTimeout("Command failed"), false);
 });
 
-test("rkTimeoutMessage names the rk args and the timeout, never the binary path", () => {
+test("rkTimeoutMessage names the xk args and the timeout, never the binary path", () => {
   const message = rkTimeoutMessage(["remote", "connect", "buildbox"], 300_000);
-  assert.equal(message, "`rk remote connect buildbox` timed out after 300s");
+  assert.equal(message, "`xk remote connect buildbox` timed out after 300s");
   assert.ok(!message.includes("/"));
 });
 
@@ -336,8 +336,8 @@ test("rk timeout and fallback errors hide restart implementation details", () =>
     60_000,
     "/opt/homebrew/bin/rk",
   );
-  assert.equal(timeout, "`rk daemon restart` timed out after 60s");
-  assert.equal(fallback, "`rk daemon restart` failed");
+  assert.equal(timeout, "`xk daemon restart` timed out after 60s");
+  assert.equal(fallback, "`xk daemon restart` failed");
   for (const message of [timeout, fallback]) {
     assert.equal(message.includes("--full"), false);
     assert.equal(message.includes("/opt/homebrew"), false);
@@ -355,7 +355,7 @@ test("rk stderr stays useful while private flags and the binary path are redacte
     60_000,
     "/opt/homebrew/bin/rk",
   );
-  assert.equal(message, "Error: rk daemon restart failed");
+  assert.equal(message, "Error: xk daemon restart failed");
 });
 
 test("an unsupported private restart flag becomes actionable version-skew guidance", () => {
@@ -367,7 +367,7 @@ test("an unsupported private restart flag becomes actionable version-skew guidan
   );
   assert.equal(
     message,
-    "`rk daemon restart` requires a newer rk version; update rk and try again",
+    "`xk daemon restart` requires a newer HexoKit version; update HexoKit and try again",
   );
   assert.equal(message.includes("--full"), false);
 });
@@ -379,7 +379,7 @@ test("private flag text embedded in another token falls back without leaking it"
     60_000,
     "rk",
   );
-  assert.equal(message, "`rk daemon restart` failed");
+  assert.equal(message, "`xk daemon restart` failed");
   assert.equal(message.includes("--full"), false);
 });
 

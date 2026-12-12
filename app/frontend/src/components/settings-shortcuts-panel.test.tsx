@@ -492,7 +492,7 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     const row = screen.getByText("riff: discuss").closest("[data-setting-scope]");
     expect(row).toHaveAttribute("data-setting-scope", "local");
     expect(screen.getByText("hexokit-macros")).toBeInTheDocument();
-    expect(screen.getByText("rk riff --riff-preset discuss")).toBeInTheDocument();
+    expect(screen.getByText("xk riff --riff-preset discuss")).toBeInTheDocument();
     // No combo diff stored → unbound affordance.
     expect(screen.getByTitle("unbound — click to bind")).toBeInTheDocument();
     expect(screen.queryByText("missing riff preset")).toBeNull();
@@ -551,7 +551,7 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     );
     renderWithTargets();
     fireEvent.click(screen.getByLabelText("Delete macro riff: discuss"));
-    expect(screen.queryByText("rk riff --riff-preset discuss")).toBeNull();
+    expect(screen.queryByText("xk riff --riff-preset discuss")).toBeNull();
     expect(localStorage.getItem("hexokit-macros")).toBeNull();
     expect(localStorage.getItem(KEYBINDINGS_STORAGE_KEY)).toBeNull();
   });
@@ -573,7 +573,7 @@ describe("SettingsShortcutsPanel CUSTOM section (260730-hbyh)", () => {
     localStorage.setItem("hexokit-macros", JSON.stringify([DISCUSS]));
     renderPanel();
     // Rows still render (view/rebind/delete), but no add flow.
-    expect(screen.getByText("rk riff --riff-preset discuss")).toBeInTheDocument();
+    expect(screen.getByText("xk riff --riff-preset discuss")).toBeInTheDocument();
     expect(
       screen.queryByText("+ bind a key to a palette action or riff preset…"),
     ).toBeNull();

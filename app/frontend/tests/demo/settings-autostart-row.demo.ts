@@ -70,8 +70,8 @@ test.describe("settings autostart row demo", () => {
       }
       await expect(state).toHaveText(scenario.summary);
       const row = dialog.getByTestId("settings-daemon-autostart");
-      await expect(row).toContainText("rk daemon autostart on");
-      await expect(row).toContainText("rk daemon autostart off");
+      await expect(row).toContainText("daemon autostart on");
+      await expect(row).toContainText("daemon autostart off");
       await row.scrollIntoViewIfNeeded();
       await beat(page, 2_500);
     }

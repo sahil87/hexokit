@@ -204,7 +204,7 @@ func TestTutorialLayoutValuesParse(t *testing.T) {
 		t.Fatalf("read canonical %s: %v", canonicalPath, err)
 	}
 
-	layoutPattern := regexp.MustCompile(`rk tab layout '?([a-z(),:-]+)'?`)
+	layoutPattern := regexp.MustCompile(`(?:xk|rk) tab layout '?([a-z(),:-]+)'?`)
 	layouts := layoutPattern.FindAllSubmatch(canonical, -1)
 	if len(layouts) == 0 {
 		t.Fatal("tutorial contains no explicit layout values")
@@ -361,10 +361,10 @@ func TestSkillTooManyArgsFailsFast(t *testing.T) {
 // TestSkillCoreIndexesEveryTopic pins discoverability: the core bundle is what
 // an agent loads every session (and what the MCP server serves as its
 // instructions), so a topic page it never names is a page no agent finds. Every
-// shipped content topic must appear in the core bundle as `rk skill <topic>`.
+// shipped content topic must appear in the core bundle as `xk skill <topic>`.
 func TestSkillCoreIndexesEveryTopic(t *testing.T) {
 	for _, name := range skillTopicNames() {
-		ref := "`rk skill " + name + "`"
+		ref := "`xk skill " + name + "`"
 		if !bytes.Contains(skillBundle, []byte(ref)) {
 			t.Errorf("core bundle never names topic %q (want %s in its Topics index)", name, ref)
 		}
@@ -386,9 +386,9 @@ var skillTopicPlaceholderRe = regexp.MustCompile(`<[A-Za-z][^<>]*>`)
 // `[--mode <mode>]`; the brackets are dropped so the flag is still resolved.
 var skillTopicOptionalRe = regexp.MustCompile(`\[(-[^\]]*)\]`)
 
-// skillTopicCommandRe marks where an rk invocation starts in a fenced shell
-// line: `rk ` at line start or after whitespace, `(` or `$`.
-var skillTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])rk `)
+// skillTopicCommandRe marks where an xk/rk invocation starts in a fenced shell
+// line: `xk ` or `rk ` at line start or after whitespace, `(` or `$`.
+var skillTopicCommandRe = regexp.MustCompile(`(?:^|[\s($])(?:xk|rk) `)
 
 // skillTopicSeparators end an invocation: a comment, pipe, list operator,
 // subshell close, or redirect.
@@ -599,9 +599,9 @@ func TestOperatorTopicLoadsToolBundles(t *testing.T) {
 func TestOperatorTopicWorktreeCommands(t *testing.T) {
 	topic := string(skillTopics["operator"])
 	for _, want := range []string{
-		"rk riff -L <server> -- --base origin/<branch> --fetch", "--kind pane",
+		"xk riff -L <server> -- --base origin/<branch> --fetch", "--kind pane",
 		"wt create --temp <observed-head-sha> --fetch --json", "wt delete <tmp-name> --non-interactive",
-		"rk riff -L <server> -- --pr <n>", "`wt` refuses `--reuse` together with `--base` or `--fetch`",
+		"xk riff -L <server> -- --pr <n>", "`wt` refuses `--reuse` together with `--base` or `--fetch`",
 	} {
 		if !strings.Contains(topic, want) {
 			t.Errorf("operator topic missing %q", want)
@@ -622,14 +622,14 @@ func TestConductorTopicRules(t *testing.T) {
 	for _, want := range []string{
 		"--once --wake-on plan-done --group <slug>",
 		"--role conductor --target-server rk-daemon",
-		"--if-absent respawn --respawn rk --respawn conductor --fresh-after 1h",
-		"rk operator request conductor-plan -L <slug>",
+		"--if-absent respawn --respawn xk --respawn conductor --fresh-after 1h",
+		"xk operator request conductor-plan -L <slug>",
 		"**Subscribe before handing over.**",
-		"rk operator autopilot status -L <slug> --json",
+		"xk operator autopilot status -L <slug> --json",
 		"**An old queue blocks the plan.**",
 		"`kickoff: undelivered`",
-		"rk context load conductor",
-		"rk context save --name conductor",
+		"xk context load conductor",
+		"xk context save --name conductor",
 		"--title Conductor",
 		"tmux -L <workspace> kill-server",
 	} {
@@ -637,7 +637,7 @@ func TestConductorTopicRules(t *testing.T) {
 			t.Errorf("conductor topic missing %q", want)
 		}
 	}
-	for _, banned := range []string{"--every", "--backoff", "--idle-every", "--cron", "rk mux send"} {
+	for _, banned := range []string{"--every", "--backoff", "--idle-every", "--cron", "xk mux send", "rk mux send"} {
 		if strings.Contains(topic, banned) {
 			t.Errorf("conductor topic carries %q", banned)
 		}

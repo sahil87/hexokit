@@ -265,7 +265,7 @@ function helpAdvertisesFlag(helpText: string, flag: string): boolean {
 
 function userFacingRkCommand(args: string[]): string {
   const visibleArgs = args.filter((arg) => arg !== "--full" && arg !== VIA_LAUNCHD_FLAG);
-  return visibleArgs.length === 0 ? "rk" : `rk ${visibleArgs.join(" ")}`;
+  return visibleArgs.length === 0 ? "xk" : `xk ${visibleArgs.join(" ")}`;
 }
 
 function reportsUnsupportedFullFlag(message: string): boolean {
@@ -279,7 +279,7 @@ function reportsUnsupportedFullFlag(message: string): boolean {
 
 function sanitizeRkFailureText(message: string, binary: string): string {
   let safe = message.trim();
-  if (binary !== "rk") safe = safe.split(binary).join("rk");
+  if (binary !== "xk") safe = safe.split(binary).join("xk");
   safe = safe.replace(/(^|[^A-Za-z0-9_-])--full(?=$|[^A-Za-z0-9_-])/g, "$1");
   if (safe.includes("--full")) return "";
   return safe
@@ -315,7 +315,7 @@ export function rkInvocationErrorMessage(
   }
   if (stderr !== "") {
     if (args.includes("--full") && reportsUnsupportedFullFlag(stderr)) {
-      return `\`${userFacingRkCommand(args)}\` requires a newer rk version; update rk and try again`;
+      return `\`${userFacingRkCommand(args)}\` requires a newer HexoKit version; update HexoKit and try again`;
     }
     const sanitized = sanitizeRkFailureText(stderr, binary);
     if (sanitized !== "") return sanitized;

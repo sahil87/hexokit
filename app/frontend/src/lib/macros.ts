@@ -193,9 +193,9 @@ export function macroToBinding(macro: MacroAction): KeyBinding {
 }
 
 /** The overlay row's resolved-command preview (per the g40a mock's macro-cmd
- *  chip): `rk riff --riff-preset discuss` / `palette: {actionId}`. */
+ *  chip): `xk riff --riff-preset discuss` / `palette: {actionId}`. */
 export function macroCommandPreview(target: MacroTarget): string {
   return target.type === "riff"
-    ? `rk riff --riff-preset ${target.riff_preset}`
+    ? `xk riff --riff-preset ${target.riff_preset}`
     : `palette: ${target.paletteActionId}`;
 }

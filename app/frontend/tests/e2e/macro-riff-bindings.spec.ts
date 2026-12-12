@@ -161,7 +161,7 @@ test.describe("overlay add-macro flow", () => {
    * 5. Assert `hexokit-macros` holds the definition (`macro:riff-discuss` →
    *    riff preset `discuss`) and `hexokit-keybindings` holds
    *    `{code: "KeyU", tier: "shifted"}`; the row shows the preview
-   *    `rk riff --riff-preset discuss`.
+   *    `xk riff --riff-preset discuss`.
    * 6. Escape closes the dialog (focus returns to the compose strip); move
    *    focus out of the text input; press Shift+Ctrl+U.
    * 7. Assert exactly one POST with body `{session: "dev", riff_preset: "discuss"}`
@@ -196,7 +196,7 @@ test.describe("overlay add-macro flow", () => {
       "macro:riff-discuss": { code: "KeyU", tier: "shifted" },
     });
     // The row renders the resolved-command preview.
-    await expect(panel.getByText("rk riff --riff-preset discuss")).toBeVisible();
+    await expect(panel.getByText("xk riff --riff-preset discuss")).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
@@ -308,7 +308,7 @@ test.describe("legacy stored macro", () => {
    * 2. Assert `hexokit-macros` now holds the definition with `riff_preset`
    *    and no `preset` key.
    * 3. Open the Shortcuts tab (⇧Ctrl+/); assert the macro row previews
-   *    `rk riff --riff-preset discuss`; Escape closes the dialog; move focus
+   *    `xk riff --riff-preset discuss`; Escape closes the dialog; move focus
    *    out of the compose strip's text input.
    * 4. Press Shift+Ctrl+U; assert the spawn toast and the single POST body
    *    `{session: "dev", riff_preset: "discuss"}`.
@@ -331,7 +331,7 @@ test.describe("legacy stored macro", () => {
     // The row renders from the re-projected target, so the macro is live.
     await page.keyboard.press("Shift+Control+Slash");
     const panel = page.getByTestId("settings-shortcuts-panel");
-    await expect(panel.getByText("rk riff --riff-preset discuss")).toBeVisible();
+    await expect(panel.getByText("xk riff --riff-preset discuss")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
     await leaveTextInput(page);

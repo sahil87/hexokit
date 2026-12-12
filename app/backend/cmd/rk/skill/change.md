@@ -2,7 +2,7 @@
 
 Use when the user wants a large repository change coordinated through one operator:
 **dedicated tmux server → operator → worker worktrees → integration branch → PR → main**.
-This is a workflow for operating HexoKit, shipped as `rk skill change` with the binary.
+This is a workflow for operating HexoKit, shipped as `xk skill change` with the binary.
 Honor the repository's instructions and the user's existing authorization throughout.
 
 ## Establish the change
@@ -46,10 +46,10 @@ do not create credentials or silently redirect the job to another host.
 CLI equivalents (JSON receipts have the standard `ok`/`result` envelope):
 
 ```sh
-rk mux inventory --json
-rk mux new payments-retry --json
-rk operator -L payments-retry --dir /abs/repo --json
-rk operator request user-message -L payments-retry --window @N --text '<handoff>' --json
+xk mux inventory --json
+xk mux new payments-retry --json
+xk operator -L payments-retry --dir /abs/repo --json
+xk operator request user-message -L payments-retry --window @N --text '<handoff>' --json
 ```
 
 ## Handoff contract
@@ -61,7 +61,7 @@ placeholders before delivery. Default to `prepare-pr` when merge permission is
 absent; use `merge-after-checks` only when the user has authorized that merge.
 Preserve authorization already given; do not ask again merely to repeat it.
 
-> Coordinate this change through completion. Read `rk skill change`.
+> Coordinate this change through completion. Read `xk skill change`.
 > Change ID: <stable identity>; host: <host>; server: <server>.
 > Repository: <absolute repository path>; target: <remote>/<branch>.
 > Integration branch: <branch>; status artifact: <absolute file path>.
@@ -102,8 +102,8 @@ by queueing. A successful request means accepted/queued, not that the work finis
    recorded target and worker state before resuming; never reset it or duplicate it.
 2. Create only useful workers, with bounded tasks and separate worktrees/branches
    based on the integration branch. Give each worker scope, acceptance checks and
-   an absolute result-file path. Use `rk riff`/fab per repository conventions;
-   verify readiness before delivery (`rk skill messaging`). A parked login needs
+   an absolute result-file path. Use `xk riff`/fab per repository conventions;
+   verify readiness before delivery (`xk skill messaging`). A parked login needs
    human attention. After delivery, use lifecycle/file waits, not readiness probes.
 3. Track ownership and dependencies. A worker result names its branch, commit SHA,
    changed files, checks run and blockers. Commit and inspect the result before

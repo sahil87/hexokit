@@ -250,7 +250,7 @@ describe("CronList", () => {
     installFetch({ entries: [], deliveries: [] });
     renderList(SERVER);
     expect(await screen.findByTestId("cron-list-empty")).toHaveTextContent(
-      "Agents can schedule prompts too — rk cron add.",
+      "Agents can schedule prompts too — xk cron add.",
     );
     expect(screen.getByTestId("cron-list-new")).toBeInTheDocument();
   });

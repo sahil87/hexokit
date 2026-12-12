@@ -141,7 +141,7 @@ export function SystemCard() {
                 ? `unavailable — ${autostart.error}`
                 : "unavailable"
               : autostart.summary.startsWith(AUTOSTART_OFF_PREFIX)
-                ? `${autostart.summary} — rk daemon autostart on`
+                ? `${autostart.summary} — xk daemon autostart on`
                 : autostart.summary}
           </span>
         </div>

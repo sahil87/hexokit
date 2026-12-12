@@ -739,10 +739,10 @@ test.describe("Settings dialog", () => {
 
     const row = dialog.getByTestId("settings-daemon-autostart");
     await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off (lingering is off)");
-    await expect(row).toContainText("rk daemon autostart on");
-    await expect(row).toContainText("rk daemon autostart off");
-    await expect(row.getByRole("button", { name: "Copy rk daemon autostart on" })).toBeVisible();
-    await expect(row.getByRole("button", { name: "Copy rk daemon autostart off" })).toBeVisible();
+    await expect(row).toContainText("xk daemon autostart on");
+    await expect(row).toContainText("xk daemon autostart off");
+    await expect(row.getByRole("button", { name: "Copy xk daemon autostart on" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Copy xk daemon autostart off" })).toBeVisible();
     await expect(dialog.getByText(/enables lingering for your user/)).toBeVisible();
     await expect(row.getByRole("switch")).toHaveCount(0);
     await expect(row.getByRole("checkbox")).toHaveCount(0);

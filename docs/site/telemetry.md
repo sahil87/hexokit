@@ -37,7 +37,7 @@ Anything HexoKit does not recognise is sent as `other`. The daemon works these v
 
 A ping holds no session, window or host names, no paths, no repository or agent names, no commands and no terminal content. It holds no date or time either: the collector stamps the UTC day when the ping arrives.
 
-`rk telemetry status` prints the body your daemon's ping carries, without `clients`: the command does not know which clients will connect. On a machine that has not sent yet, `install_id` is empty too, because the ID is created with the first ping.
+`xk telemetry status` prints the body your daemon's ping carries, without `clients`: the command does not know which clients will connect. On a machine that has not sent yet, `install_id` is empty too, because the ID is created with the first ping.
 
 ## When it sends
 
@@ -103,7 +103,7 @@ or set `DO_NOT_TRACK=1` in the environment the tools and the daemon start from. 
 **For HexoKit only:** open **Settings → General → Anonymous usage telemetry** and switch it off, use the command palette's **Telemetry: Disable for HexoKit** action, or run:
 
 ```sh
-rk telemetry disable
+xk telemetry disable
 ```
 
 A switch-off made in the app or with the command waits for what is being sent to finish, whether that is HexoKit's ping or the other tools' pings for that minute, and nothing is sent after it. If it cannot get its turn within a few seconds, it changes nothing and says so. To set it by hand instead, put `telemetry.enabled: false` in `~/.config/hexokit/config.yaml`. The daemon reads the file before HexoKit's ping and once before each minute's round of the other tools' pings, so a round already under way when the file is saved is finished first. Either way the HexoKit daemon then sends nothing: not its own ping, and not the uses the other tools record. It does not change the install ID, which the other tools still use, and it does not turn the other tools off. They keep recording their use, and `shll` still sends it where shll is installed.
@@ -111,7 +111,7 @@ A switch-off made in the app or with the command waits for what is being sent to
 ## Check the state
 
 ```console
-$ rk telemetry status
+$ xk telemetry status
 off — notice shown 2026-12-06T09:14:02Z; sending starts 2026-12-07T09:14:02Z
 Closed gate: notice
 This gate holds HexoKit's own ping only: the daemon can still send the uses the other shll tools record.

@@ -463,7 +463,7 @@ export function CodeSurface({
             if (!gen.warned) {
               gen.warned = true;
               console.warn(
-                "code bridge extension not installed — first-boot rescue disabled; run `rk code-server install`",
+                "code bridge extension not installed — first-boot rescue disabled; run `xk code-server install`",
               );
             }
             return;
@@ -500,7 +500,12 @@ export function CodeSurface({
         data-testid="code-surface-empty"
         className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2 text-text-secondary text-xs font-mono select-none"
       >
-        <div>code-server not running — check rk doctor</div>
+        <div>
+          code-server not running — check{" "}
+          <code className="bg-bg-inset border border-border rounded px-1.5 py-0.5 text-[11px] text-text-primary">
+            xk doctor
+          </code>
+        </div>
         {onRestart ? (
           <button
             type="button"

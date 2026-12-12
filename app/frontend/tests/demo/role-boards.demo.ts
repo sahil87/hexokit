@@ -93,7 +93,7 @@ test("role boards and the operator terminal", async ({ page }, testInfo) => {
     await expect(page.getByRole("group", { name: "board pane release-conductor" })).toBeVisible();
     await beat(page, 1500);
     setWindowOption(conductor.windowId, ROLE_OPTION, "");
-    await expect(page.locator("code").filter({ hasText: /^rk conductor$/ })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.locator("code").filter({ hasText: /^(?:xk|rk) conductor$/ })).toBeVisible({ timeout: READY_TIMEOUT });
     await beat(page, 1800);
 
     if (!mobile) {

@@ -77,7 +77,7 @@ const NO_OPERATOR_HINT_THROTTLE_MS = 4000;
 
 /** The established operator-absent message — the desktop drawer renders it as
  *  its hint line, mobile activations toast it. */
-const NO_OPERATOR_HINT = "no operator on this workspace — run rk operator";
+const NO_OPERATOR_HINT = "no operator on this workspace — run xk operator";
 
 /** No SSE event says "the start you requested produced no window". The daemon
  *  answers the POST within its 30 s receipt bound (operatorStartReceiptTimeout
@@ -86,7 +86,7 @@ const NO_OPERATOR_HINT = "no operator on this workspace — run rk operator";
  *  with an inline note instead of holding it dead. */
 const START_OPERATOR_PENDING_TIMEOUT_MS = 45_000;
 const START_OPERATOR_TIMEOUT_NOTE =
-  "operator did not appear — check the operator terminal or run rk operator";
+  "operator did not appear — check the operator terminal or run xk operator";
 
 /** One in-flight Start operator request: `gen` identifies the click (so a
  *  late outcome from an older attempt cannot release a newer one), and

@@ -313,7 +313,7 @@ export function hostReach(url: string): HostReach {
 export const HOST_KIND_LABEL: Record<HostKind, string> = {
   local: "this machine",
   net: "network host (Tailscale / LAN)",
-  tunnel: "rk remote · SSH tunnel",
+  tunnel: "xk remote · SSH tunnel",
 };
 
 /** Display label for the daemon's `runtime.GOOS`. */

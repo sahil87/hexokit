@@ -872,7 +872,7 @@ test.describe("Code lens & CODE surface (phase 2) — stub down", () => {
    * 2. Create a repo-cwd window; navigate with `?panel=code`; assert the `Code
    *    tile` top-bar toggle is visible.
    * 3. Assert the `code-surface-empty` state contains `code-server not running
-   *    — check rk doctor` (30s budget — the backend's ~5s probe TTL must expire
+   *    — check xk doctor` (30s budget — the backend's ~5s probe TTL must expire
    *    first; contains, since the state also holds the button), that it offers
    *    the `Restart code-server` button (not clicked — a click would respawn
    *    the rig daemon's code-server), and that no `Code editor` iframe exists.
@@ -890,7 +890,7 @@ test.describe("Code lens & CODE surface (phase 2) — stub down", () => {
     // timeout: the backend's ~5s probe TTL must expire before the flip lands.
     await expect(codeToggle(page)).toBeVisible({ timeout: READY_TIMEOUT });
     await expect(notRunning(page)).toContainText(
-      "code-server not running — check rk doctor",
+      "code-server not running — check xk doctor",
       {
         timeout: 30_000,
       },

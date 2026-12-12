@@ -1155,7 +1155,13 @@ function BoardPageContent({ name }: { name: string }) {
             <div className="p-4 flex flex-col items-start gap-2">
               <p className="text-sm text-text-secondary">
                 {definition ? (
-                  <>{definition.emptyBeforeCommand}<code>{definition.command}</code>{definition.emptyAfterCommand}</>
+                  <>
+                    {definition.emptyBeforeCommand}
+                    <code className="bg-bg-inset border border-border rounded px-1.5 py-0.5 text-xs text-text-primary">
+                      {definition.command}
+                    </code>
+                    {definition.emptyAfterCommand}
+                  </>
                 ) : paletteChord
                   ? `No panes pinned to this board yet — hover a sidebar tab row and click its 📌, or ${paletteChord} → Pin:`
                   : "No panes pinned to this board yet — hover a sidebar tab row and click its 📌"}

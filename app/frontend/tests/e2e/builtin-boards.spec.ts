@@ -64,7 +64,7 @@ for (const mobile of [false, true]) {
         "true",
       );
     }
-    const help = page.locator("code").filter({ hasText: /^rk conductor$/ });
+    const help = page.locator("code").filter({ hasText: /^xk conductor$/ });
     await expect(help).toBeVisible({ timeout: READY_TIMEOUT });
 
     setWindowOption(conductor.windowId, ROLE_OPTION, "conductor");
