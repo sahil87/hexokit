@@ -6,157 +6,150 @@ import {
   otherOpenPrSummary,
   PR_STATE_COLORS,
   FAB_STATE_COLORS,
+  PIP_COLOR,
   statusDotState,
-  fabPhase,
 } from "./pr-status-model";
+import { resolveWindowCli } from "./cli-icons";
 import { makeWindow } from "@/test-utils/fixtures";
 
 afterEach(() => {
   cleanup();
 });
 
-// Compositional vocabulary (status-pyramid.md): two families joined at the
-// top. Hue = phase; shape = LIVENESS derived per family (journey hues read the
-// rolled-up agentState ONLY — solid iff "active"; the output-flowing L0
-// fallback is the gray floor's alone); `failed` and `waiting` are additive
-// overlay flags. The dot tells the LOCAL story only — PR state never owns the
-// dot (it lives on the row glyph).
-describe("statusDotState — two-family ladder, shape = liveness", () => {
-  it("PR eviction: a change-bound window with a merged PR renders the FAB arm, never a PR phase", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "apply", prNumber: 7, prState: "merged" }),
-    );
-    expect(state).toEqual({ phase: "building", shape: "ring", failed: false, waiting: false });
+describe("resolveWindowCli — inbuilt Lobe CLI & terminal icon resolution", () => {
+  it.each([
+    { field: { agentProvider: "claude" }, want: "claude" },
+    { field: { agentProvider: "claude-code" }, want: "claude" },
+    { field: { agentProvider: "codex" }, want: "codex" },
+    { field: { agentProvider: "openai" }, want: "codex" },
+    { field: { agentProvider: "pi" }, want: "pi" },
+    { field: { agentProvider: "gemini" }, want: "gemini" },
+    { field: { agentProvider: "gemini-cli" }, want: "gemini" },
+    { field: { agentProvider: "copilot" }, want: "copilot" },
+    { field: { agentProvider: "githubcopilot" }, want: "copilot" },
+    { field: { agentProvider: "kimi" }, want: "kimi" },
+    { field: { agentProvider: "kimi-code" }, want: "kimi" },
+    { field: { agentProvider: "opencode" }, want: "opencode" },
+    { field: { agentProvider: "agy" }, want: "agy" },
+    { field: { agentProvider: "antigravity" }, want: "agy" },
+    { field: { agentProvider: "amp" }, want: "amp" },
+    { field: { agentProvider: "goose" }, want: "goose" },
+    { field: { agentProvider: "kilo" }, want: "kilocode" },
+    { field: { agentProvider: "qwen" }, want: "qwen" },
+    { field: { agentProvider: "cursor" }, want: "cursor" },
+  ] as const)("resolves agentProvider $field.agentProvider to $want", ({ field, want }) => {
+    expect(resolveWindowCli(makeWindow(field))).toBe(want);
   });
 
-  it("fab building: intake/apply/review (no PR consulted) → blue", () => {
-    for (const stage of ["intake", "apply", "review"]) {
-      const state = statusDotState(
-        makeWindow({ fabChange: "260615-x", fabStage: stage, fabDisplayState: "active" }),
-      );
-      expect(state).toEqual({ phase: "building", shape: "ring", failed: false, waiting: false });
-    }
+  it("falls back to generic 'agent' for an unknown custom gig CLI in agentProvider", () => {
+    expect(resolveWindowCli(makeWindow({ agentProvider: "my-custom-cli" }))).toBe("agent");
   });
 
-  it("fab PR-ready: ship/review-pr/done → green (the two-stop split)", () => {
-    for (const stage of ["ship", "review-pr", "done"]) {
-      const state = statusDotState(
-        makeWindow({ fabChange: "260615-x", fabStage: stage, fabDisplayState: "active" }),
-      );
-      expect(state).toEqual({ phase: "prReady", shape: "ring", failed: false, waiting: false });
-    }
+  it("resolves from monitoredAgent when agentProvider is absent", () => {
+    expect(resolveWindowCli(makeWindow({ monitoredAgent: "pi" }))).toBe("pi");
   });
 
-  it("fab hue + live agent (agentState active) → solid in the stage hue", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "apply", fabDisplayState: "active", agentState: "active" }),
-    );
-    expect(state).toEqual({ phase: "building", shape: "solid", failed: false, waiting: false });
-  });
-
-  it("the stale-active case: a stage-active fab window with an idle agent renders a RING", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "ship", fabDisplayState: "active", agentState: "idle" }),
-    );
-    expect(state).toEqual({ phase: "prReady", shape: "ring", failed: false, waiting: false });
-  });
-
-  it("flowing output never makes a journey hue solid (L0 is the floor's alone)", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "apply", fabDisplayState: "active", activity: "active" }),
-    );
-    expect(state.shape).toBe("ring");
-  });
-
-  it("parked-done change → green resting ring", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "review-pr", fabDisplayState: "done" }),
-    );
-    expect(state).toEqual({ phase: "prReady", shape: "ring", failed: false, waiting: false });
-  });
-
-  it("failed displayState → the additive failed flag, composed with EITHER shape", () => {
+  it("resolves from active pane command or paneCommand when session options are absent", () => {
+    expect(resolveWindowCli(makeWindow({ paneCommand: "/usr/local/bin/codex" }))).toBe("codex");
     expect(
-      statusDotState(
-        makeWindow({ fabChange: "x", fabStage: "review", fabDisplayState: "failed", agentState: "active" }),
+      resolveWindowCli(
+        makeWindow({
+          paneCommand: "zsh",
+          panes: [
+            { paneId: "%1", paneIndex: 0, cwd: "/tmp", command: "zsh", isActive: false },
+            { paneId: "%2", paneIndex: 1, cwd: "/tmp", command: "claude", isActive: true },
+          ],
+        }),
       ),
-    ).toEqual({ phase: "building", shape: "solid", failed: true, waiting: false });
-    expect(
-      statusDotState(
-        makeWindow({ fabChange: "x", fabStage: "review", fabDisplayState: "failed", agentState: "idle" }),
-      ),
-    ).toEqual({ phase: "building", shape: "ring", failed: true, waiting: false });
-    expect(
-      statusDotState(
-        makeWindow({ fabChange: "x", fabStage: "review-pr", fabDisplayState: "failed" }),
-      ),
-    ).toEqual({ phase: "prReady", shape: "ring", failed: true, waiting: false });
+    ).toBe("claude");
   });
 
-  it("skipped displayState: NOT a fab-owned dot — falls through to the gray floor", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "apply", fabDisplayState: "skipped", activity: "idle" }),
-    );
-    expect(state).toEqual({ phase: "none", shape: "ring", waiting: false });
+  it("resolves to generic 'agent' when agentState is present but CLI name is unknown", () => {
+    expect(resolveWindowCli(makeWindow({ agentState: "active", paneCommand: "zsh" }))).toBe("agent");
   });
 
-  it("skipped displayState with a fresh agent: the ladder continues to the agent arm", () => {
-    const state = statusDotState(
-      makeWindow({ fabChange: "260615-x", fabStage: "apply", fabDisplayState: "skipped", agentState: "active" }),
-    );
-    expect(state).toEqual({ phase: "agent", shape: "solid", waiting: false });
-  });
-
-  it("ad-hoc agent active → yellow solid (warm family)", () => {
-    const state = statusDotState(makeWindow({ agentState: "active" }));
-    expect(state).toEqual({ phase: "agent", shape: "solid", waiting: false });
-  });
-
-  it("ad-hoc agent idle → yellow ring", () => {
-    const state = statusDotState(makeWindow({ agentState: "idle" }));
-    expect(state).toEqual({ phase: "agent", shape: "ring", waiting: false });
-  });
-
-  it("ad-hoc agent with a PR → still the yellow agent arm (no agentPr phase)", () => {
-    const state = statusDotState(makeWindow({ agentState: "active", prNumber: 9, prState: "open", prChecks: "pass" }));
-    expect(state).toEqual({ phase: "agent", shape: "solid", waiting: false });
-  });
-
-  it("floor: no fab change, no fresh agent — monochrome tmux activity (solid for active)", () => {
-    const state = statusDotState(makeWindow({ activity: "active" }));
-    expect(state).toEqual({ phase: "none", shape: "solid", waiting: false });
-  });
-
-  it("floor: idle → gray ring", () => {
-    const state = statusDotState(makeWindow({ activity: "idle" }));
-    expect(state).toEqual({ phase: "none", shape: "ring", waiting: false });
-  });
-
-  it("a prNumber with NO fab change and NO fresh agent stays on the gray floor (the glyph carries the PR)", () => {
-    const state = statusDotState(makeWindow({ prNumber: 7, prState: "open", activity: "idle" }));
-    expect(state).toEqual({ phase: "none", shape: "ring", waiting: false });
-  });
-
-  it("waiting is additive AND at rest: ring base + waiting flag on every tier", () => {
-    // fab intake + waiting → blue ring, waiting flag set.
-    expect(statusDotState(makeWindow({ fabChange: "x", fabStage: "intake", fabDisplayState: "active", agentState: "waiting" })))
-      .toEqual({ phase: "building", shape: "ring", failed: false, waiting: true });
-    // fab review failed + waiting → blue ring + failed flag + halo.
-    expect(statusDotState(makeWindow({ fabChange: "x", fabStage: "review", fabDisplayState: "failed", agentState: "waiting" })))
-      .toEqual({ phase: "building", shape: "ring", failed: true, waiting: true });
-    // ad-hoc waiting → yellow ring (blocked is at rest), waiting flag set.
-    expect(statusDotState(makeWindow({ agentState: "waiting" })))
-      .toEqual({ phase: "agent", shape: "ring", waiting: true });
+  it("resolves to 'terminal' when no agent is running", () => {
+    expect(resolveWindowCli(makeWindow({ paneCommand: "zsh", activity: "idle" }))).toBe("terminal");
+    expect(resolveWindowCli(makeWindow({ paneCommand: "cargo", activity: "active" }))).toBe("terminal");
   });
 });
 
-describe("fabPhase — the two-stop split (stage-based, never PR-based)", () => {
-  it.each([
-    { stages: ["intake", "apply", "review"], want: "building" },
-    { stages: ["ship", "review-pr", "done"], want: "prReady" },
-    { stages: ["hydrate", "paused", undefined], want: "prReady" },
-  ] as const)("maps $stages to $want", ({ stages, want }) => {
-    for (const stage of stages) expect(fabPhase(stage)).toBe(want);
+describe("statusDotState — 4-state presence pip model (none · working · waiting · unread)", () => {
+  it("idle & read agent window → status 'none' (no pip)", () => {
+    const state = statusDotState(makeWindow({ agentProvider: "claude", agentState: "idle" }));
+    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+  });
+
+  it("active agent window → status 'working'", () => {
+    const state = statusDotState(makeWindow({ agentProvider: "pi", agentState: "active" }));
+    expect(state).toEqual({ status: "working", cli: "pi", waiting: false });
+  });
+
+  it("waiting agent window → status 'waiting' with waiting: true (highest precedence)", () => {
+    const state = statusDotState(
+      makeWindow({ agentProvider: "codex", agentState: "waiting" }),
+      { unread: true },
+    );
+    expect(state).toEqual({ status: "waiting", cli: "codex", waiting: true });
+  });
+
+  it("idle agent window with unread: true → status 'unread'", () => {
+    const state = statusDotState(
+      makeWindow({ agentProvider: "claude", agentState: "idle" }),
+      { unread: true },
+    );
+    expect(state).toEqual({ status: "unread", cli: "claude", waiting: false });
+  });
+
+  it("working outranks unread when a new turn starts on an unread tab", () => {
+    const state = statusDotState(
+      makeWindow({ agentProvider: "claude", agentState: "active" }),
+      { unread: true },
+    );
+    expect(state).toEqual({ status: "working", cli: "claude", waiting: false });
+  });
+
+  it("agent window ignores L0 activity === 'active' when agentState is idle", () => {
+    const state = statusDotState(
+      makeWindow({ agentProvider: "claude", agentState: "idle", activity: "active" }),
+    );
+    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+  });
+
+  it("plain terminal window uses L0 activity: active → 'working', idle → 'none'", () => {
+    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "cargo" }))).toEqual({
+      status: "working",
+      cli: "terminal",
+      waiting: false,
+    });
+    expect(statusDotState(makeWindow({ activity: "idle", paneCommand: "zsh" }))).toEqual({
+      status: "none",
+      cli: "terminal",
+      waiting: false,
+    });
+  });
+
+  it("ignores fabChange, fabStage, fabDisplayState ('failed' included), and PR fields", () => {
+    const state = statusDotState(
+      makeWindow({
+        fabChange: "260615-x",
+        fabStage: "review",
+        fabDisplayState: "failed",
+        prNumber: 7,
+        prState: "merged",
+        agentProvider: "claude",
+        agentState: "idle",
+      }),
+    );
+    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+  });
+
+  it("PIP_COLOR maps working → blue, waiting → yellow, unread → green", () => {
+    expect(PIP_COLOR).toEqual({
+      working: "bg-signal-blue",
+      waiting: "bg-signal-yellow",
+      unread: "bg-accent-green",
+    });
   });
 });
 
@@ -181,13 +174,6 @@ describe("FAB_STATE_COLORS — displayState hue map", () => {
   });
 });
 
-// aqo6 → xuej: `prOwnsDot` renamed `prOwnsGlyph` — after PR eviction the
-// predicate gates ONLY the rest-state PR glyph (window row + session tiles),
-// never any dot tier. The gate is a positive allowlist (`open`/`merged`/
-// `closed`): closed owns in its distinct red ✕ form; an
-// unknown/absent state still never owns — the backend's branch channel maps
-// an unconfident state to "" (MapBranchState, serialized absent), and a
-// stateless PR must not earn a glyph.
 describe("prOwnsGlyph — owned-PR gate", () => {
   it("owns for an open PR", () => {
     expect(prOwnsGlyph(makeWindow({ prNumber: 7, prState: "open" }))).toBe(true);
@@ -201,7 +187,6 @@ describe("prOwnsGlyph — owned-PR gate", () => {
     expect(prOwnsGlyph(makeWindow({ prNumber: 7, prState: "open", prChecks: "fail" }))).toBe(true);
   });
 
-  // Closed earns the glyph — rendered red with the distinct ✕ icon.
   it("owns for a closed-unmerged PR (red ✕ glyph, D2)", () => {
     expect(prOwnsGlyph(makeWindow({ prNumber: 7, prState: "closed" }))).toBe(true);
   });
@@ -212,21 +197,10 @@ describe("prOwnsGlyph — owned-PR gate", () => {
   });
 
   it("never owns with an unknown/absent prState (unconfident branch fallback)", () => {
-    // MapBranchState maps an unrecognized GitHub state to "" (omitempty →
-    // absent on the wire): prNumber set with no confident state must not
-    // render a glyph — `!== "closed"` would wrongly admit it.
     expect(prOwnsGlyph(makeWindow({ prNumber: 7 }))).toBe(false);
   });
 });
 
-// Glyph color follows the shared vocabulary — a SIX-way chain: red for a
-// CLOSED PR (GitHub's closed red, agreeing with PR_STATE_COLORS.closed; the ✕
-// icon, not the color, separates closed from fail-ish), red for fail-ish, then gray for an
-// OPEN DRAFT (e30p), then YELLOW for open with checks pending (the
-// checks-running state that replaced the dot's retired purple pending ring),
-// then GitHub-style by state: green for open, purple for merged. The draft
-// branch is gated on `prState === "open"` and sits ABOVE pending, so drafts
-// stay muted even while their checks run.
 describe("prGlyphColor — rest-glyph color mapping", () => {
   it("open + passing checks → green", () => {
     expect(prGlyphColor(makeWindow({ prNumber: 7, prState: "open", prChecks: "pass" }))).toBe(
@@ -270,9 +244,6 @@ describe("prGlyphColor — rest-glyph color mapping", () => {
     ).toBe("text-signal-red");
   });
 
-  // e30p: the draft branch — gray, below fail, gated on `prState === "open"`.
-  // Glyph-only by construction post-eviction: the DOT never renders PR state
-  // at all, so draft (like every PR fact) lives solely on the glyph.
   it("open + draft → gray (GitHub renders drafts gray; the inert token)", () => {
     expect(
       prGlyphColor(makeWindow({ prNumber: 7, prState: "open", prIsDraft: true, prChecks: "pass" })),
@@ -308,18 +279,11 @@ describe("prGlyphColor — rest-glyph color mapping", () => {
   });
 
   it("merged + draft → purple (unreachable in practice; pins the open-gate)", () => {
-    // GitHub un-drafts on merge, so this window shape never occurs live. The
-    // assertion pins that the draft branch is `prState === "open"`-gated, which
-    // is what keeps merged→purple untouched BY CONSTRUCTION rather than by luck.
     expect(prGlyphColor(makeWindow({ prNumber: 7, prState: "merged", prIsDraft: true }))).toBe(
       "text-signal-purple",
     );
   });
 
-  // The closed branch — GitHub red, ABOVE fail (stale checks on a dead PR are
-  // noise; closed-with-passing-checks must not fall through to green). Closed
-  // and fail-ish share red; the ✕ icon separates them, and closed's red vs
-  // draft's gray separates those two.
   it.each([
     { label: "plain", fields: {} },
     { label: "passing checks", fields: { prChecks: "pass" } },

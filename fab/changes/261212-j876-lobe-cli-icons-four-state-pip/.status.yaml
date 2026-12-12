@@ -1,0 +1,58 @@
+id: j876
+name: 261212-j876-lobe-cli-icons-four-state-pip
+created: 2026-12-12T13:00:28Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 12
+    acceptance_completed: 12
+confidence:
+    certain: 5
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 91.8
+        reversibility: 90.4
+        competence: 93.4
+        disambiguation: 93.2
+stage_metrics:
+    intake: {started_at: "2026-12-12T13:00:28Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-12T13:02:40Z", first_started_at: "2026-12-12T13:00:28Z", active_s: 104}
+    apply: {started_at: "2026-12-12T13:32:12Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T13:34:26Z", first_started_at: "2026-12-12T13:02:40Z", active_s: 1147}
+    review: {started_at: "2026-12-12T13:34:26Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T13:36:20Z", first_started_at: "2026-12-12T13:19:33Z", active_s: 873}
+    hydrate: {started_at: "2026-12-12T13:36:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T13:39:06Z", first_started_at: "2026-12-12T13:36:20Z", active_s: 166}
+    ship: {started_at: "2026-12-12T13:39:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T13:41:14Z", first_started_at: "2026-12-12T13:39:06Z", active_s: 128}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1358
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2193
+    deleted: 929
+    net: 1264
+    excluding:
+        added: 846
+        deleted: 841
+        net: 5
+    tests:
+        added: 120
+        deleted: 161
+        net: -41
+    computed_at: "2026-12-12T13:41:14Z"
+    computed_at_stage: ship
+summary: Replace StatusDot with inbuilt @lobehub/icons CLI/terminal glyphs and a 4-state bottom-right presence pip (none, working blue, waiting pulsating yellow, unread green clearing on tab read).
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-12T13:41:14Z

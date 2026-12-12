@@ -88,11 +88,9 @@ test.describe("Row Minimalism", () => {
    *    (the rows render).
    * 3. Scope to the sidebar tree (`role="tree"`) and assert it contains no
    *    exact "review" text (count 0) and no exact "2m" text (count 0).
-   * 4. Assert the leading StatusDot is present as the status signal: the fab
-   *    review window shows the blue `role="img"` dot with aria-label
-   *    `building — at rest` (compositional vocabulary — the label composes hue
-   *    word + liveness word, not the stage word; with no live agent the dot
-   *    rests).
+   * 4. Assert the leading StatusDot is present as the status signal with
+   *    `role="img"` and aria-label `terminal — idle` (CLI/terminal icon +
+   *    4-state presence model).
    */
   test("window rows show no stage word and no duration text (only the dot + name)", async ({ page }) => {
     await page.goto(`/${SERVER}/1`);
@@ -112,11 +110,7 @@ test.describe("Row Minimalism", () => {
     await expect(tree.getByText("2m", { exact: true })).toHaveCount(0);
 
     // The leading StatusDot IS present as the row's status signal (role=img with
-    // a composed aria-label). The fab review window reads the blue
-    // "building — at rest" dot (compositional vocabulary — review is a pre-PR
-    // building stage, and with no live agent on the window the liveness shape
-    // is the ring; rendered in both the tree row and the panel header, so
-    // match the tree-scoped one).
-    await expect(tree.getByRole("img", { name: "building — at rest" })).toBeVisible();
+    // a composed aria-label).
+    await expect(tree.getByRole("img", { name: "terminal — idle" }).first()).toBeVisible();
   });
 });

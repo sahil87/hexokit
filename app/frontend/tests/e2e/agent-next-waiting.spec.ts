@@ -129,7 +129,7 @@ test.describe("Agent: Next waiting palette action", () => {
    * 1. Emulate reduced motion; mock the backend with @2 waiting; navigate to
    *    /default/1.
    * 2. Locate the waiting window's status dot by its composed aria-label
-   *    (`agent — idle — agent waiting 3m`) and assert it carries the
+   *    (`agent — waiting 3m`) and assert it carries the
    *    `rk-waiting-halo` class.
    * 3. Assert the dot's ::after computed `animation-name` is `none` (no
    *    pulse) and its `border-top-width` is `2px` (the static ring's width).
@@ -141,9 +141,9 @@ test.describe("Agent: Next waiting palette action", () => {
     await mockBackend(page, true);
     await page.goto(`/${SERVER}/1`);
 
-    // The waiting window's dot (agentState "waiting" → the at-rest ring shape
+    // The waiting window's dot (agentState "waiting" → waiting pip
     // + the additive halo). Located by its composed aria-label.
-    const halo = page.getByRole("img", { name: "agent — idle — agent waiting 3m" });
+    const halo = page.getByRole("img", { name: "agent — waiting 3m" });
     await expect(halo).toBeVisible({ timeout: 5_000 });
     await expect(halo).toHaveClass(/rk-waiting-halo/);
 

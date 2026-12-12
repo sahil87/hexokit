@@ -272,7 +272,7 @@ test.describe("Row flyout card (fine pointer)", () => {
     const cardText = (await card(page).innerText()).replaceAll("\n", " ");
     expect(cardText.indexOf("Tab @1")).toBeLessThan(cardText.indexOf("93dy"));
     // No line restates the row: no status-label text, no out/agt registers.
-    await expect(card(page)).not.toContainText("building — at rest");
+    await expect(card(page)).not.toContainText("claude — idle");
     await expect(page.getByTestId("row-flyout-out")).toHaveCount(0);
     await expect(page.getByTestId("row-flyout-agt")).toHaveCount(0);
     // fab: the decisive tokens lead; the slug continues on an indented line.

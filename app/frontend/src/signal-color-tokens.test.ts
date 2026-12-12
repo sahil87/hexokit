@@ -5,7 +5,7 @@ import {
   PR_STATE_COLORS,
   PR_CHECKS_COLORS,
   PR_REVIEW_COLORS,
-  PHASE_HUE,
+  PIP_COLOR,
   prGlyphColor,
 } from "./components/pr-status-model";
 import { makeWindow } from "@/test-utils/fixtures";
@@ -82,13 +82,14 @@ describe("pr-status-model signal vocabulary", () => {
   const RAW_SIGNAL_CLASS = /(yellow|purple|blue|red)-(300|400)/;
 
   it("color maps reference signal-* tokens, not raw palette classes", () => {
-    for (const map of [PR_STATE_COLORS, PR_CHECKS_COLORS, PR_REVIEW_COLORS, PHASE_HUE]) {
+    for (const map of [PR_STATE_COLORS, PR_CHECKS_COLORS, PR_REVIEW_COLORS, PIP_COLOR]) {
       for (const value of Object.values(map)) {
         expect(value).not.toMatch(RAW_SIGNAL_CLASS);
       }
     }
-    expect(PHASE_HUE.building).toBe("text-signal-blue");
-    expect(PHASE_HUE.agent).toBe("text-signal-yellow");
+    expect(PIP_COLOR.working).toBe("bg-signal-blue");
+    expect(PIP_COLOR.waiting).toBe("bg-signal-yellow");
+    expect(PIP_COLOR.unread).toBe("bg-accent-green");
     expect(PR_STATE_COLORS.merged).toBe("text-signal-purple");
     expect(PR_STATE_COLORS.closed).toBe("text-signal-red");
     expect(PR_CHECKS_COLORS.fail).toBe("text-signal-red");
