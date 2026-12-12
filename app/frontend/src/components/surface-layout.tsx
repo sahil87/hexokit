@@ -7,6 +7,8 @@ import { FindBar } from "@/components/find-bar";
 import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
 import { StatusDot } from "@/components/status-dot";
+import { resolveWindowCliDisplayName } from "@/components/cli-icons";
+import { TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
 import { DEFAULT_DARK_THEME, type ThemePalette } from "@/themes";
 import {
   TERMINAL_FIND_OPEN_EVENT,
@@ -3222,6 +3224,11 @@ export function SurfaceLayout({
     // Absolute placement from the leaf's rect; a zoomed render fills the
     // container. Mobile tiles are flex-sized instead (see the className).
     const rect = rects.get(leafId);
+    const tileWidth = measured ? (isZoomed ? box.w : (rect?.w ?? box.w)) : 0;
+    const displayLabel =
+      kind === "tty" && tileStatusWindow
+        ? resolveWindowCliDisplayName(tileStatusWindow)
+        : label;
     const positionStyle: React.CSSProperties | undefined =
       hidden || mobile
         ? undefined
@@ -3318,7 +3325,19 @@ export function SurfaceLayout({
                   : ""
             }`}
           >
-            {kind === "tty" && tileStatusWindow && <StatusDot win={tileStatusWindow} />}
+            {kind === "tty" && tileStatusWindow && (
+              <span
+                className={`inline-flex shrink-0 ${
+                  isFocused ? "[&_[role='img']]:text-accent-green" : ""
+                }`}
+              >
+                <StatusDot
+                  win={tileStatusWindow}
+                  server={server}
+                  isSelected={tileWinId === windowId}
+                />
+              </span>
+            )}
             {kind === "tty" && ttyChip && (
               <span
                 data-testid="progress-chip"
@@ -3327,12 +3346,14 @@ export function SurfaceLayout({
                 {ttyChip.value}%
               </span>
             )}
-            <span
-              aria-hidden="true"
-              className={`shrink-0 ${isFocused ? "text-accent-green" : ""}`}
-            >
-              {SURFACE_GLYPH[kind]}
-            </span>
+            {!(kind === "tty" && tileStatusWindow) && (
+              <span
+                aria-hidden="true"
+                className={`shrink-0 ${isFocused ? "text-accent-green" : ""}`}
+              >
+                {SURFACE_GLYPH[kind]}
+              </span>
+            )}
             {kind === "web" && webUrl !== "" ? (
               <>
                 <span className="min-w-0 truncate text-text-primary">
@@ -3342,8 +3363,19 @@ export function SurfaceLayout({
               </>
             ) : (
               <>
-                <span className="shrink-0 text-text-primary">{label}</span>
+                <span
+                  className={`shrink-0 ${
+                    kind === "tty" && tileStatusWindow && isFocused
+                      ? "text-accent-green"
+                      : "text-text-primary"
+                  }`}
+                >
+                  {displayLabel}
+                </span>
                 {homeChip}
+                {kind === "tty" && tileStatusWindow && (
+                  <TtyHeaderTelemetry win={tileStatusWindow} tileWidth={tileWidth} />
+                )}
                 {meta && (
                   <span
                     data-no-tile-drag
@@ -3386,7 +3418,7 @@ export function SurfaceLayout({
                 onToolbarVisibleChange={onGuiToolbarVisibleChange ?? (() => {})}
               />
             ) : (
-              <span className="flex-1" />
+              <span className="flex-1 min-w-[12px]" />
             )}
             {/* The gui fullscreen verb (⤢) rides the header rail like the tty
                 find button — any arity, latched green while the tile is

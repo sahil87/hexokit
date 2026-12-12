@@ -1684,28 +1684,77 @@ describe("SurfaceLayout header chrome (260812-wfic R3)", () => {
   });
 });
 
-describe("SurfaceLayout tty header status dot (260812-wfic R6)", () => {
-  it("renders the StatusDot in tty headers only, and only when statusWindow is set", () => {
+describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () => {
+  it("renders the StatusDot in tty headers only, omits duplicate >_ (Option B), and shows Proper Case label + telemetry", () => {
     renderLayout({
       layout: layoutOf("h(tty,code)"),
-      statusWindow: STATUS_WINDOW,
+      statusWindow: {
+        ...STATUS_WINDOW,
+        agentProvider: "claude",
+        agentState: "active",
+        contextUsage: {
+          usedTokens: 86_000,
+          capacityTokens: 200_000,
+          percent: 43,
+          tps: 68,
+          model: "claude-opus-4-6",
+          effort: "high",
+          observedAt: "2026-12-12T12:00:00Z",
+          agentSession: "claude:1",
+        },
+      },
     });
-    expect(
-      within(screen.getByTestId("surface-tile-tty")).getByRole("img"),
-    ).toBeTruthy();
+    const ttyTile = screen.getByTestId("surface-tile-tty");
+    const ttyHeader = ttyTile.firstElementChild!;
+    expect(within(ttyTile).getByRole("img")).toBeTruthy();
+    // Option B: no separate >_ surface glyph alongside StatusDot.
+    expect(ttyHeader.textContent).not.toContain(">_");
+    // Proper Case CLI label + focused accent at arity > 1.
+    const label = within(ttyHeader as HTMLElement).getByText("Claude");
+    expect(label.className).toContain("text-accent-green");
+    // Hybrid pane/agent telemetry strip.
+    expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-state").textContent).toBe("active");
+    expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-model").textContent).toContain("opus-4-6");
+    expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx").textContent).toContain("43%");
     expect(
       within(screen.getByTestId("surface-tile-code")).queryByRole("img"),
     ).toBeNull();
   });
 
-  it("a null statusWindow renders no dot", () => {
+  it("renders a single terminal icon via StatusDot and Terminal label for plain shells (no duplicate >_)", () => {
+    renderLayout({
+      layout: layoutOf("tty"),
+      statusWindow: {
+        ...STATUS_WINDOW,
+        agentState: undefined,
+        agentProvider: undefined,
+        activity: "active",
+        paneCommand: "zsh",
+      },
+    });
+    const ttyHeader = screen.getByTestId("surface-tile-tty").firstElementChild!;
+    expect(within(ttyHeader as HTMLElement).getByTestId("status-cli-icon")).toHaveAttribute(
+      "data-cli",
+      "terminal",
+    );
+    expect(ttyHeader.textContent).not.toContain(">_");
+    expect(within(ttyHeader as HTMLElement).getByText("Terminal")).toBeTruthy();
+    expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-state").textContent).toBe(
+      "zsh · flowing",
+    );
+  });
+
+  it("a null statusWindow falls back to the >_ glyph and Terminal label with no dot or telemetry", () => {
     renderLayout({
       layout: layoutOf("h(tty,code)"),
       statusWindow: null,
     });
-    expect(
-      within(screen.getByTestId("surface-tile-tty")).queryByRole("img"),
-    ).toBeNull();
+    const ttyTile = screen.getByTestId("surface-tile-tty");
+    const ttyHeader = ttyTile.firstElementChild!;
+    expect(within(ttyTile).queryByRole("img")).toBeNull();
+    expect(ttyHeader.textContent).toContain(">_");
+    expect(ttyHeader.textContent).toContain("Terminal");
+    expect(within(ttyTile).queryByTestId("tty-hdr-state")).toBeNull();
   });
 });
 

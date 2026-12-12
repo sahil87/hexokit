@@ -1,0 +1,208 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { render, screen, cleanup } from "@testing-library/react";
+import { TtyHeaderTelemetry } from "./tty-header-telemetry";
+import { makeWindow } from "@/test-utils/fixtures";
+
+afterEach(() => {
+  cleanup();
+});
+
+const FULL_AGENT_WIN = makeWindow({
+  agentProvider: "pi",
+  agentState: "active",
+  contextUsage: {
+    usedTokens: 86_000,
+    capacityTokens: 200_000,
+    percent: 43,
+    tps: 68,
+    model: "google/gemini-2.5-pro",
+    effort: "medium",
+    observedAt: "2026-12-12T12:00:00Z",
+    agentSession: "pi:abc",
+  },
+  note: "waiting on API review",
+});
+
+describe("TtyHeaderTelemetry", () => {
+  it("renders full passive Hybrid telemetry for an active agent with tooltips and zero interactive buttons", () => {
+    const { container } = render(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={860} />);
+
+    const state = screen.getByTestId("tty-hdr-state");
+    expect(state.textContent).toBe("active");
+    expect(state.className).toContain("text-signal-blue");
+
+    const model = screen.getByTestId("tty-hdr-model");
+    expect(model.textContent).toContain("gemini-2.5-pro");
+    expect(model.textContent).toContain("medium");
+    expect(model.getAttribute("title")).toBe("google/gemini-2.5-pro · medium");
+
+    const ctx = screen.getByTestId("tty-hdr-ctx");
+    expect(ctx.textContent).toContain("43%");
+    expect(ctx.textContent).toContain("86k/200k");
+    expect(ctx.textContent).toContain("68t/s");
+    expect(ctx.getAttribute("title")).toContain("86,000 / 200,000 tokens");
+    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
+
+    const note = screen.getByTestId("tty-hdr-note");
+    expect(note.textContent).toBe("waiting on API review");
+    expect(note.getAttribute("title")).toBe("waiting on API review");
+
+    expect(container.querySelectorAll("button").length).toBe(0);
+    expect(container.querySelectorAll("[data-no-tile-drag]").length).toBe(0);
+  });
+
+  it("applies semantic colors for waiting/idle states and 70%/85% context thresholds", () => {
+    const { rerender } = render(
+      <TtyHeaderTelemetry
+        win={makeWindow({
+          agentProvider: "claude",
+          agentState: "waiting",
+          agentIdleDuration: "2m",
+          contextUsage: {
+            usedTokens: 148_000,
+            capacityTokens: 200_000,
+            percent: 74,
+            model: "claude-opus-4-6",
+            effort: "high",
+            observedAt: "2026-12-12T12:00:00Z",
+            agentSession: "claude:1",
+          },
+        })}
+        tileWidth={800}
+      />,
+    );
+
+    expect(screen.getByTestId("tty-hdr-state").textContent).toBe("waiting 2m");
+    expect(screen.getByTestId("tty-hdr-state").className).toContain("text-signal-yellow");
+    expect(screen.getByTestId("tty-hdr-ctx").innerHTML).toContain("text-signal-yellow");
+    expect(screen.getByTestId("tty-hdr-ctx-bar").innerHTML).toContain("bg-signal-yellow");
+
+    rerender(
+      <TtyHeaderTelemetry
+        win={makeWindow({
+          agentProvider: "codex",
+          agentState: "idle",
+          agentIdleDuration: "8m",
+          contextUsage: {
+            usedTokens: 241_000,
+            capacityTokens: 272_000,
+            percent: 89,
+            model: "gpt-5.3-codex",
+            observedAt: "2026-12-12T12:00:00Z",
+            agentSession: "codex:1",
+          },
+        })}
+        tileWidth={800}
+      />,
+    );
+
+    expect(screen.getByTestId("tty-hdr-state").textContent).toBe("idle 8m");
+    expect(screen.getByTestId("tty-hdr-state").className).toContain("text-text-secondary");
+    expect(screen.getByTestId("tty-hdr-ctx").innerHTML).toContain("text-signal-red");
+    expect(screen.getByTestId("tty-hdr-ctx-bar").innerHTML).toContain("bg-signal-red");
+  });
+
+  it("renders shell output state and omits model/context for plain shells", () => {
+    render(
+      <TtyHeaderTelemetry
+        win={makeWindow({
+          activity: "active",
+          paneCommand: "zsh",
+        })}
+        tileWidth={800}
+      />,
+    );
+
+    const state = screen.getByTestId("tty-hdr-state");
+    expect(state.textContent).toBe("zsh · flowing");
+    expect(state.className).toContain("text-signal-blue");
+    expect(screen.queryByTestId("tty-hdr-model")).toBeNull();
+    expect(screen.queryByTestId("tty-hdr-ctx")).toBeNull();
+    expect(screen.queryByTestId("tty-hdr-panes")).toBeNull();
+    expect(screen.queryByTestId("tty-hdr-cwd-deleted")).toBeNull();
+    expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
+  });
+
+  it("renders conditional multi-pane ordinal, deleted-cwd warning, and skips whitespace notes", () => {
+    render(
+      <TtyHeaderTelemetry
+        win={makeWindow({
+          paneCommand: "zsh",
+          note: "   ",
+          panes: [
+            { paneId: "%1", paneIndex: 0, cwd: "/repo", command: "zsh", isActive: false },
+            { paneId: "%2", paneIndex: 1, cwd: "/gone", command: "zsh", isActive: true, cwdMissing: true },
+            { paneId: "%3", paneIndex: 2, cwd: "/repo", command: "zsh", isActive: false },
+          ],
+        })}
+        tileWidth={800}
+      />,
+    );
+
+    expect(screen.getByTestId("tty-hdr-panes").textContent).toBe("2/3");
+    expect(screen.getByTestId("tty-hdr-cwd-deleted").textContent).toBe("cwd deleted");
+    expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
+  });
+
+  it("keeps tokensText visible below 490px when capacityTokens/percent is absent", () => {
+    render(
+      <TtyHeaderTelemetry
+        win={makeWindow({
+          agentProvider: "pi",
+          agentState: "active",
+          contextUsage: {
+            usedTokens: 45_000,
+            observedAt: "2026-12-12T12:00:00Z",
+            agentSession: "pi:nocap",
+          },
+        })}
+        tileWidth={340}
+      />,
+    );
+
+    expect(screen.getByTestId("tty-hdr-ctx")).toBeInTheDocument();
+    expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-tokens").textContent).toBe("45k tok");
+  });
+
+  it("folds lower-priority segments strictly by width and treats tileWidth <= 0 as unconstrained", () => {
+    const { rerender } = render(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={0} />);
+    expect(screen.getByTestId("tty-hdr-note")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx-tps")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx-tokens")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-model").textContent).toContain("medium");
+
+    // 650px (< 720): drops note
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={650} />);
+    expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-tps")).toBeInTheDocument();
+
+    // 550px (< 600): drops t/s
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={550} />);
+    expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
+
+    // 500px (< 520): drops mini bar
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={500} />);
+    expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-tokens")).toBeInTheDocument();
+
+    // 470px (< 490): drops tokens, keeps % and effort
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={470} />);
+    expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+    expect(screen.getByTestId("tty-hdr-model").textContent).toContain("medium");
+
+    // 400px (< 450): drops effort, keeps short model
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={400} />);
+    expect(screen.getByTestId("tty-hdr-model").textContent).toContain("gemini-2.5-pro");
+    expect(screen.getByTestId("tty-hdr-model").textContent).not.toContain("medium");
+
+    // 320px (< 360): drops model, keeps state and ctx%
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={320} />);
+    expect(screen.queryByTestId("tty-hdr-model")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-state").textContent).toBe("active");
+    expect(screen.getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+  });
+});

@@ -64,7 +64,7 @@ export function SurfacePlaceholder({
       )}
       <span className="flex items-center gap-1.5">
         {kind === "tty" && statusWindow && <StatusDot win={statusWindow} />}
-        <span aria-hidden="true">{SURFACE_GLYPH[kind]}</span>
+        {!(kind === "tty" && statusWindow) && <span aria-hidden="true">{SURFACE_GLYPH[kind]}</span>}
         <span>
           <span className="text-text-primary">{label}</span>{" "}
           {placement.variant === "popped" ? "is popped out" : `is in tab ${placement.holderName}`}

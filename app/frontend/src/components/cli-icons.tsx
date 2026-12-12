@@ -27,6 +27,25 @@ export type CliIconId =
   | "agent"
   | "terminal";
 
+/** Proper Case display names aligned with `SURFACE_LABEL` (`Terminal`, `Code`, `Web`, `GUI`). */
+export const CLI_DISPLAY_NAME: Record<CliIconId, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  pi: "Pi",
+  gemini: "Gemini",
+  copilot: "Copilot",
+  kimi: "Kimi",
+  opencode: "OpenCode",
+  agy: "Agy",
+  amp: "Amp",
+  goose: "Goose",
+  kilocode: "Kilo Code",
+  qwen: "Qwen",
+  cursor: "Cursor",
+  agent: "Agent",
+  terminal: "Terminal",
+};
+
 /** Map lowercase CLI names, binary names, and comm aliases to canonical CliIconId. */
 const KNOWN_CLI_ALIASES: Record<string, Exclude<CliIconId, "agent" | "terminal">> = {
   claude: "claude",
@@ -128,6 +147,30 @@ export function resolveWindowCli(win: WindowInfo): CliIconId {
   }
 
   return "terminal";
+}
+
+/**
+ * Resolve the Proper Case display label for a window's active CLI or shell.
+ * Known CLIs use `CLI_DISPLAY_NAME`; custom `gig`-defined providers hitting the
+ * generic `"agent"` icon title-case their normalized provider basename so they
+ * display by name without a HexoKit release.
+ */
+export function resolveWindowCliDisplayName(win: WindowInfo): string {
+  const cli = resolveWindowCli(win);
+  if (cli !== "agent") {
+    return CLI_DISPLAY_NAME[cli];
+  }
+
+  const rawProvider =
+    normalizeToken(win.agentProvider) ||
+    normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider) ||
+    normalizeToken(win.panes?.find((p) => normalizeToken(p.agentProvider) !== "")?.agentProvider) ||
+    normalizeToken(win.monitoredAgent);
+
+  if (rawProvider) {
+    return rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1);
+  }
+  return CLI_DISPLAY_NAME.agent;
 }
 
 /** Official `@lobehub/icons-static-svg` (1.107.0) 24×24 vector paths + terminal/agent fallbacks. */
