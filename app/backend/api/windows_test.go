@@ -1094,6 +1094,37 @@ func TestWindowCreateSpaceyNameRejected(t *testing.T) {
 	}
 }
 
+func TestWindowCreateReturnsWindowIDAndDetached(t *testing.T) {
+	ops := &mockTmuxOps{createWindowResult: "@42"}
+	router := newTestRouter(&mockSessionFetcher{}, ops)
+
+	body := `{"cwd":"~/code/run-kit","detached":true}`
+	req := httptest.NewRequest(http.MethodPost, "/api/sessions/run-kit/windows", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+	if !ops.createWindowCalled {
+		t.Fatal("CreateWindowReturningID was not called")
+	}
+	if !ops.createWindowDetached {
+		t.Error("detached = false, want true")
+	}
+	var resp struct {
+		OK       bool   `json:"ok"`
+		WindowID string `json:"windowId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if !resp.OK || resp.WindowID != "@42" {
+		t.Errorf("response = %+v, want {OK:true WindowID:@42}", resp)
+	}
+}
+
 func TestWindowKill(t *testing.T) {
 	ops := &mockTmuxOps{}
 	router := newTestRouter(&mockSessionFetcher{}, ops)

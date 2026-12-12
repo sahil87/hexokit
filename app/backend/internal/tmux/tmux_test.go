@@ -3874,6 +3874,80 @@ func TestBuildCreateWindowArgs(t *testing.T) {
 	}
 }
 
+func TestBuildCreateWindowReturningIDArgs(t *testing.T) {
+	cases := []struct {
+		name     string
+		session  string
+		winName  string
+		cwd      string
+		detached bool
+		want     []string
+	}{
+		{
+			name:     "attached empty name",
+			session:  "dev",
+			winName:  "",
+			cwd:      "/tmp",
+			detached: false,
+			want:     []string{"new-window", "-P", "-F", "#{window_id}", "-a", "-t", "=dev:", "-c", "/tmp"},
+		},
+		{
+			name:     "detached named",
+			session:  "dev",
+			winName:  "split",
+			cwd:      "/tmp",
+			detached: true,
+			want:     []string{"new-window", "-P", "-F", "#{window_id}", "-a", "-d", "-t", "=dev:", "-n", "split", "-c", "/tmp"},
+		},
+		{
+			name:     "empty cwd omits -c",
+			session:  "dev",
+			winName:  "",
+			cwd:      "",
+			detached: true,
+			want:     []string{"new-window", "-P", "-F", "#{window_id}", "-a", "-d", "-t", "=dev:"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildCreateWindowReturningIDArgs(tc.session, tc.winName, tc.cwd, tc.detached)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCreateWindowReturningID_Detached(t *testing.T) {
+	server := withSessionOrderTmux(t) // provides session "boot"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	beforeID, err := ActiveWindowID(ctx, server, "boot")
+	if err != nil {
+		t.Fatalf("ActiveWindowID before: %v", err)
+	}
+
+	newID, err := CreateWindowReturningID("boot", "detached-win", "/tmp", server, true)
+	if err != nil {
+		t.Fatalf("CreateWindowReturningID: %v", err)
+	}
+	if !ValidWindowID(newID) {
+		t.Fatalf("CreateWindowReturningID returned invalid id %q", newID)
+	}
+	if newID == beforeID {
+		t.Fatalf("new window id %q collided with initial active window %q", newID, beforeID)
+	}
+
+	afterID, err := ActiveWindowID(ctx, server, "boot")
+	if err != nil {
+		t.Fatalf("ActiveWindowID after: %v", err)
+	}
+	if afterID != beforeID {
+		t.Errorf("active window changed from %q to %q despite detached=true", beforeID, afterID)
+	}
+}
+
 // TestSessionWindowNameCollision reproduces the 2026-07-17 "ext" misroute
 // against a real tmux server: a session named X coexisting with a WINDOW named
 // X in another session. CreateWindow and ListWindows pass session names into

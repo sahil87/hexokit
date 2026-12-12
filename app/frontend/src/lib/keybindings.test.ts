@@ -65,6 +65,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "command-palette-alt": "KeyK",
       "create-session": "KeyN",
       "create-window": "KeyT",
+      "split-new-tab": "KeyD",
       "kill-window": "KeyW",
       "reopen-window": "",
       "create-server": "",
@@ -74,7 +75,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "new-app-window": "",
       "close-app-window": "",
       "compose-toggle": "KeyE",
-      "open-last-used": "KeyO",
+      "open-last-used": "",
       "split-horizontal": "Backslash",
       "split-vertical": "Minus",
       "fork-window": "KeyB",
@@ -93,7 +94,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "shortcuts-overlay": "Slash",
       "settings-open": "Comma",
       "sidebar-toggle": "KeyS",
-      "board-switch-conductors": "KeyD",
+      "board-switch-conductors": "KeyO",
       "board-switch-operators": "",
       "quake-terminal": "KeyJ",
       "tty-toggle": "Digit1",
@@ -152,10 +153,10 @@ describe("DEFAULT_BINDINGS integrity", () => {
     }
   });
 
-  it("open-last-used: ⇧⌘O, terminal scope, no mac demotion (260801-sm6g)", () => {
+  it("open-last-used: unbound by default, terminal scope, user-rebindable", () => {
     const def = DEFAULT_BINDINGS.find((b) => b.actionId === "open-last-used");
     expect(def).toMatchObject({
-      code: "KeyO",
+      code: "",
       tier: "shifted",
       scope: "terminal",
       kind: "builtin",
@@ -163,9 +164,40 @@ describe("DEFAULT_BINDINGS integrity", () => {
     expect(def?.macTier).toBeUndefined();
     for (const host of ALL_HOSTS) {
       expect(byId(resolved(host), "open-last-used")).toMatchObject({
-        code: "KeyO",
+        code: "",
+        tier: "shifted",
+        enabled: false,
+        disabledReason: "user",
+      });
+    }
+  });
+
+  it("split-new-tab: ⌘D on mac / ⇧Ctrl+D elsewhere, terminal scope, ignoreInputs", () => {
+    const def = DEFAULT_BINDINGS.find((b) => b.actionId === "split-new-tab");
+    expect(def).toMatchObject({
+      code: "KeyD",
+      tier: "shifted",
+      macTier: "cmd",
+      scope: "terminal",
+      kind: "builtin",
+      ignoreInputs: true,
+    });
+    for (const host of [SHELL_MAC, BROWSER_MAC]) {
+      expect(byId(resolved(host), "split-new-tab")).toMatchObject({
+        code: "KeyD",
+        tier: "cmd",
+        enabled: true,
+        isDefault: true,
+        ignoreInputs: true,
+      });
+    }
+    for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
+      expect(byId(resolved(host), "split-new-tab")).toMatchObject({
+        code: "KeyD",
         tier: "shifted",
         enabled: true,
+        isDefault: true,
+        ignoreInputs: true,
       });
     }
   });
@@ -828,6 +860,7 @@ describe("palette parity invariant", () => {
   const PALETTE_RESOLUTIONS: Record<string, readonly string[]> = {
     "create-session": ["create-session"], // Group: Create
     "create-window": ["create-window"], // Tab: Create
+    "split-new-tab": ["split-new-tab"], // Tab: Split New Tab
     "kill-window": ["kill-window"], // Tab: Kill
     "reopen-window": ["reopen-window"], // Tab: Reopen closed (stack-gated)
     "create-server": ["create-server"], // Workspace: Create
@@ -2242,7 +2275,7 @@ describe("shouldRefuseTerminalChord (260730-n789)", () => {
     expect(
       shouldRefuseTerminalChord(chord({ code: "Minus", shiftKey: true, ctrlKey: true }), other, "other"),
     ).toBe(true);
-    // Win/Linux plain Ctrl+D stays the pane's EOF; shifted Ctrl+Shift+D refuses for board-switch-conductors.
+    // Win/Linux plain Ctrl+D stays the pane's EOF; shifted Ctrl+Shift+D refuses for split-new-tab.
     expect(shouldRefuseTerminalChord(chord({ code: "KeyD", ctrlKey: true }), other, "other")).toBe(false);
     expect(
       shouldRefuseTerminalChord(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), other, "other"),
@@ -2254,8 +2287,9 @@ describe("shouldRefuseTerminalChord (260730-n789)", () => {
       shouldRefuseTerminalChord(chord({ code: "Backslash", metaKey: true, shiftKey: true }), mac, "mac"),
     ).toBe(true);
     expect(shouldRefuseTerminalChord(chord({ code: "KeyD", metaKey: true }), mac, "mac")).toBe(true);
+    expect(shouldRefuseTerminalChord(chord({ code: "KeyO", metaKey: true }), mac, "mac")).toBe(true);
     expect(
-      shouldRefuseTerminalChord(chord({ code: "KeyD", metaKey: true, shiftKey: true }), mac, "mac"),
+      shouldRefuseTerminalChord(chord({ code: "KeyO", metaKey: true, shiftKey: true }), mac, "mac"),
     ).toBe(true);
     // Mac Ctrl+D matches the cmd tier but carries no metaKey → the pane keeps it.
     expect(shouldRefuseTerminalChord(chord({ code: "KeyD", ctrlKey: true }), mac, "mac")).toBe(false);
@@ -2323,7 +2357,7 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     }
   });
 
-  it("dispatch: mac ⌘\\/⇧⌘\\ resolve the split pair and ⌘D/⇧⌘D resolve Conductors/Operators; win/linux dispatches on the divider codes", () => {
+  it("dispatch: mac ⌘\\/⇧⌘\\ resolve the split pair, ⌘O/⇧⌘O resolve Conductors/Operators, and ⌘D resolves split-new-tab; win/linux dispatches on the divider codes", () => {
     const mac = resolved(SHELL_MAC);
     expect(findMatches(chord({ code: "Backslash", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
       "split-horizontal",
@@ -2331,12 +2365,15 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(
       findMatches(chord({ code: "Backslash", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
     ).toEqual(["split-vertical"]);
-    expect(findMatches(chord({ code: "KeyD", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
+    expect(findMatches(chord({ code: "KeyO", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
       "board-switch-conductors",
     ]);
     expect(
-      findMatches(chord({ code: "KeyD", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
+      findMatches(chord({ code: "KeyO", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
     ).toEqual(["board-switch-operators"]);
+    expect(findMatches(chord({ code: "KeyD", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
+      "split-new-tab",
+    ]);
 
     const other = resolved(SHELL_OTHER);
     expect(
@@ -2347,6 +2384,9 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     ).toEqual(["split-vertical"]);
     expect(findMatches(chord({ code: "KeyD", ctrlKey: true }), other)).toEqual([]);
     expect(findMatches(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), other).map((b) => b.actionId)).toEqual([
+      "split-new-tab",
+    ]);
+    expect(findMatches(chord({ code: "KeyO", shiftKey: true, ctrlKey: true }), other).map((b) => b.actionId)).toEqual([
       "board-switch-conductors",
     ]);
   });
@@ -2430,21 +2470,23 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(mac[1].shortcut).toBe("⇧⌘\\");
   });
 
-  it("fork, tab-naming, and role-board pairs resolve on B, E, and D without conflicts", () => {
+  it("fork, tab-naming, split-new-tab, and role-board pairs resolve on B, E, D, and O without conflicts", () => {
     const mac = resolved(SHELL_MAC);
     expect(byId(mac, "fork-window")).toMatchObject({ code: "KeyB", tier: "cmd", enabled: true });
     expect(byId(mac, "fork-window-worktree")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
     expect(byId(mac, "window-fix-name-operator")).toMatchObject({ code: "KeyE", tier: "cmd", enabled: true });
     expect(byId(mac, "rename-window")).toMatchObject({ code: "KeyE", tier: "shifted", enabled: true });
-    expect(byId(mac, "board-switch-conductors")).toMatchObject({ code: "KeyD", tier: "cmd", enabled: true, ignoreInputs: true });
-    expect(byId(mac, "board-switch-operators")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
+    expect(byId(mac, "split-new-tab")).toMatchObject({ code: "KeyD", tier: "cmd", enabled: true, ignoreInputs: true });
+    expect(byId(mac, "board-switch-conductors")).toMatchObject({ code: "KeyO", tier: "cmd", enabled: true, ignoreInputs: true });
+    expect(byId(mac, "board-switch-operators")).toMatchObject({ code: "KeyO", tier: "shifted", enabled: true, ignoreInputs: true });
 
     const other = resolved(SHELL_OTHER);
     expect(byId(other, "fork-window")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
     expect(byId(other, "fork-window-worktree")).toMatchObject({ enabled: false, disabledReason: "user" });
     expect(byId(other, "window-fix-name-operator")).toMatchObject({ enabled: false, disabledReason: "user" });
     expect(byId(other, "rename-window")).toMatchObject({ enabled: false, disabledReason: "user" });
-    expect(byId(other, "board-switch-conductors")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
+    expect(byId(other, "split-new-tab")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
+    expect(byId(other, "board-switch-conductors")).toMatchObject({ code: "KeyO", tier: "shifted", enabled: true, ignoreInputs: true });
     expect(byId(other, "board-switch-operators")).toMatchObject({ enabled: false, disabledReason: "user" });
   });
 });

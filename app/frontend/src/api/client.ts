@@ -247,12 +247,13 @@ export async function createWindow(
   name?: string,
   cwd?: string,
   webUrl?: string,
-): Promise<{ ok: boolean }> {
+  detached = false,
+): Promise<{ ok: boolean; windowId?: string }> {
   // `name` is optional: omitting it (or passing an empty string) tells the
   // backend to let tmux auto-name the window to its folder basename via
   // automatic-rename-format. Explicit names (renames, iframe windows) are
   // still sent. Matches the existing omit-when-absent handling for cwd/webUrl.
-  const body: Record<string, string> = {};
+  const body: Record<string, unknown> = {};
   if (name) body.name = name;
   if (cwd) body.cwd = cwd;
   // The web arm: a URL creates an iframe window pointed at it. The backend
@@ -261,6 +262,7 @@ export async function createWindow(
     body.rkType = "iframe";
     body.rkUrl = webUrl;
   }
+  if (detached) body.detached = true;
   const res = await fetch(withServer(`/api/sessions/${encodeURIComponent(session)}/windows`, server), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2214,6 +2216,10 @@ export type SpawnRiffOptions = {
   /** Explicit agent-preset pick (sent as `agent_preset`); omit to inherit the
    *  group's, then the workspace's. "none" opts out of every preset. */
   agentPreset?: string;
+  /** `"shell"` spawns a bare interactive shell without invoking gig; omit / `"agent"` spawns an agent. */
+  kind?: "agent" | "shell";
+  /** Pass `-d` to `tmux new-window` so the session's active window stays unchanged. */
+  detached?: boolean;
 };
 
 /** Spawn a riff agent window in `session`'s repo. `opts.task` (optional) becomes
@@ -2230,7 +2236,7 @@ export async function spawnRiff(
   session: string,
   opts: SpawnRiffOptions = {},
 ): Promise<RiffSpawnResult> {
-  const body: Record<string, string> = { session };
+  const body: Record<string, unknown> = { session };
   if (opts.task) body.task = opts.task;
   if (opts.riffPreset) body.riff_preset = opts.riffPreset;
   // "worktree" is the backend default — omit it to keep the shipped path's body.
@@ -2240,6 +2246,8 @@ export async function spawnRiff(
   // defaults-only body matches the shipped path exactly.
   if (opts.role && opts.role !== "session") body.role = opts.role;
   if (opts.agentPreset) body.agent_preset = opts.agentPreset;
+  if (opts.kind && opts.kind !== "agent") body.kind = opts.kind;
+  if (opts.detached) body.detached = true;
   const res = await fetch(withServer("/api/riff", server), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2266,8 +2274,13 @@ export async function forkWindow(
   server: string,
   windowId: string,
   where: ForkWhere = "checkout",
+  detached = false,
 ): Promise<RiffSpawnResult> {
-  const query = where === "worktree" ? "?where=worktree" : "";
+  const params = new URLSearchParams();
+  if (where === "worktree") params.set("where", "worktree");
+  if (detached) params.set("detached", "true");
+  const qs = params.toString();
+  const query = qs ? `?${qs}` : "";
   const res = await fetch(
     withServer(`/api/windows/${encodeURIComponent(windowId)}/fork${query}`, server),
     { method: "POST" },

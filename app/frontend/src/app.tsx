@@ -48,13 +48,15 @@ import {
   translateLegacyParams,
   writeStoredZoom,
   zoomLeafKind,
+  NOMINAL_BOX,
   type Layout,
   type Rect,
   type SurfaceKind,
   type SwapDirection,
   type TemplateName,
 } from "@/lib/surface-layout";
-import { parseLeafAddress, pruneDeadLeaves } from "@/lib/layout-tree";
+import type { LayoutLeaf, LayoutSizes, SplitDir } from "@/lib/layout-tree";
+import { parseLeafAddress, pruneDeadLeaves, isLeaf } from "@/lib/layout-tree";
 import { parsePopLeaf, popoutTitle, popoutToggleAction, popoutToggleTarget, readPopped, reducePopped, writePopped, type TabPopoutSeam } from "@/lib/popout";
 import { focusPopoutWindow, openPopoutWindow, popoutFailureMessage, usePoppedSet, usePopoutPresence, usePopoutRegistry } from "@/hooks/use-popout";
 import { focusIsEngaged, hasReclaimableMatch, shouldSuppressChord, withShortcutHints, formatCombo } from "@/lib/keybindings";
@@ -66,7 +68,7 @@ import { WEB_ADDRESS_FOCUS_EVENT, WEB_INSPECT_EVENT, WEB_OPEN_EXTERNAL_EVENT } f
 import { WEB_ZOOM_EVENT } from "@/lib/web-zoom";
 import { isMacroActionId, type MacroAction } from "@/lib/macros";
 import { useKeybindings } from "@/hooks/use-keybindings";
-import { useKeybindingDispatch } from "@/hooks/use-keybinding-dispatch";
+import { useKeybindingDispatch, type KeybindingHoldHandlers } from "@/hooks/use-keybinding-dispatch";
 import { useMacros } from "@/hooks/use-macros";
 import { buildFitWindowActions, requestWindowFit } from "@/components/pinned-window-fit";
 import { ChromeProvider, useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
@@ -218,9 +220,11 @@ import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
 import { HeadsetIcon } from "@/components/sidebar/icons";
 import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
-import { canFixTabName, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
+import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { buildForkWindowActions } from "@/lib/palette/fork";
 import { SurfaceLayout } from "@/components/surface-layout";
+import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
+import type { TabLauncherActionId, TabLauncherDestination } from "@/lib/tab-launcher";
 import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
 import type { CodeTileCommands } from "@/components/surface-layout";
 import { CronConsole } from "@/components/cron-console";
@@ -254,7 +258,7 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, createWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
+import { selectWindow, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
 import { buildCronActions, type CronActionHandlers } from "@/lib/palette/cron";
 import { buildDataTableActions } from "@/lib/palette/data-table";
@@ -268,7 +272,7 @@ import { useBoards } from "@/hooks/use-boards";
 import { useWindowPins } from "@/hooks/use-window-pins";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { useCreateGroup } from "@/hooks/use-create-group";
-import { deriveSheetName } from "@/lib/new-sheet";
+import { deriveSheetName, windowBranch } from "@/lib/new-sheet";
 import { useCreateTab } from "@/hooks/use-create-tab";
 import {
   finalizeSafeName,
@@ -1327,6 +1331,17 @@ function AppShell() {
   // the leaves' REAL rects through it; mobile and CLI callers use the
   // nominal box (an absent getter ⇒ undefined ⇒ nominal).
   const layoutRectsRef = useRef<(() => Map<string, Rect>) | null>(null);
+  const layoutMetricsRef = useRef<
+    (() => { box: Rect; measured: boolean; sizes: LayoutSizes | undefined; zoomed: boolean }) | null
+  >(null);
+  const layoutFocusLeafRef = useRef<((leafId: string) => void) | null>(null);
+  const tabLauncherRef = useRef<TabLauncherController | null>(null);
+  const [launcherActive, setLauncherActive] = useState(false);
+  const [enteringSplitLeaf, setEnteringSplitLeaf] = useState<{ leafId: string; dir: SplitDir } | null>(null);
+  const enteringSplitTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (enteringSplitTimerRef.current !== null) window.clearTimeout(enteringSplitTimerRef.current);
+  }, []);
   // The lens model's consumers (the palette `View:` actions) key off slot A —
   // the template's main tile (`slotOrder`), the first leaf in reading order
   // for a custom tree: a multi-tile layout reflects slot A's surface;
@@ -2289,11 +2304,17 @@ function AppShell() {
   // shared layout: a popped leaf's reveal writes no layout — the tile lands
   // when the reveal re-adds it to the render.
   const focusOnLandingRef = useRef<SurfaceKind | null>(null);
+  const focusLeafOnLandingRef = useRef<string | null>(null);
   useEffect(() => {
     const kind = focusOnLandingRef.current;
     if (kind !== null && leaves(renderLayout).includes(kind)) {
       focusOnLandingRef.current = null;
       layoutFocusTileRef.current?.(kind);
+    }
+    const targetLeafId = focusLeafOnLandingRef.current;
+    if (targetLeafId !== null && leafIds(renderLayout).includes(targetLeafId)) {
+      focusLeafOnLandingRef.current = null;
+      layoutFocusLeafRef.current?.(targetLeafId);
     }
   }, [renderLayout]);
 
@@ -3186,8 +3207,9 @@ function AppShell() {
   // The server create/kill open-state comes from the layout-owned
   // `server-dialogs-context` — the dialogs mount in AppLayout, but this route's
   // URL writeback is still suppressed while one is up.
-  const dialogOpen =
+  const otherModalOpen =
     settingsOpen || dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || killServerTarget != null || adoptServerTarget != null || newSheetOpen || showTmuxCommands || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
+  const dialogOpen = otherModalOpen || launcherActive;
 
   // URL writeback: the URL projects tmux's active window. Suppressed while a
   // same-server switch overlay is live (bounded) and while a dialog is open;
@@ -3400,6 +3422,162 @@ function AppShell() {
   // Fork a window's agent conversation (260806-s4av) — lifecycle, placeholder
   // row and in-flight contract live in useForkWindow.
   const handleForkWindow = useForkWindow(navigateToSpawnedWindow);
+
+  const inGitRepo = Boolean(currentWindow && windowBranch(currentWindow));
+  const canForkCurrent = Boolean(currentWindow && canForkWindow(currentWindow));
+
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const sessionNameRef = useRef(sessionName);
+  sessionNameRef.current = sessionName;
+  const focusedLeafIdRef = useRef(focusedLeafId);
+  focusedLeafIdRef.current = focusedLeafId;
+
+  const findSplitDirForHome = useCallback((tree: Layout, home: string): SplitDir => {
+    const walk = (node: Layout): SplitDir | null => {
+      if (isLeaf(node)) return null;
+      for (const child of node.children) {
+        if (isLeaf(child) && child.leaf === "tty" && child.home === home) {
+          return node.dir;
+        }
+        const nested = walk(child);
+        if (nested !== null) return nested;
+      }
+      return null;
+    };
+    return walk(tree) ?? "h";
+  }, []);
+
+  const applyNewWindowToSplit = useCallback(
+    (newWindowId: string, originWindowId: string | undefined) => {
+      if (!originWindowId || windowParamRef.current !== originWindowId) return;
+      const addedLeaf: LayoutLeaf = { leaf: "tty", home: newWindowId };
+      const rects = layoutRectsRef.current?.() ?? undefined;
+      const currentSizes = layoutMetricsRef.current?.()?.sizes;
+      const next = addSurface(
+        layoutRef.current,
+        addedLeaf,
+        rects,
+        focusedLeafIdRef.current,
+        currentSizes,
+      );
+      if (next === null) {
+        addToast("Not enough space to split", "info");
+        return;
+      }
+      const leafId = `${newWindowId}/tty`;
+      const dir = findSplitDirForHome(next, newWindowId);
+      focusLeafOnLandingRef.current = leafId;
+      setEnteringSplitLeaf({ leafId, dir });
+      if (enteringSplitTimerRef.current !== null) window.clearTimeout(enteringSplitTimerRef.current);
+      enteringSplitTimerRef.current = window.setTimeout(() => {
+        setEnteringSplitLeaf(null);
+        enteringSplitTimerRef.current = null;
+      }, 220);
+      applyLayout(next);
+    },
+    [applyLayout, addToast, findSplitDirForHome],
+  );
+
+  const executeTabLauncherAction = useCallback(
+    (actionId: TabLauncherActionId, destination: TabLauncherDestination) => {
+      const targetSession = sessionNameRef.current;
+      const curWin = currentWindowRef.current;
+      if (!targetSession) return;
+      const originWindowId = windowParamRef.current;
+
+      if (destination === "tab") {
+        switch (actionId) {
+          case "term-here":
+            handleCreateWindow(targetSession);
+            return;
+          case "agent-here":
+            addToast("Starting new agent…", "info");
+            void spawnRiff(server, targetSession, { where: "checkout" })
+              .then((res) => {
+                if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
+              })
+              .catch((err: Error) => addToast(err.message || "Failed to start agent", "error"));
+            return;
+          case "fork-here":
+            if (curWin) void handleForkWindow(server, curWin.windowId, "checkout");
+            return;
+          case "term-wt":
+            addToast("Creating worktree terminal…", "info");
+            void spawnRiff(server, targetSession, { where: "worktree", kind: "shell" })
+              .then((res) => {
+                if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
+              })
+              .catch((err: Error) => addToast(err.message || "Failed to create worktree terminal", "error"));
+            return;
+          case "agent-wt":
+            addToast("Creating worktree agent…", "info");
+            void spawnRiff(server, targetSession, { where: "worktree" })
+              .then((res) => {
+                if (res.windowId) navigateToSpawnedWindow(server, res.windowId);
+              })
+              .catch((err: Error) => addToast(err.message || "Failed to start worktree agent", "error"));
+            return;
+          case "fork-wt":
+            if (curWin) void handleForkWindow(server, curWin.windowId, "worktree");
+            return;
+        }
+      }
+
+      switch (actionId) {
+        case "term-here":
+          void createWindow(server, targetSession, undefined, curWin?.worktreePath, undefined, true)
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to create split tab", "error"));
+          return;
+        case "agent-here":
+          addToast("Starting agent in split…", "info");
+          void spawnRiff(server, targetSession, { where: "checkout", detached: true })
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to start split agent", "error"));
+          return;
+        case "fork-here":
+          if (!curWin) return;
+          addToast("Forking conversation in split…", "info");
+          void forkWindow(server, curWin.windowId, "checkout", true)
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to fork into split", "error"));
+          return;
+        case "term-wt":
+          addToast("Creating worktree terminal in split…", "info");
+          void spawnRiff(server, targetSession, { where: "worktree", kind: "shell", detached: true })
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to create worktree split", "error"));
+          return;
+        case "agent-wt":
+          addToast("Creating worktree agent in split…", "info");
+          void spawnRiff(server, targetSession, { where: "worktree", detached: true })
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to start worktree split", "error"));
+          return;
+        case "fork-wt":
+          if (!curWin) return;
+          addToast("Forking conversation to worktree split…", "info");
+          void forkWindow(server, curWin.windowId, "worktree", true)
+            .then((res) => {
+              if (res.windowId) applyNewWindowToSplit(res.windowId, originWindowId);
+            })
+            .catch((err: Error) => addToast(err.message || "Failed to fork worktree into split", "error"));
+          return;
+      }
+    },
+    [server, handleCreateWindow, handleForkWindow, navigateToSpawnedWindow, applyNewWindowToSplit, addToast],
+  );
 
   // The sidebar's tab-popout seam (spec surface-layout.md § Verbs → Pop out,
   // sidebar entry point): a window row's card pops the tab's terminal into
@@ -3769,6 +3947,29 @@ function AppShell() {
               label: "Tab: Create at Folder",
               onSelect: () => openNewSheet({ level: "tab", server, group: sessionName }),
             },
+            ...(inGitRepo
+              ? [
+                  {
+                    id: "create-window-worktree",
+                    label: "Tab: Create in New Worktree",
+                    onSelect: () => executeTabLauncherAction("term-wt", "tab"),
+                  },
+                ]
+              : []),
+            ...(!isMobile && !popoutPosture && currentWindow
+              ? [
+                  {
+                    id: "split-new-tab",
+                    label: "Tab: Split New Tab",
+                    onSelect: () => tabLauncherRef.current?.openBloomed("split"),
+                  },
+                  {
+                    id: "tab-launcher-open",
+                    label: "Tab: New Tab Launcher",
+                    onSelect: () => tabLauncherRef.current?.openBloomed("tab"),
+                  },
+                ]
+              : []),
             {
               id: "create-iframe-window",
               label: "Tab: New Iframe Tab",
@@ -4005,7 +4206,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry],
+    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under
@@ -5651,7 +5852,26 @@ function AppShell() {
       "layout-cycle": fromPalette("layout-cycle"),
     };
   }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange, navigate]);
-  useKeybindingDispatch(keybindingHandlers);
+  const holdKeybindingHandlers = useMemo<KeybindingHoldHandlers>(
+    () => ({
+      "create-window":
+        windowParam && !isMobile && !popoutPosture && !otherModalOpen
+          ? {
+              onHoldStart: () => tabLauncherRef.current?.startHold("tab"),
+              onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
+            }
+          : undefined,
+      "split-new-tab":
+        windowParam && !isMobile && !popoutPosture && !otherModalOpen
+          ? {
+              onHoldStart: () => tabLauncherRef.current?.startHold("split"),
+              onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
+            }
+          : undefined,
+    }),
+    [windowParam, isMobile, popoutPosture, otherModalOpen],
+  );
+  useKeybindingDispatch(keybindingHandlers, holdKeybindingHandlers);
 
   useEffect(() => {
     if (windowParam !== undefined) {
@@ -6309,6 +6529,35 @@ function AppShell() {
               // Leaf-rect seam: the desktop add/directional-swap verbs read
               // the leaves' real geometry through this getter.
               layoutRectsRef={layoutRectsRef}
+              layoutMetricsRef={layoutMetricsRef}
+              focusLeafRef={layoutFocusLeafRef}
+              enteringSplitLeaf={enteringSplitLeaf}
+              overlayContent={
+                !isMobile && !popoutPosture ? (
+                  <TabLauncherOverlay
+                    controllerRef={tabLauncherRef}
+                    sessionName={displaySession}
+                    inGitRepo={inGitRepo}
+                    canFork={canForkCurrent}
+                    getLayoutSnapshot={() => {
+                      const m = layoutMetricsRef.current?.();
+                      return {
+                        tree: layoutRef.current,
+                        focusedLeafId: focusedLeafIdRef.current,
+                        box: m?.box ?? NOMINAL_BOX,
+                        measured: m?.measured ?? false,
+                        sizes: m?.sizes,
+                        zoomed: m?.zoomed ?? false,
+                      };
+                    }}
+                    onLaunch={executeTabLauncherAction}
+                    onSplitRefused={() => addToast("Not enough space to split", "info")}
+                    onPhaseChange={(phase) =>
+                      setLauncherActive(phase === "holding" || phase === "bloomed")
+                    }
+                  />
+                ) : undefined
+              }
               // Tile verbs address their leaf by ID (duplicate tty tiles are
               // distinct leaves); a disallowed close is null. The header
               // drag-to-snap commit rides the ONE layout mutation path with

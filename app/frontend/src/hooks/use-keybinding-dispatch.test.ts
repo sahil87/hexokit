@@ -214,4 +214,74 @@ describe("useKeybindingDispatch", () => {
       expect(event.defaultPrevented).toBe(true);
     });
   });
+
+  describe("holdHandlers seam", () => {
+    function releaseKey(init: KeyboardEventInit & { code: string }) {
+      window.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, cancelable: true, ...init }));
+    }
+
+    it("starts hold once on initial keydown, ignores e.repeat, and releases on trigger keyup", () => {
+      const onHoldStart = vi.fn();
+      const onHoldRelease = vi.fn();
+      renderHook(() =>
+        useKeybindingDispatch({}, { "split-new-tab": { onHoldStart, onHoldRelease } }),
+      );
+
+      const first = press({ code: "KeyD", shiftKey: true, ctrlKey: true });
+      expect(first.defaultPrevented).toBe(true);
+      expect(onHoldStart).toHaveBeenCalledTimes(1);
+      expect(onHoldRelease).not.toHaveBeenCalled();
+
+      // OS key-repeat events must not double-trigger onHoldStart.
+      const rep = press({ code: "KeyD", shiftKey: true, ctrlKey: true, repeat: true });
+      expect(rep.defaultPrevented).toBe(true);
+      expect(onHoldStart).toHaveBeenCalledTimes(1);
+
+      releaseKey({ code: "KeyD" });
+      expect(onHoldRelease).toHaveBeenCalledTimes(1);
+
+      // Subsequent release is a no-op once already released.
+      releaseKey({ code: "ControlLeft" });
+      expect(onHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it("releases on Meta or Control keyup even when letter keyup was swallowed", () => {
+      const onHoldStart = vi.fn();
+      const onHoldRelease = vi.fn();
+      renderHook(() =>
+        useKeybindingDispatch({}, { "split-new-tab": { onHoldStart, onHoldRelease } }),
+      );
+
+      press({ code: "KeyD", shiftKey: true, ctrlKey: true });
+      expect(onHoldStart).toHaveBeenCalledTimes(1);
+
+      releaseKey({ code: "MetaLeft", key: "Meta" });
+      expect(onHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it("releases on window blur", () => {
+      const onHoldStart = vi.fn();
+      const onHoldRelease = vi.fn();
+      renderHook(() =>
+        useKeybindingDispatch({}, { "split-new-tab": { onHoldStart, onHoldRelease } }),
+      );
+
+      press({ code: "KeyD", shiftKey: true, ctrlKey: true });
+      window.dispatchEvent(new Event("blur"));
+      expect(onHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to tap handler when holdHandlers entry is undefined (off-terminal routes)", () => {
+      const tapCreate = vi.fn();
+      localStorage.setItem(
+        KEYBINDINGS_STORAGE_KEY,
+        JSON.stringify({ "create-window": { code: "KeyY", tier: "shifted" } }),
+      );
+      renderHook(() =>
+        useKeybindingDispatch({ "create-window": tapCreate }, { "create-window": undefined }),
+      );
+      press({ code: "KeyY", shiftKey: true, ctrlKey: true });
+      expect(tapCreate).toHaveBeenCalledTimes(1);
+    });
+  });
 });

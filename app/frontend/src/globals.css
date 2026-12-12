@@ -3567,3 +3567,56 @@ html.kb-open {
     animation: none;
   }
 }
+
+@keyframes rk-split-slide-in-h {
+  from {
+    transform: translateX(24px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes rk-split-slide-in-v {
+  from {
+    transform: translateY(20px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.rk-split-slide-in-h {
+  animation: rk-split-slide-in-h 180ms ease-out both;
+}
+
+.rk-split-slide-in-v {
+  animation: rk-split-slide-in-v 180ms ease-out both;
+}
+
+@keyframes rk-launcher-matrix-in {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.rk-launcher-matrix {
+  animation: rk-launcher-matrix-in 120ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-split-slide-in-h,
+  .rk-split-slide-in-v,
+  .rk-launcher-matrix {
+    animation: none;
+  }
+}

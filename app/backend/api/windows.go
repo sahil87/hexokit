@@ -28,10 +28,11 @@ func (s *Server) handleWindowCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Name   string `json:"name"`
-		CWD    string `json:"cwd"`
-		RkType string `json:"rkType"`
-		RkUrl  string `json:"rkUrl"`
+		Name     string `json:"name"`
+		CWD      string `json:"cwd"`
+		RkType   string `json:"rkType"`
+		RkUrl    string `json:"rkUrl"`
+		Detached bool   `json:"detached"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON body")
@@ -125,12 +126,17 @@ func (s *Server) handleWindowCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.tmux.CreateWindow(session, body.Name, resolvedCwd, server); err != nil {
+	windowID, err := s.tmux.CreateWindowReturningID(session, body.Name, resolvedCwd, server, body.Detached)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+	resp := map[string]any{"ok": true}
+	if windowID != "" {
+		resp["windowId"] = windowID
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // decodeWindowID percent-decodes (url.PathUnescape) the {windowId} path param

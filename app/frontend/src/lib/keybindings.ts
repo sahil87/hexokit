@@ -223,14 +223,15 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // a reserved result would only disable the chord, never the action.
   // Win/Linux keeps ⇧Ctrl+N/T/W untouched (plain Ctrl belongs to the pane).
   { actionId: "create-session", code: "KeyN", tier: "shifted", macCode: "KeyT", macTier: "optcmd", scope: "global", kind: "builtin", label: "New group", description: "holds related tabs", mapLabel: "new group" },
-  { actionId: "create-window", code: "KeyT", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "New tab", description: "in the current group", mapLabel: "new tab" },
+  { actionId: "create-window", code: "KeyT", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "New tab", description: "in the current group (hold for options)", mapLabel: "new tab", ignoreInputs: true },
+  { actionId: "split-new-tab", code: "KeyD", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split new tab", description: "new tab in split view (hold for options)", mapLabel: "split tab", ignoreInputs: true },
   { actionId: "kill-window", code: "KeyW", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Close tab", description: "confirm flow", mapLabel: "close tab" },
   { actionId: "reopen-window", code: "", tier: "shifted", macCode: "KeyT", scope: "global", kind: "builtin", label: "Reopen closed tab", description: "fresh shell — same group, name, folder, layout and web tabs", mapLabel: "reopen tab" },
   { actionId: "create-server", code: "", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "open the new workspace sheet", mapLabel: "new ws" },
   { actionId: "new-app-window", code: "", tier: "shifted", macCode: "KeyN", scope: "global", kind: "builtin", label: "New app window", description: "duplicate this desktop window", mapLabel: "new app" },
   { actionId: "close-app-window", code: "", tier: "shifted", macCode: "KeyW", scope: "global", kind: "builtin", label: "Close app window", description: "close this desktop window", mapLabel: "close app" },
   { actionId: "compose-toggle", code: "KeyE", tier: "shifted", macCode: "KeyI", macTier: "cmd", scope: "global", kind: "builtin", label: "Compose", description: "toggle the compose strip", mapLabel: "compose", ignoreInputs: true },
-  { actionId: "open-last-used", code: "KeyO", tier: "shifted", scope: "terminal", kind: "builtin", label: "Open in last-used app", description: "re-run the last Open target", mapLabel: "open" },
+  { actionId: "open-last-used", code: "", tier: "shifted", scope: "terminal", kind: "builtin", label: "Open in last-used app", description: "re-run the last Open target", mapLabel: "open" },
   { actionId: "split-horizontal", code: "Backslash", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split horizontal", description: "split the pane side-by-side", mapLabel: "split h", ttyOnly: true },
   { actionId: "split-vertical", code: "Minus", tier: "shifted", macCode: "Backslash", scope: "terminal", kind: "builtin", label: "Split vertical", description: "split the pane stacked", mapLabel: "split v", ttyOnly: true },
   { actionId: "fork-window", code: "KeyB", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Fork conversation", description: "new tab, same directory", mapLabel: "fork" },
@@ -298,8 +299,8 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // stay live inside real text inputs — the compose strip is the motivating
   // focus home; the chords are modifier combos that never insert text.
   { actionId: "sidebar-toggle", code: "KeyS", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle sidebar", mapLabel: "sidebar", ignoreInputs: true },
-  { actionId: "board-switch-conductors", code: "KeyD", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle Conductors board", description: "enter or leave the Conductors board", mapLabel: "conductors", ignoreInputs: true },
-  { actionId: "board-switch-operators", code: "", tier: "shifted", macCode: "KeyD", scope: "global", kind: "builtin", label: "Toggle Operators board", description: "enter or leave the Operators board", mapLabel: "operators", ignoreInputs: true },
+  { actionId: "board-switch-conductors", code: "KeyO", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle Conductors board", description: "enter or leave the Conductors board", mapLabel: "conductors", ignoreInputs: true },
+  { actionId: "board-switch-operators", code: "", tier: "shifted", macCode: "KeyO", scope: "global", kind: "builtin", label: "Toggle Operators board", description: "enter or leave the Operators board", mapLabel: "operators", ignoreInputs: true },
   // ⌘J/⇧Ctrl+J quake terminal — a chrome-level opener in the ⌘B
   // sidebar-toggle class. KeyJ carries no claim in any tier on either host:
   // ⌘J is page-interceptable in a mac browser (the ⌘L/⌘D class, per the

@@ -1829,3 +1829,84 @@ func TestSpawn_PrepareFailureReportsRollbackFailure(t *testing.T) {
 		t.Fatal("failed preparation opened a window")
 	}
 }
+
+func TestParseSpawnKind(t *testing.T) {
+	cases := []struct {
+		raw     string
+		want    SpawnKind
+		wantErr bool
+	}{
+		{"", SpawnKindAgent, false},
+		{"agent", SpawnKindAgent, false},
+		{"shell", SpawnKindShell, false},
+		{"bogus", "", true},
+	}
+	for _, tc := range cases {
+		got, err := ParseSpawnKind(tc.raw)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("ParseSpawnKind(%q) err=%v, wantErr=%v", tc.raw, err, tc.wantErr)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("ParseSpawnKind(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestBuildNewWindowCaptureArgs_Detached(t *testing.T) {
+	spec := EffectiveSpec{
+		Session:  "dev",
+		Panes:    []PaneSpec{{Kind: PaneKindCmd, Value: ""}},
+		Detached: true,
+	}
+	got := buildNewWindowCaptureArgs("/tmp/wt", "riff-wt", spec)
+	want := []string{
+		"new-window", "-P", "-F", "#{pane_id}", "-d",
+		"-t", "=dev:", "-n", "riff-wt", "-c", "/tmp/wt",
+		`exec "${SHELL:-/bin/sh}"`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("buildNewWindowCaptureArgs(detached) =\n  %#v\nwant\n  %#v", got, want)
+	}
+}
+
+// TestSpawnShellKindSkipsGig verifies kind="shell" spawns a bare shell window
+// even when gig is absent from PATH, and passes -d when Detached is true.
+func TestSpawnShellKindSkipsGig(t *testing.T) {
+	dir := t.TempDir()
+	worktree := filepath.Join(t.TempDir(), "swift-fox")
+	if err := os.MkdirAll(worktree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newWindowLog := filepath.Join(dir, "new-window.log")
+	testutil.WriteStub(t, dir, "wt", wtStubScript(worktree, "", ""))
+	testutil.WriteStub(t, dir, "tmux", stubTmuxScriptServerLabel(newWindowLog))
+	// Deliberately NO gig binary on PATH.
+	t.Setenv("PATH", dir)
+
+	res, err := Spawn(context.Background(), Options{
+		Server:   "work",
+		Session:  "dev",
+		RepoRoot: t.TempDir(),
+		Where:    "worktree",
+		Kind:     SpawnKindShell,
+		Detached: true,
+	})
+	if err != nil {
+		t.Fatalf("Spawn shell failed without gig: %v", err)
+	}
+	if res.WindowID != "@7" || res.WorktreePath != worktree {
+		t.Errorf("result = %+v, want WindowID=@7 WorktreePath=%q", res, worktree)
+	}
+	raw, err := os.ReadFile(newWindowLog)
+	if err != nil {
+		t.Fatalf("read new-window log: %v", err)
+	}
+	logged := string(raw)
+	if !strings.Contains(logged, "-d") {
+		t.Errorf("new-window args %q missing -d for detached", logged)
+	}
+	if !strings.Contains(logged, `exec "${SHELL:-/bin/sh}"`) {
+		t.Errorf("new-window args %q missing bare shell command", logged)
+	}
+}

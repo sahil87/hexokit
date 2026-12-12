@@ -138,6 +138,21 @@ describe("API client", () => {
     expect(new URLSearchParams(gotSearch).get("where")).toBe(wantWhere);
   });
 
+  it("forkWindow(..., detached=true) appends detached=true query param", async () => {
+    let gotSearch = "";
+    mswServer.use(
+      http.post("/api/windows/:id/fork", ({ request }) => {
+        gotSearch = new URL(request.url).search;
+        return HttpResponse.json({ server: "work", session: "dev", window: "w-fork", windowId: "@9" });
+      }),
+    );
+    await forkWindow("work", "@7", "worktree", true);
+    const params = new URLSearchParams(gotSearch);
+    expect(params.get("where")).toBe("worktree");
+    expect(params.get("detached")).toBe("true");
+    expect(params.get("server")).toBe("work");
+  });
+
   it("getOpenApps returns the registry array", async () => {
     mswServer.use(
       http.get("/api/open-apps", () =>
@@ -275,6 +290,20 @@ describe("API client", () => {
     expect(result.ok).toBe(true);
     expect(capturedUrl).toMatch(/\/api\/sessions\/foo\/windows\?server=server-B$/);
     expect(capturedBody).toEqual({ name: "editor", cwd: "/home/user/project" });
+  });
+
+  it("createWindow forwards detached=true and returns windowId", async () => {
+    let capturedBody: Record<string, unknown> = {};
+    mswServer.use(
+      http.post("/api/sessions/:session/windows", async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ok: true, windowId: "@12" }, { status: 201 });
+      }),
+    );
+
+    const result = await createWindow("server-B", "foo", undefined, "/tmp", undefined, true);
+    expect(result).toEqual({ ok: true, windowId: "@12" });
+    expect(capturedBody).toEqual({ cwd: "/tmp", detached: true });
   });
 
   it.each([
@@ -1274,6 +1303,20 @@ describe("POST verb migration + /options contract", () => {
     expect(bodies[0]).toEqual({ session: "a", role: "review" });
     expect(bodies[1]).toEqual({ session: "a" });
     expect(bodies[0]).not.toHaveProperty("tier");
+  });
+
+  it("spawnRiff sends kind='shell' and detached=true when specified, omitting defaults", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    mswServer.use(
+      http.post("/api/riff", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ server: "s", session: "a", window: "w", windowId: "@9" });
+      }),
+    );
+    await spawnRiff("s", "a", { kind: "shell", detached: true });
+    await spawnRiff("s", "a", { kind: "agent", detached: false });
+    expect(bodies[0]).toEqual({ session: "a", kind: "shell", detached: true });
+    expect(bodies[1]).toEqual({ session: "a" });
   });
 
   it("getRiffPresets maps roles from gig, [] when absent", async () => {
