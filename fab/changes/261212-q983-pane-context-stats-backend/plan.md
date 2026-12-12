@@ -89,37 +89,41 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `gigfacts.ChatStats` validates `ref`, invokes `gig chat stats <ref> --json`, verifies returned identity and positive `UsedTokens`, and maps exit codes 1 and 2 to typed errors.
-- [ ] A-002 R2: `internal/tmux` parses `@rk_pane_context_usage` from `list-panes`, computes `Percent` when capacity is present, reconciles against PID liveness and session identity, and `internal/sessions` rolls `ContextUsage` up to `WindowInfo`.
-- [ ] A-003 R3: `rk agent hook` stamps `@rk_pane_step_start` at step start, computes step TPS when `gig chat stats` omits `tps`, preserves same-observation TPS across `tool_start`/`waiting` → `idle`, clears `@rk_pane_context_usage` on compaction/empty stats, and exits 0 when `gig` is older or missing.
-- [ ] A-004 R4: `rk mux panes --json` and `rk status --json` include `context_usage` (`snake_case`) for panes with reconciled context usage while leaving human-readable output unchanged.
-- [ ] A-005 R5: `docs/specs/agent-state.md`, `app/backend/cmd/rk/skill/mux.md`, `docs/site/skill/mux.md`, and `app/backend/tests/demo/pane-context-stats.demo` are updated and consistent.
+- [x] A-001 R1: `gigfacts.ChatStats` validates `ref`, invokes `gig chat stats <ref> --json`, verifies returned identity and positive `UsedTokens`, and maps exit codes 1 and 2 to typed errors.
+- [x] A-002 R2: `internal/tmux` parses `@rk_pane_context_usage` from `list-panes`, computes `Percent` when capacity is present, reconciles against PID liveness and session identity, and `internal/sessions` rolls `ContextUsage` up to `WindowInfo`.
+- [x] A-003 R3: `rk agent hook` stamps `@rk_pane_step_start` at step start, computes step TPS when `gig chat stats` omits `tps`, preserves same-observation TPS across `tool_start`/`waiting` → `idle`, clears `@rk_pane_context_usage` on compaction/empty stats, and exits 0 when `gig` is older or missing.
+- [x] A-004 R4: `rk mux panes --json` and `rk status --json` include `context_usage` (`snake_case`) for panes with reconciled context usage while leaving human-readable output unchanged.
+- [x] A-005 R5: `docs/specs/agent-state.md`, `app/backend/cmd/rk/skill/mux.md`, `docs/site/skill/mux.md`, and `app/backend/tests/demo/pane-context-stats.demo` are updated and consistent.
 
 ### Scenario Coverage
 
-- [ ] A-006 R2: Dead agent PIDs, plain-shell panes with no live PID, and panes whose `@rk_pane_agent_session` differs from the context usage's `AgentSession` yield `PaneInfo.ContextUsage == nil`.
-- [ ] A-007 R3: When `gig chat stats` fails with exit 2 (older `gig` binary) or `ErrNotInstalled`, `rk agent hook` still writes `@rk_pane_agent_state` and `@rk_pane_agent_session` and exits 0 without error.
+- [x] A-006 R2: Dead agent PIDs, plain-shell panes with no live PID, and panes whose `@rk_pane_agent_session` differs from the context usage's `AgentSession` yield `PaneInfo.ContextUsage == nil`.
+- [x] A-007 R3: When `gig chat stats` fails with exit 2 (older `gig` binary) or `ErrNotInstalled`, `rk agent hook` still writes `@rk_pane_agent_state` and `@rk_pane_agent_session` and exits 0 without error.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R2: Malformed `@rk_pane_context_usage` values (wrong field count, non-positive `used_tokens`, future `observed_unix` >60s, missing `agent_session`) degrade cleanly to `nil`.
-- [ ] A-009 R3: Step durations outside `[200ms, 600_000ms]` or mismatched step-start PIDs do not fabricate a step TPS.
+- [x] A-008 R2: Malformed `@rk_pane_context_usage` values (wrong field count, non-positive `used_tokens`, future `observed_unix` >60s, missing `agent_session`) degrade cleanly to `nil`.
+- [x] A-009 R3: Step durations outside `[200ms, 600_000ms]` or mismatched step-start PIDs do not fabricate a step TPS.
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows surrounding patterns in `internal/gigfacts`, `internal/tmux`, `internal/sessions`, and `cmd/rk`.
-- [ ] A-011 No unnecessary duplication: Existing `ValidChatRef`, `gigsettings.ReadJSON`, `tmuxSocketArgs`, and liveness reconciliation helpers are reused.
-- [ ] A-012 Subprocess safety: All subprocess calls use `exec.CommandContext` with explicit argv slices and timeouts; `just lint` passes with zero issues.
+- [x] A-010 Pattern consistency: New code follows surrounding patterns in `internal/gigfacts`, `internal/tmux`, `internal/sessions`, and `cmd/rk`.
+- [x] A-011 No unnecessary duplication: Existing `ValidChatRef`, `gigsettings.ReadJSON`, `tmuxSocketArgs`, and liveness reconciliation helpers are reused.
+- [x] A-012 Subprocess safety: All subprocess calls use `exec.CommandContext` with explicit argv slices and timeouts; `just lint` passes with zero issues.
 
 ### Security
 
-- [ ] A-013 R1: Chat references pass `ValidChatRef` before reaching any `gig` argv, and model strings are sanitized before being written into `@rk_pane_context_usage`.
+- [x] A-013 R1: Chat references pass `ValidChatRef` before reaching any `gig` argv, and model strings are sanitized before being written into `@rk_pane_context_usage`.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `None — this change adds new functionality without making existing code redundant` — New `gig chat stats` client, hook step-TPS/usage stamping, and tmux/session/CLI projections are purely additive.
 
 ## Assumptions
 
