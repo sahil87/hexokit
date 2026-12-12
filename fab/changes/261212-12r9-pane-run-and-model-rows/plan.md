@@ -84,42 +84,46 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ChatStatsResult`, `PaneContextUsage`, `CLIContextUsage`, `FormatPaneContextUsage`, `parsePaneContextUsage`, and `updateHookContextUsage` carry `effort` end-to-end across 9-segment `@rk_pane_context_usage` values
-- [ ] A-002 R2: `registers.ts` exports `getRunLine`, `shortenModelName`, `getModelParts`, and `getModelLine`, and omits `usage.model` from `getContextParts` `copyValue` / `titleText`
-- [ ] A-003 R3: `status-panel.tsx` renders `register-run` (`run ⠿`) and `register-model` (`mdl ✦`), and `row-flyout-card.tsx` renders `row-flyout-mdl` (`mdl `) above `row-flyout-ctx`
+- [x] A-001 R1: `ChatStatsResult`, `PaneContextUsage`, `CLIContextUsage`, `FormatPaneContextUsage`, `parsePaneContextUsage`, and `updateHookContextUsage` carry `effort` end-to-end across 9-segment `@rk_pane_context_usage` values
+- [x] A-002 R2: `registers.ts` exports `getRunLine`, `shortenModelName`, `getModelParts`, and `getModelLine`, and omits `usage.model` from `getContextParts` `copyValue` / `titleText`
+- [x] A-003 R3: `status-panel.tsx` renders `register-run` (`run ⠿`) and `register-model` (`mdl ✦`), and `row-flyout-card.tsx` renders `row-flyout-mdl` (`mdl `) above `row-flyout-ctx`
 
 ### Behavioral Correctness
 
-- [ ] A-004 R2: `shortenModelName` strips `<provider>/` through the last `/`, trailing `-YYYYMMDD`, trailing `-preview`/`-latest`, and leading `claude-`, while `getModelParts` keeps the full `<model>[ · <effort>]` in `copyValue` and `titleText`
-- [ ] A-005 R2: `getRunLine` formats `<cli> · <agentState [duration]>` when `win.agentState` is set (preferring `activePane.agentProvider || win.agentProvider || activePane.command || win.paneCommand`) and delegates to `getOutputLine` when `win.agentState` is absent
+- [x] A-004 R2: `shortenModelName` strips `<provider>/` through the last `/`, trailing `-YYYYMMDD`, trailing `-preview`/`-latest`, and leading `claude-`, while `getModelParts` keeps the full `<model>[ · <effort>]` in `copyValue` and `titleText`
+- [x] A-005 R2: `getRunLine` formats `<cli> · <agentState [duration]>` when `win.agentState` is set (preferring `activePane.agentProvider || win.agentProvider || activePane.command || win.paneCommand`) and delegates to `getOutputLine` when `win.agentState` is absent
 
 ### Removal Verification
 
-- [ ] A-006 R3: `status-panel.tsx` no longer renders `data-testid="register-output"` or `data-testid="register-agent"`, and all unit/e2e tests are updated to assert `register-run` and `register-model`
+- [x] A-006 R3: `status-panel.tsx` no longer renders `data-testid="register-output"` or `data-testid="register-agent"`, and all unit/e2e tests are updated to assert `register-run` and `register-model`
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Go unit tests in `gigfacts`, `tmux`, and `cmd/rk` verify 9-segment `effort` formatting/parsing, 7/8-segment backward compatibility, and same-observation TPS preservation on 9-segment values
-- [ ] A-008 R3: Vitest unit tests (`registers.test.ts`, `status-panel.test.tsx`, `row-flyout-card.test.tsx`, `index.test.tsx`) and Playwright E2E tests (`pane-register-panel.spec.ts`) pass with `run` and `mdl` coverage
+- [x] A-007 R1: Go unit tests in `gigfacts`, `tmux`, and `cmd/rk` verify 9-segment `effort` formatting/parsing, 7/8-segment backward compatibility, and same-observation TPS preservation on 9-segment values
+- [x] A-008 R3: Vitest unit tests (`registers.test.ts`, `status-panel.test.tsx`, `row-flyout-card.test.tsx`, `index.test.tsx`) and Playwright E2E tests (`pane-register-panel.spec.ts`) pass with `run` and `mdl` coverage
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1: `parsePaneContextUsage` rejects a 9th segment that fails `SanitizeContextModel` validation (e.g. control chars) and accepts 9-segment values when `outputTokens` is `0` (`parts[7] == "0"`)
-- [ ] A-010 R3: `mdl` row is omitted in both `status-panel.tsx` and `row-flyout-card.tsx` when `contextUsage?.model` is empty or absent, even if `usedTokens > 0`
+- [x] A-009 R1: `parsePaneContextUsage` rejects a 9th segment that fails `SanitizeContextModel` validation (e.g. control chars) and accepts 9-segment values when `outputTokens` is `0` (`parts[7] == "0"`)
+- [x] A-010 R3: `mdl` row is omitted in both `status-panel.tsx` and `row-flyout-card.tsx` when `contextUsage?.model` is empty or absent, even if `usedTokens > 0`
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New code follows naming and structural patterns of surrounding code in `internal/tmux`, `cmd/rk`, and `src/components/sidebar/`
-- [ ] A-012 No unnecessary duplication: `SanitizeContextModel`, `getAgentLine`, and `getOutputLine` are reused rather than duplicated
-- [ ] A-013 Go lint and tests: `just lint` and `just test-backend` pass with zero errors
-- [ ] A-014 Frontend type check and tests: `cd app/frontend && npx tsc --noEmit` and `just test-frontend` pass with zero errors
-- [ ] A-015 Test Intent Comments: Updated `test()` blocks in `app/frontend/tests/e2e/pane-register-panel.spec.ts` carry accurate `Proves:` and `Steps:` JSDoc comments
+- [x] A-011 Pattern consistency: New code follows naming and structural patterns of surrounding code in `internal/tmux`, `cmd/rk`, and `src/components/sidebar/`
+- [x] A-012 No unnecessary duplication: `SanitizeContextModel`, `getAgentLine`, and `getOutputLine` are reused rather than duplicated
+- [x] A-013 Go lint and tests: `just lint` and `just test-backend` pass with zero errors
+- [x] A-014 Frontend type check and tests: `cd app/frontend && npx tsc --noEmit` and `just test-frontend` pass with zero errors
+- [x] A-015 Test Intent Comments: Updated `test()` blocks in `app/frontend/tests/e2e/pane-register-panel.spec.ts` carry accurate `Proves:` and `Steps:` JSDoc comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
