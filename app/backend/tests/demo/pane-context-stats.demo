@@ -1,0 +1,8 @@
+# Set up an isolated tmux session with a live agent pane carrying @rk_pane_context_usage.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s work -n agent -x 100 -y 30
+tmux -L "$DEMO_TMUX_SERVER" set-option -p -t '=work:agent' @rk_pane_agent_session claude:5d80479e-8f25-46cd-a0d4-e51435508a37
+tmux -L "$DEMO_TMUX_SERVER" set-option -p -t '=work:agent' @rk_pane_agent_state "idle:$(date +%s):$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=work:agent' '#{pane_pid}')"
+tmux -L "$DEMO_TMUX_SERVER" set-option -p -t '=work:agent' @rk_pane_context_usage "86000|200000|68.4|$(date +%s)|$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=work:agent' '#{pane_pid}')|claude:5d80479e-8f25-46cd-a0d4-e51435508a37|claude-opus-4-6|400"
+
+# rk mux panes --json exposes the reconciled context_usage object on the agent pane.
+rk mux panes -L "$DEMO_TMUX_SERVER" --json

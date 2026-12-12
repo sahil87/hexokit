@@ -53,6 +53,11 @@ var ErrInvalidChat = errors.New("gig chat: invalid chat reference")
 // chats" exit 1 never surfaces as this error.
 var ErrChatNotFound = errors.New("gig chat: chat not found")
 
+// ErrChatStatsUnavailable is a well-formed reference whose chat could not be
+// located or has no current-window usage measurement yet (gig exit 1 on `gig
+// chat stats`).
+var ErrChatStatsUnavailable = errors.New("gig chat: stats unavailable")
+
 // ChatLocation is the schema-1 `result` of `gig chat path <ref> --json`.
 type ChatLocation struct {
 	Chat string   `json:"chat"`
@@ -60,6 +65,19 @@ type ChatLocation struct {
 	ID   string   `json:"id"`
 	Path string   `json:"path"`
 	Kind ChatKind `json:"kind"`
+}
+
+// ChatStatsResult is the schema-1 `result` of `gig chat stats <ref> --json`.
+type ChatStatsResult struct {
+	Chat           string   `json:"chat"`
+	CLI            string   `json:"cli"`
+	ID             string   `json:"id"`
+	Model          *string  `json:"model,omitempty"`
+	UsedTokens     int      `json:"used_tokens"`
+	CapacityTokens *int     `json:"capacity_tokens,omitempty"`
+	OutputTokens   *int     `json:"output_tokens,omitempty"`
+	TPS            *float64 `json:"tps,omitempty"`
+	ObservedAt     string   `json:"observed_at"`
 }
 
 // ChatPath resolves one chat reference ("<cli>:<id>") to the file holding the
@@ -112,3 +130,42 @@ func ChatPath(ctx context.Context, ref string) (ChatLocation, error) {
 	}
 	return *loc, nil
 }
+
+// ChatStats queries the latest turn's context usage and timing metadata for
+// one chat reference ("<cli>:<id>") through `gig chat stats <ref> --json` on
+// the shared runner. The timeout is the settings refresh budget (15 s) because
+// OpenCode's resolution runs the CLI's own export. The floor runs first so
+// nothing unsafe reaches the argv; gig's exit 2 (UsageError, including an
+// older gig without `chat stats`) maps to ErrInvalidChat and exit 1
+// (RefusedError — missing chat or no turn measurement yet) maps to
+// ErrChatStatsUnavailable.
+func ChatStats(ctx context.Context, ref string) (ChatStatsResult, error) {
+	if !ValidChatRef(ref) {
+		return ChatStatsResult{}, fmt.Errorf("%w: %q", ErrInvalidChat, ref)
+	}
+	var res *ChatStatsResult
+	if _, err := gigsettings.ReadJSON(ctx, gigsettings.RefreshTimeout, &res, "chat", "stats", ref, "--json"); err != nil {
+		var usage *gigsettings.UsageError
+		var refused *gigsettings.RefusedError
+		switch {
+		case errors.As(err, &usage):
+			return ChatStatsResult{}, fmt.Errorf("%w: %s", ErrInvalidChat, usage.Message)
+		case errors.As(err, &refused):
+			return ChatStatsResult{}, fmt.Errorf("%w: %s", ErrChatStatsUnavailable, refused.Message)
+		default:
+			return ChatStatsResult{}, err
+		}
+	}
+	if res == nil {
+		return ChatStatsResult{}, fmt.Errorf("gig chat stats %s: no result", ref)
+	}
+	if res.Chat == "" || res.CLI == "" || res.ID == "" || res.UsedTokens <= 0 || res.ObservedAt == "" {
+		return ChatStatsResult{}, fmt.Errorf("gig chat stats %s: incomplete result (chat %q, cli %q, id %q, used %d, observed_at %q)", ref, res.Chat, res.CLI, res.ID, res.UsedTokens, res.ObservedAt)
+	}
+	cli, id, _ := strings.Cut(ref, ":")
+	if res.Chat != ref || res.CLI != cli || res.ID != id {
+		return ChatStatsResult{}, fmt.Errorf("gig chat stats %s: result names chat %q (cli %q, id %q)", ref, res.Chat, res.CLI, res.ID)
+	}
+	return *res, nil
+}
+

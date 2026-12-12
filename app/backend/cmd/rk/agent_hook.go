@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -398,6 +400,7 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// unparseable payload withholds it — fail-safe against clobbering a live
 	// active state.
 	bootStamp := token == agentHookStampToken && payloadOK && !isMidTurnSource(in.Source, facts)
+	pid := 0
 	if writeState || bootStamp {
 		// Resolve the agent pid via the bounded, comm-validated ancestor walk. 0
 		// means "could not validate an ancestor" → the pid segment is omitted (a
@@ -407,7 +410,7 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 		if bootStamp {
 			state = agentStateIdle
 		}
-		pid := resolveAgentPID(ctx, os.Getppid(), cli.Process)
+		pid = resolveAgentPID(ctx, os.Getppid(), cli.Process)
 		writeAgentState(ctx, pane, state, pid)
 	}
 
@@ -415,9 +418,15 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// that yields one. Absent/malformed/oversized stdin → no stamp; the
 	// agent-state write above still proceeded. The prefix is the canonical CLI
 	// name (never the process name — kimi's comm is kimi-code).
-	if payloadOK && isValidSessionID(sessionID) {
+	validSession := payloadOK && isValidSessionID(sessionID)
+	if validSession {
 		writeAgentSession(ctx, pane, agent, sessionID)
 	}
+
+	// Context-usage & step-TPS bookkeeping (best-effort, after the primary
+	// lifecycle/session writes so a slow or failing stats read never delays the
+	// state transition).
+	updateHookContextUsage(ctx, pane, agent, sessionID, validSession, moment, writeState, payloadOK, in.Source, facts, pid)
 }
 
 // isMidTurnSource reports whether source is one of the CLI's mid-turn
@@ -844,3 +853,179 @@ func tmuxSocketArgs(tmuxEnv string) []string {
 	}
 	return []string{"-S", socket}
 }
+
+const (
+	stepTPSMinElapsedMS = 200
+	stepTPSMaxElapsedMS = 600_000
+)
+
+var (
+	hookChatStatsFn       = gigfacts.ChatStats
+	hookNowFn             = time.Now
+	hookPaneOptionGetFn   = hookPaneOptionGetImpl
+	hookPaneOptionSetFn   = hookPaneOptionSetImpl
+	hookPaneOptionUnsetFn = hookPaneOptionUnsetImpl
+)
+
+func hookPaneOptionGetImpl(ctx context.Context, pane, option string) string {
+	args := tmuxSocketArgs(tmux.OriginalTMUX)
+	args = append(args, "show-options", "-p", "-qv", "-t", pane, option)
+	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
+	defer cancel()
+	out, err := tmux.RunOutput(cctx, args, tmux.RunOpts{})
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func hookPaneOptionSetImpl(ctx context.Context, pane, option, value string) {
+	args := tmuxSocketArgs(tmux.OriginalTMUX)
+	args = append(args, "set-option", "-p", "-t", pane, option, value)
+	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
+	defer cancel()
+	_ = agentHookTmuxRun(cctx, args)
+}
+
+func hookPaneOptionUnsetImpl(ctx context.Context, pane, option string) {
+	args := tmuxSocketArgs(tmux.OriginalTMUX)
+	args = append(args, "set-option", "-p", "-u", "-t", pane, option)
+	cctx, cancel := context.WithTimeout(ctx, agentHookCmdTimeout)
+	defer cancel()
+	_ = agentHookTmuxRun(cctx, args)
+}
+
+// updateHookContextUsage brackets LLM generation steps with @rk_pane_step_start,
+// clears @rk_pane_context_usage on mid-turn compaction or session change, and
+// queries gigfacts.ChatStats on idle/tool_start/waiting/session_end to stamp
+// @rk_pane_context_usage.
+func updateHookContextUsage(ctx context.Context, pane, agent, sessionID string, validSession bool, moment agentHookMoment, writeState, payloadOK bool, source string, facts hookFacts, pid int) {
+	//exhaustive:enforce
+	switch moment {
+	case momentStamp, momentSessionStart:
+		if payloadOK && (source == "clear" || isMidTurnSource(source, facts)) {
+			hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
+			hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+			return
+		}
+		if validSession {
+			newRef := agent + ":" + sessionID
+			if existing := hookPaneOptionGetFn(ctx, pane, tmux.PaneContextUsageOption); existing != "" {
+				parts := strings.Split(existing, "|")
+				if len(parts) >= 6 && parts[5] != newRef {
+					hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
+					hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+				}
+			}
+		}
+	case momentActive, momentTurnStart, momentToolEnd:
+		if writeState && pid > 0 {
+			hookPaneOptionSetFn(ctx, pane, tmux.PaneStepStartOption, fmt.Sprintf("%d:%d", hookNowFn().UnixMilli(), pid))
+		}
+	case momentIdle, momentToolStart, momentWaiting, momentSessionEnd:
+		if !writeState || pid <= 0 {
+			return
+		}
+		var ref string
+		if validSession {
+			ref = agent + ":" + sessionID
+		} else {
+			ref = hookPaneOptionGetFn(ctx, pane, tmux.AgentSessionOption)
+		}
+		if !gigfacts.ValidChatRef(ref) {
+			return
+		}
+		stats, err := hookChatStatsFn(ctx, ref)
+		if err != nil {
+			if errors.Is(err, gigfacts.ErrChatStatsUnavailable) {
+				hookPaneOptionUnsetFn(ctx, pane, tmux.PaneContextUsageOption)
+			}
+			return
+		}
+		observedTime, err := time.Parse(time.RFC3339Nano, stats.ObservedAt)
+		if err != nil {
+			observedTime, err = time.Parse(time.RFC3339, stats.ObservedAt)
+			if err != nil {
+				return
+			}
+		}
+		observedUnix := observedTime.Unix()
+		if observedUnix <= 0 {
+			return
+		}
+
+		tps := 0.0
+		if stats.TPS != nil && *stats.TPS > 0 {
+			tps = *stats.TPS
+		} else if stats.OutputTokens != nil && *stats.OutputTokens > 0 {
+			if stepStartMS, stepPID, ok := parseStepStartValue(hookPaneOptionGetFn(ctx, pane, tmux.PaneStepStartOption)); ok && stepPID == pid {
+				elapsedMS := hookNowFn().UnixMilli() - stepStartMS
+				if elapsedMS >= stepTPSMinElapsedMS && elapsedMS <= stepTPSMaxElapsedMS {
+					tps = math.Round((float64(*stats.OutputTokens)/(float64(elapsedMS)/1000.0))*10) / 10
+				}
+			}
+		}
+		if tps <= 0 {
+			if prevTPS := preservedSameObservationTPS(hookPaneOptionGetFn(ctx, pane, tmux.PaneContextUsageOption), observedUnix, pid, ref); prevTPS > 0 {
+				tps = prevTPS
+			}
+		}
+
+		capTokens := 0
+		if stats.CapacityTokens != nil && *stats.CapacityTokens > 0 {
+			capTokens = *stats.CapacityTokens
+		}
+		outTokens := 0
+		if stats.OutputTokens != nil && *stats.OutputTokens > 0 {
+			outTokens = *stats.OutputTokens
+		}
+		model := ""
+		if stats.Model != nil {
+			model = *stats.Model
+		}
+		val := tmux.FormatPaneContextUsage(stats.UsedTokens, capTokens, outTokens, tps, observedUnix, pid, ref, model)
+		hookPaneOptionSetFn(ctx, pane, tmux.PaneContextUsageOption, val)
+		hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
+	}
+}
+
+func parseStepStartValue(raw string) (epochMS int64, pid int, ok bool) {
+	raw = strings.TrimSpace(raw)
+	msStr, pidStr, found := strings.Cut(raw, ":")
+	if !found {
+		return 0, 0, false
+	}
+	ms, err := strconv.ParseInt(msStr, 10, 64)
+	if err != nil || ms <= 0 {
+		return 0, 0, false
+	}
+	p, err := strconv.Atoi(pidStr)
+	if err != nil || p <= 0 {
+		return 0, 0, false
+	}
+	return ms, p, true
+}
+
+func preservedSameObservationTPS(existingRaw string, observedUnix int64, pid int, ref string) float64 {
+	parts := strings.Split(strings.TrimSpace(existingRaw), "|")
+	if len(parts) != 7 && len(parts) != 8 {
+		return 0
+	}
+	prevObs, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil || prevObs != observedUnix {
+		return 0
+	}
+	prevPID, err := strconv.Atoi(parts[4])
+	if err != nil || prevPID != pid {
+		return 0
+	}
+	if parts[5] != ref {
+		return 0
+	}
+	prevTPS, err := strconv.ParseFloat(parts[2], 64)
+	if err != nil || prevTPS <= 0 || math.IsNaN(prevTPS) || math.IsInf(prevTPS, 0) {
+		return 0
+	}
+	return prevTPS
+}
+

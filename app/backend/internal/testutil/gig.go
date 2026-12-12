@@ -104,6 +104,52 @@ type GigChatPath struct {
 	Message string
 }
 
+// GigChatStats is one scripted `gig chat stats <ref> --json` answer.
+type GigChatStats struct {
+	Chat           string
+	CLI            string
+	ID             string
+	Model          *string
+	UsedTokens     int
+	CapacityTokens *int
+	OutputTokens   *int
+	TPS            *float64
+	ObservedAt     string
+	Exit           int
+	Message        string
+}
+
+// JSON renders the schema-1 envelope for one `gig chat stats` answer.
+func (a GigChatStats) JSON(ref string) string {
+	cli := a.CLI
+	if cli == "" {
+		cli, _, _ = strings.Cut(ref, ":")
+	}
+	id := a.ID
+	if id == "" {
+		id = ref[strings.IndexByte(ref, ':')+1:]
+	}
+	chat := a.Chat
+	if chat == "" {
+		chat = ref
+	}
+	observedAt := a.ObservedAt
+	if observedAt == "" {
+		observedAt = "2026-12-12T05:07:46Z"
+	}
+	return GigResult(map[string]any{
+		"chat":            chat,
+		"cli":             cli,
+		"id":              id,
+		"model":           a.Model,
+		"used_tokens":     a.UsedTokens,
+		"capacity_tokens": a.CapacityTokens,
+		"output_tokens":   a.OutputTokens,
+		"tps":             a.TPS,
+		"observed_at":     observedAt,
+	})
+}
+
 // GigWhoChat is one scripted `gig who <role> --resume|--fork <ref> --json`
 // answer. Zero values derive from the fixture row of the ref's provider: the
 // start argv plus its chat.resume/chat.fork arguments ({id} substituted, the
@@ -208,6 +254,24 @@ func writeChatPathCase(b *strings.Builder, ref string, a GigChatPath) {
 				msg = "invalid chat id"
 			} else {
 				msg = "chat " + ref + " not found"
+			}
+		}
+		writeRefusal(b, msg, a.Exit)
+		return
+	}
+	b.WriteString("            printf '%s\\n' " + shQuote(a.JSON(ref)) + "; exit 0 ;;\n")
+}
+
+// writeChatStatsCase emits one `gig chat stats` case arm for a scripted ref.
+func writeChatStatsCase(b *strings.Builder, ref string, a GigChatStats) {
+	b.WriteString("          " + shQuote(ref) + ")\n")
+	if a.Exit != 0 {
+		msg := a.Message
+		if msg == "" {
+			if a.Exit == 2 {
+				msg = "invalid chat id"
+			} else {
+				msg = "no current-window usage measurement yet"
 			}
 		}
 		writeRefusal(b, msg, a.Exit)
@@ -369,6 +433,9 @@ type GigStub struct {
 	// scripted answer exits 1 with gig's not-found wording, so a test controls
 	// exactly which chats exist.
 	ChatPaths map[string]GigChatPath
+	// ChatStats scripts `gig chat stats <ref> --json` per ref. A ref with no
+	// scripted answer exits 1 with gig's no-measurement wording.
+	ChatStats map[string]GigChatStats
 	// WhoResume / WhoFork script `gig who <role> --resume|--fork <ref> --json`
 	// per ref. A ref with no scripted answer derives from the fixture row of
 	// its provider: the capable answer (start argv + chat.resume/fork
@@ -432,6 +499,12 @@ func writeGig(dir string, g GigStub) (string, error) {
 		writeChatPathCase(&b, ref, g.ChatPaths[ref])
 	}
 	b.WriteString("          *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"chat %s not found\"}}\\n' \"$3\"; echo \"chat $3 not found\" >&2; exit 1 ;;\n")
+	b.WriteString("        esac ;;\n      stats)\n")
+	b.WriteString("        case \"$3\" in\n")
+	for _, ref := range sortedKeys(g.ChatStats) {
+		writeChatStatsCase(&b, ref, g.ChatStats[ref])
+	}
+	b.WriteString("          *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"no current-window usage measurement yet\"}}\\n'; echo \"no current-window usage measurement yet\" >&2; exit 1 ;;\n")
 	b.WriteString("        esac ;;\n    esac ;;\n")
 	b.WriteString("  who)\n")
 	writeWhoChatScan(&b, g)

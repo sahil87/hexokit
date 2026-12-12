@@ -18,8 +18,13 @@ var statusJSON bool
 // versionless contract for callers: session name plus its window count. New
 // fields, if ever added, are added as optional so consumers never break.
 type statusSession struct {
-	Name    string `json:"name"`
-	Windows int    `json:"windows"`
+	Name         string                          `json:"name"`
+	Windows      int                             `json:"windows"`
+	ContextUsage map[string]*tmux.CLIContextUsage `json:"context_usage,omitempty"`
+}
+
+var statusWindowsFn = func(ctx context.Context, session, server string) ([]tmux.WindowInfo, error) {
+	return tmux.ListWindows(ctx, session, server)
 }
 
 var statusCmd = &cobra.Command{
@@ -64,11 +69,22 @@ var statusCmd = &cobra.Command{
 func writeSessionStatusJSON(ctx context.Context, cmd *cobra.Command, server string, sessions []tmux.SessionInfo) error {
 	out := make([]statusSession, 0, len(sessions))
 	for _, s := range sessions {
-		windows, err := tmux.ListWindows(ctx, s.Name, server)
+		windows, err := statusWindowsFn(ctx, s.Name, server)
 		if err != nil {
 			return fmt.Errorf("listing windows for session %q: %w", s.Name, err)
 		}
-		out = append(out, statusSession{Name: s.Name, Windows: len(windows)})
+		var ctxMap map[string]*tmux.CLIContextUsage
+		for _, w := range windows {
+			for _, p := range w.Panes {
+				if p.ContextUsage != nil && p.PaneID != "" {
+					if ctxMap == nil {
+						ctxMap = make(map[string]*tmux.CLIContextUsage)
+					}
+					ctxMap[p.PaneID] = p.ContextUsage.ToCLI()
+				}
+			}
+		}
+		out = append(out, statusSession{Name: s.Name, Windows: len(windows), ContextUsage: ctxMap})
 	}
 
 	if err := newSink(cmd).Envelope(out, nil); err != nil {

@@ -58,6 +58,14 @@ pid — is wholly unknown; readers never partially trust it.
 
 ---
 
+## Current Context Usage (`@rk_pane_context_usage`)
+
+At turn boundaries (`idle`, `tool_start`, `waiting`, `session_end`), `rk agent hook` queries `gig chat stats <cli>:<id> --json` for the pane's reconciled `<cli>:<id>` session reference and stamps `@rk_pane_context_usage` (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>]`). On `turn_start`, `tool_end`, and `active`, `rk agent hook` stamps `@rk_pane_step_start` (`<epoch_ms>:<pid>`) so that when `gig chat stats` reports `output_tokens` without a native `tps`, `rk agent hook` computes step-level TPS (`output_tokens / step_elapsed_seconds`).
+
+Readers (`internal/tmux`, `internal/sessions`, `rk mux panes --json`, `rk status --json`) reconcile `@rk_pane_context_usage` against the same PID-liveness and session-identity rules as `@rk_pane_agent_state` and `@rk_pane_agent_session`. When valid, `PaneInfo` and `WindowInfo` carry `contextUsage` (`camelCase` on `/api/sessions` and `/ws/state`) and `rk mux panes --json` / `rk status --json` carry `context_usage` (`snake_case`: `used_tokens`, optional `capacity_tokens`, optional `percent`, optional `output_tokens`, optional `tps`, optional `model`, `observed_at`, `agent_session`).
+
+---
+
 ## Writer Rules
 
 Hook commands that write the option MUST:

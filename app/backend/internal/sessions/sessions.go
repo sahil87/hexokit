@@ -550,6 +550,23 @@ func rollupAgentSession(panes []tmux.PaneInfo) (provider, ref string) {
 	return provider, ref
 }
 
+// rollupContextUsage derives the window-level context usage from the window's
+// panes (active pane first among panes carrying a reconciled ContextUsage, else
+// the first pane carrying one).
+func rollupContextUsage(panes []tmux.PaneInfo) *tmux.PaneContextUsage {
+	for _, p := range panes {
+		if p.IsActive && p.ContextUsage != nil {
+			return p.ContextUsage
+		}
+	}
+	for _, p := range panes {
+		if p.ContextUsage != nil {
+			return p.ContextUsage
+		}
+	}
+	return nil
+}
+
 // conversationLocator is the daemon's chat-locator seam: it answers whether
 // "<cli>:<id>" names a conversation the daemon can read (gigfacts.
 // ChatLocator.Available — cached paths, facts-only export rules, bounded
@@ -1001,6 +1018,7 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			// entries; both ride the existing ProjectSession marshal to
 			// GET /api/sessions and SSE event: sessions.
 			sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef = rollupAgentSession(sd.windows[j].Panes)
+			sd.windows[j].ContextUsage = rollupContextUsage(sd.windows[j].Panes)
 			sd.windows[j].AgentPaneAvailable = ResolveAgentContextPane(sd.windows[j].Panes) != ""
 			// Conversation-access tier: whether the rolled-up identity resolves
 			// to a readable conversation — the daemon's chat locator answers

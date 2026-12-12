@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"rk/internal/gigfacts"
 	"rk/internal/tmux"
@@ -1105,3 +1106,185 @@ func TestRunAgentHookAgyStopFullyIdleGate(t *testing.T) {
 		t.Errorf("fullyIdle=true must write idle, got %+v", stateRec3)
 	}
 }
+
+func TestRunAgentHookStepTPSAndContextUsageStamping(t *testing.T) {
+	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	t.Setenv("TMUX_PANE", "%7")
+	captureWrite(t)
+	captureAgentSession(t)
+	origComm := processCommFn
+	processCommFn = func(_ context.Context, _ int) string { return "claude" }
+	t.Cleanup(func() { processCommFn = origComm })
+
+	options := map[string]string{}
+	origGet, origSet, origUnset, origNow, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn
+	t.Cleanup(func() {
+		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn = origGet, origSet, origUnset, origNow, origStats
+	})
+	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
+	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
+	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
+
+	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)
+	hookNowFn = func() time.Time { return t0 }
+
+	// 1. turn_start stamps @rk_pane_step_start.
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "turn_start", hookFlagSet{})
+	if options[tmux.PaneStepStartOption] == "" {
+		t.Fatalf("after turn_start: @rk_pane_step_start was not stamped")
+	}
+
+	// 2. idle 4 seconds later computes step TPS (400 tokens / 4.0s = 100.0 t/s),
+	// stamps @rk_pane_context_usage, and clears @rk_pane_step_start.
+	hookNowFn = func() time.Time { return t0.Add(4 * time.Second) }
+	model := "claude-opus-4-6"
+	capTokens := 200000
+	outTokens := 400
+	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
+		return gigfacts.ChatStatsResult{
+			Chat:           ref,
+			CLI:            "claude",
+			ID:             uuid,
+			Model:          &model,
+			UsedTokens:     86000,
+			CapacityTokens: &capTokens,
+			OutputTokens:   &outTokens,
+			TPS:            nil,
+			ObservedAt:     "2026-12-12T05:07:44Z",
+		}, nil
+	}
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if options[tmux.PaneStepStartOption] != "" {
+		t.Errorf("after idle: @rk_pane_step_start = %q, want cleared", options[tmux.PaneStepStartOption])
+	}
+	gotUsage := options[tmux.PaneContextUsageOption]
+	if !strings.HasPrefix(gotUsage, "86000|200000|100|") || !strings.HasSuffix(gotUsage, "|claude-opus-4-6|400") {
+		t.Errorf("@rk_pane_context_usage = %q, want 86000|200000|100|...|claude-opus-4-6|400", gotUsage)
+	}
+
+	// 3. A second idle fire for the SAME observation (e.g. Notification(idle_prompt)
+	// after Stop) preserves the computed 100 t/s even though @rk_pane_step_start is gone.
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if options[tmux.PaneContextUsageOption] != gotUsage {
+		t.Errorf("second idle overwrote TPS: got %q, want %q", options[tmux.PaneContextUsageOption], gotUsage)
+	}
+
+	// 4. Mid-turn compaction clears @rk_pane_context_usage.
+	setHookStdin(t, `{"session_id":"`+uuid+`","source":"compact"}`)
+	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
+	if options[tmux.PaneContextUsageOption] != "" {
+		t.Errorf("after compact: @rk_pane_context_usage = %q, want cleared", options[tmux.PaneContextUsageOption])
+	}
+}
+
+func TestRunAgentHookGracefullyIgnoresOlderGig(t *testing.T) {
+	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	t.Setenv("TMUX_PANE", "%7")
+	rec := captureWrite(t)
+	sess := captureAgentSession(t)
+	origComm := processCommFn
+	processCommFn = func(_ context.Context, _ int) string { return "claude" }
+	t.Cleanup(func() { processCommFn = origComm })
+
+	options := map[string]string{
+		tmux.PaneContextUsageOption: "existing-value",
+	}
+	origGet, origSet, origUnset, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookChatStatsFn
+	t.Cleanup(func() {
+		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookChatStatsFn = origGet, origSet, origUnset, origStats
+	})
+	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
+	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
+	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
+	// Simulate older gig returning exit 2 (ErrInvalidChat).
+	hookChatStatsFn = func(_ context.Context, _ string) (gigfacts.ChatStatsResult, error) {
+		return gigfacts.ChatStatsResult{}, gigfacts.ErrInvalidChat
+	}
+
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if !rec.called || !sess.called {
+		t.Errorf("state/session writes must still succeed when gig is older")
+	}
+	if options[tmux.PaneContextUsageOption] != "existing-value" {
+		t.Errorf("older gig error must leave existing @rk_pane_context_usage untouched, got %q", options[tmux.PaneContextUsageOption])
+	}
+}
+
+func TestRunAgentHookNativeTPSAndEdgeBounds(t *testing.T) {
+	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	t.Setenv("TMUX_PANE", "%7")
+	captureWrite(t)
+	captureAgentSession(t)
+	origComm := processCommFn
+	processCommFn = func(_ context.Context, _ int) string { return "claude" }
+	t.Cleanup(func() { processCommFn = origComm })
+
+	options := map[string]string{}
+	origGet, origSet, origUnset, origNow, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn
+	t.Cleanup(func() {
+		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn = origGet, origSet, origUnset, origNow, origStats
+	})
+	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
+	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
+	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
+
+	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)
+	hookNowFn = func() time.Time { return t0 }
+
+	// 1. Native TPS from gig chat stats wins over step duration.
+	nativeTPS := 72.5
+	outTokens := 500
+	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
+		return gigfacts.ChatStatsResult{
+			Chat:         ref,
+			CLI:          "claude",
+			ID:           uuid,
+			UsedTokens:   50000,
+			OutputTokens: &outTokens,
+			TPS:          &nativeTPS,
+			ObservedAt:   "2026-12-12T05:07:45Z",
+		}, nil
+	}
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if !strings.HasPrefix(options[tmux.PaneContextUsageOption], "50000|0|72.5|") {
+		t.Errorf("native TPS = %q, want 50000|0|72.5|...", options[tmux.PaneContextUsageOption])
+	}
+
+	// 2. Step duration < 200ms (e.g. 50ms) or mismatched PID does not fabricate TPS.
+	delete(options, tmux.PaneContextUsageOption)
+	options[tmux.PaneStepStartOption] = fmt.Sprintf("%d:999999", t0.UnixMilli())
+	hookNowFn = func() time.Time { return t0.Add(2 * time.Second) }
+	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
+		return gigfacts.ChatStatsResult{
+			Chat:         ref,
+			CLI:          "claude",
+			ID:           uuid,
+			UsedTokens:   60000,
+			OutputTokens: &outTokens,
+			TPS:          nil,
+			ObservedAt:   "2026-12-12T05:07:46Z",
+		}, nil
+	}
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if !strings.HasPrefix(options[tmux.PaneContextUsageOption], "60000|0|0|") {
+		t.Errorf("mismatched step PID fabricated TPS: %q", options[tmux.PaneContextUsageOption])
+	}
+
+	// 3. ErrChatStatsUnavailable clears @rk_pane_context_usage.
+	hookChatStatsFn = func(_ context.Context, _ string) (gigfacts.ChatStatsResult, error) {
+		return gigfacts.ChatStatsResult{}, gigfacts.ErrChatStatsUnavailable
+	}
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if options[tmux.PaneContextUsageOption] != "" {
+		t.Errorf("ErrChatStatsUnavailable must clear @rk_pane_context_usage, got %q", options[tmux.PaneContextUsageOption])
+	}
+}
+
+
