@@ -1,0 +1,58 @@
+id: d57i
+name: 261211-d57i-fresh-env-daemon-restart
+created: 2026-12-11T20:06:44Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 14
+    acceptance_count: 22
+    acceptance_completed: 22
+confidence:
+    certain: 7
+    confident: 6
+    tentative: 0
+    unresolved: 0
+    score: 4.1
+    fuzzy: true
+    dimensions:
+        signal: 66.5
+        reversibility: 85.8
+        competence: 80.4
+        disambiguation: 74.2
+stage_metrics:
+    intake: {started_at: "2026-12-11T20:06:44Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T20:09:37Z", first_started_at: "2026-12-11T20:06:44Z", active_s: 95}
+    apply: {started_at: "2026-12-11T20:38:00Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T20:46:29Z", first_started_at: "2026-12-11T20:09:37Z", active_s: 1423}
+    review: {started_at: "2026-12-11T20:46:29Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-11T20:53:05Z", first_started_at: "2026-12-11T20:24:51Z", active_s: 1185}
+    hydrate: {started_at: "2026-12-11T20:53:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T20:55:39Z", first_started_at: "2026-12-11T20:53:05Z", active_s: 154}
+    ship: {started_at: "2026-12-11T20:55:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T20:57:45Z", first_started_at: "2026-12-11T20:55:39Z", active_s: 126}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1346
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 2892
+    deleted: 600
+    net: 2292
+    excluding:
+        added: 2413
+        deleted: 588
+        net: 1825
+    tests:
+        added: 915
+        deleted: 25
+        net: 890
+    computed_at: "2026-12-11T20:57:45Z"
+    computed_at_stage: ship
+summary: 'Every daemon start applies a fresh login-shell environment to the rk-daemon tmux server (live global-env replace via 0600 source-file, birth via cmd.Env, isolated-caller rule, fallback-with-warning); --full narrowed to resetting the tmux server; new Restart HexoKit… overflow-menu row with confirm; palette action renamed HexoKit: Restart'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T20:57:45Z

@@ -156,7 +156,7 @@ Two **palette-only** maintenance actions, independent of the qualifying-update g
 The pure builder `buildMaintenanceActions(brew: boolean, version: string | null, onForceUpdate, onRestart): UpdatePaletteAction[]` (co-located with `buildUpdateActions` in `lib/palette/update.ts`, same test surface) computes `isDev = version === "dev"` and returns:
 
 - `{ id: "run-kit-force-update", label: "HexoKit: Update Now", onSelect: onForceUpdate }` — **THE single update action** in the palette: a force update (POST `/api/update` `{"force":true}`, a full-roster `shll update`; idempotent, and it picks up patch-only bumps a scoped match set would skip). Included ONLY when **`brew && !isDev`**. NOT gated on a qualifying update, so it reaches patch releases and works before any check has run. Brew-gated because a non-brew install cannot self-upgrade (the backend brew 409 would reject it anyway).
-- `{ id: "run-kit-restart", label: "HexoKit: Restart Daemon", onSelect: onRestart }` — included whenever **`!isDev`** (**NO brew requirement** — restart works for any install method).
+- `{ id: "run-kit-restart", label: "HexoKit: Restart", onSelect: onRestart }` — included whenever **`!isDev`** (**NO brew requirement** — restart works for any install method).
 
 Neither appears on a `dev` daemon (both gated on `!isDev`). `Update Now` is the ONE update entry in the palette — a static label; version detail lives in the check-result toasts and the chip summary (see § Design Decisions → Single static `Update Now` for why there is no dynamic `Update to v{X}` entry).
 

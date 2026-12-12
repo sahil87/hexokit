@@ -36,12 +36,21 @@ With --force, after stopping the daemon the port is probed and any non-daemon
 holder is SIGTERMed BEFORE the new daemon is started. Refuses to --force-kill
 the run-kit daemon itself (defensive — should not happen after a successful Stop).
 
-With --full, the ENTIRE rk-daemon tmux server is killed between stop and start —
-including the sibling sessions (rk-jobs, rk-code-server, rk-remotes) and the
-control anchor — so the start births a genuinely fresh tmux server. Remote
-tunnels whose windows were up are reconnected after the start (failures are
-reported but do not fail the restart). Refuses to run from a pane inside the
-rk-daemon server, where the kill would take down the invoking pane mid-restart.
+Every start reads a fresh environment from your login shell (<shell> -lc, the
+same way autostart starts the daemon) and applies it to the rk-daemon tmux
+server, so changes to ~/.zprofile (or ~/.bash_profile, config.fish) reach the
+daemon and everything it starts afterwards. Sessions that are already running
+beside the daemon (code-server, remote tunnels, the gui desktop) keep their
+environment until they restart; --full restarts them too.
+
+With --full, resets the tmux server itself: the ENTIRE rk-daemon tmux server is
+killed between stop and start — including the sibling sessions (rk-jobs,
+rk-code-server, rk-remotes) and the control anchor — so the start births a
+genuinely fresh tmux server (also the way to pick up a new tmux binary or
+recover a wedged server). Remote tunnels whose windows were up are reconnected
+after the start (failures are reported but do not fail the restart). Refuses to
+run from a pane inside the rk-daemon server, where the kill would take down the
+invoking pane mid-restart.
 
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
 time, so editing either and running 'run-kit daemon restart' moves it.
@@ -147,5 +156,5 @@ func reconnectRemotes(cmd *cobra.Command, names []string) {
 func init() {
 	daemonRestartCmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port holder between stop and start")
 	daemonRestartCmd.Flags().Bool(viaLaunchdFlag, false, "Start the new daemon through a one-off launchd job so it gets its own resource coalition (macOS only)")
-	daemonRestartCmd.Flags().Bool("full", false, "Kill the whole rk-daemon tmux server (sibling sessions included) for a fresh server, reconnecting previously-up remote tunnels")
+	daemonRestartCmd.Flags().Bool("full", false, "Reset the tmux server itself: kill the whole rk-daemon server (siblings included) and reconnect previously-up remote tunnels")
 }

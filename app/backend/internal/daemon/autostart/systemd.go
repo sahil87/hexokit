@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"rk/internal/fsatomic"
+	"rk/internal/loginshell"
 )
 
 // systemdUnitName is the user unit `on` writes and `off` removes. It names
@@ -551,7 +552,7 @@ func systemdProfileHint(shell string) string {
 func (s *systemd) loginShell(ctx context.Context, username string) (string, error) {
 	shell, found := "", false
 	if out, err := s.run(ctx, systemdLookupTimeout, "getent", "passwd", username); err == nil {
-		shell, found = systemdPasswdShell(out)
+		shell, found = loginshell.ParsePasswd(out)
 	}
 	if !found {
 		shell = s.getenv("SHELL")
@@ -567,17 +568,6 @@ func (s *systemd) loginShell(ctx context.Context, username string) (string, erro
 		return "", fmt.Errorf("login shell %s is not an executable file", shell)
 	}
 	return shell, nil
-}
-
-// systemdPasswdShell returns field 7 of the first passwd line; found is false
-// when the output holds no passwd entry at all.
-func systemdPasswdShell(out []byte) (shell string, found bool) {
-	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	fields := strings.Split(line, ":")
-	if len(fields) < 7 {
-		return "", false
-	}
-	return strings.TrimSpace(fields[6]), true
 }
 
 func systemdCheckShell(shell string) error {

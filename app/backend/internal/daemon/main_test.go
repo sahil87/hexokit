@@ -26,6 +26,13 @@ import (
 // symbols are package-private and cannot be shared across packages, and a small
 // duplicated helper beats exporting test-only logic from production code.
 func TestMain(m *testing.M) {
+	// Tests drive startSession with the process env standing in for a login
+	// capture, so no test spawns the developer's real login shell; the
+	// capture itself is covered by loginenv_test.go.
+	loginEnvFn = func(context.Context) ([]string, error) { return filterLoginEnv(os.Environ()), nil }
+	// The account home tracks the test's own HOME so no test is "isolated" by
+	// accident; isolation tests override it.
+	accountHomeFn = func() string { return os.Getenv("HOME") }
 	code := m.Run()
 	sweepDeadTestSockets()
 	os.Exit(code)

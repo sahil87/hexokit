@@ -29,11 +29,13 @@ import {
   HelpTopicsMenuRow,
   WhatsNewMenuRow,
   KeyboardMenuRow,
+  RestartMenuRow,
   QuakeTerminalMenuRow,
   type OverflowMenuRow,
   type MenuGroup,
 } from "@/components/top-bar-overflow-menu";
 import { controlClass } from "@/components/control";
+import { RestartDialog } from "@/components/restart-dialog";
 import {
   MENU_ROW_CHECK_MARK,
   MENU_ROW_KBD_CLASS,
@@ -680,6 +682,10 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
   );
 }
 
+/** Sentinel running version for local builds — hides the Restart HexoKit… row
+ *  (same local-const pattern as lib/palette/update.ts). */
+const DEV_VERSION = "dev";
+
 /**
  * The group's overflow-menu form (Tiles section): one `menuitemcheckbox` row
  * per shown surface — checked = tile open (the one checked treatment: primary
@@ -784,7 +790,10 @@ export function TopBar({
   // qualifying, undismissed, non-dev update). When it does but the chip's
   // registry entry is overflowed into the menu, the version row becomes the
   // update surface and the chevron shows an attention badge (change areas 2–3).
-  const { showChip, key: updateKey } = useUpdateNotification();
+  const { showChip, key: updateKey, daemonVersion } = useUpdateNotification();
+  // The Restart HexoKit… confirm is mounted here, not in its menu row: the row
+  // unmounts when the menu closes on click.
+  const [restartOpen, setRestartOpen] = useState(false);
   const isMobile = useIsMobile();
 
   // Brand-crumb logo hover: the white glow "detach, orbit, land" sweep over
@@ -1303,6 +1312,18 @@ export function TopBar({
       barRender: () => null,
       menuRender: () => <KeyboardMenuRow />,
     },
+    // Restart HexoKit… — the App section's last row, just above the version
+    // row: a maintenance action kept away from Help. Hidden on dev builds
+    // (the palette gate; the backend's /api/restart 409s there).
+    {
+      id: "restart",
+      modes: ["terminal", "board", "server", "host"],
+      menuOnly: true,
+      menuGroup: "app",
+      hidden: daemonVersion === DEV_VERSION,
+      barRender: () => null,
+      menuRender: () => <RestartMenuRow onRequest={() => setRestartOpen(true)} />,
+    },
   ];
 
   // Candidate (non-exempt) entries for the current mode, minus any `hidden` ones.
@@ -1481,300 +1502,259 @@ export function TopBar({
     // (260805-9hn1). isShell() is read once per render: the preload injects
     // window.runkitShell before any SPA script runs, so it is stable for the
     // page's lifetime.
-    <header
-      className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
-      // While the head shows, shift the bar's own grid right of the content
-      // column's left edge; the +12 restores the `px-3` offset relative to that
-      // edge (the grid otherwise starts 12px in from the window edge). Hidden:
-      // no inline padding — `px-3` alone.
-      style={headShown ? { paddingLeft: sidebarHeadWidth + 12 } : undefined}
-    >
-      <QuakeLauncherFocusCapture />
-      {headShown && (
-        <SidebarHead
-          width={sidebarHeadWidth}
-          mode={mode}
-          onToggleSidebar={handleHeadToggle}
-          hamburgerOpen={hamburgerOpen}
-          brandSweep={brandSweep}
-          toggleRef={headToggleRef}
-        />
-      )}
-      {/* 3-column grid. At ≥ sm it is `1fr auto 1fr`: the center cell is truly
-          centered regardless of asymmetric left/right widths. Left = left
-          cluster (hamburger + breadcrumb nav, 260720-ap63), center = the
-          universal `PageType: name` page heading (all four modes,
-          260704-pr0p), right = controls. BELOW `sm` the columns are
-          `auto auto minmax(0,1fr)` and the heading left-aligns beside the
-          hamburger instead: every crumb is breakpoint-hidden there, so a
-          centered heading wastes the left cell as dead space while the
-          button-heavy right cluster overflows its equal-share `1fr` track and
-          paints over the heading's ▾ switcher. Content-sizing the first two
-          columns hands ALL leftover width to the right cluster, whose
-          `minmax(0,1fr)` track keeps tracking the viewport — the overflow fit
-          machinery needs a track-filling cell to measure (see the right-cell
-          comment below). */}
-      <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2">
-        {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
-            drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
-            nav landmark, with the nav beside it inside the `1fr` left cell
-            (the center heading's true centering is untouched). The hamburger
-            leads the cluster only while the sidebar head is not shown; with
-            the head up (desktop, sidebar open) the toggle and brand live in
-            the head and the history arrows lead. `min-w-0` lets the nav
-            shrink below its content inside `1fr`. */}
-        {/* One warm-tip cluster per chrome region (260722-73al): the left
-            breadcrumb cluster shares a TipGroup so sweeping across crumbs
-            opens sibling tips instantly (macOS-menu behavior). */}
-        <TipGroup>
-        <div className="flex items-center gap-1.5 min-w-0">
-          {/* Hamburger icon — toggles sidebarOpen (one boolean covers both
-              desktop grid column and mobile overlay). Renders as the left
-              cluster's first element (standard drawer-toggle position) EXCEPT
-              while the sidebar head is shown — the toggle lives in the head
-              then and the history arrows lead the cluster. Not rendered on the
-              Host page, which has no sidebar — the history arrows lead there
-              (no ghost slot reserved). Uses the shared fixed-size button token
-              (260731-oiho — 28px fine / 30px coarse) so it renders the SAME box
-              as its siblings (HistoryNav arrows / the right cluster); rk-glint
-              flips the border green on hover. Keeps its primary text color
-              (the toggle carries page-level chrome weight). */}
-          {hasSidebar && !headShown && (
-            <button
-              ref={clusterToggleRef}
-              onClick={handleClusterToggle}
-              aria-label="Toggle navigation"
-              className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
-            >
-              <HamburgerIcon isOpen={hamburgerOpen} />
-            </button>
-          )}
-
-          {/* Head-less fallback for the New control: the sidebar head carries
-              it while shown; with the head gone (sidebar closed, or a bar too
-              narrow to leave room beside it) an icon-only `+▾` follows the
-              hamburger. Below `sm` it lives in the drawer's brand row, and the
-              Host page's `+ Workspace` follows its brand crumb instead (from `lg` up —
-              the Host body carries its own `+ New workspace` door below that). */}
-          {fallbackSplitShown && <NewSplitButton mode={mode} iconOnly />}
-
-          {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
-              (macOS convention: sidebar toggle → back → forward → brand
-              crumb; the pair leads the cluster on the Host page and while the
-              sidebar head shows). Global chrome on all four modes; moving them
-              here deleted the center box's width-compensation hack. */}
-          <HistoryNav />
-
-          {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
-              is the clip backstop — any crumb content past the floor clips at
-              the nav edge instead of painting over the center heading. The
-              `sm:min-w-[150px]` floor guarantees a usable session crumb
-              sliver at `sm+`; below `sm` there is NO floor — every crumb is
-              breakpoint-hidden there (brand, server, session, the collapse
-              rung), so the nav renders empty and a floor would only push the
-              left-aligned heading right (the mobile grid content-sizes this
-              column). While the sidebar head shows the floor is OFF too
-              (`min-w-0`): the head takes its width out of the bar, and a
-              rigid floor in the `1fr` left track would spill the nav into
-              the centered heading — the crumb collapse (`… ▾`) absorbs the
-              squeeze instead. `flex-1` makes the nav claim the left cell's leftover
-              width at `sm+` regardless of content size, so the crumb section's
-              clientWidth stays the available-space signal even while collapsed
-              (a content-sized nav would shrink to the `… ▾` trigger and the
-              collapse measurement would go blind; below `sm` the probe
-              measures 0 and the collapse derivation holds its previous state,
-              as before). Degradation ladder: crumbs truncate (floored at 6ch
-              of content + chrome, so the ellipsis reserve can never be
-              squeezed away) → BOTH crumbs collapse into a single `… ▾` crumb
-              (measurement-driven, below) → server crumb hides below `md` →
-              nav clips at its floor. */}
-          <nav
-            aria-label="Breadcrumb"
-            className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
-          >
-            {/* Brand root crumb — logo + wordmark, links to `/`. The nav's
-                first child (the breadcrumb's root — the `›` separator starts
-                after it); IS the home affordance ON ≥sm (no separate "Host"
-                crumb). Not rendered while the sidebar head is shown — the head
-                carries the brand anchor then, and `HexoKit home` must stay
-                unique in the document. Below `sm` the whole crumb is gone (the
-                `hidden sm:contents` wrapper — a wrapper, not classes on the
-                anchor, because `hidden` and CRUMB_BOX's `inline-flex` are
-                conflicting display utilities whose winner would depend on
-                stylesheet order): on phones the brand + home affordance live
-                in the sidebar's brand row instead (SidebarBrand), so the left
-                cluster spends its scarce 375px width on crumbs that navigate. */}
-            {!headShown && (
-            <span className="hidden sm:contents">
-            <Tip label="Host">
-            <a
-              href="/"
-              aria-label="HexoKit home"
-              className={`gap-2 shrink-0 rk-brand-glitch ${LINK_CRUMB_CLASS}`}
-              onMouseEnter={brandSweep.onMouseEnter}
-            >
-              {/* Inline SVG (LogoSpinner at rest), not the /icon.svg img — the
-                  hover sweep drives the border segments' fills from JS
-                  (useBrandLogoSweep), which can't reach inside an img. */}
-              <LogoSpinner size={20} loading={false} svgRef={brandSweep.svgRef} />
-              {/* [text-decoration:inherit] — the anchor is a flex container and
-                  text-decoration does not propagate into flex items, so an
-                  underline-based LINK_CRUMB_CLASS would silently skip the
-                  wordmark without it. No-op for non-underline variants. */}
-              <span className="text-xs [text-decoration:inherit]">HexoKit</span>
-            </a>
-            </Tip>
-            </span>
+    <>
+      <header
+        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
+        // While the head shows, shift the bar's own grid right of the content
+        // column's left edge; the +12 restores the `px-3` offset relative to that
+        // edge (the grid otherwise starts 12px in from the window edge). Hidden:
+        // no inline padding — `px-3` alone.
+        style={headShown ? { paddingLeft: sidebarHeadWidth + 12 } : undefined}
+      >
+        <QuakeLauncherFocusCapture />
+        {headShown && (
+          <SidebarHead
+            width={sidebarHeadWidth}
+            mode={mode}
+            onToggleSidebar={handleHeadToggle}
+            hamburgerOpen={hamburgerOpen}
+            brandSweep={brandSweep}
+            toggleRef={headToggleRef}
+          />
+        )}
+        {/* 3-column grid. At ≥ sm it is `1fr auto 1fr`: the center cell is truly
+            centered regardless of asymmetric left/right widths. Left = left
+            cluster (hamburger + breadcrumb nav, 260720-ap63), center = the
+            universal `PageType: name` page heading (all four modes,
+            260704-pr0p), right = controls. BELOW `sm` the columns are
+            `auto auto minmax(0,1fr)` and the heading left-aligns beside the
+            hamburger instead: every crumb is breakpoint-hidden there, so a
+            centered heading wastes the left cell as dead space while the
+            button-heavy right cluster overflows its equal-share `1fr` track and
+            paints over the heading's ▾ switcher. Content-sizing the first two
+            columns hands ALL leftover width to the right cluster, whose
+            `minmax(0,1fr)` track keeps tracking the viewport — the overflow fit
+            machinery needs a track-filling cell to measure (see the right-cell
+            comment below). */}
+        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2">
+          {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
+              drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
+              nav landmark, with the nav beside it inside the `1fr` left cell
+              (the center heading's true centering is untouched). The hamburger
+              leads the cluster only while the sidebar head is not shown; with
+              the head up (desktop, sidebar open) the toggle and brand live in
+              the head and the history arrows lead. `min-w-0` lets the nav
+              shrink below its content inside `1fr`. */}
+          {/* One warm-tip cluster per chrome region (260722-73al): the left
+              breadcrumb cluster shares a TipGroup so sweeping across crumbs
+              opens sibling tips instantly (macOS-menu behavior). */}
+          <TipGroup>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {/* Hamburger icon — toggles sidebarOpen (one boolean covers both
+                desktop grid column and mobile overlay). Renders as the left
+                cluster's first element (standard drawer-toggle position) EXCEPT
+                while the sidebar head is shown — the toggle lives in the head
+                then and the history arrows lead the cluster. Not rendered on the
+                Host page, which has no sidebar — the history arrows lead there
+                (no ghost slot reserved). Uses the shared fixed-size button token
+                (260731-oiho — 28px fine / 30px coarse) so it renders the SAME box
+                as its siblings (HistoryNav arrows / the right cluster); rk-glint
+                flips the border green on hover. Keeps its primary text color
+                (the toggle carries page-level chrome weight). */}
+            {hasSidebar && !headShown && (
+              <button
+                ref={clusterToggleRef}
+                onClick={handleClusterToggle}
+                aria-label="Toggle navigation"
+                className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+              >
+                <HamburgerIcon isOpen={hamburgerOpen} />
+              </button>
             )}
 
-            {/* Host page: no sidebar and no hamburger, so the New control is a
-                plain `+ Workspace` button right after the brand crumb. */}
-            {mode === "host" && !isMobile && (
-              <span className="hidden lg:flex shrink-0">
-                <NewSplitButton mode="host" />
+            {/* Head-less fallback for the New control: the sidebar head carries
+                it while shown; with the head gone (sidebar closed, or a bar too
+                narrow to leave room beside it) an icon-only `+▾` follows the
+                hamburger. Below `sm` it lives in the drawer's brand row, and the
+                Host page's `+ Workspace` follows its brand crumb instead (from `lg` up —
+                the Host body carries its own `+ New workspace` door below that). */}
+            {fallbackSplitShown && <NewSplitButton mode={mode} iconOnly />}
+
+            {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
+                (macOS convention: sidebar toggle → back → forward → brand
+                crumb; the pair leads the cluster on the Host page and while the
+                sidebar head shows). Global chrome on all four modes; moving them
+                here deleted the center box's width-compensation hack. */}
+            <HistoryNav />
+
+            {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
+                is the clip backstop — any crumb content past the floor clips at
+                the nav edge instead of painting over the center heading. The
+                `sm:min-w-[150px]` floor guarantees a usable session crumb
+                sliver at `sm+`; below `sm` there is NO floor — every crumb is
+                breakpoint-hidden there (brand, server, session, the collapse
+                rung), so the nav renders empty and a floor would only push the
+                left-aligned heading right (the mobile grid content-sizes this
+                column). While the sidebar head shows the floor is OFF too
+                (`min-w-0`): the head takes its width out of the bar, and a
+                rigid floor in the `1fr` left track would spill the nav into
+                the centered heading — the crumb collapse (`… ▾`) absorbs the
+                squeeze instead. `flex-1` makes the nav claim the left cell's leftover
+                width at `sm+` regardless of content size, so the crumb section's
+                clientWidth stays the available-space signal even while collapsed
+                (a content-sized nav would shrink to the `… ▾` trigger and the
+                collapse measurement would go blind; below `sm` the probe
+                measures 0 and the collapse derivation holds its previous state,
+                as before). Degradation ladder: crumbs truncate (floored at 6ch
+                of content + chrome, so the ellipsis reserve can never be
+                squeezed away) → BOTH crumbs collapse into a single `… ▾` crumb
+                (measurement-driven, below) → server crumb hides below `md` →
+                nav clips at its floor. */}
+            <nav
+              aria-label="Breadcrumb"
+              className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
+            >
+              {/* Brand root crumb — logo + wordmark, links to `/`. The nav's
+                  first child (the breadcrumb's root — the `›` separator starts
+                  after it); IS the home affordance ON ≥sm (no separate "Host"
+                  crumb). Not rendered while the sidebar head is shown — the head
+                  carries the brand anchor then, and `HexoKit home` must stay
+                  unique in the document. Below `sm` the whole crumb is gone (the
+                  `hidden sm:contents` wrapper — a wrapper, not classes on the
+                  anchor, because `hidden` and CRUMB_BOX's `inline-flex` are
+                  conflicting display utilities whose winner would depend on
+                  stylesheet order): on phones the brand + home affordance live
+                  in the sidebar's brand row instead (SidebarBrand), so the left
+                  cluster spends its scarce 375px width on crumbs that navigate. */}
+              {!headShown && (
+              <span className="hidden sm:contents">
+              <Tip label="Host">
+              <a
+                href="/"
+                aria-label="HexoKit home"
+                className={`gap-2 shrink-0 rk-brand-glitch ${LINK_CRUMB_CLASS}`}
+                onMouseEnter={brandSweep.onMouseEnter}
+              >
+                {/* Inline SVG (LogoSpinner at rest), not the /icon.svg img — the
+                    hover sweep drives the border segments' fills from JS
+                    (useBrandLogoSweep), which can't reach inside an img. */}
+                <LogoSpinner size={20} loading={false} svgRef={brandSweep.svgRef} />
+                {/* [text-decoration:inherit] — the anchor is a flex container and
+                    text-decoration does not propagate into flex items, so an
+                    underline-based LINK_CRUMB_CLASS would silently skip the
+                    wordmark without it. No-op for non-underline variants. */}
+                <span className="text-xs [text-decoration:inherit]">HexoKit</span>
+              </a>
+              </Tip>
               </span>
-            )}
+              )}
 
-            {mode === "board" ? (
-              // Board mode keeps ONLY the counts/hint on the left (move-don't-copy,
-              // 260704-pr0p): the board name + ▾ switcher moved to the center
-              // heading, and the left `Board ▸` home button is gone (the brand
-              // crumb is already the home affordance). No leading separator — the
-              // hint is not a crumb.
-              <BoardModeInfo
-                paneCount={paneCount ?? 0}
-                serverCount={serverCount ?? 0}
-                waitingPaneCount={waitingPaneCount ?? 0}
-              />
-            ) : hasCollapsibleCrumbs ? (
-              // The collapsible crumb section: `flex-1 min-w-0` so its
-              // clientWidth IS the space the crumbs may occupy (see the
-              // collapse-rung comment above); `overflow-hidden` clips the
-              // floored crumbs for the single frame before the collapse
-              // re-render lands (the layout-effect measurement runs pre-paint,
-              // so this is a backstop, not a rendered state).
-              <div ref={crumbSectionRef} className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
-                {crumbsCollapsed ? (
-                  // `hidden sm:contents`: the collapse rung never renders
-                  // below `sm`. Every crumb is breakpoint-hidden there, so the
-                  // probe measures 0 and the derivation holds its PREVIOUS
-                  // state — a collapse engaged at sm+ would otherwise persist
-                  // into mobile widths on resize, rendering a crumb a cold
-                  // mobile load never renders. The CSS gate keeps the
-                  // breakpoint hides as the unconditional outer rungs.
-                  <span className="hidden sm:contents">
-                    {rootSeparator && <BreadcrumbSeparator />}
-                    {/* The collapse rung's rendering: ONE crumb-styled trigger
-                        whose menu carries both levels (server → its route;
-                        session → the current window's route, current) so each
-                        destination stays one tap away. */}
-                    <BreadcrumbDropdown
-                      items={collapsedCrumbItems}
-                      label="location"
-                      title="Navigation"
-                      onNavigate={handleCollapsedNavigate}
-                      triggerContent={
-                        <span className="min-w-0 truncate px-0.5">{"… ▾"}</span>
-                      }
-                      triggerClassName={LINK_CRUMB_CLASS}
-                    />
-                  </span>
-                ) : (
-                  <>
-                {/* Server LINK crumb — terminal route only (parent = the tmux
-                    Server). On the server route the server name is the leaf and lives
-                    in the center heading, so no left server crumb there. Hidden
-                    below `md` (260715-q8ey — demoted from `sm`): it is the
-                    redundant first-to-give crumb, giving way before the session
-                    crumb in the cramped `sm`..`md` band. (260813-kvk7: the
-                    hierarchy ▾ that originally covered this navigation is gone —
-                    below `md` the ancestor paths are the palette's
-                    `Go: tmux Server` / `Go: Host` + browser back; the ladder
-                    itself is unchanged.) `min-w-0` unblocks the inner
-                    `truncate max-w-[16ch]`, while the box's
-                    `min-w-[calc(6ch+0.875rem)]` floor (6ch of content + the
-                    box's horizontal padding/border chrome) guarantees the
-                    ellipsis reserve — a crumb can never render as a sub-6ch
-                    fragment or hard-clip without its `…`. */}
-                {showServerCrumb && (
-                  <span className="hidden md:flex items-center gap-1.5 min-w-0">
-                    {rootSeparator && <BreadcrumbSeparator />}
-                    <Tip label="Workspace">
-                      <a
-                        href={serverHref}
-                        className={`rk-glint ${LINK_CRUMB_CLASS} min-w-[calc(6ch+0.875rem)]`}
-                      >
-                        <span className="truncate max-w-[16ch] [text-decoration:inherit]">
-                          {server}
-                        </span>
-                      </a>
-                    </Tip>
-                  </span>
-                )}
+              {/* Host page: no sidebar and no hamburger, so the New control is a
+                  plain `+ Workspace` button right after the brand crumb. */}
+              {mode === "host" && !isMobile && (
+                <span className="hidden lg:flex shrink-0">
+                  <NewSplitButton mode="host" />
+                </span>
+              )}
 
-                {sessionName && (
-                  // The breadcrumb ends at the SESSION crumb — window identity
-                  // moved to the centered heading (below), so the window name is
-                  // never duplicated. Session crumb hidden below `sm`.
-                  // 260813-kvk7: the session dropdown (switcher + "+ New Session")
-                  // is gone — session switching lives in the sidebar rows and the
-                  // palette's `Tab: Switch to …`, creation in the palette's
-                  // `Session: Create` and the sidebar server-header `+`. The
-                  // crumb is now a NON-interactive
-                  // static chip: a session has no route of its own, so it carries
-                  // the siblings' box styling with no hover affordance or caret.
-                  // Same 6ch ellipsis-reserve floor as the server crumb.
-                  <span className="hidden sm:flex items-center gap-1.5 min-w-0">
-                    {/* The `›` ties the session crumb to the crumb on its
-                        LEFT. With the head up (`!rootSeparator`) that left
-                        crumb is the server crumb, which is itself hidden
-                        below `md` — gate the separator on the same
-                        breakpoint or the session crumb opens with an orphan
-                        `›` in the sm–md band. With the brand in the nav
-                        (`rootSeparator`) a left crumb always exists at
-                        `sm+`, so no gate. */}
-                    {sessionSeparator &&
-                      (showServerCrumb && !rootSeparator ? (
-                        <span className="hidden md:contents">
-                          <BreadcrumbSeparator />
-                        </span>
-                      ) : (
-                        <BreadcrumbSeparator />
-                      ))}
-                    <span className={`${CRUMB_BOX_CLASS} min-w-[calc(6ch+0.875rem)]`}>
-                      <span className="truncate max-w-[16ch]">{sessionName}</span>
-                    </span>
-                  </span>
-                )}
-                  </>
-                )}
-
-                {/* Collapse-threshold probe (hidden, inert, off-screen — the
-                    right cell's probe pattern): the crumbs rendered at their
-                    min-useful form — real text, `max-w-[6ch]` truncation — so
-                    `scrollWidth` is exactly the smallest width at which every
-                    crumb still shows ≥6ch of content. The breakpoint-hide
-                    classes mirror the real crumbs so a hidden crumb drops out
-                    of the threshold. The `6ch` literal couples to
-                    CRUMB_MIN_USEFUL_CH (lib/crumb-collapse.ts) — Tailwind
-                    arbitrary values must stay literal for the compiler. */}
-                <div
-                  ref={crumbProbeRef}
-                  aria-hidden="true"
-                  inert
-                  data-testid="crumb-collapse-probe"
-                  className="absolute -left-[9999px] top-0 flex items-center gap-1.5 text-sm pointer-events-none w-max"
-                >
-                  {showServerCrumb && (
-                    <span className="hidden md:flex items-center gap-1.5">
+              {mode === "board" ? (
+                // Board mode keeps ONLY the counts/hint on the left (move-don't-copy,
+                // 260704-pr0p): the board name + ▾ switcher moved to the center
+                // heading, and the left `Board ▸` home button is gone (the brand
+                // crumb is already the home affordance). No leading separator — the
+                // hint is not a crumb.
+                <BoardModeInfo
+                  paneCount={paneCount ?? 0}
+                  serverCount={serverCount ?? 0}
+                  waitingPaneCount={waitingPaneCount ?? 0}
+                />
+              ) : hasCollapsibleCrumbs ? (
+                // The collapsible crumb section: `flex-1 min-w-0` so its
+                // clientWidth IS the space the crumbs may occupy (see the
+                // collapse-rung comment above); `overflow-hidden` clips the
+                // floored crumbs for the single frame before the collapse
+                // re-render lands (the layout-effect measurement runs pre-paint,
+                // so this is a backstop, not a rendered state).
+                <div ref={crumbSectionRef} className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+                  {crumbsCollapsed ? (
+                    // `hidden sm:contents`: the collapse rung never renders
+                    // below `sm`. Every crumb is breakpoint-hidden there, so the
+                    // probe measures 0 and the derivation holds its PREVIOUS
+                    // state — a collapse engaged at sm+ would otherwise persist
+                    // into mobile widths on resize, rendering a crumb a cold
+                    // mobile load never renders. The CSS gate keeps the
+                    // breakpoint hides as the unconditional outer rungs.
+                    <span className="hidden sm:contents">
                       {rootSeparator && <BreadcrumbSeparator />}
-                      <span className={CRUMB_BOX_CLASS}>
-                        <span className="truncate max-w-[6ch]">{server}</span>
-                      </span>
+                      {/* The collapse rung's rendering: ONE crumb-styled trigger
+                          whose menu carries both levels (server → its route;
+                          session → the current window's route, current) so each
+                          destination stays one tap away. */}
+                      <BreadcrumbDropdown
+                        items={collapsedCrumbItems}
+                        label="location"
+                        title="Navigation"
+                        onNavigate={handleCollapsedNavigate}
+                        triggerContent={
+                          <span className="min-w-0 truncate px-0.5">{"… ▾"}</span>
+                        }
+                        triggerClassName={LINK_CRUMB_CLASS}
+                      />
+                    </span>
+                  ) : (
+                    <>
+                  {/* Server LINK crumb — terminal route only (parent = the tmux
+                      Server). On the server route the server name is the leaf and lives
+                      in the center heading, so no left server crumb there. Hidden
+                      below `md` (260715-q8ey — demoted from `sm`): it is the
+                      redundant first-to-give crumb, giving way before the session
+                      crumb in the cramped `sm`..`md` band. (260813-kvk7: the
+                      hierarchy ▾ that originally covered this navigation is gone —
+                      below `md` the ancestor paths are the palette's
+                      `Go: tmux Server` / `Go: Host` + browser back; the ladder
+                      itself is unchanged.) `min-w-0` unblocks the inner
+                      `truncate max-w-[16ch]`, while the box's
+                      `min-w-[calc(6ch+0.875rem)]` floor (6ch of content + the
+                      box's horizontal padding/border chrome) guarantees the
+                      ellipsis reserve — a crumb can never render as a sub-6ch
+                      fragment or hard-clip without its `…`. */}
+                  {showServerCrumb && (
+                    <span className="hidden md:flex items-center gap-1.5 min-w-0">
+                      {rootSeparator && <BreadcrumbSeparator />}
+                      <Tip label="Workspace">
+                        <a
+                          href={serverHref}
+                          className={`rk-glint ${LINK_CRUMB_CLASS} min-w-[calc(6ch+0.875rem)]`}
+                        >
+                          <span className="truncate max-w-[16ch] [text-decoration:inherit]">
+                            {server}
+                          </span>
+                        </a>
+                      </Tip>
                     </span>
                   )}
+
                   {sessionName && (
-                    <span className="hidden sm:flex items-center gap-1.5">
+                    // The breadcrumb ends at the SESSION crumb — window identity
+                    // moved to the centered heading (below), so the window name is
+                    // never duplicated. Session crumb hidden below `sm`.
+                    // 260813-kvk7: the session dropdown (switcher + "+ New Session")
+                    // is gone — session switching lives in the sidebar rows and the
+                    // palette's `Tab: Switch to …`, creation in the palette's
+                    // `Session: Create` and the sidebar server-header `+`. The
+                    // crumb is now a NON-interactive
+                    // static chip: a session has no route of its own, so it carries
+                    // the siblings' box styling with no hover affordance or caret.
+                    // Same 6ch ellipsis-reserve floor as the server crumb.
+                    <span className="hidden sm:flex items-center gap-1.5 min-w-0">
+                      {/* The `›` ties the session crumb to the crumb on its
+                          LEFT. With the head up (`!rootSeparator`) that left
+                          crumb is the server crumb, which is itself hidden
+                          below `md` — gate the separator on the same
+                          breakpoint or the session crumb opens with an orphan
+                          `›` in the sm–md band. With the brand in the nav
+                          (`rootSeparator`) a left crumb always exists at
+                          `sm+`, so no gate. */}
                       {sessionSeparator &&
                         (showServerCrumb && !rootSeparator ? (
                           <span className="hidden md:contents">
@@ -1783,258 +1763,302 @@ export function TopBar({
                         ) : (
                           <BreadcrumbSeparator />
                         ))}
-                      <span className={CRUMB_BOX_CLASS}>
-                        <span className="truncate max-w-[6ch]">{sessionName}</span>
+                      <span className={`${CRUMB_BOX_CLASS} min-w-[calc(6ch+0.875rem)]`}>
+                        <span className="truncate max-w-[16ch]">{sessionName}</span>
                       </span>
                     </span>
                   )}
-                </div>
-              </div>
-            ) : null}
-          </nav>
-        </div>
-        </TipGroup>
+                    </>
+                  )}
 
-        {/* Center cell — the universal `PageType: name` page heading, filled on
-            EVERY mode (260704-pr0p): terminal = editable window heading + ▾
-            window switcher; board = display board heading + ▾ board switcher
-            (both moved here from the left breadcrumb); root = display server
-            heading; host = solo `Host`. At ≥ sm it stays centered under the
-            `auto` middle grid column regardless of left/right widths; BELOW
-            `sm` it is the visible leaf (intermediate crumbs hide there) and
-            LEFT-ALIGNS beside the hamburger — its column is content-sized and
-            the leftover width goes to the button-heavy right cluster (see the
-            grid comment above). At ≥ lg the heading compacts (the prefix span
-            hides). */}
-        {/* No flex `gap` here: the single separator between the page-type prefix
-            and the instance name is the boot sweep's own `sp` space cell (the
-            cursor visibly crosses it) — a `gap-1` on top of it double-spaced
-            them (260704-pr0p rework N4). The ▾ switchers carry their own `ml-1`
-            so only the switcher gets separated from the name. */}
-        {/* The OUTER cell centers at ≥ sm and left-aligns below it (the mobile
-            grid content-sizes this column — see the grid comment); the INNER
-            container (260714-uco1) carries a `sm:`-gated min-width with
-            left-aligned content so the heading's LEFT EDGE stops drifting as the
-            instance name length changes. Below `sm` the min-width is absent
-            (space is scarce at 375px).
-            260715-q8ey: the OUTER cell deliberately has NO `min-w-0` — that let
-            the `auto` column compress below the heading's content floor and
-            produced center-side overlap. The floor is already bounded (name
-            spans `max-w-[16ch] sm:max-w-[28ch] truncate` + fixed-width
-            `shrink-0` controls + the inner `sm:min-w-[28ch]` anchor), so
-            dropping `min-w-0` protects the center without a magic pixel min. Do
-            NOT re-add `min-w-0` here. */}
-        <div className="flex items-center justify-start sm:justify-center">
-          {/* Center heading cluster's warm-tip group (260722-73al): the rename
-              heading + window switcher sweep as one cluster (the history arrows
-              ride the left cluster's group now, 260731-oiho). */}
+                  {/* Collapse-threshold probe (hidden, inert, off-screen — the
+                      right cell's probe pattern): the crumbs rendered at their
+                      min-useful form — real text, `max-w-[6ch]` truncation — so
+                      `scrollWidth` is exactly the smallest width at which every
+                      crumb still shows ≥6ch of content. The breakpoint-hide
+                      classes mirror the real crumbs so a hidden crumb drops out
+                      of the threshold. The `6ch` literal couples to
+                      CRUMB_MIN_USEFUL_CH (lib/crumb-collapse.ts) — Tailwind
+                      arbitrary values must stay literal for the compiler. */}
+                  <div
+                    ref={crumbProbeRef}
+                    aria-hidden="true"
+                    inert
+                    data-testid="crumb-collapse-probe"
+                    className="absolute -left-[9999px] top-0 flex items-center gap-1.5 text-sm pointer-events-none w-max"
+                  >
+                    {showServerCrumb && (
+                      <span className="hidden md:flex items-center gap-1.5">
+                        {rootSeparator && <BreadcrumbSeparator />}
+                        <span className={CRUMB_BOX_CLASS}>
+                          <span className="truncate max-w-[6ch]">{server}</span>
+                        </span>
+                      </span>
+                    )}
+                    {sessionName && (
+                      <span className="hidden sm:flex items-center gap-1.5">
+                        {sessionSeparator &&
+                          (showServerCrumb && !rootSeparator ? (
+                            <span className="hidden md:contents">
+                              <BreadcrumbSeparator />
+                            </span>
+                          ) : (
+                            <BreadcrumbSeparator />
+                          ))}
+                        <span className={CRUMB_BOX_CLASS}>
+                          <span className="truncate max-w-[6ch]">{sessionName}</span>
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </nav>
+          </div>
+          </TipGroup>
+
+          {/* Center cell — the universal `PageType: name` page heading, filled on
+              EVERY mode (260704-pr0p): terminal = editable window heading + ▾
+              window switcher; board = display board heading + ▾ board switcher
+              (both moved here from the left breadcrumb); root = display server
+              heading; host = solo `Host`. At ≥ sm it stays centered under the
+              `auto` middle grid column regardless of left/right widths; BELOW
+              `sm` it is the visible leaf (intermediate crumbs hide there) and
+              LEFT-ALIGNS beside the hamburger — its column is content-sized and
+              the leftover width goes to the button-heavy right cluster (see the
+              grid comment above). At ≥ lg the heading compacts (the prefix span
+              hides). */}
+          {/* No flex `gap` here: the single separator between the page-type prefix
+              and the instance name is the boot sweep's own `sp` space cell (the
+              cursor visibly crosses it) — a `gap-1` on top of it double-spaced
+              them (260704-pr0p rework N4). The ▾ switchers carry their own `ml-1`
+              so only the switcher gets separated from the name. */}
+          {/* The OUTER cell centers at ≥ sm and left-aligns below it (the mobile
+              grid content-sizes this column — see the grid comment); the INNER
+              container (260714-uco1) carries a `sm:`-gated min-width with
+              left-aligned content so the heading's LEFT EDGE stops drifting as the
+              instance name length changes. Below `sm` the min-width is absent
+              (space is scarce at 375px).
+              260715-q8ey: the OUTER cell deliberately has NO `min-w-0` — that let
+              the `auto` column compress below the heading's content floor and
+              produced center-side overlap. The floor is already bounded (name
+              spans `max-w-[16ch] sm:max-w-[28ch] truncate` + fixed-width
+              `shrink-0` controls + the inner `sm:min-w-[28ch]` anchor), so
+              dropping `min-w-0` protects the center without a magic pixel min. Do
+              NOT re-add `min-w-0` here. */}
+          <div className="flex items-center justify-start sm:justify-center">
+            {/* Center heading cluster's warm-tip group (260722-73al): the rename
+                heading + window switcher sweep as one cluster (the history arrows
+                ride the left cluster's group now, 260731-oiho). */}
+            <TipGroup>
+            <div
+              className="flex items-center justify-start min-w-0 sm:min-w-[28ch]"
+            >
+              {/* The history ◀ ▶ arrows moved to the LEFT cluster (260731-oiho) —
+                  the anchored box now carries only the heading furniture
+                  (prefix + name + switcher), so the old
+                  arrow width-compensation hack is gone with them. */}
+
+              {mode === "terminal" && currentWindow && (
+                <>
+                  {/* No `key` on the route identity: the instance persists across
+                      window switches so the boot sweep replays on navigation and
+                      an in-progress edit survives long enough to be intentionally
+                      cancelled (see WindowHeading's identity-change guard) rather
+                      than silently destroyed by a remount. The prefix is a
+                      STATIC `Tab:` in every lens — the lens is
+                      shown by the tile content itself, not the heading. The
+                      prefix carries NO caret (260813-kvk7): the heading reads
+                      `Tab: <name>` with the single ▾ owned by the tab
+                      switcher; ancestor navigation lives in the palette
+                      (`Go: tmux Server` / `Go: Host`, lib/palette/nav.ts). */}
+                  <WindowHeading
+                    server={server}
+                    windowId={currentWindow.windowId}
+                    sessionName={sessionName}
+                    name={windowName}
+                    prefix={WINDOW_PREFIX}
+                    operator={currentWindow.role === "operator"}
+                  />
+                  <BreadcrumbDropdown
+                    items={windowItems}
+                    label="tab"
+                    title="Tabs"
+                    onNavigate={handleDropdownNavigate}
+                    triggerClassName="ml-1 text-text-secondary hover:text-text-primary transition-colors shrink-0"
+                  />
+                </>
+              )}
+
+              {mode === "board" && boardName && (
+                <>
+                  {/* Board name is display-only (boards have no rename API); the ▾
+                      board switcher moved here from the left breadcrumb. No prefix
+                      caret (260813-kvk7) — the heading reads `Board: <name>`. */}
+                  <PageHeadingDisplay
+                    prefix={BOARD_PREFIX}
+                    name={boardLabel(boardName)}
+                    ariaLabel={`Board ${boardLabel(boardName)}`}
+                  />
+                  <BoardSwitcher boardName={boardName} boards={boards ?? []} />
+                </>
+              )}
+
+              {mode === "server" && server && (
+                // No prefix caret (260813-kvk7) — the heading reads
+                // `tmux Server: <name>`; ancestors are reachable via the palette.
+                <PageHeadingDisplay
+                  prefix={TMUX_SERVER_PREFIX}
+                  name={server}
+                  ariaLabel={`Workspace ${server}`}
+                />
+              )}
+
+              {mode === "host" && (
+                // Solo `Host` — the root of the hierarchy, so NO prefix caret
+                // (it has no ancestors). The history arrows still render (above).
+                <PageHeadingDisplay
+                  prefix=""
+                  name={HOST_SOLO}
+                  solo
+                  ariaLabel="Host"
+                />
+              )}
+            </div>
+            </TipGroup>
+          </div>
+
+          {/* Right cluster — registry-driven overflow (260715-h1ck). The ordered
+              registry (built above) is the single source: the first N candidates
+              that fit render as icon buttons; the rest overflow into the chevron
+              menu. `min-w-0` makes this `1fr` grid track squeezable (q8ey's
+              left/center floors bound the other tracks, so there is no feedback
+              loop). The pyramid invariant holds — overflow consumes L1→L2→L3 from
+              the left and surviving buttons keep their positions.
+
+              Only the trailing chevron and `pinned` entries (the mobile
+              surface-switch group) are EXEMPT (never overflow; the
+              connection dot moved to the sidebar footer, 260724-6j1v);
+              fixed-width / terminal-font /
+              close-pane (260731-oiho) are `menuOnly` — never in-bar, their rows
+              always in the menu. The `hidden sm:flex` breakpoint cliff is GONE:
+              below `sm`, controls overflow into the menu instead of vanishing. */}
+          {/* The cell must FILL its `1fr` grid track (NOT `justify-self-end`,
+              which would size the box to its own content and both (a) deadlock
+              `computeVisibleCount` — a content-sized box measures only the exempt
+              block, so budget < 0 forever at collapse-first — and (b) never fire
+              the ResizeObserver on window resize, since a content-sized box's
+              width doesn't track the viewport). Default grid stretch fills the
+              track; `justify-end` right-aligns the content inside it. */}
+          {/* `min-w-0` keeps the `1fr` track squeezable (M1: the cell fills the
+              track — no `justify-self-end`, which would content-size it and
+              deadlock the fit). NO `overflow-hidden` here: the candidate buttons
+              that don't fit are moved to the menu (never rendered in-bar), so the
+              only content that can exceed a very-narrow track is the ALWAYS-present
+              exempt block (the chevron). Clipping it would make the chevron
+              un-clickable at tight widths with a long center heading
+              (violating R6/(e) "exempt items always visible"). Letting the exempt
+              block paint (unclipped) keeps it usable; `.app-shell`/`header` still
+              clip any horizontal PAGE overflow, so no scrollbar appears. */}
+          {/* Right control cluster's warm-tip group (260722-73al) — includes the
+              overflow menu and every registry control's popover rows, so the
+              whole cluster sweeps as one warm group. */}
           <TipGroup>
           <div
-            className="flex items-center justify-start min-w-0 sm:min-w-[28ch]"
+            ref={rightCellRef}
+            data-testid="top-bar-right"
+            className="flex items-center justify-end gap-3 text-xs text-text-secondary min-w-0"
           >
-            {/* The history ◀ ▶ arrows moved to the LEFT cluster (260731-oiho) —
-                the anchored box now carries only the heading furniture
-                (prefix + name + switcher), so the old
-                arrow width-compensation hack is gone with them. */}
+            {/* The window-view lens switcher never renders here (260722-n2n4):
+                its registry entry is `menuOnly`, so its ONLY rendering is the
+                per-view `View: …` rows inside the chevron menu — the pill is
+                excluded from the visible row, the probe, and the fit budget. */}
 
-            {mode === "terminal" && currentWindow && (
-              <>
-                {/* No `key` on the route identity: the instance persists across
-                    window switches so the boot sweep replays on navigation and
-                    an in-progress edit survives long enough to be intentionally
-                    cancelled (see WindowHeading's identity-change guard) rather
-                    than silently destroyed by a remount. The prefix is a
-                    STATIC `Tab:` in every lens — the lens is
-                    shown by the tile content itself, not the heading. The
-                    prefix carries NO caret (260813-kvk7): the heading reads
-                    `Tab: <name>` with the single ▾ owned by the tab
-                    switcher; ancestor navigation lives in the palette
-                    (`Go: tmux Server` / `Go: Host`, lib/palette/nav.ts). */}
-                <WindowHeading
-                  server={server}
-                  windowId={currentWindow.windowId}
-                  sessionName={sessionName}
-                  name={windowName}
-                  prefix={WINDOW_PREFIX}
-                  operator={currentWindow.role === "operator"}
-                />
-                <BreadcrumbDropdown
-                  items={windowItems}
-                  label="tab"
-                  title="Tabs"
-                  onNavigate={handleDropdownNavigate}
-                  triggerClassName="ml-1 text-text-secondary hover:text-text-primary transition-colors shrink-0"
-                />
-              </>
+            {/* Pinned entries — always in-bar, never overflowed, never probed
+                (the mobile surface-switch group; its measured width is reserved
+                from the fit budget). Rendered at the head: the only pinned entry
+                is the mobile surface-switch group, and on mobile the launcher
+                entry is menuOnly, so the pinned group is the first in-bar
+                entry and registry order is preserved. */}
+            {pinnedItems.length > 0 && (
+              <div ref={pinnedRef} className="flex items-center gap-3 shrink-0">
+                {pinnedItems.map((e) => (
+                  <span key={e.id} className="flex items-center shrink-0">
+                    {e.barRender()}
+                  </span>
+                ))}
+                {/* The gui fold's mobile bottom rung: with the gui surface
+                    visible, the `⚙` panel block pins beside the switch group
+                    (mobile has no tile header). Inside the pinned container its
+                    width is reserved from the fit budget like the group's. */}
+                {guiToolbar &&
+                surfaceToggles?.mode === "switch" &&
+                surfaceToggles.active === "gui" ? (
+                  <GuiToolbarMobileOverflow
+                    actions={guiToolbar.actions}
+                    quality={guiToolbar.quality}
+                    visible={guiToolbar.visible}
+                    onVisibleChange={guiToolbar.onVisibleChange}
+                  />
+                ) : null}
+              </div>
             )}
 
-            {mode === "board" && boardName && (
-              <>
-                {/* Board name is display-only (boards have no rename API); the ▾
-                    board switcher moved here from the left breadcrumb. No prefix
-                    caret (260813-kvk7) — the heading reads `Board: <name>`. */}
-                <PageHeadingDisplay
-                  prefix={BOARD_PREFIX}
-                  name={boardLabel(boardName)}
-                  ariaLabel={`Board ${boardLabel(boardName)}`}
-                />
-                <BoardSwitcher boardName={boardName} boards={boards ?? []} />
-              </>
+            {/* Visible fit candidates — the leading N that fit, as icon buttons. */}
+            {visibleItems.map((e, i) =>
+              barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
             )}
 
-            {mode === "server" && server && (
-              // No prefix caret (260813-kvk7) — the heading reads
-              // `tmux Server: <name>`; ancestors are reachable via the palette.
-              <PageHeadingDisplay
-                prefix={TMUX_SERVER_PREFIX}
-                name={server}
-                ariaLabel={`Workspace ${server}`}
-              />
-            )}
+            {/* Hidden measurement probe — renders every FIT candidate's bar form
+                (menuOnly entries are excluded, 260722-n2n4 — the probe's children
+                must stay index-aligned with the widths array the fit reads) so we
+                always know each real width (never hardcoded), regardless of how
+                many are currently visible. It is `inert` (React 19) + `aria-hidden`
+                + off-screen (`absolute`, off the left edge): invisible, untabbable,
+                and non-interactive, so the duplicated controls can never receive
+                focus/clicks or open a popover — they exist purely to be measured
+                and never affect the visible row's layout. The duplication is a
+                deliberate trade-off for measuring true widths without a magic
+                constant; the controls are cheap and read-only on mount. */}
+            <div
+              ref={probeRef}
+              aria-hidden="true"
+              inert
+              className="absolute -left-[9999px] top-0 flex items-center gap-3 pointer-events-none"
+            >
+              {fitOrder.map((e) => barSlot(e, { rung: 0, divider: true, probe: true }))}
+            </div>
+            {/* Compact-form probes — same contract as the row above: one row per
+                compact rung, one span per fit-order entry so every row stays
+                index-aligned. */}
+            <div
+              ref={compactProbeRef}
+              aria-hidden="true"
+              inert
+              className="absolute -left-[9999px] top-0 flex flex-col pointer-events-none"
+            >
+              {Array.from({ length: compactDepth }, (_, r) => (
+                <div key={r} className="flex items-center gap-3">
+                  {fitOrder.map((e) =>
+                    barSlot(e, { rung: r + 1, divider: true, probe: true, empty: !e.compactBarRenders }),
+                  )}
+                </div>
+              ))}
+            </div>
 
-            {mode === "host" && (
-              // Solo `Host` — the root of the hierarchy, so NO prefix caret
-              // (it has no ancestors). The history arrows still render (above).
-              <PageHeadingDisplay
-                prefix=""
-                name={HOST_SOLO}
-                solo
-                ariaLabel="Host"
-              />
-            )}
+            {/* Trailing exempt block — the always-present overflow chevron/menu,
+                the right-most element in every mode (the connection dot moved to
+                the sidebar footer, 260724-6j1v). Its measured width is reserved
+                before fitting. */}
+            <div ref={trailingRef} className="flex items-center gap-3 shrink-0">
+              <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} />
+            </div>
           </div>
           </TipGroup>
         </div>
-
-        {/* Right cluster — registry-driven overflow (260715-h1ck). The ordered
-            registry (built above) is the single source: the first N candidates
-            that fit render as icon buttons; the rest overflow into the chevron
-            menu. `min-w-0` makes this `1fr` grid track squeezable (q8ey's
-            left/center floors bound the other tracks, so there is no feedback
-            loop). The pyramid invariant holds — overflow consumes L1→L2→L3 from
-            the left and surviving buttons keep their positions.
-
-            Only the trailing chevron and `pinned` entries (the mobile
-            surface-switch group) are EXEMPT (never overflow; the
-            connection dot moved to the sidebar footer, 260724-6j1v);
-            fixed-width / terminal-font /
-            close-pane (260731-oiho) are `menuOnly` — never in-bar, their rows
-            always in the menu. The `hidden sm:flex` breakpoint cliff is GONE:
-            below `sm`, controls overflow into the menu instead of vanishing. */}
-        {/* The cell must FILL its `1fr` grid track (NOT `justify-self-end`,
-            which would size the box to its own content and both (a) deadlock
-            `computeVisibleCount` — a content-sized box measures only the exempt
-            block, so budget < 0 forever at collapse-first — and (b) never fire
-            the ResizeObserver on window resize, since a content-sized box's
-            width doesn't track the viewport). Default grid stretch fills the
-            track; `justify-end` right-aligns the content inside it. */}
-        {/* `min-w-0` keeps the `1fr` track squeezable (M1: the cell fills the
-            track — no `justify-self-end`, which would content-size it and
-            deadlock the fit). NO `overflow-hidden` here: the candidate buttons
-            that don't fit are moved to the menu (never rendered in-bar), so the
-            only content that can exceed a very-narrow track is the ALWAYS-present
-            exempt block (the chevron). Clipping it would make the chevron
-            un-clickable at tight widths with a long center heading
-            (violating R6/(e) "exempt items always visible"). Letting the exempt
-            block paint (unclipped) keeps it usable; `.app-shell`/`header` still
-            clip any horizontal PAGE overflow, so no scrollbar appears. */}
-        {/* Right control cluster's warm-tip group (260722-73al) — includes the
-            overflow menu and every registry control's popover rows, so the
-            whole cluster sweeps as one warm group. */}
-        <TipGroup>
-        <div
-          ref={rightCellRef}
-          data-testid="top-bar-right"
-          className="flex items-center justify-end gap-3 text-xs text-text-secondary min-w-0"
-        >
-          {/* The window-view lens switcher never renders here (260722-n2n4):
-              its registry entry is `menuOnly`, so its ONLY rendering is the
-              per-view `View: …` rows inside the chevron menu — the pill is
-              excluded from the visible row, the probe, and the fit budget. */}
-
-          {/* Pinned entries — always in-bar, never overflowed, never probed
-              (the mobile surface-switch group; its measured width is reserved
-              from the fit budget). Rendered at the head: the only pinned entry
-              is the mobile surface-switch group, and on mobile the launcher
-              entry is menuOnly, so the pinned group is the first in-bar
-              entry and registry order is preserved. */}
-          {pinnedItems.length > 0 && (
-            <div ref={pinnedRef} className="flex items-center gap-3 shrink-0">
-              {pinnedItems.map((e) => (
-                <span key={e.id} className="flex items-center shrink-0">
-                  {e.barRender()}
-                </span>
-              ))}
-              {/* The gui fold's mobile bottom rung: with the gui surface
-                  visible, the `⚙` panel block pins beside the switch group
-                  (mobile has no tile header). Inside the pinned container its
-                  width is reserved from the fit budget like the group's. */}
-              {guiToolbar &&
-              surfaceToggles?.mode === "switch" &&
-              surfaceToggles.active === "gui" ? (
-                <GuiToolbarMobileOverflow
-                  actions={guiToolbar.actions}
-                  quality={guiToolbar.quality}
-                  visible={guiToolbar.visible}
-                  onVisibleChange={guiToolbar.onVisibleChange}
-                />
-              ) : null}
-            </div>
-          )}
-
-          {/* Visible fit candidates — the leading N that fit, as icon buttons. */}
-          {visibleItems.map((e, i) =>
-            barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
-          )}
-
-          {/* Hidden measurement probe — renders every FIT candidate's bar form
-              (menuOnly entries are excluded, 260722-n2n4 — the probe's children
-              must stay index-aligned with the widths array the fit reads) so we
-              always know each real width (never hardcoded), regardless of how
-              many are currently visible. It is `inert` (React 19) + `aria-hidden`
-              + off-screen (`absolute`, off the left edge): invisible, untabbable,
-              and non-interactive, so the duplicated controls can never receive
-              focus/clicks or open a popover — they exist purely to be measured
-              and never affect the visible row's layout. The duplication is a
-              deliberate trade-off for measuring true widths without a magic
-              constant; the controls are cheap and read-only on mount. */}
-          <div
-            ref={probeRef}
-            aria-hidden="true"
-            inert
-            className="absolute -left-[9999px] top-0 flex items-center gap-3 pointer-events-none"
-          >
-            {fitOrder.map((e) => barSlot(e, { rung: 0, divider: true, probe: true }))}
-          </div>
-          {/* Compact-form probes — same contract as the row above: one row per
-              compact rung, one span per fit-order entry so every row stays
-              index-aligned. */}
-          <div
-            ref={compactProbeRef}
-            aria-hidden="true"
-            inert
-            className="absolute -left-[9999px] top-0 flex flex-col pointer-events-none"
-          >
-            {Array.from({ length: compactDepth }, (_, r) => (
-              <div key={r} className="flex items-center gap-3">
-                {fitOrder.map((e) =>
-                  barSlot(e, { rung: r + 1, divider: true, probe: true, empty: !e.compactBarRenders }),
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* Trailing exempt block — the always-present overflow chevron/menu,
-              the right-most element in every mode (the connection dot moved to
-              the sidebar footer, 260724-6j1v). Its measured width is reserved
-              before fitting. */}
-          <div ref={trailingRef} className="flex items-center gap-3 shrink-0">
-            <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} />
-          </div>
-        </div>
-        </TipGroup>
-      </div>
-    </header>
+      </header>
+      {restartOpen && <RestartDialog onClose={() => setRestartOpen(false)} />}
+    </>
   );
 }
 

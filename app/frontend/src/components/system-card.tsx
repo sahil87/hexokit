@@ -84,7 +84,7 @@ function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
  * act.
  *
  * Restart fires immediately via the context's restartNow() — the same seam the
- * kill dialog's Restart primary and the palette's `HexoKit: Restart Daemon`
+ * kill dialog's Restart primary and the palette's `HexoKit: Restart`
  * entry use (no second restart implementation, no new palette entry). The
  * socket drop + reconnect drives the reload guard; a rejection (the backend
  * 409s a dev build) surfaces as a toast — the kill dialog's Restart precedent.

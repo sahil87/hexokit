@@ -19,7 +19,7 @@ import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { Tip } from "@/components/tip";
 import { HELP_URL, HelpIcon } from "@/components/global-chrome";
-import { SparklesGlyph } from "@/components/top-bar-icons";
+import { RestartGlyph, SparklesGlyph } from "@/components/top-bar-icons";
 import { HeadsetIcon, KeyboardIcon } from "@/components/sidebar/icons";
 import { requestQuakeTerminal } from "@/lib/quake-terminal";
 import { useQuakeLauncher, type LauncherProps } from "@/components/quake-launcher";
@@ -108,6 +108,25 @@ export function WhatsNewMenuRow() {
       <SparklesGlyph />
       <span className="flex-1">What's new</span>
       {unreadCount > 0 && <span className="rounded border border-border px-1.5 text-accent-green-ink" aria-label={`${unreadCount} unread`}>{unreadCount}</span>}
+    </button>
+  );
+}
+
+/** Restart HexoKit — opens the top bar's confirm dialog (the trailing `…`).
+ *  The dialog is mounted by the top bar, not here: this row unmounts as the
+ *  menu closes on click, so `onRequest` hands the confirm to a surface that
+ *  outlives it. */
+export function RestartMenuRow({ onRequest }: { onRequest: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      onClick={onRequest}
+      className={controlClass({ variant: "menu-row" })}
+    >
+      <RestartGlyph />
+      <span className="flex-1">Restart HexoKit…</span>
     </button>
   );
 }
