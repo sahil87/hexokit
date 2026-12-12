@@ -17,6 +17,7 @@ import (
 	"rk/internal/gigfacts"
 	"rk/internal/gigfacts/gigfactstest"
 	"rk/internal/riff"
+	"rk/internal/tailnet"
 	"rk/internal/testutil"
 )
 
@@ -50,6 +51,10 @@ func TestMain(m *testing.M) {
 	// "no rows" without running the host's gig, and the row's tests inject their
 	// own reader.
 	eventsStatusFn = func(context.Context) ([]gigfacts.EventsStatusRow, error) { return nil, nil }
+	// Keep unrelated doctor tests off any live daemon on the host.
+	tailscaleDoctorStatusFn = func(context.Context) (*tailnet.Status, error) {
+		return nil, errors.New("stubbed daemon unreachable")
+	}
 	// gig facts: every verb test runs against the committed v0.5.3 facts, so no
 	// test reaches the host's gig. Tests of the loading paths override the seams.
 	facts, err := gigfacts.Parse(gigfactstest.ClisFullMain())

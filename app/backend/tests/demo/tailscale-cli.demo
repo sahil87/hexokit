@@ -1,0 +1,13 @@
+# Built-in Tailscale CLI, whoami identity, and doctor tailscale row.
+rk tailscale --help
+rk tailscale on --help
+rk tailscale status
+rk tailscale status --json
+rk whoami --help
+rk whoami
+rk whoami -q
+rk whoami --json
+rk url
+rk doctor 2>&1 | grep tailscale
+rk tailscale rename Bad.Host
+rk tailscale off

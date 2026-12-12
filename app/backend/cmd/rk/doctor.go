@@ -29,6 +29,7 @@ import (
 	"rk/internal/mcp"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -158,6 +159,11 @@ func runDoctorChecks() doctorReport {
 	// mcp row above remains the verdict flipper. The tool count rides the
 	// drift guard's resolution (0 when it failed, dropping the tools suffix).
 	report.Checks = append(report.Checks, mcpRouteDoctorCheck(context.Background(), mcpTools))
+
+	// tailscale — embedded tsnet and host tailscale serve state, probed over
+	// the resolved origin. Always OK-shaped (verdict-neutral): off is the
+	// default and transient/login states are never dependency failures.
+	report.Checks = append(report.Checks, tailscaleDoctorCheck())
 
 	// Ephemeral servers — informational hygiene count, always OK-shaped (the
 	// code-server/drift posture): scratch servers are deliberate creator
@@ -1240,6 +1246,90 @@ func mcpRouteCheck(origin string, tools int, get func(url string) (int, string, 
 // the production probe.
 func mcpRouteDoctorCheck(ctx context.Context, tools int) doctorCheck {
 	return mcpRouteCheck(resolveOrigin(ctx), tools, doctorHTTPGet)
+}
+
+const tailscaleDoctorTimeout = 2 * time.Second
+
+// tailscaleDoctorStatusFn and tailscaleDoctorSettingsFn are the seams for the
+// tailscale doctor row so tests drive every state without dialing a live
+// daemon or touching real config files.
+var (
+	tailscaleDoctorStatusFn   = fetchTailscaleDoctorStatus
+	tailscaleDoctorSettingsFn = settings.Load
+)
+
+func fetchTailscaleDoctorStatus(ctx context.Context) (*tailnet.Status, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, tailscaleDoctorTimeout)
+	defer cancel()
+	st, err := tailscaleFetchStatus(reqCtx, resolveOrigin(reqCtx))
+	if err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+// tailscaleDoctorCheckFrom formats the verdict-neutral tailscale doctor row
+// purely over its inputs. Always OK: true — Tailscale is opt-in and every
+// runtime state is informational, never a dependency failure.
+func tailscaleDoctorCheckFrom(enabled bool, st *tailnet.Status, fetchErr error) doctorCheck {
+	check := doctorCheck{Name: "tailscale", OK: true}
+	if fetchErr != nil || st == nil {
+		if !enabled {
+			check.Note = "off"
+		} else {
+			check.Note = "enabled — daemon not running (rk daemon start)"
+		}
+		return check
+	}
+
+	//exhaustive:enforce
+	switch st.State {
+	case tailnet.StateOff:
+		if st.HostTailscaleServeURL != "" {
+			check.Note = "off (host tailscale serve active: " + st.HostTailscaleServeURL + ")"
+		} else {
+			check.Note = "off"
+		}
+	case tailnet.StateStarting:
+		check.Note = "starting"
+	case tailnet.StateNeedsLogin:
+		check.Note = "needs login (run 'xk tailscale on' to sign in)"
+	case tailnet.StateNeedsApproval:
+		if st.DocsURL != "" {
+			check.Note = "needs admin approval (" + st.DocsURL + ")"
+		} else {
+			check.Note = "needs admin approval"
+		}
+	case tailnet.StateTailnetLock:
+		if st.LockCommand != "" {
+			check.Note = "tailnet lock — sign node with: " + st.LockCommand
+		} else {
+			check.Note = "tailnet lock"
+		}
+	case tailnet.StateWaitingCert:
+		check.Note = "waiting for HTTPS certificate"
+	case tailnet.StateReady:
+		note := "ready (" + st.URL + ")"
+		if st.HostTailscaleServeURL != "" {
+			note += "; host tailscale serve also active: " + st.HostTailscaleServeURL
+		}
+		check.Note = note
+	case tailnet.StateError:
+		note := "error"
+		if st.Error != "" {
+			note += ": " + st.Error
+		}
+		if st.Hint != "" {
+			note += "; " + st.Hint
+		}
+		check.Note = note
+	}
+	return check
+}
+
+func tailscaleDoctorCheck() doctorCheck {
+	st, err := tailscaleDoctorStatusFn(context.Background())
+	return tailscaleDoctorCheckFrom(tailscaleDoctorSettingsFn().TailscaleEnabled, st, err)
 }
 
 // doctorFailLabel returns the human [FAIL] row's lead-in. Pre-existing checks
