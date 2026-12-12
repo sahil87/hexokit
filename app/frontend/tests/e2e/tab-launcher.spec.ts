@@ -177,7 +177,7 @@ test.describe("tab & split launcher and board shortcuts", () => {
    * 2. Tap `Meta+KeyD` quickly → assert no overlay opened, `detached: true`
    *    was sent to window creation, `@rk_win_layout` updated to `h(tty,@9/tty)`,
    *    and both `surface-tile-tty` and `surface-tile-tty-@9` render.
-   * 3. Resize viewport to `520×800` (tall single-tile stage) and reload `/default/1`.
+   * 3. Resize viewport to `800×1100` (tall single-tile desktop stage) and reload `/default/1`.
    * 4. Tap `Meta+KeyD` quickly → assert `@rk_win_layout` updated to
    *    `v(tty,@9/tty)`.
    */

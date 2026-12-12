@@ -93,6 +93,7 @@ vi.mock("@/components/surface-layout", async () => {
       layoutRectsRef?: { current: (() => Map<string, import("@/lib/layout-tree").Rect>) | null };
       onFocusedKindChange?: (kind: import("@/lib/layout-tree").SurfaceKind) => void;
       onFocusedLeafChange?: (leafId: string) => void;
+      overlayContent?: import("react").ReactNode;
     }) => {
       surfaceLayoutSpy.props({ server: props.server, windowId: props.windowId });
       surfaceLayoutSpy.clearOnWindowChange(props.windowId, props.clearOnWindowChange);
@@ -145,7 +146,9 @@ vi.mock("@/components/surface-layout", async () => {
           data-testid="mock-surface-layout"
           data-leaves={layout ? tree.leafIds(layout).join(",") : ""}
           data-revealed={(props.revealedPoppedIds ?? []).join(",")}
-        />
+        >
+          {props.overlayContent}
+        </div>
       );
     },
   };
@@ -177,6 +180,7 @@ vi.mock("@/contexts/session-context", async (importOriginal) => {
 const apiSpies = vi.hoisted(() => ({
   setWindowOptions: vi.fn(),
   selectWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
+  createWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true, windowId: "@9" })),
 }));
 vi.mock("@/api/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/api/client")>();
@@ -189,6 +193,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     listClosedWindows: () => Promise.resolve([]),
     getSessions: () => Promise.resolve([]),
     getDirectories: () => Promise.resolve([]),
+    createWindow: (...args: unknown[]) => apiSpies.createWindow(...args),
     selectWindow: (...args: unknown[]) => apiSpies.selectWindow(...args),
     setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
     postSettings: ok,
@@ -1513,6 +1518,39 @@ describe("desktop operator route and role boards", () => {
 
     fireEvent.keyDown(window, { code: "KeyO", key: "O", ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(router.state.location.href).toBe("/srv/0"));
+  });
+
+  it("suppresses create-window and split-new-tab chords while a modal is open", async () => {
+    localStorage.setItem(
+      "hexokit-keybindings",
+      JSON.stringify({ "create-window": { code: "KeyY", tier: "shifted" } }),
+    );
+    apiSpies.createWindow.mockClear();
+    renderAt(["/srv/0"]);
+    await screen.findByTestId("mock-surface-layout");
+
+    // Open a real modal dialog in AppShell (sets showCreateIframeDialog = true / otherModalOpen = true).
+    await waitFor(() =>
+      expect(readRouteActions?.().find((a) => a.id === "create-iframe-window")).toBeDefined(),
+    );
+    act(() => {
+      readRouteActions?.().find((a) => a.id === "create-iframe-window")?.onSelect();
+    });
+    await screen.findByRole("dialog");
+
+    // Pressing create-window or split-new-tab while modal is open must do nothing.
+    fireEvent.keyDown(window, { code: "KeyY", key: "Y", ctrlKey: true, shiftKey: true });
+    fireEvent.keyUp(window, { code: "KeyY", key: "Y" });
+    fireEvent.keyDown(window, { code: "KeyD", key: "D", ctrlKey: true, shiftKey: true });
+    fireEvent.keyUp(window, { code: "KeyD", key: "D" });
+    expect(apiSpies.createWindow).not.toHaveBeenCalled();
+
+    // Close the modal and tap create-window again → creates a tab.
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.keyDown(window, { code: "KeyY", key: "Y", ctrlKey: true, shiftKey: true });
+    fireEvent.keyUp(window, { code: "KeyY", key: "Y" });
+    await waitFor(() => expect(apiSpies.createWindow).toHaveBeenCalledTimes(1));
   });
 
   it("shows the Conductors start command as code after sessions have loaded", async () => {

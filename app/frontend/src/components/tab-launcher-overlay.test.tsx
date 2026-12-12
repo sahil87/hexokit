@@ -228,4 +228,29 @@ describe("TabLauncherOverlay", () => {
     expect(onLaunch).not.toHaveBeenCalled();
     expect(screen.queryByTestId("tab-launcher-overlay")).toBeNull();
   });
+
+  it("ignores startHold while bloomed or holding and handles same-tick ArrowRight + Enter", () => {
+    const { controller, onLaunch } = renderOverlay();
+
+    act(() => {
+      controller.openBloomed("split");
+    });
+    expect(screen.getByRole("dialog", { name: "Split View — New Tab" })).toBeInTheDocument();
+
+    // Re-pressing the trigger chord while bloomed must not reset to arming or launch on release.
+    act(() => {
+      controller.startHold("tab");
+      controller.releaseHold();
+    });
+    expect(screen.getByRole("dialog", { name: "Split View — New Tab" })).toBeInTheDocument();
+    expect(onLaunch).not.toHaveBeenCalled();
+
+    // Same-tick ArrowRight + Enter reads updated selectionRef without waiting for a re-render.
+    act(() => {
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      fireEvent.keyDown(window, { key: "Enter" });
+    });
+    expect(onLaunch).toHaveBeenCalledTimes(1);
+    expect(onLaunch).toHaveBeenCalledWith("term-wt", "split");
+  });
 });

@@ -72,7 +72,7 @@ export function TabLauncherOverlay({
   const [phase, setPhaseState] = useState<TabLauncherPhase>("idle");
   const [destination, setDestinationState] = useState<TabLauncherDestination>("tab");
   const [progress, setProgress] = useState(0);
-  const [selection, setSelection] = useState<{ col: 0 | 1; row: 0 | 1 | 2 }>(
+  const [selection, setSelectionState] = useState<{ col: 0 | 1; row: 0 | 1 | 2 }>(
     initialMatrixSelection,
   );
   const [splitPreview, setSplitPreview] = useState<SplitPreviewResult>({ fits: false });
@@ -80,9 +80,15 @@ export function TabLauncherOverlay({
 
   const phaseRef = useRef<TabLauncherPhase>("idle");
   const destinationRef = useRef<TabLauncherDestination>("tab");
+  const selectionRef = useRef<{ col: 0 | 1; row: 0 | 1 | 2 }>(initialMatrixSelection());
   const rafRef = useRef<number | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const setSelection = useCallback((next: { col: 0 | 1; row: 0 | 1 | 2 }) => {
+    selectionRef.current = next;
+    setSelectionState(next);
+  }, []);
 
   const setPhase = useCallback(
     (next: TabLauncherPhase) => {
@@ -156,6 +162,7 @@ export function TabLauncherOverlay({
 
   const startHold = useCallback(
     (dest: TabLauncherDestination) => {
+      if (phaseRef.current !== "idle") return;
       const { preview, measured } = computeCurrentPreview();
       if (dest === "split" && !preview.fits) {
         onSplitRefused();
@@ -197,7 +204,7 @@ export function TabLauncherOverlay({
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setPhase],
+    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setSelection, setPhase],
   );
 
   const releaseHold = useCallback(() => {
@@ -228,7 +235,7 @@ export function TabLauncherOverlay({
       setProgress(1);
       setPhase("bloomed");
     },
-    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setPhase],
+    [computeCurrentPreview, onSplitRefused, stopRaf, setDestination, setSelection, setPhase],
   );
 
   useImperativeHandle(
@@ -292,25 +299,29 @@ export function TabLauncherOverlay({
       if (e.key === "ArrowUp") {
         e.preventDefault();
         e.stopPropagation();
-        setSelection((s) => moveMatrixSelection(s.col, s.row, 0, -1, launcherCtx));
+        const cur = selectionRef.current;
+        setSelection(moveMatrixSelection(cur.col, cur.row, 0, -1, launcherCtx));
         return;
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         e.stopPropagation();
-        setSelection((s) => moveMatrixSelection(s.col, s.row, 0, 1, launcherCtx));
+        const cur = selectionRef.current;
+        setSelection(moveMatrixSelection(cur.col, cur.row, 0, 1, launcherCtx));
         return;
       }
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         e.stopPropagation();
-        setSelection((s) => moveMatrixSelection(s.col, s.row, -1, 0, launcherCtx));
+        const cur = selectionRef.current;
+        setSelection(moveMatrixSelection(cur.col, cur.row, -1, 0, launcherCtx));
         return;
       }
       if (e.key === "ArrowRight") {
         e.preventDefault();
         e.stopPropagation();
-        setSelection((s) => moveMatrixSelection(s.col, s.row, 1, 0, launcherCtx));
+        const cur = selectionRef.current;
+        setSelection(moveMatrixSelection(cur.col, cur.row, 1, 0, launcherCtx));
         return;
       }
       if (e.key === "Tab") {
@@ -322,7 +333,8 @@ export function TabLauncherOverlay({
       if (e.key === "Enter") {
         e.preventDefault();
         e.stopPropagation();
-        const opt = optionAt(selection.col, selection.row);
+        const cur = selectionRef.current;
+        const opt = optionAt(cur.col, cur.row);
         if (opt) launchOption(opt);
         return;
       }
@@ -338,7 +350,7 @@ export function TabLauncherOverlay({
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [phase, launcherCtx, selection, dismiss, stopRaf, setPhase, toggleDestination, launchOption]);
+  }, [phase, launcherCtx, dismiss, stopRaf, setPhase, setSelection, toggleDestination, launchOption]);
 
   if (phase === "idle" || phase === "arming") return null;
 
@@ -401,7 +413,7 @@ export function TabLauncherOverlay({
         </span>
 
         {phase === "holding" && (
-          <div className="rk-launcher-hold-dial flex flex-col items-center gap-2">
+          <div className="flex flex-col items-center gap-2">
             <div className="relative h-[76px] w-[76px]">
               <svg
                 width="76"

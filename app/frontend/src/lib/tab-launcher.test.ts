@@ -5,6 +5,7 @@ import {
   TAB_LAUNCHER_TAP_GRACE_MS,
   computeSplitPreview,
   disabledReasonForOption,
+  findParentSplitDir,
   initialMatrixSelection,
   moveMatrixSelection,
   optionAt,
@@ -91,6 +92,18 @@ describe("tab-launcher model", () => {
 
     const tiny = computeSplitPreview(single, "tty", { x: 0, y: 0, w: 260, h: 180 });
     expect(tiny).toEqual({ fits: false });
+  });
+
+  it("findParentSplitDir locates the split direction enclosing a foreign tty leaf", () => {
+    const nested: Layout = {
+      dir: "h",
+      children: [
+        { leaf: "tty" },
+        { dir: "v", children: [{ leaf: "code" }, { leaf: "tty", home: "@9" }] },
+      ],
+    };
+    expect(findParentSplitDir(nested, "@9")).toBe("v");
+    expect(findParentSplitDir(nested, "@99")).toBeNull();
   });
 
   it("radialPiePath generates empty, arc, and full circle paths cleanly", () => {

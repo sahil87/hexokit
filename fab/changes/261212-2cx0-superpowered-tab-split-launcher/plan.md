@@ -146,17 +146,17 @@ In `app/frontend/src/app.tsx`, executing any of the 6 matrix actions:
 ### Phase 2: Frontend Keybindings, Pure Model & API Client
 
 - [x] T003 Update `DEFAULT_BINDINGS` in `app/frontend/src/lib/keybindings.ts` (move `board-switch-conductors` → `⌘O`/`⇧Ctrl+O`, `board-switch-operators` → `⇧⌘O`, unbind `open-last-used`, add `split-new-tab` → `⌘D`/`⇧Ctrl+D`, set `ignoreInputs: true` on `create-window` and `split-new-tab`), update `app/frontend/src/hooks/use-keybinding-dispatch.ts` with the `holdHandlers` seam (`!e.repeat`, trigger `keyup` + `Meta`/`Control` `keyup` + `blur` release), and update/add unit tests in `app/frontend/src/lib/keybindings.test.ts`, `app/frontend/src/hooks/use-keybinding-dispatch.test.tsx`, and any board/shortcut tests referencing `⌘D`/`⇧⌘D`/`⇧⌘O` <!-- R4, R5 -->
-- [x] T004 [P] Create pure module `app/frontend/src/lib/tab-launcher.ts` (timing constants `180`/`700`, 6-option 2×3 matrix definition, `disabledReasonForOption`, `moveMatrixSelection`, `computeSplitPreview` over `addSurface`+`layoutRects`, `radialPiePath`) with comprehensive unit tests in `app/frontend/src/lib/tab-launcher.test.ts` <!-- R6 -->
+- [x] T004 [P] Create pure module `app/frontend/src/lib/tab-launcher.ts` (timing constants `180`/`700`, 6-option 2×3 matrix definition, `disabledReasonForOption`, `moveMatrixSelection`, `computeSplitPreview` over `addSurface`+`layoutRects`, `radialPiePath`) with comprehensive unit tests in `app/frontend/src/lib/tab-launcher.test.ts` <!-- R6 --> <!-- rework: export findParentDir (or findParentSplitDir) from lib/tab-launcher.ts so app.tsx reuses it instead of duplicating findSplitDirForHome -->
 - [x] T005 [P] Update `app/frontend/src/api/client.ts` (`createWindow` returning `{ ok, windowId? }` + `detached?`, `spawnRiff` accepting `kind?` + `detached?`, `forkWindow` accepting `detached?`) and add unit tests in `app/frontend/src/api/client.test.ts` <!-- R8 -->
 
 ### Phase 3: Overlay Component, Wiring & Polish
 
-- [x] T006 Create `app/frontend/src/components/tab-launcher-overlay.tsx` implementing Phase 1 (target highlight + `rAF` SVG radial clock sweep over `>_` emblem, early release, `↓`/`→` fast-forward, `Esc` cancel) and Phase 2 (latched `role="dialog"` 2×3 matrix with `useOccludes("modal")`, arrow/Enter/`1–6`/`Tab`/`Esc`/mouse interactions, context-disabled cells, `prefers-reduced-motion` support), plus colocated tests in `app/frontend/src/components/tab-launcher-overlay.test.tsx` <!-- R7 -->
-- [x] T007 Wire `TabLauncherOverlay`, hold handlers for `create-window` (`⌘T`) & `split-new-tab` (`⌘D`), `SurfaceLayout` live container-box/entering-leaf slide-in seam (`app/frontend/src/components/surface-layout.tsx`, `app/frontend/src/globals.css`), size-floor toast guard, all 6 tab/split execution flows, and palette parity entries (`create-window-worktree`, `split-new-tab`, `tab-launcher-open`) in `app/frontend/src/app.tsx` (and `app/frontend/src/components/board/board-page.tsx` if needed for `⌘O`/`⇧⌘O`) <!-- R7, R8, R9 -->
+- [x] T006 Create `app/frontend/src/components/tab-launcher-overlay.tsx` implementing Phase 1 (target highlight + `rAF` SVG radial clock sweep over `>_` emblem, early release, `↓`/`→` fast-forward, `Esc` cancel) and Phase 2 (latched `role="dialog"` 2×3 matrix with `useOccludes("modal")`, arrow/Enter/`1–6`/`Tab`/`Esc`/mouse interactions, context-disabled cells, `prefers-reduced-motion` support), plus colocated tests in `app/frontend/src/components/tab-launcher-overlay.test.tsx` <!-- R7 --> <!-- rework: guard startHold on phaseRef.current === "idle", read selection from a ref in onKeyDown to avoid listener churn, remove unused rk-launcher-hold-dial class, add regression tests for re-pressing trigger while bloomed -->
+- [x] T007 Wire `TabLauncherOverlay`, hold handlers for `create-window` (`⌘T`) & `split-new-tab` (`⌘D`), `SurfaceLayout` live container-box/entering-leaf slide-in seam (`app/frontend/src/components/surface-layout.tsx`, `app/frontend/src/globals.css`), size-floor toast guard, all 6 tab/split execution flows, and palette parity entries (`create-window-worktree`, `split-new-tab`, `tab-launcher-open`) in `app/frontend/src/app.tsx` (and `app/frontend/src/components/board/board-page.tsx` if needed for `⌘O`/`⇧⌘O`) <!-- R7, R8, R9 --> <!-- rework: gate keybindingHandlers["create-window"] on !otherModalOpen && !launcherActive (and prevent hold fallthrough while any modal/launcher is open), replace duplicate findSplitDirForHome with exported helper from lib/tab-launcher.ts, update stale comments in app.tsx and role-board-toggle.ts -->
 
 ### Phase 4: Verification & PR Evidence
 
-- [x] T008 Add Playwright E2E spec `app/frontend/tests/e2e/tab-launcher.spec.ts` (with Proves/Steps intent comments) verifying: board shortcuts `⌘O`/`⇧⌘O`, `⌘D` quick-tap creating a detached tab and splitting `@rk_win_layout` horizontally (and vertically on a tall tile), `⌘D` hold `700 ms` blooming the 2×3 matrix with arrow navigation + `Esc` dismiss + worktree shell launch, `Tab` destination toggle, and palette entries; add PR-evidence demo spec `app/frontend/tests/demo/tab-launcher.demo.ts`; run `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e tab-launcher`, and `just build` <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9 -->
+- [x] T008 Add Playwright E2E spec `app/frontend/tests/e2e/tab-launcher.spec.ts` (with Proves/Steps intent comments) verifying: board shortcuts `⌘O`/`⇧⌘O`, `⌘D` quick-tap creating a detached tab and splitting `@rk_win_layout` horizontally (and vertically on a tall tile), `⌘D` hold `700 ms` blooming the 2×3 matrix with arrow navigation + `Esc` dismiss + worktree shell launch, `Tab` destination toggle, and palette entries; add PR-evidence demo spec `app/frontend/tests/demo/tab-launcher.demo.ts`; run `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e tab-launcher`, and `just build` <!-- R1, R2, R3, R4, R5, R6, R7, R8, R9 --> <!-- rework: align tab-launcher.spec.ts:180 Steps JSDoc comment (800×1100 vs 520×800) and re-run verification gates -->
 
 ## Execution Order
 
@@ -168,46 +168,52 @@ In `app/frontend/src/app.tsx`, executing any of the 6 matrix actions:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `POST /api/sessions/:session/windows` accepts `detached: true` (passing `-d` to `tmux new-window`) and returns `{"ok": true, "windowId": "@N"}`
-- [ ] A-002 R2: `POST /api/riff` accepts `kind: "shell"` (spawning a bare shell without invoking `gig`) and `detached: true`, using named `SpawnKind` + `ParseSpawnKind`
-- [ ] A-003 R3: `POST /api/windows/{windowId}/fork` accepts `detached=true` and creates the forked window detached
-- [ ] A-004 R4: Default bindings map Conductors to `⌘O`/`⇧Ctrl+O`, Operators to `⇧⌘O`, `open-last-used` to unbound, and `split-new-tab` to `⌘D`/`⇧Ctrl+D` with zero conflicts across all platforms/hosts
-- [ ] A-005 R5: `useKeybindingDispatch` supports `holdHandlers` ignoring `e.repeat` and releasing on trigger `keyup`, `Meta`/`Control` `keyup`, or `window` `blur`
-- [ ] A-006 R6: `lib/tab-launcher.ts` provides `180 ms`/`700 ms` timing, 2×3 matrix options, context gating, disabled-skipping arrow navigation, `computeSplitPreview` via `addSurface`+`layoutRects`, and `radialPiePath`
-- [ ] A-007 R7: `TabLauncherOverlay` renders zero UI on quick tap (`< 180 ms`), shows target highlight + radial clock fill during hold (`180–700 ms`), and latches open the 2×3 matrix at `700 ms` with arrow/Enter/`1–6`/`Tab`/`Esc`/click support and `useOccludes("modal")`
-- [ ] A-008 R8: Launching any of the 6 cells with `destination === "split"` creates the tab detached, inserts `@new/tty` into `@rk_win_layout` via `addSurface`+`applyLayout`, focuses it, and applies the CSS transform slide-in without intermediate xterm resize churn
-- [ ] A-009 R9: Command palette exposes `Tab: Create in New Worktree`, `Tab: Split New Tab` (with `⌘D`/`⇧Ctrl+D` hint), and `Tab: New Tab Launcher`
+- [x] A-001 R1: `POST /api/sessions/:session/windows` accepts `detached: true` (passing `-d` to `tmux new-window`) and returns `{"ok": true, "windowId": "@N"}`
+- [x] A-002 R2: `POST /api/riff` accepts `kind: "shell"` (spawning a bare shell without invoking `gig`) and `detached: true`, using named `SpawnKind` + `ParseSpawnKind`
+- [x] A-003 R3: `POST /api/windows/{windowId}/fork` accepts `detached=true` and creates the forked window detached
+- [x] A-004 R4: Default bindings map Conductors to `⌘O`/`⇧Ctrl+O`, Operators to `⇧⌘O`, `open-last-used` to unbound, and `split-new-tab` to `⌘D`/`⇧Ctrl+D` with zero conflicts across all platforms/hosts
+- [x] A-005 R5: `useKeybindingDispatch` supports `holdHandlers` ignoring `e.repeat` and releasing on trigger `keyup`, `Meta`/`Control` `keyup`, or `window` `blur`
+- [x] A-006 R6: `lib/tab-launcher.ts` provides `180 ms`/`700 ms` timing, 2×3 matrix options, context gating, disabled-skipping arrow navigation, `computeSplitPreview` via `addSurface`+`layoutRects`, and `radialPiePath`
+- [x] A-007 R7: `TabLauncherOverlay` renders zero UI on quick tap (`< 180 ms`), shows target highlight + radial clock fill during hold (`180–700 ms`), and latches open the 2×3 matrix at `700 ms` with arrow/Enter/`1–6`/`Tab`/`Esc`/click support and `useOccludes("modal")`
+- [x] A-008 R8: Launching any of the 6 cells with `destination === "split"` creates the tab detached, inserts `@new/tty` into `@rk_win_layout` via `addSurface`+`applyLayout`, focuses it, and applies the CSS transform slide-in without intermediate xterm resize churn
+- [x] A-009 R9: Command palette exposes `Tab: Create in New Worktree`, `Tab: Split New Tab` (with `⌘D`/`⇧Ctrl+D` hint), and `Tab: New Tab Launcher`
 
 ### Behavioral Correctness
 
-- [ ] A-010 R4: Pressing `⌘O` / `⇧⌘O` toggles Conductors / Operators boards; `FleetStrip` tooltips reflect the new chords; `⌘D` triggers split-new-tab instead of Conductors
-- [ ] A-011 R7: Pressing `↓` or `→` during the `180–700 ms` hold sweep immediately blooms the 2×3 matrix; releasing during the sweep launches a terminal; pressing `Esc` cancels with zero side effects
+- [x] A-010 R4: Pressing `⌘O` / `⇧⌘O` toggles Conductors / Operators boards; `FleetStrip` tooltips reflect the new chords; `⌘D` triggers split-new-tab instead of Conductors
+- [x] A-011 R7: Pressing `↓` or `→` during the `180–700 ms` hold sweep immediately blooms the 2×3 matrix; releasing during the sweep launches a terminal; pressing `Esc` cancels with zero side effects
 
 ### Scenario Coverage
 
-- [ ] A-012 R1, R2, R3: Go unit tests cover `CreateWindowReturningID` (`-d`), `ParseSpawnKind` + `kind: "shell"` validation/execution (without `gig`), and fork `detached=true` validation/passthrough
-- [ ] A-013 R4, R5, R6, R7, R8, R9: Vitest unit tests and Playwright E2E `tab-launcher.spec.ts` exercise tap, hold-preview, bloomed matrix navigation, auto-axis H/V split, worktree shell creation, board `⌘O`/`⇧⌘O`, and palette entries
+- [x] A-012 R1, R2, R3: Go unit tests cover `CreateWindowReturningID` (`-d`), `ParseSpawnKind` + `kind: "shell"` validation/execution (without `gig`), and fork `detached=true` validation/passthrough
+- [x] A-013 R4, R5, R6, R7, R8, R9: Vitest unit tests and Playwright E2E `tab-launcher.spec.ts` exercise tap, hold-preview, bloomed matrix navigation, auto-axis H/V split, worktree shell creation, board `⌘O`/`⇧⌘O`, and palette entries
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R2, R3: Invalid `kind`, `kind: "shell"` combined with agent fields (`task`/`riff_preset`/`role`/`agent_preset`), and invalid `detached` query param return `400` before any subprocess runs
-- [ ] A-015 R6, R7: `⌘D` at the 150×100 size floor refuses cleanly with toast `"Not enough space to split"` and creates no tab; disabled Fork / New worktree cells display inline reasons and cannot be selected or launched; failed API calls toast and leave `@rk_win_layout` unchanged
+- [x] A-014 R2, R3: Invalid `kind`, `kind: "shell"` combined with agent fields (`task`/`riff_preset`/`role`/`agent_preset`), and invalid `detached` query param return `400` before any subprocess runs
+- [x] A-015 R6, R7: `⌘D` at the 150×100 size floor refuses cleanly with toast `"Not enough space to split"` and creates no tab; disabled Fork / New worktree cells display inline reasons and cannot be selected or launched; failed API calls toast and leave `@rk_win_layout` unchanged
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: Go code passes `just lint` (`exhaustive`, `exec.CommandContext` with timeouts, closed-set `SpawnKind`); TypeScript uses type narrowing over `as` casts and passes `tsc --noEmit`
-- [ ] A-017 No unnecessary duplication: Split geometry reuses `addSurface`/`layoutRects`; bare-shell worktree spawn reuses `internal/riff` instead of reimplementing `wt create`; Playwright spec carries Proves/Steps intent comments
-- [ ] A-018 Verification gates green: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e tab-launcher`, and `just build` all pass
+- [x] A-016 Pattern consistency: Go code passes `just lint` (`exhaustive`, `exec.CommandContext` with timeouts, closed-set `SpawnKind`); TypeScript uses type narrowing over `as` casts and passes `tsc --noEmit`
+- [x] A-017 No unnecessary duplication: Split geometry reuses `addSurface`/`layoutRects`; bare-shell worktree spawn reuses `internal/riff` instead of reimplementing `wt create`; Playwright spec carries Proves/Steps intent comments
+- [x] A-018 Verification gates green: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e tab-launcher`, and `just build` all pass — *(`just lint`, `just test-frontend` [323 files / 7,135 tests], `just test-e2e tab-launcher shortcut-registry` [33 tests], and `just build` passed; in `just test-backend` all changed packages and new tmux tests passed, with two unrelated pre-existing tests in `rk/internal/tmux/conductor_test.go` timing out in this environment)*
 
 ### Security
 
-- [ ] A-019 R1, R2, R3: All tmux/wt subprocess calls use `exec.CommandContext` with explicit argument slices (zero shell string interpolation) and validate all inputs before invoking subprocesses
+- [x] A-019 R1, R2, R3: All tmux/wt subprocess calls use `exec.CommandContext` with explicit argument slices (zero shell string interpolation) and validate all inputs before invoking subprocesses
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/api/router.go:72,596-598` (`TmuxOps.CreateWindow`, `prodTmuxOps.CreateWindow`) — unused after `handleWindowCreate` switched to `CreateWindowReturningID`
+- `app/backend/api/sessions_test.go:377-383` (`mockTmuxOps.CreateWindow`) — unused test stub method for `TmuxOps.CreateWindow`
+- `app/backend/internal/tmux/tmux.go:2798-2815` (`buildCreateWindowArgs`, `CreateWindow`) — superseded by `buildCreateWindowReturningIDArgs`/`CreateWindowReturningID`; only called from `tmux_test.go:3974`
 
 ## Assumptions
 

@@ -181,13 +181,13 @@ export type SplitPreviewResult =
   | { fits: false }
   | { fits: true; dir: SplitDir; targetRect: Rect; resultTree: Layout };
 
-function findParentDir(node: Layout, targetHome: string): SplitDir | null {
+export function findParentSplitDir(node: Layout, targetHome: string): SplitDir | null {
   if (isLeaf(node)) return null;
   for (const child of node.children) {
     if (isLeaf(child) && child.home === targetHome && child.leaf === "tty") {
       return node.dir;
     }
-    const nested = findParentDir(child, targetHome);
+    const nested = findParentSplitDir(child, targetHome);
     if (nested !== null) return nested;
   }
   return null;
@@ -216,7 +216,7 @@ export function computeSplitPreview(
   const resultTree = addSurface(tree, previewLeaf, currentRects, focusedLeafId, sizes);
   if (resultTree === null) return { fits: false };
 
-  const dir = findParentDir(resultTree, previewHome) ?? "h";
+  const dir = findParentSplitDir(resultTree, previewHome) ?? "h";
   const nextRects = layoutRects(resultTree, box);
   const targetRect = nextRects.get(previewAddr);
   if (!targetRect) return { fits: false };

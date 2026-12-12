@@ -56,7 +56,7 @@ import {
   type TemplateName,
 } from "@/lib/surface-layout";
 import type { LayoutLeaf, LayoutSizes, SplitDir } from "@/lib/layout-tree";
-import { parseLeafAddress, pruneDeadLeaves, isLeaf } from "@/lib/layout-tree";
+import { parseLeafAddress, pruneDeadLeaves } from "@/lib/layout-tree";
 import { parsePopLeaf, popoutTitle, popoutToggleAction, popoutToggleTarget, readPopped, reducePopped, writePopped, type TabPopoutSeam } from "@/lib/popout";
 import { focusPopoutWindow, openPopoutWindow, popoutFailureMessage, usePoppedSet, usePopoutPresence, usePopoutRegistry } from "@/hooks/use-popout";
 import { focusIsEngaged, hasReclaimableMatch, shouldSuppressChord, withShortcutHints, formatCombo } from "@/lib/keybindings";
@@ -224,7 +224,8 @@ import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActive
 import { buildForkWindowActions } from "@/lib/palette/fork";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
-import type { TabLauncherActionId, TabLauncherDestination } from "@/lib/tab-launcher";
+import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
+import { isModalOpen, subscribe as subscribeOverlay } from "@/lib/overlay-presence";
 import { PoppedOutPlaceholder, PopoutEnded, type PoppedLeafRow } from "@/components/popout-states";
 import type { CodeTileCommands } from "@/components/surface-layout";
 import { CronConsole } from "@/components/cron-console";
@@ -523,7 +524,7 @@ function AppLayoutContent() {
     }
   }, [activeBoardName, layoutServerParam, zenWindowParam]);
 
-  // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘D / ⇧⌘D role-board
+  // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘O / ⇧⌘O role-board
   // toggles — dispatched at the LAYOUT so they work on every route (including
   // the host overview and NotFound routes, which mount no AppShell/BoardPage).
   useKeybindingDispatch({
@@ -3209,6 +3210,8 @@ function AppShell() {
   // URL writeback is still suppressed while one is up.
   const otherModalOpen =
     settingsOpen || dialogs.showRenameSessionDialog || dialogs.showKillConfirm || dialogs.showKillSessionConfirm || killServerTarget != null || adoptServerTarget != null || newSheetOpen || showTmuxCommands || showCreateIframeDialog || spawnAgentTarget != null || sessionNamePrompt != null || operatorComposeMode != null || noteTarget != null;
+  const anyModalOverlay = useSyncExternalStore(subscribeOverlay, isModalOpen, () => false);
+  const externalModalOpen = otherModalOpen || (anyModalOverlay && !launcherActive);
   const dialogOpen = otherModalOpen || launcherActive;
 
   // URL writeback: the URL projects tmux's active window. Suppressed while a
@@ -3433,21 +3436,6 @@ function AppShell() {
   const focusedLeafIdRef = useRef(focusedLeafId);
   focusedLeafIdRef.current = focusedLeafId;
 
-  const findSplitDirForHome = useCallback((tree: Layout, home: string): SplitDir => {
-    const walk = (node: Layout): SplitDir | null => {
-      if (isLeaf(node)) return null;
-      for (const child of node.children) {
-        if (isLeaf(child) && child.leaf === "tty" && child.home === home) {
-          return node.dir;
-        }
-        const nested = walk(child);
-        if (nested !== null) return nested;
-      }
-      return null;
-    };
-    return walk(tree) ?? "h";
-  }, []);
-
   const applyNewWindowToSplit = useCallback(
     (newWindowId: string, originWindowId: string | undefined) => {
       if (!originWindowId || windowParamRef.current !== originWindowId) return;
@@ -3466,7 +3454,7 @@ function AppShell() {
         return;
       }
       const leafId = `${newWindowId}/tty`;
-      const dir = findSplitDirForHome(next, newWindowId);
+      const dir = findParentSplitDir(next, newWindowId) ?? "h";
       focusLeafOnLandingRef.current = leafId;
       setEnteringSplitLeaf({ leafId, dir });
       if (enteringSplitTimerRef.current !== null) window.clearTimeout(enteringSplitTimerRef.current);
@@ -3476,7 +3464,7 @@ function AppShell() {
       }, 220);
       applyLayout(next);
     },
-    [applyLayout, addToast, findSplitDirForHome],
+    [applyLayout, addToast],
   );
 
   const executeTabLauncherAction = useCallback(
@@ -5682,7 +5670,7 @@ function AppShell() {
     return {
       ...macroHandlers,
       "create-session": fromPalette("create-session"),
-      "create-window": fromPalette("create-window"),
+      "create-window": !externalModalOpen && !launcherActive ? fromPalette("create-window") : undefined,
       "kill-window": fromPalette("kill-window"),
       "create-server": fromPalette("create-server"),
       "board-switch-conductors": () => navigate(computeRoleBoardToggleTarget("conductors", null)),
@@ -5731,7 +5719,7 @@ function AppShell() {
       // `runComposeToggleChord`. `ignoreInputs` on the binding lets the hide
       // arm fire from inside the textarea.
       "compose-toggle": () => runComposeToggleChord(composeStripEnabled, toggleComposeStrip),
-      // ⇧⌘O open-last-used (260801-sm6g) — terminal route only (scope is
+      // open-last-used (unbound by default, rebindable) — terminal route only (scope is
       // descriptive; handler presence gates). Reuses the palette body when the
       // dynamic `Open: Last used (<label>)` entry exists (a last-used target
       // resolved); otherwise the chord surfaces the empty-state toast — a
@@ -5748,7 +5736,7 @@ function AppShell() {
       // by the root layout's dispatcher (it must fire on the host overview and
       // NotFound routes, which mount no AppShell/BoardPage). The `App: New
       // Window` / `App: Close Window` palette bodies stay layout-global.
-      // Split pane (260807-rbx5): ⌘D/⇧⌘D on mac, ⇧Ctrl+\/⇧Ctrl+- on
+      // Split pane (260807-rbx5): ⌘\/⇧⌘\ on mac, ⇧Ctrl+\/⇧Ctrl+- on
       // Win/Linux — the `Tab: Split Horizontal` / `Tab: Split Vertical`
       // palette bodies. The palette block is gated on a current session +
       // window, so on non-window routes `fromPalette` yields undefined and
@@ -5851,25 +5839,25 @@ function AppShell() {
       // template ring) gates the chord for free.
       "layout-cycle": fromPalette("layout-cycle"),
     };
-  }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange, navigate]);
+  }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange, navigate, externalModalOpen, launcherActive]);
   const holdKeybindingHandlers = useMemo<KeybindingHoldHandlers>(
     () => ({
       "create-window":
-        windowParam && !isMobile && !popoutPosture && !otherModalOpen
+        windowParam && !isMobile && !popoutPosture && !externalModalOpen
           ? {
               onHoldStart: () => tabLauncherRef.current?.startHold("tab"),
               onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
             }
           : undefined,
       "split-new-tab":
-        windowParam && !isMobile && !popoutPosture && !otherModalOpen
+        windowParam && !isMobile && !popoutPosture && !externalModalOpen
           ? {
               onHoldStart: () => tabLauncherRef.current?.startHold("split"),
               onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
             }
           : undefined,
     }),
-    [windowParam, isMobile, popoutPosture, otherModalOpen],
+    [windowParam, isMobile, popoutPosture, externalModalOpen],
   );
   useKeybindingDispatch(keybindingHandlers, holdKeybindingHandlers);
 
