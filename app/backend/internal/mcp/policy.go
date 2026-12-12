@@ -117,6 +117,7 @@ type Row struct {
 var neverTools = []string{
 	"serve",
 	"daemon",
+	"hosts",
 	"remote",
 	"desktop",
 	"update",

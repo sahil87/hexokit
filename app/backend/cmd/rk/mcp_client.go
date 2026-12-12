@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"rk/internal/hosts"
 	"rk/internal/mcp"
 	"rk/internal/mcpclient"
 	"rk/internal/portpolicy"
@@ -20,12 +21,14 @@ const (
 	mcpHostLocal mcpHostKind = iota
 	mcpHostURL
 	mcpHostRemote
+	mcpHostDirect
 )
 
 type mcpHost struct {
 	endpoint   string
 	kind       mcpHostKind
 	remoteName string
+	hostName   string
 }
 
 func resolveMCPHost(ctx context.Context, raw string, supplied bool) (mcpHost, error) {
@@ -47,7 +50,7 @@ func resolveMCPHost(ctx context.Context, raw string, supplied bool) (mcpHost, er
 		host.endpoint = u.String()
 		return host, nil
 	}
-	return resolveMCPRemote(raw)
+	return resolveMCPNamedHost(raw)
 }
 
 func parseMCPURL(raw string) *url.URL {
@@ -58,31 +61,59 @@ func parseMCPURL(raw string) *url.URL {
 	return u
 }
 
-func resolveMCPRemote(raw string) (mcpHost, error) {
-	host := mcpHost{kind: mcpHostRemote}
-	path, err := remotesPathFn()
+func resolveMCPNamedHost(raw string) (mcpHost, error) {
+	hPath, err := hostsPathFn()
 	if err != nil {
-		return host, err
+		return mcpHost{kind: mcpHostDirect}, err
 	}
-	store, err := remote.Load(path)
+	hStore, err := hosts.Load(hPath)
 	if err != nil {
-		return host, err
+		return mcpHost{kind: mcpHostDirect}, err
 	}
-	if r := store.Find(raw); r != nil {
-		host.endpoint = r.Origin() + mcp.HTTPRoutePath
-		host.remoteName = r.Name
-		return host, nil
+	if h := hStore.FindByName(raw); h != nil {
+		return mcpHost{
+			endpoint: h.URL + mcp.HTTPRoutePath,
+			kind:     mcpHostDirect,
+			hostName: h.Name,
+		}, nil
 	}
-	names := make([]string, 0, len(store.Remotes))
-	for _, r := range store.Remotes {
-		names = append(names, r.Name)
+
+	rPath, err := remotesPathFn()
+	if err != nil {
+		return mcpHost{kind: mcpHostRemote}, err
+	}
+	rStore, err := remote.Load(rPath)
+	if err != nil {
+		return mcpHost{kind: mcpHostRemote}, err
+	}
+	if r := rStore.Find(raw); r != nil {
+		return mcpHost{
+			endpoint:   r.Origin() + mcp.HTTPRoutePath,
+			kind:       mcpHostRemote,
+			remoteName: r.Name,
+		}, nil
+	}
+
+	seen := make(map[string]bool, len(hStore.Hosts)+len(rStore.Remotes))
+	names := make([]string, 0, len(hStore.Hosts)+len(rStore.Remotes))
+	for _, h := range hStore.Hosts {
+		if !seen[h.Name] {
+			seen[h.Name] = true
+			names = append(names, h.Name)
+		}
+	}
+	for _, r := range rStore.Remotes {
+		if !seen[r.Name] {
+			seen[r.Name] = true
+			names = append(names, r.Name)
+		}
 	}
 	slices.Sort(names)
-	registered := "no remotes are registered"
+	registered := "no hosts or remotes are registered"
 	if len(names) > 0 {
-		registered = "registered remotes: " + strings.Join(names, ", ")
+		registered = "registered hosts: " + strings.Join(names, ", ")
 	}
-	return host, usageError(fmt.Errorf("mcp: unknown host %q — %s; or pass a full URL such as %s", raw, registered, mcpExampleURL(raw)))
+	return mcpHost{kind: mcpHostDirect}, usageError(fmt.Errorf("mcp: unknown host %q — %s; or pass a full URL such as %s", raw, registered, mcpExampleURL(raw)))
 }
 
 // mcpExampleURL turns a rejected bare host into the URL form --host accepts:
@@ -100,8 +131,8 @@ func mcpExampleURL(raw string) string {
 
 func mcpHostError(host mcpHost, err error) envelopeError {
 	doc := envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()}
-	if host.kind == mcpHostRemote && doc.Code == envelopeCodeUsage {
-		doc.Hint = "rk remote list"
+	if (host.kind == mcpHostDirect || host.kind == mcpHostRemote) && doc.Code == envelopeCodeUsage {
+		doc.Hint = "rk hosts list"
 	}
 	return doc
 }
@@ -149,6 +180,8 @@ func mcpClientError(host mcpHost, rawHost string, err error) envelopeError {
 
 func mcpUnreachableHint(host mcpHost) string {
 	switch host.kind {
+	case mcpHostDirect:
+		return "check that the host is online and reachable (rk hosts check " + host.hostName + ")"
 	case mcpHostRemote:
 		return "rk remote connect " + host.remoteName
 	case mcpHostURL:

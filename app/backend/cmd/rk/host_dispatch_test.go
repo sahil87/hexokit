@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/hosts"
 	"rk/internal/mcp"
 	"rk/internal/portpolicy"
 	"rk/internal/remote"
@@ -245,10 +246,22 @@ func TestHostDispatchRegisteredRemote(t *testing.T) {
 	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler}}
 	server.Start()
 	t.Cleanup(server.Close)
+	useMCPHosts(t)
 	useMCPRemotes(t, remote.Remote{Name: "build-1", Target: "builder", LocalPort: port})
 	out, stderr, err := runHostCmd(t, "", "mux", "panes", "-L", "work", "--json", "--host", "build-1")
 	if err != nil || stderr != "" {
 		t.Fatalf("run named remote: %q, %v", stderr, err)
+	}
+	checkHostArgvReceipt(t, out, "mux panes -L work --json", "")
+}
+
+func TestHostDispatchRegisteredDirectHost(t *testing.T) {
+	hostURL, _ := serveHostDispatch(t)
+	useMCPHosts(t, hosts.Host{Name: "loom2", URL: hostURL})
+	useMCPRemotes(t, remote.Remote{Name: "loom2", Target: "shadowed", LocalPort: 3101})
+	out, stderr, err := runHostCmd(t, "", "mux", "panes", "-L", "work", "--json", "--host", "loom2")
+	if err != nil || stderr != "" {
+		t.Fatalf("run named host: %q, %v", stderr, err)
 	}
 	checkHostArgvReceipt(t, out, "mux panes -L work --json", "")
 }
@@ -311,6 +324,7 @@ func TestHostDispatchOutput(t *testing.T) {
 func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 	host, hits := serveHostDispatch(t)
 	pointConfigAt(t, host)
+	useMCPHosts(t)
 	useMCPRemotes(t, remote.Remote{Name: "build-1", Target: "builder", LocalPort: 3101})
 	for _, tt := range []struct {
 		name, message, hint string
@@ -326,7 +340,7 @@ func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 		{name: "missing detach", args: []string{"gui", "exec", "xterm", "--json"}, host: host, json: true, message: "add --detach"},
 		{name: "unexposed flag", args: []string{"mux", "send", "%3", "yes", "--force", "-L", "work", "--json"}, host: host, json: true, message: "--force is not available over --host", hint: "rk mcp tools send --host " + host},
 		{name: "not one key", args: []string{"mux", "send", "%3", "--key", "Enter", "--key", "Up", "-L", "work", "--json"}, host: host, json: true, message: "only one --key"},
-		{name: "unknown remote", args: []string{"mux", "panes", "--json", "-L", "work"}, host: "nope", json: true, message: "registered remotes: build-1"},
+		{name: "unknown remote", args: []string{"mux", "panes", "--json", "-L", "work"}, host: "nope", json: true, message: "registered hosts: build-1"},
 		{name: "empty host", args: []string{"mux", "panes", "--json", "-L", "work"}, json: true, message: "--host cannot be empty"},
 		{name: "call-only image", args: []string{"gui", "shot", "--json"}, host: host, json: true, message: "returns an image", hint: "rk mcp call gui_shot --host " + host},
 		{name: "call-only riff", args: []string{"riff", "--skill", "/test", "--json"}, host: host, json: true, message: "shared --skill and --cmd", hint: "rk mcp call riff --host " + host},
@@ -376,6 +390,12 @@ func TestMCPToolChildRefusesHostBeforeResolution(t *testing.T) {
 
 	checkMCPToolChildEnvironment(ctx, t)
 	host, hits := serveHostDispatch(t)
+	originalHosts := hostsPathFn
+	hostsPathFn = func() (string, error) {
+		t.Error("an MCP tool child attempted to resolve a registered host")
+		return "", fmt.Errorf("unexpected host lookup")
+	}
+	t.Cleanup(func() { hostsPathFn = originalHosts })
 	original := remotesPathFn
 	remotesPathFn = func() (string, error) {
 		t.Error("an MCP tool child attempted to resolve a registered remote")

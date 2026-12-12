@@ -396,3 +396,41 @@ func TestHealthEndpointCanonicalURL(t *testing.T) {
 		}
 	})
 }
+
+func TestHealthEndpointVersion(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	t.Run("present when SetVersion wired", func(t *testing.T) {
+		isolateSettings(t)
+		_, s := NewTestRouterAndServer(logger, nil, nil, "test-host")
+		s.SetVersion("v3.25.0", "boot-1", false, 1000, 6123)
+		router := s.buildRouter()
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body["version"] != "v3.25.0" {
+			t.Errorf("body.version = %v, want %q", body["version"], "v3.25.0")
+		}
+	})
+
+	t.Run("omitted when empty", func(t *testing.T) {
+		isolateSettings(t)
+		router := NewTestRouter(logger, nil, nil, "test-host")
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if _, present := body["version"]; present {
+			t.Errorf("body.version = %v, want omitted", body["version"])
+		}
+	})
+}
