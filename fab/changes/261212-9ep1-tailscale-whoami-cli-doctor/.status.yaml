@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T20:25:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T20:43:57Z", first_started_at: "2026-12-12T20:25:18Z", active_s: 1119}
     review: {started_at: "2026-12-12T20:43:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:01:19Z", first_started_at: "2026-12-12T20:43:57Z", active_s: 1042}
     hydrate: {started_at: "2026-12-12T21:01:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:03:13Z", first_started_at: "2026-12-12T21:01:19Z", active_s: 114}
-    ship: {started_at: "2026-12-12T21:03:13Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T21:03:13Z"}
-prs: []
+    ship: {started_at: "2026-12-12T21:03:13Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T21:04:24Z", first_started_at: "2026-12-12T21:03:13Z", active_s: 71}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1364
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 7840
-    deleted: 55
-    net: 7785
+    added: 7898
+    deleted: 57
+    net: 7841
     excluding:
         added: 6577
         deleted: 42
@@ -49,9 +50,9 @@ true_impact:
         added: 2947
         deleted: 3
         net: 2944
-    computed_at: "2026-12-12T21:03:13Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T21:04:24Z"
+    computed_at_stage: ship
 summary: Add xk tailscale & xk whoami CLI commands, -q root quiet shorthand, and verdict-neutral xk doctor tailscale row.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T21:03:13Z
+last_updated: 2026-12-12T21:04:24Z
