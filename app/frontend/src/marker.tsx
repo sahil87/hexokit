@@ -79,6 +79,31 @@ export function formatMarker(marker: Marker): string {
   return `${marker.mode}:${marker.stage}`;
 }
 
+/**
+ * Derive a fallback `{ mode: "auto", stage }` marker when the window is on the
+ * operator's watchlist (`win.monitored === true`). Maps `monitoredStage` (or
+ * `fabStage`) to stage count:
+ *   - `intake` | `plan` → `1` (`›`)
+ *   - `apply` | `review` | `hydrate` → `2` (`››`)
+ *   - `ship` | `review-pr` | `done` → `3` (`›››`)
+ *   - any other or absent stage → `1` (`›`)
+ */
+export function derivedMonitoredMarker(win: {
+  monitored?: boolean;
+  monitoredStage?: string;
+  fabStage?: string;
+}): Marker | null {
+  if (win.monitored !== true) return null;
+  const stageRaw = (win.monitoredStage || win.fabStage || "").trim().toLowerCase();
+  if (stageRaw === "apply" || stageRaw === "review" || stageRaw === "hydrate") {
+    return { mode: "auto", stage: 2 };
+  }
+  if (stageRaw === "ship" || stageRaw === "review-pr" || stageRaw === "done") {
+    return { mode: "auto", stage: 3 };
+  }
+  return { mode: "auto", stage: 1 };
+}
+
 /** Return the full-height fill style for modes that paint a tiled or solid shape. */
 export function markerFillStyle(
   marker: Marker,

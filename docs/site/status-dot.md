@@ -14,7 +14,9 @@
 > - **`unread`** (*completed in background & unread*): **solid green pip** (`bg-accent-green`),
 >   which **clears back to `none` the moment you select/read the tab**.
 >
-> On the sidebar window row, a watched tab also carries a **neutral 1px underbar** beneath the icon.
+> On the sidebar window row, an operator-monitored tab (`win.monitored === true`) automatically
+> renders `auto` chevrons (`›` / `››` / `›››`) in the left-edge marker well whenever no manual
+> `@rk_win_marker` is set (replacing the retired `1px` watched underbar beneath the icon).
 > The **remote story** — the branch's PR on GitHub, including CI failures — lives on the row's
 > right-edge **PR glyph**, never on the dot.
 

@@ -987,8 +987,6 @@ describe("opr register (operator watchlist)", () => {
     expect(opr.getAttribute("data-stale")).toBeNull();
     expect(opr.querySelector("span:last-child")!.className).toContain("text-text-primary");
     expect(screen.queryByTestId("row-flyout-opr-facets")).toBeNull();
-    // Owner carries no dot semantics — no watched underbar on the row.
-    expect(screen.queryByTestId("status-dot-watched-bar")).toBeNull();
   });
 
   it("monitored wins over owner — the watched head renders, owner ignored", () => {

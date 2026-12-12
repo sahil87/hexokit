@@ -74,7 +74,7 @@ export function WatchedTable({
               onClick={() => onNavigate(row.win.windowId)}
               className="flex items-center gap-1.5 min-w-0 max-w-full text-left text-text-primary hover:text-accent-green"
             >
-              <StatusDot win={row.win} watched={{ stale }} />
+              <StatusDot win={row.win} />
               <span className="truncate">{row.win.name}</span>
             </button>
           ) : (

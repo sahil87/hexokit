@@ -25,6 +25,7 @@ import {
   MARKER_WELL_BACKGROUND,
   MARKER_WELL_EDGE,
   MarkerChevrons,
+  derivedMonitoredMarker,
   formatMarker,
   markerFillStyle,
   parseMarker,
@@ -560,7 +561,14 @@ function WindowRowInner({
   }, [color, rowTints, highlighted]);
 
   const parsedMarker = useMemo(() => parseMarker(marker), [marker]);
-  const displayMarker = markerPreview !== undefined ? markerPreview : parsedMarker;
+  const fallbackMarker = useMemo(
+    () => (!ghost && !parsedMarker ? derivedMonitoredMarker(win) : null),
+    [ghost, parsedMarker, win.monitored, win.monitoredStage, win.fabStage],
+  );
+  const effectiveMarker = parsedMarker ?? fallbackMarker;
+  const displayMarker = markerPreview !== undefined ? markerPreview : effectiveMarker;
+  const isDerivedMonitoredStale =
+    markerPreview === undefined && !parsedMarker && !!fallbackMarker && operatorStale;
   const markerWellWidth = coarse ? MARKER_WELL_WIDTH_COARSE : MARKER_WELL_WIDTH_FINE;
   const markerStageWidths = coarse ? MARKER_STAGE_WIDTHS_COARSE : MARKER_STAGE_WIDTHS;
   const displayMarkerStyle = useMemo(
@@ -924,7 +932,10 @@ function WindowRowInner({
           <span
             aria-hidden
             data-testid="marker-fill"
-            className="absolute inset-y-0 left-0 flex items-center"
+            data-stale={isDerivedMonitoredStale ? "true" : undefined}
+            className={`absolute inset-y-0 left-0 flex items-center${
+              isDerivedMonitoredStale ? " opacity-50" : ""
+            }`}
             style={{ width: markerStageWidths[3] }}
           >
             <MarkerChevrons
@@ -1018,7 +1029,6 @@ function WindowRowInner({
               win={win}
               server={srv}
               isSelected={isSelected}
-              watched={!ghost && win.monitored === true ? { stale: operatorStale } : undefined}
             />
           </span>
           {win.role === "operator" && (
