@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T10:05:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:27:44Z", first_started_at: "2026-12-12T10:05:28Z", active_s: 1336}
     review: {started_at: "2026-12-12T10:27:44Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:35:20Z", first_started_at: "2026-12-12T10:27:44Z", active_s: 456}
     hydrate: {started_at: "2026-12-12T10:35:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:38:59Z", first_started_at: "2026-12-12T10:35:20Z", active_s: 219}
-    ship: {started_at: "2026-12-12T10:38:59Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T10:38:59Z"}
-prs: []
+    ship: {started_at: "2026-12-12T10:38:59Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T10:40:39Z", first_started_at: "2026-12-12T10:38:59Z", active_s: 100}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1357
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 905
-    deleted: 164
-    net: 741
+    added: 932
+    deleted: 182
+    net: 750
     excluding:
         added: 463
         deleted: 164
@@ -49,9 +50,9 @@ true_impact:
         added: 201
         deleted: 69
         net: 132
-    computed_at: "2026-12-12T10:38:59Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T10:40:39Z"
+    computed_at_stage: ship
 summary: Merge PANE out+agt into run row, add mdl row with shortened model and effort, and thread effort through @rk_pane_context_usage
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T10:38:59Z
+last_updated: 2026-12-12T10:40:39Z
