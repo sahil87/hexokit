@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { CronLog } from "./cron-log";
 import { resetDataTableViewState } from "@/components/data-table";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
@@ -342,7 +342,9 @@ describe("CronLog show loop toggle", () => {
   it("says so when every delivery is a loop row and the toggle is off", async () => {
     installFetch({ entries: [loop], deliveries: [MIXED.deliveries[0]] });
     renderLog(SERVER);
-    expect(await screen.findByTestId("cron-log-empty")).toHaveTextContent("besides the operator loop");
+    await waitFor(() => {
+      expect(screen.getByTestId("cron-log-empty")).toHaveTextContent("besides the operator loop");
+    });
   });
 
   it("keeps a since-deleted entry's row visible", async () => {
