@@ -31,6 +31,7 @@ import (
 	"rk/internal/sessions"
 	"rk/internal/settings"
 	"rk/internal/snapshot"
+	"rk/internal/tailnet"
 	"rk/internal/telemetry"
 	"rk/internal/tmux"
 	"rk/internal/tmuxctl"
@@ -416,7 +417,8 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 
 		// /mcp — the streamable-HTTP transport over the same policy table and
 		// executor `rk mcp` serves on stdio. See wireMCP.
-		wireMCP(ctx, cmd, apiServer, cfg, version, logger)
+		tailnetMgr := setupTailscale(ctx, apiServer, router, cfg.Port, logger)
+		wireMCP(ctx, cmd, apiServer, cfg, version, logger, tailnetMgr.MCPAllowedOrigins)
 
 		// Start the tmuxctl supervisor AFTER tmux.EnsureConfig() (above) and
 		// BEFORE the HTTP listen, so the SSE hub never races an empty Client map
@@ -481,6 +483,10 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// edit or a dotfiles sync turned off, with or without a UI connected.
 		go daemon.WatchOpenAIMCPSettings(ctx, daemon.OpenAIMCPWatchInterval)
 
+		// External config.yaml edits to tailscale.* reconcile live without
+		// restarting the daemon (Constitution II — external writes win).
+		go watchTailscaleSettings(ctx, tailnetMgr, tailscaleSettingsWatchInterval)
+
 		// The PR-event forwarders' settings watch: an edit to
 		// operator.pr_hooks takes effect without a daemon restart.
 		startGHHooksWatcher(ctx)
@@ -533,12 +539,68 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
+		if err := tailnetMgr.Close(shutdownCtx); err != nil {
+			slog.Warn("tailnet shutdown error", "err", err)
+		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown error", "err", err)
 		}
 
 		return nil
 	},
+}
+
+const tailscaleSettingsWatchInterval = 5 * time.Second
+
+func tailnetConfigFromSettings(s settings.Settings) tailnet.Config {
+	return tailnet.Config{
+		Enabled:             s.TailscaleEnabled,
+		Hostname:            s.TailscaleHostname,
+		AllowTailnetMembers: s.TailscaleAllowTailnetMembers,
+		ControlURL:          s.TailscaleControlURL,
+	}
+}
+
+func setupTailscale(ctx context.Context, apiServer *api.Server, router http.Handler, listenPort int, logger *slog.Logger) *tailnet.Manager {
+	stateDir, err := apphome.TailnetDir()
+	if err != nil {
+		logger.Warn("tailnet state dir unavailable; embedded tsnet disabled", "err", err)
+	}
+	hostname, _ := os.Hostname()
+	mgr := tailnet.NewManager(tailnet.ManagerOptions{
+		StateDir:   stateDir,
+		OSHostname: hostname,
+		ListenPort: listenPort,
+		Router:     router,
+		Logger:     logger,
+	})
+	mgr.OnStatusChange(apiServer.SetTailscaleStatus)
+	apiServer.SetTailnet(mgr)
+	mgr.Start(ctx, tailnetConfigFromSettings(settings.Load()))
+	apiServer.SetTailscaleStatus(mgr.Status())
+	return mgr
+}
+
+func watchTailscaleSettings(ctx context.Context, mgr *tailnet.Manager, every time.Duration) {
+	if mgr == nil || every <= 0 {
+		return
+	}
+	last := settings.Stamp()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			stamp := settings.Stamp()
+			if stamp == last {
+				continue
+			}
+			last = stamp
+			mgr.ApplyConfig(ctx, tailnetConfigFromSettings(settings.Load()))
+		}
+	}
 }
 
 // wireMCP builds the MCP server from the live Cobra tree and mounts its
@@ -556,7 +618,7 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 // Exe is os.Executable() for parity with `rk mcp`: every upgrade path
 // (`rk update`, POST /api/update) restarts the daemon, so the running
 // binary's own path is the right verb executable for its lifetime.
-func wireMCP(ctx context.Context, cmd *cobra.Command, apiServer *api.Server, cfg config.Config, version string, logger *slog.Logger) {
+func wireMCP(ctx context.Context, cmd *cobra.Command, apiServer *api.Server, cfg config.Config, version string, logger *slog.Logger, dynamicOrigins func() []string) {
 	exe, _ := os.Executable()
 	mcpServer, err := mcp.New(mcp.Config{Root: cmd.Root(), Exe: exe, Version: version, Instructions: string(skillBundle), Logger: logger})
 	if err != nil {
@@ -565,8 +627,11 @@ func wireMCP(ctx context.Context, cmd *cobra.Command, apiServer *api.Server, cfg
 	}
 	hostname, _ := os.Hostname()
 	addrs, _ := net.InterfaceAddrs()
-	tailnet := mcp.LiveTailnetIdentity(ctx)
-	policy := mcp.NewOriginPolicy(mcp.DeriveAllowedOrigins(cfg.Host, cfg.Port, hostname, addrs, tailnet))
+	tailnetID := mcp.LiveTailnetIdentity(ctx)
+	policy := mcp.NewOriginPolicy(mcp.DeriveAllowedOrigins(cfg.Host, cfg.Port, hostname, addrs, tailnetID))
+	if dynamicOrigins != nil {
+		policy = policy.WithDynamicOrigins(dynamicOrigins)
+	}
 	slog.Info("mcp: /mcp mounted", "tools", len(mcpServer.Tools()), "origins", policy.Origins())
 	apiServer.SetMCPHandler(mcpServer.HTTPHandler(policy, logger))
 }

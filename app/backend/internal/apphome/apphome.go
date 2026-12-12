@@ -100,6 +100,14 @@ func OpenAIMCPDir() (string, error) {
 	return stateLeaf("openai-mcp")
 }
 
+// TailnetDir is the embedded Tailscale (tsnet) state root, <state>/tsnet,
+// holding node private keys and WireGuard state. Kept in the state home
+// because node keys are private secrets and ~/.config is often
+// dotfiles-managed.
+func TailnetDir() (string, error) {
+	return stateLeaf("tsnet")
+}
+
 // LogsDir holds per-window job logs, <state>/logs/<window>.log.
 func LogsDir() (string, error) {
 	return stateLeaf("logs")

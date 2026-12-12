@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-12T18:51:53Z"}
+{"args":"Execute step R1 (Embedded tsnet substrate, settings keys, WhoIs, SSE + /mcp origin + canonicalUrl) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-12-tsnet-remote-hosts.md","cmd":"fab-new","event":"command","ts":"2026-12-12T18:51:53Z"}
+{"delta":"+4.9","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-12T18:55:04Z"}
+{"action":"exit","duration_s":212,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T18:55:25Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T18:59:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T18:59:58Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"84fb8387","rung":"pane","stage":"apply","ts":"2026-12-12T19:02:20Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-12T19:07:38Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-12T19:08:35Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-12T19:09:56Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-12T19:09:56Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-12T19:09:56Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-12T19:14:19Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-12T19:15:42Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-12T19:17:05Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-12T19:18:41Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-12T19:20:52Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-12T19:35:28Z"}
+{"action":"end","cli":"pi","duration_s":1993,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"84fb8387","rung":"pane","stage":"apply","state":"done","ts":"2026-12-12T19:35:33Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2155,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T19:35:53Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T19:35:53Z"}

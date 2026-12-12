@@ -38,6 +38,7 @@ import (
 	"rk/internal/gui"
 	"rk/internal/openaimcp"
 	"rk/internal/portpolicy"
+	"rk/internal/tailnet"
 	"rk/internal/validate"
 )
 
@@ -141,6 +142,19 @@ type Settings struct {
 	// runtime API key is deliberately not a setting: it lives in a 0600 file
 	// in the state home (openaimcp.KeyPath).
 	OpenAIMCPTunnelID string
+	// TailscaleEnabled turns the embedded tsnet listener on (default false).
+	// Toggling it live starts or stops the tsnet HTTPS listener without
+	// restarting the daemon or dropping tmux sessions.
+	TailscaleEnabled bool
+	// TailscaleHostname pins the tsnet DNS label (RFC 1123 lowercase label).
+	// Empty derives `hk-<short-hostname>`.
+	TailscaleHostname string
+	// TailscaleAllowTailnetMembers expands tsnet WhoIs access beyond the node
+	// owner to any caller on the same tailnet (default false).
+	TailscaleAllowTailnetMembers bool
+	// TailscaleControlURL optionally points tsnet at a custom coordination
+	// server (e.g. Headscale). Empty uses Tailscale's default control plane.
+	TailscaleControlURL string
 	// TmuxConf is the path to the tmux.conf rk passes to tmux. Empty means
 	// "unset": tmux resolution falls back to its built-in default. The user
 	// owns the file — rk performs no ensure/refresh on it. Read at tmux
@@ -731,6 +745,60 @@ var registry = []registryEntry{
 		serialize: quotedScalar("openai_mcp.tunnel_id", func(s *Settings) *string { return &s.OpenAIMCPTunnelID }),
 		read:      emptyableString(func(s *Settings) *string { return &s.OpenAIMCPTunnelID }),
 		apply:     validatedScalar(func(s *Settings) *string { return &s.OpenAIMCPTunnelID }, openaimcp.ValidateTunnelID, ""),
+	},
+	{
+		key: "tailscale.enabled", kind: "bool", def: "false",
+		desc:     "Turns embedded Tailscale (tsnet) on: exposes this daemon over HTTPS with Tailscale WhoIs access control. Off by default.",
+		category: "connectivity", ui: true, live: true,
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.TailscaleEnabled = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if s.TailscaleEnabled {
+				return "tailscale.enabled: true\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.TailscaleEnabled },
+		apply: boolValue(func(s *Settings) *bool { return &s.TailscaleEnabled }, false),
+	},
+	{
+		key: "tailscale.hostname", kind: "string", def: "",
+		desc:     "Custom DNS label for this host on the tailnet (empty derives hk-<short-hostname>). Applies live.",
+		category: "connectivity", ui: true, live: true,
+		parse:     validatedQuoteTrimmedScalar(func(s *Settings) *string { return &s.TailscaleHostname }, tailnet.ValidateHostname),
+		serialize: quotedScalar("tailscale.hostname", func(s *Settings) *string { return &s.TailscaleHostname }),
+		read:      emptyableString(func(s *Settings) *string { return &s.TailscaleHostname }),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.TailscaleHostname }, tailnet.ValidateHostname, ""),
+	},
+	{
+		key: "tailscale.allow_tailnet_members", kind: "bool", def: "false",
+		desc:     "Allows any member of the same tailnet to access the tsnet HTTPS listener (default restricts to the enrolled node owner). Applies live.",
+		category: "connectivity", ui: true, live: true,
+		parse: func(s *Settings, value string) {
+			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
+				s.TailscaleAllowTailnetMembers = b
+			}
+		},
+		serialize: func(s *Settings) string {
+			if s.TailscaleAllowTailnetMembers {
+				return "tailscale.allow_tailnet_members: true\n"
+			}
+			return ""
+		},
+		read:  func(s *Settings) any { return s.TailscaleAllowTailnetMembers },
+		apply: boolValue(func(s *Settings) *bool { return &s.TailscaleAllowTailnetMembers }, false),
+	},
+	{
+		key: "tailscale.control_url", kind: "string", def: "",
+		desc:     "Custom Tailscale coordination server URL (for example Headscale). Empty uses Tailscale's default control plane.",
+		category: "connectivity", ui: true, live: true,
+		parse:     validatedQuoteTrimmedScalar(func(s *Settings) *string { return &s.TailscaleControlURL }, tailnet.ValidateControlURL),
+		serialize: quotedScalar("tailscale.control_url", func(s *Settings) *string { return &s.TailscaleControlURL }),
+		read:      emptyableString(func(s *Settings) *string { return &s.TailscaleControlURL }),
+		apply:     validatedScalar(func(s *Settings) *string { return &s.TailscaleControlURL }, tailnet.ValidateControlURL, ""),
 	},
 	{
 		key: "operator.merge_mode", kind: "enum", def: DefaultOperatorMergeMode,

@@ -18,11 +18,14 @@ import (
 const tailscaleProbeTimeout = 3 * time.Second
 
 // OriginPolicy is the /mcp allowlist: exact scheme://host:port entries plus
-// the loopback exception. A request with no Origin header is not a browser
-// request and always passes; the request Host header is never consulted —
-// under DNS rebinding it carries the attacker's name (docs/specs/mcp.md §
-// Transports).
-type OriginPolicy struct{ allowed map[string]struct{} }
+// optional dynamic entries and the loopback exception. A request with no Origin
+// header is not a browser request and always passes; the request Host header
+// is never consulted — under DNS rebinding it carries the attacker's name
+// (docs/specs/mcp.md § Transports).
+type OriginPolicy struct {
+	allowed map[string]struct{}
+	extra   func() []string
+}
 
 // NewOriginPolicy normalizes each entry (lowercase scheme/host, explicit
 // port); entries that are not bare http(s) origins are dropped.
@@ -36,8 +39,16 @@ func NewOriginPolicy(origins []string) OriginPolicy {
 	return p
 }
 
+// WithDynamicOrigins returns a copy of p whose Allows and Origins methods also
+// consult fn on each call. Invalid entries returned by fn are ignored.
+func (p OriginPolicy) WithDynamicOrigins(fn func() []string) OriginPolicy {
+	p.extra = fn
+	return p
+}
+
 // Allows reports whether an Origin header value is permitted: parse →
-// normalize → loopback exception → exact match.
+// normalize → loopback exception → exact match against static or dynamic
+// origins.
 func (p OriginPolicy) Allows(origin string) bool {
 	norm, ok := normalizeOrigin(origin)
 	if !ok {
@@ -52,15 +63,35 @@ func (p OriginPolicy) Allows(origin string) bool {
 	if isLoopbackHost(u.Hostname()) {
 		return true
 	}
-	_, ok = p.allowed[norm]
-	return ok
+	if _, ok = p.allowed[norm]; ok {
+		return true
+	}
+	if p.extra != nil {
+		for _, raw := range p.extra() {
+			if extraNorm, ok := normalizeOrigin(raw); ok && extraNorm == norm {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// Origins returns the sorted allowlist — for logging and the doctor/test
-// surface.
+// Origins returns the deduplicated, sorted allowlist — for logging and the
+// doctor/test surface.
 func (p OriginPolicy) Origins() []string {
-	out := make([]string, 0, len(p.allowed))
+	seen := make(map[string]struct{}, len(p.allowed))
 	for o := range p.allowed {
+		seen[o] = struct{}{}
+	}
+	if p.extra != nil {
+		for _, raw := range p.extra() {
+			if extraNorm, ok := normalizeOrigin(raw); ok {
+				seen[extraNorm] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for o := range seen {
 		out = append(out, o)
 	}
 	sort.Strings(out)

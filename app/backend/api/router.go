@@ -37,6 +37,7 @@ import (
 	"rk/internal/sessions"
 	"rk/internal/settings"
 	"rk/internal/snapshot"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 	"rk/internal/updatecheck"
 	"rk/internal/validate"
@@ -429,6 +430,19 @@ type Server struct {
 	// rootCmd, so the MCP server is built there). Nil answers 503 — see
 	// handleMCP.
 	mcpHandler http.Handler
+
+	// tailnet is the embedded tsnet manager wired by `rk serve` via SetTailnet.
+	// Nil degrades /api/tailscale/* and /api/health canonicalUrl to local-only.
+	tailnet tailnetController
+}
+
+type tailnetController interface {
+	Status() tailnet.Status
+	ApplyConfig(ctx context.Context, cfg tailnet.Config)
+	Login(ctx context.Context, authKey string) (tailnet.Status, error)
+	Logout(ctx context.Context) (tailnet.Status, error)
+	Rename(ctx context.Context, hostname string) (tailnet.Status, error)
+	Retry(ctx context.Context) (tailnet.Status, error)
 }
 
 // now returns the server clock, defaulting to time.Now when unseeded (the test
@@ -1143,6 +1157,27 @@ func (s *Server) SetMCPHandler(h http.Handler) {
 	s.mcpHandler = h
 }
 
+// SetTailnet wires the embedded tsnet manager backing /api/tailscale/*,
+// POST /api/settings tailscale.* reconciliation, and GET /api/health
+// canonicalUrl.
+func (s *Server) SetTailnet(tc tailnetController) {
+	s.tailnet = tc
+}
+
+// SetTailscaleStatus updates the SSE hub's host-global `event: tailscale` slot
+// and broadcasts on change. Safe to call before any client connects.
+func (s *Server) SetTailscaleStatus(st tailnet.Status) {
+	s.initSSEHub()
+	s.sseHub.setTailscaleStatus(st)
+}
+
+func (s *Server) canonicalURL() string {
+	if s.tailnet == nil {
+		return ""
+	}
+	return s.tailnet.Status().CanonicalURL
+}
+
 func (s *Server) buildRouter() chi.Router {
 	r := chi.NewRouter()
 
@@ -1329,6 +1364,13 @@ func (s *Server) buildRouter() chi.Router {
 	// api/openaimcp.go and docs/specs/openai-mcp.md.
 	r.Post("/api/openai-mcp/key", s.handleOpenAIMCPKey)
 	r.Post("/api/openai-mcp/restart", s.handleOpenAIMCPRestart)
+
+	// Embedded Tailscale (tsnet) lifecycle & status (uniform POST per §IX).
+	r.Get("/api/tailscale/status", s.handleTailscaleStatus)
+	r.Post("/api/tailscale/login", s.handleTailscaleLogin)
+	r.Post("/api/tailscale/logout", s.handleTailscaleLogout)
+	r.Post("/api/tailscale/rename", s.handleTailscaleRename)
+	r.Post("/api/tailscale/retry", s.handleTailscaleRetry)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)
 	r.Get("/api/push/vapid-public-key", s.handlePushVAPIDPublicKey)

@@ -156,3 +156,36 @@ func TestLiveTailnetIdentityProbe(t *testing.T) {
 		t.Errorf("unparseable output: LiveTailnetIdentity = %+v, want zero", got)
 	}
 }
+
+func TestOriginPolicyWithDynamicOrigins(t *testing.T) {
+	dynamic := []string{"https://hk-loom2.tail1234.ts.net:443"}
+	policy := NewOriginPolicy([]string{"http://box:3000"}).WithDynamicOrigins(func() []string {
+		return dynamic
+	})
+
+	if !policy.Allows("https://hk-loom2.tail1234.ts.net") {
+		t.Fatal("dynamic origin should be allowed without explicit :443")
+	}
+	if !policy.Allows("http://box:3000") {
+		t.Fatal("static origin should remain allowed")
+	}
+	wantOrigins := []string{"http://box:3000", "https://hk-loom2.tail1234.ts.net:443"}
+	if got := policy.Origins(); !reflect.DeepEqual(got, wantOrigins) {
+		t.Errorf("Origins() = %v, want %v", got, wantOrigins)
+	}
+
+	// Live rename revokes old dynamic origin and admits new one without restart.
+	dynamic = []string{"https://hk-renamed.tail1234.ts.net:443"}
+	if policy.Allows("https://hk-loom2.tail1234.ts.net") {
+		t.Error("old dynamic origin must be rejected after rename")
+	}
+	if !policy.Allows("https://hk-renamed.tail1234.ts.net") {
+		t.Error("new dynamic origin must be allowed after rename")
+	}
+
+	// Nil / empty dynamic list leaves static origins intact.
+	dynamic = nil
+	if got := policy.Origins(); !reflect.DeepEqual(got, []string{"http://box:3000"}) {
+		t.Errorf("Origins() after clearing dynamic = %v, want [http://box:3000]", got)
+	}
+}

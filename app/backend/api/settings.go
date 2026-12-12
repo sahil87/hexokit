@@ -112,6 +112,13 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
 	_, hasOpenAIMCPEnabled := patch["openai_mcp.enabled"]
+	hasTailscale := false
+	for _, k := range []string{"tailscale.enabled", "tailscale.hostname", "tailscale.allow_tailnet_members", "tailscale.control_url"} {
+		if _, ok := patch[k]; ok {
+			hasTailscale = true
+			break
+		}
+	}
 	// Sorted keys, not map order: which validation error a multi-key invalid
 	// patch reports must be deterministic across runs.
 	keys := make([]string, 0, len(patch))
@@ -218,6 +225,10 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	openAIMCPTunnelChanged := current.OpenAIMCPTunnelID != prevOpenAIMCPTunnelID
 	if hasOpenAIMCPEnabled || openAIMCPTunnelChanged {
 		s.applyOpenAIMCPSettings(current, hasOpenAIMCPEnabled, openAIMCPTunnelChanged)
+	}
+
+	if hasTailscale {
+		s.applyTailscaleSettings(r.Context(), current)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
