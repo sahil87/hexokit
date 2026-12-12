@@ -1562,3 +1562,32 @@ func TestFetchSessionsFabPRsLastEntry(t *testing.T) {
 		t.Fatalf("fab-bound window registered branch pair %d times", branchCalls)
 	}
 }
+
+func TestRollupContextUsage(t *testing.T) {
+	u1 := &tmux.PaneContextUsage{UsedTokens: 10000, ObservedAt: "2026-12-12T05:00:00Z", AgentSession: "claude:1"}
+	u2 := &tmux.PaneContextUsage{UsedTokens: 20000, ObservedAt: "2026-12-12T05:01:00Z", AgentSession: "claude:2"}
+
+	// Active pane with ContextUsage wins.
+	got := rollupContextUsage([]tmux.PaneInfo{
+		{PaneID: "%1", IsActive: false, ContextUsage: u1},
+		{PaneID: "%2", IsActive: true, ContextUsage: u2},
+	})
+	if got != u2 {
+		t.Errorf("active pane with ContextUsage: got %+v, want %+v", got, u2)
+	}
+
+	// Falls back to first pane carrying ContextUsage when active pane has none.
+	got = rollupContextUsage([]tmux.PaneInfo{
+		{PaneID: "%1", IsActive: true, ContextUsage: nil},
+		{PaneID: "%2", IsActive: false, ContextUsage: u1},
+	})
+	if got != u1 {
+		t.Errorf("fallback to non-active pane: got %+v, want %+v", got, u1)
+	}
+
+	// Nil when no pane carries ContextUsage.
+	if got := rollupContextUsage([]tmux.PaneInfo{{PaneID: "%1", IsActive: true}}); got != nil {
+		t.Errorf("empty panes: got %+v, want nil", got)
+	}
+}
+

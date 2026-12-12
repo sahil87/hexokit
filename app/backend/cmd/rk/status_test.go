@@ -74,3 +74,65 @@ func TestStatusJSONFlagRegistered(t *testing.T) {
 		t.Error("status command is missing the --json flag")
 	}
 }
+
+func TestStatusContextUsageJSON(t *testing.T) {
+	orig := statusWindowsFn
+	t.Cleanup(func() { statusWindowsFn = orig })
+
+	capTokens := 200000
+	pct := 43
+	tps := 68.4
+	statusWindowsFn = func(_ context.Context, session, _ string) ([]tmux.WindowInfo, error) {
+		if session == "work" {
+			return []tmux.WindowInfo{{
+				WindowID: "@1",
+				Panes: []tmux.PaneInfo{
+					{
+						PaneID: "%5",
+						ContextUsage: &tmux.PaneContextUsage{
+							UsedTokens:     86000,
+							CapacityTokens: &capTokens,
+							Percent:        &pct,
+							TPS:            &tps,
+							Model:          "claude-opus-4-6",
+							ObservedAt:     "2026-12-12T05:07:46Z",
+							AgentSession:   "claude:sess-1",
+						},
+					},
+				},
+			}}, nil
+		}
+		return []tmux.WindowInfo{{WindowID: "@2", Panes: []tmux.PaneInfo{{PaneID: "%6"}}}}, nil
+	}
+
+	var out bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&out)
+	err := writeSessionStatusJSON(context.Background(), cmd, "runkit", []tmux.SessionInfo{
+		{Name: "work", Windows: 1},
+		{Name: "scratch", Windows: 1},
+	})
+	if err != nil {
+		t.Fatalf("writeSessionStatusJSON: %v", err)
+	}
+	var env struct {
+		OK     bool            `json:"ok"`
+		Result []statusSession `json:"result"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(env.Result) != 2 {
+		t.Fatalf("len(result) = %d, want 2", len(env.Result))
+	}
+	if env.Result[0].ContextUsage == nil || env.Result[0].ContextUsage["%5"] == nil {
+		t.Fatalf("work session missing %%5 context_usage: %+v", env.Result[0])
+	}
+	if env.Result[0].ContextUsage["%5"].UsedTokens != 86000 || *env.Result[0].ContextUsage["%5"].Percent != 43 {
+		t.Errorf("work %%5 context_usage = %+v", env.Result[0].ContextUsage["%5"])
+	}
+	if env.Result[1].ContextUsage != nil {
+		t.Errorf("scratch session should omit context_usage, got %+v", env.Result[1].ContextUsage)
+	}
+}
+

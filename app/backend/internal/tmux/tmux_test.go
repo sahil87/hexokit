@@ -5223,3 +5223,86 @@ func TestParseAgentStateToken(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatAndParsePaneContextUsage(t *testing.T) {
+	nowUnix := int64(1797052100)
+	raw := FormatPaneContextUsage(86136, 200000, 512, 68.44, 1797052066, 48213, "claude:5d80479e-8f25-46cd-a0d4-e51435508a37", "claude-opus-4-6")
+	got, pid := parsePaneContextUsage(raw, nowUnix)
+	if got == nil {
+		t.Fatalf("parsePaneContextUsage(%q) = nil", raw)
+	}
+	if pid != 48213 {
+		t.Errorf("pid = %d, want 48213", pid)
+	}
+	if got.UsedTokens != 86136 || got.CapacityTokens == nil || *got.CapacityTokens != 200000 {
+		t.Errorf("tokens = %+v", got)
+	}
+	if got.Percent == nil || *got.Percent != 43 {
+		t.Errorf("percent = %v, want 43", got.Percent)
+	}
+	if got.OutputTokens == nil || *got.OutputTokens != 512 {
+		t.Errorf("outputTokens = %v, want 512", got.OutputTokens)
+	}
+	if got.TPS == nil || *got.TPS != 68.4 {
+		t.Errorf("tps = %v, want 68.4", got.TPS)
+	}
+	if got.Model != "claude-opus-4-6" || got.AgentSession != "claude:5d80479e-8f25-46cd-a0d4-e51435508a37" {
+		t.Errorf("model/session = %+v", got)
+	}
+	cli := got.ToCLI()
+	if cli == nil || cli.UsedTokens != 86136 || cli.Percent == nil || *cli.Percent != 43 || cli.TPS == nil || *cli.TPS != 68.4 {
+		t.Errorf("ToCLI() = %+v", cli)
+	}
+
+	// Malformed / invalid inputs return nil
+	for _, bad := range []string{
+		"",
+		"1|2|3",
+		"0|200000|0|1797052066|48213|claude:abc|opus",
+		"100|200000|0|1797052200|48213|claude:abc|opus", // >60s in the future
+		"100|200000|0|1797052066|0|claude:abc|opus",     // non-positive pid
+		"100|200000|0|1797052066|48213|badref|opus",     // invalid session ref
+	} {
+		if u, p := parsePaneContextUsage(bad, nowUnix); u != nil || p != 0 {
+			t.Errorf("parsePaneContextUsage(%q) = %+v, %d, want nil, 0", bad, u, p)
+		}
+	}
+}
+
+func TestParsePanesContextUsageReconciliation(t *testing.T) {
+	origAlive := agentProcessAlive
+	defer func() { agentProcessAlive = origAlive }()
+	agentProcessAlive = func(pid int) bool { return pid == 48213 }
+
+	nowUnix := time.Now().Unix()
+	validUsage := FormatPaneContextUsage(50000, 100000, 200, 45.0, nowUnix-10, 48213, "claude:sess-1", "claude-opus-4-6")
+
+	// 1. Live matching PID and matching session -> ContextUsage populated.
+	lineLive := paneLineFull("@1", "%1", 0, "/tmp", "claude", 1, "", "", "0",
+		fmt.Sprintf("idle:%d:48213", nowUnix-10), "claude:sess-1") + listDelim + validUsage
+	byWin := parsePanes([]string{lineLive})
+	if len(byWin["@1"]) != 1 || byWin["@1"][0].ContextUsage == nil {
+		t.Fatalf("live matching pane: ContextUsage = nil, want non-nil")
+	}
+	if *byWin["@1"][0].ContextUsage.Percent != 50 {
+		t.Errorf("Percent = %d, want 50", *byWin["@1"][0].ContextUsage.Percent)
+	}
+
+	// 2. Mismatched session -> ContextUsage cleared.
+	lineOtherSess := paneLineFull("@1", "%1", 0, "/tmp", "claude", 1, "", "", "0",
+		fmt.Sprintf("idle:%d:48213", nowUnix-10), "claude:sess-2") + listDelim + validUsage
+	byWin = parsePanes([]string{lineOtherSess})
+	if byWin["@1"][0].ContextUsage != nil {
+		t.Errorf("mismatched session: ContextUsage = %+v, want nil", byWin["@1"][0].ContextUsage)
+	}
+
+	// 3. Dead PID -> ContextUsage cleared.
+	deadUsage := FormatPaneContextUsage(50000, 100000, 200, 45.0, nowUnix-10, 99999, "claude:sess-1", "claude-opus-4-6")
+	lineDead := paneLineFull("@1", "%1", 0, "/tmp", "zsh", 1, "", "", "0",
+		fmt.Sprintf("idle:%d:99999", nowUnix-10), "claude:sess-1") + listDelim + deadUsage
+	byWin = parsePanes([]string{lineDead})
+	if byWin["@1"][0].ContextUsage != nil {
+		t.Errorf("dead pid: ContextUsage = %+v, want nil", byWin["@1"][0].ContextUsage)
+	}
+}
+

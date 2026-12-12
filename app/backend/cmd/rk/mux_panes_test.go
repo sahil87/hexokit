@@ -349,3 +349,47 @@ func TestMuxPanesUsage(t *testing.T) {
 		t.Errorf("stdout = %q on a usage error, want empty", stdout)
 	}
 }
+
+func TestMuxPanesContextUsageJSON(t *testing.T) {
+	capTokens := 200000
+	pct := 43
+	tps := 68.4
+	f := &muxFake{
+		paneWindows: map[string][]tmux.WindowInfo{
+			"work": {{
+				Index: 0, WindowID: "@3", Name: "editor", IsActiveWindow: true,
+				Panes: []tmux.PaneInfo{
+					{
+						PaneID: "%5", PaneIndex: 0, IsActive: true, Cwd: "/repo", Command: "claude",
+						AgentState: tmux.AgentStateIdle, AgentStateEpoch: 1_800_000_000,
+						ContextUsage: &tmux.PaneContextUsage{
+							UsedTokens:     86000,
+							CapacityTokens: &capTokens,
+							Percent:        &pct,
+							TPS:            &tps,
+							Model:          "claude-opus-4-6",
+							ObservedAt:     "2026-12-12T05:07:46Z",
+							AgentSession:   "claude:sess-1",
+						},
+					},
+					{
+						PaneID: "%6", PaneIndex: 1, IsActive: false, Cwd: "/repo", Command: "zsh",
+					},
+				},
+			}},
+		},
+	}
+	installMuxFakes(t, f)
+
+	stdout, _, err := runMuxCmd(t, "panes", "--json")
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(stdout, `"context_usage": {`) || !strings.Contains(stdout, `"used_tokens": 86000`) || !strings.Contains(stdout, `"percent": 43`) || !strings.Contains(stdout, `"tps": 68.4`) {
+		t.Errorf("panes --json missing context_usage: %s", stdout)
+	}
+	if strings.Count(stdout, `"context_usage"`) != 1 {
+		t.Errorf("want context_usage only on instrumented pane %%5, got:\n%s", stdout)
+	}
+}
+

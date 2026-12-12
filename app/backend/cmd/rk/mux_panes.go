@@ -108,7 +108,8 @@ type muxPanesRow struct {
 	AgentStateDuration *string `json:"agent_state_duration"`
 	// HasAgent is last so the preceding key set stays byte-stable for
 	// consumers that decode a prefix of the row.
-	HasAgent *bool `json:"has_agent"`
+	HasAgent     *bool                `json:"has_agent"`
+	ContextUsage *tmux.CLIContextUsage `json:"context_usage,omitempty"`
 }
 
 // runMuxPanes is the testable core: resolve server → enumerate → render
@@ -228,6 +229,9 @@ func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, wind
 					if _, has, err := paneHasAgent(ctx, p.PanePID, p.AgentPID); err == nil {
 						row.HasAgent = &has
 					}
+				}
+				if p.ContextUsage != nil {
+					row.ContextUsage = p.ContextUsage.ToCLI()
 				}
 				rows = append(rows, row)
 			}

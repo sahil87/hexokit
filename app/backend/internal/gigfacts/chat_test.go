@@ -251,3 +251,82 @@ func TestFixtureGigChatPathMirrorsRealResolution(t *testing.T) {
 		t.Errorf("synthetic path = %q", loc.Path)
 	}
 }
+
+func TestChatStatsSuccess(t *testing.T) {
+	model := "claude-opus-4-6"
+	capTokens := 200000
+	outTokens := 512
+	tps := 68.4
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatStats: map[string]testutil.GigChatStats{
+			claudeRef: {
+				Model:          &model,
+				UsedTokens:     86136,
+				CapacityTokens: &capTokens,
+				OutputTokens:   &outTokens,
+				TPS:            &tps,
+				ObservedAt:     "2026-12-12T05:07:46Z",
+			},
+		},
+	})
+	got, err := ChatStats(context.Background(), claudeRef)
+	if err != nil {
+		t.Fatalf("ChatStats: %v", err)
+	}
+	if got.Chat != claudeRef || got.CLI != "claude" || got.ID != "5d80479e-8f25-46cd-a0d4-e51435508a37" {
+		t.Errorf("identity = %+v", got)
+	}
+	if got.UsedTokens != 86136 || got.CapacityTokens == nil || *got.CapacityTokens != 200000 {
+		t.Errorf("tokens = %+v", got)
+	}
+	if got.OutputTokens == nil || *got.OutputTokens != 512 || got.TPS == nil || *got.TPS != 68.4 {
+		t.Errorf("output/tps = %+v", got)
+	}
+	if got.Model == nil || *got.Model != model || got.ObservedAt != "2026-12-12T05:07:46Z" {
+		t.Errorf("model/observed_at = %+v", got)
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 || strings.Join(calls[0].Argv, " ") != "chat stats "+claudeRef+" --json" {
+		t.Errorf("gig calls = %+v", calls)
+	}
+}
+
+func TestChatStatsExitClassesAndFloor(t *testing.T) {
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatStats: map[string]testutil.GigChatStats{
+			"claude:bad-id": {Exit: 2, Message: "unknown command \"stats\" for \"gig chat\""},
+		},
+	})
+	if _, err := ChatStats(context.Background(), "claude:../etc"); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("floor error = %v, want ErrInvalidChat", err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 0 {
+		t.Errorf("gig ran for floor-failing ref: %+v", calls)
+	}
+	if _, err := ChatStats(context.Background(), "claude:bad-id"); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("exit 2 error = %v, want ErrInvalidChat", err)
+	}
+	if _, err := ChatStats(context.Background(), claudeRef); !errors.Is(err, ErrChatStatsUnavailable) {
+		t.Errorf("exit 1 error = %v, want ErrChatStatsUnavailable", err)
+	}
+}
+
+func TestChatStatsRejectsIncompleteOrWrongIdentity(t *testing.T) {
+	cases := map[string]testutil.GigChatStats{
+		"zero used tokens": {UsedTokens: 0, ObservedAt: "2026-12-12T05:07:46Z"},
+		"wrong chat":       {Chat: "codex:other", UsedTokens: 100, ObservedAt: "2026-12-12T05:07:46Z"},
+		"wrong cli":        {CLI: "codex", UsedTokens: 100, ObservedAt: "2026-12-12T05:07:46Z"},
+		"wrong id":         {ID: "other", UsedTokens: 100, ObservedAt: "2026-12-12T05:07:46Z"},
+	}
+	for name, stub := range cases {
+		t.Run(name, func(t *testing.T) {
+			testutil.GigOnPath(t, testutil.GigStub{
+				ChatStats: map[string]testutil.GigChatStats{claudeRef: stub},
+			})
+			if _, err := ChatStats(context.Background(), claudeRef); err == nil {
+				t.Errorf("ChatStats accepted %s, want an error", name)
+			}
+		})
+	}
+}
+

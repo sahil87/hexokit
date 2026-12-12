@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -759,6 +760,18 @@ const AgentSessionOption = "@rk_pane_agent_session"
 // dual-read for the deprecation window and removed by the follow-up change.
 const LegacyAgentSessionOption = "@rk_pane_chat"
 
+// PaneContextUsageOption is the tmux PANE-scoped user option that carries the
+// latest turn's context usage and timing stats for the pane's live agent
+// session, stamped by `rk agent hook` on idle/tool_start/waiting/session_end.
+const PaneContextUsageOption = "@rk_pane_context_usage"
+
+// PaneStepStartOption is the tmux PANE-scoped user option that brackets the
+// start of an LLM generation step ("<epoch_ms>:<pid>"), stamped by
+// `rk agent hook` on turn_start/tool_end/active and consumed on
+// idle/tool_start/waiting to compute step-level TPS when `gig chat stats`
+// reports no native TPS.
+const PaneStepStartOption = "@rk_pane_step_start"
+
 // PaneGitBranchOption / PaneGitWorktreeOption / PanePathTailOption are the
 // PANE-scoped user options the daemon stamps with each pane's derived git info
 // so the managed pane-border-format reads them (#{@rk_pane_*}) instead of
@@ -993,6 +1006,163 @@ func ParseAgentSessionRef(raw string) (provider, ref string) {
 	return parseAgentSessionRef(raw)
 }
 
+// PaneContextUsage is the reconciled context-window occupancy and generation
+// throughput for an agent pane, projected onto PaneInfo and WindowInfo (JSON
+// camelCase for REST /api/sessions and /ws/state).
+type PaneContextUsage struct {
+	UsedTokens     int      `json:"usedTokens"`
+	CapacityTokens *int     `json:"capacityTokens,omitempty"`
+	Percent        *int     `json:"percent,omitempty"`
+	OutputTokens   *int     `json:"outputTokens,omitempty"`
+	TPS            *float64 `json:"tps,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	ObservedAt     string   `json:"observedAt"`
+	AgentSession   string   `json:"agentSession"`
+}
+
+// CLIContextUsage is the snake_case projection of PaneContextUsage for
+// CLI --json outputs (`rk mux panes --json` and `rk status --json`).
+type CLIContextUsage struct {
+	UsedTokens     int      `json:"used_tokens"`
+	CapacityTokens *int     `json:"capacity_tokens,omitempty"`
+	Percent        *int     `json:"percent,omitempty"`
+	OutputTokens   *int     `json:"output_tokens,omitempty"`
+	TPS            *float64 `json:"tps,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	ObservedAt     string   `json:"observed_at"`
+	AgentSession   string   `json:"agent_session"`
+}
+
+// ToCLI returns the snake_case CLI projection, or nil when u is nil.
+func (u *PaneContextUsage) ToCLI() *CLIContextUsage {
+	if u == nil {
+		return nil
+	}
+	return &CLIContextUsage{
+		UsedTokens:     u.UsedTokens,
+		CapacityTokens: u.CapacityTokens,
+		Percent:        u.Percent,
+		OutputTokens:   u.OutputTokens,
+		TPS:            u.TPS,
+		Model:          u.Model,
+		ObservedAt:     u.ObservedAt,
+		AgentSession:   u.AgentSession,
+	}
+}
+
+// SanitizeContextModel strips whitespace, pipes, tabs, and control characters
+// from a model identifier and caps its length at 128 bytes so a value stamped
+// into @rk_pane_context_usage never breaks pipe or tab delimiters.
+func SanitizeContextModel(model string) string {
+	var b strings.Builder
+	for i := 0; i < len(model) && b.Len() < 128; i++ {
+		c := model[i]
+		if c <= ' ' || c == 0x7f || c == '|' {
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// FormatPaneContextUsage formats the @rk_pane_context_usage value:
+// "<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>]".
+// capacityTokens, outputTokens, and tps encode as 0 when unknown/unset.
+func FormatPaneContextUsage(usedTokens, capacityTokens, outputTokens int, tps float64, observedUnix int64, pid int, sessionRef, model string) string {
+	if capacityTokens < 0 {
+		capacityTokens = 0
+	}
+	if outputTokens < 0 {
+		outputTokens = 0
+	}
+	tpsStr := "0"
+	if tps > 0 && !math.IsNaN(tps) && !math.IsInf(tps, 0) {
+		rounded := math.Round(tps*10) / 10
+		if rounded > 0 {
+			tpsStr = strconv.FormatFloat(rounded, 'f', -1, 64)
+		}
+	}
+	cleanModel := SanitizeContextModel(model)
+	if outputTokens > 0 {
+		return fmt.Sprintf("%d|%d|%s|%d|%d|%s|%s|%d",
+			usedTokens, capacityTokens, tpsStr, observedUnix, pid, sessionRef, cleanModel, outputTokens)
+	}
+	return fmt.Sprintf("%d|%d|%s|%d|%d|%s|%s",
+		usedTokens, capacityTokens, tpsStr, observedUnix, pid, sessionRef, cleanModel)
+}
+
+// parsePaneContextUsage parses a raw @rk_pane_context_usage option value into
+// a validated (*PaneContextUsage, pid) pair. Any malformed segment, non-positive
+// usedTokens/observedUnix/pid, future timestamp (>60s past nowUnix), or invalid
+// session reference yields (nil, 0).
+func parsePaneContextUsage(raw string, nowUnix int64) (*PaneContextUsage, int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, 0
+	}
+	parts := strings.Split(raw, "|")
+	if len(parts) != 7 && len(parts) != 8 {
+		return nil, 0
+	}
+	used, err := strconv.Atoi(parts[0])
+	if err != nil || used <= 0 {
+		return nil, 0
+	}
+	capVal, err := strconv.Atoi(parts[1])
+	if err != nil || capVal < 0 {
+		return nil, 0
+	}
+	tpsVal, err := strconv.ParseFloat(parts[2], 64)
+	if err != nil || tpsVal < 0 || math.IsNaN(tpsVal) || math.IsInf(tpsVal, 0) {
+		return nil, 0
+	}
+	observedUnix, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil || observedUnix <= 0 || (nowUnix > 0 && observedUnix > nowUnix+60) {
+		return nil, 0
+	}
+	pid, err := strconv.Atoi(parts[4])
+	if err != nil || pid <= 0 {
+		return nil, 0
+	}
+	provider, ref := parseAgentSessionRef(parts[5])
+	if provider == "" || ref == "" {
+		return nil, 0
+	}
+	model := SanitizeContextModel(parts[6])
+	if model != parts[6] {
+		return nil, 0
+	}
+	var outPtr *int
+	if len(parts) == 8 && parts[7] != "" {
+		outVal, err := strconv.Atoi(parts[7])
+		if err != nil || outVal < 0 {
+			return nil, 0
+		}
+		if outVal > 0 {
+			outPtr = &outVal
+		}
+	}
+	u := &PaneContextUsage{
+		UsedTokens:   used,
+		OutputTokens: outPtr,
+		Model:        model,
+		ObservedAt:   time.Unix(observedUnix, 0).UTC().Format(time.RFC3339),
+		AgentSession: provider + ":" + ref,
+	}
+	if capVal > 0 {
+		u.CapacityTokens = &capVal
+		pct := int(math.Round(float64(used) * 100.0 / float64(capVal)))
+		u.Percent = &pct
+	}
+	if tpsVal > 0 {
+		rounded := math.Round(tpsVal*10) / 10
+		if rounded > 0 {
+			u.TPS = &rounded
+		}
+	}
+	return u, pid
+}
+
 // PaneInfo describes a single tmux pane within a window.
 type PaneInfo struct {
 	PaneID    string `json:"paneId"`
@@ -1031,6 +1201,9 @@ type PaneInfo struct {
 	// AgentSessionOption / docs/specs/agent-state.md.
 	AgentProvider   string `json:"agentProvider,omitempty"`
 	AgentSessionRef string `json:"agentSessionRef,omitempty"`
+	// ContextUsage is the reconciled context-window occupancy and generation
+	// throughput from @rk_pane_context_usage, nil when uninstrumented or stale.
+	ContextUsage *PaneContextUsage `json:"contextUsage,omitempty"`
 	// AltScreen is true when the pane's application is on tmux's alternate
 	// screen (alternate_on). Alt-screen panes have no scrollback, so
 	// capture-pane history for them is structurally empty — the export menu
@@ -1061,6 +1234,10 @@ type WindowInfo struct {
 	// Panes[].AgentProvider/AgentSessionRef. See AgentSessionOption.
 	AgentProvider   string `json:"agentProvider,omitempty"`
 	AgentSessionRef string `json:"agentSessionRef,omitempty"`
+	// ContextUsage is the window-level rollup of the panes' reconciled
+	// ContextUsage (active pane first, else first set), computed rk-side in
+	// FetchSessions by rollupContextUsage.
+	ContextUsage *PaneContextUsage `json:"contextUsage,omitempty"`
 	// ConversationAvailable is the window-level rollup of whether the
 	// window's reconciled agent identity resolves to a READABLE conversation:
 	// the daemon's chat locator (gigfacts.ChatLocator) answers from its
@@ -1759,9 +1936,24 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 		// same fires) — a dead agent zeros BOTH the agent-state and
 		// agent-session fields, and a plain-shell pane never surfaces an agent
 		// session.
-		if agentStateStale(agentPID, command) {
+		stale := agentStateStale(agentPID, command)
+		if stale {
 			agentState, agentEpoch, agentPID = "", 0, 0
 			agentProvider, agentSessionRef = "", ""
+		}
+		var contextUsage *PaneContextUsage
+		if len(parts) > 12 && !stale {
+			var ctxPID int
+			contextUsage, ctxPID = parsePaneContextUsage(parts[12], time.Now().Unix())
+			if contextUsage != nil {
+				if agentStateStale(ctxPID, command) {
+					contextUsage = nil
+				} else if agentPID > 0 && ctxPID != agentPID {
+					contextUsage = nil
+				} else if agentProvider != "" && agentSessionRef != "" && contextUsage.AgentSession != agentProvider+":"+agentSessionRef {
+					contextUsage = nil
+				}
+			}
 		}
 		p := PaneInfo{
 			PaneID:          strings.TrimSpace(parts[1]),
@@ -1775,6 +1967,7 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			AgentStateEpoch: agentEpoch,
 			AgentProvider:   agentProvider,
 			AgentSessionRef: agentSessionRef,
+			ContextUsage:    contextUsage,
 			AltScreen:       altScreen,
 		}
 		byWindow[windowID] = append(byWindow[windowID], p)
@@ -2136,6 +2329,7 @@ var paneFormat = strings.Join([]string{
 	"#{" + LegacyAgentSessionOption + "}",
 	"#{" + AgentSessionOption + "}",
 	"#{pane_pid}",
+	"#{" + PaneContextUsageOption + "}",
 }, listDelim)
 
 // ListWindows returns windows for a given session on the specified server.

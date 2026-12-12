@@ -62,6 +62,14 @@ func TestMain(m *testing.M) {
 	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
 	gigSkillDirsFn = fixtureSkillDirs
 	applyGigFacts(facts)
+	if os.Getenv("RK_HOOK_SUBPROC") != "1" {
+		hookChatStatsFn = func(context.Context, string) (gigfacts.ChatStatsResult, error) {
+			return gigfacts.ChatStatsResult{}, gigfacts.ErrInvalidChat
+		}
+		hookPaneOptionGetFn = func(context.Context, string, string) string { return "" }
+		hookPaneOptionSetFn = func(context.Context, string, string, string) {}
+		hookPaneOptionUnsetFn = func(context.Context, string, string) {}
+	}
 
 	// A fixture gig for CHILD processes: the restore e2e tests build and run
 	// the real binary with a bare PATH, and the verbs they exercise load facts.
