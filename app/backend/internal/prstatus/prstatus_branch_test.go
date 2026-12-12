@@ -1045,7 +1045,7 @@ func TestBranchRefresher_WakeBurstDrivesExactlyOneExtraPass(t *testing.T) {
 			close(reached)
 		}
 		mu.Unlock()
-		return branchListJSON(branchNode(4, "https://x/pull/4", "2026-07-01T00:00:00Z")), nil
+		return branchListJSON(branchNodeStateOID(4, "https://x/pull/4", "OPEN", "2026-07-01T00:00:00Z", "")), nil
 	})
 	r.interval = time.Hour // the steady-state ticker must never fire in this test
 	r.wakeDebounce = 5 * time.Millisecond
@@ -1643,7 +1643,7 @@ func TestBranchRefresher_OriginLookupFailsOpenAndIsCached(t *testing.T) {
 	ghCalls := 0
 	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
 		ghCalls++
-		return branchListJSON(branchNode(4, "https://x/pull/4", "2026-07-01T00:00:00Z")), nil
+		return branchListJSON(branchNodeStateOID(4, "https://x/pull/4", "OPEN", "2026-07-01T00:00:00Z", "")), nil
 	})
 	originCalls := 0
 	r.originExec = func(context.Context, string) ([]byte, error) {
@@ -2898,9 +2898,186 @@ func TestBranchRefresherURLViewerHitUsesCanonicalEntryURL(t *testing.T) {
 		t.Fatal("canonical viewer hit must not invoke gh")
 		return nil, nil
 	}
-	r.refreshURL(context.Background(), recordedURL, func() bool { return true })
+	r.refreshURL(context.Background(), recordedURL, false, func() bool { return true })
 	pr, ok := r.SnapshotURL(recordedURL)
 	if !ok || pr.URL != canonicalURL || pr.State != "OPEN" {
 		t.Fatalf("canonical viewer resolution = ok=%v pr=%v", ok, pr)
+	}
+}
+
+func TestBranchRefresher_MergedBranchSkippedUntilHeadMoves(t *testing.T) {
+	ghCalls, availCalls := 0, 0
+	head := "merged-sha"
+	headErr := error(nil)
+	r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+		ghCalls++
+		return branchListJSON(branchNodeStateOID(42, "https://github.com/o/r/pull/42", "MERGED", "2026-07-01T00:00:00Z", "merged-sha")), nil
+	})
+	r.available = func(context.Context) bool {
+		availCalls++
+		return true
+	}
+	r.headExec = func(context.Context, string) ([]byte, error) {
+		if headErr != nil {
+			return nil, headErr
+		}
+		return []byte(head + "\n"), nil
+	}
+	now := time.Unix(1_000_000, 0)
+	r.now = func() time.Time { return now }
+
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if ghCalls != 1 || availCalls != 1 {
+		t.Fatalf("initial refresh calls: gh=%d avail=%d, want 1,1", ghCalls, availCalls)
+	}
+	if pr, ok := r.Snapshot("/repo", "feat"); !ok || pr == nil || pr.Number != 42 {
+		t.Fatalf("merged PR missing after initial refresh: ok=%v pr=%v", ok, pr)
+	}
+
+	// Subsequent regular ticks while local HEAD still equals headRefOid must
+	// skip gh pr list and the lazy availability probe entirely — even past
+	// branchPRNegativeTTL and branchPRAvailabilityTTL.
+	for i := 0; i < 3; i++ {
+		now = now.Add(branchPRNegativeTTL + time.Minute)
+		r.Register("/repo", "feat")
+		r.refresh(context.Background())
+	}
+	if ghCalls != 1 {
+		t.Fatalf("merged branch with unchanged HEAD ran gh pr list %d times, want 1", ghCalls)
+	}
+	if availCalls != 1 {
+		t.Fatalf("merged branch skip probed availability %d times, want 1", availCalls)
+	}
+
+	// Once local HEAD moves (new commits on a reused branch), the next tick
+	// falls through and re-runs gh pr list.
+	head = "new-commit-sha"
+	now = now.Add(30 * time.Second)
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if ghCalls != 2 {
+		t.Fatalf("after HEAD moved, gh pr list ran %d times, want 2", ghCalls)
+	}
+
+	// If local HEAD cannot be resolved, refreshWhere falls through to r.exec
+	// rather than falsely skipping.
+	head = "merged-sha"
+	headErr = errors.New("git unavailable")
+	now = now.Add(30 * time.Second)
+	r.Register("/repo", "feat")
+	r.refresh(context.Background())
+	if ghCalls != 3 {
+		t.Fatalf("when headExec fails, gh pr list ran %d times, want 3", ghCalls)
+	}
+}
+
+func TestBranchRefresher_ClosedAndOutsideIndexOpenThrottled(t *testing.T) {
+	for _, state := range []string{"OPEN", "CLOSED"} {
+		t.Run("branch_"+state, func(t *testing.T) {
+			ghCalls, availCalls := 0, 0
+			head := "sha-1"
+			prURL := "https://github.com/o/r/pull/15"
+			r := newTestRefresher(true, func(context.Context, string, string) ([]byte, error) {
+				ghCalls++
+				return branchListJSON(branchNodeStateOID(15, prURL, state, "2026-07-01T00:00:00Z", "sha-1")), nil
+			})
+			r.available = func(context.Context) bool {
+				availCalls++
+				return true
+			}
+			r.headExec = func(context.Context, string) ([]byte, error) {
+				return []byte(head + "\n"), nil
+			}
+			now := time.Unix(1_000_000, 0)
+			r.now = func() time.Time { return now }
+
+			r.Register("/repo", "feat")
+			r.RefreshNow(context.Background())
+			if ghCalls != 1 {
+				t.Fatalf("first RefreshNow ghCalls=%d, want 1", ghCalls)
+			}
+
+			// Regular ticks within branchPRNegativeTTL skip r.exec and availability probe.
+			now = now.Add(branchPRAvailabilityTTL + time.Second)
+			r.Register("/repo", "feat")
+			r.RefreshNow(context.Background())
+			if ghCalls != 1 {
+				t.Fatalf("within TTL RefreshNow ghCalls=%d, want 1", ghCalls)
+			}
+			if availCalls != 1 {
+				t.Fatalf("within TTL RefreshNow availCalls=%d, want 1", availCalls)
+			}
+
+			// Detector's RefreshURLs bypasses checkedAt immediately.
+			r.RefreshURLs(context.Background(), []string{prURL})
+			if ghCalls != 2 {
+				t.Fatalf("RefreshURLs ghCalls=%d, want 2", ghCalls)
+			}
+
+			// Regular tick after branchPRNegativeTTL elapses re-resolves via r.exec.
+			now = now.Add(branchPRNegativeTTL + time.Second)
+			r.Register("/repo", "feat")
+			r.RefreshNow(context.Background())
+			if ghCalls != 3 {
+				t.Fatalf("post-TTL RefreshNow ghCalls=%d, want 3", ghCalls)
+			}
+
+			// Moving local HEAD inside the TTL also re-resolves immediately.
+			head = "sha-2"
+			now = now.Add(10 * time.Second)
+			r.Register("/repo", "feat")
+			r.RefreshNow(context.Background())
+			if ghCalls != 4 {
+				t.Fatalf("HEAD-moved RefreshNow ghCalls=%d, want 4", ghCalls)
+			}
+		})
+
+		t.Run("url_"+state, func(t *testing.T) {
+			viewCalls, availCalls := 0, 0
+			rawURL := "https://github.com/o/r/pull/25"
+			r := newTestRefresher(true, nil)
+			r.available = func(context.Context) bool {
+				availCalls++
+				return true
+			}
+			r.viewExec = func(context.Context, string) ([]byte, error) {
+				viewCalls++
+				return []byte(branchNodeStateOID(25, rawURL, state, "2026-07-01T00:00:00Z", "sha-1")), nil
+			}
+			now := time.Unix(1_000_000, 0)
+			r.now = func() time.Time { return now }
+
+			r.RegisterURL(rawURL)
+			r.RefreshNow(context.Background())
+			if viewCalls != 1 {
+				t.Fatalf("first RefreshNow viewCalls=%d, want 1", viewCalls)
+			}
+
+			// Regular ticks within branchPRNegativeTTL skip r.viewExec and availability probe.
+			now = now.Add(branchPRAvailabilityTTL + time.Second)
+			r.RegisterURL(rawURL)
+			r.RefreshNow(context.Background())
+			if viewCalls != 1 {
+				t.Fatalf("within TTL RefreshNow viewCalls=%d, want 1", viewCalls)
+			}
+			if availCalls != 1 {
+				t.Fatalf("within TTL RefreshNow availCalls=%d, want 1", availCalls)
+			}
+
+			// Detector's RefreshURLs bypasses checkedAt immediately.
+			r.RefreshURLs(context.Background(), []string{rawURL})
+			if viewCalls != 2 {
+				t.Fatalf("RefreshURLs viewCalls=%d, want 2", viewCalls)
+			}
+
+			// Regular tick after branchPRNegativeTTL elapses re-resolves via r.viewExec.
+			now = now.Add(branchPRNegativeTTL + time.Second)
+			r.RegisterURL(rawURL)
+			r.RefreshNow(context.Background())
+			if viewCalls != 3 {
+				t.Fatalf("post-TTL RefreshNow viewCalls=%d, want 3", viewCalls)
+			}
+		})
 	}
 }
