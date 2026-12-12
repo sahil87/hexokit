@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T05:39:21Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-12T08:07:01Z", first_started_at: "2026-12-12T05:39:21Z", active_s: 251}
     apply: {started_at: "2026-12-12T08:36:04Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T08:37:07Z", first_started_at: "2026-12-12T08:07:01Z", active_s: 1205}
     review: {started_at: "2026-12-12T08:37:07Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T08:38:27Z", first_started_at: "2026-12-12T08:26:03Z", active_s: 681}
-    hydrate: {started_at: "2026-12-12T08:38:27Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T08:38:27Z"}
+    hydrate: {started_at: "2026-12-12T08:38:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:39:14Z", first_started_at: "2026-12-12T08:38:27Z", active_s: 47}
+    ship: {started_at: "2026-12-12T08:39:14Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T08:39:14Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 724
+    added: 743
     deleted: 25
-    net: 699
+    net: 718
     excluding:
-        added: 452
+        added: 453
         deleted: 25
-        net: 427
+        net: 428
     tests:
         added: 132
         deleted: 21
         net: 111
-    computed_at: "2026-12-12T08:37:07Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-12T08:39:14Z"
+    computed_at_stage: hydrate
+summary: Render single-line ctx register row (context %, used/capacity tokens, TPS) in the sidebar PANE section and row-hover flyout card.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T08:38:27Z
+last_updated: 2026-12-12T08:39:14Z
