@@ -148,7 +148,7 @@ Two gates hold back HexoKit's own ping only. While `notice` or `retired` is the 
 
 When more than one gate is closed, the command reports the first in that order. It reads `DO_NOT_TRACK` and `CI` from the shell it runs in, which can differ from the environment the daemon was started in.
 
-`rk telemetry status --json` prints the same facts as `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day` and `body`. A binary that is not an official release build does not read the day last sent. The command sends nothing and creates nothing. `shll telemetry status` shows the machine's state for every tool.
+`xk telemetry status --json` prints the same facts as `enabled`, `gate`, `reason`, `hexokit_switch`, `install_id`, `sent_day` and `body`. A binary that is not an official release build does not read the day last sent. The command sends nothing and creates nothing. `shll telemetry status` shows the machine's state for every tool.
 
 ## What the collector keeps
 

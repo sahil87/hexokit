@@ -166,7 +166,7 @@ The backend branch→PR derivation queries **all** PR states (`gh pr list --stat
 precedence: an **open** PR (most recently updated) wins; else the most recent **merged** PR; else
 the most recent **closed** PR. A **merged** PR therefore keeps resolving positive on every pass, so
 the **glyph's purple merged state is durable statelessly** — derived fresh from `gh` each cycle,
-with no in-memory grace clock and nothing for an rk restart to wipe. A **closed-unmerged** PR is
+with no in-memory grace clock and nothing for a HexoKit restart to wipe. A **closed-unmerged** PR is
 still derived (it shows in the L3 register) and feeds the red ✕ glyph as well. Branch-reuse
 edge: an open PR always outranks an older merged one on the same branch. (Pre-eviction this
 durability fed the dot's purple done-square; the mechanism is unchanged — only its consumer moved

@@ -62,39 +62,43 @@ The Electron desktop shell (`app/desktop/src/`) SHALL use `xk` when formatting o
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `BUILTIN_BOARDS` in `app/frontend/src/lib/builtin-boards.ts` uses `xk conductor` and `xk operator`, and `board-page.tsx` renders the command in a styled `<code>` pill (`bg-bg-inset border border-border rounded px-1.5 py-0.5 text-xs text-text-primary`)
-- [ ] A-002 R1: All Web UI command hints (`quake-terminal.tsx`, `iframe-window.tsx`, `code-surface.tsx`, `cron-create-dialog.tsx`, `cron-list.tsx`, `settings-autostart-row.tsx`, `system-card.tsx`, `settings-dialog.tsx`, `macros.ts`, `shell-strip.ts`, `tutorial.html`) use `xk` and `SELF_TOOL_NAMES` includes `"xk"`
-- [ ] A-003 R2: Desktop shell `welcome.html`, `welcome.ts`, `local-daemon.ts`, and `main.ts` use `xk` for CLI commands and `HexoKit` for product/server references
-- [ ] A-004 R3: `README.md` and `docs/site/*.md` use `xk` for CLI invocations and `HexoKit` for product/daemon prose while keeping substrate identifiers intact
-- [ ] A-005 R4: `docs/site/skill.md` and `docs/site/skill/*.md` use `xk` for CLI invocations, match `app/backend/cmd/rk/skill/*.md` byte-for-byte, and pass `go test ./cmd/rk`
+- [x] A-001 R1: `BUILTIN_BOARDS` in `app/frontend/src/lib/builtin-boards.ts` uses `xk conductor` and `xk operator`, and `board-page.tsx` renders the command in a styled `<code>` pill (`bg-bg-inset border border-border rounded px-1.5 py-0.5 text-xs text-text-primary`)
+- [x] A-002 R1: All Web UI command hints (`quake-terminal.tsx`, `iframe-window.tsx`, `code-surface.tsx`, `cron-create-dialog.tsx`, `cron-list.tsx`, `settings-autostart-row.tsx`, `system-card.tsx`, `settings-dialog.tsx`, `macros.ts`, `shell-strip.ts`, `tutorial.html`) use `xk` and `SELF_TOOL_NAMES` includes `"xk"`
+- [x] A-003 R2: Desktop shell `welcome.html`, `welcome.ts`, `local-daemon.ts`, and `main.ts` use `xk` for CLI commands and `HexoKit` for product/server references
+- [x] A-004 R3: `README.md` and `docs/site/*.md` use `xk` for CLI invocations and `HexoKit` for product/daemon prose while keeping substrate identifiers intact
+- [x] A-005 R4: `docs/site/skill.md` and `docs/site/skill/*.md` use `xk` for CLI invocations, match `app/backend/cmd/rk/skill/*.md` byte-for-byte, and pass `go test ./cmd/rk`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Inline `<code>` elements for `xk conductor` / `xk operator` (`board-page.tsx`), `xk doctor` (`code-surface.tsx`), and `xk cron add` (`cron-list.tsx`) carry pill border/background classes so they are visually distinct in monospace UI
-- [ ] A-007 R2: `userFacingRkCommand` and `sanitizeRkError` in `app/desktop/src/local-daemon.ts` format commands with `xk` and outdated-CLI errors reference `HexoKit`
+- [x] A-006 R1: Inline `<code>` elements for `xk conductor` / `xk operator` (`board-page.tsx`), `xk doctor` (`code-surface.tsx`), and `xk cron add` (`cron-list.tsx`) carry pill border/background classes so they are visually distinct in monospace UI
+- [x] A-007 R2: `userFacingRkCommand` and `sanitizeRkError` in `app/desktop/src/local-daemon.ts` format commands with `xk` and outdated-CLI errors reference `HexoKit`
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Frontend unit tests (`vitest`) and Playwright e2e tests (`builtin-boards.spec.ts`) verify `xk conductor` / `xk operator` and updated `xk` strings
-- [ ] A-009 R2: Desktop unit tests (`app/desktop/src/local-daemon.test.ts`) verify `xk` command formatting and `HexoKit` error messages
-- [ ] A-010 R4: Backend skill tests (`app/backend/cmd/rk/skill_test.go`) verify canonical sync, line budgets, topic indexing (`xk skill <topic>`), and command/flag resolution
+- [x] A-008 R1: Frontend unit tests (`vitest`) and Playwright e2e tests (`builtin-boards.spec.ts`) verify `xk conductor` / `xk operator` and updated `xk` strings
+- [x] A-009 R2: Desktop unit tests (`app/desktop/src/local-daemon.test.ts`) verify `xk` command formatting and `HexoKit` error messages
+- [x] A-010 R4: Backend skill tests (`app/backend/cmd/rk/skill_test.go`) verify canonical sync, line budgets, topic indexing (`xk skill <topic>`), and command/flag resolution
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R3: Substrate identifiers (`RK_*`, `@rk_*`, `rk-daemon`, `rk-gui`, `rk-jobs`, `rk-code-server`, `rk-remotes`, `rk-openai-mcp`, `rk-gh-hooks`, `_rk-conductor`, `rk-browser`, `rk-code-bridge`, `~/.rk`, `~/.local/share/rk/shims`) remain unchanged
+- [x] A-011 R3: Substrate identifiers (`RK_*`, `@rk_*`, `rk-daemon`, `rk-gui`, `rk-jobs`, `rk-code-server`, `rk-remotes`, `rk-openai-mcp`, `rk-gh-hooks`, `_rk-conductor`, `rk-browser`, `rk-code-bridge`, `~/.rk`, `~/.local/share/rk/shims`) remain unchanged
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-013 No unnecessary duplication: Existing utilities reused where applicable
-- [ ] A-014 Readability: Changes are concise, clear, and free of comment narration
-- [ ] A-015 Type safety: Frontend (`tsc --noEmit`), desktop (`pnpm --dir app/desktop test`), and backend (`go test ./...` and `just lint`) pass cleanly
+- [x] A-012 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-013 No unnecessary duplication: Existing utilities reused where applicable
+- [x] A-014 Readability: Changes are concise, clear, and free of comment narration
+- [x] A-015 Type safety: Frontend (`tsc --noEmit`), desktop (`pnpm --dir app/desktop test`), and backend (`go test ./...` and `just lint`) pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
