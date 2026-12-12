@@ -69,26 +69,20 @@ export function markWindowRead(server: string | undefined, windowId: string): vo
   }
 }
 
-export function markWindowUnread(server: string | undefined, windowId: string): void {
-  if (!windowId) return;
-  const set = ensureLoaded();
-  const key = windowUnreadKey(server, windowId);
-  if (!set.has(key)) {
-    set.add(key);
-    persistStorage();
-    notifyListeners();
-  }
-}
-
 /**
  * Resolve and update a window's unread state from its current `agentState` and
  * selection posture:
  * - If `explicitUnread` is provided, return it directly.
+ * - When `isSelected` is undefined (mounts such as `StatusBar`, `StatusPanel`,
+ *   or `SurfaceLayout` that display the active window without tracking tab
+ *   selection), read `isWindowUnread` without mutating `prevAgentState` or
+ *   `unreadSet`.
  * - While `isSelected` is true, clear any unread mark and record `agentState`.
- * - When `agentState` is `"active"` or `"waiting"`, clear any prior unread mark
- *   so completion of the new turn will mark unread fresh.
- * - When `agentState` is `"idle"` and the previous observed state for this
- *   window was `"active"` or `"waiting"`, mark the window unread (`true`).
+ * - When `isSelected` is false:
+ *   - If `agentState` is `"active"` or `"waiting"`, clear any prior unread mark
+ *     so completion of the new turn will mark unread fresh.
+ *   - If `agentState` is `"idle"` and the previous observed state for this
+ *     window was `"active"` or `"waiting"`, mark the window unread (`true`).
  */
 export function resolveUnreadState(
   server: string | undefined,
@@ -98,6 +92,9 @@ export function resolveUnreadState(
 ): boolean {
   if (explicitUnread !== undefined) return explicitUnread;
   if (!win.windowId) return false;
+  if (isSelected === undefined) {
+    return isWindowUnread(server, win.windowId);
+  }
 
   const set = ensureLoaded();
   const key = windowUnreadKey(server, win.windowId);

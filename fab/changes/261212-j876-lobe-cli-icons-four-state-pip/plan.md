@@ -73,58 +73,62 @@ When a non-selected window's agent transitions from `"active"` or `"waiting"` to
 
 ### Phase 1: Setup
 
-- [x] T001 Create `app/frontend/src/components/cli-icons.tsx` (inbuilt `@lobehub/icons-static-svg` vector paths for `claude`, `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`, `agy`, `amp`, `goose`, `kilocode`, `qwen`, `cursor` + `agent` fallback + `terminal` `>_` icon, `resolveWindowCli(win)`, and `<CliIcon>`) and `app/frontend/src/lib/tab-unread.ts` (per-viewer `localStorage` unread store, transition observer, `markWindowRead`, and `useWindowUnread`) <!-- R1, R3 -->
+- [x] T001 Create `app/frontend/src/components/cli-icons.tsx` (inbuilt `@lobehub/icons-static-svg` vector paths for `claude`, `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`, `agy`, `amp`, `goose`, `kilocode`, `qwen`, `cursor` + `agent` fallback + `terminal` `>_` icon, `resolveWindowCli(win)`, and `<CliIcon>`) and `app/frontend/src/lib/tab-unread.ts` (per-viewer `localStorage` unread store, transition observer, `markWindowRead`, and `useWindowUnread`) <!-- R1, R3 --> <!-- rework: guard resolveUnreadState when isSelected is undefined and remove unused markWindowUnread -->
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Update `app/frontend/src/components/pr-status-model.ts` and `app/frontend/src/components/status-dot-label.ts` to replace `DotPhase`/`DotShape`/`fabPhase`/`PHASE_HUE`/`failed` with the 4-state presence model (`DotStatus`, `PIP_COLOR`, `statusDotState(win, opts)`, and `dotLabel(win, state, watched)`) <!-- R2, R4 -->
+- [x] T002 Update `app/frontend/src/components/pr-status-model.ts` and `app/frontend/src/components/status-dot-label.ts` to replace `DotPhase`/`DotShape`/`fabPhase`/`PHASE_HUE`/`failed` with the 4-state presence model (`DotStatus`, `PIP_COLOR`, `statusDotState(win, opts)`, and `dotLabel(win, state, watched)`) <!-- R2, R4 --> <!-- rework: remove duplicate OtherOpenPrSummary/otherOpenPrSummary from rebase -->
 - [x] T003 Update `app/frontend/src/components/status-dot.tsx`, `app/frontend/src/components/sidebar/window-row.tsx`, and `app/frontend/src/components/session-tiles/session-tiles.tsx` to render `<CliIcon>` + the 4-state bottom-right corner pip + optional watched underbar and wire unread transition observation and read-clearing on tab selection <!-- R1, R2, R3, R4 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T004 Update unit and e2e tests in `app/frontend/src/components/pr-status-model.test.ts`, `app/frontend/src/components/status-dot.test.tsx`, `app/frontend/src/signal-color-tokens.test.ts`, `app/frontend/src/components/sidebar/window-row.test.tsx`, `app/frontend/tests/e2e/row-minimalism.spec.ts`, `app/frontend/tests/e2e/agent-next-waiting.spec.ts`, and `app/frontend/tests/e2e/row-flyout.spec.ts` <!-- R1, R2, R3, R4 -->
+- [x] T004 Update unit and e2e tests in `app/frontend/src/components/pr-status-model.test.ts`, `app/frontend/src/components/status-dot.test.tsx`, `app/frontend/src/signal-color-tokens.test.ts`, `app/frontend/src/components/sidebar/window-row.test.tsx`, `app/frontend/tests/e2e/row-minimalism.spec.ts`, `app/frontend/tests/e2e/agent-next-waiting.spec.ts`, and `app/frontend/tests/e2e/row-flyout.spec.ts` <!-- R1, R2, R3, R4 --> <!-- rework: remove duplicate otherOpenPrSummary test block and update _codex-hook-replay.ts expectReplayState -->
 
 ### Phase 4: Polish
 
-- [x] T005 Save the interactive design study at `docs/wiki/tab-cli-and-status-studies.html` and update `docs/specs/index.md`, `docs/specs/status-pyramid.md`, and `docs/site/status-dot.md` <!-- R1, R2, R3, R4 -->
+- [x] T005 Save the interactive design study at `docs/wiki/tab-cli-and-status-studies.html` and update `docs/specs/index.md`, `docs/specs/status-pyramid.md`, and `docs/site/status-dot.md` <!-- R1, R2, R3, R4 --> <!-- rework: fix typo in docs/site/status-dot.md -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `cli-icons.tsx` provides inbuilt `@lobehub/icons` SVGs for all 8 `gig` CLIs (`claude`, `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`, `agy`), `tu` CLIs (`amp`, `goose`, `kilocode`, `qwen`, `cursor`), generic `agent`, and `terminal` (`>_`), and `resolveWindowCli(win)` resolves them from `agentProvider`, `monitoredAgent`, pane commands, or `agentState`
-- [ ] A-002 R2: `statusDotState(win, opts)` and `StatusDot` implement the 4-state model (`none` = icon only, `working` = blue pip, `waiting` = pulsating yellow pip with `.rk-waiting-halo`, `unread` = green pip)
-- [ ] A-003 R3: `tab-unread.ts` marks a non-selected window `unread` when its `agentState` transitions from `active`/`waiting` to `idle` and clears `unread` back to `none` when the window is selected/viewed
-- [ ] A-004 R4: `dotLabel` composes `<cli> — <status>[ — watched]` and `StatusDot` preserves `[data-testid="status-dot-watched-bar"]` when `watched` is passed
+- [x] A-001 R1: `cli-icons.tsx` provides inbuilt `@lobehub/icons` SVGs for all 8 `gig` CLIs (`claude`, `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`, `agy`), `tu` CLIs (`amp`, `goose`, `kilocode`, `qwen`, `cursor`), generic `agent`, and `terminal` (`>_`), and `resolveWindowCli(win)` resolves them from `agentProvider`, `monitoredAgent`, pane commands, or `agentState`
+- [x] A-002 R2: `statusDotState(win, opts)` and `StatusDot` implement the 4-state model (`none` = icon only, `working` = blue pip, `waiting` = pulsating yellow pip with `.rk-waiting-halo`, `unread` = green pip)
+- [x] A-003 R3: `tab-unread.ts` marks a non-selected window `unread` when its `agentState` transitions from `active`/`waiting` to `idle` and clears `unread` back to `none` when the window is selected/viewed
+- [x] A-004 R4: `dotLabel` composes `<cli> — <status>[ — watched]` and `StatusDot` preserves `[data-testid="status-dot-watched-bar"]` when `watched` is passed
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: Under `prefers-reduced-motion: reduce`, the waiting pip's `.rk-waiting-halo::after` renders a static 2px yellow ring with `animation-name: none`
+- [x] A-005 R2: Under `prefers-reduced-motion: reduce`, the waiting pip's `.rk-waiting-halo::after` renders a static 2px yellow ring with `animation-name: none`
 
 ### Removal Verification
 
-- [ ] A-006 R2: `DotPhase`, `DotShape`, `fabPhase`, `PHASE_HUE`, and the `failed` red-center / 9px bullseye overlay are removed from `pr-status-model.ts` and `status-dot.tsx`
+- [x] A-006 R2: `DotPhase`, `DotShape`, `fabPhase`, `PHASE_HUE`, and the `failed` red-center / 9px bullseye overlay are removed from `pr-status-model.ts` and `status-dot.tsx`
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests verify `resolveWindowCli` and `<StatusDot />` icon rendering across known CLIs, custom agent fallback, and plain terminal windows
-- [ ] A-008 R3: Unit tests verify `unread` state transition (`working → idle` on unselected tab lights green pip; selecting tab clears pip to `none`)
+- [x] A-007 R1: Unit tests verify `resolveWindowCli` and `<StatusDot />` icon rendering across known CLIs, custom agent fallback, and plain terminal windows
+- [x] A-008 R3: Unit tests verify `unread` state transition (`working → idle` on unselected tab lights green pip; selecting tab clears pip to `none`)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: Plain terminal windows flowing output (`activity === "active"`, no agent) render `"terminal"` icon with `"working"` blue pip, while agent windows ignore `activity === "active"` when `agentState === "idle"`
+- [x] A-009 R2: Plain terminal windows flowing output (`activity === "active"`, no agent) render `"terminal"` icon with `"working"` blue pip, while agent windows ignore `activity === "active"` when `agentState === "idle"`
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows naming and structural patterns of surrounding code
-- [ ] A-011 No unnecessary duplication: Existing utilities and signal color tokens (`bg-signal-blue`, `bg-signal-yellow`, `bg-accent-green`) are reused
-- [ ] A-012 Type safety: Frontend type check (`tsc --noEmit`) passes with no `as` cast abuse
+- [x] A-010 Pattern consistency: New code follows naming and structural patterns of surrounding code
+- [x] A-011 No unnecessary duplication: Existing utilities and signal color tokens (`bg-signal-blue`, `bg-signal-yellow`, `bg-accent-green`) are reused
+- [x] A-012 Type safety: Frontend type check (`tsc --noEmit`) passes with no `as` cast abuse
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

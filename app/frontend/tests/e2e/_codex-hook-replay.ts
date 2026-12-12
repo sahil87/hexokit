@@ -279,8 +279,7 @@ export async function expectReplayState(dot: Locator, state: State): Promise<voi
   if (waiting) await expect(dot).toHaveClass(/rk-waiting-halo/, { timeout: READY_TIMEOUT });
   else await expect(dot).not.toHaveClass(/rk-waiting-halo/, { timeout: READY_TIMEOUT });
   await expect.poll(() => dot.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return style.backgroundColor !== "rgba(0, 0, 0, 0)";
+    return element.querySelector('[data-testid="status-pip"]')?.getAttribute("data-status") === "working";
   }), { timeout: READY_TIMEOUT }).toBe(state === "active");
   await expect.poll(() => dot.evaluate((element) => getComputedStyle(element, "::after").animationName),
     { timeout: READY_TIMEOUT }).toBe(waiting ? "rk-waiting-halo" : "none");

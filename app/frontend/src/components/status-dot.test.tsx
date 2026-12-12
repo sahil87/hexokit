@@ -111,6 +111,23 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
     expect(screen.queryByTestId("status-pip")).toBeNull();
   });
 
+  it("does not mutate unread state when isSelected is undefined (StatusBar / StatusPanel / SurfaceLayout mounts)", () => {
+    const { rerender } = render(
+      <StatusDot
+        win={makeWindow({ windowId: "@9", agentProvider: "claude", agentState: "active" })}
+      />,
+    );
+    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
+
+    rerender(
+      <StatusDot
+        win={makeWindow({ windowId: "@9", agentProvider: "claude", agentState: "idle" })}
+      />,
+    );
+    expect(screen.getByLabelText("claude — idle")).toBeInTheDocument();
+    expect(screen.queryByTestId("status-pip")).toBeNull();
+  });
+
   it("renders the terminal (>_) icon for plain shell windows", () => {
     const { rerender } = render(
       <StatusDot win={makeWindow({ activity: "idle", paneCommand: "zsh" })} />,
