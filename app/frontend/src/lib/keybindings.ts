@@ -324,7 +324,7 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // below), so in a mac browser it resolves reserved and settings is
   // palette-only there. ignoreInputs mirrors
   // shortcuts-overlay/compose-toggle: a chrome-level opener fires from inputs.
-  { actionId: "settings-open", code: "Comma", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Settings", description: "open the settings dialog", mapLabel: "settings", ignoreInputs: true },
+  { actionId: "settings-open", code: "Comma", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Settings", description: "toggle the settings dialog", mapLabel: "settings", ignoreInputs: true },
   // ⌘B/⇧Ctrl+B sidebar toggle — the VS Code primary-sidebar keycap. ⌘B is
   // page-interceptable in a mac browser (no claimed-keys entry on KeyB in any
   // tier), so the demotion applies in BOTH mac hosts. On

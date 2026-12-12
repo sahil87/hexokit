@@ -968,7 +968,7 @@ function SwitchWaitTime({ startedAt }: { startedAt: number }) {
 
 function AppShell() {
   const ctx = useSessionContext();
-  const { isOpen: settingsOpen, openSettings } = useSettingsDialog();
+  const { isOpen: settingsOpen, openSettings, closeSettings } = useSettingsDialog();
   const matches = useMatches();
   const lastMatch = matches[matches.length - 1];
   const params = (lastMatch?.params ?? {}) as { server?: string; window?: string };
@@ -5496,9 +5496,10 @@ function AppShell() {
         ? (fromPalette("open-last-used") ??
           (() => addToast("No last-used app yet — pick one from Open ▾ or the palette", "info")))
         : undefined,
-      // ⇧⌘,/⌘, settings (260801-mqim) — the palette body (`Settings: Open` →
-      // `openSettings`); a re-fire while the dialog is open is a no-op.
-      "settings-open": fromPalette("settings-open"),
+      // ⇧⌘,/⌘, settings — a toggle, like the top-bar gear: closed → the
+      // palette body (`Settings: Open`, tab-less open on General); open →
+      // close from any tab.
+      "settings-open": settingsOpen ? closeSettings : fromPalette("settings-open"),
       // ⌘N/⇧⌘W app-window chords are NOT dispatched here — the pair is owned
       // by the root layout's dispatcher (it must fire on the host overview and
       // NotFound routes, which mount no AppShell/BoardPage). The `App: New
@@ -5606,7 +5607,7 @@ function AppShell() {
       // template ring) gates the chord for free.
       "layout-cycle": fromPalette("layout-cycle"),
     };
-  }, [paletteActions, paletteGlobals, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange]);
+  }, [paletteActions, paletteGlobals, settingsOpen, closeSettings, server, windowParam, macros, sessionName, executeMacro, toggleComposeStrip, composeStripEnabled, addToast, isMobile, panelSurfaces, togglePanel, restoreFocus, bindingByAction, focusedTileKind, layout, renderLayout, toggleZen, guiZoom, handleGuiZoomChange, guiCapture, handleGuiCaptureChange]);
   useKeybindingDispatch(keybindingHandlers);
 
   const displayName = currentWindow?.name ?? windowParam ?? "";
