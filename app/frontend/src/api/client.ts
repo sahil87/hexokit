@@ -1,4 +1,5 @@
 import type { OperatorNote, ProjectSession } from "@/types";
+import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
 
 export type { ProjectSession };
 
@@ -72,6 +73,12 @@ export interface HealthResponse {
    *  Display surfaces prefer it over `hostname`; absent when unset. The real
    *  hostname stays authoritative for the accent hash and SSH deeplinks. */
   instanceName?: string;
+  /** Optional canonical HTTPS URL (tsnet ready URL or host tailscale serve URL). */
+  canonicalUrl?: string;
+  /** Daemon version string when reported. */
+  version?: string;
+  /** Configured host color (`instance_color` setting) when set. */
+  instanceColor?: string;
   /** The daemon's startup-bound listen port. Always emitted by current
    *  daemons; optional here so an older/unexpected response degrades rather
    *  than throws (the native web tile derives its loopback origin from it). */
@@ -2695,4 +2702,233 @@ export async function deleteCron(server: string, id: string): Promise<{ ok: bool
   });
   if (!res.ok) await throwOnError(res);
   return res.json();
+}
+
+// --- Embedded Tailscale (tsnet) ---
+
+export async function getTailscaleStatus(): Promise<TailscaleSignal> {
+  const res = await fetch("/api/tailscale/status");
+  if (!res.ok) await throwOnError(res);
+  return narrowTailscaleSignal(await res.json());
+}
+
+export async function postTailscaleLogin(authKey?: string): Promise<TailscaleSignal> {
+  const res = await fetch("/api/tailscale/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(authKey ? { authKey } : {}),
+  });
+  if (!res.ok) await throwOnError(res);
+  return narrowTailscaleSignal(await res.json());
+}
+
+export async function postTailscaleLogout(): Promise<TailscaleSignal> {
+  const res = await fetch("/api/tailscale/logout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) await throwOnError(res);
+  return narrowTailscaleSignal(await res.json());
+}
+
+export async function postTailscaleRename(hostname: string | null): Promise<TailscaleSignal> {
+  const res = await fetch("/api/tailscale/rename", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hostname }),
+  });
+  if (!res.ok) await throwOnError(res);
+  return narrowTailscaleSignal(await res.json());
+}
+
+export async function postTailscaleRetry(): Promise<TailscaleSignal> {
+  const res = await fetch("/api/tailscale/retry", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (!res.ok) await throwOnError(res);
+  return narrowTailscaleSignal(await res.json());
+}
+
+// --- Unified Remote Hosts (~/.config/hexokit/hosts.yaml + remotes.yaml) ---
+
+export type HostTransport = "tailnet" | "https" | "http" | "ssh";
+
+export interface HostSelfInfo {
+  hostname: string;
+  instanceName?: string;
+  canonicalUrl?: string;
+  version?: string;
+  os: string;
+}
+
+export interface HostListEntry {
+  name: string;
+  url: string;
+  canonicalUrl?: string;
+  target?: string;
+  transport: HostTransport;
+  source: string;
+  readOnly: boolean;
+}
+
+export interface HostsListResponse {
+  self: HostSelfInfo;
+  hosts: HostListEntry[];
+}
+
+export interface HostAddRequest {
+  url: string;
+  name?: string;
+  noProbe?: boolean;
+}
+
+export interface HostAddResponse {
+  host: HostListEntry;
+  probed: boolean;
+  existing: boolean;
+  warning?: string;
+}
+
+export interface HostCheckResult {
+  name: string;
+  url: string;
+  transport: HostTransport;
+  reachable: boolean;
+  version?: string;
+  canonicalUrl?: string;
+  storedCanonicalUrl?: string;
+  drift: boolean;
+  latencyMs?: number;
+  error?: string;
+}
+
+export async function getHosts(): Promise<HostsListResponse> {
+  const res = await fetch("/api/hosts");
+  if (!res.ok) await throwOnError(res);
+  const data = (await res.json()) as Partial<HostsListResponse>;
+  return {
+    self: data.self ?? { hostname: "", os: "" },
+    hosts: Array.isArray(data.hosts) ? data.hosts : [],
+  };
+}
+
+export async function addHost(req: HostAddRequest): Promise<HostAddResponse> {
+  const res = await fetch("/api/hosts/add", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+export async function removeHost(name: string): Promise<{ removed: boolean; name: string }> {
+  const res = await fetch("/api/hosts/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+export async function checkHosts(req?: {
+  name?: string;
+  names?: string[];
+}): Promise<{ results: HostCheckResult[] }> {
+  const res = await fetch("/api/hosts/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req ?? {}),
+  });
+  if (!res.ok) await throwOnError(res);
+  const data = (await res.json()) as { results?: HostCheckResult[] };
+  return { results: Array.isArray(data.results) ? data.results : [] };
+}
+
+const REMOTE_HEALTH_PROBE_TIMEOUT_MS = 5000;
+
+/** Normalize a user-supplied URL to a safe HTTP(S) origin without credentials. */
+export function normalizeRemoteOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("Enter a host URL");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Enter a valid http:// or https:// URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Host URL must use http:// or https://");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Host URL must not include credentials");
+  }
+  if (parsed.origin === "null") {
+    throw new Error("Enter a valid http:// or https:// URL");
+  }
+  return parsed.origin;
+}
+
+/** Validate an external URL for safe http/https navigation (blocks javascript: etc). */
+export function safeHttpUrl(raw: string): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.pathname === "/" && !parsed.search && !parsed.hash) return parsed.origin;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isHealthResponseBody(data: unknown): data is HealthResponse {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "status" in data &&
+    data.status === "ok" &&
+    "hostname" in data &&
+    typeof data.hostname === "string"
+  );
+}
+
+/**
+ * Probe `GET <origin>/api/health` directly from the browser for live `+ Add host`
+ * preview. Normalizes the origin, enforces a 5 s timeout + optional AbortSignal,
+ * and requires HTTP 200 with `status === "ok"`.
+ */
+export async function probeRemoteHealth(
+  origin: string,
+  signal?: AbortSignal,
+): Promise<HealthResponse> {
+  const normalized = normalizeRemoteOrigin(origin);
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error("Health probe timed out")), REMOTE_HEALTH_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${normalized}/api/health`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`Health probe returned HTTP ${res.status}`);
+    }
+    const data: unknown = await res.json();
+    if (!isHealthResponseBody(data)) {
+      throw new Error("Unexpected /api/health response");
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 }

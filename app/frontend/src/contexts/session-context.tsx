@@ -14,7 +14,15 @@ import { useChromeDispatch } from "./chrome-context";
 import { listServers, compareServersRanked, triggerUpdate, triggerForceUpdate, triggerRestart, type ServerInfo, type UpdateTriggerResult } from "@/api/client";
 import { StateSocket } from "@/lib/state-socket";
 import { computeUpdateKey } from "@/lib/palette/update";
+import {
+  TAILSCALE_STATES,
+  narrowTailscaleSignal,
+  type TailscaleSignal,
+  type TailscaleState,
+} from "@/lib/tailscale-signal";
 import type { MetricsSnapshot, ProjectSession, Service, ServicesSnapshot } from "@/types";
+
+export { TAILSCALE_STATES, narrowTailscaleSignal, type TailscaleSignal, type TailscaleState };
 
 const AnnouncementSlotContext = createContext<AnnouncementSlot | null>(null);
 export const useAnnouncementSlot = () => useContext(AnnouncementSlotContext);
@@ -351,6 +359,10 @@ export function narrowOpenAIMCPSignal(data: unknown): OpenAIMCPSignal {
 // precedent). `undefined` = outside provider (throw); `null` = no signal yet.
 const OpenAIMCPContext = createContext<OpenAIMCPSignal | null | undefined>(undefined);
 
+// Tailscale status lives in its own context (the OpenAIMCPContext precedent) so
+// status updates do not cascade re-renders to unrelated consumers.
+const TailscaleContext = createContext<TailscaleSignal | null | undefined>(undefined);
+
 /** One entry of the host-global `event: gui` payload (the backend's
  *  gui.StreamEntry). The payload is a LIST (forward-compat for per-session
  *  displays); consumers select the `id === "host"` entry. Reachability and
@@ -496,6 +508,9 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // Latest ChatGPT connector status (the `openai-mcp` event). `null` until
   // the first event.
   const [openAIMCP, setOpenAIMCP] = useState<OpenAIMCPSignal | null>(null);
+  // Latest embedded Tailscale status (the `tailscale` event). `null` until
+  // the first event.
+  const [tailscale, setTailscale] = useState<TailscaleSignal | null>(null);
   // Latest host-global gui signal (the `gui` event) — the `id:"host"` entry of
   // the payload list, narrowed field-by-field. `null` until the first event.
   const [gui, setGui] = useState<GuiSignal | null>(null);
@@ -710,6 +725,14 @@ export function SessionProvider({ children }: SessionProviderProps) {
     if (raw === openAIMCPPrevRef.current) return;
     openAIMCPPrevRef.current = raw;
     setOpenAIMCP(signal);
+  }, []);
+
+  // Same raw-payload dedup as `applyOpenAIMCP`, for the `tailscale` event.
+  const tailscalePrevRef = useRef<string>("");
+  const applyTailscale = useCallback((raw: string, signal: TailscaleSignal) => {
+    if (raw === tailscalePrevRef.current) return;
+    tailscalePrevRef.current = raw;
+    setTailscale(signal);
   }, []);
 
   // Same raw-payload dedup as `applyCodeServer`, for the `gui` broadcast.
@@ -1037,6 +1060,10 @@ export function SessionProvider({ children }: SessionProviderProps) {
           applyOpenAIMCP(JSON.stringify(data), narrowOpenAIMCPSignal(data));
           break;
         }
+        case "tailscale": {
+          applyTailscale(JSON.stringify(data), narrowTailscaleSignal(data));
+          break;
+        }
         case "server-order": {
           const d = data as { order?: string[] };
           if (Array.isArray(d.order)) applyServerOrder(d.order);
@@ -1120,7 +1147,7 @@ export function SessionProvider({ children }: SessionProviderProps) {
           break;
       }
     },
-    [applyHostMetrics, applyHostServices, applyCodeServer, applyGui, applyOpenAIMCP, applyServerOrder, fireBoardOrder, fireStatusRefresh, fireNotify, applyVersion, applyUpdateAvailable, updateSlice],
+    [applyHostMetrics, applyHostServices, applyCodeServer, applyGui, applyOpenAIMCP, applyTailscale, applyServerOrder, fireBoardOrder, fireStatusRefresh, fireNotify, applyVersion, applyUpdateAvailable, updateSlice],
   );
 
   // Latest handlers, kept in a ref so the one-time socket-construction effect
@@ -1431,9 +1458,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
             <CodeServerContext.Provider value={codeServer}>
               <GuiContext.Provider value={gui}>
                 <OpenAIMCPContext.Provider value={openAIMCP}>
-                  <AnnouncementSlotContext.Provider value={announcementSlot}>
-                    {children}
-                  </AnnouncementSlotContext.Provider>
+                  <TailscaleContext.Provider value={tailscale}>
+                    <AnnouncementSlotContext.Provider value={announcementSlot}>
+                      {children}
+                    </AnnouncementSlotContext.Provider>
+                  </TailscaleContext.Provider>
                 </OpenAIMCPContext.Provider>
               </GuiContext.Provider>
             </CodeServerContext.Provider>
@@ -1673,6 +1702,12 @@ export function useOpenAIMCP(): OpenAIMCPSignal | null {
   return useContext(OpenAIMCPContext) ?? null;
 }
 
+/** Embedded Tailscale status from the state socket's `tailscale` global event.
+ *  Returns `null` before the first event or outside SessionProvider. */
+export function useTailscale(): TailscaleSignal | null {
+  return useContext(TailscaleContext) ?? null;
+}
+
 /** Host-global gui signal from the state socket's `gui` global event — the
  *  narrowed `id:"host"` entry. Available on EVERY route. Returns `null` before
  *  the first event, which consumers MUST read as disabled (never-on-by-default;
@@ -1716,12 +1751,16 @@ export function HostMetricsProvider({
 export function StandaloneSessionContextProvider({
   value,
   openAIMCP = null,
+  tailscale = null,
   children,
 }: {
   value: Partial<SessionContextType>;
   /** The connector status the standalone tree's `useOpenAIMCP` reads
    *  (`null` = no status yet). */
   openAIMCP?: OpenAIMCPSignal | null;
+  /** The Tailscale status the standalone tree's `useTailscale` reads
+   *  (`null` = no status yet). */
+  tailscale?: TailscaleSignal | null;
   children: React.ReactNode;
 }) {
   const fullValue: SessionContextType = {
@@ -1763,7 +1802,9 @@ export function StandaloneSessionContextProvider({
   };
   return (
     <SessionContext.Provider value={fullValue}>
-      <OpenAIMCPContext.Provider value={openAIMCP}>{children}</OpenAIMCPContext.Provider>
+      <OpenAIMCPContext.Provider value={openAIMCP}>
+        <TailscaleContext.Provider value={tailscale}>{children}</TailscaleContext.Provider>
+      </OpenAIMCPContext.Provider>
     </SessionContext.Provider>
   );
 }

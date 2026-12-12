@@ -1,0 +1,54 @@
+id: 5gdj
+name: 261212-5gdj-settings-remote-ui-tab
+created: 2026-12-12T21:19:12Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 26
+    acceptance_completed: 0
+confidence:
+    certain: 3
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 75.0
+        reversibility: 87.5
+        competence: 85.0
+        disambiguation: 77.5
+stage_metrics:
+    intake: {started_at: "2026-12-12T21:19:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T21:26:36Z", first_started_at: "2026-12-12T21:19:12Z", active_s: 138}
+    apply: {started_at: "2026-12-12T21:26:36Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T22:03:36Z", first_started_at: "2026-12-12T21:26:36Z", active_s: 2220}
+    review: {started_at: "2026-12-12T22:03:36Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T22:03:36Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 9303
+    deleted: 99
+    net: 9204
+    excluding:
+        added: 7804
+        deleted: 73
+        net: 7731
+    tests:
+        added: 3500
+        deleted: 15
+        net: 3485
+    computed_at: "2026-12-12T22:03:36Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-12T22:03:36Z

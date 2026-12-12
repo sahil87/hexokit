@@ -18,6 +18,9 @@ describe("settings address grammar", () => {
     ["appearance/terminal-font", SETTINGS_PLACES.terminalFont],
     ["agents/preset/night-shift", agentPresetAddress("night-shift")],
     ["agents/presets/new", SETTINGS_PLACES.newAgentPreset],
+    ["remote", SETTINGS_PLACES.remote],
+    ["remote/this-host", SETTINGS_PLACES.remoteThisHost],
+    ["remote/other-hosts", SETTINGS_PLACES.remoteOtherHosts],
     ["shortcuts/quake-terminal", { tab: "shortcuts", section: "quake-terminal" }],
     ["all/gui.enabled", SETTINGS_PLACES.gui],
   ] as const)("round-trips %s", (value, expected) => {

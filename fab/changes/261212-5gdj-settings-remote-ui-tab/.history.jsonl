@@ -1,0 +1,22 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-12T21:19:12Z"}
+{"args":"Execute step R4 (Settings -\u003e Remote UI tab (web + mobile) + palette entries) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-12-tsnet-remote-hosts.md.","cmd":"fab-new","event":"command","ts":"2026-12-12T21:19:12Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T21:21:30Z"}
+{"action":"exit","duration_s":138,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T21:21:30Z"}
+{"delta":"-0.2","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-12T21:21:57Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T21:26:28Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T21:26:36Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"532d7a13","rung":"pane","stage":"apply","ts":"2026-12-12T21:28:32Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-12T21:34:12Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-12T21:34:12Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-12T21:34:12Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-12T21:34:12Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-12T21:37:55Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-12T21:37:55Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-12T21:37:55Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-12T21:39:37Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-12T21:42:50Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-12T21:46:23Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-12T22:01:25Z"}
+{"action":"end","cli":"pi","duration_s":2084,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"532d7a13","rung":"pane","stage":"apply","state":"done","ts":"2026-12-12T22:03:16Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2220,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T22:03:36Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T22:03:36Z"}

@@ -49,6 +49,8 @@ vi.mock("@/api/client", () => ({
 }));
 import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets } from "@/api/client";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
+import { narrowTailscaleSignal } from "@/lib/tailscale-signal";
 import * as screenBreakStore from "@/lib/screen-break-store";
 import { registerQuakeDrawerTarget, setQuakeMachineState } from "@/lib/quake-terminal";
 import type { ProjectSession, WindowInfo } from "@/types";
@@ -1111,5 +1113,83 @@ describe("useGlobalPaletteActions — App zoom actions", () => {
     act(() => captured.find((a) => a.id === "app-zoom-out")?.onSelect());
     act(() => captured.find((a) => a.id === "app-zoom-reset")?.onSelect());
     expect(change.mock.calls.map(([step]) => step)).toEqual(["in", "out", "reset"]);
+  });
+});
+
+describe("useGlobalPaletteActions — Remote settings & canonical URL copy", () => {
+  afterEach(cleanup);
+
+  it("always registers Settings: Remote and omits Remote: Copy canonical URL when canonicalUrl is empty", () => {
+    mockMatches = [{ params: {} }];
+    renderHook();
+    const remoteSettings = captured.find((a) => a.id === "settings-remote");
+    expect(remoteSettings?.label).toBe("Settings: Remote");
+    expect(captured.find((a) => a.id === "remote-copy-canonical-url")).toBeUndefined();
+
+    act(() => remoteSettings?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "remote" });
+  });
+
+  it("registers Remote: Copy canonical URL when useTailscale() provides canonicalUrl and copies it", async () => {
+    vi.mocked(copyToClipboard).mockClear();
+    const ready = narrowTailscaleSignal({
+      state: "ready",
+      enabled: true,
+      canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    });
+    render(
+      <ToastProvider>
+        <ChromeProvider>
+          <TestSettingsDialogProvider>
+            <NewSheetProvider>
+              <StandaloneSessionContextProvider value={{}} tailscale={ready}>
+                <Probe />
+              </StandaloneSessionContextProvider>
+            </NewSheetProvider>
+          </TestSettingsDialogProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+
+    const copyEntry = captured.find((a) => a.id === "remote-copy-canonical-url");
+    expect(copyEntry?.label).toBe("Remote: Copy canonical URL");
+    act(() => copyEntry?.onSelect());
+    await waitFor(() =>
+      expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("https://hk-loom2.tail1234.ts.net"),
+    );
+  });
+
+  it("falls back to InstanceNameProvider's health canonicalUrl before event: tailscale arrives", async () => {
+    vi.mocked(copyToClipboard).mockClear();
+    render(
+      <ToastProvider>
+        <ChromeProvider>
+          <InstanceNameValueProvider
+            value={{
+              hostname: "loom2",
+              instanceName: null,
+              displayName: "loom2",
+              canonicalUrl: "https://loom2.tail1234.ts.net",
+              setInstanceName: vi.fn(),
+            }}
+          >
+            <TestSettingsDialogProvider>
+              <NewSheetProvider>
+                <StandaloneSessionContextProvider value={{}} tailscale={null}>
+                  <Probe />
+                </StandaloneSessionContextProvider>
+              </NewSheetProvider>
+            </TestSettingsDialogProvider>
+          </InstanceNameValueProvider>
+        </ChromeProvider>
+      </ToastProvider>,
+    );
+
+    const copyEntry = captured.find((a) => a.id === "remote-copy-canonical-url");
+    expect(copyEntry).toBeDefined();
+    act(() => copyEntry?.onSelect());
+    await waitFor(() =>
+      expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("https://loom2.tail1234.ts.net"),
+    );
   });
 });

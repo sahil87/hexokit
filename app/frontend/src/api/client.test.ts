@@ -91,6 +91,17 @@ import {
   compareServersRanked,
   muteCron,
   editCron,
+  getTailscaleStatus,
+  postTailscaleLogin,
+  postTailscaleLogout,
+  postTailscaleRename,
+  postTailscaleRetry,
+  getHosts,
+  addHost,
+  removeHost,
+  checkHosts,
+  normalizeRemoteOrigin,
+  probeRemoteHealth,
 } from "./client";
 import type { ServerInfo } from "./client";
 
@@ -2385,5 +2396,132 @@ describe("ChatGPT connector client", () => {
       ),
     );
     await expect(restartOpenAIMCP()).rejects.toThrow("no API key saved");
+  });
+});
+
+describe("Tailscale & Hosts client helpers", () => {
+  it("getTailscaleStatus and POST control routes narrow TailscaleSignal and surface errors", async () => {
+    mswServer.use(
+      http.get("/api/tailscale/status", () =>
+        HttpResponse.json({
+          state: "waiting_cert",
+          enabled: true,
+          desiredHostname: "hk-loom2",
+          fqdn: "hk-loom2.tail1234.ts.net",
+        }),
+      ),
+      http.post("/api/tailscale/login", async ({ request }) => {
+        const body = (await request.json()) as { authKey?: string };
+        return HttpResponse.json({ state: "needs_login", enabled: true, authUrl: `https://login.tailscale.com/a/${body.authKey ?? "none"}` });
+      }),
+      http.post("/api/tailscale/rename", async ({ request }) => {
+        const body = (await request.json()) as { hostname: string | null };
+        if (body.hostname === "Bad.Host") {
+          return HttpResponse.json({ error: "hostname must be lowercase" }, { status: 400 });
+        }
+        return HttpResponse.json({ state: "ready", enabled: true, desiredHostname: body.hostname ?? "hk-host", canonicalUrl: "https://hk-custom.tail1234.ts.net" });
+      }),
+      http.post("/api/tailscale/retry", () =>
+        HttpResponse.json({ state: "starting", enabled: true }),
+      ),
+      http.post("/api/tailscale/logout", () =>
+        HttpResponse.json({ state: "off", enabled: false }),
+      ),
+    );
+
+    const status = await getTailscaleStatus();
+    expect(status.state).toBe("waiting_cert");
+    expect(status.fqdn).toBe("hk-loom2.tail1234.ts.net");
+
+    const login = await postTailscaleLogin("tskey-123");
+    expect(login.authUrl).toBe("https://login.tailscale.com/a/tskey-123");
+
+    await expect(postTailscaleRename("Bad.Host")).rejects.toThrow("hostname must be lowercase");
+    const renamed = await postTailscaleRename("hk-custom");
+    expect(renamed.canonicalUrl).toBe("https://hk-custom.tail1234.ts.net");
+
+    expect((await postTailscaleRetry()).state).toBe("starting");
+    expect((await postTailscaleLogout()).state).toBe("off");
+  });
+
+  it("getHosts, addHost, removeHost, and checkHosts round-trip structured responses and errors", async () => {
+    mswServer.use(
+      http.get("/api/hosts", () =>
+        HttpResponse.json({
+          self: { hostname: "local-box", os: "linux" },
+          hosts: [
+            { name: "loom2", url: "https://hk-loom2.tail1234.ts.net", transport: "tailnet", source: "hosts", readOnly: false },
+          ],
+        }),
+      ),
+      http.post("/api/hosts/add", async ({ request }) => {
+        const body = (await request.json()) as { url: string; name?: string };
+        return HttpResponse.json({
+          host: { name: body.name ?? "loom2", url: body.url, transport: "tailnet", source: "hosts", readOnly: false },
+          probed: true,
+          existing: false,
+        });
+      }),
+      http.post("/api/hosts/remove", async ({ request }) => {
+        const body = (await request.json()) as { name: string };
+        if (body.name === "ssh-box") {
+          return HttpResponse.json({ error: "\"ssh-box\" is an SSH remote — remove it with: rk remote remove ssh-box" }, { status: 409 });
+        }
+        return HttpResponse.json({ removed: true, name: body.name });
+      }),
+      http.post("/api/hosts/check", () =>
+        HttpResponse.json({
+          results: [{ name: "loom2", url: "https://hk-loom2.tail1234.ts.net", transport: "tailnet", reachable: true, drift: false, latencyMs: 14 }],
+        }),
+      ),
+    );
+
+    const list = await getHosts();
+    expect(list.self.hostname).toBe("local-box");
+    expect(list.hosts).toHaveLength(1);
+
+    const added = await addHost({ url: "https://hk-loom2.tail1234.ts.net" });
+    expect(added.probed).toBe(true);
+    expect(added.host.name).toBe("loom2");
+
+    await expect(removeHost("ssh-box")).rejects.toThrow("rk remote remove ssh-box");
+    await expect(removeHost("loom2")).resolves.toEqual({ removed: true, name: "loom2" });
+
+    const checked = await checkHosts();
+    expect(checked.results[0].reachable).toBe(true);
+  });
+
+  it("probeRemoteHealth rejects invalid origins before fetching and resolves valid /api/health", async () => {
+    await expect(probeRemoteHealth("javascript:alert(1)")).rejects.toThrow("http:// or https://");
+    await expect(probeRemoteHealth("https://user:pass@hk-loom2.tail1234.ts.net")).rejects.toThrow("credentials");
+    await expect(probeRemoteHealth("not a url")).rejects.toThrow("valid http:// or https://");
+    expect(normalizeRemoteOrigin("https://hk-loom2.tail1234.ts.net/foo?bar=1")).toBe("https://hk-loom2.tail1234.ts.net");
+
+    mswServer.use(
+      http.get("https://hk-loom2.tail1234.ts.net/api/health", () =>
+        HttpResponse.json({
+          status: "ok",
+          hostname: "loom2",
+          instanceName: "Loom 2",
+          instanceColor: "teal-2",
+          version: "3.26.0",
+          os: "linux",
+        }),
+      ),
+    );
+    const health = await probeRemoteHealth("https://hk-loom2.tail1234.ts.net/some/path");
+    expect(health).toMatchObject({
+      status: "ok",
+      hostname: "loom2",
+      instanceName: "Loom 2",
+      instanceColor: "teal-2",
+    });
+
+    mswServer.use(
+      http.get("https://hk-bad.tail1234.ts.net/api/health", () =>
+        HttpResponse.json({ status: "degraded", hostname: "bad" }),
+      ),
+    );
+    await expect(probeRemoteHealth("https://hk-bad.tail1234.ts.net")).rejects.toThrow("Unexpected /api/health");
   });
 });

@@ -50,6 +50,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if stored.InstanceName != "" {
 		body["instanceName"] = stored.InstanceName
 	}
+	if stored.InstanceColor != "" {
+		body["instanceColor"] = stored.InstanceColor
+	}
 	if canonical := s.canonicalURL(); canonical != "" {
 		body["canonicalUrl"] = canonical
 	}
