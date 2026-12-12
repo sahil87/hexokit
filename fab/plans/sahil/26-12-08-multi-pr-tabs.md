@@ -1,44 +1,53 @@
 # Multi-PR tabs — every PR a tab produced, without burning `gh` calls
 
-> Plan doc, written 2026-12-08 from a `/fab-discuss` session (branch `smart-sparrow`). It records
-> the shape agreed in that discussion, the live measurements behind the budget, and a step order.
-> Each step below is meant to become one fab change. Everything under a step's **Proposed design**
-> is a proposal: confirm or change it at that step's intake. UI study:
-> [`docs/wiki/multi-pr-tab-studies.html`](../../../docs/wiki/multi-pr-tab-studies.html) (a live mock
-> of the row, flyout card, status bar, palette and phone across four scenarios).
+> Plan doc, written 2026-12-08 and simplified 2026-12-12. It records the agreed design, the live
+> measurements behind the budget, what was cut during review, and the two-step execution order
+> (`P0 → P1`). UI study: [`docs/wiki/multi-pr-tab-studies.html`](../../../docs/wiki/multi-pr-tab-studies.html)
+> (live mock of the sidebar row, flyout card, status bar, command palette, and phone across three
+> scenarios).
 
-**Problem.** A tab shows one PR. Real tabs produce several: panes on different branches, a stacked
-or cross-repo change, a follow-on change the agent starts in a new tab. Today the tab shows the last
-`prs:` entry of its fab change, or else the active pane's branch PR, and drops the rest. In a stacked
-change that means the tab can show the fab-kit companion PR instead of the branch you are on.
+**Problem.** A tab shows one PR. Real tabs produce several: panes on different branches, or a
+stacked / cross-repo change in `.status.yaml` `prs:`. Today `fabstatus.parseFabStatus` keeps only
+the last `prs:` entry, and `enrichWindowPR` takes that single URL *or* the active pane's branch and
+drops the rest. In a cross-repo change that means the tab can show the `fab-kit` companion PR
+instead of the branch you are on.
 
 **Where the limit is.** HexoKit, at every layer: `fabstatus.parseFabStatus` keeps only the last
-`prs:` URL, `enrichWindowPR` takes the fab URL *or* the active pane's branch, `WindowInfo` has scalar
-`Pr*` fields, and every frontend surface renders one PR. fab-kit already stores `prs:` as a list
-(`fab status add-pr` appends without duplicates). Only `fab pane map` reports the last entry, and
-HexoKit does not use it. **No fab-kit change is required for this plan.**
+`prs:` URL, `enrichWindowPR` takes the fab URL *or* one pane's branch, `WindowInfo` has scalar
+`Pr*` fields only, and every frontend surface renders one PR. fab-kit already stores `prs:` as a
+list (`fab status add-pr` appends without duplicates). **No fab-kit change is required.**
 
 ---
 
-## Decisions already taken (do not reopen at intake)
+## Decisions (locked — do not reopen at intake)
 
 | Decision | Choice | Why |
 |---|---|---|
-| Generic, not fab-only | A tab's PRs come from what HexoKit can work out (pane branches, worktree history, fab `prs:`, child tabs) plus a stored ledger. fab is one input | PRs made outside the fab pipeline must show too |
-| Live lookup + remembered ledger | `@rk_win_prs` remembers every PR found for the tab, so PRs survive branch switches, worktree deletion and closed child tabs | Once a pane leaves a branch, nothing durable links the tab to that PR any more |
-| One primary PR | The scalar `Pr*` fields stay and hold the primary PR; the list is added beside them | The row glyph, sorting, nudges, operator and merge Easter egg keep working unchanged |
-| Primary order | User pin → active pane's PR → worst open PR → newest | Fixes today's "last `prs:` entry" bug and keeps the user in control |
-| Row | Glyph of the primary PR + `+N` = the tab's own other **open** PRs, red when any is failing | Merged/closed need no action; a red PR cannot hide behind a green glyph |
-| Child tabs | Shown in the flyout card and the status-bar menu, never on the parent's row | A child's failing checks belong on the child's row |
-| Cross-repo PRs | `repo#N` when the repo differs from the tab's; `#N` otherwise | Short; the common case is unchanged |
-| PR budget first | The refresh-budget fixes (P0) land before any step that adds PRs | Measured below: the current per-PR polling already costs about 1,400 calls/hour |
+| Pure live derivation | A tab's PRs are derived from all URLs in `.status.yaml` `prs:` + every pane's `(gitRoot, branch)` in the tab, deduplicated by canonical URL | Covers stacked/superseded/cross-repo fab PRs and multi-pane/multi-worktree tabs with zero new state stores |
+| One primary PR | The scalar `Pr*` fields stay and hold the primary PR; `Prs []PRRef` is added beside them | Row glyph, sorting, nudges, operator, and merge Easter egg keep working unchanged |
+| Primary order | Active pane's branch PR → worst open PR → newest | Fixes today's "last `prs:` entry" bug and follows pane focus automatically without manual pinning |
+| Row & status-bar `+N` | Glyph/segment of the primary PR + inline `+N` = the tab's other **open** PRs, red when any is failing | Merged/closed need no action; a failing PR cannot hide behind a green primary glyph; status bar stays a passive mirror |
+| Cross-repo PRs | `repo#N` when the repo differs from the tab's `GitRoot`; `#N` otherwise | Short; the common single-repo case stays `#N` |
+| PR budget first | The refresh-budget fixes (P0) land before P1 adds per-pane/per-change PRs | Measured below: merged branch PRs outside the 100-PR index currently poll every 30 s forever |
+
+---
+
+## What was cut in the 2026-12-12 simplification review
+
+| Cut item | Why it was dropped |
+|---|---|
+| **P0 50-alias GraphQL batcher** | `prstatus_detect.go` (`Detector`) already watches every resolved `OPEN` PR every 15 s via conditional REST (`If-None-Match` ETag — 0 rate-limit cost on `304`) and calls `RefreshURLs` on change. Skipping `MERGED` on the branch path (until local `HEAD` moves) + 10 min TTL on `CLOSED` and unflagged `OPEN` misses achieves the same budget drop in ~30 lines |
+| **P2 auto-written `@rk_win_prs` JSON ledger + `Hide` + `Make primary` + HTTP routes** | Having the background refresher write observed branch PRs into tmux options bakes in false positives on shared worktrees, which was the only reason `hidden` tombstones, `Hide from this tab…`, and CRUD routes were needed. Automatic primary order removes the need for `Make primary` |
+| **P3 `.git/logs/HEAD` reflog parser** | Redundant with `.status.yaml` `prs:` for fab stacks; deferred unless non-fab single-pane branch switching proves common after P1 ships |
+| **P4 child tabs (`@rk_win_parent`)** | A child tab already has its own row, status dot, PR glyph, and flyout card in the sidebar |
+| **Provenance `source` tags & status-bar popover menu** | `pane 1`/`fab` tags caused 360 px flyout truncation; the status bar stays a passive mirror with an inline `+N` count while the flyout, PANE panel, and `⌘K` hold the clickable list |
 
 ---
 
 ## Measured state (2026-12-08)
 
-Read from `GET /api/servers` and `GET /api/sessions?server=…` on each host. `mini` and `agent1` were
-**not reachable** from ws-03, by name or by tailnet IP, so they are not counted.
+Read from `GET /api/servers` and `GET /api/sessions?server=…` on each host (`mini` and `agent1`
+were not reachable from ws-03).
 
 | Host | Tabs | Tabs with a PR | Open | Merged | Closed | PR outside the 100-PR "your PRs" index |
 |---|---|---|---|---|---|---|
@@ -51,208 +60,133 @@ Findings:
 
 - **The done PRs that pile up are merged, not closed.** 19 of 28 PR tabs show a merged PR.
 - **The index covers only about three days.** The collector's single GraphQL call fetches your 100
-  most recently updated PRs; on 2026-12-08 the oldest was updated 2026-12-05 13:42. A merged PR
-  drops out of the index within days while its tab stays open.
-- **Outside the index, every PR is re-checked every 30 s, forever.** The branch path
-  (`refreshWhere`, `prstatus_branch.go`) remembers only "no PR" answers (10 min). A branch with a
-  known PR, even a merged one, runs `gh pr list` on every 30 s pass once it misses the index. The URL
-  path (`refreshURL`) stops at merged but re-runs `gh pr view` every pass for open and closed PRs
-  outside the index.
-- **Today's cost:** 12 PRs outside the index → about 12 `gh` calls per 30 s ≈ **1,440 calls/hour**
-  across three hosts. If they share one GitHub account, that is about 29% of the 5,000/hour GraphQL
-  budget, spent re-checking PRs that mostly cannot change.
-- **Caveat.** The index check used ws-03's `gh` account. If ws-01 is signed in as a different
-  account, its `wvrdz/loom` PRs may be in ws-01's own index and cost nothing; ws-01's number is an
-  upper bound.
+  most recently updated PRs; a merged PR drops out of the index within days while its tab stays open.
+- **Outside the index, every branch PR is re-checked every 30 s, forever.** `refreshURL`
+  (`prstatus_branch.go:1380`) already stops at `MERGED`, but `refreshWhere` on the branch path only
+  caches "no PR" negatives (10 min) and re-runs `gh pr list --head <branch>` every 30 s once a
+  merged PR falls out of the viewer index.
+- **Today's cost:** 12 PRs outside the index → ~12 `gh` calls per 30 s ≈ **1,440 calls/hour** across
+  three hosts.
 
 ---
 
-## Budget after this plan
-
-Per host, independent of how many tabs or PRs it has:
+## Budget after P0
 
 | Loop | Cadence | Calls/hour |
 |---|---|---|
 | "Your PRs" collector (unchanged) | 90 s | 40 |
-| One batched GraphQL lookup for every open PR and unresolved branch outside the index | 30 s | ≤ 120 |
-| Closed PRs, batched | 10 min | ≤ 6 |
-| Merged PRs | never again (until the branch gets new commits) | 0 |
+| Conditional-REST ETag detector for open PRs (unchanged; `304` is free) | 15 s | 0 on `304`; 1 targeted refresh on flip |
+| Merged PRs (branch and URL paths) | never again (unless local branch `HEAD` moves from `headRefOid`) | 0 |
+| Closed PRs & unflagged open PRs outside the viewer index | 10 min (`branchPRNegativeTTL`) | ≤ 6 per outside-index PR |
 | New branches with no PR yet | once per branch per 10 min (unchanged) | small |
 
-About 160 calls/hour per host at most, versus today's cost that grows with every tab. Measured
-hosts: about 480/hour for three hosts, down from about 1,440, and it no longer grows with the number
-of PRs. The sessions rebuild path stays free of subprocesses throughout.
+---
+
+## P0 — PR refresh budget (prerequisite; backend-only)
+
+### Scope & Files
+
+- `app/backend/internal/prstatus/prstatus_branch.go`
+  - `branchEntry` & `urlEntry` structs: add `checkedAt time.Time` (in-memory only, not persisted to seed) recording when the entry was last resolved via the `gh` fallback (`r.exec` / `r.viewExec`).
+  - `refreshWhere` (`:1100–1370`):
+    1. **Terminal `MERGED` on the branch path:** After the default-branch exclusion and `viewerIndexPR` check, if `onlyURLs == nil` and the standing `e.pr != nil` has `strings.EqualFold(e.pr.State, "MERGED")` and `e.pr.HeadRefOid != ""`:
+       - Resolve local `HEAD` via the existing per-pass `headMemo` (`r.headExec(ctx, p.repoDir)`).
+       - When `head.ok && head.sha == e.pr.HeadRefOid`, skip `r.exec` (`gh pr list`) — the branch still points at the merged commit. When `head.sha != e.pr.HeadRefOid` (new commits on a reused branch), fall through and re-resolve via `r.exec`.
+    2. **10 min TTL (`branchPRNegativeTTL`) on `CLOSED` and unflagged `OPEN` outside-index entries:** When `onlyURLs == nil` (a regular 30 s tick, not a `Detector`-triggered `RefreshURLs` pass) and `e.pr != nil` (`CLOSED` or `OPEN`) and `!e.checkedAt.IsZero() && now.Sub(e.checkedAt) < branchPRNegativeTTL`:
+       - If `e.pr.HeadRefOid != ""`, check `headMemo`; when `head.ok && head.sha == e.pr.HeadRefOid`, skip `r.exec` until `branchPRNegativeTTL` elapses.
+       - Stamp `e.checkedAt = now` whenever `r.exec` succeeds.
+  - `refreshURL` (`:1375–1420`):
+    - Already returns early when `strings.EqualFold(entry.pr.State, "MERGED")`.
+    - Add a `checkedAt` timestamp on `urlEntry`: when `!covered` (missed `viewerURLs`) and `onlyURLs == nil` and `entry.pr != nil` (`CLOSED` or `OPEN`) and `!entry.checkedAt.IsZero() && now.Sub(entry.checkedAt) < branchPRNegativeTTL`, return early without spawning `r.viewExec`. (`refreshURL` receives `targeted bool` or `onlyURLs != nil` so `RefreshURLs` from `Detector` always bypasses `checkedAt` and re-fetches immediately.)
+- `app/backend/internal/prstatus/prstatus_branch_test.go`
+  - Add unit tests:
+    1. `TestBranchRefresher_MergedBranchSkippedUntilHeadMoves`: a branch entry resolved to `MERGED` (outside `viewerIndex`) issues 0 `gh pr list` calls on subsequent ticks while `headExec` returns `HeadRefOid`, and re-runs `gh pr list` on the first tick where `headExec` returns a new SHA.
+    2. `TestBranchRefresher_ClosedAndOutsideIndexOpenThrottled`: `CLOSED` and `OPEN` entries outside the viewer index skip `gh pr list` / `gh pr view` within `branchPRNegativeTTL` on regular ticks (`RefreshNow`), while `RefreshURLs` (the `Detector` path) re-resolves immediately regardless of `checkedAt`.
+- **Affected Memory:** `docs/memory/run-kit/architecture/pr-status.md`
+
+### Verification & Evidence
+
+- Run `just lint` and `just test-backend`.
+- **PR Evidence:** Backend-only (`No evidence: refresh-budget change has no UI or CLI output change`), accompanied by the unit test results in the PR body.
 
 ---
 
-## P0 — PR refresh budget (prerequisite; useful on its own)
+## P1 — Multi-PR list per tab (live derivation + UI)
 
-**Proposed design.**
+### Backend Scope & Files
 
-- **Merged is final on the branch path too.** Once a branch resolves to a MERGED PR, skip its `gh`
-  fallback. Re-resolve only when the local branch head differs from the PR's `headRefOid` (new
-  commits on a reused branch). The head is already read for ownership (`headMemo`).
-- **Closed is nearly final.** Re-check CLOSED PRs (branch and URL path) at most every 10 min.
-  Reopening is rare.
-- **Batch the rest.** Replace per-item `gh pr list --head` / `gh pr view` with one `gh api graphql`
-  call per pass: aliased `resource(url:)` lookups for URLs, and `repository(owner,name)
-  { pullRequests(headRefName:) }` for branches. Chunk at about 50 aliases. Keep the
-  `exec.CommandContext` + timeout + argv rules (Constitution I); URLs and branch names travel as
-  GraphQL variables, never spliced into the query text.
-- **Count calls.** A per-pass debug log line with the number of `gh` calls and items resolved, and a
-  fake-exec unit test that asserts call counts for a mixed set (in index, merged, closed, open,
-  unresolved).
+1. **`app/backend/internal/fabstatus/fabstatus.go` (`:28`, `:115`) & `fabstatus_test.go`**
+   - Add `PRURLs []string` to `fabstatus.State`.
+   - In `parseFabStatus`, collect every non-empty trimmed scalar from the `prs:` sequence into `prURLs []string` (preserving YAML order, deduplicated). Set `PRURL` to the last entry for backward compatibility.
+2. **`app/backend/internal/tmux/tmux.go` (`:1100`)**
+   - Define `PRRef`:
+     ```go
+     type PRRef struct {
+         URL       string     `json:"url"`
+         Number    int        `json:"number"`
+         Repo      string     `json:"repo,omitempty"`
+         State     string     `json:"state,omitempty"`
+         IsDraft   bool       `json:"isDraft,omitempty"`
+         Checks    string     `json:"checks,omitempty"`
+         Review    string     `json:"review,omitempty"`
+         FetchedAt *time.Time `json:"fetchedAt,omitempty"`
+     }
+     ```
+   - Add `Prs []PRRef `json:"prs,omitempty"`` on `tmux.WindowInfo` beside the existing scalar `Pr*` fields.
+3. **`app/backend/internal/sessions/sessions.go` (`:737–830`, `:1025`) & `sessions_test.go`**
+   - Replace the single-choice `enrichWindowPR(w *tmux.WindowInfo, fabPRURL string)` with `enrichWindowPR(w *tmux.WindowInfo, fabPRURLs []string)`:
+     - Collect every pane's `(repoRoot, branch)` from `w.Panes` (using `config.FindGitRoot(p.Cwd)` per pane, tracking which `repoRoot+branch` belongs to the active pane). Register each with `registerBranchPRFn` and snapshot via `snapshotBranchPRFn`.
+     - Register every valid URL in `fabPRURLs` with `registerURLPRFn` and snapshot via `snapshotURLPRFn`.
+     - Merge candidates into `w.Prs`, deduplicating by canonical PR URL (preserving discovery order: active pane's branch PR, other panes' branch PRs in pane order, then `fabPRURLs`).
+     - Populate `PRRef.Repo` with the short repository name (`repo` from `owner/repo` parsed out of the PR URL) **only** when it differs case-insensitively from the window's primary repo name (derived from `w.GitRoot` basename / origin, or the first PR's `owner/repo` when `w.GitRoot` is empty). Same-repo PRs leave `Repo: ""` so the frontend renders `#N`.
+   - **Primary PR selection** (applied in `enrichWindowPR` and re-evaluated in `attachPRStatus` once collector `Checks`/`Review` are joined):
+     1. Active pane's branch PR, if resolved.
+     2. Worst open PR (`State == "open"` with `Checks == "fail" || Review == "changes_requested"`, then `Checks == "pending"`, then any `State == "open"`).
+     3. Newest PR (highest PR number / last in `fabPRURLs`).
+     - Copy the winning `PRRef`'s fields into `w.PrURL`, `w.PrNumber`, `w.PrState`, `w.PrIsDraft`, `w.PrChecks`, `w.PrReview`, `w.PrFetchedAt` so all existing scalar consumers (glyph, sorting, nudges, operator, Easter egg) work without change.
+     - Sort `w.Prs` so `w.Prs[0]` is always the primary PR, followed by other open PRs (failing first, then pending/pass), followed by merged/closed PRs.
+4. **`app/backend/api/sse.go` (`:1895` `attachPRStatus`) & `pr_status_test.go`**
+   - In `attachPRStatus`, iterate over `w.Prs`: for each `PRRef`, reset collector-only fields (`Checks`, `Review`, `FetchedAt`) and join `snap[ref.URL]` when present (updating `State`, `IsDraft`, `Checks`, `Review`, `FetchedAt`).
+   - Re-run the primary-selection + `w.Prs` ordering helper so a secondary open PR whose checks flip to `"fail"` in the collector can become primary (when the active pane has no branch PR of its own) and always sorts to the top of the non-primary open list. Sync the primary `PRRef` back to `w.Pr*` (including `PrMergeable` and `PrHeadOid` from `snap[*w.PrURL]`).
+5. **`app/backend/api/pr_nudge.go` (`:219` `prNudgeOwners`) & `pr_nudge_test.go`**
+   - When two windows share a PR URL and both have `w.FabChange != ""`, prefer the **newer** window ID (`!prNudgeOlder(w.WindowID, cur.WindowID)`) so a forked tab working on the active branch receives the nudge rather than an older parent tab sharing the worktree; keep `prNudgeOlder` when neither window carries `FabChange`.
 
-**Settle at intake.** Chunk size; whether open PRs by other authors should run at 60 s instead of
-30 s.
+### Frontend Scope & Files
 
-**Evidence.** Backend only, not visible in the UI. `No evidence: refresh-budget change has no UI
-or CLI output change`, plus the call-count test results. Re-measure with the census in § Measured
-state after deploying.
+1. **`app/frontend/src/types.ts` (`:222`)**
+   - Add `PrRef` interface matching `tmux.PRRef` (`url`, `number`, `repo?`, `state?`, `isDraft?`, `checks?`, `review?`, `fetchedAt?`) and `prs?: PrRef[]` on `WindowInfo`.
+2. **`app/frontend/src/components/pr-status-model.ts` & `pr-status-model.test.ts`**
+   - Add a helper `otherOpenPrSummary(win: WindowInfo): { count: number; failing: boolean }` over `(win.prs ?? []).slice(1)` (or entries whose `url !== win.prUrl`) where `state === "open"`: `count` is the number of other open PRs, and `failing` is true when any has `checks === "fail" || review === "changes_requested"`.
+3. **`app/frontend/src/components/sidebar/registers.ts` (`:174`) & `registers.test.ts`**
+   - Extend `getPrParts` / `getPrSegments` (or add `getPrListParts(win: WindowInfo)`) so a `PrRef` formats its identifier as `${pr.repo ? pr.repo : ""}#${pr.number}` (`#1340` for same-repo, `fab-kit#512` for cross-repo).
+4. **`app/frontend/src/components/sidebar/window-row.tsx` & `window-row.test.tsx`**
+   - Beside the primary PR glyph (both desktop right cluster and coarse-pointer status rail), when `otherOpenPrSummary(win).count > 0`, render the `+N` count badge (`text-[10px] font-mono leading-none`, `text-signal-red` when `failing`, `text-text-secondary` otherwise).
+5. **`app/frontend/src/components/sidebar/row-flyout-card.tsx` (`:986`) & ` status-panel.tsx` (`:599`)**
+   - Render `win.prs` (falling back to the scalar `win.prNumber`/`win.prUrl` when `win.prs` is absent):
+     - First row (`pr  ` prefix): primary PR link row (`repo#N` when cross-repo).
+     - Subsequent open PRs: indented (`pl-[4ch]`) clickable PR link rows.
+     - Subsequent done (`merged`/`closed`) PRs: shown directly when `<= 2`; collapsed behind an interactive `+N done ▸` / `show less ▴` toggle when `> 2` (dimmed `opacity-60` on done rows).
+6. **`app/frontend/src/components/status-bar.tsx` (`:879`) & `status-bar.test.tsx`**
+   - Inside the `pr` segment (both live and hidden measurement probe so `computeStatusBarFold` measures the exact width), append the `+N` badge when `otherOpenPrSummary(win).count > 0` (`text-signal-red` when `failing`, `text-text-secondary` otherwise).
+7. **`app/frontend/src/lib/palette/open.ts` (`:99` `buildOpenPrAction`) & `app/frontend/src/app.tsx` (`:4782`)**
+   - Accept `prs?: PrRef[]` alongside `prUrl`/`prNumber`. Emit one `Open: PR <ident>` action per entry in `prs` (falling back to the scalar `prUrl`/`prNumber` when `prs` is empty/absent), with terminal state noted for non-open entries (`Open: PR #1331 (merged)`).
 
----
+### Specs & Memory to Update in P1
 
-## P1 — a list of PRs per tab (pane branches + every `prs:` entry)
+- **Specs:** `docs/specs/api.md` (`prs` array on `WindowInfo`), `docs/specs/status-pyramid.md` (primary PR rule + `+N` open-count badge).
+- **Memory:** `docs/memory/run-kit/tmux-sessions.md`, `docs/memory/run-kit/ui/status-signals.md`, `docs/memory/run-kit/ui/sidebar.md`, `docs/memory/run-kit/ui/keyboard-and-palette.md`.
 
-**Proposed design.**
+### Verification & Evidence
 
-- `fabstatus.parseFabStatus` returns every `prs:` URL, not just the last.
-- Register every pane's `(git root, branch)`, not only the active pane's (`windowBranchRepo`).
-- `WindowInfo.Prs []PRRef`: url, number, repo, state, draft, checks, review, fetchedAt, `source`
-  (`pane:<id>` | `fab` | later `history` | `added` | `child:<@N>`). Deduplicated by canonical URL.
-- The primary rule picks one; the scalar `Pr*` fields carry it, so the glyph, sorting, nudges,
-  operator and Easter egg are untouched.
-- The SSE status join (`attachPRStatus`) fills checks/review for every entry, not just the primary.
-- UI, per `docs/wiki/multi-pr-tab-studies.html`:
-  - **Row:** primary glyph + `+N` (own open others; red if any failing). Phone rail the same.
-  - **Flyout card:** the `pr` line lists the primary, then other open PRs (failing first), then
-    merged/closed collapsed to `+N done` beyond two; `repo#N` for other repos; each line opens the PR.
-  - **Status bar:** the `pr` segment is unchanged, plus a `+N ▾` chip opening a menu of the others.
-    The chip outlives the health text when the bar narrows.
-  - **Palette:** one `Open: PR …` entry per PR (Constitution V).
-- Specs: `api.md` (the `prs` field), `status-pyramid.md` (primary rule; the glyph still shows one PR).
-
-**Settle at intake.** Whether the source tag shows always or only on hover (the mock truncates at
-about 360 px with it on); the `+N done` threshold.
-
-**Shared worktrees (seen live, 2026-12-08).** Three tabs (`riff-smart-sparrow`, its `-fork`, and
-`fab-0tlp-apply`) shared one worktree. The fork's change renamed the branch and opened #1329, so
-the branch lookup gave #1329 to all three tabs, and the CI-failure nudge reached the tab that had
-not made it. Settle how a `pane:` source is attributed when several tabs sit in one worktree.
-Proposal: credit a branch PR to the tab whose agent made the commits or ran the rename (from the
-fab change's pane or `history`), show it in the others as `shared worktree` without counting it,
-and send nudges only to the crediting tab.
-
-**Evidence.** UI-visible: `just demo` web, desktop and mobile, before and after, with a rig tab whose
-panes are on two branches and a fab change with three `prs:` entries.
-
----
-
-## P2 — the tab ledger and manual add/hide
-
-**Proposed design.**
-
-- `@rk_win_prs` (JSON: `[{url, src, at}]`, plus `hidden` and `primary` keys), registered in the tmux
-  option registry. Read along with the other window options; no extra tmux call.
-- The background refresher appends newly found PRs. Writes only when the set changes. It reads
-  before writing and keeps others' edits (Constitution II, "external writes win"). Cap about 30
-  entries, oldest merged first.
-- `rk tab pr add|rm|ls|primary [@N] <url>`, `POST /api/windows/{id}/prs/…` (Constitution IX), and
-  palette `PR: Add to this tab…`, `PR: Hide from this tab…`, `PR: Make primary`.
-  `Hide` lands in `hidden` so a live lookup does not re-add it.
-- Ledger URLs are tracked by URL, so they reach P0's batched lookup and merged ones cost nothing.
-
-**Settle at intake.** Whether `tab_pr` joins the MCP allowlist; the cap; whether merged entries
-expire before the tab closes.
-
-**Record in the spec.** Deleting `@rk_win_prs` loses the history of PRs whose branches are gone, as
-deleting `@rk_win_note` loses the note. Live PRs come back on the next pass.
-
-**Evidence.** CLI transcript (`rk tab pr …`) and `just demo` for the palette entries and the
-flyout's hide action.
+- Run `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e`, and `just build`.
+- **PR Evidence:** Record Before/After web demos (`just demo <name> --before`) covering desktop and mobile viewports with a multi-PR tab (panes on two branches + cross-repo/stacked `prs:` entries in `.status.yaml`), plus Playwright e2e verification.
 
 ---
 
-## P3 — branches a worktree has been on
-
-**Proposed design.**
-
-- On the refresher's 30 s tick, stat each live worktree's `logs/HEAD`
-  (`.git/worktrees/<n>/logs/HEAD` or `.git/logs/HEAD`). When its size changes, read only the appended
-  lines. No `git` subprocess.
-- Collect `checkout: moving from A to B` targets newer than the tab's `#{window_created}`, at most
-  about 10 branches per worktree, excluding the default branch.
-- A historical branch that resolves to a PR goes into the ledger and stops being tracked as a
-  branch. One with no PR is dropped about an hour after the worktree left it.
-
-**Catches** stacks built in one worktree, follow-on branches after a merge, and branches checked out
-too briefly for a pass to see.
-
-**Evidence.** Unit tests over fixture `logs/HEAD` files; `just demo` with a rig worktree that
-checks out three branches with PRs.
-
----
-
-## P4 — child tabs
-
-**Proposed design.**
-
-- `@rk_win_parent=<window id>`, written when `rk tab new`, `rk riff`, gig launches or a riff fork run
-  from inside a pane (`$TMUX_PANE` → its window). Registry row; written once, at creation.
-- A tab's view adds its children's PRs, joined in memory over the windows already fetched (like
-  `DeriveAwayIn`). They are copied into the parent's ledger with `src: child:<@N>`, so they survive
-  the child closing.
-- Flyout card: a **from child tabs** group headed by `↳ <child name>` (a link to that tab). Status
-  bar menu: the same group. The parent row is unaffected.
-
-**Settle at intake.** Whether grandchildren roll up; whether the child's flyout card shows a
-`parent` line.
-
-**Evidence.** `just demo`: an agent in tab A runs `rk tab new`; the child's PR appears in A's flyout
-card.
-
----
-
-## P5 — later, only if needed
-
-- A hook on `gh pr create` output that calls `rk tab pr add`, for cross-repo PRs a subshell made
-  outside fab (allowed by Constitution X: once the command returns, nothing durable links that PR to
-  the tab).
-- PR nudges kept per PR URL instead of per window.
-- fab-kit: `fab pane map` returns all `prs:` entries; per-PR roles in `prs:` if fab itself should
-  create stacks.
-
----
-
-## Order
+## Execution Order
 
 ```
-P0 budget ──► P1 list ──► P2 ledger ──► P3 history
-                              └──────► P4 child tabs
+P0 refresh budget ──► P1 multi-PR list & UI
 ```
 
-P0 first: it pays off immediately at today's volume and caps the cost before P1–P4 add PRs. P3 and
-P4 both need the ledger and are independent of each other.
-
-## Out of scope
-
-- Changing how fab creates PRs (stacked PRs as a pipeline concept).
-- Grouping child tabs under their parent in the sidebar.
-- A second settings surface or a new route (Constitution IV): everything lives in existing surfaces.
-
-## Checked on main (869c05ca7, 2026-12-08)
-
-- `fabstatus.go:143` keeps the last non-empty `prs:` scalar only.
-- `sessions.go:737` `windowBranchRepo`: the active pane, else the first pane with a branch.
-- `sessions.go:800` `enrichWindowPR`: fab URL first, else branch; never both.
-- `prstatus_branch.go:80` refresh every 30 s; `:132` negative TTL 10 min; `refreshWhere` has no
-  merged or closed skip for branch entries; `refreshURL` (`:1380`) skips merged only.
-- `prstatus.go:46` `prFetchLimit = 100`; `sse.go:109` collector every 90 s.
-- fab-kit `status.go:483` `AddPR` appends without duplicates; `pane_map.go:618` reports the last entry.
-
-## Not yet verified
-
-- Which GitHub account each host's `gh` uses (affects ws-01's number).
-- `mini` and `agent1` state: not reachable from ws-03.
-- GraphQL point cost of a 50-alias `resource(url:)` query (expected about 1 point; check
-  `rateLimit { cost }` during P0).
+Both changes target `main` in sequential PRs. `P0` is backend-only and lands first; `P1` builds on `P0`.
