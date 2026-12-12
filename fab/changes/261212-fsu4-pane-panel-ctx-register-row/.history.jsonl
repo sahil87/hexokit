@@ -1,0 +1,12 @@
+{"action":"enter","driver":"fab-draft","event":"stage-transition","stage":"intake","ts":"2026-12-12T05:39:21Z"}
+{"args":"Render single-line ctx register row (context %, used/capacity tokens, TPS) in the sidebar PANE section and shared registers","cmd":"fab-draft","event":"command","ts":"2026-12-12T05:39:21Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T05:43:32Z"}
+{"action":"exit","duration_s":251,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T05:43:32Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T08:06:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T08:07:01Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-12T08:10:45Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-12T08:14:04Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-12T08:19:39Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-12T08:26:03Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1142,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T08:26:03Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T08:26:03Z"}

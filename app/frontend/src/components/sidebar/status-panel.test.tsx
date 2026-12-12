@@ -1078,3 +1078,62 @@ describe("StatusPanel register key column", () => {
     expect(gitButton.textContent).toMatch(/^git\u0020/);
   });
 });
+
+describe("ctx register row (261212-fsu4)", () => {
+  it("omits the ctx row when contextUsage is absent", () => {
+    render(<StatusPanel window={makeWindow({ agentState: "idle" })} />);
+    expect(screen.queryByTestId("register-context")).toBeNull();
+  });
+
+  it("renders a single-line ctx row below agt, colors thresholds, and copies full breakdown on click", async () => {
+    const { copyToClipboard } = await import("@/lib/clipboard");
+    vi.mocked(copyToClipboard).mockClear();
+
+    const win = makeWindow({
+      agentState: "idle",
+      agentIdleDuration: "2m",
+      contextUsage: {
+        usedTokens: 170000,
+        capacityTokens: 200000,
+        percent: 85,
+        tps: 68.4,
+        model: "claude-opus-4-6",
+        observedAt: "2026-12-12T05:07:46Z",
+        agentSession: "claude:sess-1",
+      },
+    });
+    render(<StatusPanel window={win} />);
+    const ctxSpan = screen.getByTestId("register-context");
+    expect(ctxSpan).toHaveTextContent("85% · 170k/200k · 68t/s");
+    expect(screen.getByText("85%").className).toContain("text-signal-red");
+
+    const ctxButton = ctxSpan.closest("button") as HTMLButtonElement;
+    expect(ctxButton).not.toBeNull();
+    fireEvent.click(ctxButton);
+    expect(copyToClipboard).toHaveBeenCalledWith("85% · 170,000 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6");
+    expect(ctxButton.textContent).toMatch(/^copied \u2713 /);
+  });
+
+  it("the register label tip reads 'Context usage'", () => {
+    render(
+      <StatusPanel
+        window={makeWindow({
+          contextUsage: {
+            usedTokens: 50000,
+            capacityTokens: 200000,
+            percent: 25,
+            observedAt: "2026-12-12T05:07:46Z",
+            agentSession: "claude:sess-1",
+          },
+        })}
+      />,
+    );
+    const label = screen.getByText("ctx");
+    act(() => {
+      fireEvent.mouseEnter(label);
+      vi.advanceTimersByTime(TIP_OPEN_DELAY_MS);
+    });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Context usage");
+  });
+});
+
