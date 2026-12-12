@@ -26,7 +26,6 @@ import { activePaneCwd, buildOpenTargets } from "@/lib/open-in-app";
 import {
   TopBarOverflowMenu,
   HelpMenuRow,
-  HelpTopicsMenuRow,
   WhatsNewMenuRow,
   KeyboardMenuRow,
   RestartMenuRow,
@@ -1291,18 +1290,10 @@ export function TopBar({
       menuOnly: true,
       menuGroup: "app",
       barRender: () => null,
-      menuRender: () => <HelpMenuRow />,
-    },
-    // Help topics — the curated docs pages, expanded inline under the Help
-    // row. `external` is true off the terminal route: no window owns a web
-    // tile there, so a topic opens a browser tab and the rows show ↗.
-    {
-      id: "help-topics",
-      modes: ["terminal", "board", "server", "host"],
-      menuOnly: true,
-      menuGroup: "app",
-      barRender: () => null,
-      menuRender: () => <HelpTopicsMenuRow external={mode !== "terminal"} />,
+      // The docs link plus the curated topics, expanded inline. `external` is
+      // true off the terminal route: no window owns a web tile there, so a
+      // topic opens a browser tab and its row shows ↗.
+      menuRender: () => <HelpMenuRow external={mode !== "terminal"} />,
     },
     {
       id: "keyboard",

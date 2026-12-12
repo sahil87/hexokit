@@ -1,5 +1,6 @@
 /**
- * Help topics e2e: the chevron menu's `Help topics` disclosure and its
+ * Help topics e2e: the chevron menu's `Help` disclosure (the HexoKit docs
+ * link, a divider, then the curated topics) and its
  * `Help: <topic>` palette twins open a curated documentation page in the
  * CURRENT window's web tile on a terminal route (add tab → grow the layout to
  * include a web surface → select the tab), dedupe a re-open onto the existing
@@ -25,7 +26,7 @@
  * `@rk_win_web_active`, `@rk_win_layout`) via `windowOption`, the same
  * source the UI derives from.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { gotoWindow as gotoWindowRaw, openPalette, resolveWindow as resolveWindowRaw } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, setWindowOption, windowOption } from "./_tmux";
 
@@ -73,20 +74,26 @@ function openedUrls(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __openedUrls: string[] }).__openedUrls);
 }
 
-/** Open the chevron menu and expand the Help topics disclosure; returns the
- *  menu locator with the eight topic rows visible. */
+/** Open the chevron menu and expand the Help disclosure; returns the menu
+ *  and group locators with the docs link and the eight topic rows visible. */
 async function expandHelpTopics(page: Page) {
   await page.getByRole("button", { name: "More controls" }).click();
   const menu = page.getByRole("menu", { name: "More controls" });
-  const disclosure = menu.getByRole("menuitem", { name: "Help topics" });
+  const disclosure = menu.getByRole("menuitem", { name: "Help", exact: true });
   await expect(disclosure).toHaveAttribute("aria-expanded", "false");
   await disclosure.click();
   await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-  const group = menu.getByRole("group", { name: "Help topics" });
+  const group = menu.getByRole("group", { name: "Help", exact: true });
   await expect(group.getByRole("menuitem")).toHaveText(
-    TOPIC_LABELS.map((label) => new RegExp(`^${label}`)),
+    ["HexoKit docs", ...TOPIC_LABELS].map((label) => new RegExp(`^${label}`)),
   );
   return { menu, group };
+}
+
+/** The topic rows (buttons) inside the Help group — the docs link ahead of
+ *  them is an anchor and always carries ↗. */
+function topicRows(group: Locator) {
+  return group.locator('button[role="menuitem"]');
 }
 
 test.beforeAll(() => {
@@ -106,7 +113,7 @@ test.beforeEach(async ({ page }) => {
 
 test.describe("Help topics", () => {
   /**
-   * Proves: on a terminal route the menu's Help topics rows carry no ↗ and
+   * Proves: on a terminal route the menu's Help topic rows carry no ↗ and
    * clicking one opens the page IN the current window's web tile — the URL is
    * stored as web tab 1, the tty-only layout grows to `h(tty,web)` (the tree
    * form — writers never emit the legacy preset string),
@@ -115,8 +122,9 @@ test.describe("Help topics", () => {
    * Steps:
    * 1. Navigate to the menu window and confirm it has no web tab
    *    (`@rk_win_web_1` is empty).
-   * 2. Open the `More controls` menu and click `Help topics`; assert the eight
-   *    rows render in registry order and none contains ↗.
+   * 2. Open the `More controls` menu and click `Help`; assert the HexoKit docs
+   *    link renders first, then the eight topic rows in registry order, and
+   *    that no topic row contains ↗ (the docs link always does).
    * 3. Click `Cron schedule kinds`; assert the menu closes.
    * 4. Poll tmux: `@rk_win_web_1` equals the topic URL, `@rk_win_web_active`
    *    is `1`, and `@rk_win_layout` is `h(tty,web)`.
@@ -130,7 +138,7 @@ test.describe("Help topics", () => {
     await gotoWindow(page, id);
 
     const { menu, group } = await expandHelpTopics(page);
-    for (const row of await group.getByRole("menuitem").all()) {
+    for (const row of await topicRows(group).all()) {
       await expect(row).not.toContainText("↗");
     }
 
@@ -191,12 +199,12 @@ test.describe("Help topics", () => {
 
   /**
    * Proves: off the terminal route (the Host page) no window owns a web tile,
-   * so the Help topics rows carry ↗ and a click opens the page in a new
+   * so the Help topic rows carry ↗ and a click opens the page in a new
    * browser tab through `window.open`.
    *
    * Steps:
    * 1. Navigate to `/` (Host).
-   * 2. Open the `More controls` menu, expand `Help topics`; assert every topic
+   * 2. Open the `More controls` menu, expand `Help`; assert every topic
    *    row contains ↗, the fab-kit rows carry the `fab-kit` tag, and the
    *    Toolkit standards row carries the `shll` tag.
    * 3. Click `Boards`; assert `window.open` recorded exactly the boards URL.
@@ -206,7 +214,7 @@ test.describe("Help topics", () => {
     await expect(page.getByRole("button", { name: "More controls" })).toBeVisible();
 
     const { group } = await expandHelpTopics(page);
-    for (const row of await group.getByRole("menuitem").all()) {
+    for (const row of await topicRows(group).all()) {
       await expect(row).toContainText("↗");
     }
     await expect(group.getByRole("menuitem", { name: /Merge topologies/ })).toContainText("fab-kit");
@@ -232,7 +240,7 @@ test.describe("Help topics", () => {
    *    tile is refused — the floor gates adds, not a tile count) and navigate
    *    to it; assert no web tab.
    * 2. Hold the `POST /api/windows/{id}/web` add request open.
-   * 3. Open the menu, expand `Help topics`, click `Cron schedule kinds`;
+   * 3. Open the menu, expand `Help`, click `Cron schedule kinds`;
    *    assert `window.open` recorded the topic URL while the add request is
    *    still pending.
    * 4. Release the request; poll tmux: `@rk_win_web_1` equals the topic URL

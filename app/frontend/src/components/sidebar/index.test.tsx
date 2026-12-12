@@ -3032,7 +3032,7 @@ describe("sidebar footer status row (260812-d1at — readouts + quiet status slo
 
   it("renders NO action buttons — Help/Keyboard/Theme/Gear relocated to the top bar (260812-d1at)", () => {
     renderSidebar();
-    expect(screen.queryByLabelText("Help — HexoKit docs")).not.toBeInTheDocument();
+    expect(screen.queryByText("HexoKit docs")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: / theme$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();

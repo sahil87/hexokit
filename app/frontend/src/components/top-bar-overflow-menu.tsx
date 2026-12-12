@@ -84,23 +84,6 @@ export type OverflowMenuRow = { id: string; group: MenuGroup; node: ReactNode };
 
 /** Help — external docs link. An anchor, never a button: external navigation
  *  must not unload the live dashboard's terminals/socket. */
-export function HelpMenuRow() {
-  return (
-    <a
-      role="menuitem"
-      tabIndex={-1}
-      href={HELP_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={controlClass({ variant: "menu-row" })}
-    >
-      <HelpIcon />
-      <span className="flex-1">Help — HexoKit docs</span>
-      <span aria-hidden="true">↗</span>
-    </a>
-  );
-}
-
 export function WhatsNewMenuRow() {
   const { unreadCount, openHelp } = useAnnouncements();
   return (
@@ -132,15 +115,19 @@ export function RestartMenuRow({ onRequest }: { onRequest: () => void }) {
 }
 
 /**
- * Help topics — an inline disclosure of the curated `HELP_TOPICS` pages. The
- * menu is a single-level `role="menu"` list with no submenu primitive, so the
- * topics expand IN PLACE (the row toggles a `role="group"` beneath it) rather
- * than in a second popover. The expanded state is component-local: the menu
- * unmounts its rows on close, so it always reopens collapsed.
+ * Help — an inline disclosure holding the HexoKit docs link first, then a
+ * divider, then the curated `HELP_TOPICS` pages. The menu is a single-level
+ * `role="menu"` list with no submenu primitive, so the rows expand IN PLACE
+ * (the row toggles a `role="group"` beneath it) rather than in a second
+ * popover. The expanded state is component-local: the menu unmounts its rows
+ * on close, so it always reopens collapsed.
+ *
+ * The docs row is an anchor, never a button: external navigation must not
+ * unload the live dashboard's terminals/socket. It always carries `↗`.
  *
  * `external` — true outside terminal mode, where no window owns a web tile and
- * a topic opens a browser tab; the rows then carry the same `↗` the Help row
- * uses. Inside terminal mode the shell handles the open in-tile and the rows
+ * a topic opens a browser tab; the topic rows then carry the same `↗` the docs
+ * row does. Inside terminal mode the shell handles the open in-tile and the rows
  * show no glyph. The decision itself lives in `openHelpTopic`'s cancelable
  * event, not here — the prop only keeps the glyph honest.
  *
@@ -151,7 +138,7 @@ export function RestartMenuRow({ onRequest }: { onRequest: () => void }) {
  * menu. A topic row IS a terminal `role="menuitem"`, so the container's
  * role-keyed dismissal closes the menu after it fires.
  */
-export function HelpTopicsMenuRow({ external }: { external: boolean }) {
+export function HelpMenuRow({ external }: { external: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const groupId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
@@ -196,11 +183,23 @@ export function HelpTopicsMenuRow({ external }: { external: boolean }) {
         className={controlClass({ variant: "menu-row" })}
       >
         <HelpIcon />
-        <span className="flex-1">Help topics</span>
+        <span className="flex-1">Help</span>
         <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
       </button>
       {expanded && (
-        <div id={groupId} role="group" aria-label="Help topics" className="pl-4" onKeyDown={handleGroupKey}>
+        <div id={groupId} role="group" aria-label="Help" className="pl-4" onKeyDown={handleGroupKey}>
+          <a
+            role="menuitem"
+            tabIndex={-1}
+            href={HELP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={controlClass({ variant: "menu-row" })}
+          >
+            <span className="flex-1">HexoKit docs</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+          <div role="separator" className="border-t border-border my-1" />
           {HELP_TOPICS.map((topic) => (
             <button
               key={topic.id}
@@ -610,7 +609,7 @@ export function TopBarOverflowMenu({ rows, updateOverflowed }: Props) {
       // and the menu stays open across repeated
       // steps. Checkbox toggles (fixed-width, autofit) and layout-shape radio
       // rows (LayoutMenuRows) DO close, matching a single-shot menu action.
-      // A `data-menu-disclosure` menuitem (the Help topics row) is exempt: it
+      // A `data-menu-disclosure` menuitem (the Help row) is exempt: it
       // toggles an inline group, so its click must leave the menu open.
       onClick={(e) => {
         const t = e.target as HTMLElement;

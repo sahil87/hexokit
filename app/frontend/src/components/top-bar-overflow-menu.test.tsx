@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { HelpTopicsMenuRow, TopBarOverflowMenu, type OverflowMenuRow } from "./top-bar-overflow-menu";
+import { HelpMenuRow, TopBarOverflowMenu, type OverflowMenuRow } from "./top-bar-overflow-menu";
 import { ToastProvider } from "@/components/toast";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
@@ -191,20 +191,25 @@ describe("version-row check affordance (260720-ml7k)", () => {
   });
 });
 
-describe("HelpTopicsMenuRow", () => {
+describe("HelpMenuRow", () => {
   const helpTopicsRow = (external: boolean): OverflowMenuRow => ({
-    id: "help-topics",
+    id: "help",
     group: "app",
-    node: <HelpTopicsMenuRow external={external} />,
+    node: <HelpMenuRow external={external} />,
   });
 
   function disclosure() {
-    return screen.getByRole("menuitem", { name: "Help topics" });
+    return screen.getByRole("menuitem", { name: "Help" });
   }
 
-  function topicRows() {
-    const group = screen.queryByRole("group", { name: "Help topics" });
+  function groupRows() {
+    const group = screen.queryByRole("group", { name: "Help" });
     return group ? within(group).getAllByRole("menuitem") : [];
+  }
+
+  // The topic rows are buttons; the docs row ahead of them is an anchor.
+  function topicRows() {
+    return groupRows().filter((r) => r.tagName === "BUTTON");
   }
 
   it("renders collapsed by default with a trailing ▸ and no topic rows", () => {
@@ -212,7 +217,7 @@ describe("HelpTopicsMenuRow", () => {
     openMenu();
     expect(disclosure()).toHaveAttribute("aria-expanded", "false");
     expect(disclosure()).toHaveTextContent("▸");
-    expect(screen.queryByRole("group", { name: "Help topics" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Help" })).not.toBeInTheDocument();
   });
 
   it("click expands to the eight registry rows in order and keeps the menu open", () => {
@@ -223,13 +228,33 @@ describe("HelpTopicsMenuRow", () => {
     expect(disclosure()).toHaveTextContent("▾");
     expect(disclosure()).toHaveAttribute(
       "aria-controls",
-      screen.getByRole("group", { name: "Help topics" }).id,
+      screen.getByRole("group", { name: "Help" }).id,
     );
     expect(topicRows().map((r) => r.textContent?.replace(/fab-kit|shll|↗/g, "").trim())).toEqual(
       HELP_TOPICS.map((t) => t.label),
     );
     // The disclosure is not a terminal action: the menu must survive the click.
     expect(screen.getByRole("menu", { name: "More controls" })).toBeInTheDocument();
+  });
+
+  it("leads the group with the HexoKit docs link, then a divider, then the topics", () => {
+    renderMenu({ daemonVersion: "0.6.2", updateAvailable: null }, { rows: [helpTopicsRow(false)] });
+    openMenu();
+    fireEvent.click(disclosure());
+    const [docs, ...rest] = groupRows();
+    expect(docs).toHaveTextContent("HexoKit docs");
+    expect(docs.tagName).toBe("A");
+    expect(docs).toHaveAttribute("href", "https://hexokit.com/docs/");
+    expect(docs).toHaveAttribute("target", "_blank");
+    const rel = docs.getAttribute("rel") ?? "";
+    expect(rel).toContain("noopener");
+    expect(rel).toContain("noreferrer");
+    // The docs link always leaves the app, so it carries ↗ even in terminal mode.
+    expect(docs).toHaveTextContent("↗");
+    expect(rest).toEqual(topicRows());
+    const separator = within(screen.getByRole("group", { name: "Help" })).getByRole("separator");
+    expect(Boolean(docs.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(separator.compareDocumentPosition(rest[0]) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it("a second click collapses; ArrowRight expands and ArrowLeft collapses", () => {

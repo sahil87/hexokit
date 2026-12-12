@@ -798,7 +798,7 @@ describe("TopBar", () => {
     // bell is gone entirely. (The menu itself mounts only when open.)
     expect(screen.queryByLabelText(/Notifications/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/theme/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Help — HexoKit docs")).not.toBeInTheDocument();
+    expect(screen.queryByText("HexoKit docs")).not.toBeInTheDocument();
     expect(cluster.querySelector('[role="status"]')).toBeNull();
   });
 
@@ -851,7 +851,7 @@ describe("TopBar", () => {
       // the sidebar footer (260724-6j1v) and never render in the bar.
       expect(screen.getByLabelText("Refresh page")).toBeInTheDocument();
       expect(screen.queryByLabelText(/theme/i)).not.toBeInTheDocument();
-      expect(screen.queryByLabelText("Help — HexoKit docs")).not.toBeInTheDocument();
+      expect(screen.queryByText("HexoKit docs")).not.toBeInTheDocument();
       // The fixed-width BUTTON is terminal-only now (260704-9o7k).
       expect(screen.queryByLabelText("Toggle fixed terminal width")).not.toBeInTheDocument();
     });
@@ -1566,12 +1566,12 @@ describe("TopBar", () => {
       expect(within(menu).getByRole("menuitemcheckbox", { name: /Fixed width/ })).toBeInTheDocument();
       expect(within(menu).getByText("Refresh page")).toBeInTheDocument();
       // The App section's relocated chrome rows (260812-d1at): Settings (the
-      // gear's overflow fallback — everything overflows in jsdom), Help,
-      // Keyboard shortcuts. Notifications stay GONE (folded into the settings
+      // gear's overflow fallback — everything overflows in jsdom), Help (the
+      // docs link + topics disclosure), Keyboard shortcuts. Notifications stay GONE (folded into the settings
       // dialog, 260724-6j1v); Theme… is gone too — theme switching lives in
       // the settings dialog's inline picker and the palette (260819-qkow).
       expect(within(menu).getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
-      expect(within(menu).getByRole("menuitem", { name: /Help — HexoKit docs/ })).toBeInTheDocument();
+      expect(within(menu).getByRole("menuitem", { name: "Help" })).toBeInTheDocument();
       expect(within(menu).getByRole("menuitem", { name: /Keyboard shortcuts/ })).toBeInTheDocument();
       expect(within(menu).queryByRole("menuitem", { name: /Theme…/ })).not.toBeInTheDocument();
       expect(within(menu).queryByText("Enable notifications")).not.toBeInTheDocument();
@@ -1600,7 +1600,7 @@ describe("TopBar", () => {
       const splitRow = within(menu).getByRole("menuitem", { name: "Split vertical" });
       const refreshRow = within(menu).getByRole("menuitem", { name: "Refresh page" });
       const settingsRow = within(menu).getByRole("menuitem", { name: "Settings" });
-      const helpRow = within(menu).getByRole("menuitem", { name: /Help — HexoKit docs/ });
+      const helpRow = within(menu).getByRole("menuitem", { name: "Help" });
       const keyboardRow = within(menu).getByRole("menuitem", { name: /Keyboard shortcuts/ });
       expect(follows(viewLabel, fixedWidthRow)).toBe(true);
       expect(follows(fixedWidthRow, windowLabel)).toBe(true);
@@ -2466,11 +2466,12 @@ describe("TopBar", () => {
       });
     });
 
-    it("the Help App-section row is a safe external link to the shared HELP_URL", () => {
+    it("the Help row's first entry is a safe external link to the shared HELP_URL", () => {
       renderTopBar();
       act(() => fireEvent.click(screen.getByLabelText("More controls")));
       const menu = screen.getByRole("menu", { name: "More controls" });
-      const help = within(menu).getByRole("menuitem", { name: /Help — HexoKit docs/ });
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Help" }));
+      const help = within(menu).getByRole("menuitem", { name: /HexoKit docs/ });
       expect(help.tagName).toBe("A");
       expect(help).toHaveAttribute("href", "https://hexokit.com/docs/");
       expect(help).toHaveAttribute("target", "_blank");
