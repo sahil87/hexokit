@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, act } from "@testing-library/react";
 import { StatusDot, dotLabel } from "./status-dot";
+import { CLI_DISPLAY_NAME, resolveWindowCliDisplayName } from "./cli-icons";
 import { statusDotState } from "./pr-status-model";
 import { markWindowRead, resetUnreadStoreForTests } from "@/lib/tab-unread";
 import { makeWindow } from "@/test-utils/fixtures";
@@ -184,5 +185,29 @@ describe("dotLabel — <cli> — <status>[ — watched] composition", () => {
       agentIdleDuration: "12m",
     });
     expect(dotLabel(activeWin, statusDotState(activeWin))).toBe("claude — working");
+  });
+});
+
+describe("resolveWindowCliDisplayName — Proper Case CLI labels", () => {
+  it("maps known CLIs and aliases to Proper Case display names", () => {
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "claude" }))).toBe("Claude");
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "pi" }))).toBe("Pi");
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "codex" }))).toBe("Codex");
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "opencode" }))).toBe("OpenCode");
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "kilo" }))).toBe("Kilo Code");
+    expect(resolveWindowCliDisplayName(makeWindow({ paneCommand: "claude-code" }))).toBe("Claude");
+    expect(CLI_DISPLAY_NAME.terminal).toBe("Terminal");
+  });
+
+  it("title-cases custom gig-defined providers and falls back to Agent when unnamed", () => {
+    expect(resolveWindowCliDisplayName(makeWindow({ agentProvider: "aider" }))).toBe("Aider");
+    expect(
+      resolveWindowCliDisplayName(makeWindow({ agentProvider: "/usr/local/bin/my-agent" })),
+    ).toBe("My-agent");
+    expect(resolveWindowCliDisplayName(makeWindow({ agentState: "active" }))).toBe("Agent");
+  });
+
+  it("returns Terminal for plain shell windows", () => {
+    expect(resolveWindowCliDisplayName(makeWindow({ paneCommand: "zsh" }))).toBe("Terminal");
   });
 });

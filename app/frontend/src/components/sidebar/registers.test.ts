@@ -597,6 +597,7 @@ describe("getContextParts & getContextLine (ctx register)", () => {
     });
     const parts = getContextParts(win);
     expect(parts).toEqual({
+      percent: 43,
       percentText: "43%",
       percentColor: "text-text-primary",
       tokensText: "86k/200k",

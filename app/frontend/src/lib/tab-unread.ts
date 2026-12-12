@@ -73,8 +73,8 @@ export function markWindowRead(server: string | undefined, windowId: string): vo
  * Resolve and update a window's unread state from its current `agentState` and
  * selection posture:
  * - If `explicitUnread` is provided, return it directly.
- * - When `isSelected` is undefined (mounts such as `StatusBar`, `StatusPanel`,
- *   or `SurfaceLayout` that display the active window without tracking tab
+ * - When `isSelected` is undefined (mounts such as `StatusBar` or
+ *   `StatusPanel` that display the active window without tracking tab
  *   selection), read `isWindowUnread` without mutating `prevAgentState` or
  *   `unreadSet`.
  * - While `isSelected` is true, clear any unread mark and record `agentState`.

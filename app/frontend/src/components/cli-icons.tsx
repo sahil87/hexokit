@@ -27,6 +27,25 @@ export type CliIconId =
   | "agent"
   | "terminal";
 
+/** Proper Case display names aligned with `SURFACE_LABEL` (`Terminal`, `Code`, `Web`, `GUI`). */
+export const CLI_DISPLAY_NAME: Record<CliIconId, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  pi: "Pi",
+  gemini: "Gemini",
+  copilot: "Copilot",
+  kimi: "Kimi",
+  opencode: "OpenCode",
+  agy: "Agy",
+  amp: "Amp",
+  goose: "Goose",
+  kilocode: "Kilo Code",
+  qwen: "Qwen",
+  cursor: "Cursor",
+  agent: "Agent",
+  terminal: "Terminal",
+};
+
 /** Map lowercase CLI names, binary names, and comm aliases to canonical CliIconId. */
 const KNOWN_CLI_ALIASES: Record<string, Exclude<CliIconId, "agent" | "terminal">> = {
   claude: "claude",
@@ -72,6 +91,24 @@ function hasFreshAgentState(win: WindowInfo): boolean {
   return win.agentState === "active" || win.agentState === "waiting" || win.agentState === "idle";
 }
 
+/** Resolve the first non-empty normalized provider token across window/pane/watchlist sources. */
+function resolveRawProvider(win: WindowInfo): string {
+  const winProvider = normalizeToken(win.agentProvider);
+  if (winProvider) return winProvider;
+
+  const activePaneProvider = normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider);
+  if (activePaneProvider) return activePaneProvider;
+
+  if (win.panes) {
+    for (const pane of win.panes) {
+      const p = normalizeToken(pane.agentProvider);
+      if (p) return p;
+    }
+  }
+
+  return normalizeToken(win.monitoredAgent);
+}
+
 /**
  * Resolve which CLI / terminal icon owns the window:
  *   1. `win.agentProvider` (from `@rk_pane_agent_session`) — known CLI or `"agent"` fallback.
@@ -81,26 +118,9 @@ function hasFreshAgentState(win: WindowInfo): boolean {
  *   5. Otherwise → `"terminal"` (`>_`).
  */
 export function resolveWindowCli(win: WindowInfo): CliIconId {
-  const provider = normalizeToken(win.agentProvider);
+  const provider = resolveRawProvider(win);
   if (provider) {
     return KNOWN_CLI_ALIASES[provider] ?? "agent";
-  }
-
-  const activePaneProvider = normalizeToken(win.panes?.find((p) => p.isActive)?.agentProvider);
-  if (activePaneProvider) {
-    return KNOWN_CLI_ALIASES[activePaneProvider] ?? "agent";
-  }
-
-  if (win.panes) {
-    for (const pane of win.panes) {
-      const p = normalizeToken(pane.agentProvider);
-      if (p) return KNOWN_CLI_ALIASES[p] ?? "agent";
-    }
-  }
-
-  const monitored = normalizeToken(win.monitoredAgent);
-  if (monitored) {
-    return KNOWN_CLI_ALIASES[monitored] ?? "agent";
   }
 
   // Check active pane command first, then window paneCommand, then remaining panes.
@@ -128,6 +148,25 @@ export function resolveWindowCli(win: WindowInfo): CliIconId {
   }
 
   return "terminal";
+}
+
+/**
+ * Resolve the Proper Case display label for a window's active CLI or shell.
+ * Known CLIs use `CLI_DISPLAY_NAME`; custom `gig`-defined providers hitting the
+ * generic `"agent"` icon title-case their normalized provider basename so they
+ * display by name without a HexoKit release.
+ */
+export function resolveWindowCliDisplayName(win: WindowInfo): string {
+  const cli = resolveWindowCli(win);
+  if (cli !== "agent") {
+    return CLI_DISPLAY_NAME[cli];
+  }
+
+  const rawProvider = resolveRawProvider(win);
+  if (rawProvider) {
+    return rawProvider.charAt(0).toUpperCase() + rawProvider.slice(1);
+  }
+  return CLI_DISPLAY_NAME.agent;
 }
 
 /** Official `@lobehub/icons-static-svg` (1.107.0) 24×24 vector paths + terminal/agent fallbacks. */

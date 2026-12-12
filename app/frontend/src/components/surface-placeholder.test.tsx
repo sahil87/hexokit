@@ -22,6 +22,7 @@ describe("SurfacePlaceholder — popped variant", () => {
     );
     const placeholder = screen.getByTestId("surface-placeholder");
     expect(placeholder.textContent).toContain("Terminal is popped out");
+    expect(placeholder.textContent).not.toContain(">_");
     expect(within(placeholder).getByRole("img")).toBeTruthy();
     expect(within(placeholder).getByRole("button", { name: "bring back" })).toBeTruthy();
     expect(within(placeholder).getByRole("button", { name: "go to window" })).toBeTruthy();
@@ -62,6 +63,7 @@ describe("SurfacePlaceholder — popped variant", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Close Terminal" })).toBeNull();
+    expect(screen.getByTestId("surface-placeholder").textContent).toContain(">_");
     expect(screen.getByRole("button", { name: "bring back" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "go to window" })).toBeTruthy();
   });
@@ -97,6 +99,7 @@ describe("SurfacePlaceholder — away variant (default)", () => {
     );
     const placeholder = screen.getByTestId("surface-placeholder");
     expect(placeholder.textContent).toContain("Terminal is in tab api");
+    expect(placeholder.textContent).not.toContain(">_");
     expect(within(placeholder).getByRole("button", { name: "go to api" })).toBeTruthy();
     expect(within(placeholder).getByRole("img")).toBeTruthy();
   });
