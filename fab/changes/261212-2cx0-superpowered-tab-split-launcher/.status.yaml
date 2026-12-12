@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T16:09:22Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T16:19:41Z", first_started_at: "2026-12-12T15:07:52Z", active_s: 2859}
     review: {started_at: "2026-12-12T16:19:41Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T16:23:51Z", first_started_at: "2026-12-12T15:45:12Z", active_s: 1700}
     hydrate: {started_at: "2026-12-12T16:23:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T16:27:04Z", first_started_at: "2026-12-12T16:23:51Z", active_s: 193}
-    ship: {started_at: "2026-12-12T16:27:04Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T16:27:04Z"}
-prs: []
+    ship: {started_at: "2026-12-12T16:27:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T16:34:28Z", first_started_at: "2026-12-12T16:27:04Z", active_s: 444}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1361
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 3306
-    deleted: 114
-    net: 3192
+    added: 3359
+    deleted: 127
+    net: 3232
     excluding:
         added: 2824
         deleted: 114
@@ -49,9 +50,9 @@ true_impact:
         added: 905
         deleted: 34
         net: 871
-    computed_at: "2026-12-12T16:27:04Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T16:34:28Z"
+    computed_at_stage: ship
 summary: Add ⌘T/⌘D tap-vs-hold tab & split launcher, detached/bare-shell spawn support, and ⌘O/⇧⌘O board shortcuts
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T16:27:04Z
+last_updated: 2026-12-12T16:34:28Z
