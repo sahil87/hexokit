@@ -159,3 +159,43 @@ func TestRunLog_ExitRecordedWritesTheRecordBeforeExiting(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLog_SkipsAmbientHooks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		argv []string
+		want bool
+	}{
+		{"agent hook", []string{"agent", "hook", "--agent", "pi", "--hook-format=1", "session_end"}, true},
+		{"agent-hook alias", []string{"agent-hook", "--agent", "pi", "session_start"}, true},
+		{"gig-context", []string{"gig-context"}, true},
+		{"notify", []string{"notify"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd, _, err := rootCmd.Find(tc.argv)
+			if err != nil {
+				t.Fatalf("Find(%v): %v", tc.argv, err)
+			}
+			if got := skipRunLog(cmd); got != tc.want {
+				t.Errorf("skipRunLog(%q) = %v, want %v", cmd.CommandPath(), got, tc.want)
+			}
+		})
+	}
+
+	if os.Getenv(runLogSubprocEnv) == "hook" {
+		os.Args = []string{"rk", "agent", "hook", "--agent", "pi", "--hook-format=1", "session_end"}
+		rootCmd.SetArgs(os.Args[1:])
+		execute()
+		os.Exit(0)
+	}
+	path := filepath.Join(t.TempDir(), "run.log")
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestRunLog_SkipsAmbientHooks$")
+	cmd.Env = append(os.Environ(), runLogSubprocEnv+"=hook", "TMUX_PANE=", operatorloop.RunLogEnv+"="+path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("child err = %v, out = %s", err, out)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		got, _ := os.ReadFile(path)
+		t.Errorf("agent hook wrote run log: err=%v content=%q", err, got)
+	}
+}

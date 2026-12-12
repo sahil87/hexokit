@@ -34,7 +34,7 @@ const (
 	ExecCeiling = 2 * time.Hour
 
 	// failureTailBytes caps the log tail carried into a failure note.
-	failureTailBytes = 200
+	failureTailBytes = 400
 
 	maxOutcomeLineBytes = 64 * 1024
 
@@ -375,17 +375,19 @@ func lastLoopOutcome(server, entry string) (string, bool) {
 	return own[len(own)-1].Outcome, true
 }
 
-// logTail is the last failureTailBytes of the run log, whitespace-collapsed to
-// one line of valid UTF-8 — a note is one line of text.
+// logTail is the last failureTailBytes of the run log after its run-exec
+// header, whitespace-collapsed to one line of valid UTF-8 — a note is one line
+// of text.
 func logTail(path string) string {
 	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
+	if err != nil {
 		return "no output"
 	}
-	if len(data) > failureTailBytes {
-		data = data[len(data)-failureTailBytes:]
+	content := stripExecHeader(string(data))
+	if len(content) > failureTailBytes {
+		content = content[len(content)-failureTailBytes:]
 	}
-	tail := strings.Join(strings.Fields(strings.ToValidUTF8(string(data), "")), " ")
+	tail := strings.Join(strings.Fields(strings.ToValidUTF8(content, "")), " ")
 	if tail == "" {
 		return "no output"
 	}
@@ -393,6 +395,17 @@ func logTail(path string) string {
 		tail = tail[:len(tail)-1]
 	}
 	return tail
+}
+
+func stripExecHeader(s string) string {
+	if !strings.HasPrefix(s, headerPrefix+" ") {
+		return s
+	}
+	_, end := splitWords(s)
+	if end < len(s) && s[end] == '\n' {
+		return s[end+1:]
+	}
+	return ""
 }
 
 // outcomeCapture retains the last valid outcome across writes. Oversized

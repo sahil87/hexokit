@@ -66,3 +66,15 @@ func (t *runLogTee) record(argv []string, err error, code int) {
 		Stdout:   t.stdout.String(),
 	})
 }
+
+// skipRunLog reports whether cmd is an ambient harness or gig hook rather than
+// a tool call the operator run made. Hooks fire around and at the end of the
+// headless launcher itself (e.g. session_end on exit), so logging them would
+// bury the launcher's own output in the run log and its failure tail.
+func skipRunLog(cmd *cobra.Command) bool {
+	switch cmd {
+	case agentHookFamilyCmd, agentHookAliasCmd, gigContextCmd:
+		return true
+	}
+	return false
+}

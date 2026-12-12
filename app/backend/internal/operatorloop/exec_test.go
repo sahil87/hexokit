@@ -150,6 +150,32 @@ func TestExecTailIsBoundedSingleLine(t *testing.T) {
 	}
 }
 
+func TestExecTailStripsHeaderAndKeepsStartupError(t *testing.T) {
+	t.Run("silent exit reports no output", func(t *testing.T) {
+		r := newRig(t)
+		execRig(t, r, "pr-41")
+		doExec(t, "sh", "-c", `exit 1`)
+		notes := itemNotes(t, r, "pr-41")
+		if got := notes[len(notes)-1].Text; got != "run failed: exit 1 — no output" {
+			t.Errorf("note = %q, want %q", got, "run failed: exit 1 — no output")
+		}
+	})
+	t.Run("multiline auth error keeps opening line", func(t *testing.T) {
+		r := newRig(t)
+		execRig(t, r, "pr-41")
+		const errOut = "No API key found for google-vertex.\n\n" +
+			"Use /login to log into a provider via OAuth or API key. See:\n" +
+			"  /home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.9.0/libexec/lib/node_modules/@earendil-works/pi-coding-agent/docs/providers.md\n" +
+			"  /home/linuxbrew/.linuxbrew/Cellar/pi-coding-agent/1.9.0/libexec/lib/node_modules/@earendil-works/pi-coding-agent/docs/models.md\n"
+		doExec(t, "sh", "-c", `printf %s "$1" >&2; exit 1`, "_", errOut)
+		notes := itemNotes(t, r, "pr-41")
+		got := notes[len(notes)-1].Text
+		if !strings.HasPrefix(got, "run failed: exit 1 — No API key found for google-vertex.") {
+			t.Errorf("note = %q, want opening error line preserved without run-exec header", got)
+		}
+	})
+}
+
 func TestExecCeilingKillsHungLauncher(t *testing.T) {
 	r := newRig(t)
 	recPath, _ := execRig(t, r, "pr-41")

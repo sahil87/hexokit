@@ -182,7 +182,9 @@ func execute() {
 	if err != nil && !out.wrote {
 		jsonErrorEnvelope(execCmd, err)
 	}
-	activeRunLog.record(os.Args[1:], err, exitCode(err))
+	if !skipRunLog(execCmd) {
+		activeRunLog.record(os.Args[1:], err, exitCode(err))
+	}
 	if err != nil {
 		os.Exit(exitCode(err))
 	}
