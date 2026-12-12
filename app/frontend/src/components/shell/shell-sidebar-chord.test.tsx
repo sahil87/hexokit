@@ -24,9 +24,9 @@ vi.mock("@/lib/sidebar-events", () => ({
 const mockFocusRow = vi.mocked(focusSidebarCurrentRow);
 const mockRestore = vi.mocked(restoreWindowFocus);
 
-/** Shift+Ctrl+KeyB — the resolved default on the jsdom ("other") host. */
+/** Shift+Ctrl+KeyS — the resolved default on the jsdom ("other") host. */
 function pressSidebarChord(target: Element | Window | Document = document.body) {
-  fireEvent.keyDown(target, { key: "B", code: "KeyB", ctrlKey: true, shiftKey: true });
+  fireEvent.keyDown(target, { key: "S", code: "KeyS", ctrlKey: true, shiftKey: true });
 }
 
 function renderShell(opts: { open?: boolean; mobile?: boolean } = {}) {

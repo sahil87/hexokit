@@ -4,6 +4,8 @@ import { useTheme } from "@/contexts/theme-context";
 import { useWorkspaceColors } from "@/hooks/use-workspace-colors";
 import { computeRowBorders } from "@/themes";
 import { BUILTIN_BOARDS, boardLabel, builtinBoard } from "@/lib/builtin-boards";
+import { computeRoleBoardToggleTarget, recordNonRoleBoardRoute } from "@/lib/role-board-toggle";
+import { getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { useBoardEntries, useBoards, useRoleBoardEntries } from "@/hooks/use-boards";
@@ -370,12 +372,31 @@ function BoardPageContent({ name }: { name: string }) {
     focusIntentRef.current = true;
     setFocusedIndex((prev) => (prev + delta + entries.length) % entries.length);
   }, [cancelOperatorHandoff, entries.length]);
+  useEffect(() => {
+    recordNonRoleBoardRoute({ to: "/board/$name", params: { name } });
+  }, [name]);
+
   const boardKeyHandlers = useMemo(() => {
     return {
       "board-cycle-next": entries.length > 0 ? () => cyclePane(1) : undefined,
       "board-cycle-prev": entries.length > 0 ? () => cyclePane(-1) : undefined,
       "go-back": () => router.history.back(),
       "go-forward": () => router.history.forward(),
+      "board-switch-conductors": () => navigate(computeRoleBoardToggleTarget("conductors", name)),
+      "board-switch-operators": () => navigate(computeRoleBoardToggleTarget("operators", name)),
+      "create-server": paletteGlobals.find((a) => a.id === "create-server")?.onSelect,
+      "fork-window": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onFork;
+        if (flyout) void flyout();
+      },
+      "fork-window-worktree": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onForkWorktree;
+        if (flyout) void flyout();
+      },
+      "window-fix-name-operator": () => {
+        const flyout = getActiveFlyoutWindowActions()?.onFixTabName;
+        if (flyout) void flyout();
+      },
       // The shortcuts surface is the settings dialog's Shortcuts tab now
       // (260818-bncw): resolve the global `Help: Keyboard Shortcuts` entry's
       // `onSelect` through the merged palette list (the fromPalette
@@ -393,14 +414,14 @@ function BoardPageContent({ name }: { name: string }) {
       // registered only there would leave the chord dead here): closed →
       // open on General; open → close.
       "settings-open": settingsOpen ? closeSettings : () => openSettings(),
-      // ⌘N / ⇧⌘W app-window pair (260820-lfla) — the board route renders no
+      // ⇧⌘N / ⇧⌘W app-window pair (260820-lfla) — the board route renders no
       // AppShell, so the chord resolves the layout-global bridge-backed
       // palette bodies here (the shortcuts-overlay convention above);
       // bridge-gated absent outside the shell, the chord falls through.
       "new-app-window": paletteGlobals.find((a) => a.id === "new-app-window")?.onSelect,
       "close-app-window": paletteGlobals.find((a) => a.id === "close-app-window")?.onSelect,
     };
-  }, [entries.length, cyclePane, router, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings, settingsOpen, closeSettings]);
+  }, [entries.length, cyclePane, router, navigate, name, paletteGlobals, toggleComposeStrip, composeStripEnabled, openSettings, settingsOpen, closeSettings]);
   useKeybindingDispatch(boardKeyHandlers);
 
   // Drag-resize state — separate from the persisted widths; live during drag.

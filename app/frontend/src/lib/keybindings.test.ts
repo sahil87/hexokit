@@ -67,6 +67,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "create-window": "KeyT",
       "kill-window": "KeyW",
       "reopen-window": "",
+      "create-server": "",
       "terminal-font-increase": "",
       "terminal-font-decrease": "",
       "terminal-font-reset": "",
@@ -76,6 +77,10 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "open-last-used": "KeyO",
       "split-horizontal": "Backslash",
       "split-vertical": "Minus",
+      "fork-window": "KeyB",
+      "fork-window-worktree": "",
+      "window-fix-name-operator": "",
+      "rename-window": "",
       "window-prev": "ArrowUp",
       "window-next": "ArrowDown",
       "session-prev": "ArrowLeft",
@@ -87,7 +92,9 @@ describe("DEFAULT_BINDINGS integrity", () => {
       "host-menu-open": "",
       "shortcuts-overlay": "Slash",
       "settings-open": "Comma",
-      "sidebar-toggle": "KeyB",
+      "sidebar-toggle": "KeyS",
+      "board-switch-conductors": "KeyD",
+      "board-switch-operators": "",
       "quake-terminal": "KeyJ",
       "tty-toggle": "Digit1",
       "code-toggle": "Digit2",
@@ -117,9 +124,7 @@ describe("DEFAULT_BINDINGS integrity", () => {
       mapLabel: "compose",
       ignoreInputs: true,
     });
-    // ⌘I in BOTH mac hosts — one canonical chord per action (unshifted ⌘E
-    // is browser find-selection territory on mac, so the demotion rides
-    // macCode).
+    // ⌘I in BOTH mac hosts — one canonical chord per action.
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(byId(resolved(host), "compose-toggle")).toMatchObject({
         code: "KeyI",
@@ -130,10 +135,10 @@ describe("DEFAULT_BINDINGS integrity", () => {
       expect(
         findMatches(chord({ code: "KeyI", metaKey: true }), resolved(host)).map((b) => b.actionId),
       ).toEqual(["compose-toggle"]);
-      // ⇧⌘E is gone on mac — the refinement moved the default off KeyE.
+      // ⇧⌘E on mac now resolves to rename-window (not compose-toggle).
       expect(
-        findMatches(chord({ code: "KeyE", metaKey: true, shiftKey: true }), resolved(host)),
-      ).toEqual([]);
+        findMatches(chord({ code: "KeyE", metaKey: true, shiftKey: true }), resolved(host)).map((b) => b.actionId),
+      ).toEqual(["rename-window"]);
     }
     // Win/Linux unchanged: ⇧Ctrl+E (I is the win/linux devtools claim — the
     // mac refinement is what spends KeyI).
@@ -230,11 +235,11 @@ describe("DEFAULT_BINDINGS integrity", () => {
     expect(byId(resolved(), "board-cycle-prev")).toMatchObject({ code: "BracketLeft", tier: "cmd", scope: "board" });
   });
 
-  it("sidebar-toggle: the B keycap — ⌘B on mac in BOTH hosts, ⇧Ctrl+B on Win/Linux", () => {
+  it("sidebar-toggle: the S keycap — ⌘S on mac in BOTH hosts, ⇧Ctrl+S on Win/Linux", () => {
     const def = DEFAULT_BINDINGS.find((b) => b.actionId === "sidebar-toggle");
     expect(def).toEqual({
       actionId: "sidebar-toggle",
-      code: "KeyB",
+      code: "KeyS",
       tier: "shifted",
       macTier: "cmd",
       scope: "global",
@@ -243,39 +248,39 @@ describe("DEFAULT_BINDINGS integrity", () => {
       mapLabel: "sidebar",
       ignoreInputs: true,
     });
-    // Both mac hosts: ⌘B is preventDefault-interceptable in a mac browser.
+    // Both mac hosts: ⌘S is preventDefault-interceptable in a mac browser.
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(byId(resolved(host), "sidebar-toggle")).toMatchObject({
-        code: "KeyB",
+        code: "KeyS",
         tier: "cmd",
         enabled: true,
         isDefault: true,
       });
       expect(
-        findMatches(chord({ code: "KeyB", metaKey: true }), resolved(host)).map((b) => b.actionId),
+        findMatches(chord({ code: "KeyS", metaKey: true }), resolved(host)).map((b) => b.actionId),
       ).toEqual(["sidebar-toggle"]);
     }
     for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
       const bindings = resolved(host);
       expect(byId(bindings, "sidebar-toggle")).toMatchObject({
-        code: "KeyB",
+        code: "KeyS",
         tier: "shifted",
         enabled: true,
         isDefault: true,
       });
       expect(
-        findMatches(chord({ code: "KeyB", shiftKey: true, ctrlKey: true }), bindings).map(
+        findMatches(chord({ code: "KeyS", shiftKey: true, ctrlKey: true }), bindings).map(
           (b) => b.actionId,
         ),
       ).toEqual(["sidebar-toggle"]);
-      // Plain Ctrl+B matches nothing — readline back-char / nested-tmux
-      // prefix stays with the pane.
-      expect(findMatches(chord({ code: "KeyB", ctrlKey: true }), bindings)).toEqual([]);
+      // Plain Ctrl+S matches nothing — terminal flow control / readline
+      // forward-search stays with the pane.
+      expect(findMatches(chord({ code: "KeyS", ctrlKey: true }), bindings)).toEqual([]);
     }
   });
 
-  it("Backslash/cmd is no longer a shipped default in any host (a user override may still bind it)", () => {
-    for (const host of ALL_HOSTS) {
+  it("Backslash/cmd is split-horizontal on mac and unbound on Win/Linux (a user override may still bind it)", () => {
+    for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
       expect(resolved(host).some((b) => b.code === "Backslash" && b.tier === "cmd")).toBe(false);
     }
     const rebound = resolveBindings(
@@ -825,6 +830,7 @@ describe("palette parity invariant", () => {
     "create-window": ["create-window"], // Tab: Create
     "kill-window": ["kill-window"], // Tab: Kill
     "reopen-window": ["reopen-window"], // Tab: Reopen closed (stack-gated)
+    "create-server": ["create-server"], // Workspace: Create
     "terminal-font-increase": ["terminal-font-increase"], // Increase terminal font
     "terminal-font-decrease": ["terminal-font-decrease"], // Decrease terminal font
     "terminal-font-reset": ["terminal-font-reset"], // Reset terminal font
@@ -834,6 +840,10 @@ describe("palette parity invariant", () => {
     "open-last-used": ["open-last-used"], // Open: Last used
     "split-horizontal": ["split-horizontal"], // Window: Split Horizontal
     "split-vertical": ["split-vertical"], // Window: Split Vertical
+    "fork-window": ["fork-window"], // Tab: Fork
+    "fork-window-worktree": ["fork-window-worktree"], // Tab: Fork in New Worktree
+    "window-fix-name-operator": ["window-fix-name-operator"], // Tab: Fix name (ask operator)
+    "rename-window": ["rename-window"], // Tab: Rename
     "window-prev": ["window-prev"],
     "window-next": ["window-next"],
     "session-prev": ["session-prev"],
@@ -846,6 +856,8 @@ describe("palette parity invariant", () => {
     "shortcuts-overlay": ["shortcuts-overlay"], // Help: Keyboard Shortcuts
     "settings-open": ["settings-open"], // Settings: Open
     "sidebar-toggle": ["sidebar-toggle", "sidebar-focus"],
+    "board-switch-conductors": ["board-switch-conductors", "board-leave"],
+    "board-switch-operators": ["board-switch-operators", "board-leave"],
     "quake-terminal": ["quake-terminal"], // Operator: Open quake terminal
     "code-toggle": ["tile-show-code", "tile-hide-code"],
     "tty-toggle": ["tile-show-tty", "tile-hide-tty", "tile-focus-tty"],
@@ -1460,8 +1472,11 @@ describe("applyCapture (steal-with-warning)", () => {
       { code: "KeyE", tier: "shifted" },
       SHELL_MAC,
     );
-    expect(composeOld.stolenFrom).toBeNull();
-    expect(composeOld.overrides).toEqual({ "compose-toggle": { code: "KeyE", tier: "shifted" } });
+    expect(composeOld.stolenFrom).toBe("rename-window");
+    expect(composeOld.overrides).toEqual({
+      "compose-toggle": { code: "KeyE", tier: "shifted" },
+      "rename-window": null,
+    });
   });
 
   it("own-default detection is host-aware: ⌘/ is shortcuts-overlay's mac default (260730-n789)", () => {
@@ -1651,23 +1666,23 @@ describe("keyless (macro) defaults — 260730-hbyh", () => {
       isDefault: false,
       disabledReason: "user",
     });
-    expect(findMatches(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), bindings)).toEqual([]);
+    expect(findMatches(chord({ code: "KeyU", shiftKey: true, ctrlKey: true }), bindings)).toEqual([]);
   });
 
   it("an override combo makes the macro live and matchable", () => {
     const bindings = resolveBindings(
       withMacro,
-      { "macro:discuss": { code: "KeyD", tier: "shifted" } },
+      { "macro:discuss": { code: "KeyU", tier: "shifted" } },
       SHELL_OTHER,
     );
     expect(byId(bindings, "macro:discuss")).toMatchObject({
-      code: "KeyD",
+      code: "KeyU",
       enabled: true,
       isDefault: false,
       kind: "macro",
     });
     expect(
-      findMatches(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), bindings)[0]?.actionId,
+      findMatches(chord({ code: "KeyU", shiftKey: true, ctrlKey: true }), bindings)[0]?.actionId,
     ).toBe("macro:discuss");
   });
 
@@ -1685,19 +1700,19 @@ describe("keyless (macro) defaults — 260730-hbyh", () => {
 
   it("steals work in both directions between macros and builtins", () => {
     // Builtin captures the macro's combo → macro unbound.
-    const macroOwns = { "macro:discuss": { code: "KeyD", tier: "shifted" as const } };
+    const macroOwns = { "macro:discuss": { code: "KeyU", tier: "shifted" as const } };
     const stealByBuiltin = applyCapture(
       resolveBindings(withMacro, macroOwns, SHELL_OTHER),
       macroOwns,
       "window-next",
-      { code: "KeyD", tier: "shifted" },
+      { code: "KeyU", tier: "shifted" },
       SHELL_OTHER,
       withMacro,
     );
     expect(stealByBuiltin.stolenFrom).toBe("macro:discuss");
     expect(stealByBuiltin.overrides).toEqual({
       "macro:discuss": null,
-      "window-next": { code: "KeyD", tier: "shifted" },
+      "window-next": { code: "KeyU", tier: "shifted" },
     });
 
     // Macro captures a builtin's default combo → builtin unbound.
@@ -1728,7 +1743,7 @@ describe("keyless (macro) defaults — 260730-hbyh", () => {
   it("withShortcutHints decorates a bound macro and skips an unbound one", () => {
     const bound = resolveBindings(
       withMacro,
-      { "macro:discuss": { code: "KeyD", tier: "shifted" } },
+      { "macro:discuss": { code: "KeyU", tier: "shifted" } },
       SHELL_OTHER,
     );
     const byActionBound = new Map(bound.map((b) => [b.actionId, b]));
@@ -1737,7 +1752,7 @@ describe("keyless (macro) defaults — 260730-hbyh", () => {
       byActionBound,
       "other",
     );
-    expect(hinted.shortcut).toBe("Shift+Ctrl+D");
+    expect(hinted.shortcut).toBe("Shift+Ctrl+U");
 
     const unbound = resolveBindings(withMacro, {}, SHELL_OTHER);
     const byActionUnbound = new Map(unbound.map((b) => [b.actionId, b]));
@@ -1765,18 +1780,14 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(byId(bindings, "go-back").code).toBe("BracketLeft");
   });
 
-  it("mac shell: reopen-window rides ⇧⌘T (macCode); create-session rides ⌥⌘T (optcmd); the app-window pair spends ⌘N/⇧⌘W", () => {
+  it("mac shell: reopen-window rides ⇧⌘T (macCode); create-session rides ⌥⌘T (optcmd); create-server spends ⌘N and the app-window pair spends ⇧⌘N/⇧⌘W", () => {
     const bindings = resolved(SHELL_MAC);
-    // ⇧⌘T — tier-disjoint from create-window's ⌘T on one code (the
-    // split-pair ⌘D/⇧⌘D shape), so findConflicts stays clean.
     expect(byId(bindings, "reopen-window")).toMatchObject({
       code: "KeyT",
       tier: "shifted",
       enabled: true,
       isDefault: true,
     });
-    // create-session rides ⌥⌘T on the optcmd tier — tier-disjoint from
-    // create-window's ⌘T on the same code.
     expect(byId(bindings, "create-session")).toMatchObject({
       code: "KeyT",
       tier: "optcmd",
@@ -1793,10 +1804,15 @@ describe("per-platform default tiers — 260730-n789", () => {
       tier: "cmd",
       enabled: true,
     });
-    // ⌘N / ⇧⌘W — the keyless-base bridge actions, bound in the shell only.
-    expect(byId(bindings, "new-app-window")).toMatchObject({
+    expect(byId(bindings, "create-server")).toMatchObject({
       code: "KeyN",
       tier: "cmd",
+      enabled: true,
+      isDefault: true,
+    });
+    expect(byId(bindings, "new-app-window")).toMatchObject({
+      code: "KeyN",
+      tier: "shifted",
       enabled: true,
       isDefault: true,
     });
@@ -1806,8 +1822,6 @@ describe("per-platform default tiers — 260730-n789", () => {
       enabled: true,
       isDefault: true,
     });
-    // kill-window is unchanged (⌘W in-shell) and coexists with ⇧⌘W on one
-    // code — the exact tier-disjoint shape the split pair ships on KeyD.
     expect(byId(bindings, "kill-window")).toMatchObject({
       code: "KeyW",
       tier: "cmd",
@@ -1823,8 +1837,6 @@ describe("per-platform default tiers — 260730-n789", () => {
     for (const id of ["go-back", "go-forward", "shortcuts-overlay"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "cmd", enabled: true, isDefault: true });
     }
-    // The canonical mac chords — ⇧⌘T / ⌘T / ⌘W — are browser-owner claims,
-    // so the defaults resolve reserved rather than firing.
     expect(byId(bindings, "reopen-window")).toMatchObject({
       code: "KeyT",
       tier: "shifted",
@@ -1843,8 +1855,6 @@ describe("per-platform default tiers — 260730-n789", () => {
       enabled: false,
       disabledReason: "reserved",
     });
-    // ⌥⌘T carries no browser claim (reservation unverified), so the default
-    // stays enabled in a mac browser.
     expect(byId(bindings, "create-session")).toMatchObject({
       code: "KeyT",
       tier: "optcmd",
@@ -1856,11 +1866,15 @@ describe("per-platform default tiers — 260730-n789", () => {
     for (const id of ["session-prev", "session-next", "agent-next-waiting", "host-strip-focus"]) {
       expect(byId(bindings, id)).toMatchObject({ tier: "shifted", enabled: true });
     }
-    // The app-window pair gains its canonical ⌘N/⇧⌘W here too — reserved,
-    // not unbound: the panel can teach the chord + desktop tag.
-    expect(byId(bindings, "new-app-window")).toMatchObject({
+    expect(byId(bindings, "create-server")).toMatchObject({
       code: "KeyN",
       tier: "cmd",
+      enabled: false,
+      disabledReason: "reserved",
+    });
+    expect(byId(bindings, "new-app-window")).toMatchObject({
+      code: "KeyN",
+      tier: "shifted",
       enabled: false,
       disabledReason: "reserved",
     });
@@ -1885,11 +1899,9 @@ describe("per-platform default tiers — 260730-n789", () => {
     // Browser-host N/T/W reservation unchanged.
     expect(byId(resolved(BROWSER_OTHER), "create-session").enabled).toBe(false);
     expect(byId(resolved(SHELL_OTHER), "create-session").enabled).toBe(true);
-    // The keyless-base rows (the app-window pair, reopen-window) ship unbound
-    // on every win/linux host (the app-window handler is bridge-gated absent
-    // outside the mac shell anyway).
+    // The keyless-base rows ship unbound on every win/linux host.
     for (const host of [SHELL_OTHER, BROWSER_OTHER]) {
-      for (const id of ["new-app-window", "close-app-window", "reopen-window"]) {
+      for (const id of ["create-server", "new-app-window", "close-app-window", "reopen-window", "fork-window-worktree", "window-fix-name-operator", "rename-window", "board-switch-operators"]) {
         expect(byId(resolved(host), id)).toMatchObject({
           enabled: false,
           disabledReason: "user",
@@ -1904,17 +1916,17 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(defaultComboFor(goBack, SHELL_MAC)).toEqual({ code: "BracketLeft", tier: "cmd" });
     expect(defaultComboFor(goBack, BROWSER_MAC)).toEqual({ code: "BracketLeft", tier: "cmd" });
     expect(defaultComboFor(goBack, SHELL_OTHER)).toEqual({ code: "BracketLeft", tier: "shifted" });
-    // One canonical chord per action: the mac default no longer varies by host.
-    // create-session refines to ⌥⌘T on both mac hosts, ⇧Ctrl+N untouched elsewhere.
     expect(defaultComboFor(createSession, SHELL_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
     expect(defaultComboFor(createSession, BROWSER_MAC)).toEqual({ code: "KeyT", tier: "optcmd" });
     expect(defaultComboFor(createSession, BROWSER_OTHER)).toEqual({ code: "KeyN", tier: "shifted" });
-    // The app-window pair: keyless base (passthrough off mac), refined combos
-    // on BOTH mac hosts.
+    const createServer = DEFAULT_BINDINGS.find((b) => b.actionId === "create-server")!;
     const newAppWindow = DEFAULT_BINDINGS.find((b) => b.actionId === "new-app-window")!;
     const closeAppWindow = DEFAULT_BINDINGS.find((b) => b.actionId === "close-app-window")!;
-    expect(defaultComboFor(newAppWindow, SHELL_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
-    expect(defaultComboFor(newAppWindow, BROWSER_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
+    expect(defaultComboFor(createServer, SHELL_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
+    expect(defaultComboFor(createServer, BROWSER_MAC)).toEqual({ code: "KeyN", tier: "cmd" });
+    expect(defaultComboFor(createServer, SHELL_OTHER)).toEqual({ code: "", tier: "shifted" });
+    expect(defaultComboFor(newAppWindow, SHELL_MAC)).toEqual({ code: "KeyN", tier: "shifted" });
+    expect(defaultComboFor(newAppWindow, BROWSER_MAC)).toEqual({ code: "KeyN", tier: "shifted" });
     expect(defaultComboFor(newAppWindow, SHELL_OTHER)).toEqual({ code: "", tier: "shifted" });
     expect(defaultComboFor(closeAppWindow, SHELL_MAC)).toEqual({ code: "KeyW", tier: "shifted" });
     expect(defaultComboFor(closeAppWindow, BROWSER_MAC)).toEqual({ code: "KeyW", tier: "shifted" });
@@ -2019,11 +2031,14 @@ describe("per-platform default tiers — 260730-n789", () => {
     expect(
       findMatches(chord({ code: "BracketLeft", metaKey: true, shiftKey: true }), bindings),
     ).toEqual([]);
-    // Mac-shell chords: ⌘N matches new-app-window, ⇧⌘T reopen-window, ⇧⌘W
+    // Mac-shell chords: ⌘N matches create-server, ⇧⌘N new-app-window, ⇧⌘T reopen-window, ⇧⌘W
     // close-app-window; a mac browser matches nothing on any of them (the
     // canonical chords are all browser-reserved there).
     expect(
       findMatches(chord({ code: "KeyN", metaKey: true }), bindings)[0]?.actionId,
+    ).toBe("create-server");
+    expect(
+      findMatches(chord({ code: "KeyN", metaKey: true, shiftKey: true }), bindings)[0]?.actionId,
     ).toBe("new-app-window");
     expect(
       findMatches(chord({ code: "KeyT", metaKey: true, shiftKey: true }), bindings)[0]?.actionId,
@@ -2032,6 +2047,9 @@ describe("per-platform default tiers — 260730-n789", () => {
       findMatches(chord({ code: "KeyW", metaKey: true, shiftKey: true }), bindings)[0]?.actionId,
     ).toBe("close-app-window");
     expect(findMatches(chord({ code: "KeyN", metaKey: true }), resolved(BROWSER_MAC))).toEqual([]);
+    expect(
+      findMatches(chord({ code: "KeyN", metaKey: true, shiftKey: true }), resolved(BROWSER_MAC)),
+    ).toEqual([]);
     expect(
       findMatches(chord({ code: "KeyT", metaKey: true, shiftKey: true }), resolved(BROWSER_MAC)),
     ).toEqual([]);
@@ -2216,7 +2234,7 @@ describe("shouldRefuseTerminalChord (260730-n789)", () => {
     ).toBe(false);
   });
 
-  it("split chords: ⇧Ctrl+\\/⇧Ctrl+- and mac ⌘D/⇧⌘D refuse; plain Ctrl+D stays the pane's EOF (260807-rbx5)", () => {
+  it("split and Conductors/Operators chords: ⇧Ctrl+\\/⇧Ctrl+- and mac ⌘\\/⇧⌘\\ refuse; plain Ctrl+D stays the pane's EOF (260807-rbx5)", () => {
     const other = resolved(SHELL_OTHER);
     expect(
       shouldRefuseTerminalChord(chord({ code: "Backslash", shiftKey: true, ctrlKey: true }), other, "other"),
@@ -2224,14 +2242,17 @@ describe("shouldRefuseTerminalChord (260730-n789)", () => {
     expect(
       shouldRefuseTerminalChord(chord({ code: "Minus", shiftKey: true, ctrlKey: true }), other, "other"),
     ).toBe(true);
-    // Win/Linux Ctrl+D — plain or shifted — matches nothing: the D codes live
-    // only behind the mac `macCode` refinement, and EOF belongs to the pane.
+    // Win/Linux plain Ctrl+D stays the pane's EOF; shifted Ctrl+Shift+D refuses for board-switch-conductors.
     expect(shouldRefuseTerminalChord(chord({ code: "KeyD", ctrlKey: true }), other, "other")).toBe(false);
     expect(
       shouldRefuseTerminalChord(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), other, "other"),
-    ).toBe(false);
+    ).toBe(true);
 
     const mac = resolved(SHELL_MAC);
+    expect(shouldRefuseTerminalChord(chord({ code: "Backslash", metaKey: true }), mac, "mac")).toBe(true);
+    expect(
+      shouldRefuseTerminalChord(chord({ code: "Backslash", metaKey: true, shiftKey: true }), mac, "mac"),
+    ).toBe(true);
     expect(shouldRefuseTerminalChord(chord({ code: "KeyD", metaKey: true }), mac, "mac")).toBe(true);
     expect(
       shouldRefuseTerminalChord(chord({ code: "KeyD", metaKey: true, shiftKey: true }), mac, "mac"),
@@ -2245,42 +2266,39 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
   const splitH = DEFAULT_BINDINGS.find((b) => b.actionId === "split-horizontal");
   const splitV = DEFAULT_BINDINGS.find((b) => b.actionId === "split-vertical");
 
-  it("ships divider-mnemonic base codes with a KeyD mac refinement, terminal scope", () => {
+  it("ships divider-mnemonic base codes with a Backslash mac refinement, terminal scope", () => {
     expect(splitH).toMatchObject({
       code: "Backslash",
       tier: "shifted",
-      macCode: "KeyD",
       macTier: "cmd",
       scope: "terminal",
       kind: "builtin",
       label: "Split horizontal",
       mapLabel: "split h",
     });
-    // Refines in BOTH mac hosts (⌘D is page-interceptable) — no shell gate.
 
     expect(splitV).toMatchObject({
       code: "Minus",
       tier: "shifted",
-      macCode: "KeyD",
+      macCode: "Backslash",
       scope: "terminal",
       kind: "builtin",
       label: "Split vertical",
       mapLabel: "split v",
     });
-    // Vertical keeps the shifted tier on mac (⇧⌘D) — code refines, tier stays.
     expect(splitV?.macTier).toBeUndefined();
   });
 
-  it("mac hosts resolve ⌘D horizontal and ⇧⌘D vertical (shell and browser alike)", () => {
+  it("mac hosts resolve ⌘\\ horizontal and ⇧⌘\\ vertical (shell and browser alike)", () => {
     for (const host of [SHELL_MAC, BROWSER_MAC]) {
       expect(byId(resolved(host), "split-horizontal")).toMatchObject({
-        code: "KeyD",
+        code: "Backslash",
         tier: "cmd",
         enabled: true,
         isDefault: true,
       });
       expect(byId(resolved(host), "split-vertical")).toMatchObject({
-        code: "KeyD",
+        code: "Backslash",
         tier: "shifted",
         enabled: true,
         isDefault: true,
@@ -2305,14 +2323,20 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     }
   });
 
-  it("dispatch: mac ⌘D/⇧⌘D resolve the pair; win/linux dispatches on the divider codes", () => {
+  it("dispatch: mac ⌘\\/⇧⌘\\ resolve the split pair and ⌘D/⇧⌘D resolve Conductors/Operators; win/linux dispatches on the divider codes", () => {
     const mac = resolved(SHELL_MAC);
-    expect(findMatches(chord({ code: "KeyD", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
+    expect(findMatches(chord({ code: "Backslash", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
       "split-horizontal",
     ]);
     expect(
-      findMatches(chord({ code: "KeyD", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
+      findMatches(chord({ code: "Backslash", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
     ).toEqual(["split-vertical"]);
+    expect(findMatches(chord({ code: "KeyD", metaKey: true }), mac).map((b) => b.actionId)).toEqual([
+      "board-switch-conductors",
+    ]);
+    expect(
+      findMatches(chord({ code: "KeyD", metaKey: true, shiftKey: true }), mac).map((b) => b.actionId),
+    ).toEqual(["board-switch-operators"]);
 
     const other = resolved(SHELL_OTHER);
     expect(
@@ -2321,18 +2345,19 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(
       findMatches(chord({ code: "Minus", shiftKey: true, ctrlKey: true }), other).map((b) => b.actionId),
     ).toEqual(["split-vertical"]);
-    // No D chord matches anything on win/linux — EOF belongs to the pane.
     expect(findMatches(chord({ code: "KeyD", ctrlKey: true }), other)).toEqual([]);
-    expect(findMatches(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), other)).toEqual([]);
+    expect(findMatches(chord({ code: "KeyD", shiftKey: true, ctrlKey: true }), other).map((b) => b.actionId)).toEqual([
+      "board-switch-conductors",
+    ]);
   });
 
   it("defaultComboFor swaps the code (and tier where set) on mac only", () => {
     if (!splitH || !splitV) throw new Error("missing split defaults");
-    expect(defaultComboFor(splitH, SHELL_MAC)).toEqual({ code: "KeyD", tier: "cmd" });
-    expect(defaultComboFor(splitH, BROWSER_MAC)).toEqual({ code: "KeyD", tier: "cmd" });
+    expect(defaultComboFor(splitH, SHELL_MAC)).toEqual({ code: "Backslash", tier: "cmd" });
+    expect(defaultComboFor(splitH, BROWSER_MAC)).toEqual({ code: "Backslash", tier: "cmd" });
     expect(defaultComboFor(splitH, SHELL_OTHER)).toEqual({ code: "Backslash", tier: "shifted" });
-    expect(defaultComboFor(splitV, SHELL_MAC)).toEqual({ code: "KeyD", tier: "shifted" });
-    expect(defaultComboFor(splitV, BROWSER_MAC)).toEqual({ code: "KeyD", tier: "shifted" });
+    expect(defaultComboFor(splitV, SHELL_MAC)).toEqual({ code: "Backslash", tier: "shifted" });
+    expect(defaultComboFor(splitV, BROWSER_MAC)).toEqual({ code: "Backslash", tier: "shifted" });
     expect(defaultComboFor(splitV, BROWSER_OTHER)).toEqual({ code: "Minus", tier: "shifted" });
   });
 
@@ -2345,13 +2370,13 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
   });
 
   it("re-capturing a macCode binding's own mac default is a no-op that steals from nobody", () => {
-    // ⇧⌘D on a mac host IS split-vertical's host default — applyCapture must
-    // drop the diff entry (diffs-only store) and leave the ⌘D partner alone.
+    // ⇧⌘\ on a mac host IS split-vertical's host default — applyCapture must
+    // drop the diff entry (diffs-only store) and leave the ⌘\ partner alone.
     const { overrides, stolenFrom } = applyCapture(
       resolved(SHELL_MAC),
       { "split-vertical": { code: "KeyY", tier: "shifted" } },
       "split-vertical",
-      { code: "KeyD", tier: "shifted" },
+      { code: "Backslash", tier: "shifted" },
       SHELL_MAC,
     );
     expect(stolenFrom).toBeNull();
@@ -2375,7 +2400,7 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     ).toBe("split-vertical");
   });
 
-  it("keeps the shipped defaults conflict-free in every host (the mac D pair is tier-disjoint)", () => {
+  it("keeps the shipped defaults conflict-free in every host (the mac Backslash pair is tier-disjoint)", () => {
     for (const host of ALL_HOSTS) {
       expect(findConflicts(resolved(host))).toEqual([]);
     }
@@ -2383,7 +2408,7 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
     expect(tiersCollide("cmd", "shifted")).toBe(false);
   });
 
-  it("palette hints render the host pair: ⌘D/⇧⌘D on mac, Shift+Ctrl+\\ and Shift+Ctrl+- elsewhere", () => {
+  it("palette hints render the host pair: ⌘\\/⇧⌘\\ on mac, Shift+Ctrl+\\ and Shift+Ctrl+- elsewhere", () => {
     const actions = [
       { id: "split-horizontal", label: "Window: Split Horizontal" },
       { id: "split-vertical", label: "Window: Split Vertical" },
@@ -2401,8 +2426,26 @@ describe("split chords + the macCode refinement — 260807-rbx5", () => {
       new Map(resolved(BROWSER_MAC).map((b) => [b.actionId, b])),
       "mac",
     );
-    expect(mac[0].shortcut).toBe("⌘D");
-    expect(mac[1].shortcut).toBe("⇧⌘D");
+    expect(mac[0].shortcut).toBe("⌘\\");
+    expect(mac[1].shortcut).toBe("⇧⌘\\");
+  });
+
+  it("fork, tab-naming, and role-board pairs resolve on B, E, and D without conflicts", () => {
+    const mac = resolved(SHELL_MAC);
+    expect(byId(mac, "fork-window")).toMatchObject({ code: "KeyB", tier: "cmd", enabled: true });
+    expect(byId(mac, "fork-window-worktree")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
+    expect(byId(mac, "window-fix-name-operator")).toMatchObject({ code: "KeyE", tier: "cmd", enabled: true });
+    expect(byId(mac, "rename-window")).toMatchObject({ code: "KeyE", tier: "shifted", enabled: true });
+    expect(byId(mac, "board-switch-conductors")).toMatchObject({ code: "KeyD", tier: "cmd", enabled: true, ignoreInputs: true });
+    expect(byId(mac, "board-switch-operators")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
+
+    const other = resolved(SHELL_OTHER);
+    expect(byId(other, "fork-window")).toMatchObject({ code: "KeyB", tier: "shifted", enabled: true });
+    expect(byId(other, "fork-window-worktree")).toMatchObject({ enabled: false, disabledReason: "user" });
+    expect(byId(other, "window-fix-name-operator")).toMatchObject({ enabled: false, disabledReason: "user" });
+    expect(byId(other, "rename-window")).toMatchObject({ enabled: false, disabledReason: "user" });
+    expect(byId(other, "board-switch-conductors")).toMatchObject({ code: "KeyD", tier: "shifted", enabled: true, ignoreInputs: true });
+    expect(byId(other, "board-switch-operators")).toMatchObject({ enabled: false, disabledReason: "user" });
   });
 });
 
@@ -2424,12 +2467,12 @@ describe("ttyOnly registry flag — 260812-wfic (R7)", () => {
 });
 
 describe("hasReclaimableMatch — the lens-iframe reclaim carve-out (260812-wfic R9, kind-aware 260819-ie2i)", () => {
-  it("a chord whose only matches are ttyOnly is NOT reclaimed in EITHER iframe kind (⌘D / ⇧Ctrl+\\)", () => {
-    // mac ⌘D (split-horizontal's mac refinement) and the win/linux divider
+  it("a chord whose only matches are ttyOnly is NOT reclaimed in EITHER iframe kind (⌘\\ / ⇧Ctrl+\\)", () => {
+    // mac ⌘\ (split-horizontal's mac refinement) and the win/linux divider
     // chord both match ONLY ttyOnly bindings — code-server keeps them, and no
     // web frame may claim them either.
-    expect(hasReclaimableMatch(chord({ code: "KeyD", metaKey: true }), resolved(SHELL_MAC), "code")).toBe(false);
-    expect(hasReclaimableMatch(chord({ code: "KeyD", metaKey: true }), resolved(SHELL_MAC), "web")).toBe(false);
+    expect(hasReclaimableMatch(chord({ code: "Backslash", metaKey: true }), resolved(SHELL_MAC), "code")).toBe(false);
+    expect(hasReclaimableMatch(chord({ code: "Backslash", metaKey: true }), resolved(SHELL_MAC), "web")).toBe(false);
     expect(
       hasReclaimableMatch(chord({ code: "Backslash", shiftKey: true, ctrlKey: true }), resolved(SHELL_OTHER), "code"),
     ).toBe(false);

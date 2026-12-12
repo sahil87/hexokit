@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 
-// Router mock: capture navigate + drive useActiveBoardName off a fixed pathname.
+// Router mock: capture navigate + drive useActiveBoardName off a configurable pathname.
 const mockNavigate = vi.fn();
+let mockPathname = "/board/review";
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mockNavigate,
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
-    select({ location: { pathname: "/board/review" } }),
+    select({ location: { pathname: mockPathname } }),
 }));
 
 // useBoards seam: the real hook needs the SessionContext SSE pool; mock at the
@@ -46,6 +47,7 @@ vi.mock("@/components/toast", () => ({
 }));
 
 import { BoardsSection, FleetStrip } from "./boards-section";
+import { recordNonRoleBoardRoute, resetRoleBoardReturnTarget } from "@/lib/role-board-toggle";
 
 /** A minimal mutable dataTransfer bag, mirroring index.test.tsx's
  *  makeDataTransfer. */
@@ -71,6 +73,8 @@ const BOARD_LIST_REORDER_MIME = "application/x-board-list-reorder";
 
 afterEach(() => {
   cleanup();
+  mockPathname = "/board/review";
+  resetRoleBoardReturnTarget();
   mockBoards = [];
   mockBuiltins = [
     { name: "conductors", label: "Conductors", memberCount: 0, activeCount: 0, waitingCount: 0 },
@@ -133,6 +137,28 @@ describe("BoardsSection — reorder wiring", () => {
     expect(screen.getByTestId("fleet-dot-conductors")).toHaveClass("bg-text-secondary");
     expect(screen.getByTestId("fleet-dot-operators")).toHaveClass("bg-signal-yellow", "rk-waiting-halo");
     expect(screen.getByTestId("waiting-badge")).toHaveTextContent("1");
+  });
+
+  it("shows tooltips with effective chords on FleetStrip pills and toggles back out when clicking the active role pill", () => {
+    render(<FleetStrip />);
+    const conductorsBtn = screen.getByRole("button", { name: "Conductors, 0 members" });
+    fireEvent.focus(conductorsBtn);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("Conductors");
+    expect(tip).toHaveTextContent("Shift+Ctrl+D");
+
+    // When already on /board/conductors, clicking the active Conductors pill exits back to the recorded non-role-board route.
+    cleanup();
+    mockPathname = "/board/conductors";
+    recordNonRoleBoardRoute({ to: "/$server/$window", params: { server: "work", window: "@2" } });
+    render(<FleetStrip />);
+    const activeConductors = screen.getByRole("button", { name: "Conductors, 0 members" });
+    expect(activeConductors).toHaveAttribute("aria-current", "page");
+    fireEvent.click(activeConductors);
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "work", window: "@2" },
+    });
   });
 
   it("marks the active board's row with aria-current=page", () => {

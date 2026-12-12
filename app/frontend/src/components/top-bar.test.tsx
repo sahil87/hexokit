@@ -601,6 +601,21 @@ describe("TopBar", () => {
       }
     });
 
+    it("shows the Toggle sidebar tooltip with the effective sidebar-toggle chord on both head and cluster mounts", () => {
+      const openMount = renderTopBar({ sidebarOpen: true });
+      fireEvent.focus(screen.getByLabelText("Toggle navigation"));
+      const headTip = screen.getByRole("tooltip");
+      expect(headTip).toHaveTextContent("Toggle sidebar");
+      expect(headTip).toHaveTextContent("Shift+Ctrl+S");
+      openMount.unmount();
+
+      renderTopBar({ sidebarOpen: false });
+      fireEvent.focus(screen.getByLabelText("Toggle navigation"));
+      const clusterTip = screen.getByRole("tooltip");
+      expect(clusterTip).toHaveTextContent("Toggle sidebar");
+      expect(clusterTip).toHaveTextContent("Shift+Ctrl+S");
+    });
+
     it("falls back to an icon-only split right after the hamburger when the head is not shown", () => {
       const { container } = renderTopBar({ sidebarOpen: false });
       expect(headOf(container)).toBeNull();

@@ -18,6 +18,7 @@ import {
 } from "@floating-ui/react";
 import { PinIcon } from "@/components/pin-icon";
 import { LogoSpinner } from "@/components/logo-spinner";
+import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import type { ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
 import { getFabParts, getOperatorParts, getPrSegments } from "./registers";
@@ -26,6 +27,8 @@ import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-bar";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
+import { useKeybindings } from "@/hooks/use-keybindings";
+import { chordHintFor } from "@/lib/keybindings";
 import { formatDuration } from "@/lib/format";
 import type { WindowInfo } from "@/types";
 
@@ -132,9 +135,26 @@ export function flyoutOpenDelay(): { open: number; close: number } {
   return { open: flyoutIsWarm() ? 0 : FLYOUT_OPEN_DELAY_MS, close: 0 };
 }
 
+/** Handlers registered by the currently mounted `WindowFlyoutContent`, so
+ *  tab-action chords (`fork-window`, `fork-window-worktree`,
+ *  `window-fix-name-operator`) target the hovered tab while its flyout card is
+ *  open and fall back to the active tab otherwise. */
+export type ActiveFlyoutWindowActions = {
+  onFork?: () => Promise<void>;
+  onForkWorktree?: () => Promise<void>;
+  onFixTabName?: () => Promise<void>;
+};
+
+let activeFlyoutWindowActions: ActiveFlyoutWindowActions | null = null;
+
+export function getActiveFlyoutWindowActions(): ActiveFlyoutWindowActions | null {
+  return activeFlyoutWindowActions;
+}
+
 /** Test seam: reset the module-scoped warm/single-open state between tests. */
 export function resetFlyoutWarmState(): void {
   activeFlyout = null;
+  activeFlyoutWindowActions = null;
   lastClosedAt = 0;
   scrubActive = false;
   flyoutScrubTargets.clear();
@@ -533,9 +553,13 @@ export function CardActionRow({
 function ForkActionRows({
   onFork,
   onForkWorktree,
+  forkShortcut,
+  forkWorktreeShortcut,
 }: {
   onFork?: () => Promise<void>;
   onForkWorktree?: () => Promise<void>;
+  forkShortcut?: string;
+  forkWorktreeShortcut?: string;
 }) {
   const [inFlight, setInFlight] = useState<ForkWhere | null>(null);
   // The card unmounts when the flyout closes (and a successful fork navigates
@@ -565,6 +589,7 @@ function ForkActionRows({
           label="Fork conversation"
           hint="new tab, same directory"
           busyHint="forking…"
+          shortcut={forkShortcut}
           tooltip={FORK_TOOLTIP}
           testid="row-flyout-fork-action"
         />
@@ -577,6 +602,7 @@ function ForkActionRows({
           label="Fork to new worktree"
           hint="new branch"
           busyHint="creating worktree…"
+          shortcut={forkWorktreeShortcut}
           tooltip={FORK_WORKTREE_TOOLTIP}
           testid="row-flyout-fork-worktree-action"
         />
@@ -592,6 +618,7 @@ function ForkActionRow({
   label,
   hint,
   busyHint,
+  shortcut,
   tooltip,
   testid,
 }: {
@@ -603,6 +630,7 @@ function ForkActionRow({
   label: string;
   hint: string;
   busyHint: string;
+  shortcut?: string;
   tooltip: string;
   testid: string;
 }) {
@@ -643,6 +671,11 @@ function ForkActionRow({
       <span className={ACTION_ROW_HINT_CLASS} role={busy ? "status" : undefined}>
         {busy ? busyHint : hint}
       </span>
+      {!busy && shortcut && (
+        <kbd aria-hidden="true" className={`${MENU_ROW_KBD_CLASS} ml-1.5`}>
+          {shortcut}
+        </kbd>
+      )}
     </button>
   );
 }
@@ -657,7 +690,13 @@ function ForkActionRow({
  * the busy state clears on settle (success and error alike) so a rejected
  * request stays retryable.
  */
-function FixTabNameActionRow({ onFixTabName }: { onFixTabName: () => Promise<void> }) {
+function FixTabNameActionRow({
+  onFixTabName,
+  shortcut,
+}: {
+  onFixTabName: () => Promise<void>;
+  shortcut?: string;
+}) {
   const [busy, setBusy] = useState(false);
   // The card unmounts when the flyout closes, so a settle after unmount is a
   // real possibility — guard the setState (the ForkActionRows idiom).
@@ -691,6 +730,11 @@ function FixTabNameActionRow({ onFixTabName }: { onFixTabName: () => Promise<voi
       <WandIcon />
       <span className="shrink-0">Fix tab name</span>
       <span className={ACTION_ROW_HINT_CLASS}>asks the operator</span>
+      {!busy && shortcut && (
+        <kbd aria-hidden="true" className={`${MENU_ROW_KBD_CLASS} ml-1.5`}>
+          {shortcut}
+        </kbd>
+      )}
     </button>
   );
 }
@@ -846,6 +890,24 @@ export function WindowFlyoutContent({
   const forkHandler = canForkWindow(win) ? onFork : undefined;
   const forkWorktreeHandler = canForkWindow(win) ? onForkWorktree : undefined;
   const fixNameHandler = canFixTabName(win, hasOperator) ? onFixTabName : undefined;
+  const { bindings: keybindings, host: keybindingHost } = useKeybindings();
+  const forkShortcut = chordHintFor("fork-window", keybindings, keybindingHost.platform);
+  const forkWorktreeShortcut = chordHintFor("fork-window-worktree", keybindings, keybindingHost.platform);
+  const fixNameShortcut = chordHintFor("window-fix-name-operator", keybindings, keybindingHost.platform);
+
+  useEffect(() => {
+    const entry: ActiveFlyoutWindowActions = {
+      onFork: forkHandler,
+      onForkWorktree: forkWorktreeHandler,
+      onFixTabName: fixNameHandler,
+    };
+    activeFlyoutWindowActions = entry;
+    return () => {
+      if (activeFlyoutWindowActions === entry) {
+        activeFlyoutWindowActions = null;
+      }
+    };
+  }, [forkHandler, forkWorktreeHandler, fixNameHandler]);
 
   return (
     <>
@@ -1003,9 +1065,16 @@ export function WindowFlyoutContent({
           )}
           {showPresetRows && agentPresetRows}
           {(forkHandler || forkWorktreeHandler) && (
-            <ForkActionRows onFork={forkHandler} onForkWorktree={forkWorktreeHandler} />
+            <ForkActionRows
+              onFork={forkHandler}
+              onForkWorktree={forkWorktreeHandler}
+              forkShortcut={forkShortcut}
+              forkWorktreeShortcut={forkWorktreeShortcut}
+            />
           )}
-          {fixNameHandler && <FixTabNameActionRow onFixTabName={fixNameHandler} />}
+          {fixNameHandler && (
+            <FixTabNameActionRow onFixTabName={fixNameHandler} shortcut={fixNameShortcut} />
+          )}
           {onOpenInNewWindow && (
             <CardActionRow
               icon={<PopOutIcon />}

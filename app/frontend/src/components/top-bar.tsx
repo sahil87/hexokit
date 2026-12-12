@@ -364,6 +364,7 @@ function SidebarHead({
   // split. The recorded widths are per primary label, so a route whose label
   // is longer (`+ Group`) re-measures from R1.
   const label = newSplitPrimary(mode).label;
+  const sidebarChord = useActionChord("sidebar-toggle");
   const [rung, setRung] = useState<HeadRung>(1);
   const headRef = useRef<HTMLDivElement>(null);
   const brandRef = useRef<HTMLAnchorElement>(null);
@@ -421,14 +422,16 @@ function SidebarHead({
       <span ref={splitRef} className="ml-auto flex">
         <NewSplitButton mode={mode} iconOnly={rung === 3} />
       </span>
-      <button
-        ref={toggleRef}
-        onClick={onToggleSidebar}
-        aria-label="Toggle navigation"
-        className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
-      >
-        <HamburgerIcon isOpen={hamburgerOpen} />
-      </button>
+      <Tip label="Toggle sidebar" kbd={sidebarChord}>
+        <button
+          ref={toggleRef}
+          onClick={onToggleSidebar}
+          aria-label="Toggle navigation"
+          className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+        >
+          <HamburgerIcon isOpen={hamburgerOpen} />
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -830,6 +833,7 @@ export function TopBar({
   // Hamburger animation is driven by `sidebarOpen` alone — both desktop
   // (grid column) and mobile (overlay) collapse to the same boolean state.
   const hamburgerOpen = sidebarOpen;
+  const sidebarChord = useActionChord("sidebar-toggle");
 
   // The Host page (`/`) has no sidebar, so it renders no hamburger. Every other mode
   // (terminal / server / board) has a Shell sidebar and shows the toggle.
@@ -1553,14 +1557,16 @@ export function TopBar({
                 flips the border green on hover. Keeps its primary text color
                 (the toggle carries page-level chrome weight). */}
             {hasSidebar && !headShown && (
-              <button
-                ref={clusterToggleRef}
-                onClick={handleClusterToggle}
-                aria-label="Toggle navigation"
-                className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
-              >
-                <HamburgerIcon isOpen={hamburgerOpen} />
-              </button>
+              <Tip label="Toggle sidebar" kbd={sidebarChord}>
+                <button
+                  ref={clusterToggleRef}
+                  onClick={handleClusterToggle}
+                  aria-label="Toggle navigation"
+                  className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+                >
+                  <HamburgerIcon isOpen={hamburgerOpen} />
+                </button>
+              </Tip>
             )}
 
             {/* Head-less fallback for the New control: the sidebar head carries

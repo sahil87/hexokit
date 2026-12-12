@@ -225,54 +225,18 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   { actionId: "create-session", code: "KeyN", tier: "shifted", macCode: "KeyT", macTier: "optcmd", scope: "global", kind: "builtin", label: "New group", description: "holds related tabs", mapLabel: "new group" },
   { actionId: "create-window", code: "KeyT", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "New tab", description: "in the current group", mapLabel: "new tab" },
   { actionId: "kill-window", code: "KeyW", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Close tab", description: "confirm flow", mapLabel: "close tab" },
-  // ⇧⌘T reopen closed tab — the universal browser/VS Code/iTerm2 reflex.
-  // Keyless base (the app-window pair precedent): no Win/Linux shifted-tier
-  // chord is free (T is create-window, N is create-session), so it stays
-  // palette-only there. In a mac BROWSER the shifted KeyT is browser-owned
-  // (the "reopen tab" claim already in claimedKeys) and resolves reserved —
-  // palette-only there too, exactly like create-window's ⌘T.
   { actionId: "reopen-window", code: "", tier: "shifted", macCode: "KeyT", scope: "global", kind: "builtin", label: "Reopen closed tab", description: "fresh shell — same group, name, folder, layout and web tabs", mapLabel: "reopen tab" },
-  // The app-window pair (260820-lfla) — SPA bindings over the shell's
-  // `shell:new-window` / `shell:close-window` bridge channels, NEVER shell
-  // menu accelerators (menu.ts's unshifted-⌘ fall-through rule is
-  // inviolable; both menu items stay accelerator-less). Keyless base (the
-  // macro precedent): unbound on Win/Linux (New Window stays menu-only
-  // there); on mac the `macCode` refinement spends the canonical ⌘N/⇧⌘W,
-  // which resolves browser-reserved in a mac browser (the handler is
-  // bridge-gated absent everywhere outside the shell).
-  { actionId: "new-app-window", code: "", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New app window", description: "duplicate this desktop window", mapLabel: "new app" },
+  { actionId: "create-server", code: "", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "open the new workspace sheet", mapLabel: "new ws" },
+  { actionId: "new-app-window", code: "", tier: "shifted", macCode: "KeyN", scope: "global", kind: "builtin", label: "New app window", description: "duplicate this desktop window", mapLabel: "new app" },
   { actionId: "close-app-window", code: "", tier: "shifted", macCode: "KeyW", scope: "global", kind: "builtin", label: "Close app window", description: "close this desktop window", mapLabel: "close app" },
-  // ⇧Ctrl+E compose base / ⌘I mac refinement (macCode + macTier — the
-  // split-pair precedent, one host gate refining code and tier together). E
-  // stays the win/linux keycap: C is the terminal-copy claim, T is
-  // create-window, I is the devtools claim. Unshifted ⌘E is browser "use
-  // selection for find" territory on mac, so the demotion rides a different
-  // letter. ignoreInputs lets the chord CLOSE the strip while its own
-  // textarea has focus.
   { actionId: "compose-toggle", code: "KeyE", tier: "shifted", macCode: "KeyI", macTier: "cmd", scope: "global", kind: "builtin", label: "Compose", description: "toggle the compose strip", mapLabel: "compose", ignoreInputs: true },
-  // ⇧⌘O open-last-used (260801-sm6g): re-runs the Open split-button's primary
-  // (last-used) target. Terminal scope — the Open control is
-  // terminal-route-only; the board/server routes mount no handler.
   { actionId: "open-last-used", code: "KeyO", tier: "shifted", scope: "terminal", kind: "builtin", label: "Open in last-used app", description: "re-run the last Open target", mapLabel: "open" },
-  // Split pane (260807-rbx5) — per-platform pairs, reusing the
-  // `Tab: Split Horizontal|Vertical` palette bodies. Direction semantics
-  // follow the top-bar chip (260806-2x2h): horizontal = side-by-side
-  // (tmux `-h`), the primary/default split. Terminal scope (the layout-cycle
-  // precedent — the palette bodies exist only on window routes).
-  //
-  // Mac refines both rows to `KeyD` (`macCode`) for the iTerm2/Warp/Ghostty
-  // pair: ⌘D side-by-side (`macTier` demotion — browser bookmark is
-  // page-interceptable like the demoted ⌘[/⌘]/⌘/, so no
-  // browser-owner claim) and ⇧⌘D stacked. The pair is tier-disjoint on one
-  // code, so `findConflicts` stays clean.
-  //
-  // Win/Linux cannot host that pair — plain Ctrl+D is the pane's EOF and two
-  // rows cannot share ⇧Ctrl+D (equal scope → `findConflicts`, a test-enforced
-  // invariant) — so it keeps keycap-as-divider mnemonics instead: ⇧Ctrl+\
-  // (shift+\ types `|`, the divider a side-by-side split creates) and ⇧Ctrl+-
-  // (the stacked divider). Both bound on every host; both rebindable.
-  { actionId: "split-horizontal", code: "Backslash", tier: "shifted", macCode: "KeyD", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split horizontal", description: "split the pane side-by-side", mapLabel: "split h", ttyOnly: true },
-  { actionId: "split-vertical", code: "Minus", tier: "shifted", macCode: "KeyD", scope: "terminal", kind: "builtin", label: "Split vertical", description: "split the pane stacked", mapLabel: "split v", ttyOnly: true },
+  { actionId: "split-horizontal", code: "Backslash", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split horizontal", description: "split the pane side-by-side", mapLabel: "split h", ttyOnly: true },
+  { actionId: "split-vertical", code: "Minus", tier: "shifted", macCode: "Backslash", scope: "terminal", kind: "builtin", label: "Split vertical", description: "split the pane stacked", mapLabel: "split v", ttyOnly: true },
+  { actionId: "fork-window", code: "KeyB", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Fork conversation", description: "new tab, same directory", mapLabel: "fork" },
+  { actionId: "fork-window-worktree", code: "", tier: "shifted", macCode: "KeyB", scope: "terminal", kind: "builtin", label: "Fork in new worktree", description: "new tab, new worktree + branch", mapLabel: "fork wt" },
+  { actionId: "window-fix-name-operator", code: "", tier: "shifted", macCode: "KeyE", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Fix tab name", description: "ask the operator to rename from transcript", mapLabel: "fix name" },
+  { actionId: "rename-window", code: "", tier: "shifted", macCode: "KeyE", scope: "terminal", kind: "builtin", label: "Rename tab", description: "edit the current tab's name inline", mapLabel: "rename" },
   // Arrow-key navigation — the sidebar's vertical stacking encoded spatially:
   // ↑/↓ step one window across ALL sessions (the cross-session flatten,
   // lib/window-cycle.ts), ←/→ hop a whole session. The window pair demotes to
@@ -333,7 +297,9 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   // ignoreInputs: the chrome toggles (sidebar + the surface digits below)
   // stay live inside real text inputs — the compose strip is the motivating
   // focus home; the chords are modifier combos that never insert text.
-  { actionId: "sidebar-toggle", code: "KeyB", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle sidebar", mapLabel: "sidebar", ignoreInputs: true },
+  { actionId: "sidebar-toggle", code: "KeyS", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle sidebar", mapLabel: "sidebar", ignoreInputs: true },
+  { actionId: "board-switch-conductors", code: "KeyD", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Toggle Conductors board", description: "enter or leave the Conductors board", mapLabel: "conductors", ignoreInputs: true },
+  { actionId: "board-switch-operators", code: "", tier: "shifted", macCode: "KeyD", scope: "global", kind: "builtin", label: "Toggle Operators board", description: "enter or leave the Operators board", mapLabel: "operators", ignoreInputs: true },
   // ⌘J/⇧Ctrl+J quake terminal — a chrome-level opener in the ⌘B
   // sidebar-toggle class. KeyJ carries no claim in any tier on either host:
   // ⌘J is page-interceptable in a mac browser (the ⌘L/⌘D class, per the

@@ -82,7 +82,7 @@ async function switchToWindow(page: Page, windowId: string): Promise<void> {
 const CHORD_TTY = "Shift+Control+Digit1"; // ⌘1 on mac
 const CHORD_CODE = "Shift+Control+Digit2"; // ⌘2 on mac
 const CHORD_ZEN = "Shift+Control+Enter"; // ⇧⌘⏎ on mac
-const CHORD_SIDEBAR = "Shift+Control+KeyB"; // ⌘B on mac
+const CHORD_SIDEBAR = "Shift+Control+KeyS"; // ⌘S on mac
 
 // Scoped to the ACTIVE window's tile: code frames of other windows stay
 // mounted display-hidden (`surface-tile-code-retained`), so a bare title
