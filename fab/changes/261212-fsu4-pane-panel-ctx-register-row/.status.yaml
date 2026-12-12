@@ -1,0 +1,58 @@
+id: fsu4
+name: 261212-fsu4-pane-panel-ctx-register-row
+created: 2026-12-12T05:39:21Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 9
+    acceptance_completed: 9
+confidence:
+    certain: 3
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 97.3
+        reversibility: 96.7
+        competence: 96.7
+        disambiguation: 98.3
+stage_metrics:
+    intake: {started_at: "2026-12-12T05:39:21Z", driver: fab-draft, iterations: 1, completed_at: "2026-12-12T08:07:01Z", first_started_at: "2026-12-12T05:39:21Z", active_s: 251}
+    apply: {started_at: "2026-12-12T08:36:04Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T08:37:07Z", first_started_at: "2026-12-12T08:07:01Z", active_s: 1205}
+    review: {started_at: "2026-12-12T08:37:07Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T08:38:27Z", first_started_at: "2026-12-12T08:26:03Z", active_s: 681}
+    hydrate: {started_at: "2026-12-12T08:38:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:39:14Z", first_started_at: "2026-12-12T08:38:27Z", active_s: 47}
+    ship: {started_at: "2026-12-12T08:39:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T08:41:13Z", first_started_at: "2026-12-12T08:39:14Z", active_s: 119}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1354
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 750
+    deleted: 25
+    net: 725
+    excluding:
+        added: 453
+        deleted: 25
+        net: 428
+    tests:
+        added: 132
+        deleted: 21
+        net: 111
+    computed_at: "2026-12-12T08:41:13Z"
+    computed_at_stage: ship
+summary: Render single-line ctx register row (context %, used/capacity tokens, TPS) in the sidebar PANE section and row-hover flyout card.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-12T08:41:13Z

@@ -38,6 +38,19 @@ export type ServicesSnapshot = {
   services: Service[];
 };
 
+/** Reconciled context-window occupancy and generation throughput from
+ *  `@rk_pane_context_usage`. */
+export type PaneContextUsage = {
+  usedTokens: number;
+  capacityTokens?: number;
+  percent?: number;
+  outputTokens?: number;
+  tps?: number;
+  model?: string;
+  observedAt: string;
+  agentSession: string;
+};
+
 /** A single tmux pane within a window. */
 export type PaneInfo = {
   paneId: string;
@@ -50,6 +63,8 @@ export type PaneInfo = {
    *  deleted out from under a still-live pane). The cwd row renders a
    *  "(deleted)" marker when set. */
   cwdMissing?: boolean;
+  /** Reconciled context usage for this pane's live agent session. */
+  contextUsage?: PaneContextUsage;
 };
 
 /** One note on a tracked item — the operator's per-item memory. `at` is unix
@@ -212,6 +227,9 @@ export type WindowInfo = {
    *  epoch for any known state (`active` included); consumers render it only
    *  for the `idle` and `waiting` rest states. Empty for unknown states. */
   agentIdleDuration?: string;
+  /** Window-level rollup of the panes' reconciled context usage (active pane
+   *  first, else first set). */
+  contextUsage?: PaneContextUsage;
   fabChange?: string;
   fabStage?: string;
   /** Pipeline state of the displayed stage from `fab pane map` `display_state`

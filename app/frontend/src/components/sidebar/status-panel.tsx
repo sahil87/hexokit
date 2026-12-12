@@ -9,14 +9,14 @@ import { CollapsiblePanel } from "./collapsible-panel";
 import { ICON_CLASS } from "./icons";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { abbreviateHomePath } from "@/lib/format";
-import { getOutputLine, getAgentLine, getFabParts, getOperatorParts, getPrParts, getTmxLabel, splitDatePrefix } from "./registers";
+import { getOutputLine, getAgentLine, getContextParts, getFabParts, getOperatorParts, getPrParts, getTmxLabel, splitDatePrefix } from "./registers";
 import type { OperatorLoopFacts, PrSegment } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
 import type { WindowInfo } from "@/types";
 
-type CopyableRowKey = "tmx" | "cwd" | "git" | "fab" | "pr";
+type CopyableRowKey = "tmx" | "cwd" | "git" | "ctx" | "fab" | "pr";
 
 /** localStorage key + default of the PANE panel's collapsed/expanded state
  *  (CollapsiblePanel's `storageKey`). Exported because the status bar's yield
@@ -483,6 +483,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
   const fabParts = getFabParts(win, gitBranch);
   const outputLine = getOutputLine(win, nowSeconds);
   const agentLine = getAgentLine(win);
+  const contextParts = getContextParts(win);
   const prParts = getPrParts(win);
   const operatorParts = getOperatorParts(win, operator, nowSeconds);
   // Stale describes the live watch loop, so it applies only to the watched
@@ -655,6 +656,32 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           <StarTwinkle className={`${ICON_CLASS} font-normal`} />{" "}
           <span className="text-text-secondary">{agentLine}</span>
         </div>
+      )}
+
+      {/* ctx — single-line context occupancy (% · used/capacity · t/s) from
+          @rk_pane_context_usage. Absent when no context measurement exists. */}
+      {contextParts && (
+        <CopyableRow
+          prefix="ctx"
+          tipLabel="Context usage"
+          copied={copiedRow === "ctx"}
+          onCopy={() => handleCopy("ctx", contextParts.copyValue)}
+          title={contextParts.titleText}
+        >
+          <span className={ICON_CLASS} aria-hidden="true">{"\uF49B"}</span>{" "}
+          <span data-testid="register-context">
+            {contextParts.percentText && (
+              <>
+                <span className={`${contextParts.percentColor} group-hover:text-accent`}>{contextParts.percentText}</span>
+                <span className="text-text-secondary group-hover:text-accent">{" · "}</span>
+              </>
+            )}
+            <span className="text-text-secondary group-hover:text-accent">
+              {contextParts.tokensText}
+              {contextParts.tpsText ? ` · ${contextParts.tpsText}` : ""}
+            </span>
+          </span>
+        </CopyableRow>
       )}
 
       {/* fab (L2) — key line <id> · <stage>[ · <displayState>], the slug on a

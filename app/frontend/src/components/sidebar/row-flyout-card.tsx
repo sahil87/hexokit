@@ -21,7 +21,7 @@ import { LogoSpinner } from "@/components/logo-spinner";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import type { ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
-import { getFabParts, getOperatorParts, getPrSegments } from "./registers";
+import { getContextParts, getFabParts, getOperatorParts, getPrSegments } from "./registers";
 import type { OperatorLoopFacts } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-bar";
@@ -864,6 +864,7 @@ export function WindowFlyoutContent({
     (useAgentPresetList(agentPresetScope?.server, agentPresetScope?.session, agentPresetScope !== undefined)?.length ?? 0) > 0;
   const showPresetLine = presetAvailable && Boolean(agentPresetLine);
   const showPresetRows = presetAvailable && Boolean(agentPresetRows);
+  const contextParts = getContextParts(win);
   const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
   const prSegments = getPrSegments(win);
   // The card holds no clock (the render-performance contract, same as
@@ -882,7 +883,7 @@ export function WindowFlyoutContent({
   ));
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(fabParts || prSegments || win.note || win.monitored || win.owner === "operator" || showPresetLine);
+  const hasBody = Boolean(contextParts || fabParts || prSegments || win.note || win.monitored || win.owner === "operator" || showPresetLine);
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
@@ -943,6 +944,20 @@ export function WindowFlyoutContent({
       {hasBody && (
         <>
           <NoteLine win={win} />
+          {contextParts && (
+            <RegisterLine prefix="ctx " testid="row-flyout-ctx">
+              {contextParts.percentText && (
+                <>
+                  <span className={contextParts.percentColor}>{contextParts.percentText}</span>
+                  <span className="text-text-secondary">{" · "}</span>
+                </>
+              )}
+              <span className="text-text-secondary">
+                {contextParts.tokensText}
+                {contextParts.tpsText ? ` · ${contextParts.tpsText}` : ""}
+              </span>
+            </RegisterLine>
+          )}
           {fabParts && (
             <>
               {/* The displayState token renders in the fab hue vocabulary

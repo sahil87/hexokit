@@ -81,6 +81,75 @@ export function getAgentLine(win: WindowInfo): string | null {
   return win.agentState;
 }
 
+export type ContextParts = {
+  percentText?: string;
+  percentColor: string;
+  tokensText: string;
+  tpsText?: string;
+  copyValue: string;
+  titleText: string;
+};
+
+/** Format a token count into a compact string (`850`, `86k`, `200k`, `1M`, `1.3M`). */
+export function formatCompactTokens(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens));
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)}k`;
+  const m = Math.round((tokens / 1_000_000) * 10) / 10;
+  return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1)}M`;
+}
+
+/** Resolve the `ctx` context-usage register into its structured parts for the
+ *  PANE panel and row-hover flyout card. Reads the active pane's
+ *  `contextUsage` first, falling back to `win.contextUsage`. Returns `null`
+ *  when no positive `usedTokens` measurement exists. */
+export function getContextParts(win: WindowInfo): ContextParts | null {
+  const usage = win.panes?.find((p) => p.isActive && p.contextUsage)?.contextUsage ?? win.contextUsage;
+  if (!usage || !(usage.usedTokens > 0)) return null;
+
+  const cap = usage.capacityTokens && usage.capacityTokens > 0 ? usage.capacityTokens : undefined;
+  const pct = usage.percent !== undefined ? usage.percent : cap ? Math.round((usage.usedTokens * 100) / cap) : undefined;
+  const percentText = pct !== undefined ? `${pct}%` : undefined;
+  let percentColor = "text-text-primary";
+  if (pct !== undefined) {
+    if (pct >= 85) percentColor = "text-signal-red";
+    else if (pct >= 70) percentColor = "text-signal-yellow";
+  }
+
+  const tokensText = cap
+    ? `${formatCompactTokens(usage.usedTokens)}/${formatCompactTokens(cap)}`
+    : `${formatCompactTokens(usage.usedTokens)} tok`;
+  const tpsText = usage.tps && usage.tps > 0 ? `${Math.round(usage.tps)}t/s` : undefined;
+
+  const exactTokens = cap
+    ? `${usage.usedTokens.toLocaleString("en-US")} / ${cap.toLocaleString("en-US")} tokens`
+    : `${usage.usedTokens.toLocaleString("en-US")} tokens`;
+  const fullSummary = [
+    percentText,
+    exactTokens,
+    usage.tps && usage.tps > 0 ? `${Math.round(usage.tps * 10) / 10} tok/s` : undefined,
+    usage.model || undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const parts: ContextParts = {
+    percentColor,
+    tokensText,
+    copyValue: fullSummary,
+    titleText: fullSummary,
+  };
+  if (percentText) parts.percentText = percentText;
+  if (tpsText) parts.tpsText = tpsText;
+  return parts;
+}
+
+/** Build the single-line `ctx` register string (`43% · 86k/200k · 68t/s`). */
+export function getContextLine(win: WindowInfo): string | null {
+  const parts = getContextParts(win);
+  if (!parts) return null;
+  return [parts.percentText, parts.tokensText, parts.tpsText].filter(Boolean).join(" · ");
+}
+
 export type FabParts = { id: string; slug?: string; stage: string; displayState?: string };
 
 /** Resolve the L2 `fab` register into its parts so a surface can compose them

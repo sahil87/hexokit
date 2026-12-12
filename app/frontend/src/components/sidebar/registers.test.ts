@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatCompactTokens,
   getOutputLine,
   getAgentLine,
+  getContextLine,
+  getContextParts,
   getFabParts,
   getFabLine,
   getOperatorParts,
@@ -437,3 +440,93 @@ describe("getOperatorParts (L4)", () => {
     expect(getOperatorParts(makeWindow({}), undefined, 1000)).toBeNull();
   });
 });
+
+describe("getContextParts & getContextLine (ctx register)", () => {
+  it("formats compact tokens across <1000, k, and M", () => {
+    expect(formatCompactTokens(850)).toBe("850");
+    expect(formatCompactTokens(86136)).toBe("86k");
+    expect(formatCompactTokens(200000)).toBe("200k");
+    expect(formatCompactTokens(1000000)).toBe("1M");
+    expect(formatCompactTokens(1250000)).toBe("1.3M");
+  });
+
+  it("returns null when contextUsage is absent or usedTokens <= 0", () => {
+    expect(getContextParts(makeWindow({}))).toBeNull();
+    expect(
+      getContextParts(
+        makeWindow({
+          contextUsage: { usedTokens: 0, observedAt: "2026-12-12T05:00:00Z", agentSession: "claude:1" },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("composes 43% · 86k/200k · 68t/s and applies threshold colors (<70 primary, 70-84 yellow, >=85 red)", () => {
+    const win = makeWindow({
+      contextUsage: {
+        usedTokens: 86136,
+        capacityTokens: 200000,
+        percent: 43,
+        tps: 68.4,
+        model: "claude-opus-4-6",
+        observedAt: "2026-12-12T05:07:46Z",
+        agentSession: "claude:1",
+      },
+    });
+    const parts = getContextParts(win);
+    expect(parts).toEqual({
+      percentText: "43%",
+      percentColor: "text-text-primary",
+      tokensText: "86k/200k",
+      tpsText: "68t/s",
+      copyValue: "43% · 86,136 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6",
+      titleText: "43% · 86,136 / 200,000 tokens · 68.4 tok/s · claude-opus-4-6",
+    });
+    expect(getContextLine(win)).toBe("43% · 86k/200k · 68t/s");
+
+    for (const [pct, wantColor] of [
+      [69, "text-text-primary"],
+      [70, "text-signal-yellow"],
+      [84, "text-signal-yellow"],
+      [85, "text-signal-red"],
+    ] as const) {
+      expect(
+        getContextParts(
+          makeWindow({
+            contextUsage: {
+              usedTokens: pct * 1000,
+              capacityTokens: 100000,
+              percent: pct,
+              observedAt: "2026-12-12T05:00:00Z",
+              agentSession: "claude:1",
+            },
+          }),
+        )?.percentColor,
+      ).toBe(wantColor);
+    }
+  });
+
+  it("degrades cleanly when capacityTokens or tps is absent", () => {
+    const noTPS = makeWindow({
+      contextUsage: {
+        usedTokens: 50000,
+        capacityTokens: 200000,
+        percent: 25,
+        observedAt: "2026-12-12T05:00:00Z",
+        agentSession: "claude:1",
+      },
+    });
+    expect(getContextLine(noTPS)).toBe("25% · 50k/200k");
+
+    const noCap = makeWindow({
+      contextUsage: {
+        usedTokens: 50000,
+        tps: 42.1,
+        observedAt: "2026-12-12T05:00:00Z",
+        agentSession: "claude:1",
+      },
+    });
+    expect(getContextLine(noCap)).toBe("50k tok · 42t/s");
+  });
+});
+

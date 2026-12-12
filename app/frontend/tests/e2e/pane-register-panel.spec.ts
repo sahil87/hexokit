@@ -64,6 +64,15 @@ const sessionsPayload = JSON.stringify([
         activityTimestamp: 0,
         agentState: "waiting",
         agentIdleDuration: "3m",
+        contextUsage: {
+          usedTokens: 86136,
+          capacityTokens: 200000,
+          percent: 43,
+          tps: 68.4,
+          model: "claude-opus-4-6",
+          observedAt: "2026-12-12T05:07:46Z",
+          agentSession: "claude:sess-1",
+        },
         fabChange: "260706-y1ar-status-pyramid-ui-surfacing",
         fabStage: "review",
         fabDisplayState: "failed",
@@ -148,13 +157,14 @@ test.describe("PANE panel four-register view", () => {
 
   /**
    * Proves: every signal layer that exists for a window renders as its own
-   * register line — out (L0), agt (L1, with the waiting duration), fab (L2,
-   * change · stage), and PR (L3) — and the L0/L1 keys use the fixed-width
-   * 3-char vocabulary (`out`/`agt`). The fab register reads in the id form
-   * (`y1ar · review · failed`, no slug) because the pane's branch carries the
-   * change — the slug is written once, on the git row. The long cwd renders
-   * basename-first: the basename element stays fully inside the row (never
-   * clipped) while the abbreviated parent span yields.
+   * register line — out (L0), agt (L1, with the waiting duration), ctx
+   * (single-line context occupancy), fab (L2, change · stage), and PR (L3) —
+   * and the keys use the fixed-width 3-char vocabulary (`out`/`agt`/`ctx`).
+   * The fab register reads in the id form (`y1ar · review · failed`, no slug)
+   * because the pane's branch carries the change — the slug is written once,
+   * on the git row. The long cwd renders basename-first: the basename element
+   * stays fully inside the row (never clipped) while the abbreviated parent
+   * span yields.
    *
    * Steps:
    * 1. Navigate to /default/1, then open the drawer.
@@ -163,12 +173,14 @@ test.describe("PANE panel four-register view", () => {
    *    regressed `output` key would still contain "out").
    * 3. Assert register-agent (L1) is visible and contains the key text "agt"
    *    and "waiting 3m".
-   * 4. Assert the fab register (L2) reads `y1ar · review · failed` and does
+   * 4. Assert register-context (`ctx`) is visible and reads
+   *    `43% · 86k/200k · 68t/s`.
+   * 5. Assert the fab register (L2) reads `y1ar · review · failed` and does
    *    NOT contain the slug (the branch carries it), and that no
    *    `fab-line-cont` continuation line exists.
-   * 5. Assert the PR register (L3) key line `pr-line` reads `#386 · open`
+   * 6. Assert the PR register (L3) key line `pr-line` reads `#386 · open`
    *    and the continuation line `pr-line-cont` carries `checks fail`.
-   * 6. Assert the cwd basename element's box lies fully inside its row and
+   * 7. Assert the cwd basename element's box lies fully inside its row and
    *    the dim parent span is present (the basename lookup is scoped to the
    *    cwd row — the git row's branch rest renders the same text).
    */
@@ -187,6 +199,10 @@ test.describe("PANE panel four-register view", () => {
     await expect(agent).toBeVisible();
     await expect(agent).toContainText("agt");
     await expect(agent).toContainText("waiting 3m");
+    // ctx register — single-line context occupancy (% · used/capacity · t/s).
+    const ctx = page.getByTestId("register-context");
+    await expect(ctx).toBeVisible();
+    await expect(ctx).toHaveText("43% · 86k/200k · 68t/s");
     // L2 fab register — id · stage · displayState, NO slug: the pane's branch
     // carries the change, so the slug is written once (on the git row).
     const fabRow = page.getByRole("button", { name: /^fab y1ar/ });
@@ -216,16 +232,6 @@ test.describe("PANE panel four-register view", () => {
     expect(fits, "the cwd basename must render fully inside its row").toBe(true);
   });
 
-  /**
-   * Proves: a bare shell pane (no agent, no change, no PR) renders only the
-   * L0 output register — the agent/fab/PR registers are absent, not
-   * placeholder rows.
-   *
-   * Steps:
-   * 1. Navigate to /default/2, then open the drawer.
-   * 2. Assert register-output is visible.
-   * 3. Assert register-agent has count 0 and the PR `pr-line` has count 0.
-   */
   /**
    * Proves: the register rows form a monospace grid — the tmx, cwd, git, pr,
    * and out rows' leading icons share one x-coordinate (a 4-advance key
@@ -272,11 +278,23 @@ test.describe("PANE panel four-register view", () => {
     for (const x of valueLefts.slice(0, glyphRows.length)) expect(Math.abs(x - valueLefts[0])).toBeLessThanOrEqual(0.5);
   });
 
+  /**
+   * Proves: a bare shell pane (no agent, no context usage, no change, no PR)
+   * renders only the L0 output register — the agent/ctx/fab/PR registers are
+   * absent, not placeholder rows.
+   *
+   * Steps:
+   * 1. Navigate to /default/2, then open the drawer.
+   * 2. Assert register-output is visible.
+   * 3. Assert register-agent, register-context, and the PR `pr-line` have
+   *    count 0.
+   */
   test("a plain shell shows only the output register (absent layers absent)", async ({ page }) => {
     await gotoWindowWithDrawer(page, "2");
     await expect(page.getByTestId("register-output")).toBeVisible();
-    // No agent, fab, or PR registers for a bare shell.
+    // No agent, ctx, fab, or PR registers for a bare shell.
     await expect(page.getByTestId("register-agent")).toHaveCount(0);
+    await expect(page.getByTestId("register-context")).toHaveCount(0);
     await expect(page.getByTestId("pr-line")).toHaveCount(0);
   });
 
