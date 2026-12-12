@@ -9,12 +9,24 @@ import { CollapsiblePanel } from "./collapsible-panel";
 import { ICON_CLASS } from "./icons";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { abbreviateHomePath } from "@/lib/format";
-import { getOutputLine, getAgentLine, getContextParts, getFabParts, getOperatorParts, getPrParts, getTmxLabel, splitDatePrefix } from "./registers";
+import {
+  formatPrIdent,
+  getOutputLine,
+  getAgentLine,
+  getContextParts,
+  getFabParts,
+  getOperatorParts,
+  getPrListEntries,
+  getPrParts,
+  getPrRefSegments,
+  getTmxLabel,
+  splitDatePrefix,
+} from "./registers";
 import type { OperatorLoopFacts, PrSegment } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
-import type { WindowInfo } from "@/types";
+import type { PrRef, WindowInfo } from "@/types";
 
 type CopyableRowKey = "tmx" | "cwd" | "git" | "ctx" | "fab" | "pr";
 
@@ -340,9 +352,9 @@ function ContinuationLine({ testid, children }: { testid: string; children: Reac
  *  row-body vs hover-icon split the sidebar window row uses. Takes `prUrl` as a
  *  typed `string` so neither the anchor nor the copy handler needs a non-null
  *  assertion (type narrowing over `!`). */
-function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel, continuation }: {
+function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continuation }: {
   prUrl: string;
-  prNumber: number | undefined;
+  prIdent: string;
   copied: boolean;
   onCopy: (url: string) => void;
   children: ReactNode;
@@ -362,7 +374,7 @@ function PrLinkRow({ prUrl, prNumber, copied, onCopy, children, tipLabel, contin
         target="_blank"
         rel="noopener noreferrer"
         title={prUrl}
-        aria-label={`Open PR #${prNumber} in a new tab`}
+        aria-label={`Open PR ${prIdent} in a new tab`}
         className="group flex flex-col w-full hover:bg-bg-inset"
       >
         <span className="flex items-center w-full min-w-0 pr-6">
@@ -485,6 +497,53 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
   const agentLine = getAgentLine(win);
   const contextParts = getContextParts(win);
   const prParts = getPrParts(win);
+  const prEntries = getPrListEntries(win);
+  const [doneExpanded, setDoneExpanded] = useState(false);
+  const isDonePr = (pr: PrRef) => pr.state === "merged" || pr.state === "closed";
+  const otherPrs = prEntries.slice(1);
+  const otherOpenPrs = otherPrs.filter((pr) => !isDonePr(pr));
+  const otherDonePrs = otherPrs.filter(isDonePr);
+  const primaryPrUrl = win.prUrl ?? prEntries[0]?.url;
+  const primaryPrIdent = prEntries[0] ? formatPrIdent(prEntries[0]) : `#${win.prNumber}`;
+  const renderPanelSecondaryPrRow = (pr: PrRef) => {
+    const spans = toSegmentSpans(getPrRefSegments(pr));
+    const ident = formatPrIdent(pr);
+    const dimmed = isDonePr(pr);
+    const key = pr.url || `${pr.repo ?? ""}-${pr.number}`;
+    if (pr.url) {
+      return (
+        <a
+          key={key}
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={pr.url}
+          aria-label={`Open PR ${ident} in a new tab`}
+          data-testid="pr-sub-link"
+          className="group flex items-center w-full min-w-0 pl-[4ch] hover:bg-bg-inset"
+        >
+          <span data-testid="pr-sub-line" className={`min-w-0 truncate${dimmed ? " opacity-60" : ""}`}>
+            {spans}
+          </span>
+          <span
+            className="shrink-0 pl-1 text-text-secondary group-hover:text-accent text-[12px]"
+            aria-hidden="true"
+          >
+            {"\u2197"}
+          </span>
+        </a>
+      );
+    }
+    return (
+      <div
+        key={key}
+        data-testid="pr-sub-line"
+        className={`w-full min-w-0 truncate pl-[4ch]${dimmed ? " opacity-60" : ""}`}
+      >
+        {spans}
+      </div>
+    );
+  };
   const operatorParts = getOperatorParts(win, operator, nowSeconds);
   // Stale describes the live watch loop, so it applies only to the watched
   // head — the done head (owner, unmonitored) never dims.
@@ -597,32 +656,59 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           register the same way: identity (`#n · state`) on the key line, the
           health facts on the continuation line. Gated via getPrParts. */}
       {prParts && (
-        win.prUrl ? (
-          <PrLinkRow
-            prUrl={win.prUrl}
-            prNumber={win.prNumber}
-            tipLabel="Pull request"
-            copied={copiedRow === "pr"}
-            onCopy={(url) => handleCopy("pr", url)}
-            continuation={prContinuation}
-          >
-            {prIdentitySpans}
-          </PrLinkRow>
-        ) : (
-          <CopyableRow
-            prefix={"pr\u00A0"}
-            tipLabel="Pull request"
-            copied={copiedRow === "pr"}
-            onCopy={() => handleCopy("pr", prText)}
-            continuation={prContinuation}
-          >
-            <span className={ICON_CLASS} aria-hidden="true">{"\uF407"}</span>
-            {" "}
-            <span data-testid="pr-line">
+        <>
+          {primaryPrUrl ? (
+            <PrLinkRow
+              prUrl={primaryPrUrl}
+              prIdent={primaryPrIdent}
+              tipLabel="Pull request"
+              copied={copiedRow === "pr"}
+              onCopy={(url) => handleCopy("pr", url)}
+              continuation={prContinuation}
+            >
               {prIdentitySpans}
-            </span>
-          </CopyableRow>
-        )
+            </PrLinkRow>
+          ) : (
+            <CopyableRow
+              prefix={"pr\u00A0"}
+              tipLabel="Pull request"
+              copied={copiedRow === "pr"}
+              onCopy={() => handleCopy("pr", prText)}
+              continuation={prContinuation}
+            >
+              <span className={ICON_CLASS} aria-hidden="true">{"\uF407"}</span>
+              {" "}
+              <span data-testid="pr-line">
+                {prIdentitySpans}
+              </span>
+            </CopyableRow>
+          )}
+          {otherOpenPrs.map((pr) => renderPanelSecondaryPrRow(pr))}
+          {otherDonePrs.length <= 2
+            ? otherDonePrs.map((pr) => renderPanelSecondaryPrRow(pr))
+            : doneExpanded ? (
+                <>
+                  {otherDonePrs.map((pr) => renderPanelSecondaryPrRow(pr))}
+                  <button
+                    type="button"
+                    data-testid="pr-more-done"
+                    onClick={() => setDoneExpanded(false)}
+                    className="w-full text-left pl-[4ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                  >
+                    show less ▴
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="pr-more-done"
+                  onClick={() => setDoneExpanded(true)}
+                  className="w-full text-left pl-[4ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                >
+                  {`+${otherDonePrs.length} done ▸`}
+                </button>
+              )}
+        </>
       )}
 
       {/* ── The five orthogonal signal registers (status-pyramid.md § Row

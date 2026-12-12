@@ -1,6 +1,6 @@
 import { formatDuration, parseFabChange } from "@/lib/format";
 import { PR_STATE_COLORS, PR_CHECKS_COLORS, PR_REVIEW_COLORS } from "@/components/pr-status-model";
-import type { WindowInfo } from "@/types";
+import type { PrRef, WindowInfo } from "@/types";
 
 /**
  * Shared register-line resolvers for the status pyramid's five orthogonal
@@ -236,6 +236,61 @@ export function getOperatorParts(
  *  surfaces (the flyout card, the status bar). */
 export type PrParts = { identity: PrSegment[]; health: PrSegment[] };
 
+/** Format a PR's identifier: `#1340` for same-repo (`repo` empty/absent),
+ *  `fab-kit#512` for cross-repo (`repo` set). */
+export function formatPrIdent(pr: { number: number; repo?: string }): string {
+  return `${pr.repo ? pr.repo : ""}#${pr.number}`;
+}
+
+/** Resolve one `PrRef` into `{ identity, health }` segment groups. */
+export function getPrRefParts(pr: PrRef): PrParts {
+  const identity: PrSegment[] = [{ text: formatPrIdent(pr), color: "text-text-primary" }];
+  if (pr.state) {
+    identity.push({
+      text: `${pr.state}${pr.isDraft ? " (draft)" : ""}`,
+      color: PR_STATE_COLORS[pr.state],
+    });
+  }
+  const health: PrSegment[] = [];
+  const isOpen = !pr.state || pr.state === "open";
+  if (isOpen && pr.checks && pr.checks !== "none") {
+    health.push({ text: `checks ${pr.checks}`, color: PR_CHECKS_COLORS[pr.checks] });
+  }
+  if (isOpen && pr.review && pr.review !== "none") {
+    health.push({
+      text: `review: ${pr.review.replace(/_/g, " ")}`,
+      color: PR_REVIEW_COLORS[pr.review],
+    });
+  }
+  return { identity, health };
+}
+
+/** Build one flat list of colored segments (`[...identity, ...health]`) for a `PrRef`. */
+export function getPrRefSegments(pr: PrRef): PrSegment[] {
+  const parts = getPrRefParts(pr);
+  return [...parts.identity, ...parts.health];
+}
+
+/** Return the ordered list of PRs for a window: `win.prs` when populated,
+ *  falling back to a single-element list built from scalar `win.pr*` fields. */
+export function getPrListEntries(win: WindowInfo): PrRef[] {
+  if (win.prs && win.prs.length > 0) {
+    return win.prs.filter((pr) => pr.number > 0);
+  }
+  if (!win.prNumber) return [];
+  return [
+    {
+      url: win.prUrl ?? "",
+      number: win.prNumber,
+      state: win.prState,
+      isDraft: win.prIsDraft,
+      checks: win.prChecks,
+      review: win.prReview,
+      fetchedAt: win.prFetchedAt,
+    },
+  ];
+}
+
 /**
  * Resolve the L3 `PR` register into identity + health parts, e.g.
  * identity `#241 · open`, health `checks pass · review: approved` for an open
@@ -255,26 +310,19 @@ export type PrParts = { identity: PrSegment[]; health: PrSegment[] };
  * and keeps the PR surfaces consistent.
  */
 export function getPrParts(win: WindowInfo): PrParts | null {
-  if (!win.prNumber) return null;
-  const identity: PrSegment[] = [{ text: `#${win.prNumber}`, color: "text-text-primary" }];
-  if (win.prState) {
-    identity.push({
-      text: `${win.prState}${win.prIsDraft ? " (draft)" : ""}`,
-      color: PR_STATE_COLORS[win.prState],
-    });
-  }
-  const health: PrSegment[] = [];
-  const isOpen = !win.prState || win.prState === "open";
-  if (isOpen && win.prChecks && win.prChecks !== "none") {
-    health.push({ text: `checks ${win.prChecks}`, color: PR_CHECKS_COLORS[win.prChecks] });
-  }
-  if (isOpen && win.prReview && win.prReview !== "none") {
-    health.push({
-      text: `review: ${win.prReview.replace(/_/g, " ")}`,
-      color: PR_REVIEW_COLORS[win.prReview],
-    });
-  }
-  return { identity, health };
+  const primary = win.prs && win.prs.length > 0 ? win.prs[0] : undefined;
+  const number = win.prNumber ?? primary?.number;
+  if (!number) return null;
+  const repo = primary && (!win.prNumber || primary.number === win.prNumber) ? primary.repo : undefined;
+  return getPrRefParts({
+    url: win.prUrl ?? primary?.url ?? "",
+    number,
+    repo,
+    state: win.prState ?? primary?.state,
+    isDraft: win.prIsDraft ?? primary?.isDraft,
+    checks: win.prChecks ?? primary?.checks,
+    review: win.prReview ?? primary?.review,
+  });
 }
 
 /** Build the L3 `PR` register as ONE flat list of colored segments —

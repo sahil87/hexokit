@@ -25,7 +25,7 @@ display-precedence ladder built on them.
 | L0 — tmux output | `activity` (active/idle), `activityTimestamp` | always, every window | `#{window_activity}` within 10s (`ActivityThresholdSeconds`) |
 | L1 — agent lifecycle | `agentState` (active / waiting / idle) + epoch | an instrumented agent runs in a pane of the window | `@rk_pane_agent_state` pane option, window rollup `waiting > active > idle`; absent = unknown; PID-liveness reconciler clears dead-agent values, shell-name fallback for legacy two-segment values (see agent-state.md) |
 | L2 — fab pipeline | `fabChange`, `fabStage`, `fabDisplayState` | the pane's worktree has an active change | cwd → `.fab-status.yaml` → `.status.yaml`, via the pane-map join |
-| L3 — PR | `prNumber`/`prUrl` + `prState`/`prChecks`/`prReview`/`prIsDraft` | the window's fab change records a PR, or the pane's branch resolves to one; the default-branch carve-out (#389) applies only to branch fallback | fab `.status.yaml` `prs:` (last entry, resolved by URL) first for fab-bound windows; otherwise branch → `gh` lookup, with MERGED/CLOSED candidates admitted only when their head commit is HEAD or its ancestor (invariant 6) |
+| L3 — PR | `prs[]` + primary scalar `prNumber`/`prUrl` + `prState`/`prChecks`/`prReview`/`prIsDraft` | the window's fab change records PRs in `prs:`, or any pane's branch resolves to a PR; the default-branch carve-out (#389) applies only to branch lookup | every pane's `(gitRoot, branch)` → `gh` lookup (with MERGED/CLOSED candidates admitted only when their head commit is HEAD or its ancestor, invariant 6) plus all URLs in fab `.status.yaml` `prs:`, deduplicated by canonical URL; primary PR selected by `active pane's branch PR → worst open PR → newest` |
 
 Two orthogonal *axes* run across these layers:
 
@@ -320,15 +320,21 @@ own) — a **rest-state git-pull-request glyph** in the trailing cluster's
 last slot, colored from the shared PR vocabulary (`prGlyphColor`: red closed >
 purple merged > red failing > gray open-draft > yellow checks-running > green
 open) with the icon picked by state (✕ closed, dotted-rail draft, arc
-otherwise — closed and failing share red and separate by shape). The
-glyph is informational decoration: `aria-hidden`, never focusable, never
-clickable. It swaps out entirely on row hover, on coarse pointers, and on
-keyboard focus within the cluster, where the pin + kill actions take the slots.
+otherwise — closed and failing share red and separate by shape). When the tab
+has additional **open** PRs beyond the primary PR (`otherOpenPrSummary(win).count > 0`),
+an inline `+N` count badge renders beside the primary PR glyph (and in the
+status bar's `pr` segment), colored `text-signal-red` when any of those other
+open PRs is failing (`checks === "fail" || review === "changes_requested"`) and
+`text-text-secondary` otherwise; merged and closed secondary PRs are not counted.
+The glyph and `+N` badge are informational decoration: `aria-hidden`, never
+focusable, never clickable. They swap out entirely on row hover, on coarse
+pointers (where they live in the status rail instead), and on keyboard focus
+within the cluster, where the pin + kill actions take the slots.
 This is a deliberate partial reversal of the original "the StatusDot is the
 row's only externally visible status signal" rule: PR existence and PR health
 are the highest-value scan question, and a hue-only dot answers it too coarsely.
-The reversal is bounded to a glyph — **no status TEXT returns to the row**.
-**[current]**
+The reversal is bounded to the glyph and open-count badge — **no status stage or
+duration TEXT returns to the row**. **[current]**
 
 Where each removed signal goes:
 

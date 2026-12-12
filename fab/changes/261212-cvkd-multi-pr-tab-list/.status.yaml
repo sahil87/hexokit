@@ -1,0 +1,58 @@
+id: cvkd
+name: 261212-cvkd-multi-pr-tab-list
+created: 2026-12-12T08:57:25Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 27
+    acceptance_completed: 27
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 96.4
+        reversibility: 91.3
+        competence: 94.3
+        disambiguation: 94.6
+stage_metrics:
+    intake: {started_at: "2026-12-12T08:57:25Z", driver: fab-new, iterations: 1, completed_at: "2026-12-12T09:05:16Z", first_started_at: "2026-12-12T08:57:25Z", active_s: 114}
+    apply: {started_at: "2026-12-12T09:05:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T09:40:25Z", first_started_at: "2026-12-12T09:05:16Z", active_s: 2109}
+    review: {started_at: "2026-12-12T09:40:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T09:48:42Z", first_started_at: "2026-12-12T09:40:25Z", active_s: 497}
+    hydrate: {started_at: "2026-12-12T09:48:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T09:51:22Z", first_started_at: "2026-12-12T09:48:42Z", active_s: 160}
+    ship: {started_at: "2026-12-12T09:51:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T09:54:23Z", first_started_at: "2026-12-12T09:51:22Z", active_s: 181}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1356
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1915
+    deleted: 231
+    net: 1684
+    excluding:
+        added: 1428
+        deleted: 216
+        net: 1212
+    tests:
+        added: 378
+        deleted: 32
+        net: 346
+    computed_at: "2026-12-12T09:54:23Z"
+    computed_at_stage: ship
+summary: 'Derive multi-PR lists per tab from pane branches and .status.yaml prs: and render across row, flyout, PANE panel, status bar, and palette'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-12T09:54:23Z

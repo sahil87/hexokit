@@ -1447,18 +1447,21 @@ func TestEnrichWindowPRFabFirst(t *testing.T) {
 	var registeredURL string
 	registerURLPRFn = func(rawURL string) { registeredURL = rawURL }
 	w := tmux.WindowInfo{Panes: []tmux.PaneInfo{{Cwd: t.TempDir(), GitBranch: "feat", IsActive: true}}}
-	enrichWindowPR(&w, fabURL)
+	enrichWindowPR(&w, []string{fabURL})
 	if registeredURL != fabURL {
 		t.Errorf("registered URL = %q, want %q", registeredURL, fabURL)
 	}
-	if branchCalls != 0 {
-		t.Fatalf("fab-first window registered branch pair %d times", branchCalls)
+	if branchCalls != 1 {
+		t.Fatalf("pane branch registration calls = %d, want 1", branchCalls)
 	}
 	if w.PrNumber == nil || *w.PrNumber != 1073 || w.PrURL == nil || *w.PrURL != fabURL {
 		t.Fatalf("fab PR identity = number %v URL %v", w.PrNumber, w.PrURL)
 	}
 	if w.PrState != "" || w.PrIsDraft {
 		t.Fatalf("unresolved fab PR state = %q draft=%v, want unknown", w.PrState, w.PrIsDraft)
+	}
+	if len(w.Prs) != 1 || w.Prs[0].Number != 1073 || w.Prs[0].URL != fabURL || w.Prs[0].Repo != "" {
+		t.Fatalf("w.Prs = %+v, want single same-repo entry #1073", w.Prs)
 	}
 }
 
@@ -1470,24 +1473,27 @@ func TestEnrichWindowPRFabSnapshotOverlay(t *testing.T) {
 		return &prstatus.BranchPR{Number: 811, URL: canonicalURL, State: "MERGED", IsDraft: true}, true
 	}
 	w := tmux.WindowInfo{}
-	enrichWindowPR(&w, recordedURL)
+	enrichWindowPR(&w, []string{recordedURL})
 	if w.PrURL == nil || *w.PrURL != canonicalURL {
 		t.Fatalf("PrURL = %v, want canonical %q", w.PrURL, canonicalURL)
 	}
 	if w.PrState != "merged" || !w.PrIsDraft {
 		t.Fatalf("state/draft = %q/%v, want merged/true", w.PrState, w.PrIsDraft)
 	}
+	if len(w.Prs) != 1 || w.Prs[0].URL != canonicalURL || w.Prs[0].State != "merged" || !w.Prs[0].IsDraft {
+		t.Fatalf("w.Prs = %+v, want canonical merged draft entry", w.Prs)
+	}
 }
 
 func TestEnrichWindowPRBranchFallback(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		fabPRURL string
+		name      string
+		fabPRURLs []string
 	}{
 		{name: "no fab change"},
-		{name: "empty fab prs"},
-		{name: "unparsable fab URL", fabPRURL: "not-a-url"},
-		{name: "wrong path shape", fabPRURL: "https://github.com/o/r/issues/9"},
+		{name: "empty fab prs", fabPRURLs: []string{}},
+		{name: "unparsable fab URL", fabPRURLs: []string{"not-a-url"}},
+		{name: "wrong path shape", fabPRURLs: []string{"https://github.com/o/r/issues/9"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubWindowPRStatus(t)
@@ -1497,7 +1503,7 @@ func TestEnrichWindowPRBranchFallback(t *testing.T) {
 				return &prstatus.BranchPR{Number: 900, URL: "https://github.com/o/r/pull/900", State: "OPEN"}, true
 			}
 			w := tmux.WindowInfo{Panes: []tmux.PaneInfo{{Cwd: t.TempDir(), GitBranch: "feat", IsActive: true}}}
-			enrichWindowPR(&w, tc.fabPRURL)
+			enrichWindowPR(&w, tc.fabPRURLs)
 			if branch != "feat" || repoDir == "" {
 				t.Fatalf("branch registration = %q/%q", repoDir, branch)
 			}
@@ -1505,6 +1511,75 @@ func TestEnrichWindowPRBranchFallback(t *testing.T) {
 				t.Fatalf("branch fallback = number %v state %q", w.PrNumber, w.PrState)
 			}
 		})
+	}
+}
+
+func TestEnrichWindowPRMultiPaneAndCrossRepoFab(t *testing.T) {
+	stubWindowPRStatus(t)
+	hexokitRoot := filepath.Join(t.TempDir(), "hexokit")
+	wt2Root := filepath.Join(filepath.Dir(hexokitRoot), "hexokit.worktrees", "wt-2")
+	for _, dir := range []string{hexokitRoot, wt2Root} {
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var registeredBranches []string
+	registerBranchPRFn = func(repo, br string) {
+		registeredBranches = append(registeredBranches, filepath.Base(repo)+":"+br)
+	}
+	snapshotBranchPRFn = func(repo, br string) (*prstatus.BranchPR, bool) {
+		switch br {
+		case "feat-active":
+			return &prstatus.BranchPR{Number: 1340, URL: "https://github.com/sahil87/hexokit/pull/1340", State: "OPEN"}, true
+		case "feat-other":
+			return &prstatus.BranchPR{Number: 1338, URL: "https://github.com/sahil87/hexokit/pull/1338", State: "OPEN"}, true
+		default:
+			return nil, false
+		}
+	}
+	snapshotURLPRFn = func(rawURL string) (*prstatus.BranchPR, bool) {
+		switch rawURL {
+		case "https://github.com/sahil87/hexokit/pull/1331":
+			return &prstatus.BranchPR{Number: 1331, URL: rawURL, State: "MERGED"}, true
+		case "https://github.com/sahil87/fab-kit/pull/512":
+			return &prstatus.BranchPR{Number: 512, URL: rawURL, State: "OPEN"}, true
+		case "https://github.com/sahil87/hexokit/pull/1340":
+			return &prstatus.BranchPR{Number: 1340, URL: rawURL, State: "OPEN"}, true
+		default:
+			return nil, false
+		}
+	}
+
+	w := tmux.WindowInfo{
+		GitRoot: hexokitRoot,
+		Panes: []tmux.PaneInfo{
+			{Cwd: wt2Root, GitBranch: "feat-other", IsActive: false},
+			{Cwd: hexokitRoot, GitBranch: "feat-active", IsActive: true},
+		},
+	}
+	fabURLs := []string{
+		"https://github.com/sahil87/hexokit/pull/1331",
+		"https://github.com/sahil87/fab-kit/pull/512",
+		"https://github.com/sahil87/hexokit/pull/1340", // duplicate of active pane PR
+	}
+	enrichWindowPR(&w, fabURLs)
+
+	// Active pane's branch PR (#1340) wins primary even when fab-kit#512 is in prs:.
+	if w.PrNumber == nil || *w.PrNumber != 1340 {
+		t.Fatalf("primary PrNumber = %v, want 1340", w.PrNumber)
+	}
+	if len(w.Prs) != 4 {
+		t.Fatalf("len(w.Prs) = %d, want 4: %+v", len(w.Prs), w.Prs)
+	}
+	// Order: primary (#1340), other open (#1338, fab-kit#512), then merged (#1331).
+	wantNumbers := []int{1340, 1338, 512, 1331}
+	wantRepos := []string{"", "", "fab-kit", ""}
+	for i := range wantNumbers {
+		if w.Prs[i].Number != wantNumbers[i] || w.Prs[i].Repo != wantRepos[i] {
+			t.Errorf("w.Prs[%d] = (#%d, repo=%q), want (#%d, repo=%q)",
+				i, w.Prs[i].Number, w.Prs[i].Repo, wantNumbers[i], wantRepos[i])
+		}
 	}
 }
 
@@ -1558,8 +1633,11 @@ func TestFetchSessionsFabPRsLastEntry(t *testing.T) {
 	if w.PrNumber == nil || *w.PrNumber != 2 || w.PrURL == nil || *w.PrURL != "https://github.com/o/r/pull/2" {
 		t.Fatalf("fab PR identity = number %v URL %v, want last prs entry", w.PrNumber, w.PrURL)
 	}
-	if branchCalls != 0 {
-		t.Fatalf("fab-bound window registered branch pair %d times", branchCalls)
+	if len(w.Prs) != 2 || w.Prs[0].Number != 2 || w.Prs[1].Number != 1 {
+		t.Fatalf("w.Prs = %+v, want [#2, #1]", w.Prs)
+	}
+	if branchCalls != 1 {
+		t.Fatalf("pane branch registration calls = %d, want 1", branchCalls)
 	}
 }
 

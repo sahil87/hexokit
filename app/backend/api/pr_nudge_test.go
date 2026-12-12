@@ -335,7 +335,7 @@ func TestPRNudgeOwnerOrderings(t *testing.T) {
 	}{
 		{"numeric IDs", nil, nil, "@2"},
 		{"fab wins", nil, func(w *tmux.WindowInfo) { w.FabChange = "change" }, "@10"},
-		{"fab tie", func(w *tmux.WindowInfo) { w.FabChange = "one" }, func(w *tmux.WindowInfo) { w.FabChange = "two" }, "@2"},
+		{"fab tie", func(w *tmux.WindowInfo) { w.FabChange = "one" }, func(w *tmux.WindowInfo) { w.FabChange = "two" }, "@10"},
 		{"off", func(w *tmux.WindowInfo) { w.PRNudge = "off" }, nil, "@10"},
 		{"other value is on", func(w *tmux.WindowInfo) { w.PRNudge = "OFF" }, nil, "@2"},
 		{"operator", func(w *tmux.WindowInfo) { w.Role = validate.RoleOperator }, nil, "@10"},
@@ -357,7 +357,10 @@ func TestPRNudgeOwnerOrderings(t *testing.T) {
 			}
 			pr := *older.PrURL
 			if got := prNudgeOwners([]*tmux.WindowInfo{&younger, &older})[pr]; got != tc.want {
-				t.Fatalf("owner = %q, want %q", got, tc.want)
+				t.Fatalf("owner (younger first) = %q, want %q", got, tc.want)
+			}
+			if got := prNudgeOwners([]*tmux.WindowInfo{&older, &younger})[pr]; got != tc.want {
+				t.Fatalf("owner (older first) = %q, want %q", got, tc.want)
 			}
 			if got := prNudgeOwners([]*tmux.WindowInfo{&younger})[pr]; got != "@10" {
 				t.Fatalf("owner after closing older window = %q", got)

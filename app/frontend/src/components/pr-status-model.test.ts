@@ -1,6 +1,14 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
-import { prOwnsGlyph, prGlyphColor, PR_STATE_COLORS, FAB_STATE_COLORS, statusDotState, fabPhase } from "./pr-status-model";
+import {
+  prOwnsGlyph,
+  prGlyphColor,
+  otherOpenPrSummary,
+  PR_STATE_COLORS,
+  FAB_STATE_COLORS,
+  statusDotState,
+  fabPhase,
+} from "./pr-status-model";
 import { makeWindow } from "@/test-utils/fixtures";
 
 afterEach(() => {
@@ -322,5 +330,58 @@ describe("prGlyphColor — rest-glyph color mapping", () => {
     const color = prGlyphColor(makeWindow({ prNumber: 7, prState: "closed", ...fields }));
     expect(color).toBe("text-signal-red");
     expect(color).toBe(PR_STATE_COLORS.closed);
+  });
+});
+
+describe("otherOpenPrSummary", () => {
+  it("returns { count: 0, failing: false } when prs is absent or has one entry", () => {
+    expect(otherOpenPrSummary(makeWindow({}))).toEqual({ count: 0, failing: false });
+    expect(
+      otherOpenPrSummary(
+        makeWindow({
+          prUrl: "https://github.com/o/r/pull/1",
+          prs: [{ url: "https://github.com/o/r/pull/1", number: 1, state: "open", checks: "fail" }],
+        }),
+      ),
+    ).toEqual({ count: 0, failing: false });
+  });
+
+  it("counts only non-primary open PRs and flags failing when checks=fail or review=changes_requested", () => {
+    expect(
+      otherOpenPrSummary(
+        makeWindow({
+          prUrl: "https://github.com/o/r/pull/1340",
+          prs: [
+            { url: "https://github.com/o/r/pull/1340", number: 1340, state: "open", checks: "pass" },
+            { url: "https://github.com/o/f/pull/512", number: 512, repo: "fab-kit", state: "open", checks: "pass" },
+            { url: "https://github.com/o/r/pull/1331", number: 1331, state: "merged", checks: "fail" },
+            { url: "https://github.com/o/r/pull/1336", number: 1336, state: "closed", checks: "fail" },
+          ],
+        }),
+      ),
+    ).toEqual({ count: 1, failing: false });
+
+    expect(
+      otherOpenPrSummary(
+        makeWindow({
+          prUrl: "https://github.com/o/r/pull/1340",
+          prs: [
+            { url: "https://github.com/o/r/pull/1340", number: 1340, state: "open", checks: "pass" },
+            { url: "https://github.com/o/r/pull/1338", number: 1338, state: "open", checks: "fail" },
+          ],
+        }),
+      ),
+    ).toEqual({ count: 1, failing: true });
+
+    expect(
+      otherOpenPrSummary(
+        makeWindow({
+          prs: [
+            { url: "https://github.com/o/r/pull/1340", number: 1340, state: "open", checks: "pass" },
+            { url: "https://github.com/o/r/pull/1338", number: 1338, state: "open", review: "changes_requested" },
+          ],
+        }),
+      ),
+    ).toEqual({ count: 1, failing: true });
   });
 });

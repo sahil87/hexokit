@@ -1912,6 +1912,30 @@ func (h *sseHub) attachPRStatus(sess []sessions.ProjectSession) {
 			// window carries no stale freshness timestamp.
 			w.PrChecks, w.PrReview, w.PrFetchedAt = "", "", nil
 			w.PrMergeable, w.PrHeadOid = "", ""
+			if len(w.Prs) > 0 {
+				for pi := range w.Prs {
+					ref := &w.Prs[pi]
+					ref.Checks, ref.Review, ref.FetchedAt = "", "", nil
+					if ref.URL == "" {
+						continue
+					}
+					if st, ok := snap[ref.URL]; ok {
+						ref.State = st.State
+						ref.IsDraft = st.IsDraft
+						ref.Checks = st.Checks
+						ref.Review = st.ReviewDecision
+						fetchedAt := st.FetchedAt
+						ref.FetchedAt = &fetchedAt
+					}
+				}
+				sessions.OrderWindowPRs(w)
+				if w.PrURL != nil && *w.PrURL != "" {
+					if st, ok := snap[*w.PrURL]; ok {
+						w.PrMergeable, w.PrHeadOid = string(st.Mergeable), st.HeadOid
+					}
+				}
+				continue
+			}
 			if w.PrURL == nil || *w.PrURL == "" {
 				continue
 			}

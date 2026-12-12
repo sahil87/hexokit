@@ -31,7 +31,7 @@ import { gaugeColor } from "@/lib/gauge";
 import { getAgentLine, getFabParts, getPrSegments, getTmxLabel, splitDatePrefix } from "./sidebar/registers";
 import { SectionRail } from "./sidebar/section-rail";
 import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
-import { FAB_STATE_COLORS } from "@/components/pr-status-model";
+import { FAB_STATE_COLORS, otherOpenPrSummary } from "@/components/pr-status-model";
 import { controlClass } from "@/components/control";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useOccludes } from "@/hooks/use-occludes";
@@ -747,6 +747,7 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
   // getFabParts.
   const fabChange = parseFabChange(win?.fabChange ?? "");
   const prSegments = win ? getPrSegments(win) : null;
+  const otherOpenPr = win ? otherOpenPrSummary(win) : { count: 0, failing: false };
 
   // The fold candidate set, in display order. Absent segments (no branch, no
   // PR, no metrics yet, …) are simply not items.
@@ -871,6 +872,15 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
             </span>
           </>
         );
+        const moreBadge =
+          otherOpenPr.count > 0 ? (
+            <span
+              data-testid={probe ? undefined : "status-bar-pr-more"}
+              className={`shrink-0 ${otherOpenPr.failing ? "text-signal-red" : "text-text-secondary"}`}
+            >
+              +{otherOpenPr.count}
+            </span>
+          ) : null;
         const frameClass = `flex items-center gap-1 whitespace-nowrap ${truncating ? "min-w-0" : "shrink-0"}`;
         // Open-first (the PANE panel's PrLinkRow rule): a real anchor, so
         // middle-click / Ctrl-⌘-click / copy-link all work natively. The `↗`
@@ -890,9 +900,13 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
             <span aria-hidden="true" className="text-text-secondary shrink-0">
               ↗
             </span>
+            {moreBadge}
           </a>
         ) : (
-          <span className={frameClass}>{body}</span>
+          <span className={frameClass}>
+            {body}
+            {moreBadge}
+          </span>
         );
       }
       case "fab": {

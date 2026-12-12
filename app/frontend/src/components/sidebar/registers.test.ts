@@ -439,6 +439,16 @@ describe("getOperatorParts (L4)", () => {
   it("neither monitored nor owner → null", () => {
     expect(getOperatorParts(makeWindow({}), undefined, 1000)).toBeNull();
   });
+
+  it("formats cross-repo PR identifiers as repo#N when repo is set on the primary PR", () => {
+    const win = makeWindow({
+      prNumber: 512,
+      prState: "open",
+      prChecks: "pass",
+      prs: [{ url: "https://github.com/sahil87/fab-kit/pull/512", number: 512, repo: "fab-kit", state: "open", checks: "pass" }],
+    });
+    expect(getPrSegments(win)?.[0]).toEqual({ text: "fab-kit#512", color: "text-text-primary" });
+  });
 });
 
 describe("getContextParts & getContextLine (ctx register)", () => {

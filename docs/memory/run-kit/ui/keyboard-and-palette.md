@@ -448,7 +448,7 @@ Palette results are filtered AND ranked by the pure module `lib/palette/rank.ts`
 | Tier | Name | Rule |
 |------|------|------|
 | 0 | `Exact` | the whole label equals the query, **or** the label's `"<Category>: "` prefix equals the query — `pr` → `PR: Refresh Status` (category `PR`) |
-| 1 | `WholeWord` | some word of the label equals the query — `pr` → `Open: PR #3127` |
+| 1 | `WholeWord` | some word of the label equals the query — `pr` → `Open: PR #3127` (`buildOpenPrAction` in `lib/palette/open.ts` emits one `Open: PR <ident>` entry per PR in `currentWindow.prs`, formatting cross-repo entries as `repo#N` and appending ` (<state>)` for `merged`/`closed` PRs, falling back to scalar `prUrl`/`prNumber` when `prs` is absent; `261212-cvkd-multi-pr-tab-list`) |
 | 2 | `WordStart` | some word of the label starts with the query and is longer than it — `pr` → `Server: Protect noon`, `Layout: Promote Web` |
 | 3 | `Acronym` | the query is a contiguous run of the label's word-initials string — `prs` → `PR: Refresh Status` (`ps` does NOT match: the initials run must be contiguous) |
 | 4 | `Incidental` | the label contains the query and no higher tier applied — an alphanumeric query is then necessarily strictly inside a word (a word-initial one would have hit tier 1 or 2), and a boundary-spanning query lands here too (`kit: r` → `run-kit: Restart Daemon`) |

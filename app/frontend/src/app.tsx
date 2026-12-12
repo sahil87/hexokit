@@ -4779,12 +4779,15 @@ function AppShell() {
       // entry (the top-bar Open menu mirrors targets only, untouched). Off
       // the terminal route currentWindow is null, and no PR → no entry. No
       // keyboard chord — this palette entry is the keyboard path.
-      ...buildOpenPrAction(currentWindow?.prUrl, currentWindow?.prNumber, (url) =>
-        window.open(url, "_blank", "noopener,noreferrer"),
+      ...buildOpenPrAction(
+        currentWindow?.prUrl,
+        currentWindow?.prNumber,
+        (url) => window.open(url, "_blank", "noopener,noreferrer"),
+        currentWindow?.prs,
       ),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [openTargets, lastUsedOpenTarget?.id, server, openPath, currentWindow?.prUrl, currentWindow?.prNumber],
+    [openTargets, lastUsedOpenTarget?.id, server, openPath, currentWindow?.prUrl, currentWindow?.prNumber, currentWindow?.prs],
   );
 
   // Terminal font-size actions moved to the layout-level global palette groups

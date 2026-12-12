@@ -565,6 +565,45 @@ describe("WindowRow", () => {
       expect(pin.className).toContain("opacity-100"); // persistent pin, its own slot
       expect(screen.getByTestId("row-pr-glyph")).toBeInTheDocument(); // PR in the last slot
     });
+
+    it("renders the +N other-open-PR count badge beside the glyph and colors it red when any other open PR is failing", () => {
+      const winHealthy = makeWindow({
+        windowId: "@0",
+        index: 0,
+        prNumber: 1340,
+        prUrl: "https://github.com/o/r/pull/1340",
+        prState: "open",
+        prChecks: "pass",
+        prs: [
+          { url: "https://github.com/o/r/pull/1340", number: 1340, state: "open", checks: "pass" },
+          { url: "https://github.com/o/f/pull/512", number: 512, repo: "fab-kit", state: "open", checks: "pass" },
+          { url: "https://github.com/o/r/pull/1331", number: 1331, state: "merged" },
+        ],
+      });
+      const { unmount } = renderRowWithIcons(winHealthy);
+      const badge = screen.getByTestId("row-pr-more");
+      expect(badge).toHaveTextContent("+1");
+      expect(badge.className).toContain("text-text-secondary");
+      expect(badge.className).not.toContain("text-signal-red");
+      unmount();
+
+      const winFailing = makeWindow({
+        windowId: "@0",
+        index: 0,
+        prNumber: 1340,
+        prUrl: "https://github.com/o/r/pull/1340",
+        prState: "open",
+        prChecks: "pass",
+        prs: [
+          { url: "https://github.com/o/r/pull/1340", number: 1340, state: "open", checks: "pass" },
+          { url: "https://github.com/o/r/pull/1338", number: 1338, state: "open", checks: "fail" },
+        ],
+      });
+      renderRowWithIcons(winFailing);
+      const failBadge = screen.getByTestId("row-pr-more");
+      expect(failBadge).toHaveTextContent("+1");
+      expect(failBadge.className).toContain("text-signal-red");
+    });
   });
 
   // jsdom does not evaluate :hover / @media (pointer: coarse) / :has() as

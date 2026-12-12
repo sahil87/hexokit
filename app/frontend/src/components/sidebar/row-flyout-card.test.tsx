@@ -412,6 +412,42 @@ describe("RowFlyout card content", () => {
     expect(screen.getByTestId("popup-title-bar")).toBeInTheDocument();
   });
 
+  it("renders multi-PR list with cross-repo ident, indented secondary open PRs, and +N done collapse when > 2 done PRs", () => {
+    renderOpen(
+      makeWindow({
+        prNumber: 1340,
+        prUrl: "https://github.com/sahil87/hexokit/pull/1340",
+        prState: "open",
+        prChecks: "pending",
+        prs: [
+          { url: "https://github.com/sahil87/hexokit/pull/1340", number: 1340, state: "open", checks: "pending" },
+          { url: "https://github.com/sahil87/fab-kit/pull/512", number: 512, repo: "fab-kit", state: "open", checks: "pass", review: "approved" },
+          { url: "https://github.com/sahil87/hexokit/pull/1331", number: 1331, state: "merged" },
+          { url: "https://github.com/sahil87/hexokit/pull/1339", number: 1339, state: "merged" },
+          { url: "https://github.com/sahil87/hexokit/pull/1336", number: 1336, state: "closed" },
+        ],
+      }),
+    );
+
+    expect(screen.getByTestId("row-flyout-pr")).toHaveTextContent("#1340 · open · checks pending");
+    const subRows = screen.getAllByTestId("row-flyout-pr-sub");
+    expect(subRows).toHaveLength(1);
+    expect(subRows[0]).toHaveTextContent("fab-kit#512 · open · checks pass · review: approved");
+
+    // 3 done PRs collapse behind +3 done ▸
+    const toggle = screen.getByTestId("row-flyout-pr-more-done");
+    expect(toggle).toHaveTextContent("+3 done ▸");
+    fireEvent.click(toggle);
+
+    // Expanded: 1 secondary open + 3 done PRs, with opacity-60 on done rows and show less ▴
+    const expandedRows = screen.getAllByTestId("row-flyout-pr-sub");
+    expect(expandedRows).toHaveLength(4);
+    expect(expandedRows[1]).toHaveTextContent("#1331 · merged");
+    expect(expandedRows[1].className).toContain("opacity-60");
+    expect(expandedRows[3]).toHaveTextContent("#1336 · closed");
+    expect(screen.getByTestId("row-flyout-pr-more-done")).toHaveTextContent("show less ▴");
+  });
+
   it("does not mount the card at rest and does not open while suppressed", () => {
     const win = makeWindow({});
     const { rerender } = render(<Row win={win} suppressed />);
