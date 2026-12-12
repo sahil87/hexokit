@@ -156,6 +156,7 @@ type LayoutOverrides = {
   onRatioCommit?: () => void;
   layoutRectsRef?: { current: (() => Map<string, Rect>) | null };
   onFocusedLeafChange?: (leafId: string) => void;
+  focusLeafRef?: { current: ((leafId: string) => void) | null };
   onCodeFolderNavigated?: (folder: string) => void | Promise<void>;
   onCodeFollowTerminal?: (folder: string) => void | Promise<void>;
   codeCommandsRef?: { current: CodeTileCommands | null };
@@ -258,6 +259,7 @@ function layoutElement(overrides: LayoutOverrides = {}) {
       onZoomChange={overrides.onZoomChange}
       onFocusedKindChange={overrides.onFocusedKindChange}
       onFocusedLeafChange={overrides.onFocusedLeafChange}
+      focusLeafRef={overrides.focusLeafRef}
       focusTileRef={overrides.focusTileRef}
       statusWindow={overrides.statusWindow}
       windowsById={overrides.windowsById}
@@ -3918,6 +3920,29 @@ describe("SurfaceLayout sidebar row-drag borrow (drop-catcher)", () => {
     expect(screen.getByTestId("tile-drop-noop").textContent).toBe("No change");
     fireDrag(catcher, "drop", dt, 800, 400);
     expect(onBorrowSetDrop).not.toHaveBeenCalled();
+  });
+
+  it("focusLeafRef focuses an exact foreign leaf immediately or once its optimistic layout lands", () => {
+    const focusLeafRef: { current: ((leafId: string) => void) | null } = { current: null };
+    const onFocusedLeafChange = vi.fn();
+    const { rerender } = renderLayout({
+      layout: layoutOf("tty"),
+      focusLeafRef,
+      onFocusedLeafChange,
+    });
+    // Queue focus for `@3/tty` before the optimistic layout arrives.
+    act(() => {
+      focusLeafRef.current?.("@3/tty");
+    });
+    rerender(
+      layoutElement({
+        layout: layoutOf("h(tty,@3/tty)"),
+        focusLeafRef,
+        onFocusedLeafChange,
+      }),
+    );
+    expect(onFocusedLeafChange).toHaveBeenLastCalledWith("@3/tty");
+    expect(screen.getByTestId("surface-tile-tty-@3").className).toContain("border-accent-green");
   });
 
   it("refused drops preview 'no change': the route window's own row, an address already in the layout, a cross-server drag", () => {

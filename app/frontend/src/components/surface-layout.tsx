@@ -755,7 +755,9 @@ interface SurfaceLayoutProps {
    *  registers a focus-by-kind setter here (the FIRST leaf of that kind),
    *  cleared on unmount — the `zoomToggleRef` pattern. */
   focusTileRef?: React.MutableRefObject<((kind: SurfaceKind) => void) | null>;
-  /** Focus an exact leaf id (e.g. a newly split foreign leaf `@9/tty`). */
+  /** Focus an exact leaf id (e.g. `@9/tty` after ⌘D split, `⌥+click`, or
+   *  multi-select Split View). Queues the target when the leaf is still
+   *  pending an optimistic layout render and applies it once the leaf lands. */
   focusLeafRef?: React.MutableRefObject<((leafId: string) => void) | null>;
   /** Live container box, measurement state, current divider sizes, and zoom
    *  status — read by `TabLauncherOverlay` to compute exact split previews. */
@@ -2049,26 +2051,46 @@ export function SurfaceLayout({
     };
   }, [focusTileRef, layout]);
 
+  // Exact leaf-id focus seam (⌘D split, ⌥+click & multi-select Split View):
+  // focuses immediately (updating focused state and terminal textarea focus)
+  // when the leaf is already in `layout`, or queues it until the optimistic
+  // layout write lands in `layout`.
+  const pendingFocusLeafRef = useRef<string | null>(null);
+  const applyExactLeafFocus = (targetId: string) => {
+    recordTtyLeaf(targetId);
+    requestAnimationFrame(() => {
+      const safeId =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(targetId)
+          : targetId.replace(/"/g, '\\"');
+      const ta = gridRef.current?.querySelector<HTMLElement>(
+        `[data-leaf-id="${safeId}"] .xterm-helper-textarea`,
+      );
+      ta?.focus();
+    });
+  };
   useEffect(() => {
     if (!focusLeafRef) return;
-    focusLeafRef.current = (leafId: string) => {
-      if (!leafIds(layout).includes(leafId)) return;
-      recordTtyLeaf(leafId);
-      requestAnimationFrame(() => {
-        const safeId =
-          typeof CSS !== "undefined" && typeof CSS.escape === "function"
-            ? CSS.escape(leafId)
-            : leafId.replace(/"/g, '\\"');
-        const ta = gridRef.current?.querySelector<HTMLElement>(
-          `[data-leaf-id="${safeId}"] .xterm-helper-textarea`,
-        );
-        ta?.focus();
-      });
+    focusLeafRef.current = (targetId: string) => {
+      if (leafIds(layoutRef.current).includes(targetId)) {
+        pendingFocusLeafRef.current = null;
+        applyExactLeafFocus(targetId);
+      } else {
+        pendingFocusLeafRef.current = targetId;
+      }
     };
     return () => {
       focusLeafRef.current = null;
     };
   }, [focusLeafRef, layout]);
+
+  useEffect(() => {
+    const pending = pendingFocusLeafRef.current;
+    if (pending !== null && leafIds(layout).includes(pending)) {
+      pendingFocusLeafRef.current = null;
+      applyExactLeafFocus(pending);
+    }
+  }, [layout]);
 
   // ── Container measure + geometry ─────────────────────────────────────────
   // Tiles are absolutely positioned from `layoutRects` over the measured
@@ -2776,12 +2798,10 @@ export function SurfaceLayout({
     // Sizes go down BEFORE the layout write so the first render under the
     // new structure signature reads them (the header drag's commit order).
     writeStoredSizes(server, windowId, structureSig(result.tree), result.sizes);
-    if (isSet && onBorrowSetDrop) {
-      onBorrowSetDrop(addrs, result.tree);
+    if (isSet || addrs.length > 1) {
+      onBorrowSetDrop?.(addrs, result.tree);
     } else if (addrs.length === 1) {
       onBorrowDrop?.(addrs[0], result.tree);
-    } else {
-      onBorrowSetDrop?.(addrs, result.tree);
     }
     focusLeaf(result.destId);
   };

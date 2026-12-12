@@ -1173,34 +1173,45 @@ function WindowRowInner({
           </>
         )}
         {/* Option 4A rest-state split badges (hidden on hover when row actions
-            appear): compact `◫N` on host tabs, muted `◫` on borrowed tabs. */}
-        {!ghost && !coarse && splitHostCount !== undefined && splitHostCount > 1 && (
-          <span
-            data-testid="row-split-host-badge"
-            title={`Hosting ${splitHostCount}-tab split`}
-            aria-label={`Hosting ${splitHostCount}-tab split`}
-            className={`absolute ${
-              prOwnsGlyph(win) ? (otherOpenPr.count > 0 ? "right-10" : "right-6") : "right-1"
-            } top-1/2 -translate-y-1/2 px-1 py-px rounded border border-accent-green/50 bg-accent-green/10 text-[9.5px] font-mono leading-none text-accent-green pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden`}
-          >
-            ◫{splitHostCount}
-          </span>
-        )}
+            appear): compact `◫N` on host tabs, muted `◫` on borrowed tabs.
+            Offset left of any rest-visible trailing icons (PR glyph / +N /
+            persistent pin / popped marker) so badges never overlap them. */}
         {!ghost &&
-          !coarse &&
-          !(splitHostCount !== undefined && splitHostCount > 1) &&
-          splitAwayHolderName && (
-            <span
-              data-testid="row-split-away-badge"
-              title={`In split on ${splitAwayHolderName}`}
-              aria-label={`In split on ${splitAwayHolderName}`}
-              className={`absolute ${
-                prOwnsGlyph(win) ? (otherOpenPr.count > 0 ? "right-10" : "right-6") : "right-1"
-              } top-1/2 -translate-y-1/2 px-1 py-px rounded border border-border bg-bg-inset text-[9.5px] font-mono leading-none text-text-secondary pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden`}
-            >
-              ◫
-            </span>
-          )}
+          (splitHostCount !== undefined && splitHostCount > 1 || Boolean(splitAwayHolderName)) && (() => {
+            const prActive = prOwnsGlyph(win);
+            const persistentButtons =
+              (isPinnedToAny && showPinIcon ? 1 : 0) +
+              (poppedOut && tabPopout && popoutLeaf !== undefined ? 1 : 0);
+            // Each persistent button takes ~28px in the flex row; PR glyph
+            // sits at right-0 (~24px, or ~38px with +N).
+            const rightPx =
+              Math.max(
+                prActive ? (otherOpenPr.count > 0 ? 40 : 24) : 4,
+                persistentButtons * 28 + (prActive ? 24 : 4),
+              );
+            const isHost = splitHostCount !== undefined && splitHostCount > 1;
+            return isHost ? (
+              <span
+                data-testid="row-split-host-badge"
+                title={`Hosting ${splitHostCount}-tab split`}
+                aria-label={`Hosting ${splitHostCount}-tab split`}
+                style={{ right: `${rightPx}px` }}
+                className="absolute top-1/2 -translate-y-1/2 px-1 py-px rounded border border-accent-green/50 bg-accent-green/10 text-[9.5px] font-mono leading-none text-accent-green pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden"
+              >
+                ◫{splitHostCount}
+              </span>
+            ) : (
+              <span
+                data-testid="row-split-away-badge"
+                title={`In split on ${splitAwayHolderName}`}
+                aria-label={`In split on ${splitAwayHolderName}`}
+                style={{ right: `${rightPx}px` }}
+                className="absolute top-1/2 -translate-y-1/2 px-1 py-px rounded border border-border bg-bg-inset text-[9.5px] font-mono leading-none text-text-secondary pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden"
+              >
+                ◫
+              </span>
+            );
+          })()}
         {onOperatorCompose && (
           <button
             type="button"

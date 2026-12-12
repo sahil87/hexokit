@@ -7,3 +7,15 @@
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T15:08:50Z"}
 {"action":"exit","driver":"fab-fff","duration_s":2971,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T15:58:21Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T15:58:21Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"c9763221","rung":"pane","stage":"review","ts":"2026-12-12T16:00:00Z"}
+{"action":"end","cli":"pi","duration_s":1009,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"c9763221","rung":"pane","stage":"review","state":"done","ts":"2026-12-12T16:16:49Z"}
+{"action":"exit","duration_s":1133,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-12T16:17:14Z"}
+{"event":"review","result":"failed","ts":"2026-12-12T16:17:14Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T16:17:14Z"}
+{"action":"exit","driver":"fab-fff","duration_s":437,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T16:24:31Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T16:24:31Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"2150a3c7","rung":"pane","stage":"review","ts":"2026-12-12T16:24:31Z"}
+{"action":"end","cli":"pi","duration_s":176,"effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"2150a3c7","rung":"pane","stage":"review","state":"done","ts":"2026-12-12T16:27:27Z"}
+{"action":"exit","driver":"fab-fff","duration_s":199,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-12T16:27:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-12T16:27:50Z"}
+{"event":"review","result":"passed","ts":"2026-12-12T16:27:50Z"}

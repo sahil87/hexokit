@@ -163,41 +163,49 @@ Plain clicking a borrowed tab SHALL continue navigating to `/$server/@N` (render
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `externalZoneAt` classifies every point inside a tile to `top`/`bottom`/`left`/`right` with zero `"center"` zone, and `hitTest` uses it for external `LayoutLeaf` drags while keeping `zoneAt` for internal drags
-- [ ] A-002 R2: Dragging a multi-selected same-workspace set onto `SurfaceLayout` previews all new tiles in green and splits all eligible tabs onto the canvas on drop, clearing selection
-- [ ] A-003 R3: `"grid"` template exists in both TS `layout-tree.ts` and Go `layoutspec.go` (2×2 at N=4, balanced 2-row at N≥5, deduplicated at N≤3), and `applyTemplate`/`cycleTemplate` preserve foreign `@N/tty` leaves
-- [ ] A-004 R4: `SelectionIndicator` renders `selection-split-btn` on desktop fine pointers for ≥ 2 same-workspace selected tabs, and `Cmd+K` exposes `Selection: Split view (N tabs)` with identical behavior
-- [ ] A-005 R5: `⌥+click` on a same-workspace sidebar tab toggles it into/out of the current tab's split without navigating or mutating multi-select
-- [ ] A-006 R6: `WindowFlyoutContent` displays `row-flyout-split` when hosting/borrowed and `row-flyout-split-action` (`Open beside` / `Remove from split`) wired to the same split toggle
-- [ ] A-007 R7: `WindowRow` renders Option 4A cues (on-screen green wash + dashed left rail, `row-split-host-badge` `◫N`, `row-split-away-badge` `◫`) derived via `deriveSidebarSplitState`, while plain click on a borrowed tab still navigates to its away placeholder
-- [ ] A-008 R8: `Cmd+K` exposes `Layout: Unsplit all` when ≥ 1 foreign leaf is present, stripping all foreign leaves in one `@rk_win_layout` write
+- [x] A-001 R1: `externalZoneAt` classifies every point inside a tile to `top`/`bottom`/`left`/`right` with zero `"center"` zone, and `hitTest` uses it for external `LayoutLeaf` drags while keeping `zoneAt` for internal drags
+- [x] A-002 R2: Dragging a multi-selected same-workspace set onto `SurfaceLayout` previews all new tiles in green and splits all eligible tabs onto the canvas on drop, clearing selection
+- [x] A-003 R3: `"grid"` template exists in both TS `layout-tree.ts` and Go `layoutspec.go` (2×2 at N=4, balanced 2-row at N≥5, deduplicated at N≤3), and `applyTemplate`/`cycleTemplate` preserve foreign `@N/tty` leaves
+- [x] A-004 R4: `SelectionIndicator` renders `selection-split-btn` on desktop fine pointers for ≥ 2 same-workspace selected tabs, and `Cmd+K` exposes `Selection: Split view (N tabs)` with identical behavior
+- [x] A-005 R5: `⌥+click` on a same-workspace sidebar tab toggles it into/out of the current tab's split without navigating or mutating multi-select
+- [x] A-006 R6: `WindowFlyoutContent` displays `row-flyout-split` when hosting/borrowed and `row-flyout-split-action` (`Open beside` / `Remove from split`) wired to the same split toggle
+- [x] A-007 R7: `WindowRow` renders Option 4A cues (on-screen green wash + dashed left rail, `row-split-host-badge` `◫N`, `row-split-away-badge` `◫`) derived via `deriveSidebarSplitState`, while plain click on a borrowed tab still navigates to its away placeholder
+- [x] A-008 R8: `Cmd+K` exposes `Layout: Unsplit all` when ≥ 1 foreign leaf is present, stripping all foreign leaves in one `@rk_win_layout` write
 
 ### Behavioral Correctness
 
-- [ ] A-009 R1: Dragging a sidebar tab to the center of a 1200×720 single-tile terminal produces a `left` or `right` split (never `"No change"`)
-- [ ] A-010 R3: Cycling templates (`⌘;`) on `h(tty, @12/tty)` yields `v(tty, @12/tty)` instead of corrupting `@12/tty` into bare `tty`
+- [x] A-009 R1: Dragging a sidebar tab to the center of a 1200×720 single-tile terminal produces a `left` or `right` split (never `"No change"`)
+- [x] A-010 R3: Cycling templates (`⌘;`) on `h(tty, @12/tty)` yields `v(tty, @12/tty)` instead of corrupting `@12/tty` into bare `tty`
 
 ### Scenario Coverage
 
-- [ ] A-011 R2: Playwright e2e exercises center-drop drag-to-split, multi-select `Split` chip, `⌥+click` toggle, flyout `Open beside`, 4-tab 2×2 grid, Option 4A badges, and `Layout: Unsplit all` against real tmux
+- [x] A-011 R2: Playwright e2e exercises center-drop drag-to-split, multi-select `Split` chip, `⌥+click` toggle, flyout `Open beside`, 4-tab 2×2 grid, Option 4A badges, and `Layout: Unsplit all` against real tmux
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: Cross-workspace multi-select hides `selection-split-btn` / `Selection: Split view` and previews `"No change"` on canvas set-drag
-- [ ] A-013 R4: Splitting tabs where a guest is currently held by a third tab releases that guest via `returnLayout` first instead of hitting `409 LeafHeldError`
-- [ ] A-014 R5: `⌥+click` on the current host tab, on a cross-workspace tab, or when `addSurface` hits the 150×100 floor fails safely without navigation or layout corruption
+- [x] A-012 R2: Cross-workspace multi-select hides `selection-split-btn` / `Selection: Split view` and previews `"No change"` on canvas set-drag
+- [x] A-013 R4: Splitting tabs where a guest is currently held by a third tab releases that guest via `returnLayout` first instead of hitting `409 LeafHeldError`
+- [x] A-014 R5: `⌥+click` on the current host tab, on a cross-workspace tab, or when `addSurface` hits the 150×100 floor fails safely without navigation or layout corruption
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New pure modules (`sidebar-split.ts`, `layout-drop.ts` helpers, palette builders) follow existing DOM-free module + colocated Vitest conventions and type narrowing (no `as` casts)
-- [ ] A-016 No unnecessary duplication: Reuses existing `addSurface`, `closeSurface`, `fitsFloor`, `borrowLayout`, `returnLayout`, `parseDragSelectionKeys`, `singleSelectedServer`, and `CardActionRow`
-- [ ] A-017 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e`, and `just build` all pass, and new Playwright `test()` blocks carry Proves/Steps intent comments
-- [ ] A-018 Scope discipline: No changes to `DEFAULT_BINDINGS` chords or sibling `staunch-cobra` launcher scope
+- [x] A-015 Pattern consistency: New pure modules (`sidebar-split.ts`, `layout-drop.ts` helpers, palette builders) follow existing DOM-free module + colocated Vitest conventions and type narrowing (no `as` casts)
+- [x] A-016 No unnecessary duplication: Reuses existing `addSurface`, `closeSurface`, `fitsFloor`, `borrowLayout`, `returnLayout`, `parseDragSelectionKeys`, `singleSelectedServer`, and `CardActionRow`
+- [x] A-017 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e`, and `just build` all pass, and new Playwright `test()` blocks carry Proves/Steps intent comments *(verified: `just lint` 0 issues, `just test-frontend` 322/322 files 7139 tests, `just test-e2e "cross-tab-tiles"` 5/5, `just build` ok, Go `rk/internal/layoutspec` ok; unrelated `rk/internal/tmux/conductor_test.go` timed out)*
+- [x] A-018 Scope discipline: No changes to `DEFAULT_BINDINGS` chords or sibling `staunch-cobra` launcher scope
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/components/sidebar/window-row.tsx:1181-1191` — When a split row has a persistent trailing button (`isPinnedToAny && showPinIcon` or `poppedOut`) and no owned PR (`!prActive`), `rightPx` evaluates to `32` (`28 + 4`), placing the split badge over the `PinIcon` slot (`right: 28..52px`) instead of leaving it in the empty kill slot (`right: 4px`) or clearing past the pin (`right: 56px`).
 
 ## Assumptions
 

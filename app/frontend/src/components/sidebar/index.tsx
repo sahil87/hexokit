@@ -1903,6 +1903,10 @@ export function Sidebar({
   // `currentOnly` (hoisted above with `scopeServer`) narrows to the resolved
   // scope workspace, falling back to all workspaces only when none resolves
   // (e.g. a stale/deleted route param not in the list).
+  const splitSelectionServer =
+    !isMobile && selectedWindows.size >= 2 && onSplitSelection
+      ? singleSelectedServer(selectedWindows)
+      : null;
 
   return (
     // TipGroup: the sidebar is one warm-tip cluster (260722-73al) — sweeping
@@ -2133,23 +2137,15 @@ export function Sidebar({
             `app.tsx`, while the board route mounts this tree with
             `currentServer={null}` and its own `boardRouteActions` palette — so
             there the "to act" hint would point at commands that do not exist. */}
-        {(() => {
-          const splitServer =
-            !isMobile && selectedWindows.size >= 2 && onSplitSelection
-              ? singleSelectedServer(selectedWindows)
-              : null;
-          return (
-            <SelectionIndicator
-              count={selectedWindows.size}
-              hasSelectionActions={currentServer !== null}
-              onSplitSelection={
-                splitServer !== null && onSplitSelection
-                  ? () => onSplitSelection(splitServer, [...selectedWindows])
-                  : undefined
-              }
-            />
-          );
-        })()}
+        <SelectionIndicator
+          count={selectedWindows.size}
+          hasSelectionActions={currentServer !== null}
+          onSplitSelection={
+            splitSelectionServer !== null && onSplitSelection
+              ? () => onSplitSelection(splitSelectionServer, [...selectedWindows])
+              : undefined
+          }
+        />
       </div>
 
       {/* Status panels — visibility-gated per section (iha5 R5): the PANE and

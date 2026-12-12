@@ -485,6 +485,7 @@ test.describe("Cross-tab tiles — borrow, placeholder, send home, prune", () =>
 
     await rowB.locator("button").first().click({ modifiers: ["Alt"] });
     await expectWindowLayout(a, `h(tty,${b}/tty)`);
+    await expect(foreignTtyTile(page, b)).toHaveClass(/border-accent-green/, { timeout: 10_000 });
 
     // Flyout card split register + "Remove from split" action.
     await rowB.hover();
@@ -535,6 +536,7 @@ test.describe("Cross-tab tiles — borrow, placeholder, send home, prune", () =>
     await splitBtn.click();
 
     await expectWindowLayout(a, `v(h(tty,${b}/tty),h(${c}/tty,${d}/tty))`);
+    await expect(foreignTtyTile(page, b)).toHaveClass(/border-accent-green/, { timeout: 10_000 });
     await expect(page.getByTestId("selection-indicator")).toHaveCount(0);
     await expect(row(a).getByTestId("row-split-host-badge")).toHaveText("◫4");
 
