@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-12T02:49:44Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-12T02:54:22Z", first_started_at: "2026-12-12T02:49:44Z", active_s: 234}
     apply: {started_at: "2026-12-12T02:54:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T03:32:22Z", first_started_at: "2026-12-12T02:54:22Z", active_s: 2280}
     review: {started_at: "2026-12-12T03:32:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T03:43:38Z", first_started_at: "2026-12-12T03:32:22Z", active_s: 676}
-    hydrate: {started_at: "2026-12-12T03:43:38Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T03:43:38Z"}
+    hydrate: {started_at: "2026-12-12T03:43:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T03:48:10Z", first_started_at: "2026-12-12T03:43:38Z", active_s: 272}
+    ship: {started_at: "2026-12-12T03:48:10Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T03:48:10Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1267
+    deleted: 286
+    net: 981
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 858
+        deleted: 286
+        net: 572
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-12T03:32:22Z"
-    computed_at_stage: apply
+        added: 407
+        deleted: 136
+        net: 271
+    computed_at: "2026-12-12T03:48:11Z"
+    computed_at_stage: hydrate
+summary: Rework shortcuts (split on Cmd+\/Shift+Cmd+\, sidebar on Cmd+S, fork on Cmd+B/Shift+Cmd+B, Conductors/Operators on Cmd+D/Shift+Cmd+D, tab fix/rename on Cmd+E/Shift+Cmd+E, new workspace on Cmd+N), add the 4-row number-row key map, and surface shortcuts on the sidebar toggle, FleetStrip pills, and tab hover flyout
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T03:43:38Z
+last_updated: 2026-12-12T03:48:11Z
