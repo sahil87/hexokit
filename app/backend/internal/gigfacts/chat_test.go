@@ -254,6 +254,7 @@ func TestFixtureGigChatPathMirrorsRealResolution(t *testing.T) {
 
 func TestChatStatsSuccess(t *testing.T) {
 	model := "claude-opus-4-6"
+	effort := "high"
 	capTokens := 200000
 	outTokens := 512
 	tps := 68.4
@@ -261,6 +262,7 @@ func TestChatStatsSuccess(t *testing.T) {
 		ChatStats: map[string]testutil.GigChatStats{
 			claudeRef: {
 				Model:          &model,
+				Effort:         &effort,
 				UsedTokens:     86136,
 				CapacityTokens: &capTokens,
 				OutputTokens:   &outTokens,
@@ -282,8 +284,8 @@ func TestChatStatsSuccess(t *testing.T) {
 	if got.OutputTokens == nil || *got.OutputTokens != 512 || got.TPS == nil || *got.TPS != 68.4 {
 		t.Errorf("output/tps = %+v", got)
 	}
-	if got.Model == nil || *got.Model != model || got.ObservedAt != "2026-12-12T05:07:46Z" {
-		t.Errorf("model/observed_at = %+v", got)
+	if got.Model == nil || *got.Model != model || got.Effort == nil || *got.Effort != effort || got.ObservedAt != "2026-12-12T05:07:46Z" {
+		t.Errorf("model/effort/observed_at = %+v", got)
 	}
 	calls := testutil.ReadGigCalls(t, log)
 	if len(calls) != 1 || strings.Join(calls[0].Argv, " ") != "chat stats "+claudeRef+" --json" {

@@ -11,8 +11,8 @@ import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { abbreviateHomePath } from "@/lib/format";
 import {
   formatPrIdent,
-  getOutputLine,
-  getAgentLine,
+  getRunLine,
+  getModelParts,
   getContextParts,
   getFabParts,
   getOperatorParts,
@@ -28,7 +28,7 @@ import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
 import type { PrRef, WindowInfo } from "@/types";
 
-type CopyableRowKey = "tmx" | "cwd" | "git" | "ctx" | "fab" | "pr";
+type CopyableRowKey = "tmx" | "cwd" | "git" | "mdl" | "ctx" | "fab" | "pr";
 
 /** localStorage key + default of the PANE panel's collapsed/expanded state
  *  (CollapsiblePanel's `storageKey`). Exported because the status bar's yield
@@ -493,8 +493,8 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
   // already carries the slug; its presence beside a `main` or hand-named
   // branch is itself the off-branch signal.
   const fabParts = getFabParts(win, gitBranch);
-  const outputLine = getOutputLine(win, nowSeconds);
-  const agentLine = getAgentLine(win);
+  const runLine = getRunLine(win, nowSeconds);
+  const modelParts = getModelParts(win);
   const contextParts = getContextParts(win);
   const prParts = getPrParts(win);
   const prEntries = getPrListEntries(win);
@@ -711,37 +711,38 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         </>
       )}
 
-      {/* ── The five orthogonal signal registers (status-pyramid.md § Row
-          Minimalism): out (L0) / agt (L1) / fab (L2) / PR (L3, rendered just
-          above) / opr (L4), fixed-width 3-char keys matching tmx/cwd/git. One
-          line per
-          layer, never collapsed, so the sidebar StatusDot is a pure function of
-          what this panel shows and can be mentally derived from it. Absent
-          layers render as absent (a plain shell pane shows only `out`). The
-          identity rows (tmx/cwd/git) are pane metadata, orthogonal to these
-          signal registers. ── */}
+      {/* ── The orthogonal signal registers (status-pyramid.md § Row
+          Minimalism): run (L0/L1 unified) / mdl / ctx / fab (L2) / PR (L3,
+          rendered just above) / opr (L4), fixed-width 3-char keys matching
+          tmx/cwd/git. Absent layers render as absent (a plain shell pane shows
+          only `run`). The identity rows (tmx/cwd/git) are pane metadata,
+          orthogonal to these signal registers. ── */}
 
-      {/* out (L0) — tmux activity + elapsed. Always rendered: L0 is the
-          floor layer whose precondition is "always", so it is the one register
-          a plain shell pane still shows. Its elapsed is never muted here (the
-          register view is uncontested for space — the waiting-pierce rule). */}
-      <div className="truncate" data-testid="register-output">
-        <Tip label="Output activity" placement="right">
-          <span className="text-text-secondary">out </span>
+      {/* run (L0/L1 unified) — <cli> · <agentState> when an agent is running,
+          else <cmd> · <flowing | idle dur> for plain shells. */}
+      <div className="truncate" data-testid="register-run">
+        <Tip label="Run state" placement="right">
+          <span className="text-text-secondary">run </span>
         </Tip>
         <BrailleSnake className={`${ICON_CLASS} font-normal`} />{" "}
-        <span className="text-text-secondary">{outputLine}</span>
+        <span className="text-text-secondary">{runLine}</span>
       </div>
 
-      {/* agt (L1) — agentState + epoch duration. Absent when no agent. */}
-      {agentLine && (
-        <div className="truncate" data-testid="register-agent">
-          <Tip label="Agent state" placement="right">
-            <span className="text-text-secondary">agt </span>
-          </Tip>
+      {/* mdl — shortened model name + optional effort from @rk_pane_context_usage,
+          taking StarTwinkle (✦). Copies full provider/model + effort on click. */}
+      {modelParts && (
+        <CopyableRow
+          prefix="mdl"
+          tipLabel="Model & effort"
+          copied={copiedRow === "mdl"}
+          onCopy={() => handleCopy("mdl", modelParts.copyValue)}
+          title={modelParts.titleText}
+        >
           <StarTwinkle className={`${ICON_CLASS} font-normal`} />{" "}
-          <span className="text-text-secondary">{agentLine}</span>
-        </div>
+          <span className="text-text-secondary group-hover:text-accent" data-testid="register-model">
+            {modelParts.displayText}
+          </span>
+        </CopyableRow>
       )}
 
       {/* ctx — single-line context occupancy (% · used/capacity · t/s) from

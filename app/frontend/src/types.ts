@@ -47,6 +47,7 @@ export type PaneContextUsage = {
   outputTokens?: number;
   tps?: number;
   model?: string;
+  effort?: string;
   observedAt: string;
   agentSession: string;
 };
@@ -59,6 +60,8 @@ export type PaneInfo = {
   command: string;
   isActive: boolean;
   gitBranch?: string;
+  /** Reconciled agent CLI provider (`@rk_pane_agent_session` prefix, e.g. `claude`, `pi`). */
+  agentProvider?: string;
   /** True when `cwd` no longer exists on disk (e.g. an archived worktree
    *  deleted out from under a still-live pane). The cwd row renders a
    *  "(deleted)" marker when set. */

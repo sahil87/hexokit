@@ -983,7 +983,11 @@ func updateHookContextUsage(ctx context.Context, pane, agent, sessionID string, 
 		if stats.Model != nil {
 			model = *stats.Model
 		}
-		val := tmux.FormatPaneContextUsage(stats.UsedTokens, capTokens, outTokens, tps, observedUnix, pid, ref, model)
+		effort := ""
+		if stats.Effort != nil {
+			effort = *stats.Effort
+		}
+		val := tmux.FormatPaneContextUsage(stats.UsedTokens, capTokens, outTokens, tps, observedUnix, pid, ref, model, effort)
 		hookPaneOptionSetFn(ctx, pane, tmux.PaneContextUsageOption, val)
 		hookPaneOptionUnsetFn(ctx, pane, tmux.PaneStepStartOption)
 	}
@@ -1008,7 +1012,7 @@ func parseStepStartValue(raw string) (epochMS int64, pid int, ok bool) {
 
 func preservedSameObservationTPS(existingRaw string, observedUnix int64, pid int, ref string) float64 {
 	parts := strings.Split(strings.TrimSpace(existingRaw), "|")
-	if len(parts) != 7 && len(parts) != 8 {
+	if len(parts) < 7 || len(parts) > 9 {
 		return 0
 	}
 	prevObs, err := strconv.ParseInt(parts[3], 10, 64)

@@ -5226,7 +5226,7 @@ func TestParseAgentStateToken(t *testing.T) {
 
 func TestFormatAndParsePaneContextUsage(t *testing.T) {
 	nowUnix := int64(1797052100)
-	raw := FormatPaneContextUsage(86136, 200000, 512, 68.44, 1797052066, 48213, "claude:5d80479e-8f25-46cd-a0d4-e51435508a37", "claude-opus-4-6")
+	raw := FormatPaneContextUsage(86136, 200000, 512, 68.44, 1797052066, 48213, "claude:5d80479e-8f25-46cd-a0d4-e51435508a37", "claude-opus-4-6", "high")
 	got, pid := parsePaneContextUsage(raw, nowUnix)
 	if got == nil {
 		t.Fatalf("parsePaneContextUsage(%q) = nil", raw)
@@ -5246,12 +5246,30 @@ func TestFormatAndParsePaneContextUsage(t *testing.T) {
 	if got.TPS == nil || *got.TPS != 68.4 {
 		t.Errorf("tps = %v, want 68.4", got.TPS)
 	}
-	if got.Model != "claude-opus-4-6" || got.AgentSession != "claude:5d80479e-8f25-46cd-a0d4-e51435508a37" {
-		t.Errorf("model/session = %+v", got)
+	if got.Model != "claude-opus-4-6" || got.Effort != "high" || got.AgentSession != "claude:5d80479e-8f25-46cd-a0d4-e51435508a37" {
+		t.Errorf("model/effort/session = %+v", got)
 	}
 	cli := got.ToCLI()
-	if cli == nil || cli.UsedTokens != 86136 || cli.Percent == nil || *cli.Percent != 43 || cli.TPS == nil || *cli.TPS != 68.4 {
+	if cli == nil || cli.UsedTokens != 86136 || cli.Percent == nil || *cli.Percent != 43 || cli.TPS == nil || *cli.TPS != 68.4 || cli.Effort != "high" {
 		t.Errorf("ToCLI() = %+v", cli)
+	}
+
+	// 9-segment with zero output tokens preserves effort and nil OutputTokens.
+	rawNoOutWithEffort := FormatPaneContextUsage(86136, 200000, 0, 0, 1797052066, 48213, "pi:sess-1", "google-vertex/gemini-4-argon", "xhigh")
+	gotNoOut, _ := parsePaneContextUsage(rawNoOutWithEffort, nowUnix)
+	if gotNoOut == nil || gotNoOut.OutputTokens != nil || gotNoOut.Effort != "xhigh" || gotNoOut.Model != "google-vertex/gemini-4-argon" {
+		t.Errorf("parsePaneContextUsage(%q) = %+v, want nil OutputTokens and Effort=xhigh", rawNoOutWithEffort, gotNoOut)
+	}
+
+	// Backward compatibility: 7- and 8-segment values without effort still parse cleanly.
+	for _, legacy := range []string{
+		FormatPaneContextUsage(86136, 200000, 0, 0, 1797052066, 48213, "claude:abc", "claude-opus-4-6"),
+		FormatPaneContextUsage(86136, 200000, 512, 68.4, 1797052066, 48213, "claude:abc", "claude-opus-4-6"),
+	} {
+		u, p := parsePaneContextUsage(legacy, nowUnix)
+		if u == nil || p != 48213 || u.Effort != "" {
+			t.Errorf("legacy parsePaneContextUsage(%q) = %+v, %d", legacy, u, p)
+		}
 	}
 
 	// Malformed / invalid inputs return nil
@@ -5259,9 +5277,11 @@ func TestFormatAndParsePaneContextUsage(t *testing.T) {
 		"",
 		"1|2|3",
 		"0|200000|0|1797052066|48213|claude:abc|opus",
-		"100|200000|0|1797052200|48213|claude:abc|opus", // >60s in the future
-		"100|200000|0|1797052066|0|claude:abc|opus",     // non-positive pid
-		"100|200000|0|1797052066|48213|badref|opus",     // invalid session ref
+		"100|200000|0|1797052200|48213|claude:abc|opus",              // >60s in the future
+		"100|200000|0|1797052066|0|claude:abc|opus",                  // non-positive pid
+		"100|200000|0|1797052066|48213|badref|opus",                  // invalid session ref
+		"100|200000|0|1797052066|48213|claude:abc|opus|10|bad\x01ef", // invalid effort segment
+		"100|200000|0|1797052066|48213|claude:abc|opus|10|high|extra", // 10 segments
 	} {
 		if u, p := parsePaneContextUsage(bad, nowUnix); u != nil || p != 0 {
 			t.Errorf("parsePaneContextUsage(%q) = %+v, %d, want nil, 0", bad, u, p)

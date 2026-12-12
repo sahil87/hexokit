@@ -23,6 +23,7 @@ import type { ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
 import {
   formatPrIdent,
+  getModelParts,
   getContextParts,
   getFabParts,
   getOperatorParts,
@@ -871,6 +872,7 @@ export function WindowFlyoutContent({
     (useAgentPresetList(agentPresetScope?.server, agentPresetScope?.session, agentPresetScope !== undefined)?.length ?? 0) > 0;
   const showPresetLine = presetAvailable && Boolean(agentPresetLine);
   const showPresetRows = presetAvailable && Boolean(agentPresetRows);
+  const modelParts = getModelParts(win);
   const contextParts = getContextParts(win);
   const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
   const prEntries = getPrListEntries(win);
@@ -939,7 +941,7 @@ export function WindowFlyoutContent({
   };
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(contextParts || fabParts || prEntries.length > 0 || win.note || win.monitored || win.owner === "operator" || showPresetLine);
+  const hasBody = Boolean(modelParts || contextParts || fabParts || prEntries.length > 0 || win.note || win.monitored || win.owner === "operator" || showPresetLine);
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
@@ -1000,6 +1002,11 @@ export function WindowFlyoutContent({
       {hasBody && (
         <>
           <NoteLine win={win} />
+          {modelParts && (
+            <RegisterLine prefix="mdl " testid="row-flyout-mdl">
+              <span className="text-text-secondary">{modelParts.displayText}</span>
+            </RegisterLine>
+          )}
           {contextParts && (
             <RegisterLine prefix="ctx " testid="row-flyout-ctx">
               {contextParts.percentText && (

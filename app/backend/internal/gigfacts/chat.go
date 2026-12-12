@@ -73,6 +73,7 @@ type ChatStatsResult struct {
 	CLI            string   `json:"cli"`
 	ID             string   `json:"id"`
 	Model          *string  `json:"model,omitempty"`
+	Effort         *string  `json:"effort,omitempty"`
 	UsedTokens     int      `json:"used_tokens"`
 	CapacityTokens *int     `json:"capacity_tokens,omitempty"`
 	OutputTokens   *int     `json:"output_tokens,omitempty"`
