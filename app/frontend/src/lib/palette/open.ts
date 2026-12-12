@@ -27,6 +27,7 @@
  * OpenMenuRows' collapsed-row labels exactly so palette↔menu never drift.
  */
 import type { OpenTarget } from "../open-in-app";
+import type { PrRef } from "@/types";
 
 export type OpenPaletteAction = {
   id: string;
@@ -99,7 +100,21 @@ export function buildOpenPrAction(
   prUrl: string | undefined,
   prNumber: number | undefined,
   onOpen: (url: string) => void,
+  prs?: PrRef[],
 ): OpenPaletteAction[] {
+  const validPrs = prs?.filter((pr) => Boolean(pr.url && pr.number > 0)) ?? [];
+  if (validPrs.length > 0) {
+    return validPrs.map((pr, idx) => {
+      const ident = `${pr.repo ? pr.repo : ""}#${pr.number}`;
+      const suffix =
+        pr.state === "merged" || pr.state === "closed" ? ` (${pr.state})` : "";
+      return {
+        id: idx === 0 ? "open-pr" : `open-pr:${pr.repo ? `${pr.repo}#` : ""}${pr.number}`,
+        label: `Open: PR ${ident}${suffix}`,
+        onSelect: () => onOpen(pr.url),
+      };
+    });
+  }
   if (!prUrl) return [];
   return [
     {

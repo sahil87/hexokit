@@ -1211,6 +1211,25 @@ type PaneInfo struct {
 	AltScreen bool `json:"altScreen,omitempty"`
 }
 
+// PRRef describes one pull request associated with a window (derived from a
+// pane's branch or recorded in the active fab change's .status.yaml prs: list).
+type PRRef struct {
+	URL       string     `json:"url"`
+	Number    int        `json:"number"`
+	Repo      string     `json:"repo,omitempty"`
+	State     string     `json:"state,omitempty"`
+	IsDraft   bool       `json:"isDraft,omitempty"`
+	Checks    string     `json:"checks,omitempty"`
+	Review    string     `json:"review,omitempty"`
+	FetchedAt *time.Time `json:"fetchedAt,omitempty"`
+	// ActivePane and DiscoveryIndex are internal ordering metadata (not
+	// serialized): ActivePane marks a PR resolved from the window's active pane
+	// branch, and DiscoveryIndex records discovery order so attachPRStatus can
+	// re-run primary selection and stable sorting after joining collector status.
+	ActivePane     bool `json:"-"`
+	DiscoveryIndex int  `json:"-"`
+}
+
 // WindowInfo describes a single tmux window within a session.
 type WindowInfo struct {
 	Index             int        `json:"index"`
@@ -1295,6 +1314,7 @@ type WindowInfo struct {
 	// Surfaced in the StatusDotTip as an ambient "checked Xs ago" freshness
 	// line; a manual refresh visibly resets it.
 	PrFetchedAt  *time.Time `json:"prFetchedAt,omitempty"`
+	Prs          []PRRef    `json:"prs,omitempty"`
 	PrMergeable  string     `json:"-"`
 	PrHeadOid    string     `json:"-"`
 	PRNudge      string     `json:"-"`

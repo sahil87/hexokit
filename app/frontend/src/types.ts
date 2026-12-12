@@ -169,6 +169,17 @@ export type ProjectSession = {
   windows: WindowInfo[];
 };
 
+export type PrRef = {
+  url: string;
+  number: number;
+  repo?: string;
+  state?: "open" | "merged" | "closed";
+  isDraft?: boolean;
+  checks?: "pass" | "fail" | "pending" | "none";
+  review?: "approved" | "changes_requested" | "review_required" | "none";
+  fetchedAt?: string;
+};
+
 /** A single tmux window within a session. */
 export type WindowInfo = {
   windowId: string;
@@ -249,6 +260,9 @@ export type WindowInfo = {
    *  the viewer-wide collector. Collector-join-owned (set on a URL hit, absent
    *  on a miss); surfaced as the row flyout card's "checked Xs ago" freshness line. */
   prFetchedAt?: string;
+  /** Deduplicated pull requests associated with this tab (primary PR at index
+   *  0, followed by other open PRs — failing first — then merged/closed PRs). */
+  prs?: PrRef[];
   /** The tab's surface layout, from the `@rk_win_layout` window option
    *  (`<shape>:<surface>[,<surface>…]`). Empty/absent renders `single:tty`.
    *  Read-side is tolerant: the raw value rides through unvalidated (validation

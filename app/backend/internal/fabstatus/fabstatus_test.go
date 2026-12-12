@@ -3,6 +3,8 @@ package fabstatus
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	"rk/internal/tmux"
@@ -73,7 +75,7 @@ func TestFabDisplayStageTiers(t *testing.T) {
 func TestFabStateDegradesFailOpen(t *testing.T) {
 	t.Run("no symlink ancestor", func(t *testing.T) {
 		st := NewMemo().Derive(t.TempDir())
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -85,7 +87,7 @@ func TestFabStateDegradesFailOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		st := NewMemo().Derive(root)
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -93,7 +95,7 @@ func TestFabStateDegradesFailOpen(t *testing.T) {
 	t.Run("corrupt YAML", func(t *testing.T) {
 		root := mkFabWorktree(t, "c", "progress: [unclosed\n")
 		st := NewMemo().Derive(root)
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -101,7 +103,7 @@ func TestFabStateDegradesFailOpen(t *testing.T) {
 	t.Run("empty progress map", func(t *testing.T) {
 		root := mkFabWorktree(t, "c", "id: x\nprogress:\n")
 		st := NewMemo().Derive(root)
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -109,20 +111,20 @@ func TestFabStateDegradesFailOpen(t *testing.T) {
 	t.Run("progress not a mapping", func(t *testing.T) {
 		root := mkFabWorktree(t, "c", "progress: just-a-string\n")
 		st := NewMemo().Derive(root)
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
 
 	t.Run("missing cwd is skipped", func(t *testing.T) {
 		st := NewMemo().Derive("")
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 		// A cwd that no longer exists on disk walks up finding nothing.
 		gone := filepath.Join(t.TempDir(), "deleted-worktree")
 		st = NewMemo().Derive(gone)
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -143,12 +145,12 @@ func TestFabStateMemoDedupesWithinACall(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := m.Derive(sub)
-	if first != second || second.Change != "c" {
+	if !reflect.DeepEqual(first, second) || second.Change != "c" {
 		t.Errorf("first = %+v, second = %+v, want the memoized first result", first, second)
 	}
 	// A NEW memo (the next FetchSessions call) sees the filesystem as it is —
 	// nothing persists across calls.
-	if st := NewMemo().Derive(sub); st != (State{}) {
+	if st := NewMemo().Derive(sub); !reflect.DeepEqual(st, State{}) {
 		t.Errorf("fresh memo got %+v, want zero value after the link is gone", st)
 	}
 }
@@ -183,7 +185,7 @@ func TestFabWindowRollup(t *testing.T) {
 
 	t.Run("no derivable pane yields empty fields", func(t *testing.T) {
 		st := NewMemo().WindowState([]tmux.PaneInfo{{Cwd: plain}, {Cwd: ""}})
-		if st != (State{}) {
+		if !reflect.DeepEqual(st, State{}) {
 			t.Errorf("got %+v, want zero value", st)
 		}
 	})
@@ -191,19 +193,46 @@ func TestFabWindowRollup(t *testing.T) {
 
 func TestFabStatusPRURL(t *testing.T) {
 	tests := []struct {
-		name string
-		prs  string
-		want string
+		name     string
+		prs      string
+		want     string
+		wantURLs []string
 	}{
 		{name: "absent"},
 		{name: "empty", prs: "prs: []\n"},
-		{name: "one entry", prs: "prs:\n    - https://github.com/o/r/pull/1\n", want: "https://github.com/o/r/pull/1"},
-		{name: "last entry wins", prs: "prs:\n    - https://github.com/o/r/pull/1\n    - https://github.com/o/r/pull/2\n", want: "https://github.com/o/r/pull/2"},
+		{
+			name:     "one entry",
+			prs:      "prs:\n    - https://github.com/o/r/pull/1\n",
+			want:     "https://github.com/o/r/pull/1",
+			wantURLs: []string{"https://github.com/o/r/pull/1"},
+		},
+		{
+			name:     "multiple entries preserve order and last entry wins PRURL",
+			prs:      "prs:\n    - https://github.com/o/r/pull/1\n    - https://github.com/o/r/pull/2\n",
+			want:     "https://github.com/o/r/pull/2",
+			wantURLs: []string{"https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"},
+		},
+		{
+			name:     "duplicate entries deduplicated in order",
+			prs:      "prs:\n    - https://github.com/o/r/pull/1\n    - https://github.com/o/r/pull/2\n    - https://github.com/o/r/pull/1\n",
+			want:     "https://github.com/o/r/pull/2",
+			wantURLs: []string{"https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"},
+		},
 		{name: "mapping is malformed", prs: "prs:\n    url: https://github.com/o/r/pull/1\n"},
 		{name: "scalar is malformed", prs: "prs: https://github.com/o/r/pull/1\n"},
 		{name: "non-scalar item is malformed", prs: "prs:\n    - https://github.com/o/r/pull/1\n    - nested: value\n"},
-		{name: "trailing empty entry skipped", prs: "prs:\n    - https://github.com/o/r/pull/1\n    - \"\"\n", want: "https://github.com/o/r/pull/1"},
-		{name: "non-URL scalar passes through", prs: "prs:\n    - not-a-url\n", want: "not-a-url"},
+		{
+			name:     "trailing empty entry skipped",
+			prs:      "prs:\n    - https://github.com/o/r/pull/1\n    - \"\"\n",
+			want:     "https://github.com/o/r/pull/1",
+			wantURLs: []string{"https://github.com/o/r/pull/1"},
+		},
+		{
+			name:     "non-URL scalar passes through",
+			prs:      "prs:\n    - not-a-url\n",
+			want:     "not-a-url",
+			wantURLs: []string{"not-a-url"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,6 +243,9 @@ func TestFabStatusPRURL(t *testing.T) {
 			}
 			if st.PRURL != tc.want {
 				t.Errorf("PRURL = %q, want %q", st.PRURL, tc.want)
+			}
+			if !slices.Equal(st.PRURLs, tc.wantURLs) {
+				t.Errorf("PRURLs = %v, want %v", st.PRURLs, tc.wantURLs)
 			}
 		})
 	}

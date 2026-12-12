@@ -248,6 +248,71 @@ func TestAttachPRStatusFetchedAt(t *testing.T) {
 	}
 }
 
+func TestAttachPRStatusMultiPRJoinAndPromotion(t *testing.T) {
+	fetched := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	hub := &sseHub{
+		prStatus: stubSnapshotter{snap: map[string]prstatus.PRStatus{
+			"https://github.com/sahil87/hexokit/pull/1340": {
+				Number: 1340, URL: "https://github.com/sahil87/hexokit/pull/1340",
+				State: "open", Checks: "pass", ReviewDecision: "approved",
+				Mergeable: prstatus.Mergeable, HeadOid: "sha1340", FetchedAt: fetched,
+			},
+			"https://github.com/sahil87/hexokit/pull/1338": {
+				Number: 1338, URL: "https://github.com/sahil87/hexokit/pull/1338",
+				State: "open", Checks: "fail", ReviewDecision: "changes_requested",
+				Mergeable: prstatus.Conflicting, HeadOid: "sha1338", FetchedAt: fetched,
+			},
+			"https://github.com/sahil87/fab-kit/pull/512": {
+				Number: 512, URL: "https://github.com/sahil87/fab-kit/pull/512",
+				State: "open", Checks: "pass", ReviewDecision: "approved", FetchedAt: fetched,
+			},
+		}},
+	}
+
+	t.Run("active pane branch PR stays primary while failing secondary sorts first among others", func(t *testing.T) {
+		sess := []sessions.ProjectSession{{
+			Windows: []tmux.WindowInfo{{
+				Prs: []tmux.PRRef{
+					{URL: "https://github.com/sahil87/hexokit/pull/1340", Number: 1340, State: "open", ActivePane: true, DiscoveryIndex: 0},
+					{URL: "https://github.com/sahil87/fab-kit/pull/512", Number: 512, Repo: "fab-kit", State: "open", DiscoveryIndex: 1},
+					{URL: "https://github.com/sahil87/hexokit/pull/1338", Number: 1338, State: "open", DiscoveryIndex: 2},
+				},
+			}},
+		}}
+		hub.attachPRStatus(sess)
+		w := sess[0].Windows[0]
+		if w.PrNumber == nil || *w.PrNumber != 1340 || w.PrChecks != "pass" || w.PrHeadOid != "sha1340" {
+			t.Fatalf("primary = #%v checks=%q head=%q, want #1340/pass/sha1340", w.PrNumber, w.PrChecks, w.PrHeadOid)
+		}
+		if len(w.Prs) != 3 || w.Prs[0].Number != 1340 || w.Prs[1].Number != 1338 || w.Prs[2].Number != 512 {
+			t.Fatalf("w.Prs order = [%d, %d, %d], want [1340, 1338, 512]", w.Prs[0].Number, w.Prs[1].Number, w.Prs[2].Number)
+		}
+		if w.Prs[1].Checks != "fail" || w.Prs[1].Review != "changes_requested" {
+			t.Fatalf("secondary failing PR not enriched: %+v", w.Prs[1])
+		}
+	})
+
+	t.Run("failing secondary open PR promotes to primary when active pane has no branch PR", func(t *testing.T) {
+		sess := []sessions.ProjectSession{{
+			Windows: []tmux.WindowInfo{{
+				Prs: []tmux.PRRef{
+					{URL: "https://github.com/sahil87/hexokit/pull/1340", Number: 1340, State: "open", DiscoveryIndex: 0},
+					{URL: "https://github.com/sahil87/hexokit/pull/1338", Number: 1338, State: "open", DiscoveryIndex: 1},
+				},
+			}},
+		}}
+		hub.attachPRStatus(sess)
+		w := sess[0].Windows[0]
+		if w.PrNumber == nil || *w.PrNumber != 1338 || w.PrChecks != "fail" || w.PrMergeable != "CONFLICTING" || w.PrHeadOid != "sha1338" {
+			t.Fatalf("promoted primary = #%v checks=%q mergeable=%q head=%q, want #1338/fail/CONFLICTING/sha1338",
+				w.PrNumber, w.PrChecks, w.PrMergeable, w.PrHeadOid)
+		}
+		if w.Prs[0].Number != 1338 || w.Prs[1].Number != 1340 {
+			t.Fatalf("w.Prs = [%d, %d], want [1338, 1340]", w.Prs[0].Number, w.Prs[1].Number)
+		}
+	})
+}
+
 // Note: the former POST /api/pr-status/refresh endpoint and its handler test
 // (TestHandlePRStatusRefreshReturnsOK) were retired with change 260715-jykd — the
 // composing POST /api/status/refresh (status_refresh.go / status_refresh_test.go)

@@ -227,7 +227,8 @@ func prNudgeOwners(windows []*tmux.WindowInfo) map[string]string {
 		pr := prNudgeURL(w)
 		cur := owners[pr]
 		if cur == nil || (w.FabChange != "" && cur.FabChange == "") ||
-			((w.FabChange != "") == (cur.FabChange != "") && prNudgeOlder(w.WindowID, cur.WindowID)) {
+			(w.FabChange != "" && cur.FabChange != "" && !prNudgeOlder(w.WindowID, cur.WindowID)) ||
+			(w.FabChange == "" && cur.FabChange == "" && prNudgeOlder(w.WindowID, cur.WindowID)) {
 			owners[pr] = w
 		}
 	}

@@ -669,6 +669,85 @@ test.describe("Row flyout card (fine pointer)", () => {
   });
 
   /**
+   * Proves: a multi-PR tab renders the inline `+N` other-open-PR count badge
+   * beside the primary PR glyph (colored red when a secondary open PR is
+   * failing), lists the primary PR followed by indented secondary open PRs in
+   * the flyout card (formatting cross-repo PRs as `repo#N`), and collapses
+   * more than two done PRs behind an interactive `+N done ▸` / `show less ▴`
+   * toggle.
+   *
+   * Steps:
+   * 1. Mount a mocked state socket where @1 carries a primary open PR (#386),
+   *    a failing cross-repo open PR (`fab-kit#512`), and three done PRs
+   *    (#380 merged, #381 merged, #382 closed).
+   * 2. Assert @1's row renders `+1` in `row-pr-more` with the red signal class.
+   * 3. Hover @1 to open the flyout card; assert the primary PR row shows `#386`,
+   *    one secondary row shows `fab-kit#512`, and `+3 done ▸` is visible.
+   * 4. Click `+3 done ▸`; assert all four secondary PR rows are visible and the
+   *    toggle reads `show less ▴`.
+   */
+  test("multi-PR tab renders +N open badge on the row and expandable PR list in the flyout card", async ({
+    page,
+  }) => {
+    const multiPrPayload = JSON.stringify([
+      {
+        name: "dev",
+        sessionId: "$4",
+        sessionPath: "/home/sahil/code/sahil87/run-kit",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "feature-work",
+            worktreePath: "/tmp/wt",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            prUrl: "https://github.com/o/r/pull/386",
+            prNumber: 386,
+            prState: "open",
+            prChecks: "pass",
+            prs: [
+              { url: "https://github.com/o/r/pull/386", number: 386, state: "open", checks: "pass" },
+              {
+                url: "https://github.com/o/fab-kit/pull/512",
+                number: 512,
+                repo: "fab-kit",
+                state: "open",
+                checks: "fail",
+              },
+              { url: "https://github.com/o/r/pull/380", number: 380, state: "merged" },
+              { url: "https://github.com/o/r/pull/381", number: 381, state: "merged" },
+              { url: "https://github.com/o/r/pull/382", number: 382, state: "closed" },
+            ],
+            panes: [{ paneId: "%425", paneIndex: 0, cwd: "/tmp/wt", command: "claude", isActive: true }],
+          },
+        ],
+      },
+    ]);
+    await mockStateSocket(page, { sessions: multiPrPayload });
+    await page.goto(`/${SERVER}`);
+
+    const badge = prRow(page).getByTestId("row-pr-more");
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText("+1");
+    await expect(badge).toHaveClass(/text-signal-red/);
+
+    await prRow(page).hover();
+    await expect(card(page)).toBeVisible();
+    await expect(page.getByTestId("row-flyout-pr")).toContainText("#386");
+    const subRows = page.getByTestId("row-flyout-pr-sub");
+    await expect(subRows).toHaveCount(1);
+    await expect(subRows.first()).toContainText("fab-kit#512 · open · checks fail");
+
+    const moreToggle = page.getByTestId("row-flyout-pr-more-done");
+    await expect(moreToggle).toHaveText("+3 done ▸");
+    await moreToggle.click();
+    await expect(subRows).toHaveCount(4);
+    await expect(moreToggle).toHaveText("show less ▴");
+  });
+
+  /**
    * Proves: the fine-pointer 22px marker strip opens the pad without selecting
    * the row while preserving the flush well, the 15px stage-two fill, and
    * approximately 30px content offset.

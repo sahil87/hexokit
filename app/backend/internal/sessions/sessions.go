@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -777,16 +779,11 @@ func windowBranchRepo(w *tmux.WindowInfo) (repoDir, branch string) {
 // no subprocess, hot-path safe. A cwd outside any repo falls back to the raw
 // cwd key; no branch yields ("", "").
 func windowPRKey(w *tmux.WindowInfo) (repoDir, branch string) {
-	repoDir, branch = windowBranchRepo(w)
-	if branch == "" || repoDir == "" {
-		// A branch with no cwd carries no joinable identity — and FindGitRoot("")
-		// would stat a relative ".git" against the server's own working directory.
+	targets := panePRTargets(w.Panes)
+	if len(targets) == 0 {
 		return "", ""
 	}
-	if root := config.FindGitRoot(repoDir); root != "" {
-		repoDir = root
-	}
-	return repoDir, branch
+	return targets[0].repoDir, targets[0].branch
 }
 
 // PR-status function seams let tests prove registration and snapshot behavior
@@ -798,51 +795,296 @@ var (
 	snapshotURLPRFn    = prstatus.SnapshotURLPR
 )
 
-// enrichWindowPR prefers the fab change's recorded PR, then falls back to the
-// branch-derived PR. A parseable fab PR URL bypasses branch registration even
-// on the default branch; an absent or malformed URL uses the branch path.
+type panePRTarget struct {
+	repoDir string
+	branch  string
+	active  bool
+}
+
+// panePRTargets collects every unique (repoRoot, branch) pair across panes,
+// visiting active panes first so a pair shared between the active pane and a
+// sibling pane carries active=true and leads discovery order.
+func panePRTargets(panes []tmux.PaneInfo) []panePRTarget {
+	var targets []panePRTarget
+	seen := make(map[string]bool, len(panes))
+	for _, wantActive := range []bool{true, false} {
+		for i := range panes {
+			p := panes[i]
+			if p.IsActive != wantActive || p.Cwd == "" || p.GitBranch == "" {
+				continue
+			}
+			repoDir := p.Cwd
+			if root := config.FindGitRoot(repoDir); root != "" {
+				repoDir = root
+			}
+			key := repoDir + "\x00" + p.GitBranch
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			targets = append(targets, panePRTarget{repoDir: repoDir, branch: p.GitBranch, active: p.IsActive})
+		}
+	}
+	return targets
+}
+
+// gitRootRepoName derives the short repository name for a window's GitRoot,
+// unwrapping sibling `<repo>.worktrees/<wt>` and nested `.worktrees/<wt>` /
+// `worktrees/<wt>` layouts. An all-digit basename (such as Go's t.TempDir()
+// `001` directory) returns "" so tests without a named repo fall back to the
+// first candidate's repository.
+func gitRootRepoName(gitRoot string) string {
+	if gitRoot == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(gitRoot)
+	parent := filepath.Dir(cleaned)
+	parentBase := filepath.Base(parent)
+	var name string
+	switch {
+	case strings.HasSuffix(parentBase, ".worktrees") && len(parentBase) > len(".worktrees"):
+		name = strings.TrimSuffix(parentBase, ".worktrees")
+	case parentBase == ".worktrees" || parentBase == "worktrees":
+		name = filepath.Base(filepath.Dir(parent))
+	default:
+		name = filepath.Base(cleaned)
+	}
+	if name == "" || name == "." || name == string(filepath.Separator) || isAllDigits(name) {
+		return ""
+	}
+	return name
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// enrichWindowPR derives w.Prs and the primary scalar w.Pr* fields from every
+// pane's (gitRoot, branch) plus all URLs in the active fab change's prs: list,
+// deduplicated by canonical PR URL.
 //
 // CRITICAL: this runs on the SSE hot path, so both sources only register an
 // observation and join an in-memory snapshot. All gh/git resolution runs on the
 // background refresher — never inline in FetchSessions.
-//
-// PrState is a fallback for attachPRStatus's collector join. A CLOSED PR outside
-// the collector's recency window would otherwise have prNumber with empty state,
-// making prOwnsDot paint a done-square; MapBranchState maps unknown to "" so no
-// uncertain state is presented as open.
-//
-// PrIsDraft is seeded because the collector only sees the viewer's own PRs. The
-// branch/URL channel is author-agnostic and covers teammate drafts; the collector
-// still overrides it on a hit.
-func enrichWindowPR(w *tmux.WindowInfo, fabPRURL string) {
-	if number, ok := prstatus.PRNumberFromURL(fabPRURL); ok {
-		registerURLPRFn(fabPRURL)
-		w.PrURL = &fabPRURL
-		w.PrNumber = &number
-		if pr, resolved := snapshotURLPRFn(fabPRURL); resolved {
-			w.PrState = prstatus.MapBranchState(pr.State)
-			w.PrIsDraft = pr.IsDraft
+func enrichWindowPR(w *tmux.WindowInfo, fabPRURLs []string) {
+	var candidates []tmux.PRRef
+	byURL := make(map[string]int)
+	var activePaneRepo string
+
+	addOrMerge := func(ref tmux.PRRef) {
+		if idx, exists := byURL[ref.URL]; exists {
+			if ref.ActivePane {
+				candidates[idx].ActivePane = true
+			}
+			if candidates[idx].State == "" && ref.State != "" {
+				candidates[idx].State = ref.State
+				candidates[idx].IsDraft = ref.IsDraft
+			}
+			return
+		}
+		byURL[ref.URL] = len(candidates)
+		candidates = append(candidates, ref)
+	}
+
+	for _, t := range panePRTargets(w.Panes) {
+		registerBranchPRFn(t.repoDir, t.branch)
+		if pr, ok := snapshotBranchPRFn(t.repoDir, t.branch); ok && pr != nil && pr.URL != "" && pr.Number > 0 {
+			if t.active {
+				if repo, _, ok := prstatus.PRRepoAndNumberFromURL(pr.URL); ok {
+					activePaneRepo = repo
+				}
+			}
+			addOrMerge(tmux.PRRef{
+				URL:        pr.URL,
+				Number:     pr.Number,
+				State:      prstatus.MapBranchState(pr.State),
+				IsDraft:    pr.IsDraft,
+				ActivePane: t.active,
+			})
+		}
+	}
+
+	for _, rawURL := range fabPRURLs {
+		_, number, ok := prstatus.PRRepoAndNumberFromURL(rawURL)
+		if !ok {
+			continue
+		}
+		registerURLPRFn(rawURL)
+		candidateURL := rawURL
+		var state string
+		var isDraft bool
+		if pr, resolved := snapshotURLPRFn(rawURL); resolved && pr != nil {
+			state = prstatus.MapBranchState(pr.State)
+			isDraft = pr.IsDraft
 			if pr.URL != "" {
-				canonicalURL := pr.URL
-				w.PrURL = &canonicalURL
+				candidateURL = pr.URL
+			}
+			if pr.Number > 0 {
+				number = pr.Number
 			}
 		}
+		addOrMerge(tmux.PRRef{
+			URL:     candidateURL,
+			Number:  number,
+			State:   state,
+			IsDraft: isDraft,
+		})
+	}
+
+	if len(candidates) == 0 {
+		w.Prs = nil
+		OrderWindowPRs(w)
 		return
 	}
 
-	repoDir, branch := windowPRKey(w)
-	if branch == "" {
+	primaryRepo := gitRootRepoName(w.GitRoot)
+	if primaryRepo == "" && activePaneRepo != "" {
+		primaryRepo = activePaneRepo
+	}
+	if primaryRepo == "" {
+		if repo, _, ok := prstatus.PRRepoAndNumberFromURL(candidates[0].URL); ok {
+			primaryRepo = repo
+		}
+	}
+
+	for i := range candidates {
+		candidates[i].DiscoveryIndex = i
+		if repo, _, ok := prstatus.PRRepoAndNumberFromURL(candidates[i].URL); ok && primaryRepo != "" && !strings.EqualFold(repo, primaryRepo) {
+			candidates[i].Repo = repo
+		}
+	}
+
+	w.Prs = candidates
+	OrderWindowPRs(w)
+}
+
+// OrderWindowPRs selects the window's primary PR (active pane's branch PR ->
+// worst open PR -> newest PR), orders w.Prs with the primary at index 0
+// followed by other open PRs (failing first, then pending/pass) and then
+// merged/closed PRs, and copies the primary PR's fields into w.Pr*.
+func OrderWindowPRs(w *tmux.WindowInfo) {
+	if len(w.Prs) == 0 {
+		w.PrURL = nil
+		w.PrNumber = nil
+		w.PrState = ""
+		w.PrIsDraft = false
+		w.PrChecks = ""
+		w.PrReview = ""
+		w.PrFetchedAt = nil
 		return
 	}
-	registerBranchPRFn(repoDir, branch)
-	if pr, ok := snapshotBranchPRFn(repoDir, branch); ok {
-		url := pr.URL
-		num := pr.Number
-		w.PrURL = &url
-		w.PrNumber = &num
-		w.PrState = prstatus.MapBranchState(pr.State)
-		w.PrIsDraft = pr.IsDraft
+
+	primaryIdx := selectPrimaryPRIndex(w.Prs)
+	primary := w.Prs[primaryIdx]
+	rest := make([]tmux.PRRef, 0, len(w.Prs)-1)
+	for i := range w.Prs {
+		if i != primaryIdx {
+			rest = append(rest, w.Prs[i])
+		}
 	}
+	slices.SortStableFunc(rest, func(a, b tmux.PRRef) int {
+		if c := cmp.Compare(nonPrimaryPRRank(a), nonPrimaryPRRank(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.DiscoveryIndex, b.DiscoveryIndex)
+	})
+
+	ordered := make([]tmux.PRRef, 0, len(w.Prs))
+	ordered = append(ordered, primary)
+	ordered = append(ordered, rest...)
+	w.Prs = ordered
+
+	url := primary.URL
+	num := primary.Number
+	w.PrURL = &url
+	w.PrNumber = &num
+	w.PrState = primary.State
+	w.PrIsDraft = primary.IsDraft
+	w.PrChecks = primary.Checks
+	w.PrReview = primary.Review
+	if primary.FetchedAt != nil {
+		fetched := *primary.FetchedAt
+		w.PrFetchedAt = &fetched
+	} else {
+		w.PrFetchedAt = nil
+	}
+}
+
+func selectPrimaryPRIndex(prs []tmux.PRRef) int {
+	// 1. Active pane's branch PR, if resolved.
+	bestActive := -1
+	for i := range prs {
+		if prs[i].ActivePane && (bestActive == -1 || prs[i].DiscoveryIndex < prs[bestActive].DiscoveryIndex) {
+			bestActive = i
+		}
+	}
+	if bestActive != -1 {
+		return bestActive
+	}
+
+	// 2. Worst open PR (failing -> pending -> any open).
+	bestOpen := -1
+	bestOpenRank := 99
+	for i := range prs {
+		if prs[i].State != "open" {
+			continue
+		}
+		rank := openPRSeverityRank(prs[i])
+		if bestOpen == -1 || rank < bestOpenRank || (rank == bestOpenRank && newerPRRef(prs[i], prs[bestOpen])) {
+			bestOpen = i
+			bestOpenRank = rank
+		}
+	}
+	if bestOpen != -1 {
+		return bestOpen
+	}
+
+	// 3. Newest PR (highest PR number in same repo / last in fabPRURLs).
+	bestNewest := 0
+	for i := 1; i < len(prs); i++ {
+		if newerPRRef(prs[i], prs[bestNewest]) {
+			bestNewest = i
+		}
+	}
+	return bestNewest
+}
+
+func openPRSeverityRank(ref tmux.PRRef) int {
+	if ref.Checks == "fail" || ref.Review == "changes_requested" {
+		return 0
+	}
+	if ref.Checks == "pending" {
+		return 1
+	}
+	return 2
+}
+
+func nonPrimaryPRRank(ref tmux.PRRef) int {
+	if ref.State == "merged" || ref.State == "closed" {
+		return 3
+	}
+	if ref.State == "open" && (ref.Checks == "fail" || ref.Review == "changes_requested") {
+		return 0
+	}
+	if ref.State == "open" && ref.Checks == "pending" {
+		return 1
+	}
+	return 2
+}
+
+func newerPRRef(a, b tmux.PRRef) bool {
+	if strings.EqualFold(a.Repo, b.Repo) && a.Number != b.Number {
+		return a.Number > b.Number
+	}
+	return a.DiscoveryIndex > b.DiscoveryIndex
 }
 
 // sessionData pairs a session's tmux info with its fresh window snapshot. It is
@@ -1041,8 +1283,8 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			// Repo-relative display prefix per web slot (needs GitRoot for the
 			// cross-repo label); the raw absolute roots stay server-side.
 			sd.windows[j].WebPaths = deriveWebPaths(&sd.windows[j])
-			// PR tier: fab prs: first, else branch; snapshot-only on the hot path.
-			enrichWindowPR(&sd.windows[j], fab.PRURL)
+			// PR tier: all pane (gitRoot, branch) pairs + fab prs:, snapshot-only on the hot path.
+			enrichWindowPR(&sd.windows[j], fab.PRURLs)
 		}
 
 		// Two-tier active-window derivation. The user-facing session name IS

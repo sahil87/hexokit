@@ -33,7 +33,7 @@ import {
 import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { StatusDot } from "@/components/status-dot";
-import { prOwnsGlyph, prGlyphColor } from "@/components/pr-status-model";
+import { prOwnsGlyph, prGlyphColor, otherOpenPrSummary } from "@/components/pr-status-model";
 import { PinPopover } from "./pin-popover";
 import {
   MarkerPad,
@@ -799,6 +799,7 @@ function WindowRowInner({
   }, [coarse, ghost, highlighted, tint, uncoloredSelectedTint, flyout.open]);
 
   const isBlocked = displayMarker?.mode === "blocked";
+  const otherOpenPr = useMemo(() => (ghost ? { count: 0, failing: false } : otherOpenPrSummary(win)), [ghost, win]);
 
   return (
     <div
@@ -1103,13 +1104,28 @@ function WindowRowInner({
             separates closed from draft. The glyph is the row's ONLY PR
             channel (the dot never renders PR state; see pr-status-model.ts). */}
         {!ghost && prOwnsGlyph(win) && (
-          <span
-            aria-hidden="true"
-            data-testid="row-pr-glyph"
-            className={`absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center px-0.5 min-w-[24px] min-h-[24px] pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${prGlyphColor(win)}`}
-          >
-            {prGlyphIcon(win)}
-          </span>
+          <>
+            <span
+              aria-hidden="true"
+              data-testid="row-pr-glyph"
+              className={`absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center ${
+                otherOpenPr.count > 0 ? "pr-3.5 " : ""
+              }px-0.5 min-w-[24px] min-h-[24px] pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${prGlyphColor(win)}`}
+            >
+              {prGlyphIcon(win)}
+            </span>
+            {otherOpenPr.count > 0 && (
+              <span
+                aria-hidden="true"
+                data-testid="row-pr-more"
+                className={`absolute right-0 top-1/2 -translate-y-1/2 text-[10px] font-mono leading-none pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${
+                  otherOpenPr.failing ? "text-signal-red" : "text-text-secondary"
+                }`}
+              >
+                +{otherOpenPr.count}
+              </span>
+            )}
+          </>
         )}
         {onOperatorCompose && (
           <button
@@ -1211,15 +1227,28 @@ function WindowRowInner({
         >
           {/* 16px PR-glyph slot — the empty span holds the column when the
               row owns no PR, so the chevron never shifts sideways. */}
-          <span className="flex w-4 shrink-0 items-center justify-center">
+          <span className={`flex shrink-0 items-center justify-center gap-0.5 ${otherOpenPr.count > 0 ? "min-w-4" : "w-4"}`}>
             {prOwnsGlyph(win) && (
-              <span
-                aria-hidden="true"
-                data-testid="row-pr-glyph"
-                className={`flex items-center justify-center pointer-events-none ${prGlyphColor(win)}`}
-              >
-                {prGlyphIcon(win)}
-              </span>
+              <>
+                <span
+                  aria-hidden="true"
+                  data-testid="row-pr-glyph"
+                  className={`flex items-center justify-center pointer-events-none ${prGlyphColor(win)}`}
+                >
+                  {prGlyphIcon(win)}
+                </span>
+                {otherOpenPr.count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="row-pr-more"
+                    className={`text-[10px] font-mono leading-none pointer-events-none ${
+                      otherOpenPr.failing ? "text-signal-red" : "text-text-secondary"
+                    }`}
+                  >
+                    +{otherOpenPr.count}
+                  </span>
+                )}
+              </>
             )}
           </span>
           {/* 12px chevron hint — aria-hidden decoration (the Icon-System

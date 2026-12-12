@@ -27,6 +27,7 @@ type State struct {
 	Stage        string
 	DisplayState string
 	PRURL        string
+	PRURLs       []string
 }
 
 // Memo is the per-call derivation memo, shared by the sessions fetch and the
@@ -121,12 +122,16 @@ func parseFabStatusLink(link string) State {
 	if err != nil {
 		return State{}
 	}
-	states, prURL := parseFabStatus(data)
+	states, prURLs := parseFabStatus(data)
 	stage, displayState := fabDisplayStage(states)
 	if stage == "" {
 		return State{}
 	}
-	return State{Change: change, Stage: stage, DisplayState: displayState, PRURL: prURL}
+	var prURL string
+	if len(prURLs) > 0 {
+		prURL = prURLs[len(prURLs)-1]
+	}
+	return State{Change: change, Stage: stage, DisplayState: displayState, PRURL: prURL, PRURLs: prURLs}
 }
 
 // stageState is one ordered entry of a .status.yaml progress: mapping. Order
@@ -137,16 +142,17 @@ type stageState struct {
 	state string
 }
 
-// parseFabStatus reads ordered progress entries and the last non-empty scalar
-// prs URL in one yaml.Node walk. A missing or malformed prs value only clears
-// prURL; it never changes the derived stage states.
-func parseFabStatus(data []byte) (states []stageState, prURL string) {
+// parseFabStatus reads ordered progress entries and all non-empty scalar
+// prs URLs (preserving YAML order, deduplicated) in one yaml.Node walk. A
+// missing or malformed prs value only clears prURLs; it never changes the
+// derived stage states.
+func parseFabStatus(data []byte) (states []stageState, prURLs []string) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, ""
+		return nil, nil
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil, ""
+		return nil, nil
 	}
 	root := doc.Content[0]
 	for i := 0; i+1 < len(root.Content); i += 2 {
@@ -161,22 +167,25 @@ func parseFabStatus(data []byte) (states []stageState, prURL string) {
 				states = append(states, stageState{stage: value.Content[j].Value, state: value.Content[j+1].Value})
 			}
 		case "prs":
-			prURL = ""
+			prURLs = nil
 			if value.Kind != yaml.SequenceNode {
 				continue
 			}
+			seen := make(map[string]bool, len(value.Content))
 			for _, item := range value.Content {
 				if item.Kind != yaml.ScalarNode {
-					prURL = ""
+					prURLs = nil
 					break
 				}
-				if candidate := strings.TrimSpace(item.Value); candidate != "" {
-					prURL = candidate
+				candidate := strings.TrimSpace(item.Value)
+				if candidate != "" && !seen[candidate] {
+					seen[candidate] = true
+					prURLs = append(prURLs, candidate)
 				}
 			}
 		}
 	}
-	return states, prURL
+	return states, prURLs
 }
 
 // fabDisplayStage derives (stage, displayState) from the ordered progress

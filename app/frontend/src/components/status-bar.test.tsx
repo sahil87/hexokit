@@ -262,6 +262,28 @@ describe("StatusBar (260814-ldbs)", () => {
       expect(within(windowCluster()).queryByText("↗")).not.toBeInTheDocument();
     });
 
+    it("appends the +N other-open-PR count badge in the pr segment and colors it red when any other open PR is failing", () => {
+      const win = makeWindowWithPanes({
+        prNumber: 1340,
+        prState: "open",
+        prChecks: "pass",
+        prUrl: "https://github.com/sahil87/hexokit/pull/1340",
+        prs: [
+          { url: "https://github.com/sahil87/hexokit/pull/1340", number: 1340, state: "open", checks: "pass" },
+          { url: "https://github.com/sahil87/hexokit/pull/1338", number: 1338, state: "open", checks: "fail" },
+          { url: "https://github.com/sahil87/hexokit/pull/1331", number: 1331, state: "merged" },
+        ],
+      });
+      renderBar({ window: win });
+      const badge = screen.getByTestId("status-bar-pr-more");
+      expect(badge).toHaveTextContent("+1");
+      expect(badge.className).toContain("text-signal-red");
+      // The measurement probe also renders +1 without leaking data-testid.
+      const probe = screen.getByTestId("status-bar-probe");
+      expect(probe.textContent).toContain("+1");
+      expect(probe.querySelectorAll("[data-testid]")).toHaveLength(0);
+    });
+
     it("a branch carrying the fab change drops the slug from the segment; the state token is coloured", () => {
       const win = makeWindow({
         fabChange: "260814-ldbs-shell-stage-status-bar",

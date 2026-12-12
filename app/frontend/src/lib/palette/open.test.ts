@@ -104,4 +104,22 @@ describe("buildOpenPrAction", () => {
     buildOpenPrAction(prUrl, 123123, onOpen)[0].onSelect();
     expect(onOpen).toHaveBeenCalledWith(prUrl);
   });
+
+  it("emits one action per entry in prs with cross-repo ident and terminal state suffix", () => {
+    const onOpen = vi.fn();
+    const actions = buildOpenPrAction(prUrl, 1340, onOpen, [
+      { url: "https://github.com/sahil87/hexokit/pull/1340", number: 1340, state: "open" },
+      { url: "https://github.com/sahil87/fab-kit/pull/512", number: 512, repo: "fab-kit", state: "open" },
+      { url: "https://github.com/sahil87/hexokit/pull/1331", number: 1331, state: "merged" },
+      { url: "https://github.com/sahil87/hexokit/pull/1336", number: 1336, state: "closed" },
+    ]);
+    expect(actions.map((a) => ({ id: a.id, label: a.label }))).toEqual([
+      { id: "open-pr", label: "Open: PR #1340" },
+      { id: "open-pr:fab-kit#512", label: "Open: PR fab-kit#512" },
+      { id: "open-pr:1331", label: "Open: PR #1331 (merged)" },
+      { id: "open-pr:1336", label: "Open: PR #1336 (closed)" },
+    ]);
+    actions[1].onSelect();
+    expect(onOpen).toHaveBeenCalledWith("https://github.com/sahil87/fab-kit/pull/512");
+  });
 });

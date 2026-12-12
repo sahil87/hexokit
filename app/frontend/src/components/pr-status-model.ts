@@ -13,6 +13,39 @@ export function isFailish(win: WindowInfo): boolean {
   return win.prChecks === "fail" || win.prReview === "changes_requested";
 }
 
+export type OtherOpenPrSummary = {
+  count: number;
+  failing: boolean;
+};
+
+/**
+ * Summarize a tab's non-primary open PRs for the inline `+N` count badge on
+ * the sidebar row and status bar. Only `state === "open"` PRs outside the
+ * primary slot are counted (merged and closed PRs need no action); `failing`
+ * is true when any counted open PR has `checks === "fail"` or
+ * `review === "changes_requested"`.
+ */
+export function otherOpenPrSummary(win: WindowInfo): OtherOpenPrSummary {
+  const prs = win.prs;
+  if (!prs || prs.length <= 1) {
+    return { count: 0, failing: false };
+  }
+  const primaryIdx = win.prUrl ? prs.findIndex((pr) => pr.url === win.prUrl) : 0;
+  const skipIdx = primaryIdx >= 0 ? primaryIdx : 0;
+  let count = 0;
+  let failing = false;
+  for (let i = 0; i < prs.length; i++) {
+    if (i === skipIdx) continue;
+    const pr = prs[i];
+    if (pr.state !== "open") continue;
+    count++;
+    if (pr.checks === "fail" || pr.review === "changes_requested") {
+      failing = true;
+    }
+  }
+  return { count, failing };
+}
+
 /**
  * Per-segment PR color vocabulary, shared by the PR text surfaces — the Pane
  * panel and flyout-card segments (sidebar/registers.ts getPrParts /

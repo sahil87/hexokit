@@ -769,6 +769,31 @@ describe("StatusPanel copy behavior", () => {
       // The failure is scoped to its segment — the still-open state stays green.
       expect(screen.getByText("open").className).toContain("text-accent-green");
     });
+
+    it("renders multi-PR list with indented secondary open PRs and +N done collapse when > 2 done PRs", () => {
+      const win = makeWindow({
+        prNumber: 1340,
+        prUrl: "https://github.com/sahil87/hexokit/pull/1340",
+        prState: "open",
+        prChecks: "pending",
+        prs: [
+          { url: "https://github.com/sahil87/hexokit/pull/1340", number: 1340, state: "open", checks: "pending" },
+          { url: "https://github.com/sahil87/fab-kit/pull/512", number: 512, repo: "fab-kit", state: "open", checks: "pass" },
+          { url: "https://github.com/sahil87/hexokit/pull/1331", number: 1331, state: "merged" },
+          { url: "https://github.com/sahil87/hexokit/pull/1339", number: 1339, state: "merged" },
+          { url: "https://github.com/sahil87/hexokit/pull/1336", number: 1336, state: "closed" },
+        ],
+      });
+      render(<StatusPanel window={win} />);
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#1340 · open");
+      expect(screen.getAllByTestId("pr-sub-line")).toHaveLength(1);
+      expect(screen.getByTestId("pr-sub-line")).toHaveTextContent("fab-kit#512 · open · checks pass");
+      const toggle = screen.getByTestId("pr-more-done");
+      expect(toggle).toHaveTextContent("+3 done ▸");
+      fireEvent.click(toggle);
+      expect(screen.getAllByTestId("pr-sub-line")).toHaveLength(4);
+      expect(screen.getByTestId("pr-more-done")).toHaveTextContent("show less ▴");
+    });
   });
 });
 

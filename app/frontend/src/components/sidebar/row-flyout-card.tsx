@@ -21,7 +21,14 @@ import { LogoSpinner } from "@/components/logo-spinner";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import type { ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon } from "./icons";
-import { getContextParts, getFabParts, getOperatorParts, getPrSegments } from "./registers";
+import {
+  formatPrIdent,
+  getContextParts,
+  getFabParts,
+  getOperatorParts,
+  getPrListEntries,
+  getPrRefSegments,
+} from "./registers";
 import type { OperatorLoopFacts } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-bar";
@@ -30,7 +37,7 @@ import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { chordHintFor } from "@/lib/keybindings";
 import { formatDuration } from "@/lib/format";
-import type { WindowInfo } from "@/types";
+import type { PrRef, WindowInfo } from "@/types";
 
 /**
  * Row-hover register flyout card (93dy) — the sidebar's tier-2 hover-card and
@@ -866,24 +873,73 @@ export function WindowFlyoutContent({
   const showPresetRows = presetAvailable && Boolean(agentPresetRows);
   const contextParts = getContextParts(win);
   const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
-  const prSegments = getPrSegments(win);
+  const prEntries = getPrListEntries(win);
+  const [doneExpanded, setDoneExpanded] = useState(false);
   // The card holds no clock (the render-performance contract, same as
   // NoteLine): the `opr` tick age is as of this render frame.
   const operatorParts = getOperatorParts(win, operator, Math.floor(Date.now() / 1000));
   // Stale describes the live watch loop, so it applies only to the watched
   // head — the done head (owner, unmonitored) never dims.
   const oprStale = win.monitored === true && operator?.stale === true;
-  // Single-sourced segment JSX shared by the anchor and plain branches below
-  // (the panel's segmentSpans idiom — the two renderings can't drift).
-  const segmentSpans = prSegments?.map((seg, i) => (
-    <span key={seg.text}>
-      {i > 0 && <span className="text-text-secondary">{" · "}</span>}
-      <span className={seg.color}>{seg.text}</span>
-    </span>
-  ));
+  const renderPrSegmentSpans = (pr: PrRef) =>
+    getPrRefSegments(pr).map((seg, i) => (
+      <span key={`${seg.text}-${i}`}>
+        {i > 0 && <span className="text-text-secondary">{" · "}</span>}
+        <span className={seg.color}>{seg.text}</span>
+      </span>
+    ));
+  const isDonePr = (pr: PrRef) => pr.state === "merged" || pr.state === "closed";
+  const otherPrs = prEntries.slice(1);
+  const otherOpenPrs = otherPrs.filter((pr) => !isDonePr(pr));
+  const otherDonePrs = otherPrs.filter(isDonePr);
+  const renderFlyoutPrRow = (pr: PrRef, isPrimary: boolean) => {
+    const spans = renderPrSegmentSpans(pr);
+    const ident = formatPrIdent(pr);
+    const dimmed = !isPrimary && isDonePr(pr);
+    const prefix = isPrimary ? "pr\u00a0\u00a0" : "\u00a0\u00a0\u00a0\u00a0";
+    const key = pr.url || `${pr.repo ?? ""}-${pr.number}`;
+    if (pr.url) {
+      return (
+        <a
+          key={key}
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={pr.url}
+          aria-label={`Open PR ${ident} in a new tab`}
+          onClick={(e) => e.stopPropagation()}
+          className="group/pr flex items-center min-w-0 -mx-2 px-2 py-0.5 hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] coarse:py-1"
+          data-testid={isPrimary ? "row-flyout-pr-link" : "row-flyout-pr-sub-link"}
+        >
+          <span className="text-text-secondary shrink-0">{prefix}</span>
+          <span
+            data-testid={isPrimary ? "row-flyout-pr" : "row-flyout-pr-sub"}
+            className={`min-w-0 truncate${dimmed ? " opacity-60" : ""}`}
+          >
+            {spans}
+          </span>
+          {/* NBSP inside the span — the anchor is a flex container, so a
+              whitespace-only text node between flex items would be dropped. */}
+          <span className="shrink-0 text-text-secondary group-hover/pr:text-text-primary">{"\u00a0↗"}</span>
+        </a>
+      );
+    }
+    if (isPrimary) {
+      return (
+        <RegisterLine key={key} prefix={"pr\u00a0\u00a0"} testid="row-flyout-pr">
+          {spans}
+        </RegisterLine>
+      );
+    }
+    return (
+      <ContinuationLine key={key} testid="row-flyout-pr-sub">
+        <span className={dimmed ? "opacity-60" : undefined}>{spans}</span>
+      </ContinuationLine>
+    );
+  };
   // Drives both the body block and the action list's `flush` spacing — they
   // must agree, or the card grows a gap with nothing in it.
-  const hasBody = Boolean(contextParts || fabParts || prSegments || win.note || win.monitored || win.owner === "operator" || showPresetLine);
+  const hasBody = Boolean(contextParts || fabParts || prEntries.length > 0 || win.note || win.monitored || win.owner === "operator" || showPresetLine);
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
@@ -977,51 +1033,40 @@ export function WindowFlyoutContent({
               )}
             </>
           )}
-          {prSegments && (
+          {prEntries.length > 0 && (
             <>
-              {/* `pr` register — open-first when a URL exists (the panel's
-                  PrLinkRow idiom): the identity line is a real anchor (native
-                  middle/Ctrl+click, right-click → copy link) with an
-                  always-visible inline `↗` sitting shrink-0 after the
-                  truncating segment span, so it hugs the text end and is never
-                  eaten by truncation. stopPropagation so opening the PR never
-                  selects the underlying row. The health facts and freshness
-                  continue as plain text OUTSIDE the anchor, so it never spans
-                  two visual rows.
-                  Prefix: "pr" + 2 NBSPs = the same 4-advance column as `fab `
-                  (and status-panel.tsx's pr rows). Escape sequences, never
-                  literal NBSPs - a literal survives careless re-encoding
-                  badly (the cycle-1 mojibake). Codepoints pinned by a unit
-                  test.
-                  Hover geometry: `-mx-2 px-2` mirrors CardActionList's
-                  counter-inset and the hover tint matches CARD_ACTION_ROW's,
-                  so the highlight paints a full-bleed row like the action
-                  rows below — not a text-height strip inset by the card
-                  padding. */}
-              {win.prUrl ? (
-                <a
-                  href={win.prUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={win.prUrl}
-                  aria-label={`Open PR #${win.prNumber} in a new tab`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="group/pr flex items-center min-w-0 -mx-2 px-2 py-0.5 hover:bg-[color-mix(in_srgb,var(--color-text-primary)_8%,transparent)] coarse:py-1"
-                  data-testid="row-flyout-pr-link"
-                >
-                  <span className="text-text-secondary shrink-0">{"pr\u00a0\u00a0"}</span>
-                  <span data-testid="row-flyout-pr" className="min-w-0 truncate">
-                    {segmentSpans}
-                  </span>
-                  {/* NBSP inside the span — the anchor is a flex container, so a
-                      whitespace-only text node between flex items would be dropped. */}
-                  <span className="shrink-0 text-text-secondary group-hover/pr:text-text-primary">{"\u00a0↗"}</span>
-                </a>
-              ) : (
-                <RegisterLine prefix={"pr\u00a0\u00a0"} testid="row-flyout-pr">
-                  {segmentSpans}
-                </RegisterLine>
-              )}
+              {renderFlyoutPrRow(prEntries[0], true)}
+              {otherOpenPrs.map((pr) => renderFlyoutPrRow(pr, false))}
+              {otherDonePrs.length <= 2
+                ? otherDonePrs.map((pr) => renderFlyoutPrRow(pr, false))
+                : doneExpanded ? (
+                    <>
+                      {otherDonePrs.map((pr) => renderFlyoutPrRow(pr, false))}
+                      <button
+                        type="button"
+                        data-testid="row-flyout-pr-more-done"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDoneExpanded(false);
+                        }}
+                        className="w-full text-left pl-[4ch] py-0.5 text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                      >
+                        show less ▴
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="row-flyout-pr-more-done"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDoneExpanded(true);
+                      }}
+                      className="w-full text-left pl-[4ch] py-0.5 text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                    >
+                      {`+${otherDonePrs.length} done ▸`}
+                    </button>
+                  )}
             </>
           )}
           {/* `opr` register — the last body register, after the `pr` block.

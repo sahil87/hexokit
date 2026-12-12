@@ -354,6 +354,14 @@ func PRNumberFromURL(rawURL string) (int, bool) {
 	return id.number, ok
 }
 
+// PRRepoAndNumberFromURL returns the short repository name and PR number from a
+// canonical PR URL, rejecting non-PR paths, missing repositories, and
+// non-positive numbers.
+func PRRepoAndNumberFromURL(rawURL string) (string, int, bool) {
+	id, ok := parsePRURL(rawURL)
+	return id.repo, id.number, ok
+}
+
 // The four conditional endpoints, built from one identity. The CI endpoints
 // embed the head SHA, so a push re-baselines them without eviction logic
 // (the old SHA's entries are dropped explicitly when the SHA changes).
