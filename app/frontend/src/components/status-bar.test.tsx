@@ -645,6 +645,15 @@ describe("StatusBar (260814-ldbs)", () => {
   });
 
   describe("clock chip (260910-6ehs)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(1_800_000_000_000);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     it("is omitted with zero entries and no staleness", () => {
       renderBar({ server: "alpha" });
       expect(screen.queryByTestId("status-bar-clock")).not.toBeInTheDocument();
