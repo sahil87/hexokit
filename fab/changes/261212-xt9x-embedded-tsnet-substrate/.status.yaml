@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-12T19:52:27Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T20:05:16Z", first_started_at: "2026-12-12T18:59:58Z", active_s: 2924}
     review: {started_at: "2026-12-12T20:05:16Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-12T20:08:39Z", first_started_at: "2026-12-12T19:35:53Z", active_s: 1197}
     hydrate: {started_at: "2026-12-12T20:08:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T20:12:23Z", first_started_at: "2026-12-12T20:08:39Z", active_s: 224}
-    ship: {started_at: "2026-12-12T20:12:23Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-12T20:12:23Z"}
-prs: []
+    ship: {started_at: "2026-12-12T20:12:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-12T20:14:36Z", first_started_at: "2026-12-12T20:12:23Z", active_s: 133}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1363
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 5299
-    deleted: 41
-    net: 5258
+    added: 5428
+    deleted: 54
+    net: 5374
     excluding:
         added: 4684
         deleted: 41
@@ -49,9 +50,9 @@ true_impact:
         added: 2072
         deleted: 3
         net: 2069
-    computed_at: "2026-12-12T20:12:23Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-12T20:14:36Z"
+    computed_at_stage: ship
 summary: 'Embed tsnet substrate, WhoIs guard, tailscale.* settings, HTTP routes, /ws/state event: tailscale, /api/health canonicalUrl, and dynamic /mcp origin'
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-12T20:12:23Z
+last_updated: 2026-12-12T20:14:36Z
