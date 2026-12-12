@@ -1,22 +1,30 @@
-# Status Dot — The Compositional Vocabulary
+# Status Dot — Lobe CLI Icons & 4-State Presence Pip
 
 > [← Back to the README](https://github.com/sahil87/hexokit/blob/main/README.md#status-dots--read-every-window-at-a-glance)
 
-> The single status dot reused on the sidebar window row, the dashboard window cards, and the
-> pane-panel header. It tells the window's **local story** — what runs in this pane: which journey,
-> is anyone working right now, did the pipeline fail here, does it need me — using **two
-> orthogonal visual channels** plus **three additive overlay flags**: **core hue = journey**,
-> **shape = liveness** (the same meaning in every hue), a **red center = the pipeline failed
-> here**, a **constant-yellow pulsing halo = the agent is waiting on you**, and — on the sidebar
-> window row only — a **neutral underbar = on the fab operator's watchlist**. The **remote
-> story** — the branch's PR on GitHub — lives on the row's right-edge **PR glyph**, never on the
-> dot. There is no matrix to memorize: hue × shape × overlays compose freely and no cell is
-> special.
+> The single status indicator reused on the sidebar window row, the dashboard window cards, the
+> status bar, the `tty` tile header, and the pane-panel header. It pairs an inbuilt
+> **`@lobehub/icons` CLI glyph** (`claude`, `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`,
+> `agy`, `amp`, `goose`, `kilocode`, `qwen`, `cursor` — or the `>_` `terminal` glyph when no agent
+> is running) with a **4-state bottom-right presence pip**:
+> - **`none`** (*idle & read*): **icon only, no pip** — resting tabs carry zero dot clutter.
+> - **`working`** (*doing something*): **solid blue pip** (`bg-signal-blue`).
+> - **`waiting`** (*blocked on you*): **solid yellow pip** (`bg-signal-yellow`) + pulsating
+>   `.rk-waiting-halo` ring (static 2px yellow ring under `prefers-reduced-motion`).
+> - **`unread`** (*completed in background & unread*): **solid green pip** (`bg-accent-green`),
+>   which **clears back to `none` the moment you select/read the tab**.
+>
+> On the sidebar window row, awatched tab also carries a **neutral 1px underbar** beneath the icon.
+> The **remote story** — the branch's PR on GitHub, including CI failures — lives on the row's
+> right-edge **PR glyph**, never on the dot.
 
 Implementation: `app/frontend/src/components/status-dot.tsx` (rendering) +
-`app/frontend/src/components/pr-status-model.ts` (`statusDotState` / `fabPhase` /
-`PHASE_HUE` / `prOwnsGlyph` / `prGlyphColor`). Design authority:
-[`docs/specs/status-pyramid.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/status-pyramid.md).
+`app/frontend/src/components/cli-icons.tsx` (Lobe CLI icons & `resolveWindowCli`) +
+`app/frontend/src/components/pr-status-model.ts` (`statusDotState` / `PIP_COLOR` /
+`prOwnsGlyph` / `prGlyphColor`) + `app/frontend/src/lib/tab-unread.ts` (per-viewer unread store).
+Design authority:
+[`docs/specs/status-pyramid.md`](https://github.com/sahil87/hexokit/blob/main/docs/specs/status-pyramid.md)
+and [`docs/wiki/tab-cli-and-status-studies.html`](../wiki/tab-cli-and-status-studies.html).
 
 ## Precedence — which input drives the dot (two families joined at the top)
 

@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, type ReactNode } from "react";
 import { parseFabChange, formatDuration } from "@/lib/format";
 import { StatusDot } from "@/components/status-dot";
+import { markWindowRead } from "@/lib/tab-unread";
 import { prOwnsGlyph, prGlyphColor } from "@/components/pr-status-model";
 import { prGlyphIcon } from "@/components/sidebar/icons";
 import { NOTE_STALE_SECONDS } from "@/components/sidebar/row-flyout-card";
@@ -164,7 +165,12 @@ export function SessionTiles({
                               ? `ghost-${win.optimisticId}`
                               : win.windowId
                           }
-                          onClick={() => !ghost && onNavigate(win.windowId)}
+                          onClick={() => {
+                            if (!ghost) {
+                              markWindowRead(server, win.windowId);
+                              onNavigate(win.windowId);
+                            }
+                          }}
                           disabled={ghost}
                           data-testid={
                             ghost
@@ -175,7 +181,7 @@ export function SessionTiles({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="flex items-center gap-1.5 min-w-0">
-                              <StatusDot win={win} />
+                              <StatusDot win={win} server={server} />
                               <span className="text-text-primary text-sm font-medium truncate">
                                 {win.name}
                               </span>

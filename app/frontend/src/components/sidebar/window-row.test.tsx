@@ -362,24 +362,20 @@ describe("WindowRow", () => {
   // halo=waiting) — compositional vocabulary (aqo6): PR state never owns the
   // dot; the rest-state glyph is the row's only PR channel.
   describe("dot status signals", () => {
-
-    it("renders an additive yellow halo on a waiting window (core hue kept)", () => {
+    it("renders an additive yellow halo and yellow pip on a waiting window", () => {
       const win = makeWindow({
         windowId: "@0",
         index: 0,
-        fabChange: "260613-o20f-x",
-        fabStage: "intake",
-        fabDisplayState: "active",
+        agentProvider: "claude",
         agentState: "waiting",
       });
       renderRow(win);
-      const dot = screen.getByLabelText("building — at rest — agent waiting");
-      expect(dot.className).toContain("text-signal-blue"); // core hue kept
-      expect(dot.className).toContain("rk-waiting-halo"); // additive overlay
+      const dot = screen.getByLabelText("claude — waiting");
+      expect(dot.className).toContain("rk-waiting-halo");
+      expect(screen.getByTestId("status-pip").className).toContain("bg-signal-yellow");
     });
 
-
-    it("PR eviction: a merged PR never turns the dot purple — the fab tier renders (glyph carries merged)", () => {
+    it("PR eviction: a merged PR never turns the dot purple — the glyph carries merged", () => {
       const win = makeWindow({
         windowId: "@0",
         index: 0,
@@ -392,16 +388,10 @@ describe("WindowRow", () => {
       });
       renderRow(win);
       expect(screen.queryByLabelText("PR — merged")).toBeNull();
-      const dot = screen.getByLabelText("PR-ready — at rest");
-      expect(dot.className).toContain("text-accent-green");
+      const dot = screen.getByLabelText("terminal — idle");
       expect(dot.className).not.toContain("text-signal-purple");
-      expect(dot.className).not.toContain("rounded-none"); // the square is retired
+      expect(screen.queryByTestId("status-pip")).toBeNull();
     });
-
-
-
-
-
   });
 
   // Rest-state PR glyph (93dy — user-approved partial Row-Minimalism

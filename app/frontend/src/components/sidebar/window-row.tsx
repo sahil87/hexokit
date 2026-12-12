@@ -33,6 +33,7 @@ import {
 import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { StatusDot } from "@/components/status-dot";
+import { markWindowRead } from "@/lib/tab-unread";
 import { prOwnsGlyph, prGlyphColor, otherOpenPrSummary } from "@/components/pr-status-model";
 import { PinPopover } from "./pin-popover";
 import {
@@ -981,6 +982,7 @@ function WindowRowInner({
             e.preventDefault();
             return;
           }
+          if (!ghost) markWindowRead(srv, win.windowId);
           onSelectWindow(srv, session, win.windowId);
         }}
         onDoubleClick={(e) => {
@@ -1014,6 +1016,8 @@ function WindowRowInner({
           >
             <StatusDot
               win={win}
+              server={srv}
+              isSelected={isSelected}
               watched={!ghost && win.monitored === true ? { stale: operatorStale } : undefined}
             />
           </span>

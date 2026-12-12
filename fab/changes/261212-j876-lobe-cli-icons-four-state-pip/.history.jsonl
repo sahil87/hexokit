@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-12T13:00:28Z"}
+{"args":"Add inbuilt Lobe Icons for agent CLIs (claude, codex, pi, gemini, copilot, kimi, opencode, agy, amp, goose, kilocode, qwen, cursor + terminal fallback) and simplify StatusDot to Option C 4-state bottom-right presence pip (none, working blue, waiting pulsating yellow, unread green clearing on tab read), retiring failed red-center and fab stage hues from the dot","cmd":"fab-proceed","event":"command","ts":"2026-12-12T13:00:28Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-12T13:02:12Z"}
+{"action":"exit","duration_s":104,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-12T13:02:12Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-12T13:02:12Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-12T13:02:40Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-12T13:02:40Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-12T13:09:04Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-12T13:10:00Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-12T13:12:05Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-12T13:18:03Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-12T13:19:33Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1013,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-12T13:19:33Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-12T13:19:33Z"}
