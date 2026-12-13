@@ -47,9 +47,12 @@ async function toggle(page: Page, wasOn: boolean) {
  * 4. Turn the setting off, reload and check the original controls return.
  */
 test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
-  test.setTimeout(45_000);
+  // Budget for the initial connection and two independent reloads.
+  test.setTimeout(3 * READY_TIMEOUT + 15_000);
   const id = await openTerminal(page);
   const status = page.getByTestId("status-bar");
+  const history = page.getByRole("banner").getByRole("button", { name: /^Go (back|forward)$/ });
+  await expect(history).toHaveCount(2);
   const tty = page.getByTestId("surface-tile-tty");
   await expect(status).toBeVisible();
   await expect(tty.getByTestId("pane-segment")).toBeVisible();
@@ -61,6 +64,7 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
   await toggle(page, false);
   await expect(heading(page)).toBeVisible();
   await expect(status).toBeHidden();
+  await expect(history).toHaveCount(0);
   await expect(page.getByRole("banner").getByTestId("pane-segment")).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch tab" })).toBeHidden();
   await expect(tty.getByTestId("tty-hdr-telemetry")).toBeHidden();
@@ -81,6 +85,7 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
   await expect(heading(page)).toBeVisible();
   await toggle(page, true);
   await expect(status).toBeVisible();
+  await expect(history).toHaveCount(2);
   await page.reload();
   await expect(tty.getByTestId("pane-segment")).toBeVisible({ timeout: READY_TIMEOUT });
   await expect(heading(page)).toBeHidden();

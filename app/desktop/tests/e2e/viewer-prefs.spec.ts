@@ -278,6 +278,7 @@ test("Minimal UI persists across relaunch for this host only", async ({ profile,
     const page = await pageByOrigin(app, a, READY_TIMEOUT);
     await openTerminal(page, path);
     await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("button", { name: /^Go (back|forward)$/ })).toHaveCount(0);
     await expect(page.locator('[data-np-shown="userMachine"]')).toHaveCount(0);
     await expect(page.locator('[data-np-shown="os"]')).toBeVisible();
     const host = page.getByRole("button", { name: /Host details/ });

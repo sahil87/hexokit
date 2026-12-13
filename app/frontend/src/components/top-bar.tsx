@@ -1628,9 +1628,9 @@ export function TopBar({
             {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
                 (macOS convention: sidebar toggle → back → forward → brand
                 crumb; the pair leads the cluster on the Host page and while the
-                sidebar head shows). Global chrome on all four modes; moving them
-                here deleted the center box's width-compensation hack. */}
-            <HistoryNav />
+                sidebar head shows). Minimal UI keeps history navigation in
+                the command palette and browser shortcuts. */}
+            {!minimal && <HistoryNav />}
             {minimal && !isShell() && <HostDetails connected={minimalTerminal.connected} />}
 
             {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
