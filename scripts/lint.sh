@@ -5,13 +5,14 @@ set -euo pipefail
 # The pinned version is built from source into a repo-local, gitignored dir —
 # never a global install, never the PATH copy.
 GOLANGCI_LINT_VERSION=v2.15.0
-# The install builds with a pinned toolchain because golangci-lint needs Go
-# >= 1.26 while the module targets 1.25: Go's automatic switch follows the
-# proxy's version list, which can name a patch release before its checksums
-# are published (go1.26.12, 2026-12-08) and fail the gate for reasons that
-# have nothing to do with the code. Pin a published patch; bump it when the
-# lint version's floor rises.
-GOLANGCI_LINT_TOOLCHAIN=go1.26.11
+# The install builds with a pinned toolchain, which must be at least the
+# module's `go` version: a linter built by an older Go cannot type-check the
+# module. It is pinned rather than left to Go's automatic switch because the
+# switch follows the proxy's version list, which can name a patch release
+# before its checksums are published (go1.26.12, 2026-12-08) and fail the gate
+# for reasons that have nothing to do with the code. Pin a published patch;
+# bump it with the module's `go` line.
+GOLANGCI_LINT_TOOLCHAIN=go1.27.4
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOL_DIR="$REPO_ROOT/.cache/bin"
