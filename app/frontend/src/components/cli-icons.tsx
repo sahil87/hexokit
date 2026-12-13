@@ -8,7 +8,7 @@ import type { WindowInfo } from "@/types";
  * `kimi`, `opencode`, `agy`), popular `tu` CLIs (`amp`, `goose`, `kilocode`,
  * `qwen`, `cursor`), a generic `agent` fallback (so custom user-defined CLIs in
  * `gig` work without a HexoKit release per Constitution III), and `terminal`
- * (`>_`) when no agent is running.
+ * (Lucide's `square-terminal`) when no agent is running.
  */
 export type CliIconId =
   | "claude"
@@ -230,17 +230,11 @@ const CLI_SVG_PATHS: Record<CliIconId, ReactNode> = {
     </>
   ),
   terminal: (
-    <>
-      <path
-        d="M4 6l6.5 6L4 18"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M12.5 18H20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-    </>
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m7 11 2-2-2-2" />
+      <path d="M11 13h4" />
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+    </g>
   ),
 };
 
