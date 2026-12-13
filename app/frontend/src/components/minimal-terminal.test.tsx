@@ -23,6 +23,7 @@ it("keeps the active branch and folder distinct even when their names match", ()
   });
   render(<TerminalHeading win={win} server="local" />);
   expect(screen.getByText("Codex")).toBeVisible();
+  expect(screen.getByText("⑂")).toBeVisible();
   expect(screen.queryByText(/idle|17s/)).toBeNull();
   expect(screen.getAllByText("feature")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Copy git branch" }));

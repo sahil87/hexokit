@@ -13,9 +13,11 @@ import { Tip } from "./tip";
 import { useToast } from "./toast";
 import { ExportGlyph, FindGlyph } from "./top-bar-icons";
 import { MenuDisclosure } from "./top-bar-overflow-menu";
+import { CopyIcon } from "./tmux-commands-dialog";
 import { FolderGlyph } from "./tty-header-telemetry";
 
-const fieldClass = "inline-flex min-w-0 items-center gap-1 rounded px-1 h-6 hover:bg-bg-card hover:text-text-primary";
+const fieldClass = "inline-flex h-[30px] min-w-0 items-center gap-[7px]";
+const copyFieldClass = `${fieldClass} rounded hover:bg-bg-card hover:text-accent`;
 
 export function TerminalHeading({ win, server }: { win: WindowInfo; server: string }) {
   const { copiedKey, copy } = useCopyFeedback<"branch" | "folder">();
@@ -26,16 +28,18 @@ export function TerminalHeading({ win, server }: { win: WindowInfo; server: stri
   const folder = cwd.split("/").filter(Boolean).pop() ?? cwd;
 
   return (
-    <div data-testid="minimal-terminal-heading" className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-text-secondary">
-      <StatusDot win={win} server={server} isSelected />
-      <span className="max-w-[16ch] truncate text-text-primary">{resolveWindowCliDisplayName(win)}</span>
+    <div
+      data-testid="minimal-terminal-heading"
+      className="flex min-w-0 items-center gap-[22px] font-mono text-[13px] leading-[18px] text-text-primary [&_svg]:size-4"
+    >
+      <span className={fieldClass}>
+        <StatusDot win={win} server={server} isSelected />
+        <span className="max-w-[16ch] truncate font-semibold">{resolveWindowCliDisplayName(win)}</span>
+      </span>
       {branch && (
         <Tip label={branch} note="Copy git branch">
-          <button type="button" aria-label="Copy git branch" className={fieldClass} onClick={() => copy("branch", branch)}>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-              <circle cx="4" cy="3" r="2" /><circle cx="4" cy="13" r="2" /><circle cx="12" cy="3" r="2" />
-              <path d="M4 5v6m8-6c0 4-8 2-8 6" />
-            </svg>
+          <button type="button" aria-label="Copy git branch" className={copyFieldClass} onClick={() => copy("branch", branch)}>
+            <span aria-hidden="true" className="text-[16px] text-text-secondary">⑂</span>
             <span className="truncate">{copiedKey === "branch" ? "Copied ✓" : branch}</span>
           </button>
         </Tip>
@@ -45,12 +49,12 @@ export function TerminalHeading({ win, server }: { win: WindowInfo; server: stri
           <button
             type="button"
             aria-label={deleted ? "Working directory deleted" : "Copy working directory path"}
-            className={fieldClass}
+            className={copyFieldClass}
             disabled={!cwd}
             onClick={() => copy("folder", cwd)}
           >
             <FolderGlyph cwdMissing={deleted} />
-            <span className="truncate">{copiedKey === "folder" ? "Copied ✓" : folder}</span>
+            <span className={deleted ? "truncate text-signal-red" : "truncate"}>{copiedKey === "folder" ? "Copied ✓" : folder}</span>
             {deleted && <span className="text-signal-red">deleted</span>}
           </button>
         </Tip>
@@ -114,6 +118,7 @@ export function CopyPaneRow({ paneId }: { paneId: string }) {
       className={controlClass({ variant: "menu-row" })}
       onClick={async () => addToast(await copyToClipboard(paneId) ? "Pane ID copied" : "Copy failed — clipboard unavailable")}
     >
+      <CopyIcon />
       <span className="flex-1">Copy pane ID</span>
       <span className="text-text-secondary">{paneId}</span>
     </button>

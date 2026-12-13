@@ -2219,7 +2219,9 @@ export function Sidebar({
           footer would be a third copy; the mobile drawer has no status bar, so
           it keeps the footer byte-identical. */}
       {(isMobile || showSectionRail) && (
-        <div className="shrink-0 border-t border-border px-2 py-1">
+        <div className={isMobile
+          ? "shrink-0 border-t border-border px-2 py-1"
+          : "flex h-7 coarse:h-9 shrink-0 items-center border-t border-border pl-1 pr-1.5 text-[11px]"}>
           <SectionRail showSettings={!isMobile} />
         </div>
       )}

@@ -3,7 +3,7 @@
  * Each case gets a fresh browser context and desktop viewport. Only the app
  * picker registry is stubbed. The session is removed after the file finishes.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { READY_TIMEOUT, resolveWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, paneIdForWindow, sessionOption, windowOption } from "./_tmux";
 
@@ -65,6 +65,10 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
   await expect(heading(page)).toBeVisible();
   await expect(status).toBeHidden();
   await expect(history).toHaveCount(0);
+  await expect(page.getByRole("banner")).toHaveCSS("height", "40px");
+  await expect(heading(page)).toHaveCSS("font-size", "13px");
+  await expect(heading(page)).toHaveCSS("column-gap", "22px");
+  await expect(heading(page).getByRole("button", { name: "Copy working directory path" }).locator("svg")).toHaveCSS("width", "16px");
   await expect(page.getByRole("banner").getByTestId("pane-segment")).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch tab" })).toBeHidden();
   await expect(tty.getByTestId("tty-hdr-telemetry")).toBeHidden();
@@ -148,7 +152,14 @@ test("Open in and per-tile controls survive layout changes", async ({ page }) =>
   await openTerminal(page);
   await toggle(page, false);
   const bar = page.getByRole("banner");
-  await bar.getByRole("button", { name: "Open in… (choose app)" }).click();
+  const chooseApp = bar.getByRole("button", { name: "Open in… (choose app)" });
+  const paneActions = bar.getByTestId("pane-segment");
+  await expect(paneActions).toHaveCSS("height", "28px");
+  await expect(chooseApp).toBeVisible();
+  const left = (button: Locator) => button.evaluate(el => el.getBoundingClientRect().left);
+  expect(await left(bar.getByRole("button", { name: "Web tile" }))).toBeLessThan(await left(paneActions));
+  expect(await left(paneActions)).toBeLessThan(await left(chooseApp));
+  await chooseApp.click();
   const picker = page.getByRole("menu", { name: "Open in app" });
   await expect(picker).toContainText("VS Code");
   await expect(picker).toContainText("Cursor");

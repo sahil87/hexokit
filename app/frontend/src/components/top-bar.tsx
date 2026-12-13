@@ -843,6 +843,7 @@ export function TopBar({
   // Hamburger animation is driven by `sidebarOpen` alone — both desktop
   // (grid column) and mobile (overlay) collapse to the same boolean state.
   const minimal = mode === "terminal" && !!minimalTerminal && !!currentWindow && !isMobile;
+  const paneActions = minimal ? minimalTerminal.paneActions : undefined;
   const activePaneId = currentWindow?.panes?.find((p) => p.isActive)?.paneId;
   const hamburgerOpen = sidebarOpen;
   const sidebarChord = useActionChord("sidebar-toggle");
@@ -1486,7 +1487,7 @@ export function TopBar({
     if (pinnedRef.current) ro.observe(pinnedRef.current);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidateKey, compactDepth, mode, updateKey, showChip]);
+  }, [candidateKey, compactDepth, mode, updateKey, showChip, !!paneActions]);
 
   // Keep the LAST `visibleCount` entries of the fit ORDER in-bar (the L3-end
   // suffix plus any `dropLast` entries); the rest (L1-end prefix) overflow.
@@ -1498,6 +1499,9 @@ export function TopBar({
   const splitAt = fitOrder.length - visibleCount;
   const visibleIds = new Set(fitOrder.slice(splitAt).map((e) => e.id));
   const visibleItems = fitCandidates.filter((e) => visibleIds.has(e.id));
+  // Keep tile switches before the pinned pane controls in both visual and
+  // keyboard order. They still participate in the regular overflow fitting.
+  const tileSwitches = paneActions && visibleItems.find((e) => e.id === "surface-toggles");
   const overflowItems = candidates.filter((e) => !visibleIds.has(e.id) && !e.pinned);
   const overflowRows: OverflowMenuRow[] = overflowItems
     .map((e) => ({ id: e.id, group: e.menuGroup, node: e.menuRender() }))
@@ -1545,7 +1549,7 @@ export function TopBar({
     // page's lifetime.
     <>
       <header
-        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} border-b-[3px] border-border`}
+        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${minimal ? "border-b" : "border-b-[3px]"} border-border`}
         // While the head shows, shift the bar's own grid right of the content
         // column's left edge; the +12 restores the `px-3` offset relative to that
         // edge (the grid otherwise starts 12px in from the window edge). Hidden:
@@ -1578,7 +1582,7 @@ export function TopBar({
             machinery needs a track-filling cell to measure (see the right-cell
             comment below). */}
         <div className={minimal
-          ? "grid h-[37px] grid-cols-[auto_minmax(0,1fr)_clamp(180px,49%,510px)] items-center gap-2"
+          ? `grid h-[39px] grid-cols-[auto_minmax(0,1fr)_clamp(180px,49%,510px)] items-center ${headShown && isShell() ? "" : "gap-2"}`
           : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
           {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
               drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
@@ -2054,9 +2058,14 @@ export function TopBar({
               </div>
             )}
 
-            {/* Visible fit candidates — the leading N that fit, as icon buttons. */}
+            {tileSwitches && barSlot(tileSwitches, { rung, divider: false })}
+            {paneActions && (
+              <div ref={pinnedRef} className="flex shrink-0 items-center gap-1.5 border-r border-border pr-3">
+                {paneActions}
+              </div>
+            )}
             {visibleItems.map((e, i) =>
-              barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
+              e !== tileSwitches && barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
             )}
 
             {/* Hidden measurement probe — renders every FIT candidate's bar form
@@ -2101,7 +2110,6 @@ export function TopBar({
                 the sidebar footer, 260724-6j1v). Its measured width is reserved
                 before fitting. */}
             <div ref={trailingRef} className="flex items-center gap-3 shrink-0">
-              {minimal && minimalTerminal.paneActions}
               <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} />
             </div>
           </div>

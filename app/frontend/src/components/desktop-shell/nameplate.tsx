@@ -122,7 +122,7 @@ export function Nameplate({ data, peek = false, connected, onLayout }: Nameplate
         className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap"
       >
         <span data-np-name className="rk-strip-np-name">
-          {connected !== undefined && <span className="inline-block w-3.5" />}
+          {connected !== undefined && <span className="inline-block w-4" />}
           {peek ? "→ " : ""}
           {data.name}
         </span>

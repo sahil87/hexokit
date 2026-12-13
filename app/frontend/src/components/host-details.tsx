@@ -33,16 +33,16 @@ export function HostDetails({ connected, name, machine }: {
       <button
         ref={refs.setReference}
         type="button"
-        className="rk-shell-no-drag inline-flex h-6 min-w-6 max-w-full items-center justify-center gap-1.5 rounded hover:bg-bg-card"
+        className="rk-shell-no-drag inline-flex h-6 min-w-6 max-w-full items-center justify-center gap-2 rounded hover:bg-bg-card"
         aria-label={`Host details: ${name ?? status}`}
         {...getReferenceProps()}
       >
+        {name && <span className="truncate">{name}</span>}
         <span
           role="img"
           aria-label={status}
           className={`h-2 w-2 shrink-0 rounded-full ${connected ? "bg-accent-green" : "bg-text-secondary"}`}
         />
-        {name && <span className="truncate">{name}</span>}
       </button>
       {open && (
         <FloatingPortal>

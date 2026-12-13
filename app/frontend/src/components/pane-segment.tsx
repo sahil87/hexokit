@@ -20,7 +20,8 @@ export const VERB_BUTTON_BASE =
   "inline-flex shrink-0 items-center justify-center h-[24px] w-[24px] coarse:h-[26px] coarse:w-[26px] rounded transition-colors";
 export const VERB_BUTTON_CLASS = `${VERB_BUTTON_BASE} hover:bg-bg-card`;
 
-export function PaneSegment({ onSplit, onClose }: {
+export function PaneSegment({ onSplit, onClose, inToolbar = false }: {
+  inToolbar?: boolean;
   onSplit: (horizontal: boolean) => void;
   onClose: () => void;
 }) {
@@ -28,7 +29,7 @@ export function PaneSegment({ onSplit, onClose }: {
     <div
       data-testid="pane-segment"
       data-no-tile-drag
-      className="inline-flex shrink-0 items-center h-[26px] rounded border border-border"
+      className={`inline-flex shrink-0 items-center rounded border border-border ${inToolbar ? "h-7 [&_button]:size-[26px]" : "h-[26px]"}`}
     >
       <Tip label="Split pane horizontally">
         <button
