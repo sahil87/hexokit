@@ -105,7 +105,7 @@ import {
 } from "./client";
 import type { ServerInfo } from "./client";
 
-beforeAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => mswServer.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   mswServer.resetHandlers();
   resetMockSessions();

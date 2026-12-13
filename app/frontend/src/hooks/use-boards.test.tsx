@@ -7,7 +7,7 @@ import { useBoards, useBoardEntries, useRoleBoardEntries } from "./use-boards";
 import { SessionProvider } from "@/contexts/session-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
 
-beforeAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => mswServer.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   mswServer.resetHandlers();
   vi.unstubAllGlobals();
