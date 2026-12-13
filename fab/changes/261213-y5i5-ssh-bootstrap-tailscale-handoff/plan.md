@@ -144,49 +144,58 @@ The change SHALL include unit tests covering all new backend, desktop, and front
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `remoteWhoamiJSONCmd`, `remoteTailscaleOnCmd`, `sshTailscaleOnTimeout`, `runCmdStreamFn`/`sshExecStream`, and `parseRemoteWhoami` exist in `app/backend/internal/remote/ssh.go` with unit tests
-- [ ] A-002 R2: `ConnectWithOptions` probes `rk whoami --json`, verifies local reachability via `hosts.Probe`, checks `hosts.IsSelf`, updates `hosts.yaml` atomically, and skips opening `ssh -L` when directly reachable
-- [ ] A-003 R3: `ConnectWithOptions` with `Tailscale: true` accepts registered or validated unregistered targets, bypasses the local tmux floor gate, streams `rk tailscale on` stderr to `progress`, and registers the resulting `canonicalUrl` in `hosts.yaml`
-- [ ] A-004 R4: `rk remote connect <name|target> --tailscale` flag is registered, six-verb surface is preserved, help text is updated, and stdout emits only the final origin URL under Principle 9
-- [ ] A-005 R5: `POST /api/hosts/connect-ssh` streams NDJSON `progress`/`done`/`error` frames via the local `rk remote` CLI seam and `connectSshHost` in `app/frontend/src/api/client.ts` consumes them incrementally
-- [ ] A-006 R6: Desktop Shell `connectRemoteHost` distinguishes direct Tailscale origins from SSH tunnel origins (reconciling `hosts.yaml` with no `remote` tag) and exposes additive `runkitShell.hosts.{connectSsh,onSshProgress}`
-- [ ] A-007 R7: **Settings → Remote → Other hosts** renders **Add via SSH** in Desktop Shell (non-Windows) and local-host browser (non-Windows), hidden on remote browser origins and Windows, with unchecked-by-default `--tailscale`, streamed progress, clickable auth URLs, and copyable Tailnet Lock commands
-- [ ] A-008 R8: Unit tests, Playwright e2e specs (with `Proves:`/`Steps:` JSDoc comments), and all 3 `just demo` specs (`cli`, `web`, `shell`) are committed and passing
+- [x] A-001 R1: `remoteWhoamiJSONCmd`, `remoteTailscaleOnCmd`, `sshTailscaleOnTimeout`, `runCmdStreamFn`/`sshExecStream`, and `parseRemoteWhoami` exist in `app/backend/internal/remote/ssh.go` with unit tests
+- [x] A-002 R2: `ConnectWithOptions` probes `rk whoami --json`, verifies local reachability via `hosts.Probe`, checks `hosts.IsSelf`, updates `hosts.yaml` atomically, and skips opening `ssh -L` when directly reachable
+- [x] A-003 R3: `ConnectWithOptions` with `Tailscale: true` accepts registered or validated unregistered targets, bypasses the local tmux floor gate, streams `rk tailscale on` stderr to `progress`, and registers the resulting `canonicalUrl` in `hosts.yaml`
+- [x] A-004 R4: `rk remote connect <name|target> --tailscale` flag is registered, six-verb surface is preserved, help text is updated, and stdout emits only the final origin URL under Principle 9
+- [x] A-005 R5: `POST /api/hosts/connect-ssh` streams NDJSON `progress`/`done`/`error` frames via the local `rk remote` CLI seam and `connectSshHost` in `app/frontend/src/api/client.ts` consumes them incrementally
+- [x] A-006 R6: Desktop Shell `connectRemoteHost` distinguishes direct Tailscale origins from SSH tunnel origins (reconciling `hosts.yaml` with no `remote` tag) and exposes additive `runkitShell.hosts.{connectSsh,onSshProgress}`
+- [x] A-007 R7: **Settings → Remote → Other hosts** renders **Add via SSH** in Desktop Shell (non-Windows) and local-host browser (non-Windows), hidden on remote browser origins and Windows, with unchecked-by-default `--tailscale`, streamed progress, clickable auth URLs, and copyable Tailnet Lock commands
+- [x] A-008 R8: Unit tests, Playwright e2e specs (with `Proves:`/`Steps:` JSDoc comments), and all 3 `just demo` specs (`cli`, `web`, `shell`) are committed and passing
 
 ### Behavioral Correctness
 
-- [ ] A-009 R2: Boxes without Tailscale (or whose `canonicalUrl` is unreachable locally without `--tailscale`) keep the existing `remotes.yaml` + `ssh -L` tunnel flow and `http://127.0.0.1:<local_port>` origin unchanged
-- [ ] A-010 R3: Plain `rk remote connect` without `--tailscale` preserves the entry local tmux ≥ 3.4 hard refusal and the `remotes.yaml` registration requirement
-- [ ] A-011 R6: Desktop Shell Settings **Add via SSH** defaults `switchToHost: false` (does not switch away from Settings), while welcome-page SSH connect still switches to the connected host and handles direct Tailscale origins without tagging `remote`
+- [x] A-009 R2: Boxes without Tailscale (or whose `canonicalUrl` is unreachable locally without `--tailscale`) keep the existing `remotes.yaml` + `ssh -L` tunnel flow and `http://127.0.0.1:<local_port>` origin unchanged
+- [x] A-010 R3: Plain `rk remote connect` without `--tailscale` preserves the entry local tmux ≥ 3.4 hard refusal and the `remotes.yaml` registration requirement
+- [x] A-011 R6: Desktop Shell Settings **Add via SSH** defaults `switchToHost: false` (does not switch away from Settings), while welcome-page SSH connect still switches to the connected host and handles direct Tailscale origins without tagging `remote`
 
 ### Scenario Coverage
 
-- [ ] A-012 R2: Automated test exercises `whoami --json` direct handoff (zero tmux tunnel calls, `hosts.yaml` updated, idempotent re-connect) and unreachable-canonical fallback to SSH tunnel
-- [ ] A-013 R3: Automated test exercises `--tailscale` on an unregistered target with streamed login URL relay and `hosts.yaml` auto-add, plus non-fatal warning when local reachability fails
-- [ ] A-014 R7: Frontend/Playwright tests exercise both Desktop Shell and local-host browser **Add via SSH** flows (including clickable Tailscale auth URL rendering and hidden state on remote browser origin)
+- [x] A-012 R2: Automated test exercises `whoami --json` direct handoff (zero tmux tunnel calls, `hosts.yaml` updated, idempotent re-connect) and unreachable-canonical fallback to SSH tunnel
+- [x] A-013 R3: Automated test exercises `--tailscale` on an unregistered target with streamed login URL relay and `hosts.yaml` auto-add, plus non-fatal warning when local reachability fails
+- [x] A-014 R7: Frontend/Playwright tests exercise both Desktop Shell and local-host browser **Add via SSH** flows (including clickable Tailscale auth URL rendering and hidden state on remote browser origin)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R2: Older remote `rk` without `whoami` subcommand or malformed `whoami` JSON degrades silently to the existing `rk url` + tunnel path without failing connect
-- [ ] A-016 R2: Self-dedupe refuses registering this host's own `canonicalUrl` into `hosts.yaml`
-- [ ] A-017 R6: Missing `rk` binary during Desktop Shell `connectRemoteHost` connect leg surfaces `"The HexoKit daemon is not installed on this machine"` cleanly
+- [x] A-015 R2: Older remote `rk` without `whoami` subcommand or malformed `whoami` JSON degrades silently to the existing `rk url` + tunnel path without failing connect
+- [x] A-016 R2: Self-dedupe refuses registering this host's own `canonicalUrl` into `hosts.yaml`
+- [x] A-017 R6: Missing `rk` binary during Desktop Shell `connectRemoteHost` connect leg surfaces `"The HexoKit daemon is not installed on this machine"` cleanly
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Go backend uses named closed-set types/seams, frontend uses structural type narrowing (no `as` assertions), and no client polling is introduced
-- [ ] A-019 No unnecessary duplication: Reuses `internal/hosts` (`NormalizeOrigin`, `Probe`, `DeriveName`, `IsSelf`, `Update`), `validate.ValidateRemoteTarget`, `resolveSelfPathFn`, `safeHttpUrl`, and `CopyValueButton`
-- [ ] A-020 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, desktop compile + `node --test`, and `just build` pass cleanly
+- [x] A-018 Pattern consistency: Go backend uses named closed-set types/seams, frontend uses structural type narrowing (no `as` assertions), and no client polling is introduced
+- [x] A-019 No unnecessary duplication: Reuses `internal/hosts` (`NormalizeOrigin`, `Probe`, `DeriveName`, `IsSelf`, `Update`), `validate.ValidateRemoteTarget`, `resolveSelfPathFn`, `safeHttpUrl`, and `CopyValueButton`
+- [x] A-020 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, desktop compile + `node --test`, and `just build` pass cleanly
 
 ### Security
 
-- [ ] A-021 R1: All subprocess calls in Go (`exec.CommandContext`) and Node (`execFile`) use explicit argument slices and bounded timeouts; zero user input is interpolated into remote command strings, and hostile targets (`-oProxyCommand=...`) are rejected by `ValidateRemoteTarget` before any subprocess runs
-- [ ] A-022 R5: `POST /api/hosts/connect-ssh` rejects non-loopback `RemoteAddr`, non-empty `X-Forwarded-For`, and Windows hosts before spawning any subprocess, and `hosts:connect-ssh` IPC enforces `isHostsMutationSender` and rejects `win32`
+- [x] A-021 R1: All subprocess calls in Go (`exec.CommandContext`) and Node (`execFile`) use explicit argument slices and bounded timeouts; zero user input is interpolated into remote command strings, and hostile targets (`-oProxyCommand=...`) are rejected by `ValidateRemoteTarget` before any subprocess runs
+- [x] A-022 R5: `POST /api/hosts/connect-ssh` rejects non-loopback `RemoteAddr`, non-empty `X-Forwarded-For`, and Windows hosts before spawning any subprocess, and `hosts:connect-ssh` IPC enforces `isHostsMutationSender` and rejects `win32`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/desktop/src/main.ts:2579` — `directOrigin.includes(".ts.net")` matches `.ts.net` anywhere in the origin string instead of checking the hostname suffix (`new URL(directOrigin).hostname.endsWith(".ts.net")`) as `hosts.ClassifyTransport` and `hostReach` do.
+- should-fix — `app/frontend/src/lib/shell.ts:1056-1066` — `narrowShellTransport` duplicates `parseHostTransport` in `app/frontend/src/api/client.ts:2812` (`reuse-existing-utility`); exporting and reusing `parseHostTransport` avoids keeping two copies of the closed transport set.
 
 ## Assumptions
 
