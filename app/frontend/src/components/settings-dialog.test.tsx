@@ -28,6 +28,28 @@ vi.mock("@/api/client", () => ({
   postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
   saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
   restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+  getTailscaleStatus: vi.fn().mockResolvedValue({
+    state: "off",
+    enabled: false,
+    desiredHostname: "hk-test-host",
+    assignedHostname: "",
+    hostnameSuffixed: false,
+    fqdn: "",
+    url: "",
+    authUrl: "",
+    lockCommand: "",
+    account: "",
+    tailnet: "",
+    allowTailnetMembers: false,
+    tagged: false,
+    hostTailscaleServeUrl: "",
+    canonicalUrl: "",
+    error: "",
+    hint: "",
+    docsUrl: "",
+  }),
+  getHosts: vi.fn().mockResolvedValue({ self: { hostname: "test-host", os: "linux" }, hosts: [] }),
+  checkHosts: vi.fn().mockResolvedValue({ results: [] }),
   getDaemonAutostart: vi.fn().mockResolvedValue({
     supported: true,
     summary: "off",
@@ -53,6 +75,7 @@ vi.mock("@/contexts/session-context", () => ({
   SessionContext: createContext(null),
   useCurrentServerFromRoute: () => null,
   useOpenAIMCP: () => null,
+  useTailscale: () => null,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],
@@ -333,7 +356,7 @@ afterEach(() => {
 });
 
 describe("SettingsDialog", () => {
-  it("renders the five tabs in rail order and opens on General by default", () => {
+  it("renders the six tabs in rail order and opens on General by default", () => {
     renderDialog();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     const tablist = screen.getByRole("tablist", { name: "Settings sections" });
@@ -341,6 +364,7 @@ describe("SettingsDialog", () => {
       "General",
       "Appearance",
       "Agents",
+      "Remote",
       "Shortcuts",
       "All settings",
     ]);

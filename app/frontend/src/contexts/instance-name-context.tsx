@@ -24,6 +24,9 @@ export type InstanceName = {
   /** What display surfaces should render: the override when set, else the
    *  real hostname. */
   displayName: string;
+  /** Optional canonical HTTPS URL reported by GET /api/health (tsnet ready URL
+   *  or active host tailscale serve URL), or null when unavailable. */
+  canonicalUrl?: string | null;
   /** Set (non-empty string) or clear (null) the display-name override.
    *  Optimistic; POSTs to the instance host, toasting on failure. */
   setInstanceName: (name: string | null) => void;
@@ -35,6 +38,7 @@ export function InstanceNameProvider({ children }: { children: React.ReactNode }
   const { addToast } = useToast();
   const [hostname, setHostname] = useState("");
   const [instanceName, setInstanceNameState] = useState<string | null>(null);
+  const [canonicalUrl, setCanonicalUrl] = useState<string | null>(null);
 
   // Fetch once on mount (guarded for StrictMode double-invoke, matching the
   // InstanceAccentProvider pattern). deduplicatedFetch coalesces this with any
@@ -47,6 +51,7 @@ export function InstanceNameProvider({ children }: { children: React.ReactNode }
       .then((data) => {
         setHostname(data.hostname ?? "");
         setInstanceNameState(data.instanceName ?? null);
+        setCanonicalUrl(typeof data.canonicalUrl === "string" && data.canonicalUrl !== "" ? data.canonicalUrl : null);
       })
       .catch(() => {});
   }, []);
@@ -66,9 +71,10 @@ export function InstanceNameProvider({ children }: { children: React.ReactNode }
       hostname,
       instanceName,
       displayName: instanceName ?? hostname,
+      canonicalUrl,
       setInstanceName,
     }),
-    [hostname, instanceName, setInstanceName],
+    [hostname, instanceName, canonicalUrl, setInstanceName],
   );
 
   return <InstanceNameContext.Provider value={value}>{children}</InstanceNameContext.Provider>;
@@ -90,4 +96,10 @@ export function useInstanceName(): InstanceName {
   const ctx = useContext(InstanceNameContext);
   if (!ctx) throw new Error("useInstanceName must be used within InstanceNameProvider");
   return ctx;
+}
+
+/** Tolerant reader for the health-reported canonical URL (returns null outside
+ *  InstanceNameProvider so layout palette tests without it degrade cleanly). */
+export function useHealthCanonicalUrl(): string | null {
+  return useContext(InstanceNameContext)?.canonicalUrl ?? null;
 }

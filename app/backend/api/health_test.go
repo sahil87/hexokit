@@ -434,3 +434,43 @@ func TestHealthEndpointVersion(t *testing.T) {
 		}
 	})
 }
+
+func TestHealthEndpointInstanceColor(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	t.Run("present when instance_color is set", func(t *testing.T) {
+		isolateSettings(t)
+		color := "blue-2"
+		if err := settings.SetInstanceColor(&color); err != nil {
+			t.Fatalf("SetInstanceColor: %v", err)
+		}
+		router := NewTestRouter(logger, nil, nil, "test-host")
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body["instanceColor"] != "blue-2" {
+			t.Errorf("body.instanceColor = %v, want %q", body["instanceColor"], "blue-2")
+		}
+	})
+
+	t.Run("omitted when unset", func(t *testing.T) {
+		isolateSettings(t)
+		router := NewTestRouter(logger, nil, nil, "test-host")
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if _, present := body["instanceColor"]; present {
+			t.Errorf("body.instanceColor = %v, want omitted", body["instanceColor"])
+		}
+	})
+}

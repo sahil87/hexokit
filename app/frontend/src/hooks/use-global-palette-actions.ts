@@ -5,7 +5,8 @@ import { useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useNewSheet } from "@/contexts/new-sheet-context";
-import { useCurrentServerFromRoute, useOpenAIMCP, useSessionContext, useUpdateNotification } from "@/contexts/session-context";
+import { useCurrentServerFromRoute, useOpenAIMCP, useSessionContext, useTailscale, useUpdateNotification } from "@/contexts/session-context";
+import { useHealthCanonicalUrl } from "@/contexts/instance-name-context";
 import type { TopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useAgentLinkNotice } from "@/hooks/use-agent-link-notice";
 import { isCurrentOnlyScope, readStoredServer, resolveScopeServer, useSessionsScope } from "@/hooks/use-sessions-scope";
@@ -40,6 +41,7 @@ import { requestPresetsIntent } from "@/lib/agent-presets-intent";
 import { buildPresetSettingsActions } from "@/lib/palette/agent-presets-settings";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { buildOpenAIMCPActions } from "@/lib/palette/openai-mcp";
+import { buildRemoteActions } from "@/lib/palette/remote";
 import { SETTINGS_PLACES, type SettingsAddressInput } from "@/lib/settings-address";
 
 /**
@@ -299,6 +301,24 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       onSelect: () => openSettings(entry.address),
     }));
   }, [openSettings, stripSettingsAvailable]);
+
+  const tailscaleSignal = useTailscale();
+  const healthCanonicalUrl = useHealthCanonicalUrl();
+  const remoteCanonicalUrl =
+    tailscaleSignal !== null ? (tailscaleSignal.canonicalUrl || null) : healthCanonicalUrl;
+  const remoteActions: PaletteAction[] = useMemo(
+    () =>
+      buildRemoteActions({
+        canonicalUrl: remoteCanonicalUrl,
+        onOpenSettings: () => openSettings(SETTINGS_PLACES.remote),
+        onCopyCanonicalUrl: (url) => {
+          void copyToClipboard(url).then((ok) => {
+            addToast(ok ? "Canonical URL copied" : "Copy failed", ok ? "info" : "error");
+          });
+        },
+      }),
+    [remoteCanonicalUrl, openSettings, addToast],
+  );
 
   // Sidebar section-visibility toggles (iha5 R6) — the keyboard recovery path
   // for the section rail (Constitution V). Always available on every route:
@@ -868,10 +888,10 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       // formatted per platform and reflecting overrides; disabled bindings
       // (user-disabled or browser-reserved) render no hint (260730-g40a).
       withShortcutHints(
-        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, ...noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...panelActions, ...cronActions, ...sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && openOperatorsBoardEntry ? [openOperatorsBoardEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, telemetryDetailsAction, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
+        [...navActions, ...terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, ...helpTopicActions, ...announcementActions, ...noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, ...settingsAgentPresetEntries, ...settingsPresetEntries, settingsAllEntry, ...settingsPlaceEntries, ...remoteActions, ...panelActions, ...cronActions, ...sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, ...(operatorCheckNowEntry ? [operatorCheckNowEntry] : []), quakeTerminalResetSizeEntry, ...(quakeMachine === "open" ? [quakeTerminalPinEntry] : []), ...(quakeMachine === "open" && openOperatorsBoardEntry ? [openOperatorsBoardEntry] : []), ...(operatorStartEntry ? [operatorStartEntry] : []), ...hostMenuActions, ...hostCycleActions, ...appWindowActions, ...appZoomActions, ...updateActions, ...checkActions, ...maintenanceActions, ...versionActions, mcpEndpointEntry, ...openAIMCPActions, ...easterEggActions, ...telemetryActions, telemetryDetailsAction, ...workspaceHeaderActions, createServerEntry, ...(agentLinkEntry ? [agentLinkEntry] : [])],
         bindingByAction,
         bindingHost.platform,
       ),
-    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, panelActions, cronActions, sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, openOperatorsBoardEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, telemetryDetailsAction, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
+    [navActions, terminalFontActions, refreshEntry, helpEntry, shortcutsEntry, helpTopicActions, announcementActions, noticeActions, settingsEntry, settingsAppearanceEntry, settingsAgentsEntry, settingsAgentPresetEntries, settingsPresetEntries, settingsAllEntry, settingsPlaceEntries, remoteActions, panelActions, cronActions, sidebarActions, sessionsScopeToggleEntry, quakeTerminalEntry, quakeTerminalTasksEntry, quakeTerminalActivityEntry, quakeTerminalCronEntry, operatorCheckNowEntry, quakeTerminalResetSizeEntry, quakeMachine, quakeTerminalPinEntry, openOperatorsBoardEntry, operatorStartEntry, hostMenuActions, hostCycleActions, appWindowActions, appZoomActions, updateActions, checkActions, maintenanceActions, versionActions, mcpEndpointEntry, openAIMCPActions, easterEggActions, telemetryActions, telemetryDetailsAction, workspaceHeaderActions, createServerEntry, agentLinkEntry, bindingByAction, bindingHost],
   );
 }

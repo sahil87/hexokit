@@ -3,7 +3,7 @@ import { PRESET_NONE } from "@/lib/agent-presets-editor";
 export const SETTINGS_SEARCH_KEY = "settings";
 export const AGENT_PRESET_SELECT_ID = "agent-preset-select";
 
-export const SETTINGS_TABS = ["general", "appearance", "agents", "shortcuts", "all"] as const;
+export const SETTINGS_TABS = ["general", "appearance", "agents", "remote", "shortcuts", "all"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export type SettingsAddress = {
@@ -21,6 +21,9 @@ export const SETTINGS_PLACES = {
   general: { tab: "general" },
   appearance: { tab: "appearance" },
   agents: { tab: "agents" },
+  remote: { tab: "remote" },
+  remoteThisHost: { tab: "remote", section: "this-host" },
+  remoteOtherHosts: { tab: "remote", section: "other-hosts" },
   shortcuts: { tab: "shortcuts" },
   all: { tab: "all" },
   instanceName: { tab: "general", section: "instance-name" },

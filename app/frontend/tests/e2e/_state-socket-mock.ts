@@ -53,6 +53,9 @@ export type StateSocketMockOptions = {
    *  global on hello — beside the backend's cached-gui replay. Flip it
    *  mid-test with `emitGui`. */
   gui?: unknown;
+  /** Optional tailscale slot (`tailnet.Status`) delivered as a `tailscale`
+   *  global on hello. Flip it mid-test with `emitTailscale`. */
+  tailscale?: unknown;
 };
 
 // Live mock sockets, so `emitGui` can push a mid-test gui slot flip without
@@ -64,6 +67,12 @@ const liveSockets = new Set<{ send(text: string): void }>();
  *  `enabled`/`reachable` mid-test without a reload). */
 export function emitGui(payload: unknown): void {
   const frame = JSON.stringify({ op: "event", kind: "global", type: "gui", data: payload });
+  for (const ws of liveSockets) ws.send(frame);
+}
+
+/** Push a `tailscale` global event to every live mocked state socket. */
+export function emitTailscale(payload: unknown): void {
+  const frame = JSON.stringify({ op: "event", kind: "global", type: "tailscale", data: payload });
   for (const ws of liveSockets) ws.send(frame);
 }
 
@@ -118,6 +127,7 @@ export async function mockStateSocket(page: Page, opts: StateSocketMockOptions =
           if (opts.updateAvailable !== undefined) emitGlobal("update-available", opts.updateAvailable);
           if (opts.announcements !== undefined) emitGlobal("announcements", opts.announcements);
           if (opts.gui !== undefined) emitGlobal("gui", opts.gui);
+          if (opts.tailscale !== undefined) emitGlobal("tailscale", opts.tailscale);
           break;
         case "subscribe":
           if (msg.kind === "server" && typeof msg.key === "string") {

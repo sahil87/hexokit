@@ -55,6 +55,7 @@ import {
   PreferenceRow,
 } from "@/components/text-setting-core";
 import { SettingsAgentsPanel } from "@/components/settings-agents-panel";
+import { SettingsRemotePanel } from "@/components/settings-remote-panel";
 import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
 
 /**
@@ -409,6 +410,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   general: "General",
   appearance: "Appearance",
   agents: "Agents",
+  remote: "Remote",
   shortcuts: "Shortcuts",
   all: "All settings",
 };
@@ -573,7 +575,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
                   hidden={!active}
                   className="flex-1 min-w-0 min-h-0 overflow-y-auto"
                 >
-                  <div className={tab === "general" || tab === "appearance" ? "max-w-3xl" : undefined}>
+                  <div className={tab === "general" || tab === "appearance" || tab === "remote" ? "max-w-3xl" : undefined}>
                     {active && tab === "general" && (
                       <GeneralPanel
                         hostname={hostname}
@@ -583,6 +585,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
                     )}
                     {active && tab === "appearance" && <AppearancePanel />}
                     {active && tab === "agents" && <AgentsTabPanel />}
+                    {active && tab === "remote" && <SettingsRemotePanel registry={registry} />}
                     {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={registrySettingKey(address)} />}
                     {active && tab === "shortcuts" && <ShortcutsTabPanel />}
                   </div>

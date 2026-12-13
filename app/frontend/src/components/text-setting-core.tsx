@@ -89,7 +89,11 @@ export function TextSettingError({ error }: { error: string }) {
 export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5 mb-1">
-      <span className="text-[10px] uppercase tracking-wider text-text-primary font-medium shrink-0">
+      <span
+        className={`text-[10px] uppercase tracking-wider text-text-primary font-medium min-w-0 [overflow-wrap:anywhere] ${
+          hint !== "" ? "shrink-0" : ""
+        }`}
+      >
         {label}
       </span>
       {hint !== "" && (

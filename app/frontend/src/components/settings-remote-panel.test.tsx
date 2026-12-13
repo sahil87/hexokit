@@ -1,0 +1,682 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { ThemeProvider } from "@/contexts/theme-context";
+import { ToastProvider } from "@/components/toast";
+import { SettingsScopeProvider } from "@/components/settings-scope-mark";
+import { TipGroup } from "@/components/tip";
+import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
+import { stubMatchMedia } from "@/test-utils/match-media";
+import type { RemoteRegistrySlice } from "./settings-remote-this-host";
+import { SettingsRemotePanel } from "./settings-remote-panel";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    getTailscaleStatus: vi.fn(),
+    postTailscaleLogin: vi.fn(),
+    postTailscaleLogout: vi.fn(),
+    postTailscaleRename: vi.fn(),
+    postTailscaleRetry: vi.fn(),
+    getHosts: vi.fn(),
+    addHost: vi.fn(),
+    removeHost: vi.fn(),
+    checkHosts: vi.fn(),
+    probeRemoteHealth: vi.fn(),
+  };
+});
+
+import {
+  addHost,
+  checkHosts,
+  getHosts,
+  getTailscaleStatus,
+  postTailscaleLogout,
+  postTailscaleRename,
+  postTailscaleRetry,
+  probeRemoteHealth,
+  removeHost,
+} from "@/api/client";
+
+vi.mock("@/lib/clipboard", () => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true),
+}));
+import { copyToClipboard } from "@/lib/clipboard";
+
+function makeRegistry(
+  initial: Record<string, unknown> = {},
+  commitImpl?: (key: string, value: string | boolean | null) => Promise<void>,
+): RemoteRegistrySlice & { values: Record<string, unknown> } {
+  const values: Record<string, unknown> = {
+    "tailscale.enabled": false,
+    "tailscale.hostname": "",
+    "tailscale.allow_tailnet_members": false,
+    "tailscale.control_url": "",
+    ...initial,
+  };
+  return {
+    values,
+    entries: Object.entries(values).map(([key, value]) => ({
+      key,
+      kind: typeof value === "boolean" ? "bool" : "string",
+      default: typeof value === "boolean" ? "false" : "",
+      description: "",
+      category: "connectivity",
+      ui: true,
+      live: true,
+      value,
+    })),
+    settingValue: (key) => values[key] ?? null,
+    commitSetting: vi.fn(async (key, value) => {
+      if (commitImpl) await commitImpl(key, value);
+      values[key] = value;
+    }),
+    syncEntryValue: vi.fn((key, value) => {
+      values[key] = value;
+    }),
+  };
+}
+
+function makeStatus(overrides: Partial<TailscaleSignal> = {}): TailscaleSignal {
+  return narrowTailscaleSignal({
+    state: "off",
+    enabled: false,
+    desiredHostname: "hk-loom",
+    allowTailnetMembers: false,
+    ...overrides,
+  });
+}
+
+function renderPanel({
+  surface = "browser",
+  hostName = "loom",
+  tailscale = null,
+  registry = makeRegistry(),
+}: {
+  surface?: "browser" | "shell";
+  hostName?: string;
+  tailscale?: TailscaleSignal | null;
+  registry?: RemoteRegistrySlice;
+} = {}) {
+  return render(
+    <ThemeProvider>
+      <ToastProvider>
+        <TipGroup>
+          <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
+            <SettingsScopeProvider surface={surface} hostName={hostName} appAvailable={surface === "shell"}>
+              <SettingsRemotePanel registry={registry} />
+            </SettingsScopeProvider>
+          </StandaloneSessionContextProvider>
+        </TipGroup>
+      </ToastProvider>
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  stubMatchMedia();
+  localStorage.clear();
+  delete window.runkitShell;
+  vi.mocked(getTailscaleStatus).mockResolvedValue(makeStatus());
+  vi.mocked(getHosts).mockResolvedValue({ self: { hostname: "loom", os: "linux" }, hosts: [] });
+  vi.mocked(checkHosts).mockResolvedValue({ results: [] });
+  vi.mocked(postTailscaleRename).mockResolvedValue(makeStatus({ desiredHostname: "hk-custom" }));
+  vi.mocked(postTailscaleLogout).mockResolvedValue(makeStatus({ state: "off", enabled: false }));
+  vi.mocked(postTailscaleRetry).mockResolvedValue(makeStatus({ state: "starting", enabled: true }));
+  vi.mocked(addHost).mockResolvedValue({
+    host: { name: "box2", url: "https://hk-box2.tail1234.ts.net", transport: "tailnet", source: "hosts", readOnly: false },
+    probed: true,
+    existing: false,
+  });
+  vi.mocked(removeHost).mockResolvedValue({ removed: true, name: "box2" });
+  vi.mocked(probeRemoteHealth).mockResolvedValue({
+    status: "ok",
+    hostname: "box2",
+    instanceName: "Box Two",
+    instanceColor: "teal-2",
+    version: "3.26.0",
+    os: "linux",
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  delete window.runkitShell;
+});
+
+describe("SettingsRemotePanel — Section 1 (This host)", () => {
+  it("seeds once from GET /api/tailscale/status when useTailscale() is null", async () => {
+    vi.mocked(getTailscaleStatus).mockResolvedValueOnce(
+      makeStatus({
+        state: "ready",
+        enabled: true,
+        fqdn: "hk-loom.tail1234.ts.net",
+        canonicalUrl: "https://hk-loom.tail1234.ts.net",
+      }),
+    );
+
+    renderPanel({ tailscale: null });
+    await waitFor(() => expect(getTailscaleStatus).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("remote-canonical-url")).toHaveTextContent("https://hk-loom.tail1234.ts.net");
+  });
+
+  it("renders all 8 TailscaleState variants and keeps Canonical URL cert-gated", () => {
+    const states: Array<{ state: TailscaleSignal["state"]; assert: () => void; extra?: Partial<TailscaleSignal> }> = [
+      {
+        state: "off",
+        assert: () => {
+          expect(screen.queryByTestId("tailscale-progress-strip")).not.toBeInTheDocument();
+          expect(screen.queryByTestId("remote-canonical-url")).not.toBeInTheDocument();
+        },
+      },
+      {
+        state: "starting",
+        extra: { enabled: true },
+        assert: () => {
+          expect(screen.getByTestId("tailscale-progress-strip")).toHaveAttribute("data-state", "starting");
+          expect(screen.queryByTestId("remote-canonical-url")).not.toBeInTheDocument();
+        },
+      },
+      {
+        state: "needs_login",
+        extra: { enabled: true, authUrl: "https://login.tailscale.com/a/abc123" },
+        assert: () => {
+          const link = screen.getByRole("link", { name: /Sign in to Tailscale/ });
+          expect(link).toHaveAttribute("href", "https://login.tailscale.com/a/abc123");
+          expect(link).toHaveAttribute("rel", "noopener noreferrer");
+          expect(screen.getByRole("button", { name: "Copy sign-in URL" })).toBeInTheDocument();
+        },
+      },
+      {
+        state: "needs_approval",
+        extra: { enabled: true },
+        assert: () => {
+          expect(screen.getByTestId("tailscale-approval-card")).toBeInTheDocument();
+          expect(screen.getByRole("link", { name: /Open admin machines/ })).toHaveAttribute(
+            "href",
+            "https://login.tailscale.com/admin/machines",
+          );
+        },
+      },
+      {
+        state: "tailnet_lock",
+        extra: { enabled: true, lockCommand: "tailscale lock sign nodekey:abc", hint: "Run on a signing node" },
+        assert: () => {
+          expect(screen.getByTestId("tailscale-lock-command")).toHaveTextContent("tailscale lock sign nodekey:abc");
+          expect(screen.getByText("Run on a signing node")).toBeInTheDocument();
+        },
+      },
+      {
+        state: "waiting_cert",
+        extra: { enabled: true, fqdn: "hk-loom.tail1234.ts.net", canonicalUrl: "" },
+        assert: () => {
+          expect(screen.getByText("Provisioning HTTPS certificate…")).toBeInTheDocument();
+          expect(screen.queryByTestId("remote-canonical-url")).not.toBeInTheDocument();
+          expect(screen.queryByTestId("remote-mcp-endpoint")).not.toBeInTheDocument();
+        },
+      },
+      {
+        state: "ready",
+        extra: {
+          enabled: true,
+          fqdn: "hk-loom.tail1234.ts.net",
+          canonicalUrl: "https://hk-loom.tail1234.ts.net",
+          account: "alice@example.com",
+          tailnet: "tail1234.ts.net",
+        },
+        assert: () => {
+          expect(screen.getByTestId("remote-canonical-url")).toHaveTextContent("https://hk-loom.tail1234.ts.net");
+          expect(screen.getByTestId("remote-mcp-endpoint")).toHaveTextContent("https://hk-loom.tail1234.ts.net/mcp");
+          expect(screen.getByText("alice@example.com · tail1234.ts.net")).toBeInTheDocument();
+        },
+      },
+      {
+        state: "error",
+        extra: {
+          enabled: true,
+          error: "HTTPS certificates disabled on tailnet",
+          hint: "Enable MagicDNS and HTTPS certificates",
+          docsUrl: "https://tailscale.com/kb/1153/enabling-https",
+        },
+        assert: () => {
+          const card = screen.getByTestId("tailscale-error-card");
+          expect(card).toHaveTextContent("HTTPS certificates disabled on tailnet");
+          expect(card).toHaveTextContent("Enable MagicDNS and HTTPS certificates");
+          expect(within(card).getByRole("link", { name: /Open docs/ })).toHaveAttribute(
+            "href",
+            "https://tailscale.com/kb/1153/enabling-https",
+          );
+          expect(within(card).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+        },
+      },
+    ];
+
+    for (const item of states) {
+      const registry = makeRegistry({ "tailscale.enabled": item.extra?.enabled ?? false });
+      renderPanel({ tailscale: makeStatus({ state: item.state, ...item.extra }), registry });
+      item.assert();
+      cleanup();
+    }
+  });
+
+  it("shows coexistence banner when disabled and hostTailscaleServeUrl is set", () => {
+    renderPanel({
+      tailscale: makeStatus({
+        state: "off",
+        enabled: false,
+        hostTailscaleServeUrl: "https://loom.tail1234.ts.net",
+      }),
+    });
+    const banner = screen.getByTestId("tailscale-coexistence-banner");
+    expect(banner).toHaveTextContent("https://loom.tail1234.ts.net");
+  });
+
+  it("commits hostname via postTailscaleRename, handles Escape/errors, and shows suffix warning", async () => {
+    vi.mocked(postTailscaleRename)
+      .mockRejectedValueOnce(new Error("invalid DNS label"))
+      .mockResolvedValueOnce(
+        makeStatus({
+          state: "ready",
+          enabled: true,
+          desiredHostname: "hk-custom",
+          assignedHostname: "hk-custom-1",
+          hostnameSuffixed: true,
+          fqdn: "hk-custom-1.tail1234.ts.net",
+          canonicalUrl: "https://hk-custom-1.tail1234.ts.net",
+        }),
+      );
+
+    const registry = makeRegistry({ "tailscale.enabled": true });
+    renderPanel({
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        desiredHostname: "hk-loom",
+        assignedHostname: "hk-loom-1",
+        hostnameSuffixed: true,
+        fqdn: "hk-loom-1.tail1234.ts.net",
+        canonicalUrl: "https://hk-loom-1.tail1234.ts.net",
+      }),
+      registry,
+    });
+
+    expect(screen.getByTestId("tailscale-hostname-suffixed")).toHaveTextContent("hk-loom-1");
+
+    const input = screen.getByLabelText("Hostname");
+    fireEvent.change(input, { target: { value: "Bad_Host" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid DNS label");
+    expect(input).toHaveValue("Bad_Host");
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
+
+    fireEvent.change(input, { target: { value: "hk-custom" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(postTailscaleRename).toHaveBeenLastCalledWith("hk-custom"));
+    expect(registry.syncEntryValue).toHaveBeenCalledWith("tailscale.hostname", "hk-custom");
+  });
+
+  it("retries failed Tailscale state and handles access control + collapsed Advanced + confirmed Sign out", async () => {
+    const registry = makeRegistry({ "tailscale.enabled": true, "tailscale.control_url": "" });
+    renderPanel({
+      tailscale: makeStatus({
+        state: "error",
+        enabled: true,
+        account: "alice@example.com",
+        tagged: true,
+        error: "transient failure",
+      }),
+      registry,
+    });
+
+    expect(screen.getByText(/Tagged nodes admit tailnet members/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tailnet members" }));
+    await waitFor(() =>
+      expect(registry.commitSetting).toHaveBeenCalledWith("tailscale.allow_tailnet_members", true),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(postTailscaleRetry).toHaveBeenCalledTimes(1));
+
+    // Advanced disclosure is collapsed by default.
+    expect(screen.queryByLabelText("Control server URL")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+
+    const controlInput = screen.getByLabelText("Control server URL");
+    // Expanded Advanced rows are siblings, never nested inside another ScopeRow.
+    expect(controlInput.closest("[data-setting-scope]")?.parentElement?.closest("[data-setting-scope]")).toBeNull();
+    fireEvent.change(controlInput, { target: { value: "https://hs.example.com" } });
+    fireEvent.keyDown(controlInput, { key: "Enter" });
+    await waitFor(() =>
+      expect(registry.commitSetting).toHaveBeenCalledWith("tailscale.control_url", "https://hs.example.com"),
+    );
+
+    // Sign out requires inline confirmation.
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(postTailscaleLogout).not.toHaveBeenCalled();
+    expect(screen.getByText("Sign out and clear node keys?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign out" }));
+    await waitFor(() => expect(postTailscaleLogout).toHaveBeenCalledTimes(1));
+    expect(registry.syncEntryValue).toHaveBeenCalledWith("tailscale.enabled", false);
+  });
+
+  it("omits empty ScopeRow wrapper when needs_login has no safe http/https authUrl", () => {
+    renderPanel({
+      tailscale: makeStatus({
+        state: "needs_login",
+        enabled: true,
+        authUrl: "javascript:alert(1)",
+      }),
+    });
+    expect(screen.queryByTestId("tailscale-login-card")).not.toBeInTheDocument();
+    const thisHostRegion = screen.getByRole("region", { name: /^This host/ });
+    for (const row of thisHostRegion.querySelectorAll("[data-setting-scope]")) {
+      expect(row.textContent?.trim() ?? "").not.toBe("");
+    }
+  });
+});
+
+describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shell host", () => {
+  it("runs live probe in + Add host, previews name + color swatch, and saves in browser mode", async () => {
+    vi.mocked(getHosts)
+      .mockResolvedValueOnce({ self: { hostname: "loom", os: "linux" }, hosts: [] })
+      .mockResolvedValueOnce({
+        self: { hostname: "loom", os: "linux" },
+        hosts: [
+          {
+            name: "box2",
+            url: "https://hk-box2.tail1234.ts.net",
+            transport: "tailnet",
+            source: "hosts",
+            readOnly: false,
+          },
+        ],
+      });
+
+    renderPanel({ surface: "browser", tailscale: makeStatus() });
+    await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
+
+    const otherHostsSection = screen.getByRole("region", { name: "Other hosts" });
+    expect(within(otherHostsSection).getByRole("img", { name: /Stored on loom/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-box2.tail1234.ts.net" },
+    });
+
+    await waitFor(() => expect(probeRemoteHealth).toHaveBeenCalledWith("https://hk-box2.tail1234.ts.net", expect.any(AbortSignal)), {
+      timeout: 2_000,
+    });
+    const preview = await screen.findByTestId("add-host-probe-preview");
+    expect(preview).toHaveTextContent("Box Two");
+    expect(screen.getByLabelText("Name (optional)")).toHaveAttribute("placeholder", "Box Two");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(addHost).toHaveBeenCalledWith({ url: "https://hk-box2.tail1234.ts.net" }),
+    );
+    await waitFor(() => expect(screen.getByTestId("other-host-row-box2")).toBeInTheDocument());
+  });
+
+  it("shows unreachable fallback in + Add host and surfaces save error inline", async () => {
+    vi.mocked(probeRemoteHealth).mockRejectedValue(new Error("connect ECONNREFUSED"));
+    vi.mocked(addHost).mockRejectedValueOnce(new Error("provide a name to add while offline"));
+
+    renderPanel({ surface: "browser", tailscale: makeStatus() });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-offline.tail1234.ts.net" },
+    });
+
+    expect(await screen.findByTestId("add-host-probe-unreachable")).toHaveTextContent("connect ECONNREFUSED");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("provide a name to add while offline");
+  });
+
+  it("renders unified browser host list with reachability, drift, copy, Open, editable Remove, and SSH read-only hint", async () => {
+    vi.mocked(getHosts).mockResolvedValue({
+      self: { hostname: "loom", os: "linux" },
+      hosts: [
+        {
+          name: "box2",
+          url: "https://hk-box2.tail1234.ts.net",
+          transport: "tailnet",
+          source: "hosts",
+          readOnly: false,
+        },
+        {
+          name: "gpu-ssh",
+          url: "http://127.0.0.1:3101",
+          target: "sahil@gpu",
+          transport: "ssh",
+          source: "remotes",
+          readOnly: true,
+        },
+      ],
+    });
+    vi.mocked(checkHosts).mockResolvedValue({
+      results: [
+        {
+          name: "box2",
+          url: "https://hk-box2.tail1234.ts.net",
+          transport: "tailnet",
+          reachable: true,
+          canonicalUrl: "https://hk-box2-new.tail1234.ts.net",
+          drift: true,
+          latencyMs: 12,
+        },
+        {
+          name: "gpu-ssh",
+          url: "http://127.0.0.1:3101",
+          transport: "ssh",
+          reachable: false,
+          drift: false,
+          error: "connection refused",
+        },
+      ],
+    });
+
+    renderPanel({ surface: "browser", tailscale: makeStatus() });
+    const box2Row = await screen.findByTestId("other-host-row-box2");
+    const sshRow = await screen.findByTestId("other-host-row-gpu-ssh");
+
+    expect(within(box2Row).getByLabelText("Reachable")).toBeInTheDocument();
+    expect(within(box2Row).getByTestId("host-drift-box2")).toHaveTextContent("https://hk-box2-new.tail1234.ts.net");
+    expect(within(box2Row).getByRole("link", { name: "Open" })).toHaveAttribute(
+      "href",
+      "https://hk-box2.tail1234.ts.net",
+    );
+
+    fireEvent.click(within(box2Row).getByRole("button", { name: "Copy URL for box2" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("https://hk-box2.tail1234.ts.net"));
+
+    expect(within(sshRow).getByLabelText("Unreachable")).toBeInTheDocument();
+    expect(within(sshRow).getByTestId("host-readonly-gpu-ssh")).toHaveTextContent("rk remote remove gpu-ssh");
+    expect(within(sshRow).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(box2Row).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(box2Row).getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(removeHost).toHaveBeenCalledWith("box2"));
+
+    // Peers subsection never renders in browser mode.
+    expect(screen.queryByTestId("remote-host-peers")).not.toBeInTheDocument();
+  });
+
+  it("uses scope=app in Desktop Shell and omits Peers on local host", async () => {
+    const switchFn = vi.fn().mockResolvedValue({ ok: true });
+    const addDirectFn = vi.fn().mockResolvedValue({ ok: true });
+    const removeConfirmedFn = vi.fn().mockResolvedValue({ ok: true });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            { id: "local-id", name: "MacBook", url: "http://127.0.0.1:6123", active: true, current: true },
+            {
+              id: "remote-id",
+              name: "Loom 2",
+              url: "https://hk-loom2.tail1234.ts.net",
+              active: false,
+              current: false,
+              accentColor: "#14b8a6",
+            },
+          ],
+        }),
+        switch: switchFn,
+        addDirect: addDirectFn,
+        removeConfirmed: removeConfirmedFn,
+      },
+    };
+
+    renderPanel({ surface: "shell", hostName: "MacBook", tailscale: makeStatus() });
+    const remoteRow = await screen.findByTestId("other-host-row-Loom 2");
+    expect(within(remoteRow).getByText("tailnet")).toBeInTheDocument();
+
+    const otherHostsSection = screen.getByRole("region", { name: "Other hosts" });
+    expect(within(otherHostsSection).getByRole("img", { name: /Stored in HexoKit Desktop/ })).toBeInTheDocument();
+
+    // Local shell host must NOT render Peers subsection.
+    expect(screen.queryByTestId("remote-host-peers")).not.toBeInTheDocument();
+
+    fireEvent.click(within(remoteRow).getByRole("button", { name: "Switch" }));
+    await waitFor(() => expect(switchFn).toHaveBeenCalledWith("remote-id"));
+
+    fireEvent.click(within(remoteRow).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(remoteRow).getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(removeConfirmedFn).toHaveBeenCalledWith("remote-id"));
+  });
+
+  it("handles Desktop Shell + Add host via addDirect (both error and success)", async () => {
+    const serversList = [
+      { id: "local-id", name: "MacBook", url: "http://127.0.0.1:6123", active: true, current: true },
+    ];
+    const listFn = vi.fn().mockImplementation(async () => ({ ok: true, servers: [...serversList] }));
+    const addDirectFn = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "Could not reach /api/health" })
+      .mockImplementationOnce(async (name: string, url: string) => {
+        serversList.push({ id: "box3-id", name: name || "Box 3", url, active: false, current: false });
+        return { ok: true };
+      });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: listFn,
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        addDirect: addDirectFn,
+      },
+    };
+
+    renderPanel({ surface: "shell", hostName: "MacBook", tailscale: makeStatus() });
+    await waitFor(() => expect(listFn).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-box3.tail1234.ts.net" },
+    });
+    fireEvent.change(screen.getByLabelText("Name (optional)"), {
+      target: { value: "Box 3" },
+    });
+
+    // First attempt fails -> inline error rendered and form stays open with typed inputs.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach /api/health");
+    expect(screen.getByTestId("add-host-form")).toBeInTheDocument();
+    expect(screen.getByLabelText("Host URL")).toHaveValue("https://hk-box3.tail1234.ts.net");
+
+    // Second attempt succeeds -> refreshes shell servers, renders new row, and closes form.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(addDirectFn).toHaveBeenLastCalledWith("Box 3", "https://hk-box3.tail1234.ts.net"));
+    expect(await screen.findByTestId("other-host-row-Box 3")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-host-form")).not.toBeInTheDocument();
+  });
+
+  it("renders Peers on {hostName} with + Share from this computer ONLY when Desktop Shell views a remote host", async () => {
+    let onChanged: (() => void) | null = null;
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            {
+              id: "remote-self",
+              name: "Loom 2",
+              url: "https://hk-loom2.tail1234.ts.net",
+              active: true,
+              current: true,
+            },
+            {
+              id: "local-mac",
+              name: "MacBook",
+              url: "http://127.0.0.1:6123",
+              active: false,
+              current: false,
+            },
+            {
+              id: "peer-box3",
+              name: "Box 3",
+              url: "https://hk-box3.tail1234.ts.net",
+              active: false,
+              current: false,
+            },
+            {
+              id: "already-peer",
+              name: "Existing",
+              url: "https://hk-existing.tail1234.ts.net",
+              active: false,
+              current: false,
+            },
+          ],
+        }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        onChanged: (cb: () => void) => {
+          onChanged = cb;
+          return () => {};
+        },
+      },
+    };
+
+    vi.mocked(getHosts).mockResolvedValue({
+      self: { hostname: "loom2", os: "linux" },
+      hosts: [
+        {
+          name: "Existing",
+          url: "https://hk-existing.tail1234.ts.net",
+          transport: "tailnet",
+          source: "hosts",
+          readOnly: false,
+        },
+      ],
+    });
+
+    renderPanel({ surface: "shell", hostName: "Loom 2", tailscale: makeStatus() });
+    const peersSection = await screen.findByTestId("remote-host-peers");
+    expect(peersSection).toHaveTextContent("Peers on Loom 2");
+    expect(peersSection).toHaveTextContent("Existing");
+
+    fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
+    // Excludes self (Loom 2), loopback local-only (MacBook), and already-present (Existing); keeps Box 3.
+    expect(within(peersSection).getByText("Box 3")).toBeInTheDocument();
+    expect(within(peersSection).queryByText("MacBook")).not.toBeInTheDocument();
+
+    fireEvent.click(within(peersSection).getByRole("button", { name: "Share" }));
+    await waitFor(() =>
+      expect(addHost).toHaveBeenCalledWith({
+        url: "https://hk-box3.tail1234.ts.net",
+        name: "Box 3",
+      }),
+    );
+    expect(onChanged).not.toBeNull();
+  });
+});

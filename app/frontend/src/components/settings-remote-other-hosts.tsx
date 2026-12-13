@@ -1,0 +1,566 @@
+import { useEffect, useState } from "react";
+import {
+  addHost,
+  normalizeRemoteOrigin,
+  probeRemoteHealth,
+  removeHost,
+  safeHttpUrl,
+  type HealthResponse,
+  type HostCheckResult,
+  type HostTransport,
+} from "@/api/client";
+import { controlClass } from "@/components/control";
+import { CopyValueButton } from "@/components/settings-all-panel";
+import { ScopeRow } from "@/components/settings-scope-mark";
+import {
+  SettingsTopic,
+  TextSettingError,
+  textSettingInputClass,
+} from "@/components/text-setting-core";
+import { hostColorOutline, normalizeHostHex, resolveHostColor } from "@/lib/host-colors";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
+import { useTheme } from "@/contexts/theme-context";
+import { deriveUIColors } from "@/themes";
+import {
+  addShellHost,
+  addShellHostDirect,
+  canAddShellHostDirect,
+  canConfirmedRemoveShellHost,
+  canRemoveShellHost,
+  confirmedRemoveShellHost,
+  removeShellHost,
+  switchShellServer,
+} from "@/lib/shell";
+import { hostReach } from "@/lib/shell-strip";
+
+export type OtherHostTransport = HostTransport | "local";
+
+export interface OtherHostItem {
+  id: string;
+  name: string;
+  url: string;
+  transport: OtherHostTransport;
+  readOnly: boolean;
+  accentColor?: string;
+  check?: HostCheckResult;
+}
+
+export interface SettingsRemoteOtherHostsProps {
+  scope: "app" | "host";
+  surface: "shell" | "browser";
+  hosts: OtherHostItem[];
+  loading: boolean;
+  listError: string;
+  checking: boolean;
+  onCheckAll: () => void;
+  onAddedBrowserHost: (warning: string) => Promise<void>;
+  onRemovedBrowserHost: () => Promise<void>;
+  onShellHostsRefresh: () => Promise<void>;
+}
+
+const chipClass = controlClass({ variant: "chip" });
+const PROBE_DEBOUNCE_MS = 300;
+
+export function deriveShellTransport(url: string): OtherHostTransport {
+  const reach = hostReach(url);
+  if (reach.kind === "tunnel") return "ssh";
+  if (reach.kind === "local") return "local";
+  if (reach.link === "tailscale") return "tailnet";
+  try {
+    return new URL(url).protocol === "http:" ? "http" : "https";
+  } catch {
+    return "https";
+  }
+}
+
+function resolvePreviewHex(value: string | undefined): string | null {
+  if (!value) return null;
+  return normalizeHostHex(value) ?? resolveHostColor(value)?.hex ?? null;
+}
+
+function HostColorSquare({ color, surface = "card" }: { color?: string; surface?: "card" | "primary" }) {
+  const { theme } = useTheme();
+  const hex = resolvePreviewHex(color);
+  if (!hex) {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-block h-[14px] w-[14px] shrink-0 rounded-[3px] border border-border bg-bg-inset"
+      />
+    );
+  }
+  const colors = deriveUIColors(theme.palette, theme.category);
+  const surfaceBg = surface === "primary" ? colors.bgPrimary : colors.bgCard;
+  const outline = hostColorOutline(hex, surfaceBg);
+  return (
+    <span
+      aria-hidden="true"
+      style={{ backgroundColor: hex, boxShadow: outline ?? undefined }}
+      className="inline-block h-[14px] w-[14px] shrink-0 rounded-[3px]"
+    />
+  );
+}
+
+type ProbeState =
+  | { kind: "idle" }
+  | { kind: "probing" }
+  | { kind: "ok"; health: HealthResponse }
+  | { kind: "unreachable"; reason: string };
+
+function AddHostForm({
+  surface,
+  onCancel,
+  onSavedBrowser,
+  onSavedShell,
+}: {
+  surface: "shell" | "browser";
+  onCancel: () => void;
+  onSavedBrowser: (warning: string) => Promise<void>;
+  onSavedShell: () => Promise<void>;
+}) {
+  const [urlDraft, setUrlDraft] = useState("");
+  const [nameDraft, setNameDraft] = useState("");
+  const [probe, setProbe] = useState<ProbeState>({ kind: "idle" });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  useEffect(() => {
+    let origin: string;
+    try {
+      origin = normalizeRemoteOrigin(urlDraft);
+    } catch {
+      setProbe({ kind: "idle" });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setProbe({ kind: "probing" });
+      void probeRemoteHealth(origin, controller.signal)
+        .then((health) => {
+          if (!controller.signal.aborted) setProbe({ kind: "ok", health });
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setProbe({
+            kind: "unreachable",
+            reason: err instanceof Error && err.message ? err.message : "Host unreachable",
+          });
+        });
+    }, PROBE_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [urlDraft]);
+
+  const probedName =
+    probe.kind === "ok" ? probe.health.instanceName || probe.health.hostname : "";
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError("");
+
+    if (surface === "shell" && !canAddShellHostDirect()) {
+      setSubmitting(true);
+      try {
+        await addShellHost();
+        onCancel();
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    let origin: string;
+    try {
+      origin = normalizeRemoteOrigin(urlDraft);
+    } catch (err: unknown) {
+      setSubmitError(err instanceof Error && err.message ? err.message : "Enter a valid http:// or https:// URL");
+      return;
+    }
+
+    const trimmedName = nameDraft.trim();
+    setSubmitting(true);
+    try {
+      if (surface === "shell") {
+        const res = await addShellHostDirect(trimmedName, origin);
+        if (!res.ok) {
+          setSubmitError(res.error);
+          return;
+        }
+        await onSavedShell();
+      } else {
+        const res = await addHost({ url: origin, ...(trimmedName ? { name: trimmedName } : {}) });
+        await onSavedBrowser(res.warning ?? "");
+      }
+      onCancel();
+    } catch (err: unknown) {
+      setSubmitError(err instanceof Error && err.message ? err.message : "Failed to add host");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form
+      data-testid="add-host-form"
+      onSubmit={(e) => void handleSubmit(e)}
+      className="rounded border border-border bg-bg-card p-3 space-y-2.5"
+    >
+      <div className="space-y-1">
+        <label htmlFor="add-host-url" className="block text-xs text-text-primary">
+          Host URL
+        </label>
+        <input
+          id="add-host-url"
+          type="url"
+          value={urlDraft}
+          onChange={(e) => {
+            setUrlDraft(e.target.value);
+            setSubmitError("");
+          }}
+          placeholder="https://hk-box.tail1234.ts.net"
+          spellCheck={false}
+          autoComplete="off"
+          className={textSettingInputClass}
+        />
+      </div>
+      <div className="space-y-1">
+        <label htmlFor="add-host-name" className="block text-xs text-text-primary">
+          Name (optional)
+        </label>
+        <input
+          id="add-host-name"
+          type="text"
+          value={nameDraft}
+          onChange={(e) => {
+            setNameDraft(e.target.value);
+            setSubmitError("");
+          }}
+          placeholder={probedName || "optional name"}
+          spellCheck={false}
+          autoComplete="off"
+          className={textSettingInputClass}
+        />
+      </div>
+
+      {probe.kind === "probing" && (
+        <p className="text-[10px] text-text-secondary">Checking /api/health…</p>
+      )}
+      {probe.kind === "ok" && (
+        <div
+          data-testid="add-host-probe-preview"
+          className="flex flex-wrap items-center gap-2 rounded border border-border/70 bg-bg-primary px-2.5 py-1.5 text-xs"
+        >
+          <HostColorSquare color={probe.health.instanceColor} surface="primary" />
+          <span className="text-text-primary font-medium">{probedName || "Reachable"}</span>
+          {(probe.health.version || probe.health.os) && (
+            <span className="text-[10px] text-text-secondary">
+              {[probe.health.os, probe.health.version].filter(Boolean).join(" · ")}
+            </span>
+          )}
+        </div>
+      )}
+      {probe.kind === "unreachable" && (
+        <p data-testid="add-host-probe-unreachable" className="text-[10px] text-signal-yellow">
+          Could not reach /api/health ({probe.reason}).{" "}
+          {surface === "browser" ? "Provide a Name to save it while offline." : "Check that the host is reachable."}
+        </p>
+      )}
+
+      <TextSettingError error={submitError} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={submitting} className={chipClass}>
+          {submitting ? "Saving…" : "Save"}
+        </button>
+        <button type="button" disabled={submitting} onClick={onCancel} className={chipClass}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ReachabilityDot({ check, checking }: { check?: HostCheckResult; checking: boolean }) {
+  if (!check && checking) {
+    return (
+      <span
+        aria-label="Checking reachability"
+        title="Checking reachability"
+        className="inline-block h-2 w-2 shrink-0 rounded-full bg-text-secondary/60"
+      />
+    );
+  }
+  if (!check) {
+    return (
+      <span
+        aria-label="Reachability unchecked"
+        title="Unchecked"
+        className="inline-block h-2 w-2 shrink-0 rounded-full bg-text-secondary/35"
+      />
+    );
+  }
+  if (check.reachable) {
+    return (
+      <span
+        aria-label="Reachable"
+        title={check.latencyMs !== undefined ? `Reachable (${check.latencyMs} ms)` : "Reachable"}
+        className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent-green"
+      />
+    );
+  }
+  return (
+    <span
+      aria-label="Unreachable"
+      title={check.error || "Unreachable"}
+      className="inline-block h-2 w-2 shrink-0 rounded-full bg-signal-red"
+    />
+  );
+}
+
+function OtherHostRow({
+  item,
+  surface,
+  checking,
+  onRemovedBrowserHost,
+  onShellHostsRefresh,
+}: {
+  item: OtherHostItem;
+  surface: "shell" | "browser";
+  checking: boolean;
+  onRemovedBrowserHost: () => Promise<void>;
+  onShellHostsRefresh: () => Promise<void>;
+}) {
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [rowError, setRowError] = useState("");
+  const safeOpenUrl = safeHttpUrl(item.url);
+
+  const canDirectShellRemove = surface === "shell" && canConfirmedRemoveShellHost();
+  const canAnyShellRemove = surface === "shell" && (canDirectShellRemove || canRemoveShellHost());
+  const showRemove = surface === "browser" ? !item.readOnly : canAnyShellRemove;
+
+  const executeRemove = async () => {
+    setBusy(true);
+    setRowError("");
+    try {
+      if (surface === "shell") {
+        const ok = canDirectShellRemove
+          ? await confirmedRemoveShellHost(item.id)
+          : await removeShellHost(item.id);
+        if (!ok) {
+          setRowError("Could not remove host");
+          return;
+        }
+        await onShellHostsRefresh();
+      } else {
+        await removeHost(item.name);
+        await onRemovedBrowserHost();
+      }
+      setConfirmRemove(false);
+    } catch (err: unknown) {
+      setRowError(err instanceof Error && err.message ? err.message : "Remove failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      data-testid={`other-host-row-${item.name}`}
+      className="rounded border border-border/70 bg-bg-card px-3 py-2 space-y-1.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <HostColorSquare color={item.accentColor} />
+            {surface === "browser" && <ReachabilityDot check={item.check} checking={checking} />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-text-primary break-words">{item.name}</span>
+              <span className="rounded border border-border px-1.5 py-px text-[9px] uppercase tracking-wide text-text-secondary">
+                {item.transport}
+              </span>
+            </div>
+            <code className="block text-[11px] text-text-secondary break-all">{item.url}</code>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {surface === "browser" ? (
+            safeOpenUrl && (
+              <a
+                href={safeOpenUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={chipClass}
+              >
+                Open
+              </a>
+            )
+          ) : (
+            <button
+              type="button"
+              className={chipClass}
+              onClick={() => {
+                setRowError("");
+                void switchShellServer(item.id).then((ok) => {
+                  if (!ok) setRowError("Host switch failed");
+                });
+              }}
+            >
+              Switch
+            </button>
+          )}
+          <CopyValueButton value={item.url} label={`Copy URL for ${item.name}`} />
+          {showRemove && !confirmRemove && (
+            <button
+              type="button"
+              disabled={busy}
+              className={chipClass}
+              onClick={() => {
+                if (surface === "shell" && !canDirectShellRemove) {
+                  void executeRemove();
+                } else {
+                  setConfirmRemove(true);
+                }
+              }}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+
+      {confirmRemove && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+          <span className="text-text-secondary">Remove {item.name}?</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmRemove(false)}
+            className={controlClass({ variant: "confirm", className: "px-2.5 text-xs" })}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void executeRemove()}
+            className={controlClass({ variant: "confirm", danger: true, className: "px-2.5 text-xs" })}
+          >
+            {busy ? "Removing…" : "Confirm remove"}
+          </button>
+        </div>
+      )}
+
+      {item.check?.drift && item.check.canonicalUrl && (
+        <p data-testid={`host-drift-${item.name}`} className="text-[10px] text-signal-yellow break-all">
+          Canonical URL changed to <code>{item.check.canonicalUrl}</code>
+        </p>
+      )}
+      {item.readOnly && (
+        <p data-testid={`host-readonly-${item.name}`} className="text-[10px] text-text-secondary">
+          Remove with: <code>{`rk remote remove ${item.name}`}</code>
+        </p>
+      )}
+      <TextSettingError error={rowError} />
+    </div>
+  );
+}
+
+export function SettingsRemoteOtherHosts({
+  scope,
+  surface,
+  hosts,
+  loading,
+  listError,
+  checking,
+  onCheckAll,
+  onAddedBrowserHost,
+  onRemovedBrowserHost,
+  onShellHostsRefresh,
+}: SettingsRemoteOtherHostsProps) {
+  const [addOpen, setAddOpen] = useState(false);
+  const [addWarning, setAddWarning] = useState("");
+
+  return (
+    <SettingsTopic label="Other hosts" anchor={SETTINGS_PLACES.remoteOtherHosts}>
+      <ScopeRow scope={scope} className="py-2.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[10px] text-text-secondary">
+            {surface === "shell"
+              ? "Peer HexoKit hosts registered in this app"
+              : "Peer HexoKit hosts registered on this host"}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {surface === "browser" && hosts.length > 0 && (
+              <button
+                type="button"
+                disabled={checking}
+                onClick={onCheckAll}
+                className={chipClass}
+              >
+                {checking ? "Checking…" : "Check reachability"}
+              </button>
+            )}
+            {!addOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddOpen(true);
+                  setAddWarning("");
+                }}
+                className={chipClass}
+              >
+                + Add host
+              </button>
+            )}
+          </div>
+        </div>
+
+        {addOpen && (
+          <AddHostForm
+            surface={surface}
+            onCancel={() => setAddOpen(false)}
+            onSavedBrowser={async (warning) => {
+              setAddWarning(warning);
+              await onAddedBrowserHost(warning);
+            }}
+            onSavedShell={onShellHostsRefresh}
+          />
+        )}
+
+        {addWarning && (
+          <p role="status" className="text-[10px] text-signal-yellow">
+            {addWarning}
+          </p>
+        )}
+
+        {listError && <TextSettingError error={listError} />}
+
+        {loading && hosts.length === 0 ? (
+          <p className="text-xs text-text-secondary">Loading hosts…</p>
+        ) : hosts.length === 0 ? (
+          <p className="text-xs text-text-secondary">No other hosts registered yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {hosts.map((item) => (
+              <OtherHostRow
+                key={item.id}
+                item={item}
+                surface={surface}
+                checking={checking}
+                onRemovedBrowserHost={onRemovedBrowserHost}
+                onShellHostsRefresh={onShellHostsRefresh}
+              />
+            ))}
+          </div>
+        )}
+      </ScopeRow>
+    </SettingsTopic>
+  );
+}

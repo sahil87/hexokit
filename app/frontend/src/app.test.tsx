@@ -170,6 +170,7 @@ vi.mock("@/contexts/session-context", async (importOriginal) => {
     useCodeServer: () => ({ reachable: false }),
     useGui: () => guiSignalMock.current,
     useOpenAIMCP: () => null,
+    useTailscale: () => null,
   };
 });
 

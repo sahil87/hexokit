@@ -225,7 +225,7 @@ export function useSettingsRegistry(options?: {
     [setTheme, themeDark, themeLight, accent, setInstanceName, addToast, updateEntryValue, settingValue, options?.requestGuiOff],
   );
 
-  return { entries: entriesWithMirrors, settingValue, commitSetting };
+  return { entries: entriesWithMirrors, settingValue, commitSetting, syncEntryValue: updateEntryValue };
 }
 
 export type SettingsRegistry = ReturnType<typeof useSettingsRegistry>;

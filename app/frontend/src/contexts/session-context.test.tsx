@@ -8,6 +8,8 @@ import {
   useHostServices,
   useCodeServer,
   useOpenAIMCP,
+  useTailscale,
+  narrowTailscaleSignal,
   useGui,
   useMetrics,
   StandaloneSessionContextProvider,
@@ -1559,5 +1561,97 @@ describe("SessionProvider: openai-mcp signal (the ChatGPT connector status)", ()
       WS.forHostMetrics()!.emit("openai-mcp", { enabled: "yes", state: "exploded", detail: 7 });
     });
     expect(result.current).toEqual({ enabled: false, tunnelIdSet: false, keySet: false, state: "off", detail: "" });
+  });
+});
+
+describe("SessionProvider: tailscale signal (embedded tsnet status)", () => {
+  it("returns null outside SessionProvider instead of throwing", () => {
+    const { result } = renderHook(() => useTailscale());
+    expect(result.current).toBeNull();
+  });
+
+  it("returns null before the first tailscale event", async () => {
+    setMockMatches([{ params: {} }]);
+    const { result } = renderHook(() => useTailscale(), { wrapper: Wrapper });
+    await settle();
+    expect(result.current).toBeNull();
+  });
+
+  it("narrows valid tailscale payloads and deduplicates identical raw frames", async () => {
+    setMockMatches([{ params: {} }]);
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useTailscale();
+    }, { wrapper: Wrapper });
+    await settle();
+    const initialRenders = renders;
+
+    const payload = {
+      state: "ready",
+      enabled: true,
+      desiredHostname: "hk-loom2",
+      assignedHostname: "hk-loom2",
+      hostnameSuffixed: false,
+      fqdn: "hk-loom2.tail1234.ts.net",
+      url: "https://hk-loom2.tail1234.ts.net",
+      authUrl: "",
+      lockCommand: "",
+      account: "alice@example.com",
+      tailnet: "tail1234.ts.net",
+      allowTailnetMembers: false,
+      tagged: false,
+      hostTailscaleServeUrl: "",
+      canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      error: "",
+      hint: "",
+      docsUrl: "",
+      extra: "ignored",
+    };
+
+    act(() => {
+      WS.forHostMetrics()!.emit("tailscale", payload);
+    });
+    const firstSignal = result.current;
+    expect(firstSignal).toMatchObject({
+      state: "ready",
+      enabled: true,
+      fqdn: "hk-loom2.tail1234.ts.net",
+      canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      account: "alice@example.com",
+    });
+    const afterFirstRenders = renders;
+    expect(afterFirstRenders).toBeGreaterThan(initialRenders);
+
+    // Identical raw payload replay does not re-render consumers.
+    act(() => {
+      WS.forHostMetrics()!.emit("tailscale", { ...payload });
+    });
+    expect(result.current).toBe(firstSignal);
+    expect(renders).toBe(afterFirstRenders);
+  });
+
+  it("narrows an unrecognized state or malformed payload to safe off defaults", () => {
+    expect(narrowTailscaleSignal({ state: "bogus", enabled: "yes", canonicalUrl: 42 })).toEqual({
+      state: "off",
+      enabled: false,
+      desiredHostname: "",
+      assignedHostname: "",
+      hostnameSuffixed: false,
+      fqdn: "",
+      url: "",
+      authUrl: "",
+      lockCommand: "",
+      account: "",
+      tailnet: "",
+      allowTailnetMembers: false,
+      tagged: false,
+      hostTailscaleServeUrl: "",
+      canonicalUrl: "",
+      error: "",
+      hint: "",
+      docsUrl: "",
+    });
+    expect(narrowTailscaleSignal(null).state).toBe("off");
   });
 });
