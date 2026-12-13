@@ -1,0 +1,5 @@
+# A flag value that does not parse is a usage error. One command per value type: duration, boolean, integer, number.
+rk cron add "The plan finished." --in 10m --fresh-after later -L "$DEMO_TMUX_SERVER"
+rk cron list --json=maybe -L "$DEMO_TMUX_SERVER"
+rk gui shot --max-width wide
+rk gui shot --scale big
