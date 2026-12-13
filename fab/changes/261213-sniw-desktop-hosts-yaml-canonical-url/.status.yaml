@@ -1,0 +1,54 @@
+id: sniw
+name: 261213-sniw-desktop-hosts-yaml-canonical-url
+created: 2026-12-13T01:05:01Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 24
+    acceptance_completed: 0
+confidence:
+    certain: 4
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 79.3
+        reversibility: 87.1
+        competence: 88.6
+        disambiguation: 83.6
+stage_metrics:
+    intake: {started_at: "2026-12-13T01:05:01Z", driver: fab-new, iterations: 1, completed_at: "2026-12-13T01:15:42Z", first_started_at: "2026-12-13T01:05:01Z", active_s: 303}
+    apply: {started_at: "2026-12-13T01:15:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T01:48:25Z", first_started_at: "2026-12-13T01:15:42Z", active_s: 1963}
+    review: {started_at: "2026-12-13T01:48:25Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-13T01:48:25Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 8054
+    deleted: 74
+    net: 7980
+    excluding:
+        added: 6707
+        deleted: 52
+        net: 6655
+    tests:
+        added: 1933
+        deleted: 18
+        net: 1915
+    computed_at: "2026-12-13T01:48:26Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-13T01:48:26Z

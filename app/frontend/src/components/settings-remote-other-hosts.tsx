@@ -24,11 +24,16 @@ import { deriveUIColors } from "@/themes";
 import {
   addShellHost,
   addShellHostDirect,
+  addShellHostEntry,
   canAddShellHostDirect,
   canConfirmedRemoveShellHost,
   canRemoveShellHost,
+  canUseShellHosts,
   confirmedRemoveShellHost,
+  probeShellHost,
   removeShellHost,
+  removeShellHostEntry,
+  switchShellHostEntry,
   switchShellServer,
 } from "@/lib/shell";
 import { hostReach } from "@/lib/shell-strip";
@@ -39,6 +44,7 @@ export interface OtherHostItem {
   id: string;
   name: string;
   url: string;
+  canonicalUrl?: string;
   transport: OtherHostTransport;
   readOnly: boolean;
   accentColor?: string;
@@ -52,6 +58,7 @@ export interface SettingsRemoteOtherHostsProps {
   loading: boolean;
   listError: string;
   checking: boolean;
+  canCheckReachability?: boolean;
   onCheckAll: () => void;
   onAddedBrowserHost: (warning: string) => Promise<void>;
   onRemovedBrowserHost: () => Promise<void>;
@@ -61,7 +68,8 @@ export interface SettingsRemoteOtherHostsProps {
 const chipClass = controlClass({ variant: "chip" });
 const PROBE_DEBOUNCE_MS = 300;
 
-export function deriveShellTransport(url: string): OtherHostTransport {
+export function deriveShellTransport(url: string, remote?: string): OtherHostTransport {
+  if (remote !== undefined && remote.trim() !== "") return "ssh";
   const reach = hostReach(url);
   if (reach.kind === "tunnel") return "ssh";
   if (reach.kind === "local") return "local";
@@ -116,13 +124,14 @@ function AddHostForm({
   surface: "shell" | "browser";
   onCancel: () => void;
   onSavedBrowser: (warning: string) => Promise<void>;
-  onSavedShell: () => Promise<void>;
+  onSavedShell: (warning: string) => Promise<void>;
 }) {
   const [urlDraft, setUrlDraft] = useState("");
   const [nameDraft, setNameDraft] = useState("");
   const [probe, setProbe] = useState<ProbeState>({ kind: "idle" });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const useShellHosts = surface === "shell" && canUseShellHosts();
 
   useEffect(() => {
     let origin: string;
@@ -133,9 +142,21 @@ function AddHostForm({
       return;
     }
 
+    let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setProbe({ kind: "probing" });
+      if (useShellHosts) {
+        void probeShellHost(origin).then((health) => {
+          if (cancelled) return;
+          if (health) {
+            setProbe({ kind: "ok", health });
+          } else {
+            setProbe({ kind: "unreachable", reason: "Host unreachable" });
+          }
+        });
+        return;
+      }
       void probeRemoteHealth(origin, controller.signal)
         .then((health) => {
           if (!controller.signal.aborted) setProbe({ kind: "ok", health });
@@ -150,10 +171,11 @@ function AddHostForm({
     }, PROBE_DEBOUNCE_MS);
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       controller.abort();
     };
-  }, [urlDraft]);
+  }, [urlDraft, useShellHosts]);
 
   const probedName =
     probe.kind === "ok" ? probe.health.instanceName || probe.health.hostname : "";
@@ -162,7 +184,7 @@ function AddHostForm({
     e.preventDefault();
     setSubmitError("");
 
-    if (surface === "shell" && !canAddShellHostDirect()) {
+    if (surface === "shell" && !useShellHosts && !canAddShellHostDirect()) {
       setSubmitting(true);
       try {
         await addShellHost();
@@ -185,12 +207,24 @@ function AddHostForm({
     setSubmitting(true);
     try {
       if (surface === "shell") {
-        const res = await addShellHostDirect(trimmedName, origin);
-        if (!res.ok) {
-          setSubmitError(res.error);
-          return;
+        if (useShellHosts) {
+          const res = await addShellHostEntry({
+            url: origin,
+            ...(trimmedName ? { name: trimmedName } : {}),
+          });
+          if (!res.ok) {
+            setSubmitError(res.error);
+            return;
+          }
+          await onSavedShell(res.warning ?? "");
+        } else {
+          const res = await addShellHostDirect(trimmedName, origin);
+          if (!res.ok) {
+            setSubmitError(res.error);
+            return;
+          }
+          await onSavedShell("");
         }
-        await onSavedShell();
       } else {
         const res = await addHost({ url: origin, ...(trimmedName ? { name: trimmedName } : {}) });
         await onSavedBrowser(res.warning ?? "");
@@ -266,7 +300,9 @@ function AddHostForm({
       {probe.kind === "unreachable" && (
         <p data-testid="add-host-probe-unreachable" className="text-[10px] text-signal-yellow">
           Could not reach /api/health ({probe.reason}).{" "}
-          {surface === "browser" ? "Provide a Name to save it while offline." : "Check that the host is reachable."}
+          {surface === "browser" || useShellHosts
+            ? "Provide a Name to save it while offline."
+            : "Check that the host is reachable."}
         </p>
       )}
 
@@ -325,12 +361,14 @@ function OtherHostRow({
   item,
   surface,
   checking,
+  showReachability,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: {
   item: OtherHostItem;
   surface: "shell" | "browser";
   checking: boolean;
+  showReachability: boolean;
   onRemovedBrowserHost: () => Promise<void>;
   onShellHostsRefresh: () => Promise<void>;
 }) {
@@ -339,18 +377,24 @@ function OtherHostRow({
   const [rowError, setRowError] = useState("");
   const safeOpenUrl = safeHttpUrl(item.url);
 
-  const canDirectShellRemove = surface === "shell" && canConfirmedRemoveShellHost();
+  const useShellHosts = surface === "shell" && canUseShellHosts();
+  const canDirectShellRemove =
+    surface === "shell" && (useShellHosts || canConfirmedRemoveShellHost());
   const canAnyShellRemove = surface === "shell" && (canDirectShellRemove || canRemoveShellHost());
   const showRemove = surface === "browser" ? !item.readOnly : canAnyShellRemove;
+  const distinctCanonicalUrl =
+    item.canonicalUrl && item.canonicalUrl !== item.url ? item.canonicalUrl : null;
 
   const executeRemove = async () => {
     setBusy(true);
     setRowError("");
     try {
       if (surface === "shell") {
-        const ok = canDirectShellRemove
-          ? await confirmedRemoveShellHost(item.id)
-          : await removeShellHost(item.id);
+        const ok = useShellHosts
+          ? await removeShellHostEntry(item.id)
+          : canDirectShellRemove
+            ? await confirmedRemoveShellHost(item.id)
+            : await removeShellHost(item.id);
         if (!ok) {
           setRowError("Could not remove host");
           return;
@@ -377,7 +421,7 @@ function OtherHostRow({
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <div className="flex items-center gap-1.5 pt-0.5">
             <HostColorSquare color={item.accentColor} />
-            {surface === "browser" && <ReachabilityDot check={item.check} checking={checking} />}
+            {showReachability && <ReachabilityDot check={item.check} checking={checking} />}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -387,6 +431,14 @@ function OtherHostRow({
               </span>
             </div>
             <code className="block text-[11px] text-text-secondary break-all">{item.url}</code>
+            {distinctCanonicalUrl && (
+              <code
+                data-testid={`other-host-canonical-${item.name}`}
+                className="block text-[10px] text-text-secondary break-all"
+              >
+                {distinctCanonicalUrl}
+              </code>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -407,7 +459,10 @@ function OtherHostRow({
               className={chipClass}
               onClick={() => {
                 setRowError("");
-                void switchShellServer(item.id).then((ok) => {
+                const switchPromise = useShellHosts
+                  ? switchShellHostEntry(item.id)
+                  : switchShellServer(item.id);
+                void switchPromise.then((ok) => {
                   if (!ok) setRowError("Host switch failed");
                 });
               }}
@@ -416,6 +471,12 @@ function OtherHostRow({
             </button>
           )}
           <CopyValueButton value={item.url} label={`Copy URL for ${item.name}`} />
+          {distinctCanonicalUrl && (
+            <CopyValueButton
+              value={distinctCanonicalUrl}
+              label={`Copy canonical URL for ${item.name}`}
+            />
+          )}
           {showRemove && !confirmRemove && (
             <button
               type="button"
@@ -479,6 +540,7 @@ export function SettingsRemoteOtherHosts({
   loading,
   listError,
   checking,
+  canCheckReachability,
   onCheckAll,
   onAddedBrowserHost,
   onRemovedBrowserHost,
@@ -486,6 +548,7 @@ export function SettingsRemoteOtherHosts({
 }: SettingsRemoteOtherHostsProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [addWarning, setAddWarning] = useState("");
+  const showReachability = canCheckReachability ?? surface === "browser";
 
   return (
     <SettingsTopic label="Other hosts" anchor={SETTINGS_PLACES.remoteOtherHosts}>
@@ -497,7 +560,7 @@ export function SettingsRemoteOtherHosts({
               : "Peer HexoKit hosts registered on this host"}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            {surface === "browser" && hosts.length > 0 && (
+            {showReachability && hosts.length > 0 && (
               <button
                 type="button"
                 disabled={checking}
@@ -530,7 +593,10 @@ export function SettingsRemoteOtherHosts({
               setAddWarning(warning);
               await onAddedBrowserHost(warning);
             }}
-            onSavedShell={onShellHostsRefresh}
+            onSavedShell={async (warning) => {
+              setAddWarning(warning);
+              await onShellHostsRefresh();
+            }}
           />
         )}
 
@@ -554,6 +620,7 @@ export function SettingsRemoteOtherHosts({
                 item={item}
                 surface={surface}
                 checking={checking}
+                showReachability={showReachability}
                 onRemovedBrowserHost={onRemovedBrowserHost}
                 onShellHostsRefresh={onShellHostsRefresh}
               />

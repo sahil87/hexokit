@@ -2,11 +2,13 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   addShellHost,
   addShellHostDirect,
+  addShellHostEntry,
   canAddShellHost,
   canAddShellHostDirect,
   canChangeShellZoom,
   canCloseShellWindow,
   changeShellZoom,
+  checkShellHosts,
   canConfirmedRemoveShellHost,
   canNewShellWindow,
   canParkShellWebView,
@@ -17,6 +19,7 @@ import {
   canShellPopout,
   canShellWeb,
   canSubscribeShellServers,
+  canUseShellHosts,
   canUseShellPrefs,
   closeShellWindow,
   createShellWebView,
@@ -27,9 +30,11 @@ import {
   goBackShellWebView,
   goForwardShellWebView,
   isShell,
+  listShellHosts,
   listShellServers,
   loadShellWebView,
   onShellAttached,
+  onShellHostsChanged,
   onShellPrefsChange,
   onShellViewerPrefsChange,
   onShellServersChanged,
@@ -37,11 +42,14 @@ import {
   openShellWebViewDevTools,
   parkShellWebView,
   parseShellWebEvent,
+  probeShellHost,
   confirmedRemoveShellHost,
   newShellWindow,
   reloadShellWebView,
   removeShellHost,
+  removeShellHostEntry,
   renameShellHost,
+  setShellCanonicalUrl,
   setShellHostUrl,
   setShellWebViewBounds,
   setShellWebViewChords,
@@ -58,6 +66,7 @@ import {
   shellInfo,
   shellPopout,
   shellWebMode,
+  switchShellHostEntry,
   switchShellServer,
 } from "./shell";
 
@@ -1215,5 +1224,187 @@ describe("app zoom stepper bridge", () => {
     expect(await changeShellZoom("in")).toBe(false);
     viewBridgeWith({ change: () => Promise.reject(new Error("ipc gone")) });
     expect(await changeShellZoom("out")).toBe(false);
+  });
+});
+
+describe("canonicalUrl and hosts bridges", () => {
+  it("setShellCanonicalUrl degrades to false outside capable shells and forwards valid calls", async () => {
+    expect(await setShellCanonicalUrl("https://hk-mac.tail1234.ts.net")).toBe(false);
+
+    const set = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, error: "bad" });
+    window.runkitShell = { version: "1.2.3", platform: "darwin", canonicalUrl: { set } };
+    expect(await setShellCanonicalUrl("https://hk-mac.tail1234.ts.net")).toBe(true);
+    expect(set).toHaveBeenCalledWith("https://hk-mac.tail1234.ts.net");
+    expect(await setShellCanonicalUrl("")).toBe(false);
+
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      canonicalUrl: { set: () => Promise.reject(new Error("boom")) },
+    };
+    expect(await setShellCanonicalUrl("https://hk-mac.tail1234.ts.net")).toBe(false);
+  });
+
+  it("narrows ShellServer optional canonicalUrl and remote strictly when present", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            {
+              id: "1",
+              name: "mac",
+              url: "http://127.0.0.1:6123",
+              active: true,
+              canonicalUrl: "https://hk-mac.tail1234.ts.net",
+              remote: "mac-ssh",
+            },
+          ],
+        }),
+        switch: async () => ({ ok: true }),
+      },
+    };
+    const servers = await listShellServers();
+    expect(servers).toEqual([
+      {
+        id: "1",
+        name: "mac",
+        url: "http://127.0.0.1:6123",
+        active: true,
+        canonicalUrl: "https://hk-mac.tail1234.ts.net",
+        remote: "mac-ssh",
+      },
+    ]);
+
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: async () => ({
+          ok: true,
+          servers: [
+            { id: "1", name: "bad", url: "http://127.0.0.1:6123", active: true, canonicalUrl: 42 },
+          ],
+        }),
+        switch: async () => ({ ok: true }),
+      },
+    };
+    expect(await listShellServers()).toBeNull();
+  });
+
+  it("falls back cleanly on older shells lacking runkitShell.hosts", async () => {
+    window.runkitShell = { version: "1.2.3", platform: "darwin" };
+    expect(canUseShellHosts()).toBe(false);
+    expect(await listShellHosts()).toBeNull();
+    expect(await addShellHostEntry({ url: "https://hk-box.tail1234.ts.net" })).toEqual({
+      ok: false,
+      error: "This desktop app does not support hosts.add",
+    });
+    expect(await removeShellHostEntry("1")).toBe(false);
+    expect(await switchShellHostEntry("1")).toBe(false);
+    expect(await probeShellHost("https://hk-box.tail1234.ts.net")).toBeNull();
+    expect(await checkShellHosts()).toBeNull();
+    const unsub = onShellHostsChanged(() => {});
+    expect(() => unsub()).not.toThrow();
+  });
+
+  it("wraps all runkitShell.hosts operations with structural narrowing and never throws", async () => {
+    let changedCb: (() => void) | undefined;
+    const dispose = vi.fn();
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "linux",
+      hosts: {
+        list: async () => ({
+          ok: true,
+          hosts: [
+            {
+              id: "h1",
+              name: "loom2",
+              url: "https://hk-loom2.tail1234.ts.net",
+              active: false,
+              canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+            },
+          ],
+        }),
+        add: async () => ({
+          ok: true,
+          host: { id: "h2", name: "box3", url: "https://hk-box3.tail1234.ts.net", active: false },
+          warning: "Added offline — timeout",
+        }),
+        remove: async () => ({ ok: true }),
+        switch: async () => ({ ok: true }),
+        probe: async () => ({
+          ok: true,
+          origin: "https://hk-box3.tail1234.ts.net",
+          hostname: "box3",
+          instanceName: "Box Three",
+          canonicalUrl: "https://hk-box3.tail1234.ts.net",
+          instanceColor: "#22c55e",
+          version: "3.27.0",
+          os: "linux",
+          latencyMs: 14,
+        }),
+        check: async () => ({
+          ok: true,
+          results: [
+            {
+              id: "h1",
+              name: "loom2",
+              url: "https://hk-loom2.tail1234.ts.net",
+              reachable: true,
+              latencyMs: 9,
+              version: "3.27.0",
+              canonicalUrl: "https://hk-loom2-new.tail1234.ts.net",
+              drift: true,
+            },
+          ],
+        }),
+        onChanged: (cb: () => void) => {
+          changedCb = cb;
+          return dispose;
+        },
+      },
+    };
+
+    expect(canUseShellHosts()).toBe(true);
+    expect(await listShellHosts()).toHaveLength(1);
+    expect(await addShellHostEntry({ url: "https://hk-box3.tail1234.ts.net", name: "box3" })).toEqual({
+      ok: true,
+      host: { id: "h2", name: "box3", url: "https://hk-box3.tail1234.ts.net", active: false },
+      warning: "Added offline — timeout",
+    });
+    expect(await removeShellHostEntry("h2")).toBe(true);
+    expect(await switchShellHostEntry("h1")).toBe(true);
+    expect(await probeShellHost("https://hk-box3.tail1234.ts.net")).toEqual({
+      status: "ok",
+      hostname: "box3",
+      instanceName: "Box Three",
+      canonicalUrl: "https://hk-box3.tail1234.ts.net",
+      instanceColor: "#22c55e",
+      version: "3.27.0",
+      os: "linux",
+    });
+    expect(await checkShellHosts()).toEqual([
+      {
+        id: "h1",
+        name: "loom2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        reachable: true,
+        latencyMs: 9,
+        version: "3.27.0",
+        canonicalUrl: "https://hk-loom2-new.tail1234.ts.net",
+        drift: true,
+      },
+    ]);
+
+    const handler = vi.fn();
+    const off = onShellHostsChanged(handler);
+    changedCb?.();
+    expect(handler).toHaveBeenCalledOnce();
+    off();
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });

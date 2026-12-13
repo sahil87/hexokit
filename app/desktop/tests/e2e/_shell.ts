@@ -159,7 +159,7 @@ export function launchShell(
 ): Promise<ElectronApplication> {
   const preloads = (opts.preloads ?? []).flatMap((file) => ["-r", file]);
   const userData = `--user-data-dir=${configHome}`;
-  const env = { ...process.env, ...opts.env, XDG_CONFIG_HOME: configHome };
+  const env = { ...process.env, RK_CONFIG_DIR: configHome, ...opts.env, XDG_CONFIG_HOME: configHome };
   if (!opts.appDir) {
     return _electron.launch({
       args: [...preloads, ".", "--no-sandbox", userData, ...(opts.args ?? [])],

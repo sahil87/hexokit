@@ -150,6 +150,7 @@ import { WEB_NATIVE_ENGINE_DEFAULT, WEB_NATIVE_ENGINE_PREF_KEY, selectWebEngineK
 import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { ShellAccentReporter } from "@/components/desktop-shell/accent-reporter";
 import { ShellBadgeReporter } from "@/components/desktop-shell/badge-reporter";
+import { ShellCanonicalUrlReporter } from "@/components/desktop-shell/canonical-url-reporter";
 import { ShellNameplateReporter } from "@/components/desktop-shell/nameplate-reporter";
 import { useShellServers } from "@/hooks/use-shell-servers";
 import { readLastPinnedBoard } from "@/lib/last-pinned-board";
@@ -581,6 +582,7 @@ function AppLayoutContent() {
       {isShell() && <ShellBadgeReporter />}
       {isShell() && <ShellAccentReporter />}
       {isShell() && <ShellNameplateReporter />}
+      {isShell() && <ShellCanonicalUrlReporter />}
       {/* Plain `div`, not `header`: `TopBar` already renders its own `<header>`
           (the banner landmark), so wrapping it in a second `<header>` would
           nest two `role="banner"` landmarks. This wrapper owns the

@@ -1,17 +1,27 @@
 /**
- * Host-list store: `<userData>/hosts.json` (schema version 1). A "host" is an
- * rk instance the shell can connect to — "server" is reserved for tmux
- * servers (the web UI's terminology).
+ * Host-list store: `<userData>/hosts.json` (schema version 1) aligned with
+ * the shared `~/.config/hexokit/hosts.yaml` registry for direct remote hosts.
+ * A "host" is an rk instance the shell can connect to — "server" is reserved
+ * for tmux servers (the web UI's terminology).
  *
- * Deliberately electron-free — the data directory is a parameter (main.ts
- * passes `app.getPath('userData')`), which keeps this module unit-testable
- * under plain `node --test`. No electron-store: the file is small, writes are
- * tmp-file-then-rename (atomic on POSIX), and a corrupt or missing file
- * recovers as an empty list (startup then routes to the welcome page).
+ * Deliberately electron-free — the data directory (and optional yamlPath) are
+ * parameters (`main.ts` passes `app.getPath('userData')` and
+ * `resolveHostsYamlPath()`), which keeps this module unit-testable under plain
+ * `node --test`.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type HostsYamlEntry,
+  type HostsYamlFile,
+  loadHostsYaml,
+  mutateHostsYaml,
+  normalizeStrictOrigin,
+  sanitizeYamlHostName,
+  saveHostsYaml,
+} from "./hosts-yaml";
+import { isLoopbackOrigin } from "./recover";
 
 export interface HostEntry {
   id: string;
@@ -35,12 +45,24 @@ export interface HostEntry {
    * like `lastPath` — the schema stays version 1.
    */
   accentColor?: string;
+  /**
+   * Canonical externally-reachable origin reported by `/api/health` or
+   * `event: tailscale` (e.g. `https://hk-macbook.tail1234.ts.net`). Additive
+   * optional field — schema stays version 1.
+   */
+  canonicalUrl?: string;
 }
 
 export interface HostList {
   version: 1;
   activeId: string | null;
   hosts: HostEntry[];
+  /**
+   * Tracks whether first-launch seeding from `hosts.json` into `hosts.yaml`
+   * has run, separating upgrade seeding from subsequent external removals.
+   * Additive optional field — schema stays version 1.
+   */
+  hostsYamlSeeded?: boolean;
 }
 
 export type NormalizeResult =
@@ -51,6 +73,20 @@ export type AddResult =
   | { ok: true; list: HostList; host: HostEntry }
   | { ok: false; error: string };
 
+export interface AddHostOptions {
+  canonicalUrl?: string;
+  accentColor?: string;
+  setActive?: boolean;
+  yamlPath?: string;
+}
+
+export interface SyncHostsResult {
+  list: HostList;
+  changed: boolean;
+  removedIds: string[];
+  yamlError?: string;
+}
+
 const FILE_NAME = "hosts.json";
 
 export function emptyList(): HostList {
@@ -59,28 +95,31 @@ export function emptyList(): HostList {
 
 /**
  * Normalize user input to a bare origin (`http://host:port`). Only http/https
- * are accepted — anything else (ftp:, file:, garbage) is a validation error
- * and is never persisted.
+ * are accepted — credentials, whitespace, control chars, and invalid ports
+ * are rejected and never persisted.
  */
 export function normalizeOrigin(input: string): NormalizeResult {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return { ok: false, error: "Not a valid URL — include the scheme, e.g. http://host:6123" };
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { ok: false, error: `Unsupported scheme "${url.protocol}" — only http and https work` };
-  }
-  return { ok: true, origin: url.origin };
+  return normalizeStrictOrigin(input);
+}
+
+function normOriginOrRaw(raw: string): string {
+  const res = normalizeStrictOrigin(raw);
+  return res.ok ? res.origin : raw;
+}
+
+/**
+ * True iff this entry is a direct remote (non-loopback, non-SSH-tunnel) host
+ * that belongs in `~/.config/hexokit/hosts.yaml`.
+ */
+export function isDirectRemoteEntry(entry: HostEntry): boolean {
+  return (entry.remote === undefined || entry.remote === "") && !isLoopbackOrigin(entry.url);
 }
 
 /**
  * Parse one stored entry. The required fields (id/name/url) must be strings —
  * anything else rejects the entry (and, via parseHostList, the file). The
- * optional `lastPath`, `remote`, and `accentColor` are tolerant: absent →
- * fine, string → kept, any other type → the field is dropped but the entry
- * (and file) still loads.
+ * optional `lastPath`, `remote`, `accentColor`, and `canonicalUrl` are
+ * tolerant: absent → fine, string → kept, any other type → dropped.
  */
 function parseHostEntry(value: unknown): HostEntry | null {
   if (typeof value !== "object" || value === null) return null;
@@ -102,6 +141,13 @@ function parseHostEntry(value: unknown): HostEntry | null {
   if ("accentColor" in value && typeof value.accentColor === "string") {
     entry.accentColor = value.accentColor;
   }
+  if (
+    "canonicalUrl" in value &&
+    typeof value.canonicalUrl === "string" &&
+    value.canonicalUrl !== ""
+  ) {
+    entry.canonicalUrl = value.canonicalUrl;
+  }
   return entry;
 }
 
@@ -117,7 +163,11 @@ function parseHostList(value: unknown): HostList | null {
     if (entry === null) return null;
     hosts.push(entry);
   }
-  return { version: 1, activeId: value.activeId, hosts };
+  const list: HostList = { version: 1, activeId: value.activeId, hosts };
+  if ("hostsYamlSeeded" in value && typeof value.hostsYamlSeeded === "boolean") {
+    list.hostsYamlSeeded = value.hostsYamlSeeded;
+  }
+  return list;
 }
 
 /**
@@ -150,38 +200,373 @@ export function saveHosts(dir: string, list: HostList): void {
   renameSync(tmp, target);
 }
 
+function withPreservedListFlags(list: HostList, activeId: string | null, hosts: HostEntry[]): HostList {
+  return {
+    version: 1,
+    activeId,
+    hosts,
+    ...(list.hostsYamlSeeded !== undefined ? { hostsYamlSeeded: list.hostsYamlSeeded } : {}),
+  };
+}
+
+function findMatchingYamlIndex(
+  yamlHosts: readonly HostsYamlEntry[],
+  entry: HostEntry,
+  excludeIndices?: ReadonlySet<number>,
+): number {
+  const entryUrl = normOriginOrRaw(entry.url);
+  const entryCanonical = entry.canonicalUrl ? normOriginOrRaw(entry.canonicalUrl) : null;
+
+  // Primary join: normalized url.
+  for (let i = 0; i < yamlHosts.length; i++) {
+    if (excludeIndices?.has(i)) continue;
+    if (normOriginOrRaw(yamlHosts[i].url) === entryUrl) return i;
+  }
+  // Secondary join: normalized canonical_url / canonicalUrl.
+  for (let i = 0; i < yamlHosts.length; i++) {
+    if (excludeIndices?.has(i)) continue;
+    const yUrl = normOriginOrRaw(yamlHosts[i].url);
+    const yCanon = yamlHosts[i].canonical_url ? normOriginOrRaw(yamlHosts[i].canonical_url!) : null;
+    if (entryCanonical !== null && yUrl === entryCanonical) return i;
+    if (yCanon !== null && yCanon === entryUrl) return i;
+    if (entryCanonical !== null && yCanon !== null && yCanon === entryCanonical) return i;
+  }
+  return -1;
+}
+
+function localSelfCanonicalSet(hosts: readonly HostEntry[]): Set<string> {
+  const set = new Set<string>();
+  for (const h of hosts) {
+    if ((h.remote === undefined || h.remote === "") && isLoopbackOrigin(h.url) && h.canonicalUrl) {
+      const c = normalizeStrictOrigin(h.canonicalUrl);
+      if (c.ok) set.add(c.origin);
+    }
+  }
+  return set;
+}
+
+function isYamlSelfEntry(y: HostsYamlEntry, selfCanonicals: ReadonlySet<string>): boolean {
+  if (selfCanonicals.size === 0) return false;
+  if (selfCanonicals.has(normOriginOrRaw(y.url))) return true;
+  if (y.canonical_url && selfCanonicals.has(normOriginOrRaw(y.canonical_url))) return true;
+  return false;
+}
+
+function yamlEntriesMatchByPair(
+  hostEntries: readonly HostEntry[],
+  yamlHosts: readonly HostsYamlEntry[],
+): Map<number, number> {
+  // Map hostIndex -> yamlIndex, running primary URL joins before canonical_url fallback joins.
+  const hostToYaml = new Map<number, number>();
+  const usedYaml = new Set<number>();
+
+  for (let hi = 0; hi < hostEntries.length; hi++) {
+    const entry = hostEntries[hi];
+    if (!isDirectRemoteEntry(entry)) continue;
+    const entryUrl = normOriginOrRaw(entry.url);
+    for (let yi = 0; yi < yamlHosts.length; yi++) {
+      if (usedYaml.has(yi)) continue;
+      if (normOriginOrRaw(yamlHosts[yi].url) === entryUrl) {
+        hostToYaml.set(hi, yi);
+        usedYaml.add(yi);
+        break;
+      }
+    }
+  }
+
+  for (let hi = 0; hi < hostEntries.length; hi++) {
+    if (hostToYaml.has(hi)) continue;
+    const entry = hostEntries[hi];
+    if (!isDirectRemoteEntry(entry)) continue;
+    const yi = findMatchingYamlIndex(yamlHosts, entry, usedYaml);
+    if (yi >= 0) {
+      hostToYaml.set(hi, yi);
+      usedYaml.add(yi);
+    }
+  }
+
+  return hostToYaml;
+}
+
 /**
- * Validate + normalize, append, set active, persist. Nothing is written on a
- * validation error. `remote` (optional) is the `rk remote` name for SSH-only
- * hosts — persisted only when non-empty.
+ * Reconcile `<userData>/hosts.json` against `~/.config/hexokit/hosts.yaml`.
+ *
+ * - First launch (`!list.hostsYamlSeeded`): seeds existing direct-remote
+ *   `hosts.json` entries into `hosts.yaml`, imports external `hosts.yaml`
+ *   entries (skipping self-matches against local loopback `canonicalUrl`),
+ *   merges `canonicalUrl` bidirectionally while keeping viewer metadata, and
+ *   marks `hostsYamlSeeded: true`.
+ * - Subsequent syncs (`hostsYamlSeeded === true`): `hosts.yaml` is
+ *   authoritative for direct-remote entries (external writes win), joining by
+ *   normalized `url` then `canonical_url`, preserving `id`/`accentColor`/order,
+ *   removing deleted entries (`removedIds`), and avoiding disk writes on no-ops.
+ * - Corrupt `hosts.yaml`: fails soft (`yamlError`) without touching either file.
  */
-export function addHost(dir: string, name: string, urlInput: string, remote?: string): AddResult {
+export function syncHostsWithYaml(dir: string, yamlPath: string): SyncHostsResult {
+  const list = loadHosts(dir);
+  const yamlRes = loadHostsYaml(yamlPath);
+  if (!yamlRes.ok) {
+    return { list, changed: false, removedIds: [], yamlError: yamlRes.error };
+  }
+
+  const selfCanonicals = localSelfCanonicalSet(list.hosts);
+
+  if (!list.hostsYamlSeeded) {
+    const yamlFile: HostsYamlFile = {
+      version: 1,
+      hosts: yamlRes.file.hosts.map((h) => ({ ...h })),
+    };
+    const initialYamlLen = yamlFile.hosts.length;
+    const usedNames = new Set(yamlFile.hosts.map((y) => y.name));
+    const hostToYaml = yamlEntriesMatchByPair(list.hosts, yamlFile.hosts);
+    const matchedYaml = new Set(hostToYaml.values());
+    let yamlChanged = false;
+    let entriesChanged = false;
+    const nextHosts: HostEntry[] = [];
+
+    for (let hi = 0; hi < list.hosts.length; hi++) {
+      const entry = list.hosts[hi];
+      if (!isDirectRemoteEntry(entry)) {
+        nextHosts.push(entry);
+        continue;
+      }
+      const yi = hostToYaml.get(hi);
+      if (yi !== undefined) {
+        const y = yamlFile.hosts[yi];
+        let updatedEntry = entry;
+        if (entry.canonicalUrl && !y.canonical_url) {
+          const normCanon = normalizeStrictOrigin(entry.canonicalUrl);
+          if (normCanon.ok) {
+            y.canonical_url = normCanon.origin;
+            yamlChanged = true;
+          }
+        } else if (y.canonical_url && !entry.canonicalUrl) {
+          updatedEntry = { ...entry, canonicalUrl: y.canonical_url };
+          entriesChanged = true;
+        }
+        nextHosts.push(updatedEntry);
+        continue;
+      }
+
+      nextHosts.push(entry);
+      const entryCanon = entry.canonicalUrl ? normOriginOrRaw(entry.canonicalUrl) : null;
+      const isSelf =
+        selfCanonicals.has(normOriginOrRaw(entry.url)) ||
+        (entryCanon !== null && selfCanonicals.has(entryCanon));
+      if (!isSelf) {
+        const yamlName = sanitizeYamlHostName(entry.name, entry.url, usedNames);
+        usedNames.add(yamlName);
+        const normCanon = entry.canonicalUrl ? normalizeStrictOrigin(entry.canonicalUrl) : null;
+        yamlFile.hosts.push({
+          name: yamlName,
+          url: normOriginOrRaw(entry.url),
+          ...(normCanon && normCanon.ok ? { canonical_url: normCanon.origin } : {}),
+        });
+        yamlChanged = true;
+      }
+    }
+
+    for (let yi = 0; yi < initialYamlLen; yi++) {
+      if (matchedYaml.has(yi)) continue;
+      const y = yamlFile.hosts[yi];
+      if (isYamlSelfEntry(y, selfCanonicals)) continue;
+      nextHosts.push({
+        id: randomUUID(),
+        name: y.name,
+        url: y.url,
+        ...(y.canonical_url ? { canonicalUrl: y.canonical_url } : {}),
+      });
+      entriesChanged = true;
+    }
+
+    if (yamlChanged) {
+      try {
+        saveHostsYaml(yamlPath, yamlFile);
+      } catch (err) {
+        return {
+          list,
+          changed: false,
+          removedIds: [],
+          yamlError: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+
+    const nextList: HostList = {
+      version: 1,
+      activeId: list.activeId,
+      hosts: nextHosts,
+      hostsYamlSeeded: true,
+    };
+    saveHosts(dir, nextList);
+    return { list: nextList, changed: entriesChanged, removedIds: [] };
+  }
+
+  // Subsequent syncs: hosts.yaml is authoritative for direct remote entries.
+  const yamlHosts = yamlRes.file.hosts;
+  const hostToYaml = yamlEntriesMatchByPair(list.hosts, yamlHosts);
+  const matchedYaml = new Set(hostToYaml.values());
+  const nextHosts: HostEntry[] = [];
+  const removedIds: string[] = [];
+  let changed = false;
+
+  for (let hi = 0; hi < list.hosts.length; hi++) {
+    const entry = list.hosts[hi];
+    if (!isDirectRemoteEntry(entry)) {
+      nextHosts.push(entry);
+      continue;
+    }
+    const yi = hostToYaml.get(hi);
+    if (yi === undefined) {
+      removedIds.push(entry.id);
+      changed = true;
+      continue;
+    }
+    const y = yamlHosts[yi];
+    const urlChanged = entry.url !== y.url;
+    const nextCanonical = y.canonical_url
+      ? y.canonical_url
+      : !urlChanged && entry.canonicalUrl
+        ? entry.canonicalUrl
+        : undefined;
+    const nextLastPath = urlChanged ? undefined : entry.lastPath;
+
+    if (
+      entry.name !== y.name ||
+      urlChanged ||
+      entry.canonicalUrl !== nextCanonical ||
+      entry.lastPath !== nextLastPath
+    ) {
+      const updated: HostEntry = {
+        id: entry.id,
+        name: y.name,
+        url: y.url,
+        ...(nextLastPath !== undefined ? { lastPath: nextLastPath } : {}),
+        ...(entry.accentColor !== undefined ? { accentColor: entry.accentColor } : {}),
+        ...(nextCanonical !== undefined ? { canonicalUrl: nextCanonical } : {}),
+      };
+      nextHosts.push(updated);
+      changed = true;
+    } else {
+      nextHosts.push(entry);
+    }
+  }
+
+  for (let yi = 0; yi < yamlHosts.length; yi++) {
+    if (matchedYaml.has(yi)) continue;
+    const y = yamlHosts[yi];
+    if (isYamlSelfEntry(y, selfCanonicals)) continue;
+    nextHosts.push({
+      id: randomUUID(),
+      name: y.name,
+      url: y.url,
+      ...(y.canonical_url ? { canonicalUrl: y.canonical_url } : {}),
+    });
+    changed = true;
+  }
+
+  let nextActiveId = list.activeId;
+  if (nextActiveId !== null && !nextHosts.some((h) => h.id === nextActiveId)) {
+    nextActiveId = nextHosts.length > 0 ? nextHosts[0].id : null;
+    changed = true;
+  }
+
+  if (!changed) {
+    return { list, changed: false, removedIds: [] };
+  }
+
+  const nextList = withPreservedListFlags(list, nextActiveId, nextHosts);
+  saveHosts(dir, nextList);
+  return { list: nextList, changed: true, removedIds };
+}
+
+/**
+ * Validate + normalize, append, set active (unless `opts.setActive === false`),
+ * and persist. When `opts.yamlPath` is supplied and the entry is direct remote,
+ * mutates `hosts.yaml` first (durable before acknowledged — Constitution II).
+ */
+export function addHost(
+  dir: string,
+  name: string,
+  urlInput: string,
+  remote?: string,
+  opts?: AddHostOptions,
+): AddResult {
   const normalized = normalizeOrigin(urlInput);
   if (!normalized.ok) return normalized;
+
+  let canonicalUrl: string | undefined;
+  if (opts?.canonicalUrl !== undefined && opts.canonicalUrl.trim() !== "") {
+    const normCanon = normalizeStrictOrigin(opts.canonicalUrl);
+    if (normCanon.ok) canonicalUrl = normCanon.origin;
+  }
+
   const list = loadHosts(dir);
   const host: HostEntry = {
     id: randomUUID(),
     name: name.trim() || normalized.origin,
     url: normalized.origin,
+    ...(canonicalUrl !== undefined ? { canonicalUrl } : {}),
+    ...(opts?.accentColor && isHostAccentHex(opts.accentColor)
+      ? { accentColor: opts.accentColor }
+      : {}),
   };
   const remoteName = remote?.trim() ?? "";
   if (remoteName !== "") host.remote = remoteName;
-  const next: HostList = {
-    version: 1,
-    activeId: host.id,
-    hosts: [...list.hosts, host],
-  };
+
+  if (opts?.yamlPath && isDirectRemoteEntry(host)) {
+    const yamlRes = mutateHostsYaml(opts.yamlPath, (file) => {
+      const existingIdx = findMatchingYamlIndex(file.hosts, host);
+      if (existingIdx >= 0) {
+        const existing = file.hosts[existingIdx];
+        if (canonicalUrl !== undefined && existing.canonical_url !== canonicalUrl) {
+          existing.canonical_url = canonicalUrl;
+          return true;
+        }
+        return false;
+      }
+      const usedNames = new Set(file.hosts.map((y) => y.name));
+      const yamlName = sanitizeYamlHostName(host.name, host.url, usedNames);
+      file.hosts.push({
+        name: yamlName,
+        url: host.url,
+        ...(canonicalUrl !== undefined ? { canonical_url: canonicalUrl } : {}),
+      });
+      return true;
+    });
+    if (!yamlRes.ok) return yamlRes;
+  }
+
+  const shouldActivate = opts?.setActive ?? true;
+  const next = withPreservedListFlags(
+    list,
+    shouldActivate ? host.id : list.activeId,
+    [...list.hosts, host],
+  );
   saveHosts(dir, next);
   return { ok: true, list: next, host };
 }
 
-/** Remove by id; when the active host is removed, the first remaining becomes active. */
-export function removeHost(dir: string, id: string): HostList {
+/**
+ * Remove by id; when the active host is removed, the first remaining becomes
+ * active. When `yamlPath` is supplied and the entry is direct remote, removes
+ * the matching entry from `hosts.yaml` before saving `hosts.json`.
+ */
+export function removeHost(dir: string, id: string, yamlPath?: string): HostList {
   const list = loadHosts(dir);
+  const target = list.hosts.find((h) => h.id === id);
+  if (yamlPath && target && isDirectRemoteEntry(target)) {
+    mutateHostsYaml(yamlPath, (file) => {
+      const idx = findMatchingYamlIndex(file.hosts, target);
+      if (idx < 0) return false;
+      file.hosts.splice(idx, 1);
+      return true;
+    });
+  }
   const hosts = list.hosts.filter((h) => h.id !== id);
   const activeId =
     list.activeId === id ? (hosts.length > 0 ? hosts[0].id : null) : list.activeId;
-  const next: HostList = { version: 1, activeId, hosts };
+  const next = withPreservedListFlags(list, activeId, hosts);
   saveHosts(dir, next);
   return next;
 }
@@ -212,17 +597,30 @@ export function setHostLastPath(dir: string, id: string, lastPath: string): Host
 }
 
 /**
- * Rename a host entry. Names are display-only — entries key on the immutable
- * id, and names are not unique (several entries can share one origin). Trim
- * follows the `addHost` convention; an unknown id, an empty/whitespace-only
- * trimmed value, or an unchanged name is a no-op (nothing written) — the
- * store's keep-current convention rather than a rejection.
+ * Rename a host entry. When `yamlPath` is supplied and the entry is direct
+ * remote, updates the matching `hosts.yaml` entry's `name` (sanitized & unique)
+ * before saving `hosts.json`.
  */
-export function setHostName(dir: string, id: string, name: string): HostList {
+export function setHostName(dir: string, id: string, name: string, yamlPath?: string): HostList {
   const list = loadHosts(dir);
   const trimmed = name.trim();
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry || trimmed === "" || entry.name === trimmed) return list;
+
+  if (yamlPath && isDirectRemoteEntry(entry)) {
+    mutateHostsYaml(yamlPath, (file) => {
+      const idx = findMatchingYamlIndex(file.hosts, entry);
+      if (idx < 0) return false;
+      const otherNames = new Set(
+        file.hosts.filter((_, i) => i !== idx).map((y) => y.name),
+      );
+      const yamlName = sanitizeYamlHostName(trimmed, entry.url, otherNames);
+      if (file.hosts[idx].name === yamlName) return false;
+      file.hosts[idx].name = yamlName;
+      return true;
+    });
+  }
+
   const next: HostList = {
     ...list,
     hosts: list.hosts.map((h) => (h.id === id ? { ...h, name: trimmed } : h)),
@@ -233,22 +631,111 @@ export function setHostName(dir: string, id: string, name: string): HostList {
 
 /**
  * Re-point a registration at a new origin — the Edit Host dialog's URL field.
- * The caller (the `servers:set-url` handler) has already run `normalizeOrigin`,
- * so `origin` arrives validated; the mutator keeps the family shape (unknown
- * id / unchanged value are no-ops that write nothing). A changed origin drops
- * `lastPath`: the remembered route belongs to the OLD origin, and restoring it
- * against the new one would deep-link into a different instance's tree.
+ * Drops `lastPath` on origin change. When `yamlPath` is supplied for a
+ * non-remote entry, keeps `hosts.yaml` aligned (update URL, delete when
+ * re-pointed to loopback, or insert when re-pointed away from loopback).
  */
-export function setHostUrl(dir: string, id: string, origin: string): HostList {
+export function setHostUrl(dir: string, id: string, origin: string, yamlPath?: string): HostList {
   const list = loadHosts(dir);
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry || entry.url === origin) return list;
+
+  if (yamlPath && (entry.remote === undefined || entry.remote === "")) {
+    const wasDirect = isDirectRemoteEntry(entry);
+    const nowDirect = !isLoopbackOrigin(origin);
+    if (wasDirect && nowDirect) {
+      mutateHostsYaml(yamlPath, (file) => {
+        const idx = findMatchingYamlIndex(file.hosts, entry);
+        if (idx >= 0) {
+          file.hosts[idx].url = origin;
+          return true;
+        }
+        const usedNames = new Set(file.hosts.map((y) => y.name));
+        file.hosts.push({
+          name: sanitizeYamlHostName(entry.name, origin, usedNames),
+          url: origin,
+          ...(entry.canonicalUrl ? { canonical_url: entry.canonicalUrl } : {}),
+        });
+        return true;
+      });
+    } else if (wasDirect && !nowDirect) {
+      mutateHostsYaml(yamlPath, (file) => {
+        const idx = findMatchingYamlIndex(file.hosts, entry);
+        if (idx < 0) return false;
+        file.hosts.splice(idx, 1);
+        return true;
+      });
+    } else if (!wasDirect && nowDirect) {
+      mutateHostsYaml(yamlPath, (file) => {
+        const normNew = normOriginOrRaw(origin);
+        if (file.hosts.some((y) => normOriginOrRaw(y.url) === normNew)) return false;
+        const usedNames = new Set(file.hosts.map((y) => y.name));
+        file.hosts.push({
+          name: sanitizeYamlHostName(entry.name, origin, usedNames),
+          url: origin,
+          ...(entry.canonicalUrl ? { canonical_url: entry.canonicalUrl } : {}),
+        });
+        return true;
+      });
+    }
+  }
+
   const next: HostList = {
     ...list,
     hosts: list.hosts.map((h) => {
       if (h.id !== id) return h;
       const { lastPath: _dropped, ...rest } = h;
       return { ...rest, url: origin };
+    }),
+  };
+  saveHosts(dir, next);
+  return next;
+}
+
+/**
+ * Record or clear a host's canonical URL (e.g. `https://hk-mac.tail1234.ts.net`).
+ * Passing `""` clears `canonicalUrl`. Unknown id, invalid non-empty URL, or an
+ * unchanged value is a no-op that writes nothing.
+ */
+export function setHostCanonicalUrl(
+  dir: string,
+  id: string,
+  canonicalUrl: string,
+  yamlPath?: string,
+): HostList {
+  const list = loadHosts(dir);
+  const entry = list.hosts.find((h) => h.id === id);
+  if (!entry) return list;
+
+  const trimmed = canonicalUrl.trim();
+  let nextCanonical: string | undefined;
+  if (trimmed !== "") {
+    const norm = normalizeStrictOrigin(trimmed);
+    if (!norm.ok) return list;
+    nextCanonical = norm.origin;
+  }
+  if (entry.canonicalUrl === nextCanonical) return list;
+
+  if (yamlPath && isDirectRemoteEntry(entry)) {
+    mutateHostsYaml(yamlPath, (file) => {
+      const idx = findMatchingYamlIndex(file.hosts, entry);
+      if (idx < 0) return false;
+      if (file.hosts[idx].canonical_url === nextCanonical) return false;
+      if (nextCanonical === undefined) {
+        delete file.hosts[idx].canonical_url;
+      } else {
+        file.hosts[idx].canonical_url = nextCanonical;
+      }
+      return true;
+    });
+  }
+
+  const next: HostList = {
+    ...list,
+    hosts: list.hosts.map((h) => {
+      if (h.id !== id) return h;
+      const { canonicalUrl: _dropped, ...rest } = h;
+      return nextCanonical !== undefined ? { ...rest, canonicalUrl: nextCanonical } : rest;
     }),
   };
   saveHosts(dir, next);
@@ -328,6 +815,32 @@ export function findHostByOrigin(list: HostList, origin: string): HostEntry | nu
   return matches.find((h) => h.id === list.activeId) ?? matches[0] ?? null;
 }
 
+/**
+ * Match any existing host whose normalized `url` or `canonicalUrl` equals
+ * either the candidate `origin` or `canonicalUrl` (preferring `activeId` on tie).
+ */
+export function findHostByIdentity(
+  list: HostList,
+  origin: string,
+  canonicalUrl?: string,
+): HostEntry | null {
+  const candidates = new Set<string>();
+  const normOrigin = normalizeStrictOrigin(origin);
+  if (normOrigin.ok) candidates.add(normOrigin.origin);
+  if (canonicalUrl !== undefined && canonicalUrl.trim() !== "") {
+    const normCanon = normalizeStrictOrigin(canonicalUrl);
+    if (normCanon.ok) candidates.add(normCanon.origin);
+  }
+  if (candidates.size === 0) return null;
+
+  const matches = list.hosts.filter((h) => {
+    if (candidates.has(normOriginOrRaw(h.url))) return true;
+    if (h.canonicalUrl && candidates.has(normOriginOrRaw(h.canonicalUrl))) return true;
+    return false;
+  });
+  return matches.find((h) => h.id === list.activeId) ?? matches[0] ?? null;
+}
+
 export interface HostInfo {
   id: string;
   name: string;
@@ -336,9 +849,13 @@ export interface HostInfo {
   /** The entry's persisted instance accent color, when known (never
    *  null/empty — absent entries omit the field). */
   accentColor?: string;
+  /** Canonical externally-reachable URL reported by the host, when known. */
+  canonicalUrl?: string;
+  /** `rk remote` name for SSH-tunnel hosts, when applicable. */
+  remote?: string;
   /** Cached waiting-agent count from the view registry — NEVER filled here
-   *  (this module is store-pure); the `servers:list` handler in main.ts
-   *  joins it in. */
+   *  (this module is store-pure); the `servers:list` / `hosts:list` handlers
+   *  in main.ts join it in. */
   waiting?: number;
   /** Nameplate preview fields a host's own SPA reported (view registry,
    *  in-memory) — joined by main.ts like `waiting`, never filled here. */
@@ -346,24 +863,26 @@ export interface HostInfo {
   os?: string;
   agents?: number;
   /** True on the entry for the host the ASKING view shows — resolved by the
-   *  `servers:list` handler from the sender's view, never filled here. */
+   *  `servers:list` / `hosts:list` handler from the sender's view, never
+   *  filled here. */
   current?: boolean;
 }
 
 /**
- * Read-only projection of the list for the `servers:list` IPC surface (the
- * channel name is the SPA-facing contract and keeps its server naming): every
- * entry plus an `active` flag derived via `resolveActiveHost`, so a dangling
- * `activeId` marks the same first-host fallback that startup would load. The
- * optional `accentColor` rides along when the entry carries one.
+ * Read-only projection of the list for the `servers:list` and `hosts:list`
+ * IPC surfaces: every entry plus an `active` flag derived via
+ * `resolveActiveHost`, so a dangling `activeId` marks the same first-host
+ * fallback that startup would load. Optional fields ride along when present.
  */
 export function hostInfos(list: HostList): HostInfo[] {
   const activeId = resolveActiveHost(list)?.id ?? null;
-  return list.hosts.map(({ id, name, url, accentColor }) => ({
+  return list.hosts.map(({ id, name, url, accentColor, canonicalUrl, remote }) => ({
     id,
     name,
     url,
     active: id === activeId,
     ...(accentColor !== undefined ? { accentColor } : {}),
+    ...(canonicalUrl !== undefined ? { canonicalUrl } : {}),
+    ...(remote !== undefined ? { remote } : {}),
   }));
 }
