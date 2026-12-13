@@ -100,6 +100,7 @@ import {
   addHost,
   removeHost,
   checkHosts,
+  connectSshHost,
   normalizeRemoteOrigin,
   probeRemoteHealth,
 } from "./client";
@@ -2523,5 +2524,77 @@ describe("Tailscale & Hosts client helpers", () => {
       ),
     );
     await expect(probeRemoteHealth("https://hk-bad.tail1234.ts.net")).rejects.toThrow("Unexpected /api/health");
+  });
+
+  it("connectSshHost streams NDJSON progress across chunks and handles errors/aborts", async () => {
+    mswServer.use(
+      http.post("/api/hosts/connect-ssh", async ({ request }) => {
+        const body = (await request.json()) as { target: string; tailscale?: boolean };
+        expect(body).toEqual({ target: "user@box", tailscale: true });
+
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('{"type":"progress","line":"connecting to box…"}\n{"type":"pro'));
+            controller.enqueue(
+              encoder.encode(
+                'gress","line":"https://login.tailscale.com/a/123"}\n{"type":"done","origin":"https://hk-box.tail1234.ts.net","name":"box","transport":"tailnet","warning":"check route"}\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+      }),
+    );
+
+    const progress: string[] = [];
+    const result = await connectSshHost(
+      { target: "user@box", tailscale: true },
+      (line) => progress.push(line),
+    );
+    expect(progress).toEqual([
+      "connecting to box…",
+      "https://login.tailscale.com/a/123",
+    ]);
+    expect(result).toEqual({
+      origin: "https://hk-box.tail1234.ts.net",
+      name: "box",
+      transport: "tailnet",
+      warning: "check route",
+    });
+
+    // Error frame rejects with message.
+    mswServer.use(
+      http.post("/api/hosts/connect-ssh", () =>
+        new HttpResponse(
+          '{"type":"progress","line":"connecting…"}\n{"type":"error","error":"ssh failed"}\n',
+          { status: 200, headers: { "Content-Type": "application/x-ndjson" } },
+        ),
+      ),
+    );
+    await expect(connectSshHost({ target: "user@box" })).rejects.toThrow("ssh failed");
+
+    // Incomplete stream rejects cleanly.
+    mswServer.use(
+      http.post("/api/hosts/connect-ssh", () =>
+        new HttpResponse('{"type":"progress","line":"connecting…"}\n', {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        }),
+      ),
+    );
+    await expect(connectSshHost({ target: "user@box" })).rejects.toThrow("ended before completion");
+
+    // 403 non-loopback rejection surfaces error.
+    mswServer.use(
+      http.post("/api/hosts/connect-ssh", () =>
+        HttpResponse.json({ error: "SSH bootstrap is only available when viewing the local host" }, { status: 403 }),
+      ),
+    );
+    await expect(connectSshHost({ target: "user@box" })).rejects.toThrow("local host");
   });
 });

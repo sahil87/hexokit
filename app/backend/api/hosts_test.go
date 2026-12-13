@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -323,5 +327,215 @@ func TestHostsCheckEndpoint(t *testing.T) {
 	// Malformed JSON -> 400.
 	if rec400 := doJSONPost(router, "/api/hosts/check", "{"); rec400.Code != http.StatusBadRequest {
 		t.Errorf("malformed status = %d, want 400", rec400.Code)
+	}
+}
+
+func TestHostsConnectSSHEndpoint_SecurityAndValidationGates(t *testing.T) {
+	_, s, _, _ := newTestHostsServer(t)
+	called := false
+	s.hostsConnectSSHFn = func(context.Context, string, bool, func(string)) (hostsConnectSSHDone, error) {
+		called = true
+		return hostsConnectSSHDone{}, nil
+	}
+	router := s.buildRouter()
+
+	doReq := func(remoteAddr, xff, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/hosts/connect-ssh", strings.NewReader(body))
+		req.RemoteAddr = remoteAddr
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	for _, tc := range []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		body       string
+		want       int
+	}{
+		{"remote IPv4 rejected", "100.64.0.9:51234", "", `{"target":"user@box"}`, http.StatusForbidden},
+		{"X-Forwarded-For rejected", "127.0.0.1:51234", "100.64.0.9", `{"target":"user@box"}`, http.StatusForbidden},
+		{"malformed JSON rejected", "127.0.0.1:51234", "", `{`, http.StatusBadRequest},
+		{"empty target rejected", "127.0.0.1:51234", "", `{"target":"   "}`, http.StatusBadRequest},
+		{"hostile flag target rejected", "127.0.0.1:51234", "", `{"target":"-oProxyCommand=id"}`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called = false
+			rec := doReq(tc.remoteAddr, tc.xff, tc.body)
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d (body: %s)", rec.Code, tc.want, rec.Body.String())
+			}
+			if called {
+				t.Error("hostsConnectSSHFn must not be called when gate rejects")
+			}
+		})
+	}
+
+	// Windows OS rejected with 400 before invoking runner.
+	origOS := hostsConnectGOOS
+	hostsConnectGOOS = "windows"
+	t.Cleanup(func() { hostsConnectGOOS = origOS })
+	called = false
+	recWin := doReq("[::1]:51234", "", `{"target":"user@box"}`)
+	if recWin.Code != http.StatusBadRequest || called {
+		t.Errorf("windows gate = %d called=%v, want 400 false", recWin.Code, called)
+	}
+}
+
+func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
+	_, s, _, _ := newTestHostsServer(t)
+	s.hostsConnectSSHFn = func(_ context.Context, target string, tailscale bool, emit func(string)) (hostsConnectSSHDone, error) {
+		if target != "user@box" || !tailscale {
+			return hostsConnectSSHDone{}, fmt.Errorf("unexpected args (%q, %v)", target, tailscale)
+		}
+		emit("connecting to box…")
+		emit("Sign in to Tailscale:")
+		emit("https://login.tailscale.com/a/123456")
+		return hostsConnectSSHDone{
+			Origin:    "https://hk-box.tail1234.ts.net",
+			Name:      "box",
+			Transport: hosts.TransportTailnet,
+		}, nil
+	}
+	router := s.buildRouter()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/hosts/connect-ssh", strings.NewReader(`{"target":"user@box","tailscale":true}`))
+	req.RemoteAddr = "127.0.0.1:55555"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/x-ndjson" {
+		t.Errorf("Content-Type = %q, want application/x-ndjson", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", cc)
+	}
+
+	var frames []hostsConnectSSHFrame
+	scanner := bufio.NewScanner(rec.Body)
+	for scanner.Scan() {
+		var f hostsConnectSSHFrame
+		if err := json.Unmarshal(scanner.Bytes(), &f); err != nil {
+			t.Fatalf("decode frame %q: %v", scanner.Text(), err)
+		}
+		frames = append(frames, f)
+	}
+	if len(frames) != 4 {
+		t.Fatalf("frames len = %d, want 4: %+v", len(frames), frames)
+	}
+	if frames[0].Type != "progress" || frames[0].Line != "connecting to box…" {
+		t.Errorf("frames[0] = %+v", frames[0])
+	}
+	if frames[2].Type != "progress" || frames[2].Line != "https://login.tailscale.com/a/123456" {
+		t.Errorf("frames[2] = %+v", frames[2])
+	}
+	if frames[3].Type != "done" || frames[3].Origin != "https://hk-box.tail1234.ts.net" || frames[3].Name != "box" || frames[3].Transport != hosts.TransportTailnet {
+		t.Errorf("frames[3] = %+v", frames[3])
+	}
+}
+
+func TestHostsConnectSSHEndpoint_StreamsErrorFrame(t *testing.T) {
+	_, s, _, _ := newTestHostsServer(t)
+	s.hostsConnectSSHFn = func(context.Context, string, bool, func(string)) (hostsConnectSSHDone, error) {
+		return hostsConnectSSHDone{}, errors.New("ssh to user@box failed non-interactively")
+	}
+	router := s.buildRouter()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/hosts/connect-ssh", strings.NewReader(`{"target":"user@box"}`))
+	req.RemoteAddr = "[::1]:55555"
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 streaming frame", rec.Code)
+	}
+	var frame hostsConnectSSHFrame
+	if err := json.Unmarshal(bytes.TrimSpace(rec.Body.Bytes()), &frame); err != nil {
+		t.Fatalf("decode error frame: %v", err)
+	}
+	if frame.Type != "error" || !strings.Contains(frame.Error, "failed non-interactively") {
+		t.Errorf("frame = %+v", frame)
+	}
+}
+
+func TestRunHostsConnectSSH_SubprocessSeam(t *testing.T) {
+	name, local := parseRemoteAddOutput("Name:   buildbox\nTarget: user@buildbox\nLocal:  http://127.0.0.1:3102\n")
+	if name != "buildbox" || local != "http://127.0.0.1:3102" {
+		t.Errorf("parseRemoteAddOutput = (%q, %q)", name, local)
+	}
+
+	tmp := t.TempDir()
+	fakeRK := filepath.Join(tmp, "rk")
+	script := `#!/bin/sh
+if [ "$1" = "remote" ] && [ "$2" = "add" ]; then
+  echo "Name:   box"
+  echo "Target: $3"
+  echo "Local:  http://127.0.0.1:3100"
+  exit 0
+fi
+if [ "$1" = "remote" ] && [ "$2" = "connect" ] && [ "$4" = "--tailscale" ]; then
+  echo "connecting to fresh…" >&2
+  echo "Sign in at https://login.tailscale.com/a/xyz" >&2
+  echo "https://hk-fresh.tail1234.ts.net"
+  exit 0
+fi
+if [ "$1" = "remote" ] && [ "$2" = "connect" ]; then
+  echo "connecting to $3…" >&2
+  echo "http://127.0.0.1:3100"
+  exit 0
+fi
+exit 2
+`
+	if err := os.WriteFile(fakeRK, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origSelf := resolveSelfPathFn
+	resolveSelfPathFn = func() (string, error) { return fakeRK, nil }
+	t.Cleanup(func() { resolveSelfPathFn = origSelf })
+
+	_, s, hostsPath, _ := newTestHostsServer(t)
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{{Name: "fresh-box", URL: "https://hk-fresh.tail1234.ts.net"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Non-tailscale tunnel flow: remote add + remote connect <name>.
+	var lines []string
+	done, err := s.runHostsConnectSSH(context.Background(), "user@box", false, func(l string) {
+		lines = append(lines, l)
+	})
+	if err != nil {
+		t.Fatalf("tunnel runHostsConnectSSH error = %v", err)
+	}
+	if done.Origin != "http://127.0.0.1:3100" || done.Name != "box" || done.Transport != hosts.TransportSSH {
+		t.Errorf("tunnel done = %+v", done)
+	}
+	if len(lines) != 1 || lines[0] != "connecting to box…" {
+		t.Errorf("tunnel lines = %v", lines)
+	}
+
+	// Tailscale flow: remote connect <target> --tailscale.
+	var tsLines []string
+	tsDone, err := s.runHostsConnectSSH(context.Background(), "user@fresh", true, func(l string) {
+		tsLines = append(tsLines, l)
+	})
+	if err != nil {
+		t.Fatalf("tailscale runHostsConnectSSH error = %v", err)
+	}
+	if tsDone.Origin != "https://hk-fresh.tail1234.ts.net" || tsDone.Name != "fresh-box" || tsDone.Transport != hosts.TransportTailnet {
+		t.Errorf("tailscale done = %+v", tsDone)
+	}
+	if len(tsLines) != 2 || tsLines[1] != "Sign in at https://login.tailscale.com/a/xyz" {
+		t.Errorf("tailscale lines = %v", tsLines)
 	}
 }

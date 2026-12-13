@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   addHost,
+  connectSshHost,
   normalizeRemoteOrigin,
   probeRemoteHealth,
   removeHost,
@@ -30,6 +31,8 @@ import {
   canRemoveShellHost,
   canUseShellHosts,
   confirmedRemoveShellHost,
+  connectShellSsh,
+  onShellSshProgress,
   probeShellHost,
   removeShellHost,
   removeShellHostEntry,
@@ -59,6 +62,7 @@ export interface SettingsRemoteOtherHostsProps {
   listError: string;
   checking: boolean;
   canCheckReachability?: boolean;
+  canAddViaSsh?: boolean;
   onCheckAll: () => void;
   onAddedBrowserHost: (warning: string) => Promise<void>;
   onRemovedBrowserHost: () => Promise<void>;
@@ -320,6 +324,232 @@ function AddHostForm({
   );
 }
 
+const PROGRESS_URL_PATTERN = /https?:\/\/[^\s"'<>]+/g;
+const LOCK_COMMAND_PATTERN = /tailscale\s+lock\s+sign\s+\S+/;
+
+function SshProgressLine({ line }: { line: string }) {
+  const urls: string[] = [];
+  for (const match of line.matchAll(PROGRESS_URL_PATTERN)) {
+    const cleaned = match[0].replace(/[),.;]+$/, "");
+    const safe = safeHttpUrl(cleaned);
+    if (safe) urls.push(safe);
+  }
+  const lockMatch = line.match(LOCK_COMMAND_PATTERN);
+  const lockCommand = lockMatch ? lockMatch[0] : null;
+
+  return (
+    <li className="space-y-1 text-[11px] font-mono text-text-secondary break-words">
+      <div>{line}</div>
+      {(urls.length > 0 || lockCommand) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {urls.map((u) => (
+            <span key={u} className="inline-flex flex-wrap items-center gap-1.5">
+              <a
+                href={u}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-accent-green break-all"
+              >
+                {u}
+              </a>
+              <CopyValueButton value={u} label="Copy URL" />
+            </span>
+          ))}
+          {lockCommand && (
+            <CopyValueButton value={lockCommand} label="Copy lock command" />
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function AddSshHostForm({
+  surface,
+  onCancel,
+  onSavedBrowser,
+  onSavedShell,
+}: {
+  surface: "shell" | "browser";
+  onCancel: () => void;
+  onSavedBrowser: (warning: string) => Promise<void>;
+  onSavedShell: (warning: string) => Promise<void>;
+}) {
+  const [targetDraft, setTargetDraft] = useState("");
+  const [tailscaleEnabled, setTailscaleEnabled] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [progressLines, setProgressLines] = useState<string[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+  const unsubRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      unsubRef.current?.();
+      unsubRef.current = null;
+    };
+  }, []);
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    unsubRef.current?.();
+    unsubRef.current = null;
+    onCancel();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    const trimmed = targetDraft.trim();
+    if (!trimmed) {
+      setSubmitError("Enter an SSH target — user@box or ssh-alias");
+      return;
+    }
+
+    setSubmitError("");
+    setProgressLines([]);
+    setSubmitting(true);
+
+    const appendLine = (line: string) => {
+      if (!mountedRef.current) return;
+      setProgressLines((prev) => [...prev, line]);
+    };
+
+    try {
+      if (surface === "shell") {
+        unsubRef.current?.();
+        unsubRef.current = onShellSshProgress(appendLine);
+        try {
+          const res = await connectShellSsh({
+            target: trimmed,
+            tailscale: tailscaleEnabled,
+            switchToHost: false,
+          });
+          if (!mountedRef.current) return;
+          if (!res.ok) {
+            setSubmitError(res.error);
+            return;
+          }
+          await onSavedShell(res.warning ?? "");
+          if (mountedRef.current) onCancel();
+        } finally {
+          unsubRef.current?.();
+          unsubRef.current = null;
+        }
+      } else {
+        const controller = new AbortController();
+        abortRef.current = controller;
+        try {
+          const res = await connectSshHost(
+            { target: trimmed, tailscale: tailscaleEnabled },
+            appendLine,
+            controller.signal,
+          );
+          if (!mountedRef.current || controller.signal.aborted) return;
+          await onSavedBrowser(res.warning ?? "");
+          if (mountedRef.current) onCancel();
+        } catch (err: unknown) {
+          if (!mountedRef.current || controller.signal.aborted) return;
+          setSubmitError(
+            err instanceof Error && err.message ? err.message : "SSH bootstrap failed",
+          );
+        } finally {
+          if (abortRef.current === controller) abortRef.current = null;
+        }
+      }
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      setSubmitError(err instanceof Error && err.message ? err.message : "SSH bootstrap failed");
+    } finally {
+      if (mountedRef.current) setSubmitting(false);
+    }
+  };
+
+  return (
+    <form
+      data-testid="add-ssh-host-form"
+      onSubmit={(e) => void handleSubmit(e)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          handleCancel();
+        }
+      }}
+      className="rounded border border-border bg-bg-card p-3 space-y-2.5"
+    >
+      <div className="space-y-1">
+        <label htmlFor="add-ssh-target" className="block text-xs text-text-primary">
+          SSH target
+        </label>
+        <input
+          id="add-ssh-target"
+          type="text"
+          value={targetDraft}
+          disabled={submitting}
+          onChange={(e) => {
+            setTargetDraft(e.target.value);
+            setSubmitError("");
+          }}
+          placeholder="user@box or ssh-alias"
+          spellCheck={false}
+          autoComplete="off"
+          className={textSettingInputClass}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <label
+          htmlFor="add-ssh-tailscale"
+          className="flex items-center gap-2 text-xs text-text-primary cursor-pointer"
+        >
+          <input
+            id="add-ssh-tailscale"
+            type="checkbox"
+            checked={tailscaleEnabled}
+            disabled={submitting}
+            onChange={(e) => setTailscaleEnabled(e.target.checked)}
+            className="h-3.5 w-3.5 accent-accent-green"
+          />
+          <span>Enable built-in Tailscale (--tailscale)</span>
+        </label>
+        <p className="text-[10px] text-text-secondary">
+          Boxes already running Tailscale use their direct HTTPS URL automatically. Check this to
+          enable built-in Tailscale during bootstrap.
+        </p>
+      </div>
+
+      {progressLines.length > 0 && (
+        <ul
+          data-testid="add-ssh-progress"
+          aria-live="polite"
+          className="max-h-48 overflow-y-auto rounded border border-border/70 bg-bg-primary p-2 space-y-1.5"
+        >
+          {progressLines.map((line, idx) => (
+            <SshProgressLine key={idx} line={line} />
+          ))}
+        </ul>
+      )}
+
+      <TextSettingError error={submitError} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={submitting} className={chipClass}>
+          {submitting ? "Connecting…" : "Connect"}
+        </button>
+        <button type="button" onClick={handleCancel} className={chipClass}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function ReachabilityDot({ check, checking }: { check?: HostCheckResult; checking: boolean }) {
   if (!check && checking) {
     return (
@@ -541,12 +771,13 @@ export function SettingsRemoteOtherHosts({
   listError,
   checking,
   canCheckReachability,
+  canAddViaSsh = false,
   onCheckAll,
   onAddedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: SettingsRemoteOtherHostsProps) {
-  const [addOpen, setAddOpen] = useState(false);
+  const [openForm, setOpenForm] = useState<"none" | "url" | "ssh">("none");
   const [addWarning, setAddWarning] = useState("");
   const showReachability = canCheckReachability ?? surface === "browser";
 
@@ -570,25 +801,54 @@ export function SettingsRemoteOtherHosts({
                 {checking ? "Checking…" : "Check reachability"}
               </button>
             )}
-            {!addOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAddOpen(true);
-                  setAddWarning("");
-                }}
-                className={chipClass}
-              >
-                + Add host
-              </button>
+            {openForm === "none" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenForm("url");
+                    setAddWarning("");
+                  }}
+                  className={chipClass}
+                >
+                  + Add host
+                </button>
+                {canAddViaSsh && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenForm("ssh");
+                      setAddWarning("");
+                    }}
+                    className={chipClass}
+                  >
+                    Add via SSH
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
 
-        {addOpen && (
+        {openForm === "url" && (
           <AddHostForm
             surface={surface}
-            onCancel={() => setAddOpen(false)}
+            onCancel={() => setOpenForm("none")}
+            onSavedBrowser={async (warning) => {
+              setAddWarning(warning);
+              await onAddedBrowserHost(warning);
+            }}
+            onSavedShell={async (warning) => {
+              setAddWarning(warning);
+              await onShellHostsRefresh();
+            }}
+          />
+        )}
+
+        {openForm === "ssh" && (
+          <AddSshHostForm
+            surface={surface}
+            onCancel={() => setOpenForm("none")}
             onSavedBrowser={async (warning) => {
               setAddWarning(warning);
               await onAddedBrowserHost(warning);

@@ -3,6 +3,8 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,18 @@ func stubRunCmd(t *testing.T, fn func(name string, args []string) execResult) *[
 	return &calls
 }
 
+func stubRunCmdStream(t *testing.T, fn func(onStderrLine func(string), name string, args []string) execResult) *[][]string {
+	t.Helper()
+	var calls [][]string
+	orig := runCmdStreamFn
+	runCmdStreamFn = func(_ context.Context, onStderrLine func(string), name string, args ...string) execResult {
+		calls = append(calls, append([]string{name}, args...))
+		return fn(onStderrLine, name, args)
+	}
+	t.Cleanup(func() { runCmdStreamFn = orig })
+	return &calls
+}
+
 func TestSSHExec_ArgvShape(t *testing.T) {
 	calls := stubRunCmd(t, func(string, []string) execResult { return execResult{} })
 
@@ -37,14 +51,108 @@ func TestSSHExec_ArgvShape(t *testing.T) {
 	}
 }
 
+func TestSSHExecStream_ArgvShapeAndLineDelivery(t *testing.T) {
+	calls := stubRunCmdStream(t, func(onStderrLine func(string), _ string, _ []string) execResult {
+		onStderrLine("Sign in to Tailscale:")
+		onStderrLine("https://login.tailscale.com/a/123")
+		return execResult{stdout: "https://hk-box.tail1234.ts.net\n"}
+	})
+
+	var streamed []string
+	res := sshExecStream(context.Background(), "sahil@buildbox", remoteTailscaleOnCmd, time.Second, func(line string) {
+		streamed = append(streamed, line)
+	})
+
+	if len(*calls) != 1 {
+		t.Fatalf("calls = %d, want 1", len(*calls))
+	}
+	got := (*calls)[0]
+	want := []string{"ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "sahil@buildbox", remoteTailscaleOnCmd}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+	if len(streamed) != 2 || streamed[0] != "Sign in to Tailscale:" || streamed[1] != "https://login.tailscale.com/a/123" {
+		t.Errorf("streamed = %v", streamed)
+	}
+	if strings.TrimSpace(res.stdout) != "https://hk-box.tail1234.ts.net" {
+		t.Errorf("stdout = %q", res.stdout)
+	}
+}
+
+func TestRunCmdStreamImpl_StreamsStderrAndCapturesStdout(t *testing.T) {
+	if os.Getenv("RK_SSH_STREAM_HELPER") == "1" {
+		fmt.Fprintln(os.Stderr, "  first line  ")
+		fmt.Fprintln(os.Stderr, "")
+		fmt.Fprintln(os.Stderr, "   ")
+		fmt.Fprintln(os.Stderr, "second line")
+		fmt.Fprintln(os.Stdout, "https://hk-box.tail1234.ts.net")
+		os.Exit(0)
+	}
+	t.Setenv("RK_SSH_STREAM_HELPER", "1")
+	var lines []string
+	res := runCmdStreamImpl(context.Background(), func(line string) {
+		lines = append(lines, line)
+	}, os.Args[0], "-test.run=^TestRunCmdStreamImpl_StreamsStderrAndCapturesStdout$")
+	if res.err != nil || res.exitCode != 0 {
+		t.Fatalf("runCmdStreamImpl err=%v exitCode=%d stderr=%q", res.err, res.exitCode, res.stderr)
+	}
+	if len(lines) != 2 || lines[0] != "first line" || lines[1] != "second line" {
+		t.Errorf("lines = %v, want [first line, second line]", lines)
+	}
+	if strings.TrimSpace(res.stdout) != "https://hk-box.tail1234.ts.net" {
+		t.Errorf("stdout = %q", res.stdout)
+	}
+	if !strings.Contains(res.stderr, "first line") || !strings.Contains(res.stderr, "second line") {
+		t.Errorf("captured stderr = %q", res.stderr)
+	}
+}
+
 func TestRemoteCommandsAreFixedLiteralsWithPathPrefix(t *testing.T) {
-	for _, cmd := range []string{remoteVersionCmd, remoteURLCmd, remoteDaemonStartCmd, remoteDaemonJSONCmd} {
+	for _, cmd := range []string{remoteVersionCmd, remoteURLCmd, remoteDaemonStartCmd, remoteDaemonJSONCmd, remoteWhoamiJSONCmd, remoteTailscaleOnCmd} {
 		if !strings.HasPrefix(cmd, remotePathPrefix+" rk ") {
 			t.Errorf("remote command %q missing the PATH-prefixed rk shape", cmd)
 		}
 	}
 	if remoteInstallCmd != "curl -fsSL https://shll.ai/install | sh -s -- run-kit" {
 		t.Errorf("install command drifted from the docs/site/install.md standard: %q", remoteInstallCmd)
+	}
+	if sshTailscaleOnTimeout != 5*time.Minute+30*time.Second {
+		t.Errorf("sshTailscaleOnTimeout = %v, want 5m30s", sshTailscaleOnTimeout)
+	}
+}
+
+func TestParseRemoteWhoami(t *testing.T) {
+	valid := `{
+  "ok": true,
+  "result": {
+    "canonicalUrl": "https://hk-box.tail1234.ts.net",
+    "mcpUrl": "https://hk-box.tail1234.ts.net/mcp",
+    "name": "box",
+    "hostname": "box.local",
+    "localUrl": "http://127.0.0.1:6123",
+    "transport": "tsnet",
+    "daemonRunning": true
+  }
+}`
+	info, ok := parseRemoteWhoami(valid)
+	if !ok {
+		t.Fatal("parseRemoteWhoami failed on valid envelope")
+	}
+	if info.CanonicalURL != "https://hk-box.tail1234.ts.net" || info.Name != "box" || info.Hostname != "box.local" || info.Transport != "tsnet" || !info.DaemonRunning {
+		t.Errorf("info = %+v", info)
+	}
+
+	for name, raw := range map[string]string{
+		"empty":         "",
+		"malformed":     "{not-json",
+		"ok false":      `{"ok":false,"result":{"name":"box"}}`,
+		"null result":   `{"ok":true,"result":null}`,
+		"missing field": `{"ok":true}`,
+		"older rk text": "unknown command \"whoami\" for \"rk\"",
+	} {
+		if _, ok := parseRemoteWhoami(raw); ok {
+			t.Errorf("%s: expected ok=false", name)
+		}
 	}
 }
 

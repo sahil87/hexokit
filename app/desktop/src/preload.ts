@@ -35,9 +35,10 @@
  *     Gated and view-resolved exactly like `accent:*`.
  *   - `hosts`: local machine's `hosts.yaml`-backed host-list contract
  *     (`hosts:list`, `hosts:add`, `hosts:remove`, `hosts:switch`,
- *     `hosts:probe`, `hosts:check`, `onChanged`) for Settings → Remote →
- *     Other hosts (`scope="app"`), providing CORS-free main-process probing,
- *     non-switching add, offline-with-name registration, and drift checks.
+ *     `hosts:probe`, `hosts:check`, `hosts:connect-ssh`, `onSshProgress`,
+ *     `onChanged`) for Settings → Remote → Other hosts (`scope="app"`),
+ *     providing CORS-free main-process probing, non-switching add, offline-with-name
+ *     registration, SSH bootstrap/Tailscale handoff, and drift checks.
  *     Gated like `servers:*`.
  *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
  *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
@@ -168,6 +169,18 @@ contextBridge.exposeInMainWorld("runkitShell", {
     switch: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:switch", id),
     probe: (url: string): Promise<unknown> => ipcRenderer.invoke("hosts:probe", url),
     check: (ids?: string[]): Promise<unknown> => ipcRenderer.invoke("hosts:check", ids),
+    connectSsh: (payload: {
+      target: string;
+      tailscale?: boolean;
+      switchToHost?: boolean;
+    }): Promise<unknown> => ipcRenderer.invoke("hosts:connect-ssh", payload),
+    onSshProgress: (handler: (line: string) => void): (() => void) => {
+      const listener = (_event: unknown, line: unknown): void => {
+        if (typeof line === "string") handler(line);
+      };
+      ipcRenderer.on("hosts:ssh-progress", listener);
+      return () => ipcRenderer.removeListener("hosts:ssh-progress", listener);
+    },
     onChanged: (handler: () => void): (() => void) => {
       const listener = (): void => handler();
       ipcRenderer.on("servers:changed", listener);

@@ -1,7 +1,9 @@
 package remote
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os/exec"
@@ -17,13 +19,15 @@ import (
 // exec.CommandContext deadline (Constitution I — timeouts live at call sites).
 const (
 	// sshProbeTimeout bounds quick remote queries (rk --version, rk url,
-	// rk daemon status). ConnectTimeout=5 bounds the TCP setup inside it.
+	// rk daemon status, rk whoami). ConnectTimeout=5 bounds the TCP setup inside it.
 	sshProbeTimeout = 20 * time.Second
 	// sshInstallTimeout bounds the curl-install bootstrap — a brew install on
 	// a cold box legitimately takes minutes.
 	sshInstallTimeout = 5 * time.Minute
 	// sshDaemonStartTimeout bounds the remote `rk daemon start` (tmux work).
 	sshDaemonStartTimeout = 60 * time.Second
+	// sshTailscaleOnTimeout bounds remote `rk tailscale on` (5m default wait + SSH overhead).
+	sshTailscaleOnTimeout = 5*time.Minute + 30*time.Second
 	// stderrTailLines caps how much remote stderr an error message carries.
 	stderrTailLines = 5
 )
@@ -43,6 +47,8 @@ const (
 	remoteURLCmd         = remotePathPrefix + " rk url"
 	remoteDaemonStartCmd = remotePathPrefix + " rk daemon start"
 	remoteDaemonJSONCmd  = remotePathPrefix + " rk daemon status --json"
+	remoteWhoamiJSONCmd  = remotePathPrefix + " rk whoami --json"
+	remoteTailscaleOnCmd = remotePathPrefix + " rk tailscale on"
 	// remoteInstallCmd is the project's standard public install step — the
 	// same command docs/site/install.md documents. Not scp, not a bespoke
 	// installer.
@@ -62,12 +68,53 @@ type execResult struct {
 // exec.CommandContext under the caller's (already deadline-bounded) context.
 var runCmdFn = runCmdImpl
 
+// runCmdStreamFn is the streaming subprocess seam — runs a command while
+// delivering each non-empty trimmed stderr line incrementally to onStderrLine.
+var runCmdStreamFn = runCmdStreamImpl
+
 func runCmdImpl(ctx context.Context, name string, args ...string) execResult {
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
+	code := 0
+	if err != nil {
+		code = -1
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			code = exitErr.ExitCode()
+		}
+	}
+	return execResult{stdout: stdout.String(), stderr: stderr.String(), exitCode: code, err: err}
+}
+
+func runCmdStreamImpl(ctx context.Context, onStderrLine func(string), name string, args ...string) execResult {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return execResult{exitCode: -1, err: err}
+	}
+	if err := cmd.Start(); err != nil {
+		return execResult{exitCode: -1, err: err}
+	}
+	var stderr strings.Builder
+	scanner := bufio.NewScanner(stderrPipe)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		stderr.WriteString(line)
+		stderr.WriteByte('\n')
+		if trimmed := strings.TrimSpace(line); trimmed != "" && onStderrLine != nil {
+			onStderrLine(trimmed)
+		}
+	}
+	scanErr := scanner.Err()
+	err = cmd.Wait()
+	if err == nil && scanErr != nil {
+		err = scanErr
+	}
 	code := 0
 	if err != nil {
 		code = -1
@@ -87,6 +134,18 @@ func sshExec(ctx context.Context, target, remoteCmd string, timeout time.Duratio
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return runCmdFn(runCtx, "ssh",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=5",
+		target, remoteCmd)
+}
+
+// sshExecStream runs a fixed remote command string over ssh while streaming
+// non-empty trimmed stderr lines incrementally to onStderrLine and capturing
+// full stdout and stderr.
+func sshExecStream(ctx context.Context, target, remoteCmd string, timeout time.Duration, onStderrLine func(string)) execResult {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return runCmdStreamFn(runCtx, onStderrLine, "ssh",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=5",
 		target, remoteCmd)
@@ -197,6 +256,36 @@ func parseRemotePort(output string) (int, error) {
 		return p, nil
 	}
 	return 0, fmt.Errorf("remote `rk url` printed %q — expected an http origin with a port", raw)
+}
+
+// remoteWhoami is the decoded result payload of `rk whoami --json`.
+type remoteWhoami struct {
+	CanonicalURL  string `json:"canonicalUrl"`
+	Name          string `json:"name"`
+	Hostname      string `json:"hostname"`
+	Transport     string `json:"transport"`
+	DaemonRunning bool   `json:"daemonRunning"`
+}
+
+// parseRemoteWhoami decodes the JSON envelope emitted by `rk whoami --json`.
+// Malformed, empty, or non-ok output returns (_, false) so callers degrade
+// cleanly to the existing SSH tunnel path.
+func parseRemoteWhoami(stdout string) (remoteWhoami, bool) {
+	trimmed := strings.TrimSpace(stdout)
+	if trimmed == "" {
+		return remoteWhoami{}, false
+	}
+	var env struct {
+		OK     bool          `json:"ok"`
+		Result *remoteWhoami `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+		return remoteWhoami{}, false
+	}
+	if !env.OK || env.Result == nil {
+		return remoteWhoami{}, false
+	}
+	return *env.Result, true
 }
 
 // daemonUpMarker substrings: a remote `rk daemon start` that fails because

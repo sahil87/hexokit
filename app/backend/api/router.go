@@ -437,9 +437,10 @@ type Server struct {
 
 	// Injectable store/probe seams for /api/hosts (nil uses production
 	// defaults: hosts.DefaultPath, remote.DefaultPath, and a bounded HTTP client).
-	hostsPathFn     func() (string, error)
-	remotesPathFn   func() (string, error)
-	hostsHTTPClient *http.Client
+	hostsPathFn       func() (string, error)
+	remotesPathFn     func() (string, error)
+	hostsHTTPClient   *http.Client
+	hostsConnectSSHFn func(ctx context.Context, target string, tailscale bool, emit func(line string)) (hostsConnectSSHDone, error)
 }
 
 type tailnetController interface {
@@ -1383,6 +1384,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/hosts/add", s.handleHostsAdd)
 	r.Post("/api/hosts/remove", s.handleHostsRemove)
 	r.Post("/api/hosts/check", s.handleHostsCheck)
+	r.Post("/api/hosts/connect-ssh", s.handleHostsConnectSSH)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)
 	r.Get("/api/push/vapid-public-key", s.handlePushVAPIDPublicKey)

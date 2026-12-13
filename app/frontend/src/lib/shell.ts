@@ -13,7 +13,7 @@
  * sender gating), not here.
  */
 
-import { getHealth, type HealthResponse } from "@/api/client";
+import { getHealth, type HealthResponse, type HostTransport } from "@/api/client";
 import type { AppZoomStep } from "./app-zoom";
 import { parseStripPrefs, type StripEffect, type StripPrefs, type StoredStripMotion } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
@@ -1035,6 +1035,77 @@ export async function checkShellHosts(ids?: string[]): Promise<ShellHostCheckRes
 /** Subscribe to `runkitShell.hosts.onChanged` (with no-op fallback outside capable shells). */
 export function onShellHostsChanged(handler: () => void): () => void {
   return subscribe("hosts", "onChanged", () => handler());
+}
+
+/** True when the shell exposes additive `runkitShell.hosts.{connectSsh,onSshProgress}`. */
+export function canConnectShellSsh(): boolean {
+  const group = bridgeGroup("hosts");
+  return typeof group?.connectSsh === "function" && typeof group?.onSshProgress === "function";
+}
+
+export type ConnectShellSshResult =
+  | {
+      ok: true;
+      host: ShellServer | null;
+      origin: string;
+      transport: HostTransport;
+      warning?: string;
+    }
+  | { ok: false; error: string };
+
+function narrowShellTransport(value: unknown): HostTransport {
+  switch (value) {
+    case "tailnet":
+    case "https":
+    case "http":
+    case "ssh":
+      return value;
+    default:
+      return "ssh";
+  }
+}
+
+/** Connect or bootstrap an SSH host via `runkitShell.hosts.connectSsh` (default non-switching). */
+export async function connectShellSsh(input: {
+  target: string;
+  tailscale?: boolean;
+  switchToHost?: boolean;
+}): Promise<ConnectShellSshResult> {
+  const fn = bridgeGroup("hosts")?.connectSsh;
+  if (typeof fn !== "function") {
+    return { ok: false, error: "This desktop app does not support SSH host bootstrap" };
+  }
+  let result: unknown;
+  try {
+    result = await fn(input);
+  } catch {
+    return { ok: false, error: "The desktop app did not answer" };
+  }
+  if (typeof result === "object" && result !== null && "ok" in result) {
+    if (result.ok === true) {
+      const host = "host" in result && isShellServer(result.host) ? result.host : null;
+      const origin = "origin" in result && typeof result.origin === "string" ? result.origin : "";
+      const transport = "transport" in result ? narrowShellTransport(result.transport) : "ssh";
+      const warning =
+        "warning" in result && typeof result.warning === "string" && result.warning !== ""
+          ? result.warning
+          : undefined;
+      return warning !== undefined
+        ? { ok: true, host, origin, transport, warning }
+        : { ok: true, host, origin, transport };
+    }
+    if ("error" in result && typeof result.error === "string" && result.error !== "") {
+      return { ok: false, error: result.error };
+    }
+  }
+  return { ok: false, error: "The desktop app could not connect to the SSH host" };
+}
+
+/** Subscribe to streamed progress lines from `runkitShell.hosts.onSshProgress`. */
+export function onShellSshProgress(handler: (line: string) => void): () => void {
+  return subscribe("hosts", "onSshProgress", (line) => {
+    if (typeof line === "string") handler(line);
+  });
 }
 
 /** True when the shell carries the app-prefs invokers (`prefs.get` + `set`). */

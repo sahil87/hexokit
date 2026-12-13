@@ -21,12 +21,14 @@ import {
 } from "@/components/settings-remote-this-host";
 import { useTailscale } from "@/contexts/session-context";
 import {
+  canConnectShellSsh,
   canUseShellHosts,
   checkShellHosts,
   listShellHosts,
   listShellServers,
   onShellHostsChanged,
   onShellServersChanged,
+  shellInfo,
   type ShellHostCheckResult,
   type ShellServer,
 } from "@/lib/shell";
@@ -147,6 +149,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     hostReach(currentShellServer.url).kind !== "local";
 
   const [hostEntries, setHostEntries] = useState<HostListEntry[]>([]);
+  const [selfOs, setSelfOs] = useState("");
   const [hostsLoading, setHostsLoading] = useState(false);
   const [hostsError, setHostsError] = useState("");
   const [checksByName, setChecksByName] = useState<Record<string, HostCheckResult>>({});
@@ -175,6 +178,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     setHostsError("");
     try {
       const res = await getHosts();
+      setSelfOs(res.self.os);
       setHostEntries(res.hosts);
     } catch (err: unknown) {
       setHostsError(err instanceof Error && err.message ? err.message : "Failed to load hosts");
@@ -264,11 +268,19 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
       id: entry.name,
       name: entry.name,
       url: entry.url,
+      ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
       transport: entry.transport,
       readOnly: entry.readOnly,
       check: checksByName[entry.name],
     }));
   }, [surface, shellServers, shellChecksById, hostEntries, checksByName]);
+
+  const canAddViaSsh =
+    surface === "shell"
+      ? canConnectShellSsh() && shellInfo()?.platform !== "win32"
+      : typeof window !== "undefined" &&
+        hostReach(window.location.origin).kind === "local" &&
+        selfOs !== "windows";
 
   return (
     <div data-testid="settings-remote-panel" className="space-y-4">
@@ -304,6 +316,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
         listError={surface === "browser" ? hostsError : ""}
         checking={checking}
         canCheckReachability={surface === "browser" || useShellHostsBridge}
+        canAddViaSsh={canAddViaSsh}
         onCheckAll={() => void runReachabilityCheck()}
         onAddedBrowserHost={async () => {
           await loadHostEntries();
