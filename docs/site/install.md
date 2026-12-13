@@ -140,7 +140,7 @@ xk doctor
 
 ## Development
 
-Run `just doctor` to check development prerequisites (Node 20+, pnpm, tmux, just, Go 1.22+, air, direnv), then:
+Run `just doctor` to check development prerequisites (Node 22.12+, pnpm, tmux, just, Go 1.22+, air, direnv), then:
 
 ```bash
 just setup             # one-time: frontend deps, Playwright browsers, .env.local, tmux.conf embed staging

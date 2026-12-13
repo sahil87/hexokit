@@ -65,7 +65,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4
         with:
@@ -90,7 +90,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
 
       # app/code-bridge has no packageManager field — pin pnpm via the
       # frontend manifest like the other pnpm jobs.
@@ -142,7 +142,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
           cache-dependency-path: app/frontend/pnpm-lock.yaml
 
@@ -259,13 +259,12 @@ jobs:
         with:
           package_json_file: app/desktop/package.json
 
-      # Node 22, not the other jobs' 20: app/desktop declares engines.node
-      # >=22.12.0 (release.yml's desktop jobs run 22), and `pnpm test` is
-      # `node --test "dist/**/*.test.js"` — Node 20's runner takes no glob
-      # and exits 1 with "Could not find …/dist/**/*.test.js".
+      # app/desktop declares engines.node >=22.12.0: `pnpm test` is
+      # `node --test "dist/**/*.test.js"`, and a runner older than Node 22
+      # takes no glob and exits 1 with "Could not find …/dist/**/*.test.js".
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: app/desktop/pnpm-lock.yaml
 
