@@ -23,6 +23,12 @@ import { test, expect } from "@playwright/test";
  * - The screenshot target is the matrix root element, not the page: the
  *   persistent top bar carries live chrome (clock, update chip) that is
  *   legitimately non-deterministic and out of scope for this guard.
+ * - The viewport is 1280×1400, taller than the matrix on either pointer class
+ *   (906px fine, 981px coarse). The matrix lives inside the app shell, which
+ *   clips at the viewport, so at the default 720px height the last sections
+ *   are captured blank; and a capture that extends beyond the viewport makes
+ *   Chromium drop touch emulation, rendering the fine-pointer layout into the
+ *   coarse image.
  * - The coarse run sets `hasTouch: true`, which flips Chromium's
  *   `(any-pointer: coarse)` media query, activating the Tailwind `coarse:`
  *   variant — the real 40px-floor path. A bounding-box assertion on a chip
@@ -31,6 +37,8 @@ import { test, expect } from "@playwright/test";
  */
 
 const GALLERY = "control-gallery";
+
+test.use({ viewport: { width: 1280, height: 1400 } });
 
 async function gotoGallery(page: import("@playwright/test").Page) {
   await page.goto("/__controls");
