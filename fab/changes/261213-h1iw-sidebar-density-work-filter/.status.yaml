@@ -1,0 +1,56 @@
+id: h1iw
+name: 261213-h1iw-sidebar-density-work-filter
+created: 2026-12-13T06:24:24Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 18
+    acceptance_completed: 18
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 86.3
+        reversibility: 88.8
+        competence: 91.3
+        disambiguation: 88.8
+stage_metrics:
+    intake: {started_at: "2026-12-13T06:24:24Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-13T06:27:02Z", first_started_at: "2026-12-13T06:24:24Z", active_s: 101}
+    apply: {started_at: "2026-12-13T06:27:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T07:03:39Z", first_started_at: "2026-12-13T06:27:02Z", active_s: 2197}
+    review: {started_at: "2026-12-13T07:03:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T07:05:38Z", first_started_at: "2026-12-13T07:03:39Z", active_s: 119}
+    hydrate: {started_at: "2026-12-13T07:05:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T07:09:42Z", first_started_at: "2026-12-13T07:05:38Z", active_s: 244}
+    ship: {started_at: "2026-12-13T07:09:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T07:20:33Z", first_started_at: "2026-12-13T07:09:42Z", active_s: 651}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1379
+base_branch: main
+true_impact:
+    added: 2373
+    deleted: 2212
+    net: 161
+    excluding:
+        added: 1907
+        deleted: 2202
+        net: -295
+    tests:
+        added: 520
+        deleted: 531
+        net: -11
+    computed_at: "2026-12-13T07:20:33Z"
+    computed_at_stage: ship
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-13T07:20:33Z

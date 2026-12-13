@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ICON_CLASS } from "./sidebar/icons";
+import { ICON_CLASS, ICON_CLASS_COMPACT } from "./sidebar/icons";
 import { sparkline } from "@/lib/sparkline";
 import { gaugeBar, gaugeColor, formatMemory } from "@/lib/gauge";
 import { Tip } from "@/components/tip";
@@ -41,15 +41,17 @@ export function formatDisk(used: number, total: number): string {
  * sidebar's cluster). The inline `up` sub-label on the dsk row is not a row
  * prefix and gets no tip.
  */
-export function HostMetrics({ metrics }: { metrics: MetricsSnapshot }) {
+export function HostMetrics({ metrics, compact = false }: { metrics: MetricsSnapshot; compact?: boolean }) {
+  const iconClass = compact ? ICON_CLASS_COMPACT : ICON_CLASS;
+  const textClass = compact ? "text-[10.5px] leading-[14px]" : "text-xs";
   return (
-    <div className="flex flex-col gap-0 text-xs font-mono">
+    <div className={`flex flex-col gap-0 ${textClass} font-mono`}>
       {/* CPU sparkline — label+pct fixed, sparkline clips oldest (left) data on narrow panels */}
       <div className="flex items-baseline gap-[1ch]">
         <Tip label="CPU usage" placement="right">
           <span className="text-text-secondary shrink-0">cpu</span>
         </Tip>
-        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uF2DB"}</span>
+        <span className={`${iconClass} shrink-0`} aria-hidden="true">{"\uF2DB"}</span>
         <div className="text-accent flex-1 min-w-0 overflow-hidden" dir="rtl">
           <span className="whitespace-nowrap" dir="ltr">{sparkline(metrics.cpu.samples)}</span>
         </div>
@@ -57,14 +59,14 @@ export function HostMetrics({ metrics }: { metrics: MetricsSnapshot }) {
       </div>
 
       {/* Memory gauge */}
-      <MemoryLine used={metrics.memory.used} total={metrics.memory.total} />
+      <MemoryLine used={metrics.memory.used} total={metrics.memory.total} iconClass={iconClass} />
 
       {/* Disk + Uptime */}
       <div className="text-text-secondary truncate">
         <Tip label="Disk usage" placement="right">
           <span>dsk </span>
         </Tip>
-        <span className={ICON_CLASS} aria-hidden="true">{"\uF0A0"}</span>
+        <span className={iconClass} aria-hidden="true">{"\uF0A0"}</span>
         {" "}
         <span>{formatDisk(metrics.disk.used, metrics.disk.total)}</span>
         <span> &middot; up </span>
@@ -77,12 +79,13 @@ export function HostMetrics({ metrics }: { metrics: MetricsSnapshot }) {
         avg5={metrics.load.avg5}
         avg15={metrics.load.avg15}
         cpus={metrics.load.cpus}
+        iconClass={iconClass}
       />
     </div>
   );
 }
 
-function MemoryLine({ used, total }: { used: number; total: number }) {
+function MemoryLine({ used, total, iconClass }: { used: number; total: number; iconClass: string }) {
   const percent = total > 0 ? (used / total) * 100 : 0;
   const ratio = total > 0 ? used / total : 0;
   const color = gaugeColor(percent);
@@ -108,7 +111,7 @@ function MemoryLine({ used, total }: { used: number; total: number }) {
       <Tip label="Memory usage" placement="right">
         <span className="text-text-secondary shrink-0">mem</span>
       </Tip>
-      <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\u{F035B}"}</span>
+      <span className={`${iconClass} shrink-0`} aria-hidden="true">{"\u{F035B}"}</span>
       <div ref={gaugeRef} className="flex-1 min-w-0 overflow-hidden whitespace-nowrap">
         <span className={color}>{gaugeBar(ratio, charCount)}</span>
       </div>
@@ -129,11 +132,13 @@ function LoadLine({
   avg5,
   avg15,
   cpus,
+  iconClass,
 }: {
   avg1: number;
   avg5: number;
   avg15: number;
   cpus: number;
+  iconClass: string;
 }) {
   const normalize = (v: number) => normalizeLoadPercent(v, cpus);
   const p1 = normalize(avg1);
@@ -146,7 +151,7 @@ function LoadLine({
       <Tip label="Load average" placement="right">
         <span className="text-text-secondary">ld&nbsp; </span>
       </Tip>
-      <span className={ICON_CLASS} aria-hidden="true">{"\uF0E4"}</span>
+      <span className={iconClass} aria-hidden="true">{"\uF0E4"}</span>
       {" "}
       <span className={p1 > 90 ? redClass : "text-text-primary"}>{p1}%</span>
       <span className="text-text-secondary"> </span>

@@ -14,23 +14,22 @@ import {
   GearIcon,
   HostSectionIcon,
   PaneSectionIcon,
-  ServerSectionIcon,
 } from "./icons";
 
 const SECTION_ICONS: Record<SidebarSection, ComponentType<{ size?: number }>> = {
   boards: BoardsSectionIcon,
-  server: ServerSectionIcon,
   pane: PaneSectionIcon,
   host: HostSectionIcon,
 };
 
 /**
- * Section-visibility & settings rail — `[ ⚙ Settings ··· ⊞ | ⊟ | ⬒ | 〽 ]`.
+ * Section-visibility & settings rail — `[ ⚙ Settings ··· ⊞ | ⬒ | 〽 ]`.
  * On desktop it renders in the bottom-left `sidebarRailWidth` slot of
  * `StatusBar` (`showSettings = true`); on mobile it renders at the bottom of
  * the drawer above `SidebarFooter` (`showSettings = false`, since `TopBar`
  * keeps its in-bar Settings gear on mobile). Toggling a segment flips the
- * section's persisted visibility boolean; Sessions has no toggle.
+ * section's persisted visibility boolean; Work has no rail toggle (its
+ * workspace filter bar toggles from the Work header).
  */
 export function SectionRail({ showSettings = true }: { showSettings?: boolean }) {
   const { isOpen, openSettings, closeSettings } = useSettingsDialog();

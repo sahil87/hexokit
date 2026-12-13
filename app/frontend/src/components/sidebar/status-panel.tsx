@@ -6,7 +6,7 @@ import { BrailleSnake } from "@/components/braille-snake";
 import { ClockSpinner } from "@/components/clock-spinner";
 import { StarTwinkle } from "@/components/star-twinkle";
 import { CollapsiblePanel } from "./collapsible-panel";
-import { ICON_CLASS } from "./icons";
+import { ICON_CLASS_COMPACT } from "./icons";
 import { COPY_FEEDBACK_MS, useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { abbreviateHomePath } from "@/lib/format";
 import {
@@ -197,12 +197,12 @@ function PaneRefreshButton() {
       aria-label="Refresh PR status"
       data-testid="pane-refresh"
       data-state={state}
-      className="rk-glint min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] rounded border border-border text-text-secondary hover:border-text-secondary transition-colors flex items-center justify-center disabled:opacity-60"
+      className="rk-glint min-w-[20px] min-h-[20px] coarse:min-w-[30px] coarse:min-h-[30px] rounded border border-border text-text-secondary hover:border-text-secondary transition-colors flex items-center justify-center disabled:opacity-60"
     >
       {showCheck ? (
         <svg
-          width="14"
-          height="14"
+          width="12"
+          height="12"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -218,8 +218,8 @@ function PaneRefreshButton() {
         </svg>
       ) : (
         <svg
-          width="14"
-          height="14"
+          width="12"
+          height="12"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -255,11 +255,12 @@ export function WindowPanel({ window: win, operator }: WindowPanelProps) {
       resizable
       minHeight={48}
       autoHeightWhenUnset
+      contentClassName="pl-3 pr-1.5 sm:pr-2 pb-1"
       headerRight={headerRight}
       headerAction={<PaneRefreshButton />}
     >
       {!win ? (
-        <span className="text-xs text-text-secondary">No tab selected</span>
+        <span className="text-[10.5px] leading-[14px] text-text-secondary">No tab selected</span>
       ) : (
         <WindowContent win={win} operator={operator} />
       )}
@@ -398,13 +399,13 @@ function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continu
             {copied ? "copied \u2713\u00a0" : "pr\u00a0\u00a0"}
           </span>
         </Tip>
-        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uf407"}</span>
+        <span className={`${ICON_CLASS_COMPACT} shrink-0`} aria-hidden="true">{"\uf407"}</span>
         {"\u00a0"}
         <span data-testid="pr-line" className="min-w-0 truncate">
           {children}
         </span>
         <span
-          className="shrink-0 pl-1 text-text-secondary group-hover:text-accent text-[12px]"
+          className="shrink-0 pl-1 text-text-secondary group-hover:text-accent text-[10.5px]"
           aria-hidden="true"
         >
           {"\u2197"}
@@ -526,7 +527,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
             {spans}
           </span>
           <span
-            className="shrink-0 pl-1 text-text-secondary group-hover:text-accent text-[12px]"
+            className="shrink-0 pl-1 text-text-secondary group-hover:text-accent text-[10.5px]"
             aria-hidden="true"
           >
             {"\u2197"}
@@ -573,11 +574,11 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
   ) : undefined;
 
   return (
-    <div className="flex flex-col gap-0 text-xs">
+    <div className="flex flex-col gap-0 text-[10.5px] leading-[14px]">
       {/* tmx */}
       {paneId ? (
         <CopyableRow prefix="tmx" tipLabel="tmux pane" copied={copiedRow === "tmx"} onCopy={() => handleCopy("tmx", paneId)}>
-          <span className={ICON_CLASS} aria-hidden="true">{"\uF489"}</span>
+          <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF489"}</span>
           {" "}
           <span className="text-text-secondary group-hover:text-accent">{tmxLabel}</span>
         </CopyableRow>
@@ -586,7 +587,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           <Tip label="tmux pane" placement="right">
             <span className="text-text-secondary">tmx </span>
           </Tip>
-          <span className={ICON_CLASS} aria-hidden="true">{"\uF489"}</span>
+          <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF489"}</span>
           {" "}
           <span className="text-text-secondary">{tmxLabel}</span>
         </div>
@@ -599,7 +600,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           title and copy stay the full unabbreviated path. The icon/value gap
           is an NBSP text node — a flex row drops whitespace-only {" "} text
           nodes but keeps an NBSP (the PrLinkRow contract) — placed OUTSIDE
-          the 14px icon span so it measures one 12px advance like the inline
+          the 12px icon span so it measures one advance like the inline
           rows' {" "} and the value column lines up. */}
       <CopyableRow
         prefix="cwd"
@@ -609,7 +610,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         title={cwdMissing ? `${activePaneCwd} (no longer exists)` : activePaneCwd}
         flex
       >
-        <span className={`${ICON_CLASS} shrink-0`} aria-hidden="true">{"\uF413"}</span>
+        <span className={`${ICON_CLASS_COMPACT} shrink-0`} aria-hidden="true">{"\uF413"}</span>
         {"\u00a0"}
         <span className="flex min-w-0">
           {cwdParent && (
@@ -634,7 +635,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
       {/* git */}
       {gitBranch && (
         <CopyableRow prefix="git" tipLabel="Git branch" copied={copiedRow === "git"} onCopy={() => handleCopy("git", gitBranch)}>
-          <span className={ICON_CLASS} aria-hidden="true">{"\uF418"}</span>
+          <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF418"}</span>
           {" "}
           <span className="text-text-primary group-hover:text-accent">
             {gitDatePrefix && <span className="text-text-secondary group-hover:text-accent">{gitDatePrefix}</span>}
@@ -676,7 +677,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
               onCopy={() => handleCopy("pr", prText)}
               continuation={prContinuation}
             >
-              <span className={ICON_CLASS} aria-hidden="true">{"\uF407"}</span>
+              <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF407"}</span>
               {" "}
               <span data-testid="pr-line">
                 {prIdentitySpans}
@@ -724,7 +725,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
         <Tip label="Run state" placement="right">
           <span className="text-text-secondary">run </span>
         </Tip>
-        <BrailleSnake className={`${ICON_CLASS} font-normal`} />{" "}
+        <BrailleSnake className={`${ICON_CLASS_COMPACT} font-normal`} />{" "}
         <span className="text-text-secondary">{runLine}</span>
       </div>
 
@@ -738,7 +739,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           onCopy={() => handleCopy("mdl", modelParts.copyValue)}
           title={modelParts.titleText}
         >
-          <StarTwinkle className={`${ICON_CLASS} font-normal`} />{" "}
+          <StarTwinkle className={`${ICON_CLASS_COMPACT} font-normal`} />{" "}
           <span className="text-text-secondary group-hover:text-accent" data-testid="register-model">
             {modelParts.displayText}
           </span>
@@ -755,7 +756,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           onCopy={() => handleCopy("ctx", contextParts.copyValue)}
           title={contextParts.titleText}
         >
-          <span className={ICON_CLASS} aria-hidden="true">{"\uF49B"}</span>{" "}
+          <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF49B"}</span>{" "}
           <span data-testid="register-context">
             {contextParts.percentText && (
               <>
@@ -786,7 +787,7 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
           onCopy={() => handleCopy("fab", fabParts.id)}
           continuation={fabContinuation}
         >
-          <ClockSpinner className={`${ICON_CLASS} font-normal`} />{" "}
+          <ClockSpinner className={`${ICON_CLASS_COMPACT} font-normal`} />{" "}
           <span className="text-text-primary group-hover:text-accent">
             {fabParts.id} · {fabParts.stage}
             {fabParts.displayState && (

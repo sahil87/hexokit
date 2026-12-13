@@ -6,6 +6,11 @@ import type { WindowInfo } from "@/types";
  *  glyph inside the row's 16px line box (no row-height change). */
 export const ICON_CLASS = "text-accent-bright font-bold text-[14px] leading-none";
 
+/** Compact icon column treatment for 10.5px / 14px sidebar register rows
+ *  (WindowPanel, compact HostMetrics): scales proportionally (+1.5px over
+ *  10.5px text) without expanding the 14px line box. */
+export const ICON_CLASS_COMPACT = "text-accent-bright font-bold text-[12px] leading-none";
+
 /** Small palette icon for color-picker triggers — an artist's palette
  *  silhouette with four paint blobs. Line-art to match the sidebar's other
  *  line icons (e.g. the window-row pin); replaces the former U+25A0 glyph,
@@ -372,29 +377,6 @@ export function BoardsSectionIcon({ size = 13 }: { size?: number }) {
   );
 }
 
-/** Server-section toggle glyph for the section rail — a lucide `server`
- *  silhouette (two stacked rack units with status dots). Same fixed idiom. */
-export function ServerSectionIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="2" y="2" width="20" height="8" rx="2" />
-      <rect x="2" y="14" width="20" height="8" rx="2" />
-      <path d="M6 6h.01" />
-      <path d="M6 18h.01" />
-    </svg>
-  );
-}
-
 /** Pane-section toggle glyph for the section rail — a lucide `panel-bottom`
  *  silhouette (a frame with a bottom dock). Same fixed idiom. */
 export function PaneSectionIcon({ size = 13 }: { size?: number }) {
@@ -563,6 +545,25 @@ export function SplitViewIcon({ size = 13 }: { size?: number }) {
     >
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M12 4v16" />
+    </svg>
+  );
+}
+
+/** Filter funnel icon for the WORK header's collapsible workspace filter bar. */
+export function FilterIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
     </svg>
   );
 }

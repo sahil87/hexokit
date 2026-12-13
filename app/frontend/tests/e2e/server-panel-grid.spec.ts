@@ -1,28 +1,17 @@
 import { test, expect } from "@playwright/test";
-import { gotoServerReady, gotoWindow, resolveWindow } from "./_ready";
+import { gotoServerReady } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
 /**
- * Behavioural contract for the ServerPanel tile grid — a swatch-style grid of
- * tile buttons. Validates that tiles render per server (bare window-count
- * meta; the shared server flyout card replaces the native `title` attribute),
- * active-tile state, click-to-switch behaviour, and the mobile single-row
- * horizontal-swipe layout. The panel defaults open, so tests assert the grid
- * directly without an expand click.
+ * Behavioural contract for the headerless `WorkFilterBar` inside the `WORK`
+ * section — single-line auto-width flex-wrap chips on desktop and a single-row
+ * horizontal-scroll strip on mobile. Validates chip presence, active pressed
+ * state, shared server flyout card anchored to the sidebar's right edge,
+ * workspace overview card geometry, and mobile horizontal scroll layout.
  *
  * Shared setup: `beforeAll` creates two temporary sessions on the e2e tmux
- * server (`E2E_TMUX_SERVER`, default `rk-test-e2e`) so the active server's
- * tile shows a non-zero window count and there is enough content to exercise
- * the grid; `afterAll` kills them. Resize drag interaction itself and the
- * collapsed → open transition are covered by unit tests
- * (`collapsible-panel.test.tsx`, `server-panel.test.tsx`) — e2e coverage here
- * focuses on presence + layout.
- *
- * The trailing `coarse pointer` describe runs under `test.use({ hasTouch:
- * true, viewport: 375×812 })` — `hasTouch` flips Chromium's `(any-pointer:
- * coarse)` media query, activating the `coarse:` Tailwind variant — and
- * needs no tmux sessions of its own: it measures only the always-mounted
- * panel header rows in the open drawer.
+ * server (`E2E_TMUX_SERVER`) so the active workspace chip displays a non-zero
+ * window count; `afterAll` kills them.
  */
 
 const MOBILE_VIEWPORT = { width: 375, height: 812 };
@@ -32,7 +21,7 @@ const SETUP_SESSIONS = [
   `e2e-sp-grid-${Date.now()}-b`,
 ];
 
-test.describe("Server Panel Tile Grid", () => {
+test.describe("WORK Filter Bar Chips", () => {
   test.beforeAll(() => {
     for (const name of SETUP_SESSIONS) createSession(name);
   });
@@ -42,117 +31,51 @@ test.describe("Server Panel Tile Grid", () => {
   });
 
   /**
-   * Proves: on a desktop viewport (1024×768), the Server panel is open by
-   * default and renders a grid of server tiles. The e2e server's tile carries
-   * NO native `title` attribute — hovering it opens the shared server flyout
-   * card (`Server <name>` title bar; `tmux -L <name> · N sessions` facts
-   * line — the socket flag + session count) — the tile's visible count line
-   * is a bare window-count number, and the old `N sess` meta line no longer
-   * renders.
+   * Proves: on desktop (1024×768), the `WORK` filter bar defaults open with
+   * `[All <total>]` and single-line workspace chips; hovering a chip opens the
+   * shared server flyout card with `Workspace <name>` and `tmux -L <name> · N groups`.
    *
    * Steps:
    * 1. Navigate to `/${TMUX_SERVER}` and wait for `Connected`.
-   * 2. Locate the Server header button (`name: /^Workspaces/`); assert visible
-   *    and `aria-expanded="true"` (default-open, no click).
-   * 3. Locate the grid listbox via `getByRole('listbox', { name: /Workspaces/ })`.
-   * 4. Within the grid, assert at least one `option` tile whose name includes
-   *    the e2e server.
-   * 5. Assert that tile has no `title` attribute; hover it and assert the
-   *    `row-flyout-card` card appears with `Server <name>` in its title bar
-   *    and a `tmux -L <name> · N sessions` facts line.
-   * 6. Assert the old meta line `/\d+ sess/` has zero matches in the grid.
+   * 2. Assert `Toggle workspace filter` has `aria-expanded="true"` and
+   *    `work-filter-bar` is visible.
+   * 3. Locate the active workspace chip (`work-filter-chip-${TMUX_SERVER}`);
+   *    assert `aria-pressed="true"` and no native `title` attribute.
+   * 4. Hover the chip and assert `row-flyout-card` opens with `Workspace <name>`
+   *    and `tmux -L <name> · N groups`.
    */
-  test("Desktop: tile grid renders with session counts", async ({ page }) => {
+  test("Desktop: filter chips render with counts and shared server flyout card", async ({ page }) => {
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await gotoServerReady(page, TMUX_SERVER);
 
-    // The panel defaults open — no expand click needed.
-    const serverButton = page.getByRole("button", { name: /^Workspaces/ });
-    await expect(serverButton).toBeVisible();
-    await expect(serverButton).toHaveAttribute("aria-expanded", "true");
+    const filterToggle = page.getByRole("button", { name: "Toggle workspace filter" });
+    await expect(filterToggle).toBeVisible();
+    await expect(filterToggle).toHaveAttribute("aria-expanded", "true");
 
-    const grid = page.getByRole("listbox", { name: /Workspaces/ });
-    await expect(grid).toBeVisible({ timeout: 5_000 });
+    const group = page.getByRole("group", { name: "Workspace filter" });
+    await expect(group).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("work-filter-all")).toBeVisible();
 
-    // At least one tile — the e2e tmux server itself.
-    const activeOption = grid.getByRole("option", { name: new RegExp(TMUX_SERVER) });
-    await expect(activeOption).toBeVisible();
+    const activeChip = page.getByTestId(`work-filter-chip-${TMUX_SERVER}`);
+    await expect(activeChip).toBeVisible();
+    await expect(activeChip).toHaveAttribute("aria-pressed", "true");
+    await expect(activeChip).not.toHaveAttribute("title");
 
-    // The tile count is a bare window-count number; the server flyout card
-    // carries the socket flag + session count. The native `title` attribute is
-    // gone (replaced by the card — the double-tooltip rule).
-    await expect(activeOption).not.toHaveAttribute("title");
-    await activeOption.hover();
+    await activeChip.hover();
     const card = page.getByTestId("row-flyout-card");
     await expect(card).toBeVisible();
     await expect(card.getByTestId("popup-title-bar")).toContainText(`Workspace ${TMUX_SERVER}`);
     await expect(card).toContainText(new RegExp(`tmux -L ${TMUX_SERVER} · \\d+ groups?`));
-    // The old "N sess" meta line is gone from the grid.
-    await expect(grid.locator("text=/\\d+ sess/")).toHaveCount(0);
-  });
-
-  /**
-   * Proves: the active server's tile carries `aria-current="true"` in the
-   * default-open grid.
-   *
-   * Steps:
-   * 1. Navigate to `/${TMUX_SERVER}` and wait for `Connected`.
-   * 2. Locate the grid listbox directly (panel defaults open — no click).
-   * 3. Find the tile option matching the current server; assert
-   *    `aria-current="true"`.
-   */
-  test("Desktop: active tile has aria-current", async ({ page }) => {
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await gotoServerReady(page, TMUX_SERVER);
-
-    // Panel defaults open — the grid is available without a click.
-    const grid = page.getByRole("listbox", { name: /Workspaces/ });
-    const activeOption = grid.getByRole("option", { name: new RegExp(TMUX_SERVER) });
-    await expect(activeOption).toHaveAttribute("aria-current", "true");
-  });
-
-  /**
-   * Proves: clicking the tile of the workspace you are already in opens that
-   * workspace's overview instead of resuming the tab you are on, and browser
-   * Back returns to the tab (the navigation is a history push).
-   *
-   * Steps:
-   * 1. Set viewport 1024×768; resolve the first setup session's first window
-   *    and open its terminal route.
-   * 2. Click the current server's tile in the Workspaces grid.
-   * 3. Assert the URL is `/${TMUX_SERVER}` and the `Workspace Overview`
-   *    heading renders.
-   * 4. Go back; assert the URL is the window route again.
-   */
-  test("Desktop: current tile opens the workspace overview", async ({ page }) => {
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await page.goto(`/${TMUX_SERVER}`);
-    const win = await resolveWindow(page, TMUX_SERVER, SETUP_SESSIONS[0]);
-    await gotoWindow(page, TMUX_SERVER, win.windowId);
-    const windowPath = new URL(page.url()).pathname;
-
-    const grid = page.getByRole("listbox", { name: /Workspaces/ });
-    await grid.getByRole("option", { name: new RegExp(TMUX_SERVER) }).click();
-
-    await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER}$`));
-    await expect(page.getByText("Workspace Overview")).toBeVisible();
-
-    await page.goBack();
-    await expect.poll(() => new URL(page.url()).pathname).toBe(windowPath);
   });
 
   /**
    * Proves: on desktop the workspace overview floats as a card on the stage
-   * ground, so the flat sidebar's edge reads against it — the card carries
-   * the shared card border and starts to the right of the sidebar, with the
-   * stage gap between them.
+   * ground, starting strictly to the right of the sidebar.
    *
    * Steps:
-   * 1. Set viewport 1024×768; navigate to `/${TMUX_SERVER}` and wait for
-   *    `Connected`.
-   * 2. Locate the `.rk-card-border` surface containing `Workspace Overview`.
-   * 3. Assert its left edge is strictly right of the sidebar aside's right
-   *    edge.
+   * 1. Set viewport 1024×768; navigate to `/${TMUX_SERVER}` and wait for `Connected`.
+   * 2. Locate `.rk-card-border` containing `Workspace Overview`.
+   * 3. Assert its left edge is strictly right of the sidebar's right edge.
    */
   test("Desktop: workspace overview renders as a card beside the sidebar", async ({ page }) => {
     await page.setViewportSize(DESKTOP_VIEWPORT);
@@ -171,163 +94,68 @@ test.describe("Server Panel Tile Grid", () => {
   });
 
   /**
-   * Proves: hovering a server tile opens the shared server card at the
-   * sidebar's right edge — over the terminal area, vertically aligned to the
-   * hovered tile — never on top of the tile grid. Tiles are grid cells, not
-   * full-bleed rows, so without the edge-anchored position reference the card
-   * would open mid-panel and cover sibling tiles.
+   * Proves: hovering a workspace filter chip opens the shared server card at
+   * the sidebar's right edge — never covering sibling filter chips — with the
+   * notch vertically aligned to the hovered chip.
    *
    * Steps:
-   * 1. Set viewport 1024×768; navigate to `/${TMUX_SERVER}` and wait for
-   *    `Connected`.
-   * 2. Hover the e2e server's tile; wait for the flyout card.
-   * 3. Assert the card's left edge sits at/right of BOTH the sidebar's right
-   *    edge and the grid's right edge (no tile can be covered).
-   * 4. Assert the card vertically overlaps the hovered tile's y-band and the
-   *    notch's y-center sits inside it (the "whose card is this" cue).
+   * 1. Set viewport 1024×768; navigate to `/${TMUX_SERVER}` and wait for `Connected`.
+   * 2. Hover the workspace chip and wait for `row-flyout-card`.
+   * 3. Assert the card's left edge sits at or right of the sidebar's right edge
+   *    and its arrow center aligns within the chip's vertical band.
    */
-  test("Desktop: tile card opens at the sidebar's right edge, never over the grid", async ({ page }) => {
+  test("Desktop: chip card opens at the sidebar's right edge, never over sibling chips", async ({ page }) => {
     await page.setViewportSize(DESKTOP_VIEWPORT);
     await gotoServerReady(page, TMUX_SERVER);
 
-    const grid = page.getByRole("listbox", { name: /Workspaces/ });
-    const tile = grid.getByRole("option", { name: new RegExp(TMUX_SERVER) });
-    await tile.hover();
+    const group = page.getByRole("group", { name: "Workspace filter" });
+    const chip = page.getByTestId(`work-filter-chip-${TMUX_SERVER}`);
+    await chip.hover();
     const card = page.getByTestId("row-flyout-card");
     await expect(card).toBeVisible();
 
     const asideBox = (await page.locator('aside[aria-label="Sidebar"]').boundingBox())!;
-    const gridBox = (await grid.boundingBox())!;
-    const tileBox = (await tile.boundingBox())!;
+    const groupBox = (await group.boundingBox())!;
+    const chipBox = (await chip.boundingBox())!;
     const cardBox = (await card.boundingBox())!;
     expect(cardBox.x).toBeGreaterThanOrEqual(asideBox.x + asideBox.width - 1);
-    expect(cardBox.x).toBeGreaterThanOrEqual(gridBox.x + gridBox.width - 1);
-    expect(cardBox.y).toBeLessThan(tileBox.y + tileBox.height + 8);
-    expect(cardBox.y + cardBox.height).toBeGreaterThan(tileBox.y - 8);
+    expect(cardBox.x).toBeGreaterThanOrEqual(groupBox.x + groupBox.width - 1);
+    expect(cardBox.y).toBeLessThan(chipBox.y + chipBox.height + 8);
+    expect(cardBox.y + cardBox.height).toBeGreaterThan(chipBox.y - 8);
 
     const arrowBox = (await page.getByTestId("row-flyout-arrow").boundingBox())!;
     const arrowCenterY = arrowBox.y + arrowBox.height / 2;
-    expect(arrowCenterY).toBeGreaterThanOrEqual(tileBox.y - 1);
-    expect(arrowCenterY).toBeLessThanOrEqual(tileBox.y + tileBox.height + 1);
+    expect(arrowCenterY).toBeGreaterThanOrEqual(chipBox.y - 1);
+    expect(arrowCenterY).toBeLessThanOrEqual(chipBox.y + chipBox.height + 1);
   });
 
   /**
-   * Proves: on a 375×812 viewport, the tile grid does not wrap into multiple
-   * rows — it lays out as a single horizontal strip with `overflow-x: auto`.
+   * Proves: on a 375×812 mobile viewport, the `WORK` filter bar lays out as a
+   * single non-wrapping horizontal scrollable strip (`flex-wrap: nowrap`,
+   * `overflow-x: auto`).
    *
    * Steps:
-   * 1. Set viewport 375×812.
-   * 2. Navigate to `/${TMUX_SERVER}`.
-   * 3. Click the `Toggle navigation` button to open the mobile sidebar drawer.
-   * 4. Within the `Sessions` navigation region, locate the grid listbox
-   *    (panel defaults open — no expand click).
-   * 5. Evaluate the grid element's computed `grid-auto-flow` — assert
-   *    `column` (desktop would be `row`).
-   * 6. Evaluate `overflow-x` — assert `auto` or `scroll`.
-   */
-  test("Mobile: grid renders as a single horizontal row", async ({ page }) => {
-    await page.setViewportSize(MOBILE_VIEWPORT);
-    await page.goto(`/${TMUX_SERVER}`);
-
-    // Mobile sidebar is a drawer — open it via the toggle button.
-    await page.getByRole("button", { name: "Toggle navigation" }).click();
-    const sidebar = page.getByRole("navigation", { name: "Groups" });
-    await expect(sidebar).toBeVisible();
-
-    // Panel defaults open — the grid is available without a click.
-    const grid = sidebar.getByRole("listbox", { name: /Workspaces/ });
-    await expect(grid).toBeVisible();
-
-    const gridFlow = await grid.evaluate((el) => getComputedStyle(el).gridAutoFlow);
-    expect(gridFlow).toContain("column");
-
-    const overflowX = await grid.evaluate((el) => getComputedStyle(el).overflowX);
-    expect(["auto", "scroll"]).toContain(overflowX);
-  });
-
-  /**
-   * Proves: the resize drag handle (`role="separator"` with name matching
-   * `Resize Workspaces panel`) is NOT rendered on mobile viewports — the
-   * single-row layout does not need vertical resize — even with the panel
-   * open by default.
-   *
-   * Steps:
-   * 1. Set viewport 375×812.
-   * 2. Navigate and open the mobile sidebar drawer via `Toggle navigation`.
-   * 3. Assert the grid listbox is visible (default-open).
-   * 4. Assert `getByRole('separator', { name: /Resize.*Workspaces/ })` is not
-   *    visible.
-   */
-  test("Mobile: drag handle is hidden", async ({ page }) => {
-    await page.setViewportSize(MOBILE_VIEWPORT);
-    await page.goto(`/${TMUX_SERVER}`);
-
-    await page.getByRole("button", { name: "Toggle navigation" }).click();
-    const sidebar = page.getByRole("navigation", { name: "Groups" });
-    await expect(sidebar).toBeVisible();
-
-    // Panel defaults open — no expand click; the handle must still be absent.
-    await expect(
-      sidebar.getByRole("listbox", { name: /Workspaces/ }),
-    ).toBeVisible();
-    await expect(
-      sidebar.getByRole("separator", { name: /Resize.*Workspaces/ }),
-    ).not.toBeVisible();
-  });
-
-  /**
-   * Proves: on a 1024×768 desktop viewport, the Server panel is resizable —
-   * the bottom drag handle is rendered and reachable from the default-open
-   * state.
-   *
-   * Steps:
-   * 1. Set viewport 1024×768.
-   * 2. Navigate, wait for `Connected`.
-   * 3. Assert `getByRole('separator', { name: /Resize.*Workspaces/ })` is visible
-   *    (no expand click — the panel defaults open).
-   */
-  test("Desktop: drag handle is visible on resizable panel", async ({ page }) => {
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-    await gotoServerReady(page, TMUX_SERVER);
-
-    // Panel defaults open — the resizable panel's handle renders without a click.
-    await expect(
-      page.getByRole("separator", { name: /Resize.*Workspaces/ }),
-    ).toBeVisible();
-  });
-});
-
-test.describe("Server Panel Header — coarse pointer density", () => {
-  test.use({ hasTouch: true, viewport: MOBILE_VIEWPORT });
-
-  /**
-   * Proves: on a coarse pointer the SERVER panel header row is no taller than
-   * its sibling BOARDS header (the Workspaces header carries no extra control
-   * that could stretch it).
-   *
-   * Steps:
-   * 1. Navigate to `/${TMUX_SERVER}` at 375×812 with `hasTouch: true`.
+   * 1. Set viewport 375×812 and navigate to `/${TMUX_SERVER}`.
    * 2. Open the mobile sidebar drawer via `Toggle navigation`.
-   * 3. Locate the Server and Boards header toggle buttons (`/^Server/`,
-   *    `/^Boards/`) and measure their parent header-row bounding boxes
-   *    (CollapsiblePanel renders header-div > button — one `..` reaches the
-   *    header row).
-   * 4. Assert the two header heights are equal within 1px.
+   * 3. Locate `Workspace filter` group and assert `flex-wrap` is `nowrap` and
+   *    `overflow-x` is `auto` or `scroll`.
    */
-  test("SERVER header matches BOARDS header height on coarse pointers", async ({ page }) => {
+  test("Mobile: filter bar renders as a single horizontal scrollable row", async ({ page }) => {
+    await page.setViewportSize(MOBILE_VIEWPORT);
     await page.goto(`/${TMUX_SERVER}`);
 
     await page.getByRole("button", { name: "Toggle navigation" }).click();
     const sidebar = page.getByRole("navigation", { name: "Groups" });
     await expect(sidebar).toBeVisible();
 
-    const serverHeader = sidebar.getByRole("button", { name: /^Workspaces/ }).locator("..");
-    const boardsHeader = sidebar.getByRole("button", { name: /^Boards/ }).locator("..");
-    await expect(serverHeader).toBeVisible();
-    await expect(boardsHeader).toBeVisible();
+    const group = sidebar.getByRole("group", { name: "Workspace filter" });
+    await expect(group).toBeVisible();
 
-    const serverBox = (await serverHeader.boundingBox())!;
-    const boardsBox = (await boardsHeader.boundingBox())!;
-    expect(Math.abs(serverBox.height - boardsBox.height)).toBeLessThanOrEqual(1);
+    const styles = await group.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { flexWrap: s.flexWrap, overflowX: s.overflowX };
+    });
+    expect(styles.flexWrap).toBe("nowrap");
+    expect(["auto", "scroll"]).toContain(styles.overflowX);
   });
 });

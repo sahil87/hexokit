@@ -37,7 +37,8 @@ import { executeSelectionMove } from "@/lib/palette/selection";
 import { EMPTY_SIDEBAR_SPLIT_STATE, type SidebarSplitState } from "@/lib/sidebar-split";
 import { useWindowRename } from "@/hooks/use-window-rename";
 import { useWindowPins } from "@/hooks/use-window-pins";
-import { isCurrentOnlyScope, readStoredServer, resolveScopeServer, useSessionsScope } from "@/hooks/use-sessions-scope";
+import { readStoredServer } from "@/hooks/use-sessions-scope";
+import { useWorkspaceFilter, useWorkFilterOpen } from "@/hooks/use-workspace-filter";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
@@ -54,13 +55,14 @@ import { BoardsSection, FleetStrip, WINDOW_DRAG_MIME } from "./boards-section";
 import { SectionRail } from "./section-rail";
 import { HostPanel } from "./host-panel";
 import { KillDialog } from "./kill-dialog";
-import { ServerPanel } from "./server-panel";
+import { WorkFilterBar } from "./work-filter-bar";
+import { WaitingBadge } from "@/components/waiting-badge";
 import { AgentPresetMarker } from "./agent-preset-card";
 import { AnchoredAgentPresetChooser } from "./agent-preset-chooser";
 import { SessionRow } from "./session-row";
 import { WindowPanel } from "./status-panel";
 import { WindowRow } from "./window-row";
-import { HeadsetIcon } from "./icons";
+import { FilterIcon, HeadsetIcon } from "./icons";
 import { ServerCardContent } from "./server-card";
 import { AnchoredSwatchPopover } from "./anchored-popover";
 import {
@@ -287,16 +289,25 @@ export function Sidebar({
   const isMobile = useIsMobile();
   const { dismissSidebar } = useChromeDispatch();
 
-  // Sessions-pane scope — explicit persisted state (`hexokit-panel-sessions-scope`),
-  // fully decoupled from the SERVER panel's expansion. `current` filters the
-  // tree to the resolved current server (falling back to all servers when none
-  // resolves); `all` (default) lists every server's group. The header chip,
-  // this list, and the palette entry are sibling subscribers of the same key.
-  const [sessionsScope, setSessionsScope] = useSessionsScope();
+  // Unified WORK workspace filter — composes multi-select chip filtering over
+  // `hexokit-panel-sessions-scope` (`all | current`) + `hexokit-work-filter-workspaces`.
+  // `workFilterOpen` reuses `hexokit-panel-server` (`panelServerOpen`) so the
+  // collapsible filter bar syncs across desktop hosts via viewer-prefs.
   const focusedPane = useFocusedPane();
   const storedServer = currentServer === null ? readStoredServer() : null;
-  const scopeServer = resolveScopeServer(currentServer, servers, storedServer, focusedPane?.server);
-  const currentOnly = isCurrentOnlyScope(sessionsScope, scopeServer, servers);
+  const [workFilterOpen, setWorkFilterOpen] = useWorkFilterOpen();
+  const {
+    selectedNames: selectedWorkspaces,
+    visibleServers,
+    isAll: isAllWorkspaces,
+    showWorkspaceHeaders,
+    selectAll: selectAllWorkspaces,
+    toggleWorkspace,
+  } = useWorkspaceFilter({
+    servers,
+    currentServer,
+    focusedServer: focusedPane?.server,
+  });
 
   // Server colors from config.yaml (all servers) — color value descriptors
   // ("4" / "1+3").
@@ -409,16 +420,15 @@ export function Sidebar({
   );
 
   // Lazy-attach: ask the provider to subscribe the state socket to any
-  // server whose group is open (including a board route's force-opened CUR
-  // workspace). The route's currentServer is auto-attached by the provider;
-  // this covers user-expanded non-current groups and board-route CUR scope.
+  // visible server whose group is open (including a single-filtered workspace,
+  // whose groups are force-open with its header hidden).
   useEffect(() => {
-    for (const s of servers) {
-      if ((currentOnly && s.name === scopeServer) || readServerOpen(s.name)) {
+    for (const s of visibleServers) {
+      if (!showWorkspaceHeaders || readServerOpen(s.name)) {
         attachServer(s.name);
       }
     }
-  }, [servers, attachServer, readServerOpen, currentOnly, scopeServer]);
+  }, [visibleServers, attachServer, readServerOpen, showWorkspaceHeaders]);
 
   const toggleServerSection = useCallback((server: string) => {
     // The state updater MUST be pure: under React 19 StrictMode (active via
@@ -1134,7 +1144,6 @@ export function Sidebar({
   // optional sections. Read locally here — nothing threads through the memoized
   // ServerGroup/SessionRow/WindowRow tree (R6a untouched).
   const [boardsSectionVisible] = useSidebarSectionVisible("boards");
-  const [serverSectionVisible] = useSidebarSectionVisible("server");
   const [paneSectionVisible] = useSidebarSectionVisible("pane");
   const [hostSectionVisible] = useSidebarSectionVisible("host");
   const { sidebarOpen } = useChromeState();
@@ -1931,66 +1940,99 @@ export function Sidebar({
       <FleetStrip />
 
       {/* Boards — cross-server section, visibility-gated (default on; renders
-          an empty-state hint when no boards exist). Boards are curated
-          workspaces; placing them above Servers reflects their
-          higher-affinity destination role. */}
-      {boardsSectionVisible && <BoardsSection />}
+          an empty-state hint when no boards exist). */}
+      {boardsSectionVisible && <BoardsSection onSidebarResizeStart={onSidebarResizeStart} />}
 
-      {/* Server panel — collapsible, visibility-gated (default on). The set of
-          servers is the same multi-server list, so this stays below Boards
-          regardless of route. */}
-      {serverSectionVisible && (
-      <ServerPanel
-        server={currentServer ?? ""}
-        servers={servers}
-        serverColors={serverColors}
-        serverFlairs={serverFlairs}
-        waitingCounts={waitingCounts}
-        rowTints={rowTints}
-        rowBorders={rowBorders}
-        onSwitchServer={handleSwitchServer}
-        onRefreshServers={refreshServers}
-        onServerColorChange={handleServerColorChange}
-        onCreateSession={onCreateSession}
-        onKillServer={onKillServer}
-        onToggleServerProtect={handleServerProtectToggle}
-        onClearServerAgentPreset={handleServerAgentPresetClear}
-        onSetServerAgentPreset={agentPresetControls ? handleServerAgentPresetSet : undefined}
-        onSidebarResizeStart={onSidebarResizeStart}
-      />
-      )}
-
-      {/* Sessions — flex-grows to fill remaining space; per-server groups inside */}
+      {/* WORK — unified Workspaces + Groups + Tabs tree with collapsible
+          headerless multi-select workspace filter bar directly below header. */}
       <div className="border-t-[3px] border-border flex flex-col flex-1 min-h-0">
-        <div className="flex items-center gap-1.5 w-full pl-1.5 pr-1.5 sm:pr-2 py-1 text-xs text-text-secondary shrink-0 border-b border-border">
-          <TypedLabel text="Groups & Tabs" className="font-bold uppercase tracking-wide" />
-          <span className="ml-auto flex items-center gap-1.5 min-w-0">
-            {currentServer && currentSession && (
-              <span className="truncate text-text-primary font-mono">{currentSession}</span>
+        <div className="flex items-center gap-1.5 w-full pl-2 pr-1.5 py-1 text-xs text-text-secondary shrink-0 border-b border-border">
+          <TypedLabel text="Work" className="font-bold uppercase tracking-wide" />
+          <span className="ml-auto flex items-center gap-1 min-w-0">
+            {/* Collapsed active-filter pill: visible when filter pane is closed
+                and 1+ workspaces are selected, with a 1-click clear button. */}
+            {!workFilterOpen && !isAllWorkspaces && (
+              <span
+                data-testid="work-filter-pill"
+                title={`Filtered: ${selectedWorkspaces.join(", ")}`}
+                className="inline-flex items-center gap-0.5 max-w-[120px] pl-1.5 pr-1 py-px rounded-[3px] border border-accent-green/45 bg-accent-green/10 text-[10px] leading-[13px] font-mono text-text-primary min-w-0"
+              >
+                <span className="truncate">
+                  {selectedWorkspaces.length === 1
+                    ? selectedWorkspaces[0]
+                    : `${selectedWorkspaces.length} workspaces`}
+                </span>
+                <button
+                  type="button"
+                  onClick={selectAllWorkspaces}
+                  aria-label="Clear workspace filter"
+                  className="shrink-0 px-0.5 text-[11px] leading-none text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                >
+                  &times;
+                </button>
+              </span>
             )}
-            {/* Scope chip — readable at rest so a `current`-filtered list never
-                looks like servers vanished. Flips the persisted scope; the
-                session list re-renders via the shared hook's pub/sub. */}
-            {/* The old three-way sentence title is rewritten to a short
-                action label (tier-1 ≤40ch cap, 260722-73al): the tip names
-                what a CLICK does, the chip text (ALL/CUR) shows the state. */}
-            <Tip
-              label={
-                sessionsScope === "all" ? "Show current workspace only" : "Show all workspaces"
-              }
-            >
+            {workFilterOpen && selectedWorkspaces.length >= 2 && (
+              <span
+                data-testid="work-filter-count"
+                className="text-[10px] font-mono text-text-secondary shrink-0 tabular-nums"
+              >
+                {selectedWorkspaces.length} selected
+              </span>
+            )}
+            <Tip label={workFilterOpen ? "Hide workspace filter" : "Filter workspaces"}>
               <button
                 type="button"
-                onClick={() => setSessionsScope(sessionsScope === "all" ? "current" : "all")}
-                aria-label="Toggle groups scope"
-                aria-pressed={sessionsScope === "current"}
-                className="shrink-0 font-mono text-[10px] leading-none tracking-wide px-1 py-0.5 border border-border rounded-sm text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors"
+                data-testid="work-filter-toggle"
+                onClick={() => {
+                  const next = !workFilterOpen;
+                  setWorkFilterOpen(next);
+                  if (next) void refreshServers();
+                }}
+                aria-label="Toggle workspace filter"
+                aria-expanded={workFilterOpen}
+                className={`relative inline-flex items-center justify-center w-[21px] h-[21px] coarse:w-[30px] coarse:h-[30px] rounded-[3px] border transition-colors shrink-0 cursor-pointer ${
+                  workFilterOpen
+                    ? "border-accent-green/55 bg-accent-green/12 text-accent-green"
+                    : !isAllWorkspaces
+                    ? "border-accent-green/40 text-accent-green hover:bg-bg-chrome-raised"
+                    : "border-transparent text-text-secondary hover:text-text-primary hover:border-border hover:bg-bg-chrome-raised"
+                }`}
               >
-                {sessionsScope === "all" ? "ALL" : "CUR"}
+                <FilterIcon size={12} />
+                {!workFilterOpen && !isAllWorkspaces && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="work-filter-dot"
+                    className="absolute top-0.5 right-0.5 w-1 h-1 rounded-full bg-accent-green"
+                  />
+                )}
               </button>
             </Tip>
           </span>
         </div>
+
+        {workFilterOpen && (
+          <WorkFilterBar
+            servers={servers}
+            selectedWorkspaces={selectedWorkspaces}
+            isAll={isAllWorkspaces}
+            serverColors={serverColors}
+            serverFlairs={serverFlairs}
+            waitingCounts={waitingCounts}
+            rowTints={rowTints}
+            rowBorders={rowBorders}
+            onSelectAll={selectAllWorkspaces}
+            onToggleWorkspace={(name) => toggleWorkspace(name, handleSwitchServer)}
+            onServerColorChange={handleServerColorChange}
+            onCreateSession={onCreateSession}
+            onKillServer={onKillServer}
+            onToggleServerProtect={handleServerProtectToggle}
+            onClearServerAgentPreset={handleServerAgentPresetClear}
+            onSetServerAgentPreset={agentPresetControls ? handleServerAgentPresetSet : undefined}
+          />
+        )}
+
         <div
           ref={treeRef}
           role="tree"
@@ -2008,11 +2050,6 @@ export function Sidebar({
             if (servers.length === 0) {
               return <div className="text-text-secondary text-xs py-4 text-center">No workspaces</div>;
             }
-            // `currentOnly` (hoisted above the JSX) narrows to the resolved
-            // scope workspace, with the unresolved-route fallback to all.
-            const visibleServers = currentOnly
-              ? servers.filter((s) => s.name === scopeServer)
-              : servers;
             return visibleServers.map((srvInfo) => {
               // Derive the displayed order per server: override ?? SSE order.
               // Per-server SSE-echo clear (no whole-Map effect): once the SSE
@@ -2035,10 +2072,13 @@ export function Sidebar({
                 isCurrent={srvInfo.name === currentServer}
                 serverColor={serverColors[srvInfo.name]}
                 serverFlair={serverFlairs[srvInfo.name]}
+                windowCount={srvInfo.windowCount ?? 0}
+                waitingCount={waitingCounts.get(srvInfo.name) ?? 0}
                 rowTints={rowTints}
                 rowBorders={rowBorders}
-                isOpen={currentOnly ? true : readServerOpen(srvInfo.name)}
-                collapsible={!currentOnly}
+                showHeader={showWorkspaceHeaders}
+                isOpen={showWorkspaceHeaders ? readServerOpen(srvInfo.name) : true}
+                collapsible={showWorkspaceHeaders}
                 onToggleOpen={toggleServerSection}
                 onOpenOverview={openServerOverview}
                 rawSessions={sessionsByServer.get(srvInfo.name) ?? []}
@@ -2465,11 +2505,18 @@ type ServerGroupProps = {
   /** The server's flair token (universal set), or undefined when unset. Threads
    *  as a scalar like `serverColor` so the row-tree memoization is preserved. */
   serverFlair: string | undefined;
+  /** Total window count on this workspace — displayed right-aligned in the
+   *  Quiet Swatch header (visible even when collapsed). */
+  windowCount: number;
+  /** Count of waiting windows on this workspace; 0 omits the compact badge. */
+  waitingCount: number;
   rowTints: Map<string, import("@/themes").RowTint>;
   rowBorders: Map<string, string>;
+  /** True when 2+ workspaces are visible in the tree; false hides the
+   *  redundant workspace header row and un-indents child groups. */
+  showHeader: boolean;
   isOpen: boolean;
-  /** False when the group is force-open (CUR scope): the chevron renders as
-   *  an inert spacer, since the group cannot visibly collapse. */
+  /** False when the group is force-open (single workspace filtered). */
   collapsible: boolean;
   onToggleOpen: (server: string) => void;
   /** Open this server's `/$server` overview (the header name). Must be
@@ -2626,8 +2673,11 @@ function ServerGroupInner(props: ServerGroupProps) {
     isCurrent,
     serverColor,
     serverFlair,
+    windowCount,
+    waitingCount,
     rowTints,
     rowBorders,
+    showHeader,
     isOpen,
     collapsible,
     onToggleOpen,
@@ -2951,8 +3001,15 @@ function ServerGroupInner(props: ServerGroupProps) {
     serverColor != null && rowTints.has(serverColor) ? serverColor : UNCOLORED_SELECTED_KEY;
   const headerTint = rowTints.get(headerTintKey);
   const headerAccent = rowBorders.get(headerTintKey);
-  const headerBg = headerTint ? (isCurrent ? headerTint.selected : headerTint.base) : undefined;
-  const headerHoverBg = headerTint && !isCurrent ? headerTint.hover : undefined;
+  // Quiet Swatch header: clean chrome ground at rest, soft wash ONLY on the
+  // current workspace (no heavy full-bleed colored slabs in multi-workspace views).
+  const quietCurrentBg = isCurrent
+    ? (serverColor != null && headerAccent
+        ? `color-mix(in srgb, ${headerAccent} 12%, transparent)`
+        : headerTint?.base)
+    : undefined;
+  const swatchPillColor =
+    serverColor != null && headerAccent ? headerAccent : "var(--color-border)";
 
   // Header color picker (x4sf). Local per-group boolean — each group renders
   // exactly one header, so the ServerPanel's keyed `colorPickerFor` map isn't
@@ -3032,65 +3089,33 @@ function ServerGroupInner(props: ServerGroupProps) {
   return (
     <section
       role="presentation"
-      className="border-b border-border last:border-b-0"
+      className={showHeader ? "border-b border-border/50 last:border-b-0" : undefined}
     >
-      {/* Server header — a tinted filled bar carrying the server's color, with
-          a chevron disclosure marker to match the rest of the sidebar's
-          collapse/expand convention. The active server gets the deeper
-          selected fill + brighter text; inactive rests at the base fill with
-          the guarded accent text and deepens on hover. */}
+      {/* Quiet Swatch workspace header — rendered only when 2+ workspaces are
+          visible in the WORK tree. Hidden when filtered to a single workspace
+          so the active filter chip / collapsed pill isn't duplicated. */}
+      {showHeader && (
       <div
         // `coarse:pr-[56px]` reserves the rail's column on coarse so the
         // header label truncates before it (the literal matches
         // STATUS_RAIL_WIDTH_PX — Tailwind scans literal classes only).
-        className="group relative flex items-stretch w-full transition-colors coarse:pr-[56px]"
+        className="group relative flex items-stretch w-full transition-colors hover:bg-bg-chrome-raised coarse:pr-[56px]"
         aria-current={isCurrent ? "true" : undefined}
         data-current-server={isCurrent ? "true" : undefined}
         data-server={server}
-        // The shared rail-row hit-test handle (260817-ve5m) — the scrub
-        // gesture's both ends resolve row roots via the IDENTICAL
-        // `RAIL_ROW_SELECTOR` across all three tier DOM shapes (this header
-        // is NOT a treeitem, which is why the attribute route exists).
         data-rail-row=""
-        // The header is the server card's floating REFERENCE (+ its popover's
-        // anchor). getReferenceProps CHAINS the card's hover/focus wiring with
-        // the header's own tint mouse-enter/leave (floating-ui merges them).
         ref={setHeaderRefs}
-        {...flyout.getReferenceProps({
-          onMouseEnter: headerHoverBg
-            ? (e) => { (e.currentTarget as HTMLElement).style.backgroundColor = headerHoverBg; }
-            : undefined,
-          onMouseLeave: headerHoverBg && headerBg
-            ? (e) => { (e.currentTarget as HTMLElement).style.backgroundColor = headerBg; }
-            : undefined,
-        })}
-        style={{
-          backgroundColor: headerBg,
-          borderTop: headerAccent ? `1px solid ${headerAccent}` : undefined,
-        }}
+        {...flyout.getReferenceProps()}
+        style={quietCurrentBg ? { backgroundColor: quietCurrentBg } : undefined}
       >
-        {/* Flair overlay (decoration-only channel): mounted whenever the
-            server carries a flair value — same overlay discipline as the
-            window/session rows (clipped, pointer-events-none, z-5). The
-            guarded header accent rides as `color` so tinted flairs
-            (rain/scan) match the header's family. Hidden under
-            prefers-reduced-motion (globals.css § Flair overlays). */}
         <FlairOverlay flair={serverFlair} color={headerAccent} />
-        {/* Two targets, like the group row: the chevron folds the group list,
-            the name opens the server's overview. A force-open group (CUR
-            scope) cannot fold, so its chevron is an inert same-width spacer —
-            no dead control, and the name column does not shift between
-            scopes. The width floor keeps the target wider than the glyph. */}
         {collapsible ? (
           <button
             type="button"
             onClick={() => onToggleOpen(server)}
             aria-expanded={isOpen}
             aria-label={isOpen ? `Collapse ${server} groups` : `Expand ${server} groups`}
-            className={`shrink-0 flex items-center justify-start pl-2 min-w-[22px] coarse:min-w-[36px] text-[10px] min-h-[26px] coarse:min-h-[28px] transition-colors ${
-              isCurrent ? "text-text-primary" : ""
-            }`}
-            style={!isCurrent && headerAccent ? { color: headerAccent } : undefined}
+            className="shrink-0 flex items-center justify-center pl-1.5 pr-1 min-w-[20px] coarse:min-w-[36px] text-[10px] min-h-[24px] coarse:min-h-[28px] text-text-secondary hover:text-text-primary transition-colors"
           >
             <span
               className="inline-block transition-transform duration-150"
@@ -3103,61 +3128,60 @@ function ServerGroupInner(props: ServerGroupProps) {
         ) : (
           <span
             aria-hidden="true"
-            className="invisible shrink-0 flex items-center pl-2 min-w-[22px] coarse:min-w-[36px] text-[10px]"
+            className="invisible shrink-0 flex items-center pl-1.5 pr-1 min-w-[20px] coarse:min-w-[36px] text-[10px]"
           >
             &#x25BC;
           </span>
         )}
+        {/* Vertical 3×12px color swatch pill carrying the workspace's color */}
+        <span
+          aria-hidden="true"
+          data-testid={`workspace-swatch-${server}`}
+          className="w-[3px] h-3 rounded-[2px] shrink-0 self-center"
+          style={{ backgroundColor: swatchPillColor }}
+        />
         <button
           type="button"
           onClick={() => onOpenOverview(server)}
           aria-label={`Open ${server} overview${serverInfo?.agent_preset ? `, agent preset: ${serverInfo.agent_preset}` : ""}`}
-          className={`flex-1 min-w-0 flex items-center gap-1.5 pr-1.5 text-left text-[10px] uppercase tracking-wider font-semibold min-h-[26px] coarse:min-h-[28px] transition-colors ${
-            isCurrent ? "text-text-primary" : ""
+          className={`flex-1 min-w-0 flex items-center gap-1.5 pl-1.5 pr-2 text-left text-[11px] font-semibold min-h-[24px] coarse:min-h-[28px] transition-colors ${
+            isCurrent ? "text-text-primary" : "text-text-secondary hover:text-text-primary"
           }`}
-          style={!isCurrent && headerAccent ? { color: headerAccent } : undefined}
         >
-          {/* Server-name span — de-emphasized (grey) when the server is
-              external; the truncate keeps the class composition stable. */}
-          <span className={`min-w-0 truncate ${serverExternal ? "text-text-secondary" : ""}`}>{server}</span>
+          <span className={`min-w-0 truncate ${serverExternal || serverProtected ? "text-text-secondary font-medium" : ""}`}>
+            {server}
+          </span>
           <AgentPresetMarker name={serverInfo?.agent_preset} />
-          {/* Protected-class marker: rk-daemon derives protected client-side
-              (the same ∨ the flyout toggle computes above); unmarked servers
-              render nothing — no layout shift. */}
           {serverProtected && (
             <span
               role="img"
               aria-label={`${server} is protected`}
-              className="inline-flex shrink-0"
+              className="inline-flex shrink-0 text-text-secondary"
               data-testid={`shield-${server}`}
             >
               <ShieldGlyph />
             </span>
           )}
-          {/* External-class marker (managed === false): shares the shield's
-              leading slot, renders after it when both apply. The surrounding
-              label carries the accessible name; the glyph stays decoration. */}
           {serverExternal && (
             <span
               role="img"
               aria-label={`${server} is external`}
-              className="inline-flex shrink-0"
+              className="inline-flex shrink-0 text-text-secondary"
               data-testid={`external-${server}`}
             >
               <ExternalGlyph />
             </span>
           )}
+          <span className="ml-auto flex items-center gap-1.5 shrink-0">
+            <WaitingBadge count={waitingCount} compact />
+            <span
+              data-testid="workspace-window-count"
+              className="text-[10px] font-normal text-text-secondary tabular-nums"
+            >
+              {windowCount}
+            </span>
+          </span>
         </button>
-        {/* Right-edge status rail — COARSE pointers only (260817-ve5m): the
-            SAME 56px recessed inset band the window row ships, forming ONE
-            continuous strip down the tree. The band tints from the header's
-            family tint (railRestBand); while this header's card is open it
-            carries the held treatment (`railStyle`). The 16px glyph slot is
-            ALWAYS an empty span on this tier (server headers own no PR glyph)
-            so the 12px chevron column-aligns with the window/session rails.
-            It is the card's tap/scrub target (the shared `useRailScrub`
-            trio); the pointerdown/click stopPropagation keeps a rail tap from
-            toggling the group. */}
         {groupCoarsePointer && (
           <span
             data-testid="status-rail"
@@ -3166,10 +3190,7 @@ function ServerGroupInner(props: ServerGroupProps) {
             {...scrub.handlers}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* 16px glyph slot — always empty on server headers; it exists so
-                the chevron never shifts sideways between tiers. */}
             <span className="flex w-4 shrink-0 items-center justify-center" />
-            {/* 12px chevron hint — aria-hidden decoration, muted at ~55%. */}
             <span
               aria-hidden="true"
               className="flex w-3 shrink-0 items-center justify-center text-text-secondary opacity-55"
@@ -3178,17 +3199,11 @@ function ServerGroupInner(props: ServerGroupProps) {
             </span>
           </span>
         )}
-        {/* Color picker portalled to body so it escapes the sessions list's
-            overflow-y: auto clip, anchored at the header element on every
-            pointer class (the shared flip heuristic). */}
         {showColorPicker && (
           <AnchoredSwatchPopover
             anchorRef={headerRef}
             selectedColor={serverColor}
-            // Selection does NOT close (the picker's dismissal contract).
             onSelect={(c) => onServerColorChange(server, c)}
-            // Supplying onSelectFlair renders the picker's flair band;
-            // "" (the header − clear cell) clears.
             selectedFlair={serverFlair ?? ""}
             onSelectFlair={(f) => onServerFlairChange(server, f === "" ? null : f)}
             onClose={() => setShowColorPicker(false)}
@@ -3204,10 +3219,9 @@ function ServerGroupInner(props: ServerGroupProps) {
           onPick={handleAgentPresetSet}
           onClose={() => setShowPresetChooser(false)}
         />
-        {/* The server card — portalled to document.body, mounted ONLY while
-            open (the shared shell's perf contract). */}
         {flyout.card}
       </div>
+      )}
 
       {isOpen && (
         <>
@@ -3380,6 +3394,7 @@ function ServerGroupInner(props: ServerGroupProps) {
                     ariaPosInSet={sessionIdx + 1}
                     windowGroupId={windowGroupId}
                     sessionRowKey={sessionRowKey}
+                    indented={showHeader}
                     onDragStart={isGhostSession ? undefined : onSessionReorderStart}
                     onDragEnd={isGhostSession ? undefined : onSessionReorderEnd}
                     onToggleCollapse={onToggleSession}

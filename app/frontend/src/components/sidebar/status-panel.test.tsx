@@ -1187,5 +1187,16 @@ describe("mdl & ctx register rows", () => {
     });
     expect(screen.getByRole("tooltip")).toHaveTextContent("Context usage");
   });
+
+  it("renders register rows at compact 10.5px / 14px scale with 20px fine refresh button", () => {
+    render(<StatusPanel window={makeWindow()} />);
+    const tmxRow = screen.getByText(/tmx/).closest("div.flex.flex-col");
+    expect(tmxRow?.className).toContain("text-[10.5px]");
+    expect(tmxRow?.className).toContain("leading-[14px]");
+    const refreshBtn = screen.getByTestId("pane-refresh");
+    expect(refreshBtn.className).toContain("min-w-[20px]");
+    expect(refreshBtn.className).toContain("min-h-[20px]");
+    expect(refreshBtn.className).toContain("coarse:min-w-[30px]");
+  });
 });
 

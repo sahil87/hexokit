@@ -117,13 +117,14 @@ export function HostPanel() {
       resizable
       minHeight={48}
       autoHeightWhenUnset
+      contentClassName="pl-3 pr-1.5 sm:pr-2 pb-1"
       headerRight={hostnameHeader}
       titleAction={paletteAction}
     >
       {!metrics ? (
-        <div className="text-xs text-text-secondary">No metrics</div>
+        <div className="text-[10.5px] leading-[14px] text-text-secondary">No metrics</div>
       ) : (
-        <HostMetrics metrics={metrics} />
+        <HostMetrics metrics={metrics} compact />
       )}
     </CollapsiblePanel>
   );

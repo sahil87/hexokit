@@ -103,6 +103,9 @@ type SessionRowProps = {
   /** Stable DOM handle for the roving-focus effect to query — analogous to the
    *  window row's `data-window-id`. Value is the `${server}:${name}` key. */
   sessionRowKey?: string;
+  /** Indent the group row by +8px when rendered beneath a visible Quiet Swatch
+   *  workspace header so the Workspace > Group > Tab hierarchy reads cleanly. */
+  indented?: boolean;
 };
 
 function SessionRowInner({
@@ -146,6 +149,7 @@ function SessionRowInner({
   ariaPosInSet,
   windowGroupId,
   sessionRowKey,
+  indented = false,
 }: SessionRowProps) {
   const name = session.name;
   const [showColorPicker, setShowColorPicker] = useState(false);
@@ -427,7 +431,7 @@ function SessionRowInner({
       {/* `gap-2` is the 8px well→content gap the window row holds between its
           marker well and its label; matching it here lands the session name on
           the same content-start column as its own window rows. */}
-      <div className="flex items-center gap-2 min-w-0 flex-1">
+      <div className={`flex items-center gap-2 min-w-0 flex-1${indented ? " pl-2" : ""}`}>
         {/* The chevron IS the left gutter. Its width literals track
             MARKER_WELL_WIDTH (window-row.tsx) at both pointer classes —
             22px fine, 36px coarse — so the chevron square and the marker

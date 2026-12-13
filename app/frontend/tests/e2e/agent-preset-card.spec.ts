@@ -138,8 +138,8 @@ async function openTabChooser(page: Page) {
 
 async function openWorkspaceChooser(page: Page) {
   await page.mouse.move(700, 500);
-  const tile = page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ });
-  await tile.hover();
+  const chip = page.getByTestId(`work-filter-chip-${SERVER}`);
+  await chip.hover();
   const card = page.getByTestId("row-flyout-card");
   await expect(card).toBeVisible();
   await card.getByTestId("row-flyout-agent-preset-action").click();
@@ -147,22 +147,22 @@ async function openWorkspaceChooser(page: Page) {
   return page.getByRole("radiogroup", { name: "Agent preset for default" });
 }
 
-async function expectWorkspaceTileGeometry(page: Page) {
-  const tile = page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ });
-  const name = tile.getByText("default", { exact: true });
-  const marker = tile.getByTestId("agent-preset-marker");
+async function expectWorkspaceChipGeometry(page: Page) {
+  const chip = page.getByTestId(`work-filter-chip-${SERVER}`);
+  const name = chip.getByText("default", { exact: true });
+  const dot = chip.getByTestId("agent-preset-dot");
   await expect(name).toBeVisible();
-  await expect(marker).toBeVisible();
-  const tileBox = (await tile.boundingBox())!;
+  await expect(dot).toBeVisible();
+  const chipBox = (await chip.boundingBox())!;
   const nameBox = (await name.boundingBox())!;
-  const markerBox = (await marker.boundingBox())!;
+  const dotBox = (await dot.boundingBox())!;
   expect(nameBox.width).toBeGreaterThan(0);
-  expect(markerBox.width).toBeGreaterThan(0);
-  for (const box of [nameBox, markerBox]) {
-    expect(box.x).toBeGreaterThanOrEqual(tileBox.x);
-    expect(box.x + box.width).toBeLessThanOrEqual(tileBox.x + tileBox.width + 0.5);
-    expect(box.y).toBeGreaterThanOrEqual(tileBox.y);
-    expect(box.y + box.height).toBeLessThanOrEqual(tileBox.y + tileBox.height + 0.5);
+  expect(dotBox.width).toBeGreaterThan(0);
+  for (const box of [nameBox, dotBox]) {
+    expect(box.x).toBeGreaterThanOrEqual(chipBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(chipBox.x + chipBox.width + 0.5);
+    expect(box.y).toBeGreaterThanOrEqual(chipBox.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(chipBox.y + chipBox.height + 0.5);
   }
 }
 
@@ -242,23 +242,24 @@ test.describe("agent preset cards", () => {
   });
 
   /**
-   * Proves: the workspace tile's shared card offers the same chooser and sends
-   * set / none / inherit to the workspace route with the workspace name.
+   * Proves: the workspace filter chip's card resolves inheritance, opens a
+   * viewport-contained chooser, and set / none / inherit update the route and
+   * the chip's preset indicator dot.
    *
    * Steps:
-   * 1. Open the workspace card and assert its machine-default line. Open the
-   *    chooser and assert it sits fully inside the viewport (it is wider than
-   *    the tile it anchors to).
-   * 2. Pick codex-review; assert the route body and own-preset tile marker.
-   * 3. Pick none; assert the route body and literal none marker.
-   * 4. Pick inherit; assert the null body and marker removal.
+   * 1. Hover the workspace chip, verify the machine default line, open the
+   *    chooser and assert it sits fully inside the viewport.
+   * 2. Pick codex-review; assert the route body and preset dot title.
+   * 3. Pick none; assert the route body and literal none dot title.
+   * 4. Pick inherit; assert the null body and dot removal.
    */
   test("workspace chooser supports set, none and inherit", async ({ page }) => {
     test.setTimeout(30_000);
     const { workspacePosts } = await mockBackend(page);
     await gotoTerminal(page);
 
-    await page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ }).hover();
+    const chip = page.getByTestId(`work-filter-chip-${SERVER}`);
+    await chip.hover();
     const card = page.getByTestId("row-flyout-card");
     await expect(card.getByTestId("row-flyout-agent-preset")).toHaveText(
       "agent preset: claude · machine default",
@@ -272,36 +273,35 @@ test.describe("agent preset cards", () => {
     await first.getByRole("radio", { name: /^codex-review/ }).click();
     await expect.poll(() => workspacePosts.length).toBe(1);
     expect(workspacePosts[0]).toEqual({ name: SERVER, agent_preset: "codex-review" });
-    const tile = page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ });
-    await expect(tile.getByTestId("agent-preset-marker")).toHaveText("codex-review");
+    await expect(chip.getByTestId("agent-preset-dot")).toHaveAttribute("title", "agent preset: codex-review");
 
     let next = await openWorkspaceChooser(page);
     await next.getByRole("radio", { name: /^none/ }).click();
     await expect.poll(() => workspacePosts.length).toBe(2);
     expect(workspacePosts[1]).toEqual({ name: SERVER, agent_preset: "none" });
-    await expect(tile.getByTestId("agent-preset-marker")).toHaveText("none");
+    await expect(chip.getByTestId("agent-preset-dot")).toHaveAttribute("title", "agent preset: none");
 
     next = await openWorkspaceChooser(page);
     await next.getByRole("radio", { name: /inherit/ }).click();
     await expect.poll(() => workspacePosts.length).toBe(3);
     expect(workspacePosts[2]).toEqual({ name: SERVER, agent_preset: null });
-    await expect(tile.getByTestId("agent-preset-marker")).toHaveCount(0);
+    await expect(chip.getByTestId("agent-preset-dot")).toHaveCount(0);
   });
 
   /**
-   * Proves: a desktop Workspaces tile keeps both the workspace name and its
-   * own-preset chip rendered instead of collapsing either one.
+   * Proves: a desktop WORK filter chip keeps both the workspace name and its
+   * own-preset indicator dot rendered inside the chip's box.
    *
    * Steps:
    * 1. Use a 1280×720 viewport and a workspace with own codex-review.
-   * 2. Locate the workspace name and marker on its tile.
-   * 3. Assert both have non-zero width and stay inside the tile's box.
+   * 2. Locate the workspace name and preset dot on its filter chip.
+   * 3. Assert both have non-zero width and stay inside the chip's box.
    */
-  test("desktop tile keeps the workspace name and preset marker visible", async ({ page }) => {
+  test("desktop chip keeps the workspace name and preset indicator visible", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await mockBackend(page, { workspacePreset: "codex-review" });
     await gotoTerminal(page);
-    await expectWorkspaceTileGeometry(page);
+    await expectWorkspaceChipGeometry(page);
   });
 });
 
@@ -457,7 +457,7 @@ test.describe("tab agent preset", () => {
     await page.locator(`[data-session-row="${SERVER}:dev"]`).hover();
     await hidden(page.getByTestId("row-flyout-card"));
     await page.mouse.move(700, 500);
-    await page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ }).hover();
+    await page.getByTestId(`work-filter-chip-${SERVER}`).hover();
     await hidden(page.getByTestId("row-flyout-card"));
   });
 });
@@ -514,36 +514,29 @@ test.describe("agent preset cards on coarse pointers", () => {
     await mockCoarsePointer(page);
     await page.goto(`/${SERVER}/1`);
     await page.getByRole("button", { name: "Toggle navigation" }).tap();
-    await expectWorkspaceTileGeometry(page);
+    await expectWorkspaceChipGeometry(page);
   });
 
   /**
-   * Proves: on the 375px mobile Workspaces tile, a workspace that is both
-   * protected and external still shows its own-preset chip — the shield and
-   * external glyphs fill the name line, so the chip must stay visible on the
-   * count row instead of being clipped off the tile.
+   * Proves: a protected + external workspace chip on mobile keeps its shield,
+   * external glyph, full name, and preset indicator dot cleanly contained inside
+   * the single-line chip.
    *
    * Steps:
-   * 1. Mock a coarse pointer and a protected, unmanaged (external) workspace
-   *    with own codex-review.
-   * 2. Open the mobile drawer and assert both glyphs render on the tile.
-   * 3. Assert the name and marker have non-zero width inside the tile's box.
-   * 4. Assert the marker sits on its own row below the name, with at least
-   *    three characters' worth of visible width.
+   * 1. Mock a protected external workspace with an own preset.
+   * 2. Open the mobile drawer at 375×812.
+   * 3. Assert the shield, external glyph, name, and preset dot are visible and
+   *    contained within the chip bounds.
    */
-  test("mobile protected external tile keeps its preset marker visible", async ({ page }) => {
+  test("mobile protected external chip keeps its preset indicator visible", async ({ page }) => {
     await mockBackend(page, { workspacePreset: "codex-review", serverFlags: { protected: true, managed: false } });
     await mockCoarsePointer(page);
     await page.goto(`/${SERVER}/1`);
     await page.getByRole("button", { name: "Toggle navigation" }).tap();
-    const tile = page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: /default/ });
-    await expect(tile.getByTestId(`shield-${SERVER}`)).toBeVisible();
-    await expect(tile.getByTestId(`external-${SERVER}`)).toBeVisible();
-    await expectWorkspaceTileGeometry(page);
-    const nameBox = (await tile.getByText(SERVER, { exact: true }).boundingBox())!;
-    const markerBox = (await tile.getByTestId("agent-preset-marker").boundingBox())!;
-    expect(markerBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 0.5);
-    expect(markerBox.width).toBeGreaterThanOrEqual(18);
+    const chip = page.getByTestId(`work-filter-chip-${SERVER}`);
+    await expect(chip.getByTestId(`shield-${SERVER}`)).toBeVisible();
+    await expect(chip.getByTestId(`external-${SERVER}`)).toBeVisible();
+    await expectWorkspaceChipGeometry(page);
   });
 
   /**

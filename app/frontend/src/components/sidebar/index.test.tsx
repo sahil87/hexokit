@@ -279,11 +279,19 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function getScopeChip(): HTMLElement {
-  return screen.getByRole("button", { name: "Toggle groups scope" });
+function getFilterToggle(): HTMLElement {
+  return screen.getByRole("button", { name: "Toggle workspace filter" });
 }
 
-describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () => {
+function getAllChip(): HTMLElement {
+  return screen.getByTestId("work-filter-all");
+}
+
+function getWorkspaceChip(name: string): HTMLElement {
+  return screen.getByTestId(`work-filter-chip-${name}`);
+}
+
+describe("Sidebar — WORK workspace filter (hexokit-panel-sessions-scope)", () => {
   it("marks the tree as the row-discoverable sidebar scroll container", () => {
     renderSidebar();
     expect(screen.getByRole("tree")).toHaveAttribute("data-sidebar-scroll", "");
@@ -309,41 +317,40 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     expect(screen.queryByTestId("marker-strip")).toBeNull();
   });
 
-  it("renders only the current server's ServerGroup by default (scope `current`, no stored value)", () => {
+  it("filters to only the current workspace by default (scope `current`, no stored value) and hides the redundant workspace header", () => {
     localStorage.removeItem("hexokit-panel-sessions-scope");
     renderSidebar({ currentServer: "primary" });
 
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
     expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("CUR");
+    expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
+    expect(getAllChip()).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("renders all ServerGroups in `all` scope", () => {
+  it("renders Quiet Swatch ServerGroup headers for all workspaces in `all` scope", () => {
     renderSidebar({ currentServer: "primary" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("ALL");
+    expect(getAllChip()).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("renders only the current server's ServerGroup in `current` scope, force-opened", () => {
+  it("hides the workspace header and force-opens groups in `current` scope", () => {
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: "primary" });
 
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
     expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("CUR");
 
-    // Force-open: primary's groups render, and the header offers no chevron
-    // (a force-open group cannot fold, so there is no dead control).
     expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /(Collapse|Expand) primary groups/ })).toBeNull();
   });
 
-  it("narrows to the stored workspace in `current` scope on a board route (currentServer is null), force-opened and attached without marking it current", () => {
+  it("narrows to the stored workspace in `current` scope on a board route (currentServer is null), force-opened and attached", () => {
     const attachServer = vi.fn();
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     localStorage.setItem("hexokit-server", "alpha");
@@ -357,24 +364,18 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
       ]),
     });
 
-    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
+    expect(getWorkspaceChip("alpha")).toHaveAttribute("aria-pressed", "true");
+    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
     expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
     expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("CUR");
     expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /(Collapse|Expand) alpha groups/ })).toBeNull();
     expect(attachServer).toHaveBeenCalledWith("alpha");
-    expect(
-      document.querySelector('[data-server="alpha"]')?.getAttribute("aria-current"),
-    ).toBeNull();
 
-    // Toggling the chip on a board route switches between CUR and ALL.
-    fireEvent.click(getScopeChip());
-    expect(getScopeChip()).toHaveTextContent("ALL");
+    fireEvent.click(getAllChip());
+    expect(getAllChip()).toHaveAttribute("aria-pressed", "true");
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
-    // In ALL mode on a board route, the stored workspace stays expanded by default.
     expect(screen.getByRole("button", { name: "Collapse alpha groups" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Expand primary groups" })).toBeInTheDocument();
   });
@@ -391,20 +392,17 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
       },
     });
 
-    expect(getServerGroupHeader("beta")).toBeInTheDocument();
-    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
-    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+    expect(getWorkspaceChip("beta")).toHaveAttribute("aria-pressed", "true");
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "false");
     unmount();
 
     renderSidebar({ currentServer: null });
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
-    expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
-    expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
+    expect(getWorkspaceChip("alpha")).toHaveAttribute("aria-pressed", "false");
   });
 
   it("falls back to all servers in `current` scope when currentServer is missing from the list", () => {
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
-    // Stale/deleted route param: currentServer names a server not in `servers`.
     renderSidebar({ currentServer: "gone" });
 
     expect(getServerGroupHeader("primary")).toBeInTheDocument();
@@ -416,64 +414,65 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     localStorage.setItem("hexokit-panel-sessions-scope", "bogus");
     renderSidebar({ currentServer: "primary" });
 
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
-    expect(getScopeChip()).toHaveTextContent("CUR");
   });
 
   it("does not overwrite persisted per-server collapse keys when force-opening the current group", () => {
-    // User has the primary group collapsed in the multi-server tree.
     localStorage.setItem("hexokit-panel-sessions-primary", "false");
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: "primary" });
 
-    // The persisted value is unchanged after rendering with force-open in effect.
     expect(localStorage.getItem("hexokit-panel-sessions-primary")).toBe("false");
-
-    // And the rendered state is open (force-open dominates).
     expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
   });
 
-  it("chip click narrows the tree, persists `current`, and a second click restores `all`", () => {
+  it("multi-select chip click filters 1 -> 2 -> All and collapses to an inline clearable pill", () => {
     renderSidebar({ currentServer: "primary" });
 
-    // Initially scope `all` → all groups visible.
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
 
-    fireEvent.click(getScopeChip());
-
-    // Narrowed to the current server; value persisted; chip reflects state.
+    fireEvent.click(getWorkspaceChip("primary"));
     expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("current");
-    expect(getScopeChip()).toHaveTextContent("CUR");
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
+    expect(getServerGroupHeader("primary")).not.toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
+
+    fireEvent.click(getWorkspaceChip("alpha"));
+    expect(getWorkspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
+    expect(getWorkspaceChip("alpha")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("work-filter-count")).toHaveTextContent("2 selected");
+    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
     expect(getServerGroupHeader("beta")).not.toBeInTheDocument();
 
-    fireEvent.click(getScopeChip());
+    fireEvent.click(getFilterToggle());
+    expect(screen.queryByTestId("work-filter-bar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("work-filter-pill")).toHaveTextContent("2 workspaces");
+    expect(screen.getByTestId("work-filter-dot")).toBeInTheDocument();
 
-    // Restored: all groups return, value persisted back to `all`.
+    fireEvent.click(screen.getByRole("button", { name: "Clear workspace filter" }));
     expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("all");
-    expect(getScopeChip()).toHaveTextContent("ALL");
-    expect(getServerGroupHeader("alpha")).toBeInTheDocument();
+    expect(screen.queryByTestId("work-filter-pill")).not.toBeInTheDocument();
     expect(getServerGroupHeader("beta")).toBeInTheDocument();
   });
 
-  it("SERVER panel expansion no longer affects the sessions tree (delink regression)", () => {
-    // The old coupling filtered the tree when the SERVER panel was open. The
-    // scope state is now the only filter input — the panel key must be inert.
+  it("toggling the filter pane open/closed persists hexokit-panel-server without altering the visible tree", () => {
     localStorage.setItem("hexokit-panel-server", "true");
     renderSidebar({ currentServer: "primary" });
 
-    expect(getServerGroupHeader("primary")).toBeInTheDocument();
+    expect(screen.getByTestId("work-filter-bar")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
-    expect(getServerGroupHeader("beta")).toBeInTheDocument();
 
-    // Toggling the SERVER panel live changes nothing in the tree either.
-    const serverPaneToggle = screen.getByRole("button", { name: /^Workspaces/ });
-    fireEvent.click(serverPaneToggle);
+    fireEvent.click(getFilterToggle());
+    expect(localStorage.getItem("hexokit-panel-server")).toBe("false");
+    expect(screen.queryByTestId("work-filter-bar")).not.toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
-    fireEvent.click(serverPaneToggle);
+
+    fireEvent.click(getFilterToggle());
+    expect(localStorage.getItem("hexokit-panel-server")).toBe("true");
+    expect(screen.getByTestId("work-filter-bar")).toBeInTheDocument();
     expect(getServerGroupHeader("alpha")).toBeInTheDocument();
   });
 
@@ -481,9 +480,6 @@ describe("Sidebar — sessions-pane scope (hexokit-panel-sessions-scope)", () =>
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ servers: [], currentServer: null });
 
-    // Two "No workspaces" empty-states render: ServerPanel's tile grid and the
-    // Sessions Pane's group list. The Sessions Pane variant has the centered
-    // `py-4 text-center` classes; the ServerPanel variant uses `py-1`.
     const sessionsEmpty = screen.getAllByText("No workspaces").find(
       (el) => el.className.includes("py-4") && el.className.includes("text-center"),
     );
@@ -542,9 +538,7 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
 
     expect([...useSelectionStore.getState().selected]).toEqual(["alpha:@7"]);
 
-    // Narrow the scope: alpha's whole ServerGroup unmounts. No surviving group's
-    // signature changes, so ONLY the unmount unregister can drive the prune.
-    fireEvent.click(getScopeChip());
+    fireEvent.click(getWorkspaceChip("primary"));
     expect(getServerGroupHeader("alpha")).not.toBeInTheDocument();
 
     await waitFor(() => {
@@ -572,7 +566,7 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
       "primary:@0",
     ]);
 
-    fireEvent.click(getScopeChip());
+    fireEvent.click(getWorkspaceChip("primary"));
 
     // The prune is scoped to rows that actually left — it is not a blanket clear.
     await waitFor(() => {
@@ -588,7 +582,7 @@ describe("Sidebar — selection pruning on ServerGroup unmount (260807-nf9f)", (
     // The Cmd-click parked the range anchor on the alpha row.
     expect(useSelectionStore.getState().anchor).toBe("alpha:@7");
 
-    fireEvent.click(getScopeChip());
+    fireEvent.click(getWorkspaceChip("primary"));
 
     // A stale anchor pointing at a vanished row would silently yield an empty
     // range on the next shift-click; the prune clears it alongside the key.
@@ -2108,11 +2102,12 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
     stubDesktopViewport();
   });
 
-  it("default render matches the pre-rail behavior: Boards + Server present, Pane/Host absent; on desktop the rail lives in StatusBar, on mobile at the drawer bottom", () => {
+  it("default render shows Boards + WORK filter bar, Pane/Host absent; mobile rail has 3 section toggles (Boards · Pane · Host)", () => {
     renderSidebar();
     expect(screen.queryByTestId("section-rail")).not.toBeInTheDocument();
     expect(boardsHeader()).toBeInTheDocument();
-    expect(serverHeader()).toBeInTheDocument();
+    expect(serverHeader()).not.toBeInTheDocument();
+    expect(screen.getByTestId("work-filter-bar")).toBeInTheDocument();
     expect(paneHeader()).not.toBeInTheDocument();
     expect(hostHeader()).not.toBeInTheDocument();
 
@@ -2121,7 +2116,7 @@ describe("Sidebar — section-visibility rail + gating (iha5)", () => {
     renderSidebar();
     expect(screen.getByTestId("section-rail")).toBeInTheDocument();
     expect(railToggle("Boards").getAttribute("aria-pressed")).toBe("true");
-    expect(railToggle("Workspaces").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Toggle Workspaces section" })).not.toBeInTheDocument();
     expect(railToggle("Pane").getAttribute("aria-pressed")).toBe("false");
     expect(railToggle("Host").getAttribute("aria-pressed")).toBe("false");
   });
@@ -2224,72 +2219,70 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
     vi.mocked(getAllServerColors).mockResolvedValue({});
   });
 
-  it("colored non-current header carries the base tint fill, accent text, and accent top border", async () => {
+  it("colored non-current Quiet Swatch header paints the vertical swatch pill with clean chrome background", async () => {
     await renderWithColors({ alpha: "4" });
 
     const container = headerContainer("alpha");
-    expect(container.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
-    expect(container.style.borderTopWidth).toBe("1px");
-    expect(container.style.borderTopColor).toBe(rgb(borders.get("4")!));
+    expect(container.style.backgroundColor).toBe("");
+    expect(container.style.borderTopWidth).toBe("");
+    const swatch = within(container).getByTestId("workspace-swatch-alpha");
+    expect(swatch.style.backgroundColor).toBe(rgb(borders.get("4")!));
 
-    // Header text is the contrast-guarded accent, not text-secondary classes.
     const button = nameButton("alpha");
-    expect(button.style.color).toBe(rgb(borders.get("4")!));
-    expect(button.className).not.toContain("text-text-primary");
+    expect(button.className).toContain("text-text-secondary");
   });
 
-  it("current server reads deeper: selected tint fill + text-text-primary (no inline accent)", async () => {
+  it("current server Quiet Swatch header gets soft wash + text-text-primary", async () => {
     await renderWithColors({ primary: "4", alpha: "1" });
 
-    // Current server: deeper selected shade + brightest text.
     const current = headerContainer("primary");
-    expect(current.style.backgroundColor).toBe(rgb(tints.get("4")!.selected));
+    expect(current.style.backgroundColor).toContain("color-mix");
     const currentButton = nameButton("primary");
     expect(currentButton.className).toContain("text-text-primary");
-    expect(currentButton.style.color).toBe("");
+    expect(within(current).getByTestId("workspace-swatch-primary").style.backgroundColor).toBe(
+      rgb(borders.get("4")!),
+    );
 
-    // Non-current sits at base with accent text — the strength distinction.
-    expect(headerContainer("alpha").style.backgroundColor).toBe(rgb(tints.get("1")!.base));
-    expect(nameButton("alpha").style.color).toBe(rgb(borders.get("1")!));
+    expect(headerContainer("alpha").style.backgroundColor).toBe("");
+    expect(within(headerContainer("alpha")).getByTestId("workspace-swatch-alpha").style.backgroundColor).toBe(
+      rgb(borders.get("1")!),
+    );
   });
 
-  it("uncolored server falls back to the gray sentinel with the same heavier treatment", async () => {
-    await renderWithColors({}); // no colors assigned at all
+  it("uncolored server renders neutral border swatch pill with compact 24px header", async () => {
+    await renderWithColors({});
 
     const container = headerContainer("beta");
-    const grayTint = tints.get(UNCOLORED_SELECTED_KEY)!;
-    const grayBorder = borders.get(UNCOLORED_SELECTED_KEY)!;
-    expect(container.style.backgroundColor).toBe(rgb(grayTint.base));
-    expect(container.style.borderTopColor).toBe(rgb(grayBorder));
+    expect(container.style.backgroundColor).toBe("");
+    expect(within(container).getByTestId("workspace-swatch-beta").style.backgroundColor).toBe(
+      "var(--color-border)",
+    );
 
-    // Identical heavier element class: taller header, weight 600, coarse floor.
     const button = nameButton("beta");
-    expect(button.className).toContain("min-h-[26px]");
+    expect(button.className).toContain("min-h-[24px]");
     expect(button.className).toContain("coarse:min-h-[28px]");
     expect(button.className).toContain("font-semibold");
   });
 
-  it("unrecognized color descriptors degrade to the gray sentinel, never an unstyled header", async () => {
+  it("unrecognized color descriptors fall back to the sentinel accent on the swatch pill", async () => {
     await renderWithColors({ alpha: "bogus-color" });
 
     const container = headerContainer("alpha");
-    expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));
-    expect(container.style.borderTopColor).toBe(rgb(borders.get(UNCOLORED_SELECTED_KEY)!));
+    expect(container.style.backgroundColor).toBe("");
+    expect(within(container).getByTestId("workspace-swatch-alpha").style.backgroundColor).toBe(
+      rgb(borders.get(UNCOLORED_SELECTED_KEY)!),
+    );
   });
 
-  it("non-current header deepens to the hover shade on mouseenter and restores on leave; current stays flat", async () => {
+  it("keeps header hover styling CSS-driven (hover:bg-bg-chrome-raised) with no JS inline tint mutation", async () => {
     await renderWithColors({ primary: "4", alpha: "1" });
 
     const alpha = headerContainer("alpha");
+    expect(alpha.className).toContain("hover:bg-bg-chrome-raised");
     fireEvent.mouseEnter(alpha);
-    expect(alpha.style.backgroundColor).toBe(rgb(tints.get("1")!.hover));
+    expect(alpha.style.backgroundColor).toBe("");
     fireEvent.mouseLeave(alpha);
-    expect(alpha.style.backgroundColor).toBe(rgb(tints.get("1")!.base));
-
-    // Current server: no hover swap — selected is already the deepest shade.
-    const primary = headerContainer("primary");
-    fireEvent.mouseEnter(primary);
-    expect(primary.style.backgroundColor).toBe(rgb(tints.get("4")!.selected));
+    expect(alpha.style.backgroundColor).toBe("");
   });
 
   it("keeps header semantics: aria labels and expand/collapse on the tinted bar", async () => {
@@ -2310,14 +2303,8 @@ describe("Sidebar — tinted server-group header fill (t1ca)", () => {
 });
 
 describe("Sidebar — server-group header card + color picker (x4sf)", () => {
-  // The header's server actions live in the shared flyout card (fine-pointer
-  // hover/focus + coarse rail): Change color… opens the portalled
-  // SwatchPopover on the shared onServerColorChange seam, Kill workspace rides
-  // the lifted onKillServer confirmation flow. Queries are scoped WITHIN the
-  // header container ([data-server]) because the SERVER-panel tiles carry the
-  // same aria wording for the same actions.
   const palette = DEFAULT_DARK_THEME.palette;
-  const tints = computeRowTints(palette, deriveUIColors(palette, DEFAULT_DARK_THEME.category).bgChrome);
+  const borders = computeRowBorders(palette, DEFAULT_DARK_THEME.category);
 
   /** jsdom normalizes inline style colors to `rgb(r, g, b)`. */
   function rgb(hex: string): string {
@@ -2410,10 +2397,10 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     expect(document.body.contains(popover)).toBe(true);
   });
 
-  it("repaints with the saved swatch and keeps the popover open", async () => {
+  it("repaints the swatch pill with the saved swatch and keeps the popover open", async () => {
     await renderWithColors({});
-    const container = headerContainer("alpha");
-    expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));
+    const swatch = within(headerContainer("alpha")).getByTestId("workspace-swatch-alpha");
+    expect(swatch.style.backgroundColor).toBe("var(--color-border)");
 
     openColorPickerViaCard("alpha");
     const popover = screen.getByRole("listbox", { name: "Label picker" });
@@ -2422,13 +2409,13 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     });
 
     expect(vi.mocked(setServerColor)).toHaveBeenCalledExactlyOnceWith("alpha", "4");
-    expect(container.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
+    expect(swatch.style.backgroundColor).toBe(rgb(borders.get("4")!));
     expect(screen.getByRole("listbox", { name: "Label picker" })).toBeInTheDocument();
     fireEvent.click(within(popover).getByLabelText("Close picker"));
     expect(screen.queryByRole("listbox", { name: "Label picker" })).not.toBeInTheDocument();
   });
 
-  it("keeps the saved tint after a failed write and saves the next pick in order", async () => {
+  it("keeps the saved swatch after a failed write and saves the next pick in order", async () => {
     await renderWithColors({});
     let rejectFirst!: (reason: Error) => void;
     let resolveSecond!: () => void;
@@ -2438,8 +2425,8 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     const published = vi.fn();
     const unsubscribe = subscribeWorkspaceColor(published);
     try {
-      const header = headerContainer("alpha");
-      const initialTint = header.style.backgroundColor;
+      const swatch = within(headerContainer("alpha")).getByTestId("workspace-swatch-alpha");
+      const initialColor = swatch.style.backgroundColor;
       openColorPickerViaCard("alpha");
       const picker = within(screen.getByRole("listbox", { name: "Label picker" }));
       await act(async () => {
@@ -2448,26 +2435,26 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
       });
 
       expect(setServerColor).toHaveBeenCalledExactlyOnceWith("alpha", "1");
-      expect(header.style.backgroundColor).toBe(initialTint);
+      expect(swatch.style.backgroundColor).toBe(initialColor);
       expect(published).not.toHaveBeenCalled();
 
       await act(async () => { rejectFirst(new Error("Could not save red")); });
       expect(screen.getByText("Could not save red")).toBeInTheDocument();
       expect(setServerColor).toHaveBeenNthCalledWith(2, "alpha", "4");
-      expect(header.style.backgroundColor).toBe(initialTint);
+      expect(swatch.style.backgroundColor).toBe(initialColor);
       expect(published).not.toHaveBeenCalled();
 
       await act(async () => { resolveSecond(); });
-      expect(header.style.backgroundColor).toBe(rgb(tints.get("4")!.base));
+      expect(swatch.style.backgroundColor).toBe(rgb(borders.get("4")!));
       expect(published).toHaveBeenCalledExactlyOnceWith("alpha", "4");
     } finally {
       unsubscribe();
     }
   });
 
-  it("clears the saved color back to the gray sentinel when the POST succeeds", async () => {
+  it("clears the saved color back to the neutral swatch when the POST succeeds", async () => {
     await renderWithColors({ alpha: "4" });
-    const container = headerContainer("alpha");
+    const swatch = within(headerContainer("alpha")).getByTestId("workspace-swatch-alpha");
 
     openColorPickerViaCard("alpha");
     await act(async () => {
@@ -2479,7 +2466,7 @@ describe("Sidebar — server-group header card + color picker (x4sf)", () => {
     });
 
     expect(vi.mocked(setServerColor)).toHaveBeenCalledExactlyOnceWith("alpha", null);
-    expect(container.style.backgroundColor).toBe(rgb(tints.get(UNCOLORED_SELECTED_KEY)!.base));
+    expect(swatch.style.backgroundColor).toBe("var(--color-border)");
   });
 
   it("the card's Kill workspace row invokes the lifted onKillServer prop (confirmation is the parent's)", async () => {
@@ -2853,7 +2840,12 @@ describe("Sidebar — server-group rail + server card (260817-ve5m)", () => {
   });
 
   it("keeps the header preset chip case-sensitive and exposes it in the name button's accessible name", async () => {
-    renderSidebar({ servers: [{ name: "primary", sessionCount: 1, agent_preset: "Codex-Review" }] });
+    renderSidebar({
+      servers: [
+        { name: "primary", sessionCount: 1, agent_preset: "Codex-Review" },
+        { name: "alpha", sessionCount: 0 },
+      ],
+    });
     await act(async () => {});
 
     const marker = within(getServerGroupHeader("primary")!).getByTestId("agent-preset-marker");
@@ -4291,34 +4283,25 @@ describe("Sidebar — the open tab seeds the selection", () => {
   });
 });
 
-describe("Sidebar — workspace tile click", () => {
-  function workspaceTile(name: string): HTMLElement {
-    const grid = screen.getByRole("listbox", { name: /Workspaces/ });
-    return within(grid).getByRole("option", { name: new RegExp(name) });
+describe("Sidebar — workspace filter chip click", () => {
+  function workspaceChip(name: string): HTMLElement {
+    return screen.getByTestId(`work-filter-chip-${name}`);
   }
 
   beforeEach(() => {
     mockNavigate.mockClear();
   });
 
-  it("opens the current workspace's overview from a tab", () => {
+  it("filters to the current workspace without navigating when already on it", () => {
     renderSidebar({ currentServer: "primary" });
 
-    fireEvent.click(workspaceTile("primary"));
+    fireEvent.click(workspaceChip("primary"));
 
-    expect(mockNavigate).toHaveBeenCalledTimes(1);
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
-  });
-
-  it("does nothing when already on the current workspace's overview", () => {
-    renderSidebar({ currentServer: "primary", currentSession: null, currentWindowId: null });
-
-    fireEvent.click(workspaceTile("primary"));
-
+    expect(workspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("resumes another workspace's landing tab", () => {
+  it("resumes another workspace's landing tab when clicking it from All", () => {
     renderSidebar({
       currentServer: "primary",
       sessionsByServer: new Map([
@@ -4328,13 +4311,24 @@ describe("Sidebar — workspace tile click", () => {
       ]),
     });
 
-    fireEvent.click(workspaceTile("alpha"));
+    fireEvent.click(workspaceChip("alpha"));
 
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/$server/$window",
       params: { server: "alpha", window: "@0" },
       search: {},
     });
+  });
+
+  it("adds a second workspace to the filter without forcing navigation", () => {
+    localStorage.setItem("hexokit-panel-sessions-scope", "current");
+    renderSidebar({ currentServer: "primary" });
+
+    fireEvent.click(workspaceChip("alpha"));
+
+    expect(workspaceChip("primary")).toHaveAttribute("aria-pressed", "true");
+    expect(workspaceChip("alpha")).toHaveAttribute("aria-pressed", "true");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   describe("on mobile", () => {
@@ -4348,24 +4342,14 @@ describe("Sidebar — workspace tile click", () => {
       localStorage.setItem("hexokit-sidebar-open", "true");
     });
 
-    // Restore the file-default stub so the mobile override never leaks.
     afterEach(() => {
       stubMatchMedia((q) => q.includes("prefers-color-scheme: dark"));
     });
 
-    it("closes the drawer when the current tile opens the overview", () => {
+    it("keeps the drawer open when filtering or switching to another workspace", () => {
       renderSidebar({ currentServer: "primary" });
 
-      fireEvent.click(workspaceTile("primary"));
-
-      expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
-      expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
-    });
-
-    it("keeps the drawer open when switching to another workspace", () => {
-      renderSidebar({ currentServer: "primary" });
-
-      fireEvent.click(workspaceTile("alpha"));
+      fireEvent.click(workspaceChip("alpha"));
 
       expect(localStorage.getItem("hexokit-sidebar-open")).toBe("true");
     });
@@ -4432,14 +4416,13 @@ describe("Sidebar — workspace header name opens the overview", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("renders no chevron button on CUR scope, and the name still opens the overview", () => {
+  it("hides the redundant workspace header when filtered to a single workspace (CUR scope)", () => {
     localStorage.setItem("hexokit-panel-sessions-scope", "current");
     renderSidebar({ currentServer: "primary" });
 
     expect(screen.queryByRole("button", { name: /(Collapse|Expand) primary groups/ })).toBeNull();
-    fireEvent.click(headerName("primary"));
-
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "primary" } });
+    expect(screen.queryByRole("button", { name: /^Open primary overview/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Navigate to main" })).toBeInTheDocument();
   });
 
   it("opens the server card on focus without navigating", () => {

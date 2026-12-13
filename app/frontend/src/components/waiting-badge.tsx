@@ -20,10 +20,14 @@ import { Tip } from "@/components/tip";
 export function WaitingBadge({
   count,
   label,
+  compact = false,
   onClick,
 }: {
   count: number;
   label?: string;
+  /** Compact variant for single-line workspace filter chips and Quiet Swatch
+   *  tree headers so the rollup fits inside 22–24px rows without inflating height. */
+  compact?: boolean;
   /**
    * Optional click affordance (260714-r7rq). When provided, the badge becomes a
    * button that navigates to the next waiting window within this surface's scope
@@ -36,8 +40,9 @@ export function WaitingBadge({
 }) {
   if (count <= 0) return null;
   const resolvedLabel = label ?? `${count} agent${count === 1 ? "" : "s"} waiting for input`;
+  const sizeClass = compact ? "text-[9.5px] px-1 py-px" : "text-xs px-1.5 py-0.5";
   const className =
-    "shrink-0 text-xs leading-none px-1.5 py-0.5 rounded bg-signal-yellow/15 text-signal-yellow font-medium tabular-nums";
+    `shrink-0 ${sizeClass} leading-none rounded bg-signal-yellow/15 text-signal-yellow font-medium tabular-nums`;
   // Placement `right` — the sidebar-row tooltip convention (the badge's mount
   // sites are row/tile trailing chips); flip()/shift() handle tight edges.
   if (onClick) {

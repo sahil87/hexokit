@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-13T06:24:24Z"}
+{"args":"Sidebar density (10.5px/14px PANE+HOST registers) and unified WORK section with collapsible multi-select flex-wrap workspace filter bar and Quiet Swatch workspace tree headers","cmd":"fab-proceed","event":"command","ts":"2026-12-13T06:24:24Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-13T06:26:05Z"}
+{"action":"exit","duration_s":101,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-13T06:26:05Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-13T06:26:05Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-13T06:26:13Z"}
+{"cmd":"git-branch","event":"command","ts":"2026-12-13T06:26:26Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-13T06:27:02Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-13T06:27:02Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2197,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-13T07:03:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-13T07:03:39Z"}
+{"action":"exit","driver":"fab-fff","duration_s":119,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-13T07:05:38Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-13T07:05:38Z"}
+{"event":"review","result":"passed","ts":"2026-12-13T07:05:38Z"}
+{"action":"exit","driver":"fab-fff","duration_s":244,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-13T07:09:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-13T07:09:42Z"}
+{"action":"exit","driver":"git-pr","duration_s":651,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-13T07:20:33Z"}
