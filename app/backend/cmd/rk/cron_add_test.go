@@ -1215,7 +1215,7 @@ func TestCronAddFreshAfter(t *testing.T) {
 		{name: "valid", duration: "1h", args: []string{"--in", "10m", "--role", "conductor", "--if-absent", "respawn", "--respawn", "rk"}},
 		{name: "zero", duration: "0", wantErr: "--fresh-after must be a positive duration", args: []string{"--in", "10m"}},
 		{name: "negative", duration: "-1h", wantErr: "--fresh-after must be a positive duration", args: []string{"--in", "10m"}},
-		{name: "bad duration", duration: "later", wantErr: "invalid duration", args: []string{"--in", "10m"}},
+		{name: "bad duration", duration: "later", wantErr: "must be a duration", args: []string{"--in", "10m"}},
 		{name: "repeating", duration: "1h", wantErr: "fresh_after only applies to a one-shot",
 			args: []string{"--every", "1h", "--role", "conductor", "--if-absent", "respawn", "--respawn", "rk"}},
 		{name: "pane", duration: "1h", wantErr: "fresh_after only applies to a role target",
