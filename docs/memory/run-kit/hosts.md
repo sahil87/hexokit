@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Shared hosts.yaml store (internal/hosts), xk hosts CLI (add, list, remove, check), origin normalization and strict read/write validation, sidecar-locked atomic writes, bounded /api/health probing with canonicalUrl drift detection, self-dedupe, and unified hosts+remotes listing."
+description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-yaml.ts), xk hosts CLI (add, list, remove, check), origin normalization and strict read/write validation, sidecar-locked atomic writes, bounded /api/health probing with canonicalUrl drift detection, self-dedupe, and unified hosts+remotes listing."
 ---
 # Shared Hosts Store (`internal/hosts` & `xk hosts`)
 
@@ -8,12 +8,12 @@ description: "Shared hosts.yaml store (internal/hosts), xk hosts CLI (add, list,
 
 ## Overview
 
-`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts`, `--host <name>`, Conductors, and the daemon HTTP API (`/api/hosts*`) without requiring a running local daemon. SSH tunnel hosts remain in `~/.config/rk/remotes.yaml` v1 ([remote-hosts](/run-kit/remote-hosts.md)), while `xk hosts list` and `GET /api/hosts` merge both stores into a single read view.
+`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts`, `--host <name>`, Conductors, the daemon HTTP API (`/api/hosts*`), and the Electron Desktop Shell (`app/desktop/src/hosts-yaml.ts`, reading and writing the file directly on disk without requiring a running local daemon). SSH tunnel hosts remain in `~/.config/rk/remotes.yaml` v1 ([remote-hosts](/run-kit/remote-hosts.md)), while `xk hosts list`, `GET /api/hosts`, and Desktop Shell merge both views for display. (261213-sniw-desktop-hosts-yaml-canonical-url)
 
 ## Requirements
 
 ### Requirement: Pure leaf package boundary and config-root path resolution
-`internal/hosts` MUST remain a pure leaf package with zero imports on `internal/settings`, `internal/tmux`, or `api` (importing only `internal/apphome`, `internal/fsatomic`, `internal/validate`, stdlib, and `gopkg.in/yaml.v3`). `DefaultPath()` resolves `$HOME/.config/<resolved>/hosts.yaml` via `apphome.ConfigDir()`, honoring the test-only `RK_CONFIG_DIR` override (`ConfigDirEnv`) when non-whitespace and NEVER honoring `$XDG_CONFIG_HOME` or `os.UserConfigDir()`. An unset `$HOME` when `RK_CONFIG_DIR` is unset returns an error.
+`internal/hosts` MUST remain a pure leaf package with zero imports on `internal/settings`, `internal/tmux`, or `api` (importing only `internal/apphome`, `internal/fsatomic`, `internal/validate`, stdlib, and `gopkg.in/yaml.v3`). `DefaultPath()` resolves `$HOME/.config/<resolved>/hosts.yaml` via `apphome.ConfigDir()`, honoring the test-only `RK_CONFIG_DIR` override (`ConfigDirEnv`) when non-whitespace and NEVER honoring `$XDG_CONFIG_HOME` or `os.UserConfigDir()`. An unset `$HOME` when `RK_CONFIG_DIR` is unset returns an error. Desktop Shell's electron-free `resolveHostsYamlPath()` (`app/desktop/src/hosts-yaml.ts`) mirrors this exact rule (`RK_CONFIG_DIR` first, else `$HOME/.config/<hexokit|run-kit>/hosts.yaml`, ignoring `$XDG_CONFIG_HOME` and Electron `userData`).
 
 #### Scenario: XDG_CONFIG_HOME does not relocate hosts.yaml
 - **GIVEN** `$XDG_CONFIG_HOME` is set and `RK_CONFIG_DIR` is unset
