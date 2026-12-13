@@ -29,6 +29,16 @@
  *     agents?}`, strictly validated main-side) of its host's identity for the
  *     strip's hover preview of a background host; joined into `servers:list`.
  *     Gated and view-resolved exactly like `badge:*`.
+ *   - `canonicalUrl`: the SPA's report (`canonical-url:set`, `""` or strict
+ *     `http(s)` origin) of its host's live Tailscale canonical URL for
+ *     self/duplicate dedupe, `hosts.yaml` sync, and cross-host copy/share.
+ *     Gated and view-resolved exactly like `accent:*`.
+ *   - `hosts`: local machine's `hosts.yaml`-backed host-list contract
+ *     (`hosts:list`, `hosts:add`, `hosts:remove`, `hosts:switch`,
+ *     `hosts:probe`, `hosts:check`, `onChanged`) for Settings → Remote →
+ *     Other hosts (`scope="app"`), providing CORS-free main-process probing,
+ *     non-switching add, offline-with-name registration, and drift checks.
+ *     Gated like `servers:*`.
  *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
  *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
  *     `get` and both change subscriptions carry the shared snapshot.
@@ -147,6 +157,23 @@ contextBridge.exposeInMainWorld("runkitShell", {
     set: (report: { machine?: string; os?: string; agents?: number }): Promise<unknown> =>
       ipcRenderer.invoke("nameplate:set", report),
   },
+  canonicalUrl: {
+    set: (url: string): Promise<unknown> => ipcRenderer.invoke("canonical-url:set", url),
+  },
+  hosts: {
+    list: (): Promise<unknown> => ipcRenderer.invoke("hosts:list"),
+    add: (payload: { url: string; name?: string; switchToHost?: boolean }): Promise<unknown> =>
+      ipcRenderer.invoke("hosts:add", payload),
+    remove: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:remove", id),
+    switch: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:switch", id),
+    probe: (url: string): Promise<unknown> => ipcRenderer.invoke("hosts:probe", url),
+    check: (ids?: string[]): Promise<unknown> => ipcRenderer.invoke("hosts:check", ids),
+    onChanged: (handler: () => void): (() => void) => {
+      const listener = (): void => handler();
+      ipcRenderer.on("servers:changed", listener);
+      return () => ipcRenderer.removeListener("servers:changed", listener);
+    },
+  },
   prefs: {
     get: (): Promise<unknown> => ipcRenderer.invoke("prefs:get"),
     set: (key: string, value: unknown): Promise<unknown> =>
@@ -216,8 +243,8 @@ contextBridge.exposeInMainWorld("runkitShell", {
   __welcome: {
     testHost: (url: string): Promise<unknown> =>
       ipcRenderer.invoke("welcome:test-host", url),
-    addHost: (name: string, url: string): Promise<unknown> =>
-      ipcRenderer.invoke("welcome:add-host", { name, url }),
+    addHost: (name: string, url: string, canonicalUrl?: string): Promise<unknown> =>
+      ipcRenderer.invoke("welcome:add-host", { name, url, canonicalUrl }),
     cancel: (): Promise<unknown> => ipcRenderer.invoke("welcome:cancel"),
   },
   __daemon: {

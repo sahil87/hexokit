@@ -13,7 +13,7 @@
  * sender gating), not here.
  */
 
-import { getHealth } from "@/api/client";
+import { getHealth, type HealthResponse } from "@/api/client";
 import type { AppZoomStep } from "./app-zoom";
 import { parseStripPrefs, type StripEffect, type StripPrefs, type StoredStripMotion } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
@@ -47,6 +47,10 @@ export interface ShellServer {
    *  from the asking view (absent on older shells; callers fall back to
    *  `active`). */
   current?: boolean;
+  /** Canonical externally-reachable origin reported by the host, when known. */
+  canonicalUrl?: string;
+  /** `rk remote` name for SSH-tunnel hosts, when applicable. */
+  remote?: string;
 }
 
 /** The bridge's `servers` group — thin IPC invokers resolving unknown shapes. */
@@ -126,7 +130,9 @@ function isShellServer(value: unknown): value is ShellServer {
     (!("machine" in value) || typeof value.machine === "string") &&
     (!("os" in value) || typeof value.os === "string") &&
     (!("agents" in value) || typeof value.agents === "number") &&
-    (!("current" in value) || typeof value.current === "boolean")
+    (!("current" in value) || typeof value.current === "boolean") &&
+    (!("canonicalUrl" in value) || typeof value.canonicalUrl === "string") &&
+    (!("remote" in value) || typeof value.remote === "string")
   );
 }
 
@@ -800,6 +806,235 @@ export async function setShellNameplate(report: ShellNameplateReport): Promise<b
   } catch {
     return false;
   }
+}
+
+/** Report this host's live canonical URL (`""` to clear) to the shell.
+ *  Resolves `false` in a browser, on an older shell without `canonicalUrl`,
+ *  or on rejection/non-ok. Never throws. */
+export async function setShellCanonicalUrl(url: string): Promise<boolean> {
+  const set = bridgeGroup("canonicalUrl")?.set;
+  if (typeof set !== "function") return false;
+  try {
+    return isOkResult(await set(url));
+  } catch {
+    return false;
+  }
+}
+
+interface ShellHostsBridge {
+  list: () => Promise<unknown>;
+  add: (payload: { url: string; name?: string; switchToHost?: boolean }) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
+  switch: (id: string) => Promise<unknown>;
+  probe: (url: string) => Promise<unknown>;
+  check: (ids?: string[]) => Promise<unknown>;
+}
+
+function isHostsBridge(value: unknown): value is ShellHostsBridge {
+  if (typeof value !== "object" || value === null) return false;
+  return (
+    "list" in value &&
+    typeof value.list === "function" &&
+    "add" in value &&
+    typeof value.add === "function" &&
+    "remove" in value &&
+    typeof value.remove === "function" &&
+    "switch" in value &&
+    typeof value.switch === "function" &&
+    "probe" in value &&
+    typeof value.probe === "function" &&
+    "check" in value &&
+    typeof value.check === "function"
+  );
+}
+
+function hostsBridge(): ShellHostsBridge | null {
+  const candidate = typeof window === "undefined" ? undefined : window.runkitShell;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  if (!("hosts" in candidate)) return null;
+  return isHostsBridge(candidate.hosts) ? candidate.hosts : null;
+}
+
+/** True when the shell exposes the `hosts.yaml`-aligned `runkitShell.hosts` group. */
+export function canUseShellHosts(): boolean {
+  return hostsBridge() !== null;
+}
+
+function isHostsListOk(value: unknown): value is { ok: true; hosts: ShellServer[] } {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("ok" in value) || value.ok !== true) return false;
+  if (!("hosts" in value)) return false;
+  return Array.isArray(value.hosts) && value.hosts.every(isShellServer);
+}
+
+/** Read the shell's unified host list (`hosts.list`), or `null` on absence/failure. */
+export async function listShellHosts(): Promise<ShellServer[] | null> {
+  const bridge = hostsBridge();
+  if (!bridge) return null;
+  let result: unknown;
+  try {
+    result = await bridge.list();
+  } catch {
+    return null;
+  }
+  return isHostsListOk(result) ? result.hosts : null;
+}
+
+export type AddShellHostEntryResult =
+  | { ok: true; host: ShellServer | null; warning?: string }
+  | { ok: false; error: string };
+
+/** Add a host via `runkitShell.hosts.add` (default non-switching, offline-with-name supported). */
+export async function addShellHostEntry(input: {
+  url: string;
+  name?: string;
+  switchToHost?: boolean;
+}): Promise<AddShellHostEntryResult> {
+  const bridge = hostsBridge();
+  if (!bridge) {
+    return { ok: false, error: "This desktop app does not support hosts.add" };
+  }
+  let result: unknown;
+  try {
+    result = await bridge.add(input);
+  } catch {
+    return { ok: false, error: "The desktop app did not answer" };
+  }
+  if (typeof result === "object" && result !== null && "ok" in result) {
+    if (result.ok === true) {
+      const host = "host" in result && isShellServer(result.host) ? result.host : null;
+      const warning =
+        "warning" in result && typeof result.warning === "string" && result.warning !== ""
+          ? result.warning
+          : undefined;
+      return warning !== undefined ? { ok: true, host, warning } : { ok: true, host };
+    }
+    if ("error" in result && typeof result.error === "string" && result.error !== "") {
+      return { ok: false, error: result.error };
+    }
+  }
+  return { ok: false, error: "The desktop app could not add the host" };
+}
+
+/** Remove a host via `runkitShell.hosts.remove` (updates `hosts.yaml` and `hosts.json`). */
+export async function removeShellHostEntry(id: string): Promise<boolean> {
+  const bridge = hostsBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.remove(id));
+  } catch {
+    return false;
+  }
+}
+
+/** Switch to a host via `runkitShell.hosts.switch`. */
+export async function switchShellHostEntry(id: string): Promise<boolean> {
+  const bridge = hostsBridge();
+  if (!bridge) return false;
+  try {
+    return isOkResult(await bridge.switch(id));
+  } catch {
+    return false;
+  }
+}
+
+function narrowProbeHealth(value: unknown): HealthResponse | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (!("ok" in value) || value.ok !== true) return null;
+  if (!("hostname" in value) || typeof value.hostname !== "string") return null;
+  const out: HealthResponse = {
+    status: "ok",
+    hostname: value.hostname,
+  };
+  if ("instanceName" in value && typeof value.instanceName === "string") {
+    out.instanceName = value.instanceName;
+  }
+  if ("canonicalUrl" in value && typeof value.canonicalUrl === "string") {
+    out.canonicalUrl = value.canonicalUrl;
+  }
+  if ("instanceColor" in value && typeof value.instanceColor === "string") {
+    out.instanceColor = value.instanceColor;
+  }
+  if ("version" in value && typeof value.version === "string") {
+    out.version = value.version;
+  }
+  if ("os" in value && typeof value.os === "string") {
+    out.os = value.os;
+  }
+  return out;
+}
+
+/** Probe a remote `/api/health` from main process (bypasses browser CORS/mixed-content). */
+export async function probeShellHost(url: string): Promise<HealthResponse | null> {
+  const bridge = hostsBridge();
+  if (!bridge) return null;
+  let result: unknown;
+  try {
+    result = await bridge.probe(url);
+  } catch {
+    return null;
+  }
+  return narrowProbeHealth(result);
+}
+
+export interface ShellHostCheckResult {
+  id: string;
+  name: string;
+  url: string;
+  reachable: boolean;
+  latencyMs?: number;
+  version?: string;
+  canonicalUrl?: string;
+  drift?: boolean;
+  error?: string;
+}
+
+function isShellHostCheckResult(value: unknown): value is ShellHostCheckResult {
+  if (typeof value !== "object" || value === null) return false;
+  if (
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !("name" in value) ||
+    typeof value.name !== "string" ||
+    !("url" in value) ||
+    typeof value.url !== "string" ||
+    !("reachable" in value) ||
+    typeof value.reachable !== "boolean"
+  ) {
+    return false;
+  }
+  return (
+    (!("latencyMs" in value) || value.latencyMs === undefined || typeof value.latencyMs === "number") &&
+    (!("version" in value) || value.version === undefined || typeof value.version === "string") &&
+    (!("canonicalUrl" in value) || value.canonicalUrl === undefined || typeof value.canonicalUrl === "string") &&
+    (!("drift" in value) || value.drift === undefined || typeof value.drift === "boolean") &&
+    (!("error" in value) || value.error === undefined || typeof value.error === "string")
+  );
+}
+
+function isHostsCheckOk(value: unknown): value is { ok: true; results: ShellHostCheckResult[] } {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("ok" in value) || value.ok !== true) return false;
+  if (!("results" in value)) return false;
+  return Array.isArray(value.results) && value.results.every(isShellHostCheckResult);
+}
+
+/** Check reachability and `canonicalUrl` drift for all or selected shell hosts. */
+export async function checkShellHosts(ids?: string[]): Promise<ShellHostCheckResult[] | null> {
+  const bridge = hostsBridge();
+  if (!bridge) return null;
+  let result: unknown;
+  try {
+    result = await bridge.check(ids);
+  } catch {
+    return null;
+  }
+  return isHostsCheckOk(result) ? result.results : null;
+}
+
+/** Subscribe to `runkitShell.hosts.onChanged` (with no-op fallback outside capable shells). */
+export function onShellHostsChanged(handler: () => void): () => void {
+  return subscribe("hosts", "onChanged", () => handler());
 }
 
 /** True when the shell carries the app-prefs invokers (`prefs.get` + `set`). */

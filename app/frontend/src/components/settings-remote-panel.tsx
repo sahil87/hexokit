@@ -21,8 +21,13 @@ import {
 } from "@/components/settings-remote-this-host";
 import { useTailscale } from "@/contexts/session-context";
 import {
+  canUseShellHosts,
+  checkShellHosts,
+  listShellHosts,
   listShellServers,
+  onShellHostsChanged,
   onShellServersChanged,
+  type ShellHostCheckResult,
   type ShellServer,
 } from "@/lib/shell";
 import { hostReach, isSelfHost } from "@/lib/shell-strip";
@@ -80,27 +85,57 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
   const status = optimisticStatus ?? socketStatus ?? seededStatus ?? defaultOffStatus(hostName, registry);
 
   const [shellServers, setShellServers] = useState<ShellServer[]>([]);
-  const refreshShellServers = useCallback(async () => {
-    const list = await listShellServers();
-    if (list) setShellServers(list);
+  const [shellChecksById, setShellChecksById] = useState<Record<string, ShellHostCheckResult>>({});
+  const useShellHostsBridge = surface === "shell" && canUseShellHosts();
+
+  const runShellReachabilityCheck = useCallback(async () => {
+    if (!canUseShellHosts()) return;
+    setChecking(true);
+    try {
+      const results = await checkShellHosts();
+      if (!results) return;
+      const map: Record<string, ShellHostCheckResult> = {};
+      for (const r of results) map[r.id] = r;
+      setShellChecksById(map);
+    } finally {
+      setChecking(false);
+    }
   }, []);
+
+  const refreshShellServers = useCallback(async () => {
+    const list = canUseShellHosts() ? await listShellHosts() : await listShellServers();
+    if (list) setShellServers(list);
+    if (canUseShellHosts()) {
+      void runShellReachabilityCheck();
+    }
+  }, [runShellReachabilityCheck]);
 
   useEffect(() => {
     if (surface !== "shell") return;
     let cancelled = false;
-    void listShellServers().then((list) => {
+    const fetchList = () => (canUseShellHosts() ? listShellHosts() : listShellServers());
+    void fetchList().then((list) => {
       if (!cancelled && list) setShellServers(list);
     });
-    const unsubscribe = onShellServersChanged(() => {
-      void listShellServers().then((list) => {
-        if (!cancelled && list) setShellServers(list);
-      });
-    });
+    if (canUseShellHosts()) {
+      void runShellReachabilityCheck();
+    }
+    const unsubscribe = canUseShellHosts()
+      ? onShellHostsChanged(() => {
+          void fetchList().then((list) => {
+            if (!cancelled && list) setShellServers(list);
+          });
+        })
+      : onShellServersChanged(() => {
+          void fetchList().then((list) => {
+            if (!cancelled && list) setShellServers(list);
+          });
+        });
     return () => {
       cancelled = true;
       unsubscribe();
     };
-  }, [surface]);
+  }, [surface, runShellReachabilityCheck]);
 
   const currentShellServer = useMemo(
     () => (surface === "shell" ? shellServers.find(isSelfHost) ?? null : null),
@@ -118,6 +153,10 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
   const [checking, setChecking] = useState(false);
 
   const runReachabilityCheck = useCallback(async () => {
+    if (surface === "shell") {
+      await runShellReachabilityCheck();
+      return;
+    }
     setChecking(true);
     try {
       const { results } = await checkHosts();
@@ -129,7 +168,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [surface, runShellReachabilityCheck]);
 
   const loadHostEntries = useCallback(async () => {
     setHostsLoading(true);
@@ -158,6 +197,10 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     const existingOrigins = new Set<string>();
     const selfOrigin = tryNormalizeOrigin(currentShellServer.url);
     if (selfOrigin) existingOrigins.add(selfOrigin);
+    if (currentShellServer.canonicalUrl) {
+      const selfCanonical = tryNormalizeOrigin(currentShellServer.canonicalUrl);
+      if (selfCanonical) existingOrigins.add(selfCanonical);
+    }
     for (const entry of hostEntries) {
       const origin = tryNormalizeOrigin(entry.url);
       if (origin) existingOrigins.add(origin);
@@ -168,9 +211,19 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     }
     return shellServers.filter((s) => {
       if (isSelfHost(s)) return false;
-      if (hostReach(s.url).kind === "local") return false;
-      const origin = tryNormalizeOrigin(s.url);
-      return origin !== null && !existingOrigins.has(origin);
+      if (s.remote !== undefined && s.remote.trim() !== "") return false;
+      const isLocal = hostReach(s.url).kind === "local";
+      const shareOrigin = isLocal
+        ? s.canonicalUrl
+          ? tryNormalizeOrigin(s.canonicalUrl)
+          : null
+        : tryNormalizeOrigin(s.url);
+      if (shareOrigin === null || existingOrigins.has(shareOrigin)) return false;
+      if (s.canonicalUrl) {
+        const canonOrigin = tryNormalizeOrigin(s.canonicalUrl);
+        if (canonOrigin !== null && existingOrigins.has(canonOrigin)) return false;
+      }
+      return true;
     });
   }, [isRemoteShellHost, currentShellServer, hostEntries, shellServers]);
 
@@ -178,14 +231,34 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     if (surface === "shell") {
       return shellServers
         .filter((s) => !isSelfHost(s))
-        .map((s) => ({
-          id: s.id,
-          name: s.name,
-          url: s.url,
-          transport: deriveShellTransport(s.url),
-          readOnly: false,
-          accentColor: s.accentColor,
-        }));
+        .map((s) => {
+          const transport = deriveShellTransport(s.url, s.remote);
+          const check = shellChecksById[s.id];
+          return {
+            id: s.id,
+            name: s.name,
+            url: s.url,
+            canonicalUrl: s.canonicalUrl,
+            transport,
+            readOnly: false,
+            accentColor: s.accentColor,
+            ...(check
+              ? {
+                  check: {
+                    name: check.name,
+                    url: check.url,
+                    transport: transport === "local" ? "http" : transport,
+                    reachable: check.reachable,
+                    latencyMs: check.latencyMs,
+                    version: check.version,
+                    canonicalUrl: check.canonicalUrl,
+                    drift: check.drift ?? false,
+                    error: check.error,
+                  },
+                }
+              : {}),
+          };
+        });
     }
     return hostEntries.map((entry) => ({
       id: entry.name,
@@ -195,7 +268,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
       readOnly: entry.readOnly,
       check: checksByName[entry.name],
     }));
-  }, [surface, shellServers, hostEntries, checksByName]);
+  }, [surface, shellServers, shellChecksById, hostEntries, checksByName]);
 
   return (
     <div data-testid="settings-remote-panel" className="space-y-4">
@@ -214,7 +287,11 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
           await loadHostEntries();
         }}
         onSharePeer={async (server) => {
-          const origin = normalizeRemoteOrigin(server.url);
+          const targetUrl =
+            hostReach(server.url).kind === "local" && server.canonicalUrl
+              ? server.canonicalUrl
+              : server.url;
+          const origin = normalizeRemoteOrigin(targetUrl);
           await addHost({ url: origin, name: server.name });
           await loadHostEntries();
         }}
@@ -226,6 +303,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
         loading={surface === "browser" ? hostsLoading : false}
         listError={surface === "browser" ? hostsError : ""}
         checking={checking}
+        canCheckReachability={surface === "browser" || useShellHostsBridge}
         onCheckAll={() => void runReachabilityCheck()}
         onAddedBrowserHost={async () => {
           await loadHostEntries();

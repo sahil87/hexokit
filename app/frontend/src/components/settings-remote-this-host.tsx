@@ -19,6 +19,7 @@ import {
 } from "@/components/text-setting-core";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 import type { ShellServer } from "@/lib/shell";
+import { hostReach } from "@/lib/shell-strip";
 import type { TailscaleSignal } from "@/lib/tailscale-signal";
 
 const ADMIN_MACHINES_URL = "https://login.tailscale.com/admin/machines";
@@ -486,7 +487,11 @@ function RemotePeersSubsection({
               <div key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <span className="text-text-primary">{candidate.name}</span>{" "}
-                  <code className="text-[10px] text-text-secondary break-all">{candidate.url}</code>
+                  <code className="text-[10px] text-text-secondary break-all">
+                    {hostReach(candidate.url).kind === "local" && candidate.canonicalUrl
+                      ? candidate.canonicalUrl
+                      : candidate.url}
+                  </code>
                 </div>
                 <button
                   type="button"

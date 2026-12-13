@@ -114,6 +114,7 @@ import {
 import { adjacentHostId } from "./host-cycle";
 import {
   canAutostartAtBoot,
+  isLoopbackOrigin,
   recoverCopy,
   recoverCycleHint,
   recoverFacts,
@@ -124,7 +125,9 @@ import { availableUpdateVersion, isUpdateCheckDue } from "./update-check";
 import { guestNavigationAction, isEditorDeeplink, isHttpUrl, windowOpenAction } from "./window-open";
 import {
   addHost,
+  findHostByIdentity,
   findHostByOrigin,
+  HostEntry,
   HostInfo,
   hostInfos,
   isHostAccentHex,
@@ -135,10 +138,13 @@ import {
   resolveActiveHost,
   setActiveHost,
   setHostAccentColor,
+  setHostCanonicalUrl,
   setHostLastPath,
   setHostName,
   setHostUrl,
+  syncHostsWithYaml,
 } from "./hosts";
+import { normalizeStrictOrigin, resolveHostsYamlPath } from "./hosts-yaml";
 import {
   activateView,
   activeHostForWindow,
@@ -397,8 +403,20 @@ if (process.platform === "linux") {
   app.setDesktopName("hexokit-desktop.desktop");
 }
 
+const HOSTS_CHECK_CONCURRENCY = 8;
+
 type PingResult =
-  | { ok: true; origin: string; hostname: string }
+  | {
+      ok: true;
+      origin: string;
+      hostname: string;
+      instanceName?: string;
+      canonicalUrl?: string;
+      instanceColor?: string;
+      version?: string;
+      os?: string;
+      latencyMs: number;
+    }
   | { ok: false; error: string };
 
 type IpcResult = { ok: true } | { ok: false; error: string };
@@ -411,6 +429,30 @@ type DaemonActionResult =
 /** `servers:list` envelope — the channel name AND the `servers` key are the SPA contract. */
 type ServersListResult =
   | { ok: true; servers: HostInfo[] }
+  | { ok: false; error: string };
+
+type HostsListResult =
+  | { ok: true; hosts: HostInfo[] }
+  | { ok: false; error: string };
+
+type HostsAddResult =
+  | { ok: true; host: HostInfo; warning?: string }
+  | { ok: false; error: string };
+
+interface HostCheckEntry {
+  id: string;
+  name: string;
+  url: string;
+  reachable: boolean;
+  latencyMs?: number;
+  version?: string;
+  canonicalUrl?: string;
+  drift?: boolean;
+  error?: string;
+}
+
+type HostsCheckResult =
+  | { ok: true; results: HostCheckEntry[] }
   | { ok: false; error: string };
 
 /** `web:mode` envelope — the per-host web-tile load mode for the SPA. */
@@ -573,7 +615,36 @@ function routeForView(win: BrowserWindow, hostId: string): string {
   }
 }
 
+let reconcilingHostsYaml = false;
+
+/**
+ * Reconcile `<userData>/hosts.json` with `~/.config/hexokit/hosts.yaml`
+ * (refresh-on-focus + demand sync, no `fs.watch`). Fails soft on corrupt
+ * `hosts.yaml` without disturbing live views or menus.
+ */
+function reconcileHostsYaml(): void {
+  if (reconcilingHostsYaml) return;
+  reconcilingHostsYaml = true;
+  try {
+    const res = syncHostsWithYaml(userDataDir(), resolveHostsYamlPath());
+    if (res.yamlError !== undefined) {
+      console.warn(`hosts.yaml reconciliation skipped: ${res.yamlError}`);
+      return;
+    }
+    for (const id of res.removedIds) {
+      closeHostProxyListener(id);
+      destroyHostViews(id);
+    }
+    if (res.changed) {
+      rebuildMenu();
+    }
+  } finally {
+    reconcilingHostsYaml = false;
+  }
+}
+
 function showWelcome(win: BrowserWindow, query?: Record<string, string>): void {
+  reconcileHostsYaml();
   const current = activeView(views, win.id);
   if (current) {
     // The welcome page must never be covered by a guest of the outgoing host.
@@ -1716,6 +1787,12 @@ function notifyServersChanged(): void {
   serversChangedTimer = setTimeout(() => {
     serversChangedTimer = null;
     broadcastToHostViews("servers:changed");
+    for (const win of windows.values()) {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+      if (win.webContents.getURL().startsWith(WELCOME_URL)) {
+        win.webContents.send("servers:changed");
+      }
+    }
   }, SERVERS_CHANGED_COALESCE_MS);
 }
 
@@ -1854,7 +1931,7 @@ function removeHostEverywhere(id: string): void {
   const list = loadHosts(userDataDir());
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry) return;
-  removeHost(userDataDir(), id);
+  removeHost(userDataDir(), id, resolveHostsYamlPath());
   closeHostProxyListener(id); // the loopback listener dies with its host entry
   destroyHostViews(id); // the views die with their host entry — in every window
   rebuildMenu();
@@ -1887,18 +1964,46 @@ async function confirmAndRemoveHost(id: string, parent?: BrowserWindow | null): 
 
 // ─── Health ping (main process — renderer stays sandboxed) ────────────────
 
-function parseHealthBody(body: unknown): { hostname: string } | null {
+interface ParsedHealth {
+  hostname: string;
+  instanceName?: string;
+  canonicalUrl?: string;
+  instanceColor?: string;
+  version?: string;
+  os?: string;
+}
+
+function parseHealthBody(body: unknown): ParsedHealth | null {
   if (typeof body !== "object" || body === null) return null;
   if (!("status" in body) || body.status !== "ok") return null;
   const hostname =
     "hostname" in body && typeof body.hostname === "string" ? body.hostname : "";
-  return { hostname };
+  const out: ParsedHealth = { hostname };
+  if ("instanceName" in body && typeof body.instanceName === "string") {
+    const trimmed = body.instanceName.trim();
+    if (trimmed !== "") out.instanceName = trimmed;
+  }
+  if ("canonicalUrl" in body && typeof body.canonicalUrl === "string") {
+    const norm = normalizeStrictOrigin(body.canonicalUrl);
+    if (norm.ok) out.canonicalUrl = norm.origin;
+  }
+  if ("instanceColor" in body && typeof body.instanceColor === "string") {
+    if (isHostAccentHex(body.instanceColor)) out.instanceColor = body.instanceColor;
+  }
+  if ("version" in body && typeof body.version === "string" && body.version !== "") {
+    out.version = body.version;
+  }
+  if ("os" in body && typeof body.os === "string" && body.os !== "") {
+    out.os = body.os;
+  }
+  return out;
 }
 
 async function pingServer(
   origin: string,
   timeoutMs: number = HEALTH_TIMEOUT_MS,
 ): Promise<PingResult> {
+  const startedAt = Date.now();
   let res: Response;
   try {
     res = await net.fetch(`${origin}/api/health`, {
@@ -1907,6 +2012,7 @@ async function pingServer(
   } catch {
     return { ok: false, error: `No response from ${origin} within ${Math.round(timeoutMs / 1000)}s` };
   }
+  const latencyMs = Math.max(0, Date.now() - startedAt);
   if (!res.ok) {
     return { ok: false, error: `HTTP ${res.status} from ${origin}/api/health` };
   }
@@ -1920,7 +2026,17 @@ async function pingServer(
   if (!health) {
     return { ok: false, error: 'Health response missing status "ok" — is this a HexoKit server?' };
   }
-  return { ok: true, origin, hostname: health.hostname };
+  return {
+    ok: true,
+    origin,
+    hostname: health.hostname,
+    ...(health.instanceName !== undefined ? { instanceName: health.instanceName } : {}),
+    ...(health.canonicalUrl !== undefined ? { canonicalUrl: health.canonicalUrl } : {}),
+    ...(health.instanceColor !== undefined ? { instanceColor: health.instanceColor } : {}),
+    ...(health.version !== undefined ? { version: health.version } : {}),
+    ...(health.os !== undefined ? { os: health.os } : {}),
+    latencyMs,
+  };
 }
 
 // ─── Local daemon control (explicit user-initiated actions only) ───────────
@@ -2063,14 +2179,27 @@ async function waitForHealth(origin: string): Promise<PingResult> {
  * window black. The add branch needs no gate: a fresh host id has no view,
  * so `attachHostView` creates one and loads it.
  */
-function connectLocalHost(win: BrowserWindow, origin: string, hostname: string): IpcResult {
-  const existing = findHostByOrigin(loadHosts(userDataDir()), origin);
+function connectLocalHost(
+  win: BrowserWindow,
+  origin: string,
+  hostname: string,
+  canonicalUrl?: string,
+  accentColor?: string,
+): IpcResult {
+  const existing = findHostByIdentity(loadHosts(userDataDir()), origin, canonicalUrl);
   if (existing) {
+    if (canonicalUrl && existing.canonicalUrl !== canonicalUrl) {
+      setHostCanonicalUrl(userDataDir(), existing.id, canonicalUrl, resolveHostsYamlPath());
+    }
     const switched = switchToHost(win, existing.id);
     if (switched.ok) reloadFailedView(win.id, existing);
     return switched;
   }
-  const added = addHost(userDataDir(), hostname, origin);
+  const added = addHost(userDataDir(), hostname, origin, undefined, {
+    canonicalUrl,
+    accentColor,
+    yamlPath: resolveHostsYamlPath(),
+  });
   if (!added.ok) return added;
   return switchToHost(win, added.host.id); // attaches the fresh view + rebuilds the menu
 }
@@ -2124,8 +2253,13 @@ async function runDaemonAction(
 
 async function startAndConnectLocal(
   win: BrowserWindow,
-  connect: (origin: string, hostname: string) => IpcResult | Promise<IpcResult> = (origin, hostname) =>
-    connectLocalHost(win, origin, hostname),
+  connect: (
+    origin: string,
+    hostname: string,
+    canonicalUrl?: string,
+    accentColor?: string,
+  ) => IpcResult | Promise<IpcResult> = (origin, hostname, canonicalUrl, accentColor) =>
+    connectLocalHost(win, origin, hostname, canonicalUrl, accentColor),
 ): Promise<DaemonActionResult> {
   return runDaemonAction("start", async () => {
     const probe = await probeDaemonStatus();
@@ -2134,8 +2268,15 @@ async function startAndConnectLocal(
     if (!status.installed) return { ok: false, error: "The HexoKit daemon is not installed" };
     if (status.state === "wedged") return showWedgedDaemonDialog(win, status.origin);
     let hostname: string;
+    let canonicalUrl: string | undefined;
+    let accentColor: string | undefined;
     if (status.state === "running") {
       hostname = status.hostname;
+      const health = await pingServer(status.origin);
+      if (health.ok) {
+        canonicalUrl = health.canonicalUrl;
+        accentColor = health.instanceColor;
+      }
     } else {
       const started = await runRk(await daemonActionRkArgs("start"), RK_DAEMON_TIMEOUT_MS);
       const alreadyRunning = !started.ok && isDaemonAlreadyRunning(started.error);
@@ -2146,8 +2287,10 @@ async function startAndConnectLocal(
         return ping;
       }
       hostname = ping.hostname;
+      canonicalUrl = ping.canonicalUrl;
+      accentColor = ping.instanceColor;
     }
-    return await connect(status.origin, hostname);
+    return await connect(status.origin, hostname, canonicalUrl, accentColor);
   });
 }
 
@@ -2175,7 +2318,13 @@ async function restartAndConnectLocal(
     if (!restarted.ok) return { ok: false, error: restarted.error };
     const ping = await waitForHealth(probe.status.origin);
     if (!ping.ok) return ping;
-    return connectLocalHost(win, probe.status.origin, ping.hostname);
+    return connectLocalHost(
+      win,
+      probe.status.origin,
+      ping.hostname,
+      ping.canonicalUrl,
+      ping.instanceColor,
+    );
   }, replaceAction);
 }
 
@@ -2314,7 +2463,9 @@ async function connectRemoteHost(
     closeHostProxyListener(existing.id);
     return switchToHost(win, existing.id);
   }
-  const addedHost = addHost(userDataDir(), info.name, origin, info.name);
+  const addedHost = addHost(userDataDir(), info.name, origin, info.name, {
+    yamlPath: resolveHostsYamlPath(),
+  });
   if (!addedHost.ok) return addedHost;
   return switchToHost(win, addedHost.host.id); // attaches the fresh view + rebuilds the menu
 }
@@ -2560,11 +2711,85 @@ function isHostsMutationSender(event: IpcMainInvokeEvent): boolean {
   return isHostsSender(event) && !isRecoverSender(event);
 }
 
-function parseAddPayload(value: unknown): { name: string; url: string } | null {
+function parseAddPayload(
+  value: unknown,
+): { name: string; url: string; canonicalUrl?: string } | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("url" in value) || typeof value.url !== "string") return null;
   const name = "name" in value && typeof value.name === "string" ? value.name : "";
-  return { name, url: value.url };
+  let canonicalUrl: string | undefined;
+  if ("canonicalUrl" in value && typeof value.canonicalUrl === "string") {
+    const norm = normalizeStrictOrigin(value.canonicalUrl);
+    if (norm.ok) canonicalUrl = norm.origin;
+  }
+  return canonicalUrl !== undefined ? { name, url: value.url, canonicalUrl } : { name, url: value.url };
+}
+
+function parseHostsAddPayload(
+  value: unknown,
+): { url: string; name: string; switchToHost: boolean } | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (!("url" in value) || typeof value.url !== "string") return null;
+  let name = "";
+  if ("name" in value && value.name !== undefined) {
+    if (typeof value.name !== "string") return null;
+    name = value.name.trim();
+  }
+  let switchToHost = false;
+  if ("switchToHost" in value && value.switchToHost !== undefined) {
+    if (typeof value.switchToHost !== "boolean") return null;
+    switchToHost = value.switchToHost;
+  }
+  return { url: value.url, name, switchToHost };
+}
+
+function parseHostsCheckIdsPayload(value: unknown): string[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return null;
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    ids.push(item);
+  }
+  return ids;
+}
+
+function duplicateIdentityError(existing: HostEntry): string {
+  return `Already registered as "${existing.name}" (${existing.url})`;
+}
+
+function buildHostInfosForSender(senderId: number): HostInfo[] {
+  const asker = findViewByWebContentsId(views, senderId);
+  return hostInfos(loadHosts(userDataDir())).map((info) => {
+    const max = views.entries
+      .filter((e) => e.hostId === info.id)
+      .reduce((best, e) => Math.max(best, e.badgeCount), 0);
+    const report = hostNameplate(views, info.id);
+    return {
+      ...info,
+      ...(max > 0 ? { waiting: max } : {}),
+      ...(report ?? {}),
+      ...(asker ? { current: asker.hostId === info.id } : {}),
+    };
+  });
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 function parseReorderPayload(value: unknown): { id: string; toIndex: number } | null {
@@ -2744,7 +2969,19 @@ function registerIpcHandlers(): void {
     if (!parsed) return { ok: false, error: "Invalid request" };
     const win = senderWindow(event);
     if (!win) return { ok: false, error: "No window" };
-    const result = addHost(userDataDir(), parsed.name, parsed.url);
+    const normalized = normalizeOrigin(parsed.url);
+    if (!normalized.ok) return normalized;
+    reconcileHostsYaml();
+    const existing = findHostByIdentity(
+      loadHosts(userDataDir()),
+      normalized.origin,
+      parsed.canonicalUrl,
+    );
+    if (existing) return { ok: false, error: duplicateIdentityError(existing) };
+    const result = addHost(userDataDir(), parsed.name, normalized.origin, undefined, {
+      canonicalUrl: parsed.canonicalUrl,
+      yamlPath: resolveHostsYamlPath(),
+    });
     if (!result.ok) return result;
     return switchToHost(win, result.host.id); // attaches the fresh view + rebuilds the menu
   });
@@ -2860,7 +3097,7 @@ function registerIpcHandlers(): void {
         return switched;
       }
       if (target.url !== origin) {
-        setHostUrl(userDataDir(), host.id, origin);
+        setHostUrl(userDataDir(), host.id, origin, resolveHostsYamlPath());
         hostProxyStates.delete(host.id);
         closeHostProxyListener(host.id);
         destroyHostViews(host.id);
@@ -2900,7 +3137,7 @@ function registerIpcHandlers(): void {
     const normalized = normalizeOrigin(rawUrl);
     if (!normalized.ok) return normalized;
     if (host.url !== normalized.origin) {
-      setHostUrl(userDataDir(), host.id, normalized.origin);
+      setHostUrl(userDataDir(), host.id, normalized.origin, resolveHostsYamlPath());
       hostProxyStates.delete(host.id);
       closeHostProxyListener(host.id);
       destroyHostViews(host.id);
@@ -2943,6 +3180,7 @@ function registerIpcHandlers(): void {
   // entries are hosts shell-side.
   ipcMain.handle("servers:list", (event): ServersListResult => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    reconcileHostsYaml();
     // Join the store projection with the view registry: a host with a live
     // view (in ANY window) whose last `badge:set` report was > 0 carries
     // `waiting` (the amber dot on its square); `nameplate:set` reports join
@@ -2950,20 +3188,7 @@ function registerIpcHandlers(): void {
     // host the ASKING view shows (the cosmetic `active` record can name
     // another window's host). Never-visited hosts and zero counts omit the
     // fields. The strips refetch on `servers:changed`.
-    const asker = findViewByWebContentsId(views, event.sender.id);
-    const servers = hostInfos(loadHosts(userDataDir())).map((info) => {
-      const max = views.entries
-        .filter((e) => e.hostId === info.id)
-        .reduce((best, e) => Math.max(best, e.badgeCount), 0);
-      const report = hostNameplate(views, info.id);
-      return {
-        ...info,
-        ...(max > 0 ? { waiting: max } : {}),
-        ...(report ?? {}),
-        ...(asker ? { current: asker.hostId === info.id } : {}),
-      };
-    });
-    return { ok: true, servers };
+    return { ok: true, servers: buildHostInfosForSender(event.sender.id) };
   });
 
   ipcMain.handle("servers:switch", (event, id: unknown): IpcResult => {
@@ -3002,9 +3227,28 @@ function registerIpcHandlers(): void {
     if (!win) return { ok: false, error: "No window" };
     const normalized = normalizeOrigin(parsed.url);
     if (!normalized.ok) return normalized;
+    reconcileHostsYaml();
+    const preMatch = findHostByIdentity(loadHosts(userDataDir()), normalized.origin);
+    if (preMatch) return { ok: false, error: duplicateIdentityError(preMatch) };
     const ping = await pingServer(normalized.origin);
     if (!ping.ok) return { ok: false, error: ping.error };
-    const added = addHost(userDataDir(), parsed.name.trim() || ping.hostname, normalized.origin);
+    const postMatch = findHostByIdentity(
+      loadHosts(userDataDir()),
+      normalized.origin,
+      ping.canonicalUrl,
+    );
+    if (postMatch) return { ok: false, error: duplicateIdentityError(postMatch) };
+    const added = addHost(
+      userDataDir(),
+      parsed.name.trim() || ping.instanceName || ping.hostname,
+      normalized.origin,
+      undefined,
+      {
+        canonicalUrl: ping.canonicalUrl,
+        accentColor: ping.instanceColor,
+        yamlPath: resolveHostsYamlPath(),
+      },
+    );
     if (!added.ok) return added;
     return switchToHost(win, added.host.id); // attaches the fresh view + rebuilds the menu
   });
@@ -3059,7 +3303,7 @@ function registerIpcHandlers(): void {
     if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseRenamePayload(payload);
     if (!parsed) return { ok: false, error: "Invalid request" };
-    setHostName(userDataDir(), parsed.id, parsed.name);
+    setHostName(userDataDir(), parsed.id, parsed.name, resolveHostsYamlPath());
     rebuildMenu();
     return { ok: true };
   });
@@ -3086,7 +3330,7 @@ function registerIpcHandlers(): void {
     if (before.remote !== undefined && before.remote !== "") {
       return { ok: false, error: "This host's URL is managed by its SSH connection" };
     }
-    setHostUrl(userDataDir(), parsed.id, normalized.origin);
+    setHostUrl(userDataDir(), parsed.id, normalized.origin, resolveHostsYamlPath());
     hostProxyStates.delete(parsed.id); // the proxy mode re-derives lazily on
     // the next ensure against the NEW origin
     closeHostProxyListener(parsed.id);
@@ -3232,6 +3476,175 @@ function registerIpcHandlers(): void {
     if (result === null) return { ok: false, error: "Invalid request" };
     for (const channel of prefChangeChannels(result.changedKeys)) broadcastToHostViews(channel, result.prefs);
     return { ok: true };
+  });
+
+  // canonical-url:set — the SPA's report of its live canonical URL (`""` to
+  // clear, or a strict http(s) bare origin), persisted to hosts.json (and
+  // hosts.yaml for direct-remote entries) for self/duplicate dedupe and
+  // cross-host copy/share.
+  ipcMain.handle("canonical-url:set", (event, url: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (typeof url !== "string") return { ok: false, error: "Invalid request" };
+    const trimmed = url.trim();
+    let normalizedUrl = "";
+    if (trimmed !== "") {
+      const norm = normalizeStrictOrigin(trimmed);
+      if (!norm.ok) return { ok: false, error: "Invalid request" };
+      normalizedUrl = norm.origin;
+    }
+    const entry = findViewByWebContentsId(views, event.sender.id);
+    if (entry) {
+      setHostCanonicalUrl(userDataDir(), entry.hostId, normalizedUrl, resolveHostsYamlPath());
+      notifyServersChanged();
+    }
+    return { ok: true };
+  });
+
+  // hosts:* — Settings → Remote → Other hosts (`scope="app"` in Desktop Shell).
+  // Reads and mutates THIS computer's host list (`hosts.yaml` + `hosts.json`)
+  // from main process with CORS-free /api/health probing and non-switching add.
+  ipcMain.handle("hosts:list", (event): HostsListResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    reconcileHostsYaml();
+    return { ok: true, hosts: buildHostInfosForSender(event.sender.id) };
+  });
+
+  ipcMain.handle("hosts:add", async (event, payload: unknown): Promise<HostsAddResult> => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const parsed = parseHostsAddPayload(payload);
+    if (!parsed) return { ok: false, error: "Invalid request" };
+    const normalized = normalizeOrigin(parsed.url);
+    if (!normalized.ok) return normalized;
+
+    reconcileHostsYaml();
+    const preMatch = findHostByIdentity(loadHosts(userDataDir()), normalized.origin);
+    if (preMatch) return { ok: false, error: duplicateIdentityError(preMatch) };
+
+    const ping = await pingServer(normalized.origin, HEALTH_TIMEOUT_MS);
+    if (ping.ok) {
+      const postMatch = findHostByIdentity(
+        loadHosts(userDataDir()),
+        normalized.origin,
+        ping.canonicalUrl,
+      );
+      if (postMatch) return { ok: false, error: duplicateIdentityError(postMatch) };
+
+      const displayName =
+        parsed.name || ping.instanceName || ping.hostname || normalized.origin;
+      const added = addHost(userDataDir(), displayName, normalized.origin, undefined, {
+        canonicalUrl: ping.canonicalUrl,
+        accentColor: ping.instanceColor,
+        setActive: parsed.switchToHost,
+        yamlPath: resolveHostsYamlPath(),
+      });
+      if (!added.ok) return added;
+      rebuildMenu();
+      if (parsed.switchToHost) {
+        const win = senderWindow(event);
+        if (win) switchToHost(win, added.host.id);
+      }
+      const info = hostInfos(added.list).find((h) => h.id === added.host.id) ?? {
+        id: added.host.id,
+        name: added.host.name,
+        url: added.host.url,
+        active: added.list.activeId === added.host.id,
+      };
+      return { ok: true, host: info };
+    }
+
+    if (parsed.name === "") {
+      return {
+        ok: false,
+        error: `${ping.error} — provide a Name to save while offline`,
+      };
+    }
+
+    const added = addHost(userDataDir(), parsed.name, normalized.origin, undefined, {
+      setActive: parsed.switchToHost,
+      yamlPath: resolveHostsYamlPath(),
+    });
+    if (!added.ok) return added;
+    rebuildMenu();
+    if (parsed.switchToHost) {
+      const win = senderWindow(event);
+      if (win) switchToHost(win, added.host.id);
+    }
+    const info = hostInfos(added.list).find((h) => h.id === added.host.id) ?? {
+      id: added.host.id,
+      name: added.host.name,
+      url: added.host.url,
+      active: added.list.activeId === added.host.id,
+    };
+    return {
+      ok: true,
+      host: info,
+      warning: `Added offline — ${ping.error}`,
+    };
+  });
+
+  ipcMain.handle("hosts:remove", (event, id: unknown): IpcResult => {
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
+    if (typeof id !== "string") return { ok: false, error: "Invalid request" };
+    removeHostEverywhere(id);
+    return { ok: true };
+  });
+
+  ipcMain.handle("hosts:switch", (event, id: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (typeof id !== "string") return { ok: false, error: "Invalid request" };
+    const win = senderWindow(event);
+    if (!win) return { ok: false, error: "No window" };
+    return switchToHost(win, id);
+  });
+
+  ipcMain.handle("hosts:probe", async (event, rawUrl: unknown): Promise<PingResult> => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (typeof rawUrl !== "string") return { ok: false, error: "Invalid request" };
+    const normalized = normalizeOrigin(rawUrl);
+    if (!normalized.ok) return normalized;
+    return pingServer(normalized.origin, HEALTH_TIMEOUT_MS);
+  });
+
+  ipcMain.handle("hosts:check", async (event, ids: unknown): Promise<HostsCheckResult> => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    const filterIds = parseHostsCheckIdsPayload(ids);
+    if (filterIds === null) return { ok: false, error: "Invalid request" };
+    reconcileHostsYaml();
+    const idSet = filterIds !== undefined ? new Set(filterIds) : null;
+    const targets = loadHosts(userDataDir()).hosts.filter(
+      (h) => idSet === null || idSet.has(h.id),
+    );
+    const results = await mapWithConcurrency(targets, HOSTS_CHECK_CONCURRENCY, async (host) => {
+      const ping = await pingServer(host.url, HEALTH_TIMEOUT_MS);
+      if (!ping.ok) {
+        return {
+          id: host.id,
+          name: host.name,
+          url: host.url,
+          reachable: false,
+          error: ping.error,
+        };
+      }
+      const isSsh = host.remote !== undefined && host.remote !== "";
+      const expectedCanonical =
+        host.canonicalUrl ?? (isLoopbackOrigin(host.url) ? undefined : host.url);
+      const drift =
+        !isSsh &&
+        ping.canonicalUrl !== undefined &&
+        expectedCanonical !== undefined &&
+        ping.canonicalUrl !== expectedCanonical;
+      return {
+        id: host.id,
+        name: host.name,
+        url: host.url,
+        reachable: true,
+        latencyMs: ping.latencyMs,
+        ...(ping.version !== undefined ? { version: ping.version } : {}),
+        ...(ping.canonicalUrl !== undefined ? { canonicalUrl: ping.canonicalUrl } : {}),
+        ...(drift ? { drift: true } : {}),
+      };
+    });
+    return { ok: true, results };
   });
 
   // accent:* — the SPA's raw instance-accent report, gated exactly like
@@ -3641,6 +4054,7 @@ function createWindow(bounds: WindowBounds | null): BrowserWindow {
   // Focus drives: the cosmetic `activeId` (the LAST FOCUSED window's host)
   // and the menu's rendered state (radio checks + the window-list check).
   win.on("focus", () => {
+    reconcileHostsYaml();
     trackActiveId(activeHostForWindow(views, windowId));
     rebuildMenu();
   });
@@ -3845,6 +4259,8 @@ void app.whenReady().then(() => {
   if (!failed && retireLegacyUserData(userDataDir(), legacyUserDataDir).removed) {
     console.log(`removed legacy userData dir: ${legacyUserDataDir}`);
   }
+
+  reconcileHostsYaml();
 
   appZoomLevel = loadPrefs(userDataDir()).view.zoomLevel;
 

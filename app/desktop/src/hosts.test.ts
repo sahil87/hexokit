@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   addHost,
+  findHostByIdentity,
   findHostByOrigin,
   hostInfos,
+  isDirectRemoteEntry,
   isHostAccentHex,
   loadHosts,
   moveHost,
@@ -22,10 +24,13 @@ import {
   saveHosts,
   setActiveHost,
   setHostAccentColor,
+  setHostCanonicalUrl,
   setHostLastPath,
   setHostName,
   setHostUrl,
+  syncHostsWithYaml,
 } from "./hosts";
+import { loadHostsYaml, saveHostsYaml } from "./hosts-yaml";
 
 function tmpDataDir(): string {
   return mkdtempSync(join(tmpdir(), "rk-desktop-hosts-"));
@@ -612,4 +617,365 @@ test("hostInfos carries accentColor when the entry has one (and never fills wait
     { id: "h2", name: "two", url: "http://two:2", active: false },
   ]);
   for (const info of infos) assert.equal("waiting" in info, false);
+});
+
+test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection of canonicalUrl/remote", () => {
+  const dir = tmpDataDir();
+  saveHosts(dir, {
+    version: 1,
+    activeId: "h1",
+    hostsYamlSeeded: true,
+    hosts: [
+      {
+        id: "h1",
+        name: "mac",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-mac.tail1234.ts.net",
+      },
+      {
+        id: "h2",
+        name: "sshbox",
+        url: "http://127.0.0.1:3100",
+        remote: "sshbox",
+      },
+    ],
+  });
+  const loaded = loadHosts(dir);
+  assert.equal(loaded.hostsYamlSeeded, true);
+  assert.equal(loaded.hosts[0].canonicalUrl, "https://hk-mac.tail1234.ts.net");
+  assert.deepEqual(hostInfos(loaded), [
+    {
+      id: "h1",
+      name: "mac",
+      url: "http://127.0.0.1:6123",
+      active: true,
+      canonicalUrl: "https://hk-mac.tail1234.ts.net",
+    },
+    {
+      id: "h2",
+      name: "sshbox",
+      url: "http://127.0.0.1:3100",
+      active: false,
+      remote: "sshbox",
+    },
+  ]);
+
+  // Wrong types for optional fields are dropped without failing the file.
+  writeFileSync(
+    join(dir, "hosts.json"),
+    JSON.stringify({
+      version: 1,
+      activeId: "h1",
+      hostsYamlSeeded: "yes",
+      hosts: [{ id: "h1", name: "mac", url: "http://127.0.0.1:6123", canonicalUrl: 123 }],
+    }),
+    "utf8",
+  );
+  const tolerated = loadHosts(dir);
+  assert.equal("hostsYamlSeeded" in tolerated, false);
+  assert.equal("canonicalUrl" in tolerated.hosts[0], false);
+});
+
+test("isDirectRemoteEntry excludes loopback and SSH remote entries", () => {
+  assert.equal(
+    isDirectRemoteEntry({ id: "1", name: "local", url: "http://127.0.0.1:6123" }),
+    false,
+  );
+  assert.equal(
+    isDirectRemoteEntry({ id: "2", name: "local2", url: "http://localhost:6123" }),
+    false,
+  );
+  assert.equal(
+    isDirectRemoteEntry({ id: "3", name: "local6", url: "http://[::1]:6123" }),
+    false,
+  );
+  assert.equal(
+    isDirectRemoteEntry({ id: "4", name: "ssh", url: "http://127.0.0.1:3100", remote: "buildbox" }),
+    false,
+  );
+  assert.equal(
+    isDirectRemoteEntry({ id: "5", name: "peer", url: "https://hk-loom2.tail1234.ts.net" }),
+    true,
+  );
+});
+
+test("findHostByIdentity matches origin or canonicalUrl across stored url and canonicalUrl", () => {
+  const local = {
+    id: "local-1",
+    name: "macbook",
+    url: "http://127.0.0.1:6123",
+    canonicalUrl: "https://hk-macbook.tail1234.ts.net",
+  };
+  const peer = {
+    id: "peer-1",
+    name: "loom2",
+    url: "https://hk-loom2.tail1234.ts.net",
+  };
+  const list = { version: 1 as const, activeId: "local-1", hosts: [local, peer] };
+
+  assert.equal(findHostByIdentity(list, "HTTPS://HK-MACBOOK.tail1234.ts.net:443/"), local);
+  assert.equal(
+    findHostByIdentity(list, "http://10.0.0.5:6123", "https://hk-macbook.tail1234.ts.net"),
+    local,
+  );
+  assert.equal(findHostByIdentity(list, "https://hk-loom2.tail1234.ts.net"), peer);
+  assert.equal(findHostByIdentity(list, "https://hk-other.tail1234.ts.net"), null);
+});
+
+test("syncHostsWithYaml first-launch upgrade seed preserves loopback, SSH, metadata, and merges canonicalUrl", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+  saveHosts(dir, {
+    version: 1,
+    activeId: "direct-1",
+    hosts: [
+      {
+        id: "local-1",
+        name: "macbook",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-macbook.tail1234.ts.net",
+      },
+      {
+        id: "ssh-1",
+        name: "buildbox",
+        url: "http://127.0.0.1:3100",
+        remote: "buildbox",
+      },
+      {
+        id: "direct-1",
+        name: "Loom 2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        lastPath: "/work/@1",
+        accentColor: "#8b7ff0",
+      },
+    ],
+  });
+  saveHostsYaml(yamlPath, {
+    version: 1,
+    hosts: [
+      {
+        name: "self-dup",
+        url: "https://hk-macbook.tail1234.ts.net",
+      },
+      {
+        name: "box3",
+        url: "https://hk-box3.tail1234.ts.net",
+        canonical_url: "https://hk-box3.tail1234.ts.net",
+      },
+    ],
+  });
+
+  const synced = syncHostsWithYaml(dir, yamlPath);
+  assert.equal(synced.yamlError, undefined);
+  assert.equal(synced.changed, true);
+  assert.deepEqual(synced.removedIds, []);
+  assert.equal(synced.list.hostsYamlSeeded, true);
+  assert.equal(synced.list.activeId, "direct-1");
+
+  // Loopback, SSH, direct-1 (with metadata), and imported box3 — self-dup skipped.
+  assert.equal(synced.list.hosts.length, 4);
+  assert.equal(synced.list.hosts[0].id, "local-1");
+  assert.equal(synced.list.hosts[1].id, "ssh-1");
+  assert.deepEqual(synced.list.hosts[2], {
+    id: "direct-1",
+    name: "Loom 2",
+    url: "https://hk-loom2.tail1234.ts.net",
+    lastPath: "/work/@1",
+    accentColor: "#8b7ff0",
+  });
+  assert.equal(synced.list.hosts[3].name, "box3");
+  assert.equal(synced.list.hosts[3].url, "https://hk-box3.tail1234.ts.net");
+  assert.equal(synced.list.hosts[3].canonicalUrl, "https://hk-box3.tail1234.ts.net");
+
+  // hosts.yaml gained loom-2 (sanitized) and never gained loopback or SSH entries.
+  const yamlAfter = loadHostsYaml(yamlPath);
+  assert.equal(yamlAfter.ok, true);
+  if (!yamlAfter.ok) return;
+  assert.deepEqual(yamlAfter.file.hosts, [
+    { name: "self-dup", url: "https://hk-macbook.tail1234.ts.net" },
+    {
+      name: "box3",
+      url: "https://hk-box3.tail1234.ts.net",
+      canonical_url: "https://hk-box3.tail1234.ts.net",
+    },
+    { name: "loom-2", url: "https://hk-loom2.tail1234.ts.net" },
+  ]);
+});
+
+test("syncHostsWithYaml subsequent sync reconciles external rename, URL update via canonical_url, add, and remove", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+  saveHosts(dir, {
+    version: 1,
+    activeId: "u1",
+    hostsYamlSeeded: true,
+    hosts: [
+      {
+        id: "local-1",
+        name: "mac",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-mac.tail1234.ts.net",
+      },
+      {
+        id: "u1",
+        name: "loom2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        lastPath: "/work/@1",
+        accentColor: "#8b7ff0",
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      },
+      {
+        id: "u2",
+        name: "gone",
+        url: "https://hk-gone.tail1234.ts.net",
+      },
+      {
+        id: "u3",
+        name: "moved",
+        url: "http://100.100.1.2:6123",
+        lastPath: "/old",
+        accentColor: "#22c55e",
+        canonicalUrl: "https://hk-moved.tail1234.ts.net",
+      },
+    ],
+  });
+  saveHostsYaml(yamlPath, {
+    version: 1,
+    hosts: [
+      {
+        name: "buildbox",
+        url: "https://hk-loom2.tail1234.ts.net",
+        canonical_url: "https://hk-loom2.tail1234.ts.net",
+      },
+      {
+        name: "moved_renamed",
+        url: "https://hk-moved.tail1234.ts.net",
+        canonical_url: "https://hk-moved.tail1234.ts.net",
+      },
+      {
+        name: "fresh",
+        url: "https://hk-fresh.tail1234.ts.net",
+      },
+      {
+        name: "self-ts",
+        url: "https://hk-mac.tail1234.ts.net",
+      },
+    ],
+  });
+
+  const res = syncHostsWithYaml(dir, yamlPath);
+  assert.equal(res.changed, true);
+  assert.deepEqual(res.removedIds, ["u2"]);
+  assert.equal(res.list.activeId, "u1");
+  assert.equal(res.list.hosts.length, 4);
+
+  // u1 renamed in place keeping id, accentColor, and lastPath.
+  assert.deepEqual(res.list.hosts[1], {
+    id: "u1",
+    name: "buildbox",
+    url: "https://hk-loom2.tail1234.ts.net",
+    lastPath: "/work/@1",
+    accentColor: "#8b7ff0",
+    canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+  });
+  // u3 matched via canonical_url fallback: keeps id and accentColor, updates url/name, drops lastPath.
+  assert.deepEqual(res.list.hosts[2], {
+    id: "u3",
+    name: "moved_renamed",
+    url: "https://hk-moved.tail1234.ts.net",
+    accentColor: "#22c55e",
+    canonicalUrl: "https://hk-moved.tail1234.ts.net",
+  });
+  // fresh appended; self-ts skipped.
+  assert.equal(res.list.hosts[3].name, "fresh");
+  assert.equal(res.list.hosts[3].url, "https://hk-fresh.tail1234.ts.net");
+});
+
+test("syncHostsWithYaml fails soft on corrupt hosts.yaml and suppresses no-op writes", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+  saveHostsYaml(yamlPath, {
+    version: 1,
+    hosts: [{ name: "loom2", url: "https://hk-loom2.tail1234.ts.net" }],
+  });
+  saveHosts(dir, {
+    version: 1,
+    activeId: "u1",
+    hostsYamlSeeded: true,
+    hosts: [{ id: "u1", name: "loom2", url: "https://hk-loom2.tail1234.ts.net" }],
+  });
+
+  // No-op sync: hosts.json must not be rewritten (verify via sentinel whitespace).
+  const beforeJson = readFileSync(join(dir, "hosts.json"), "utf8") + "   \n";
+  writeFileSync(join(dir, "hosts.json"), beforeJson, "utf8");
+  const noop = syncHostsWithYaml(dir, yamlPath);
+  assert.equal(noop.changed, false);
+  assert.equal(readFileSync(join(dir, "hosts.json"), "utf8"), beforeJson);
+
+  // Corrupt YAML: fail soft and leave both files untouched.
+  const corruptYaml = "version: 2\nhosts: []\n";
+  writeFileSync(yamlPath, corruptYaml, "utf8");
+  const bad = syncHostsWithYaml(dir, yamlPath);
+  assert.equal(bad.changed, false);
+  assert.deepEqual(bad.removedIds, []);
+  assert.equal(typeof bad.yamlError, "string");
+  assert.equal(readFileSync(yamlPath, "utf8"), corruptYaml);
+  assert.equal(readFileSync(join(dir, "hosts.json"), "utf8"), beforeJson);
+});
+
+test("addHost, removeHost, setHostName, setHostUrl, and setHostCanonicalUrl align with hosts.yaml", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+
+  // Loopback entry stays out of hosts.yaml.
+  const local = addHost(dir, "mac", "http://127.0.0.1:6123", undefined, {
+    canonicalUrl: "https://hk-mac.tail1234.ts.net",
+    yamlPath,
+  });
+  assert.equal(local.ok, true);
+  if (!local.ok) return;
+
+  // Direct remote writes to hosts.yaml with setActive: false preserving activeId.
+  const peer = addHost(dir, "Loom 2", "https://hk-loom2.tail1234.ts.net", undefined, {
+    canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    accentColor: "#8b7ff0",
+    setActive: false,
+    yamlPath,
+  });
+  assert.equal(peer.ok, true);
+  if (!peer.ok) return;
+  assert.equal(peer.list.activeId, local.host.id);
+
+  let y = loadHostsYaml(yamlPath);
+  assert.equal(y.ok, true);
+  if (!y.ok) return;
+  assert.deepEqual(y.file.hosts, [
+    {
+      name: "loom-2",
+      url: "https://hk-loom2.tail1234.ts.net",
+      canonical_url: "https://hk-loom2.tail1234.ts.net",
+    },
+  ]);
+
+  setHostName(dir, peer.host.id, "box2", yamlPath);
+  setHostCanonicalUrl(dir, peer.host.id, "", yamlPath);
+  setHostUrl(dir, peer.host.id, "https://hk-box2.tail1234.ts.net", yamlPath);
+  y = loadHostsYaml(yamlPath);
+  assert.equal(y.ok, true);
+  if (!y.ok) return;
+  assert.deepEqual(y.file.hosts, [
+    { name: "box2", url: "https://hk-box2.tail1234.ts.net" },
+  ]);
+
+  setHostCanonicalUrl(dir, local.host.id, "https://hk-mac-2.tail1234.ts.net", yamlPath);
+  assert.equal(
+    loadHosts(dir).hosts.find((h) => h.id === local.host.id)?.canonicalUrl,
+    "https://hk-mac-2.tail1234.ts.net",
+  );
+
+  removeHost(dir, peer.host.id, yamlPath);
+  y = loadHostsYaml(yamlPath);
+  assert.equal(y.ok, true);
+  if (!y.ok) return;
+  assert.deepEqual(y.file.hosts, []);
 });

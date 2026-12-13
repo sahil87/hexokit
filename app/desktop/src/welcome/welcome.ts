@@ -35,7 +35,7 @@ const LOCAL_STATUS_POLL_MS = 3000;
 
 interface WelcomeBridge {
   testHost(url: string): Promise<unknown>;
-  addHost(name: string, url: string): Promise<unknown>;
+  addHost(name: string, url: string, canonicalUrl?: string): Promise<unknown>;
   cancel(): Promise<unknown>;
 }
 
@@ -54,6 +54,7 @@ interface RemoteBridge {
 interface ServersBridge {
   list(): Promise<unknown>;
   switch(id: string): Promise<unknown>;
+  onChanged?: (handler: () => void) => () => void;
 }
 
 interface RecoverBridge {
@@ -144,6 +145,8 @@ interface PingOk {
   ok: true;
   origin: string;
   hostname: string;
+  instanceName?: string;
+  canonicalUrl?: string;
 }
 
 /** One row of the Your Hosts list (the servers:list projection, narrowed). */
@@ -197,8 +200,8 @@ function getWelcomeBridge(): WelcomeBridge | null {
   }
   return {
     testHost: (url: string): Promise<unknown> => Promise.resolve(testHost(url)),
-    addHost: (name: string, url: string): Promise<unknown> =>
-      Promise.resolve(addHost(name, url)),
+    addHost: (name: string, url: string, canonicalUrl?: string): Promise<unknown> =>
+      Promise.resolve(addHost(name, url, canonicalUrl)),
     cancel: (): Promise<unknown> => Promise.resolve(cancel()),
   };
 }
@@ -250,9 +253,25 @@ function getServersBridge(): ServersBridge | null {
   if (!("list" in candidate) || !("switch" in candidate)) return null;
   const { list, switch: switchHost } = candidate;
   if (typeof list !== "function" || typeof switchHost !== "function") return null;
+  const onChangedCandidate =
+    "onChanged" in candidate && typeof candidate.onChanged === "function"
+      ? candidate.onChanged
+      : null;
   return {
     list: (): Promise<unknown> => Promise.resolve(list()),
     switch: (id: string): Promise<unknown> => Promise.resolve(switchHost(id)),
+    ...(onChangedCandidate !== null
+      ? {
+          onChanged: (handler: () => void): (() => void) => {
+            const unsub: unknown = onChangedCandidate(handler);
+            return typeof unsub === "function"
+              ? () => {
+                  Reflect.apply(unsub, undefined, []);
+                }
+              : () => {};
+          },
+        }
+      : {}),
   };
 }
 
@@ -674,6 +693,7 @@ function wireHostsSection(
     excludeCurrent?: boolean;
     reachability?: boolean;
     onCount?: (count: number) => void;
+    onPopulated?: () => void;
   } = {},
 ): HostListHandle {
   const hostList = options.list ?? els.hostsList;
@@ -681,6 +701,7 @@ function wireHostsSection(
   const rows: HostRow[] = [];
   const buttons: HTMLButtonElement[] = [];
   let seat = 0;
+  let lastSnapshotKey = "";
 
   const setSeat = (index: number): void => {
     seat = index;
@@ -780,17 +801,28 @@ function wireHostsSection(
     const listedRows = hostRowsOf(result, platform);
     const hostRows = listedRows?.filter((row) => options.excludeCurrent !== true || !row.current) ?? null;
     if (hostRows === null) return;
+    const snapshotKey = JSON.stringify(
+      hostRows.map((r) => [r.id, r.name, r.origin, r.active, r.accentColor, r.hint]),
+    );
+    if (snapshotKey === lastSnapshotKey) return;
+    lastSnapshotKey = snapshotKey;
     options.onCount?.(hostRows.length);
+    rows.length = 0;
+    buttons.length = 0;
     for (const row of hostRows) {
       rows.push(row);
       buttons.push(buildRow(row));
     }
     setSeat(0);
     hostList.replaceChildren(...buttons);
-    hostSection.hidden = false;
+    hostSection.hidden = options.section === undefined && hostRows.length === 0;
+    options.onPopulated?.();
   };
 
   void populate();
+  servers?.onChanged?.(() => {
+    void populate();
+  });
 
   return {
     focusFirst: () => {
@@ -1071,12 +1103,19 @@ function wireWelcomePage(els: WelcomeElements, bridge: WelcomeBridge): void {
       return;
     }
 
-    // A blank Name falls back to the ping's hostname (store falls back to
-    // the origin when both are empty).
+    // A blank Name falls back to the ping's instanceName or hostname (store
+    // falls back to the origin when both are empty).
     setBusy("Connecting…");
+    const pingInstanceName =
+      "instanceName" in ping && typeof ping.instanceName === "string" ? ping.instanceName : "";
+    const pingCanonicalUrl =
+      "canonicalUrl" in ping && typeof ping.canonicalUrl === "string"
+        ? ping.canonicalUrl
+        : undefined;
     const added = await bridge.addHost(
-      els.nameInput.value.trim() || ping.hostname,
+      els.nameInput.value.trim() || pingInstanceName || ping.hostname,
       ping.origin,
+      pingCanonicalUrl,
     );
     if (!isAckOk(added)) {
       showError(errorOf(added));
@@ -1296,6 +1335,7 @@ function wireRecoverHealth(recover: RecoverElements, health: Record<string, bool
         if ((platform === "darwin" || platform === "linux") && remoteBridge) {
           wireSshSection(els, remoteBridge, false);
         }
+        let lastHealth: Record<string, boolean> | null = null;
         wireHostsSection(els, getServersBridge(), platform, {
           list: els.recover.otherList,
           section: els.recover.other,
@@ -1304,10 +1344,16 @@ function wireRecoverHealth(recover: RecoverElements, health: Record<string, bool
           onCount: (count) => {
             if (count === 0 && els.recover) els.recover.otherHeading.textContent = "Or add a host";
           },
+          onPopulated: () => {
+            if (lastHealth && els.recover) wireRecoverHealth(els.recover, lastHealth);
+          },
         });
         void recoverBridge.hostHealth().then((healthResult) => {
           const health = recoverHealthOf(healthResult);
-          if (health && els.recover) wireRecoverHealth(els.recover, health);
+          if (health && els.recover) {
+            lastHealth = health;
+            wireRecoverHealth(els.recover, health);
+          }
         });
       });
     }

@@ -6,6 +6,7 @@ import { SettingsScopeProvider } from "@/components/settings-scope-mark";
 import { TipGroup } from "@/components/tip";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
+import type { ShellServer } from "@/lib/shell";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import type { RemoteRegistrySlice } from "./settings-remote-this-host";
 import { SettingsRemotePanel } from "./settings-remote-panel";
@@ -678,5 +679,220 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
       }),
     );
     expect(onChanged).not.toBeNull();
+  });
+
+  it("uses runkitShell.hosts for probe, offline-warning add, duplicate error, reachability/drift, and remote SSH transport", async () => {
+    const hostList: ShellServer[] = [
+      {
+        id: "local-id",
+        name: "MacBook",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-mac.tail1234.ts.net",
+        active: true,
+        current: true,
+      },
+      {
+        id: "loom2-id",
+        name: "loom2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        active: false,
+        current: false,
+      },
+      {
+        id: "ssh-id",
+        name: "gpu-ssh",
+        url: "http://127.0.0.1:3100",
+        remote: "gpu-ssh",
+        active: false,
+        current: false,
+      },
+    ];
+    const probeFn = vi.fn().mockResolvedValue({
+      ok: true,
+      origin: "https://hk-box3.tail1234.ts.net",
+      hostname: "box3",
+      instanceName: "Box Three",
+      version: "3.27.0",
+      os: "linux",
+      latencyMs: 11,
+    });
+    const addFn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'Already registered as "MacBook" (http://127.0.0.1:6123)',
+      })
+      .mockImplementationOnce(async ({ url, name }: { url: string; name?: string }) => {
+        const entry = { id: "box3-id", name: name || "box3", url, active: false, current: false };
+        hostList.push(entry);
+        return { ok: true, host: entry, warning: "Added offline — timeout" };
+      });
+    const checkFn = vi.fn().mockResolvedValue({
+      ok: true,
+      results: [
+        {
+          id: "loom2-id",
+          name: "loom2",
+          url: "https://hk-loom2.tail1234.ts.net",
+          reachable: true,
+          latencyMs: 15,
+          canonicalUrl: "https://hk-loom2-new.tail1234.ts.net",
+          drift: true,
+        },
+        {
+          id: "ssh-id",
+          name: "gpu-ssh",
+          url: "http://127.0.0.1:3100",
+          reachable: false,
+          error: "connection refused",
+        },
+      ],
+    });
+    const removeFn = vi.fn().mockImplementation(async (id: string) => {
+      const idx = hostList.findIndex((h) => h.id === id);
+      if (idx >= 0) hostList.splice(idx, 1);
+      return { ok: true };
+    });
+
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list: vi.fn().mockImplementation(async () => ({ ok: true, hosts: [...hostList] })),
+        add: addFn,
+        remove: removeFn,
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        probe: probeFn,
+        check: checkFn,
+        onChanged: () => () => {},
+      },
+    };
+
+    renderPanel({ surface: "shell", hostName: "MacBook", tailscale: makeStatus() });
+
+    const loom2Row = await screen.findByTestId("other-host-row-loom2");
+    const sshRow = await screen.findByTestId("other-host-row-gpu-ssh");
+
+    expect(within(loom2Row).getByLabelText("Reachable")).toBeInTheDocument();
+    expect(within(loom2Row).getByTestId("host-drift-loom2")).toHaveTextContent(
+      "https://hk-loom2-new.tail1234.ts.net",
+    );
+    expect(within(sshRow).getByText("ssh")).toBeInTheDocument();
+    expect(within(sshRow).getByLabelText("Unreachable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check reachability" })).toBeInTheDocument();
+
+    // Add host probes through main-process runkitShell.hosts.probe (not fetch probeRemoteHealth).
+    fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    fireEvent.change(screen.getByLabelText("Host URL"), {
+      target: { value: "https://hk-box3.tail1234.ts.net" },
+    });
+    await waitFor(() => expect(probeFn).toHaveBeenCalledWith("https://hk-box3.tail1234.ts.net"), {
+      timeout: 2_000,
+    });
+    expect(probeRemoteHealth).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("add-host-probe-preview")).toHaveTextContent("Box Three");
+
+    // Duplicate/self error surfaces inline.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      'Already registered as "MacBook" (http://127.0.0.1:6123)',
+    );
+
+    // Explicit name + offline warning succeeds and shows status banner.
+    fireEvent.change(screen.getByLabelText("Name (optional)"), { target: { value: "box3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Added offline — timeout");
+    expect(await screen.findByTestId("other-host-row-box3")).toBeInTheDocument();
+
+    // Remove deletes via runkitShell.hosts.remove.
+    const box3Row = screen.getByTestId("other-host-row-box3");
+    fireEvent.click(within(box3Row).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(box3Row).getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(removeFn).toHaveBeenCalledWith("box3-id"));
+  });
+
+  it("shows Copy canonical URL on local entry from remote view and shares local host via canonicalUrl", async () => {
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          hosts: [
+            {
+              id: "remote-self",
+              name: "loom2",
+              url: "https://hk-loom2.tail1234.ts.net",
+              canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+              active: true,
+              current: true,
+            },
+            {
+              id: "local-mac",
+              name: "macbook",
+              url: "http://127.0.0.1:6123",
+              canonicalUrl: "https://hk-macbook.tail1234.ts.net",
+              active: false,
+              current: false,
+            },
+            {
+              id: "peer-dup",
+              name: "box3",
+              url: "http://100.100.1.5:6123",
+              canonicalUrl: "https://hk-box3.tail1234.ts.net",
+              active: false,
+              current: false,
+            },
+          ],
+        }),
+        add: vi.fn(),
+        remove: vi.fn(),
+        switch: vi.fn(),
+        probe: vi.fn(),
+        check: vi.fn().mockResolvedValue({ ok: true, results: [] }),
+        onChanged: () => () => {},
+      },
+    };
+
+    vi.mocked(getHosts).mockResolvedValue({
+      self: { hostname: "loom2", os: "linux" },
+      hosts: [
+        {
+          name: "box3",
+          url: "https://hk-box3.tail1234.ts.net",
+          transport: "tailnet",
+          source: "hosts",
+          readOnly: false,
+        },
+      ],
+    });
+
+    renderPanel({ surface: "shell", hostName: "loom2", tailscale: makeStatus() });
+    const macRow = await screen.findByTestId("other-host-row-macbook");
+    expect(within(macRow).getByTestId("other-host-canonical-macbook")).toHaveTextContent(
+      "https://hk-macbook.tail1234.ts.net",
+    );
+    fireEvent.click(within(macRow).getByRole("button", { name: "Copy canonical URL for macbook" }));
+    await waitFor(() =>
+      expect(copyToClipboard).toHaveBeenCalledWith("https://hk-macbook.tail1234.ts.net"),
+    );
+
+    const peersSection = await screen.findByTestId("remote-host-peers");
+    fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
+
+    // box3 is deduped by canonicalUrl (appears only once, in the existing peers list, not the share picker);
+    // macbook is offered with its canonicalUrl instead of 127.0.0.1.
+    expect(within(peersSection).getAllByText("box3")).toHaveLength(1);
+    expect(within(peersSection).getByText("macbook")).toBeInTheDocument();
+    expect(within(peersSection).getByText("https://hk-macbook.tail1234.ts.net")).toBeInTheDocument();
+
+    fireEvent.click(within(peersSection).getByRole("button", { name: "Share" }));
+    await waitFor(() =>
+      expect(addHost).toHaveBeenCalledWith({
+        url: "https://hk-macbook.tail1234.ts.net",
+        name: "macbook",
+      }),
+    );
   });
 });
