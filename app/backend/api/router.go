@@ -434,6 +434,12 @@ type Server struct {
 	// tailnet is the embedded tsnet manager wired by `rk serve` via SetTailnet.
 	// Nil degrades /api/tailscale/* and /api/health canonicalUrl to local-only.
 	tailnet tailnetController
+
+	// Injectable store/probe seams for /api/hosts (nil uses production
+	// defaults: hosts.DefaultPath, remote.DefaultPath, and a bounded HTTP client).
+	hostsPathFn     func() (string, error)
+	remotesPathFn   func() (string, error)
+	hostsHTTPClient *http.Client
 }
 
 type tailnetController interface {
@@ -1371,6 +1377,12 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/tailscale/logout", s.handleTailscaleLogout)
 	r.Post("/api/tailscale/rename", s.handleTailscaleRename)
 	r.Post("/api/tailscale/retry", s.handleTailscaleRetry)
+
+	// Shared direct/tailnet host store + unified host view (uniform POST per §IX).
+	r.Get("/api/hosts", s.handleHostsList)
+	r.Post("/api/hosts/add", s.handleHostsAdd)
+	r.Post("/api/hosts/remove", s.handleHostsRemove)
+	r.Post("/api/hosts/check", s.handleHostsCheck)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)
 	r.Get("/api/push/vapid-public-key", s.handlePushVAPIDPublicKey)

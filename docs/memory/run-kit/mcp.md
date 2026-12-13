@@ -13,7 +13,7 @@ Bare `rk mcp` serves allowlisted `rk` verbs over stdio, and the daemon serves th
 ## Requirements
 
 ### Requirement: The policy table is the allowlist
-`internal/mcp` SHALL define the `Row`/`Arg`/`ArgType`/`ResultKind`/`Annotations` types and the compiled-in package-level `Table []Row`; a verb with no row is not a tool. `ToolTimeoutCap` MUST be the single named constant `45 * time.Second`; a row with `Timeout == 0` uses the cap, and a row above it fails `Resolve`. A `neverTools` prefix list (`serve`, `daemon`, `remote`, `desktop`, `update`, `agent setup|hook`, `mux guard|init-conf`, `completion`, `shell-init`, `help-dump`, `role`, `tutorial`, `cron tick`, `gui supervise|env`, `mcp`) MUST be rejected by `Resolve`. The `mcp` prefix excludes the two client commands from tool exposure. `skill_topic` requires a topic and serves individual topic pages.
+`internal/mcp` SHALL define the `Row`/`Arg`/`ArgType`/`ResultKind`/`Annotations` types and the compiled-in package-level `Table []Row`; a verb with no row is not a tool. `ToolTimeoutCap` MUST be the single named constant `45 * time.Second`; a row with `Timeout == 0` uses the cap, and a row above it fails `Resolve`. A `neverTools` prefix list (`serve`, `daemon`, `hosts`, `remote`, `desktop`, `update`, `agent setup|hook`, `mux guard|init-conf`, `completion`, `shell-init`, `help-dump`, `role`, `tutorial`, `cron tick`, `gui supervise|env`, `mcp`) MUST be rejected by `Resolve`. The `mcp` prefix excludes the two client commands from tool exposure. `skill_topic` requires a topic and serves individual topic pages.
 
 #### Scenario: An unlisted verb is unreachable
 - **GIVEN** the compiled `Table`
@@ -156,7 +156,12 @@ The allowlist omits `present`. The `new_server` row invokes `mux new` with its J
 
 ### Host selection
 
-Ordinary verbs and both MCP client commands share the persistent root flag `--host <name|url>`. With the flag omitted, ordinary verbs run locally and the client commands use `resolveOrigin(ctx) + mcp.HTTPRoutePath`. An explicit host selects the MCP endpoint independently of the local daemon's `RK_HOST` and `RK_PORT`. An explicitly empty value is a usage error before any request. An HTTP(S) URL requires a host and rejects userinfo. An empty or root path becomes `/mcp`, while a custom path is preserved. A lookup key uses `remote.File.Find` and the matched tunnel's `Remote.Origin()` plus `/mcp`. An unknown key is a usage error that lists registered names, or reports an empty store, and offers a valid URL example. For an unmatched `box:6123`, the diagnostic suggests `http://box:6123`. For a key such as `user@box`, it uses a generic HTTP URL example. See [remote hosts](/run-kit/remote-hosts.md) and [configuration](/run-kit/configuration.md#override-order--env-inventory).
+Ordinary verbs and both MCP client commands share the persistent root flag `--host <name|url>`. With the flag omitted, ordinary verbs run locally and the client commands use `resolveOrigin(ctx) + mcp.HTTPRoutePath`. An explicit host selects the MCP endpoint independently of the local daemon's `RK_HOST` and `RK_PORT`. An explicitly empty value is a usage error before any request. An HTTP(S) URL (`strings.ContainsAny(raw, "/?#")`) requires a host and rejects userinfo; an empty or root path becomes `/mcp`, while a custom path is preserved. A bare lookup key resolves in order:
+
+1. **`hosts.yaml`** (`hosts.File.FindByName`): matches a direct/tailnet host and appends `/mcp` to its normalized `URL`.
+2. **`remotes.yaml`** (`remote.File.Find`): matches an SSH remote by name or target and appends `/mcp` to `Remote.Origin()`.
+
+An unknown key is a usage error (hint `rk hosts list`) that lists sorted, deduplicated names across both stores, or reports `"no hosts or remotes are registered"` when both are empty, and offers a valid URL example. For an unmatched `box:6123`, the diagnostic suggests `http://box:6123`. For a key such as `user@box`, it uses a generic HTTP URL example. See [hosts](/run-kit/hosts.md), [remote hosts](/run-kit/remote-hosts.md), and [configuration](/run-kit/configuration.md#override-order--env-inventory).
 
 ### Ordinary verbs over `--host`
 
@@ -201,7 +206,7 @@ The call prints one envelope from `RunE` through `outputSink` and reports omitte
 
 | Error | CLI outcome |
 |---|---|
-| `UnreachableError` for a transport failure without an HTTP response | Operational with reason `unreachable`. The hint names `rk remote connect <name>` for a registered remote, recommends checking the address and daemon for a URL, or points to `rk daemon status` for the local daemon |
+| `UnreachableError` for a transport failure without an HTTP response | Operational with reason `unreachable`. The hint names `rk hosts check <name>` for a `hosts.yaml` host, `rk remote connect <name>` for a registered SSH remote, recommends checking the address and daemon for a URL, or points to `rk daemon status` for the local daemon |
 | `TimeoutError` when the operation deadline passes after connecting | Operational with reason `timeout`. The message names the tool or `tools/list`, endpoint, and time limit |
 | `UnknownToolError` for JSON-RPC `CodeInvalidParams` on `tools/call` | Usage with the server's message and a hint to run `rk mcp tools` with the same host selection |
 | `ProtocolError` for other failures, including HTTP error responses and malformed listings | Operational with a hint that `rk url --mcp` on the target machine prints its endpoint |

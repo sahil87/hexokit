@@ -363,7 +363,7 @@ capability meanwhile), `mux adopt`, `mux reap`,
 ### Never tools
 
 These MUST NOT gain a policy row: `serve`, `daemon *` (except `status`, tier two),
-`remote *`, `desktop *`, `update`, `agent setup|hook`, `mux guard|init-conf`,
+`hosts *`, `remote *`, `desktop *`, `update`, `agent setup|hook`, `mux guard|init-conf`,
 `completion`, `shell-init`, `help-dump`, bare `skill` (the core bundle is served as the
 server's instructions, § Instructions and discovery; `skill <topic>` is the
 `skill_topic` tool), `role`, `tutorial`, `cron tick`, `gui supervise|env`,
@@ -492,12 +492,19 @@ HTTP POST only and carry no `Origin` header. Transport retries are disabled.
   Use `--input -` to read up to 1 MiB from stdin. Object input accepts the
   whitespace defined by JSON (space, tab, line feed, and carriage return).
 
-Both commands use the root `--host` flag, which accepts an HTTP(S) URL. An empty path or `/` becomes `/mcp`,
-and a custom path is used as given. URLs with embedded credentials are rejected.
-A registered `rk remote` name uses its local tunnel origin plus `/mcp`.
+Both commands use the root `--host` flag, which resolves in order:
+1. A registered host name in `~/.config/hexokit/hosts.yaml` (`rk hosts`) uses its
+   normalized origin plus `/mcp`.
+2. A registered SSH remote name in `~/.config/rk/remotes.yaml` (`rk remote`)
+   uses its local tunnel origin plus `/mcp`.
+3. A raw HTTP(S) URL (empty path or `/` becomes `/mcp`; a custom path is used
+   as given; URLs with embedded credentials are rejected).
+
 Omit `--host` to use the local endpoint printed by `rk url --mcp`. An explicit
-empty value is a usage error. An unknown name lists registered remotes and
-shows an example HTTP URL that can be passed to `--host`.
+empty value is a usage error. An unknown bare name lists registered hosts and
+remotes across both stores and shows an example HTTP URL that can be passed to
+`--host` (with hint `rk hosts list`). Unreachable hosts hint `rk hosts check <name>`
+for `hosts.yaml` entries and `rk remote connect <name>` for `remotes.yaml` entries.
 
 `rk mcp call` joins text blocks with newlines and rebuilds one JSON envelope
 from the text and the MCP `isError` flag. Non-text blocks produce a note on stderr.
@@ -523,9 +530,10 @@ Both client verbs are excluded from the MCP tool policy.
 ### `--host` on ordinary verbs
 
 `rk mux panes -L work --json --host build-1` runs the verb on `build-1` through
-its MCP endpoint. Use the same registered remote name or HTTP(S) URL as
-`rk mcp call`. Place the flag anywhere Cobra accepts a persistent flag, before
-any `--` passthrough separator. The command's inputs go to that endpoint.
+its MCP endpoint. Use the same registered host name (`hosts.yaml`), remote name
+(`remotes.yaml`), or HTTP(S) URL as `rk mcp call`. Place the flag anywhere Cobra
+accepts a persistent flag, before any `--` passthrough separator. The command's
+inputs go to that endpoint.
 
 Commands that pass raw arguments to a local program (`rk browse`,
 `rk mux guard` and `rk tmux-guard`) pass `--host` through with the rest of

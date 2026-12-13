@@ -317,8 +317,14 @@ func TestTableOperatorRequestRow(t *testing.T) {
 	}
 }
 
-// TestTableNeverTools asserts no row's path names a never-tool.
+// TestTableNeverTools asserts no row's path names a never-tool and pins
+// hosts/remote exclusions.
 func TestTableNeverTools(t *testing.T) {
+	for _, required := range []string{"hosts", "remote"} {
+		if !slices.Contains(neverTools, required) {
+			t.Errorf("neverTools missing %q", required)
+		}
+	}
 	for _, row := range Table {
 		for _, nt := range neverTools {
 			if row.Path == nt || strings.HasPrefix(row.Path, nt+" ") {

@@ -63,7 +63,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false,
 		"Suppress progress/decoration/chatter (data and errors still print)")
 	rootCmd.PersistentFlags().StringVar(&commandHost, hostFlagName, "",
-		"Run on another machine over MCP by remote name or HTTP(S) URL. Set RK_HOST for the daemon's bind address")
+		"Run on another machine over MCP by host name, remote name, or HTTP(S) URL. Set RK_HOST for the daemon's bind address")
 
 	rootCmd.AddCommand(serveCmd)
 	rootCmd.AddCommand(updateCmd)
@@ -97,6 +97,7 @@ func init() {
 	rootCmd.AddCommand(gigContextCmd)
 	rootCmd.AddCommand(operatorCmd)
 	rootCmd.AddCommand(conductorCmd)
+	rootCmd.AddCommand(hostsCmd)
 	rootCmd.AddCommand(remoteCmd)
 	rootCmd.AddCommand(roleCmd)
 	rootCmd.AddCommand(codeServerCmd)

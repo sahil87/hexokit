@@ -1,0 +1,21 @@
+# Shared hosts.yaml store, xk hosts CLI, and --host lookup via hosts.yaml.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -x 80 -y 24
+rk daemon start >/dev/null 2>&1
+
+hexokit hosts list
+hexokit hosts add https://hk-loom2.tail1234.ts.net --name loom2 --no-probe --json
+hexokit hosts add http://127.0.0.1:21998 --name lab --quiet
+hexokit hosts add "http://127.0.0.1:$RK_PORT" --name self --no-probe
+env -u RK_PORT hexokit hosts add "http://127.0.0.1:$RK_PORT" --name rigpeer
+
+hexokit hosts list
+hexokit hosts list --json
+hexokit hosts check rigpeer --json
+hexokit hosts check
+hexokit mux panes -L "$DEMO_TMUX_SERVER" --json --host rigpeer
+
+hexokit hosts remove lab
+hexokit hosts remove loom2
+hexokit hosts remove rigpeer --json
+hexokit hosts list
+rk daemon stop >/dev/null 2>&1
