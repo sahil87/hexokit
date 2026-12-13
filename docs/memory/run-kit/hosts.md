@@ -8,7 +8,7 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 
 ## Overview
 
-`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts`, `--host <name>`, Conductors, the daemon HTTP API (`/api/hosts*`), and the Electron Desktop Shell (`app/desktop/src/hosts-yaml.ts`, reading and writing the file directly on disk without requiring a running local daemon). SSH tunnel hosts remain in `~/.config/rk/remotes.yaml` v1 ([remote-hosts](/run-kit/remote-hosts.md)), while `xk hosts list`, `GET /api/hosts`, and Desktop Shell merge both views for display. (261213-sniw-desktop-hosts-yaml-canonical-url)
+`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts`, `rk remote connect` (direct Tailscale handoff and `--tailscale` auto-add), `--host <name>`, Conductors, the daemon HTTP API (`/api/hosts*`, including loopback-only `POST /api/hosts/connect-ssh`), and the Electron Desktop Shell (`app/desktop/src/hosts-yaml.ts`, reading and writing the file directly on disk without requiring a running local daemon). SSH tunnel hosts remain in `~/.config/rk/remotes.yaml` v1 ([remote-hosts](/run-kit/remote-hosts.md)), while `xk hosts list`, `GET /api/hosts`, and Desktop Shell merge both views for display. (261213-sniw-desktop-hosts-yaml-canonical-url, 261213-y5i5-ssh-bootstrap-tailscale-handoff)
 
 ## Requirements
 
@@ -64,7 +64,7 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 
 ### Sidecar file locking around atomic `hosts.yaml` mutations
 **Decision**: Serialize `hosts.Update` read-modify-write cycles with `fsatomic.AcquireLock(path+".lock", 5*time.Second, 25*time.Millisecond)` around `Load` → mutate → `Save` (`fsatomic.WriteFile`, mode `0644`).
-**Why**: Both `xk hosts` CLI invocations and daemon HTTP handlers (`POST /api/hosts/{add,remove}`) mutate `hosts.yaml` concurrently; locking plus a fresh load guarantees Constitution II (external writes win, durable before acknowledged, crash-safe atomic publish).
+**Why**: Both `xk hosts` / `rk remote connect` CLI invocations and daemon HTTP handlers (`POST /api/hosts/{add,remove}`) mutate `hosts.yaml` concurrently; locking plus a fresh load guarantees Constitution II (external writes win, durable before acknowledged, crash-safe atomic publish).
 **Rejected**: Bare `Load` + `Save` without a lock (lost updates under concurrent CLI + UI writes).
 *Introduced by*: 261212-8wb6-shared-hosts-store-cli-api
 
