@@ -45,6 +45,7 @@ import type { HostMenuFocus } from "./host-menu";
 import { HostSquares } from "./host-squares";
 import type { HostSquaresHandle } from "./host-squares";
 import { KeyHintPill } from "./key-hint-pill";
+import { HostDetails } from "@/components/host-details";
 import { Nameplate } from "./nameplate";
 import { useHostNameplate } from "./use-host-nameplate";
 
@@ -110,7 +111,7 @@ function restartOneShot(el: HTMLElement, className: string): void {
   el.classList.add(className);
 }
 
-export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
+export function ShellTitlebarStrip({ title, connected }: { title?: string; connected?: boolean } = {}) {
   const { stripeHex, titlebarHex } = useInstanceAccent();
   const { theme } = useTheme();
   const { addToast } = useToast();
@@ -507,7 +508,9 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
           data-testid={title !== undefined ? "shell-titlebar-popout-title" : "shell-titlebar-host-name"}
           className="min-w-0 truncate text-xs"
         >
-          {title ?? hostLabel}
+          {title === undefined && connected !== undefined
+            ? <HostDetails connected={connected} name={hostLabel} machine={selfFacts.machine} />
+            : title ?? hostLabel}
         </span>
       </div>
     );
@@ -577,6 +580,7 @@ export function ShellTitlebarStrip({ title }: { title?: string } = {}) {
         <Nameplate
           data={preview && hovered ? previewNameplate(hovered) : activeData}
           peek={preview}
+          connected={preview ? undefined : connected}
           onLayout={measureLight}
         />
       </div>

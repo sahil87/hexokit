@@ -258,19 +258,7 @@ export function TtyHeaderCwd({ win, tileWidth }: TtyHeaderTelemetryProps) {
         title={titleText}
         className="inline-flex min-w-0 max-w-[240px] shrink items-center gap-1 overflow-hidden text-[10.5px]"
       >
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className={`h-3 w-3 shrink-0 ${cwdMissing ? "text-signal-red" : "text-text-secondary/60"}`}
-        >
-          <path
-            d="M3 6.5A1.5 1.5 0 014.5 5h3.17a1.5 1.5 0 011.06.44l.83.83c.28.28.66.44 1.06.44H19.5A1.5 1.5 0 0121 8.2v9.3a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5v-11z"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <FolderGlyph cwdMissing={cwdMissing} />
         {cwdParent && (
           <span
             data-testid="tty-hdr-cwd-parent"
@@ -299,5 +287,23 @@ export function TtyHeaderCwd({ win, tileWidth }: TtyHeaderTelemetryProps) {
       </span>
       <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
     </>
+  );
+}
+
+export function FolderGlyph({ cwdMissing }: { cwdMissing: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className={`h-3 w-3 shrink-0 ${cwdMissing ? "text-signal-red" : "text-text-secondary/60"}`}
+    >
+      <path
+        d="M3 6.5A1.5 1.5 0 014.5 5h3.17a1.5 1.5 0 011.06.44l.83.83c.28.28.66.44 1.06.44H19.5A1.5 1.5 0 0121 8.2v9.3a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 17.5v-11z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

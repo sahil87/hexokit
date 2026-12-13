@@ -1,3 +1,6 @@
+import type { MinimalTerminal } from "@/contexts/top-bar-slot-context";
+import { CopyPaneRow, TerminalHeading, TerminalMenuRows } from "./minimal-terminal";
+import { HostDetails } from "./host-details";
 import { boardLabel, builtinBoard } from "@/lib/builtin-boards";
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -144,6 +147,7 @@ type RegistryEntry = {
 };
 
 type TopBarProps = {
+  minimalTerminal?: MinimalTerminal;
   /**
    * Mode controls the breadcrumb / informational region and the center page
    * heading. The center cell carries a universal `PageType: name` heading in
@@ -759,6 +763,7 @@ function SurfaceToggleMenuRows({ toggles }: { toggles: SurfaceTogglesToggle }) {
 }
 
 export function TopBar({
+  minimalTerminal,
   mode = "terminal",
   currentSession,
   currentWindow,
@@ -837,6 +842,8 @@ export function TopBar({
 
   // Hamburger animation is driven by `sidebarOpen` alone — both desktop
   // (grid column) and mobile (overlay) collapse to the same boolean state.
+  const minimal = mode === "terminal" && !!minimalTerminal && !!currentWindow && !isMobile;
+  const activePaneId = currentWindow?.panes?.find((p) => p.isActive)?.paneId;
   const hamburgerOpen = sidebarOpen;
   const sidebarChord = useActionChord("sidebar-toggle");
 
@@ -938,7 +945,7 @@ export function TopBar({
     ro.observe(section);
     ro.observe(probe);
     return () => ro.disconnect();
-  }, [hasCollapsibleCrumbs, mode, server, sessionName]);
+  }, [hasCollapsibleCrumbs, mode, server, sessionName, minimal]);
 
   // The collapsed crumb's two levels: the server (link crumb, → its tmux
   // Server route) and the session (a static chip when expanded — it has no
@@ -1036,7 +1043,7 @@ export function TopBar({
       id: "quake-terminal",
       modes: ["terminal", "board", "server", "host"],
       menuGroup: "app",
-      menuOnly: isMobile,
+      menuOnly: isMobile || minimal,
       dropLast: true,
       dividerAfter: true,
       barRender: (probe) => (
@@ -1133,6 +1140,24 @@ export function TopBar({
           </>
         ) : null,
     },
+    {
+      id: "terminal-tools",
+      modes: ["terminal"],
+      menuGroup: "view",
+      menuOnly: true,
+      hidden: !minimal,
+      barRender: () => null,
+      menuRender: () => <TerminalMenuRows altScreen={currentWindow?.altScreen === true} />,
+    },
+    {
+      id: "copy-pane-id",
+      modes: ["terminal"],
+      menuGroup: "window",
+      menuOnly: true,
+      hidden: !minimal || !activePaneId,
+      barRender: () => null,
+      menuRender: () => activePaneId ? <CopyPaneRow paneId={activePaneId} /> : null,
+    },
     // ▦ Layout chip (260812-ab5v R9) — terminal-only, L1 tier: click opens a
     // popover of the template glyphs for the CURRENT tile count (current
     // marked, direct jump via `applyTemplate` → `onApplyLayout`); the template
@@ -1142,6 +1167,7 @@ export function TopBar({
     // the layout slot (or off the window route).
     {
       id: "layout",
+      menuOnly: minimal,
       modes: ["terminal"],
       menuGroup: "view",
       hidden: !(mode === "terminal" && currentWindow && layout && onApplyLayout),
@@ -1270,6 +1296,7 @@ export function TopBar({
     },
     {
       id: "refresh",
+      menuOnly: minimal,
       modes: ["terminal", "board", "server", "host"],
       menuGroup: "app",
       barRender: () => <RefreshButton />,
@@ -1283,7 +1310,7 @@ export function TopBar({
     {
       id: "whats-new",
       modes: ["terminal", "board", "server", "host"],
-      menuOnly: !headShown,
+      menuOnly: minimal || !headShown,
       menuGroup: "app",
       barRender: (probe) => <WhatsNewButton probe={probe} />,
       menuRender: () => <WhatsNewMenuRow />,
@@ -1550,7 +1577,9 @@ export function TopBar({
             `minmax(0,1fr)` track keeps tracking the viewport — the overflow fit
             machinery needs a track-filling cell to measure (see the right-cell
             comment below). */}
-        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2">
+        <div className={minimal
+          ? "grid h-[37px] grid-cols-[auto_minmax(0,1fr)_clamp(180px,49%,510px)] items-center gap-2"
+          : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
           {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
               drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
               nav landmark, with the nav beside it inside the `1fr` left cell
@@ -1602,6 +1631,7 @@ export function TopBar({
                 sidebar head shows). Global chrome on all four modes; moving them
                 here deleted the center box's width-compensation hack. */}
             <HistoryNav />
+            {minimal && !isShell() && <HostDetails connected={minimalTerminal.connected} />}
 
             {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
                 is the clip backstop — any crumb content past the floor clips at
@@ -1626,7 +1656,7 @@ export function TopBar({
                 squeezed away) → BOTH crumbs collapse into a single `… ▾` crumb
                 (measurement-driven, below) → server crumb hides below `md` →
                 nav clips at its floor. */}
-            <nav
+            {!minimal && <nav
               aria-label="Breadcrumb"
               className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
             >
@@ -1829,7 +1859,7 @@ export function TopBar({
                   </div>
                 </div>
               ) : null}
-            </nav>
+            </nav>}
           </div>
           </TipGroup>
 
@@ -1862,6 +1892,9 @@ export function TopBar({
               `shrink-0` controls + the inner `sm:min-w-[28ch]` anchor), so
               dropping `min-w-0` protects the center without a magic pixel min. Do
               NOT re-add `min-w-0` here. */}
+          {minimal ? (
+            <TerminalHeading win={currentWindow} server={server} />
+          ) : (
           <div className="flex items-center justify-start sm:justify-center">
             {/* Center heading cluster's warm-tip group (260722-73al): the rename
                 heading + window switcher sweep as one cluster (the history arrows
@@ -1943,6 +1976,7 @@ export function TopBar({
             </div>
             </TipGroup>
           </div>
+          )}
 
           {/* Right cluster — registry-driven overflow (260715-h1ck). The ordered
               registry (built above) is the single source: the first N candidates
@@ -2067,6 +2101,7 @@ export function TopBar({
                 the sidebar footer, 260724-6j1v). Its measured width is reserved
                 before fitting. */}
             <div ref={trailingRef} className="flex items-center gap-3 shrink-0">
+              {minimal && minimalTerminal.paneActions}
               <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} />
             </div>
           </div>

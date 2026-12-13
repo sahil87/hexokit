@@ -40,6 +40,17 @@ afterEach(() => {
 });
 
 describe("Nameplate", () => {
+  it("keeps the OS, connection type and agent count beside the host in Minimal UI", () => {
+    const { rerender } = render(<Nameplate data={data} connected />);
+    expect(shownKeys()).toEqual(["os", "link", "agents"]);
+    expect(screen.getByRole("button", { name: "Host details: ws-01" })).toBeVisible();
+    expect(screen.getByLabelText("Connected")).toBeVisible();
+    rerender(<Nameplate data={data} connected={false} />);
+    expect(screen.getByLabelText("Disconnected")).toBeVisible();
+    rerender(<Nameplate data={data} />);
+    expect(shownKeys()).toEqual(["userMachine", "os", "link", "agents"]);
+  });
+
   it("shows the name and every field in order when there is room (and in an unmeasured jsdom)", () => {
     render(<Nameplate data={data} />);
     expect(screen.getByTestId("shell-nameplate-name")).toHaveTextContent("ws-01");

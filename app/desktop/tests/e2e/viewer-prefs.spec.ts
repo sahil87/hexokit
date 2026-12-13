@@ -250,3 +250,49 @@ test("notifications and quake opacity follow a host switch without reopening nav
     await app.close();
   }
 });
+
+/**
+ * Proves: Minimal UI survives a full Electron relaunch on the same host,
+ * keeps the login and metrics accessible, and leaves other hosts unchanged.
+ * Steps:
+ * 1. Enable Minimal UI in Appearance on host A, then quit the shell.
+ * 2. Relaunch the same profile, visit the terminal and open host details.
+ * 3. Switch to host B and verify that its terminal still uses standard chrome.
+ */
+test("Minimal UI persists across relaunch for this host only", async ({ profile, path }) => {
+  test.setTimeout(90_000);
+  const first = await launchShell(profile);
+  try {
+    const page = await pageByOrigin(first, a, READY_TIMEOUT);
+    await openTerminal(page, path);
+    await openAppearance(page);
+    await settingsDialog(page).getByRole("switch", { name: "Minimal UI" }).click();
+    await settingsDialog(page).getByRole("button", { name: "Close settings" }).click();
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+  } finally {
+    await first.close();
+  }
+
+  const app = await launchShell(profile);
+  try {
+    const page = await pageByOrigin(app, a, READY_TIMEOUT);
+    await openTerminal(page, path);
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+    await expect(page.locator('[data-np-shown="userMachine"]')).toHaveCount(0);
+    await expect(page.locator('[data-np-shown="os"]')).toBeVisible();
+    const host = page.getByRole("button", { name: /Host details/ });
+    await host.click();
+    const details = page.getByRole("dialog", { name: "Host details" });
+    await expect(details).toBeVisible();
+    const bottom = await host.evaluate(el => el.getBoundingClientRect().bottom);
+    await expect.poll(() => details.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
+    await page.keyboard.press("Escape");
+
+    const second = await switchHost(app, page, b);
+    await openTerminal(second, path);
+    await expect(second.getByTestId("status-bar")).toBeVisible();
+    await expect(second.getByTestId("minimal-terminal-heading")).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});

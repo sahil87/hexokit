@@ -330,6 +330,7 @@ describe("useGlobalPaletteActions", () => {
     ["settings-agent-preset", SETTINGS_PLACES.agentDefault],
     ["settings-agent-presets", SETTINGS_PLACES.agentPresets],
     ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
+    ["settings-minimal-ui", SETTINGS_PLACES.minimalUI],
     ["settings-theme", SETTINGS_PLACES.theme],
     ["settings-host-color", SETTINGS_PLACES.hostColor],
     ["settings-zoom", SETTINGS_PLACES.zoom],

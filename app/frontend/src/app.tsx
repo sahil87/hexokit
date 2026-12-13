@@ -228,6 +228,7 @@ import { HeadsetIcon } from "@/components/sidebar/icons";
 import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
 import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { buildForkWindowActions } from "@/lib/palette/fork";
+import { PaneSegment, PopOutButton } from "@/components/pane-segment";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
 import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
@@ -698,7 +699,12 @@ function AppLayoutContent() {
           the badge reporter mirrors the waiting-agent count to the OS dock/
           taskbar badge. The top bar below is untouched — the strip is a new
           sibling ABOVE it, not a merge. */}
-      {isShell() && <ShellTitlebarStrip title={popoutChromeless ? (popoutTitle ?? undefined) : undefined} />}
+      {isShell() && (
+        <ShellTitlebarStrip
+          connected={topBarSlot?.minimalTerminal?.connected}
+          title={popoutChromeless ? (popoutTitle ?? undefined) : undefined}
+        />
+      )}
       {isShell() && <ShellBadgeReporter />}
       {isShell() && <ShellAccentReporter />}
       {isShell() && <ShellNameplateReporter />}
@@ -995,6 +1001,7 @@ function RootTopBar() {
   return (
     <TopBar
       mode={mode}
+      minimalTerminal={slot?.minimalTerminal}
       boardName={boardName}
       sessions={slot?.sessions ?? []}
       currentSession={slot?.currentSession ?? null}
@@ -1246,7 +1253,7 @@ function AppShell() {
   const serversLoaded = ctx.serversLoaded;
   const pendingServer = ctx.pendingServer;
   const sessions = useMergedSessions(rawSessions, server);
-  const { sidebarOpen, fixedWidth, composeStripEnabled, scrollLocked } = useChromeState();
+  const { sidebarOpen, fixedWidth, minimalUI, composeStripEnabled, scrollLocked } = useChromeState();
   // The restore router's `restoreFocus` is a stable callback that reads refs
   // and module state only, so the compose preference reaches its first-visit
   // resolver through a ref rather than a dependency that would re-key the
@@ -6617,8 +6624,28 @@ function AppShell() {
       ) !== null
     );
   }, [layout, panelSurfaces, isMobile, server, windowParam]);
+  // Only take over the chrome of a visible, local tty. Zen owns its exit
+  // button in the status bar, and popouts and mobile have their own chrome.
+  const minimal = minimalUI && !isMobile && !zenOn && !popoutPosture &&
+    hasVisibleTty && !popped.includes("tty") && !!currentWindow &&
+    hasSwitchReceiptSource(renderLayout, currentWindow, liveWindowIds);
+  const singleTerminal = minimal && leaves(renderLayout).length === 1;
   const topBarSlot = useMemo(
     () => ({
+      minimalTerminal: minimal && currentWindow ? {
+        connected: dotConnected,
+        paneActions: singleTerminal ? (
+          <>
+            <PaneSegment
+              onSplit={(horizontal) => executeSplit(server, currentWindow.windowId, horizontal, currentWindow.worktreePath)}
+              onClose={() => executeClosePane(server, currentWindow.windowId)}
+            />
+            {!coarsePointer && (!isShell() || canShellPopout()) && (
+              <PopOutButton label="Terminal" onClick={() => popOut("tty", layoutRectsRef.current?.().get("tty"))} />
+            )}
+          </>
+        ) : undefined,
+      } : undefined,
       sessions,
       currentSession,
       currentWindow,
@@ -6680,6 +6707,13 @@ function AppShell() {
       layoutTemplatesDisabled: popped.length > 0,
     }),
     [
+      minimal,
+      singleTerminal,
+      dotConnected,
+      executeSplit,
+      executeClosePane,
+      popOut,
+      coarsePointer,
       sessions,
       currentSession,
       currentWindow,
@@ -6748,6 +6782,7 @@ function AppShell() {
   // mobile overlay (the Shell component renders one or the other).
   const sidebarElement = (
     <Sidebar
+      showSectionRail={minimal}
       currentServer={server || null}
       currentSession={sessionName ?? null}
       currentWindowId={windowParam ?? null}
@@ -6794,7 +6829,7 @@ function AppShell() {
       // the PANE panel is on screen — see `paneRegistersVisible`.
       // Zen keeps the bar VISIBLE and adds its exit affordance there (R5/R8).
       statusBarChildren={
-        popoutPosture ? null : (
+        popoutPosture || minimal ? null : (
         <StatusBar
           window={paneRegistersVisible ? null : currentWindow ?? null}
           server={server}
@@ -6965,6 +7000,7 @@ function AppShell() {
               // opener hides popped tiles for itself only) — or the popout's
               // single-leaf tree in the popout posture. Mutations keep
               // computing from the full shared tree.
+              minimalUI={minimal}
               layout={renderLayout}
               server={server}
               windowId={windowParam}

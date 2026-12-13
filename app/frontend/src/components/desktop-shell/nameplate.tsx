@@ -1,3 +1,4 @@
+import { HostDetails } from "@/components/host-details";
 import { useLayoutEffect, useRef, useState } from "react";
 import { HOST_KIND_LABEL, nameplateFields, visibleFieldCount } from "@/lib/shell-strip";
 import type { HostKind, NameplateData, NameplateField } from "@/lib/shell-strip";
@@ -54,13 +55,15 @@ function FieldContent({ field }: { field: NameplateField }) {
 export interface NameplateProps {
   data: NameplateData;
   peek?: boolean;
+  /** Minimal UI moves the login behind the active host name. */
+  connected?: boolean;
   /** Called after each layout pass (fold changes included) so the strip can
    *  re-measure where the light should end. */
   onLayout?: () => void;
 }
 
-export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
-  const fields = nameplateFields(data);
+export function Nameplate({ data, peek = false, connected, onLayout }: NameplateProps) {
+  const fields = nameplateFields(connected === undefined ? data : { ...data, userMachine: undefined });
   const rootRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(fields.length);
@@ -87,7 +90,7 @@ export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
     observer.observe(root);
     return () => observer.disconnect();
     // `data` identity changes every render; its content is what the clone lays out.
-  }, [fieldCount, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
+  }, [fieldCount, connected, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
 
   useLayoutEffect(() => {
     onLayout?.();
@@ -102,8 +105,9 @@ export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
       className="rk-strip-nameplate rk-shell-drag relative"
     >
       <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
-        {peek ? "→ " : ""}
-        {data.name}
+        {connected === undefined
+          ? (peek ? "→ " : "") + data.name
+          : <HostDetails connected={connected} name={data.name} machine={data.userMachine} />}
       </span>
       {shown.map((field) => (
         <span key={field.key} data-np-shown={field.key} className="rk-strip-np-field">
@@ -118,6 +122,7 @@ export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
         className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap"
       >
         <span data-np-name className="rk-strip-np-name">
+          {connected !== undefined && <span className="inline-block w-3.5" />}
           {peek ? "→ " : ""}
           {data.name}
         </span>

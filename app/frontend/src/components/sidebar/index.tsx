@@ -160,6 +160,8 @@ export type SidebarProps = {
    *  footer. AppShell passes its chat-aware `dotConnected`; BoardPage passes
    *  `boardConnected` (AND over attached servers). */
   isConnected: boolean;
+  /** House the settings rail here when the desktop status bar is hidden. */
+  showSectionRail?: boolean;
   /** Session/window navigation. The `server` argument carries the source
    *  server so callers can route across servers. The window is addressed by
    *  its stable tmux window ID (@N). */
@@ -239,6 +241,7 @@ export function Sidebar({
   currentSession,
   currentWindowId,
   isConnected,
+  showSectionRail,
   onSelectWindow,
   onCreateWindow,
   onCreateSession,
@@ -2215,9 +2218,9 @@ export function Sidebar({
           the dot + version and the UpdateChip owns the update surface, so the
           footer would be a third copy; the mobile drawer has no status bar, so
           it keeps the footer byte-identical. */}
-      {isMobile && (
+      {(isMobile || showSectionRail) && (
         <div className="shrink-0 border-t border-border px-2 py-1">
-          <SectionRail showSettings={false} />
+          <SectionRail showSettings={!isMobile} />
         </div>
       )}
       {isMobile && <SidebarFooter isConnected={isConnected} />}

@@ -139,6 +139,45 @@ export function RestartMenuRow({ onRequest }: { onRequest: () => void }) {
  * role-keyed dismissal closes the menu after it fires.
  */
 export function HelpMenuRow({ external }: { external: boolean }) {
+  return (
+    <MenuDisclosure label="Help" icon={<HelpIcon />}>
+      <a
+        role="menuitem"
+        tabIndex={-1}
+        href={HELP_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={controlClass({ variant: "menu-row" })}
+      >
+        <span className="flex-1">HexoKit docs</span>
+        <span aria-hidden="true">↗</span>
+      </a>
+      <div role="separator" className="border-t border-border my-1" />
+      {HELP_TOPICS.map((topic) => (
+        <button
+          key={topic.id}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={() => openHelpTopic(topic)}
+          className={controlClass({ variant: "menu-row" })}
+        >
+          <span className="flex-1">{topic.label}</span>
+          {topic.tool !== "run-kit" && (
+            <span className="text-[10px] text-text-secondary">{topic.tool}</span>
+          )}
+          {external && <span aria-hidden="true">↗</span>}
+        </button>
+      ))}
+    </MenuDisclosure>
+  );
+}
+
+export function MenuDisclosure({ label, icon, children }: {
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
   const [expanded, setExpanded] = useState(false);
   const groupId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
@@ -182,40 +221,13 @@ export function HelpMenuRow({ external }: { external: boolean }) {
         onKeyDown={handleDisclosureKey}
         className={controlClass({ variant: "menu-row" })}
       >
-        <HelpIcon />
-        <span className="flex-1">Help</span>
+        {icon}
+        <span className="flex-1">{label}</span>
         <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
       </button>
       {expanded && (
-        <div id={groupId} role="group" aria-label="Help" className="pl-4" onKeyDown={handleGroupKey}>
-          <a
-            role="menuitem"
-            tabIndex={-1}
-            href={HELP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={controlClass({ variant: "menu-row" })}
-          >
-            <span className="flex-1">HexoKit docs</span>
-            <span aria-hidden="true">↗</span>
-          </a>
-          <div role="separator" className="border-t border-border my-1" />
-          {HELP_TOPICS.map((topic) => (
-            <button
-              key={topic.id}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => openHelpTopic(topic)}
-              className={controlClass({ variant: "menu-row" })}
-            >
-              <span className="flex-1">{topic.label}</span>
-              {topic.tool !== "run-kit" && (
-                <span className="text-[10px] text-text-secondary">{topic.tool}</span>
-              )}
-              {external && <span aria-hidden="true">↗</span>}
-            </button>
-          ))}
+        <div id={groupId} role="group" aria-label={label} className="pl-4" onKeyDown={handleGroupKey}>
+          {children}
         </div>
       )}
     </>

@@ -8,6 +8,7 @@ import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
 import { StatusDot } from "@/components/status-dot";
 import { resolveWindowCliDisplayName } from "@/components/cli-icons";
+import { PaneSegment, PopOutButton, VERB_BUTTON_BASE, VERB_BUTTON_CLASS } from "@/components/pane-segment";
 import { TtyHeaderCwd, TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
 import { DEFAULT_DARK_THEME, type ThemePalette } from "@/themes";
 import {
@@ -87,17 +88,13 @@ import {
   recordFocus,
 } from "@/lib/focus-memory";
 import {
-  ClosePaneBoxedGlyph,
   ExportGlyph,
   FindGlyph,
   FollowTerminalGlyph,
   FullscreenGlyph,
   KeyboardGlyph,
-  PopOutGlyph,
   RefreshGlyph,
   SendHomeGlyph,
-  SplitHorizontalGlyph,
-  SplitVerticalGlyph,
   TileCloseGlyph,
   ZoomGlyph,
 } from "@/components/top-bar-icons";
@@ -773,6 +770,7 @@ interface SurfaceLayoutProps {
    *  The FULL record because `StatusDot` consumes `WindowInfo` — the `window`
    *  prop stays the pure-lib narrow `ViewWindow`. Null/non-tty → no dot. */
   statusWindow?: WindowInfo | null;
+  minimalUI?: boolean;
   /** In-tile compose-strip dock (260813-j3jb): an opaque node the parent
    *  (app.tsx) hands over when the strip belongs INSIDE the tile — the
    *  desktop terminal route's single-send mode. Rendered as the last child of
@@ -789,25 +787,6 @@ interface SurfaceLayoutProps {
    *  (unit tests) still render. */
   themePalette?: ThemePalette;
 }
-
-/** Verb button chrome: fixed-size boxed buttons — 24×24 (WCAG 2.2 SC 2.5.8
- *  target minimum), 26×26 on coarse pointers (the Control primitive's `icon`
- *  variant fixed-size
- *  precedent: rendered size must not drift with content) — visible at rest at
- *  FULL opacity in `text-text-secondary` (contrast-passing over `bg-bg-card`
- *  in both themes; a rest-state alpha dim compounds against the ground and
- *  fails SC 1.4.11, so muted looks must be solid tokens tuned ≥3:1 per theme,
- *  never opacity). Hover gives an inset background + `text-text-primary`.
- *  Decomposed so latched verbs compose BASE + the ring-inset arm with NO
- *  competing hover utility (the Control primitive's `toggle` variant swaps the
- *  REST out):
- *
- *  - `VERB_BUTTON_BASE` — geometry, radius, transition. No color tokens.
- *  - `VERB_BUTTON_CLASS` — the default composition (base + hover) used by
- *    every plain verb. */
-const VERB_BUTTON_BASE =
-  "inline-flex shrink-0 items-center justify-center h-[24px] w-[24px] coarse:h-[26px] coarse:w-[26px] rounded transition-colors";
-const VERB_BUTTON_CLASS = `${VERB_BUTTON_BASE} hover:bg-bg-card`;
 
 /** Tty progress colors (260819-1vxq, design study state 03): green = running,
  *  red = error, amber = pause/warning — the existing signal-token vocabulary.
@@ -1157,6 +1136,7 @@ export function SurfaceLayout({
   enteringSplitLeaf,
   overlayContent,
   statusWindow,
+  minimalUI = false,
   ttyDockContent,
   themePalette = DEFAULT_DARK_THEME.palette,
 }: SurfaceLayoutProps) {
@@ -1454,6 +1434,10 @@ export function SurfaceLayout({
       document.removeEventListener("keydown", handleKey, { capture: true });
     };
   }, [exportMenuPos]);
+
+  useEffect(() => {
+    if (minimalUI) setExportMenuPos(null);
+  }, [minimalUI]);
 
   const toggleExportMenu = () => {
     if (exportMenuPos) {
@@ -3451,7 +3435,7 @@ export function SurfaceLayout({
             chrome-rule weight (top bar, bottom bar, and sidebar panels all use
             3px rules). The background is the drag-to-snap grip surface:
             cursor-grab when a drag can arm, grabbing mid-drag. */}
-        {!mobile && awayHolderId === undefined && !poppedPlaceholder && (
+        {!mobile && !(minimalUI && arity === 1 && kind === "tty") && awayHolderId === undefined && !poppedPlaceholder && (
           <div
             onPointerDown={canDragTiles ? onTileDragPointerDown(leafId) : undefined}
             className={`flex items-center gap-1.5 px-1.5 h-[35px] shrink-0 border-b-[3px] border-border bg-bg-primary font-mono text-[11px] text-text-secondary select-none ${
@@ -3592,7 +3576,7 @@ export function SurfaceLayout({
                 vocabulary: aria-pressed + accent-green while open). Primary
                 tty leaf only — duplicate tty tiles and other kinds render no
                 find affordance (the wsRef/focusRef primary-only precedent). */}
-            {kind === "tty" && leafId === firstBareTtyLeafId && (
+            {!minimalUI && kind === "tty" && leafId === firstBareTtyLeafId && (
               <Tip label="Find in terminal">
                 <button
                   type="button"
@@ -3611,7 +3595,7 @@ export function SurfaceLayout({
                 </button>
               </Tip>
             )}
-            {kind === "tty" && tile.visible && leafId === firstBareTtyLeafId && (
+            {!minimalUI && kind === "tty" && tile.visible && leafId === firstBareTtyLeafId && (
               <>
                 <Tip label="Export terminal output">
                   <button
@@ -3704,42 +3688,10 @@ export function SurfaceLayout({
                 from the layout-verb cluster when that renders (arity > 1). */}
             {!mobile && kind === "tty" && tile.visible && onSplitPane && onClosePane && (
               <>
-                <div
-                  data-testid="pane-segment"
-                  data-no-tile-drag
-                  className="inline-flex shrink-0 items-center h-[26px] rounded border border-border"
-                >
-                  <Tip label="Split pane horizontally">
-                    <button
-                      type="button"
-                      aria-label="Split pane horizontally"
-                      onClick={() => onSplitPane(true, tileWinId)}
-                      className={`${VERB_BUTTON_CLASS} hover:text-text-primary`}
-                    >
-                      <SplitHorizontalGlyph />
-                    </button>
-                  </Tip>
-                  <Tip label="Split pane vertically">
-                    <button
-                      type="button"
-                      aria-label="Split pane vertically"
-                      onClick={() => onSplitPane(false, tileWinId)}
-                      className={`${VERB_BUTTON_CLASS} hover:text-text-primary`}
-                    >
-                      <SplitVerticalGlyph />
-                    </button>
-                  </Tip>
-                  <Tip label="Close pane — kills the tmux pane">
-                    <button
-                      type="button"
-                      aria-label="Close pane"
-                      onClick={() => onClosePane(tileWinId)}
-                      className={`${VERB_BUTTON_CLASS} hover:text-signal-red`}
-                    >
-                      <ClosePaneBoxedGlyph />
-                    </button>
-                  </Tip>
-                </div>
+                <PaneSegment
+                  onSplit={(horizontal) => onSplitPane(horizontal, tileWinId)}
+                  onClose={() => onClosePane(tileWinId)}
+                />
                 {showVerbs && (
                   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
@@ -3827,16 +3779,7 @@ export function SurfaceLayout({
                 cluster follows. */}
             {canPopOutTile && (
               <>
-                <Tip label={`Pop out ${label}`}>
-                  <button
-                    type="button"
-                    aria-label={`Pop out ${label}`}
-                    onClick={() => onPopOut?.(leafId, rects.get(leafId))}
-                    className={`${VERB_BUTTON_CLASS} hover:text-text-primary`}
-                  >
-                    <PopOutGlyph />
-                  </button>
-                </Tip>
+                <PopOutButton label={label} onClick={() => onPopOut?.(leafId, rects.get(leafId))} />
                 {showVerbs && (
                   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}

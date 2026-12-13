@@ -356,6 +356,23 @@ afterEach(() => {
 });
 
 describe("SettingsDialog", () => {
+  it("reports a blocked Minimal UI write without claiming the setting was saved", async () => {
+    renderDialog(makeInstanceName(), "appearance");
+    const toggle = screen.getByRole("switch", { name: "Minimal UI" });
+    expect(toggle).not.toBeChecked();
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    try {
+      fireEvent.click(toggle);
+      expect(await screen.findByText(/Could not save Minimal UI/)).toBeVisible();
+      expect(toggle).not.toBeChecked();
+      expect(postSettings).not.toHaveBeenCalled();
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
   it("renders the six tabs in rail order and opens on General by default", () => {
     renderDialog();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();

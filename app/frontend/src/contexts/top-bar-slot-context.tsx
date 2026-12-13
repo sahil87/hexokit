@@ -19,8 +19,8 @@ import type { GuiQuality } from "@/lib/gui-posture";
  *     handlers whose heavy logic (View-Transitions gate, optimistic ghosts)
  *     stays in `AppShell`/`BoardPage`. Pages publish these via
  *     `useRegisterTopBarSlot(...)` in an effect and clear on unmount.
- *     (Connection state left the slot in 260724-6j1v — the dot moved to the
- *     sidebar footer and reaches the Sidebar as a prop.)
+ *     In Minimal UI, the host control also receives the connection state
+ *     normally shown in the status bar.
  *
  * Precedent: `FocusedTerminalProvider` — a root-level provider that pages
  * register into. Same referentially-stable-dispatcher + `useMemo`-value shape.
@@ -29,7 +29,16 @@ import type { GuiQuality } from "@/lib/gui-posture";
  * still loading), the context value is `null`; `RootTopBar` falls back to the
  * tolerant-empty prop shape every TopBar mode already supports.
  */
+
+/** Present only on a desktop terminal route with a live primary tty. */
+export type MinimalTerminal = {
+  connected: boolean;
+  /** Multi-tile layouts keep their pane actions on the individual headers. */
+  paneActions?: React.ReactNode;
+};
+
 export type TopBarSlot = {
+  minimalTerminal?: MinimalTerminal;
   sessions: ProjectSession[];
   currentSession: ProjectSession | null;
   currentWindow: WindowInfo | null;

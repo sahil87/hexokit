@@ -282,6 +282,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     }),
     [openSettings],
   );
+  const isMobile = useIsMobile();
   const stripSettingsAvailable = isShell() && canUseShellPrefs();
   const settingsPlaceEntries: PaletteAction[] = useMemo(() => {
     const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
@@ -292,6 +293,9 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       { id: "settings-autostart", label: "Settings: Daemon autostart", address: SETTINGS_PLACES.autostart },
       { id: "settings-ssh-host", label: "Settings: SSH host", address: SETTINGS_PLACES.sshHost },
     ];
+    if (!isMobile) {
+      entries.push({ id: "settings-minimal-ui", label: "Settings: Minimal UI", address: SETTINGS_PLACES.minimalUI });
+    }
     if (stripSettingsAvailable) {
       entries.push({ id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip });
     }
@@ -300,7 +304,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       label: entry.label,
       onSelect: () => openSettings(entry.address),
     }));
-  }, [openSettings, stripSettingsAvailable]);
+  }, [openSettings, isMobile, stripSettingsAvailable]);
 
   const tailscaleSignal = useTailscale();
   const healthCanonicalUrl = useHealthCanonicalUrl();
@@ -825,7 +829,6 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     focusedServer: slot?.focusedPane?.server,
   });
   const sidebarCanMount = useSidebarHostAvailable();
-  const isMobile = useIsMobile();
   const sessionsScopeToggleEntry: PaletteAction = useMemo(
     () => ({
       id: "sessions-scope-toggle",

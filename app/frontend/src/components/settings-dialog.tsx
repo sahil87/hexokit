@@ -21,6 +21,7 @@ import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
 import { useSessionContext } from "@/contexts/session-context";
 import { usePaletteActions } from "@/contexts/palette-actions-context";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useChromeState, useChromeDispatch, TERMINAL_FONT_BOUNDS } from "@/contexts/chrome-context";
 import { useTheme, useThemeActions } from "@/contexts/theme-context";
 import { usePushSubscription } from "@/hooks/use-push-subscription";
@@ -734,11 +735,32 @@ function GeneralPanel({
 }
 
 function AppearancePanel() {
+  const isMobile = useIsMobile();
+  const { minimalUI } = useChromeState();
+  const { setMinimalUI } = useChromeDispatch();
   const { confirmed, sharesNotificationsAndOpacity } = useViewerPrefs();
   const { surface } = useSettingsScope();
   const stripPrefs = useStripPrefs();
   return (
     <div className="space-y-4">
+      {!isMobile && (
+        <SettingsTopic label="Layout">
+          <PreferenceRow
+            label="Minimal UI"
+            sublabel="Less clutter. More room for your terminal."
+            scope="local"
+            htmlFor="settings-minimal-ui"
+            anchor={SETTINGS_PLACES.minimalUI}
+          >
+            <BoolToggle
+              id="settings-minimal-ui"
+              label="Minimal UI"
+              on={minimalUI}
+              commit={async (on) => setMinimalUI(on)}
+            />
+          </PreferenceRow>
+        </SettingsTopic>
+      )}
       <SettingsTopic label="Theme and colour">
         <ThemePairControl />
         <HostColorControl />
