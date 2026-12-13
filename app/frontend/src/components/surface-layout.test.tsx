@@ -1726,8 +1726,20 @@ describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () 
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-state").textContent).toBe("active");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-model").textContent).toContain("opus-4-6");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+    // Right-aligned cwd renders after the flex-1 spacer and before the right-side verbs.
+    const cwd = within(ttyHeader as HTMLElement).getByTestId("tty-hdr-cwd");
+    expect(cwd.textContent).toContain("repo");
+    const spacer = ttyHeader.querySelector("span.flex-1");
+    expect(spacer).not.toBeNull();
+    expect(
+      spacer!.compareDocumentPosition(cwd) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const paneSegment = within(ttyHeader as HTMLElement).getByTestId("pane-segment");
+    expect(
+      cwd.compareDocumentPosition(paneSegment) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // Right-side verb buttons and pane segment stay shrink-0 so telemetry never crushes them.
-    expect(within(ttyHeader as HTMLElement).getByTestId("pane-segment").className).toContain("shrink-0");
+    expect(paneSegment.className).toContain("shrink-0");
     for (const btn of within(ttyHeader as HTMLElement).getAllByRole("button")) {
       expect(btn.className).toContain("shrink-0");
     }
@@ -1770,6 +1782,7 @@ describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () 
     expect(ttyHeader.textContent).toContain(">_");
     expect(ttyHeader.textContent).toContain("Terminal");
     expect(within(ttyTile).queryByTestId("tty-hdr-state")).toBeNull();
+    expect(within(ttyTile).queryByTestId("tty-hdr-cwd")).toBeNull();
   });
 });
 

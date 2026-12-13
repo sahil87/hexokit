@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
-import { TtyHeaderTelemetry } from "./tty-header-telemetry";
+import { TtyHeaderCwd, TtyHeaderTelemetry } from "./tty-header-telemetry";
 import { makeWindow } from "@/test-utils/fixtures";
 
 afterEach(() => {
@@ -123,7 +123,7 @@ describe("TtyHeaderTelemetry", () => {
     expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
   });
 
-  it("renders conditional multi-pane ordinal, deleted-cwd warning, and skips whitespace notes", () => {
+  it("renders conditional multi-pane ordinal, skips whitespace notes, and delegates deleted-cwd to TtyHeaderCwd", () => {
     render(
       <TtyHeaderTelemetry
         win={makeWindow({
@@ -140,7 +140,7 @@ describe("TtyHeaderTelemetry", () => {
     );
 
     expect(screen.getByTestId("tty-hdr-panes").textContent).toBe("2/3");
-    expect(screen.getByTestId("tty-hdr-cwd-deleted").textContent).toBe("cwd deleted");
+    expect(screen.queryByTestId("tty-hdr-cwd-deleted")).toBeNull();
     expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
   });
 
@@ -204,5 +204,99 @@ describe("TtyHeaderTelemetry", () => {
     expect(screen.queryByTestId("tty-hdr-model")).toBeNull();
     expect(screen.getByTestId("tty-hdr-state").textContent).toBe("active");
     expect(screen.getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+  });
+});
+
+describe("TtyHeaderCwd", () => {
+  const CWD_WIN = makeWindow({
+    worktreePath: "/home/sahil/code/sahil87/hexokit",
+    panes: [
+      {
+        paneId: "%1",
+        paneIndex: 0,
+        cwd: "/home/sahil/code/sahil87/hexokit.worktrees/jade-mammoth",
+        command: "node",
+        isActive: true,
+      },
+    ],
+  });
+
+  it("renders passive basename-first abbreviated path with folder SVG and full-path tooltip", () => {
+    const { container } = render(<TtyHeaderCwd win={CWD_WIN} tileWidth={860} />);
+
+    const cwd = screen.getByTestId("tty-hdr-cwd");
+    expect(cwd.getAttribute("title")).toBe("/home/sahil/code/sahil87/hexokit.worktrees/jade-mammoth");
+    expect(cwd.className).toContain("min-w-0");
+    expect(cwd.className).toContain("overflow-hidden");
+    expect(cwd.className).toContain("max-w-[240px]");
+    expect(cwd.querySelector("svg")).not.toBeNull();
+
+    const parent = screen.getByTestId("tty-hdr-cwd-parent");
+    expect(parent.getAttribute("dir")).toBe("rtl");
+    expect(parent.textContent).toBe("~/code/sahil87/hexokit.worktrees/");
+    expect(screen.getByTestId("tty-hdr-cwd-base").textContent).toBe("jade-mammoth");
+    expect(screen.queryByTestId("tty-hdr-cwd-deleted")).toBeNull();
+
+    expect(container.querySelectorAll("button").length).toBe(0);
+    expect(container.querySelectorAll("[data-no-tile-drag]").length).toBe(0);
+  });
+
+  it("omits parent span for single-segment/root paths and renders nothing when path is empty", () => {
+    const { rerender } = render(
+      <TtyHeaderCwd
+        win={makeWindow({
+          worktreePath: "/home/sahil",
+          panes: [{ paneId: "%1", paneIndex: 0, cwd: "/home/sahil", command: "zsh", isActive: true }],
+        })}
+        tileWidth={800}
+      />,
+    );
+    expect(screen.queryByTestId("tty-hdr-cwd-parent")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-cwd-base").textContent).toBe("~");
+
+    rerender(<TtyHeaderCwd win={makeWindow({ worktreePath: "", panes: [] })} tileWidth={800} />);
+    expect(screen.queryByTestId("tty-hdr-cwd")).toBeNull();
+  });
+
+  it("folds normal cwd below 680px and treats tileWidth <= 0 as unconstrained", () => {
+    const { rerender } = render(<TtyHeaderCwd win={CWD_WIN} tileWidth={0} />);
+    expect(screen.getByTestId("tty-hdr-cwd")).toBeInTheDocument();
+
+    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={680} />);
+    expect(screen.getByTestId("tty-hdr-cwd")).toBeInTheDocument();
+
+    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={679} />);
+    expect(screen.queryByTestId("tty-hdr-cwd")).toBeNull();
+  });
+
+  it("renders deleted worktree in signal-red and exempts it from the < 680px fold", () => {
+    const deletedWin = makeWindow({
+      worktreePath: "/tmp/gone",
+      panes: [
+        { paneId: "%1", paneIndex: 0, cwd: "/home/sahil/code/gone", command: "zsh", isActive: true, cwdMissing: true },
+      ],
+    });
+    const { rerender } = render(<TtyHeaderCwd win={deletedWin} tileWidth={420} />);
+
+    const cwd = screen.getByTestId("tty-hdr-cwd");
+    expect(cwd.getAttribute("title")).toBe("/home/sahil/code/gone (no longer exists)");
+    expect(screen.getByTestId("tty-hdr-cwd-parent").className).toContain("text-signal-red");
+    expect(screen.getByTestId("tty-hdr-cwd-base").className).toContain("text-signal-red");
+    expect(screen.getByTestId("tty-hdr-cwd-deleted").textContent).toBe("deleted");
+
+    // Deleted state with empty path still renders warning cleanly without throwing.
+    rerender(
+      <TtyHeaderCwd
+        win={makeWindow({
+          worktreePath: "",
+          panes: [{ paneId: "%1", paneIndex: 0, cwd: "", command: "zsh", isActive: true, cwdMissing: true }],
+        })}
+        tileWidth={420}
+      />,
+    );
+    expect(screen.getByTestId("tty-hdr-cwd").getAttribute("title")).toBe(
+      "Working directory no longer exists",
+    );
+    expect(screen.getByTestId("tty-hdr-cwd-deleted").textContent).toBe("deleted");
   });
 });
