@@ -79,35 +79,39 @@ In `app/frontend/src/components/surface-layout.tsx`, `<TtyHeaderCwd win={tileSta
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `TtyHeaderCwd` formats `activePane.cwd || win.worktreePath` via `abbreviateHomePath` into basename-first `dir="rtl"` parent + `shrink-0` basename with a 12px inline folder SVG, full-path `title`, single-segment handling, and `null` on empty path
-- [ ] A-002 R2: `TtyHeaderTelemetry` no longer renders `tty-hdr-cwd-deleted`, and `TtyHeaderCwd` renders `cwdMissing` in `text-signal-red` with `[data-testid="tty-hdr-cwd-deleted"]` (`deleted`) and `(no longer exists)` tooltip
-- [ ] A-003 R3: `SurfaceLayout` mounts `TtyHeaderCwd` after the `flex-1 min-w-[12px]` spacer with a trailing `shrink-0` hairline divider before right-side verbs; `TtyHeaderCwd` renders zero `<button>` or `data-no-tile-drag` nodes and uses `min-w-0 max-w-[240px] shrink overflow-hidden`
-- [ ] A-004 R4: Normal `cwd` renders at `>= 680px` and `tileWidth <= 0`, hides at `< 680px`, and `cwdMissing` remains visible below `680px` without clipping right-side verbs
+- [x] A-001 R1: `TtyHeaderCwd` formats `activePane.cwd || win.worktreePath` via `abbreviateHomePath` into basename-first `dir="rtl"` parent + `shrink-0` basename with a 12px inline folder SVG, full-path `title`, single-segment handling, and `null` on empty path
+- [x] A-002 R2: `TtyHeaderTelemetry` no longer renders `tty-hdr-cwd-deleted`, and `TtyHeaderCwd` renders `cwdMissing` in `text-signal-red` with `[data-testid="tty-hdr-cwd-deleted"]` (`deleted`) and `(no longer exists)` tooltip
+- [x] A-003 R3: `SurfaceLayout` mounts `TtyHeaderCwd` after the `flex-1 min-w-[12px]` spacer with a trailing `shrink-0` hairline divider before right-side verbs; `TtyHeaderCwd` renders zero `<button>` or `data-no-tile-drag` nodes and uses `min-w-0 max-w-[240px] shrink overflow-hidden`
+- [x] A-004 R4: Normal `cwd` renders at `>= 680px` and `tileWidth <= 0`, hides at `< 680px`, and `cwdMissing` remains visible below `680px` without clipping right-side verbs
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: Deleted worktree state appears in exactly one location (the right-aligned `cwd` slot) and never duplicates as a left-side pill
-- [ ] A-006 R1: `abbreviateHomePath` from `@/lib/format` is reused without duplicating home-prefix abbreviation logic
+- [x] A-005 R2: Deleted worktree state appears in exactly one location (the right-aligned `cwd` slot) and never duplicates as a left-side pill
+- [x] A-006 R1: `abbreviateHomePath` from `@/lib/format` is reused without duplicating home-prefix abbreviation logic
 
 ### Scenario Coverage
 
-- [ ] A-007 R1, R2, R4: Unit tests in `tty-header-telemetry.test.tsx` and `surface-layout.test.tsx` exercise all `TtyHeaderCwd` paths, fold boundaries (`679`/`680`/`0`), deleted fold exemption, and DOM ordering after `flex-1`
-- [ ] A-008 R1, R2, R3, R4: Playwright e2e tests in `tty-header-telemetry.spec.ts` verify wide desktop right-aligned `cwd`, narrow-width fold, deleted `cwd` in `h(tty,web)` split with all 8 verb buttons `>= 24px` inside tile bounds, and mobile non-regression
+- [x] A-007 R1, R2, R4: Unit tests in `tty-header-telemetry.test.tsx` and `surface-layout.test.tsx` exercise all `TtyHeaderCwd` paths, fold boundaries (`679`/`680`/`0`), deleted fold exemption, and DOM ordering after `flex-1`
+- [x] A-008 R1, R2, R3, R4: Playwright e2e tests in `tty-header-telemetry.spec.ts` verify wide desktop right-aligned `cwd`, narrow-width fold, deleted `cwd` in `h(tty,web)` split with all 8 verb buttons `>= 24px` inside tile bounds, and mobile non-regression
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1, R2: `cwdMissing: true` with an empty path still renders the red folder icon + `deleted` badge with `"Working directory no longer exists"` tooltip without throwing
-- [ ] A-010 R3: Long directory names truncate cleanly via `max-w-[240px]` and `min-w-0 overflow-hidden` without pushing right-side verbs off the tile
+- [x] A-009 R1, R2: `cwdMissing: true` with an empty path still renders the red folder icon + `deleted` badge with `"Working directory no longer exists"` tooltip without throwing
+- [x] A-010 R3: Long directory names truncate cleanly via `max-w-[240px]` and `min-w-0 overflow-hidden` without pushing right-side verbs off the tile
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New code follows surrounding TypeScript/React/Tailwind conventions, avoids `as` casts, and uses non-narrating comments
-- [ ] A-012 Verification gates pass: `tsc --noEmit`, `just test-frontend`, `just test-e2e "tty-header-telemetry"`, and `just build` succeed cleanly
+- [x] A-011 Pattern consistency: New code follows surrounding TypeScript/React/Tailwind conventions, avoids `as` casts, and uses non-narrating comments
+- [x] A-012 Verification gates pass: `tsc --noEmit`, `just test-frontend`, `just test-e2e "tty-header-telemetry"`, and `just build` succeed cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
