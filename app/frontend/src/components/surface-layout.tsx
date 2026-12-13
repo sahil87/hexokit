@@ -8,7 +8,7 @@ import { CodeSurface } from "@/components/code-surface";
 import { IframeWindow } from "@/components/iframe-window";
 import { StatusDot } from "@/components/status-dot";
 import { resolveWindowCliDisplayName } from "@/components/cli-icons";
-import { TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
+import { TtyHeaderCwd, TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
 import { DEFAULT_DARK_THEME, type ThemePalette } from "@/themes";
 import {
   TERMINAL_FIND_OPEN_EVENT,
@@ -3556,6 +3556,9 @@ export function SurfaceLayout({
               />
             ) : (
               <span className="flex-1 min-w-[12px]" />
+            )}
+            {kind === "tty" && tileStatusWindow && (
+              <TtyHeaderCwd win={tileStatusWindow} tileWidth={tileWidth} />
             )}
             {/* The gui fullscreen verb (⤢) rides the header rail like the tty
                 find button — any arity, latched green while the tile is

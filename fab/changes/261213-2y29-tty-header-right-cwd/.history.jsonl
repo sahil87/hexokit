@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-13T02:04:34Z"}
+{"args":"Add right-aligned basename-first cwd with folder icon to tty tile header and unify deleted-cwd state","cmd":"fab-proceed","event":"command","ts":"2026-12-13T02:04:34Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-13T02:05:35Z"}
+{"action":"exit","duration_s":61,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-13T02:05:35Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-13T02:05:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-13T02:05:35Z"}
+{"action":"exit","driver":"fab-fff","duration_s":316,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-13T02:10:51Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-13T02:10:51Z"}
