@@ -101,20 +101,24 @@ test.describe("sidebar-density-work-filter demo", () => {
 
     // Narrow to A (hides single workspace header), then multi-select A + B.
     await page.getByTestId(`work-filter-chip-${SERVER_A}`).click();
+    await page.mouse.move(640, 400);
     await expect(page.locator(`[data-server='${SERVER_A}']`)).toHaveCount(0);
     await beat(page, 1_200);
 
     await page.getByTestId(`work-filter-chip-${SERVER_B}`).click();
+    await page.mouse.move(640, 400);
     await expect(page.getByTestId("work-filter-count")).toHaveText("2 selected");
     await beat(page, 1_500);
 
     // Collapse filter pane -> dismissible `[2 workspaces ×]` pill in WORK header.
     await page.getByTestId("work-filter-toggle").click();
+    await page.mouse.move(640, 400);
     await expect(page.getByTestId("work-filter-pill")).toBeVisible();
     await beat(page, 1_500);
 
     // Clear filter via × -> returns to All without reopening pane.
     await page.getByRole("button", { name: "Clear workspace filter" }).click();
+    await page.mouse.move(640, 400);
     await expect(page.getByTestId("work-filter-pill")).toHaveCount(0);
     await beat(page, 1_500);
   });
