@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-13T02:54:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T03:43:20Z", first_started_at: "2026-12-13T02:54:49Z", active_s: 2911}
     review: {started_at: "2026-12-13T03:43:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T04:05:20Z", first_started_at: "2026-12-13T03:43:20Z", active_s: 1320}
     hydrate: {started_at: "2026-12-13T04:05:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T04:10:21Z", first_started_at: "2026-12-13T04:05:20Z", active_s: 301}
-    ship: {started_at: "2026-12-13T04:10:21Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-13T04:10:21Z"}
-prs: []
+    ship: {started_at: "2026-12-13T04:10:21Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T04:14:00Z", first_started_at: "2026-12-13T04:10:21Z", active_s: 219}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1377
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 3793
-    deleted: 104
-    net: 3689
+    added: 3847
+    deleted: 128
+    net: 3719
     excluding:
         added: 3240
         deleted: 104
@@ -49,9 +50,9 @@ true_impact:
         added: 1251
         deleted: 7
         net: 1244
-    computed_at: "2026-12-13T04:10:21Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-13T04:14:00Z"
+    computed_at_stage: ship
 summary: Add direct Tailscale handoff, --tailscale bootstrap, and hosts.yaml auto-add across rk remote, local HTTP NDJSON seam, Desktop Shell, and Settings -> Remote
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-13T04:10:21Z
+last_updated: 2026-12-13T04:14:00Z
