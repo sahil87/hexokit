@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-13T01:15:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T01:48:25Z", first_started_at: "2026-12-13T01:15:42Z", active_s: 1963}
     review: {started_at: "2026-12-13T01:48:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T02:02:09Z", first_started_at: "2026-12-13T01:48:25Z", active_s: 824}
     hydrate: {started_at: "2026-12-13T02:02:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T02:08:36Z", first_started_at: "2026-12-13T02:02:09Z", active_s: 387}
-    ship: {started_at: "2026-12-13T02:08:36Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-13T02:08:36Z"}
-prs: []
+    ship: {started_at: "2026-12-13T02:08:36Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-13T02:10:45Z", first_started_at: "2026-12-13T02:08:36Z", active_s: 129}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1368
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 4411
-    deleted: 147
-    net: 4264
+    added: 4478
+    deleted: 182
+    net: 4296
     excluding:
         added: 3806
         deleted: 147
@@ -49,9 +50,9 @@ true_impact:
         added: 1050
         deleted: 0
         net: 1050
-    computed_at: "2026-12-13T02:08:36Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-13T02:10:45Z"
+    computed_at_stage: ship
 summary: Align Desktop Shell hosts with shared ~/.config/hexokit/hosts.yaml, add runkitShell.hosts/canonicalUrl bridges, ShellCanonicalUrlReporter, and canonicalUrl self-dedupe
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-13T02:08:36Z
+last_updated: 2026-12-13T02:10:45Z
