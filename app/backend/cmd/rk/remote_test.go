@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"rk/internal/hosts"
 	"rk/internal/remote"
 )
 
@@ -32,6 +33,10 @@ func resetRemoteFlags() {
 			_ = f.Value.Set(def)
 			f.Changed = false
 		}
+	}
+	if f := remoteConnectCmd.Flags().Lookup("tailscale"); f != nil {
+		_ = f.Value.Set("false")
+		f.Changed = false
 	}
 	quiet = false
 	if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
@@ -202,5 +207,78 @@ func TestRemoteAdd_QuietKeepsDataLines(t *testing.T) {
 	}
 	if strings.Contains(stderr, "Next:") {
 		t.Errorf("--quiet must drop chatter:\n%s", stderr)
+	}
+}
+
+func TestRemoteConnect_TailscaleFlagAndPrinciple9Output(t *testing.T) {
+	remotesPath := withRemoteStore(t, nil)
+	hostsPath := filepath.Join(t.TempDir(), "hosts.yaml")
+	origHostsPath, origSelfHealth, origConnect := hostsPathFn, selfHealthFn, remoteConnectWithOptsFn
+	hostsPathFn = func() (string, error) { return hostsPath, nil }
+	selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+		return hosts.HealthInfo{CanonicalURL: "https://hk-self.tail1234.ts.net"}, true
+	}
+	var gotOpts remote.ConnectOptions
+	var gotTarget string
+	remoteConnectWithOptsFn = func(_ context.Context, storePath, nameOrTarget, _ string, opts remote.ConnectOptions, progress remote.Progress) (remote.ConnectResult, error) {
+		if storePath != remotesPath {
+			t.Errorf("storePath = %q, want %q", storePath, remotesPath)
+		}
+		gotTarget = nameOrTarget
+		gotOpts = opts
+		progress("connecting to box…")
+		progress("Sign in at https://login.tailscale.com/a/abc123")
+		return remote.ConnectResult{
+			Remote:        remote.Remote{Name: "box", Target: nameOrTarget},
+			Origin:        "https://hk-box.tail1234.ts.net",
+			RemoteVersion: "3.25.0",
+			Installed:     true,
+			DirectURL:     "https://hk-box.tail1234.ts.net",
+			Transport:     hosts.TransportTailnet,
+			HostName:      "box",
+			AddedToHosts:  true,
+		}, nil
+	}
+	t.Cleanup(func() {
+		hostsPathFn, selfHealthFn, remoteConnectWithOptsFn = origHostsPath, origSelfHealth, origConnect
+	})
+
+	// Non-quiet: progress + install note go to stderr, only origin goes to stdout.
+	stdout, stderr, err := execRemote(t, "remote", "connect", "user@box", "--tailscale")
+	if err != nil {
+		t.Fatalf("connect --tailscale error = %v", err)
+	}
+	if gotTarget != "user@box" {
+		t.Errorf("target = %q, want user@box", gotTarget)
+	}
+	if !gotOpts.Tailscale || gotOpts.HostsPath != hostsPath || gotOpts.SelfCanonicalURL != "https://hk-self.tail1234.ts.net" {
+		t.Errorf("opts = %+v", gotOpts)
+	}
+	if stdout != "https://hk-box.tail1234.ts.net\n" {
+		t.Errorf("stdout = %q, want only bare canonical URL", stdout)
+	}
+	if !strings.Contains(stderr, "https://login.tailscale.com/a/abc123") || !strings.Contains(stderr, "installed rk v3.25.0 on box") {
+		t.Errorf("stderr = %q, want progress + install chatter", stderr)
+	}
+
+	// Quiet: drops all stderr chatter while keeping bare origin on stdout.
+	stdoutQ, stderrQ, err := execRemote(t, "remote", "connect", "user@box", "--tailscale", "--quiet")
+	if err != nil {
+		t.Fatalf("connect --tailscale --quiet error = %v", err)
+	}
+	if stdoutQ != "https://hk-box.tail1234.ts.net\n" {
+		t.Errorf("quiet stdout = %q, want bare URL", stdoutQ)
+	}
+	if stderrQ != "" {
+		t.Errorf("quiet stderr = %q, want empty", stderrQ)
+	}
+}
+
+func TestRemoteConnect_HelpDocumentsTailscale(t *testing.T) {
+	if f := remoteConnectCmd.Flags().Lookup("tailscale"); f == nil || f.DefValue != "false" {
+		t.Fatalf("remoteConnectCmd missing --tailscale bool flag (default false): %+v", f)
+	}
+	if !strings.Contains(remoteConnectCmd.Long, "--tailscale") || !strings.Contains(remoteConnectCmd.Long, "hosts.yaml") {
+		t.Errorf("remoteConnectCmd.Long missing --tailscale / hosts.yaml documentation:\n%s", remoteConnectCmd.Long)
 	}
 }

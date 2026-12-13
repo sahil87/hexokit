@@ -1,17 +1,25 @@
 package api
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 
 	"rk/internal/hosts"
 	"rk/internal/remote"
 	"rk/internal/settings"
+	"rk/internal/validate"
 )
 
 type hostSelfResponse struct {
@@ -399,4 +407,284 @@ func (s *Server) handleHostsCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"results": results,
 	})
+}
+
+const (
+	hostsConnectSSHTimeout  = 10 * time.Minute
+	hostsConnectMaxBodySize = 16 * 1024
+)
+
+var hostsConnectGOOS = runtime.GOOS
+
+type hostsConnectSSHRequest struct {
+	Target    string `json:"target"`
+	Tailscale bool   `json:"tailscale"`
+}
+
+type hostsConnectSSHDone struct {
+	Origin    string          `json:"origin"`
+	Name      string          `json:"name"`
+	Transport hosts.Transport `json:"transport"`
+	Warning   string          `json:"warning,omitempty"`
+}
+
+type hostsConnectSSHFrame struct {
+	Type      string          `json:"type"`
+	Line      string          `json:"line,omitempty"`
+	Origin    string          `json:"origin,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Transport hosts.Transport `json:"transport,omitempty"`
+	Warning   string          `json:"warning,omitempty"`
+	Error     string          `json:"error,omitempty"`
+}
+
+func isLoopbackRemoteAddr(remoteAddr string) bool {
+	raw := strings.TrimSpace(remoteAddr)
+	if raw == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(raw)
+	if err != nil {
+		host = raw
+	}
+	host = strings.Trim(host, "[]")
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func writeNDJSONFrame(w http.ResponseWriter, flusher http.Flusher, mu *sync.Mutex, frame hostsConnectSSHFrame) {
+	b, err := json.Marshal(frame)
+	if err != nil {
+		return
+	}
+	b = append(b, '\n')
+	mu.Lock()
+	_, _ = w.Write(b)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	mu.Unlock()
+}
+
+func (s *Server) handleHostsConnectSSH(w http.ResponseWriter, r *http.Request) {
+	if !isLoopbackRemoteAddr(r.RemoteAddr) || strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" {
+		writeError(w, http.StatusForbidden, "SSH bootstrap is only available when viewing the local host")
+		return
+	}
+	if hostsConnectGOOS == "windows" {
+		writeError(w, http.StatusBadRequest, "SSH bootstrap is not supported on Windows")
+		return
+	}
+
+	var req hostsConnectSSHRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, hostsConnectMaxBodySize)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	target := strings.TrimSpace(req.Target)
+	if msg := validate.ValidateRemoteTarget(target); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	runCtx, cancel := context.WithTimeout(r.Context(), hostsConnectSSHTimeout)
+	defer cancel()
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+
+	flusher, _ := w.(http.Flusher)
+	var mu sync.Mutex
+	emit := func(line string) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			return
+		}
+		writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
+			Type: "progress",
+			Line: trimmed,
+		})
+	}
+
+	runner := s.hostsConnectSSHFn
+	if runner == nil {
+		runner = s.runHostsConnectSSH
+	}
+
+	done, err := runner(runCtx, target, req.Tailscale, emit)
+	if err != nil {
+		writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
+			Type:  "error",
+			Error: err.Error(),
+		})
+		return
+	}
+	writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
+		Type:      "done",
+		Origin:    done.Origin,
+		Name:      done.Name,
+		Transport: done.Transport,
+		Warning:   done.Warning,
+	})
+}
+
+func (s *Server) runHostsConnectSSH(ctx context.Context, target string, tailscale bool, emit func(line string)) (hostsConnectSSHDone, error) {
+	selfPath, err := resolveSelfPathFn()
+	if err != nil {
+		return hostsConnectSSHDone{}, errors.New("could not determine executable path")
+	}
+
+	var (
+		connectArg = target
+		addName    string
+		addLocal   string
+		argv       []string
+	)
+	if tailscale {
+		argv = []string{selfPath, "remote", "connect", target, "--tailscale"}
+	} else {
+		addOut, addErr, err := runSelfBuffered(ctx, selfPath, "remote", "add", target)
+		if err != nil {
+			msg := lastLines(addErr, 5)
+			if msg == "" {
+				msg = err.Error()
+			}
+			return hostsConnectSSHDone{}, errors.New(msg)
+		}
+		addName, addLocal = parseRemoteAddOutput(addOut)
+		if addName != "" {
+			connectArg = addName
+		}
+		argv = []string{selfPath, "remote", "connect", connectArg}
+	}
+
+	var warning string
+	emitWrap := func(line string) {
+		if strings.HasPrefix(line, "registered ") && strings.Contains(line, "could not verify direct reachability") {
+			warning = line
+		}
+		if emit != nil {
+			emit(line)
+		}
+	}
+
+	stdout, stderr, err := runSelfStreaming(ctx, emitWrap, argv[0], argv[1:]...)
+	if err != nil {
+		msg := lastLines(stderr, 8)
+		if msg == "" {
+			msg = err.Error()
+		}
+		return hostsConnectSSHDone{}, errors.New(msg)
+	}
+
+	origin := lastNonEmptyLine(stdout)
+	if origin == "" {
+		return hostsConnectSSHDone{}, errors.New("remote connect completed without printing an origin URL")
+	}
+
+	transport := hosts.ClassifyTransport(origin)
+	name := addName
+	if !tailscale && addLocal != "" && origin == addLocal {
+		transport = hosts.TransportSSH
+	} else if norm, normErr := hosts.NormalizeOrigin(origin); normErr == nil {
+		origin = norm
+		transport = hosts.ClassifyTransport(origin)
+		if hPath, pErr := s.hostsPath(); pErr == nil {
+			if hf, lErr := hosts.Load(hPath); lErr == nil {
+				if h := hf.FindByURL(origin); h != nil {
+					name = h.Name
+				}
+			}
+		}
+	}
+	if name == "" {
+		if def, dErr := remote.DefaultName(target); dErr == nil {
+			name = def
+		} else {
+			name = target
+		}
+	}
+
+	return hostsConnectSSHDone{
+		Origin:    origin,
+		Name:      name,
+		Transport: transport,
+		Warning:   warning,
+	}, nil
+}
+
+func runSelfBuffered(ctx context.Context, selfPath string, args ...string) (string, string, error) {
+	cmd := exec.CommandContext(ctx, selfPath, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+func runSelfStreaming(ctx context.Context, onStderrLine func(string), selfPath string, args ...string) (string, string, error) {
+	cmd := exec.CommandContext(ctx, selfPath, args...)
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return "", "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", "", err
+	}
+	var stderr strings.Builder
+	scanner := bufio.NewScanner(stderrPipe)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		stderr.WriteString(line)
+		stderr.WriteByte('\n')
+		if trimmed := strings.TrimSpace(line); trimmed != "" && onStderrLine != nil {
+			onStderrLine(trimmed)
+		}
+	}
+	scanErr := scanner.Err()
+	err = cmd.Wait()
+	if err == nil && scanErr != nil {
+		err = scanErr
+	}
+	return stdout.String(), stderr.String(), err
+}
+
+func parseRemoteAddOutput(stdout string) (name, local string) {
+	for _, raw := range strings.Split(stdout, "\n") {
+		line := strings.TrimSpace(raw)
+		if after, ok := strings.CutPrefix(line, "Name:"); ok {
+			name = strings.TrimSpace(after)
+		} else if after, ok := strings.CutPrefix(line, "Local:"); ok {
+			local = strings.TrimSpace(after)
+		}
+	}
+	return name, local
+}
+
+func lastNonEmptyLine(s string) string {
+	var out string
+	for _, raw := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			out = trimmed
+		}
+	}
+	return out
+}
+
+func lastLines(s string, max int) string {
+	var lines []string
+	for _, raw := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	if len(lines) > max {
+		lines = lines[len(lines)-max:]
+	}
+	return strings.Join(lines, "\n")
 }

@@ -107,6 +107,7 @@ import {
   welcomeStripColor,
 } from "./strip";
 import {
+  classifyConnectOrigin,
   createLineSplitter,
   parseConnectOrigin,
   parseRemoteAddOutput,
@@ -453,6 +454,16 @@ interface HostCheckEntry {
 
 type HostsCheckResult =
   | { ok: true; results: HostCheckEntry[] }
+  | { ok: false; error: string };
+
+type HostsConnectSshResult =
+  | {
+      ok: true;
+      host: HostInfo;
+      origin: string;
+      transport: "tailnet" | "https" | "http" | "ssh";
+      warning?: string;
+    }
   | { ok: false; error: string };
 
 /** `web:mode` envelope — the per-host web-tile load mode for the SPA. */
@@ -2413,61 +2424,217 @@ function remoteErrorMessage(full: string): string {
 }
 
 /**
- * The welcome "or over SSH" flow: register (idempotent `rk remote add`,
- * labeled-line output) → connect (streamed progress) → health-ping the
- * local origin (the same `pingServer` gate the URL rung uses — a tunnel
- * that accepts TCP but does not answer /api/health persists nothing) →
- * activate-or-add the host entry carrying the `remote` name → switchToHost
- * in the invoking window. Never runs without an explicit user action.
+ * Connect an SSH-reachable host via `rk remote`. When `tailscale` is true,
+ * invokes `rk remote connect <target> --tailscale` directly; otherwise runs
+ * `rk remote add <target>` then `rk remote connect <name>`. If `rk remote
+ * connect` hands off to a direct Tailscale/HTTPS URL (classified via
+ * `classifyConnectOrigin`), reconciles `hosts.yaml` without attaching a
+ * `remote` SSH-tunnel tag or calling `markRemoteConnected`.
  */
 async function connectRemoteHost(
-  win: BrowserWindow,
+  win: BrowserWindow | null,
   target: string,
   onProgress: (line: string) => void,
-): Promise<IpcResult> {
-  const added = await runRk(["remote", "add", target], RK_REMOTE_ADD_TIMEOUT_MS);
-  if (!added.ok) {
-    if (added.notInstalled) {
-      return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
+  options?: { tailscale?: boolean; switchToHost?: boolean },
+): Promise<HostsConnectSshResult> {
+  const tailscale = options?.tailscale ?? false;
+  const shouldSwitch = options?.switchToHost ?? true;
+
+  let warning: string | undefined;
+  const relayProgress = (line: string): void => {
+    if (
+      line.startsWith("registered ") &&
+      line.includes("could not verify direct reachability")
+    ) {
+      warning = line;
     }
-    return { ok: false, error: remoteErrorMessage(added.error) };
-  }
-  const info = parseRemoteAddOutput(added.stdout);
-  if (!info) {
-    return { ok: false, error: "Unexpected `xk remote add` output — update HexoKit and retry" };
+    onProgress(line);
+  };
+
+  let remoteName: string | undefined;
+  let tunnelOrigin: string | undefined;
+  let origin: string | null = null;
+
+  if (tailscale) {
+    const connected = await runRkStreaming(
+      ["remote", "connect", target, "--tailscale"],
+      RK_REMOTE_CONNECT_TIMEOUT_MS,
+      relayProgress,
+    );
+    if (!connected.ok) {
+      if (connected.notInstalled) {
+        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
+      }
+      return { ok: false, error: remoteErrorMessage(connected.error) };
+    }
+    origin = parseConnectOrigin(connected.stdout);
+    if (!origin) {
+      return { ok: false, error: "Unexpected `xk remote connect` output — update HexoKit and retry" };
+    }
+  } else {
+    const added = await runRk(["remote", "add", target], RK_REMOTE_ADD_TIMEOUT_MS);
+    if (!added.ok) {
+      if (added.notInstalled) {
+        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
+      }
+      return { ok: false, error: remoteErrorMessage(added.error) };
+    }
+    const info = parseRemoteAddOutput(added.stdout);
+    if (!info) {
+      return { ok: false, error: "Unexpected `xk remote add` output — update HexoKit and retry" };
+    }
+    remoteName = info.name;
+    tunnelOrigin = info.origin;
+
+    const connected = await runRkStreaming(
+      ["remote", "connect", info.name],
+      RK_REMOTE_CONNECT_TIMEOUT_MS,
+      relayProgress,
+    );
+    if (!connected.ok) {
+      if (connected.notInstalled) {
+        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
+      }
+      return { ok: false, error: remoteErrorMessage(connected.error) };
+    }
+    origin = parseConnectOrigin(connected.stdout) ?? info.origin;
   }
 
-  const connected = await runRkStreaming(
-    ["remote", "connect", info.name],
-    RK_REMOTE_CONNECT_TIMEOUT_MS,
-    onProgress,
-  );
-  if (!connected.ok) return { ok: false, error: remoteErrorMessage(connected.error) };
-  const origin = parseConnectOrigin(connected.stdout) ?? info.origin;
+  const originKind = classifyConnectOrigin(origin, tunnelOrigin);
+  if (originKind === "direct") {
+    const normalized = normalizeOrigin(origin);
+    if (!normalized.ok) return normalized;
+    const directOrigin = normalized.origin;
 
-  // Health-gate before persisting: the tunnel is up, but only an rk server
-  // answering /api/health earns a host entry (the URL rung's contract). A
-  // failed ping surfaces inline and leaves hosts.json — and the reconnect
-  // suppression window — untouched.
+    // Import the entry written to hosts.yaml by `rk remote connect` into
+    // hosts.json while preserving existing id/viewer metadata.
+    reconcileHostsYaml();
+    let entry = findHostByIdentity(loadHosts(userDataDir()), directOrigin);
+
+    // Best-effort ping enriches accentColor / canonicalUrl when reachable,
+    // without failing if `--tailscale` enrolled a box not yet reachable locally.
+    const ping = await pingServer(directOrigin);
+    if (ping.ok) {
+      if (!entry) {
+        const displayName =
+          ping.instanceName || ping.hostname || remoteName || directOrigin;
+        const added = addHost(userDataDir(), displayName, directOrigin, undefined, {
+          canonicalUrl: ping.canonicalUrl ?? directOrigin,
+          accentColor: ping.instanceColor,
+          setActive: shouldSwitch,
+          yamlPath: resolveHostsYamlPath(),
+        });
+        if (!added.ok) return added;
+        entry = added.host;
+      } else {
+        if (ping.instanceColor) {
+          setHostAccentColor(userDataDir(), entry.id, ping.instanceColor);
+        }
+        if (ping.canonicalUrl) {
+          setHostCanonicalUrl(
+            userDataDir(),
+            entry.id,
+            ping.canonicalUrl,
+            resolveHostsYamlPath(),
+          );
+        }
+        entry = findHostByIdentity(loadHosts(userDataDir()), directOrigin, ping.canonicalUrl) ?? entry;
+      }
+    } else {
+      if (!entry) {
+        const added = addHost(
+          userDataDir(),
+          remoteName || directOrigin,
+          directOrigin,
+          undefined,
+          {
+            canonicalUrl: directOrigin,
+            setActive: shouldSwitch,
+            yamlPath: resolveHostsYamlPath(),
+          },
+        );
+        if (!added.ok) return added;
+        entry = added.host;
+      }
+      if (!warning) {
+        warning = `Registered ${directOrigin}, but could not verify direct reachability from this machine (${ping.error})`;
+      }
+    }
+
+    rebuildMenu();
+    notifyServersChanged();
+    if (shouldSwitch && win) {
+      const switched = switchToHost(win, entry.id);
+      if (!switched.ok) return switched;
+    }
+
+    const finalList = loadHosts(userDataDir());
+    const info = hostInfos(finalList).find((h) => h.id === entry.id) ?? {
+      id: entry.id,
+      name: entry.name,
+      url: entry.url,
+      active: finalList.activeId === entry.id,
+      ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
+    };
+    const transport: "tailnet" | "https" | "http" = directOrigin.includes(".ts.net")
+      ? "tailnet"
+      : directOrigin.startsWith("https://")
+        ? "https"
+        : "http";
+    return {
+      ok: true,
+      host: info,
+      origin: directOrigin,
+      transport,
+      ...(warning ? { warning } : {}),
+    };
+  }
+
+  // SSH tunnel path.
+  if (!remoteName) {
+    return { ok: false, error: "Unexpected tunnel origin without remote registration" };
+  }
   const ping = await pingServer(origin);
   if (!ping.ok) return { ok: false, error: ping.error };
-  markRemoteConnected(info.name);
+  markRemoteConnected(remoteName);
 
-  // Dedupe on the remote name — the stable identity for SSH hosts (several
-  // entries can share an origin, but one remote is one host).
-  const existing = loadHosts(userDataDir()).hosts.find((h) => h.remote === info.name);
+  const existing = loadHosts(userDataDir()).hosts.find((h) => h.remote === remoteName);
+  let targetHostId: string;
   if (existing) {
-    // The tunnel origin may differ from the stored url across reconnects —
-    // drop the derived proxy state so it recomputes against the live origin.
     hostProxyStates.delete(existing.id);
     closeHostProxyListener(existing.id);
-    return switchToHost(win, existing.id);
+    targetHostId = existing.id;
+  } else {
+    const addedHost = addHost(userDataDir(), remoteName, origin, remoteName, {
+      setActive: shouldSwitch,
+      yamlPath: resolveHostsYamlPath(),
+    });
+    if (!addedHost.ok) return addedHost;
+    targetHostId = addedHost.host.id;
   }
-  const addedHost = addHost(userDataDir(), info.name, origin, info.name, {
-    yamlPath: resolveHostsYamlPath(),
-  });
-  if (!addedHost.ok) return addedHost;
-  return switchToHost(win, addedHost.host.id); // attaches the fresh view + rebuilds the menu
+
+  if (shouldSwitch && win) {
+    const switched = switchToHost(win, targetHostId);
+    if (!switched.ok) return switched;
+  } else {
+    rebuildMenu();
+    notifyServersChanged();
+  }
+
+  const finalList = loadHosts(userDataDir());
+  const info = hostInfos(finalList).find((h) => h.id === targetHostId) ?? {
+    id: targetHostId,
+    name: remoteName,
+    url: origin,
+    active: finalList.activeId === targetHostId,
+    remote: remoteName,
+  };
+  return {
+    ok: true,
+    host: info,
+    origin,
+    transport: "ssh",
+  };
 }
 
 // Activation-time heal guards: one connect in flight per remote, and a short
@@ -2752,6 +2919,26 @@ function parseHostsCheckIdsPayload(value: unknown): string[] | undefined | null 
     ids.push(item);
   }
   return ids;
+}
+
+function parseHostsConnectSshPayload(
+  value: unknown,
+): { target: string; tailscale: boolean; switchToHost: boolean } | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (!("target" in value) || typeof value.target !== "string") return null;
+  const target = value.target.trim();
+  if (target === "") return null;
+  let tailscale = false;
+  if ("tailscale" in value && value.tailscale !== undefined) {
+    if (typeof value.tailscale !== "boolean") return null;
+    tailscale = value.tailscale;
+  }
+  let switchToHost = false;
+  if ("switchToHost" in value && value.switchToHost !== undefined) {
+    if (typeof value.switchToHost !== "boolean") return null;
+    switchToHost = value.switchToHost;
+  }
+  return { target, tailscale, switchToHost };
 }
 
 function duplicateIdentityError(existing: HostEntry): string {
@@ -3646,6 +3833,33 @@ function registerIpcHandlers(): void {
     });
     return { ok: true, results };
   });
+
+  ipcMain.handle(
+    "hosts:connect-ssh",
+    async (event, payload: unknown): Promise<HostsConnectSshResult> => {
+      if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
+      if (process.platform === "win32") {
+        return { ok: false, error: "SSH bootstrap is not supported on Windows" };
+      }
+      const parsed = parseHostsConnectSshPayload(payload);
+      if (!parsed) {
+        return {
+          ok: false,
+          error: "Enter an SSH target — user@host or a ~/.ssh/config alias",
+        };
+      }
+      const win = senderWindow(event);
+      const sender = event.sender;
+      return connectRemoteHost(
+        win,
+        parsed.target,
+        (line) => {
+          if (!sender.isDestroyed()) sender.send("hosts:ssh-progress", line);
+        },
+        { tailscale: parsed.tailscale, switchToHost: parsed.switchToHost },
+      );
+    },
+  );
 
   // accent:* — the SPA's raw instance-accent report, gated exactly like
   // `badge:*` (registered host origins + welcome). The payload is the

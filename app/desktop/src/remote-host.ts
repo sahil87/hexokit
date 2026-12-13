@@ -18,6 +18,8 @@
  *     renderer), the local origin as the final stdout line.
  */
 
+import { isLoopbackOrigin } from "./recover";
+
 /** Parsed registration from `rk remote add` stdout. */
 export interface RemoteAddInfo {
   /** The rk remote name — the hosts.json `remote` field + connect argument. */
@@ -62,6 +64,40 @@ export function parseConnectOrigin(stdout: string): string | null {
   if (lines.length === 0) return null;
   const last = lines[lines.length - 1];
   return /^https?:\/\/\S+$/.test(last) ? last : null;
+}
+
+/**
+ * Classify the origin printed by `rk remote connect`: a non-loopback http(s)
+ * origin (such as a `*.ts.net` Tailscale URL) or one differing from the
+ * `rk remote add` loopback tunnel origin is a `"direct"` handoff; a matching
+ * loopback origin is an SSH `"tunnel"`.
+ */
+export function classifyConnectOrigin(
+  origin: string,
+  tunnelOrigin?: string,
+): "direct" | "tunnel" {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return "tunnel";
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "tunnel";
+  }
+  if (!isLoopbackOrigin(parsed.origin)) {
+    return "direct";
+  }
+  if (tunnelOrigin !== undefined && tunnelOrigin !== "") {
+    try {
+      if (parsed.origin !== new URL(tunnelOrigin).origin) {
+        return "direct";
+      }
+    } catch {
+      // Ignore malformed tunnelOrigin; loopback origin defaults to tunnel.
+    }
+  }
+  return "tunnel";
 }
 
 /**

@@ -3003,3 +3003,128 @@ export async function probeRemoteHealth(
     signal?.removeEventListener("abort", onAbort);
   }
 }
+
+export interface HostConnectSshRequest {
+  target: string;
+  tailscale?: boolean;
+}
+
+export interface HostConnectSshResult {
+  origin: string;
+  name: string;
+  transport: HostTransport;
+  warning?: string;
+}
+
+type SshConnectStreamFrame =
+  | { type: "progress"; line: string }
+  | { type: "done"; result: HostConnectSshResult }
+  | { type: "error"; error: string };
+
+function parseSshConnectFrame(rawLine: string): SshConnectStreamFrame | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isObjectRecord(parsed) || typeof parsed.type !== "string") return null;
+  if (parsed.type === "progress" && typeof parsed.line === "string") {
+    return { type: "progress", line: parsed.line };
+  }
+  if (parsed.type === "error" && typeof parsed.error === "string") {
+    return { type: "error", error: parsed.error };
+  }
+  if (
+    parsed.type === "done" &&
+    typeof parsed.origin === "string" &&
+    typeof parsed.name === "string"
+  ) {
+    const transport = parseHostTransport(parsed.transport) ?? "ssh";
+    return {
+      type: "done",
+      result: {
+        origin: parsed.origin,
+        name: parsed.name,
+        transport,
+        ...(typeof parsed.warning === "string" && parsed.warning !== ""
+          ? { warning: parsed.warning }
+          : {}),
+      },
+    };
+  }
+  return null;
+}
+
+/**
+ * Bootstrap or connect an SSH-reachable host via the local-only
+ * `POST /api/hosts/connect-ssh` NDJSON streaming endpoint.
+ */
+export async function connectSshHost(
+  req: HostConnectSshRequest,
+  onProgress?: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<HostConnectSshResult> {
+  const res = await fetch("/api/hosts/connect-ssh", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      target: req.target,
+      tailscale: req.tailscale === true,
+    }),
+    signal,
+  });
+  if (!res.ok) await throwOnError(res);
+
+  let finalResult: HostConnectSshResult | null = null;
+  const handleLine = (line: string) => {
+    const frame = parseSshConnectFrame(line);
+    if (!frame) return;
+    if (frame.type === "progress") {
+      onProgress?.(frame.line);
+      return;
+    }
+    if (frame.type === "error") {
+      throw new Error(frame.error);
+    }
+    finalResult = frame.result;
+  };
+
+  if (!res.body) {
+    const text = await res.text();
+    for (const line of text.split("\n")) {
+      handleLine(line);
+    }
+  } else {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newlineIdx = buffer.indexOf("\n");
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx);
+          buffer = buffer.slice(newlineIdx + 1);
+          handleLine(line);
+          newlineIdx = buffer.indexOf("\n");
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim() !== "") {
+        handleLine(buffer);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  if (!finalResult) {
+    throw new Error("SSH bootstrap stream ended before completion");
+  }
+  return finalResult;
+}

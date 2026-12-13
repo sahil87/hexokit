@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  classifyConnectOrigin,
   createLineSplitter,
   parseConnectOrigin,
   parseRemoteAddOutput,
@@ -63,4 +64,22 @@ test("createLineSplitter drops blank lines and handles CRLF", () => {
   const splitter = createLineSplitter();
   assert.deepEqual(splitter.push("a\r\n\r\n  \r\nb\r\n"), ["a", "b"]);
   assert.deepEqual(splitter.flush(), []);
+});
+
+test("classifyConnectOrigin distinguishes direct Tailscale/HTTPS origins from SSH tunnels", () => {
+  assert.equal(
+    classifyConnectOrigin("https://hk-box.tail1234.ts.net", "http://127.0.0.1:3100"),
+    "direct",
+  );
+  assert.equal(classifyConnectOrigin("https://hk-box.tail1234.ts.net"), "direct");
+  assert.equal(classifyConnectOrigin("http://10.0.0.5:6123"), "direct");
+  assert.equal(
+    classifyConnectOrigin("http://127.0.0.1:3100", "http://127.0.0.1:3100"),
+    "tunnel",
+  );
+  assert.equal(classifyConnectOrigin("http://127.0.0.1:3100"), "tunnel");
+  assert.equal(
+    classifyConnectOrigin("http://127.0.0.1:8080", "http://127.0.0.1:3100"),
+    "direct",
+  );
 });

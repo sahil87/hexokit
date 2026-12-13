@@ -17,6 +17,9 @@ import (
 // ~/.config/rk.
 var remotesPathFn = remote.DefaultPath
 
+// remoteConnectWithOptsFn is the package seam for `rk remote connect`.
+var remoteConnectWithOptsFn = remote.ConnectWithOptions
+
 // liveTCPPortsFn enumerates the host's listening TCP ports for the add-time
 // local-port collision check. Seam var for the same test reason.
 var liveTCPPortsFn = func(ctx context.Context) []int {
@@ -91,21 +94,35 @@ var remoteAddCmd = &cobra.Command{
 
 var remoteConnectCmd = &cobra.Command{
 	Use:   "connect <name|target>",
-	Short: "Bootstrap if needed, start the remote daemon, open the tunnel",
-	Long: `Idempotent get-in flow for a registered remote: probe rk over SSH, install
-it when missing (the standard 'curl -fsSL https://shll.ai/install' step),
-upgrade it when older than this rk (never downgrade — a newer remote is left
-alone), start the remote daemon, and open the local tunnel window. Prints the
-stable local origin (http://127.0.0.1:<port>) on success.
+	Short: "Bootstrap if needed, start the remote daemon, hand off via Tailscale or open tunnel",
+	Long: `Idempotent get-in flow for a registered remote (or a direct SSH target with
+--tailscale): probe rk over SSH, install it when missing (the standard
+'curl -fsSL https://shll.ai/install' step), upgrade it when older than this
+rk (never downgrade — a newer remote is left alone), and start the remote
+daemon.
+
+After starting the remote daemon, connect probes 'rk whoami --json'. When
+the remote already exposes a reachable canonical HTTPS URL (embedded tsnet or
+tailscale serve), connect registers it in ~/.config/hexokit/hosts.yaml and
+returns that URL directly without opening an 'ssh -L' tunnel.
+
+With --tailscale, connect accepts either a registered remote OR a direct SSH
+target (user@host or ~/.ssh/config alias), runs 'rk tailscale on' on the remote
+when needed (streaming login URLs and certificate progress to stderr), and
+auto-adds the resulting canonical URL to local hosts.yaml.
+
+Boxes without Tailscale keep the existing ~/.config/rk/remotes.yaml +
+'ssh -L' tunnel path unchanged (requiring local tmux >= 3.4 and a registered
+name or target).
 
 Auth is strictly non-interactive (BatchMode). On an SSH failure the error
 carries ssh's stderr tail and the fix is usually to run 'ssh <target>' once
 from a terminal (keys, host trust), then retry.
 
-If another process is squatting the remote's assigned local port, connect
-fails with an explanation — it never reassigns the port.
-
-Progress goes to stderr; only the origin is stdout data (--quiet keeps it).`,
+Progress goes to stderr; only the final origin URL is stdout data (--quiet keeps it).`,
+	Example: `  rk remote connect buildbox
+  rk remote connect user@freshbox --tailscale
+  rk remote connect user@freshbox --tailscale --quiet`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE:         runRemoteConnect,
@@ -161,6 +178,7 @@ the box stay exactly as they are.`,
 func init() {
 	remoteAddCmd.Flags().String("name", "", "remote name (default: derived from the target's host token)")
 	remoteAddCmd.Flags().Int("local-port", 0, fmt.Sprintf("local tunnel port from the reserved %d-%d range (default: lowest free)", remote.PortRangeStart, remote.PortRangeEnd))
+	remoteConnectCmd.Flags().Bool("tailscale", false, "enable built-in Tailscale on the remote and add its canonical URL to hosts.yaml")
 
 	remoteCmd.AddCommand(remoteAddCmd)
 	remoteCmd.AddCommand(remoteConnectCmd)
@@ -254,17 +272,42 @@ func runRemoteConnect(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	res, err := remote.Connect(cmd.Context(), path, args[0], displayVersion(), func(format string, a ...any) {
+	hostsPath, err := hostsPathFn()
+	if err != nil {
+		return err
+	}
+	tailscaleOn, _ := cmd.Flags().GetBool("tailscale")
+
+	ctx := cmdContext(cmd)
+	localOrigin := resolveOrigin(ctx)
+	selfOrigins := selfOriginsForOrigin(localOrigin)
+	var selfCanonical string
+	if info, ok := selfHealthFn(ctx, localOrigin); ok {
+		selfCanonical = info.CanonicalURL
+	}
+
+	opts := remote.ConnectOptions{
+		Tailscale:        tailscaleOn,
+		HostsPath:        hostsPath,
+		HTTPClient:       hostsHTTPClientFn(),
+		SelfCanonicalURL: selfCanonical,
+		SelfOrigins:      selfOrigins,
+	}
+	res, err := remoteConnectWithOptsFn(ctx, path, args[0], displayVersion(), opts, func(format string, a ...any) {
 		sink.Notef(format+"\n", a...)
 	})
 	if err != nil {
 		return err
 	}
+	displayName := res.HostName
+	if displayName == "" {
+		displayName = res.Remote.Name
+	}
 	if res.Installed {
-		sink.Notef("installed rk v%s on %s\n", res.RemoteVersion, res.Remote.Name)
+		sink.Notef("installed rk v%s on %s\n", res.RemoteVersion, displayName)
 	}
 	if res.Updated {
-		sink.Notef("updated rk on %s to v%s\n", res.Remote.Name, res.RemoteVersion)
+		sink.Notef("updated rk on %s to v%s\n", displayName, res.RemoteVersion)
 	}
 	// The origin is the machine-consumable result — the final stdout line.
 	sink.Dataf("%s\n", res.Origin)

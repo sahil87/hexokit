@@ -7,6 +7,7 @@ import {
   canAddShellHostDirect,
   canChangeShellZoom,
   canCloseShellWindow,
+  canConnectShellSsh,
   changeShellZoom,
   checkShellHosts,
   canConfirmedRemoveShellHost,
@@ -22,6 +23,7 @@ import {
   canUseShellHosts,
   canUseShellPrefs,
   closeShellWindow,
+  connectShellSsh,
   createShellWebView,
   destroyShellWebView,
   findShellWebView,
@@ -36,6 +38,7 @@ import {
   onShellAttached,
   onShellHostsChanged,
   onShellPrefsChange,
+  onShellSshProgress,
   onShellViewerPrefsChange,
   onShellServersChanged,
   onShellWebEvent,
@@ -1406,5 +1409,87 @@ describe("canonicalUrl and hosts bridges", () => {
     expect(handler).toHaveBeenCalledOnce();
     off();
     expect(dispose).toHaveBeenCalledOnce();
+    expect(canConnectShellSsh()).toBe(false);
+    expect(await connectShellSsh({ target: "user@box" })).toEqual({
+      ok: false,
+      error: "This desktop app does not support SSH host bootstrap",
+    });
+    expect(() => onShellSshProgress(() => {})()).not.toThrow();
+  });
+
+  it("narrows additive runkitShell.hosts.{connectSsh,onSshProgress}", async () => {
+    let progressCb: ((line: unknown) => void) | undefined;
+    const dispose = vi.fn();
+    const connectSsh = vi.fn().mockResolvedValue({
+      ok: true,
+      host: {
+        id: "h9",
+        name: "freshbox",
+        url: "https://hk-freshbox.tail1234.ts.net",
+        active: false,
+        canonicalUrl: "https://hk-freshbox.tail1234.ts.net",
+      },
+      origin: "https://hk-freshbox.tail1234.ts.net",
+      transport: "tailnet",
+      warning: "check route",
+    });
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "linux",
+      hosts: {
+        list: async () => ({ ok: true, hosts: [] }),
+        add: async () => ({ ok: false, error: "unused" }),
+        remove: async () => ({ ok: true }),
+        switch: async () => ({ ok: true }),
+        probe: async () => ({ ok: false, error: "unused" }),
+        check: async () => ({ ok: true, results: [] }),
+        connectSsh,
+        onSshProgress: (cb: (line: unknown) => void) => {
+          progressCb = cb;
+          return dispose;
+        },
+      },
+    };
+
+    expect(canUseShellHosts()).toBe(true);
+    expect(canConnectShellSsh()).toBe(true);
+
+    const lines: string[] = [];
+    const off = onShellSshProgress((line) => lines.push(line));
+    progressCb?.("connecting to freshbox…");
+    progressCb?.(123);
+    expect(lines).toEqual(["connecting to freshbox…"]);
+
+    const res = await connectShellSsh({ target: "user@freshbox", tailscale: true, switchToHost: false });
+    expect(connectSsh).toHaveBeenCalledWith({
+      target: "user@freshbox",
+      tailscale: true,
+      switchToHost: false,
+    });
+    expect(res).toEqual({
+      ok: true,
+      host: {
+        id: "h9",
+        name: "freshbox",
+        url: "https://hk-freshbox.tail1234.ts.net",
+        active: false,
+        canonicalUrl: "https://hk-freshbox.tail1234.ts.net",
+      },
+      origin: "https://hk-freshbox.tail1234.ts.net",
+      transport: "tailnet",
+      warning: "check route",
+    });
+
+    off();
+    expect(dispose).toHaveBeenCalledOnce();
+
+    // Error & rejection degradation.
+    connectSsh.mockResolvedValueOnce({ ok: false, error: "ssh failed" });
+    expect(await connectShellSsh({ target: "user@bad" })).toEqual({ ok: false, error: "ssh failed" });
+    connectSsh.mockRejectedValueOnce(new Error("ipc error"));
+    expect(await connectShellSsh({ target: "user@bad" })).toEqual({
+      ok: false,
+      error: "The desktop app did not answer",
+    });
   });
 });
