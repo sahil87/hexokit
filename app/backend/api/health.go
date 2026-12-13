@@ -50,5 +50,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if stored.InstanceName != "" {
 		body["instanceName"] = stored.InstanceName
 	}
+	if canonical := s.canonicalURL(); canonical != "" {
+		body["canonicalUrl"] = canonical
+	}
 	writeJSON(w, http.StatusOK, body)
 }

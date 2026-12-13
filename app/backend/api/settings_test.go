@@ -18,6 +18,7 @@ import (
 	"rk/internal/daemon"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
+	"rk/internal/tailnet"
 )
 
 // isolateSettings points settings persistence at a throwaway HOME so the tests
@@ -75,6 +76,7 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
 		"instance_name", "auto_name", settings.PRNudgeKey, "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
+		"tailscale.enabled", "tailscale.hostname", "tailscale.allow_tailnet_members", "tailscale.control_url",
 		"operator.merge_mode", "tmux_conf",
 		"log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
 	}
@@ -935,5 +937,34 @@ func TestTelemetrySettingsSwitchLeavesSharedStateAlone(t *testing.T) {
 		if got, err := os.ReadFile(shared); err != nil || string(got) != machine {
 			t.Fatalf("setting %t changed the machine's shared telemetry file: %q, %v", enabled, got, err)
 		}
+	}
+}
+
+func TestPostSettingsTailscaleSideEffects(t *testing.T) {
+	tc := &mockTailnetController{
+		status: tailnet.Status{State: tailnet.StateOff},
+	}
+	_, router := newTailscaleTestServer(t, tc)
+
+	// Invalid hostname -> 400 with zero writes or side effects.
+	recBad := postJSON(t, router, "/api/settings", `{"tailscale.enabled": true, "tailscale.hostname": "Bad.Host"}`)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid patch: status = %d, want 400", recBad.Code)
+	}
+	if len(tc.applyCalls) != 0 || settings.Load().TailscaleEnabled {
+		t.Fatalf("invalid patch caused side effects: calls=%v enabled=%v", tc.applyCalls, settings.Load().TailscaleEnabled)
+	}
+
+	// Valid patch -> durable save + ApplyConfig side effect.
+	recOK := postJSON(t, router, "/api/settings", `{"tailscale.enabled": true, "tailscale.hostname": "hk-loom2", "tailscale.allow_tailnet_members": true, "tailscale.control_url": "https://hs.example.com"}`)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("valid patch: status = %d, body %s", recOK.Code, recOK.Body.String())
+	}
+	if len(tc.applyCalls) != 1 {
+		t.Fatalf("applyCalls = %d, want 1", len(tc.applyCalls))
+	}
+	gotCfg := tc.applyCalls[0]
+	if !gotCfg.Enabled || gotCfg.Hostname != "hk-loom2" || !gotCfg.AllowTailnetMembers || gotCfg.ControlURL != "https://hs.example.com" {
+		t.Errorf("ApplyConfig got %+v", gotCfg)
 	}
 }

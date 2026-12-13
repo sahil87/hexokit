@@ -11,6 +11,7 @@ import (
 
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
+	"rk/internal/tailnet"
 )
 
 func TestHealthEndpoint(t *testing.T) {
@@ -331,4 +332,67 @@ func TestHealthEndpointOS(t *testing.T) {
 	if body["os"] != runtime.GOOS {
 		t.Errorf("body.os = %v, want %q", body["os"], runtime.GOOS)
 	}
+}
+
+func TestHealthEndpointCanonicalURL(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	t.Run("omitted when tailnet unwired or local-only", func(t *testing.T) {
+		isolateSettings(t)
+		router := NewTestRouter(logger, nil, nil, "test-host")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if _, present := body["canonicalUrl"]; present {
+			t.Errorf("body.canonicalUrl = %v, want omitted", body["canonicalUrl"])
+		}
+	})
+
+	t.Run("prefers tsnet ready URL over host tailscale serve URL", func(t *testing.T) {
+		isolateSettings(t)
+		_, s := NewTestRouterAndServer(logger, nil, nil, "test-host")
+		tc := &mockTailnetController{
+			status: tailnet.Status{
+				State:                 tailnet.StateReady,
+				Enabled:               true,
+				URL:                   "https://hk-loom2.tail1234.ts.net",
+				HostTailscaleServeURL: "https://loom2.tail1234.ts.net",
+				CanonicalURL:          "https://hk-loom2.tail1234.ts.net",
+			},
+		}
+		s.SetTailnet(tc)
+		router := s.buildRouter()
+
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body["canonicalUrl"] != "https://hk-loom2.tail1234.ts.net" {
+			t.Errorf("canonicalUrl = %v, want https://hk-loom2.tail1234.ts.net", body["canonicalUrl"])
+		}
+
+		// When tsnet drops to off, host tailscale serve fallback surfaces.
+		tc.status = tailnet.Status{
+			State:                 tailnet.StateOff,
+			HostTailscaleServeURL: "https://loom2.tail1234.ts.net",
+			CanonicalURL:          "https://loom2.tail1234.ts.net",
+		}
+		rec2 := httptest.NewRecorder()
+		router.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+
+		var body2 map[string]any
+		if err := json.NewDecoder(rec2.Body).Decode(&body2); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body2["canonicalUrl"] != "https://loom2.tail1234.ts.net" {
+			t.Errorf("canonicalUrl fallback = %v, want https://loom2.tail1234.ts.net", body2["canonicalUrl"])
+		}
+	})
 }

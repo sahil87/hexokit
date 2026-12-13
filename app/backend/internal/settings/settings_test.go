@@ -544,8 +544,12 @@ func TestOptionalSettingRoundTrips(t *testing.T) {
 		"gui.enabled":             registryValueFixture(`true`, true, `false`, false, false),
 		"gui.wm":                  registryValueFixture(`"openbox"`, "openbox", `"xfwm4"`, "xfwm4", ""),
 		"gui.geometry":            registryValueFixture(`"auto"`, "auto", `"1600x900"`, "1600x900", "1920x1080"),
-		"openai_mcp.enabled":      registryValueFixture(`true`, true, `false`, false, false),
-		"openai_mcp.tunnel_id":    registryValueFixture(`"tunnel_abc123"`, ptr("tunnel_abc123"), `"tunnel_def456"`, ptr("tunnel_def456"), (*string)(nil)),
+		"openai_mcp.enabled":              registryValueFixture(`true`, true, `false`, false, false),
+		"openai_mcp.tunnel_id":            registryValueFixture(`"tunnel_abc123"`, ptr("tunnel_abc123"), `"tunnel_def456"`, ptr("tunnel_def456"), (*string)(nil)),
+		"tailscale.enabled":               registryValueFixture(`true`, true, `false`, false, false),
+		"tailscale.hostname":              registryValueFixture(`"hk-loom2"`, ptr("hk-loom2"), `"hk-dev"`, ptr("hk-dev"), (*string)(nil)),
+		"tailscale.allow_tailnet_members": registryValueFixture(`true`, true, `false`, false, false),
+		"tailscale.control_url":           registryValueFixture(`"https://hs.example.com"`, ptr("https://hs.example.com"), `"https://hs2.example.com"`, ptr("https://hs2.example.com"), (*string)(nil)),
 		"operator.merge_mode":     registryValueFixture(`"merge-auto"`, ptr("merge-auto"), `"stacked-prs"`, ptr("stacked-prs"), ptr("cherry-pick-ladder")),
 		"tmux_conf":               registryValueFixture(`"/my/tmux.conf"`, ptr("/my/tmux.conf"), `"/other/tmux.conf"`, ptr("/other/tmux.conf"), (*string)(nil)),
 		"log_level":               registryValueFixture(`"debug"`, ptr("debug"), `"info"`, ptr("info"), ptr("info")),
@@ -1847,4 +1851,68 @@ func TestOperatorPRHooksRegistryMetadata(t *testing.T) {
 		return
 	}
 	t.Fatal("operator.pr_hooks missing from the registry")
+}
+
+func TestTailscaleSettings(t *testing.T) {
+	t.Run("omitted at defaults", func(t *testing.T) {
+		if out := serialize(Default()); strings.Contains(out, "tailscale.") {
+			t.Errorf("tailscale keys emitted at defaults:\n%s", out)
+		}
+	})
+
+	t.Run("round-trips non-default values", func(t *testing.T) {
+		s := Default()
+		s.TailscaleEnabled = true
+		s.TailscaleHostname = "hk-loom2"
+		s.TailscaleAllowTailnetMembers = true
+		s.TailscaleControlURL = "https://headscale.example.com"
+		out := serialize(s)
+		for _, line := range []string{
+			"tailscale.enabled: true\n",
+			"tailscale.hostname: \"hk-loom2\"\n",
+			"tailscale.allow_tailnet_members: true\n",
+			"tailscale.control_url: \"https://headscale.example.com\"\n",
+		} {
+			if !strings.Contains(out, line) {
+				t.Errorf("serialize missing %q:\n%s", line, out)
+			}
+		}
+		got := parse(out)
+		if !got.TailscaleEnabled || got.TailscaleHostname != "hk-loom2" ||
+			!got.TailscaleAllowTailnetMembers || got.TailscaleControlURL != "https://headscale.example.com" {
+			t.Errorf("round-trip = %+v", got)
+		}
+		cfg := got.TailscaleConfig()
+		if !cfg.Enabled || cfg.Hostname != "hk-loom2" || !cfg.AllowTailnetMembers || cfg.ControlURL != "https://headscale.example.com" {
+			t.Errorf("TailscaleConfig() = %+v", cfg)
+		}
+	})
+
+	t.Run("malformed values dropped on parse and rejected on apply", func(t *testing.T) {
+		parsed := parse("tailscale.hostname: \"Bad.Host\"\ntailscale.control_url: \"ftp://bad\"\ntailscale.enabled: maybe\n")
+		if parsed.TailscaleHostname != "" || parsed.TailscaleControlURL != "" || parsed.TailscaleEnabled {
+			t.Errorf("parse kept malformed tailscale values: %+v", parsed)
+		}
+
+		s := Default()
+		if err := ApplyValue(&s, "tailscale.hostname", json.RawMessage(`"Bad.Host"`)); err == nil {
+			t.Error("expected hostname validation error")
+		}
+		if err := ApplyValue(&s, "tailscale.control_url", json.RawMessage(`"https://user:pass@hs.example.com"`)); err == nil {
+			t.Error("expected control_url validation error")
+		}
+		if s.TailscaleHostname != "" || s.TailscaleControlURL != "" {
+			t.Errorf("rejected apply mutated settings: %+v", s)
+		}
+
+		// Whitespace-only or null resets to default.
+		s.TailscaleHostname = "hk-loom2"
+		if err := ApplyValue(&s, "tailscale.hostname", json.RawMessage(`"   "`)); err != nil || s.TailscaleHostname != "" {
+			t.Errorf("whitespace hostname apply = %v, %q", err, s.TailscaleHostname)
+		}
+		s.TailscaleControlURL = "https://hs.example.com"
+		if err := ApplyValue(&s, "tailscale.control_url", json.RawMessage(`null`)); err != nil || s.TailscaleControlURL != "" {
+			t.Errorf("null control_url apply = %v, %q", err, s.TailscaleControlURL)
+		}
+	})
 }

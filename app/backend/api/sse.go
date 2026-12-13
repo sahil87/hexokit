@@ -22,6 +22,7 @@ import (
 	"rk/internal/push"
 	"rk/internal/sessions"
 	"rk/internal/settings"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 	"rk/internal/updatecheck"
 	"rk/internal/validate"
@@ -326,6 +327,10 @@ type sseHub struct {
 	// when one landed discards its result instead of stamping it over the
 	// refresh.
 	openAIMCPGen uint64
+	// cachedTailscaleJSON implements the host-global `event: tailscale` slot,
+	// updated via setTailscaleStatus (change-only) and replayed on connect in
+	// replayGlobalSlots. Guarded by h.mu.
+	cachedTailscaleJSON string
 	// The guiEnabled/guiProbeAt/guiInfo/guiBackend/guiDisplay/guiWM/guiViewers/
 	// cachedGuiJSON group implements the host-global `event: gui` slot
 	// (mirroring the code-server slot). guiEnabled and guiGeometry are re-read
@@ -816,6 +821,26 @@ func (h *sseHub) refreshOpenAIMCP() {
 	h.mu.Unlock()
 }
 
+// setTailscaleStatus updates the cached host-global `event: tailscale` slot
+// and broadcasts it to every connected client whenever the serialized payload
+// changes.
+func (h *sseHub) setTailscaleStatus(st tailnet.Status) {
+	encoded, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	data := string(encoded)
+	ev := preRendered(hubEvent{kind: kindGlobal, typ: "tailscale", data: data})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if data == h.cachedTailscaleJSON {
+		return
+	}
+	h.cachedTailscaleJSON = data
+	h.broadcastGlobalLocked(ev)
+}
+
 // openAIMCPTick maintains the `event: openai-mcp` slot: probe when the cache
 // is stale (outside h.mu, the codeServerTick discipline), then broadcast only
 // when the payload changed. daemon.WatchOpenAIMCPSettings owns stopping a
@@ -1121,6 +1146,9 @@ func (h *sseHub) replayGlobalSlots(sc *stateConn) {
 	}
 	if h.cachedOpenAIMCPJSON != "" {
 		h.sendConnLocked(sc, hubEvent{kind: kindGlobal, typ: "openai-mcp", data: h.cachedOpenAIMCPJSON})
+	}
+	if h.cachedTailscaleJSON != "" {
+		h.sendConnLocked(sc, hubEvent{kind: kindGlobal, typ: "tailscale", data: h.cachedTailscaleJSON})
 	}
 	if h.cachedServerOrderJSON != "" {
 		h.sendConnLocked(sc, hubEvent{kind: kindGlobal, typ: "server-order", data: h.cachedServerOrderJSON})

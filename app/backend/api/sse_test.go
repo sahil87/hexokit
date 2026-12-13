@@ -14,6 +14,7 @@ import (
 	"rk/internal/metrics"
 	"rk/internal/ports"
 	"rk/internal/sessions"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 	"rk/internal/updatecheck"
 )
@@ -1721,4 +1722,46 @@ func TestSSEHubSessionsDedupIgnoresActiveActivityTimestamp(t *testing.T) {
 			t.Fatalf("flip frame = %q, want the window's latest activityTimestamp 2500", got)
 		}
 	})
+}
+
+func TestSSEHubTailscaleSlot(t *testing.T) {
+	hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+	client := hub.addTestClient(make(chan hubEvent, 16), metricsOnlyServer)
+	defer hub.removeClient(client)
+
+	st1 := tailnet.Status{
+		State:        tailnet.StateReady,
+		Enabled:      true,
+		FQDN:         "hk-loom2.tail1234.ts.net",
+		URL:          "https://hk-loom2.tail1234.ts.net",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}
+	hub.setTailscaleStatus(st1)
+
+	frames := drainConnEvents(client.ch)
+	if len(frames) != 1 || !strings.HasPrefix(frames[0], "event: tailscale") || !strings.Contains(frames[0], `"canonicalUrl":"https://hk-loom2.tail1234.ts.net"`) {
+		t.Fatalf("initial frames = %q, want one event: tailscale frame", frames)
+	}
+
+	// Duplicate status does not emit a second frame.
+	hub.setTailscaleStatus(st1)
+	if dup := drainConnEvents(client.ch); len(dup) != 0 {
+		t.Fatalf("duplicate status emitted %q, want change-only suppression", dup)
+	}
+
+	// New state connection replays cached slot via replayGlobalSlots.
+	sc := newTestStateConn(hub, "conn-tailscale", 16)
+	hub.replayGlobalSlots(sc)
+	t.Cleanup(func() { hub.dropStateConn(sc) })
+
+	replayed := decodeEnvelopes(drainFrames(sc.ch))
+	var gotPayload string
+	for _, m := range replayed {
+		if rawStr(m, "op") == "event" && rawStr(m, "kind") == kindGlobal && rawStr(m, "type") == "tailscale" {
+			gotPayload = string(m["data"])
+		}
+	}
+	if !strings.Contains(gotPayload, `"state":"ready"`) || !strings.Contains(gotPayload, `"canonicalUrl":"https://hk-loom2.tail1234.ts.net"`) {
+		t.Errorf("replayGlobalSlots tailscale payload = %q", gotPayload)
+	}
 }
