@@ -305,7 +305,12 @@ function WorkspaceChip({
       <button
         ref={chipRef}
         type="button"
-        onClick={onClick}
+        onClick={() => {
+          // Dismiss an open hover card on click so consecutive multi-select
+          // chip clicks are never intercepted by edgeAnchor's safePolygon.
+          flyout.close();
+          onClick();
+        }}
         aria-pressed={isSelected}
         data-testid={`work-filter-chip-${name}`}
         className={`relative flex items-stretch max-w-full text-left rounded-[3px] border overflow-hidden transition-colors cursor-pointer font-mono min-h-[22px] coarse:min-h-[32px] ${
