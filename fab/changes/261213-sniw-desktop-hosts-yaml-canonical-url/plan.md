@@ -177,51 +177,62 @@ When given a `yamlPath`, `addHost`, `removeHost`, `setHostName`, `setHostUrl`, a
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `resolveHostsYamlPath` resolves `RK_CONFIG_DIR` first, else `$HOME/.config/<hexokit|run-kit>/hosts.yaml` via dual-read, and ignores `$XDG_CONFIG_HOME`
-- [ ] A-002 R2: `hosts-yaml.ts` parses Go `yaml.v3` 4-space and hand-edited 2-space/quoted/commented YAML, validates names/origins/uniqueness, writes atomically via tmp+rename, keeps zero runtime deps in `app/desktop/package.json`, and never clobbers corrupt files
-- [ ] A-003 R3: `hosts.ts` preserves schema `version: 1` with tolerant optional `canonicalUrl`, `hostsYamlSeeded`, and `HostInfo.remote`, syncing only non-loopback non-SSH entries to `hosts.yaml`
-- [ ] A-004 R4: `syncHostsWithYaml` seeds existing non-loopback entries on first launch (`hostsYamlSeeded`), reconciles external additions/removals/renames/URL updates on subsequent syncs keyed on normalized `url` → `canonical_url` while preserving viewer metadata (`id`, `accentColor`, `lastPath`, order), and fails soft on corrupt `hosts.yaml`
-- [ ] A-005 R5: `addHost`/`removeHost`/`setHostName`/`setHostUrl`/`setHostCanonicalUrl` write direct-remote mutations to `hosts.yaml` before `hosts.json`, while `findHostByIdentity` and sync self-dedupe prevent duplicate/self entries via `origin` or `canonicalUrl`
-- [ ] A-006 R6: `main.ts` reconciles `hosts.yaml` on startup, window `focus`, `showWelcome`, `servers:list`, and `hosts:list` without `fs.watch`, tearing down views/listeners for externally removed hosts and rebuilding menu + broadcasting `servers:changed`
-- [ ] A-007 R7: `pingServer` parses `instanceName`/`canonicalUrl`/`instanceColor`/`version`/`os`/`latencyMs`, all shell add paths (`hosts:add`, `servers:add-direct`, `welcome:add-host`) reject identity duplicates with an inline error naming the existing entry, `connectToLocalOrigin` records `canonicalUrl` on match, and `welcome.ts` forwards `canonicalUrl` and refreshes on `servers:changed`
-- [ ] A-008 R8: `preload.ts` and `main.ts` expose sender-gated `runkitShell.canonicalUrl.set` and `runkitShell.hosts` (`list`/`add`/`remove`/`switch`/`probe`/`check`/`onChanged`) with non-switching default on `hosts:add`, offline-with-name support, and bounded concurrent `hosts:check`
-- [ ] A-009 R9: `lib/shell.ts` structurally narrows `ShellServer.canonicalUrl`/`remote` and all new `runkitShell.hosts`/`canonicalUrl` helpers with older-shell fallback, and `ShellCanonicalUrlReporter` mounts in `app.tsx` to report live/cleared `canonicalUrl`
-- [ ] A-010 R10: `SettingsRemotePanel` and `SettingsRemoteOtherHosts` consume `runkitShell.hosts` in Desktop Shell mode with live reachability & drift checks, non-switching add, `Copy canonical URL` when distinct from `url`, `remote`-first SSH transport derivation, and sharing local hosts via `canonicalUrl` under **Peers on `{hostName}`**
+- [x] A-001 R1: `resolveHostsYamlPath` resolves `RK_CONFIG_DIR` first, else `$HOME/.config/<hexokit|run-kit>/hosts.yaml` via dual-read, and ignores `$XDG_CONFIG_HOME`
+- [x] A-002 R2: `hosts-yaml.ts` parses Go `yaml.v3` 4-space and hand-edited 2-space/quoted/commented YAML, validates names/origins/uniqueness, writes atomically via tmp+rename, keeps zero runtime deps in `app/desktop/package.json`, and never clobbers corrupt files
+- [x] A-003 R3: `hosts.ts` preserves schema `version: 1` with tolerant optional `canonicalUrl`, `hostsYamlSeeded`, and `HostInfo.remote`, syncing only non-loopback non-SSH entries to `hosts.yaml`
+- [x] A-004 R4: `syncHostsWithYaml` seeds existing non-loopback entries on first launch (`hostsYamlSeeded`), reconciles external additions/removals/renames/URL updates on subsequent syncs keyed on normalized `url` → `canonical_url` while preserving viewer metadata (`id`, `accentColor`, `lastPath`, order), and fails soft on corrupt `hosts.yaml`
+- [x] A-005 R5: `addHost`/`removeHost`/`setHostName`/`setHostUrl`/`setHostCanonicalUrl` write direct-remote mutations to `hosts.yaml` before `hosts.json`, while `findHostByIdentity` and sync self-dedupe prevent duplicate/self entries via `origin` or `canonicalUrl`
+- [x] A-006 R6: `main.ts` reconciles `hosts.yaml` on startup, window `focus`, `showWelcome`, `servers:list`, and `hosts:list` without `fs.watch`, tearing down views/listeners for externally removed hosts and rebuilding menu + broadcasting `servers:changed`
+- [x] A-007 R7: `pingServer` parses `instanceName`/`canonicalUrl`/`instanceColor`/`version`/`os`/`latencyMs`, all shell add paths (`hosts:add`, `servers:add-direct`, `welcome:add-host`) reject identity duplicates with an inline error naming the existing entry, `connectToLocalOrigin` records `canonicalUrl` on match, and `welcome.ts` forwards `canonicalUrl` and refreshes on `servers:changed`
+- [x] A-008 R8: `preload.ts` and `main.ts` expose sender-gated `runkitShell.canonicalUrl.set` and `runkitShell.hosts` (`list`/`add`/`remove`/`switch`/`probe`/`check`/`onChanged`) with non-switching default on `hosts:add`, offline-with-name support, and bounded concurrent `hosts:check`
+- [x] A-009 R9: `lib/shell.ts` structurally narrows `ShellServer.canonicalUrl`/`remote` and all new `runkitShell.hosts`/`canonicalUrl` helpers with older-shell fallback, and `ShellCanonicalUrlReporter` mounts in `app.tsx` to report live/cleared `canonicalUrl`
+- [x] A-010 R10: `SettingsRemotePanel` and `SettingsRemoteOtherHosts` consume `runkitShell.hosts` in Desktop Shell mode with live reachability & drift checks, non-switching add, `Copy canonical URL` when distinct from `url`, `remote`-first SSH transport derivation, and sharing local hosts via `canonicalUrl` under **Peers on `{hostName}`**
 
 ### Behavioral Correctness
 
-- [ ] A-011 R5: Adding a host via Settings → Remote in Desktop Shell writes `~/.config/hexokit/hosts.yaml` (or `RK_CONFIG_DIR/hosts.yaml`) without switching the active view, and removing it deletes it from both `hosts.yaml` and `hosts.json`
-- [ ] A-012 R7: Reporting a local loopback host's `canonicalUrl` blocks re-adding that `canonicalUrl` as a duplicate host across all Desktop Shell add flows and exposes its canonical URL for copying from remote views
+- [x] A-011 R5: Adding a host via Settings → Remote in Desktop Shell writes `~/.config/hexokit/hosts.yaml` (or `RK_CONFIG_DIR/hosts.yaml`) without switching the active view, and removing it deletes it from both `hosts.yaml` and `hosts.json`
+- [x] A-012 R7: Reporting a local loopback host's `canonicalUrl` blocks re-adding that `canonicalUrl` as a duplicate host across all Desktop Shell add flows and exposes its canonical URL for copying from remote views
 
 ### Scenario Coverage
 
-- [ ] A-013 R2: `node --test` unit tests in `app/desktop/src/hosts-yaml.test.ts` and `app/desktop/src/hosts.test.ts` pass covering all sync, upgrade-seed, validation, and dedupe scenarios
-- [ ] A-014 R9: Vitest unit tests in `app/frontend/src/lib/shell.test.ts`, `canonical-url-reporter.test.tsx`, and `settings-remote-panel.test.tsx` pass
-- [ ] A-015 R6: Electron e2e spec `app/desktop/tests/e2e/hosts-yaml-sync.spec.ts` (with `Proves:`/`Steps:` JSDoc intent comments) passes with per-test `RK_CONFIG_DIR` isolation in `_shell.ts`
-- [ ] A-016 R10: Shell demo spec `app/desktop/tests/demo/desktop-hosts-yaml.demo.ts` exists and runs cleanly via `just demo`
+- [x] A-013 R2: `node --test` unit tests in `app/desktop/src/hosts-yaml.test.ts` and `app/desktop/src/hosts.test.ts` pass covering all sync, upgrade-seed, validation, and dedupe scenarios
+- [x] A-014 R9: Vitest unit tests in `app/frontend/src/lib/shell.test.ts`, `canonical-url-reporter.test.tsx`, and `settings-remote-panel.test.tsx` pass
+- [x] A-015 R6: Electron e2e spec `app/desktop/tests/e2e/hosts-yaml-sync.spec.ts` (with `Proves:`/`Steps:` JSDoc intent comments) passes with per-test `RK_CONFIG_DIR` isolation in `_shell.ts`
+- [x] A-016 R10: Shell demo spec `app/desktop/tests/demo/desktop-hosts-yaml.demo.ts` exists and runs cleanly via `just demo`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R4: Corrupt or unsupported-version `hosts.yaml` degrades fail-soft on startup, focus, and list calls without throwing, losing existing `hosts.json` entries, or overwriting `hosts.yaml`
-- [ ] A-018 R8: Adding an offline peer via `hosts:add` succeeds with a warning when `name` is explicit and fails with an actionable inline error when `name` is omitted
-- [ ] A-019 R9: Running the updated SPA inside an older Desktop Shell without `runkitShell.hosts` or `runkitShell.canonicalUrl` falls back cleanly to `runkitShell.servers` without throwing
+- [x] A-017 R4: Corrupt or unsupported-version `hosts.yaml` degrades fail-soft on startup, focus, and list calls without throwing, losing existing `hosts.json` entries, or overwriting `hosts.yaml`
+- [x] A-018 R8: Adding an offline peer via `hosts:add` succeeds with a warning when `name` is explicit and fails with an actionable inline error when `name` is omitted
+- [x] A-019 R9: Running the updated SPA inside an older Desktop Shell without `runkitShell.hosts` or `runkitShell.canonicalUrl` falls back cleanly to `runkitShell.servers` without throwing
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New desktop modules are electron-free with pure testable helpers; frontend uses structural type narrowing (no `as` casts) and matches existing `accent-reporter`/`nameplate-reporter` conventions
-- [ ] A-021 No unnecessary duplication: Reuses `isLoopbackOrigin` from `src/recover.ts`, `isHostAccentHex` from `src/hosts.ts`, `CopyValueButton` and `normalizeRemoteOrigin` on frontend, and `removeHostEverywhere`/`switchToHost`/`pingServer` in `main.ts`
-- [ ] A-022 Comment hygiene: Comments state invariants and cross-file contracts only (no narration or change-ID/PR citations); Playwright e2e specs follow Constitution § Test Intent Comments
-- [ ] A-023 Verification gates: `app/desktop` compile + `node --test`, `app/frontend` `tsc --noEmit` + Vitest, and desktop Electron e2e tests pass cleanly
+- [x] A-020 Pattern consistency: New desktop modules are electron-free with pure testable helpers; frontend uses structural type narrowing (no `as` casts) and matches existing `accent-reporter`/`nameplate-reporter` conventions
+- [x] A-021 No unnecessary duplication: Reuses `isLoopbackOrigin` from `src/recover.ts`, `isHostAccentHex` from `src/hosts.ts`, `CopyValueButton` and `normalizeRemoteOrigin` on frontend, and `removeHostEverywhere`/`switchToHost`/`pingServer` in `main.ts`
+- [x] A-022 Comment hygiene: Comments state invariants and cross-file contracts only (no narration or change-ID/PR citations); Playwright e2e specs follow Constitution § Test Intent Comments
+- [x] A-023 Verification gates: `app/desktop` compile + `node --test`, `app/frontend` `tsc --noEmit` + Vitest, and desktop Electron e2e tests pass cleanly
 
 ### Security
 
-- [ ] A-024 R2: Read/write origin validation rejects embedded credentials, control characters, whitespace, and non-`http(s)` schemes; every new IPC channel (`canonical-url:set`, `hosts:*`) enforces `isHostsSender` / `isHostsMutationSender` and validates payloads in main process
+- [x] A-024 R2: Read/write origin validation rejects embedded credentials, control characters, whitespace, and non-`http(s)` schemes; every new IPC channel (`canonical-url:set`, `hosts:*`) enforces `isHostsSender` / `isHostsMutationSender` and validates payloads in main process
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/desktop/src/hosts.ts:normalizeOrigin` — now a 1-line pass-through wrapper around `hosts-yaml.ts:normalizeStrictOrigin`; callers in `main.ts` and `hosts.test.ts` can import `normalizeStrictOrigin` directly if consolidated.
+- `app/desktop/src/hosts.ts:findHostByOrigin` — reduced to a single production caller (`app/desktop/src/main.ts:3092` in `recover:use-local`) after `connectLocalHost` moved to `findHostByIdentity`.
+
+## Deferred Findings
+
+- should-fix — `app/desktop/src/hosts-yaml.ts:410-487` — `parseHostsYaml` (~180 lines) duplicates the 28-line sequence-item (`- ...`) parsing block between `indent > topIndent` (lines 410-437) and `indent === topIndent` (lines 460-487); extract a small helper to remove internal duplication and keep `parseHostsYaml` focused.
+- should-fix — `app/frontend/src/components/settings-remote-panel.tsx:91-153` — `runShellReachabilityCheck` references `setChecking` before `const [checking, setChecking] = useState(false)` is declared at line 153 and re-invokes `canUseShellHosts()` instead of reusing `useShellHostsBridge`; hoist `checking` state above `runShellReachabilityCheck`.
+- should-fix — `app/desktop/src/hosts.ts:490-550` — `addHost` and `setHostName` write the sanitized `yamlName` to `hosts.yaml` while writing the unsanitized display name to `hosts.json`, so the next `hosts:list` / focus `syncHostsWithYaml` pass overwrites `hosts.json` with `yamlName`; storing the resolved `yamlName` in `hosts.json` for direct-remote entries avoids the transient mismatch and extra write.
 
 ## Assumptions
 
