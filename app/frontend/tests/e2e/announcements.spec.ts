@@ -291,7 +291,7 @@ test("open tabs share the cached post and its completed refresh", async ({ page,
       posts: [{ id: "3.27", title, teaser: "Cached teaser", thumb: false }],
     }));
   }, cachedTitle);
-  // A promise released by hand: `Promise.withResolvers` needs Node 22 and CI runs Node 20.
+  // A promise released by hand.
   let releaseFeed!: () => void;
   const feedGate = new Promise<void>((resolve) => {
     releaseFeed = resolve;

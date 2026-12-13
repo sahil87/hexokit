@@ -81,8 +81,7 @@ async function mockBindings(page: Page, preset: string) {
   });
 }
 
-/** A promise released by hand — `Promise.withResolvers` without Node 22
- *  (CI runs the Playwright driver on Node 20). */
+/** A promise released by hand. */
 function gate(): { promise: Promise<void>; resolve: () => void } {
   let resolve: () => void = () => {};
   const promise = new Promise<void>((done) => { resolve = done; });

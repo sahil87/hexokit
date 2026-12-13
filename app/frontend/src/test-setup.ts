@@ -5,10 +5,10 @@ import "@testing-library/jest-dom/vitest";
 // vitest's jsdom environment skip copying jsdom's real Storage onto the global
 // (it only copies window keys absent from the Node global) — so every
 // localStorage consumer sees undefined. The disabling flag
-// (--no-experimental-webstorage) cannot be used: Node 20 (CI) rejects it in
-// NODE_OPTIONS/execArgv as an unknown option. Install an in-memory Web Storage
-// whenever the global one is missing or unusable; on Node versions where
-// vitest copied jsdom's working Storage this is a no-op.
+// (--no-experimental-webstorage) cannot be relied on: a Node that predates it
+// (Node 20) rejects it in NODE_OPTIONS/execArgv as an unknown option. Install
+// an in-memory Web Storage whenever the global one is missing or unusable; on
+// Node versions where vitest copied jsdom's working Storage this is a no-op.
 // Items are stored as enumerable OWN properties of the instance (so
 // `Object.keys(localStorage)` enumerates keys, as with real Web Storage) while
 // the methods live on the prototype (so `vi.spyOn(Storage.prototype, ...)`
