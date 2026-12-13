@@ -34,12 +34,13 @@ function sessionsJson() {
 }
 
 async function mockBackend(page: Page, sidebarWidth?: number) {
-  if (sidebarWidth != null) {
-    await page.addInitScript(
-      ([key, width]) => window.localStorage.setItem(key as string, String(width)),
-      [SIDEBAR_WIDTH_KEY, sidebarWidth],
-    );
-  }
+  await page.addInitScript(
+    ([key, width]) => {
+      window.localStorage.setItem("hexokit-panel-sessions-scope", "all");
+      if (width != null) window.localStorage.setItem(key as string, String(width));
+    },
+    [SIDEBAR_WIDTH_KEY, sidebarWidth ?? null],
+  );
   await page.routeWebSocket(/\/ws\/terminals/, () => {});
   await page.route("**/api/boards", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/servers", (route) =>
@@ -94,8 +95,7 @@ async function expectFullyOnScreen(page: Page, popover: Locator) {
   expect(hits).toEqual([true, true]);
 }
 
-const workspaceTile = (page: Page) =>
-  page.getByRole("listbox", { name: "Workspaces" }).getByRole("option", { name: new RegExp(SERVER) });
+const workspaceChip = (page: Page) => page.getByTestId(`work-filter-chip-${SERVER}`);
 const groupHeader = (page: Page) => page.locator(`[data-server="${SERVER}"][data-rail-row]`);
 const groupRow = (page: Page) => page.locator(`[data-session-row="${SERVER}:dev"]`);
 const tabRow = (page: Page) => page.locator('[data-window-id="@1"]');
@@ -105,19 +105,19 @@ for (const sidebarWidth of [undefined, SIDEBAR_MIN_WIDTH]) {
 
   test.describe(`sidebar popovers stay on screen (${label})`, () => {
     /**
-     * Proves: the workspace tile's color popover, opened from the first
-     * tile at the sidebar's left edge, sits fully inside the viewport — it
-     * is wider than the tile it anchors to.
+     * Proves: the workspace filter chip's color popover, opened from the chip
+     * inside the WORK filter bar, sits fully inside the viewport — it is wider
+     * than the chip it anchors to.
      *
      * Steps:
-     * 1. Load the terminal page with three workspaces.
-     * 2. Hover the first tile and run the card's Change color… row.
+     * 1. Load the terminal page with three workspaces in ALL scope.
+     * 2. Hover the workspace chip and run the card's Change color… row.
      * 3. Assert the color picker is inside the viewport and unclipped.
      */
-    test("workspace tile color popover", async ({ page }) => {
+    test("workspace chip color popover", async ({ page }) => {
       await mockBackend(page, sidebarWidth);
       await gotoTerminal(page);
-      await expectFullyOnScreen(page, await openFromCard(page, workspaceTile(page), "Color picker"));
+      await expectFullyOnScreen(page, await openFromCard(page, workspaceChip(page), "Color picker"));
     });
 
     /**

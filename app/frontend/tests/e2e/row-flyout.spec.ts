@@ -124,6 +124,11 @@ const sessionsPayload = JSON.stringify([
  *  intent these tests exercise is cancelled by layout shifts under the
  *  stationary pointer). */
 async function mockBackend(page: Page) {
+  // Seed ALL scope with two workspaces so Quiet Swatch workspace headers
+  // render in the tree alongside the filter chips.
+  await page.addInitScript(() => {
+    window.localStorage.setItem("hexokit-panel-sessions-scope", "all");
+  });
   await page.routeWebSocket(/\/ws\/terminals/, () => {
     /* accept and hold the socket open; send nothing */
   });
@@ -136,7 +141,10 @@ async function mockBackend(page: Page) {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify([{ name: SERVER, sessionCount: 1 }]),
+      body: JSON.stringify([
+        { name: SERVER, sessionCount: 1 },
+        { name: "other", sessionCount: 0 },
+      ]),
     }),
   );
 
@@ -923,27 +931,24 @@ test.describe("Row flyout card (fine pointer)", () => {
   });
 
   /**
-   * Proves: the SERVER-panel tile hosts the same server card on fine pointers —
-   * hovering the tile opens the card (title `Server default`, facts line, the
-   * shared action rows), and its `Change color…` row closes the card and opens
-   * the tile-anchored color popover (the tile's first color entry).
+   * Proves: hovering the workspace chip in the WORK filter bar opens the same
+   * server card as the tree header, and Change color… opens the chip-anchored
+   * picker.
    *
    * Steps:
-   * 1. Locate the `default` tile in the `Workspaces` listbox and hover it.
-   * 2. Assert the card shows the `Server default` title bar, the
+   * 1. Locate the `default` chip in the WORK filter bar and hover it.
+   * 2. Assert the card shows the `Workspace default` title bar, the
    *    `tmux -L default · 1 group` facts line, and the `Change color…` /
    *    `New group` / `Kill workspace` rows.
    * 3. Click `Change color…`: assert the card is gone and the picker's listbox
    *    is visible.
    */
-  test("fine pointer: hovering the server tile opens the same server card; Change color… opens the tile-anchored picker", async ({
+  test("fine pointer: hovering the workspace chip opens the same server card; Change color… opens the chip-anchored picker", async ({
     page,
   }) => {
-    const tile = page
-      .getByRole("listbox", { name: /Workspaces/ })
-      .getByRole("option", { name: /default/ });
+    const chip = page.getByTestId("work-filter-chip-default");
 
-    await tile.hover();
+    await chip.hover();
     await expect(card(page)).toBeVisible();
     await expect(page.getByTestId("popup-title-bar")).toContainText("Workspace default");
     await expect(card(page)).toContainText("tmux -L default · 1 group");

@@ -474,22 +474,26 @@ describe("useGlobalPaletteActions", () => {
     );
   });
 
-  it("registers the four Panel: Toggle actions, each flipping its section's persisted boolean (iha5 R6, wuiu R13)", () => {
+  it("registers the three Panel: Toggle actions plus Work: Toggle workspace filter", () => {
     renderHook();
     const byId = new Map(captured.map((a) => [a.id, a]));
     expect(byId.get("panel-toggle-boards")?.label).toBe("Panel: Toggle Boards");
-    expect(byId.get("panel-toggle-server")?.label).toBe("Panel: Toggle Workspaces");
+    expect(byId.get("work-toggle-filter")?.label).toBe("Work: Toggle workspace filter");
+    expect(byId.get("panel-toggle-server")).toBeUndefined();
     expect(byId.get("panel-toggle-pane")?.label).toBe("Panel: Toggle Pane");
     expect(byId.get("panel-toggle-host")?.label).toBe("Panel: Toggle Host");
     expect(byId.get("panel-toggle-clock")).toBeUndefined();
 
-    // Defaults: boards/server on, pane/host off.
+    // Defaults: boards/filter on, pane/host off.
     act(() => byId.get("panel-toggle-pane")?.onSelect());
     expect(localStorage.getItem("hexokit-sidebar-section-pane")).toBe("true");
     expect(localStorage.getItem("hexokit-sidebar-section-host")).toBeNull();
 
     act(() => byId.get("panel-toggle-boards")?.onSelect());
     expect(localStorage.getItem("hexokit-sidebar-section-boards")).toBe("false");
+
+    act(() => byId.get("work-toggle-filter")?.onSelect());
+    expect(localStorage.getItem("hexokit-panel-server")).toBe("false");
   });
 
   it("Sidebar: Toggle flips the persisted visibility; Sidebar: Focus is the show+focus arm", () => {
@@ -1031,16 +1035,16 @@ describe("useGlobalPaletteActions — workspace header entries", () => {
     expect(ids()).toContain("overview-server-alpha");
   });
 
-  it("registers the Groups: Show current/all workspaces toggle globally (including board routes)", () => {
+  it("registers the Work: Show current/all workspaces toggle globally (including board routes)", () => {
     mockMatches = [{ params: { name: "main" } }];
     renderHook(undefined, SERVERS);
 
     const toggle = captured.find((a) => a.id === "sessions-scope-toggle");
-    expect(toggle?.label).toBe("Groups: Show current workspace only");
+    expect(toggle?.label).toBe("Work: Show current workspace only");
     act(() => toggle?.onSelect());
     expect(localStorage.getItem("hexokit-panel-sessions-scope")).toBe("current");
     expect(captured.find((a) => a.id === "sessions-scope-toggle")?.label).toBe(
-      "Groups: Show all workspaces",
+      "Work: Show all workspaces",
     );
   });
 

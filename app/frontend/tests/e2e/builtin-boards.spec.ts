@@ -117,8 +117,7 @@ test("idle board panes use workspace color and role-pane Kill focuses Cancel", a
     await expect(pane).toHaveAttribute("style", /border-color:/);
     const originalBorder = await pane.evaluate((el) => getComputedStyle(el).borderTopColor);
 
-    const workspace = page.getByRole("listbox", { name: "Workspaces" })
-      .getByRole("option", { name: new RegExp(TMUX_SERVER) });
+    const workspace = page.getByTestId(`work-filter-chip-${TMUX_SERVER}`);
     await workspace.hover();
     await page.getByTestId("row-flyout-color-action").click();
     const picker = page.getByRole("listbox", { name: "Color picker" });

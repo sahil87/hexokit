@@ -32,6 +32,16 @@ describe("HostMetrics", () => {
     expect(screen.getByText("25%")).toBeInTheDocument();
     expect(screen.getByText("10%")).toBeInTheDocument();
   });
+
+  it("defaults to text-xs and opts into compact 10.5px / 14px scale when compact is true", () => {
+    const { container, rerender } = render(<HostMetrics metrics={METRICS} />);
+    expect(container.firstElementChild?.className).toContain("text-xs");
+    expect(container.firstElementChild?.className).not.toContain("text-[10.5px]");
+
+    rerender(<HostMetrics metrics={METRICS} compact />);
+    expect(container.firstElementChild?.className).toContain("text-[10.5px]");
+    expect(container.firstElementChild?.className).toContain("leading-[14px]");
+  });
 });
 
 describe("formatUptime", () => {

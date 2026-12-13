@@ -57,7 +57,7 @@ async function selectPaletteEntry(page: Page, label: string): Promise<void> {
  * 1. Visit host B and return to host A.
  * 2. Step the terminal font twice, toggle the Pane section on, collapse Workspaces, resize the Boards panel height, flip the Groups scope to ALL, resize the sidebar, and close it using the top bar.
  * 3. Switch to B, open Appearance, and check the font and closed sidebar.
- * 4. Reopen the sidebar and check the saved width, Pane section visibility, collapsed Workspaces panel, resized Boards height, and ALL groups scope.
+ * 4. Reopen the sidebar and check the saved width, Pane section visibility, collapsed WORK filter bar, resized Boards height, and ALL workspace filter state.
  */
 test("font and sidebar preferences follow a switch to a warm host", async ({ profile, path }) => {
   const app = await launchShell(profile);
@@ -74,8 +74,8 @@ test("font and sidebar preferences follow a switch to a warm host", async ({ pro
     await settingsDialog(first).getByRole("button", { name: "Close settings" }).click();
 
     await first.getByRole("button", { name: "Toggle Pane section" }).click();
-    await first.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true }).click();
-    await first.getByRole("button", { name: "Toggle groups scope" }).click();
+    await first.getByTestId("work-filter-all").click();
+    await first.getByRole("button", { name: "Toggle workspace filter" }).click();
 
     const boardsHandle = first.getByRole("separator", { name: "Resize Boards panel" });
     await expect(boardsHandle).toBeVisible();
@@ -110,8 +110,8 @@ test("font and sidebar preferences follow a switch to a warm host", async ({ pro
     await second.getByRole("button", { name: "Toggle navigation" }).click();
     await expect(sidebarHandle(second)).toHaveAttribute("aria-valuenow", String(width));
     await expect(second.getByRole("button", { name: "Toggle Pane section" })).toHaveAttribute("aria-pressed", "true");
-    await expect(second.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Workspaces", exact: true })).toHaveAttribute("aria-expanded", "false");
-    await expect(second.getByRole("button", { name: "Toggle groups scope" })).toHaveText("ALL");
+    await expect(second.getByRole("button", { name: "Toggle workspace filter" })).toHaveAttribute("aria-expanded", "false");
+    await expect(second.getByTestId("work-filter-pill")).toHaveCount(0);
     const savedBoardsHeight = await second.evaluate(() => localStorage.getItem("hexokit-panel-boards-height"));
     expect(Number(savedBoardsHeight)).toBeGreaterThanOrEqual(48);
   } finally {

@@ -9,7 +9,7 @@ import { useCurrentServerFromRoute, useOpenAIMCP, useSessionContext, useTailscal
 import { useHealthCanonicalUrl } from "@/contexts/instance-name-context";
 import type { TopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useAgentLinkNotice } from "@/hooks/use-agent-link-notice";
-import { isCurrentOnlyScope, readStoredServer, resolveScopeServer, useSessionsScope } from "@/hooks/use-sessions-scope";
+import { useWorkspaceFilter, useWorkFilterOpen } from "@/hooks/use-workspace-filter";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { consumeUpdateWatchTarget } from "@/hooks/use-update-click";
@@ -320,22 +320,20 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [remoteCanonicalUrl, openSettings, addToast],
   );
 
-  // Sidebar section-visibility toggles (iha5 R6) — the keyboard recovery path
-  // for the section rail (Constitution V). Always available on every route:
-  // flipping a persisted boolean is harmless where no sidebar is mounted, and
-  // the next sidebar mount reflects it.
+  // Sidebar section-visibility toggles (iha5 R6) + WORK filter toggle — the
+  // keyboard recovery path for the section rail and WORK header (Constitution V).
   const [boardsVisible, setBoardsVisible] = useSidebarSectionVisible("boards");
-  const [serverVisible, setServerVisible] = useSidebarSectionVisible("server");
+  const [workFilterOpen, setWorkFilterOpen] = useWorkFilterOpen();
   const [paneVisible, setPaneVisible] = useSidebarSectionVisible("pane");
   const [hostVisible, setHostVisible] = useSidebarSectionVisible("host");
   const panelActions: PaletteAction[] = useMemo(
     () => [
       { id: "panel-toggle-boards", label: "Panel: Toggle Boards", onSelect: () => setBoardsVisible(!boardsVisible) },
-      { id: "panel-toggle-server", label: "Panel: Toggle Workspaces", onSelect: () => setServerVisible(!serverVisible) },
+      { id: "work-toggle-filter", label: "Work: Toggle workspace filter", onSelect: () => setWorkFilterOpen(!workFilterOpen) },
       { id: "panel-toggle-pane", label: "Panel: Toggle Pane", onSelect: () => setPaneVisible(!paneVisible) },
       { id: "panel-toggle-host", label: "Panel: Toggle Host", onSelect: () => setHostVisible(!hostVisible) },
     ],
-    [boardsVisible, setBoardsVisible, serverVisible, setServerVisible, paneVisible, setPaneVisible, hostVisible, setHostVisible],
+    [boardsVisible, setBoardsVisible, workFilterOpen, setWorkFilterOpen, paneVisible, setPaneVisible, hostVisible, setHostVisible],
   );
 
   // Cron entry actions (wuiu R14) — the keyboard-first mute/delete path for
@@ -812,33 +810,34 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // Workspace overview + fold entries — global because the GROUPS headers
   // they mirror render on every Shell route (the board included).
   // `Overview` is the header name's path to any server's `/$server`;
-  // `Fold/Unfold` is the header chevron's, listed only where a chevron exists:
-  // the rendered page can host the sidebar (published by the mounted Shell —
-  // not Host, not-found pages, popouts or zen) and the scope is not CUR, whose
-  // single group is force-open.
+  // `Fold/Unfold` is the header chevron's, listed only where workspace headers
+  // actually render: the rendered page can host the sidebar and 2+ workspaces
+  // are visible (`showWorkspaceHeaders` is true).
   const { servers: workspaceServers } = useSessionContext();
-  const [sessionsScope, setSessionsScope] = useSessionsScope();
+  const {
+    isAll: isAllWorkspaces,
+    showWorkspaceHeaders,
+    selectAll: selectAllWorkspaces,
+    selectCurrentOnly: selectCurrentWorkspaceOnly,
+  } = useWorkspaceFilter({
+    servers: workspaceServers,
+    currentServer: routeServer,
+    focusedServer: slot?.focusedPane?.server,
+  });
   const sidebarCanMount = useSidebarHostAvailable();
   const isMobile = useIsMobile();
   const sessionsScopeToggleEntry: PaletteAction = useMemo(
     () => ({
       id: "sessions-scope-toggle",
-      label:
-        sessionsScope === "all"
-          ? "Groups: Show current workspace only"
-          : "Groups: Show all workspaces",
-      onSelect: () => setSessionsScope(sessionsScope === "all" ? "current" : "all"),
+      label: isAllWorkspaces
+        ? "Work: Show current workspace only"
+        : "Work: Show all workspaces",
+      onSelect: () => (isAllWorkspaces ? selectCurrentWorkspaceOnly() : selectAllWorkspaces()),
     }),
-    [sessionsScope, setSessionsScope],
-  );
-  const scopeServer = resolveScopeServer(
-    routeServer,
-    workspaceServers,
-    routeServer === null ? readStoredServer() : null,
-    slot?.focusedPane?.server,
+    [isAllWorkspaces, selectAllWorkspaces, selectCurrentWorkspaceOnly],
   );
   const workspaceHeaderActions: PaletteAction[] = useMemo(() => {
-    const foldable = sidebarCanMount && !isCurrentOnlyScope(sessionsScope, scopeServer, workspaceServers);
+    const foldable = sidebarCanMount && showWorkspaceHeaders;
     return workspaceServers.flatMap(({ name }) => [
       {
         id: `overview-server-${name}`,
@@ -866,7 +865,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
           ]
         : []),
     ]);
-  }, [workspaceServers, scopeServer, sessionsScope, sidebarCanMount, isMobile, serverParam, windowParam, navigate, setSidebarOpen]);
+  }, [workspaceServers, showWorkspaceHeaders, sidebarCanMount, isMobile, serverParam, windowParam, navigate, setSidebarOpen]);
 
   // `Workspace: Create` is global, not route-scoped: the Host page and the
   // board have no AppShell to register it, and the New split button's

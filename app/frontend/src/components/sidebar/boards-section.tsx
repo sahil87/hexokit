@@ -118,7 +118,11 @@ export function FleetStrip() {
   );
 }
 
-export function BoardsSection() {
+export function BoardsSection({
+  onSidebarResizeStart,
+}: {
+  onSidebarResizeStart?: (e: React.PointerEvent<HTMLDivElement>) => void;
+} = {}) {
   const { boards } = useBoards();
   const { addToast } = useToast();
   const { orderedBoards, getTileProps, isDragging, draggingName } = useBoardListReorder(
@@ -143,6 +147,7 @@ export function BoardsSection() {
       resizable
       minHeight={48}
       autoHeightWhenUnset
+      onCornerPointerDown={onSidebarResizeStart}
       contentClassName=""
       headerRight={
         // The shared PinIcon visually links the window-row pin affordance to

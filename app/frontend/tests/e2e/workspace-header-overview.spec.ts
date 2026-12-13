@@ -53,23 +53,29 @@ test.describe("Sidebar — workspace header opens the overview", () => {
   });
 
   /**
-   * Proves: on the default CUR scope, the current workspace's header has no
-   * collapse chevron (its group is always open), and clicking the workspace
-   * name opens the workspace overview; Back returns to the tab.
+   * Proves: when filtered to a single workspace (default `current` scope), the
+   * redundant workspace header is hidden (groups render directly); in `all`
+   * scope, clicking the current workspace's Quiet Swatch header name opens its
+   * overview and browser Back returns to the tab.
    *
    * Steps:
-   * 1. Set viewport 1024×768; open the first window of A's session.
-   * 2. Assert A's header has no `Collapse/Expand {A} groups` button.
-   * 3. Click A's `Open {A} overview` button.
-   * 4. Assert the URL is `/${A}` and `Workspace Overview` renders.
-   * 5. Go back; assert the URL is the tab route again.
+   * 1. Set viewport 1024×768; open the first window of A's session on default
+   *    single-workspace scope.
+   * 2. Assert A's workspace header is hidden while its group renders directly.
+   * 3. Click the `All` chip so Quiet Swatch workspace headers render.
+   * 4. Click A's `Open {A} overview` button.
+   * 5. Assert the URL is `/${A}` and `Workspace Overview` renders; Go back and
+   *    assert the URL is the tab route again.
    */
-  test("CUR scope: the current workspace's name opens its overview", async ({ page }) => {
+  test("single-workspace hides header; ALL scope workspace name opens its overview", async ({ page }) => {
     await page.setViewportSize(DESKTOP_VIEWPORT);
     const tabPath = await openTabOfA(page);
 
+    await expect(header(page, TMUX_SERVER_A)).toHaveCount(0);
+    await page.getByTestId("work-filter-all").click();
+
     const hdr = header(page, TMUX_SERVER_A);
-    await expect(hdr.getByRole("button", { name: /(Collapse|Expand) .* groups/ })).toHaveCount(0);
+    await expect(hdr).toBeVisible();
     await hdr.getByRole("button", { name: new RegExp(`^Open ${TMUX_SERVER_A} overview`) }).click();
 
     await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER_A}$`));
@@ -256,17 +262,21 @@ test.describe("Sidebar — workspace header opens the overview", () => {
     test.use({ hasTouch: true, viewport: MOBILE_VIEWPORT });
 
     /**
-     * Proves: on a phone the workspace name opens the overview and closes the
-     * drawer, which would otherwise cover it.
+     * Proves: on a phone in ALL scope, tapping the Quiet Swatch workspace name
+     * opens the overview and closes the drawer, which would otherwise cover it.
      *
      * Steps:
-     * 1. With touch input at 375×812, open a tab of A by URL and wait for the
+     * 1. Seed `all` scope so Quiet Swatch workspace headers render on mobile.
+     * 2. With touch input at 375×812, open a tab of A by URL and wait for the
      *    `Toggle navigation` button.
-     * 2. Tap the drawer toggle; tap A's `Open {A} overview` button.
-     * 3. Assert the URL is `/${A}` and the drawer (`nav[aria-label='Groups']`)
+     * 3. Tap the drawer toggle; tap A's `Open {A} overview` button.
+     * 4. Assert the URL is `/${A}` and the drawer (`nav[aria-label='Groups']`)
      *    is hidden.
      */
     test("Mobile: the workspace name opens the overview and closes the drawer", async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("hexokit-panel-sessions-scope", "all");
+      });
       await page.goto(`/${TMUX_SERVER_A}`);
       const win = await resolveWindow(page, TMUX_SERVER_A, SESSION_A);
       await page.goto(`/${TMUX_SERVER_A}/${encodeURIComponent(win.windowId)}`);

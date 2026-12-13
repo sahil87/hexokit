@@ -26,22 +26,20 @@ function sectionToggleButtons(): HTMLElement[] {
 }
 
 describe("SectionRail", () => {
-  it("renders Open settings on the left and the four flush segmented toggles (Boards · Server · Pane · Host) on the right", () => {
+  it("renders Open settings on the left and the three flush segmented toggles (Boards · Pane · Host) on the right", () => {
     render(<SectionRail />);
     expect(railButtons().map((b) => b.getAttribute("aria-label"))).toEqual([
       "Open settings",
       "Toggle Boards section",
-      "Toggle Workspaces section",
       "Toggle Pane section",
       "Toggle Host section",
     ]);
     expect(sectionToggleButtons().map((b) => b.getAttribute("aria-label"))).toEqual([
       "Toggle Boards section",
-      "Toggle Workspaces section",
       "Toggle Pane section",
       "Toggle Host section",
     ]);
-    expect(screen.queryByRole("button", { name: /Groups section/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Workspaces section/ })).not.toBeInTheDocument();
   });
 
   it("omits Open settings when showSettings is false (mobile drawer)", () => {
@@ -49,17 +47,15 @@ describe("SectionRail", () => {
     expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
     expect(railButtons().map((b) => b.getAttribute("aria-label"))).toEqual([
       "Toggle Boards section",
-      "Toggle Workspaces section",
       "Toggle Pane section",
       "Toggle Host section",
     ]);
   });
 
-  it("aria-pressed reflects the defaults (Settings closed, Boards/Server on, Pane/Host off)", () => {
+  it("aria-pressed reflects the defaults (Settings closed, Boards on, Pane/Host off)", () => {
     render(<SectionRail />);
     expect(screen.getByRole("button", { name: "Open settings" }).getAttribute("aria-pressed")).toBe("false");
     expect(sectionToggleButtons().map((b) => b.getAttribute("aria-pressed"))).toEqual([
-      "true",
       "true",
       "false",
       "false",
