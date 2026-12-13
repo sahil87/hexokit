@@ -116,7 +116,7 @@ describe("Shell", () => {
 
   it("collapses the stage to '0 1fr' columns with no column gap when sidebarOpen is false", () => {
     renderShell({ open: false, mobile: false });
-    expect(stage().style.gridTemplateColumns).toBe("0 1fr");
+    expect(stage().style.gridTemplateColumns).toBe("0px 1fr");
     // A zero-width track would otherwise keep its 6px column-gap as a stray seam.
     expect(stage().style.columnGap).toBe("0px");
   });
@@ -136,7 +136,7 @@ describe("Shell", () => {
         sidebarChildren: null,
         sidebarResizeHandle: <div data-testid="resize-handle">HANDLE</div>,
       });
-      expect(stage().style.gridTemplateColumns).toBe("0 1fr");
+      expect(stage().style.gridTemplateColumns).toBe("0px 1fr");
       expect(stage().style.columnGap).toBe("0px");
       expect(screen.queryByRole("complementary", { name: "Sidebar" })).not.toBeInTheDocument();
       expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument();

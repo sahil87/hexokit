@@ -187,7 +187,7 @@ describe("Toast system", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Default variant");
     // Error variant uses ansi-1 (red) accent
-    expect(alert).toHaveStyle({ borderLeftColor: "var(--color-ansi-1)" });
+    expect(alert.style.borderLeftColor).toBe("var(--color-ansi-1)");
   });
 
   it("error variant uses red accent", () => {
@@ -201,7 +201,7 @@ describe("Toast system", () => {
       screen.getByText("Error Toast").click();
     });
 
-    expect(screen.getByRole("alert")).toHaveStyle({ borderLeftColor: "var(--color-ansi-1)" });
+    expect(screen.getByRole("alert").style.borderLeftColor).toBe("var(--color-ansi-1)");
   });
 
   it("info variant uses blue accent", () => {
@@ -215,7 +215,7 @@ describe("Toast system", () => {
       screen.getByText("Info Toast").click();
     });
 
-    expect(screen.getByRole("alert")).toHaveStyle({ borderLeftColor: "var(--color-ansi-4)" });
+    expect(screen.getByRole("alert").style.borderLeftColor).toBe("var(--color-ansi-4)");
   });
 
   it("throws when useToast is used outside provider", () => {

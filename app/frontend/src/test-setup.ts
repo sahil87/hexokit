@@ -92,3 +92,17 @@ if (typeof document !== "undefined" && !(document as unknown as { fonts?: unknow
     configurable: true,
   });
 }
+
+// jsdom implements pointer capture only for a pointer it considers pressed,
+// and the pointer events Testing Library dispatches never press one, so the
+// real methods throw NotFoundError on every drag test's pointerdown. Stand in
+// no-ops so those tests exercise the component's handlers, not jsdom's
+// pointer bookkeeping; hasPointerCapture stays false, which keeps the
+// release-guard branch covered.
+if (typeof Element !== "undefined") {
+  Element.prototype.setPointerCapture = function () {};
+  Element.prototype.releasePointerCapture = function () {};
+  Element.prototype.hasPointerCapture = function () {
+    return false;
+  };
+}
