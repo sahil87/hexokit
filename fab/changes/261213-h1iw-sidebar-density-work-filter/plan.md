@@ -174,45 +174,50 @@ When the active filter resolves to exactly 1 workspace (`visibleServers.length =
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `WindowPanel` (`PANE`) and `HostPanel` (`HOST`) render register rows at `text-[10.5px] leading-[14px]` with `12px` icons and `pl-3` padding, `PaneRefreshButton` is `20px` fine / `30px` coarse, and `HostOverviewPage` `HostMetrics` stays `text-xs`
-- [ ] A-002 R2: `Sidebar` has no standalone `WORKSPACES` `CollapsiblePanel`, renders `"Work"` as the tree heading, and provides the `▽` filter toggle button, collapsed `[<name> ×]` / `[<N> workspaces ×]` pill, and open `<N> selected` indicator
-- [ ] A-003 R3: `WorkFilterBar` renders headerless flex-wrap single-line chips on desktop (horizontal scroll strip on mobile) with `[All <total>]` and workspace chips carrying 2px left stripe, family tint, glyphs, preset dot, compact waiting badge, count, drag-reorder, flair overlay, and hover flyout card
-- [ ] A-004 R4: Clicking chips toggles workspaces in/out of the filter set; sole newly-selected workspace switches to that workspace; clearing/clicking `All` shows all workspaces; single-workspace mode follows navigation; 2+ selection stays pinned
-- [ ] A-005 R5: When 2+ workspaces are visible, `ServerGroup` renders Quiet Swatch headers (`3×12px` color pill, clean chrome ground, soft wash on current only, normal-case `11px` name, preset/glyphs/waiting/right-aligned count) with child groups indented `+8px`
-- [ ] A-006 R6: When filtered to 1 workspace (`visibleServers.length === 1`), the redundant workspace header is hidden, groups are force-open, and groups render at base `pl-2` indent
-- [ ] A-007 R7: `SectionRail` renders exactly 3 section buttons (`Boards · Pane · Host`), and the command palette exposes `Work: Toggle workspace filter` and `Work: Show all/current workspace` with accurate `Workspace: Fold/Unfold` gating
-- [ ] A-008 R8: `WaitingBadge` with `compact` renders compact sizing inside filter chips and Quiet Swatch headers without inflating row height
+- [x] A-001 R1: `WindowPanel` (`PANE`) and `HostPanel` (`HOST`) render register rows at `text-[10.5px] leading-[14px]` with `12px` icons and `pl-3` padding, `PaneRefreshButton` is `20px` fine / `30px` coarse, and `HostOverviewPage` `HostMetrics` stays `text-xs`
+- [x] A-002 R2: `Sidebar` has no standalone `WORKSPACES` `CollapsiblePanel`, renders `"Work"` as the tree heading, and provides the `▽` filter toggle button, collapsed `[<name> ×]` / `[<N> workspaces ×]` pill, and open `<N> selected` indicator
+- [x] A-003 R3: `WorkFilterBar` renders headerless flex-wrap single-line chips on desktop (horizontal scroll strip on mobile) with `[All <total>]` and workspace chips carrying 2px left stripe, family tint, glyphs, preset dot, compact waiting badge, count, drag-reorder, flair overlay, and hover flyout card
+- [x] A-004 R4: Clicking chips toggles workspaces in/out of the filter set; sole newly-selected workspace switches to that workspace; clearing/clicking `All` shows all workspaces; single-workspace mode follows navigation; 2+ selection stays pinned
+- [x] A-005 R5: When 2+ workspaces are visible, `ServerGroup` renders Quiet Swatch headers (`3×12px` color pill, clean chrome ground, soft wash on current only, normal-case `11px` name, preset/glyphs/waiting/right-aligned count) with child groups indented `+8px`
+- [x] A-006 R6: When filtered to 1 workspace (`visibleServers.length === 1`), the redundant workspace header is hidden, groups are force-open, and groups render at base `pl-2` indent
+- [x] A-007 R7: `SectionRail` renders exactly 3 section buttons (`Boards · Pane · Host`), and the command palette exposes `Work: Toggle workspace filter` and `Work: Show all/current workspace` with accurate `Workspace: Fold/Unfold` gating
+- [x] A-008 R8: `WaitingBadge` with `compact` renders compact sizing inside filter chips and Quiet Swatch headers without inflating row height
 
 ### Behavioral Correctness
 
-- [ ] A-009 R4: Legacy `hexokit-panel-sessions-scope` (`"all"` / `"current"`) and `hexokit-panel-server` (`"true"` / `"false"`) values continue working cleanly and syncing through `viewer-prefs`
-- [ ] A-010 R5: Quiet Swatch workspace headers preserve two click targets (chevron folds, name opens `/$server` overview), hover flyout card, coarse right-edge status rail, and WAI-ARIA `role="presentation"`
+- [x] A-009 R4: Legacy `hexokit-panel-sessions-scope` (`"all"` / `"current"`) and `hexokit-panel-server` (`"true"` / `"false"`) values continue working cleanly and syncing through `viewer-prefs`
+- [x] A-010 R5: Quiet Swatch workspace headers preserve two click targets (chevron folds, name opens `/$server` overview), hover flyout card, coarse right-edge status rail, and WAI-ARIA `role="presentation"`
 
 ### Removal Verification
 
-- [ ] A-011 R2: Standalone `ServerPanel` (`WORKSPACES` `CollapsiblePanel`), `"server"` entry in `SIDEBAR_SECTIONS`, `Panel: Toggle Workspaces` palette action, and `GROUPS & TABS` `{currentSession}` + `ALL`/`CUR` header chip are removed with no dead code
+- [x] A-011 R2: Standalone `ServerPanel` (`WORKSPACES` `CollapsiblePanel`), `"server"` entry in `SIDEBAR_SECTIONS`, `Panel: Toggle Workspaces` palette action, and `GROUPS & TABS` `{currentSession}` + `ALL`/`CUR` header chip are removed with no dead code
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests verify `10.5px / 14px` compact PANE/HOST rendering and default `text-xs` rendering for non-compact `HostMetrics`
-- [ ] A-013 R4: Unit and Playwright e2e tests exercise single-select, multi-select (2+ chips), deselect-to-1 switch, deselect-to-All, collapsed pill clear (`×`), and filter pane open/close persistence
-- [ ] A-014 R6: Unit and Playwright e2e tests verify single-workspace header hiding vs Quiet Swatch header display in multi-workspace / All views
+- [x] A-012 R1: Unit tests verify `10.5px / 14px` compact PANE/HOST rendering and default `text-xs` rendering for non-compact `HostMetrics`
+- [x] A-013 R4: Unit and Playwright e2e tests exercise single-select, multi-select (2+ chips), deselect-to-1 switch, deselect-to-All, collapsed pill clear (`×`), and filter pane open/close persistence
+- [x] A-014 R6: Unit and Playwright e2e tests verify single-workspace header hiding vs Quiet Swatch header display in multi-workspace / All views
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R4: Stale/deleted workspace names in a stored multi-select filter are lazily pruned against live `servers` (falling back to `All` when empty)
-- [ ] A-016 R3: Mobile viewport renders `WorkFilterBar` as a single-row horizontal scrollable strip without horizontal page overflow
+- [x] A-015 R4: Stale/deleted workspace names in a stored multi-select filter are lazily pruned against live `servers` (falling back to `All` when empty)
+- [x] A-016 R3: Mobile viewport renders `WorkFilterBar` as a single-row horizontal scrollable strip without horizontal page overflow
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New hook (`useWorkspaceFilter`) and component (`WorkFilterBar`) follow existing sidebar pub/sub, memoization, `Tip`, `useRowFlyout`, and Proves/Steps e2e comment conventions
-- [ ] A-018 Verification gates: `just lint`, `just test-frontend`, `just test-e2e`, and `just build` pass cleanly with zero regressions
+- [x] A-017 Pattern consistency: New hook (`useWorkspaceFilter`) and component (`WorkFilterBar`) follow existing sidebar pub/sub, memoization, `Tip`, `useRowFlyout`, and Proves/Steps e2e comment conventions
+- [x] A-018 Verification gates: `just lint`, `just test-frontend`, `just test-e2e`, and `just build` pass cleanly with zero regressions
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/hooks/use-sessions-scope.ts:isCurrentOnlyScope` — no production callers remain after `Sidebar` and `useGlobalPaletteActions` moved to `useWorkspaceFilter`; only referenced by `use-sessions-scope.test.ts`.
+- `app/frontend/src/lib/viewer-prefs-cache.ts:SIDEBAR_SECTION_SERVER_KEY,PANEL_SERVER_HEIGHT_KEY` and `app/frontend/src/lib/viewer-prefs.ts:SERVER_PANEL_HEIGHT_BOUNDS` — no longer written after retiring `ServerPanel` and the `server` section-rail toggle; kept for wire-compatibility with `app/desktop/src/prefs.ts` until desktop prefs drop them.
 
 ## Assumptions
 
