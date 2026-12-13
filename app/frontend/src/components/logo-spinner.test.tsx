@@ -35,7 +35,7 @@ describe("LogoSpinner loading chase", () => {
     const segs = ringSegments(container);
     expect(segs).toHaveLength(6);
     segs.forEach((el, i) => {
-      const m = /^logo-chase 1\.2s ease-in-out (-[\d.]+)s infinite$/.exec(
+      const m = /^1\.2s ease-in-out (-[\d.]+)s infinite logo-chase$/.exec(
         el.style.animation,
       );
       // The leading `-` in the pattern is the point: every segment starts

@@ -35,7 +35,7 @@ if command -v go &>/dev/null; then
 fi
 if command -v node &>/dev/null; then
     node_ver=$(node -v | sed 's/^v//')
-    check_version node "$node_ver" "22.12.0" "node"
+    check_version node "$node_ver" "22.22.2" "node"
 fi
 
 echo ""

@@ -216,7 +216,7 @@ describe("SwatchPopover", () => {
       expect(listbox.className).not.toContain("rounded-md");
       expect(listbox.className).not.toContain("shadow-lg");
       expect(listbox.className).toContain("w-[190px]");
-      expect(listbox.getAttribute("style")).toContain("3px 3px 0");
+      expect(listbox.style.boxShadow).toBe("rgba(0, 0, 0, 0.35) 3px 3px");
       // Cells are square too (no rounded-sm) and 18px.
       const swatch = screen.getByRole("option", { name: "Color orange" });
       expect(swatch.className).not.toContain("rounded-sm");

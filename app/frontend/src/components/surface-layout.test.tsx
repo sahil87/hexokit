@@ -109,18 +109,6 @@ vi.mock("@/api/client", async (importOriginal) => ({
   ...apiSpy,
 }));
 
-// jsdom lacks pointer capture — the divider drag handlers call it. Stub the
-// trio (hasPointerCapture: false also exercises the release-guard branch).
-beforeEach(() => {
-  if (!Element.prototype.setPointerCapture) {
-    Element.prototype.setPointerCapture = function () {};
-    Element.prototype.releasePointerCapture = function () {};
-    Element.prototype.hasPointerCapture = function () {
-      return false;
-    };
-  }
-});
-
 const FULL_WINDOW = {
   webTabs: ["http://localhost:8080"],
   webActive: 1,

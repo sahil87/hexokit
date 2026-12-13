@@ -21,9 +21,9 @@ describe("HostColorGrid", () => {
     const selected = screen.getByRole("radio", { name: "slate, light" });
     expect(selected).toHaveStyle({
       boxShadow: "inset 0 0 0 1px rgba(0,0,0,.35)",
-      outline: "2px solid var(--color-text-primary)",
       outlineOffset: "1px",
     });
+    expect(selected.style.outline).toBe("2px solid var(--color-text-primary)");
   });
 
   it("moves roving focus by hue and step and emits canonical cells", () => {
