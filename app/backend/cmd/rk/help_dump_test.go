@@ -393,3 +393,45 @@ func TestTelemetryHelpDump(t *testing.T) {
 		}
 	}
 }
+
+func TestTailscaleAndWhoamiHelpDump(t *testing.T) {
+	root := buildDump(rootCmd, displayVersion()).Root
+
+	if !strings.Contains(root.Text, "-q, --quiet") {
+		t.Errorf("root help text missing -q, --quiet shorthand:\n%s", root.Text)
+	}
+
+	ts, ok := childByName(root, "tailscale")
+	if !ok {
+		t.Fatal("help-dump omits tailscale")
+	}
+	wantSubcommands := []string{"on", "off", "logout", "status", "rename"}
+	if len(ts.Commands) != len(wantSubcommands) {
+		t.Errorf("tailscale has %d subcommands, want %d", len(ts.Commands), len(wantSubcommands))
+	}
+	for _, name := range wantSubcommands {
+		verb, ok := childByName(ts, name)
+		if !ok {
+			t.Errorf("tailscale help-dump missing %q", name)
+			continue
+		}
+		if !strings.Contains(verb.Text, "--json") {
+			t.Errorf("tailscale %s help missing --json:\n%s", name, verb.Text)
+		}
+		if name == "on" {
+			for _, flag := range []string{"--hostname", "--auth-key-file", "--control-url", "--allow-tailnet-members", "--no-wait", "--timeout"} {
+				if !strings.Contains(verb.Text, flag) {
+					t.Errorf("tailscale on help missing %q:\n%s", flag, verb.Text)
+				}
+			}
+		}
+	}
+
+	whoami, ok := childByName(root, "whoami")
+	if !ok {
+		t.Fatal("help-dump omits whoami")
+	}
+	if !strings.Contains(whoami.Text, "--json") {
+		t.Errorf("whoami help missing --json:\n%s", whoami.Text)
+	}
+}

@@ -219,6 +219,8 @@ For zsh and bash the block also keeps the tmux guard shim (`~/.local/share/rk/sh
 | `xk daemon` | Manage the background daemon (`start`, `restart`, `stop`, `status`, `autostart on\|off\|status`). |
 | `xk status` | Show a tmux session summary. |
 | `xk url` | Print the HexoKit server URL (config-derived; a heuristic for agents, not a liveness probe). `--mcp` prints the `/mcp` MCP endpoint. |
+| `xk whoami` | Print this host's canonical HTTPS URL (`tsnet` or `tailscale-serve`), MCP endpoint, display name, and transport (`-q` prints only the bare URL; `--json` emits the standard envelope). |
+| `xk tailscale` | Manage HexoKit's embedded Tailscale (`tsnet`) HTTPS endpoint on the running daemon (`on`, `off`, `logout`, `status`, `rename`). |
 | `xk ports` | Print the port policy — reserved blocks, daemon default, effective port, and collision warnings (not a listing of listening ports). |
 | `xk skill` | Print the agent skill bundle — a static usage briefing for agents operating HexoKit. |
 | `xk context` | Save, load, or list private handoff notes for agents on the same host (`save`, `load`, `list`). |

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ import (
 	"rk/internal/portpolicy"
 	"rk/internal/riff"
 	"rk/internal/settings"
+	"rk/internal/tailnet"
 	"rk/internal/testutil"
 	"rk/internal/tmux"
 )
@@ -2515,5 +2517,151 @@ func TestBrowserShimDoctorStates(t *testing.T) {
 		check(dir, look, env, true, "no real xdg-open")
 		real := writeStub(t, t.TempDir(), xdgOpenName, "#!/bin/sh\n", 0o755)
 		check(dir+string(os.PathListSeparator)+filepath.Dir(real), look, env, true, "xdg-open resolves to its shim")
+	}
+}
+
+func TestTailscaleDoctorCheckFromStates(t *testing.T) {
+	cases := []struct {
+		name     string
+		enabled  bool
+		st       *tailnet.Status
+		err      error
+		wantNote string
+	}{
+		{
+			name:     "daemon down disabled",
+			enabled:  false,
+			err:      errors.New("dial refused"),
+			wantNote: "off",
+		},
+		{
+			name:     "daemon down enabled",
+			enabled:  true,
+			err:      errors.New("dial refused"),
+			wantNote: "enabled — daemon not running (rk daemon start)",
+		},
+		{
+			name:     "off plain",
+			st:       &tailnet.Status{State: tailnet.StateOff},
+			wantNote: "off",
+		},
+		{
+			name: "off with host tailscale serve",
+			st: &tailnet.Status{
+				State:                 tailnet.StateOff,
+				HostTailscaleServeURL: "https://loom2.tail1234.ts.net",
+			},
+			wantNote: "off (host tailscale serve active: https://loom2.tail1234.ts.net)",
+		},
+		{
+			name:     "starting",
+			st:       &tailnet.Status{State: tailnet.StateStarting, Enabled: true},
+			wantNote: "starting",
+		},
+		{
+			name:     "needs login",
+			st:       &tailnet.Status{State: tailnet.StateNeedsLogin, Enabled: true},
+			wantNote: "needs login (run 'xk tailscale on' to sign in)",
+		},
+		{
+			name: "needs approval",
+			st: &tailnet.Status{
+				State:   tailnet.StateNeedsApproval,
+				Enabled: true,
+				DocsURL: "https://login.tailscale.com/admin/machines",
+			},
+			wantNote: "needs admin approval (https://login.tailscale.com/admin/machines)",
+		},
+		{
+			name: "tailnet lock",
+			st: &tailnet.Status{
+				State:       tailnet.StateTailnetLock,
+				Enabled:     true,
+				LockCommand: "tailscale lock sign nodekey:abc",
+			},
+			wantNote: "tailnet lock — sign node with: tailscale lock sign nodekey:abc",
+		},
+		{
+			name:     "waiting cert",
+			st:       &tailnet.Status{State: tailnet.StateWaitingCert, Enabled: true},
+			wantNote: "waiting for HTTPS certificate",
+		},
+		{
+			name: "ready",
+			st: &tailnet.Status{
+				State:   tailnet.StateReady,
+				Enabled: true,
+				URL:     "https://hk-loom2.tail1234.ts.net",
+			},
+			wantNote: "ready (https://hk-loom2.tail1234.ts.net)",
+		},
+		{
+			name: "ready with coexistence",
+			st: &tailnet.Status{
+				State:                 tailnet.StateReady,
+				Enabled:               true,
+				URL:                   "https://hk-loom2.tail1234.ts.net",
+				HostTailscaleServeURL: "https://loom2.tail1234.ts.net",
+			},
+			wantNote: "ready (https://hk-loom2.tail1234.ts.net); host tailscale serve also active: https://loom2.tail1234.ts.net",
+		},
+		{
+			name: "error",
+			st: &tailnet.Status{
+				State:   tailnet.StateError,
+				Enabled: true,
+				Error:   "cert failed",
+				Hint:    "enable HTTPS",
+			},
+			wantNote: "error: cert failed; enable HTTPS",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tailscaleDoctorCheckFrom(tc.enabled, tc.st, tc.err)
+			if got.Name != "tailscale" || !got.OK {
+				t.Errorf("got Name=%q OK=%v, want name=tailscale OK=true", got.Name, got.OK)
+			}
+			if got.Note != tc.wantNote {
+				t.Errorf("Note = %q, want %q", got.Note, tc.wantNote)
+			}
+		})
+	}
+}
+
+func TestTailscaleDoctorRowPlacementAfterMCPRoute(t *testing.T) {
+	origHTTP := doctorHTTPGet
+	origTS := tailscaleDoctorStatusFn
+	origSettings := tailscaleDoctorSettingsFn
+	doctorHTTPGet = func(string) (int, string, error) { return 0, "", errors.New("refused") }
+	tailscaleDoctorStatusFn = func(context.Context) (*tailnet.Status, error) {
+		return &tailnet.Status{State: tailnet.StateReady, Enabled: true, URL: "https://hk-box.tail1234.ts.net"}, nil
+	}
+	tailscaleDoctorSettingsFn = func() settings.Settings { return settings.Settings{TailscaleEnabled: true} }
+	t.Cleanup(func() {
+		doctorHTTPGet = origHTTP
+		tailscaleDoctorStatusFn = origTS
+		tailscaleDoctorSettingsFn = origSettings
+	})
+
+	report := runDoctorChecks()
+	routeIdx, tsIdx := -1, -1
+	for i, c := range report.Checks {
+		switch c.Name {
+		case "mcp route":
+			routeIdx = i
+		case "tailscale":
+			tsIdx = i
+			if !c.OK || c.Note != "ready (https://hk-box.tail1234.ts.net)" {
+				t.Errorf("tailscale row = %+v", c)
+			}
+		}
+	}
+	if tsIdx < 0 {
+		t.Fatal("runDoctorChecks must append the tailscale row")
+	}
+	if routeIdx < 0 || tsIdx != routeIdx+1 {
+		t.Errorf("tailscale row must immediately follow mcp route (route=%d, tailscale=%d)", routeIdx, tsIdx)
 	}
 }

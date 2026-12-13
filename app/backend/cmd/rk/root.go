@@ -60,7 +60,7 @@ func init() {
 	// output sink (see output.go) — deliberate incremental adoption. Bound to the
 	// package-level `quiet` var; the sink reads that var via the cobra flag on the
 	// invoked command so quiet-gating stays unit-testable.
-	rootCmd.PersistentFlags().BoolVar(&quiet, "quiet", false,
+	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false,
 		"Suppress progress/decoration/chatter (data and errors still print)")
 	rootCmd.PersistentFlags().StringVar(&commandHost, hostFlagName, "",
 		"Run on another machine over MCP by remote name or HTTP(S) URL. Set RK_HOST for the daemon's bind address")
@@ -72,6 +72,8 @@ func init() {
 	rootCmd.AddCommand(daemonCmd)
 	rootCmd.AddCommand(desktopCmd)
 	rootCmd.AddCommand(urlCmd)
+	rootCmd.AddCommand(newWhoamiCmd())
+	rootCmd.AddCommand(newTailscaleCmd())
 	rootCmd.AddCommand(portsCmd)
 	rootCmd.AddCommand(skillCmd)
 	rootCmd.AddCommand(mcpCmd)
