@@ -277,7 +277,8 @@ test("Minimal UI persists across relaunch for this host only", async ({ profile,
   try {
     const page = await pageByOrigin(app, a, READY_TIMEOUT);
     await openTerminal(page, path);
-    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+    // The xterm canvas can mount before the first live window snapshot.
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
     await expect(page.getByRole("banner").getByRole("button", { name: /^Go (back|forward)$/ })).toHaveCount(0);
     await expect(page.locator('[data-np-shown="userMachine"]')).toHaveCount(0);
     await expect(page.locator('[data-np-shown="os"]')).toBeVisible();
@@ -291,6 +292,7 @@ test("Minimal UI persists across relaunch for this host only", async ({ profile,
 
     const second = await switchHost(app, page, b);
     await openTerminal(second, path);
+    await expect(second.getByRole("button", { name: "Switch tab" })).toBeVisible({ timeout: READY_TIMEOUT });
     await expect(second.getByTestId("status-bar")).toBeVisible();
     await expect(second.getByTestId("minimal-terminal-heading")).toHaveCount(0);
   } finally {
