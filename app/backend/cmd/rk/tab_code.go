@@ -64,6 +64,15 @@ func runTabCodeSet(cmd *cobra.Command, args []string) error {
 		addrArg, folderArg = args[0], args[1]
 	}
 
+	ctx := tabContext(cmd)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	if err != nil {
+		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
+	}
+
 	abs, err := filepath.Abs(folderArg)
 	if err != nil {
 		return fmt.Errorf("resolve %q: %w", folderArg, err)
@@ -74,12 +83,6 @@ func runTabCodeSet(cmd *cobra.Command, args []string) error {
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("folder %q is not a directory", folderArg)
-	}
-
-	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, addrArg, tabServerFlag)
-	if err != nil {
-		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()

@@ -241,43 +241,87 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 	if parent == nil {
 		parent = context.Background()
 	}
-	server := muxServer()
-	// Every target resolves to a pane ID up front, before the wait begins. Each
-	// resolution is a bounded tmux call; the observer loop below rides the
-	// PARENT context (no command-level deadline) — a wait may legitimately run
-	// for the full --timeout (default 300s, 0 = indefinite), so only the
-	// individual tmux reads carry timeouts (see prodAwaitDeps).
-	panes := make([]string, 0, len(args))
-	seen := make(map[string]string, len(args)) // pane ID → the arg that named it
+	defaultServer := muxServer()
+	serverChanged := cmd.Flags().Changed("server")
+
+	var cache targetResolverCache
+	resolved := make([]resolvedCLITarget, 0, len(args))
 	for _, arg := range args {
-		pt, err := tmux.ParsePaneTarget(arg)
+		r, err := resolveMuxTarget(parent, arg, muxServerFlag, serverChanged, &cache)
+		if err != nil {
+			return fail(err)
+		}
+		resolved = append(resolved, r)
+	}
+
+	firstSelf := resolved[0].IsSelf
+	firstEndpoint := resolved[0].Endpoint
+	for _, r := range resolved[1:] {
+		if r.IsSelf != firstSelf || (!firstSelf && r.Endpoint != firstEndpoint) {
+			return fail(usageError(errors.New("--any cannot mix targets across hosts")))
+		}
+	}
+	if !firstSelf {
+		if awaitAnyFlag || len(args) > 1 {
+			return fail(usageError(errors.New("mux await --any is not available on remote targets")))
+		}
+		return dispatchRemoteTarget(cmd, args, 0, false, resolved[0])
+	}
+
+	type seenKey struct {
+		server string
+		paneID string
+	}
+	members := make([]awaitMember, 0, len(resolved))
+	panes := make([]string, 0, len(resolved))
+	seen := make(map[seenKey]string, len(resolved))
+	for _, r := range resolved {
+		pt, err := tmux.ParsePaneTarget(r.localMuxTarget())
 		if err != nil {
 			return fail(usageError(err))
 		}
+		memberServer := r.Server
+		if memberServer == "" {
+			memberServer = defaultServer
+		}
 		ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
-		paneID, err := resolvePaneTarget(ctx, pt, server)
+		paneID, err := resolvePaneTarget(ctx, pt, memberServer)
 		cancel()
 		if err != nil {
 			return fail(err)
 		}
-		if prev, dup := seen[paneID]; dup {
-			return fail(usageError(fmt.Errorf("duplicate target: %s and %s both resolve to pane %s", prev, arg, paneID)))
+		k := seenKey{server: memberServer, paneID: paneID}
+		if prev, dup := seen[k]; dup {
+			return fail(usageError(fmt.Errorf("duplicate target: %s and %s both resolve to pane %s", prev, r.Raw, paneID)))
 		}
-		seen[paneID] = arg
+		seen[k] = r.Raw
+		members = append(members, awaitMember{paneID: paneID, server: memberServer})
 		panes = append(panes, paneID)
 	}
 
-	deps := muxAwaitDepsFn(server)
+	depsCache := make(map[string]awaitDeps, len(members))
+	primaryServer := members[0].server
+	deps := muxAwaitDepsFn(primaryServer)
+	depsCache[primaryServer] = deps
+	depsFor := func(srv string) awaitDeps {
+		if d, ok := depsCache[srv]; ok {
+			return d
+		}
+		d := muxAwaitDepsFn(srv)
+		depsCache[srv] = d
+		return d
+	}
+
 	if awaitReadyFlag {
 		// Only the readiness probe reads screen facts; observer-only waits do
 		// not need gig.
 		if err := loadGigFacts(parent, "rk mux await --ready"); err != nil {
 			return fail(err)
 		}
-		return runMuxAwaitReady(cmd, parent, server, panes[0], deps)
+		return runMuxAwaitReady(cmd, parent, primaryServer, panes[0], deps)
 	}
 	observeStart := deps.now()
-	report, firedPane, err := awaitObserve(parent, deps, panes, awaitParams{
+	report, firedPane, err := awaitObserveMembers(parent, deps, depsFor, members, awaitParams{
 		until:       until,
 		file:        awaitFileFlag,
 		afterActive: awaitAfterActiveFlag,
@@ -570,12 +614,31 @@ type awaitParams struct {
 // delivery already happened; the await phase re-applies the rule itself).
 var errUnobservable = errors.New("nothing observable to wait on")
 
+type awaitMember struct {
+	paneID string
+	server string
+}
+
 func awaitObserve(ctx context.Context, deps awaitDeps, panes []string, p awaitParams) (string, string, error) {
+	members := make([]awaitMember, len(panes))
+	for i, paneID := range panes {
+		members[i] = awaitMember{paneID: paneID}
+	}
+	return awaitObserveMembers(ctx, deps, func(string) awaitDeps { return deps }, members, p)
+}
+
+func awaitObserveMembers(
+	ctx context.Context,
+	deps awaitDeps,
+	depsFor func(server string) awaitDeps,
+	members []awaitMember,
+	p awaitParams,
+) (string, string, error) {
 	var deadline time.Time
 	if p.timeout > 0 {
 		deadline = deps.now().Add(p.timeout)
 	}
-	seenActive := make(map[string]bool, len(panes)) // --after-active is per pane
+	seenActive := make(map[int]bool, len(members)) // --after-active is per member
 	instrumentedChecked := false
 	until := make(map[string]bool, len(p.until))
 	for _, s := range p.until {
@@ -595,8 +658,9 @@ func awaitObserve(ctx context.Context, deps awaitDeps, panes []string, p awaitPa
 		firstSweep := !instrumentedChecked
 		gonePane := ""
 		heldState, heldPane := "", ""
-		for _, paneID := range panes {
-			state, gone, err := deps.readState(ctx, paneID)
+		for idx, member := range members {
+			paneID := member.paneID
+			state, gone, err := depsFor(member.server).readState(ctx, paneID)
 			if err != nil {
 				return "", "", fmt.Errorf("read pane state: %w", err)
 			}
@@ -612,9 +676,9 @@ func awaitObserve(ctx context.Context, deps awaitDeps, panes []string, p awaitPa
 				return "", "", fmt.Errorf("%w: pane %s carries no %s and no --file was given", errUnobservable, paneID, tmux.AgentStateOption)
 			}
 			if state == tmux.AgentStateActive.String() {
-				seenActive[paneID] = true
+				seenActive[idx] = true
 			}
-			if until[state] && (!p.afterActive || seenActive[paneID]) {
+			if until[state] && (!p.afterActive || seenActive[idx]) {
 				if !firstSweep {
 					return state, paneID, nil
 				}

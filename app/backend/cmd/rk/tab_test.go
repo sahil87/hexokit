@@ -168,6 +168,7 @@ func resetTabFlagState(t *testing.T) {
 		resetFlagChanged(tabWebCmd, "show", "json")
 		resetFlagChanged(tabWebLsCmd, "json")
 		resetFlagChanged(tabShowCmd, "json")
+		resetFlagChanged(tabUrlCmd, "short", "pane", "json")
 		resetFlagChanged(tabMarkCmd, "off")
 		resetFlagChanged(tabNoteCmd, "off")
 		resetFlagChanged(tabColorCmd, "off")
@@ -183,6 +184,7 @@ func resetTabFlagState(t *testing.T) {
 		tabWebAddShowFlag, tabWebLsJSONFlag = false, false
 		tabWebJSONFlag = false
 		tabShowJSONFlag = false
+		tabURLShortFlag, tabURLPaneFlag, tabURLJSONFlag = false, false, false
 	}
 	reset()
 	t.Cleanup(reset)

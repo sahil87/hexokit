@@ -40,7 +40,8 @@ var tabCmd = &cobra.Command{
 		"  color    Set or clear the tab's color\n" +
 		"  flair    Set or clear the tab's per-row flair\n" +
 		"  owner    Set or clear the tab's operator-ownership trail\n" +
-		"  show     Dump every @rk_win_* option of a tab\n\n" +
+		"  show     Dump every @rk_win_* option of a tab\n" +
+		"  url      Print the canonical URL (or short address) of a tab\n\n" +
 		"See 'rk tab <subcommand> --help' for details.",
 }
 
@@ -52,6 +53,7 @@ func init() {
 	tabCmd.AddCommand(tabWebCmd)
 	tabCmd.AddCommand(tabCodeCmd)
 	tabCmd.AddCommand(tabShowCmd)
+	tabCmd.AddCommand(tabUrlCmd)
 
 	// Arg-count violations on the family's DIRECT members are usage-class
 	// (exit 2). root.go's central wrap loop covers only rootCmd's direct

@@ -1,0 +1,15 @@
+# Canonical tab URL formatting (hexokit tab url) and universal CLI target resolution.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -n agent -x 80 -y 24
+rk daemon start >/dev/null 2>&1
+
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab url -L "$DEMO_TMUX_SERVER" "$win"
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab url -L "$DEMO_TMUX_SERVER" "$win" --short
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab url -L "$DEMO_TMUX_SERVER" "$win" --pane
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab url -L "$DEMO_TMUX_SERVER" "$win" --json
+
+url=$(hexokit tab url -L "$DEMO_TMUX_SERVER" "$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}')") && hexokit tab layout "$url" 'h(tty,web)'
+url=$(hexokit tab url -L "$DEMO_TMUX_SERVER" "$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}')") && hexokit tab show "$url"
+url=$(hexokit tab url -L "$DEMO_TMUX_SERVER" "$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}')") && hexokit board pin demo "$url"
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit mux capture "${DEMO_TMUX_SERVER}/${win}" --lines 5
+
+rk daemon stop >/dev/null 2>&1

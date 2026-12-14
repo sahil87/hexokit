@@ -11,9 +11,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"rk/internal/layoutspec"
+	"rk/internal/tabaddr"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -88,8 +88,9 @@ func runTabLayout(cmd *cobra.Command, args []string) error {
 	switch len(args) {
 	case 1:
 		// One bare argument is the layout value to set (layoutspec decides);
-		// a leading-@ or leading-= argument is the address, read-only form.
-		if strings.HasPrefix(args[0], "@") || strings.HasPrefix(args[0], "=") {
+		// tab references (canonical URL, shorthand, @N, or =session:window)
+		// select the read-only form.
+		if tabaddr.LooksLikeRef(args[0]) {
 			addrArg = args[0]
 		} else {
 			value = args[0]
@@ -104,11 +105,19 @@ func runTabLayout(cmd *cobra.Command, args []string) error {
 		tabLayoutPromoteFlag != "" || tabLayoutCycleFlag) {
 		return usageError(fmt.Errorf("give exactly one of a positional layout, --add, --rm, --promote, or --cycle"))
 	}
+	if value != "" {
+		if _, err := layoutspec.Parse(value); err != nil {
+			return usageError(err)
+		}
+	}
 
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()
