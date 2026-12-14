@@ -29,7 +29,6 @@ import {
   classifyComposeEnter,
   composeInsertKeycap,
   composeInsertPill,
-  composeSubmitKeycap,
   composeSubmitPill,
 } from "@/lib/compose-keys";
 import { useTextareaAutogrow } from "@/lib/textarea-autogrow";
@@ -1480,7 +1479,7 @@ function QuakeCompose({
           </Tip>
           <Tip
             label="Append to terminal and send"
-            kbd={`Enter / ${composeSubmitKeycap()}`}
+            kbd="Enter"
             placement="top"
           >
             <button

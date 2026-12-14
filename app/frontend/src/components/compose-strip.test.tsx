@@ -242,9 +242,8 @@ describe("ComposeStrip", () => {
       "aria-label",
       "Compose prompt to send to selection",
     );
-    // Broadcast Enter is a local newline, so the mobile action key must not
-    // promise a send (the terminal-target strip keeps enterkeyhint="send").
-    expect(input()).toHaveAttribute("enterkeyhint", "enter");
+    // Plain Enter sends in broadcast too, so enterkeyhint is "send" everywhere.
+    expect(input()).toHaveAttribute("enterkeyhint", "send");
     expect(insertBtn()).toBeDisabled();
     expect(screen.getByRole("button", { name: "Upload file" })).toBeDisabled();
     expect(sendBtn()).toBeDisabled();
@@ -269,31 +268,43 @@ describe("ComposeStrip", () => {
     expect(input()).toHaveValue("");
   });
 
-  // The broadcast has no visible pane composer to stage a line into, so it
-  // takes the broadcast surface's Enter policy. Plain Enter must not be swallowed
-  // into a dead key (consumed by the strip's insert-line branch, then dropped
-  // by the submit-only guard) — it stays a native newline.
-  it("plain Enter in broadcast mode is a native newline, never a dead key or a send", async () => {
+  it("plain Enter submits in broadcast mode, empty Enter is a consumed no-op, Shift+Enter is local newline, and Cmd/Ctrl+Enter is a silent alias", async () => {
     const onSend = vi.fn().mockResolvedValue(1);
     renderSelection(onSend);
 
-    fireEvent.change(input(), { target: { value: "first line" } });
-    // fireEvent returns false when preventDefault() was called.
-    let notPrevented = false;
+    // Empty plain Enter is consumed (no local newline) and does not broadcast.
+    let notPrevented = true;
     act(() => {
       notPrevented = fireEvent.keyDown(input(), { key: "Enter", code: "Enter" });
     });
-    expect(notPrevented).toBe(true); // fell through to the textarea
+    expect(notPrevented).toBe(false);
     expect(onSend).not.toHaveBeenCalled();
-    expect(input()).toHaveValue("first line");
 
-    // Cmd/Ctrl+Enter remains the sole submit chord in broadcast mode.
+    // Shift+Enter falls through to native local newline.
+    fireEvent.change(input(), { target: { value: "first line" } });
+    act(() => {
+      notPrevented = fireEvent.keyDown(input(), { key: "Enter", code: "Enter", shiftKey: true });
+    });
+    expect(notPrevented).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+
+    // Plain Enter submits non-empty broadcast text.
     await act(async () => {
-      fireEvent.keyDown(input(), { key: "Enter", code: "Enter", metaKey: true });
+      fireEvent.keyDown(input(), { key: "Enter", code: "Enter" });
       await Promise.resolve();
     });
     expect(onSend).toHaveBeenCalledOnce();
     expect(onSend).toHaveBeenCalledWith("first line");
+    expect(input()).toHaveValue("");
+
+    // Cmd/Ctrl+Enter remains a silent Enter alias in broadcast mode.
+    fireEvent.change(input(), { target: { value: "second line" } });
+    await act(async () => {
+      fireEvent.keyDown(input(), { key: "Enter", code: "Enter", metaKey: true });
+      await Promise.resolve();
+    });
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend).toHaveBeenLastCalledWith("second line");
   });
 
   it("keeps the composed prompt when the broadcast reached NO recipient (0 of N)", async () => {
@@ -432,11 +443,11 @@ describe("ComposeStrip", () => {
     expect(sendBtn().querySelector("kbd")).toBeNull();
   });
 
-  it("educates via placeholder in selection broadcast (fine pointer): keycap sends to all selected", () => {
+  it("educates via placeholder in selection broadcast (fine pointer): Enter sends, Shift+Enter newline", () => {
     stubPointer(false);
     renderSelection(vi.fn().mockResolvedValue(2));
     expect(input().placeholder).toBe(
-      "Compose prompt — Ctrl+Enter sends to all selected",
+      "Compose prompt — Enter sends to all selected · ⇧Enter newline",
     );
   });
 
@@ -690,12 +701,12 @@ describe("ComposeStrip", () => {
     expect(sent).toEqual([]);
   });
 
-  it("selection broadcast renders the submit chord pill and tooltip (not ⏎ / Enter)", () => {
+  it("selection broadcast renders the ⏎ pill and Enter tooltip on Send", () => {
     vi.useFakeTimers();
     try {
       stubPointer(false);
       renderSelection(vi.fn().mockResolvedValue(2));
-      expect(sendBtn().querySelector("kbd")?.textContent).toBe("Ctrl+Enter");
+      expect(sendBtn().querySelector("kbd")?.textContent).toBe("⏎");
 
       act(() => {
         fireEvent.mouseEnter(sendBtn());
@@ -703,8 +714,8 @@ describe("ComposeStrip", () => {
       });
       const tip = screen.getByRole("tooltip");
       expect(tip).toHaveTextContent("Send to selected agents");
-      expect(tip).toHaveTextContent("Ctrl+Enter");
-      expect(tip).not.toHaveTextContent("Enter / Ctrl+Enter");
+      expect(tip).toHaveTextContent("Enter");
+      expect(tip).not.toHaveTextContent("Ctrl+Enter");
     } finally {
       vi.useRealTimers();
     }
@@ -1989,14 +2000,16 @@ describe("ComposeStrip", () => {
     expect(screen.getByTestId("compose-strip-target")).toHaveTextContent("2 selected");
   });
 
-  it("the header returns on coarse in selection-broadcast mode — and the ⏎ chip hides there", () => {
+  it("the header returns on coarse in selection-broadcast mode — and the ⏎ chip appears once non-empty", () => {
     stubPointer(true);
     renderSelection(vi.fn().mockResolvedValue(2));
     // `→ N selected` is real signal, so the header row renders as on fine…
     expect(screen.getByTestId("compose-strip-target")).toHaveTextContent("2 selected");
-    // …but broadcast's plain Enter is already a local newline, so the chip
-    // would duplicate the return key.
+    // Hidden while empty…
     expect(screen.queryByTestId("compose-strip-newline")).toBeNull();
+    // …and visible once text is present, because plain Enter sends in broadcast.
+    act(() => fireEvent.change(input(), { target: { value: "line 1" } }));
+    expect(screen.getByTestId("compose-strip-newline")).toBeInTheDocument();
   });
 
   it("the header returns on coarse in the disabled no-target state (forced-expanded body); the ⏎ chip stays hidden while empty", () => {
