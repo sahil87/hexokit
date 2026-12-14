@@ -46,7 +46,7 @@ Delivery failure leaves the launch successful and prints the pasteable prompt an
 
 ### Requirement: Receipt and exit codes
 
-`rk conductor [--json]` takes zero positional arguments. Its default output reports whether it started or found the Conductor and includes the window, pane, and server. The second line links to `<origin>/<server>/<window id without @>`. `--json` emits one shared-envelope document with exactly `server`, `window`, `pane`, and `created` in the result, for example `{"ok":true,"result":{"server":"rk-daemon","window":"@5","pane":"%7","created":false}}`. Command errors reported by `RunE` use the shared JSON error envelope in JSON mode.
+`rk conductor [--json]` takes zero positional arguments. Its default output reports whether it started or found the Conductor and includes the window, pane, and server. The second line prints `Open it: <url>` using `resolveCanonicalOrigin(ctx)` (canonical HTTPS `<canonicalUrl>/<server>/<N>` when ready, else `<resolveOrigin>/<server>/<N>`). `--json` emits one shared-envelope document with `server`, `window`, `pane`, `created`, and `url` in the result, for example `{"ok":true,"result":{"server":"rk-daemon","window":"@5","pane":"%7","created":false,"url":"http://127.0.0.1:6123/rk-daemon/5"}}`. Command errors reported by `RunE` use the shared JSON error envelope in JSON mode. (261214-845a)
 
 | Exit | Meaning |
 |------|---------|
