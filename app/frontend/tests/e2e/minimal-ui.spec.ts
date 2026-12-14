@@ -4,7 +4,7 @@
  * picker registry is stubbed. The session is removed after the file finishes.
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { READY_TIMEOUT, resolveWindow } from "./_ready";
+import { openPalette, READY_TIMEOUT, resolveWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, paneIdForWindow, sendKeysToPane, sessionOption, setSessionOption, windowOption } from "./_tmux";
 
 const session = `e2e-minimal-${Date.now()}`;
@@ -95,6 +95,38 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
   await expect(tty.getByTestId("pane-segment")).toBeVisible({ timeout: READY_TIMEOUT });
   await expect(heading(page)).toBeHidden();
   await expect(page.getByRole("button", { name: "Switch tab" })).toBeVisible();
+});
+
+/**
+ * Proves: the palette and Appearance read and write the same preference.
+ * Steps:
+ * 1. Enable Minimal UI from the palette and reload the live terminal.
+ * 2. Disable it through the toggle search alias and check the standard bar.
+ * 3. Enable it in Appearance and check the palette offers Disable again.
+ */
+test("Minimal UI switches directly from the command palette", async ({ page }) => {
+  test.setTimeout(2 * READY_TIMEOUT + 20_000);
+  await openTerminal(page);
+  const command = async (query: string, label: string) => {
+    const input = await openPalette(page);
+    await input.fill(query);
+    await expect(page.getByRole("option", { name: /Minimal UI/ })).toHaveCount(1);
+    await expect(page.getByRole("option", { name: label, exact: true, selected: true })).toBeVisible();
+    await input.press("Enter");
+    await expect(input).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
+  };
+
+  await command("minimal", "Enable Minimal UI");
+  await expect(heading(page)).toBeVisible();
+  await page.reload();
+  await expect(heading(page)).toBeVisible({ timeout: READY_TIMEOUT });
+  await command("toggle minimal ui", "Disable Minimal UI");
+  await expect(page.getByTestId("status-bar")).toBeVisible();
+  await toggle(page, false);
+  await expect(heading(page)).toBeVisible();
+  await command("minimal ui", "Disable Minimal UI");
+  await expect(page.getByTestId("status-bar")).toBeVisible();
 });
 
 // Read the live xterm buffer and hit-test the screen. The tmux row still

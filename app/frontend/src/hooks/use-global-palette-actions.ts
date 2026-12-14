@@ -90,8 +90,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   const matches = useMatches();
   const router = useRouter();
   const navigate = useNavigate();
-  const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont, setSidebarOpen } = useChromeDispatch();
-  const { sidebarOpen } = useChromeState();
+  const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont, setSidebarOpen, setMinimalUI } = useChromeDispatch();
+  const { sidebarOpen, minimalUI } = useChromeState();
   const {
     isOpen: settingsOpen,
     activeTab: settingsTab,
@@ -293,18 +293,30 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
       { id: "settings-autostart", label: "Settings: Daemon autostart", address: SETTINGS_PLACES.autostart },
       { id: "settings-ssh-host", label: "Settings: SSH host", address: SETTINGS_PLACES.sshHost },
     ];
-    if (!isMobile) {
-      entries.push({ id: "settings-minimal-ui", label: "Settings: Minimal UI", address: SETTINGS_PLACES.minimalUI });
-    }
     if (stripSettingsAvailable) {
       entries.push({ id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip });
     }
-    return entries.map((entry) => ({
+    const actions: PaletteAction[] = entries.map((entry) => ({
       id: entry.id,
       label: entry.label,
       onSelect: () => openSettings(entry.address),
     }));
-  }, [openSettings, isMobile, stripSettingsAvailable]);
+    if (!isMobile) {
+      actions.push({
+        id: "settings-minimal-ui",
+        label: minimalUI ? "Disable Minimal UI" : "Enable Minimal UI",
+        searchAlias: "Toggle Minimal UI",
+        onSelect: () => {
+          try {
+            setMinimalUI(!minimalUI);
+          } catch (err) {
+            addToast(err instanceof Error ? err.message : "Could not save Minimal UI", "error");
+          }
+        },
+      });
+    }
+    return actions;
+  }, [openSettings, isMobile, stripSettingsAvailable, minimalUI, setMinimalUI, addToast]);
 
   const tailscaleSignal = useTailscale();
   const healthCanonicalUrl = useHealthCanonicalUrl();

@@ -6,7 +6,7 @@
  *
  * Pure and dependency-free, per the lib/palette builder convention
  * (shell.ts, zen.ts, server-protect.ts): no React, no DOM, structurally
- * typed over `{ id, label, description? }` so it carries no component
+ * typed over `{ id, label, description?, searchAlias? }` so it carries no component
  * dependency. `rankActions` subsumes the old filter — membership is a
  * SUPERSET of a case-insensitive `includes` over label + description, because
  * the Acronym tier necessarily admits matches that predicate rejects (`ns` →
@@ -36,7 +36,7 @@ export const MatchTier = {
    * here, which is what keeps membership a superset of the old filter.
    */
   Incidental: 4,
-  /** The label does not contain the query; the description does. */
+  /** The description or search alias matches without a label match. */
   DescriptionOnly: 5,
 } as const;
 export type MatchTier = (typeof MatchTier)[keyof typeof MatchTier];
@@ -88,7 +88,7 @@ export function matchTier(
   return null;
 }
 
-type Rankable = { id: string; label: string; description?: string };
+type Rankable = { id: string; label: string; description?: string; searchAlias?: string };
 
 /**
  * MRU position of an id: its index in the most-recent-first list, or
@@ -121,7 +121,8 @@ export function rankActions<T extends Rankable>(
   const q = query.toLowerCase();
   return actions
     .flatMap((action, order) => {
-      const tier = matchTier(action.label, action.description, q);
+      const tier = matchTier(action.label, action.description, q) ??
+        (action.searchAlias?.toLowerCase().includes(q) ? MatchTier.DescriptionOnly : null);
       return tier === null
         ? []
         : [

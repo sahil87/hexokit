@@ -321,6 +321,46 @@ describe("useGlobalPaletteActions", () => {
     expect(dialogState).toEqual({ isOpen: true, activeTab: "all" });
   });
 
+  it("offers one Minimal UI command that switches both ways without opening Settings", () => {
+    renderHook();
+    for (const [query, label, saved] of [
+      ["minimal", "Enable Minimal UI", "true"],
+      ["toggle minimal ui", "Disable Minimal UI", "false"],
+    ]) {
+      openPalette();
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: query } });
+      expect(screen.getAllByRole("option", { name: /Minimal UI/ })).toHaveLength(1);
+      expect(screen.getByRole("option", { name: label, selected: true })).toBeVisible();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      expect(localStorage.getItem("hexokit-minimal-ui")).toBe(saved);
+      expect(dialogState.isOpen).toBe(false);
+    }
+  });
+
+  it("omits the Minimal UI command on mobile", () => {
+    stubMatchMedia(q => q.includes("max-width"));
+    renderHook();
+    expect(ids()).not.toContain("settings-minimal-ui");
+  });
+
+  it("keeps the saved Minimal UI choice and reports a failed write", () => {
+    localStorage.setItem("hexokit-minimal-ui", "true");
+    renderHook();
+    const command = () => captured.find(a => a.id === "settings-minimal-ui")!;
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    try {
+      act(() => command().onSelect());
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not save Minimal UI");
+      expect(command().label).toBe("Disable Minimal UI");
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
   it.each([
     ["settings-open", SETTINGS_PLACES.general],
     ["settings-appearance", SETTINGS_PLACES.appearance],
@@ -330,7 +370,6 @@ describe("useGlobalPaletteActions", () => {
     ["settings-agent-preset", SETTINGS_PLACES.agentDefault],
     ["settings-agent-presets", SETTINGS_PLACES.agentPresets],
     ["settings-new-agent-preset", SETTINGS_PLACES.newAgentPreset],
-    ["settings-minimal-ui", SETTINGS_PLACES.minimalUI],
     ["settings-theme", SETTINGS_PLACES.theme],
     ["settings-host-color", SETTINGS_PLACES.hostColor],
     ["settings-zoom", SETTINGS_PLACES.zoom],

@@ -88,6 +88,15 @@ describe("matchTier", () => {
 });
 
 describe("rankActions", () => {
+  it("matches a search alias case-insensitively behind a visible label match", () => {
+    const actions = [
+      { id: "minimal", label: "Enable Minimal UI", searchAlias: "Toggle Minimal UI" },
+      { id: "sidebar", label: "Toggle sidebar" },
+    ];
+    expect(rankActions(actions, "toggle", ["minimal"])).toEqual([actions[1], actions[0]]);
+    expect(rankActions(actions, "toggle minimal ui", [])).toEqual([actions[0]]);
+  });
+
   it("reproduces the design-doc fixture: query 'pr' ranks the two PR rows above every Protect/Promote row", () => {
     const actions = fixture([
       "PR: Refresh Status",
