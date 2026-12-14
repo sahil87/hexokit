@@ -86,34 +86,43 @@ Colocated unit tests (`compose-keys.test.ts`, `compose-strip.test.tsx`, `quake-t
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `docs/specs/compose.md` and `docs/specs/index.md` specify the 3-chord contract, `Cmd/Ctrl+Enter` as a silent `Enter` alias, and Selection Broadcast `Enter` = send
-- [ ] A-002 R2: `classifyComposeEnter` returns `"submit"` for plain `Enter` and shift-less `Cmd/Ctrl+Enter` on `"strip"`, `"quake"`, and `"broadcast"`, `"default"` for `Shift+Enter`, `Shift+Cmd/Ctrl+Enter`, IME, and broadcast `Alt+Enter`; `composeSubmitKeycap` is removed
-- [ ] A-003 R3: `ComposeStrip` submits broadcast on plain `Enter` (and silent `Cmd/Ctrl+Enter`), no-ops on empty broadcast `Enter`, uses `enterKeyHint="send"`, renders updated broadcast placeholder, renders `kbd="Enter"` + `⏎` pill on desktop Send, and shows coarse `⏎` newline chip in broadcast; `QuakeTerminal` renders `kbd="Enter"` on Send
-- [ ] A-004 R4: Unit tests and Playwright e2e (`compose-strip`, `quake-terminal`, `sidebar-multiselect`) pass alongside `just check`
+- [x] A-001 R1: `docs/specs/compose.md` and `docs/specs/index.md` specify the 3-chord contract, `Cmd/Ctrl+Enter` as a silent `Enter` alias, and Selection Broadcast `Enter` = send
+- [x] A-002 R2: `classifyComposeEnter` returns `"submit"` for plain `Enter` and shift-less `Cmd/Ctrl+Enter` on `"strip"`, `"quake"`, and `"broadcast"`, `"default"` for `Shift+Enter`, `Shift+Cmd/Ctrl+Enter`, IME, and broadcast `Alt+Enter`; `composeSubmitKeycap` is removed
+- [x] A-003 R3: `ComposeStrip` submits broadcast on plain `Enter` (and silent `Cmd/Ctrl+Enter`), no-ops on empty broadcast `Enter`, uses `enterKeyHint="send"`, renders updated broadcast placeholder, renders `kbd="Enter"` + `⏎` pill on desktop Send, and shows coarse `⏎` newline chip in broadcast; `QuakeTerminal` renders `kbd="Enter"` on Send
+- [x] A-004 R4: Unit tests and Playwright e2e (`compose-strip`, `quake-terminal`, `sidebar-multiselect`) pass alongside `just check`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: `Shift+Cmd/Ctrl+Enter` stays unconsumed for `zen-toggle` and `isComposing === true` stays unintercepted on every surface
-- [ ] A-006 R3: Empty/whitespace-only `Enter` or `Cmd/Ctrl+Enter` in broadcast never calls `selectionTarget.onSend` and never inserts a local newline
+- [x] A-005 R2: `Shift+Cmd/Ctrl+Enter` stays unconsumed for `zen-toggle` and `isComposing === true` stays unintercepted on every surface
+- [x] A-006 R3: Empty/whitespace-only `Enter` or `Cmd/Ctrl+Enter` in broadcast never calls `selectionTarget.onSend` and never inserts a local newline
 
 ### Removal Verification
 
-- [ ] A-007 R2: `composeSubmitKeycap` has zero remaining references across `app/frontend/src/`
+- [x] A-007 R2: `composeSubmitKeycap` has zero remaining references across `app/frontend/src/`
 
 ### Scenario Coverage
 
-- [ ] A-008 R4: `compose-strip.test.tsx` covers broadcast plain `Enter` send, `Shift+Enter` local newline, empty `Enter` no-op, silent `Cmd/Ctrl+Enter` alias, `Enter`/`⏎` button hints, and coarse `⏎` chip; `sidebar-multiselect.spec.ts` exercises plain `Enter` broadcast
+- [x] A-008 R4: `compose-strip.test.tsx` covers broadcast plain `Enter` send, `Shift+Enter` local newline, empty `Enter` no-op, silent `Cmd/Ctrl+Enter` alias, `Enter`/`⏎` button hints, and coarse `⏎` chip; `sidebar-multiselect.spec.ts` exercises plain `Enter` broadcast
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: Changes follow surrounding TypeScript/React patterns, type narrowing, and concise comments
-- [ ] A-010 No unnecessary duplication: Shared `classifyComposeEnter` and `composeSubmitPill` remain the single authorities with no dead exports
+- [x] A-009 Pattern consistency: Changes follow surrounding TypeScript/React patterns, type narrowing, and concise comments
+- [x] A-010 No unnecessary duplication: Shared `classifyComposeEnter` and `composeSubmitPill` remain the single authorities with no dead exports
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — the only symbol made redundant (`composeSubmitKeycap`) was removed in this change.
+
+## Deferred Findings
+
+- should-fix — `docs/memory/run-kit/ui/status-signals.md`, `docs/memory/run-kit/ui/keyboard-and-palette.md` — Missing cross-references: both memory files still reference the deleted `composeSubmitKeycap()` helper (update during hydrate alongside `compose-and-bottom-bar.md` and `quake-terminal.md`).
+- should-fix — `app/frontend/tests/e2e/compose-strip.spec.ts:34-35` — File-header comment still states that selection broadcast keeps plain `Enter` as a local newline and `Cmd/Ctrl+Enter` as the sole send chord.
 
 ## Assumptions
 
