@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-14T19:17:10Z"}
+{"args":"Fix terminal links opening twice (web tile + external browser): unified plain-click=Web tile / Cmd+Ctrl-click=External with capture-phase mouse swallow, adaptive hover card (Option A), canonical tab URL in-app jump, and mobile docked link action bar (M2).","cmd":"fab-proceed","event":"command","ts":"2026-12-14T19:17:10Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-14T19:18:05Z"}
+{"action":"exit","duration_s":55,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T19:18:05Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T19:18:50Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T19:18:50Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1401,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T19:42:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T19:42:11Z"}

@@ -294,6 +294,14 @@ import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useCodeWorkspace } from "@/hooks/use-code-workspace";
 import { useToast } from "@/components/toast";
 import { HELP_TOPIC_EVENT, isHelpTopic } from "@/lib/help-topics";
+import { tabRoutePath } from "@/lib/tab-ref";
+import {
+  TERMINAL_LINK_EVENT,
+  classifyTerminalLink,
+  isTerminalLinkOpenDetail,
+  terminalLinkHostLabel,
+  type TerminalLinkHost,
+} from "@/lib/terminal-links";
 import { useBrowserTitle } from "@/hooks/use-browser-title";
 import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { useShellNotifications } from "@/hooks/use-shell-notifications";
@@ -447,6 +455,132 @@ function AppLayoutContent() {
   } = useAnnouncements();
   const previewPlacement = useAnnouncementPreviewPlacement();
   useShellNotifications();
+
+  const layoutNavigate = useNavigate();
+  const layoutTabLinkCtx = useTabLinkContext();
+  const { sessionsByServer: layoutSessionsByServer } = useSessionContext();
+  const layoutGui = useGui();
+  const { addToast: layoutAddToast } = useToast();
+  const [layoutShellHosts, setLayoutShellHosts] = useState<TerminalLinkHost[]>([]);
+
+  useEffect(() => {
+    if (!isShell()) return;
+    let cancelled = false;
+    void listShellHosts()
+      .then((hosts) => hosts ?? listShellServers())
+      .then((hosts) => {
+        if (cancelled || !hosts) return;
+        setLayoutShellHosts(
+          hosts.map((h) => ({
+            id: h.id,
+            name: h.name,
+            url: h.url,
+            canonicalUrl: h.canonicalUrl,
+          })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Root-level terminal-link listener (bubble phase, after AppShell's capture
+  // listener): owns external opens, cross-workspace / remote canonical tab
+  // jumps, and non-terminal-route internal opens (Boards, Quake drawer, foreign
+  // tty tiles) so every TerminalClient mount routes through one contract.
+  useEffect(() => {
+    const handleTerminalLink = (event: Event) => {
+      if (event.defaultPrevented) return;
+      if (!(event instanceof CustomEvent) || !isTerminalLinkOpenDetail(event.detail)) return;
+      const detail = event.detail;
+      event.preventDefault();
+
+      if (detail.mode === "external") {
+        window.open(detail.uri, "_blank", "noopener,noreferrer");
+        return;
+      }
+
+      const selfOrigins = [layoutTabLinkCtx.canonicalUrl, layoutTabLinkCtx.windowOrigin];
+      const classification = classifyTerminalLink(detail.uri, selfOrigins, layoutShellHosts);
+      if (classification.kind === "tab") {
+        if (classification.scope === "self") {
+          void layoutNavigate({
+            to: "/$server/$window",
+            params: {
+              server: classification.server,
+              window: windowIdToUrlSegment(classification.windowId),
+            },
+            search: {},
+          });
+          return;
+        }
+        if (classification.scope === "remote" && isShell() && classification.hostId) {
+          const path = tabRoutePath(classification.server, classification.windowId);
+          if (canOpenShellHostPath()) void openShellHostPath(classification.hostId, path);
+          else void switchShellServer(classification.hostId);
+          return;
+        }
+        window.open(detail.uri, "_blank", "noopener,noreferrer");
+        return;
+      }
+
+      if (!detail.server || !detail.windowId) {
+        window.open(detail.uri, "_blank", "noopener,noreferrer");
+        return;
+      }
+
+      const targetWin = (layoutSessionsByServer.get(detail.server) ?? [])
+        .flatMap((s) => s.windows)
+        .find((w) => w.windowId === detail.windowId);
+      const tabLabel = targetWin?.name || detail.windowId;
+
+      void (async () => {
+        const { index } = await addWebTab(detail.server, detail.windowId, detail.uri);
+        if (targetWin) {
+          const backingLayout = effectiveLayout(targetWin, layoutGui);
+          if (!leaves(backingLayout).includes("web")) {
+            const grown = addSurface(backingLayout, "web");
+            if (grown) {
+              await setWindowOptions(detail.server, detail.windowId, {
+                "@rk_win_layout": serializeLayoutTree(grown),
+              });
+            }
+          }
+        }
+        await selectWebTab(detail.server, detail.windowId, index);
+        layoutAddToast(`Opened ${terminalLinkHostLabel(detail.uri)} in ${tabLabel}`, "info", {
+          label: "Show",
+          onSelect: () => {
+            void layoutNavigate({
+              to: "/$server/$window",
+              params: {
+                server: detail.server,
+                window: windowIdToUrlSegment(detail.windowId),
+              },
+              search: {},
+            });
+          },
+        });
+      })().catch((err: Error) => {
+        layoutAddToast(err.message || "Failed to open link in web tile", "error", {
+          label: "Open ↗",
+          onSelect: () => window.open(detail.uri, "_blank", "noopener,noreferrer"),
+        });
+      });
+    };
+
+    window.addEventListener(TERMINAL_LINK_EVENT, handleTerminalLink);
+    return () => window.removeEventListener(TERMINAL_LINK_EVENT, handleTerminalLink);
+  }, [
+    layoutNavigate,
+    layoutTabLinkCtx.canonicalUrl,
+    layoutTabLinkCtx.windowOrigin,
+    layoutShellHosts,
+    layoutSessionsByServer,
+    layoutGui,
+    layoutAddToast,
+  ]);
 
   // The GUI off-confirm (spec gui.md § The switch): ONE dialog mount at this
   // every-page layer — opened self-posting by the palette's `GUI: Turn off`
@@ -3294,6 +3428,70 @@ function AppShell() {
     },
     [server, navigate, isMobile, dismissSidebar, beginSwitch],
   );
+
+  // Terminal-route link handler (capture phase, ahead of AppLayoutContent's
+  // bubble listener): claims same-server canonical tab jumps (riding
+  // navigateToWindow for view-transition + tmux-select alignment) and internal
+  // opens targeting the currently displayed window's web tile.
+  useEffect(() => {
+    if (!windowParam) return;
+    const handleTerminalLink = (event: Event) => {
+      if (event.defaultPrevented) return;
+      if (!(event instanceof CustomEvent) || !isTerminalLinkOpenDetail(event.detail)) return;
+      const detail = event.detail;
+      if (detail.mode !== "internal") return;
+
+      const selfOrigins = [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin];
+      const classification = classifyTerminalLink(detail.uri, selfOrigins);
+      if (classification.kind === "tab") {
+        if (classification.scope === "self" && classification.server === server) {
+          event.preventDefault();
+          navigateToWindow(classification.windowId);
+        }
+        return;
+      }
+
+      if (detail.server !== server || detail.windowId !== windowParam) return;
+      event.preventDefault();
+
+      const hasWeb = leaves(layout).includes("web");
+      const grown = hasWeb
+        ? null
+        : addSurface(
+            layout,
+            "web",
+            isMobile ? undefined : (layoutRectsRef.current?.() ?? undefined),
+          );
+      const fullLayout = !hasWeb && grown === null;
+      if (fullLayout) window.open(detail.uri, "_blank", "noopener,noreferrer");
+      void (async () => {
+        const { index } = await addWebTab(server, windowParam, detail.uri);
+        if (fullLayout) return;
+        if (isMobile) switchToTile("web");
+        else if (grown) applyLayout(grown);
+        await selectWebTab(server, windowParam, index);
+      })().catch((err: Error) => {
+        addToast(err.message || "Failed to open link in web tile", "error", {
+          label: "Open ↗",
+          onSelect: () => window.open(detail.uri, "_blank", "noopener,noreferrer"),
+        });
+      });
+    };
+
+    window.addEventListener(TERMINAL_LINK_EVENT, handleTerminalLink, { capture: true });
+    return () => window.removeEventListener(TERMINAL_LINK_EVENT, handleTerminalLink, { capture: true });
+  }, [
+    server,
+    windowParam,
+    isMobile,
+    layout,
+    applyLayout,
+    switchToTile,
+    addToast,
+    tabLinkCtx.canonicalUrl,
+    tabLinkCtx.windowOrigin,
+    navigateToWindow,
+  ]);
 
   const stopWaitingForSwitch = useCallback(() => {
     const paint = switchPaintRef.current;

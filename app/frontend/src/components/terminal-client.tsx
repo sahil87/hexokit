@@ -8,11 +8,13 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { ProgressAddon } from "@xterm/addon-progress";
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useOptionalToast } from "@/components/toast";
 import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
 import { useFocusedTerminal } from "@/contexts/focused-terminal-context";
+import { TerminalLinkCard } from "@/components/terminal-link-card";
+import { TerminalLinkBar } from "@/components/terminal-link-bar";
 import { deriveXtermTheme } from "@/themes";
 import { dispatchComposeStripAttach } from "@/lib/compose-strip-events";
 import { isQuakeTerminalTarget } from "@/lib/quake-terminal";
@@ -25,7 +27,24 @@ import {
   installTerminalVisibilityShim,
   type TerminalVisibilityShim,
 } from "@/lib/terminal-visibility";
+import {
+  TERMINAL_LINK_DRAG_THRESHOLD_PX,
+  TERMINAL_LINK_HOVER_CLOSE_GRACE_MS,
+  TERMINAL_LINK_HOVER_OPEN_DELAY_MS,
+  TERMINAL_LINK_HOVER_WARM_MS,
+  classifyTerminalLink,
+  dispatchTerminalLink,
+  isExternalLinkClick,
+  type HoveredTerminalLink,
+  type TerminalLinkBufferRange,
+  type TerminalLinkHost,
+  type TerminalLinkKind,
+  type TerminalLinkOpenMode,
+  type TerminalLinkRect,
+} from "@/lib/terminal-links";
+import { isShell, listShellHosts, listShellServers } from "@/lib/shell";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
 import { evaluateMediaQuery } from "@/hooks/use-media-query";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
 import { evaluateIsMobile } from "@/hooks/use-is-mobile";
@@ -306,6 +325,46 @@ type TerminalClientProps = {
   hidden?: boolean;
 };
 
+function computeLinkAnchor(
+  containerEl: HTMLDivElement | null,
+  terminal: import("@xterm/xterm").Terminal | null,
+  range: TerminalLinkBufferRange,
+  event: MouseEvent,
+): TerminalLinkRect {
+  const cRect = containerEl?.getBoundingClientRect();
+  const screenEl = containerEl?.querySelector(".xterm-screen");
+  if (cRect && screenEl && terminal && terminal.cols > 0 && terminal.rows > 0) {
+    const sRect = screenEl.getBoundingClientRect();
+    if (sRect.width > 0 && sRect.height > 0) {
+      const cellW = sRect.width / terminal.cols;
+      const cellH = sRect.height / terminal.rows;
+      const viewportY = terminal.buffer?.active?.viewportY ?? 0;
+      const startRow = Math.max(0, Math.min(terminal.rows - 1, range.start.y - 1 - viewportY));
+      const startCol = Math.max(0, range.start.x - 1);
+      const spanCols =
+        range.start.y === range.end.y
+          ? Math.max(1, range.end.x - range.start.x + 1)
+          : Math.max(1, terminal.cols - startCol);
+      return {
+        left: sRect.left - cRect.left + startCol * cellW,
+        top: sRect.top - cRect.top + startRow * cellH,
+        width: spanCols * cellW,
+        height: cellH,
+      };
+    }
+  }
+  return {
+    left: cRect ? Math.max(0, event.clientX - cRect.left) : event.clientX,
+    top: cRect ? Math.max(0, event.clientY - cRect.top) : event.clientY,
+    width: 80,
+    height: 18,
+  };
+}
+
+/** Dedupe window guarding xterm's `activate` callback against re-firing for a
+ *  link click already dispatched by our capture-phase `mouseup` handler. */
+const SWALLOWED_LINK_DEDUPE_MS = 100;
+
 export function TerminalClient({
   sessionName,
   windowId,
@@ -375,6 +434,246 @@ export function TerminalClient({
   const toast = useOptionalToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
+
+  // Live link-hover and mobile link-bar state. `hoveredLinkRef` tracks only
+  // whether the pointer is currently over link cells (cleared immediately on
+  // xterm leave so clicking plain text within the hover-bridge grace never
+  // swallows a non-link click); `cardLink` holds the desktop hover card through
+  // the 150ms leave grace so the pointer can glide into its buttons.
+  const tabLinkCtx = useTabLinkContext();
+  const [shellHosts, setShellHosts] = useState<TerminalLinkHost[]>([]);
+  useEffect(() => {
+    if (!isShell()) return;
+    let cancelled = false;
+    void listShellHosts()
+      .then((hosts) => hosts ?? listShellServers())
+      .then((hosts) => {
+        if (cancelled || !hosts) return;
+        setShellHosts(
+          hosts.map((h) => ({
+            id: h.id,
+            name: h.name,
+            url: h.url,
+            canonicalUrl: h.canonicalUrl,
+          })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const serverRef = useRef(server);
+  serverRef.current = server;
+  const scrollLockedRef = useRef(scrollLocked);
+  scrollLockedRef.current = scrollLocked;
+
+  const hoveredLinkRef = useRef<HoveredTerminalLink | null>(null);
+  const [cardLink, setCardLink] = useState<HoveredTerminalLink | null>(null);
+  const [mobileLinkUri, setMobileLinkUri] = useState<string | null>(null);
+  const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverWarmUntilRef = useRef(0);
+  const lastSwallowedRef = useRef<{ uri: string; at: number } | null>(null);
+
+  const clearHoverTimers = useCallback(() => {
+    if (hoverOpenTimerRef.current !== null) {
+      clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissLinkCard = useCallback(() => {
+    clearHoverTimers();
+    hoveredLinkRef.current = null;
+    setCardLink(null);
+  }, [clearHoverTimers]);
+
+  const scheduleLinkCardClose = useCallback(() => {
+    clearHoverTimers();
+    hoverCloseTimerRef.current = setTimeout(() => {
+      hoverCloseTimerRef.current = null;
+      hoverWarmUntilRef.current = Date.now() + TERMINAL_LINK_HOVER_WARM_MS;
+      setCardLink(null);
+    }, TERMINAL_LINK_HOVER_CLOSE_GRACE_MS);
+  }, [clearHoverTimers]);
+
+  const openTerminalLink = useCallback(
+    (uri: string, mode: TerminalLinkOpenMode) => {
+      dismissLinkCard();
+      dispatchTerminalLink({
+        uri,
+        mode,
+        server: serverRef.current,
+        windowId: windowIdRef.current,
+      });
+    },
+    [dismissLinkCard],
+  );
+  const openTerminalLinkRef = useRef(openTerminalLink);
+  openTerminalLinkRef.current = openTerminalLink;
+
+  const handleLinkHover = useCallback(
+    (event: MouseEvent, uri: string, range: TerminalLinkBufferRange, kind: TerminalLinkKind) => {
+      const next: HoveredTerminalLink = {
+        uri,
+        text: uri,
+        kind,
+        wrapped: range.start.y !== range.end.y,
+        range,
+        anchor: computeLinkAnchor(containerRef.current, xtermRef.current, range, event),
+      };
+      hoveredLinkRef.current = next;
+      if (evaluateMediaQuery(COARSE_POINTER_QUERY)) return;
+      clearHoverTimers();
+      const delay = Date.now() < hoverWarmUntilRef.current ? 0 : TERMINAL_LINK_HOVER_OPEN_DELAY_MS;
+      if (delay === 0) {
+        setCardLink(next);
+        return;
+      }
+      hoverOpenTimerRef.current = setTimeout(() => {
+        hoverOpenTimerRef.current = null;
+        if (hoveredLinkRef.current?.uri === next.uri) {
+          setCardLink(next);
+        }
+      }, delay);
+    },
+    [clearHoverTimers],
+  );
+  const handleLinkHoverRef = useRef(handleLinkHover);
+  handleLinkHoverRef.current = handleLinkHover;
+
+  const handleLinkLeave = useCallback(() => {
+    hoveredLinkRef.current = null;
+    if (evaluateMediaQuery(COARSE_POINTER_QUERY)) return;
+    scheduleLinkCardClose();
+  }, [scheduleLinkCardClose]);
+  const handleLinkLeaveRef = useRef(handleLinkLeave);
+  handleLinkLeaveRef.current = handleLinkLeave;
+
+  const handleLinkActivate = useCallback((event: MouseEvent, uri: string) => {
+    const swallowed = lastSwallowedRef.current;
+    if (swallowed && swallowed.uri === uri && Date.now() - swallowed.at < SWALLOWED_LINK_DEDUPE_MS) {
+      return;
+    }
+    if (evaluateMediaQuery(COARSE_POINTER_QUERY)) {
+      if (!scrollLockedRef.current) setMobileLinkUri(uri);
+      return;
+    }
+    if (event.shiftKey) return;
+    const mode: TerminalLinkOpenMode = isExternalLinkClick(event, keybindingPlatformRef.current)
+      ? "external"
+      : "internal";
+    openTerminalLinkRef.current(uri, mode);
+  }, []);
+  const handleLinkActivateRef = useRef(handleLinkActivate);
+  handleLinkActivateRef.current = handleLinkActivate;
+
+  useEffect(() => {
+    dismissLinkCard();
+    setMobileLinkUri(null);
+  }, [server, windowId, dismissLinkCard]);
+
+  useEffect(() => () => clearHoverTimers(), [clearHoverTimers]);
+
+  // Capture-phase link click ownership: tmux sets `mouse on`, so xterm's
+  // CoreMouseService would otherwise forward SGR mousedown+mouseup to tmux and
+  // foreground TUIs (Claude Code, OpenCode), which run rk-browser/xdg-open
+  // while xterm activates the link — opening every link twice. Stopping left
+  // mousedown+mouseup here while a link is hovered guarantees a single open.
+  useEffect(() => {
+    const termHost = terminalRef.current;
+    const rootEl = containerRef.current;
+    if (!termHost || !rootEl) return;
+
+    let pendingPress: {
+      uri: string;
+      x: number;
+      y: number;
+      external: boolean;
+      coarse: boolean;
+    } | null = null;
+
+    function onMouseDown(e: MouseEvent) {
+      if (e.button !== 0 || e.shiftKey) return;
+      const link = hoveredLinkRef.current;
+      const coarse = evaluateMediaQuery(COARSE_POINTER_QUERY);
+      if (!link) {
+        setMobileLinkUri(null);
+        return;
+      }
+      if (coarse && scrollLockedRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!coarse) xtermRef.current?.focus();
+      pendingPress = {
+        uri: link.uri,
+        x: e.clientX,
+        y: e.clientY,
+        external: !coarse && isExternalLinkClick(e, keybindingPlatformRef.current),
+        coarse,
+      };
+    }
+
+    function onWindowMouseUp(e: MouseEvent) {
+      if (!pendingPress) return;
+      const press = pendingPress;
+      pendingPress = null;
+      if (termHost && e.target instanceof Node && termHost.contains(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TERMINAL_LINK_DRAG_THRESHOLD_PX) {
+        return;
+      }
+      lastSwallowedRef.current = { uri: press.uri, at: Date.now() };
+      dismissLinkCard();
+      if (press.coarse) {
+        setMobileLinkUri(press.uri);
+        return;
+      }
+      openTerminalLinkRef.current(press.uri, press.external ? "external" : "internal");
+    }
+
+    function onDismissHover() {
+      dismissLinkCard();
+    }
+
+    const MODIFIER_KEYS = new Set(["Meta", "Control", "Alt", "Shift"]);
+
+    function onKeyDown(e: KeyboardEvent) {
+      // Pressing ⌘/Ctrl before clicking a hovered link must keep both the
+      // hovered link ref (for capture-phase swallow) and the hover card alive.
+      if (MODIFIER_KEYS.has(e.key)) return;
+      dismissLinkCard();
+      if (e.key === "Escape") setMobileLinkUri(null);
+    }
+
+    function onTouchMove() {
+      setMobileLinkUri(null);
+    }
+
+    termHost.addEventListener("mousedown", onMouseDown, { capture: true });
+    window.addEventListener("mouseup", onWindowMouseUp, { capture: true });
+    termHost.addEventListener("wheel", onDismissHover, { capture: true, passive: true });
+    termHost.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+    rootEl.addEventListener("mouseleave", onDismissHover);
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      pendingPress = null;
+      termHost.removeEventListener("mousedown", onMouseDown, { capture: true });
+      window.removeEventListener("mouseup", onWindowMouseUp, { capture: true });
+      termHost.removeEventListener("wheel", onDismissHover, { capture: true });
+      termHost.removeEventListener("touchmove", onTouchMove, { capture: true });
+      rootEl.removeEventListener("mouseleave", onDismissHover);
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, [dismissLinkCard]);
 
   // Register this terminal as the BottomBar's focused input target. The
   // single-terminal route trivially has only one terminal — this is the
@@ -518,14 +817,10 @@ export function TerminalClient({
       // Component unmounted while awaiting font loads
       if (cancelled || !terminalRef.current) return;
 
-      // Both link sources open through here. The library defaults for both
-      // open a URL-less blank window and then assign location.href — inside
-      // the desktop shell that reaches setWindowOpenHandler as "about:blank"
-      // (denied, link dead), and the URL is gone by the time main sees it.
-      const openLink = (uri: string) => {
-        window.open(uri, "_blank", "noopener,noreferrer");
-      };
-
+      // Both link sources route through `handleLinkActivateRef` and report hover
+      // state for capture-phase click ownership + the adaptive hover card.
+      // `allowNonHttpProtocols` stays unset on `linkHandler` so non-http(s) URIs
+      // remain refused by xterm's OscLinkProvider.
       terminal = new Terminal({
         cursorBlink: true,
         fontFamily: '"MonaspiceNe Nerd Font Mono", ui-monospace, monospace',
@@ -545,14 +840,11 @@ export function TerminalClient({
         // a pane loses to driving CLI agents. Matches the ESC-prefix convention
         // the bottom bar's `sendSpecial` already uses for synthetic Alt keys.
         macOptionIsMeta: true,
-        // OSC 8 hyperlinks (agents emit them for markdown link text) activate
-        // through xterm's own OscLinkProvider, which is reachable only from
-        // this option — WebLinksAddon below never sees them, since its regex
-        // reads visible text and link text carries no URL. Without a handler
-        // the provider falls back to a confirm() dialog plus the same broken
-        // blank-window navigation. `allowNonHttpProtocols` stays unset, so the
-        // provider keeps refusing anything but http/https.
-        linkHandler: { activate: (_event, uri) => openLink(uri) },
+        linkHandler: {
+          activate: (event, uri) => handleLinkActivateRef.current(event, uri),
+          hover: (event, uri, range) => handleLinkHoverRef.current(event, uri, range, "osc8"),
+          leave: () => handleLinkLeaveRef.current(),
+        },
       });
 
       const fitAddon = new FitAddon();
@@ -581,8 +873,16 @@ export function TerminalClient({
 
       // Clickable bare URLs, matched by regex over visible text — the only
       // linkifier for output from programs that emit no OSC 8. Shares the
-      // opener above so the two link paths cannot drift.
-      terminal.loadAddon(new WebLinksAddon((_event, uri) => openLink(uri)));
+      // hover/activate handlers above so the two link paths cannot drift.
+      terminal.loadAddon(
+        new WebLinksAddon(
+          (event, uri) => handleLinkActivateRef.current(event, uri),
+          {
+            hover: (event, uri, location) => handleLinkHoverRef.current(event, uri, location, "bare"),
+            leave: () => handleLinkLeaveRef.current(),
+          },
+        ),
+      );
 
       // xterm defaults to Unicode 6 width tables, but tmux lays out its buffer
       // using wcwidth (Unicode 14/15). Without this addon, emojis tmux treats
@@ -1542,6 +1842,19 @@ export function TerminalClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terminalReady, server, wsRef, connectionEpoch]);
 
+  const selfOrigins = useMemo(
+    () => [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin],
+    [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin],
+  );
+  const cardClassification = useMemo(
+    () => (cardLink ? classifyTerminalLink(cardLink.uri, selfOrigins, shellHosts) : null),
+    [cardLink, selfOrigins, shellHosts],
+  );
+  const mobileClassification = useMemo(
+    () => (mobileLinkUri ? classifyTerminalLink(mobileLinkUri, selfOrigins, shellHosts) : null),
+    [mobileLinkUri, selfOrigins, shellHosts],
+  );
+
   return (
     <div ref={containerRef} className="relative flex-1 min-h-0 flex flex-col">
       <div
@@ -1556,6 +1869,27 @@ export function TerminalClient({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       />
+      {cardLink && cardClassification && (
+        <TerminalLinkCard
+          link={cardLink}
+          classification={cardClassification}
+          platform={keybindingHost.platform}
+          containerRef={containerRef}
+          onOpenInternal={(uri) => openTerminalLink(uri, "internal")}
+          onOpenExternal={(uri) => openTerminalLink(uri, "external")}
+          onMouseEnter={clearHoverTimers}
+          onMouseLeave={scheduleLinkCardClose}
+        />
+      )}
+      {mobileLinkUri && mobileClassification && (
+        <TerminalLinkBar
+          uri={mobileLinkUri}
+          classification={mobileClassification}
+          onOpenInternal={(uri) => openTerminalLink(uri, "internal")}
+          onOpenExternal={(uri) => openTerminalLink(uri, "external")}
+          onDismiss={() => setMobileLinkUri(null)}
+        />
+      )}
     </div>
   );
 }
