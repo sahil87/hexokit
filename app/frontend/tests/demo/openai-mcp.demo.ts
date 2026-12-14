@@ -9,7 +9,7 @@
  * Runs only under `just demo openai-mcp` (optionally `--before`), against the
  * throwaway e2e rig, desktop and mobile. The rig's backend runs in the
  * foreground with no rk-daemon tmux session, so the configured end state is
- * "Not running: rk daemon is not running" and nothing is spawned or
+ * "Not running: HexoKit daemon is not running" and nothing is spawned or
  * downloaded; the live-tunnel run is separate PR evidence.
  *
  * Shared setup: real rig backend, no mocks. The connector is reset through

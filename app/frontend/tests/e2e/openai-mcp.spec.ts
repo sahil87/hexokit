@@ -16,7 +16,7 @@ import { TMUX_SERVER } from "./_tmux";
  * `openai-mcp` stream event end to end.
  *
  * Shared setup: the rig's backend runs in the foreground with no rk-daemon
- * tmux session, so a configured connector reports "Not running: rk daemon is
+ * tmux session, so a configured connector reports "Not running: HexoKit daemon is
  * not running" and nothing is spawned or downloaded; the tests assert that
  * state instead of a live tunnel (the real-tunnel pass is the PR's external
  * integration evidence). `beforeAll` snapshots the settings file
@@ -221,7 +221,7 @@ test.describe("ChatGPT connector", () => {
 
     const statusLine = dialog.getByTestId("settings-openai-mcp-status");
     await expect(statusLine).toHaveAttribute("data-state", "stopped", { timeout: 15_000 });
-    await expect(statusLine).toContainText("rk daemon is not running");
+    await expect(statusLine).toContainText("HexoKit daemon is not running");
 
     await dialog.getByRole("button", { name: "Clear key" }).click();
     await expect(dialog.getByLabel("API key")).toBeVisible();

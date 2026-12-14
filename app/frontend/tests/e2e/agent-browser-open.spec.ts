@@ -53,7 +53,7 @@ function installOpener(home: string) {
   symlinkSync(resolveTmuxExecutable(), join(bin, "tmux"));
   const rk = join(bin, "rk");
   const backend = resolve(process.cwd(), "../backend");
-  execFileSync("go", ["build", "-o", rk, "./cmd/rk"], { cwd: backend, timeout: 25_000 });
+  execFileSync("go", ["build", "-o", rk, "./cmd/xk"], { cwd: backend, timeout: 25_000 });
   const path = [bin, join(backend, "internal/gigfacts/testdata"), "/usr/bin", "/bin"].join(delimiter);
   execFileSync(rk, ["agent", "setup", "--yes"], {
     env: { HOME: home, PATH: path },
