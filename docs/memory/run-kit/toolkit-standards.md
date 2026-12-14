@@ -492,6 +492,14 @@ below (260815-mi5s-mux-guard-move):
   the invocation) and drops the brackets around an optional `[--flag …]`, so
   every flag of a fenced invocation is resolved;
   `TestSkillTopicInvocationsKeepEveryFlag` pins that parsing.
+  `TestSkillTopicCommandsResolve` covers `restore`, `context`, `code`,
+  `conductor`, `messaging`, and `display`; `TestSkillCanonicalTabURLCoverage`
+  pins canonical tab URL (`<canonicalUrl>/{server}/{N}[#%P]`), slash shorthand
+  (`[host/]{server}/@N`), `xk tab url`, `tab_url`, and Executions `Operator`
+  URL coverage across the core bundle and updated topic pages (`docs/site/skill.md`
+  and `docs/site/skill/{messaging,mux,conductor,operator,context,display}.md`),
+  all synced via `scripts/sync-skill.sh` and staying ≤150 lines (except the
+  budget-exempt `operator` manual). (261214-a5fo)
 
 The guard surface (`rk mux guard`; `tmux-guard`
 as a PERMANENT hidden root alias — full contract in

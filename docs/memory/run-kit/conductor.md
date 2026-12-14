@@ -72,11 +72,11 @@ Delivery failure leaves the launch successful and prints the pasteable prompt an
 - **Reuse** of a workspace only when the user names it, recorded `created: no` and never retired.
 - **Plan done**: confirm through autopilot status, show the PRs (ready for review, not merged), tell the user once, mark the execution done, start the next lined-up plan, offer retirement.
 - **Timers**: one-shot `--in`/`--at` entries on `rk-daemon` with the same respawn and `--fresh-after 1h`, only when the user asks for a time.
-- **The note**: the whole note is saved with `rk context save --name conductor` at the end of every turn that changed anything, in a fixed shape (Executions table with workspace, plan, group, repo, mode, created, subscription, state and start time; Lined up; Waiting on the user; Told the user; Standing instructions).
+- **The note**: the whole note is saved with `rk context save --name conductor` at the end of every turn that changed anything, in a fixed shape (Executions table with workspace, operator canonical tab URL from `xk operator --json`, plan, group, repo, mode, created, subscription, state and start time; Lined up; Waiting on the user; Told the user; Standing instructions). Handoffs, status answers, and attention notifications cite the execution's operator canonical tab URL. (261214-a5fo)
 - **Tell the user**: `rk notify "<line>" --title Conductor` once per fact, deduplicated through the note's Told-the-user list.
 - **Retire**: only a `created: yes` workspace, after the user confirms, with no `active` or `waiting` agent, by `tmux -L <workspace> kill-server`.
 
-`TestSkillTopicCommandsResolve` resolves every `rk` command and flag in the page's fenced blocks against the live command tree, and `TestConductorTopicRules` pins the subscription flags, the hand-over, note and notify commands, the old-queue and subscribe-first rules, and the absence of repeating schedules and `rk mux send`.
+`TestSkillTopicCommandsResolve` resolves every `rk` command and flag in the page's fenced blocks against the live command tree, `TestConductorTopicRules` pins the subscription flags, the hand-over, note and notify commands, the old-queue and subscribe-first rules, and the absence of repeating schedules and `rk mux send`, and `TestSkillCanonicalTabURLCoverage` pins the Executions `Operator` URL column and canonical tab URL guidance. (261214-a5fo)
 
 #### Scenario: A plan finishes
 
