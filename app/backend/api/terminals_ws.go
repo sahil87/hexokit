@@ -730,7 +730,7 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 	// attach path (the switch mask sits on this goroutine's latency).
 	tc.s.reloadConfigForAttach(server)
 
-	cmd := exec.CommandContext(ctx, "tmux", attachArgv(server, session, iso)...)
+	cmd := exec.CommandContext(ctx, tmux.Binary(), attachArgv(server, session, iso)...)
 	cmd.Env = forceTERM(os.Environ())
 
 	ptmx, err := pty.StartWithSize(cmd, &initialSize)

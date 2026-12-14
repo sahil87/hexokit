@@ -120,7 +120,7 @@ var guiSuperviseRunOnDisplay = func(ctx context.Context, argv []string, display 
 // package seam so tests capture the stamp argv without a live tmux server.
 var guiSuperviseTmuxRun = func(ctx context.Context, args ...string) error {
 	full := append([]string{"-L", daemon.ServerSocket}, args...)
-	return exec.CommandContext(ctx, "tmux", full...).Run()
+	return exec.CommandContext(ctx, tmux.Binary(), full...).Run()
 }
 
 // guiSuperviseProbe is the RFB probe the darwin sleeper runs. A package seam

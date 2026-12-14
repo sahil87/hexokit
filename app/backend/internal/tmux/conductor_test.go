@@ -210,9 +210,11 @@ func TestLaunchConductorWindowTimeoutBeforeBirthPreservesNotes(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	realTmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatal(err)
+	realTmux := Binary()
+	if realTmux == "tmux" {
+		if _, err := exec.LookPath("tmux"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bin := t.TempDir()
 	shim := "#!/bin/sh\nif [ \"$4\" = has-session ]; then exec sleep 5; fi\nexec \"$RK_TEST_CONDUCTOR_TMUX\" \"$@\"\n"
@@ -332,9 +334,11 @@ func TestLaunchConductorWindowLeavesReplacementServerAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	realTmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatal(err)
+	realTmux := Binary()
+	if realTmux == "tmux" {
+		if _, err := exec.LookPath("tmux"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bin := t.TempDir()
 	// Redirect the original socket name after emitting the real birth receipt.

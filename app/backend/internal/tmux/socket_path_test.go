@@ -43,7 +43,7 @@ func TestSocketPath(t *testing.T) {
 		}
 	})
 
-	t.Run("default server addresses bare (no -L prefix)", func(t *testing.T) {
+	t.Run("default server addresses with explicit -L default", func(t *testing.T) {
 		var gotServer string
 		var gotArgs []string
 		stubSocketPathQuery(t, func(_ context.Context, server string, args ...string) (string, error) {
@@ -56,7 +56,7 @@ func TestSocketPath(t *testing.T) {
 			t.Fatalf("SocketPath() error: %v", err)
 		}
 		fullArgv := append(serverArgs(gotServer), gotArgs...)
-		wantArgv := []string{"display-message", "-p", "#{socket_path}"}
+		wantArgv := []string{"-L", "default", "display-message", "-p", "#{socket_path}"}
 		if !slices.Equal(fullArgv, wantArgv) {
 			t.Errorf("full argv = %v, want %v", fullArgv, wantArgv)
 		}

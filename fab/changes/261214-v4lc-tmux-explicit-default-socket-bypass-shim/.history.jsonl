@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-14T12:13:32Z"}
+{"args":"Fix killing default tmux server blocked by rk mux guard shim: always pass -L default in serverArgs and resolve the real tmux binary in internal/tmux","cmd":"fab-proceed","event":"command","ts":"2026-12-14T12:13:32Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-14T12:14:18Z"}
+{"action":"exit","duration_s":46,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T12:14:18Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T12:14:29Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T12:14:29Z"}
+{"action":"exit","driver":"fab-fff","duration_s":899,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T12:29:28Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T12:29:28Z"}

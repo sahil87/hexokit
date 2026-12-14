@@ -557,11 +557,13 @@ func ReloadConfig(server string) error {
 }
 
 // serverArgs returns the argument prefix for commands targeting a given server.
-// For "default", returns an empty slice (no -L flag). For any other name, returns
-// ["-L", name]. The -f config flag is only needed on server-creating commands
-// (CreateSession) and ReloadConfig — not on every command.
+// Always emits ["-L", server] for any non-empty server name — including
+// "default" — so invocations never rely on implicit socket resolution and
+// satisfy `rk mux guard`'s explicit-socket rule. The -f config flag is only
+// needed on server-creating commands (CreateSession) and ReloadConfig — not on
+// every command.
 func serverArgs(server string) []string {
-	if server == "default" {
+	if server == "" {
 		return nil
 	}
 	return []string{"-L", server}
@@ -4280,7 +4282,7 @@ func classifyProbe(runErr, ctxErr error) probeResult {
 func probeServer(ctx context.Context, name string) probeResult {
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probeCtx, "tmux", "-L", name, "list-sessions")
+	cmd := exec.CommandContext(probeCtx, Binary(), "-L", name, "list-sessions")
 	return classifyProbe(cmd.Run(), probeCtx.Err())
 }
 
