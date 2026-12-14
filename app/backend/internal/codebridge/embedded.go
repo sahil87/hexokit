@@ -3,7 +3,7 @@ package codebridge
 import (
 	"strings"
 
-	"rk/build"
+	"hexokit/build"
 )
 
 // Embedded returns the packaged rk-code-bridge VSIX and its VERSION sidecar

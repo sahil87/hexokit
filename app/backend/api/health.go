@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"runtime"
 
-	"rk/internal/settings"
+	"hexokit/internal/settings"
 )
 
 // handleHealth is the frontend's one-shot bootstrap surface as well as a

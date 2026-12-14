@@ -3,7 +3,7 @@ package settings
 import (
 	"math/rand"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // defaultColorFamily is one picker hue family with the legacy descriptor its

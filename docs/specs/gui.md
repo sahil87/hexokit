@@ -27,13 +27,13 @@
 
 ## Name
 
-Surface kind `gui`, label "GUI", CLI `rk gui` (D1). In a tty-centric tool it
+Surface kind `gui`, label "GUI", CLI `xk gui` (D1). In a tty-centric tool it
 is the honest antonym: tty vs gui. Not "desktop" — the name already means
 three things in this repo: the Electron viewer shell (`app/desktop`,
-`rk desktop install`, the `rk-desktop` session), the wide-viewport branch in
+`xk desktop install`, the `rk-desktop` session), the wide-viewport branch in
 UI prose ("desktop vs mobile"), and the historical lens this page succeeds.
 Not `screen` (collides with viewport/screen-size prose and GNU screen), not
-`display` (collides with `rk skill display`).
+`display` (collides with `xk skill display`).
 
 ---
 
@@ -41,7 +41,7 @@ Not `screen` (collides with viewport/screen-size prose and GNU screen), not
 
 **One GUI session per host** (`id = host`) — D2. The substrate is a host
 service like code-server, not a window row: it is supervised in the `rk-gui`
-sibling tmux session on the `rk-daemon` socket, pane command `rk gui
+sibling tmux session on the `rk-daemon` socket, pane command `xk gui
 supervise host`, and that pane's tty IS the supervisor log (R3 for a host
 singleton — D8). The relay path and the state payload are list-shaped
 (`/ws/gui/{id}`, `gui: [{id, enabled, backend, reachable, display, width,
@@ -51,7 +51,7 @@ height, viewers, wm}]`) so per-session displays can land later without reshaping
  browser tile (GuiSurface: noVNC RFB → <canvas>)         state stream: gui[{id:"host", enabled, backend, reachable, display, width, height, viewers, wm}]
         │  wss  /ws/gui/host                                      ▲
         ▼                                                         │ probe (dial socket, TTL-cached like codeServerReachable; skipped while a relay viewer is live)
- rk daemon ── WS⇄stream relay (api/gui_ws.go, sibling of terminals_ws.go) ── Linux: unix  $XDG_STATE_HOME/hexokit/gui/host.sock
+ HexoKit daemon ── WS⇄stream relay (api/gui_ws.go, sibling of terminals_ws.go) ── Linux: unix  $XDG_STATE_HOME/hexokit/gui/host.sock
         │                                                                  └─ macOS: tcp 127.0.0.1:5900 (Apple Screen Sharing)
         │ GET /api/gui/{id} (the status document: reason, apps, uptime_seconds)
         │ POST /api/gui/{id}/restart; on/off via POST /api/settings {"gui.enabled": …}
@@ -59,7 +59,7 @@ height, viewers, wm}]`) so per-session displays can land later without reshaping
  tmux server rk-daemon
    ├─ rk-code-server   (existing sibling)
    └─ rk-gui           (new sibling; window "host")
-         └─ rk gui supervise host        ← the pane command; its tty IS the supervisor log (R3)
+         └─ xk gui supervise host        ← the pane command; its tty IS the supervisor log (R3)
                ├─ Xtigervnc :N -rfbunixpath …/host.sock -rfbport -1 -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize -geometry 1920x1080 -FrameRate=60
                └─ WM (icewm-session --nobg --notray | openbox | …) ICEWM_PRIVCFG=…/gui/icewm
 ```
@@ -68,7 +68,7 @@ height, viewers, wm}]`) so per-session displays can land later without reshaping
 
 ## The supervisor
 
-The pane command `rk gui supervise host` owns the desktop end to end. The
+The pane command `xk gui supervise host` owns the desktop end to end. The
 window manager comes from a fixed ladder — `icewm-session`, `openbox`,
 `xfwm4`, `i3`, `kwin_x11`, `x-session-manager` — first on PATH wins, or the
 `gui.wm` pin when set (an unresolvable pin logs and falls back to the
@@ -94,14 +94,14 @@ binaries). `~/.icewm` is never touched. Before starting the WM the supervisor
 stamps `@rk_gui_display`, `@rk_gui_backend`, and `@rk_gui_wm` (the resolved
 WM name — never the `dbus-run-session` wrapper — or `""` when bare) on the
 `rk-gui` session in one burst; every reader — the status document (`wm`,
-`wm_hint`), the `event: gui` stream entry, `rk gui status`, doctor — derives
+`wm_hint`), the `event: gui` stream entry, `xk gui status`, doctor — derives
 the WM from that stamp.
 
 ---
 
 ## Switching desktops
 
-`rk gui wm [auto|icewm|lxqt|xfce|plasma|lxde|mate|cinnamon|<binary>]
+`xk gui wm [auto|icewm|lxqt|xfce|plasma|lxde|mate|cinnamon|<binary>]
 [--restart] [--force] [--list] [--json]` is the CLI face of the `gui.wm` pin
 (§ The switch). With no argument it reports the pin and the live rung (`wm:
 auto → icewm-session (running)`, `wm: startlxqt (pinned; not running)`) —
@@ -112,7 +112,7 @@ state, exit 0 always. The aliases map `auto` ⇒ the ladder, `icewm` ⇒
 PATH is refused with the package-manager-aware install line (the desktop's
 packages for a session starter, the icewm line for a bare WM) unless `--force`
 pins anyway — the supervisor then logs the miss and falls back to the ladder.
-The pin takes effect on `rk gui restart`; `--restart` chains into that verb
+The pin takes effect on `xk gui restart`; `--restart` chains into that verb
 and inherits its refusals (gui off, daemon down). `--list` prints the
 candidate table the pickers read (installed desktops first, then the
 known-but-missing ones with their install lines, worded for the detected
@@ -121,13 +121,13 @@ package manager) — read-only, `LookPath` only — and `--list --json` emits th
 `--restart`, or `--force` is a usage error (exit 2).
 
 ```
-$ rk gui wm lxqt
+$ xk gui wm lxqt
 error: startlxqt not on PATH — sudo apt install --no-install-recommends lxqt-core (pass --force to pin anyway)
-$ rk gui wm lxqt --restart
+$ xk gui wm lxqt --restart
 set gui.wm=startlxqt
 restarted (Xtigervnc :10)
   window manager: startlxqt (session)
-$ rk gui wm auto --restart
+$ xk gui wm auto --restart
 set gui.wm= (ladder)
 restarted (Xtigervnc :10)
   window manager: icewm-session
@@ -152,7 +152,7 @@ the package-manager-aware install line — derived by `LookPath` on every read,
 never stored and never in the stream. Choosing a value writes `gui.wm` through
 `POST /api/settings` and then asks `Restart the desktop now?` with the
 running-apps list, `Restart` / `Later`; `Later` leaves the pin set for the
-next `rk gui on`/`restart`. XFCE stays reachable but unseeded (`rk gui wm
+next `xk gui on`/`restart`. XFCE stays reachable but unseeded (`xk gui wm
 xfce`) — turn off xfwm4 compositing in Settings → Window Manager Tweaks or
 the relay pays for it.
 
@@ -188,7 +188,7 @@ default `false`, home `~/.config/hexokit/config.yaml`, **no env form** (env
 stays the three binding keys — Constitution IV) — D3. A second registry key,
 **`gui.wm`** (string, default `""`, no env form), pins the window manager;
 empty picks the first ladder rung on PATH (§ The supervisor). It takes effect
-on `rk gui restart`. A third registry key, **`gui.geometry`** (string,
+on `xk gui restart`. A third registry key, **`gui.geometry`** (string,
 default `1920x1080`, values `WxH` or `auto`, `live: true`), fixes the
 desktop's pixel size (§ Resize policy); the Settings dialog renders it as a
 plain text field (the select control is a later stage) whose inline error
@@ -196,17 +196,17 @@ surfaces a 400, and a fixed value applies live via RandR.
 
 | Entry point | Form | Notes |
 |-------------|------|-------|
-| CLI | `rk gui on` / `rk gui off [--yes]` / `rk gui status` | writes the setting, then ensures or kills the session; `on` on a host with no backend prints the install hint and still enables (the tile then shows the hint — the code tile's not-running state) |
+| CLI | `xk gui on` / `xk gui off [--yes]` / `xk gui status` | writes the setting, then ensures or kills the session; `on` on a host with no backend prints the install hint and still enables (the tile then shows the hint — the code tile's not-running state) |
 | Settings dialog | a **GUI** row with a toggle | registry-driven; the off direction opens the confirm listing running apps |
 | Palette | `GUI: Turn on` / `GUI: Turn off` | Constitution V parity for the dialog toggle; same confirm. On a live display (enabled ∧ reachable, never on the macOS mirror) the palette also carries `GUI: Open terminal` / `GUI: Open browser`, calling the § Agent verbs launcher over HTTP |
 | Tile empty state | appears only when enabled but unreachable | "GUI is on but not running" → Restart supervisor · Open supervisor logs · install hint; there is deliberately **no Start button on a disabled host** — the button itself doesn't exist there |
 
 Install hints are package-manager-aware (apt/dnf/pacman probed by presence —
-wording only, never executed). `rk gui on` on a host with no backend prints
+wording only, never executed). `xk gui on` on a host with no backend prints
 `enabled — no VNC backend installed: <pm-line-backend>` (backend + WM, e.g.
 `sudo apt install --no-install-recommends tigervnc-standalone-server icewm`);
 on a backend with no WM it starts, then notes `no window manager — running
-bare. Install one: <pm-line>` and `then: rk gui restart`.
+bare. Install one: <pm-line>` and `then: xk gui restart`.
 
 **On** ⇒ the supervisor is ensured now and re-ensured on daemon boot (the
 `ensureCodeServer` boot-hook shape, gated on the setting); the 4th toggle
@@ -216,7 +216,7 @@ option is left as written, so re-enabling restores them), and the session is
 killed after a confirm that lists running apps; the CLI needs `--yes`.
 
 **Never on by default**: no install, update, or backend probe flips the
-switch; `rk doctor` shows `gui: off`. A host with Xvnc installed still shows
+switch; `xk doctor` shows `gui: off`. A host with Xvnc installed still shows
 no button until someone turns it on.
 
 ---
@@ -434,7 +434,7 @@ as its `auto` value, exactly as before: the focused fine-pointer viewer
 drives SetDesktopSize, other viewers scale client-side, **coarse-pointer
 viewers never drive resize**. Under a fixed value `resizeSession` is false
 for **every** viewer, and the two pins — viewer-local `GUI: Lock resolution`,
-host `rk gui lock` — are inert: the palette row never disappears, it renders
+host `xk gui lock` — are inert: the palette row never disappears, it renders
 disabled with the description `resolution is fixed (1920×1080) — pick Auto to
 follow the tile` (V-D4). Aspect is preserved by construction: fit mode
 letterboxes a fixed desktop onto the tile's ground and never stretches
@@ -443,16 +443,16 @@ spike-verified on Xvnc: a zero-timing modeline `--newmode WxH 0 W 0 0 0 H 0 0
 0` + `--addmode <output>` + `--output <output> --mode WxH`, the first two
 steps skipped when the output already lists the mode; the output name is
 probed from `xrandr --query`, never hardcoded), then persists the setting, so
-`rk gui restart` lands on the chosen size. HiDPI renders 1× (CSS pixels) by
+`xk gui restart` lands on the chosen size. HiDPI renders 1× (CSS pixels) by
 default.
 
-The host-side pin: `rk gui lock` sets the session-scoped tmux option
-`@rk_gui_lock` on `rk-gui` (`rk gui unlock` unsets it; both gated,
+The host-side pin: `xk gui lock` sets the session-scoped tmux option
+`@rk_gui_lock` on `rk-gui` (`xk gui unlock` unsets it; both gated,
 idempotent, and the option dies with the session — `restart`/`off` clear it).
 The hub reads it on the gui tick beside the stamps and streams it as the
 entry's `locked`; the tile ANDs `!locked` into `resizeSession` beside the
 viewer-local pin (an additional term, not a replacement), so an agent loop's
-coordinates cannot move mid-loop; `rk gui status` and the doctor row render
+coordinates cannot move mid-loop; `xk gui status` and the doctor row render
 `, locked` as the summary's last segment. The pin matters under `auto` —
 under a fixed `gui.geometry` nothing can resize the desktop anyway.
 
@@ -460,14 +460,14 @@ under a fixed `gui.geometry` nothing can resize the desktop anyway.
 
 ## Agent verbs
 
-All gated on enabled+reachable with exit 1 plus the `rk gui on` hint
+All gated on enabled+reachable with exit 1 plus the `xk gui on` hint
 otherwise (plan C4, study §10):
 
-- `rk gui env` — prints `DISPLAY=:N` and the socket path for `eval`.
-- `rk gui exec <cmd…>` — runs a command on the display (the `rk code exec`
+- `xk gui env` — prints `DISPLAY=:N` and the socket path for `eval`.
+- `xk gui exec <cmd…>` — runs a command on the display (the `xk code exec`
   shape); `--detach [--json]` starts it as its own session and prints the
   `{pid, display}` receipt.
-- `rk gui launch <terminal|browser> [--cdp [--port 9222]]` — the allowlisted
+- `xk gui launch <terminal|browser> [--cdp [--port 9222]]` — the allowlisted
   launcher: two roles resolved server-side over fixed ladders (first on PATH
   wins, dangling alternatives skipped); a miss exits 1 with the install hint
   (the HTTP twin returns `{"ok":false,"hint"}`). Prefer it over
@@ -476,40 +476,40 @@ otherwise (plan C4, study §10):
   Firefox resolution refuses, exit 1) adds `--remote-debugging-port` with a
   dedicated profile dir, waits ≤ 5 s for the port, and prints a second datum
   line `cdp http://127.0.0.1:<N>` (the Playwright `connectOverCDP` endpoint).
-- `rk gui shot [--out <png>] [--scale <f> | --max-width <px>] [--window <id>]`
+- `xk gui shot [--out <png>] [--scale <f> | --max-width <px>] [--window <id>]`
   — screenshots the display; macOS refuses in v1 (view-only mirror). stdout
   stays the bare absolute path; stderr always carries `geometry WxH scale S`
   (the source geometry and applied scale). Resizing rides ImageMagick
   (`import -resize` inline; a `convert` post-stage for scrot/xwd); `--window`
   on the scrot rung and any scale without ImageMagick refuse with the
   imagemagick hint.
-- `rk gui windows [--json]` — the visible-window inventory: `ID PID GEOMETRY
+- `xk gui windows [--json]` — the visible-window inventory: `ID PID GEOMETRY
   TITLE` rows (`WxH+X+Y`, sorted by X id, the active row suffixed ` *`) or
   `[{id, pid, x, y, width, height, title, active, app}]`; pid 0 / no active
   mark / `[]` degrade, never error.
-- `rk gui focus <id|--title <substr>>` — raise + focus exactly one window;
+- `xk gui focus <id|--title <substr>>` — raise + focus exactly one window;
   zero matches, an ambiguous substring, or a non-window id all exit 1.
-- `rk gui click <x> <y> [--right|--middle|--double] [--window <id>]`,
-  `rk gui move <x> <y>`, `rk gui scroll <up|down|left|right> [--n 3] [--at x
-  y]`, `rk gui type <text>|--stdin` (unicode-safe via stdin; newline =
-  Return), `rk gui key <chord>…` (xdotool keysym spelling) — the input
+- `xk gui click <x> <y> [--right|--middle|--double] [--window <id>]`,
+  `xk gui move <x> <y>`, `xk gui scroll <up|down|left|right> [--n 3] [--at x
+  y]`, `xk gui type <text>|--stdin` (unicode-safe via stdin; newline =
+  Return), `xk gui key <chord>…` (xdotool keysym spelling) — the input
   verbs, wrapping xdotool (a miss refuses `xdotool not found — sudo apt
   install xdotool`). Coordinates are display pixels.
-- `rk gui wait --window <substr> [--timeout 10s]` (prints the first matching
-  window id) / `rk gui wait --stable [--interval 500ms] [--timeout 10s]`
+- `xk gui wait --window <substr> [--timeout 10s]` (prints the first matching
+  window id) / `xk gui wait --stable [--interval 500ms] [--timeout 10s]`
   (exits 0 once two consecutive scale-0.25 captures are pixel-identical —
   hashed over decoded pixels, never PNG bytes, because ImageMagick's date
   text chunks differ per capture). Expiry is `timed out after <d>`, exit 1.
-- `rk gui clip get | set <text> | set --stdin` — the CLIPBOARD selection via
+- `xk gui clip get | set <text> | set --stdin` — the CLIPBOARD selection via
   xclip (xsel fallback; the apt hint when neither is installed). `set`
   attaches no stdout/stderr pipes and never kills the forked selection owner
   — on a desktop with no clipboard manager that child IS the clipboard.
-- `rk gui open <url|file>` — `xdg-open` detached (`started <pid> on :N`);
+- `xk gui open <url|file>` — `xdg-open` detached (`started <pid> on :N`);
   without it a URL falls back to the browser ladder and a file refuses with
   the xdg-utils hint.
-- `rk gui lock` / `rk gui unlock` — the host resolution pin (§ Resize
+- `xk gui lock` / `xk gui unlock` — the host resolution pin (§ Resize
   policy).
-- `rk gui resize <WxH|auto>` — sets the desktop size (§ Resize policy): a
+- `xk gui resize <WxH|auto>` — sets the desktop size (§ Resize policy): a
   fixed `WxH` (320–7680 per side) resizes the display live via RandR first
   and only then persists `gui.geometry`, printing `resized :10 to 1600x900
   (was 1920x1080)` (was = the previous setting value); `auto` persists only
@@ -525,10 +525,10 @@ otherwise (plan C4, study §10):
   x11-xserver-utils hint) or a failed resize (the stderr tail), the setting
   left unwritten; 200
   `{"ok":true,"geometry":"1600x900","was":"<previous setting value>"}`.
-- `rk agent setup` — exports `DISPLAY` into managed panes when enabled
+- `xk agent setup` — exports `DISPLAY` into managed panes when enabled
   (read-time derivation from the supervisor's stamped display, never a hook
   push — Constitution X).
-- `rk skill gui` — the briefing page.
+- `xk skill gui` — the briefing page.
 
 **The human-input guard**: the six input verbs (`click`, `move`, `scroll`,
 `type`, `key`, `focus`) — and only those — fetch the daemon's status document
@@ -544,7 +544,7 @@ coordinates divide by S back into display pixels.
 **The status document and stream entry** gain `locked` (always present, like
 `wm`) and `human_input_ago_ms` (`omitempty`, clamped ≥ 1 ms when the hub has
 seen relayed input; absent before any — the timestamp is in-memory and dies
-with the daemon). `rk gui status` renders `  human input <N>s ago` under the
+with the daemon). `xk gui status` renders `  human input <N>s ago` under the
 summary while the fetched document is inside the grace window, and `--json`
 prints the fetched (live) document when the daemon answers.
 
@@ -564,7 +564,7 @@ pipeline cost of ~29 ms click-to-pixel on every link (met; the remaining
 latency is the link's own RTT); 59 fps on loopback and 34 fps at 260 ms RTT
 uncapped (met), 11 fps at 260 ms / 40 Mbit/s (missed — bytes per frame, not
 latency, bound the rate). The table, method, and re-run recipe live in
-`docs/memory/run-kit/gui.md` § Smoothness (C5).
+`docs/memory/hexokit/gui.md` § Smoothness (C5).
 
 The user-facing lever behind which C6 later sits is three named quality
 presets — `Sharp` / `Balanced` / `Smooth`, the per-viewer posture
@@ -596,7 +596,7 @@ control", the macOS virtual-display backend, board pins of `(window, gui)`.
 - **II / X** — nothing stored: enabled is a preference, reachability is a dial
   probe, running is a session probe; deleting the socket file degrades to
   "not running".
-- **IV** — no new env keys (socket + display are conventions; `rk gui env`
+- **IV** — no new env keys (socket + display are conventions; `xk gui env`
   prints them); no new route family beyond `/ws/gui/*` and `/api/gui/*`
   POSTs; the settings row rides the one registry-driven settings surface.
 - **V** — every verb palette-reachable; ⌘4 is a chord, buttons are the mirror.
@@ -617,9 +617,9 @@ launcher — lives in the child plan
 |---|--------|----------|
 | C0 | KasmVNC spike | Half a day, nothing merged: a written verdict that picks C2's Linux default |
 | C1 | Spec amendments + registry rename | This page and its satellites say `gui`; PR #71 closed (docs only) |
-| C2 | Backend: the switch, the supervisor, the relay | `gui.enabled`, `rk gui on\|off\|status\|env\|supervise`, the `rk-gui` session, the `/ws/gui/{id}` relay, `gui[]` on the state stream, the doctor row |
+| C2 | Backend: the switch, the supervisor, the relay | `gui.enabled`, `xk gui on\|off\|status\|env\|supervise`, the `rk-gui` session, the `/ws/gui/{id}` relay, `gui[]` on the state stream, the doctor row |
 | C3 | Frontend: the tile | The registry row gated on `enabled`, the `GuiSurface` noVNC canvas, the empty state, resize policy, palette and settings rows |
-| C4 | Agent verbs | `rk gui exec\|shot`, `DISPLAY` export in `rk agent setup`, `rk skill gui`, the `gui.md` memory file |
+| C4 | Agent verbs | `xk gui exec\|shot`, `DISPLAY` export in `xk agent setup`, `xk skill gui`, the `gui.md` memory file |
 | C5 | Measure | The perf spec that turns D9 into numbers — the GATE for C6; verdict: fps missed at ≤ 40 Mbit/s (bytes per frame), C6 picked up as a bandwidth-efficiency change |
 | C6 | KasmVNC backend | Picked up by C5's verdict; its intake weighs the in-tree Tight quality lever against the Kasm backend's byte reduction before committing to a second renderer |
 

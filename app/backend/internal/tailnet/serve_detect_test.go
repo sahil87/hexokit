@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 func TestDetectHostTailscaleServe(t *testing.T) {

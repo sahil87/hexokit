@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/shellq"
-	"rk/internal/tmux"
+	"hexokit/internal/shellq"
+	"hexokit/internal/tmux"
 )
 
 // buildSkillShellString composes the shell string for a skill-type pane in
@@ -39,7 +39,7 @@ func buildSkillShellString(launcher string, sp StartPrompt, cmdArg string) strin
 	return shellq.WithShellFallback(shellq.Interactive(layer1))
 }
 
-// SkillPaneCommand exposes the skill-pane shell composition to cmd/rk (rk
+// SkillPaneCommand exposes the skill-pane shell composition to cmd/xk (rk
 // tutorial launches its kickoff prompt through the same task-injection seam).
 // Pure delegate of buildSkillShellString — byte-identical output, so the
 // composition has exactly one implementation.

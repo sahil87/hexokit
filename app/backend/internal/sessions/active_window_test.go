@@ -3,7 +3,7 @@ package sessions
 import (
 	"testing"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // activeWindowID returns the WindowID of the single active window, or "" if

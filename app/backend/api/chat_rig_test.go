@@ -7,8 +7,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigfacts/gigfactstest"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigfacts/gigfactstest"
 )
 
 // The chat rig: the api tests' replacement for the on-disk transcript

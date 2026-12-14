@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/operator"
-	"rk/internal/riff"
+	"hexokit/internal/operator"
+	"hexokit/internal/riff"
 )
 
 func TestSpawnMarkerIsDurableBeforeTheLaunchAndClearedByTheAttach(t *testing.T) {

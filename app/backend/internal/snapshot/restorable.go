@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"rk/internal/gigfacts"
+	"hexokit/internal/gigfacts"
 )
 
 // Offer is one restorable server: a member of the pre-shutdown active cohort

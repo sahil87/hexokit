@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 func backoffEntry() Entry {

@@ -23,13 +23,13 @@ If either check fails, STOP: tell the user to open the HexoKit dashboard, create
 ## Preflight — run silently, then end the turn
 
 1. Read and skim `xk skill`; read `xk skill display` before Chapter 2 and `xk skill mux` before Chapter 3.
-2. If `/tmp/rk-tutorial/original-state.json` exists, a prior run is stale: perform Cleanup against those captures first.
+2. If `/tmp/xk-tutorial/original-state.json` exists, a prior run is stale: perform Cleanup against those captures first.
 3. Capture, then detect the operator:
 
    ```sh
-   mkdir -p /tmp/rk-tutorial
-   xk tab show --json > /tmp/rk-tutorial/original-state.json   # envelope — the tab data sits under .result
-   xk tab web ls --json > /tmp/rk-tutorial/original-webtabs.json 2>/dev/null || true
+   mkdir -p /tmp/xk-tutorial
+   xk tab show --json > /tmp/xk-tutorial/original-state.json   # envelope — the tab data sits under .result
+   xk tab web ls --json > /tmp/xk-tutorial/original-webtabs.json 2>/dev/null || true
    RK="$(xk url)"
    tmux list-windows -a -f '#{||:#{==:#{@rk_win_role},operator},#{==:#{window_name},operator}}' -F '#{window_id} #{window_name}' || true
    ```
@@ -50,7 +50,7 @@ Every sidebar row is an agent (or plain terminal); the dot is its state. **Have 
 xk present "$RK/tutorial/tutorial.html#ch2"
 ```
 
-Teach the phrase: end any request with **"…and present it to me"** — results arrive as live pages beside the terminal. Offer picks: *project brief · tour cheat sheet · mock KPI dashboard* — they ask in their own words, phrase included. Build it small, dark, self-contained; `xk present /tmp/rk-tutorial/<name>.html`; point at the new tab. Invite one tweak — edit, re-present: **asking again is the refresh**. Also: any URL or dev server (`:port`). Tile hidden? `xk tab layout 'h(tty,web)'` restores it.
+Teach the phrase: end any request with **"…and present it to me"** — results arrive as live pages beside the terminal. Offer picks: *project brief · tour cheat sheet · mock KPI dashboard* — they ask in their own words, phrase included. Build it small, dark, self-contained; `xk present /tmp/xk-tutorial/<name>.html`; point at the new tab. Invite one tweak — edit, re-present: **asking again is the refresh**. Also: any URL or dev server (`:port`). Tile hidden? `xk tab layout 'h(tty,web)'` restores it.
 
 ## Chapter 3 — Hire a second agent (`#ch3`)
 
@@ -83,6 +83,6 @@ Three closers, user-driven. **Phone**: same address, any device — offer `xk no
 
 ## Cleanup and recap
 
-Ask first: keep or remove the worker window and its brief (their first artifact — default keep). Restore this tab: both captures and the live reads are envelopes, so compare `xk tab web ls --json`'s `.result` with the web-tab capture's `.result` and remove tabs absent from it, highest index first; restore every `@rk_win_*` key from the original-state capture's `.result` with `tmux set-option -w <key> <value>`; unset (`tmux set-option -wu <key>`) current keys absent from it; verify with `xk tab show --json` (again reading `.result`); then `rm -rf /tmp/rk-tutorial`.
+Ask first: keep or remove the worker window and its brief (their first artifact — default keep). Restore this tab: both captures and the live reads are envelopes, so compare `xk tab web ls --json`'s `.result` with the web-tab capture's `.result` and remove tabs absent from it, highest index first; restore every `@rk_win_*` key from the original-state capture's `.result` with `tmux set-option -w <key> <value>`; unset (`tmux set-option -wu <key>`) current keys absent from it; verify with `xk tab show --json` (again reading `.result`); then `rm -rf /tmp/xk-tutorial`.
 
 Recap in their words: **rows are agents; the halo means "needs you"; "present it to me" gets pages; ⌘J asks the operator; ⌘K finds everything; your phone works too.** Invite the solo experiment and end.

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/codebridge"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
+	"hexokit/internal/codebridge"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
 )
 
 // stubLegacyLiveHosts pins the live code-bridge host seam for a test and

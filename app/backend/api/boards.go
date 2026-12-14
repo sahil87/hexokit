@@ -10,9 +10,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // BoardEntryResponse joins a BoardEntry with live window data for the

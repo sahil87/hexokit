@@ -3,7 +3,7 @@
 // structured Addr. The package is pure — no tmux, no I/O — so the CLI verbs
 // can classify malformed input as usage errors (exit 2) before any tmux call.
 // The surrounding `-L <server>` / `=session:window` qualifiers are resolved by
-// cmd/rk, not here.
+// cmd/xk, not here.
 package tabaddr
 
 import (
@@ -11,13 +11,13 @@ import (
 	"strconv"
 	"strings"
 
-	"rk/internal/layoutspec"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/layoutspec"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Addr is a parsed tab address. WindowID is "" when the caller omitted @N
-// (own-tab default — resolved by cmd/rk, never here). Surface is "" when no
+// (own-tab default — resolved by cmd/xk, never here). Surface is "" when no
 // surface segment was given; Index is 0 when no <n> segment was given.
 type Addr struct {
 	WindowID string // "@N" or ""

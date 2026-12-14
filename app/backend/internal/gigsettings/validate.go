@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 const (

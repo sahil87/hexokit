@@ -22,7 +22,7 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 const (

@@ -10,7 +10,7 @@ import (
 	"os"
 	"testing"
 
-	"rk/internal/daemon/autostart"
+	"hexokit/internal/daemon/autostart"
 )
 
 func autostartRequest(t *testing.T, probe func(context.Context) (autostart.Status, error), method string) *httptest.ResponseRecorder {

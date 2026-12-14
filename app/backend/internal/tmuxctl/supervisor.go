@@ -14,7 +14,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 const socketWatchRetry = 250 * time.Millisecond

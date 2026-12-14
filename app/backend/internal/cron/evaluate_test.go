@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 func resolvedFacts(state tmux.AgentState, epoch int64) TargetFacts {

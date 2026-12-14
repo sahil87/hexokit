@@ -4,8 +4,8 @@ import (
 	"errors"
 	"os"
 
-	"rk/internal/apphome"
-	"rk/internal/fsatomic"
+	"hexokit/internal/apphome"
+	"hexokit/internal/fsatomic"
 )
 
 // RemoveLegacyState deletes the files of the sender that kept its own

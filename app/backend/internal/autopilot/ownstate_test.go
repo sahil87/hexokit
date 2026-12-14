@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func TestRemovedProjectionNotifiesOnceAndIsNotReadded(t *testing.T) {

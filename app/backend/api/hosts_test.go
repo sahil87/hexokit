@@ -17,9 +17,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/hosts"
-	"rk/internal/settings"
-	"rk/internal/tailnet"
+	"hexokit/internal/hosts"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
 )
 
 func newTestHostsServer(t *testing.T) (http.Handler, *Server, string) {

@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/fsatomic"
-	"rk/internal/operator"
-	"rk/internal/shellq"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/operator"
+	"hexokit/internal/shellq"
+	"hexokit/internal/tmux"
 )
 
 // testSocketName follows the repo's unified test-socket naming

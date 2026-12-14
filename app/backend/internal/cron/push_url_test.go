@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 func TestPushURL(t *testing.T) {

@@ -94,7 +94,7 @@ func NewCollector(pollInterval time.Duration) *Collector {
 // cancelled.
 //
 // Boot-delay tradeoff: Start runs on the server boot path — api.NewRouterAndServer
-// calls it before cmd/rk/serve.go binds the socket (http.Server.ListenAndServe),
+// calls it before cmd/xk/serve.go binds the socket (http.Server.ListenAndServe),
 // so the HTTP bind waits on this one synchronous enumeration. On darwin (and on
 // Linux, which now also runs lsof for attribution) that enumeration shells out to
 // lsof, so the worst case is a single bounded lsofTimeout (5s) if lsof hangs — a

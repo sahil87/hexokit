@@ -376,7 +376,7 @@ func TestRenderBrief_SizeCapTrimsNotesOldestFirstAndKeepsRequiredSections(t *tes
 
 func TestRenderBrief_NoFabOperatorTrack(t *testing.T) {
 	if out := renderFixture(t, ChangedItem{ID: "pr-1"}); strings.Contains(out, "fab operator track") {
-		t.Error("the brief must use rk operator track verbs only")
+		t.Error("the brief must use xk operator track verbs only")
 	}
 }
 
@@ -388,7 +388,7 @@ func TestRenderBrief_NoAutopilotSectionAndPRToolsRestored(t *testing.T) {
 	rules := sectionBody(t, out, "## Rules")
 	for _, want := range []string{
 		"### Merging", "gh pr merge", "gh pr ready|merge|edit|checks|view", "git rebase", "git cherry-pick", "git fetch",
-		"--force-with-lease", "--match-head-commit", "`wt`", "rk riff -L work", "rk operator track show -L work",
+		"--force-with-lease", "--match-head-commit", "`wt`", "xk riff -L work", "xk operator track show -L work",
 	} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("rules missing %q", want)
@@ -410,8 +410,8 @@ func TestRenderBrief_NoAutopilotSectionAndPRToolsRestored(t *testing.T) {
 func TestRenderBrief_ReReadsOneItemNotTheLedger(t *testing.T) {
 	rules := sectionBody(t, renderFixture(t), "## Rules")
 	for _, want := range []string{
-		"rk operator track show -L work <id> --json",
-		"Never run `rk operator track list -L work --json` unless you need the whole ledger.",
+		"xk operator track show -L work <id> --json",
+		"Never run `xk operator track list -L work --json` unless you need the whole ledger.",
 	} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("rules missing %q", want)
@@ -422,7 +422,7 @@ func TestRenderBrief_ReReadsOneItemNotTheLedger(t *testing.T) {
 func TestRenderBrief_ExitContract(t *testing.T) {
 	body := sectionBody(t, renderFixture(t), "## Exit contract")
 	for _, want := range []string{
-		`rk operator track note -L work <id> "<text>" --by run`, "outcome: <one-line summary>",
+		`xk operator track note -L work <id> "<text>" --by run`, "outcome: <one-line summary>",
 		"append a note on each item you acted on", "A run that did nothing writes no note.",
 		"`failed <at>`", "retried after failure: <what you found or did>",
 	} {
@@ -441,17 +441,17 @@ func TestRenderBrief_ExitContract(t *testing.T) {
 func TestBriefRules_CoverTheRunContract(t *testing.T) {
 	for _, want := range []string{
 		"Coordinate, don't execute", "never", "--force", "@rk_pane_agent_state",
-		"rk mux capture -L <server> <pane> --lines 40 --classify --json", "--answer", "--key",
+		"xk mux capture -L <server> <pane> --lines 40 --classify --json", "--answer", "--key",
 		"A defensible recommendation", "No defensible default", "never guess", "30 minutes", "at most one nudge",
 		"agent_aged", "### Queue items that finish their intake", "fab score --check-gate --stage intake",
 		"select_menu", "--key Enter", "not echoed", "Key retry after a `not echoed` send",
 		"Advance an item once",
-		"command -v rk", "by: user", "by: chat", "probe.instruction",
-		"rk operator track observe", "### Allowed tools", "No file-editing tools",
+		"command -v xk", "by: user", "by: chat", "probe.instruction",
+		"xk operator track observe", "### Allowed tools", "No file-editing tools",
 		"### Merging", "`cherry-pick-ladder`", "`stacked-prs`", "`merge-auto`", "temporary",
-		"--force-with-lease", "--match-head-commit", "rk riff -L <server>", "scope.merge_mode",
+		"--force-with-lease", "--match-head-commit", "xk riff -L <server>", "scope.merge_mode",
 		"wt create --temp <observed-head-sha> --fetch --json", "wt delete <tmp-name> --non-interactive",
-		"rk riff -L <server> -- --pr <n>", "`wt list --json`", "`origin/<b>` means `<b>`",
+		"xk riff -L <server> -- --pr <n>", "`wt list --json`", "`origin/<b>` means `<b>`",
 		"headRefOid", "git push origin HEAD:",
 		"Conflict resolution", "Recovery spawn for a red check",
 	} {
@@ -502,7 +502,7 @@ func TestBriefRules_ConflictsRouteToTheAuthoringPane(t *testing.T) {
 	rule := strings.Join(strings.Fields(conflicts), " ")
 	for _, want := range []string{
 		"In any mode, when a PR item's `mergeable` is `CONFLICTING` or its `mergeStateStatus` is `DIRTY`",
-		"Read the item with `rk operator track show -L <server> <id> --json`.",
+		"Read the item with `xk operator track show -L <server> <id> --json`.",
 		"Take `<owner/name>` from the `--repo` argument in its `probe.argv` and use it for every lookup.",
 		"Run `gh pr view <n> --repo <owner/name> --json baseRefName,state,mergeable,url,headRefOid`.",
 		"On each successful lookup, check `state` first. If the PR is `CLOSED` or `MERGED`, stop quietly. " +
@@ -530,7 +530,7 @@ func TestBriefRules_PRWatchDefersCurrentNudges(t *testing.T) {
 	rules := strings.Join(strings.Fields(briefRules), " ")
 	for _, want := range []string{
 		"For a red required check, run the PR watch check below with kind `ci` before sending a fix request.",
-		"`rk tab show -L <server> @N --json`",
+		"`xk tab show -L <server> @N --json`",
 		`result["@rk_win_pr_nudge_state"]`,
 		"unquoting the tmux string first if it is quoted",
 		"`gh pr view <n> --repo <owner/name> --json url,headRefOid`",
@@ -549,7 +549,7 @@ func TestBriefRules_PRWatchDefersCurrentNudges(t *testing.T) {
 // operator needs to honor a delivered nudge.
 func TestBriefRules_AllowedToolsIncludePRNudgeStampRead(t *testing.T) {
 	tools := sectionBody(t, briefRules, "### Allowed tools")
-	if !strings.Contains(tools, "- `rk tab show -L <server> @N --json`") {
+	if !strings.Contains(tools, "- `xk tab show -L <server> @N --json`") {
 		t.Fatal("Allowed tools must permit reading the authoring window's PR nudge stamp")
 	}
 }
@@ -577,9 +577,9 @@ func TestRenderBrief_EscalationDiagnosis(t *testing.T) {
 		"within 1000 characters (a longer note is refused, not trimmed)",
 		"For an item listed with a `failed <at>` reason, the escalation note satisfies the exit contract.",
 		"Put `retried after failure: <what you found or did>` in the diagnosis. Do not write a separate retry note",
-		"`rk notify '<the one action you need> — details in Tasks' --title '<item id>'`",
+		"`xk notify '<the one action you need> — details in Tasks' --title '<item id>'`",
 		"keep verbatim evidence out of the notify",
-		"always behind `command -v rk >/dev/null 2>&1`",
+		"always behind `command -v xk >/dev/null 2>&1`",
 		"30 minutes, 1 hour, 2 hours and 4 hours, then every 4 hours",
 		"never go quiet while a prompt waits on the user",
 	} {
@@ -587,12 +587,12 @@ func TestRenderBrief_EscalationDiagnosis(t *testing.T) {
 			t.Errorf("Notifications and escalation missing %q", want)
 		}
 	}
-	wantExample := "rk operator track note -L work <id> - --by run <<'EOF'\n" +
+	wantExample := "xk operator track note -L work <id> - --by run <<'EOF'\n" +
 		"escalated: <the one action you need>\n<diagnosis line>\n<diagnosis line>\nEOF\n"
 	if !strings.Contains(section, wantExample) {
 		t.Error("escalation example must feed its complete payload through a quoted heredoc")
 	}
-	for _, gone := range []string{`"escalated: <the one action you need>"`, `"<diagnosis line>"`, `rk notify "<the one action you need>`} {
+	for _, gone := range []string{`"escalated: <the one action you need>"`, `"<diagnosis line>"`, `xk notify "<the one action you need>`} {
 		if strings.Contains(section, gone) {
 			t.Errorf("escalation example still uses double-quoted text: %q", gone)
 		}
@@ -607,7 +607,7 @@ func TestRenderBrief_EscalationRulesAreConsistent(t *testing.T) {
 		{"### Role", "`gh run view <run-id> --log-failed`"},
 		{"### Role", "`gh run view --job <job-id> --log-failed`"},
 		{"### Confirmation tiers", "| Read-only | status, capture, `gh pr view`, `gh pr checks`, `gh run view <run-id> --log-failed`,"},
-		{"### Confirmation tiers", "`gh run view --job <job-id> --log-failed`, `rk operator track show -L work` | free |"},
+		{"### Confirmation tiers", "`gh run view --job <job-id> --log-failed`, `xk operator track show -L work` | free |"},
 		{"### Allowed tools", "`gh run view <run-id> --log-failed | tail -n 40`"},
 		{"### Allowed tools", "`gh run view --job <job-id> --log-failed | tail -n 40`"},
 		{"### Allowed tools", "`git diff --name-only --diff-filter=U`"},
@@ -693,8 +693,8 @@ func TestRenderBrief_NilStateIsEmptyLedger(t *testing.T) {
 const briefServerRuleMarker = "command in this run"
 
 var (
-	briefRkCommand  = regexp.MustCompile("rk (?:mux|operator|tab|riff)(?: [a-z|]+)*")
-	briefRkWithFlag = regexp.MustCompile("^rk (?:mux|operator|tab|riff)(?: [a-z|]+)*" + regexp.QuoteMeta(" "+briefServerFlag))
+	briefRkCommand  = regexp.MustCompile("xk (?:mux|operator|tab|riff)(?: [a-z|]+)*")
+	briefRkWithFlag = regexp.MustCompile("^xk (?:mux|operator|tab|riff)(?: [a-z|]+)*" + regexp.QuoteMeta(" "+briefServerFlag))
 )
 
 func renderedRunSections(t *testing.T, in BriefInput) string {
@@ -719,14 +719,14 @@ func TestRenderBrief_EveryRkCommandCarriesTheServer(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(text, "rk notify -L") {
-		t.Error("rk notify must not carry -L")
+	if strings.Contains(text, "xk notify -L") {
+		t.Error("xk notify must not carry -L")
 	}
 }
 
 func TestRenderBrief_EmptyServerRendersDefault(t *testing.T) {
 	text := renderedRunSections(t, BriefInput{State: fixtureState(t), Now: briefTestNow})
-	if !strings.Contains(text, "rk mux capture -L default <pane>") || !strings.Contains(text, "rk operator track note -L default <id>") {
+	if !strings.Contains(text, "xk mux capture -L default <pane>") || !strings.Contains(text, "xk operator track note -L default <id>") {
 		t.Error("an empty server must render -L default")
 	}
 	if strings.Contains(text, briefServerFlag) {

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"os"
 
-	"rk/internal/riff"
-	"rk/internal/validate"
+	"hexokit/internal/riff"
+	"hexokit/internal/validate"
 )
 
 // agent_preset.go — set/clear routes for the tab (@rk_win_agent_preset), group

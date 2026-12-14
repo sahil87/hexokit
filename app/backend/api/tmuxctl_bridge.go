@@ -4,10 +4,10 @@ import (
 	"context"
 	"log/slog"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/tmuxctl"
-	"rk/internal/updatecheck"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/tmuxctl"
+	"hexokit/internal/updatecheck"
 )
 
 // NewSupervisorSubscriber adapts a tmuxctl.Supervisor to the
@@ -255,7 +255,7 @@ func (s *Server) SetVersion(version, boot string, brew bool, started int64, port
 // SetUpdateChecker injects the running update checker so the /api/update handler
 // can read its cached verdict (whether a qualifying newer version is pending).
 // Called from `rk serve` after constructing + starting the checker (the checker
-// needs the ldflags version, only known in cmd/rk). A nil checker leaves the
+// needs the ldflags version, only known in cmd/xk). A nil checker leaves the
 // handler to report "no update available" (409) for every request.
 func (s *Server) SetUpdateChecker(c *updatecheck.Checker) {
 	s.updateChecker = c

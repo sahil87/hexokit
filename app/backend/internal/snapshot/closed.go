@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/fsatomic"
+	"hexokit/internal/fsatomic"
 )
 
 // ClosedRingCap bounds the per-server recently-closed ring

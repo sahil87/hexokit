@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/inject"
-	"rk/internal/prstatus"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/inject"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 const (

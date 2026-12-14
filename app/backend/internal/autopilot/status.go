@@ -1,6 +1,6 @@
 package autopilot
 
-import "rk/internal/operator"
+import "hexokit/internal/operator"
 
 // QueueStatus is a queue item's derived status, never stored: every pass
 // derives it from durable intent plus observed facts.

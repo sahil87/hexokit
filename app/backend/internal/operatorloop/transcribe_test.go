@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 const (

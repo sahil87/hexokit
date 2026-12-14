@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/apphome"
-	"rk/internal/shellq"
-	"rk/internal/validate"
+	"hexokit/internal/apphome"
+	"hexokit/internal/shellq"
+	"hexokit/internal/validate"
 )
 
 // JobsSessionName is the tmux session hosting daemon-managed job windows
@@ -142,7 +142,7 @@ func RunJob(ctx context.Context, window string, argv []string) (target JobTarget
 
 	// 1. Daemon gate — never birth a tmux server as a side effect.
 	if !jobDaemonRunning(cmdCtx) {
-		return target, false, fmt.Errorf("rk daemon is not running — start it with `rk serve -d`")
+		return target, false, fmt.Errorf("HexoKit daemon is not running — start it with `xk serve -d`")
 	}
 
 	// 2. Session-absent fast path: create rk-jobs WITH the job window as its

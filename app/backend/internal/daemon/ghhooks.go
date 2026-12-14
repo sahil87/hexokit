@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/ghhooks"
-	"rk/internal/portpolicy"
-	"rk/internal/selfpath"
-	"rk/internal/settings"
+	"hexokit/internal/ghhooks"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/settings"
 )
 
 const (
@@ -45,7 +45,7 @@ const (
 	GHHooksStateRunning         = "running"
 	GHHooksStatePolledNoAdmin   = "polled — no admin"
 	GHHooksStateForwarderLost   = "forwarder missing"
-	ghHooksDaemonDownHint       = "rk daemon is not running (rk serve -d)"
+	ghHooksDaemonDownHint       = "HexoKit daemon is not running (xk serve -d)"
 	ghHooksReceiverMissingNote  = "receiver window is not running"
 	ghHooksForwarderMissingNote = "forwarder window is not running"
 )
@@ -122,7 +122,7 @@ func ghHooksProbes(ctx context.Context, repos []string) map[string]ghhooks.Probe
 	return out
 }
 
-var errGHHooksDaemonDown = errors.New("rk daemon is not running; start it with `rk serve -d`")
+var errGHHooksDaemonDown = errors.New("HexoKit daemon is not running; start it with `xk serve -d`")
 
 // ensureGHHooksCore reconciles the rk-gh-hooks session with the setting:
 //

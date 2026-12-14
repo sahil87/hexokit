@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"rk/internal/settings"
+	"hexokit/internal/settings"
 )
 
 // switchLockWait outlasts one hold of the lock by the sender: its own

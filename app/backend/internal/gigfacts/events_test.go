@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
 )
 
 func TestParseFixtureDecodesEventsPayload(t *testing.T) {

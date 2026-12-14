@@ -83,13 +83,13 @@ func Load(dir, selector string, report func(string, error)) (Document, error) {
 			return Document{}, err
 		}
 		if len(rows) == 0 {
-			return Document{}, fmt.Errorf("no context named %q. Run rk context list", selector)
+			return Document{}, fmt.Errorf("no context named %q. Run xk context list", selector)
 		}
 		id, matches = rows[0].ID, len(rows)
 	}
 	data, err := loadNote(filepath.Join(dir, id+".md"), id)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Document{}, fmt.Errorf("no context with id %s. Run rk context list", id)
+		return Document{}, fmt.Errorf("no context with id %s. Run xk context list", id)
 	}
 	if err != nil {
 		return Document{}, fmt.Errorf("load context %s: %w", id, err)

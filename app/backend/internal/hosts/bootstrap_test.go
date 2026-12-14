@@ -222,7 +222,7 @@ func TestRemoteCommandsAreFixedLiteralsWithPathPrefix(t *testing.T) {
 			t.Errorf("remote command %q missing PATH-prefixed rk shape", cmd)
 		}
 	}
-	if remoteInstallCmd != "curl -fsSL https://shll.ai/install | sh -s -- run-kit" {
+	if remoteInstallCmd != "curl -fsSL https://hexokit.com/install | sh -s -- hexokit" {
 		t.Errorf("install command = %q", remoteInstallCmd)
 	}
 	if sshProbeTimeout != 20*time.Second || sshInstallTimeout != 5*time.Minute || sshDaemonStartTimeout != 60*time.Second || sshTailscaleOnTimeout != 5*time.Minute+30*time.Second {
@@ -322,7 +322,7 @@ func TestBootstrap_ColdInstallAndStreamingTailscaleOn(t *testing.T) {
 		t.Errorf("res = %+v", res)
 	}
 	joined := strings.Join(progress, "\n")
-	if !strings.Contains(joined, "installing rk") || !strings.Contains(joined, "https://login.tailscale.com/a/deadbeef") {
+	if !strings.Contains(joined, "installing HexoKit") || !strings.Contains(joined, "https://login.tailscale.com/a/deadbeef") {
 		t.Errorf("progress missing install or login URL: %v", progress)
 	}
 

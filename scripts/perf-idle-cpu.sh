@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Idle-CPU probe (just perf-idle-cpu ...) against a LIVE rk daemon.
+# Idle-CPU probe (just perf-idle-cpu ...) against a LIVE HexoKit daemon.
 #
 # Thin wrapper: the probe itself is scripts/perf-idle-cpu.mjs, which owns every
 # flag (`--help` is authoritative there). This script only (1) refuses to start
 # without Playwright — a fresh worktree has no app/frontend/node_modules until
 # `just setup` runs — (2) supplies the default base URL when the caller passed
 # no --url, and (3) supplies a display for --headed. The default URL comes from
-# `rk url`, which reports the address the daemon WOULD bind (a heuristic, no
+# `xk url`, which reports the address the daemon WOULD bind (a heuristic, no
 # liveness probe): a 0.0.0.0 host is rewritten to 127.0.0.1 because the bind
-# address is not a connectable client target. rk absent or failing falls back
-# silently to the daemon's config default — the toolkit's fail-silent rk rule.
+# address is not a connectable client target. xk absent or failing falls back
+# silently to the daemon's config default — the toolkit's fail-silent rule.
 # "No daemon there" surfaces as the probe's own load failure (exit 1), not here.
 #
 # --headed needs an X display. An exported DISPLAY is used as-is; with none, the
@@ -41,8 +41,14 @@ done
 
 if [ "$has_url" -eq 0 ]; then
   base="$DEFAULT_URL"
-  if command -v rk >/dev/null 2>&1; then
-    if resolved="$(rk url --quiet 2>/dev/null)" && [ -n "$resolved" ]; then
+  xk_cmd=""
+  if command -v xk >/dev/null 2>&1; then
+    xk_cmd="xk"
+  elif command -v rk >/dev/null 2>&1; then
+    xk_cmd="rk"
+  fi
+  if [ -n "$xk_cmd" ]; then
+    if resolved="$("$xk_cmd" url --quiet 2>/dev/null)" && [ -n "$resolved" ]; then
       base="${resolved/\/\/0.0.0.0:/\/\/127.0.0.1:}"
     fi
   fi

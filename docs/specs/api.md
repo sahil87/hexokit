@@ -59,7 +59,7 @@ Supervisor health check. No authentication.
 
 #### `GET /api/daemon/autostart`
 
-Read-only report of the daemon's autostart registration (`rk daemon autostart`) — whether the daemon comes back at boot or login. GET only; enabling or disabling stays a CLI act, and this handler never calls the backend's `On` or `Off`. The probe runs under a 10-second timeout.
+Read-only report of the daemon's autostart registration (`xk daemon autostart`) — whether the daemon comes back at boot or login. GET only; enabling or disabling stays a CLI act, and this handler never calls the backend's `On` or `Off`. The probe runs under a 10-second timeout.
 
 **Response** `200` — backend resolved and its status read:
 ```json
@@ -78,7 +78,7 @@ Read-only report of the daemon's autostart registration (`rk daemon autostart`) 
 | Field | Type | Description |
 |-------|------|-------------|
 | `supported` | `boolean` | `false` when backend resolution or the status read failed; the failure is data, not an HTTP error |
-| `summary` | `string` | The one-line state from `autostart.Status.Summary()`, shared with `rk doctor` and `rk daemon autostart status`: `on (boot)`, `login only (not boot)`, `off (lingering is off)`, `off (lingering unknown)`, `off (registered but disabled)`, `off`; `unavailable` when `supported` is `false` |
+| `summary` | `string` | The one-line state from `autostart.Status.Summary()`, shared with `xk doctor` and `xk daemon autostart status`: `on (boot)`, `login only (not boot)`, `off (lingering is off)`, `off (lingering unknown)`, `off (registered but disabled)`, `off`; `unavailable` when `supported` is `false` |
 | `status` | `object` | The backend's full `autostart.Status` (snake_case keys: `platform`, `manager`, `name`, `path`, `registered`, `enabled`, `starts_at`, `linger`, `last_exit_code`, `last_result`, `rk_path`, `shell`, `stale`, `hints`). Present only when `supported` |
 | `error` | `string` | The failure text. Present only when not `supported` |
 
@@ -315,7 +315,7 @@ Move a set of windows into the target window's session as one contiguous block i
 
 #### `POST /api/windows/{windowId}/open-url`
 
-`rk browse` sends `{"url":"https://example.com/report","pane":"%12","server":"work"}`.
+`xk browse` sends `{"url":"https://example.com/report","pane":"%12","server":"work"}`.
 The daemon validates the window, pane, server name and target, and verifies that
 the pane belongs to that window. HTTP and HTTPS URLs, local `file://` URLs, and
 `:PORT` targets use the present parser. The port proxy handles plaintext URLs
@@ -328,7 +328,7 @@ The daemon writes the web strip, layout
 and selected slot to tmux before returning `200 {"ok":true,"shown":true}`.
 A duplicate selects the existing slot. A full strip stays intact and returns
 `200 {"ok":true,"shown":false,"url":"<original target>"}` after issuing a notice.
-`rk browse` prints the full target to stderr with a successful exit. Invalid
+`xk browse` prints the full target to stderr with a successful exit. Invalid
 input returns `400`. A missing pane or pane/window mismatch returns `404`.
 On macOS, direct `/usr/bin/open` calls open on the Mac host.
 
@@ -376,7 +376,7 @@ Send a message into a window's resolved pane — the compose strip's single deli
 
 #### `GET /api/operator/notes?server=<slug>&id=<item-id>`
 
-One tracked item's full notes list — what the Tasks row fetches when it expands. Read-only (notes are written by `rk operator track note`, runs, chat and `POST /api/operator/notes`). The state file is chosen exactly as for `operatorTracked[]` (rk's file when it exists, else fab's), so the route and the sessions payload cannot disagree. `id` is compared for equality against the file's items and never used in a path; `server` rides `serverFromRequest`.
+One tracked item's full notes list — what the Tasks row fetches when it expands. Read-only (notes are written by `xk operator track note`, runs, chat and `POST /api/operator/notes`). The state file is chosen exactly as for `operatorTracked[]` (rk's file when it exists, else fab's), so the route and the sessions payload cannot disagree. `id` is compared for equality against the file's items and never used in a path; `server` rides `serverFromRequest`.
 
 **Responses:**
 - `200` `{ "id": "<item-id>", "notes": [{ "at": 1762850000, "by": "run", "text": "…" }, …] }` — oldest → newest, file order; `[]` for an item without notes
@@ -385,7 +385,7 @@ One tracked item's full notes list — what the Tasks row fetches when it expand
 
 #### `POST /api/operator/notes`
 
-The drawer's note composer write path: appends one `by: user` note to a tracked item through `operator.AddNote` (the validation, `NoteTextCap` and `NoteCap` of `rk operator track note`, written under the state file's lock) in **rk's** operator state file for the server — fab's legacy file is never written. Body `{ "server": "<name>", "id": "<item-id>", "text": "<note>" }`; `server` is validated with `ValidateServerName` and `id` is compared for equality, never used in a path. The handler does not write a wake marker — the composer calls `POST /api/operator/wake` itself after a successful write.
+The drawer's note composer write path: appends one `by: user` note to a tracked item through `operator.AddNote` (the validation, `NoteTextCap` and `NoteCap` of `xk operator track note`, written under the state file's lock) in **rk's** operator state file for the server — fab's legacy file is never written. Body `{ "server": "<name>", "id": "<item-id>", "text": "<note>" }`; `server` is validated with `ValidateServerName` and `id` is compared for equality, never used in a path. The handler does not write a wake marker — the composer calls `POST /api/operator/wake` itself after a successful write.
 
 **Responses:**
 - `200` `{ "id": "<item-id>", "note": { "at": 1762850000, "by": "user", "text": "<trimmed>" } }` — sent only after the atomic write
@@ -414,7 +414,7 @@ A run's rendered brief and its run log, as `text/plain; charset=utf-8`. The serv
 
 #### `POST /api/operator/start`
 
-Start the server's operator — the UI door (the quake terminal's Start operator button, the `Operator: Start operator` palette entry) onto the same launch the cron daemon's respawn path runs: the daemon execs its OWN binary (the `resolveSelfPathFn` seam — never a PATH-resolved `rk`) as `rk operator -L <server> --json`, which owns creation, role-stamping, singleton probing, agent resolution, and kickoff delivery. Server scope rides the `?server=` query (`serverFromRequest`).
+Start the server's operator — the UI door (the quake terminal's Start operator button, the `Operator: Start operator` palette entry) onto the same launch the cron daemon's respawn path runs: the daemon execs its OWN binary (the `resolveSelfPathFn` seam — never a PATH-resolved `rk`) as `xk operator -L <server> --json`, which owns creation, role-stamping, singleton probing, agent resolution, and kickoff delivery. Server scope rides the `?server=` query (`serverFromRequest`).
 
 **Request body** (optional): `{ "window": "@7" }` — the id of the window the user is viewing (the Terminal route's window, sent only when its server is the one being started). `{}` or an empty body means "no viewed window". The body carries ONLY the window identity — never a filesystem path.
 
@@ -422,9 +422,9 @@ Start the server's operator — the UI door (the quake terminal's Start operator
 - One `FetchSessions` pre-check: an existing `role === "operator"` window short-circuits with `409 operator_exists` (the UI hides its Start affordances when an operator exists; this is the race backstop).
 - With a `window` in the body, the daemon looks it up in the already-fetched sessions slice (no second fetch), takes its active-pane cwd (`worktreePath`, from `#{pane_current_path}`), collapses it to the main checkout via `gitinfo.MainWorktreeRoot` (a linked worktree maps to `<repo>`; a non-repo cwd is used verbatim — deterministic, it is where the user is), and appends `--dir <derived>` to the argv: `[rk, operator, -L, server, --dir, <derived>, --json]`. The derived directory must pass an absolute/exists/is-dir pre-check before exec.
 - A well-formed `window` that is not on the server (closed between the click and the request), an empty pane cwd, or a derived directory failing the pre-check degrades to the no-window argv — never a failed start.
-- With no `window`, the argv is unchanged and the CLI's own rule decides: the server's last recorded operator launch directory (`@rk_srv_operator_root`, stamped by `rk operator` on every successful create), else the home directory.
+- With no `window`, the argv is unchanged and the CLI's own rule decides: the server's last recorded operator launch directory (`@rk_srv_operator_root`, stamped by `xk operator` on every successful create), else the home directory.
 - The exec runs under a process context DETACHED from the request (90s — the bound the cron respawn uses for the identical launch), so a client disconnect never kills the launch.
-- The handler answers as soon as the CLI's `--json` receipt line (`{"ok":true,"result":{"window","server","created"}}`) parses off stdout (30s bound): `rk operator` prints the receipt right after creating and role-stamping the window, before its best-effort kickoff delivery, so waiting for exit would make the button feel hung. The process finishes its kickoff after the response; a non-zero exit is logged, not surfaced.
+- The handler answers as soon as the CLI's `--json` receipt line (`{"ok":true,"result":{"window","server","created"}}`) parses off stdout (30s bound): `xk operator` prints the receipt right after creating and role-stamping the window, before its best-effort kickoff delivery, so waiting for exit would make the button feel hung. The process finishes its kickoff after the response; a non-zero exit is logged, not surfaced.
 - On a created receipt the SSE hub is woken for the server so the new window paints in one tick.
 - Constitution I: argv slice, bounded contexts; `server` is validated by `serverFromRequest`, and the only client-supplied field is a `validate.ValidateWindowID`-checked window id. Constitution IX: a mutation ⇒ POST.
 
@@ -772,7 +772,7 @@ checks are side-channel and never reach this slot).
 ### MCP
 
 The daemon hosts the streamable-HTTP transport of the rk MCP server — the same
-`internal/mcp` policy table and argv executor `rk mcp` (stdio) uses. Tools, the
+`internal/mcp` policy table and argv executor `xk mcp` (stdio) uses. Tools, the
 allowlist, the `--json` envelope, and the timeout contract are owned by
 [`mcp.md`](mcp.md); this section owns only the route.
 
@@ -792,7 +792,7 @@ code of our own.
 - **Tailnet-only, no auth of its own** — the same posture as every other daemon
   route; never served on a public listener. Its clients are MCP clients already on
   the tailnet (Claude Code and kin); the Claude Desktop app reaches HexoKit over
-  stdio via `ssh <box> rk mcp`, not this route. The one outward path is opt-in:
+  stdio via `ssh <box> xk mcp`, not this route. The one outward path is opt-in:
   with `openai_mcp.enabled`, OpenAI's `tunnel-client` relays ChatGPT's requests to
   `/mcp` over loopback, dialing out with no inbound port
   ([`openai-mcp.md`](openai-mcp.md)).
@@ -1041,7 +1041,7 @@ omit `Origin`.
 | `GET` | `/api/operator/activity` | `operator_activity.go` | Operator-loop fires newest first, joined with check and run records (`?server=`); read-only |
 | `GET` | `/api/operator/runs/:server/:id/brief` | `operator_activity.go` | A run's brief, raw text, head-capped at 256 KiB (`X-Rk-Truncated`) |
 | `GET` | `/api/operator/runs/:server/:id/log` | `operator_activity.go` | A run's log, raw text, tail-capped at 256 KiB (`X-Rk-Truncated`) |
-| `POST` | `/api/operator/start` | `operator_start.go` | Start the server operator (execs `rk operator -L <server> --json`; answers on the receipt line) |
+| `POST` | `/api/operator/start` | `operator_start.go` | Start the server operator (execs `xk operator -L <server> --json`; answers on the receipt line) |
 | `POST` | `/api/notify` | `push.go` | Web Push notification to subscribed devices |
 | `POST` | `/api/windows/{windowId}/open-url` | `open_url.go` | Show the agent link in the calling tab and emit a live notice or push |
 | `POST` | `/api/riff` | `riff.go` | Spawn worktree + window + agent (riff engine) |

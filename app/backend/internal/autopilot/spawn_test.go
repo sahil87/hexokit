@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/operator"
-	"rk/internal/riff"
+	"hexokit/internal/operator"
+	"hexokit/internal/riff"
 )
 
 // engineRefPins lists the engine runner's calls that fetch or pin a base ref

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/gigfacts"
-	"rk/internal/riff"
-	"rk/internal/sessions"
+	"hexokit/internal/config"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/riff"
+	"hexokit/internal/sessions"
 )
 
 // fork.go — the conversation-FORK surface (260806-s4av). One endpoint:

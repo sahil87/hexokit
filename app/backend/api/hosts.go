@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/hosts"
-	"rk/internal/settings"
-	"rk/internal/validate"
+	"hexokit/internal/hosts"
+	"hexokit/internal/settings"
+	"hexokit/internal/validate"
 )
 
 type hostSelfResponse struct {

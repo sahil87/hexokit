@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // fakeSource is a mutable ServerSource for snapshotter tests.

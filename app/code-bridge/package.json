@@ -26,17 +26,17 @@
         "rk.tab": {
           "type": "string",
           "default": "",
-          "description": "The HexoKit tab (@N) this window belongs to — written into the derived workspace file by rk; not user-set."
+          "description": "The HexoKit tab (@N) this window belongs to — written into the derived workspace file by HexoKit; not user-set."
         },
         "rk.server": {
           "type": "string",
           "default": "",
-          "description": "The HexoKit tmux server this window belongs to — written into the derived workspace file by rk; not user-set."
+          "description": "The HexoKit tmux server this window belongs to — written into the derived workspace file by HexoKit; not user-set."
         },
         "rk.bridge.rkPath": {
           "type": "string",
           "default": "",
-          "description": "Absolute path of the rk binary; empty resolves $RK_BIN, then rk on PATH."
+          "description": "Absolute path of the HexoKit binary; empty resolves $RK_BIN, then xk/rk on PATH."
         }
       }
     },

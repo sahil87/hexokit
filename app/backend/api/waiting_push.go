@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/hosts"
-	"rk/internal/tmux"
+	"hexokit/internal/hosts"
+	"hexokit/internal/tmux"
 )
 
 // Web Push on sustained waiting (260706-y1ar; status-pyramid.md § Attention

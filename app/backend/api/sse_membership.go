@@ -6,8 +6,8 @@ import (
 	"maps"
 	"time"
 
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 type socketInventory interface {

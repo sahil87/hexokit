@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/operatorloop"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/operatorloop"
+	"hexokit/internal/tmux"
 )
 
 const (

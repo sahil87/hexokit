@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/fsatomic"
+	"hexokit/internal/fsatomic"
 )
 
 // notifydedupe.go — the state behind `rk notify`'s in-run dedupe: the same

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func TestDerivedStatePrecedence(t *testing.T) {

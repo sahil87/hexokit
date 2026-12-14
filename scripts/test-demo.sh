@@ -228,7 +228,7 @@ assert_line mixed.out '  gh pr edit --attach .demo/test-cli-desktop.webm'
 assert_cleanup "$transcript"
 rm app/frontend/tests/demo/test-cli.demo.ts
 
-mv app/backend/cmd/rk/main.go app/backend/cmd/rk/main.go.disabled
+mv app/backend/cmd/xk/main.go app/backend/cmd/xk/main.go.disabled
 if just demo test-cli --before "$base" > failure.out 2> failure.err; then
   fail "After build failure returned success"
 fi

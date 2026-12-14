@@ -3,7 +3,7 @@ package codebridge
 import (
 	"testing"
 
-	"rk/build"
+	"hexokit/build"
 )
 
 func TestOlderThan(t *testing.T) {

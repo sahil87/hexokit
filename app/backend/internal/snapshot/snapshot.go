@@ -18,8 +18,8 @@ import (
 	"sort"
 	"time"
 
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Snapshot is one server's persisted layout at a point in time. The capture

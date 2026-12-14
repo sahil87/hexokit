@@ -23,4 +23,4 @@ fkf_version: "0.1"
 | Domain | Description |
 |--------|-------------|
 | [_shared](_shared/index.md) | — |
-| [run-kit](run-kit/index.md) | HexoKit — web-based agent orchestration dashboard |
+| [hexokit](hexokit/index.md) | HexoKit — web-based agent orchestration dashboard |

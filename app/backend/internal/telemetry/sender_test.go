@@ -19,9 +19,9 @@ import (
 	"github.com/sahil87/shll/src/telemetry/telemetrytest"
 	"github.com/sahil87/shll/src/telemetry/upload"
 
-	"rk/internal/apphome"
-	"rk/internal/clientkind"
-	"rk/internal/settings"
+	"hexokit/internal/apphome"
+	"hexokit/internal/clientkind"
+	"hexokit/internal/settings"
 )
 
 const releaseVersion = "v2.14.0"

@@ -1,7 +1,7 @@
 # UI State — Every Addressable Thing Is a tmux Option
 
 > **Status**: § Layout in tmux, § Code Surface + Code Bridge, § Web
-> Tabs (incl. the `rk present` paragraph), and § `rk tab` are **[current]**.
+> Tabs (incl. the `xk present` paragraph), and § `xk tab` are **[current]**.
 > Decided 2026-08-28: zoom is per-viewer (not tmux);
 > navigation is not tmux state in v1; `?layout=` dies after one release of
 > link translation. Assumes
@@ -27,7 +27,7 @@
 - Web Tabs
 - Code Surface + Code Bridge
 - Viewer Behaviour — What Follows, What Doesn't
-- `rk tab` — The CLI Surface
+- `xk tab` — The CLI Surface
 - What Dies, What Stays
 - Migration
 - Open Questions
@@ -42,7 +42,7 @@ web tab, point the code surface at a folder, collapse it to one surface — and 
 viewer looking at that tab sees the result. HexoKit's frontend becomes a
 faithful *renderer of tmux state*, not a second store that must be nudged.
 
-Corollary: `rk present`, the layout verbs, the surface toggles, the code
+Corollary: `xk present`, the layout verbs, the surface toggles, the code
 bridge's host resolution, and the `?layout=` deep links all become **sugar
 over `set-option`**.
 
@@ -61,8 +61,8 @@ host ─ server (-L) ─ session ─ window ─ pane         tab ─ surface ─
 
 | Noun | Is | Address | Notes |
 |---|---|---|---|
-| **host** | a machine running `rk serve` | `<canonicalUrl>` (`https://<host>`) or `hosts.yaml` alias (omitted ⇒ local daemon / `$TMUX` socket) | canonical HTTPS URLs (`IsSelf` local fast-path; remote origins dispatch over `/mcp`); `[<host>/]` shorthand looks up `hosts.yaml` |
-| **server** | a tmux server | `-L <name>` | as `rk mux` today |
+| **host** | a machine running `xk serve` | `<canonicalUrl>` (`https://<host>`) or `hosts.yaml` alias (omitted ⇒ local daemon / `$TMUX` socket) | canonical HTTPS URLs (`IsSelf` local fast-path; remote origins dispatch over `/mcp`); `[<host>/]` shorthand looks up `hosts.yaml` |
+| **server** | a tmux server | `-L <name>` | as `xk mux` today |
 | **session** | tmux session | `=<name>:` | exact-match form, never fuzzy |
 | **tab** | a tmux **window** | `@N` | immutable id; window *name* belongs to the user and is never parsed |
 | **pane** | tmux pane | `%N` | substrate only — lenses render over the tab, not a pane |
@@ -71,7 +71,7 @@ host ─ server (-L) ─ session ─ window ─ pane         tab ─ surface ─
 
 The **tab is not the terminal**. `tty` is a lens over the window's panes and
 is the one surface that can never be closed (R3), but it is a surface like
-the others. `rk tab …` never means "the tty".
+the others. `xk tab …` never means "the tty".
 
 ---
 
@@ -145,8 +145,8 @@ Rules:
   fails closed (exit `2`) before any tmux or network call.
 - `@N` is mandatory when addressing a tab from outside it. Inside a pane,
   every verb defaults to **the caller's own tab** (`$TMUX_PANE` → `@N`, the
-  `rk present` resolution) — the common agent case needs no address at all.
-- Local session/server qualifiers remain `rk mux`'s grammar (strict `%N/@N/=session:`);
+  `xk present` resolution) — the common agent case needs no address at all.
+- Local session/server qualifiers remain `xk mux`'s grammar (strict `%N/@N/=session:`);
   nothing fuzzy, no name-based window targets (a window name is a user label).
 - Surfaces are addressed by *kind*, not by tile position. Position is a
   property of the layout (`@rk_win_layout`), so "slot A" is a layout
@@ -157,7 +157,7 @@ Rules:
   `=session:` qualifiers — and the `/<n>` suffix is grammar-only: it parses,
   and validation rejects it.
 - Web tabs are **indexed, not named** — fewer round trips on the command line
-  (`rk tab web rm 2`, not `rk tab web rm --name docs`). Titles are derived
+  (`xk tab web rm 2`, not `xk tab web rm --name docs`). Titles are derived
   from the page and are display-only.
 
 ---
@@ -187,16 +187,16 @@ Starting point: the scope-naming plan's target map (22 options → 21 after
 | `@rk_win_color` | color token | UI, agents | plan |
 | `@rk_win_marker` / `@rk_win_flair` | marker/flair tokens | UI, agents | plan |
 | `@rk_win_note` | `<epoch>:<text>` | agents, operator | plan |
-| `@rk_win_role` | `operator` … | `rk role` | plan |
-| `@rk_win_agent_preset` | one gig preset name (or `none`) | a spawn with an explicit one-off pick, `rk riff --agent-preset`, snapshot restore | **new** — the tab's own preset: the first scope gig's context hook answers with, ahead of the group's and the workspace's; inherited names are never stamped here |
-| **`@rk_win_layout`** | canonical split tree, e.g. `h(tty,v(code,web))`; the legacy `<shape>:<surface>[,<surface>…]` preset strings parse permanently | UI verbs, `rk tab layout`, agents | **new** — replaces `rk-layout:*` localStorage, `?layout=`, `?view=`, `?panel=` |
-| **`@rk_win_web_<n>`** | URL (relative `/proxy/…`, `/present/{server}/{roothash}/…`, or absolute) | `rk tab web add`, UI address bar, `rk present` (sugar) | **new** — indexed set, `n ≥ 1`, dense (rm renumbers); present URLs are content-keyed (server + 12-hex sha256 of the root), the legacy `/present/{windowId}/{n}/…` slot form rides one release |
-| **`@rk_win_web_<n>_root`** | absolute dir | `rk tab web add <file|dir>` | **new** — replaces `@rk_win_present_root`, now per web tab |
-| **`@rk_win_web_active`** | `n` | UI tab strip, `rk tab web select` | **new** |
-| **`@rk_win_code_root`** | absolute folder | first code-surface open (seed), code-server folder navigation, `rk tab code set` | **new** — replaces the `runkit-code-folder:*` localStorage latch |
+| `@rk_win_role` | `operator` … | `xk role` | plan |
+| `@rk_win_agent_preset` | one gig preset name (or `none`) | a spawn with an explicit one-off pick, `xk riff --agent-preset`, snapshot restore | **new** — the tab's own preset: the first scope gig's context hook answers with, ahead of the group's and the workspace's; inherited names are never stamped here |
+| **`@rk_win_layout`** | canonical split tree, e.g. `h(tty,v(code,web))`; the legacy `<shape>:<surface>[,<surface>…]` preset strings parse permanently | UI verbs, `xk tab layout`, agents | **new** — replaces `rk-layout:*` localStorage, `?layout=`, `?view=`, `?panel=` |
+| **`@rk_win_web_<n>`** | URL (relative `/proxy/…`, `/present/{server}/{roothash}/…`, or absolute) | `xk tab web add`, UI address bar, `xk present` (sugar) | **new** — indexed set, `n ≥ 1`, dense (rm renumbers); present URLs are content-keyed (server + 12-hex sha256 of the root), the legacy `/present/{windowId}/{n}/…` slot form rides one release |
+| **`@rk_win_web_<n>_root`** | absolute dir | `xk tab web add <file|dir>` | **new** — replaces `@rk_win_present_root`, now per web tab |
+| **`@rk_win_web_active`** | `n` | UI tab strip, `xk tab web select` | **new** |
+| **`@rk_win_code_root`** | absolute folder | first code-surface open (seed), code-server folder navigation, `xk tab code set` | **new** — replaces the `runkit-code-folder:*` localStorage latch |
 | `@rk_win_url` | — | — | **retired** → `@rk_win_web_1` (migration row) |
 | `@rk_win_present_root` | — | — | **retired** → `@rk_win_web_1_root` |
-| `@rk_win_lens` (ex `@rk_type`) | — | — | **retired** — the "default view hint" (R5) is subsumed by `@rk_win_layout`; `rk present --window` writes `@rk_win_layout=web` instead |
+| `@rk_win_lens` (ex `@rk_type`) | — | — | **retired** — the "default view hint" (R5) is subsumed by `@rk_win_layout`; `xk present --window` writes `@rk_win_layout=web` instead |
 
 ### Pane (`@rk_pane_*`) — unchanged
 
@@ -268,7 +268,7 @@ route-entry shim translates old `?view=`/`?panel=`/`?layout=` links into a
 one-shot write of `@rk_win_layout` (only when the option is unset; otherwise
 the param is dropped and the shared layout wins). After that release the
 param is ignored. The URL is always the bare route `/$server/@N`; "look at my
-arrangement" is expressed as `rk tab layout @N …`, not as a link.
+arrangement" is expressed as `xk tab layout @N …`, not as a link.
 
 ---
 
@@ -303,7 +303,7 @@ follows the same tab identity to its new index. Renumbering is acceptable
 because addresses are for commands, not for durable references — the same
 trade tmux makes with window indices.
 
-**Present URLs are content-keyed (decided 2026-09-01).** `rk present`
+**Present URLs are content-keyed (decided 2026-09-01).** `xk present`
 composes the `(server, roothash, path)` form — the tmux server name, a
 12-hex sha256 prefix of the ABSOLUTE root directory, and the file's basename
 (directory targets carry an empty path and serve the root's `index.html`):
@@ -340,7 +340,7 @@ it. Drafts disappear when their window view unmounts.
 **Identity is the URL, not the index (decided 2026-08-28).** `web add` is
 idempotent on an identical resolved URL: it returns the existing index
 instead of appending, and for file/dir kinds bumps that entry's `?v=`
-cache-buster — which is exactly `rk present`'s re-present-is-refresh
+cache-buster — which is exactly `xk present`'s re-present-is-refresh
 contract, now falling out of the add verb. An agent that needs "my" web tab
 back simply re-adds the same target; no durable ids, indices stay dense.
 
@@ -352,12 +352,12 @@ detected port as a one-click **"+ add as web tab"** affordance (deferred —
 needs per-window port attribution; tracked in `fab/backlog.md`), which is an
 ordinary declared write.
 
-**`rk present` is absorbed [current].** Its five target kinds and the `ProbePort`
+**`xk present` is absorbed [current].** Its five target kinds and the `ProbePort`
 step live on unchanged in `internal/present`; the verb becomes sugar:
 
 ```
-rk present <target>               ≡  rk tab web add <target> --show
-rk present --window[=name] <t>    ≡  rk tab new [--name] && rk tab web add <t> --layout web
+xk present <target>               ≡  xk tab web add <target> --show
+xk present --window[=name] <t>    ≡  xk tab new [--name] && xk tab web add <t> --layout web
 ```
 
 `--show` = ensure `web` is in `@rk_win_layout` (grow through the ordinary
@@ -372,7 +372,7 @@ viewer renders.
 `@rk_win_code_root` replaces the per-browser latch. Seed rule unchanged:
 written once, the first time the code surface renders for the tab, from the
 derived git root; afterwards only code-server's own folder navigation (the
-`load`-event seam) or an explicit `rk tab code set <folder>` moves it. The
+`load`-event seam) or an explicit `xk tab code set <folder>` moves it. The
 terminal never moves it.
 
 The option also drives the tile's URL. `GET /api/windows/{windowId}/code-workspace`
@@ -385,14 +385,14 @@ navigation, which re-latches and re-derives.
 
 The code bridge registers each host with its tab and server (read from the
 workspace file's settings) alongside the folder in `cb/hosts/<hostId>.json`,
-so `rk code exec` resolves a tab **directly**:
+so `xk code exec` resolves a tab **directly**:
 
 ```
-rk code exec [--tab @N] <command> [args…]     # editor = the one registered with tab @N on this server
+xk code exec [--tab @N] <command> [args…]     # editor = the one registered with tab @N on this server
 ```
 
 Default `--tab` is the caller's own tab, so an agent in a pane says
-`rk code exec workbench.action.files.openFile $uri` and hits *its* editor.
+`xk code exec workbench.action.files.openFile $uri` and hits *its* editor.
 Folder matching (the tab's `@rk_win_code_root`, then the cwd toplevel) remains
 the fallback for hosts registered without a tab.
 The bridge is thus the code surface's command channel exactly as
@@ -409,8 +409,8 @@ question: **which tab is the viewer on?**
 | Agent action | Viewer on that tab | Viewer on another tab |
 |---|---|---|
 | any `@rk_win_*` write (layout, web add, code root, color…) | repaints on the next option tick | nothing visible beyond sidebar signals (color, marker, dot) |
-| `rk tab new` | — | new row appears in the sidebar |
-| "look at this" (`--notify`) | already looking | Web Push with a deep link, as `rk present --notify` today |
+| `xk tab new` | — | new row appears in the sidebar |
+| "look at this" (`--notify`) | already looking | Web Push with a deep link, as `xk present --notify` today |
 
 Navigation is deliberately **not** tmux state in v1. tmux's own "active
 window" is per-session-per-client and HexoKit's route is the analogue; an
@@ -443,40 +443,40 @@ reads a tmux fact that already exists.
 
 ---
 
-## `rk tab` — The CLI Surface **[current]**
+## `xk tab` — The CLI Surface **[current]**
 
 All verbs are thin: resolve address → one or two `set-option` (or
 `new-window`) calls → print the resulting address on stdout (data), diagnostics
-on stderr. They **work with `rk serve` down** (the `rk mux`/`rk present`
+on stderr. They **work with `xk serve` down** (the `xk mux`/`xk present`
 pattern — tmux is the store, the daemon is a renderer).
 
 ```
-rk tab new [--session =S] [--cwd DIR] [--name N] [--layout L]      → prints @N
+xk tab new [--session =S] [--cwd DIR] [--name N] [--layout L]      → prints @N
            [--json] [--ready [--timeout S]] [--no-shell-fallback] [--no-shell-profile]
            [-- CMD [ARG…]]
            # --json prints {session, session_rung, window_id, pane_id[, ready]} instead;
            # CMD after -- is argv (rk-quoted, one literal word per token), run through
            # `${SHELL:-/bin/sh} -i -c` (rc-file env present) unless --no-shell-profile,
            # with the `; exec "${SHELL:-/bin/sh}"` fallback unless --no-shell-fallback
-rk tab layout [@N] <tree|legacy-shape:surface,…> [--json]            # set (prints the tree form)
-rk tab layout [@N] --add <surface> | --rm <surface> | --promote <surface> | --cycle [--json]
-rk tab web add    [@N] <target> [--show] [--json]                  → prints @N/web/<n>
-rk tab web rm     [@N/web/<n>] [--json]
-rk tab web select [@N/web/<n>] [--json]
-rk tab web mv     [@N/web/<n>] <m> [--json]                        → prints @N/web/<m>
-rk tab web ls     [@N]
-rk tab code set   [@N] <folder> [--json]
-rk tab url        [@N | <ref>] [--short] [--pane] [--json]         → prints <origin>/{server}/{N}[#%P]
-rk tab show       [@N]                                             # dump every @rk_win_* of the tab (+ url/short)
+xk tab layout [@N] <tree|legacy-shape:surface,…> [--json]            # set (prints the tree form)
+xk tab layout [@N] --add <surface> | --rm <surface> | --promote <surface> | --cycle [--json]
+xk tab web add    [@N] <target> [--show] [--json]                  → prints @N/web/<n>
+xk tab web rm     [@N/web/<n>] [--json]
+xk tab web select [@N/web/<n>] [--json]
+xk tab web mv     [@N/web/<n>] <m> [--json]                        → prints @N/web/<m>
+xk tab web ls     [@N]
+xk tab code set   [@N] <folder> [--json]
+xk tab url        [@N | <ref>] [--short] [--pane] [--json]         → prints <origin>/{server}/{N}[#%P]
+xk tab show       [@N]                                             # dump every @rk_win_* of the tab (+ url/short)
 ```
 
-`rk tab new`'s default session (no `--session`) is role-aware: outside tmux it
+`xk tab new`'s default session (no `--session`) is role-aware: outside tmux it
 is the target server's current session; inside tmux it is the caller's own
 session — **unless the caller sits in a run-kit infrastructure session**
 (`_rk-operator`, `_rk-conductor`, `_rk-ctl`, `_rk-pin-*`, reserved — the `tmux.SessionRole`
-derivation behind `rk mux sessions`), which never gains a spawned window
+derivation behind `xk mux sessions`), which never gains a spawned window
 beside itself. The pick is then deterministic over the server's `role: user`
-sessions in `rk mux sessions` row order: (1) the sole user session; (2) else
+sessions in `xk mux sessions` row order: (1) the sole user session; (2) else
 the first whose main-worktree root equals `--cwd`'s main-worktree root (both
 sides resolved via `git rev-parse --git-common-dir`, so a linked worktree
 under the sibling `<repo>.worktrees/<name>` directory matches a session
@@ -487,7 +487,7 @@ deciding rung rides the `--json` document as the always-present
 `session_rung` key (`explicit` · `caller` · `server` · `sole-user` ·
 `cwd-root` · `most-attached`) and, on the human path, a stderr note
 (`session: <name> (<rung>)`, suppressed by `--quiet`) when a role-aware rung
-decided — stdout stays the bare `@N`. `rk present --window` inherits the rule
+decided — stdout stays the bare `@N`. `xk present --window` inherits the rule
 through the shared resolver.
 
 `--add/--rm/--promote/--cycle` are the same three layout mutations the UI
@@ -501,7 +501,7 @@ For `web mv`, the source accepts a bare index (`2`), a surface-relative
 address (`web/2`), or the full tab address (`@N/web/2`). The destination is
 always a bare 1-based index within the same window.
 
-Placement (cli-layering.md): `rk tab` is substrate — it manipulates tmux
+Placement (cli-layering.md): `xk tab` is substrate — it manipulates tmux
 options and windows and knows nothing about pipelines. fab's `fab pane`
 migration map may route "open the worker's tab with code on the right"
 through it later.
@@ -519,7 +519,7 @@ through it later.
 | `@rk_win_lens` / R5 default-view hint | `@rk_win_layout` |
 | `@rk_win_url` + `@rk_win_present_root` | `@rk_win_web_1` + `@rk_win_web_1_root` |
 | L3 present auto-open carve-out | `--show` writes the layout |
-| `rk present` as a first-class verb | kept as sugar over `rk tab web add` |
+| `xk present` as a first-class verb | kept as sugar over `xk tab web add` |
 
 | Stays |
 |---|
@@ -565,7 +565,7 @@ asks for it.
 
 **OQ2 — Companions (`@rk_owner`).** Never shipped (no code references at
 `67f4a553`). If revived it is one more `@rk_win_*` row (`@rk_win_owner`) and
-`rk tab` must decide whether `@N` of a companion is a valid target. Keep the
+`xk tab` must decide whether `@N` of a companion is a valid target. Keep the
 right-panel.md section as a target note; nothing here depends on it.
 
 **OQ3 — Boards.** A board is a layout of surfaces across tabs. With tab

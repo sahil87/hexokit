@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // facts.go — per-live-server fact gathering (R16). Every tmux touch routes

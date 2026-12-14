@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/autopilot"
-	"rk/internal/operator"
-	"rk/internal/tmux"
+	"hexokit/internal/autopilot"
+	"hexokit/internal/operator"
+	"hexokit/internal/tmux"
 )
 
 // TestMain doubles as the run window's wrapper binary for the integration

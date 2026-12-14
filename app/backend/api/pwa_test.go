@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/settings"
+	"hexokit/internal/settings"
 )
 
 // realPublicDir is the frontend public source dir relative to this package's

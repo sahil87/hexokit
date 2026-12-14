@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/tmux"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/tmux"
 )
 
 // gig_presets.go — the Settings > Agents routes over gig's preset, role, CLI

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/snapshot"
+	"hexokit/internal/snapshot"
 )
 
 // recoverySnap builds a minimal one-session/one-window snapshot for the

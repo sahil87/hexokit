@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/testutil"
+	"hexokit/internal/config"
+	"hexokit/internal/testutil"
 )
 
 // startEnvRig is the shared setup for the startSession environment tests: a

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/gui"
-	"rk/internal/settings"
+	"hexokit/internal/gui"
+	"hexokit/internal/settings"
 )
 
 // newGuiAPIServer builds a routed test server with gui.enabled persisted as
@@ -399,7 +399,7 @@ func TestGuiLaunchNotRunning409(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
-	if strings.TrimSpace(rec.Body.String()) != `{"error":"gui is on but not running — see 'rk gui status'"}` {
+	if strings.TrimSpace(rec.Body.String()) != `{"error":"gui is on but not running — see 'xk gui status'"}` {
 		t.Errorf("body = %s, want exactly the not-running error", rec.Body.String())
 	}
 }
@@ -721,7 +721,7 @@ func TestGuiResizeNotRunning409(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
 	}
-	if strings.TrimSpace(rec.Body.String()) != `{"error":"gui is on but not running — see 'rk gui status'"}` {
+	if strings.TrimSpace(rec.Body.String()) != `{"error":"gui is on but not running — see 'xk gui status'"}` {
 		t.Errorf("body = %s, want exactly the not-running error", rec.Body.String())
 	}
 }

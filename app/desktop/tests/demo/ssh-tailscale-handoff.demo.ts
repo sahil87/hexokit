@@ -8,7 +8,7 @@ const DIRECT_PEER_ORIGIN = `http://peer-a.test:${E2E_PORT}`;
 test.use({
   launchExtras: {
     args: ["--host-resolver-rules=MAP peer-a.test 127.0.0.1"],
-    preloads: [join(__dirname, "..", "e2e", "_ssh-rk-stub.cjs")],
+    preloads: [join(__dirname, "..", "e2e", "_ssh-xk-stub.cjs")],
     env: { RK_E2E_SSH_DIRECT_URL: DIRECT_PEER_ORIGIN },
   },
 });

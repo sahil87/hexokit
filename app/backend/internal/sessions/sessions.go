@@ -13,15 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/cron"
-	"rk/internal/fabstatus"
-	"rk/internal/gigfacts"
-	"rk/internal/gitinfo"
-	"rk/internal/proctree"
-	"rk/internal/prstatus"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/config"
+	"hexokit/internal/cron"
+	"hexokit/internal/fabstatus"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gitinfo"
+	"hexokit/internal/proctree"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Viewer is one size-arbitrating client attached to a session — the
@@ -638,7 +638,7 @@ func rollupAltScreen(panes []tmux.PaneInfo) bool {
 // one exists, not window id: editor state follows the code, and two windows
 // on one worktree deliberately share one editor state. Falls back to the raw
 // cwd when it sits outside any repo (the same "toplevel, else cwd" pattern as
-// cmd/rk/code.go's codeTargetFolder), so non-git windows stay code-capable.
+// cmd/xk/code.go's codeTargetFolder), so non-git windows stay code-capable.
 // Returns "" only when no cwd is resolvable at all (zero panes, no worktree
 // path).
 func deriveGitRoot(w *tmux.WindowInfo) string {

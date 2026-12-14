@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/gigsettings"
+	"hexokit/internal/gigsettings"
 )
 
 // chatRefFloorRe is the provider-agnostic floor every chat reference must

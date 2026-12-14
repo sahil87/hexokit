@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	"rk/internal/cron"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/tmux"
 )
 
 // transcribe.go — turns finished run records into the one cron-log line per

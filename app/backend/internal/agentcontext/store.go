@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"rk/internal/fsatomic"
-	"rk/internal/validate"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/validate"
 )
 
 const (
@@ -65,7 +65,7 @@ func ValidateBody(body []byte) error {
 		return InputError("context body must be UTF-8 text without NUL bytes. Pipe a Markdown summary")
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
-		return InputError("context body is blank. Pipe a Markdown summary or use rk context save < note.md")
+		return InputError("context body is blank. Pipe a Markdown summary or use xk context save < note.md")
 	}
 	return nil
 }
@@ -123,7 +123,7 @@ func save(dir, name string, body []byte, facts Facts, now time.Time, generateID 
 		}
 		return Receipt{ID: id, Name: name, Path: path, Bytes: len(body)}, nil
 	}
-	return Receipt{}, fmt.Errorf("could not allocate a context id after %d attempts. Retry rk context save", idAttempts)
+	return Receipt{}, fmt.Errorf("could not allocate a context id after %d attempts. Retry xk context save", idAttempts)
 }
 
 func newID(now time.Time) (string, error) {

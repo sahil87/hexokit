@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // operator_run.go — the ephemeral run window of the operator loop: one window

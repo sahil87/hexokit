@@ -127,7 +127,7 @@ export function focusedIndexForKey(
  * `paneRefs.current[focusedIndex].focus()` on every such refetch yanks real DOM
  * focus into a pane's terminal while the user may be typing elsewhere (the
  * pin-popover, palette, a dialog, or the compose buffer) — the "SSE must not
- * steal focus" invariant (`docs/memory/run-kit/ui-patterns.md` § Keyboard
+ * steal focus" invariant (`docs/memory/hexokit/ui-patterns.md` § Keyboard
  * Navigation). It also auto-focuses pane 0's terminal on board load.
  *
  * Index change alone is NOT sufficient: a remote reorder — or a remote pin/unpin

@@ -72,7 +72,7 @@ async function resolveWindow(page: Page, windowName: string): Promise<string> {
  *  preset grammar (parse permanence is the point of these inputs; `rk
  *  present`'s --show arm itself now writes the tree form). The `rk present` ≡
  *  `rk tab web add --show` equivalence is pinned on a real
- *  socket by TestPresentEquivalentToWebAddShow (app/backend/cmd/rk). */
+ *  socket by TestPresentEquivalentToWebAddShow (app/backend/cmd/xk). */
 function setLayoutOption(windowId: string, value: string): void {
   execFileSync("tmux", ["-L", TMUX_SERVER, "set-option", "-w", "-t", windowId, "@rk_win_layout", value], {
     stdio: "ignore",

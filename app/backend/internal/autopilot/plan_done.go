@@ -7,7 +7,7 @@ import (
 	"maps"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // PlanDone reports a durable queue group completion.

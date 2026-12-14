@@ -1,0 +1,7 @@
+# Verify CLI help, stdout, and error strings use xk and HexoKit instead of rk/run-kit.
+hexokit daemon status --help | head -n 12
+hexokit tutorial --help | head -n 12
+hexokit ports | head -n 6
+hexokit shell-init zsh | head -n 8
+hexokit gui env
+hexokit conductor

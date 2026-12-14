@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"rk/internal/fabsysconfig"
+	"hexokit/internal/fabsysconfig"
 )
 
 // fabSysClient returns the injected fab wrapper, or the real one.

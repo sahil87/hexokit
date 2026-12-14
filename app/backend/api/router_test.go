@@ -11,10 +11,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/config"
-	"rk/internal/prstatus"
-	"rk/internal/settings"
-	"rk/internal/tmux"
+	"hexokit/internal/config"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
 )
 
 // Proves callers cannot construct a production router without an explicit

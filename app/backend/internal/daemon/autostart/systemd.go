@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"rk/internal/fsatomic"
-	"rk/internal/loginshell"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/loginshell"
 )
 
 // systemdUnitName is the user unit `on` writes and `off` removes. It names
@@ -62,7 +62,7 @@ var systemdErrMissing = errors.New("daemon autostart: systemd not found — on L
 // Restart= — the OS starts the daemon once and never supervises it.
 // TimeoutStartSec bounds a login profile that blocks (oneshot has no start
 // timeout by default).
-const systemdUnitTemplate = `# %s — rewritten by ` + "`rk daemon autostart on`" + `, removed by ` + "`off`" + `. Do not edit.
+const systemdUnitTemplate = `# %s — rewritten by ` + "`xk daemon autostart on`" + `, removed by ` + "`off`" + `. Do not edit.
 [Unit]
 Description=HexoKit daemon (started once at boot/login, not supervised)
 
@@ -342,7 +342,7 @@ func (s *systemd) Status(ctx context.Context) (Status, error) {
 	if st.Registered && shellErr == nil && rkErr == nil {
 		if want, err := systemdRenderUnit(shell, rk); err == nil && want != string(data) {
 			st.Stale = true
-			st.Hints = append(st.Hints, "the unit differs from what `rk daemon autostart on` would write now (the rk path or login shell changed): re-run it to refresh")
+			st.Hints = append(st.Hints, "the unit differs from what `xk daemon autostart on` would write now (the rk path or login shell changed): re-run it to refresh")
 		}
 	}
 
@@ -486,7 +486,7 @@ func (s *systemd) ensureLingering(ctx context.Context, username, unitPath string
 	}
 
 	rollbackErr := s.rollbackUnit(ctx, unitPath)
-	err := fmt.Errorf("daemon autostart: could not enable lingering for %s, so the daemon would not start at boot; nothing was installed.\nLast error: %v\nRun this, then re-run 'rk daemon autostart on':\n  sudo loginctl enable-linger %s", username, lastErr, username)
+	err := fmt.Errorf("daemon autostart: could not enable lingering for %s, so the daemon would not start at boot; nothing was installed.\nLast error: %v\nRun this, then re-run 'xk daemon autostart on':\n  sudo loginctl enable-linger %s", username, lastErr, username)
 	if rollbackErr != nil {
 		err = fmt.Errorf("%w\nRollback also failed: %v", err, rollbackErr)
 	}
@@ -521,9 +521,9 @@ func systemdHints(username, shell string, linger *bool) []string {
 	var hints []string
 	switch {
 	case linger == nil:
-		hints = append(hints, "cannot read the lingering state (loginctl); re-run `rk daemon autostart on` to enable it for boot, or run: sudo loginctl enable-linger "+username)
+		hints = append(hints, "cannot read the lingering state (loginctl); re-run `xk daemon autostart on` to enable it for boot, or run: sudo loginctl enable-linger "+username)
 	case !*linger:
-		hints = append(hints, "lingering is off, so the daemon starts at login, not at boot; re-run `rk daemon autostart on` to enable it, or run: sudo loginctl enable-linger "+username)
+		hints = append(hints, "lingering is off, so the daemon starts at login, not at boot; re-run `xk daemon autostart on` to enable it, or run: sudo loginctl enable-linger "+username)
 	}
 	if shell != "" {
 		hints = append(hints, systemdProfileHint(shell))
@@ -632,7 +632,7 @@ func systemdIsManaged(data []byte) bool {
 }
 
 func systemdForeignError(path string) error {
-	return fmt.Errorf("%s exists and is not managed by rk daemon autostart; remove or rename it first", path)
+	return fmt.Errorf("%s exists and is not managed by xk daemon autostart; remove or rename it first", path)
 }
 
 // systemdWriteUnit writes unit to path unless the file already holds exactly those

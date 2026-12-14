@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/settings"
-	"rk/internal/testutil"
+	"hexokit/internal/settings"
+	"hexokit/internal/testutil"
 )
 
 // testRef is the standard chat id the riff tests compose references from.
@@ -19,7 +19,7 @@ const testRef = "5d80479e-8f25-46cd-a0d4-e51435508a37"
 
 // TestBuildSkillShellString asserts the three-layer skill-pane shell string
 // composition (the task-injection seam the HTTP endpoint reuses). Pure — no
-// tmux/exec. Replaces the old cmd/rk TestBuildNewWindowArgs, which asserted the
+// tmux/exec. Replaces the old cmd/xk TestBuildNewWindowArgs, which asserted the
 // same shell string wrapped in a new-window argv (buildNewWindowArgs was a
 // back-compat argv seam not carried into the engine; buildSpawnArgvs /
 // buildNewWindowCaptureArgs are the live argv builders and have their own tests).
@@ -75,7 +75,7 @@ func TestBuildSkillShellString(t *testing.T) {
 }
 
 // TestSkillPaneCommand pins the exported seam as a byte-identical delegate of
-// buildSkillShellString — cmd/rk (rk tutorial) composes its pane command
+// buildSkillShellString — cmd/xk (rk tutorial) composes its pane command
 // through it, so a drift here silently splits the task-injection composition.
 func TestSkillPaneCommand(t *testing.T) {
 	cases := []struct {

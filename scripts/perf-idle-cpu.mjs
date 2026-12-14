@@ -68,13 +68,13 @@ const EXIT_USAGE = 2;
 
 const USAGE = `Usage: just perf-idle-cpu <path> [seconds] [flags]
 
-Load one rk route against a LIVE daemon, idle, and print where the CPU goes.
+Load one HexoKit route against a LIVE daemon, idle, and print where the CPU goes.
 
-  <path>                 rk route to load, e.g. / , /runKit , /runKit/@99 , /board/ops
+  <path>                 HexoKit route to load, e.g. / , /runKit , /runKit/@99 , /board/ops
   [seconds]              idle window to sample (positional alias of --seconds; default ${DEFAULT_SECONDS})
 
   --seconds <n>          idle window in seconds (flag wins over the positional)
-  --url <base>           daemon base URL (default: \`rk url\` via the wrapper; ${DEFAULT_URL} when run directly)
+  --url <base>           daemon base URL (default: \`xk url\` via the wrapper; ${DEFAULT_URL} when run directly)
   --reduced-motion       emulate prefers-reduced-motion: reduce (every CSS animation off — the all-animations-off baseline)
   --inject <js>          JavaScript evaluated in the page after load/--then and before sampling
                          (e.g. a <style> tag that pauses one flair, for a one-mechanism A/B)

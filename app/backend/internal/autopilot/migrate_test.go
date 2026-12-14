@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func TestMigrateEngineStateMovesKeysAndKeepsNotes(t *testing.T) {

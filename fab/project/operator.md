@@ -10,7 +10,7 @@ For operators coordinating lane agents in this repo; `/fab-operator` loads it at
 
 - In a fresh worktree, run `just setup` before any test or demo. Never borrow `node_modules` or browsers from a sibling worktree.
 - Run tests and recordings only through `just` (`test-backend`, `test-frontend`, `test-e2e`, `pw`, `demo`). Never `npx playwright`, `go test` or `pnpm test` directly.
-- Never touch the live daemon or the user's tmux server: no `rk serve`, no `rk serve --restart`, no `RK_PORT`.
+- Never touch the live daemon or the user's tmux server: no `xk serve`, no `xk serve --restart`, no `RK_PORT`.
 - e2e runs are throttled across worktrees. "e2e throttle: all slots busy" is a wait, not a hang — don't kill it.
 
 ### L2. PR evidence
@@ -23,7 +23,7 @@ For operators coordinating lane agents in this repo; `/fab-operator` loads it at
 | touches `app/desktop/src/` or a shell-only SPA path (`runkitShell`, native web tile, popout) | the same command with a spec in `app/desktop/tests/demo/` (shell lane)  |
 | behaves differently in the browser and the shell                          | both specs under one `<name>` — one command records both lanes                           |
 | changes shared agent delivery                                             | every supported agent (see `agent-injection-matrix.demo.ts`)                             |
-| changes what an `rk` or `hexokit` command prints or how it exits             | `just demo <name> --before` with a command list in `app/backend/tests/demo/` (text transcript) |
+| changes what an `xk`, `rk`, or `hexokit` command prints or how it exits      | `just demo <name> --before` with a command list in `app/backend/tests/demo/` (text transcript) |
 | has no observable effect                                                   | Write `No evidence: <reason>` and describe how you validated the change.                 |
 
 - Reuse a demo that covers the workflow or add a command list or spec.

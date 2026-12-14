@@ -125,7 +125,7 @@ const TOP_BAR_SEGMENT_H = "h-[26px] coarse:h-[38px]"; // lockstep: --ctl-h-bar /
  * Composed with a BASE that carries NO hover color utilities (REST swapped
  * out) so nothing competes with the arm — class stacking ties on specificity
  * and loses on compiled source order. Lockstep: the latch algebra is
- * documented in docs/memory/run-kit/ui/visual-design.md.
+ * documented in docs/memory/hexokit/ui/visual-design.md.
  */
 const LATCHED_WELL = "rk-latch-well bg-bg-well text-accent-green-ink";
 /** Bordered controls keep their border and it darkens with the well — a

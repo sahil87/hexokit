@@ -72,7 +72,7 @@ export function installAgentHome(cwdBackend: string): AgentHome {
   symlinkSync(realTmux(), join(bin, "tmux"));
   const appRoot = process.env.RK_E2E_APP_ROOT;
   const backend = appRoot ? join(appRoot, "app", "backend") : resolve(process.cwd(), cwdBackend);
-  execFileSync("go", ["build", "-o", join(bin, "rk"), "./cmd/rk"], { cwd: backend, timeout: 120_000 });
+  execFileSync("go", ["build", "-o", join(bin, "rk"), "./cmd/xk"], { cwd: backend, timeout: 120_000 });
   const path = [bin, "/usr/bin", "/bin"].join(delimiter);
   execFileSync(join(bin, "rk"), ["agent", "setup", "--yes"], { env: { HOME: home, PATH: path }, timeout: 10_000 });
   appendFileSync(join(home, ".bashrc"), NEUTRAL_PROMPT.replace("'$ '", "'agent$ '"));

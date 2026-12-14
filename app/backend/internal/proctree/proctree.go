@@ -2,7 +2,7 @@
 // classifies each process (agent / node / git / other). It is the one
 // liveness walk shared by `rk mux process`, `rk mux panes`, and the operator
 // check: the agent-name set comes from gig's agent-CLI facts (the facts loader
-// in cmd/rk) via SetAgentCommNames, so a CLI gig defines is recognized here
+// in cmd/xk) via SetAgentCommNames, so a CLI gig defines is recognized here
 // without a second table.
 package proctree
 

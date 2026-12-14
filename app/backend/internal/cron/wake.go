@@ -10,8 +10,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"rk/internal/fsatomic"
-	"rk/internal/tmux"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/tmux"
 )
 
 // wake.go — the `wake_on` poll approximation (R7). A wake_on:

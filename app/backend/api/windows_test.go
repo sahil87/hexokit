@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/snapshot"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/sessions"
+	"hexokit/internal/snapshot"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // --- Window Options endpoint tests (POST /api/windows/{id}/options) ---

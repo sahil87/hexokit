@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/present"
-	"rk/internal/push"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/present"
+	"hexokit/internal/push"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 const (

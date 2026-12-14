@@ -98,7 +98,7 @@ type Info struct {
 const (
 	// SessionAbsentReason: enabled, but no rk-gui session exists (the daemon
 	// spawns it on start).
-	SessionAbsentReason = "rk-gui session absent; the daemon starts it on 'rk daemon start'"
+	SessionAbsentReason = "rk-gui session absent; the daemon starts it on 'xk daemon start'"
 	// ScreenSharingOffReason: macOS Screen Sharing is not answering on
 	// 127.0.0.1:5900.
 	ScreenSharingOffReason = "Screen Sharing is off: System Settings › General › Sharing › Screen Sharing"
@@ -114,7 +114,7 @@ func NoBackendReason(lookPath func(string) (string, error)) string {
 // binary still resolves) but the socket no longer answers — the supervisor is
 // parked idle with the exit line in its pane.
 func BackendExitedReason(bin string) string {
-	return bin + " exited — see the rk-gui pane; 'rk gui restart'"
+	return bin + " exited — see the rk-gui pane; 'xk gui restart'"
 }
 
 // NotRunningReason classifies why an enabled-but-unreachable GUI is down. The

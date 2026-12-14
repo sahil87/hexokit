@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"strings"
 
-	"rk/internal/layoutspec"
+	"hexokit/internal/layoutspec"
 )
 
 // LeafHeldError reports a layout write that would put a foreign leaf live in

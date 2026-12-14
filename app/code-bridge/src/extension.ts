@@ -7,7 +7,7 @@ import { startBridge, BridgeDeps } from './bridge';
 import { readTabIdentity, TabIdentity } from './tab';
 import { identityFromWorkspaceFile } from './workspace-file';
 import { ownsFile, buildBootMarker } from './ownership';
-import { resolveRkPath, runRk, RunRkResult } from './rk';
+import { resolveRkPath, runRk, RunRkResult } from './xk';
 import { stateDir } from './state-dir';
 import {
   WEB_ADD_TIMEOUT_MS,
@@ -238,7 +238,7 @@ function registerActions(
 
   const showRunError = (result: RunRkResult): void => {
     if (result.error === 'enoent') {
-      void vscode.window.showErrorMessage('HexoKit: rk not found — set rk.bridge.rkPath');
+      void vscode.window.showErrorMessage('HexoKit: xk not found — set rk.bridge.rkPath');
       return;
     }
     const detail = firstLine(result.stderr);

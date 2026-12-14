@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // presentFixture builds a serve-root tree exercising the containment matrix:

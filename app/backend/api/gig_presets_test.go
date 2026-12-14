@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // gig_presets_test.go — the /api/gig/* Settings routes and the tab preset

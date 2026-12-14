@@ -291,7 +291,7 @@ every leaf a foreign `@N/<surface>` address landing on the same renderer (the
 window-views § Boards generalization). Terminal-route layouts are anonymous;
 board layouts are shared and named (settings.yaml, like `board_order`). "Save
 this layout as a board" is the bridge verb. A creation-time
-`@rk_default_layout` hint (for `rk riff` spawn shapes) is deferred to the same
+`@rk_default_layout` hint (for `xk riff` spawn shapes) is deferred to the same
 phase.
 
 ---

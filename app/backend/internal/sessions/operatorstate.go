@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/tmux"
 )
 
 // operatorstate.go — which operator state file the display reads use. rk's own

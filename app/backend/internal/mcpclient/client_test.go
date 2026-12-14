@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/mcp"
-	"rk/internal/testutil"
+	"hexokit/internal/mcp"
+	"hexokit/internal/testutil"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -90,7 +90,7 @@ func checkListing(t *testing.T, client *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (ServerInfo{Name: "run-kit", Version: "v1-test"}); list.Server != want {
+	if want := (ServerInfo{Name: "hexokit", Version: "v1-test"}); list.Server != want {
 		t.Errorf("server = %+v, want %+v", list.Server, want)
 	}
 	var names []string

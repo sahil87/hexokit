@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/settings"
+	"hexokit/internal/settings"
 )
 
 // isolateRKMove isolates the homes, creates the new state home (as a

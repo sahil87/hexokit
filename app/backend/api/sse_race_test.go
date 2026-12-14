@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/prstatus"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 // midFlightFetcher scripts FetchSessions per call: call 1 returns baseline

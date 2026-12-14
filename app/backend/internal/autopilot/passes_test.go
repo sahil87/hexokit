@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // A stage that has not moved for a long time and a queue that has been open for

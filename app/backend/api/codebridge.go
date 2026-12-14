@@ -14,9 +14,9 @@ import (
 	"net/http"
 	"os"
 
-	"rk/internal/codebridge"
-	"rk/internal/codeserver"
-	"rk/internal/validate"
+	"hexokit/internal/codebridge"
+	"hexokit/internal/codeserver"
+	"hexokit/internal/validate"
 )
 
 // handleCodeBridge serves GET /api/windows/{windowId}/code-bridge:

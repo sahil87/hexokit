@@ -9,8 +9,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"rk/internal/clientkind"
-	"rk/internal/validate"
+	"hexokit/internal/clientkind"
+	"hexokit/internal/validate"
 )
 
 // State socket — `/ws/state` (change 260716-qf3j-state-socket).

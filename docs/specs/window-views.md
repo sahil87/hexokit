@@ -102,9 +102,9 @@ otherwise — with a per-viewer opt-out back to `iframe`. The engine contract
 and the layering model are specified by the study
 [`docs/wiki/web-tile-native-browser-studies.html`](../wiki/web-tile-native-browser-studies.html)
 (§3 engine contract, §5 layering); the working notes live in memory —
-[`docs/memory/run-kit/ui/lenses-and-layout.md`](../memory/run-kit/ui/lenses-and-layout.md)
+[`docs/memory/hexokit/ui/lenses-and-layout.md`](../memory/hexokit/ui/lenses-and-layout.md)
 § Web Tile and
-[`docs/memory/run-kit/desktop-shell.md`](../memory/run-kit/desktop-shell.md)
+[`docs/memory/hexokit/desktop-shell.md`](../memory/run-kit/desktop-shell.md)
 § Web Views.
 
 The native engine's URL loading is per-host, in one of three modes the desktop
@@ -298,7 +298,7 @@ window exists only to give a URL identity, a sidebar seat, and
 board-pinnability. Two-step exit path:
 
 1. **[target, near]** Derive port → owning pane (listening-services collector
-   already probes; `rk agent hook` already walks pid ancestry) and surface the
+   already probes; `xk agent hook` already walks pid ancestry) and surface the
    `web` lens on the *owning* row. Host "Open in window" deep-links to
    `/$server/$window?view=web` when an owner derives; synthetic-window
    creation remains the fallback for non-derivable services.

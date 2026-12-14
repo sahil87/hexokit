@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // MaxNameLength bounds host names in hosts.yaml.

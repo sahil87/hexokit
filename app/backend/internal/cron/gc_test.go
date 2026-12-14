@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // gcEntryYAML renders one due every-1h entry with the given inline target,

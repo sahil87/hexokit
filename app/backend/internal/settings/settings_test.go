@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/portpolicy"
+	"hexokit/internal/portpolicy"
 )
 
 func TestDefault(t *testing.T) {

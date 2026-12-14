@@ -11,10 +11,10 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/shellq"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/shellq"
+	"hexokit/internal/validate"
 )
 
 // gig is the only owner of which agent CLI, model and effort a role gets and of
@@ -317,16 +317,16 @@ func resolveChatAgent(ctx context.Context, repoRoot, chat string, mode ChatMode)
 	if err != nil {
 		var exitErr *gigsettings.ExitError
 		if errors.As(err, &exitErr) && (exitErr.Code == 1 || exitErr.Code == 2) {
-			return ResolvedAgent{}, ValidationErr("run-kit riff: gig refused the chat: %v", exitErr)
+			return ResolvedAgent{}, ValidationErr("xk riff: gig refused the chat: %v", exitErr)
 		}
 		if errors.Is(err, ErrGigMissing) {
 			return ResolvedAgent{}, gigMissingErr()
 		}
-		return ResolvedAgent{}, SubprocessErr("run-kit riff: resolve the chat: %v", err)
+		return ResolvedAgent{}, SubprocessErr("xk riff: resolve the chat: %v", err)
 	}
 	res, ok := parseGigWho(out, nil)
 	if !ok {
-		return ResolvedAgent{}, SubprocessErr("run-kit riff: gig who %s %s: unreadable answer", mode.flag(), chat)
+		return ResolvedAgent{}, SubprocessErr("xk riff: gig who %s %s: unreadable answer", mode.flag(), chat)
 	}
 	return agentFromAnswer(res, gigStartChatArgv(mode, chat)), nil
 }

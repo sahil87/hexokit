@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"rk/internal/fsatomic"
+	"hexokit/internal/fsatomic"
 )
 
 const (

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/testutil"
+	"hexokit/internal/config"
+	"hexokit/internal/testutil"
 )
 
 // withLoginShell points the capture at shell (a path) for the test and

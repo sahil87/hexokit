@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/daemon"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
-	"rk/internal/tailnet"
+	"hexokit/internal/daemon"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
 )
 
 // isolateSettings points settings persistence at a throwaway HOME so the tests

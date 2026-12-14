@@ -1,13 +1,13 @@
 # Code Bridge — run VS Code commands in the `code` lens from the shell
 
-> Design record for `rk code exec` and the `rk-code-bridge` code-server extension. Baseline: HexoKit
+> Design record for `xk code exec` and the `rk-code-bridge` code-server extension. Baseline: HexoKit
 > v3.18.1, code-server 4.112. Companion to [`right-panel.md`](right-panel.md) § The `code` lens, which
 > owns the code-server topology (`/code/` route, `RK_PORT+2`, the per-window folder latch); this spec
 > adds the one thing that lens lacks — a channel *into* the extension host.
 
 ## Problem
 
-Agents in HexoKit panes can open windows, present web content (`rk present`), and the `code` lens
+Agents in HexoKit panes can open windows, present web content (`xk present`), and the `code` lens
 renders code-server on a latched folder. But nothing can act *inside* the editor: code-server exposes no
 command channel — its CLI only opens files, the URL `payload=` parameter only supports `openFile`, and
 the GitHub Pull Requests extension's URI handler is for auth callbacks. That extension's 171 `pr.*`
@@ -24,7 +24,7 @@ The gap is exactly one thing: a process inside the extension host that calls
 
 ```
 agent shell / tmux pane          unix socket (0600)                      code-server extension host
-rk code exec pr.refreshList ──▶ $XDG_STATE_HOME/hexokit/cb/<hostId>.sock ──▶ rk-code-bridge extension
+xk code exec pr.refreshList ──▶ $XDG_STATE_HOME/hexokit/cb/<hostId>.sock ──▶ rk-code-bridge extension
         │                                                                     net.createServer → executeCommand
         │  looks up host by tab, then folder                                  one per open folder/window
         └──────────────▶ $XDG_STATE_HOME/hexokit/cb/hosts/<hostId>.json ◀─── registers on activate
@@ -36,9 +36,9 @@ Two pieces, one contract:
 1. **`rk-code-bridge`** — a ~60-line VS Code extension (TypeScript; deps: `vscode` API + Node `net`),
    source at `app/code-bridge/`. On activate it opens a Unix socket, writes a host record, and serves
    `executeCommand` requests. On deactivate it removes both.
-2. **`rk code`** — a Cobra command group. `exec` resolves the editor, sends the request, and prints
+2. **`xk code`** — a Cobra command group. `exec` resolves the editor, sends the request, and prints
    the result. `editors` lists live editors. The VSIX is `go:embed`ded and installed by the existing
-   `rk code-server install` / `update`.
+   `xk code-server install` / `update`.
 
 The daemon is not involved. The bridge is peer-to-peer between a shell and an extension host; the
 `/code/` route, the latch, and reachability handling in `right-panel.md` are untouched.
@@ -70,14 +70,14 @@ Newline-delimited JSON over the socket. One request per connection (keeps the ex
 An editor is one open code-server window with the bridge extension active (the bridge's records call it a host).
 
 ```
-rk code exec <command> [json-arg…]      # run a command; args are JSON literals (bare words → strings)
+xk code exec <command> [json-arg…]      # run a command; args are JSON literals (bare words → strings)
       --folder <path>                     # target the editor by workspace folder (default: git toplevel of cwd)
-      --editor <id>                       # target by editor id from rk code editors
+      --editor <id>                       # target by editor id from xk code editors
       --all                               # fan out to every live editor
       --timeout 30s
       --json                              # raw response envelope on stdout (default prints result only)
-rk code editors [--json]                  # list live editors and prune dead host records
-rk code commands [--folder]               # `__commands` — grep-able list of what the palette can do
+xk code editors [--json]                  # list live editors and prune dead host records
+xk code commands [--folder]               # `__commands` — grep-able list of what the palette can do
 ```
 
 Output contract follows the toolkit standard (`toolkit-standards`): stdout is data (the result JSON),
@@ -100,16 +100,16 @@ suppresses chatter only (Principle 9).
 5. No match and exactly one live editor → use it, with a stderr note. Several → exit 1 listing them (the
    listing includes the tab). None → exit 1 with the hint to open the `code` lens on that folder.
 
-`rk code editors` renders `TAB` and `SERVER` columns (`-` when an editor registered without a tab).
+`xk code editors` renders `TAB` and `SERVER` columns (`-` when an editor registered without a tab).
 `--json` carries the host records.
 
-### No `rk code open` (yet)
+### No `xk code open` (yet)
 
-An earlier draft had `rk code open <folder>` as sugar over `rk present`. That is wrong for HexoKit: the
+An earlier draft had `xk code open <folder>` as sugar over `xk present`. That is wrong for HexoKit: the
 `code` lens's folder is a **per-viewer latch** in localStorage (`right-panel.md`), seeded once from the
 active pane's git root and moved only by the editor's own navigation. A CLI cannot set it today. The
 right hook is the deferred `@rk_code_folder` tmux-option upgrade path named in `right-panel.md`; when
-that lands, `rk code open` becomes a one-line wrapper over it. Until then the agent's recipe is: be in
+that lands, `xk code open` becomes a one-line wrapper over it. Until then the agent's recipe is: be in
 the repo when the user first opens the code surface, or ask the user to File > Open Folder.
 
 ## Extension lifecycle
@@ -160,12 +160,12 @@ resolution logic:
 
 | Command | Appears in | Effect |
 |---------|------------|--------|
-| Open in Web Tile | explorer + editor-title context menus (files), palette | `rk tab web add @N <file> --show -L <server>` (15 s timeout) |
+| Open in Web Tile | explorer + editor-title context menus (files), palette | `xk tab web add @N <file> --show -L <server>` (15 s timeout) |
 | Open Folder in Web Tile | explorer context menu (folders) | the same verb on a directory target |
-| Open in Web Tile and Notify | with Open in Web Tile | the add, then on exit 0 `rk notify "presenting <basename>" --title run-kit` |
-| Send to Agent | editor context menu (selection), palette | stages `<path>:<N>[-<M>]` plus the selected text via `rk mux send @N - --no-enter -L <server>` (20 s timeout, payload on stdin); a gate refusal warns with a **Force** button that re-runs with `--force` |
+| Open in Web Tile and Notify | with Open in Web Tile | the add, then on exit 0 `xk notify "presenting <basename>" --title run-kit` |
+| Send to Agent | editor context menu (selection), palette | stages `<path>:<N>[-<M>]` plus the selected text via `xk mux send @N - --no-enter -L <server>` (20 s timeout, payload on stdin); a gate refusal warns with a **Force** button that re-runs with `--force` |
 | Copy Reference for Agent | editor context menu (selection), palette | the `path:N[-M]` reference to the clipboard |
-| Open Port in Web Tile | palette only | an InputBox (validates 1–65535), then `rk tab web add @N :<port> --show -L <server>` |
+| Open Port in Web Tile | palette only | an InputBox (validates 1–65535), then `xk tab web add @N :<port> --show -L <server>` |
 
 The `rk` binary resolves on a ladder: the `rk.bridge.rkPath` setting (non-empty, absolute) → `$RK_BIN`
 (the daemon's code-server spawn sets it from its own binary path) → `rk` on PATH. An unresolvable
@@ -194,28 +194,28 @@ that privilege level and no wider.
    with `vsce package` in the release workflow → `rk-code-bridge-<v>.vsix`. Version pinned to the rk
    release version.
 2. Go side `//go:embed`s the VSIX (`internal/installers`, next to the code-server installer).
-   `rk code-server install` / `update` gain a step:
+   `xk code-server install` / `update` gain a step:
    `code-server --install-extension <tmp.vsix> --extensions-dir ~/.local/share/code-server/extensions`
    when installed ≠ embedded version. The daemon's `rk-code-server` sibling session is restarted on
    update as today.
 3. Version skew: the record carries `extVersion`; the CLI warns on stderr when it is older than its
-   embedded version and suggests `rk code-server update`. Protocol is additive-only, so mismatch
+   embedded version and suggests `xk code-server update`. Protocol is additive-only, so mismatch
    degrades, never breaks.
-4. `rk doctor` reports the installed bridge version and live editor count.
-5. `rk skill code` topic page so agents discover the surface; `rk help-dump` picks up the group
+4. `xk doctor` reports the installed bridge version and live editor count.
+5. `xk skill code` topic page so agents discover the surface; `xk help-dump` picks up the group
    automatically (toolkit-standards new-surface check).
 
 ## Motivating use case, end to end
 
 ```sh
 # prepare PR #2908 for review in its own worktree + editor tile
-rk riff pr-2908 …                                          # worktree + window (or wt create + new-window)
+xk riff pr-2908 …                                          # worktree + window (or wt create + new-window)
 gh pr checkout 2908
 # user opens the code surface once → latch seeds to this worktree; bridge host registers within ~1s
-rk code exec pr.refreshList                                # GitHub PR extension picks up the branch's PR
-rk code exec vscode.diff '{"$uri":"…/a.ts"}' '{"$uri":"…/b.ts"}' "review: a.ts"
-rk code exec workbench.view.extension.github-pull-requests # focus the PR sidebar
-rk notify "PR 2908 ready in the code tile" --title review
+xk code exec pr.refreshList                                # GitHub PR extension picks up the branch's PR
+xk code exec vscode.diff '{"$uri":"…/a.ts"}' '{"$uri":"…/b.ts"}' "review: a.ts"
+xk code exec workbench.view.extension.github-pull-requests # focus the PR sidebar
+xk notify "PR 2908 ready in the code tile" --title review
 ```
 
 The PR extension already detects the PR of the checked-out branch, so the bridge's job is the last
@@ -236,23 +236,23 @@ mile — refresh, focus, open the diffs the reviewer should start with — not t
 | Phase | Deliverable | Proves |
 |-------|-------------|--------|
 | P1 (spike, ~½ day) | Extension + hand-installed VSIX; throwaway `nc -U` script | Socket path length, eager activation, that `executeCommand` from a socket callback behaves on the ext-host event loop |
-| P2 | `rk code exec / editors / commands`, editor resolution, embed + install step, and `rk doctor` line | Distribution and version-skew story |
-| P3 | `rk skill code` topic page; `rk code open` once `@rk_code_folder` exists | Agent-facing ergonomics |
+| P2 | `xk code exec / editors / commands`, editor resolution, embed + install step, and `xk doctor` line | Distribution and version-skew story |
+| P3 | `xk skill code` topic page; `xk code open` once `@rk_code_folder` exists | Agent-facing ergonomics |
 
 ## Follow-on work (after this change ships)
 
 The bridge is a capability; nothing invokes it until the agent side is wired. In order:
 
-1. **Agent discovery — `rk skill code` + consumer skills.** P3's topic page covers the rk side. Each
+1. **Agent discovery — `xk skill code` + consumer skills.** P3's topic page covers the rk side. Each
    consuming repo's toolkit skill (e.g. loom's `.claude/skills/shll-toolkit`) needs a matching pointer
-   so an agent asked to "prep PR #N" reaches for `rk code exec` instead of describing clicks.
+   so an agent asked to "prep PR #N" reaches for `xk code exec` instead of describing clicks.
 2. **A "prepare PR for review" recipe as a consumer-side skill** (e.g. `/review-prep <pr>`): worktree +
-   `gh pr checkout`, wait for the editor to appear in `rk code editors`, then `pr.refreshList`, focus the
-   PR sidebar, open the first diffs, `rk notify`. This is the motivating use case — without it the bridge
+   `gh pr checkout`, wait for the editor to appear in `xk code editors`, then `pr.refreshList`, focus the
+   PR sidebar, open the first diffs, `xk notify`. This is the motivating use case — without it the bridge
    is unused.
-3. **Close the latch gap — `@rk_code_folder` + `rk code open`.** The recipe above keeps one human step
+3. **Close the latch gap — `@rk_code_folder` + `xk code open`.** The recipe above keeps one human step
    (open the code surface once so the folder latches). Landing the deferred `@rk_code_folder`
-   tmux-option store from `right-panel.md` and wrapping it as `rk code open <folder>` removes the only
+   tmux-option store from `right-panel.md` and wrapping it as `xk code open <folder>` removes the only
    manual step in the loop. Own HexoKit change, not this one.
 4. **Fold into existing review skills.** Consumer `git-pr-review`-style skills that review via `gh` in
    the terminal can additionally stage the review visually in the code tile — an amendment, not a new
@@ -262,9 +262,9 @@ Item 2 is the one that makes the feature visible day to day; 1 is its prerequisi
 
 ## Open questions
 
-1. **Command group name**: `rk code exec` (lean — `code-server` is install management, `code` is the
-   running editor) vs folding into the existing `rk code-server` group.
+1. **Command group name**: `xk code exec` (lean — `code-server` is install management, `code` is the
+   running editor) vs folding into the existing `xk code-server` group.
 2. **Remote hosts**: should P2 make exec reachable over `rk remote` tunnels (needs the daemon proxy),
    or stay local-only? Lean: defer.
 3. **Deny-list**: ship a `rk.bridge.deny` setting anyway as belt-and-braces? Lean: no (see Security).
-4. **Does P3's `rk code open` pull the `@rk_code_folder` upgrade forward**, or wait for its own change?
+4. **Does P3's `xk code open` pull the `@rk_code_folder` upgrade forward**, or wait for its own change?

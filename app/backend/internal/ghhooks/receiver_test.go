@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 type wakeLog struct {

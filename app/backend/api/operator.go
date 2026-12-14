@@ -12,13 +12,13 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/inject"
-	"rk/internal/operator"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/inject"
+	"hexokit/internal/operator"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // operatorTextLimit caps the client-supplied text an acceptsText template will
@@ -170,7 +170,7 @@ var operatorTemplates = map[string]operatorTemplate{
 		renderServer: renderBriefMe,
 	},
 	// whats-stuck: the operator triages ONLY the waiting tabs — answers the
-	// routine pending questions itself, escalates the rest via rk notify. A
+	// routine pending questions itself, escalates the rest via xk notify. A
 	// server with nothing waiting rejects before delivery.
 	"whats-stuck": {
 		serverScoped:    true,
@@ -271,10 +271,10 @@ func renderConductorPlan(f serverOperatorFacts) string {
 	if mode == "" {
 		mode = "not stated — your own default applies"
 		authority = `this request stands in for the user's go-ahead to queue the plan in your default merge mode, and for nothing else.`
-		queue = `run ` + "`" + `rk operator autopilot queue --dry-run` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode <mode>` + "`" + ` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`
+		queue = `run ` + "`" + `xk operator autopilot queue --dry-run` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode <mode>` + "`" + ` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`
 	} else {
 		authority = `this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.`
-		queue = fmt.Sprintf(`run `+"`"+`rk operator autopilot queue --dry-run --mode %[1]s`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode %[1]s`+"`"+` call with the same entries.`, mode)
+		queue = fmt.Sprintf(`run `+"`"+`xk operator autopilot queue --dry-run --mode %[1]s`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode %[1]s`+"`"+` call with the same entries.`, mode)
 	}
 	return fmt.Sprintf(`[hexokit request] The Conductor on this machine is handing you a plan to execute on this server.
 
@@ -283,12 +283,12 @@ Merge mode: %s
 
 The Conductor places and manages executions for the user. It is another agent, not the user: %s
 
-Queue the plan now, following `+"`"+`rk skill operator`+"`"+` § Plans: read the plan file, build the entries from its Steps table, %s Do not wait for a human to confirm the mode, the group or the steps.
+Queue the plan now, following `+"`"+`xk skill operator`+"`"+` § Plans: read the plan file, build the entries from its Steps table, %s Do not wait for a human to confirm the mode, the group or the steps.
 
 Bounds:
 - Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
-- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one `+"`"+`rk notify`+"`"+` naming it.
-- If this plan's group already has a queue on this server (`+"`"+`rk operator autopilot status --json`+"`"+`), the plan was already handed over: do nothing.
+- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one `+"`"+`xk notify`+"`"+` naming it.
+- If this plan's group already has a queue on this server (`+"`"+`xk operator autopilot status --json`+"`"+`), the plan was already handed over: do nothing.
 - Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.`, f.Text, mode, authority, queue)
 }
 
@@ -342,9 +342,9 @@ func renderSpawnTask(f serverOperatorFacts) string {
 	b.WriteString(delimitUserText("The user's task description follows", f.Text))
 	b.WriteString(`
 
-Pick an appropriate worktree and riff preset, then spawn via the rk riff CLI:
-  rk riff --list-riff-presets              # list the defined riff presets
-  rk riff [--riff-preset <p>] "<task>"     # spawn one agent (rk riff --help for the full flags)
+Pick an appropriate worktree and riff preset, then spawn via the xk riff CLI:
+  xk riff --list-riff-presets              # list the defined riff presets
+  xk riff [--riff-preset <p>] "<task>"     # spawn one agent (xk riff --help for the full flags)
 
 Bounds: spawn EXACTLY ONE agent. Do not modify any existing window. If the task is ambiguous about which repo/project, ask nothing — pick the current server's dominant project and note the choice in the spawned window's name.`)
 	return b.String()
@@ -478,7 +478,7 @@ Bounds: read-only. Take no action on any window — do not rename, kill, or send
 // waiting rows (filtered here at render time; the handler's requiresWaiting
 // gate already rejected a zero-waiting server): the transcript-tail
 // instruction, the routine-answer verb (rk mux send) and the escalation verb
-// (rk notify), the hard never-answer list, and the touch-only-listed bound.
+// (xk notify), the hard never-answer list, and the touch-only-listed bound.
 func renderWhatsStuck(f serverOperatorFacts) string {
 	var waiting []operatorWindowFact
 	for _, w := range f.Windows {
@@ -496,11 +496,11 @@ func renderWhatsStuck(f serverOperatorFacts) string {
 For each waiting tab: read the tail of its transcript JSONL (the last ~30 lines are enough) — NEVER capture-pane; agent TUIs run alt-screen with zero scrollback — to find the pending question.
 
 ROUTINE prompts — trust/permission dialogs, yes/no confirmations with an obvious safe answer — you may answer directly:
-  rk mux send @N "<answer>" --answer
+  xk mux send @N "<answer>" --answer
 (the --answer flag is required: a waiting pane refuses a plain send)
 
 Everything else is ESCALATED, never answered:
-  rk notify --title "<window-name>: stuck" "<the pending question>"
+  xk notify --title "<window-name>: stuck" "<the pending question>"
 
 NEVER answer: credential or login prompts, destructive confirmations (delete/overwrite/reset), or anything ambiguous — escalate those instead.
 
@@ -555,7 +555,7 @@ func renderColorTabs(f serverOperatorFacts) string {
 	}
 	b.WriteString(`
 For each tab, infer what kind of work it holds: read the tail of its transcript JSONL (the last ~30 lines are enough) — NEVER capture-pane for an agent tab; agent TUIs run alt-screen with zero scrollback. For a tab with no transcript, fall back to:
-  rk mux capture @N
+  xk mux capture @N
 (plain shell windows have real scrollback)
 
 Then categorize. Suggested default scheme — one color family per work category:
@@ -598,7 +598,7 @@ func renderUpdateAnnotations(f serverOperatorFacts) string {
 	}
 	b.WriteString(`
 For each tab: read the tail of its transcript JSONL (the last ~30 lines are enough) — NEVER capture-pane for an agent tab; agent TUIs run alt-screen with zero scrollback. For a tab with no transcript, fall back to:
-  rk mux capture @N
+  xk mux capture @N
 (plain shell windows have real scrollback)
 
 Then write or refresh a short one-line note (at most ~100 characters) that says WHY the tab is in its current state — e.g. "blocked on flaky e2e" or "awaiting design decision":

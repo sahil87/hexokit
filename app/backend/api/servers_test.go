@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/settings"
-	"rk/internal/tmux"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
 )
 
 // serversTmuxMock extends mockTmuxOps with configurable ListServers/ListSessions

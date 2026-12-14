@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 // StateDir resolves the code-bridge state root: <state home>/cb, where the

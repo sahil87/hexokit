@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/wt"
+	"hexokit/internal/sessions"
+	"hexokit/internal/wt"
 )
 
 // open.go — the Open-in-App backend surface (260722-6d0f):

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func TestPassReportsLastItemInSamePass(t *testing.T) {

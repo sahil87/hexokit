@@ -8,11 +8,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"rk/internal/agentcontext"
-	"rk/internal/apphome"
-	"rk/internal/codebridge"
-	"rk/internal/gui"
-	"rk/internal/settings"
+	"hexokit/internal/agentcontext"
+	"hexokit/internal/apphome"
+	"hexokit/internal/codebridge"
+	"hexokit/internal/gui"
+	"hexokit/internal/settings"
 )
 
 // legacyLiveHostsFn is the seam for the live code-bridge host check under the

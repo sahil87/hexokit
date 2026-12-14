@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"rk/internal/fabsysconfig"
+	"hexokit/internal/fabsysconfig"
 )
 
 // fabStub is a scripted fab runner for the handler tests: it records every

@@ -3,7 +3,7 @@ package autopilot
 import (
 	"fmt"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 var engineScopeKeys = []string{

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 // newTestAutoNameTracker builds a tracker with a controllable clock (the

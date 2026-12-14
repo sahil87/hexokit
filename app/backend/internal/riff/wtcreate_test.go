@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 const wtStubVersion = "wt version v0.1.8"

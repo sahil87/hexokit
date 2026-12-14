@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/codeserver"
-	"rk/internal/config"
-	"rk/internal/selfpath"
-	"rk/internal/shellq"
+	"hexokit/internal/apphome"
+	"hexokit/internal/codeserver"
+	"hexokit/internal/config"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/shellq"
 )
 
 const (
@@ -179,7 +179,7 @@ const (
 
 // errCodeServerMissing is the CLI-posture missing-binary error — a sentinel so
 // RestartCodeServer can branch into the install job instead of failing.
-var errCodeServerMissing = errors.New("code-server binary not found — install it with `rk code-server install`")
+var errCodeServerMissing = errors.New("code-server binary not found — install it with `xk code-server install`")
 
 // ensureCodeServerCore is the shared ensure path behind the daemon's
 // ensureCodeServer (cli=false) and the CLI-posture StartCodeServer and
@@ -248,7 +248,7 @@ func ensureCodeServerCore(cli bool) (EnsureOutcome, error) {
 	args = append(args,
 		binary, "--bind-addr", fmt.Sprintf("%s:%d", localhostAddr, port), "--auth", "none",
 		"--disable-telemetry", "--disable-update-check", "--disable-workspace-trust",
-		"--disable-getting-started-override", "--app-name", "run-kit",
+		"--disable-getting-started-override", "--app-name", "HexoKit",
 	)
 	if homeErr == nil {
 		profileDir, err := codeServerProfileDir()
@@ -286,8 +286,8 @@ func ensureCodeServerCore(cli bool) (EnsureOutcome, error) {
 func spawnCodeServerInstallJob(ctx context.Context) error {
 	exe, err := codeServerInstallSelfPath()
 	if err != nil {
-		slog.Warn("code-server install job skipped: could not resolve the rk binary path — run `rk code-server install` manually", "err", err)
-		return fmt.Errorf("code-server binary not found and the rk path is unresolvable — run `rk code-server install`: %w", err)
+		slog.Warn("code-server install job skipped: could not resolve the HexoKit binary path — run `xk code-server install` manually", "err", err)
+		return fmt.Errorf("code-server binary not found and the HexoKit path is unresolvable — run `xk code-server install`: %w", err)
 	}
 	// tmux joins the trailing argv words with spaces into its own sh -c, so the
 	// chain is one argv element and the exe path is single-quoted (the
@@ -297,8 +297,8 @@ func spawnCodeServerInstallJob(ctx context.Context) error {
 	target, started, err := codeServerRunJob(ctx, CodeServerInstallJobWindow, argv)
 	switch {
 	case err != nil:
-		slog.Warn("code-server binary not found and the install job failed to start — run `rk code-server install` manually", "err", err)
-		return fmt.Errorf("code-server binary not found and the install job failed to start — run `rk code-server install`: %w", err)
+		slog.Warn("code-server binary not found and the install job failed to start — run `xk code-server install` manually", "err", err)
+		return fmt.Errorf("code-server binary not found and the install job failed to start — run `xk code-server install`: %w", err)
 	case !started:
 		slog.Info("code-server binary not found; the install job is already running", "window", target.Window)
 	default:
@@ -363,7 +363,7 @@ func StartCodeServer() (EnsureOutcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	if !jobDaemonRunning(ctx) {
-		return EnsureAlreadyRunning, fmt.Errorf("rk daemon is not running — start it with `rk serve -d`")
+		return EnsureAlreadyRunning, fmt.Errorf("HexoKit daemon is not running — start it with `xk serve -d`")
 	}
 	return ensureCodeServerCore(true)
 }
@@ -492,7 +492,7 @@ func RestartCodeServer() (EnsureOutcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	if !jobDaemonRunning(ctx) {
-		return EnsureAlreadyRunning, fmt.Errorf("rk daemon is not running — start it with `rk serve -d`")
+		return EnsureAlreadyRunning, fmt.Errorf("HexoKit daemon is not running — start it with `xk serve -d`")
 	}
 	if _, err := KillCodeServerSession(); err != nil {
 		return EnsureAlreadyRunning, err
@@ -514,7 +514,7 @@ func RestartCodeServer() (EnsureOutcome, error) {
 	deadline := time.Now().Add(codeServerPortUpTimeout)
 	for !codeServerPortBusy() {
 		if time.Now().After(deadline) {
-			return outcome, fmt.Errorf("code-server did not come up within %s — attach the %s tmux session or run `rk doctor`", codeServerPortUpTimeout, CodeServerSessionName)
+			return outcome, fmt.Errorf("code-server did not come up within %s — attach the %s tmux session or run `xk doctor`", codeServerPortUpTimeout, CodeServerSessionName)
 		}
 		time.Sleep(codeServerPortFreePoll)
 	}

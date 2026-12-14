@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/riff"
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/config"
+	"hexokit/internal/riff"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // riff.go — the web-UI agent-spawn surface (260713-sbk1). It surfaces the

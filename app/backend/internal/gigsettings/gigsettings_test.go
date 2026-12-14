@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
 )
 
 const (

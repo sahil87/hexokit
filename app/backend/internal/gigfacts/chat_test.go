@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
 )
 
 const claudeRef = "claude:5d80479e-8f25-46cd-a0d4-e51435508a37"

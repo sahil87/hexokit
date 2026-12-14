@@ -105,13 +105,13 @@ jobs:
           for target in $targets; do
             os="${target%/*}"
             arch="${target#*/}"
-            output="rk-${os}-${arch}"
+            output="hexokit-${os}-${arch}"
             echo "Building ${output}..."
             mkdir -p "../../dist/${output}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
               go build -ldflags "-X main.version=${{ steps.version.outputs.version }} -X main.telemetryRelease=true" \
-              -o "../../dist/${output}/rk" ./cmd/rk
-            tar -czf "../../dist/${output}.tar.gz" -C "../../dist/${output}" rk
+              -o "../../dist/${output}/hexokit" ./cmd/xk
+            tar -czf "../../dist/${output}.tar.gz" -C "../../dist/${output}" hexokit
           done
 
       - name: Determine release notes base tag
@@ -152,10 +152,10 @@ jobs:
         run: |
           version="${{ steps.version.outputs.version }}"
 
-          sha_darwin_arm64=$(sha256sum dist/rk-darwin-arm64.tar.gz | cut -d' ' -f1)
-          sha_darwin_amd64=$(sha256sum dist/rk-darwin-amd64.tar.gz | cut -d' ' -f1)
-          sha_linux_arm64=$(sha256sum dist/rk-linux-arm64.tar.gz | cut -d' ' -f1)
-          sha_linux_amd64=$(sha256sum dist/rk-linux-amd64.tar.gz | cut -d' ' -f1)
+          sha_darwin_arm64=$(sha256sum dist/hexokit-darwin-arm64.tar.gz | cut -d' ' -f1)
+          sha_darwin_amd64=$(sha256sum dist/hexokit-darwin-amd64.tar.gz | cut -d' ' -f1)
+          sha_linux_arm64=$(sha256sum dist/hexokit-linux-arm64.tar.gz | cut -d' ' -f1)
+          sha_linux_amd64=$(sha256sum dist/hexokit-linux-amd64.tar.gz | cut -d' ' -f1)
 
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/sahil87/homebrew-tap.git" /tmp/homebrew-tap
 

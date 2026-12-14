@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // The decide table test runs on hand-built snapshots: no git, no gh, no tmux,

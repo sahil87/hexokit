@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/tailnet"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/tmux"
 )
 
 // newTestWaitingTracker builds a tracker with a controllable clock and a short

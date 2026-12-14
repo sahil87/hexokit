@@ -11,7 +11,7 @@
 // call with no attached client lands the window in the socket's ambient
 // session, not the requested one). Two frontends drive it:
 //
-//   - The CLI (cmd/rk/riff.go) derives its targets from $TMUX + process cwd and
+//   - The CLI (cmd/xk/riff.go) derives its targets from $TMUX + process cwd and
 //     calls the engine with an EMPTY server label — meaning "target the user's
 //     current tmux server via the restored $TMUX env" (EffectiveSpec.OriginalTMUX,
 //     sourced from internal/tmux.OriginalTMUX), preserving byte-identical behavior.
@@ -43,10 +43,10 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/gigfacts"
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Subprocess timeouts — `wt create` is the slowest step (matches constitution
@@ -68,7 +68,7 @@ const (
 // is 2; ExitPrecondition (operational: $TMUX unset, wt missing, not in a git
 // repo) is 1.
 const (
-	ExitValidation   = 2 // usage: unknown layout, invalid count, unknown/conflicting riff preset (CLI flag-parse errors are tagged usageError in cmd/rk/riff.go, not emitted here)
+	ExitValidation   = 2 // usage: unknown layout, invalid count, unknown/conflicting riff preset (CLI flag-parse errors are tagged usageError in cmd/xk/riff.go, not emitted here)
 	ExitPrecondition = 1 // operational: $TMUX unset, wt not on PATH, not in a git repo (CLI-only preconditions)
 	ExitSubprocess   = 3 // operational: wt/tmux non-zero exit, output parse failure, timeouts
 )
@@ -373,19 +373,19 @@ func SpawnPrepared(ctx context.Context, opts Options, prepare func(ctx context.C
 // Options remains comparable for callers that use it as a value.
 func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Context, string) error, opened func(context.Context, OpenedWindow) error) (Result, error) {
 	if opts.RepoRoot == "" {
-		return Result{}, ValidationErr("run-kit riff: repo root is empty")
+		return Result{}, ValidationErr("xk riff: repo root is empty")
 	}
 	if opts.WorktreeSubdir != "" && !filepath.IsLocal(opts.WorktreeSubdir) {
-		return Result{}, ValidationErr("run-kit riff: worktree subdir %q must be a local relative path", opts.WorktreeSubdir)
+		return Result{}, ValidationErr("xk riff: worktree subdir %q must be a local relative path", opts.WorktreeSubdir)
 	}
 
 	kind, err := ParseSpawnKind(string(opts.Kind))
 	if err != nil {
-		return Result{}, ValidationErr("run-kit riff: %s", err.Error())
+		return Result{}, ValidationErr("xk riff: %s", err.Error())
 	}
 	if kind == SpawnKindShell {
 		if opts.Task != "" || opts.RiffPreset != "" || opts.Role != "" || opts.AgentPreset != "" || opts.Chat != "" || opts.ChatMode != "" {
-			return Result{}, ValidationErr("run-kit riff: shell spawn cannot carry task, preset, role, or chat")
+			return Result{}, ValidationErr("xk riff: shell spawn cannot carry task, preset, role, or chat")
 		}
 	}
 
@@ -395,13 +395,13 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 	// resume was intended) never reaches gig, wt or tmux.
 	if opts.Chat != "" || opts.ChatMode != "" {
 		if opts.Chat == "" {
-			return Result{}, ValidationErr("run-kit riff: a chat mode needs a chat reference")
+			return Result{}, ValidationErr("xk riff: a chat mode needs a chat reference")
 		}
 		if opts.ChatMode != ChatResume && opts.ChatMode != ChatFork {
-			return Result{}, ValidationErr("run-kit riff: a chat spawn needs a chat mode (resume or fork)")
+			return Result{}, ValidationErr("xk riff: a chat spawn needs a chat mode (resume or fork)")
 		}
 		if !gigfacts.ValidChatRef(opts.Chat) {
-			return Result{}, ValidationErr("run-kit riff: malformed chat reference %q", opts.Chat)
+			return Result{}, ValidationErr("xk riff: malformed chat reference %q", opts.Chat)
 		}
 	}
 
@@ -446,7 +446,7 @@ func SpawnObserved(ctx context.Context, opts Options, prepare func(context.Conte
 			available := settings.RiffPresetMap(loadRiffPresets())
 			skill, ok := available[opts.RiffPreset]
 			if !ok {
-				return Result{}, ValidationErr("run-kit riff: unknown riff preset %q (defined: %s)", opts.RiffPreset, joinRiffPresetNames(available))
+				return Result{}, ValidationErr("xk riff: unknown riff preset %q (defined: %s)", opts.RiffPreset, joinRiffPresetNames(available))
 			}
 			preset = &RiffPreset{Name: opts.RiffPreset, Skill: skill}
 		}
@@ -564,7 +564,7 @@ func spawnAgentPreset(ctx context.Context, opts Options) (string, error) {
 	}
 	if opts.AgentPreset != "" {
 		if msg := validate.ValidateAgentPresetName(opts.AgentPreset); msg != "" {
-			return "", ValidationErr("run-kit riff: %s", msg)
+			return "", ValidationErr("xk riff: %s", msg)
 		}
 	}
 	return ResolveAgentPreset(ctx, opts.AgentPreset, opts.Server, opts.Session, ""), nil
@@ -759,7 +759,7 @@ type KeptWorktree struct {
 
 func (e *WtCreateError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "run-kit riff: wt create failed (exit %d): %s", e.Code, e.Message)
+	fmt.Fprintf(&b, "xk riff: wt create failed (exit %d): %s", e.Code, e.Message)
 	if e.Kept != nil {
 		fmt.Fprintf(&b, "; the worktree was kept at %s", e.Kept.Path)
 	}
@@ -809,9 +809,9 @@ func runWtCreate(parent context.Context, spec EffectiveSpec, passthrough []strin
 	var receipt wtReceipt
 	if decodeErr := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &receipt); decodeErr != nil {
 		if runErr != nil {
-			return wtCreated{}, SubprocessErr("run-kit riff: wt create failed: %v\n%s", runErr, strings.TrimSpace(stderr.String()))
+			return wtCreated{}, SubprocessErr("xk riff: wt create failed: %v\n%s", runErr, strings.TrimSpace(stderr.String()))
 		}
-		return wtCreated{}, SubprocessErr("run-kit riff: wt create printed no receipt: %v\n%s", decodeErr, strings.TrimSpace(stderr.String()))
+		return wtCreated{}, SubprocessErr("xk riff: wt create printed no receipt: %v\n%s", decodeErr, strings.TrimSpace(stderr.String()))
 	}
 	if !receipt.OK || runErr != nil {
 		werr := &WtCreateError{Code: exitCodeOf(runErr), stderr: stderr.String()}
@@ -827,10 +827,10 @@ func runWtCreate(parent context.Context, spec EffectiveSpec, passthrough []strin
 	}
 	created := receipt.created()
 	if created == nil || created.Path == "" {
-		return wtCreated{}, SubprocessErr("run-kit riff: wt create receipt carries no worktree path\n%s", strings.TrimSpace(stderr.String()))
+		return wtCreated{}, SubprocessErr("xk riff: wt create receipt carries no worktree path\n%s", strings.TrimSpace(stderr.String()))
 	}
 	if info, err := os.Stat(created.Path); err != nil || !info.IsDir() {
-		return wtCreated{}, SubprocessErr("run-kit riff: worktree path %q does not exist or is not a directory", created.Path)
+		return wtCreated{}, SubprocessErr("xk riff: worktree path %q does not exist or is not a directory", created.Path)
 	}
 	return *created, nil
 }
@@ -874,7 +874,7 @@ func spawnRiffReturningName(ctx context.Context, worktreePath string, spec Effec
 	resolvedName := resolveWindowName(existing, windowNameBase(worktreePath, spec))
 
 	if len(spec.Panes) == 0 {
-		return resolvedName, "", "", &ExitCodeError{Code: ExitValidation, Msg: "run-kit riff: spawnRiff invariant violated: spec.Panes is empty"}
+		return resolvedName, "", "", &ExitCodeError{Code: ExitValidation, Msg: "xk riff: spawnRiff invariant violated: spec.Panes is empty"}
 	}
 
 	paneID, err := runTmuxNewWindowCapturePaneID(ctx, spec, buildNewWindowCaptureArgs(worktreePath, resolvedName, spec))
@@ -952,11 +952,11 @@ func runTmuxNewWindowCapturePaneID(parent context.Context, spec EffectiveSpec, a
 
 	stdout, err := tmux.RunOutput(ctx, tmuxArgv(spec, argv...), tmux.RunOpts{Env: childEnv(spec)})
 	if err != nil {
-		return "", SubprocessErr("run-kit riff: tmux new-window failed: %v", err)
+		return "", SubprocessErr("xk riff: tmux new-window failed: %v", err)
 	}
 	id, parseErr := parsePaneID(string(stdout))
 	if parseErr != nil {
-		return "", SubprocessErr("run-kit riff: tmux new-window output parse failed: %v", parseErr)
+		return "", SubprocessErr("xk riff: tmux new-window output parse failed: %v", parseErr)
 	}
 	return id, nil
 }
@@ -968,7 +968,7 @@ func runTmuxArgv(parent context.Context, spec EffectiveSpec, argv []string) erro
 	defer cancel()
 
 	if err := tmux.Run(ctx, tmuxArgv(spec, argv...), tmux.RunOpts{Env: childEnv(spec)}); err != nil {
-		return SubprocessErr("run-kit riff: tmux %s failed: %v", argv[0], err)
+		return SubprocessErr("xk riff: tmux %s failed: %v", argv[0], err)
 	}
 	return nil
 }
@@ -988,7 +988,7 @@ func listWindowNames(parent context.Context, spec EffectiveSpec) ([]string, erro
 	}
 	out, err := tmux.RunOutput(ctx, tmuxArgv(spec, listArgs...), tmux.RunOpts{Env: childEnv(spec)})
 	if err != nil {
-		return nil, SubprocessErr("run-kit riff: tmux list-windows failed: %v", err)
+		return nil, SubprocessErr("xk riff: tmux list-windows failed: %v", err)
 	}
 
 	var names []string
@@ -1177,7 +1177,7 @@ func runCount(ctx context.Context, spec EffectiveSpec) ([]SpawnReceipt, error) {
 	if errors.As(firstErr, &ece) {
 		return nil, ece
 	}
-	return nil, SubprocessErr("run-kit riff: fan-out failed: %v", firstErr)
+	return nil, SubprocessErr("xk riff: fan-out failed: %v", firstErr)
 }
 
 // rollbackFanOut invokes `wt delete` per worktree and `tmux kill-window` per
@@ -1186,12 +1186,12 @@ func runCount(ctx context.Context, spec EffectiveSpec) ([]SpawnReceipt, error) {
 func rollbackFanOut(ctx context.Context, spec EffectiveSpec, plan rollbackPlan) {
 	for _, wtName := range plan.Worktrees {
 		if err := runWtDelete(ctx, spec, wtName); err != nil {
-			fmt.Fprintf(os.Stderr, "run-kit riff: rollback warning: wt delete %s failed: %v\n", wtName, err)
+			fmt.Fprintf(os.Stderr, "xk riff: rollback warning: wt delete %s failed: %v\n", wtName, err)
 		}
 	}
 	for _, winName := range plan.Windows {
 		if err := runTmuxArgv(ctx, spec, []string{"kill-window", "-t", windowTarget(spec, winName)}); err != nil {
-			fmt.Fprintf(os.Stderr, "run-kit riff: rollback warning: tmux kill-window %s failed: %v\n", winName, err)
+			fmt.Fprintf(os.Stderr, "xk riff: rollback warning: tmux kill-window %s failed: %v\n", winName, err)
 		}
 	}
 }

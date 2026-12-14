@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 func blockTargetOrder(windows []tmux.WindowInfo, members []string, before string) []tmux.WindowInfo {

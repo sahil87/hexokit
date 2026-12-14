@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // mockSessionFetcher returns canned session data.

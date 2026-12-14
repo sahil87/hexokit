@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 // TestBuildArgvOrder pins argv assembly: flags in Args order, then positionals

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/push"
-	"rk/internal/tailnet"
-	"rk/internal/tmux"
+	"hexokit/internal/push"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/tmux"
 )
 
 func TestOpenURLShowsBeforeRespondingAndNotifiesViewer(t *testing.T) {

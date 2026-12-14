@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func TestStopIntentWriteFailureDoesNotAct(t *testing.T) {

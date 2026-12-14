@@ -132,7 +132,7 @@ const controlGalleryRoute = ControlGalleryPage
     })
   : null;
 
-// Canonical page names (spoken/doc vocabulary — see docs/memory/run-kit/ui-patterns.md):
+// Canonical page names (spoken/doc vocabulary — see docs/memory/hexokit/ui-patterns.md):
 //   /                  → Host         (HostOverviewPage — global home / server list)
 //   /$server           → tmux Server  (ServerShell — a single server's view)
 //   /$server/$window   → Terminal     (inherited layout — a specific window;

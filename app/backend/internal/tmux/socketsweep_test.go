@@ -12,7 +12,7 @@ import (
 )
 
 // deadPID is above the typical pid_max, so syscall.Kill returns ESRCH and the
-// owner is treated as dead. Matches cmd/rk/serve_sweep_test.go's convention.
+// owner is treated as dead. Matches cmd/xk/serve_sweep_test.go's convention.
 const deadPID = 0x7FFFFFFE
 
 // TestParseTestSocketPID covers the PID extraction the TestMain post-sweep

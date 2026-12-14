@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/gitinfo"
-	"rk/internal/operator"
+	"hexokit/internal/gitinfo"
+	"hexokit/internal/operator"
 )
 
 // repoMeta is what the engine learns once per repo per verb.

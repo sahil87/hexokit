@@ -22,7 +22,7 @@
 
 ## Name
 
-Settings prefix `openai_mcp`, label "ChatGPT connector", CLI `rk openai-mcp`,
+Settings prefix `openai_mcp`, label "ChatGPT connector", CLI `xk openai-mcp`,
 tmux session `rk-openai-mcp`, state directory `<state>/openai-mcp/`, SSE event
 `openai-mcp`, doctor row `openai-mcp`.
 
@@ -114,7 +114,7 @@ install path (`internal/daemon/codeserver.go`).
 |---------|--------|-----------|----------------|-----------------------------------|
 | daemon start | `startSession`, after `ensureGUI` | log, carry on | install job | restart |
 | from daemon | settings and key POSTs, Restart | error | install job | restart |
-| from CLI | `rk openai-mcp start` (also the install job's own start) | error | error | leave it alone |
+| from CLI | `xk openai-mcp start` (also the install job's own start) | error | error | leave it alone |
 
 A manual CLI call may run in a shell whose `RK_PORT`/`RK_HOST` differ from the
 daemon's, so only callers in the daemon's own environment may move a working
@@ -128,7 +128,7 @@ tunnel onto a re-derived profile. In order:
    kill and continue.
 4. Resolve the binary: the managed install's `current` symlink first, then
    `tunnel-client` on `PATH`. Neither found → spawn an rk-jobs window running
-   `rk openai-mcp install && rk openai-mcp start` (the code-server precedent)
+   `xk openai-mcp install && xk openai-mcp start` (the code-server precedent)
    and return (status `installing`), or error in the CLI posture.
 5. Write the derived profile (§ Profile) and spawn the session.
 
@@ -139,7 +139,7 @@ writer other than the settings POST (a hand edit, a dotfiles sync, a change
 made while the daemon was down) could leave a tunnel-client running while every
 surface says off. `ReconcileOpenAIMCP` kills a session the settings no longer
 allow (off, or the tunnel ID or key gone). It runs at daemon start before the
-ensure, and from `WatchOpenAIMCPSettings`, which `rk serve` runs for its whole
+ensure, and from `WatchOpenAIMCPSettings`, which `xk serve` runs for its whole
 life: every 5 s it stats the settings file and reconciles when it changed. The
 watch is the daemon's, not the status hub's, because the hub only polls while a
 browser is connected, and the tunnel must stop whether or not anyone is
@@ -179,7 +179,7 @@ A daemon restart kills only the `rk-daemon` session (`daemon.go`), so
 `/mcp` is down should fail with a transport error and succeed again once the
 daemon is back. That is unverified; the external-integration pass checks it
 (§ Testing), and if `tunnel-client` stops polling instead, the daemon restarts
-the session after its listener comes back. `rk daemon restart --full` kills the tmux server,
+the session after its listener comes back. `xk daemon restart --full` kills the tmux server,
 and the next daemon start re-ensures.
 
 ---
@@ -221,7 +221,7 @@ mcp:
   its first control-plane poll, and if `/mcp` is unreachable at that moment it
   logs `startup catalog failed; control-plane polling disabled` and never polls.
   `startup_wait_timeout` makes it wait for the listener. Daemon start runs the
-  ensure right after spawning `rk serve`, before `/mcp` is up; the 60-second wait
+  ensure right after spawning `xk serve`, before `/mcp` is up; the 60-second wait
   covers the daemon's own startup.
 
 `tunnel-client` reaches `/mcp` with no `Origin` header, so `originGuard` passes it
@@ -267,7 +267,7 @@ The SSE stream gains `event: openai-mcp`, replayed to late joiners (the
 | `off` | switch off |
 | `unconfigured` | switch on, tunnel ID or key missing |
 | `installing` | the install job window exists |
-| `stopped` | configured, but no daemon session (a foreground `rk serve`): no tmux is read; `detail` says so |
+| `stopped` | configured, but no daemon session (a foreground `xk serve`): no tmux is read; `detail` says so |
 | `stopped` | configured, no `rk-openai-mcp` session |
 | `starting` | session exists, health URL missing or unreachable |
 | `ready` | `GET <health>/readyz` answers `200` |
@@ -292,7 +292,7 @@ Pure builder `app/frontend/src/lib/palette/openai-mcp.ts`, the `gui.ts` shape:
 
 ## CLI
 
-`rk openai-mcp install | start | restart`, the `rk code-server` verbs:
+`xk openai-mcp install | start | restart`, the `xk code-server` verbs:
 
 - `install`: managed download (§ Managed install); prints the installed version.
 - `start`: ensure with errors surfaced (`cli=true`).
@@ -312,9 +312,9 @@ dependency failure. The note carries the state:
 - `off`
 - `on: unconfigured, <what is missing> (Settings → ChatGPT connector)`
 - `on: installing tunnel-client (rk-jobs window openai-mcp-install)`
-- `on: not running (rk openai-mcp start)`, or the missing-binary detail
+- `on: not running (xk openai-mcp start)`, or the missing-binary detail
 - `on: starting`, `on: ready (rk-openai-mcp session)`, `on: degraded, <readyz body>`
-- `on: daemon not running (rk serve -d)`: the probe's tmux reads are gated on the
+- `on: daemon not running (xk serve -d)`: the probe's tmux reads are gated on the
   daemon, so a down daemon is reported without touching tmux.
 
 ---
@@ -408,12 +408,12 @@ The out-of-scope entries that defer public exposure narrow to "an auth layer on
 
 ## Decisions
 
-### HTTP `/mcp` as the target, not `rk mcp` over stdio
+### HTTP `/mcp` as the target, not `xk mcp` over stdio
 **Decision**: `tunnel-client` forwards to the daemon's `/mcp`.
 **Why**: one MCP endpoint per host, already live, already Origin-guarded; status
 and doctor already know it. Verified end to end through ChatGPT once `/mcp`
 404s `/.well-known/*` and runs stateless.
-**Rejected**: stdio (`tunnel-client` spawning `rk mcp`): works today and needs no
+**Rejected**: stdio (`tunnel-client` spawning `xk mcp`): works today and needs no
 `/mcp` changes, but runs a second MCP server process per host that the daemon
 does not see.
 

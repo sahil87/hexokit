@@ -2,8 +2,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o ./tmp/rk ./cmd/rk"
-  bin = "./tmp/rk"
+  cmd = "go build -o ./tmp/hexokit ./cmd/xk"
+  bin = "./tmp/hexokit"
   include_ext = ["go"]
   exclude_dir = ["tmp", "vendor"]
   delay = 500

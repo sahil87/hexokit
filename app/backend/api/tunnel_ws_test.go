@@ -17,7 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 func tunnelTestLogger() *slog.Logger {

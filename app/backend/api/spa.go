@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"rk/build"
+	"hexokit/build"
 
 	"github.com/go-chi/chi/v5"
 )

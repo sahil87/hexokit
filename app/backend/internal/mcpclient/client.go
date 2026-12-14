@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"rk/internal/mcp"
+	"hexokit/internal/mcp"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -189,7 +189,7 @@ func (c *Client) connect(ctx context.Context, transport *postTransport) (*mcpsdk
 		return http.ErrUseLastResponse
 	}
 	client := mcpsdk.NewClient(
-		&mcpsdk.Implementation{Name: "run-kit", Version: c.Version},
+		&mcpsdk.Implementation{Name: "hexokit", Version: c.Version},
 		&mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{}},
 	)
 	client.AddSendingMiddleware(validateToolEntries)

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
 )
 
 // isolateConfigRoot points settings.Load at an empty temp root so no test

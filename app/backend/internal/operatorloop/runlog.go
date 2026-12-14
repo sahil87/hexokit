@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/shellq"
+	"hexokit/internal/shellq"
 )
 
 // runlog.go — the self-log every rk invocation inside a run appends to the
 // run's log, so a failing tool call is diagnosable from the log alone. The
-// wrapper (exec.go) exports RunLogEnv; cmd/rk's execute() writes the record.
+// wrapper (exec.go) exports RunLogEnv; cmd/xk's execute() writes the record.
 
 const (
 	// RunLogEnv names the absolute run-log path the wrapper hands the

@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"rk/internal/daemon"
+	"hexokit/internal/daemon"
 )
 
 // restartCodeServerFn is the seam over daemon.RestartCodeServer so tests drive

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 // A one-off launchd job that starts the daemon on demand. Unlike the autostart

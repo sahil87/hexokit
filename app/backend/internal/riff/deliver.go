@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/inject"
-	"rk/internal/tmux"
+	"hexokit/internal/inject"
+	"hexokit/internal/tmux"
 )
 
 // Task delivery: a skill pane's non-empty Value is the task. A start command
@@ -85,7 +85,7 @@ var taskEngine = inject.NewEngine(taskSendBuffer)
 
 // riffInjectTmux is the engine's inject.Tmux substrate: the name-parameterized
 // buffer primitives of internal/tmux, addressed by server label
-// (deliveryServer). The cmd/rk mux family carries its own near-identical
+// (deliveryServer). The cmd/xk mux family carries its own near-identical
 // adapter; cmd packages cannot be imported from here.
 type riffInjectTmux struct{}
 
@@ -146,7 +146,7 @@ func deliverCliTask(ctx context.Context, spec EffectiveSpec, window, paneID stri
 		return
 	}
 	if err := deliverTaskFn(ctx, deliveryServer(spec), paneID, task); err != nil {
-		fmt.Fprintf(cliStderrFn(), "run-kit riff: could not deliver the task to window %q (%v) — paste this into the agent yourself:\n  %s\n", window, err, inject.Sanitize(task))
+		fmt.Fprintf(cliStderrFn(), "xk riff: could not deliver the task to window %q (%v) — paste this into the agent yourself:\n  %s\n", window, err, inject.Sanitize(task))
 	}
 }
 
@@ -164,7 +164,7 @@ var deliverTaskAsyncFn = func(server, window, paneID, task string) {
 		ctx, cancel := context.WithTimeout(context.Background(), taskDeliveryBudget)
 		defer cancel()
 		if err := deliverTaskFn(ctx, server, paneID, task); err != nil {
-			log.Printf("run-kit riff: task delivery failed (server %q, window %q, pane %s): %v", server, window, paneID, err)
+			log.Printf("xk riff: task delivery failed (server %q, window %q, pane %s): %v", server, window, paneID, err)
 		}
 	}()
 }

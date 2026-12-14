@@ -8,5 +8,5 @@
 // never depends on the daemon that started it (Constitution VI).
 //
 // The package imports cron, operator, tmux and riff; cron holds only the
-// nil-safe seams (cron.Deps.Loop*) this package fills in cmd/rk/serve.go.
+// nil-safe seams (cron.Deps.Loop*) this package fills in cmd/xk/serve.go.
 package operatorloop

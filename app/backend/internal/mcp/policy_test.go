@@ -2,9 +2,9 @@ package mcp
 
 import (
 	"regexp"
-	"rk/internal/cron"
-	"rk/internal/layoutspec"
-	"rk/internal/operator"
+	"hexokit/internal/cron"
+	"hexokit/internal/layoutspec"
+	"hexokit/internal/operator"
 	"slices"
 	"strings"
 	"testing"

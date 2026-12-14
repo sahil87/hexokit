@@ -30,7 +30,7 @@ var allowlist = []allowEntry{
 	{path: "internal/codexstate", dir: true, reason: "parked until gig chat state"},
 	{path: "internal/tmux/agent_codex.go", reason: "parked until gig chat state"},
 	// The one-release hand-over file.
-	{path: "cmd/rk/agent_setup_legacy.go", reason: "the run-kit hand-over, deleted one release on"},
+	{path: "cmd/xk/agent_setup_legacy.go", reason: "the run-kit hand-over, deleted one release on"},
 }
 
 // skipNames are directory names never scanned anywhere: a testdata tree holds
@@ -210,7 +210,7 @@ func TestNoAgentCLITables(t *testing.T) {
 func TestScanFindsExactLiteralsOnly(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"a.go":           "package x\n\nimport \"rk/internal/codexstate\"\n\nvar p = \"claude\"\nvar q = \"rk/internal/codexstate\"\n",
+		"a.go":           "package x\n\nimport \"hexokit/internal/codexstate\"\n\nvar p = \"claude\"\nvar q = \"hexokit/internal/codexstate\"\n",
 		"b_test.go":      "package x\n\nvar p = \"claude\"\n",
 		"testdata/c.go":  "package c\n\nvar p = \"claude\"\n",
 		"unrelated/d.go": "package d\n\nvar p = \"claude-code\"\nvar q = \"provider claude\"\n",

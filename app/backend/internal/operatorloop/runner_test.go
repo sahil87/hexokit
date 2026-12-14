@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/selfpath"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/tmux"
 )
 
 // launchCall captures what the runner asked tmux to create, plus whether the

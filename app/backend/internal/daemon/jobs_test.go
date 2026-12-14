@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/shellq"
+	"hexokit/internal/shellq"
 )
 
 // jobCall records one seam invocation: the tmux argv (minus the runner's own

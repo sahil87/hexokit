@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/cron"
-	"rk/internal/filelock"
-	"rk/internal/fsatomic"
-	"rk/internal/tmux"
+	"hexokit/internal/apphome"
+	"hexokit/internal/cron"
+	"hexokit/internal/filelock"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/tmux"
 
 	"gopkg.in/yaml.v3"
 )

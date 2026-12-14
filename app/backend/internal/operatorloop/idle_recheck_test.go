@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
-	"rk/internal/tmux"
+	"hexokit/internal/operator"
+	"hexokit/internal/tmux"
 )
 
 func TestIdleRecheckReadsCurrentLedger(t *testing.T) {

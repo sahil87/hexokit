@@ -10,7 +10,7 @@
  * file:// navigation or a mocked bridge. Dots and actions are exercised through
  * Playwright; persistence assertions read only the fixture's own hosts.json.
  * The autostart-failure test points RK_HOST/RK_PORT at its dead origin and
- * preloads `_recover-rk-stub.cjs`, which emulates a successful daemon start
+ * preloads `_recover-xk-stub.cjs`, which emulates a successful daemon start
  * and a failed registration without touching the host's real service manager.
  * Each case snapshots RK_HOST and RK_PORT and restores them in afterEach.
  */
@@ -162,7 +162,7 @@ test.beforeEach(async ({}, testInfo) => {
     process.env.RK_PORT = new URL(deadOrigin).port;
   }
   app = await launchShell(configHome, autostartFixture
-    ? { preloads: [join(__dirname, "_recover-rk-stub.cjs")], env: { RK_E2E_DEAD_ORIGIN: deadOrigin } }
+    ? { preloads: [join(__dirname, "_recover-xk-stub.cjs")], env: { RK_E2E_DEAD_ORIGIN: deadOrigin } }
     : stalePrimaryFixture
       ? { env: { PATH: `${writeRkStub(configHome)}:${process.env.PATH ?? ""}` } }
       : {});

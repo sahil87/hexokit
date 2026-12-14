@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"

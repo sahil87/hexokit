@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 const testCodexRef = "01a06319-6a63-7791-84df-86736cd58e2e"

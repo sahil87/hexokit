@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // ActionKind is one typed action of the fixed vocabulary. The empty kind is a

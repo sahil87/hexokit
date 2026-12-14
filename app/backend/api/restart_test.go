@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/daemon"
+	"hexokit/internal/daemon"
 )
 
 func newRestartServer(version string) *Server {
@@ -82,7 +82,7 @@ func TestHandleRestartDaemonDown409(t *testing.T) {
 	if res.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409 when the daemon is not running (body=%s)", res.Code, res.Body.String())
 	}
-	if !strings.Contains(res.Body.String(), "rk serve -d") {
+	if !strings.Contains(res.Body.String(), "xk serve -d") {
 		t.Errorf("error body = %q, want it to name the fix (rk serve -d)", res.Body.String())
 	}
 	if rec.called {

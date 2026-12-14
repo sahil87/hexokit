@@ -17,9 +17,9 @@ import (
 	"net/http"
 	"time"
 
-	"rk/internal/layoutspec"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/layoutspec"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // fetchServerWindows flattens one FetchSessions pass into the server's window

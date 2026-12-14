@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/versionprune"
+	"hexokit/internal/versionprune"
 )
 
 const (

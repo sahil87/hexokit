@@ -146,7 +146,7 @@ export class HookReplay {
     mkdirSync(home);
     this.transcript = join(this.directory, "rollout.jsonl");
     const binary = join(bin, "rk");
-    execFileSync("go", ["build", "-o", binary, "./cmd/rk"], { cwd: join(root, "app/backend"), timeout: 30_000 });
+    execFileSync("go", ["build", "-o", binary, "./cmd/xk"], { cwd: join(root, "app/backend"), timeout: 30_000 });
     const source = join(this.directory, "fixture.go");
     writeFileSync(source, runnerSource);
     execFileSync("go", ["build", "-o", join(bin, "codex"), source], { cwd: join(root, "app/backend"), timeout: 30_000 });

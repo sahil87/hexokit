@@ -11,12 +11,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/config"
-	"rk/internal/gigfacts"
-	"rk/internal/riff"
-	"rk/internal/sessions"
-	"rk/internal/snapshot"
-	"rk/internal/validate"
+	"hexokit/internal/config"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/riff"
+	"hexokit/internal/sessions"
+	"hexokit/internal/snapshot"
+	"hexokit/internal/validate"
 )
 
 // closed.go — the recently-closed-window surface. One kill-seam recorder plus

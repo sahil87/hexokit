@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 // TestTaskDeliveryMode pins the delivery rule on gig's start_prompt fact: a

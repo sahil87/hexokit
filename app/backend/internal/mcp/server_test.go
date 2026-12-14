@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )

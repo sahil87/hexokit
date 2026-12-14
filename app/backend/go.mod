@@ -1,4 +1,4 @@
-module rk
+module hexokit
 
 go 1.27.4
 

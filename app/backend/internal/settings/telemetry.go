@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"rk/internal/filelock"
+	"hexokit/internal/filelock"
 )
 
 // LoadTelemetryPreference reads the atomically saved preference without

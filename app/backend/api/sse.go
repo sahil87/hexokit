@@ -14,19 +14,19 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/daemon"
-	"rk/internal/gui"
-	"rk/internal/hosts"
-	"rk/internal/metrics"
-	"rk/internal/ports"
-	"rk/internal/prstatus"
-	"rk/internal/push"
-	"rk/internal/sessions"
-	"rk/internal/settings"
-	"rk/internal/tailnet"
-	"rk/internal/tmux"
-	"rk/internal/updatecheck"
-	"rk/internal/validate"
+	"hexokit/internal/daemon"
+	"hexokit/internal/gui"
+	"hexokit/internal/hosts"
+	"hexokit/internal/metrics"
+	"hexokit/internal/ports"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/push"
+	"hexokit/internal/sessions"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/tmux"
+	"hexokit/internal/updatecheck"
+	"hexokit/internal/validate"
 )
 
 // SessionOrderFetcher reads the persisted session order for a tmux server.
@@ -2572,7 +2572,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	h.mu.Unlock()
 	if hadPrevReal {
 		for _, name := range detectDisappearedSessions(prevReal, currentReal) {
-			slog.Warn("real session disappeared between SSE polls (not killed by run-kit's audited path)",
+			slog.Warn("real session disappeared between SSE polls (not killed by HexoKit's audited path)",
 				"server", server, "session", name,
 				"remaining", len(currentReal))
 		}

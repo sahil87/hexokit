@@ -462,7 +462,7 @@ func TestLaunchdStatus(t *testing.T) {
 		{
 			name:   "not registered",
 			want:   Status{},
-			checks: []check{noExit, hint("rk daemon autostart on")},
+			checks: []check{noExit, hint("xk daemon autostart on")},
 		},
 		{
 			name:     "loaded, last start succeeded",
@@ -627,7 +627,7 @@ func TestLaunchdStatus_ForeignPlistIsNotRegistered(t *testing.T) {
 	if st.Registered || st.Stale {
 		t.Errorf("foreign plist reported registered=%v stale=%v", st.Registered, st.Stale)
 	}
-	if len(st.Hints) != 1 || !strings.Contains(st.Hints[0], "not written by rk daemon autostart") {
+	if len(st.Hints) != 1 || !strings.Contains(st.Hints[0], "not written by xk daemon autostart") {
 		t.Errorf("hints = %q", st.Hints)
 	}
 }

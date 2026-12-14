@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // Helper to build a tab-delimited tmux line.

@@ -2,7 +2,7 @@ package tmux
 
 // The tmux subprocess runner core. Every tmux invocation that follows the
 // stderr-in-error convention routes through Run/RunOutput — internal/daemon,
-// internal/riff, and cmd/rk delegate here instead of hand-copying the
+// internal/riff, and cmd/xk delegate here instead of hand-copying the
 // exec.CommandContext + capture-stderr + wrap-trimmed-stderr idiom.
 //
 // Deliberately NOT part of the core:

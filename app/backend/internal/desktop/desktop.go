@@ -39,7 +39,7 @@ import (
 	"syscall"
 	"time"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 const (

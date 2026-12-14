@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/daemon/autostart"
-	"rk/internal/loginshell"
+	"hexokit/internal/config"
+	"hexokit/internal/daemon/autostart"
+	"hexokit/internal/loginshell"
 )
 
 const (

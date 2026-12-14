@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"rk/internal/fsatomic"
+	"hexokit/internal/fsatomic"
 )
 
 const (
