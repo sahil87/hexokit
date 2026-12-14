@@ -223,6 +223,8 @@ func TestNotify_URLValidationAndCanonicalPush(t *testing.T) {
 	// Hostile / foreign-origin URLs return 400 and never fire push or broadcast.
 	for _, badURL := range []string{
 		"//evil.example/x",
+		"https://hk-loom2.tail1234.ts.net//evil.example/x",
+		"http://127.0.0.1:6123//evil.example/x",
 		"javascript:alert(1)",
 		"https://user:pass@hk-loom2.tail1234.ts.net/hexokit/12",
 		"https://evil.example/hexokit/12",

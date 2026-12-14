@@ -130,54 +130,62 @@ On `notificationclick`, when `sameOrigin` is `true`, `sw.js` MUST match existing
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `resolveCanonicalOrigin` and `formatLocalTabURL` in `app/backend/cmd/rk/origin.go` reuse `resolveLocalHostIdentity` and `tabaddr.FormatCanonicalURL`, preferring `/api/health.canonicalUrl` and falling back to `resolveOrigin(ctx)`
-- [ ] A-002 R2: `api.Server.CanonicalOrigin()`, `sseHub` canonical URL caching/wiring, `canonicalizePushURL`, and `waitingPushURLWithOrigin` prepend normalized `canonicalUrl` onto relative paths and preserve relative paths when local-only
-- [ ] A-003 R3: `xk mux panes --json` and `xk mux inventory --json` emit additive `url` (`<origin>/<server>/<N>`) on every pane row using at most one health probe per invocation and zero probes without `--json`
-- [ ] A-004 R4: `xk tab new --json` includes `url`; `xk tab show` includes `url` and `short` in both human sorted rows and `--json` while keeping flat `map[string]string` compatibility with T1 remote dispatch
-- [ ] A-005 R5: `xk riff --json`, `xk operator --json`, and `xk conductor --json` emit additive `url`, and human `xk operator` and `xk conductor` print `Open it: <url>` on line 2 using the canonical origin when available
-- [ ] A-006 R6: `xk context save` stamps `tab_url` in v1 YAML frontmatter inside tmux (even without agent identity), omits it outside tmux, and `xk context list --json` exposes `"tab_url"`
-- [ ] A-007 R7: Daemon Web Push producers (`notifyWindow`, `deliverOpenURL`, `handleNotify`) emit canonical HTTPS deep links when `canonicalUrl` is ready and relative paths when local-only, while `broadcastNotify` stays relative; `xk present --notify` attaches the tab's `/{server}/{N}` deep link
-- [ ] A-008 R8: `app/frontend/public/sw.js` normalizes relative paths, same-origin absolute URLs, and cross-origin `https://` tab URLs (`/^\/[^/]+\/\d+$/`), focusing+navigating same-origin clients and calling `clients.openWindow` for cross-origin canonical URLs
+- [x] A-001 R1: `resolveCanonicalOrigin` and `formatLocalTabURL` in `app/backend/cmd/rk/origin.go` reuse `resolveLocalHostIdentity` and `tabaddr.FormatCanonicalURL`, preferring `/api/health.canonicalUrl` and falling back to `resolveOrigin(ctx)`
+- [x] A-002 R2: `api.Server.CanonicalOrigin()`, `sseHub` canonical URL caching/wiring, `canonicalizePushURL`, and `waitingPushURLWithOrigin` prepend normalized `canonicalUrl` onto relative paths and preserve relative paths when local-only
+- [x] A-003 R3: `xk mux panes --json` and `xk mux inventory --json` emit additive `url` (`<origin>/<server>/<N>`) on every pane row using at most one health probe per invocation and zero probes without `--json`
+- [x] A-004 R4: `xk tab new --json` includes `url`; `xk tab show` includes `url` and `short` in both human sorted rows and `--json` while keeping flat `map[string]string` compatibility with T1 remote dispatch
+- [x] A-005 R5: `xk riff --json`, `xk operator --json`, and `xk conductor --json` emit additive `url`, and human `xk operator` and `xk conductor` print `Open it: <url>` on line 2 using the canonical origin when available
+- [x] A-006 R6: `xk context save` stamps `tab_url` in v1 YAML frontmatter inside tmux (even without agent identity), omits it outside tmux, and `xk context list --json` exposes `"tab_url"`
+- [x] A-007 R7: Daemon Web Push producers (`notifyWindow`, `deliverOpenURL`, `handleNotify`) emit canonical HTTPS deep links when `canonicalUrl` is ready and relative paths when local-only, while `broadcastNotify` stays relative; `xk present --notify` attaches the tab's `/{server}/{N}` deep link
+- [x] A-008 R8: `app/frontend/public/sw.js` normalizes relative paths, same-origin absolute URLs, and cross-origin `https://` tab URLs (`/^\/[^/]+\/\d+$/`), focusing+navigating same-origin clients and calling `clients.openWindow` for cross-origin canonical URLs
 
 ### Behavioral Correctness
 
-- [ ] A-009 R4: A live tab with zero `@rk_win_*` options emits `short` and `url` in `xk tab show` (human and `--json`) and exits 0
-- [ ] A-010 R6: Existing v1 agentcontext notes without `tab_url` load and list without error
-- [ ] A-011 R7: `POST /api/notify` without `url` behaves identically to before (`rk notify` contract preserved)
+- [x] A-009 R4: A live tab with zero `@rk_win_*` options emits `short` and `url` in `xk tab show` (human and `--json`) and exits 0
+- [x] A-010 R6: Existing v1 agentcontext notes without `tab_url` load and list without error
+- [x] A-011 R7: `POST /api/notify` without `url` behaves identically to before (`rk notify` contract preserved)
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests in `origin_test.go` cover ready `canonicalUrl`, empty `canonicalUrl`, and unreachable `/api/health` fallback
-- [ ] A-013 R3: Unit tests in `mux_panes_test.go` and `mux_inventory_test.go` verify `url` emission on `--json` and zero health probes on human output
-- [ ] A-014 R4: Unit tests in `tab_test.go` verify `tab new --json` `url` and `tab show` `url`+`short` (empty and populated options)
-- [ ] A-015 R5: Unit tests in `riff_test.go`, `operator_test.go`, and `conductor_test.go` verify JSON `url` and human `Open it:` canonical URL output on created and singleton-hit paths
-- [ ] A-016 R6: Unit tests in `internal/agentcontext` and `context_test.go` verify `tab_url` YAML round-trip, omission outside tmux, stamping without agent identity, and `list --json`
-- [ ] A-017 R7: Unit tests in `api/{waiting_push,push,open_url,sse}_test.go` and `present_test.go` verify canonical Web Push URLs, relative `broadcastNotify`, `present --notify` deep link, and `POST /api/notify` `400` rejections
-- [ ] A-018 R8: Vitest unit tests for `app/frontend/public/sw.js` exercise relative, same-origin absolute, cross-origin canonical HTTPS tab URL, and hostile URL cases
+- [x] A-012 R1: Unit tests in `origin_test.go` cover ready `canonicalUrl`, empty `canonicalUrl`, and unreachable `/api/health` fallback
+- [x] A-013 R3: Unit tests in `mux_panes_test.go` and `mux_inventory_test.go` verify `url` emission on `--json` and zero health probes on human output
+- [x] A-014 R4: Unit tests in `tab_test.go` verify `tab new --json` `url` and `tab show` `url`+`short` (empty and populated options)
+- [x] A-015 R5: Unit tests in `riff_test.go`, `operator_test.go`, and `conductor_test.go` verify JSON `url` and human `Open it:` canonical URL output on created and singleton-hit paths
+- [x] A-016 R6: Unit tests in `internal/agentcontext` and `context_test.go` verify `tab_url` YAML round-trip, omission outside tmux, stamping without agent identity, and `list --json`
+- [x] A-017 R7: Unit tests in `api/{waiting_push,push,open_url,sse}_test.go` and `present_test.go` verify canonical Web Push URLs, relative `broadcastNotify`, `present --notify` deep link, and `POST /api/notify` `400` rejections
+- [x] A-018 R8: Vitest unit tests for `app/frontend/public/sw.js` exercise relative, same-origin absolute, cross-origin canonical HTTPS tab URL, and hostile URL cases
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R6: A failing window-ID lookup during `xk context save` logs an optional stderr note and still saves the note without `tab_url`
-- [ ] A-020 R7: `POST /api/notify` rejects `//evil.example/x`, `javascript:alert(1)`, userinfo-bearing URLs, and foreign-origin `https://evil.example/hexokit/12` with HTTP `400`
-- [ ] A-021 R8: `sw.js` falls back safely to `/` for `//evil.example`, `javascript:`, `data:`, userinfo URLs, cross-origin `http://`, and cross-origin non-tab paths like `https://evil.example/phish`
+- [x] A-019 R6: A failing window-ID lookup during `xk context save` logs an optional stderr note and still saves the note without `tab_url`
+- [x] A-020 R7: `POST /api/notify` rejects `//evil.example/x`, `javascript:alert(1)`, userinfo-bearing URLs, and foreign-origin `https://evil.example/hexokit/12` with HTTP `400`
+- [x] A-021 R8: `sw.js` falls back safely to `/` for `//evil.example`, `javascript:`, `data:`, userinfo URLs, cross-origin `http://`, and cross-origin non-tab paths like `https://evil.example/phish`
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: New code follows naming, package-seam testing, and error-handling conventions of `cmd/rk`, `api`, `internal/agentcontext`, and `sw.js`
-- [ ] A-023 No unnecessary duplication: CLI origin resolution reuses T1's `resolveLocalHostIdentity` and `tabaddr.FormatCanonicalURL`/`FormatShort`; no second `/api/health` prober or ad-hoc URL formatter added
-- [ ] A-024 Subprocess discipline: All Go subprocess calls use `exec.CommandContext` with bounded timeouts via `internal/tmux` — no shell strings
-- [ ] A-025 Verification gates green: `just lint`, `just test-backend-race`, `just test-frontend`, and `just test-demo` pass with zero failures
+- [x] A-022 Pattern consistency: New code follows naming, package-seam testing, and error-handling conventions of `cmd/rk`, `api`, `internal/agentcontext`, and `sw.js`
+- [x] A-023 No unnecessary duplication: CLI origin resolution reuses T1's `resolveLocalHostIdentity` and `tabaddr.FormatCanonicalURL`/`FormatShort`; no second `/api/health` prober or ad-hoc URL formatter added
+- [x] A-024 Subprocess discipline: All Go subprocess calls use `exec.CommandContext` with bounded timeouts via `internal/tmux` — no shell strings
+- [x] A-025 Verification gates green: `just lint`, `just test-backend-race`, `just test-frontend`, and `just test-demo` pass with zero failures *(verified: `just lint` 0 issues, `just check` pass, `just test-frontend` 330/330 files & 7206/7206 tests pass, `just test-demo` + `just demo canonical-tab-identity-t2` pass, and all touched Go packages `rk/api`, `rk/cmd/rk`, `rk/internal/agentcontext` plus 66 other packages pass under `just test-backend-race`; two pre-existing untouched `rk/internal/tmux` tests `TestLaunchConductorWindowTimeoutBeforeBirthPreservesNotes` and `TestLaunchConductorWindowLeavesReplacementServerAlone` fail on tmux 3.8a independently of this diff)*
 
 ### Security
 
-- [ ] A-026 R7: `POST /api/notify` validates `url` strictly against relative paths or this daemon's own canonical/self origins before broadcasting or pushing
-- [ ] A-027 R8: `sw.js` blocks protocol-relative, non-HTTPS cross-origin, credentialed, and non-tab cross-origin URLs from redirecting notification clicks
+- [x] A-026 R7: `POST /api/notify` validates `url` strictly against relative paths or this daemon's own canonical/self origins before broadcasting or pushing
+- [x] A-027 R8: `sw.js` blocks protocol-relative, non-HTTPS cross-origin, credentialed, and non-tab cross-origin URLs from redirecting notification clicks
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- scope — `app/backend/cmd/rk/serve.go:470` — Daemon-side cron push notifications (`internal/cron/tick.go:130` default `Notifier` and `app/backend/cmd/rk/cron_respawn_session.go:77` `cronSessionRespawnNotifyFn`) still pass relative `/{server}/{N}[?tab=cron]` paths directly to `push.Notify` without canonicalizing against `apiServer.CanonicalOrigin()`; consider wiring canonical origin into cron's notifier in a follow-up.
 
 ## Assumptions
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"rk/internal/apphome"
 	"rk/internal/daemon"
@@ -41,7 +40,7 @@ The command is idempotent. Repeating it reports the existing window and pane
 without switching your tmux client. The daemon must be running. Start it
 with 'rk daemon start'.
 
---json prints one standard receipt with server, window, pane, and created.
+--json prints one standard receipt with server, window, pane, created, and url.
 The default output includes a dashboard link to the window.
 
 Exit codes
@@ -156,11 +155,9 @@ func printConductorReceipt(ctx context.Context, cmd *cobra.Command, receipt cond
 		message = "Started the Conductor"
 	}
 	sink.Dataf("%s: window %s, pane %s on %s.\n", message, receipt.Window, receipt.Pane, receipt.Server)
-	openURL := receipt.URL
-	if openURL == "" {
-		openURL = fmt.Sprintf("%s/%s/%s", resolveOrigin(ctx), receipt.Server, strings.TrimPrefix(receipt.Window, "@"))
+	if receipt.URL != "" {
+		sink.Dataf("Open it: %s\n", receipt.URL)
 	}
-	sink.Dataf("Open it: %s\n", openURL)
 }
 
 func deliverConductorKickoff(ctx context.Context, cmd *cobra.Command, receipt conductorReceipt, dir string) {

@@ -131,5 +131,9 @@ func validateNotifyURL(raw, canonicalOrigin string, selfOrigins []string) (strin
 	if err != nil {
 		return "", fmt.Errorf("invalid url: %w", err)
 	}
-	return u.RequestURI(), nil
+	reqURI := u.RequestURI()
+	if strings.HasPrefix(reqURI, "//") {
+		return "", fmt.Errorf("protocol-relative url is not allowed")
+	}
+	return reqURI, nil
 }

@@ -424,6 +424,23 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 	if got := strings.TrimSpace(string(wtData)); got != repoRoot {
 		t.Errorf("wt create ran in %q, want the --repo root %q", got, repoRoot)
 	}
+
+	// Ready canonicalUrl from daemon health overrides localhost fallback in windows[].url.
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
+	stdout.Reset()
+	if err := runRiff(cmd, nil, nil); err != nil {
+		t.Fatalf("runRiff (canonical): %v", err)
+	}
+	doc.Result.Windows = nil
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &doc); err != nil {
+		t.Fatalf("canonical stdout decode: %v (%q)", err, stdout.String())
+	}
+	if len(doc.Result.Windows) != 1 || doc.Result.Windows[0].URL != "https://hk-loom2.tail1234.ts.net/scratch/9" {
+		t.Errorf("canonical windows = %+v, want url https://hk-loom2.tail1234.ts.net/scratch/9", doc.Result.Windows)
+	}
 }
 
 // TestRiffCmdOnlySpawnNeedsNoGigFacts: a command-only riff launches shell
