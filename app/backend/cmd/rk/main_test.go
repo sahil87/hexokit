@@ -19,6 +19,7 @@ import (
 	"rk/internal/riff"
 	"rk/internal/tailnet"
 	"rk/internal/testutil"
+	"rk/internal/tmux"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -67,13 +68,25 @@ func TestMain(m *testing.M) {
 	gigFactsLoadFn = func(context.Context) (gigfacts.Facts, error) { return facts, nil }
 	gigSkillDirsFn = fixtureSkillDirs
 	applyGigFacts(facts)
-	if os.Getenv("RK_HOOK_SUBPROC") != "1" {
+	isHookSubproc := os.Getenv("RK_HOOK_SUBPROC") != "" ||
+		os.Getenv("RK_CODEX_RUNTIME_CHILD") == "1" ||
+		os.Getenv("RK_CODEX_RUNTIME_TEST") == "1"
+	if !isHookSubproc {
+		// Isolate unit tests from the developer's ambient tmux session: no test
+		// may touch a live pane via inherited $TMUX / $TMUX_PANE, and any
+		// unmocked agent-hook tmux write fails loudly instead of silently
+		// mutating the caller's server (or falling back to the default socket).
+		tmux.OriginalTMUX = ""
+		_ = os.Unsetenv("TMUX_PANE")
 		hookChatStatsFn = func(context.Context, string) (gigfacts.ChatStatsResult, error) {
 			return gigfacts.ChatStatsResult{}, gigfacts.ErrInvalidChat
 		}
 		hookPaneOptionGetFn = func(context.Context, string, string) string { return "" }
 		hookPaneOptionSetFn = func(context.Context, string, string, string) {}
 		hookPaneOptionUnsetFn = func(context.Context, string, string) {}
+		agentHookTmuxRun = func(_ context.Context, args []string) error {
+			panic(fmt.Sprintf("unmocked agentHookTmuxRun in unit test: tmux %v (stub writeAgentStateFn/writeAgentSessionFn or agentHookTmuxRun)", args))
+		}
 	}
 
 	// A fixture gig for CHILD processes: the restore e2e tests build and run

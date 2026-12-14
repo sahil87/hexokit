@@ -980,6 +980,7 @@ func TestRunAgentHookCopilotSnakePayloadNotStamped(t *testing.T) {
 	// A snake_case payload under --agent copilot is the wrong casing contract —
 	// no stamp (the state write still proceeds; never-fail, never-guess).
 	setHookStdin(t, `{"session_id":"0dd0cf59-31dd-4565-9973-3b34f665b354"}`)
+	captureWrite(t)
 	sessRec := captureAgentSession(t)
 	runAgentHook(context.Background(), "copilot", "active", hookFlagSet{})
 	if sessRec.called {
@@ -992,6 +993,7 @@ func TestRunAgentHookKimiStampsProviderTokenNotComm(t *testing.T) {
 	// kimi's comm is kimi-code but the identity prefix is the provider token —
 	// the transcript registry keys on `kimi`.
 	setHookStdin(t, `{"session_id":"session_1a06319-6a63-7791-84df-86736cd58e2e","hook_event_name":"SessionStart","source":"startup"}`)
+	captureWrite(t)
 	sessRec := captureAgentSession(t)
 	origComm := processCommFn
 	processCommFn = func(_ context.Context, _ int) string { return "kimi-code" }
@@ -1289,4 +1291,22 @@ func TestRunAgentHookNativeTPSAndEdgeBounds(t *testing.T) {
 	}
 }
 
+// TestAgentHookTmuxRunDefaultPanicsInUnitTests verifies that TestMain isolates
+// unit tests from live tmux panes: ambient tmux.OriginalTMUX is cleared and an
+// unmocked agent-hook tmux write panics instead of mutating a real server.
+func TestAgentHookTmuxRunDefaultPanicsInUnitTests(t *testing.T) {
+	if tmux.OriginalTMUX != "" {
+		t.Fatalf("tmux.OriginalTMUX = %q, want empty in unit tests", tmux.OriginalTMUX)
+	}
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected unmocked agentHookTmuxRun to panic in unit tests")
+		}
+		if msg := fmt.Sprint(r); !strings.Contains(msg, "unmocked agentHookTmuxRun") {
+			t.Fatalf("unexpected panic: %v", r)
+		}
+	}()
+	writeAgentSessionImpl(context.Background(), "%9", "claude", "abc")
+}
 

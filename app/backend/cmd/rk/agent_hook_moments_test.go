@@ -122,6 +122,7 @@ func TestRunAgentHookIdleFieldGatesIdle(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%9")
 	setHookStdin(t, `{"conversationId":"abc","fullyIdle":false}`)
 	rec := captureWrite(t)
+	captureAgentSession(t)
 	runAgentHook(context.Background(), "agy", agentStateIdle, hookFlagSet{})
 	if rec.called {
 		t.Error("idle landed without fullyIdle=true")
@@ -159,6 +160,7 @@ func TestRunAgentHookNoFlagsNoCacheIsFailSafe(t *testing.T) {
 
 func TestRunAgentHookCanonicalizesProcessName(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%9")
+	captureWrite(t)
 	sessRec := captureAgentSession(t)
 	setHookStdin(t, `{"session_id":"abc"}`)
 	runAgentHook(context.Background(), "kimi-code", agentStateActive, hookFlagSet{})
@@ -170,6 +172,7 @@ func TestRunAgentHookCanonicalizesProcessName(t *testing.T) {
 func TestRunAgentHookIdleFieldFlagOverridesCache(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%9")
 	rec := captureWrite(t)
+	captureAgentSession(t)
 	// A non-agy CLI with an idle gate supplied by the flag.
 	setHookStdin(t, `{"session_id":"abc","customIdle":false}`)
 	runAgentHook(context.Background(), "claude", agentStateIdle, hookFlagSet{
