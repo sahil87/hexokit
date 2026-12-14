@@ -46,10 +46,16 @@ func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 	if err != nil {
 		return writeMCPError(sink, jsonOutput, mcpHostError(host, err))
 	}
-	rows, inv := mcp.InvocationRows(mcp.Table, mcp.Invocation{Cmd: cmd, Args: args, Stdin: cmd.InOrStdin()})
-	if len(rows) == 0 {
+	baseRows, _ := mcp.InvocationRows(mcp.Table, mcp.Invocation{Cmd: cmd, Args: args, Stdin: cmd.InOrStdin()})
+	if len(baseRows) == 0 {
 		return writeMCPError(sink, jsonOutput, noHostTool(cmd))
 	}
+	rewrittenArgs, restoreFlags, err := prepareHostDispatchTarget(cmd, args, host, commandHost)
+	if err != nil {
+		return writeMCPError(sink, jsonOutput, envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
+	}
+	defer restoreFlags()
+	rows, inv := mcp.InvocationRows(mcp.Table, mcp.Invocation{Cmd: cmd, Args: rewrittenArgs, Stdin: cmd.InOrStdin()})
 	if len(rows) == 1 {
 		row := rows[0]
 		if reason := mcp.CallOnlyTools[row.Tool]; reason != "" {

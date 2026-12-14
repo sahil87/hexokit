@@ -331,8 +331,8 @@ func resetMuxFlags() {
 	muxSessionsJSONFlag, muxSessionsAllFlag = false, false
 	muxNewEphemeralFlag = false
 	muxNewJSONFlag = false
-	resetFlagChanged(muxSendCmd, "key", "answer", "force", "no-enter", "await", "timeout", "json")
-	resetFlagChanged(muxAwaitCmd, "until", "file", "after-active", "timeout", "notify", "ready", "json")
+	resetFlagChanged(muxSendCmd, "key", "answer", "force", "no-enter", "raw", "await", "timeout", "json")
+	resetFlagChanged(muxAwaitCmd, "until", "file", "after-active", "timeout", "notify", "any", "ready", "json")
 	resetFlagChanged(muxCaptureCmd, "lines", "json", "raw", "classify")
 	resetFlagChanged(muxKillCmd, "force", "json")
 	resetFlagChanged(muxNewCmd, "ephemeral", "json")

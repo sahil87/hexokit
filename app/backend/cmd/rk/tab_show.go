@@ -43,9 +43,12 @@ func runTabShow(cmd *cobra.Command, args []string) error {
 		addrArg = args[0]
 	}
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()

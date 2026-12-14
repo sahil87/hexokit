@@ -80,19 +80,29 @@ var (
 
 // runMuxKill is the testable core: parse → resolve → gate → kill → report.
 func runMuxKill(cmd *cobra.Command, target string) error {
-	pt, err := tmux.ParsePaneTarget(target)
-	if err != nil {
-		return usageError(err)
-	}
-
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
+	res, err := resolveMuxTarget(parent, target, muxServerFlag, cmd.Flags().Changed("server"), nil)
+	if err != nil {
+		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, []string{target}, 0, false, res)
+	}
+	pt, err := tmux.ParsePaneTarget(res.localMuxTarget())
+	if err != nil {
+		return usageError(err)
+	}
+
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	server := muxServer()
+	server := res.Server
+	if server == "" {
+		server = muxServer()
+	}
 	sink := newSink(cmd)
 
 	paneID, err := resolvePaneTarget(ctx, pt, server)

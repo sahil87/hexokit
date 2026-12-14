@@ -335,9 +335,12 @@ func runBoardPinLike(cmd *cobra.Command, args []string, action string) error {
 		return err
 	}
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, args[1], boardServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], boardServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 1, true, res)
 	}
 	_, err = boardRequest(ctx, http.MethodPost, "/api/boards/"+name+"/"+action,
 		boardMutationBody{Server: server, WindowID: windowID})
@@ -378,9 +381,12 @@ func runBoardReorder(cmd *cobra.Command, args []string) error {
 		after = &boardAfterFlag
 	}
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, args[1], boardServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, args[1], boardServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 1, true, res)
 	}
 	body, err := boardRequest(ctx, http.MethodPost, "/api/boards/"+name+"/reorder",
 		boardReorderBody{Server: server, WindowID: windowID, Before: before, After: after})

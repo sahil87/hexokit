@@ -99,15 +99,22 @@ func paneHasAgent(ctx context.Context, pid, agentPID int) ([]processNode, bool, 
 // runMuxProcess is the testable core: parse → resolve → pid → tree →
 // cross-check → render (human / json).
 func runMuxProcess(cmd *cobra.Command, target string) error {
-	pt, err := tmux.ParsePaneTarget(target)
-	if err != nil {
-		return usageError(err)
-	}
-
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
+	res, err := resolveMuxTarget(parent, target, muxServerFlag, cmd.Flags().Changed("server"), nil)
+	if err != nil {
+		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, []string{target}, 0, false, res)
+	}
+	pt, err := tmux.ParsePaneTarget(res.localMuxTarget())
+	if err != nil {
+		return usageError(err)
+	}
+
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
@@ -115,7 +122,10 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 		return err
 	}
 
-	server := muxServer()
+	server := res.Server
+	if server == "" {
+		server = muxServer()
+	}
 	sink := newSink(cmd)
 
 	paneID, err := resolvePaneTarget(ctx, pt, server)

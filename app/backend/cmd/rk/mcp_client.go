@@ -25,10 +25,11 @@ const (
 )
 
 type mcpHost struct {
-	endpoint   string
-	kind       mcpHostKind
-	remoteName string
-	hostName   string
+	endpoint     string
+	canonicalURL string
+	kind         mcpHostKind
+	remoteName   string
+	hostName     string
 }
 
 func resolveMCPHost(ctx context.Context, raw string, supplied bool) (mcpHost, error) {
@@ -72,9 +73,10 @@ func resolveMCPNamedHost(raw string) (mcpHost, error) {
 	}
 	if h := hStore.FindByName(raw); h != nil {
 		return mcpHost{
-			endpoint: h.URL + mcp.HTTPRoutePath,
-			kind:     mcpHostDirect,
-			hostName: h.Name,
+			endpoint:     h.URL + mcp.HTTPRoutePath,
+			canonicalURL: h.CanonicalURL,
+			kind:         mcpHostDirect,
+			hostName:     h.Name,
 		}, nil
 	}
 

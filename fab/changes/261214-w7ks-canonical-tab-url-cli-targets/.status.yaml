@@ -1,0 +1,54 @@
+id: w7ks
+name: 261214-w7ks-canonical-tab-url-cli-targets
+created: 2026-12-14T06:46:15Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 21
+    acceptance_completed: 0
+confidence:
+    certain: 4
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 81.4
+        reversibility: 85.0
+        competence: 90.7
+        disambiguation: 85.7
+stage_metrics:
+    intake: {started_at: "2026-12-14T06:46:15Z", driver: fab-new, iterations: 1, completed_at: "2026-12-14T06:54:09Z", first_started_at: "2026-12-14T06:46:15Z", active_s: 209}
+    apply: {started_at: "2026-12-14T06:54:09Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:38:05Z", first_started_at: "2026-12-14T06:54:09Z", active_s: 2636}
+    review: {started_at: "2026-12-14T07:38:05Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T07:38:05Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-14T07:38:05Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T07:38:05Z

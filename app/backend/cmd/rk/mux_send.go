@@ -305,14 +305,18 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	pt, err := tmux.ParsePaneTarget(args[0])
+	parent := cmd.Context()
+	if parent == nil {
+		parent = context.Background()
+	}
+
+	res, err := resolveMuxTarget(parent, args[0], muxServerFlag, cmd.Flags().Changed("server"), nil)
 	if err != nil {
-		return fail(usageError(err))
+		return fail(err)
 	}
 
 	// Payload XOR (R3): exactly one of positional message / `-` stdin / --key.
 	// cobra's MarkFlagsMutuallyExclusive already rejects --answer + --force.
-	var message string
 	hasMessage := len(args) == 2
 	hasKeys := len(muxSendKeysFlag) > 0
 	if muxSendRawFlag && hasKeys {
@@ -320,20 +324,6 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	}
 	if hasMessage == hasKeys {
 		return fail(usageError(fmt.Errorf("exactly one payload is required: a positional message, `-` (stdin), or --key")))
-	}
-	if hasMessage {
-		if args[1] == "-" {
-			data, err := io.ReadAll(muxStdinFn())
-			if err != nil {
-				return fail(fmt.Errorf("read message from stdin: %w", err))
-			}
-			message = inject.Sanitize(string(data))
-		} else {
-			message = inject.Sanitize(args[1])
-		}
-		if strings.TrimSpace(message) == "" {
-			return fail(usageError(fmt.Errorf("message text cannot be empty")))
-		}
 	}
 
 	awaitRequested := cmd.Flags().Changed("await")
@@ -353,10 +343,34 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	parent := cmd.Context()
-	if parent == nil {
-		parent = context.Background()
+	if !res.IsSelf {
+		if hasMessage && args[1] != "-" && strings.TrimSpace(inject.Sanitize(args[1])) == "" {
+			return fail(usageError(fmt.Errorf("message text cannot be empty")))
+		}
+		return dispatchRemoteTarget(cmd, args, 0, false, res)
 	}
+
+	pt, err := tmux.ParsePaneTarget(res.localMuxTarget())
+	if err != nil {
+		return fail(usageError(err))
+	}
+
+	var message string
+	if hasMessage {
+		if args[1] == "-" {
+			data, err := io.ReadAll(muxStdinFn())
+			if err != nil {
+				return fail(fmt.Errorf("read message from stdin: %w", err))
+			}
+			message = inject.Sanitize(string(data))
+		} else {
+			message = inject.Sanitize(args[1])
+		}
+		if strings.TrimSpace(message) == "" {
+			return fail(usageError(fmt.Errorf("message text cannot be empty")))
+		}
+	}
+
 	// The bounded ctx covers only the one-shot delivery phase (resolve → gate →
 	// inject — a handful of tmux subprocesses plus the probe's settle/retry
 	// sleeps). The --await composition below rides the PARENT context: a wait
@@ -369,7 +383,10 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 		return fail(err)
 	}
 
-	server := muxServer()
+	server := res.Server
+	if server == "" {
+		server = muxServer()
+	}
 
 	paneID, err := resolvePaneTarget(ctx, pt, server)
 	if err != nil {

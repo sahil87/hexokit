@@ -218,24 +218,45 @@ func tabContext(cmd *cobra.Command) context.Context {
 }
 
 // resolveTabAddr parses the optional address argument ("" = own tab, @N[/...],
-// or =session:window) and resolves it to (windowID, server) through the
-// shared own-tab resolver. serverFlag is the -L/--server value ("" when the
-// verb has no such flag). Every address-taking verb — the rk tab family and
-// rk code exec|commands --tab — enters here so the accepted grammar cannot
-// drift between them.
+// =session:window, or local shorthand/self URL) and resolves it to
+// (windowID, server) for local-only callers such as `rk code exec --tab`.
 func resolveTabAddr(ctx context.Context, arg, serverFlag string) (tabaddr.Addr, string, string, error) {
-	if strings.HasPrefix(arg, "=") {
-		// =session:window targets are resolved by resolveTabWindow directly —
-		// the tabaddr grammar is the tab-relative part only.
-		windowID, server, err := resolveTabWindow(ctx, tabaddr.Addr{WindowID: arg}, serverFlag)
-		return tabaddr.Addr{WindowID: arg}, windowID, server, err
-	}
-	addr, err := tabaddr.Parse(arg)
+	res, addr, windowID, server, err := resolveTabTarget(ctx, nil, arg, serverFlag)
 	if err != nil {
-		return addr, "", "", usageError(err)
+		return addr, "", "", err
 	}
-	windowID, server, err := resolveTabWindow(ctx, addr, serverFlag)
-	return addr, windowID, server, err
+	if !res.IsSelf {
+		return tabaddr.Addr{}, "", "", usageError(fmt.Errorf("remote tab target %q is not supported by this command", arg))
+	}
+	return addr, windowID, server, nil
+}
+
+// resolveTabTarget parses any CLI tab reference (canonical URL, slash
+// shorthand, @N[/...], =session:window, or "") and resolves self targets via
+// resolveTabWindow while returning remote targets for MCP dispatch.
+func resolveTabTarget(ctx context.Context, cmd *cobra.Command, arg, serverFlag string) (resolvedCLITarget, tabaddr.Addr, string, string, error) {
+	serverChanged := serverFlag != ""
+	if cmd != nil {
+		if f := cmd.Flags().Lookup("server"); f != nil {
+			serverChanged = f.Changed
+		}
+	}
+	res, err := resolveCLITarget(ctx, arg, serverFlag, serverChanged)
+	if err != nil {
+		return resolvedCLITarget{}, tabaddr.Addr{}, "", "", err
+	}
+	addr, err := res.localTabAddr()
+	if err != nil {
+		return resolvedCLITarget{}, tabaddr.Addr{}, "", "", err
+	}
+	if !res.IsSelf {
+		return res, addr, addr.WindowID, res.Server, nil
+	}
+	windowID, server, err := resolveTabWindow(ctx, addr, res.Server)
+	if err != nil {
+		return resolvedCLITarget{}, tabaddr.Addr{}, "", "", err
+	}
+	return res, addr, windowID, server, nil
 }
 
 // Option and web-show seams for CLI callers exercised without a live tmux server.
@@ -269,9 +290,12 @@ func runTabWebAdd(cmd *cobra.Command, args []string) error {
 		addrArg, targetArg = args[0], args[1]
 	}
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 
 	cwd, err := os.Getwd()
@@ -309,19 +333,15 @@ func runTabWebAdd(cmd *cobra.Command, args []string) error {
 
 // resolveWebSlot parses the rm/select address, requiring an <n> segment, and
 // resolves the tab. A slot-less address is a usage error.
-func resolveWebSlot(ctx context.Context, arg string) (windowID, server string, n int, err error) {
-	addr, err := tabaddr.Parse(arg)
+func resolveWebSlot(ctx context.Context, cmd *cobra.Command, arg string) (resolvedCLITarget, string, string, int, error) {
+	res, addr, windowID, server, err := resolveTabTarget(ctx, cmd, arg, tabServerFlag)
 	if err != nil {
-		return "", "", 0, usageError(err)
+		return resolvedCLITarget{}, "", "", 0, err
 	}
 	if addr.Index == 0 {
-		return "", "", 0, usageError(fmt.Errorf("web tab address %q needs an <n> segment (@N/web/<n>, web/<n>, or <n>)", arg))
+		return resolvedCLITarget{}, "", "", 0, usageError(fmt.Errorf("web tab address %q needs an <n> segment (@N/web/<n>, web/<n>, or <n>)", arg))
 	}
-	windowID, server, err = resolveTabWindow(ctx, addr, tabServerFlag)
-	if err != nil {
-		return "", "", 0, err
-	}
-	return windowID, server, addr.Index, nil
+	return res, windowID, server, addr.Index, nil
 }
 
 // webRangeError renders ErrWebTabRange with the slot and the family's length.
@@ -338,9 +358,12 @@ func webRangeError(ctx context.Context, windowID, server string, n int, err erro
 
 func runTabWebRm(cmd *cobra.Command, args []string) error {
 	ctx := tabContext(cmd)
-	windowID, server, n, err := resolveWebSlot(ctx, args[0])
+	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()
@@ -356,9 +379,12 @@ func runTabWebRm(cmd *cobra.Command, args []string) error {
 
 func runTabWebSelect(cmd *cobra.Command, args []string) error {
 	ctx := tabContext(cmd)
-	windowID, server, n, err := resolveWebSlot(ctx, args[0])
+	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()
@@ -374,13 +400,16 @@ func runTabWebSelect(cmd *cobra.Command, args []string) error {
 
 func runTabWebMv(cmd *cobra.Command, args []string) error {
 	ctx := tabContext(cmd)
-	windowID, server, n, err := resolveWebSlot(ctx, args[0])
+	res, windowID, server, n, err := resolveWebSlot(ctx, cmd, args[0])
 	if err != nil {
 		return err
 	}
 	to, err := strconv.Atoi(args[1])
 	if err != nil {
 		return usageError(fmt.Errorf("mv destination %q must be a slot index (1..%d)", args[1], tmux.MaxWebTabs))
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()
@@ -429,9 +458,12 @@ func runTabWebLs(cmd *cobra.Command, args []string) error {
 		addrArg = args[0]
 	}
 	ctx := tabContext(cmd)
-	_, windowID, server, err := resolveTabAddr(ctx, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
 	if err != nil {
 		return err
+	}
+	if !res.IsSelf {
+		return dispatchRemoteTarget(cmd, args, 0, true, res)
 	}
 	ctx, cancel := context.WithTimeout(ctx, tabCmdTimeout)
 	defer cancel()

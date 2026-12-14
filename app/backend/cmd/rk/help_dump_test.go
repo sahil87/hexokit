@@ -434,4 +434,18 @@ func TestTailscaleAndWhoamiHelpDump(t *testing.T) {
 	if !strings.Contains(whoami.Text, "--json") {
 		t.Errorf("whoami help missing --json:\n%s", whoami.Text)
 	}
+
+	tab, ok := childByName(root, "tab")
+	if !ok {
+		t.Fatal("help-dump omits tab")
+	}
+	tabURL, ok := childByName(tab, "url")
+	if !ok {
+		t.Fatal("help-dump omits tab url")
+	}
+	for _, flag := range []string{"--short", "--pane", "--json"} {
+		if !strings.Contains(tabURL.Text, flag) {
+			t.Errorf("tab url help missing %q:\n%s", flag, tabURL.Text)
+		}
+	}
 }
