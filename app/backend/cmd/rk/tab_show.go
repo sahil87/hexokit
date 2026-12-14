@@ -65,6 +65,10 @@ func runTabShow(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
+	return renderTabShowHuman(sink, opts)
+}
+
+func renderTabShowHuman(sink outputSink, opts map[string]string) error {
 	if len(opts) == 0 {
 		return nil
 	}

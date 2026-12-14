@@ -485,17 +485,21 @@ func runTabWebLs(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if len(fam.Tabs) == 0 {
+	return renderTabWebLsHuman(sink, fam.Active, tabWebFamilyEntries(fam))
+}
+
+func renderTabWebLsHuman(sink outputSink, active int, tabs []tabWebLsJSONEntry) error {
+	if len(tabs) == 0 {
 		return nil // zero tabs print nothing (still exit 0)
 	}
 	var buf strings.Builder
 	tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-	for i, u := range fam.Tabs {
+	for _, entry := range tabs {
 		marker := ""
-		if i+1 == fam.Active {
+		if entry.Index == active {
 			marker = "*"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\n", i+1, marker, u)
+		fmt.Fprintf(tw, "%d\t%s\t%s\n", entry.Index, marker, entry.URL)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

@@ -96,6 +96,10 @@ func resolveMCPNamedHost(raw string) (mcpHost, error) {
 		}, nil
 	}
 
+	return mcpHost{kind: mcpHostDirect}, usageError(fmt.Errorf("mcp: unknown host %q — %s; or pass a full URL such as %s", raw, registeredHostsSummary(hStore, rStore), mcpExampleURL(raw)))
+}
+
+func registeredHostsSummary(hStore hosts.File, rStore remote.File) string {
 	seen := make(map[string]bool, len(hStore.Hosts)+len(rStore.Remotes))
 	names := make([]string, 0, len(hStore.Hosts)+len(rStore.Remotes))
 	for _, h := range hStore.Hosts {
@@ -111,11 +115,10 @@ func resolveMCPNamedHost(raw string) (mcpHost, error) {
 		}
 	}
 	slices.Sort(names)
-	registered := "no hosts or remotes are registered"
-	if len(names) > 0 {
-		registered = "registered hosts: " + strings.Join(names, ", ")
+	if len(names) == 0 {
+		return "no hosts or remotes are registered"
 	}
-	return mcpHost{kind: mcpHostDirect}, usageError(fmt.Errorf("mcp: unknown host %q — %s; or pass a full URL such as %s", raw, registered, mcpExampleURL(raw)))
+	return "registered hosts: " + strings.Join(names, ", ")
 }
 
 // mcpExampleURL turns a rejected bare host into the URL form --host accepts:

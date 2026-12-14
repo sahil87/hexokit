@@ -287,6 +287,11 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			wantOut: "hello scrollback\n",
 		},
 		{
+			name:     "mux capture raw=false keeps header",
+			args:     []string{"mux", "capture", "peer/hexokit/%7", "--raw=false"},
+			contains: []string{"--- pane %7 ---", "cwd: /repo | agent: idle (2m)", "hello scrollback"},
+		},
+		{
 			name:    "mux await human",
 			args:    []string{"mux", "await", "peer/hexokit/%7"},
 			wantOut: "idle\n",
@@ -480,6 +485,16 @@ func TestTargetFlagConflictsAndErrorsExit2BeforeIO(t *testing.T) {
 			name: "malformed URL",
 			args: []string{"mux", "capture", "https://user:pass@box/hexokit/12"},
 			want: "credentials",
+		},
+		{
+			name: "surface suffix rejected with --host on mux verb (bare)",
+			args: []string{"mux", "send", "--host", "peer", "-L", "hexokit", "@12/web/3", "hi"},
+			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
+		},
+		{
+			name: "surface suffix rejected with --host on mux verb (host short)",
+			args: []string{"mux", "send", "--host", "peer", "peer/hexokit/@12/web/3", "hi"},
+			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
 		},
 	}
 

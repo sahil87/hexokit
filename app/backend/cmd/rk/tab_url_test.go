@@ -184,10 +184,20 @@ func TestTabURLExplicitLocalAndRemoteTargets(t *testing.T) {
 		t.Fatalf("remote URL = %q, %v", stdout, err)
 	}
 
-	// SSH remote works without network hop.
+	// SSH remote works without network hop and reports canonical: false.
 	stdout, _, err = runTargetCmd(t, "", "tab", "url", "tun/work/@7", "--short")
 	if err != nil || stdout != "tun/work/@7\n" {
 		t.Fatalf("tun/work/@7 --short = %q, %v", stdout, err)
+	}
+	stdout, _, err = runTargetCmd(t, "", "tab", "url", "tun/work/@7", "--json")
+	if err != nil {
+		t.Fatalf("tun/work/@7 --json err = %v", err)
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if doc.Result.URL != "http://127.0.0.1:3102/work/7" || doc.Result.Canonical || doc.Result.Host != "tun" {
+		t.Fatalf("tun result = %+v, want non-canonical http://127.0.0.1:3102/work/7", doc.Result)
 	}
 }
 

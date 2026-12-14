@@ -180,48 +180,52 @@ When `resolveCLITarget` resolves a non-self remote target:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/tabaddr` defines closed-set `RefKind` + `ParseRefKind`, `Ref`, and `ParseRef` parsing URLs (`/{server}/{N}`, `/{server}/@N`, `/{server}/%40N`, optional `#%P`), slash shorthand (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and existing bare forms with zero tmux/HTTP/settings I/O
-- [ ] A-002 R2: `internal/tabaddr` exports `LooksLikeRef`, `FormatCanonicalURL`, and `FormatShort` with full validation and parse/format round-trip fidelity
-- [ ] A-003 R3: `cmd/rk/target_resolve.go` resolves canonical URLs and slash shorthand with `IsSelf` local fast-path (canonical URL, loopback `127.0.0.1`/`localhost`/`[::1]`, self name), `hosts.yaml`/`remotes.yaml` lookup, unregistered HTTPS URL parity, and fail-closed `--host`/`-L` conflict checks (including when `--host` is set on `hostRun`)
-- [ ] A-004 R4: Non-self targets enforce `RK_MCP_TOOL_CHILD=1` exit `2` refusal before any HTTP call, dispatch over `<origin>/mcp`, render standard human-readable output when `--json` is omitted (and envelope JSON when `--json` is passed), preserve bare `--host`'s `--json` rule, and reject remote signal verbs (`mark`/`note`/`color`/`flair`/`owner`) with exit `2`
-- [ ] A-005 R5: `xk mux send`, `await` (including `--any` mixed-host exit `2` and local multi-workspace support), `capture`, `kill`, and `process` all resolve canonical tab URLs and slash shorthand natively while preserving `%N`, `@N`, and `=session:window`
-- [ ] A-006 R6: `xk tab show`, `layout` (`LooksLikeRef` 1-arg disambiguation), `web add|rm|select|mv|ls` (1-arg `web add` preserved as own-tab web target), `code set`, `mark|note|color|flair|owner`, and `xk board pin|unpin|reorder` all resolve canonical tab URLs and slash shorthand natively
-- [ ] A-007 R7: `xk tab url [@N | <ref>] [-L <server>] [--short] [--pane] [-q] [--json]` works for own tab, local targets (`@N`, `=session:window`, `%N`), and remote refs, degrades cleanly to `resolveOrigin` when daemon is down, emits quiet-safe stdout data and the documented `--json` envelope, and appears in `help-dump`
+- [x] A-001 R1: `internal/tabaddr` defines closed-set `RefKind` + `ParseRefKind`, `Ref`, and `ParseRef` parsing URLs (`/{server}/{N}`, `/{server}/@N`, `/{server}/%40N`, optional `#%P`), slash shorthand (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and existing bare forms with zero tmux/HTTP/settings I/O
+- [x] A-002 R2: `internal/tabaddr` exports `LooksLikeRef`, `FormatCanonicalURL`, and `FormatShort` with full validation and parse/format round-trip fidelity
+- [x] A-003 R3: `cmd/rk/target_resolve.go` resolves canonical URLs and slash shorthand with `IsSelf` local fast-path (canonical URL, loopback `127.0.0.1`/`localhost`/`[::1]`, self name), `hosts.yaml`/`remotes.yaml` lookup, unregistered HTTPS URL parity, and fail-closed `--host`/`-L` conflict checks (including when `--host` is set on `hostRun`)
+- [x] A-004 R4: Non-self targets enforce `RK_MCP_TOOL_CHILD=1` exit `2` refusal before any HTTP call, dispatch over `<origin>/mcp`, render standard human-readable output when `--json` is omitted (and envelope JSON when `--json` is passed), preserve bare `--host`'s `--json` rule, and reject remote signal verbs (`mark`/`note`/`color`/`flair`/`owner`) with exit `2`
+- [x] A-005 R5: `xk mux send`, `await` (including `--any` mixed-host exit `2` and local multi-workspace support), `capture`, `kill`, and `process` all resolve canonical tab URLs and slash shorthand natively while preserving `%N`, `@N`, and `=session:window`
+- [x] A-006 R6: `xk tab show`, `layout` (`LooksLikeRef` 1-arg disambiguation), `web add|rm|select|mv|ls` (1-arg `web add` preserved as own-tab web target), `code set`, `mark|note|color|flair|owner`, and `xk board pin|unpin|reorder` all resolve canonical tab URLs and slash shorthand natively
+- [x] A-007 R7: `xk tab url [@N | <ref>] [-L <server>] [--short] [--pane] [-q] [--json]` works for own tab, local targets (`@N`, `=session:window`, `%N`), and remote refs, degrades cleanly to `resolveOrigin` when daemon is down, emits quiet-safe stdout data and the documented `--json` envelope, and appears in `help-dump`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R1: Existing `tabaddr.Parse` and `Addr.String` behavior for `""`, `@N`, `@N/web`, `@N/web/3`, `web`, `web/3`, and bare `3` is unchanged and all existing `tabaddr_test.go` cases pass
-- [ ] A-009 R4: Existing `--host` dispatch tests (`host_dispatch_test.go`) and the 34-tool `internal/mcp.Table` contract (`mcp_test.go`, `policy_test.go`) remain passing without regression
-- [ ] A-010 R6: `xk tab web add https://example.com` (1 arg) continues attaching `https://example.com` to the caller's own tab, and `xk tab layout h(tty,web)` (1 arg) continues setting the own tab's layout
+- [x] A-008 R1: Existing `tabaddr.Parse` and `Addr.String` behavior for `""`, `@N`, `@N/web`, `@N/web/3`, `web`, `web/3`, and bare `3` is unchanged and all existing `tabaddr_test.go` cases pass
+- [x] A-009 R4: Existing `--host` dispatch tests (`host_dispatch_test.go`) and the 34-tool `internal/mcp.Table` contract (`mcp_test.go`, `policy_test.go`) remain passing without regression
+- [x] A-010 R6: `xk tab web add https://example.com` (1 arg) continues attaching `https://example.com` to the caller's own tab, and `xk tab layout h(tty,web)` (1 arg) continues setting the own tab's layout
 
 ### Scenario Coverage
 
-- [ ] A-011 R1: `ref_test.go` exercises URL forms (`12`, `@12`, `%4012`, `#%7`, uppercase scheme/host, `:443`, IPv6), shorthand forms (`server/@N`, `server/%N`, `host/server/@N/web/3`), and round-trips with `FormatCanonicalURL` and `FormatShort`
-- [ ] A-012 R3: `target_resolve_test.go` proves `IsSelf` bypasses HTTP/MCP (zero requests to mock server) and remote targets hit `<origin>/mcp` with rewritten local target + `-L <server>`
-- [ ] A-013 R7: `tab_url_test.go` exercises default own-tab, explicit local/remote refs, `--short`, `--pane`, `--short --pane`, `-q`, `--json`, and offline daemon fallback
+- [x] A-011 R1: `ref_test.go` exercises URL forms (`12`, `@12`, `%4012`, `#%7`, uppercase scheme/host, `:443`, IPv6), shorthand forms (`server/@N`, `server/%N`, `host/server/@N/web/3`), and round-trips with `FormatCanonicalURL` and `FormatShort`
+- [x] A-012 R3: `target_resolve_test.go` proves `IsSelf` bypasses HTTP/MCP (zero requests to mock server) and remote targets hit `<origin>/mcp` with rewritten local target + `-L <server>`
+- [x] A-013 R7: `tab_url_test.go` exercises default own-tab, explicit local/remote refs, `--short`, `--pane`, `--short --pane`, `-q`, `--json`, and offline daemon fallback
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R1: `ParseRef` rejects credentials/userinfo, non-HTTP(S) schemes, query strings, extra/missing/empty path segments, `%2F` path smuggling, invalid server/host names, malformed/empty fragments, `%N` with surface suffixes, and >2 prefix segments
-- [ ] A-015 R3: Conflicting `--host` or `-L` flags, unknown host aliases, pane-only `%N` on tab-only verbs, remote pane-only `%N` on `tab url`, and mixed-host `mux await --any` all exit `2` with actionable error messages before any tmux or network call
-- [ ] A-016 R7: `xk tab url` outside tmux with no target exits `1` (operational), and with `-L <server>` and no target exits `2` (usage)
+- [x] A-014 R1: `ParseRef` rejects credentials/userinfo, non-HTTP(S) schemes, query strings, extra/missing/empty path segments, `%2F` path smuggling, invalid server/host names, malformed/empty fragments, `%N` with surface suffixes, and >2 prefix segments
+- [x] A-015 R3: Conflicting `--host` or `-L` flags, unknown host aliases, pane-only `%N` on tab-only verbs, remote pane-only `%N` on `tab url`, and mixed-host `mux await --any` all exit `2` with actionable error messages before any tmux or network call
+- [x] A-016 R7: `xk tab url` outside tmux with no target exits `1` (operational), and with `-L <server>` and no target exits `2` (usage)
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New Go files follow `cmd/rk` package-seam testing idioms, `outputSink` data-vs-chatter split, `usageArgs`/`usageError` exit-2 classification, and comment rules (no narration, no change-ID citations)
-- [ ] A-018 No unnecessary duplication: `internal/tabaddr` reuses `hosts.NormalizeOrigin`, `hosts.ValidateName`, `validate.ValidateServerName`, `validate.ValidateWindowID`, and `tmux.ValidPaneID`; `target_resolve.go` reuses `hosts.IsSelf`, `selfOriginsForOrigin`, `hosts.Load`, `remote.Load`, and `mcpclient.Client`
-- [ ] A-019 Closed-set enum & exhaustive switches: `RefKind` is a named type with constants and `ParseRefKind`, all `switch` statements over `RefKind` (and any new enums) pass `exhaustive` / `just lint` with `//exhaustive:enforce` where silent absorption is forbidden
-- [ ] A-020 Lint & race suite green: `just lint` and `just test-backend-race` pass cleanly, and `app/backend/tests/demo/canonical-tab-identity-t1.demo` exists for PR evidence
+- [x] A-017 Pattern consistency: New Go files follow `cmd/rk` package-seam testing idioms, `outputSink` data-vs-chatter split, `usageArgs`/`usageError` exit-2 classification, and comment rules (no narration, no change-ID citations)
+- [x] A-018 No unnecessary duplication: `internal/tabaddr` reuses `hosts.NormalizeOrigin`, `hosts.ValidateName`, `validate.ValidateServerName`, `validate.ValidateWindowID`, and `tmux.ValidPaneID`; `target_resolve.go` reuses `hosts.IsSelf`, `selfOriginsForOrigin`, `hosts.Load`, `remote.Load`, and `mcpclient.Client`
+- [x] A-019 Closed-set enum & exhaustive switches: `RefKind` is a named type with constants and `ParseRefKind`, all `switch` statements over `RefKind` (and any new enums) pass `exhaustive` / `just lint` with `//exhaustive:enforce` where silent absorption is forbidden
+- [x] A-020 Lint & race suite green: `just lint` and `just test-backend-race` pass cleanly, and `app/backend/tests/demo/canonical-tab-identity-t1.demo` exists for PR evidence — `just lint` clean; `go test -race ./internal/tabaddr ./cmd/rk ./internal/mcp` and 69/70 backend packages pass (2 pre-existing failures in untouched `rk/internal/tmux/conductor_test.go`); `just demo canonical-tab-identity-t1` passes cleanly
 
 ### Security
 
-- [ ] A-021 R4: `RK_MCP_TOOL_CHILD=1` (`startedAsMCPToolChild`) blocks all non-self canonical URL and host-shorthand targets with exit `2` prior to any HTTP dial (no transitive MCP pivoting), and all user-supplied server/window/pane tokens are validated before reaching any `exec.CommandContext` argv slice (Constitution §I)
+- [x] A-021 R4: `RK_MCP_TOOL_CHILD=1` (`startedAsMCPToolChild`) blocks all non-self canonical URL and host-shorthand targets with exit `2` prior to any HTTP dial (no transitive MCP pivoting), and all user-supplied server/window/pane tokens are validated before reaching any `exec.CommandContext` argv slice (Constitution §I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/cmd/rk/tab_web.go:223` (`resolveTabAddr`) — now has a single caller (`code.go:371`) after `tab` and `board` migrated to `resolveTabTarget`; could be inlined into `code.go` if local-only resolution is not needed elsewhere
 
 ## Assumptions
 

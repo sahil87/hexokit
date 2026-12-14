@@ -8,14 +8,13 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"rk/internal/hosts"
 	"rk/internal/mcp"
 	"rk/internal/mcpclient"
+	"rk/internal/promptscan"
 	"rk/internal/remote"
 	"rk/internal/settings"
 	"rk/internal/tabaddr"
@@ -339,7 +338,6 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 		out.HostKind = mcpHostRemote
 		out.HostLabel = r.Name
 		out.Origin = orig
-		out.CanonicalURL = orig
 		out.Endpoint = orig + mcp.HTTPRoutePath
 		return out, nil
 	}
@@ -356,26 +354,7 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 }
 
 func unknownHostAliasErr(raw string, hStore hosts.File, rStore remote.File) error {
-	seen := make(map[string]bool, len(hStore.Hosts)+len(rStore.Remotes))
-	names := make([]string, 0, len(hStore.Hosts)+len(rStore.Remotes))
-	for _, h := range hStore.Hosts {
-		if !seen[h.Name] {
-			seen[h.Name] = true
-			names = append(names, h.Name)
-		}
-	}
-	for _, r := range rStore.Remotes {
-		if !seen[r.Name] {
-			seen[r.Name] = true
-			names = append(names, r.Name)
-		}
-	}
-	slices.Sort(names)
-	registered := "no hosts or remotes are registered"
-	if len(names) > 0 {
-		registered = "registered hosts: " + strings.Join(names, ", ")
-	}
-	return usageError(fmt.Errorf("unknown host %q — %s (run 'rk hosts list' to inspect)", raw, registered))
+	return usageError(fmt.Errorf("unknown host %q — %s (run 'rk hosts list' to inspect)", raw, registeredHostsSummary(hStore, rStore)))
 }
 
 func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, ok bool) {
@@ -431,6 +410,9 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 	if tabOnly && ref.PaneID != "" && ref.WindowID == "" {
 		return nil, noop, usageError(fmt.Errorf("tab target %q requires a window ID (@N)", rawTarget))
 	}
+	if !tabOnly && ref.Surface != "" {
+		return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", rawTarget))
+	}
 
 	srvFlag := cmd.Flags().Lookup("server")
 	if ref.Server != "" && srvFlag != nil && srvFlag.Changed && srvFlag.Value.String() != ref.Server {
@@ -451,6 +433,9 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 			extraRef, err := tabaddr.ParseRef(extra)
 			if err != nil {
 				return nil, noop, usageError(err)
+			}
+			if extraRef.Surface != "" {
+				return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", extra))
 			}
 			if extraRef.Server != "" && srvFlag != nil && srvFlag.Changed && srvFlag.Value.String() != extraRef.Server {
 				return nil, noop, usageError(fmt.Errorf("target workspace %q conflicts with -L/--server %q", extraRef.Server, srvFlag.Value.String()))
@@ -604,7 +589,7 @@ func dispatchRemoteTarget(cmd *cobra.Command, args []string, targetIdx int, tabO
 	isMuxCapture := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" ") == "mux capture"
 	if isMuxCapture && !userJSON {
 		if rawFlag := cmd.Flags().Lookup("raw"); rawFlag != nil && rawFlag.Changed {
-			wasRaw = true
+			wasRaw, _ = cmd.Flags().GetBool("raw")
 			restores = append(restores, setTempFlag(rawFlag, "false", false))
 		}
 	}
@@ -691,23 +676,14 @@ func renderRemoteHumanResult(sink outputSink, cmd *cobra.Command, tool string, i
 			sink.Dataf("%s", rec.Content)
 			return nil
 		}
-		sink.Dataf("--- pane %s ---\n", rec.Pane)
-		var parts []string
-		if rec.CWD != "" {
-			parts = append(parts, "cwd: "+rec.CWD)
+		state, duration := "", ""
+		if rec.AgentState != nil {
+			state = *rec.AgentState
 		}
-		if rec.AgentState != nil && *rec.AgentState != "" {
-			state := *rec.AgentState
-			if rec.AgentStateDuration != nil && *rec.AgentStateDuration != "" {
-				state += " (" + *rec.AgentStateDuration + ")"
-			}
-			parts = append(parts, "agent: "+state)
+		if rec.AgentStateDuration != nil {
+			duration = *rec.AgentStateDuration
 		}
-		if len(parts) > 0 {
-			sink.Dataf("%s\n", strings.Join(parts, " | "))
-		}
-		sink.Dataf("---\n")
-		sink.Dataf("%s", rec.Content)
+		renderMuxCaptureHuman(sink, rec.Pane, rec.CWD, state, duration, rec.Content, false, promptscan.Result{}, promptscan.Composer{})
 	case "kill":
 		var rec muxKillReceipt
 		if err := json.Unmarshal(payload, &rec); err != nil {
@@ -725,23 +701,7 @@ func renderRemoteHumanResult(sink outputSink, cmd *cobra.Command, tool string, i
 		if err := json.Unmarshal(payload, &opts); err != nil {
 			return fmt.Errorf("decode remote tab show response: %w", err)
 		}
-		if len(opts) == 0 {
-			return nil
-		}
-		keys := make([]string, 0, len(opts))
-		for k := range opts {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		var buf strings.Builder
-		tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-		for _, k := range keys {
-			fmt.Fprintf(tw, "%s\t%s\n", k, opts[k])
-		}
-		if err := tw.Flush(); err != nil {
-			return err
-		}
-		sink.Dataf("%s", buf.String())
+		return renderTabShowHuman(sink, opts)
 	case "tab_layout":
 		var rec tabLayoutReceipt
 		if err := json.Unmarshal(payload, &rec); err != nil {
@@ -777,22 +737,7 @@ func renderRemoteHumanResult(sink outputSink, cmd *cobra.Command, tool string, i
 		if err := json.Unmarshal(payload, &doc); err != nil {
 			return fmt.Errorf("decode remote tab web ls response: %w", err)
 		}
-		if len(doc.Tabs) == 0 {
-			return nil
-		}
-		var buf strings.Builder
-		tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-		for _, entry := range doc.Tabs {
-			marker := ""
-			if entry.Index == doc.Active {
-				marker = "*"
-			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\n", entry.Index, marker, entry.URL)
-		}
-		if err := tw.Flush(); err != nil {
-			return err
-		}
-		sink.Dataf("%s", buf.String())
+		return renderTabWebLsHuman(sink, doc.Active, doc.Tabs)
 	case "tab_code":
 		var rec tabCodeSetReceipt
 		if err := json.Unmarshal(payload, &rec); err != nil {

@@ -258,13 +258,28 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 		return sink.Envelope(out, nil)
 	}
 
+	stateStr := ""
+	if facts.AgentState != tmux.AgentStateUnknown {
+		stateStr = facts.AgentState.String()
+	}
+	renderMuxCaptureHuman(sink, paneID, facts.CWD, stateStr, duration, content, muxCaptureClassifyFlag, classification, composer)
+	return nil
+}
+
+func renderMuxCaptureHuman(
+	sink outputSink,
+	paneID, cwd, agentState, duration, content string,
+	classify bool,
+	classification promptscan.Result,
+	composer promptscan.Composer,
+) {
 	sink.Dataf("--- pane %s ---\n", paneID)
 	var parts []string
-	if facts.CWD != "" {
-		parts = append(parts, "cwd: "+facts.CWD)
+	if cwd != "" {
+		parts = append(parts, "cwd: "+cwd)
 	}
-	if facts.AgentState != tmux.AgentStateUnknown {
-		state := facts.AgentState.String()
+	if agentState != "" {
+		state := agentState
 		if duration != "" {
 			state += " (" + duration + ")"
 		}
@@ -273,7 +288,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	if len(parts) > 0 {
 		sink.Dataf("%s\n", strings.Join(parts, " | "))
 	}
-	if muxCaptureClassifyFlag {
+	if classify {
 		sink.Dataf("%s\n", formatQuestionLine(classification))
 		// The human form prints the line only for a composer holding text;
 		// the --json form is what runs read, and it carries the empty object
@@ -288,5 +303,4 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	}
 	sink.Dataf("---\n")
 	sink.Dataf("%s", content)
-	return nil
 }
