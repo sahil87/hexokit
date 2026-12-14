@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-14T09:40:55Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-14T09:47:18Z", first_started_at: "2026-12-14T08:25:51Z", active_s: 3365}
     review: {started_at: "2026-12-14T09:47:18Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-14T09:54:08Z", first_started_at: "2026-12-14T09:15:33Z", active_s: 1932}
     hydrate: {started_at: "2026-12-14T09:54:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:57:23Z", first_started_at: "2026-12-14T09:54:08Z", active_s: 195}
-    ship: {started_at: "2026-12-14T09:57:23Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T09:57:23Z"}
-prs: []
+    ship: {started_at: "2026-12-14T09:57:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:59:43Z", first_started_at: "2026-12-14T09:57:23Z", active_s: 140}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1389
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1679
-    deleted: 147
-    net: 1532
+    added: 1737
+    deleted: 188
+    net: 1549
     excluding:
         added: 1231
         deleted: 147
@@ -49,9 +50,9 @@ true_impact:
         added: 847
         deleted: 46
         net: 801
-    computed_at: "2026-12-14T09:57:23Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-14T09:59:43Z"
+    computed_at_stage: ship
 summary: Add canonical tab URLs to CLI JSON receipts, xk context save, and Web Push deep links
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-14T09:57:23Z
+last_updated: 2026-12-14T09:59:43Z
