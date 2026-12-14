@@ -1,0 +1,1488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canonical Tab Identity — Surface &amp; Design Study</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --card-2: #1c212d;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8d97ab;
+    --tm: #5c6578;
+    --border: #333b50;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --accent: #5b8af0;
+    --green: #22c55e;
+    --yellow: #facc15;
+    --purple: #c084fc;
+    --blue: #60a5fa;
+    --cyan: #22d3ee;
+    --red: #f87171;
+    --amber: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7fb;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --card-2: #f3f5fa;
+    --inset: #e6eaf2;
+    --tp: #151923;
+    --ts: #4d566b;
+    --tm: #788296;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --accent: #2563eb;
+    --green: #15803d;
+    --yellow: #a16207;
+    --purple: #7e22ce;
+    --blue: #1d4ed8;
+    --cyan: #0e7490;
+    --red: #dc2626;
+    --amber: #b45309;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 14px/1.55 var(--sans);
+    padding: 0 28px 96px;
+  }
+  @media (max-width: 720px) { body { padding: 0 14px 72px; } }
+
+  .wrap { max-width: 1140px; margin: 0 auto; }
+
+  /* Sticky toolbar */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border-dim);
+    margin: 0 -28px 24px;
+    padding: 10px 28px;
+  }
+  @media (max-width: 720px) { .toolbar { margin: 0 -14px 18px; padding: 10px 14px; } }
+  .toolbar-inner {
+    max-width: 1140px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    justify-content: space-between;
+  }
+  .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .nav-links a {
+    color: var(--ts);
+    text-decoration: none;
+    font: 500 11.5px/1 var(--mono);
+    padding: 5px 8px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+  }
+  .nav-links a:hover { color: var(--tp); border-color: var(--border); background: var(--card); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .seg button {
+    background: transparent;
+    border: 0;
+    color: var(--ts);
+    font: 500 11px/1 var(--mono);
+    padding: 6px 9px;
+    cursor: pointer;
+  }
+  .seg button:hover { color: var(--tp); }
+  .seg button.active {
+    background: var(--card-2);
+    color: var(--green);
+    box-shadow: inset 0 -2px 0 var(--green);
+  }
+  .btn {
+    background: var(--card);
+    color: var(--tp);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font: 500 11.5px/1 var(--mono);
+    padding: 6px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:hover { border-color: var(--green); color: var(--green); }
+  .btn.sm { padding: 4px 7px; font-size: 10.5px; }
+
+  /* Typography */
+  h1 { font-size: 23px; margin: 0 0 6px; letter-spacing: -0.015em; }
+  h2 {
+    font-size: 15.5px;
+    margin: 44px 0 14px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    scroll-margin-top: 66px;
+  }
+  h3 {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ts);
+    margin: 20px 0 8px;
+    font-weight: 600;
+  }
+  p, li { color: var(--ts); font-size: 13.5px; }
+  p b, li b { color: var(--tp); font-weight: 600; }
+  .sub { margin: 0 0 18px; max-width: 88ch; }
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--inset);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--tp);
+    border: 1px solid var(--border-dim);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--tp);
+    white-space: nowrap;
+  }
+
+  .tag {
+    display: inline-block;
+    font: 600 10px/1 var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 3px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    vertical-align: middle;
+  }
+  .tag.rec { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent); }
+  .tag.new { border-color: var(--blue); color: var(--blue); background: color-mix(in srgb, var(--blue) 11%, transparent); }
+  .tag.warn { border-color: var(--amber); color: var(--amber); background: color-mix(in srgb, var(--amber) 11%, transparent); }
+  .tag.sec { border-color: var(--red); color: var(--red); background: color-mix(in srgb, var(--red) 11%, transparent); }
+  .tag.done { border-color: var(--purple); color: var(--purple); background: color-mix(in srgb, var(--purple) 11%, transparent); }
+
+  /* Cards & Grids */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 18px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* Hero anatomy bar */
+  .anatomy-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 22px;
+    margin: 16px 0 20px;
+  }
+  .url-tokens {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 15px;
+    margin: 10px 0 14px;
+  }
+  .tok {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+  }
+  .tok .val { font-weight: 600; color: var(--tp); word-break: break-all; }
+  .tok .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ts); }
+  .tok.t-host { border-color: color-mix(in srgb, var(--blue) 60%, var(--border)); }
+  .tok.t-host .val { color: var(--blue); }
+  .tok.t-ws { border-color: color-mix(in srgb, var(--green) 60%, var(--border)); }
+  .tok.t-ws .val { color: var(--green); }
+  .tok.t-tab { border-color: color-mix(in srgb, var(--amber) 65%, var(--border)); }
+  .tok.t-tab .val { color: var(--amber); }
+  .tok.t-pane { border-style: dashed; border-color: color-mix(in srgb, var(--purple) 60%, var(--border)); }
+  .tok.t-pane .val { color: var(--purple); }
+
+  .callout {
+    border-left: 3px solid var(--green);
+    background: color-mix(in srgb, var(--green) 7%, var(--card));
+    padding: 11px 14px;
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+    color: var(--ts);
+    margin: 12px 0;
+  }
+  .callout.warn {
+    border-left-color: var(--amber);
+    background: color-mix(in srgb, var(--amber) 7%, var(--card));
+  }
+  .callout.sec {
+    border-left-color: var(--red);
+    background: color-mix(in srgb, var(--red) 7%, var(--card));
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 10px 0 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border-dim);
+    vertical-align: top;
+  }
+  th {
+    background: var(--chrome);
+    color: var(--ts);
+    font: 600 10.5px/1.2 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td { color: var(--ts); }
+  td b { color: var(--tp); }
+
+  /* Interactive playground */
+  .play-input-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .play-input {
+    flex: 1;
+    background: var(--inset);
+    color: var(--tp);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 12px;
+    font: 13px/1.3 var(--mono);
+    outline: none;
+  }
+  .play-input:focus { border-color: var(--green); }
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .chip {
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--ts);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font: 11px/1.2 var(--mono);
+    cursor: pointer;
+  }
+  .chip:hover, .chip.active { border-color: var(--blue); color: var(--tp); }
+
+  .play-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 820px) { .play-grid { grid-template-columns: 1fr; } }
+
+  .kv {
+    display: grid;
+    grid-template-columns: 115px 1fr;
+    gap: 5px 10px;
+    font: 12px/1.45 var(--mono);
+  }
+  .kv .k { color: var(--tm); }
+  .kv .v { color: var(--tp); word-break: break-all; }
+  .kv .v.ok { color: var(--green); }
+  .kv .v.err { color: var(--red); }
+  .kv .v.rem { color: var(--blue); }
+
+  /* UI Mocks */
+  .mock-frame {
+    background: var(--chrome);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    font-family: var(--mono);
+  }
+  .mock-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+  }
+  .mock-bar .crumb { color: var(--ts); display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mock-bar .crumb .sq {
+    width: 9px; height: 9px; border-radius: 2px; background: #5b8af0; display: inline-block; flex-shrink: 0;
+  }
+  .mock-bar .title { color: var(--tp); font-weight: 600; white-space: nowrap; }
+  .mock-bar .title span { color: var(--ts); font-weight: 400; }
+  .mock-body { padding: 12px; background: var(--bg); }
+
+  /* Flyout card mock */
+  .flyout {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font: 11.5px/1.55 var(--mono);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+  }
+  .flyout-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 7px;
+    margin-bottom: 7px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .flyout-row {
+    display: grid;
+    grid-template-columns: 44px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 2px 0;
+  }
+  .flyout-row .rk { color: var(--tm); }
+  .flyout-row .rv { color: var(--tp); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .flyout-row.hl {
+    background: color-mix(in srgb, var(--green) 9%, transparent);
+    margin: 2px -6px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+  }
+
+  /* Palette mock */
+  .palette {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    font-family: var(--mono);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.38);
+  }
+  .palette-in {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--tp);
+    padding: 10px 12px;
+    font: 12px/1.3 var(--mono);
+    outline: none;
+  }
+  .palette-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    border-bottom: 1px solid var(--border-dim);
+    cursor: pointer;
+  }
+  .palette-item:last-child { border-bottom: 0; }
+  .palette-item.sel { background: color-mix(in srgb, var(--green) 11%, var(--card)); }
+  .palette-item .act { color: var(--tp); }
+  .palette-item .meta { color: var(--ts); font-size: 10.5px; }
+
+  /* Terminal / Code blocks */
+  pre {
+    margin: 8px 0 0;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    padding: 11px 13px;
+    overflow-x: auto;
+    font: 11.5px/1.55 var(--mono);
+    color: var(--tp);
+  }
+  .c-dim { color: var(--tm); }
+  .c-ok { color: var(--green); }
+  .c-blue { color: var(--blue); }
+  .c-amb { color: var(--amber); }
+  .c-pur { color: var(--purple); }
+  .c-red { color: var(--red); }
+
+  /* Chat / Agent flow mock */
+  .chat-msg {
+    border: 1px solid var(--border-dim);
+    background: var(--inset);
+    border-radius: 6px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+  }
+  .chat-msg .who {
+    font: 600 10.5px/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+    color: var(--ts);
+  }
+  .chat-msg.human { border-left: 3px solid var(--blue); }
+  .chat-msg.agent { border-left: 3px solid var(--green); }
+  .chat-msg.sys { border-left: 3px solid var(--purple); }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    right: 22px;
+    background: var(--card);
+    border: 1px solid var(--green);
+    color: var(--tp);
+    font: 12px/1.3 var(--mono);
+    padding: 9px 13px;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity .15s, transform .15s;
+    pointer-events: none;
+    z-index: 100;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Mobile card */
+  .phone-sheet {
+    max-width: 340px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    font-family: var(--mono);
+  }
+  .phone-sheet .sheet-hdr {
+    padding: 10px 14px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    font-size: 11.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .phone-sheet .sheet-row {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .phone-sheet .sheet-row:hover { background: var(--card-2); }
+  .phone-sheet .sheet-row:last-child { border-bottom: 0; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-inner">
+    <nav class="nav-links">
+      <a href="#anatomy">1. Anatomy</a>
+      <a href="#playground">2. Simulator</a>
+      <a href="#ui">3. UI</a>
+      <a href="#cli">4. CLI</a>
+      <a href="#mcp">5. MCP &amp; Ops</a>
+      <a href="#skills">6. Skills</a>
+      <a href="#security">7. Security</a>
+      <a href="#decisions">8. Phasing</a>
+    </nav>
+    <div class="controls">
+      <div class="seg" id="modeSeg" title="Simulate this host's canonical URL state">
+        <button data-mode="tsnet" class="active">tsnet ready</button>
+        <button data-mode="serve">tailscale serve</button>
+        <button data-mode="local">local-only</button>
+      </div>
+      <button class="btn" id="themeBtn">☀ Light</button>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <h1>Canonical Tab Identity <span class="tag new">Design Study</span> <span class="tag rec">URL-First</span></h1>
+  <p class="sub">
+    With built-in <code>tsnet</code> (<b>R1–R6 merged</b>, <b>R8–R9 next</b>), every HexoKit host gains one stable,
+    self-known canonical HTTPS URL (<code>xk whoami</code> → <code>https://hk-loom2.tail1234.ts.net</code>) and SSH
+    loopback tunnels retire. Every tab already has a canonical host-relative path (<code>/{server}/{N}</code>).
+    Joining them turns <b>the canonical tab URL itself</b> into the single, universal identity across browsers,
+    Desktop Shell, <code>xk</code> CLI, MCP, Operator, Conductor, and agent skills.
+  </p>
+
+  <!-- SECTION 1: ANATOMY -->
+  <h2 id="anatomy">1. Address Anatomy &amp; Equivalence Ladder</h2>
+
+  <div class="anatomy-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <span style="font:600 11px/1 var(--mono); text-transform:uppercase; letter-spacing:0.06em; color:var(--ts);">
+        Canonical Tab Identity (live mode: <span id="modeBadge" style="color:var(--green)">tsnet ready</span>)
+      </span>
+      <button class="btn sm" id="copyHeroBtn">Copy canonical URL</button>
+    </div>
+
+    <div class="url-tokens">
+      <div class="tok t-host">
+        <span class="val" id="heroHost">https://hk-loom2.tail1234.ts.net</span>
+        <span class="lbl">Host · canonicalUrl (R1/R8)</span>
+      </div>
+      <div class="tok t-ws">
+        <span class="val">/hexokit</span>
+        <span class="lbl">Workspace · tmux -L</span>
+      </div>
+      <div class="tok t-tab">
+        <span class="val">/12</span>
+        <span class="lbl">Tab · window @12</span>
+      </div>
+      <div class="tok t-pane">
+        <span class="val">#%7</span>
+        <span class="lbl">Optional Pane · fragment</span>
+      </div>
+    </div>
+
+    <p style="margin:0; font-size:12.5px;">
+      <b>Why a real HTTPS URL beats a bespoke scheme:</b> zero new syntax to teach humans or LLMs, natively clickable in
+      browsers / Slack / Linear / PRs / Conductor notes, directly resolvable by Desktop Shell via <code>hosts.yaml</code>
+      <code>canonicalUrl</code> matching, and directly parseable by <code>xk</code> CLI verbs with an automatic
+      <code>hosts.IsSelf()</code> local fast-path.
+    </p>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Tier / Form</th>
+        <th>Example</th>
+        <th>Emitted by HexoKit?</th>
+        <th>Accepted by <code>xk</code>?</th>
+        <th>Portable across boxes?</th>
+        <th>Resolution</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Canonical Tab URL</b> <span class="tag rec">Primary</span></td>
+        <td><code class="ex-canon">https://hk-loom2.tail1234.ts.net/hexokit/12</code></td>
+        <td><b>Yes</b> — Copy Link, <code>xk tab url</code>, receipts, push, notes</td>
+        <td><b>Yes</b> (also accepts <code>/@12</code> &amp; optional <code>#%7</code>)</td>
+        <td><b>Yes</b> — identical on every tailnet device &amp; phone</td>
+        <td><code>IsSelf</code> → local tmux; else remote <code>/mcp</code></td>
+      </tr>
+      <tr>
+        <td><b>Host-qualified shorthand</b></td>
+        <td><code>loom2/hexokit/@12</code> · <code>loom2/hexokit/%7</code></td>
+        <td>Optional (<code>--short</code> / compact UI labels)</td>
+        <td><b>Yes</b> — <code>@N</code> / <code>%N</code> is the unambiguous pivot</td>
+        <td>Viewer-local alias (<code>hosts.yaml</code> nickname)</td>
+        <td><code>hosts.yaml</code> lookup → same <code>(origin, server, id)</code></td>
+      </tr>
+      <tr>
+        <td><b>Workspace-qualified shorthand</b></td>
+        <td><code>hexokit/@12</code> · <code>hexokit/@12/web/2</code></td>
+        <td>Same-host compact labels / logs</td>
+        <td><b>Yes</b> — replaces <code>-L hexokit @12</code></td>
+        <td>Same host only</td>
+        <td>Local tmux <code>-L hexokit @12</code></td>
+      </tr>
+      <tr>
+        <td><b>Bare target (existing)</b></td>
+        <td><code>@12</code> · <code>%7</code> · <code>=group:win</code></td>
+        <td><code>xk tab new</code> / existing scripts</td>
+        <td><b>Yes</b> (unchanged)</td>
+        <td>Same workspace only</td>
+        <td>Caller's <code>$TMUX</code> server (or <code>-L</code>)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <b>Live handle, not a historical permalink:</b> Within a live tmux server, <code>@12</code> survives tab renames,
+    reorders, moving between groups, and daemon restarts. Across a <code>kill-server</code> + restore, tmux restarts
+    IDs at <code>@0</code>. Treat the canonical tab URL as a <b>live routable handle</b> (like an HTTP endpoint or PID);
+    durable work identity stays with fab change IDs, git branches, and PR numbers.
+  </div>
+
+  <!-- SECTION 2: INTERACTIVE SIMULATOR -->
+  <h2 id="playground">2. Interactive Address Parser &amp; Routing Simulator</h2>
+  <p>
+    Test how one shared leaf parser (<code>internal/tabaddr</code>) parses any canonical URL or shorthand, resolves
+    <code>hosts.yaml</code>, applies the <code>IsSelf</code> fast-path, and enforces the <code>RK_MCP_TOOL_CHILD=1</code>
+    non-pivoting boundary.
+  </p>
+
+  <div class="card">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+        <span style="font:600 10.5px/1 var(--mono); text-transform:uppercase; color:var(--tm);">Caller host:</span>
+        <div class="seg" id="callerSeg">
+          <button data-caller="macbook" class="active">macbook (hk-macbook)</button>
+          <button data-caller="loom2">loom2 (hk-loom2)</button>
+        </div>
+        <span style="font:600 10.5px/1 var(--mono); text-transform:uppercase; color:var(--tm); margin-left:6px;">Context:</span>
+        <div class="seg" id="ctxSeg">
+          <button data-ctx="cli" class="active">Ordinary CLI</button>
+          <button data-ctx="mcp">MCP tool child</button>
+        </div>
+      </div>
+      <span style="font:11px/1 var(--mono); color:var(--tm);">hosts.yaml: <code>loom2</code>, <code>buildbox</code></span>
+    </div>
+
+    <div class="play-input-row">
+      <input id="playInput" class="play-input" value="https://hk-loom2.tail1234.ts.net/hexokit/12" spellcheck="false" />
+      <button class="btn" id="playCopy">Copy</button>
+    </div>
+
+    <div class="presets" id="presets">
+      <button class="chip active" data-val="https://hk-loom2.tail1234.ts.net/hexokit/12">Remote canonical URL</button>
+      <button class="chip" data-val="https://hk-loom2.tail1234.ts.net/hexokit/12#%7">Remote URL + pane #%7</button>
+      <button class="chip" data-val="https://hk-macbook.tail1234.ts.net/work/4">Self canonical URL</button>
+      <button class="chip" data-val="http://127.0.0.1:6123/hexokit/12">Loopback URL</button>
+      <button class="chip" data-val="loom2/hexokit/@12">Host shorthand</button>
+      <button class="chip" data-val="hexokit/@12/web/2">Workspace + surface</button>
+      <button class="chip" data-val="@12">Bare @12</button>
+      <button class="chip" data-val="https://user:pass@hk-loom2.tail1234.ts.net/hexokit/12">Hostile userinfo</button>
+      <button class="chip" data-val="https://unknown.tail1234.ts.net/hexokit/12">Unregistered origin</button>
+    </div>
+
+    <div class="play-grid">
+      <div style="background:var(--inset); border:1px solid var(--border-dim); border-radius:6px; padding:12px;">
+        <div style="font:600 10.5px/1 var(--mono); text-transform:uppercase; color:var(--tm); margin-bottom:9px;">Parsed TabRef</div>
+        <div class="kv" id="parseOut"></div>
+      </div>
+      <div style="background:var(--inset); border:1px solid var(--border-dim); border-radius:6px; padding:12px;">
+        <div style="font:600 10.5px/1 var(--mono); text-transform:uppercase; color:var(--tm); margin-bottom:9px;">Routing &amp; Execution Verdict</div>
+        <div class="kv" id="routeOut"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 3: UI SURFACES -->
+  <h2 id="ui">3. UI Surfaces — Desktop, Browser, Desktop Shell &amp; Mobile</h2>
+  <p>
+    Every surface follows one rule: <b>emit the host's <code>canonicalUrl</code> when known</b> (from <code>hello</code> /
+    <code>/api/health</code>), even when the local viewer is connected via <code>http://127.0.0.1:6123</code>. Never leak
+    <code>127.0.0.1</code> into a copied link when the box has a real tailnet URL.
+  </p>
+
+  <div class="grid-2">
+    <!-- UI Mock 1: Top bar + Flyout -->
+    <div>
+      <h3>A. Top Bar &amp; Sidebar Row Flyout</h3>
+      <div class="mock-frame">
+        <div class="mock-bar">
+          <div class="crumb">
+            <span class="sq"></span>
+            <span>loom2</span><span>›</span><span>hexokit</span><span>›</span><span>main</span>
+          </div>
+          <div class="title"><span>Tab:</span> proud-puffin ▾</div>
+          <div style="display:flex; gap:5px; align-items:center;">
+            <button class="btn sm" data-copy-canon title="Copy canonical tab URL (works from any device)">⧉ Link</button>
+            <button class="btn sm" style="opacity:.7">⋯</button>
+          </div>
+        </div>
+        <div class="mock-body">
+          <div class="flyout">
+            <div class="flyout-head">
+              <div><b style="color:var(--tp)">proud-puffin</b> <span style="color:var(--tm)">@12</span></div>
+              <span class="tag rec">idle · 2m</span>
+            </div>
+            <div class="flyout-row"><span class="rk">run</span><span class="rv">pi · claude-opus-4-6</span><span></span></div>
+            <div class="flyout-row"><span class="rk">cwd</span><span class="rv">hexokit.worktrees/proud-puffin</span><span></span></div>
+            <div class="flyout-row"><span class="rk">pr</span><span class="rv" style="color:var(--green)">#1380 open · checks passing</span><span></span></div>
+            <div class="flyout-row hl">
+              <span class="rk" style="color:var(--green)">link</span>
+              <span class="rv" id="flyoutAddr">loom2/hexokit/@12</span>
+              <button class="btn sm" data-copy-canon>Copy URL</button>
+            </div>
+          </div>
+          <p style="margin:10px 0 0; font-size:11.5px; color:var(--tm); font-family:var(--sans);">
+            Flyout shows the scannable short address (<code>loom2/hexokit/@12</code>); clicking <b>Copy URL</b> copies
+            the full canonical <code class="ex-canon">https://hk-loom2.tail1234.ts.net/hexokit/12</code>. Right-click
+            row menu also gets <b>Copy tab link</b>.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- UI Mock 2: Command Palette Paste-to-Jump -->
+    <div>
+      <h3>B. Command Palette (<code>⌘K</code>) — Copy &amp; Paste-to-Jump</h3>
+      <div class="palette">
+        <input class="palette-in" id="palInput" value="https://hk-loom2.tail1234.ts.net/hexokit/12" spellcheck="false" placeholder="Type a command or paste a HexoKit tab URL / host/ws/@N…" />
+        <div id="palList"></div>
+      </div>
+      <p style="margin:9px 0 0; font-size:12px;">
+        <b>Try editing the palette input above</b> (try clearing it, or pasting <code>loom2/hexokit/@12</code>).
+        When the input parses as a tab URL or <code>host/ws/@N</code>:
+      </p>
+      <ul style="margin:6px 0 0; padding-left:18px; font-size:12px;">
+        <li><b>Same host</b> → navigates immediately to <code>/{server}/{N}</code>.</li>
+        <li><b>Remote host in Desktop Shell</b> → matches <code>hosts.yaml</code> / <code>canonicalUrl</code>, switches the active host view in-place, and navigates to <code>/{server}/{N}</code>.</li>
+        <li><b>Remote host in Browser</b> → opens the canonical URL in a new tab (or navigates).</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid-3" style="margin-top:16px;">
+    <div class="card">
+      <h3 style="margin-top:0;">C. Desktop Shell Deep-Link</h3>
+      <p style="font-size:12.5px; margin:0 0 8px;">
+        When a user clicks a canonical tab URL inside a terminal, web tile, or OS notification:
+      </p>
+      <pre style="font-size:11px;"><span class="c-dim">// main.ts navigation intercept</span>
+url = <span class="c-blue">"https://hk-loom2.tail1234.ts.net/hexokit/12"</span>
+host = findHostByCanonical(hosts, origin)
+<span class="c-ok">→ attachHostView(win, host.id, "/hexokit/12")</span></pre>
+      <p style="font-size:12px; margin:8px 0 0;">
+        Stays inside the Electron shell instead of kicking out to Safari/Chrome. Unregistered origins still open externally.
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">D. Push &amp; Waiting Notifications</h3>
+      <p style="font-size:12.5px; margin:0 0 8px;">
+        Web Push deep links &amp; <code>xk present --notify</code> currently use relative <code>/{server}/{N}</code> (OK for same-origin browser) or local origin (broken on phone / cross-host).
+      </p>
+      <div class="callout" style="margin:8px 0 0; font-size:12px;">
+        <b>Upgrade:</b> daemon builds notification URLs from <code>canonicalUrl + "/" + server + "/" + N</code> when <code>canonicalUrl</code> is set — tapping a waiting alert on your phone over Tailscale lands straight on that tab.
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">E. Mobile Action Sheet</h3>
+      <div class="phone-sheet">
+        <div class="sheet-hdr">
+          <span>proud-puffin · <span style="color:var(--tm)">@12</span></span>
+          <span style="color:var(--tm)">✕</span>
+        </div>
+        <div class="sheet-row" data-copy-canon style="color:var(--green);">
+          <span>⧉ Copy tab link</span>
+          <span style="font-size:10.5px; color:var(--ts)">canonical URL</span>
+        </div>
+        <div class="sheet-row"><span>✎ Set status note…</span><span style="color:var(--tm)">›</span></div>
+        <div class="sheet-row"><span>◉ Change color…</span><span style="color:var(--tm)">›</span></div>
+        <div class="sheet-row"><span>📌 Pin to board…</span><span style="color:var(--tm)">›</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 4: CLI SURFACES -->
+  <h2 id="cli">4. CLI Surfaces (<code>xk</code>) — Emit, Accept &amp; Receipts</h2>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3 style="margin-top:0;">A. New Self-Identity Verb: <code>xk tab url</code></h3>
+      <p style="font-size:12.5px; margin:0 0 8px;">
+        <code>xk whoami</code> remains host-level. <code>xk tab url</code> is its tab-level counterpart — defaults to
+        caller's own tab (<code>$TMUX_PANE</code>), works with <code>-q</code> for shell substitution:
+      </p>
+      <pre><span class="c-dim"># Inside any managed tmux pane:</span>
+$ xk tab url
+<span class="c-ok ex-canon-text">https://hk-loom2.tail1234.ts.net/hexokit/12</span>
+
+$ xk tab url --short
+<span class="c-blue">loom2/hexokit/@12</span>
+
+$ xk tab url --pane
+<span class="c-pur ex-canon-pane">https://hk-loom2.tail1234.ts.net/hexokit/12#%7</span>
+
+$ xk tab url --json
+{
+  <span class="c-ok">"ok"</span>: true,
+  <span class="c-ok">"result"</span>: {
+    "url": <span class="c-blue">"<span class="ex-canon-text">https://hk-loom2.tail1234.ts.net/hexokit/12</span>"</span>,
+    "short": "loom2/hexokit/@12",
+    "host": "loom2",
+    "server": "hexokit",
+    "window": "@12",
+    "pane": "%7"
+  }
+}</pre>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">B. Universal Target Parsing (Before vs. After)</h3>
+      <p style="font-size:12.5px; margin:0 0 8px;">
+        Every pane/window verb accepts a canonical tab URL or host/workspace shorthand directly — zero flag ceremony:
+      </p>
+      <pre><span class="c-dim"># Before — 3 separate flags to transcribe:</span>
+$ xk mux send <span class="c-amb">--host loom2 -L hexokit @12</span> "rebase onto main"
+$ xk mux capture <span class="c-amb">--host loom2 -L hexokit @12</span> -l 80 --json
+$ xk mux await <span class="c-amb">--host loom2 -L hexokit @12</span> --until idle
+
+<span class="c-dim"># After — paste the canonical URL (or short form) verbatim:</span>
+$ xk mux send <span class="c-ok">https://hk-loom2.tail1234.ts.net/hexokit/12</span> "rebase onto main"
+$ xk mux capture <span class="c-ok">https://hk-loom2.tail1234.ts.net/hexokit/12</span> -l 80
+$ xk mux await <span class="c-ok">loom2/hexokit/@12</span> --until idle
+$ xk tab note <span class="c-ok">hexokit/@12</span> "CI green, ready to merge"
+
+<span class="c-dim"># Conflict guard (fail closed, exit 2):</span>
+$ xk mux send --host buildbox https://hk-loom2.tail1234.ts.net/hexokit/12 "hi"
+<span class="c-red">error: target host "hk-loom2.tail1234.ts.net" conflicts with --host "buildbox"</span></pre>
+    </div>
+  </div>
+
+  <h3>C. Additive <code>url</code> Field on Every Tab-Producing JSON Receipt &amp; Frontmatter</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Command / Artifact</th>
+        <th>Today</th>
+        <th>With Canonical Tab Identity (additive, back-compat)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>xk mux inventory --json</code> / <code>panes --json</code></td>
+        <td><code>{server, session, window_id, pane_id, …}</code></td>
+        <td>+ <code>"url": "https://hk-loom2.tail1234.ts.net/hexokit/12"</code> per window/pane</td>
+      </tr>
+      <tr>
+        <td><code>xk tab new --json</code></td>
+        <td><code>{session, session_rung, window_id, pane_id}</code></td>
+        <td>+ <code>"url": "https://…/{server}/{N}"</code></td>
+      </tr>
+      <tr>
+        <td><code>xk riff --json</code></td>
+        <td><code>windows: [{id, name, server, panes, worktree, branch}]</code></td>
+        <td>+ <code>"url"</code> on each spawned window entry</td>
+      </tr>
+      <tr>
+        <td><code>xk operator --json</code> / <code>xk conductor --json</code></td>
+        <td><code>{server, window, pane, created}</code> (human line uses local origin)</td>
+        <td>+ <code>"url"</code> (canonical when available, else local origin)</td>
+      </tr>
+      <tr>
+        <td><code>xk context save</code> (<code>contexts/&lt;id&gt;.md</code>)</td>
+        <td>YAML header: <code>agent, agent_session, transcript, cwd, repo, branch, head</code></td>
+        <td>+ <code>tab_url: https://hk-loom2.tail1234.ts.net/hexokit/12</code></td>
+      </tr>
+      <tr>
+        <td><code>xk tab show [@N]</code></td>
+        <td>Dumps <code>@rk_win_*</code> options</td>
+        <td>Header includes <code>url:</code> + <code>short:</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 5: MCP, OPERATOR & CONDUCTOR -->
+  <h2 id="mcp">5. MCP, Operator &amp; Conductor Surfaces</h2>
+
+  <div class="grid-3">
+    <div class="card">
+      <h3 style="margin-top:0;">MCP Server (<code>/mcp</code> &amp; <code>rk mcp</code>)</h3>
+      <ul style="padding-left:16px; margin:0; font-size:12.5px;">
+        <li>Read/spawn tool receipts (<code>inventory</code>, <code>panes</code>, <code>new_window</code>, <code>riff</code>, <code>operator</code>, <code>tab_show</code>) include <code>url</code> — remote MCP clients (ChatGPT, Claude Desktop, peer Conductors) receive clickable links automatically.</li>
+        <li>Input schemas keep explicit <code>{server, target}</code> fields so LLM tool calls stay structured; if a model passes a <b>same-host</b> canonical URL as <code>target</code>, the parser unwraps it cleanly.</li>
+        <li><b>No pivoting:</b> any <b>foreign-host</b> URL passed into an MCP tool child (<code>RK_MCP_TOOL_CHILD=1</code>) is rejected before execution.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Operator Ledger &amp; Brief</h3>
+      <ul style="padding-left:16px; margin:0; font-size:12.5px;">
+        <li><code>xk operator brief</code> prints each tracked pane's canonical URL beside its change/stage line.</li>
+        <li>Escalations and <code>xk notify</code> messages from an operator run carry clickable canonical tab URLs for the stalled worker.</li>
+        <li>Human instructions in the quake drawer (e.g. <i>"check on <code>https://…/hexokit/12</code> and rebase it"</i>) work directly — the operator passes the pasted URL straight into <code>xk mux capture</code> / <code>send</code>.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">Multi-Machine Conductor</h3>
+      <ul style="padding-left:16px; margin:0; font-size:12.5px;">
+        <li>The Conductor's saved note (<code>rk context save --name conductor</code>) records each execution's operator tab as its canonical URL (<code>https://hk-loom2.tail1234.ts.net/demo-plan/0</code>).</li>
+        <li>Works seamlessly across machines (plan <code>26-12-05-conductor.md</code>): a leader Conductor on MacBook references workers on <code>loom2</code> and <code>buildbox</code> using one uniform identifier, with zero host-nickname drift between notes and CLI calls.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- SECTION 6: SKILLS & AGENT PROMPTS -->
+  <h2 id="skills">6. Agent Skills &amp; Agent-to-Agent Workflow</h2>
+
+  <div class="grid-2">
+    <div>
+      <h3>Skill Topics Updated (<code>docs/site/skill/*</code>)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Topic</th>
+            <th>Addition / Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>xk skill</code> (core)</td>
+            <td>Add <code>xk tab url</code> to <b>Where am I</b> and <b>Capabilities</b>; state that canonical tab URLs are universal targets for <code>mux</code> and <code>tab</code> verbs.</td>
+          </tr>
+          <tr>
+            <td><code>xk skill messaging</code></td>
+            <td>Teach the <b>Paste-a-URL pattern</b>: when a human or another agent hands you a HexoKit tab URL, pass it verbatim to <code>xk mux capture|send|await</code> — no need to split out <code>--host</code> / <code>-L</code>.</td>
+          </tr>
+          <tr>
+            <td><code>xk skill mux</code></td>
+            <td>Document accepted target grammar: canonical URL (<code>https://…/{server}/{N}[#%P]</code>), short form (<code>[host/]server/@N</code>), plus existing <code>%N</code> / <code>@N</code> / <code>=s:w</code>.</td>
+          </tr>
+          <tr>
+            <td><code>xk skill conductor</code></td>
+            <td>Store operator canonical URLs in the Executions table; cite canonical URLs in user notifications and cross-machine handoffs.</td>
+          </tr>
+          <tr>
+            <td><code>xk skill operator</code></td>
+            <td>Include worker canonical URLs in escalation notes / notifications; resolve pasted URLs in user instructions directly.</td>
+          </tr>
+          <tr>
+            <td><code>xk skill context</code></td>
+            <td>Note automatic <code>tab_url</code> capture in saved handoff frontmatter so the picking-up agent knows which tab left the note.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <h3>Live Example: Human Referencing Agent B to Agent A</h3>
+      <div class="card">
+        <div class="chat-msg human">
+          <div class="who" style="color:var(--blue)">Human → Agent A (on macbook, reviewing frontend)</div>
+          Hey, the backend API schema changed in <code class="ex-canon">https://hk-loom2.tail1234.ts.net/hexokit/12</code> — check what fields they added and ask them if <code>canonical_url</code> is optional.
+        </div>
+        <div class="chat-msg agent">
+          <div class="who" style="color:var(--green)">Agent A — runs two commands, zero flag translation</div>
+          <pre style="margin:4px 0 0; font-size:11px;">$ xk mux capture <span class="c-blue">https://hk-loom2.tail1234.ts.net/hexokit/12</span> -l 60
+<span class="c-dim"># auto-routes via /mcp to hk-loom2 → captures workspace "hexokit", agent pane of @12</span>
+
+$ xk mux send <span class="c-blue">https://hk-loom2.tail1234.ts.net/hexokit/12</span> \
+  "From <span class="c-ok">https://hk-macbook.tail1234.ts.net/ui/4</span>: is canonical_url omitempty on /api/hosts?"
+<span class="c-ok">delivered %7 (hk-loom2 · hexokit/@12)</span></pre>
+        </div>
+        <div class="chat-msg sys">
+          <div class="who" style="color:var(--purple)">Agent B (on loom2) — replies right back using Agent A's URL</div>
+          <pre style="margin:4px 0 0; font-size:11px;">$ xk mux send <span class="c-ok">https://hk-macbook.tail1234.ts.net/ui/4</span> \
+  "Yes, canonical_url is omitempty and omitted when local-only."
+<span class="c-ok">delivered %3 (hk-macbook · ui/@4)</span></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 7: SECURITY & EDGE CASES -->
+  <h2 id="security">7. Security Boundaries, Edge Cases &amp; Invariants</h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Boundary / Edge Case</th>
+        <th>Rule</th>
+        <th>Why</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>MCP non-pivoting</b> <span class="tag sec">Security</span></td>
+        <td>Inside <code>RK_MCP_TOOL_CHILD=1</code>, reject any target whose host fails <code>hosts.IsSelf()</code> with a usage error (exit 2) before any network call.</td>
+        <td>Preserves the exact non-pivoting guarantee <code>--host</code> enforces today — an MCP caller on box A cannot proxy through box A to box B.</td>
+      </tr>
+      <tr>
+        <td><b>Hostile URLs</b> <span class="tag sec">Security</span></td>
+        <td>Parse via <code>hosts.NormalizeOrigin</code> + <code>validate.ValidateServerName</code> + strict <code>^@?[0-9]+$</code> window segment (+ optional <code>^%[0-9]+$</code> pane). Reject userinfo, non-http(s) schemes, extra path segments, query injection.</td>
+        <td>Constitution I — never pass unvalidated URL components to tmux or HTTP clients.</td>
+      </tr>
+      <tr>
+        <td><b>Flag conflicts</b></td>
+        <td>Passing both a host/server-bearing URL and a conflicting <code>--host</code> or <code>-L</code> exits 2 naming both values. Matching values are accepted idempotently.</td>
+        <td>Fail closed — never silently ignore an explicit CLI flag or an embedded URL host.</td>
+      </tr>
+      <tr>
+        <td><b>Local-only hosts (no <code>tsnet</code>)</b></td>
+        <td><code>xk tab url</code> degrades to <code>http://127.0.0.1:&lt;port&gt;/{server}/{N}</code> (from <code>rk url</code>). <code>hosts.IsSelf</code> recognizes loopback as self.</td>
+        <td>Zero regression for users who keep <code>tailscale.enabled: false</code>; still copy-pasteable on the same box.</td>
+      </tr>
+      <tr>
+        <td><b>Tailscaled-less containers (R3b)</b> <span class="tag warn">Caveat</span></td>
+        <td>Direct outbound HTTPS to <code>*.ts.net</code> requires system Tailscale until R3b (outbound <code>tsnet</code> dial seam) lands; errors surface an actionable hint.</td>
+        <td>Honest about R3's recorded deferral in <code>docs/memory/run-kit/hosts.md</code>.</td>
+      </tr>
+      <tr>
+        <td><b>Path normalization</b></td>
+        <td>Always <b>emit</b> <code>/{server}/{N}</code> (matching the SPA route without <code>@</code>); <b>accept</b> both <code>/{server}/{N}</code>, <code>/{server}/@N</code>, and <code>/{server}/%40N</code> on parse.</td>
+        <td>Matches <code>router.tsx</code>'s existing idempotent <code>urlSegmentToWindowId</code> contract.</td>
+      </tr>
+      <tr>
+        <td><b>Offline CLI (<code>rk serve</code> down)</b></td>
+        <td>Local <code>hexokit/@12</code> and <code>@12</code> stay 100% daemon-free (talk to tmux directly). <code>xk tab url</code> queries `/api/health` with a fast bounded timeout and falls back to `rk url` when daemon is down.</td>
+        <td>Preserves <code>rk mux</code> / <code>rk tab</code>'s core invariant: local substrate verbs work with <code>rk serve</code> stopped.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 8: PHASING & DECISIONS -->
+  <h2 id="decisions">8. Phasing &amp; Recorded Decisions <span class="tag done">Plan: 26-12-14-canonical-tab-identity.md</span></h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Step</th>
+        <th>Scope</th>
+        <th>Key Surfaces</th>
+        <th>Depends on</th>
+        <th>Size</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>T1</b></td>
+        <td><b>Core parser + CLI target resolution + <code>xk tab url</code></b></td>
+        <td>Extend leaf package <code>internal/tabaddr</code>; <code>cmd/rk/tab_url.go</code>; wire URL + <code>[host/]server/@N</code> into <code>xk mux</code> / <code>xk tab</code> / <code>xk board</code> + <code>IsSelf</code> fast-path + MCP no-pivot guard</td>
+        <td>R1–R5 (merged)</td>
+        <td>M</td>
+      </tr>
+      <tr>
+        <td><b>T2</b></td>
+        <td><b>Receipts, Context &amp; Notifications</b></td>
+        <td>Additive <code>url</code> field on <code>inventory</code>, <code>panes</code>, <code>tab new</code>, <code>riff</code>, <code>operator</code>, <code>conductor</code> JSON receipts; <code>tab_url</code> in <code>xk context save</code>; canonical deep links in Web Push / <code>present --notify</code></td>
+        <td>T1</td>
+        <td>S–M</td>
+      </tr>
+      <tr>
+        <td><b>T3</b></td>
+        <td><b>UI Copy Link (Top Bar + Flyout + Mobile), Palette Jump &amp; Shell Deep-Link</b></td>
+        <td>Top bar Copy-Link button + flyout <code>link</code> row + row menu + mobile sheet; <code>⌘K</code> Copy + Paste-to-Jump; Desktop Shell canonical-URL navigation intercept</td>
+        <td>T1 <em>(pairs cleanly after R8)</em></td>
+        <td>M</td>
+      </tr>
+      <tr>
+        <td><b>T4</b></td>
+        <td><b>Skills, Operator Brief &amp; Conductor Integration</b></td>
+        <td><code>docs/site/skill/*</code> updates; <code>xk operator brief</code> URL rendering; Conductor Executions table convention; <code>docs/specs/ui-state.md</code> grammar update</td>
+        <td>T1, T2</td>
+        <td>S</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="card" style="margin-top:16px;">
+    <h3 style="margin-top:0;">Recorded Decisions (2026-12-14 — Locked in Plan)</h3>
+    <ol style="margin:6px 0 0; padding-left:20px; font-size:13px;">
+      <li style="margin-bottom:8px;">
+        <b>Unregistered remote URLs in CLI target position:</b> <span class="tag rec">Decided</span>
+        Follow <code>--host &lt;url&gt;</code> parity — allow any valid <code>http://</code>/<code>https://</code> origin (userinfo rejected); Tailscale <code>WhoIs</code> is the real auth layer, and <code>RK_MCP_TOOL_CHILD=1</code> still rejects cross-host targets.
+      </li>
+      <li style="margin-bottom:8px;">
+        <b>Pane specificity in URLs:</b> <span class="tag rec">Decided</span>
+        Keep URLs tab-level by default (<code>/hexokit/12</code> → agent pane), and support optional <code>#%N</code> fragment for exact split-pane targeting.
+      </li>
+      <li style="margin-bottom:8px;">
+        <b>Short form alongside canonical URLs in T1:</b> <span class="tag rec">Decided</span>
+        Ship both canonical URLs (<code>https://…/{server}/{N}[#%P]</code>) AND slash shorthand (<code>[host/]{server}/@N</code>, <code>[host/]{server}/%N</code>) in <code>internal/tabaddr</code> from day one.
+      </li>
+      <li style="margin-bottom:8px;">
+        <b>Surfacing in the Top Bar:</b> <span class="tag rec">Decided</span>
+        <b>Yes — surface in the top bar</b> via a compact Copy-Link button in terminal mode (<code>TOP_BAR_BUTTON*</code> sizing + overflow fold), alongside the sidebar row flyout <code>link</code> row, row context menu, <code>⌘K</code> Copy/Paste-to-Jump, and mobile action sheet.
+      </li>
+      <li>
+        <b>Sequencing:</b> <span class="tag rec">Decided</span>
+        Execute sequentially <b>T1 → T2 → T3 → T4</b> (plan at <code>fab/plans/sahil/26-12-14-canonical-tab-identity.md</code>); T1–T2 depend only on merged R1–R5, and none are blocked on R9.
+      </li>
+    </ol>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  const MODES = {
+    tsnet: {
+      label: "tsnet ready",
+      origin: "https://hk-loom2.tail1234.ts.net",
+      selfOrigin: "https://hk-macbook.tail1234.ts.net",
+      short: "loom2/hexokit/@12"
+    },
+    serve: {
+      label: "tailscale serve",
+      origin: "https://loom2.tail1234.ts.net",
+      selfOrigin: "https://macbook.tail1234.ts.net",
+      short: "loom2/hexokit/@12"
+    },
+    local: {
+      label: "local-only",
+      origin: "http://127.0.0.1:6123",
+      selfOrigin: "http://127.0.0.1:6123",
+      short: "hexokit/@12"
+    }
+  };
+
+  let curMode = "tsnet";
+  let curCaller = "macbook";
+  let curCtx = "cli";
+
+  const HOSTS_YAML = {
+    loom2: { name: "loom2", origin: "https://hk-loom2.tail1234.ts.net" },
+    buildbox: { name: "buildbox", origin: "https://hk-buildbox.tail1234.ts.net" },
+    macbook: { name: "macbook", origin: "https://hk-macbook.tail1234.ts.net" }
+  };
+
+  const SELF_ORIGINS = {
+    macbook: ["https://hk-macbook.tail1234.ts.net", "https://macbook.tail1234.ts.net", "http://127.0.0.1:6123", "http://localhost:6123"],
+    loom2: ["https://hk-loom2.tail1234.ts.net", "https://loom2.tail1234.ts.net", "http://127.0.0.1:6123", "http://localhost:6123"]
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove("show"), 2000);
+  }
+
+  function applyMode() {
+    const m = MODES[curMode];
+    const full = m.origin + "/hexokit/12";
+    document.getElementById("modeBadge").textContent = m.label;
+    document.getElementById("heroHost").textContent = m.origin;
+    document.getElementById("flyoutAddr").textContent = m.short;
+    document.querySelectorAll(".ex-canon").forEach(el => { el.textContent = full; });
+    document.querySelectorAll(".ex-canon-text").forEach(el => { el.textContent = full; });
+    document.querySelectorAll(".ex-canon-pane").forEach(el => { el.textContent = full + "#%7"; });
+  }
+
+  function parseTabRef(raw) {
+    const s = raw.trim();
+    if (!s) return { error: "empty target" };
+
+    // 1. URL form
+    if (/^https?:\/\//i.test(s)) {
+      let u;
+      try { u = new URL(s); } catch { return { error: "invalid URL syntax" }; }
+      if (u.username || u.password) return { error: "rejected: URL contains embedded userinfo (Constitution I)" };
+      const segs = u.pathname.split("/").filter(Boolean);
+      if (segs.length !== 2) return { error: "URL path must be /<server>/<windowId> (2 segments)" };
+      const [server, winRaw] = segs;
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(server)) return { error: `invalid server name "${server}"` };
+      const winDecoded = decodeURIComponent(winRaw);
+      const wm = winDecoded.match(/^@?([0-9]+)$/);
+      if (!wm) return { error: `invalid window segment "${winRaw}" (expected N or @N)` };
+      let pane = null;
+      if (u.hash) {
+        const h = decodeURIComponent(u.hash.slice(1));
+        if (!/^%[0-9]+$/.test(h)) return { error: `invalid pane fragment "${u.hash}" (expected #%N)` };
+        pane = h;
+      }
+      return {
+        kind: "url",
+        origin: u.origin.toLowerCase(),
+        hostToken: u.hostname.toLowerCase(),
+        server,
+        windowId: "@" + wm[1],
+        paneId: pane,
+        surface: null,
+        webSlot: null
+      };
+    }
+
+    // 2. Bare target (@N or %N)
+    if (/^@[0-9]+(\/[a-z]+(\/[0-9]+)?)?$/.test(s)) {
+      const parts = s.split("/");
+      return {
+        kind: "bare",
+        origin: null,
+        hostToken: null,
+        server: null,
+        windowId: parts[0],
+        paneId: null,
+        surface: parts[1] || null,
+        webSlot: parts[2] ? Number(parts[2]) : null
+      };
+    }
+    if (/^%[0-9]+$/.test(s)) {
+      return { kind: "bare-pane", origin: null, hostToken: null, server: null, windowId: null, paneId: s, surface: null, webSlot: null };
+    }
+
+    // 3. Slash shorthand: [host/]server/(@N|%N)[/surface[/slot]]
+    const parts = s.split("/");
+    const anchorIdx = parts.findIndex(p => /^(@[0-9]+|%[0-9]+)$/.test(p));
+    if (anchorIdx === -1) return { error: "expected canonical URL, [host/]server/@N, @N, or %N" };
+    if (anchorIdx > 2) return { error: "too many segments before @N/%N pivot" };
+
+    const prefix = parts.slice(0, anchorIdx);
+    const anchor = parts[anchorIdx];
+    const suffix = parts.slice(anchorIdx + 1);
+    let hostToken = null, server = null;
+    if (prefix.length === 1) { server = prefix[0]; }
+    else if (prefix.length === 2) { [hostToken, server] = prefix; }
+
+    if (server && !/^[A-Za-z0-9_-]{1,64}$/.test(server)) return { error: `invalid server name "${server}"` };
+    if (hostToken && !/^[A-Za-z0-9._-]{1,64}$/.test(hostToken)) return { error: `invalid host token "${hostToken}"` };
+    if (suffix.length > 2) return { error: "surface suffix accepts at most /<surface>/<slot>" };
+
+    const isPane = anchor.startsWith("%");
+    return {
+      kind: hostToken ? "host-short" : "ws-short",
+      origin: null,
+      hostToken,
+      server,
+      windowId: isPane ? null : anchor,
+      paneId: isPane ? anchor : null,
+      surface: suffix[0] || null,
+      webSlot: suffix[1] ? Number(suffix[1]) : null
+    };
+  }
+
+  function renderPlayground() {
+    const raw = document.getElementById("playInput").value;
+    const p = parseTabRef(raw);
+    const parseEl = document.getElementById("parseOut");
+    const routeEl = document.getElementById("routeOut");
+
+    if (p.error) {
+      parseEl.innerHTML = `<div class="k">status</div><div class="v err">parse error (exit 2)</div><div class="k">reason</div><div class="v err">${p.error}</div>`;
+      routeEl.innerHTML = `<div class="k">action</div><div class="v err">blocked before tmux / HTTP</div>`;
+      return;
+    }
+
+    const rows = [
+      ["form", p.kind],
+      ["origin", p.origin || "(implicit local)"],
+      ["host token", p.hostToken || "(self)"],
+      ["workspace", p.server || "(caller $TMUX)"],
+      ["window", p.windowId || "(none)"],
+      ["pane", p.paneId || "(auto → agent pane)"],
+      ["surface", p.surface ? (p.webSlot ? `${p.surface}/${p.webSlot}` : p.surface) : "(tab)"]
+    ];
+    parseEl.innerHTML = rows.map(([k, v]) => `<div class="k">${k}</div><div class="v">${v}</div>`).join("");
+
+    // Resolve host
+    let resolvedOrigin = p.origin;
+    let hostSource = "local";
+    if (!resolvedOrigin && p.hostToken) {
+      if (p.hostToken === curCaller) {
+        resolvedOrigin = HOSTS_YAML[curCaller].origin;
+        hostSource = "self nickname";
+      } else if (HOSTS_YAML[p.hostToken]) {
+        resolvedOrigin = HOSTS_YAML[p.hostToken].origin;
+        hostSource = `hosts.yaml ("${p.hostToken}")`;
+      } else {
+        routeEl.innerHTML = `
+          <div class="k">verdict</div><div class="v err">unknown host "${p.hostToken}" (exit 2)</div>
+          <div class="k">hint</div><div class="v">not in hosts.yaml (known: loom2, buildbox) — pass full https:// URL or run xk hosts add</div>`;
+        return;
+      }
+    }
+
+    const selfList = SELF_ORIGINS[curCaller];
+    const isSelf = !resolvedOrigin || selfList.includes(resolvedOrigin);
+
+    if (!isSelf && curCtx === "mcp") {
+      routeEl.innerHTML = `
+        <div class="k">verdict</div><div class="v err">REFUSED — MCP no-pivot guard (exit 2)</div>
+        <div class="k">reason</div><div class="v err">RK_MCP_TOOL_CHILD=1 forbids cross-host target ${resolvedOrigin}</div>
+        <div class="k">remedy</div><div class="v">call the remote host's /mcp directly from the outer client</div>`;
+      return;
+    }
+
+    if (isSelf) {
+      const srv = p.server || "<caller $TMUX>";
+      const tgt = p.paneId || p.windowId;
+      const canon = (HOSTS_YAML[curCaller].origin) + "/" + (p.server || "hexokit") + "/" + (p.windowId ? p.windowId.slice(1) : "12") + (p.paneId ? "#" + p.paneId : "");
+      routeEl.innerHTML = `
+        <div class="k">verdict</div><div class="v ok">LOCAL FAST-PATH (IsSelf = true)</div>
+        <div class="k">transport</div><div class="v">direct tmux (no HTTP/MCP hop)</div>
+        <div class="k">effective</div><div class="v ok">tmux -L ${srv} … -t ${tgt}</div>
+        <div class="k">canonical</div><div class="v">${canon}</div>`;
+    } else {
+      const registered = Object.values(HOSTS_YAML).some(h => h.origin === resolvedOrigin);
+      const tgt = p.paneId || p.windowId;
+      const regNote = registered ? `registered (${hostSource === "local" ? "matched hosts.yaml" : hostSource})` : "unregistered HTTPS origin (allowed per --host parity, guarded by WhoIs)";
+      routeEl.innerHTML = `
+        <div class="k">verdict</div><div class="v rem">REMOTE DISPATCH via /mcp</div>
+        <div class="k">endpoint</div><div class="v rem">POST ${resolvedOrigin}/mcp</div>
+        <div class="k">hosts.yaml</div><div class="v">${regNote}</div>
+        <div class="k">tool args</div><div class="v">{ server: "${p.server}", target: "${tgt}" }</div>`;
+    }
+  }
+
+  function renderPalette() {
+    const val = document.getElementById("palInput").value.trim();
+    const list = document.getElementById("palList");
+    const p = val ? parseTabRef(val) : null;
+    const m = MODES[curMode];
+    const items = [];
+
+    if (p && !p.error && (p.kind === "url" || p.kind === "host-short" || p.kind === "ws-short")) {
+      const hostLabel = p.hostToken || (p.origin ? new URL(p.origin).hostname.split(".")[0] : curCaller);
+      const targetDisp = `${hostLabel} › ${p.server} › ${p.windowId || p.paneId}`;
+      items.push({
+        sel: true,
+        act: `↗ Jump to ${targetDisp}`,
+        meta: p.kind === "url" ? "Switch host view + navigate" : "Resolve hosts.yaml + jump",
+        toast: `Jumped to ${targetDisp}`
+      });
+      items.push({
+        sel: false,
+        act: `Capture output from ${targetDisp}`,
+        meta: "Preview in quick drawer",
+        toast: `Captured ${targetDisp}`
+      });
+    } else {
+      items.push({
+        sel: true,
+        act: "Tab: Copy Canonical Link",
+        meta: m.origin + "/hexokit/12",
+        toast: "Copied " + m.origin + "/hexokit/12"
+      });
+      items.push({
+        sel: false,
+        act: "Tab: Copy Short Address",
+        meta: m.short,
+        toast: "Copied " + m.short
+      });
+      items.push({
+        sel: false,
+        act: "Remote: Copy Canonical Host URL",
+        meta: m.origin,
+        toast: "Copied " + m.origin
+      });
+    }
+
+    list.innerHTML = items.map((it, i) => `
+      <div class="palette-item ${it.sel ? "sel" : ""}" data-idx="${i}">
+        <span class="act">${it.act}</span>
+        <span class="meta">${it.meta}</span>
+      </div>`).join("");
+
+    list.querySelectorAll(".palette-item").forEach((el, i) => {
+      el.addEventListener("click", () => showToast(items[i].toast));
+    });
+  }
+
+  // Event wiring
+  document.getElementById("themeBtn").addEventListener("click", function () {
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    if (isLight) {
+      document.documentElement.removeAttribute("data-theme");
+      this.textContent = "☀ Light";
+    } else {
+      document.documentElement.setAttribute("data-theme", "light");
+      this.textContent = "☾ Dark";
+    }
+  });
+
+  document.querySelectorAll("#modeSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#modeSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      curMode = btn.dataset.mode;
+      applyMode();
+      renderPalette();
+    });
+  });
+
+  document.querySelectorAll("#callerSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#callerSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      curCaller = btn.dataset.caller;
+      renderPlayground();
+    });
+  });
+
+  document.querySelectorAll("#ctxSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#ctxSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      curCtx = btn.dataset.ctx;
+      renderPlayground();
+    });
+  });
+
+  document.getElementById("playInput").addEventListener("input", () => {
+    document.querySelectorAll("#presets .chip").forEach(c => c.classList.remove("active"));
+    renderPlayground();
+  });
+
+  document.querySelectorAll("#presets .chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll("#presets .chip").forEach(c => c.classList.remove("active"));
+      chip.classList.add("active");
+      document.getElementById("playInput").value = chip.dataset.val;
+      renderPlayground();
+    });
+  });
+
+  document.getElementById("playCopy").addEventListener("click", () => {
+    const v = document.getElementById("playInput").value;
+    navigator.clipboard?.writeText(v).catch(() => {});
+    showToast("Copied " + v);
+  });
+
+  document.getElementById("palInput").addEventListener("input", renderPalette);
+
+  function copyCanonical() {
+    const u = MODES[curMode].origin + "/hexokit/12";
+    navigator.clipboard?.writeText(u).catch(() => {});
+    showToast("Copied " + u);
+  }
+  document.getElementById("copyHeroBtn").addEventListener("click", copyCanonical);
+  document.querySelectorAll("[data-copy-canon]").forEach(el => el.addEventListener("click", copyCanonical));
+
+  applyMode();
+  renderPlayground();
+  renderPalette();
+})();
+</script>
+</body>
+</html>
