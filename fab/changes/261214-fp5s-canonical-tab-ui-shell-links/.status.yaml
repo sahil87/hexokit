@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-14T08:25:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T08:56:25Z", first_started_at: "2026-12-14T08:25:03Z", active_s: 1882}
     review: {started_at: "2026-12-14T08:56:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:07:47Z", first_started_at: "2026-12-14T08:56:25Z", active_s: 682}
     hydrate: {started_at: "2026-12-14T09:07:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:10:53Z", first_started_at: "2026-12-14T09:07:47Z", active_s: 186}
-    ship: {started_at: "2026-12-14T09:10:53Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T09:10:53Z"}
-prs: []
+    ship: {started_at: "2026-12-14T09:10:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:14:35Z", first_started_at: "2026-12-14T09:10:53Z", active_s: 222}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1388
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 3691
-    deleted: 30
-    net: 3661
+    added: 3745
+    deleted: 41
+    net: 3704
     excluding:
         added: 3184
         deleted: 30
@@ -49,9 +50,9 @@ true_impact:
         added: 1265
         deleted: 8
         net: 1257
-    computed_at: "2026-12-14T09:10:53Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-14T09:14:35Z"
+    computed_at_stage: ship
 summary: Add canonical tab link copy controls (Top Bar, Flyout, ⌘K), Paste-to-Jump, and Desktop Shell deep-link routing
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-14T09:10:53Z
+last_updated: 2026-12-14T09:14:35Z
