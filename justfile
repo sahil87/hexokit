@@ -102,14 +102,14 @@ test-demo:
 
 # Run Go tests
 test-backend: _ensure-tmux-conf
-    cd app/backend && go test ./...
+    cd app/backend && env -u TMUX -u TMUX_PANE go test ./...
 
 # Run the whole Go suite under the race detector (CI's backend test step)
 test-backend-race: _ensure-tmux-conf
     #!/usr/bin/env bash
     set -eo pipefail
     cd app/backend
-    go test -race -json ./... | node ../../scripts/go-test-progress.mjs
+    env -u TMUX -u TMUX_PANE go test -race -json ./... | node ../../scripts/go-test-progress.mjs
 
 # Run Vitest unit tests
 test-frontend:
