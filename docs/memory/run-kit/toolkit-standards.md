@@ -152,33 +152,27 @@ first worked example of what conformance costs on a new surface:
   new tree via the cobra walk, and editing the bundle would trip its
   byte-equality drift guard for no standard-mandated gain.
 
-The `rk remote` group (`add`/`connect`/`list`/`status`/`disconnect`/`remove` — see
-[cli](/run-kit/architecture/cli.md) § CLI Subcommands, `remote` row, and
-[remote-hosts](/run-kit/remote-hosts.md) for the subsystem) is the second surface
+The `rk hosts` group (`add`/`bootstrap`/`list`/`remove`/`check` — see
+[cli](/run-kit/architecture/cli.md) § CLI Subcommands, `hosts` row, and
+[hosts](/run-kit/hosts.md) for the subsystem) is the second surface
 measured against the same two checks:
 
-- **help-dump: nothing platform-conditional, nothing hidden.** All six children
-  are registered unconditionally on `rootCmd`'s `remoteCmd`, every node carries a
+- **help-dump: nothing platform-conditional, nothing hidden.** All five children
+  are registered unconditionally on `rootCmd`'s `hostsCmd`, every node carries a
   `Long:` block (help-dump publishes `UsageString`), and the cobra tree walk picks
-  the subtree up with no help-dump code change. There is deliberately **no
-  `update` verb** — update folds into `connect` — so the dumped tree states the
-  surface exactly as designed rather than carrying a seventh node that only
-  duplicates a step connect must take anyway.
+  the subtree up with no help-dump code change.
 - **Principle 9: the machine-consumable result is data, the narration is not.**
   Every verb routes through `newSink(cmd)`. `Dataf` on stdout, surviving
-  `--quiet`: `add`'s `Name:`/`Target:`/`Local:` lines (the desktop shell parses
-  them, so gating them would break a consumer), `connect`'s final origin line
-  (the whole point of running it), the `list` tabwriter table and `status`'s
-  labeled report (read-only reports are the requested result, the `rk status` /
-  `mux reap` posture), and `disconnect`/`remove`'s outcome lines — silence there
-  would misreport a mutation. `Notef` on stderr, dropped by `--quiet`: connect's
-  progress chain, `add`'s `Already registered.` and `Next: rk remote connect …`
-  hints, and the installed/updated notes.
-- **Exit-code convention (P4)**: the six children re-wrap their own `Args`
-  validators with `usageArgs` in `remote.go`'s `init()` — the same reason as
-  `desktop`, root's central wrap loop covers only `rootCmd`'s **direct**
-  children — so an arg-count violation is a usage error (exit 2) while an
-  unknown remote, an ssh failure, or a squatted port is operational (1).
+  `--quiet`: `bootstrap`'s final canonical HTTPS URL (and `--json` envelopes),
+  `add`'s summary line, the `list`/`check` tabwriter tables, and `remove`'s
+  confirmation line. `Notef` on stderr, dropped by `--quiet`: `bootstrap`'s
+  streamed SSH / `rk tailscale on` progress lines, `add`'s probe warnings, and
+  `check`'s auto-switch stderr notices.
+- **Exit-code convention (P4)**: the five children re-wrap their own `Args`
+  validators with `usageArgs` in `hosts.go`'s own `init()` — root's central wrap
+  loop covers only `rootCmd`'s **direct** children — so an arg-count violation
+  or invalid host name/target is a usage error (exit 2) while an unreachable
+  peer, SSH failure, or Tailscale enrollment failure is operational (1).
 - **The `rk skill` bundle stays untouched**, for the same reason as `desktop`:
   the bundle is a capability briefing, not a command enumeration, and editing it
   would trip its byte-equality drift guard for no standard-mandated gain.
@@ -1083,13 +1077,9 @@ commands conform to the same toolkit standards (261212-9ep1-tailscale-whoami-cli
   contract is identical to the one a macOS build produces
 
 #### Scenario: `--quiet` keeps a new surface's machine-consumable lines
-- **GIVEN** `rk remote add sahil@buildbox --quiet`
-- **WHEN** the registration succeeds
-- **THEN** stdout carries exactly the `Name:`/`Target:`/`Local:` lines and stderr
-  is empty (the `Next: rk remote connect …` hint dropped)
-- **AND GIVEN** `rk remote connect <name> --quiet`, the progress chain is dropped
-  while the final origin line still prints — the desktop shell parses both
-  contracts, so gating either would break a consumer
+- **GIVEN** `rk hosts bootstrap sahil@buildbox --quiet`
+- **WHEN** enrollment succeeds
+- **THEN** stdout carries the canonical HTTPS URL and stderr progress chatter is dropped
 
 ### Requirement: The standards set is enumerated at runtime, not assumed
 Each audit MUST re-run `shll standards` for the authoritative list and

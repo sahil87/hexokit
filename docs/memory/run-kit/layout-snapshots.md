@@ -205,7 +205,7 @@ A stored `@rk_win_layout` is reapplied **verbatim** and does not run the live-in
 - When `.last-shutdown.json` is absent and `.active.json` exists, it returns `[]` (no shutdown cohort pending).
 - When neither cohort manifest exists (bare `Store` in unit tests or pre-upgrade first boot), it falls back to lingering live-latest entries (`DiedAt == nil`, absent from `liveServers`, not infrastructure).
 
-Tombstones — audited or unaudited — are never offered. Infra servers are excluded by name via `infraServerName` (exact `rk-daemon`/`rk-jobs`/`rk-code-server`/`rk-remotes` plus the `rk-test-*` prefix).
+Tombstones — audited or unaudited — are never offered. Infra servers are excluded by name via `infraServerName` (exact `rk-daemon`/`rk-jobs`/`rk-code-server` plus the `rk-test-*` prefix).
 
 Each `Offer` carries `server`, `takenAt`, optional `shutdownAt`, `sessionCount`, `windowCount`, `resumableCount` (total panes with a resumable captured `AgentSession`), and the full stored layout tree inline — sessions (name, raw `color`) with windows sorted by index (`index`, `name`, `paneCount`, `commands`, optional `agentSessions: [{cli, ref, resumable}]`, and `resumable`). `OfferWindow.Resumable` is true when any pane carries a valid `AgentSession` whose CLI passes the installed `SetResumableCLI` predicate (`gigfacts.CanResume`) OR (for pre-upgrade snapshots without `AgentSession`) when any pane's `Command` passes the installed `SetResumableCommand` predicate (`gigfacts.ResumableComm`). Slices serialize non-nil (`[]`, never `null`). A `LoadLatest` returning nil between `List` and load is skipped.
 
