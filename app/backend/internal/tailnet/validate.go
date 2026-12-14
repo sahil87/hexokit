@@ -43,12 +43,29 @@ func ValidateHostname(s string) string {
 // always satisfies ValidateHostname.
 func DefaultHostname(osHostname string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(osHostname), ".")
-	first = strings.ToLower(first)
+	if h := derivePrefixedHostname(first); h != "" {
+		return h
+	}
+	return fallbackHost
+}
 
+// DefaultHostnameFrom derives `hk-<sanitized>` from instanceName first
+// (converting dots, spaces, and punctuation to hyphens without dot-splitting),
+// falling back to DefaultHostname(osHostname) when instanceName sanitizes
+// empty, then "hk-host". Every returned value satisfies ValidateHostname.
+func DefaultHostnameFrom(instanceName, osHostname string) string {
+	if h := derivePrefixedHostname(strings.TrimSpace(instanceName)); h != "" {
+		return h
+	}
+	return DefaultHostname(osHostname)
+}
+
+func derivePrefixedHostname(raw string) string {
+	lower := strings.ToLower(raw)
 	var b strings.Builder
 	prevHyphen := false
-	for i := 0; i < len(first); i++ {
-		c := first[i]
+	for i := 0; i < len(lower); i++ {
+		c := lower[i]
 		isLower := c >= 'a' && c <= 'z'
 		isDigit := c >= '0' && c <= '9'
 		if isLower || isDigit {
@@ -61,14 +78,14 @@ func DefaultHostname(osHostname string) string {
 	}
 	sanitized := strings.Trim(b.String(), "-")
 	if sanitized == "" {
-		return fallbackHost
+		return ""
 	}
 	candidate := hostnamePrefix + sanitized
 	if len(candidate) > maxDNSLabelLen {
 		candidate = strings.TrimRight(candidate[:maxDNSLabelLen], "-")
 	}
-	if candidate == "" || candidate == strings.TrimRight(hostnamePrefix, "-") {
-		return fallbackHost
+	if candidate == "" || candidate == strings.TrimRight(hostnamePrefix, "-") || ValidateHostname(candidate) != "" {
+		return ""
 	}
 	return candidate
 }

@@ -573,16 +573,18 @@ func setupTailscale(ctx context.Context, apiServer *api.Server, router http.Hand
 		logger.Warn("tailnet state dir unavailable; embedded tsnet disabled", "err", err)
 	}
 	hostname, _ := os.Hostname()
+	stored := settings.Load()
 	mgr := tailnet.NewManager(tailnet.ManagerOptions{
-		StateDir:   stateDir,
-		OSHostname: hostname,
-		ListenPort: listenPort,
-		Router:     router,
-		Logger:     logger,
+		StateDir:     stateDir,
+		OSHostname:   hostname,
+		InstanceName: stored.InstanceName,
+		ListenPort:   listenPort,
+		Router:       router,
+		Logger:       logger,
 	})
 	mgr.OnStatusChange(apiServer.SetTailscaleStatus)
 	apiServer.SetTailnet(mgr)
-	mgr.Start(ctx, settings.Load().TailscaleConfig())
+	mgr.Start(ctx, stored.TailscaleConfig())
 	apiServer.SetTailscaleStatus(mgr.Status())
 	return mgr
 }
@@ -604,7 +606,9 @@ func watchTailscaleSettings(ctx context.Context, mgr *tailnet.Manager, every tim
 				continue
 			}
 			last = stamp
-			mgr.ApplyConfig(ctx, settings.Load().TailscaleConfig())
+			loaded := settings.Load()
+			mgr.SetInstanceName(loaded.InstanceName)
+			mgr.ApplyConfig(ctx, loaded.TailscaleConfig())
 		}
 	}
 }

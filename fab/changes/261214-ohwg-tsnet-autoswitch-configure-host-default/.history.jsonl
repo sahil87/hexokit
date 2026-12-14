@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-14T06:23:48Z"}
+{"args":"Execute step R8 (Single-address *.ts.net auto-switch, Configure host (?settings=remote), instance_name-first default) of plan 26-12-12-tsnet-remote-hosts.md","cmd":"fab-new","event":"command","ts":"2026-12-14T06:23:48Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-14T06:25:23Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-14T06:25:41Z"}
+{"action":"exit","duration_s":113,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T06:25:41Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T06:30:08Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T06:30:15Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"9f84543b","rung":"pane","stage":"apply","ts":"2026-12-14T06:33:03Z"}
+{"action":"end","cli":"pi","duration_s":3582,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"9f84543b","rung":"pane","stage":"apply","state":"done","ts":"2026-12-14T07:32:45Z"}
+{"action":"exit","driver":"fab-fff","duration_s":3776,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T07:33:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T07:33:11Z"}

@@ -167,6 +167,9 @@ contextBridge.exposeInMainWorld("runkitShell", {
       ipcRenderer.invoke("hosts:add", payload),
     remove: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:remove", id),
     switch: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:switch", id),
+    configure: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:configure", id),
+    setUrl: (id: string, url: string): Promise<unknown> =>
+      ipcRenderer.invoke("hosts:set-url", { id, url }),
     probe: (url: string): Promise<unknown> => ipcRenderer.invoke("hosts:probe", url),
     check: (ids?: string[]): Promise<unknown> => ipcRenderer.invoke("hosts:check", ids),
     connectSsh: (payload: {
@@ -180,6 +183,11 @@ contextBridge.exposeInMainWorld("runkitShell", {
       };
       ipcRenderer.on("hosts:ssh-progress", listener);
       return () => ipcRenderer.removeListener("hosts:ssh-progress", listener);
+    },
+    onOpenSettings: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("hosts:open-settings", listener);
+      return () => ipcRenderer.removeListener("hosts:open-settings", listener);
     },
     onChanged: (handler: () => void): (() => void) => {
       const listener = (): void => handler();

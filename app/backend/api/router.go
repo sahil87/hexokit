@@ -446,6 +446,7 @@ type Server struct {
 type tailnetController interface {
 	Status() tailnet.Status
 	ApplyConfig(ctx context.Context, cfg tailnet.Config)
+	SetInstanceName(instanceName string)
 	Login(ctx context.Context, authKey string) (tailnet.Status, error)
 	Logout(ctx context.Context) (tailnet.Status, error)
 	Rename(ctx context.Context, hostname string) (tailnet.Status, error)
@@ -1384,6 +1385,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/hosts/add", s.handleHostsAdd)
 	r.Post("/api/hosts/remove", s.handleHostsRemove)
 	r.Post("/api/hosts/check", s.handleHostsCheck)
+	r.Post("/api/hosts/update-url", s.handleHostsUpdateURL)
 	r.Post("/api/hosts/connect-ssh", s.handleHostsConnectSSH)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)

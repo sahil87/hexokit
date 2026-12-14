@@ -24,6 +24,7 @@ vi.mock("@/api/client", async (importOriginal) => {
     addHost: vi.fn(),
     removeHost: vi.fn(),
     checkHosts: vi.fn(),
+    updateHostUrl: vi.fn(),
     connectSshHost: vi.fn(),
     probeRemoteHealth: vi.fn(),
   };
@@ -40,6 +41,7 @@ import {
   postTailscaleRetry,
   probeRemoteHealth,
   removeHost,
+  updateHostUrl,
 } from "@/api/client";
 
 vi.mock("@/lib/clipboard", () => ({
@@ -134,6 +136,16 @@ beforeEach(() => {
     existing: false,
   });
   vi.mocked(removeHost).mockResolvedValue({ removed: true, name: "box2" });
+  vi.mocked(updateHostUrl).mockResolvedValue({
+    host: {
+      name: "box2",
+      url: "https://hk-box2-new.tail1234.ts.net",
+      canonicalUrl: "https://hk-box2-new.tail1234.ts.net",
+      transport: "tailnet",
+      source: "hosts",
+      readOnly: false,
+    },
+  });
   vi.mocked(probeRemoteHealth).mockResolvedValue({
     status: "ok",
     hostname: "box2",
@@ -442,14 +454,15 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     expect(await screen.findByRole("alert")).toHaveTextContent("provide a name to add while offline");
   });
 
-  it("renders unified browser host list with reachability, drift, copy, Open, editable Remove, and SSH read-only hint", async () => {
+  it("renders unified browser host list with single URL, single Copy, reachability, opt-in drift Use this URL, Configure host, editable Remove, and SSH read-only hint", async () => {
     vi.mocked(getHosts).mockResolvedValue({
       self: { hostname: "loom", os: "linux" },
       hosts: [
         {
-          name: "box2",
-          url: "https://hk-box2.tail1234.ts.net",
-          transport: "tailnet",
+          name: "corp",
+          url: "https://rk.company.com",
+          canonicalUrl: "https://hk-corp.tail1234.ts.net",
+          transport: "https",
           source: "hosts",
           readOnly: false,
         },
@@ -466,11 +479,11 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     vi.mocked(checkHosts).mockResolvedValue({
       results: [
         {
-          name: "box2",
-          url: "https://hk-box2.tail1234.ts.net",
-          transport: "tailnet",
+          name: "corp",
+          url: "https://rk.company.com",
+          transport: "https",
           reachable: true,
-          canonicalUrl: "https://hk-box2-new.tail1234.ts.net",
+          canonicalUrl: "https://hk-corp.tail1234.ts.net",
           drift: true,
           latencyMs: 12,
         },
@@ -486,26 +499,101 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     });
 
     renderPanel({ surface: "browser", tailscale: makeStatus() });
-    const box2Row = await screen.findByTestId("other-host-row-box2");
+    const corpRow = await screen.findByTestId("other-host-row-corp");
     const sshRow = await screen.findByTestId("other-host-row-gpu-ssh");
 
-    expect(within(box2Row).getByLabelText("Reachable")).toBeInTheDocument();
-    expect(within(box2Row).getByTestId("host-drift-box2")).toHaveTextContent("https://hk-box2-new.tail1234.ts.net");
-    expect(within(box2Row).getByRole("link", { name: "Open" })).toHaveAttribute(
+    expect(within(corpRow).getByLabelText("Reachable")).toBeInTheDocument();
+    // Strictly one URL and one Copy button per row (no duplicate canonicalUrl line).
+    expect(within(corpRow).queryByTestId("other-host-canonical-corp")).not.toBeInTheDocument();
+    expect(within(corpRow).queryByRole("button", { name: "Copy canonical URL for corp" })).not.toBeInTheDocument();
+    expect(within(corpRow).getByRole("button", { name: "Copy URL for corp" })).toBeInTheDocument();
+
+    const driftEl = within(corpRow).getByTestId("host-drift-corp");
+    expect(driftEl).toHaveTextContent("Canonical URL: https://hk-corp.tail1234.ts.net");
+    expect(within(driftEl).getByRole("button", { name: "Use this URL" })).toBeInTheDocument();
+    expect(within(corpRow).getByRole("link", { name: "Configure host" })).toHaveAttribute(
       "href",
-      "https://hk-box2.tail1234.ts.net",
+      "https://rk.company.com/?settings=remote",
     );
 
-    fireEvent.click(within(box2Row).getByRole("button", { name: "Copy URL for box2" }));
-    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("https://hk-box2.tail1234.ts.net"));
+    fireEvent.click(within(corpRow).getByRole("button", { name: "Copy URL for corp" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("https://rk.company.com"));
+
+    // Opt-in Use this URL failure shows inline row error, then retry succeeds and refreshes.
+    vi.mocked(updateHostUrl)
+      .mockRejectedValueOnce(new Error("could not reach https://hk-corp.tail1234.ts.net/api/health"))
+      .mockResolvedValueOnce({
+        host: {
+          name: "corp",
+          url: "https://hk-corp.tail1234.ts.net",
+          canonicalUrl: "https://hk-corp.tail1234.ts.net",
+          transport: "tailnet",
+          source: "hosts",
+          readOnly: false,
+        },
+      });
+    fireEvent.click(within(driftEl).getByRole("button", { name: "Use this URL" }));
+    expect(await within(corpRow).findByRole("alert")).toHaveTextContent(
+      "could not reach https://hk-corp.tail1234.ts.net/api/health",
+    );
+
+    vi.mocked(getHosts).mockResolvedValueOnce({
+      self: { hostname: "loom", os: "linux" },
+      hosts: [
+        {
+          name: "corp",
+          url: "https://hk-corp.tail1234.ts.net",
+          canonicalUrl: "https://hk-corp.tail1234.ts.net",
+          transport: "tailnet",
+          source: "hosts",
+          readOnly: false,
+        },
+        {
+          name: "gpu-ssh",
+          url: "http://127.0.0.1:3101",
+          target: "sahil@gpu",
+          transport: "ssh",
+          source: "remotes",
+          readOnly: true,
+        },
+      ],
+    });
+    vi.mocked(checkHosts).mockResolvedValueOnce({
+      results: [
+        {
+          name: "corp",
+          url: "https://hk-corp.tail1234.ts.net",
+          transport: "tailnet",
+          reachable: true,
+          canonicalUrl: "https://hk-corp.tail1234.ts.net",
+          drift: false,
+        },
+        {
+          name: "gpu-ssh",
+          url: "http://127.0.0.1:3101",
+          transport: "ssh",
+          reachable: false,
+          drift: false,
+          error: "connection refused",
+        },
+      ],
+    });
+    fireEvent.click(within(driftEl).getByRole("button", { name: "Use this URL" }));
+    await waitFor(() =>
+      expect(updateHostUrl).toHaveBeenLastCalledWith({
+        name: "corp",
+        url: "https://hk-corp.tail1234.ts.net",
+      }),
+    );
+    await waitFor(() => expect(within(corpRow).queryByTestId("host-drift-corp")).not.toBeInTheDocument());
 
     expect(within(sshRow).getByLabelText("Unreachable")).toBeInTheDocument();
     expect(within(sshRow).getByTestId("host-readonly-gpu-ssh")).toHaveTextContent("rk remote remove gpu-ssh");
     expect(within(sshRow).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(box2Row).getByRole("button", { name: "Remove" }));
-    fireEvent.click(within(box2Row).getByRole("button", { name: "Confirm remove" }));
-    await waitFor(() => expect(removeHost).toHaveBeenCalledWith("box2"));
+    fireEvent.click(within(corpRow).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(corpRow).getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(removeHost).toHaveBeenCalledWith("corp"));
 
     // Peers subsection never renders in browser mode.
     expect(screen.queryByTestId("remote-host-peers")).not.toBeInTheDocument();
@@ -549,7 +637,8 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     // Local shell host must NOT render Peers subsection.
     expect(screen.queryByTestId("remote-host-peers")).not.toBeInTheDocument();
 
-    fireEvent.click(within(remoteRow).getByRole("button", { name: "Switch" }));
+    // Older shell lacking hosts.configure falls back to servers.switch when clicking Configure host.
+    fireEvent.click(within(remoteRow).getByRole("button", { name: "Configure host" }));
     await waitFor(() => expect(switchFn).toHaveBeenCalledWith("remote-id"));
 
     fireEvent.click(within(remoteRow).getByRole("button", { name: "Remove" }));
@@ -814,45 +903,66 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     await waitFor(() => expect(removeFn).toHaveBeenCalledWith("box3-id"));
   });
 
-  it("shows Copy canonical URL on local entry from remote view and shares local host via canonicalUrl", async () => {
+  it("retains canonicalUrl silently on local entry for self-dedupe and Share from this computer while keeping one URL + Copy per row", async () => {
+    const configureFn = vi.fn().mockResolvedValue({ ok: true });
+    const setUrlFn = vi.fn().mockResolvedValue({ ok: true, url: "https://hk-corp.tail1234.ts.net" });
+    const hostList: ShellServer[] = [
+      {
+        id: "remote-self",
+        name: "loom2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        active: true,
+        current: true,
+      },
+      {
+        id: "local-mac",
+        name: "macbook",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-macbook.tail1234.ts.net",
+        active: false,
+        current: false,
+      },
+      {
+        id: "peer-dup",
+        name: "box3",
+        url: "http://100.100.1.5:6123",
+        canonicalUrl: "https://hk-box3.tail1234.ts.net",
+        active: false,
+        current: false,
+      },
+      {
+        id: "corp-id",
+        name: "corp",
+        url: "https://rk.company.com",
+        active: false,
+        current: false,
+      },
+    ];
     window.runkitShell = {
       version: "1.0.0",
       platform: "darwin",
       hosts: {
-        list: vi.fn().mockResolvedValue({
-          ok: true,
-          hosts: [
-            {
-              id: "remote-self",
-              name: "loom2",
-              url: "https://hk-loom2.tail1234.ts.net",
-              canonicalUrl: "https://hk-loom2.tail1234.ts.net",
-              active: true,
-              current: true,
-            },
-            {
-              id: "local-mac",
-              name: "macbook",
-              url: "http://127.0.0.1:6123",
-              canonicalUrl: "https://hk-macbook.tail1234.ts.net",
-              active: false,
-              current: false,
-            },
-            {
-              id: "peer-dup",
-              name: "box3",
-              url: "http://100.100.1.5:6123",
-              canonicalUrl: "https://hk-box3.tail1234.ts.net",
-              active: false,
-              current: false,
-            },
-          ],
-        }),
+        list: vi.fn().mockImplementation(async () => ({ ok: true, hosts: [...hostList] })),
         add: vi.fn(),
         remove: vi.fn(),
         switch: vi.fn(),
+        configure: configureFn,
+        setUrl: setUrlFn,
         probe: vi.fn(),
-        check: vi.fn().mockResolvedValue({ ok: true, results: [] }),
+        check: vi.fn().mockResolvedValue({
+          ok: true,
+          results: [
+            {
+              id: "corp-id",
+              name: "corp",
+              url: "https://rk.company.com",
+              reachable: true,
+              canonicalUrl: "https://hk-corp.tail1234.ts.net",
+              drift: true,
+            },
+          ],
+        }),
         onChanged: () => () => {},
       },
     };
@@ -872,13 +982,22 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
 
     renderPanel({ surface: "shell", hostName: "loom2", tailscale: makeStatus() });
     const macRow = await screen.findByTestId("other-host-row-macbook");
-    expect(within(macRow).getByTestId("other-host-canonical-macbook")).toHaveTextContent(
-      "https://hk-macbook.tail1234.ts.net",
-    );
-    fireEvent.click(within(macRow).getByRole("button", { name: "Copy canonical URL for macbook" }));
-    await waitFor(() =>
-      expect(copyToClipboard).toHaveBeenCalledWith("https://hk-macbook.tail1234.ts.net"),
-    );
+    // Strictly one URL and one Copy button on macbook row (no duplicate canonicalUrl line).
+    expect(within(macRow).queryByTestId("other-host-canonical-macbook")).not.toBeInTheDocument();
+    expect(within(macRow).queryByRole("button", { name: "Copy canonical URL for macbook" })).not.toBeInTheDocument();
+    expect(within(macRow).getByText("http://127.0.0.1:6123")).toBeInTheDocument();
+    fireEvent.click(within(macRow).getByRole("button", { name: "Copy URL for macbook" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("http://127.0.0.1:6123"));
+
+    // Configure host invokes hosts.configure(id).
+    fireEvent.click(within(macRow).getByRole("button", { name: "Configure host" }));
+    await waitFor(() => expect(configureFn).toHaveBeenCalledWith("local-mac"));
+
+    // Custom-domain drift in Desktop Shell invokes hosts.setUrl(id, canonicalUrl).
+    const corpRow = await screen.findByTestId("other-host-row-corp");
+    const driftEl = within(corpRow).getByTestId("host-drift-corp");
+    fireEvent.click(within(driftEl).getByRole("button", { name: "Use this URL" }));
+    await waitFor(() => expect(setUrlFn).toHaveBeenCalledWith("corp-id", "https://hk-corp.tail1234.ts.net"));
 
     const peersSection = await screen.findByTestId("remote-host-peers");
     fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
@@ -889,7 +1008,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     expect(within(peersSection).getByText("macbook")).toBeInTheDocument();
     expect(within(peersSection).getByText("https://hk-macbook.tail1234.ts.net")).toBeInTheDocument();
 
-    fireEvent.click(within(peersSection).getByRole("button", { name: "Share" }));
+    fireEvent.click(within(peersSection).getAllByRole("button", { name: "Share" })[0]);
     await waitFor(() =>
       expect(addHost).toHaveBeenCalledWith({
         url: "https://hk-macbook.tail1234.ts.net",

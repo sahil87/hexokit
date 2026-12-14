@@ -91,6 +91,35 @@ func TestDefaultHostname(t *testing.T) {
 	}
 }
 
+func TestDefaultHostnameFrom(t *testing.T) {
+	cases := []struct {
+		instanceName string
+		osHostname   string
+		want         string
+	}{
+		{"ws-03", "dev-ws-sahil-03.local", "hk-ws-03"},
+		{"ws.03", "dev-ws-sahil-03.local", "hk-ws-03"},
+		{"My Dev Box (1)", "host.local", "hk-my-dev-box-1"},
+		{"  Studio Mac  ", "macbook.local", "hk-studio-mac"},
+		{"", "dev-box.local", "hk-dev-box"},
+		{"   ", "dev-box.local", "hk-dev-box"},
+		{"!!!", "dev-box.local", "hk-dev-box"},
+		{"...", "dev-box.local", "hk-dev-box"},
+		{"!!!", "!!!", "hk-host"},
+		{strings.Repeat("a", 80), "dev-box.local", "hk-" + strings.Repeat("a", 60)},
+		{strings.Repeat("a", 59) + "-b", "dev-box.local", "hk-" + strings.Repeat("a", 59)},
+	}
+	for _, tc := range cases {
+		got := DefaultHostnameFrom(tc.instanceName, tc.osHostname)
+		if got != tc.want {
+			t.Errorf("DefaultHostnameFrom(%q, %q) = %q, want %q", tc.instanceName, tc.osHostname, got, tc.want)
+		}
+		if msg := ValidateHostname(got); msg != "" {
+			t.Errorf("DefaultHostnameFrom(%q, %q) = %q failed ValidateHostname: %s", tc.instanceName, tc.osHostname, got, msg)
+		}
+	}
+}
+
 func TestValidateControlURL(t *testing.T) {
 	valid := []string{
 		"https://headscale.example.com",

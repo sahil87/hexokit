@@ -16,20 +16,25 @@ import (
 )
 
 type mockTailnetController struct {
-	status       tailnet.Status
-	applyCalls   []tailnet.Config
-	loginCalls   []string
-	logoutCalls  int
-	renameCalls  []string
-	retryCalls   int
-	loginErr     error
-	logoutErr    error
-	renameErr    error
-	retryErr     error
+	status            tailnet.Status
+	applyCalls        []tailnet.Config
+	instanceNameCalls []string
+	loginCalls        []string
+	logoutCalls       int
+	renameCalls       []string
+	retryCalls        int
+	loginErr          error
+	logoutErr         error
+	renameErr         error
+	retryErr          error
 }
 
 func (m *mockTailnetController) Status() tailnet.Status {
 	return m.status
+}
+
+func (m *mockTailnetController) SetInstanceName(instanceName string) {
+	m.instanceNameCalls = append(m.instanceNameCalls, instanceName)
 }
 
 func (m *mockTailnetController) ApplyConfig(_ context.Context, cfg tailnet.Config) {

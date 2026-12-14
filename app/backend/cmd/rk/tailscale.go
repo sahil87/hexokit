@@ -527,7 +527,7 @@ func offlineTailscaleStatus() tailnet.Status {
 	desired := cur.TailscaleHostname
 	if desired == "" {
 		host, _ := tailscaleOSHostnameFn()
-		desired = tailnet.DefaultHostname(host)
+		desired = tailnet.DefaultHostnameFrom(cur.InstanceName, host)
 	}
 	return tailnet.Status{
 		State:               tailnet.StateOff,

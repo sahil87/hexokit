@@ -11,12 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   addHost,
+  canAutoSwitchHostUrl,
   findHostByIdentity,
   findHostByOrigin,
   hostInfos,
   isDirectRemoteEntry,
   isHostAccentHex,
+  isTsnetOrigin,
   loadHosts,
+  mergeSettingsTabIntoRoute,
+  migrateHostUrl,
   moveHost,
   normalizeOrigin,
   removeHost,
@@ -878,11 +882,12 @@ test("syncHostsWithYaml subsequent sync reconciles external rename, URL update v
     accentColor: "#8b7ff0",
     canonicalUrl: "https://hk-loom2.tail1234.ts.net",
   });
-  // u3 matched via canonical_url fallback: keeps id and accentColor, updates url/name, drops lastPath.
+  // u3 matched via canonical_url fallback: keeps id, accentColor, and lastPath, updates url/name.
   assert.deepEqual(res.list.hosts[2], {
     id: "u3",
     name: "moved_renamed",
     url: "https://hk-moved.tail1234.ts.net",
+    lastPath: "/old",
     accentColor: "#22c55e",
     canonicalUrl: "https://hk-moved.tail1234.ts.net",
   });
@@ -978,4 +983,110 @@ test("addHost, removeHost, setHostName, setHostUrl, and setHostCanonicalUrl alig
   assert.equal(y.ok, true);
   if (!y.ok) return;
   assert.deepEqual(y.file.hosts, []);
+});
+
+test("isTsnetOrigin and canAutoSwitchHostUrl enforce strict *.ts.net eligibility", () => {
+  assert.equal(isTsnetOrigin("https://loom2.tail1234.ts.net"), true);
+  assert.equal(isTsnetOrigin("HTTPS://HK-LOOM2.TAIL1234.TS.NET:443/api"), true);
+  assert.equal(isTsnetOrigin("https://ts.net"), false);
+  assert.equal(isTsnetOrigin("https://rk.company.com"), false);
+  assert.equal(isTsnetOrigin("http://127.0.0.1:6123"), false);
+
+  const tsEntry = { id: "1", name: "loom2", url: "https://loom2.tail1234.ts.net" };
+  assert.equal(canAutoSwitchHostUrl(tsEntry, "https://hk-loom2.tail1234.ts.net"), true);
+  assert.equal(canAutoSwitchHostUrl(tsEntry, "HTTPS://LOOM2.tail1234.ts.net:443"), false);
+  assert.equal(canAutoSwitchHostUrl(tsEntry, "https://rk.company.com"), false);
+  assert.equal(canAutoSwitchHostUrl(tsEntry, undefined), false);
+
+  assert.equal(
+    canAutoSwitchHostUrl(
+      { id: "2", name: "local", url: "http://127.0.0.1:6123" },
+      "https://hk-mac.tail1234.ts.net",
+    ),
+    false,
+  );
+  assert.equal(
+    canAutoSwitchHostUrl(
+      { id: "3", name: "ssh", url: "https://loom2.tail1234.ts.net", remote: "loom2" },
+      "https://hk-loom2.tail1234.ts.net",
+    ),
+    false,
+  );
+  assert.equal(
+    canAutoSwitchHostUrl(
+      { id: "4", name: "corp", url: "https://rk.company.com" },
+      "https://hk-corp.tail1234.ts.net",
+    ),
+    false,
+  );
+});
+
+test("migrateHostUrl updates url and canonicalUrl in place, preserves metadata and order, and rejects collisions", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+  const a = addHost(dir, "alpha", "https://alpha.tail1234.ts.net", undefined, {
+    canonicalUrl: "https://alpha.tail1234.ts.net",
+    yamlPath,
+  });
+  const b = addHost(dir, "loom2", "https://loom2.tail1234.ts.net", undefined, {
+    canonicalUrl: "https://loom2.tail1234.ts.net",
+    accentColor: "#8b7ff0",
+    yamlPath,
+  });
+  assert.equal(a.ok && b.ok, true);
+  if (!a.ok || !b.ok) return;
+  setHostLastPath(dir, b.host.id, "/work/@3");
+
+  const migrated = migrateHostUrl(
+    dir,
+    b.host.id,
+    "HTTPS://HK-LOOM2.tail1234.ts.net:443/extra",
+    yamlPath,
+  );
+  assert.equal(migrated.ok, true);
+  if (!migrated.ok) return;
+  assert.equal(migrated.changed, true);
+  assert.deepEqual(migrated.host, {
+    id: b.host.id,
+    name: "loom2",
+    url: "https://hk-loom2.tail1234.ts.net",
+    canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    lastPath: "/work/@3",
+    accentColor: "#8b7ff0",
+  });
+  assert.deepEqual(
+    migrated.list.hosts.map((h) => h.id),
+    [a.host.id, b.host.id],
+  );
+
+  const yamlLoaded = loadHostsYaml(yamlPath);
+  assert.equal(yamlLoaded.ok, true);
+  if (!yamlLoaded.ok) return;
+  assert.deepEqual(yamlLoaded.file.hosts[1], {
+    name: "loom2",
+    url: "https://hk-loom2.tail1234.ts.net",
+    canonical_url: "https://hk-loom2.tail1234.ts.net",
+  });
+
+  // Collision against alpha fails without mutating hosts.json or hosts.yaml.
+  const collision = migrateHostUrl(
+    dir,
+    b.host.id,
+    "https://alpha.tail1234.ts.net",
+    yamlPath,
+  );
+  assert.equal(collision.ok, false);
+  assert.equal(loadHosts(dir).hosts[1].url, "https://hk-loom2.tail1234.ts.net");
+});
+
+test("mergeSettingsTabIntoRoute preserves pathname and search params while setting settings tab", () => {
+  assert.equal(mergeSettingsTabIntoRoute(undefined, "remote"), "/?settings=remote");
+  assert.equal(mergeSettingsTabIntoRoute("", "remote"), "/?settings=remote");
+  assert.equal(mergeSettingsTabIntoRoute("/", "remote"), "/?settings=remote");
+  assert.equal(mergeSettingsTabIntoRoute("/work/@3", "remote"), "/work/@3?settings=remote");
+  assert.equal(
+    mergeSettingsTabIntoRoute("/work/@3?layout=split&settings=general", "remote"),
+    "/work/@3?layout=split&settings=remote",
+  );
+  assert.equal(mergeSettingsTabIntoRoute("//evil.com/path", "remote"), "/?settings=remote");
 });

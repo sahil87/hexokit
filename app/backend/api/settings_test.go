@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -966,5 +967,52 @@ func TestPostSettingsTailscaleSideEffects(t *testing.T) {
 	gotCfg := tc.applyCalls[0]
 	if !gotCfg.Enabled || gotCfg.Hostname != "hk-loom2" || !gotCfg.AllowTailnetMembers || gotCfg.ControlURL != "https://hs.example.com" {
 		t.Errorf("ApplyConfig got %+v", gotCfg)
+	}
+}
+
+func TestPostSettingsInstanceNamePropagatesToTailnetPreEnrollment(t *testing.T) {
+	isolateSettings(t)
+	stateDir := filepath.Join(t.TempDir(), "tsnet")
+	mgr := tailnet.NewManager(tailnet.ManagerOptions{
+		StateDir:        stateDir,
+		OSHostname:      "hk-dev-ws-sahil-03.local",
+		Logger:          slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		DetectHostServe: func(context.Context, int) string { return "" },
+	})
+	defer func() { _ = mgr.Close(context.Background()) }()
+	mgr.Start(context.Background(), tailnet.Config{Enabled: false})
+
+	s := &Server{
+		logger:   slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		sessions: &mockSessionFetcher{},
+		tmux:     &mockTmuxOps{},
+		hostname: "hk-dev-ws-sahil-03.local",
+	}
+	seedTestPorts(s)
+	s.SetTailnet(mgr)
+	router := s.buildRouter()
+
+	// Pre-enrollment edit of instance_name updates DesiredHostname via SetInstanceName.
+	rec := postJSON(t, router, "/api/settings", `{"instance_name":"ws-03"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := mgr.Status().DesiredHostname; got != "hk-ws-03" {
+		t.Errorf("DesiredHostname = %q, want hk-ws-03", got)
+	}
+
+	// Once enrolled state exists on disk, editing instance_name never renames.
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "tailscaled.state"), []byte("enrolled"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec2 := postJSON(t, router, "/api/settings", `{"instance_name":"ws-99"}`)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec2.Code, rec2.Body.String())
+	}
+	if got := mgr.Status().DesiredHostname; got != "hk-ws-03" {
+		t.Errorf("DesiredHostname changed after enrollment to %q, want hk-ws-03", got)
 	}
 }

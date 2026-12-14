@@ -28,6 +28,13 @@ const (
 	lockPoll = 25 * time.Millisecond
 )
 
+var (
+	// ErrHostNotFound indicates a named host entry does not exist in hosts.yaml.
+	ErrHostNotFound = errors.New("host not found")
+	// ErrURLCollision indicates another host entry already owns the target URL.
+	ErrURLCollision = errors.New("host URL already registered")
+)
+
 // Transport is the closed set of host transport classifications.
 type Transport string
 
@@ -257,4 +264,59 @@ func (f File) Remove(name string) (File, bool) {
 		out.Hosts = append(out.Hosts, h)
 	}
 	return out, removed
+}
+
+// UpdateURL atomically updates the named host's URL (and CanonicalURL,
+// defaulting to newOrigin when canonicalOrigin is empty) in place under the
+// sidecar flock, preserving entry name and order. Returns ErrHostNotFound if
+// name is absent, or ErrURLCollision if another entry owns newOrigin.
+func UpdateURL(path, name, newOrigin, canonicalOrigin string) (Host, error) {
+	if msg := ValidateName(name); msg != "" {
+		return Host{}, errors.New(msg)
+	}
+	normNew, err := NormalizeOrigin(newOrigin)
+	if err != nil {
+		return Host{}, err
+	}
+	normCanon := normNew
+	if strings.TrimSpace(canonicalOrigin) != "" {
+		normCanon, err = NormalizeOrigin(canonicalOrigin)
+		if err != nil {
+			return Host{}, err
+		}
+	}
+
+	var updated Host
+	_, err = Update(path, func(f *File) (bool, error) {
+		idx := -1
+		for i := range f.Hosts {
+			if f.Hosts[i].Name == name {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return false, fmt.Errorf("%w: %s", ErrHostNotFound, name)
+		}
+		for i, other := range f.Hosts {
+			if i == idx {
+				continue
+			}
+			if other.URL == normNew || (other.CanonicalURL != "" && other.CanonicalURL == normNew) {
+				return false, fmt.Errorf("%w: %s is already registered as %q", ErrURLCollision, normNew, other.Name)
+			}
+		}
+		if f.Hosts[idx].URL == normNew && f.Hosts[idx].CanonicalURL == normCanon {
+			updated = f.Hosts[idx]
+			return false, nil
+		}
+		f.Hosts[idx].URL = normNew
+		f.Hosts[idx].CanonicalURL = normCanon
+		updated = f.Hosts[idx]
+		return true, nil
+	})
+	if err != nil {
+		return Host{}, err
+	}
+	return updated, nil
 }

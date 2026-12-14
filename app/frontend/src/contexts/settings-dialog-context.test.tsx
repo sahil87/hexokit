@@ -65,6 +65,7 @@ afterEach(() => {
   cleanup();
   cancelArrival.mockClear();
   setQuakeMachineState("rest");
+  delete window.runkitShell;
 });
 
 describe("SettingsDialogContext URL adapter", () => {
@@ -189,5 +190,42 @@ describe("SettingsDialogContext URL adapter", () => {
     render(<Probe />);
     click("open");
     expect(screen.getByTestId("state")).toHaveTextContent("closed");
+  });
+
+  it("opens Settings -> Remote in place when desktop shell emits hosts:open-settings", async () => {
+    let listener: ((payload: unknown) => void) | null = null;
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list: async () => ({ ok: true, hosts: [] }),
+        add: async () => ({ ok: false, error: "unused" }),
+        remove: async () => ({ ok: true }),
+        switch: async () => ({ ok: true }),
+        probe: async () => ({ ok: false, error: "unused" }),
+        check: async () => ({ ok: true, results: [] }),
+        onOpenSettings: (cb: (payload: unknown) => void) => {
+          listener = cb;
+          return () => {
+            listener = null;
+          };
+        },
+      },
+    };
+
+    const { router } = await renderAt("/board/ops?keep=yes");
+    expect(screen.getByTestId("state")).toHaveTextContent("closed");
+    expect(listener).not.toBeNull();
+
+    // Invalid tab payload is ignored.
+    act(() => listener?.({ tab: "nonexistent" }));
+    expect(screen.getByTestId("state")).toHaveTextContent("closed");
+
+    // Valid { tab: "remote" } opens Settings -> Remote while keeping pathname and other search params.
+    act(() => listener?.({ tab: "remote" }));
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("open"));
+    expect(screen.getByTestId("tab")).toHaveTextContent("remote");
+    expect(router.state.location.pathname).toBe("/board/ops");
+    expect(router.state.location.search).toEqual({ keep: "yes", settings: "remote" });
   });
 });

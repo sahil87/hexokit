@@ -10,10 +10,11 @@
  * rig `/api/health`, and cleans up `configHome` after closing the app.
  */
 import { expect, test as base } from "@playwright/test";
+import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { E2E_PORT, hostOrigins, launchShell, pageByOrigin, seedHosts } from "./_shell";
+import { E2E_PORT, hostOrigins, launchShell, pageByOrigin } from "./_shell";
 
 const READY_TIMEOUT = process.env.CI ? 20_000 : 10_000;
 const PEER_HOST_A = `http://peer-a.test:${E2E_PORT}`;
@@ -170,15 +171,15 @@ test("external hosts.yaml rename, add, and removal reconcile on window focus pre
 
 /**
  * Proves: a local loopback host's `canonicalUrl` persists via `canonicalUrl.set`,
- * exposes `Copy canonical URL` from another host view, and blocks re-adding
- * that `canonicalUrl` as a duplicate entry.
+ * stays retained silently for duplicate-add rejection (with strictly one URL
+ * and one Copy button rendered per row).
  * Steps:
  * 1. Seed `e2e A` (loopback with `canonicalUrl`) and `e2e B` (`localhost`, active) and launch the shell.
- * 2. Open Settings → Remote on `e2e B` and verify `e2e A` renders its canonical URL and `Copy canonical URL for e2e A` button.
+ * 2. Open Settings → Remote on `e2e B` and verify `e2e A` renders strictly one URL and one `Copy URL for e2e A` button (no duplicate canonical URL line).
  * 3. Open `+ Add host`, submit `e2e A`'s canonical URL, and verify the inline duplicate error names `e2e A`.
  * 4. Invoke `runkitShell.canonicalUrl.set` on `e2e B` and verify `hosts.json` persists the normalized canonical URL for `e2e B`.
  */
-test("local host canonicalUrl exposes Copy canonical URL on remote views and blocks duplicate add", async ({
+test("local host canonicalUrl blocks duplicate add while rendering strictly one URL and Copy button per row", async ({
   configHome,
 }) => {
   const { a, b } = hostOrigins();
@@ -205,8 +206,9 @@ test("local host canonicalUrl exposes Copy canonical URL on remote views and blo
 
     const rowA = settings.getByTestId("other-host-row-e2e A");
     await expect(rowA).toBeVisible({ timeout: READY_TIMEOUT });
-    await expect(rowA.getByTestId("other-host-canonical-e2e A")).toHaveText(canonicalUrl);
-    await expect(rowA.getByRole("button", { name: "Copy canonical URL for e2e A" })).toBeVisible();
+    await expect(rowA.getByTestId("other-host-canonical-e2e A")).toHaveCount(0);
+    await expect(rowA.getByRole("button", { name: /^Copy/ })).toHaveCount(1);
+    await expect(rowA.getByRole("button", { name: "Copy URL for e2e A" })).toBeVisible();
 
     await settings.getByRole("button", { name: "+ Add host" }).click();
     await settings.getByLabel("Host URL").fill(canonicalUrl);
@@ -231,5 +233,275 @@ test("local host canonicalUrl exposes Copy canonical URL on remote views and blo
       .toBe(canonicalUrlB);
   } finally {
     await app.close();
+  }
+});
+
+/**
+ * Proves: clicking `Configure host` in Settings → Remote → Other hosts lands
+ * directly on `?settings=remote` for both cold views (merged into `lastPath`)
+ * and warm views (pushed via `hosts:open-settings` without reloading), while
+ * regular host switches restore the workspace without opening Settings.
+ * Steps:
+ * 1. Seed `e2e A` (active) and `e2e B` (cold with `lastPath: "/default"`) and launch the shell.
+ * 2. Open Settings → Remote on `e2e A` and click `Configure host` on `e2e B`.
+ * 3. Verify `e2e B`'s cold view loads `/default?settings=remote` with the Remote tab selected.
+ * 4. Close Settings on `e2e B`, plant a `window.__warmMarker` JS flag, switch back to `e2e A`, and verify `e2e A` stays on its workspace without opening Settings.
+ * 5. Open Settings → Remote on `e2e A` and click `Configure host` on the now-warm `e2e B`; verify `window.__warmMarker` survives (no reload) and Settings → Remote opens in place.
+ */
+test("Configure host lands on ?settings=remote for cold and warm views while regular switch keeps workspace", async ({
+  configHome,
+}) => {
+  const { a, b } = hostOrigins();
+  writeFileSync(
+    join(configHome, "hosts.json"),
+    JSON.stringify({
+      version: 1,
+      activeId: "e2e-a",
+      hosts: [
+        { id: "e2e-a", name: "e2e A", url: a },
+        { id: "e2e-b", name: "e2e B", url: b, lastPath: "/default" },
+      ],
+    }),
+  );
+
+  const app = await launchShell(configHome);
+  try {
+    const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
+    await pageA.getByRole("button", { name: "Open settings" }).click();
+    const settingsA = pageA.getByRole("dialog", { name: "Settings" });
+    await settingsA.getByRole("tab", { name: "Remote" }).click();
+
+    const rowB = settingsA.getByTestId("other-host-row-e2e B");
+    await expect(rowB).toBeVisible({ timeout: READY_TIMEOUT });
+    await rowB.getByRole("button", { name: "Configure host" }).click();
+
+    const pageB = await pageByOrigin(app, b, READY_TIMEOUT);
+    const settingsB = pageB.getByRole("dialog", { name: "Settings" });
+    await expect(settingsB).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(settingsB.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    expect(new URL(pageB.url()).pathname).toBe("/default");
+    expect(new URL(pageB.url()).searchParams.get("settings")).toBe("remote");
+
+    await settingsB.getByRole("button", { name: "Close settings" }).click();
+    await expect(settingsB).toHaveCount(0);
+    await pageB.evaluate(() => {
+      (window as unknown as { __warmMarker?: string }).__warmMarker = "alive";
+    });
+
+    // Regular switch back to e2e A does not open Settings.
+    const switchRes = await pageB.evaluate(() =>
+      (window.runkitShell as { hosts: { switch: (id: string) => Promise<unknown> } }).hosts.switch("e2e-a"),
+    );
+    expect(switchRes).toEqual({ ok: true });
+    await expect(settingsA).toBeVisible({ timeout: READY_TIMEOUT });
+
+    // Warm Configure host back to e2e B keeps JS state alive and opens Settings → Remote in place.
+    await settingsA.getByTestId("other-host-row-e2e B").getByRole("button", { name: "Configure host" }).click();
+    await expect(settingsB).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(settingsB.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    const marker = await pageB.evaluate(
+      () => (window as unknown as { __warmMarker?: string }).__warmMarker,
+    );
+    expect(marker).toBe("alive");
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * Proves: Desktop Shell auto-switches eligible `*.ts.net → *.ts.net` hosts
+ * in place after probing `/api/health` on the new canonical URL (preserving
+ * `id`, `lastPath`, `accentColor`, and order), while non-`.ts.net` custom domains
+ * never auto-switch and require clicking `Use this URL`.
+ * Steps:
+ * 1. Start three ephemeral HTTP `/api/health` servers: `tsOld` (`old.tail1234.ts.net`), `tsNew` (`hk-loom2.tail1234.ts.net`), and `corp` (`corp.example.test`).
+ * 2. Seed `hosts.json` and `hosts.yaml` with `e2e A` (active), `loom2` (`lastPath: "/work/@7"`, `accentColor: "#8b7ff0"`), and `corp`, and launch the shell with `--host-resolver-rules` mapping those hostnames to `127.0.0.1`.
+ * 3. Open Settings → Remote on `e2e A` so `hosts:check` runs.
+ * 4. Verify `loom2` auto-switches in both `hosts.json` and `hosts.yaml` to `tsNew` while preserving `id`, `lastPath`, `accentColor`, and order, with no drift notice.
+ * 5. Verify `corp` stays at its original URL with `host-drift-corp` and `Use this URL`; click `Use this URL` and verify both `hosts.json` and `hosts.yaml` update `corp` in place.
+ */
+test("*.ts.net auto-switches in place on reachable canonicalUrl while custom domain uses opt-in Use this URL", async ({
+  configHome,
+}) => {
+  const { a } = hostOrigins();
+
+  const tsNewServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "hk-loom2",
+          canonicalUrl: tsNewOrigin,
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => tsNewServer.listen(0, "127.0.0.1", () => resolve()));
+  const tsNewAddr = tsNewServer.address();
+  if (!tsNewAddr || typeof tsNewAddr === "string") throw new Error("Failed to bind tsNewServer");
+  const tsNewOrigin = `http://hk-loom2.tail1234.ts.net:${tsNewAddr.port}`;
+
+  const tsOldServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "loom2",
+          canonicalUrl: tsNewOrigin,
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => tsOldServer.listen(0, "127.0.0.1", () => resolve()));
+  const tsOldAddr = tsOldServer.address();
+  if (!tsOldAddr || typeof tsOldAddr === "string") throw new Error("Failed to bind tsOldServer");
+  const tsOldOrigin = `http://old.tail1234.ts.net:${tsOldAddr.port}`;
+
+  const corpTargetServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "hk-corp",
+          canonicalUrl: corpTargetOrigin,
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => corpTargetServer.listen(0, "127.0.0.1", () => resolve()));
+  const corpTargetAddr = corpTargetServer.address();
+  if (!corpTargetAddr || typeof corpTargetAddr === "string") {
+    throw new Error("Failed to bind corpTargetServer");
+  }
+  const corpTargetOrigin = `http://hk-corp.tail1234.ts.net:${corpTargetAddr.port}`;
+
+  const corpOriginServer = createServer((req, res) => {
+    if (req.url === "/api/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          hostname: "corp",
+          canonicalUrl: corpTargetOrigin,
+          version: "3.26.0",
+          os: "linux",
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => corpOriginServer.listen(0, "127.0.0.1", () => resolve()));
+  const corpOriginAddr = corpOriginServer.address();
+  if (!corpOriginAddr || typeof corpOriginAddr === "string") {
+    throw new Error("Failed to bind corpOriginServer");
+  }
+  const corpOrigin = `http://corp.example.test:${corpOriginAddr.port}`;
+
+  writeFileSync(
+    join(configHome, "hosts.json"),
+    JSON.stringify({
+      version: 1,
+      activeId: "e2e-a",
+      hostsYamlSeeded: true,
+      hosts: [
+        { id: "e2e-a", name: "e2e A", url: a },
+        {
+          id: "loom2-uuid",
+          name: "loom2",
+          url: tsOldOrigin,
+          canonicalUrl: tsOldOrigin,
+          lastPath: "/work/@7",
+          accentColor: "#8b7ff0",
+        },
+        {
+          id: "corp-uuid",
+          name: "corp",
+          url: corpOrigin,
+        },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(configHome, "hosts.yaml"),
+    `version: 1\nhosts:\n  - name: loom2\n    url: ${tsOldOrigin}\n    canonical_url: ${tsOldOrigin}\n  - name: corp\n    url: ${corpOrigin}\n`,
+  );
+
+  const app = await launchShell(configHome, {
+    args: [
+      "--host-resolver-rules=MAP old.tail1234.ts.net 127.0.0.1,MAP hk-loom2.tail1234.ts.net 127.0.0.1,MAP corp.example.test 127.0.0.1,MAP hk-corp.tail1234.ts.net 127.0.0.1",
+    ],
+  });
+  try {
+    const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
+    await pageA.getByRole("button", { name: "Open settings" }).click();
+    const settings = pageA.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("tab", { name: "Remote" }).click();
+
+    const loom2Row = settings.getByTestId("other-host-row-loom2");
+    await expect(loom2Row).toContainText(tsNewOrigin, { timeout: READY_TIMEOUT });
+    await expect(loom2Row.getByTestId("host-drift-loom2")).toHaveCount(0);
+
+    const corpRow = settings.getByTestId("other-host-row-corp");
+    await expect(corpRow).toContainText(corpOrigin);
+    const corpDrift = corpRow.getByTestId("host-drift-corp");
+    await expect(corpDrift).toBeVisible({ timeout: READY_TIMEOUT });
+
+    const jsonAfterAuto = JSON.parse(readFileSync(join(configHome, "hosts.json"), "utf8")) as {
+      hosts: Array<{
+        id: string;
+        name: string;
+        url: string;
+        canonicalUrl?: string;
+        lastPath?: string;
+        accentColor?: string;
+      }>;
+    };
+    expect(jsonAfterAuto.hosts[1]).toMatchObject({
+      id: "loom2-uuid",
+      name: "loom2",
+      url: tsNewOrigin,
+      canonicalUrl: tsNewOrigin,
+      lastPath: "/work/@7",
+      accentColor: "#8b7ff0",
+    });
+    expect(jsonAfterAuto.hosts[2]).toMatchObject({
+      id: "corp-uuid",
+      name: "corp",
+      url: corpOrigin,
+    });
+    const yamlAfterAuto = readFileSync(join(configHome, "hosts.yaml"), "utf8");
+    expect(yamlAfterAuto).toContain(`url: ${tsNewOrigin}`);
+
+    await corpDrift.getByRole("button", { name: "Use this URL" }).click();
+    await expect(corpRow).toContainText(corpTargetOrigin, { timeout: READY_TIMEOUT });
+    await expect(corpRow.getByTestId("host-drift-corp")).toHaveCount(0);
+    const yamlAfterOptIn = readFileSync(join(configHome, "hosts.yaml"), "utf8");
+    expect(yamlAfterOptIn).toContain(`url: ${corpTargetOrigin}`);
+  } finally {
+    await app.close();
+    await new Promise<void>((resolve) => tsNewServer.close(() => resolve()));
+    await new Promise<void>((resolve) => tsOldServer.close(() => resolve()));
+    await new Promise<void>((resolve) => corpTargetServer.close(() => resolve()));
+    await new Promise<void>((resolve) => corpOriginServer.close(() => resolve()));
   }
 });

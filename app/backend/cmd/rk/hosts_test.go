@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -369,5 +371,98 @@ func TestHostsCheck(t *testing.T) {
 	// Unknown name -> exit 2 usage error.
 	if _, _, err := execHosts(t, "hosts", "check", "ghost"); exitCode(err) != exitUsage {
 		t.Errorf("check unknown exit = %d, want %d", exitCode(err), exitUsage)
+	}
+}
+
+type cliRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f cliRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHostsCheck_AutoSwitchAndQuietChatter(t *testing.T) {
+	hostsPath, _ := withHostsStores(t, hosts.HealthInfo{}, false)
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	origHTTP := hostsHTTPClientFn
+	hostsHTTPClientFn = func() *http.Client {
+		return &http.Client{
+			Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				var body string
+				switch r.URL.Host {
+				case "loom2.tail1234.ts.net":
+					body = `{"status":"ok","hostname":"loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+				case "hk-loom2.tail1234.ts.net":
+					body = `{"status":"ok","hostname":"hk-loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+				default:
+					return nil, fmt.Errorf("unexpected host %s", r.URL.Host)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}, nil
+			}),
+		}
+	}
+	t.Cleanup(func() { hostsHTTPClientFn = origHTTP })
+
+	// First run: auto-switches in place, emits table + stderr chatter.
+	stdout, stderr, err := execHosts(t, "hosts", "check")
+	if err != nil {
+		t.Fatalf("hosts check error = %v", err)
+	}
+	if !strings.Contains(stdout, "updated") || !strings.Contains(stdout, "https://hk-loom2.tail1234.ts.net") {
+		t.Errorf("stdout missing updated URL:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "loom2: updated url -> https://hk-loom2.tail1234.ts.net (was https://loom2.tail1234.ts.net)") {
+		t.Errorf("stderr missing chatter:\n%s", stderr)
+	}
+
+	// Reset and verify --quiet suppresses chatter while still persisting + --json carries fields.
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stdoutQ, stderrQ, err := execHosts(t, "hosts", "check", "--quiet")
+	if err != nil {
+		t.Fatalf("hosts check --quiet error = %v", err)
+	}
+	if stderrQ != "" || !strings.Contains(stdoutQ, "https://hk-loom2.tail1234.ts.net") {
+		t.Errorf("quiet output stdout=%q stderr=%q", stdoutQ, stderrQ)
+	}
+
+	// Reset and verify --json emits autoSwitched + previousUrl.
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stdoutJ, _, err := execHosts(t, "hosts", "check", "--json")
+	if err != nil {
+		t.Fatalf("hosts check --json error = %v", err)
+	}
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Results []hosts.CheckResult `json:"results"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(stdoutJ), &env); err != nil {
+		t.Fatalf("unmarshal json: %v (%s)", err, stdoutJ)
+	}
+	if !env.OK || len(env.Result.Results) != 1 || !env.Result.Results[0].AutoSwitched ||
+		env.Result.Results[0].PreviousURL != "https://loom2.tail1234.ts.net" ||
+		env.Result.Results[0].URL != "https://hk-loom2.tail1234.ts.net" {
+		t.Errorf("json envelope = %+v", env)
 	}
 }
