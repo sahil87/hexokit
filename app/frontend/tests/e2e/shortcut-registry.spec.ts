@@ -1351,3 +1351,100 @@ test.describe("reopen closed tab chord", () => {
     expect(forkedUrls[0]).toContain("/api/windows/%402/fork");
   });
 });
+
+test.describe("docked compose strip shortcut carve-out", () => {
+  /**
+   * Proves: non-`ignoreInputs` keyboard shortcuts (`⌘E` fix tab name and
+   * `⇧⌘E` rename tab) fire while the docked Compose strip `<textarea>` owns
+   * focus, while remaining suppressed inside a real form `<input>` (the inline
+   * tab rename field).
+   *
+   * Steps:
+   * 1. Spoof macOS platform, force the docked compose strip open (overriding
+   *    the file's `beforeEach` opt-out), and mock an operator-capable session
+   *    plus `POST /api/windows/*\/operator-request`.
+   * 2. Open `/default/1` and focus `compose-strip-input`.
+   * 3. Press `Meta+KeyE` (`⌘E`) → verify one `fix-tab-name` operator request
+   *    fires and the confirmation toast appears.
+   * 4. Press `Shift+Meta+KeyE` (`⇧⌘E`) while Compose is still focused → verify
+   *    the inline `Tab name` `<input>` opens and takes focus.
+   * 5. Press `Meta+KeyE` while `Tab name` `<input>` is focused → verify no
+   *    second operator request fires (real form input remains suppressed).
+   */
+  test("⌘E and ⇧⌘E fire from focused docked compose strip but stay suppressed in inline rename input", async ({ page }) => {
+    await spoofMacPlatform(page);
+    await page.addInitScript(() => {
+      localStorage.setItem("hexokit-compose-strip", "true");
+    });
+
+    const payload = JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "win-one",
+            worktreePath: "/tmp/win-one",
+            activity: "active",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            agentState: "idle",
+            agentProvider: "claude",
+            agentPaneAvailable: true,
+            conversationAvailable: true,
+          },
+          {
+            windowId: "@9",
+            index: 1,
+            name: "operator",
+            worktreePath: "/tmp/op",
+            activity: "idle",
+            isActiveWindow: false,
+            activityTimestamp: 0,
+            agentState: "idle",
+            role: "operator",
+          },
+        ],
+      },
+    ]);
+    await mockBackend(page, payload);
+
+    const operatorRequests: { url: string; template?: string }[] = [];
+    await page.route("**/api/windows/*/operator-request*", async (route) => {
+      const body = route.request().postDataJSON() as { template?: string } | null;
+      operatorRequests.push({ url: route.request().url(), template: body?.template });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      });
+    });
+
+    await gotoWindowOne(page);
+
+    const composeInput = page.getByTestId("compose-strip-input");
+    await expect(composeInput).toBeVisible();
+    await composeInput.click();
+    await expect(composeInput).toBeFocused();
+
+    // ⌘E fires window-fix-name-operator directly from the focused compose strip.
+    await page.keyboard.press("Meta+KeyE");
+    await expect.poll(() => operatorRequests.length).toBe(1);
+    expect(operatorRequests[0].url).toContain("/api/windows/%401/operator-request");
+    expect(operatorRequests[0].template).toBe("fix-tab-name");
+    await expect(page.getByText("Sent to operator — tab will rename shortly")).toBeVisible();
+
+    // ⇧⌘E fires rename-window from the focused compose strip and opens the inline input.
+    await expect(composeInput).toBeFocused();
+    await page.keyboard.press("Shift+Meta+KeyE");
+    const renameInput = page.getByLabel("Tab name");
+    await expect(renameInput).toBeVisible();
+    await expect(renameInput).toBeFocused();
+
+    // Inside the real inline rename <input>, ⌘E stays suppressed.
+    await page.keyboard.press("Meta+KeyE");
+    await page.waitForTimeout(150);
+    expect(operatorRequests).toHaveLength(1);
+  });
+});

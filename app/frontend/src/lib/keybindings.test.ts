@@ -1639,6 +1639,24 @@ describe("shouldSuppressChord (shared input gating)", () => {
     expect(shouldSuppressChord(helper)).toBe(false);
   });
 
+  it("does NOT suppress inside the docked compose strip ([data-compose-strip])", () => {
+    const strip = document.createElement("div");
+    strip.setAttribute("data-compose-strip", "");
+    const textarea = document.createElement("textarea");
+    strip.appendChild(textarea);
+    document.body.appendChild(strip);
+    expect(shouldSuppressChord(textarea)).toBe(false);
+  });
+
+  it("DOES suppress inside a plain overlay textarea (e.g., Quake drawer or note composer)", () => {
+    const drawer = document.createElement("div");
+    drawer.setAttribute("data-testid", "quake-terminal-drawer");
+    const textarea = document.createElement("textarea");
+    drawer.appendChild(textarea);
+    document.body.appendChild(drawer);
+    expect(shouldSuppressChord(textarea)).toBe(true);
+  });
+
   it("does NOT suppress on a plain non-input element", () => {
     const div = document.createElement("div");
     document.body.appendChild(div);
@@ -2960,6 +2978,8 @@ describe("focusIsEngaged (the restore router's first-visit guard)", () => {
   it("is true inside an xterm, an editable, a dialog, an open menu/listbox, or an iframe", () => {
     const term = mount('<div class="xterm"><div class="xterm-helper-textarea"><textarea></textarea></div></div>').querySelector("textarea")!;
     expect(focusIsEngaged(term)).toBe(true);
+    const compose = mount('<div data-compose-strip><textarea></textarea></div>').querySelector("textarea")!;
+    expect(focusIsEngaged(compose)).toBe(true);
     expect(focusIsEngaged(mount('<input type="text" />'))).toBe(true);
     expect(focusIsEngaged(mount("<textarea></textarea>"))).toBe(true);
     const inDialog = mount('<div role="dialog"><button>ok</button></div>').querySelector("button")!;
