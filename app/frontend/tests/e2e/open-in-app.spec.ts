@@ -199,9 +199,10 @@ test.describe("Open-in-App split-button (260722-6d0f)", () => {
    * (Palette rows stay text-only — icons are a menu-row affordance.)
    *
    * Steps:
-   * 1. Install the mocked backend with the two-app registry; navigate and
-   *    wait for the ▦ Layout anchor, then for the Open primary segment (the
-   *    registry fetch landed).
+   * 1. Install the mocked backend with the two-app registry; set a 1440px
+   *    viewport so the Open split-button stays in-bar, navigate, and wait for
+   *    the ▦ Layout anchor, then for the Open primary segment (the registry
+   *    fetch landed).
    * 2. Open the palette (`openPalette`), type `Open:`.
    * 3. Assert both `Open: VS Code` and `Open: iTerm` options are listed.
    */
@@ -209,6 +210,7 @@ test.describe("Open-in-App split-button (260722-6d0f)", () => {
     page,
   }) => {
     await mockBackend(page, REGISTRY);
+    await page.setViewportSize({ width: 1440, height: 800 });
     await page.goto(WINDOW_URL);
     await expect(layoutAnchor(page)).toBeVisible({ timeout: 10_000 });
     // Wait for the registry-gated control before opening the palette (the

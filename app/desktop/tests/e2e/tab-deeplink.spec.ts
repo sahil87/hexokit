@@ -131,6 +131,7 @@ test("hosts:open-path loads cold host views directly and navigates warm host vie
   await expect(pageB).toHaveURL(new RegExp(`/${TMUX_SERVER}/${win2Num}$`), {
     timeout: READY_TIMEOUT,
   });
+  await expect(pageB.getByTestId("shell-titlebar-strip")).toBeVisible({ timeout: READY_TIMEOUT });
   await expect.poll(() => attachedOrigin(app!)).toBe(b);
   await pageB.evaluate(() => {
     (window as unknown as { __warmToken?: string }).__warmToken = "alive";
@@ -173,7 +174,7 @@ test("hosts:open-path loads cold host views directly and navigates warm host vie
  * 1. Launch shell with `e2e-a` and `e2e-b` (`canonicalUrl: http://peer-b.test:<port>`) and spy on `shell.openExternal`.
  * 2. From `e2e-a`, trigger `window.open("http://peer-b.test:<port>/<server>/<win2>#%1")` and assert `e2e-b` attaches at `/<server>/<win2>` with zero `openExternal` calls.
  * 3. From `e2e-b`, trigger `window.open("https://unregistered.example/hexokit/99")` and assert `openExternal` receives that URL while `e2e-b` remains attached.
- * 4. Open `⌘K` on `e2e-b`, paste `e2e A/<server>/@<win1>`, press Enter, and assert `e2e-a` re-attaches at `/<server>/<win1>`.
+ * 4. Open `⌘K` on `e2e-b`, paste `host-a/<server>/@<win1>`, press Enter, and assert `e2e-a` re-attaches at `/<server>/<win1>`.
  */
 test("canonical tab URL clicks route in-shell for registered hosts, open externally for unregistered origins, and Paste-to-Jump switches host", async () => {
   const { a, b } = hostOrigins();

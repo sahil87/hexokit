@@ -95,6 +95,22 @@ function shellVersion(): string {
   return arg ? arg.slice(VERSION_ARG_PREFIX.length) : "0.0.0";
 }
 
+// Buffer the latest main-initiated `hosts:navigate` payload if it arrives
+// after main-frame load commits but before the SPA's root layout mounts its
+// `onNavigate` listener, then flush on subscription.
+const navigateListeners = new Set<(payload: unknown) => void>();
+let pendingNavigatePayload: unknown;
+let hasPendingNavigate = false;
+
+ipcRenderer.on("hosts:navigate", (_event: unknown, payload: unknown): void => {
+  if (navigateListeners.size === 0) {
+    pendingNavigatePayload = payload;
+    hasPendingNavigate = true;
+    return;
+  }
+  for (const listener of navigateListeners) listener(payload);
+});
+
 contextBridge.exposeInMainWorld("runkitShell", {
   version: shellVersion(),
   platform: process.platform,
@@ -193,9 +209,18 @@ contextBridge.exposeInMainWorld("runkitShell", {
       return () => ipcRenderer.removeListener("hosts:open-settings", listener);
     },
     onNavigate: (handler: (payload: unknown) => void): (() => void) => {
-      const listener = (_event: unknown, payload: unknown): void => handler(payload);
-      ipcRenderer.on("hosts:navigate", listener);
-      return () => ipcRenderer.removeListener("hosts:navigate", listener);
+      navigateListeners.add(handler);
+      if (hasPendingNavigate) {
+        const queued = pendingNavigatePayload;
+        pendingNavigatePayload = undefined;
+        hasPendingNavigate = false;
+        queueMicrotask(() => {
+          if (navigateListeners.has(handler)) handler(queued);
+        });
+      }
+      return () => {
+        navigateListeners.delete(handler);
+      };
     },
     onChanged: (handler: () => void): (() => void) => {
       const listener = (): void => handler();
