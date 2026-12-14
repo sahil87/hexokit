@@ -159,41 +159,45 @@ Playwright e2e tests (`app/frontend/tests/e2e/compose-strip.spec.ts`, `app/front
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `inject.SendOpts` includes `AllowDraft bool` (default `false`); `AllowDraft: true` appends onto existing composer text for both `Submit: true` and `Submit: false` while verifying echo novelty and combined-buffer submission
-- [ ] A-002 R2: `POST /api/windows/:windowId/send` passes `AllowDraft: true` for `target == ""` and for `append: true`, passes `AllowDraft: false` for `target == "agent"` without `append`, preserves `"raw"` and `"enter"`, and `docs/specs/api.md` + `client.ts` match
-- [ ] A-003 R3: `classifyComposeEnter` classifies `Enter`, `Shift+Enter`, `Alt+Enter`, `Cmd/Ctrl+Enter`, `Shift+Cmd/Ctrl+Enter`, and IME composition per the `docs/specs/compose.md` surface matrix across `"strip"`, `"quake"`, and `"broadcast"`
-- [ ] A-004 R4: `ComposeStrip` sends `"submit"`/`"enter"` for `Enter` and `Cmd/Ctrl+Enter`, sends `"insert-line"` (no-op on empty) for `Alt+Enter` and **Insert**, keeps broadcast submit-only on `Cmd/Ctrl+Enter`, and displays visible keycap pills + tooltips + accurate placeholder on desktop (mobile keeps **Send** + **`⏎`**)
-- [ ] A-005 R5: Quake drawer docked compose handles `Enter`/`Cmd+Enter` (including empty bare Enter on `Terminal` tab only), `Alt+Enter` bracketed append to operator pane, native `Shift+Enter`, and displays desktop Insert/Send controls & hints
-- [ ] A-006 R6: Updated Playwright e2e specs (with compliant `Proves:`/`Steps:` comments) and `app/frontend/tests/demo/compose-enter.demo.ts` exist and pass alongside `just lint`, `just test-backend`, and `just test-frontend`
+- [x] A-001 R1: `inject.SendOpts` includes `AllowDraft bool` (default `false`); `AllowDraft: true` appends onto existing composer text for both `Submit: true` and `Submit: false` while verifying echo novelty and combined-buffer submission
+- [x] A-002 R2: `POST /api/windows/:windowId/send` passes `AllowDraft: true` for `target == ""` and for `append: true`, passes `AllowDraft: false` for `target == "agent"` without `append`, preserves `"raw"` and `"enter"`, and `docs/specs/api.md` + `client.ts` match
+- [x] A-003 R3: `classifyComposeEnter` classifies `Enter`, `Shift+Enter`, `Alt+Enter`, `Cmd/Ctrl+Enter`, `Shift+Cmd/Ctrl+Enter`, and IME composition per the `docs/specs/compose.md` surface matrix across `"strip"`, `"quake"`, and `"broadcast"`
+- [x] A-004 R4: `ComposeStrip` sends `"submit"`/`"enter"` for `Enter` and `Cmd/Ctrl+Enter`, sends `"insert-line"` (no-op on empty) for `Alt+Enter` and **Insert**, keeps broadcast submit-only on `Cmd/Ctrl+Enter`, and displays visible keycap pills + tooltips + accurate placeholder on desktop (mobile keeps **Send** + **`⏎`**)
+- [x] A-005 R5: Quake drawer docked compose handles `Enter`/`Cmd+Enter` (including empty bare Enter on `Terminal` tab only), `Alt+Enter` bracketed append to operator pane, native `Shift+Enter`, and displays desktop Insert/Send controls & hints
+- [x] A-006 R6: Updated Playwright e2e specs (with compliant `Proves:`/`Steps:` comments) and `app/frontend/tests/demo/compose-enter.demo.ts` exist and pass alongside `just lint`, `just test-backend`, and `just test-frontend`
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: Unattended/default `Engine.Send` calls (`AllowDraft: false`) still return `DraftPresent{}` when the terminal composer holds non-ghost text, and `AllowDraft: true` still returns `ProbeFailure{}` when the pasted text fails to echo
-- [ ] A-008 R4: `Alt+Enter` uses bracketed paste (`"insert-line"`) rather than unbracketed `"raw"`, so multi-line drafts created with `Shift+Enter` stage without executing prior lines
-- [ ] A-009 R3: `Shift+Cmd/Ctrl+Enter` remains unconsumed in every compose surface so global `zen-toggle` still fires, and `isComposing === true` never intercepts Enter
+- [x] A-007 R1: Unattended/default `Engine.Send` calls (`AllowDraft: false`) still return `DraftPresent{}` when the terminal composer holds non-ghost text, and `AllowDraft: true` still returns `ProbeFailure{}` when the pasted text fails to echo
+- [x] A-008 R4: `Alt+Enter` uses bracketed paste (`"insert-line"`) rather than unbracketed `"raw"`, so multi-line drafts created with `Shift+Enter` stage without executing prior lines
+- [x] A-009 R3: `Shift+Cmd/Ctrl+Enter` remains unconsumed in every compose surface so global `zen-toggle` still fires, and `isComposing === true` never intercepts Enter
 
 ### Scenario Coverage
 
-- [ ] A-010 R1: Go unit tests in `inject_test.go` and `send_test.go` exercise S4 append+submit, S4 append-no-submit, `target:"agent"` `draft_present` hold, and `target:"agent"` + `append:true`
-- [ ] A-011 R4: Frontend unit and Playwright e2e tests exercise all four matrix states (S1–S4) across `Enter`, `Shift+Enter`, `Alt+Enter`, and `Cmd/Ctrl+Enter` plus selection broadcast
-- [ ] A-012 R5: Quake terminal unit tests exercise `Alt+Enter` insert, empty `Enter` on `Terminal` vs non-terminal segments, and native `Shift+Enter`
+- [x] A-010 R1: Go unit tests in `inject_test.go` and `send_test.go` exercise S4 append+submit, S4 append-no-submit, `target:"agent"` `draft_present` hold, and `target:"agent"` + `append:true`
+- [x] A-011 R4: Frontend unit and Playwright e2e tests exercise all four matrix states (S1–S4) across `Enter`, `Shift+Enter`, `Alt+Enter`, and `Cmd/Ctrl+Enter` plus selection broadcast
+- [x] A-012 R5: Quake terminal unit tests exercise `Alt+Enter` insert, empty `Enter` on `Terminal` vs non-terminal segments, and native `Shift+Enter`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R4: Whitespace-only compose text is treated as empty (bare `"enter"` on submit, consumed no-op on `Alt+Enter`, never transmitted or pushed to sent history)
-- [ ] A-014 R4: Failed sends preserve the compose draft and record no history; in-flight edits made during a round trip survive draft clearing on success
+- [x] A-013 R4: Whitespace-only compose text is treated as empty (bare `"enter"` on submit, consumed no-op on `Alt+Enter`, never transmitted or pushed to sent history)
+- [x] A-014 R4: Failed sends preserve the compose draft and record no history; in-flight edits made during a round trip survive draft clearing on success
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New Go and TypeScript code follows existing package/component conventions, uses type narrowing (no unsafe `as` casts), and keeps functions focused
-- [ ] A-016 No unnecessary duplication: Existing `inject.Engine`, `classifyComposeEnter`, `sendToWindow`, and Control/Tip primitives are reused without duplicating delivery or keycap formatting logic
-- [ ] A-017 Constitution compliance: All Go subprocess calls remain in `internal/tmux` with `exec.CommandContext` timeouts; all mutating API endpoints remain `POST`; e2e specs carry accurate `Proves:`/`Steps:` JSDoc comments
+- [x] A-015 Pattern consistency: New Go and TypeScript code follows existing package/component conventions, uses type narrowing (no unsafe `as` casts), and keeps functions focused
+- [x] A-016 No unnecessary duplication: Existing `inject.Engine`, `classifyComposeEnter`, `sendToWindow`, and Control/Tip primitives are reused without duplicating delivery or keycap formatting logic
+- [x] A-017 Constitution compliance: All Go subprocess calls remain in `internal/tmux` with `exec.CommandContext` timeouts; all mutating API endpoints remain `POST`; e2e specs carry accurate `Proves:`/`Steps:` JSDoc comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/tests/demo/send-draft-conflict.demo.ts` — PR-evidence demo recording the superseded human-compose `409 draft_present` refusal, replaced by `AllowDraft: true` literal append and `app/frontend/tests/demo/compose-enter.demo.ts`.
 
 ## Assumptions
 

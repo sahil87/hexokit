@@ -9,8 +9,8 @@
  *   4. Direct `Enter` and `Cmd/Ctrl+Enter` sends.
  *
  * Mobile demonstrates:
- *   1. Touch `⏎` local-newline chip for multi-line compose.
- *   2. `Send` button and soft-keyboard Return submitting directly.
+ *   1. `Send` button and soft-keyboard Return submitting directly.
+ *   2. Touch `⏎` local-newline chip for multi-line compose.
  *
  * Runs under `just demo compose-enter` against the throwaway e2e rig on both
  * `desktop` (1280x800) and `mobile` (375x812) projects.
@@ -22,7 +22,7 @@ import { TMUX_SERVER, createSession, killSession } from "../e2e/_tmux";
 /**
  * Proves: the compose strip supports multi-line `Shift+Enter` → `Alt+Enter`
  * bracketed staging → empty `Enter` commit, direct `Enter` / `Cmd+Enter`
- * sends on desktop, and `⏎` newline + `Send` / Return on mobile.
+ * sends on desktop, and `Send` / Return + `⏎` local newline on mobile.
  *
  * Steps:
  * 1. Start a bash session with `PS1='❯ '` so bracketed paste staging and
@@ -32,8 +32,8 @@ import { TMUX_SERVER, createSession, killSession } from "../e2e/_tmux";
  * 3. On desktop: compose two `echo` lines with `Shift+Enter`, stage them via
  *    `Alt+Enter` (without executing), commit with empty `Enter`, then send via
  *    plain `Enter` and `ControlOrMeta+Enter`.
- * 4. On mobile: compose two `echo` lines using the `⏎` chip and tap `Send`,
- *    then send another line via Return.
+ * 4. On mobile: send single-line commands via the `Send` button and Return,
+ *    then compose a multi-line draft using the `⏎` local-newline chip.
  */
 test("compose-enter", async ({ page }, testInfo) => {
   test.setTimeout(60_000);

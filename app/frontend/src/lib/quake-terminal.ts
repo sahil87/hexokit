@@ -805,9 +805,11 @@ export async function sendOperatorMessage(
     }
     const key = entryKey(server, target.window.windowId);
     pushComposeSentHistory(key, value);
-    // Only the sent target's draft clears — another server's draft is
-    // someone else's unsent message.
-    clearComposeDraft(key);
+    // Clear only when the draft is still the exact message that was sent so
+    // edits typed while the round trip was in flight survive.
+    if (getComposeDraft(key).text === value) {
+      clearComposeDraft(key);
+    }
     patchFlags(server, { error: null, sending: false });
     return true;
   } catch (err) {
@@ -837,7 +839,9 @@ export async function insertOperatorMessage(
     });
     const key = entryKey(server, target.window.windowId);
     pushComposeSentHistory(key, value);
-    clearComposeDraft(key);
+    if (getComposeDraft(key).text === value) {
+      clearComposeDraft(key);
+    }
     patchFlags(server, { error: null, sending: false });
     return true;
   } catch (err) {
@@ -859,7 +863,10 @@ export async function sendOperatorBareEnter(
   patchFlags(server, { sending: true });
   try {
     await sendToWindow(server, target.window.windowId, "", "enter", "agent");
-    clearComposeDraft(entryKey(server, target.window.windowId));
+    const key = entryKey(server, target.window.windowId);
+    if (getComposeDraft(key).text.trim() === "") {
+      clearComposeDraft(key);
+    }
     patchFlags(server, { error: null, sending: false });
     return true;
   } catch (err) {

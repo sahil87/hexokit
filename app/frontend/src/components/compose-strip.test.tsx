@@ -690,7 +690,27 @@ describe("ComposeStrip", () => {
     expect(sent).toEqual([]);
   });
 
-  // ── Enter=insert-line matrix (260802-lj98, revising 260801-hsxm) ───────────
+  it("selection broadcast renders the submit chord pill and tooltip (not ⏎ / Enter)", () => {
+    vi.useFakeTimers();
+    try {
+      stubPointer(false);
+      renderSelection(vi.fn().mockResolvedValue(2));
+      expect(sendBtn().querySelector("kbd")?.textContent).toBe("Ctrl+Enter");
+
+      act(() => {
+        fireEvent.mouseEnter(sendBtn());
+        vi.advanceTimersByTime(300);
+      });
+      const tip = screen.getByRole("tooltip");
+      expect(tip).toHaveTextContent("Send to selected agents");
+      expect(tip).toHaveTextContent("Ctrl+Enter");
+      expect(tip).not.toHaveTextContent("Enter / Ctrl+Enter");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // ── Enter-key matrix (docs/specs/compose.md) ───────────────────────────────
 
   it("Cmd/Ctrl+Enter sends submit intent on both pointer types", async () => {
     for (const coarse of [false, true]) {
@@ -2004,7 +2024,7 @@ describe("ComposeStrip", () => {
     // Blurred + empty + no attachments → compact (focus drives the card).
     expect(screen.queryByTestId("compose-strip-card")).toBeNull();
     expect(input()).toHaveAttribute("rows", "1");
-    // The mobile return key already performs insert-line, so Insert is dropped…
+    // Alt+Enter / Insert is desktop-only…
     expect(screen.queryByTestId("compose-strip-insert")).toBeNull();
     // …the ⏎ chip hides while the composer is empty…
     expect(screen.queryByTestId("compose-strip-newline")).toBeNull();

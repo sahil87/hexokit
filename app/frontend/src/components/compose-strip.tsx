@@ -1164,11 +1164,11 @@ function ComposeStripExpanded({
       autoCorrect="off"
       autoCapitalize="off"
       spellCheck={false}
-      // Truthful hint, per target mode: on a terminal target Enter
-      // transmits the text to the pane (insert-line) and clears the draft,
-      // so the mobile action key says "send"; in selection broadcast Enter
-      // is a local newline (submit is the Cmd/Ctrl+Enter chord), so it says
-      // "enter" rather than promising a send the key does not perform.
+      // Truthful hint, per target mode: on a terminal target Enter sends the
+      // composed text to the pane, so the mobile action key says "send"; in
+      // selection broadcast Enter is a local newline (submit is the
+      // Cmd/Ctrl+Enter chord), so it says "enter" rather than promising a send
+      // the key does not perform.
       enterKeyHint={isSelectionTarget ? "enter" : "send"}
       aria-label={
         isSelectionTarget
@@ -1317,11 +1317,16 @@ function ComposeStripExpanded({
       </button>
     </Tip>
   );
-  // Send mirrors Enter / Cmd+Enter including the empty bare-`\r` case, so it
-  // is enabled whenever a target exists — in the neutral secondary face while
-  // the composer is empty. Desktop card form carries the `⏎` keycap pill.
+  // Send mirrors Enter / Cmd+Enter including the empty bare-`\r` case on
+  // terminal targets, and Cmd/Ctrl+Enter in selection broadcast. Desktop card
+  // form carries `⏎` on terminal targets and the sole submit chord keycap in
+  // broadcast.
   const sendChip = (
-    <Tip label="Append to terminal and send" kbd={`Enter / ${composeSubmitKeycap()}`} placement="top">
+    <Tip
+      label={isSelectionTarget ? "Send to selected agents" : "Append to terminal and send"}
+      kbd={isSelectionTarget ? composeSubmitKeycap() : `Enter / ${composeSubmitKeycap()}`}
+      placement="top"
+    >
       <button
         key="send"
         type="button"
@@ -1342,7 +1347,7 @@ function ComposeStripExpanded({
             aria-hidden="true"
             className="rounded border border-current/25 px-1 text-[10px] leading-4 opacity-80"
           >
-            {composeSubmitPill()}
+            {isSelectionTarget ? composeSubmitKeycap() : composeSubmitPill()}
           </kbd>
         )}
       </button>
