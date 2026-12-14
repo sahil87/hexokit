@@ -21,6 +21,10 @@ type windowSendRequest struct {
 	// the selection broadcast's target, where pasting into a non-agent shell
 	// must fail closed instead of executing there).
 	Target string `json:"target"`
+	// Append opts into appending onto an existing composer draft when Target is
+	// "agent" (used by human compose surfaces such as the quake drawer);
+	// default-active-pane human compose (Target == "") always allows appending.
+	Append bool `json:"append,omitempty"`
 }
 
 // handleWindowSend serves POST /api/windows/{windowId}/send — the compose
@@ -86,12 +90,13 @@ func (s *Server) handleWindowSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allowDraft := body.Target == "" || body.Append
 	tmuxAdapter := agentSendTmux{s.tmux}
 	switch body.Mode {
 	case "submit":
-		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{Submit: true})
+		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{Submit: true, AllowDraft: allowDraft})
 	case "insert-line":
-		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{})
+		err = agentSendEngine.Send(ctx, tmuxAdapter, server, paneID, body.Text, inject.SendOpts{AllowDraft: allowDraft})
 	case "raw":
 		err = agentSendEngine.SendRaw(ctx, tmuxAdapter, server, paneID, body.Text, inject.RawOpts{})
 	case "enter":

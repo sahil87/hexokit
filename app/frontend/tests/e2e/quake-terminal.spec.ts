@@ -451,10 +451,11 @@ test.describe("Quake terminal", () => {
     await expect(drawer(page).getByTestId("quake-terminal-header")).toBeVisible();
     await expect(drawer(page).getByText("default", { exact: true })).toBeVisible();
     await expect(drawer(page).locator(".xterm")).toBeAttached({ timeout: 10_000 });
-    // The docked compose IS the drawer's input — no separate Send button; the
-    // launcher is the same latched button while open.
+    // The docked compose carries Insert and Send controls with keycap pills
+    // while the launcher stays latched in the top bar.
     await expect(drawer(page).getByTestId("quake-terminal-compose")).toBeVisible();
-    await expect(drawer(page).getByRole("button", { name: "Send" })).toHaveCount(0);
+    await expect(drawer(page).getByTestId("quake-terminal-compose-insert").locator("kbd")).toHaveText("Alt+⏎");
+    await expect(drawer(page).getByTestId("quake-terminal-compose-send").locator("kbd")).toHaveText("⏎");
     await expect(drawer(page).getByText("◉ OPERATOR")).toHaveCount(0);
     await expect(launcher(page)).toHaveAttribute("aria-expanded", "true");
 
@@ -1495,7 +1496,7 @@ test.describe("Quake terminal", () => {
     await composeInput(page).press("Enter");
 
     await expect.poll(() => sendBodies).toEqual([
-      { text: "plain message", mode: "submit", target: "agent" },
+      { text: "plain message", mode: "submit", target: "agent", append: true },
     ]);
     expect(requestCalls).toEqual([]);
   });
@@ -1524,8 +1525,59 @@ test.describe("Quake terminal", () => {
     await composeInput(page).press("Enter");
 
     await expect.poll(() => sendBodies).toEqual([
-      { text: "hello from the server page", mode: "submit", target: "agent" },
+      { text: "hello from the server page", mode: "submit", target: "agent", append: true },
     ]);
+    expect(requestCalls).toEqual([]);
+  });
+
+  /**
+   * Proves: in the quake drawer's docked compose, Alt+Enter stages into the
+   * operator pane via bracketed paste (`mode: "insert-line"`, `target: "agent"`,
+   * `append: true`) without firing `operator-request`, empty Enter sends bare
+   * `\r` (`mode: "enter"`) only on the `Terminal` segment (no-op on `Tasks`),
+   * and `Shift+Enter` inserts a local newline without sending.
+   *
+   * Steps:
+   * 1. Mock the backend with an operator window; land on `@1` and open the
+   *    quake drawer via the chord.
+   * 2. Type `"check "` + `Shift+Enter` + `"logs"` and press `Alt+Enter`; assert
+   *    one direct `/send` with `mode: "insert-line"`, `target: "agent"`,
+   *    `append: true`, zero `operator-request` calls, and cleared draft.
+   * 3. With input empty on `Terminal`, press `Enter`; assert `/send` receives
+   *    `{ text: "", mode: "enter", target: "agent" }`.
+   * 4. Switch to the `Tasks` tab and press `Enter` on empty input; assert no
+   *    additional `/send` request fires.
+   */
+  test("Alt+Enter inserts to operator pane; empty Enter sends bare enter only on Terminal tab; Shift+Enter newline", async ({
+    page,
+  }) => {
+    const { sendBodies, requestCalls } = await mockBackend(page, true);
+    await gotoWindow(page);
+
+    await openDrawerViaChord(page);
+    const input = composeInput(page);
+    await input.pressSequentially("check");
+    await input.press("Shift+Enter");
+    await input.pressSequentially("logs");
+    await expect(input).toHaveValue("check\nlogs");
+    expect(sendBodies).toEqual([]);
+
+    await input.press("Alt+Enter");
+    await expect.poll(() => sendBodies).toEqual([
+      { text: "check\nlogs", mode: "insert-line", target: "agent", append: true },
+    ]);
+    expect(requestCalls).toEqual([]);
+    await expect(input).toHaveValue("");
+
+    await input.press("Enter");
+    await expect.poll(() => sendBodies).toHaveLength(2);
+    expect(sendBodies[1]).toEqual({ text: "", mode: "enter", target: "agent" });
+
+    await drawer(page).getByTestId("terminal-activity-tabs").getByRole("tab", { name: "Tasks" }).click();
+    await input.click();
+    await input.press("Enter");
+    await page.waitForTimeout(150);
+    expect(sendBodies).toHaveLength(2);
     expect(requestCalls).toEqual([]);
   });
 

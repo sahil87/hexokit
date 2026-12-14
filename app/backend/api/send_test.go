@@ -333,16 +333,72 @@ func assertConflictCode(t *testing.T, rec *httptest.ResponseRecorder, wantCode s
 	}
 }
 
-func TestWindowSendPreservesPaneDraft(t *testing.T) {
+func TestWindowSendPreservesPaneDraftForAgentTargetWithoutAppend(t *testing.T) {
 	for _, mode := range []string{"submit", "insert-line"} {
 		t.Run(mode, func(t *testing.T) {
 			ops := &mockTmuxOps{capturePaneResult: "❯ terminal draft"}
-			router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: activePaneWindow("@1")}, ops, "host")
+			router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: splitAgentWindow("@1")}, ops, "host")
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, windowSendReq("@1", `{"text":"new message","mode":"`+mode+`"}`))
+			router.ServeHTTP(rec, windowSendReq("@1", `{"text":"new message","mode":"`+mode+`","target":"agent"}`))
 			assertConflictCode(t, rec, "draft_present")
 			if len(ops.agentSendCalls) != 2 || ops.agentSendCalls[1] != "capture-pane" {
 				t.Fatalf("unexpected pane operations: %v", ops.agentSendCalls)
+			}
+		})
+	}
+}
+
+func TestWindowSendInteractiveAndAppendAllowExistingDraft(t *testing.T) {
+	tests := []struct {
+		name     string
+		sessions []sessions.ProjectSession
+		body     string
+		captures []string
+		wantPane string
+	}{
+		{
+			name:     "default target submit appends onto existing draft",
+			sessions: activePaneWindow("@1"),
+			body:     `{"text":"tests","mode":"submit"}`,
+			captures: []string{"❯ fix ", "❯ fix tests", "fix tests\nworking\n❯ "},
+			wantPane: "%2",
+		},
+		{
+			name:     "default target insert-line appends onto existing draft",
+			sessions: activePaneWindow("@1"),
+			body:     `{"text":"tests","mode":"insert-line"}`,
+			captures: []string{"❯ fix ", "❯ fix tests"},
+			wantPane: "%2",
+		},
+		{
+			name:     "agent target with append true submit resolves agent pane and appends",
+			sessions: splitAgentWindow("@1"),
+			body:     `{"text":"tests","mode":"submit","target":"agent","append":true}`,
+			captures: []string{"❯ fix ", "❯ fix tests", "fix tests\nworking\n❯ "},
+			wantPane: "%2",
+		},
+		{
+			name:     "agent target with append true insert-line resolves agent pane and appends",
+			sessions: splitAgentWindow("@1"),
+			body:     `{"text":"tests","mode":"insert-line","target":"agent","append":true}`,
+			captures: []string{"❯ fix ", "❯ fix tests"},
+			wantPane: "%2",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fastAgentSendProbe(t)
+			ops := &mockTmuxOps{capturePaneResults: tt.captures}
+			router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: tt.sessions}, ops, "host")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, windowSendReq("@1", tt.body))
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+			}
+			if ops.pasteAgentPaneID != tt.wantPane {
+				t.Fatalf("paste pane = %q, want %q", ops.pasteAgentPaneID, tt.wantPane)
 			}
 		})
 	}

@@ -23,7 +23,10 @@ import { OperatorContextChip } from "@/components/operator-context-chip";
 import { getOperatorChatTarget, useOperatorChatChip } from "@/lib/quake-terminal";
 import {
   classifyComposeEnter,
+  composeInsertKeycap,
+  composeInsertPill,
   composeSubmitKeycap,
+  composeSubmitPill,
   type ComposeEnterAction,
 } from "@/lib/compose-keys";
 import { fitTextarea } from "@/lib/textarea-autogrow";
@@ -79,24 +82,17 @@ import {
  * a submit that reached NO recipient (0 of N) keeps the composed draft.
  *
  * Interaction (the shared `classifyComposeEnter` classifier with
- * `surface: "strip"` — 260802-lj98, the terminal-faithful Enter matrix): plain
- * Enter = INSERT LINE intent and clear that target's draft, so consecutive
- * Enters stage sentence-per-line in the agent's composer, visibly, exactly
- * like typing into the pane itself. Selection broadcast
- * deliberately diverges (keeps Enter=newline): a frozen cross-server recipient
- * set has no single visible pane for a staged line to land in, so
- * Enter-as-insert there would make typed text vanish — the one
- * classifier declares both policies, per surface. Shift+Enter is the ONLY
- * local multi-line compose. Cmd/Ctrl+Enter is the ONLY submit chord, and on an
- * EMPTY textarea carries bare-Enter intent, completing the stage-then-submit
- * loop from the keyboard. Alt+Enter is the chord-only
- * byte-exact raw insert (text WITHOUT any trailing byte — completing a partial
- * line); the Insert button follows Enter (insert line). `enterkeyhint` is
- * `"send"` (Enter transmits — the truthful hint). Enter is guarded against IME
- * composition; an empty plain Enter is a FULL no-op (consumed, no local
- * newline, nothing sent); empty insert/raw-insert are no-ops. The textarea
- * also carries the shared readline editing layer (`handleReadlineKey` —
- * Ctrl+U/Ctrl+W/Alt+B/F/D; natively-bound macOS chords pass through).
+ * `surface: "strip"` — docs/specs/compose.md): plain Enter and Cmd/Ctrl+Enter
+ * both append to the terminal and send (on an empty textarea, bare `\r` is
+ * sent, completing `Alt+Enter` → `Enter` and confirming prompts). Shift+Enter
+ * is local multi-line compose (`\n` in the textarea). Alt+Enter is desktop-only
+ * bracketed append without sending (`insert-line` wire mode; consumed no-op on
+ * empty). Shift+Cmd/Ctrl+Enter bubbles to global `zen-toggle`. Selection
+ * broadcast deliberately diverges (keeps Enter=newline, Alt+Enter=no-op,
+ * Cmd/Ctrl+Enter=sole submit). `enterkeyhint` is `"send"` on terminal targets
+ * and `"enter"` on broadcast. Enter is guarded against IME composition. The
+ * textarea also carries the shared readline editing layer (`handleReadlineKey`
+ * — Ctrl+U/Ctrl+W/Alt+B/F/D; natively-bound macOS chords pass through).
  *
  * Focus contract (260801-sm6g, revising 260718-dhdj): the strip focuses its
  * textarea on the OPEN transition only — every open path funnels through
@@ -534,7 +530,7 @@ function ComposeStripExpanded({
     : hasTarget
       ? coarsePointer
         ? `→ ${focusedTargetName ?? ""}…`
-        : `Compose text — Enter inserts · ${composeSubmitKeycap()} sends · ↑ history · Esc → terminal`
+        : `Compose — Enter sends · ⇧Enter newline · ${composeInsertKeycap()} inserts · ↑ history · Esc → terminal`
       : NO_TARGET_COPY;
 
   // The header row renders only where it carries real signal: selection
@@ -698,9 +694,9 @@ function ComposeStripExpanded({
         return;
       }
       // Empty policy is per mode: an empty SUBMIT becomes the `enter` mode —
-      // "press Enter in the pane", completing the stage-then-submit loop
-      // (whitespace is discarded, never transmitted); empty insert/insert-line
-      // never send.
+      // bare `\r` in the pane, completing `Alt+Enter` → `Enter` and prompt
+      // confirmation (whitespace is discarded, never transmitted); empty
+      // insert is a consumed no-op.
       if (empty && mode !== "submit") return;
       if (!focused) return;
 
@@ -709,14 +705,14 @@ function ComposeStripExpanded({
       // operator-request lane at the SUBJECT window (the server wraps the
       // text in a source envelope) instead of the direct pane send. Only the
       // plain-submit path forks — special-key and mode-carrying sends
-      // (bottom-bar keys, enter, raw, inserts) always go direct to the pane;
+      // (bottom-bar keys, enter, insert-line) always go direct to the pane;
       // driving the TUI is the point of the route. The subject is read at
       // send time, never captured earlier.
       const chatSubject =
         mode === "submit" && !empty ? getOperatorChatTarget(focused.server) : null;
 
       const sendMode: WindowSendMode =
-        mode === "submit" ? (empty ? "enter" : "submit") : mode === "insert" ? "raw" : mode;
+        mode === "submit" ? (empty ? "enter" : "submit") : "insert-line";
       const sentKey = draftKey;
       const sentFiles = files;
       setSending(true);
@@ -908,17 +904,9 @@ function ComposeStripExpanded({
       return;
     }
     // Shared Enter policy (classifyComposeEnter — one classifier, declared per
-    // surface; the strip's plain Enter is insert-line while the broadcast
-    // mode's stays newline — a deliberate, visibility-motivated divergence
-    // declared inside the one classifier, never forked here). "default" means:
-    // do not intercept — the textarea inserts a
-    // newline (Shift+Enter, IME composition, non-Enter keys).
-    //
-    // Selection broadcast takes the "broadcast" policy for the classifier's own
-    // stated reason: insert-line exists because the strip overlays the VISIBLE
-    // pane a staged line lands in, and a frozen cross-server recipient set has
-    // no such pane. Plain Enter therefore inserts a local newline (multiline
-    // compose is retained) and Cmd/Ctrl+Enter stays the sole submit.
+    // surface). "default" leaves the keydown unconsumed (Shift+Enter local `\n`,
+    // Shift+Cmd/Ctrl+Enter global zen-toggle, IME composition, broadcast plain
+    // Enter / Alt+Enter).
     const action = classifyComposeEnter(
       {
         key: e.key,
@@ -931,14 +919,10 @@ function ComposeStripExpanded({
       isSelectionTarget ? "broadcast" : "strip",
     );
     if (action === "default") return;
-    // Broadcast mode is submit-only, so the terminal-stream modes are left
-    // NATIVE rather than consumed into a silent no-op (Alt+Enter's raw insert
-    // would otherwise swallow the keystroke and do nothing).
-    if (isSelectionTarget && action !== "submit") return;
     // Consume every non-default action (preventDefault + stopPropagation so
     // it never bubbles to global chords) and hand it to send() as-is. An
-    // insert-line on an EMPTY textarea is therefore a FULL no-op: the keydown
-    // is consumed (no local newline appears) and send() sends nothing.
+    // insert on an EMPTY textarea is therefore a consumed no-op (no local
+    // newline, nothing sent).
     e.preventDefault();
     e.stopPropagation();
     send(action);
@@ -1307,33 +1291,37 @@ function ComposeStripExpanded({
       <span aria-hidden="true" className="text-lg leading-none">{"⏎"}</span>
     </button>
   );
-  // Insert follows Enter (verified insert-line, clears the draft); the
-  // byte-exact raw insert is chord-only now, kept discoverable in the tip
-  // label (Alt+Enter). Fine pointers only, card form only — hidden in the
-  // compact row, where it would be disabled anyway while empty.
+  // Insert stages compose text into the terminal via bracketed paste without
+  // sending (`insert-line` wire mode, Alt+Enter chord). Fine pointers only,
+  // card form only — hidden in the compact row, where it would be disabled
+  // anyway while empty.
   const insertChip = (
-    <Tip label="Insert line (Alt+Enter: raw insert)" kbd="Enter" placement="top">
+    <Tip label="Append to terminal without sending" kbd={composeInsertKeycap()} placement="top">
       <button
         key="insert"
         type="button"
-        aria-label="Insert line"
+        aria-label="Insert without sending"
         disabled={!canInsert}
         onMouseDown={preventFocusSteal}
-        onClick={() => send("insert-line")}
+        onClick={() => send("insert")}
         data-testid="compose-strip-insert"
-        className={`rk-glint shrink-0 rounded px-2 py-1.5 text-xs text-text-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed coarse:min-h-[36px] ml-auto ${chipTone}`}
+        className={`rk-glint inline-flex shrink-0 items-center gap-1 rounded px-2 py-1.5 text-xs text-text-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed coarse:min-h-[36px] ml-auto ${chipTone}`}
       >
-        Insert
+        <span>Insert</span>
+        <kbd
+          aria-hidden="true"
+          className="rounded border border-border px-1 text-[10px] leading-4 text-text-secondary"
+        >
+          {composeInsertPill()}
+        </kbd>
       </button>
     </Tip>
   );
-  // Send mirrors its chord including the empty bare-`\r` case, so it is
-  // enabled whenever a target exists — in the neutral secondary face while
-  // the composer is empty (see the enablement comment above). The coarse
-  // "Ctrl/⌘+Enter" title branch is gone: tips never render on coarse
-  // pointers, so only the fine-pointer shortcut is ever shown.
+  // Send mirrors Enter / Cmd+Enter including the empty bare-`\r` case, so it
+  // is enabled whenever a target exists — in the neutral secondary face while
+  // the composer is empty. Desktop card form carries the `⏎` keycap pill.
   const sendChip = (
-    <Tip label="Send" kbd={composeSubmitKeycap()} placement="top">
+    <Tip label="Append to terminal and send" kbd={`Enter / ${composeSubmitKeycap()}`} placement="top">
       <button
         key="send"
         type="button"
@@ -1344,11 +1332,19 @@ function ComposeStripExpanded({
         data-testid="compose-strip-send"
         className={controlClass({
           variant: "toggle",
-          base: `rk-glint shrink-0 rounded border px-3 py-1.5 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed coarse:min-h-[36px] ${isCard ? (coarsePointer ? "ml-auto" : "") : "order-4"}`,
+          base: `rk-glint inline-flex shrink-0 items-center gap-1 rounded border px-3 py-1.5 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed coarse:min-h-[36px] ${isCard ? (coarsePointer ? "ml-auto" : "") : "order-4"}`,
           pressed: !(composerEmpty && !isSelectionTarget),
         })}
       >
-        {sending ? "Sending…" : "Send"}
+        <span>{sending ? "Sending…" : "Send"}</span>
+        {!coarsePointer && isCard && !sending && (
+          <kbd
+            aria-hidden="true"
+            className="rounded border border-current/25 px-1 text-[10px] leading-4 opacity-80"
+          >
+            {composeSubmitPill()}
+          </kbd>
+        )}
       </button>
     </Tip>
   );

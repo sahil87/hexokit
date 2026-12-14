@@ -8,6 +8,7 @@ import { SessionContext, useCurrentServerFromRoute } from "@/contexts/session-co
 import {
   clearComposeDraft,
   getComposeDraft,
+  pushComposeSentHistory,
   setComposeText,
   subscribeComposeDraft,
 } from "@/lib/compose-draft-store";
@@ -798,10 +799,66 @@ export async function sendOperatorMessage(
     if (subject) {
       await sendOperatorRequest(server, subject.windowId, "user-message", value);
     } else {
-      await sendToWindow(server, target.window.windowId, value, "submit", "agent");
+      await sendToWindow(server, target.window.windowId, value, "submit", "agent", {
+        append: true,
+      });
     }
+    const key = entryKey(server, target.window.windowId);
+    pushComposeSentHistory(key, value);
     // Only the sent target's draft clears — another server's draft is
     // someone else's unsent message.
+    clearComposeDraft(key);
+    patchFlags(server, { error: null, sending: false });
+    return true;
+  } catch (err) {
+    patchFlags(server, { error: err instanceof Error ? err.message : "Send failed", sending: false });
+    return false;
+  }
+}
+
+/**
+ * Stage a composed message into the operator pane via bracketed paste
+ * without sending (`insert-line` with `append: true` so existing operator
+ * composer text is preserved). Clears the target draft and records sent
+ * history on success; preserves the draft and surfaces errors inline on
+ * failure.
+ */
+export async function insertOperatorMessage(
+  server: string | null,
+  target: OperatorWindowTarget | undefined,
+  value: string,
+): Promise<boolean> {
+  if (!server || !target || flagsFor(server).sending) return false;
+  if (value.trim() === "") return false;
+  patchFlags(server, { sending: true });
+  try {
+    await sendToWindow(server, target.window.windowId, value, "insert-line", "agent", {
+      append: true,
+    });
+    const key = entryKey(server, target.window.windowId);
+    pushComposeSentHistory(key, value);
+    clearComposeDraft(key);
+    patchFlags(server, { error: null, sending: false });
+    return true;
+  } catch (err) {
+    patchFlags(server, { error: err instanceof Error ? err.message : "Insert failed", sending: false });
+    return false;
+  }
+}
+
+/**
+ * Send a bare Enter (`\r`) to the operator pane when the quake compose box is
+ * empty on the Terminal segment, completing `Alt+Enter` → `Enter` staging and
+ * confirming prompts.
+ */
+export async function sendOperatorBareEnter(
+  server: string | null,
+  target: OperatorWindowTarget | undefined,
+): Promise<boolean> {
+  if (!server || !target || flagsFor(server).sending) return false;
+  patchFlags(server, { sending: true });
+  try {
+    await sendToWindow(server, target.window.windowId, "", "enter", "agent");
     clearComposeDraft(entryKey(server, target.window.windowId));
     patchFlags(server, { error: null, sending: false });
     return true;

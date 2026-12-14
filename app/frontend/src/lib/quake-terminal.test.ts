@@ -15,6 +15,7 @@ import {
   getQuakeComposeEngaged,
   getQuakeMachineState,
   getQuakePinned,
+  insertOperatorMessage,
   isQuakeTerminalRequest,
   isQuakeTerminalTarget,
   operatorComposeKey,
@@ -24,6 +25,7 @@ import {
   readQuakeOpacity,
   resetOperatorComposeFlags,
   resolveQuakeServer,
+  sendOperatorBareEnter,
   sendOperatorMessage,
   setQuakeComposeEngaged,
   setQuakeMachineState,
@@ -321,7 +323,7 @@ describe("shared compose seam", () => {
     expect(result.current).not.toBe(first);
   });
 
-  it("sendOperatorMessage delivers via the agent lane and clears the draft", async () => {
+  it("sendOperatorMessage delivers via the agent lane with append:true and clears the draft", async () => {
     const { result } = renderHook(() => useOperatorCompose("srv1", target));
     act(() => setOperatorComposeText("srv1", target, "restart the worker"));
     expect(result.current.text).toBe("restart the worker");
@@ -331,9 +333,45 @@ describe("shared compose seam", () => {
       ok = await sendOperatorMessage("srv1", target, "restart the worker");
     });
     expect(ok).toBe(true);
-    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "restart the worker", "submit", "agent");
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "restart the worker", "submit", "agent", {
+      append: true,
+    });
     expect(result.current.text).toBe("");
     expect(result.current.error).toBeNull();
+  });
+
+  it("insertOperatorMessage stages via insert-line with append:true, clears draft, and surfaces errors inline", async () => {
+    const { result } = renderHook(() => useOperatorCompose("srv1", target));
+    act(() => setOperatorComposeText("srv1", target, "check logs"));
+
+    let ok!: boolean;
+    await act(async () => {
+      ok = await insertOperatorMessage("srv1", target, "check logs");
+    });
+    expect(ok).toBe(true);
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "check logs", "insert-line", "agent", {
+      append: true,
+    });
+    expect(result.current.text).toBe("");
+    expect(result.current.error).toBeNull();
+
+    mockSend.mockRejectedValueOnce(new Error("probe_failure"));
+    act(() => setOperatorComposeText("srv1", target, "retry insert"));
+    await act(async () => {
+      ok = await insertOperatorMessage("srv1", target, "retry insert");
+    });
+    expect(ok).toBe(false);
+    expect(result.current.error).toBe("probe_failure");
+    expect(result.current.text).toBe("retry insert");
+  });
+
+  it("sendOperatorBareEnter sends bare enter to the operator pane", async () => {
+    let ok!: boolean;
+    await act(async () => {
+      ok = await sendOperatorBareEnter("srv1", target);
+    });
+    expect(ok).toBe(true);
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "", "enter", "agent");
   });
 
   it("guards whitespace-only and target-less sends as no-ops", async () => {
