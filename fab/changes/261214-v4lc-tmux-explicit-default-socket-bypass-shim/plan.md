@@ -79,34 +79,38 @@ All production backend `exec.CommandContext(..., "tmux", ...)` call sites (`inte
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `serverArgs("default")` returns `["-L", "default"]`, `serverArgs("runKit")` returns `["-L", "runKit"]`, and `serverArgs("")` returns `nil`
-- [ ] A-002 R2: `tmux.FindRealBinary`, `tmux.ResolveBinary`, and `tmux.Binary` exist in `app/backend/internal/tmux/binary.go` and skip the `rk` shim by directory and head-sniffing
-- [ ] A-003 R3: `cmd/rk/tmux_guard.go` delegates shim constants and `findRealTmux` to `internal/tmux` with existing error wording preserved
-- [ ] A-004 R4: All 5 production backend `"tmux"` exec sites use `tmux.ResolveBinary` or `tmux.Binary` instead of literal `"tmux"`
+- [x] A-001 R1: `serverArgs("default")` returns `["-L", "default"]`, `serverArgs("runKit")` returns `["-L", "runKit"]`, and `serverArgs("")` returns `nil`
+- [x] A-002 R2: `tmux.FindRealBinary`, `tmux.ResolveBinary`, and `tmux.Binary` exist in `app/backend/internal/tmux/binary.go` and skip the `rk` shim by directory and head-sniffing
+- [x] A-003 R3: `cmd/rk/tmux_guard.go` delegates shim constants and `findRealTmux` to `internal/tmux` with existing error wording preserved
+- [x] A-004 R4: All 5 production backend `"tmux"` exec sites use `tmux.ResolveBinary` or `tmux.Binary` instead of literal `"tmux"`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: `KillServer("default")` passes `["-L", "default", "kill-server"]` and succeeds even when the `rk` tmux guard shim is first on `PATH`
-- [ ] A-006 R2: `ResolveBinary` respects a custom `PATH` in `RunOpts.Env` and reflects `t.Setenv("PATH", ...)` changes across tests without cross-test cache pollution
+- [x] A-005 R1: `KillServer("default")` passes `["-L", "default", "kill-server"]` and succeeds even when the `rk` tmux guard shim is first on `PATH`
+- [x] A-006 R2: `ResolveBinary` respects a custom `PATH` in `RunOpts.Env` and reflects `t.Setenv("PATH", ...)` changes across tests without cross-test cache pollution
 
 ### Scenario Coverage
 
-- [ ] A-007 R2: `binary_test.go` exercises shim-first `PATH`, relocated shim head-sniffing (`ShimMarker` and `"tmux-guard"`), empty `PATH` segments, plain test stub resolution, positive cache hits, uncached misses, and end-to-end `RunOutput` bypassing a shim
-- [ ] A-008 R1: `socket_path_test.go` and `tmux_test.go` verify `-L default` argv for `SocketPath("default")` and `KillServer("default")`
+- [x] A-007 R2: `binary_test.go` exercises shim-first `PATH`, relocated shim head-sniffing (`ShimMarker` and `"tmux-guard"`), empty `PATH` segments, plain test stub resolution, positive cache hits, uncached misses, and end-to-end `RunOutput` bypassing a shim
+- [x] A-008 R1: `socket_path_test.go` and `tmux_test.go` verify `-L default` argv for `SocketPath("default")` and `KillServer("default")`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: When no real `tmux` exists on `PATH`, `FindRealBinary` returns a `"no real tmux"` error and `ResolveBinary` falls back to `"tmux"` without caching the failure
+- [x] A-009 R2: When no real `tmux` exists on `PATH`, `FindRealBinary` returns a `"no real tmux"` error and `ResolveBinary` falls back to `"tmux"` without caching the failure
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: All subprocess calls continue using `exec.CommandContext` with explicit argv slices and caller-owned timeouts (Constitution §I), and pass `just lint` + `go test -race`
-- [ ] A-011 No unnecessary duplication: Shim-sniffing and real-tmux PATH-walking logic live once in `internal/tmux/binary.go`
+- [x] A-010 Pattern consistency: All subprocess calls continue using `exec.CommandContext` with explicit argv slices and caller-owned timeouts (Constitution §I), and pass `just lint` + `go test -race`
+- [x] A-011 No unnecessary duplication: Shim-sniffing and real-tmux PATH-walking logic live once in `internal/tmux/binary.go`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+None — duplicate shim-resolution bodies in `app/backend/cmd/rk/tmux_guard.go` were replaced in place by thin delegation wrappers still referenced across `cmd/rk` (`doctor.go`, `browse.go`, `agent_setup.go`, `tmux_guard_test.go`).
 
 ## Assumptions
 
