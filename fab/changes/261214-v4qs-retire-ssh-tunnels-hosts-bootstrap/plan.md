@@ -190,56 +190,66 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/backend/internal/hosts/bootstrap.go` implements one-shot SSH bootstrap → `tsnet` (probe, install/upgrade-if-older, `rk daemon start`, `rk whoami --json` reuse or streaming `rk tailscale on`, local health probe, self-dedupe, atomic `hosts.yaml` update, non-fatal offline warning) with zero imports on `internal/tmux`, `internal/daemon`, `internal/settings`, or `api`
-- [ ] A-002 R2: `rk hosts bootstrap <ssh-target> [--name NAME] [--json]` is registered on `hostsCmd` with `usageArgs`, streams progress to stderr (suppressed under `--quiet`), prints bare canonical URL on stdout in text mode and standard JSON envelope under `--json`, and appears in `rk help-dump`
-- [ ] A-003 R5: `POST /api/hosts/connect-ssh` invokes `rk hosts bootstrap <target> --json`, streams NDJSON progress frames, returns the direct HTTPS origin/name/transport/warning in the `done` frame, and `GET /api/hosts` serves only `hosts.yaml` entries
-- [ ] A-004 R6: Desktop Shell `app/desktop/src/ssh-bootstrap.ts` parses `rk hosts bootstrap --json`, and both `Settings → Remote → Add via SSH` (`hosts:connect-ssh`, `switchToHost: false`) and the welcome SSH rung (`remote:connect`, `switchToHost: true`) complete direct Tailscale registration without attaching a `remote` tag
-- [ ] A-005 R8: `Settings → Remote → Add via SSH` has no Tailscale checkbox, no `readOnly` / `rk remote remove` hints appear anywhere in the frontend, and `SystemCard` / `ServerDialogs` no longer show `remotes` / `rk-remotes` tunnels
+- [x] A-001 R1: `app/backend/internal/hosts/bootstrap.go` implements one-shot SSH bootstrap → `tsnet` (probe, install/upgrade-if-older, `rk daemon start`, `rk whoami --json` reuse or streaming `rk tailscale on`, local health probe, self-dedupe, atomic `hosts.yaml` update, non-fatal offline warning) with zero imports on `internal/tmux`, `internal/daemon`, `internal/settings`, or `api`
+- [x] A-002 R2: `rk hosts bootstrap <ssh-target> [--name NAME] [--json]` is registered on `hostsCmd` with `usageArgs`, streams progress to stderr (suppressed under `--quiet`), prints bare canonical URL on stdout in text mode and standard JSON envelope under `--json`, and appears in `rk help-dump`
+- [x] A-003 R5: `POST /api/hosts/connect-ssh` invokes `rk hosts bootstrap <target> --json`, streams NDJSON progress frames, returns the direct HTTPS origin/name/transport/warning in the `done` frame, and `GET /api/hosts` serves only `hosts.yaml` entries
+- [x] A-004 R6: Desktop Shell `app/desktop/src/ssh-bootstrap.ts` parses `rk hosts bootstrap --json`, and both `Settings → Remote → Add via SSH` (`hosts:connect-ssh`, `switchToHost: false`) and the welcome SSH rung (`remote:connect`, `switchToHost: true`) complete direct Tailscale registration without attaching a `remote` tag
+- [x] A-005 R8: `Settings → Remote → Add via SSH` has no Tailscale checkbox, no `readOnly` / `rk remote remove` hints appear anywhere in the frontend, and `SystemCard` / `ServerDialogs` no longer show `remotes` / `rk-remotes` tunnels
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: `rk hosts list`, `rk hosts remove`, and `rk hosts check` operate exclusively on `~/.config/hexokit/hosts.yaml` (table header `NAME / TRANSPORT / URL / CANONICAL`, no `rk remote` hints)
-- [ ] A-007 R3: `--host <name|url>` resolves strictly `hosts.yaml` → raw HTTP(S) URL, `rk daemon restart --full` performs no remote tunnel reconnect, and `rk url` remains strictly bind-derived
-- [ ] A-008 R4: `portpolicy.Summary()` returns `"rig 21000–21299, sentinel 21999, gh-hooks 21900"` and ports `3100–3199` are no longer treated as a reserved block by `rk ports`, `rk doctor`, or `rk serve`
-- [ ] A-009 R7: `loadHosts` in `app/desktop/src/hosts.ts` silently drops legacy entries with non-empty `remote` strings while preserving valid entries and falling back `activeId` when needed, and ignores any leftover `~/.config/rk/remotes.yaml` on disk
+- [x] A-006 R2: `rk hosts list`, `rk hosts remove`, and `rk hosts check` operate exclusively on `~/.config/hexokit/hosts.yaml` (table header `NAME / TRANSPORT / URL / CANONICAL`, no `rk remote` hints)
+- [x] A-007 R3: `--host <name|url>` resolves strictly `hosts.yaml` → raw HTTP(S) URL, `rk daemon restart --full` performs no remote tunnel reconnect, and `rk url` remains strictly bind-derived
+- [x] A-008 R4: `portpolicy.Summary()` returns `"rig 21000–21299, sentinel 21999, gh-hooks 21900"` and ports `3100–3199` are no longer treated as a reserved block by `rk ports`, `rk doctor`, or `rk serve`
+- [x] A-009 R7: `loadHosts` in `app/desktop/src/hosts.ts` silently drops legacy entries with non-empty `remote` strings while preserving valid entries and falling back `activeId` when needed, and ignores any leftover `~/.config/rk/remotes.yaml` on disk
 
 ### Removal Verification
 
-- [ ] A-010 R3: `app/backend/cmd/rk/remote.go`, `app/backend/cmd/rk/remote_test.go`, and `app/backend/internal/remote/` are deleted; `rk remote` is an unknown command and absent from `rk help-dump`; `"remote"` is removed from `internal/mcp` `neverTools` while `"hosts"` remains; `"rk-remotes"` is removed from `internal/snapshot/restorable.go`
-- [ ] A-011 R3: `TransportSSH` is removed from `internal/hosts` and `HostTransport` in `app/frontend/src/api/client.ts`; `isSSH` is removed from `hosts.CanAutoSwitchURL`
-- [ ] A-012 R6: `app/desktop/src/remote-host.ts` and `remote-host.test.ts` are deleted; `ensureRemoteConnected`, `HostEntry.remote`, `RecoverVariant = "ssh"`, and `webProxyModeFor` `remote` handling are completely removed
-- [ ] A-013 R8: `TUNNEL_PORT_MIN`/`TUNNEL_PORT_MAX` (`3100–3199`) and `"tunnel"` are removed from `HostKind`, `hostReach`, `HOST_KIND_LABEL`, and `Nameplate` (`KIND_GLYPHS`)
+- [x] A-010 R3: `app/backend/cmd/rk/remote.go`, `app/backend/cmd/rk/remote_test.go`, and `app/backend/internal/remote/` are deleted; `rk remote` is an unknown command and absent from `rk help-dump`; `"remote"` is removed from `internal/mcp` `neverTools` while `"hosts"` remains; `"rk-remotes"` is removed from `internal/snapshot/restorable.go`
+- [x] A-011 R3: `TransportSSH` is removed from `internal/hosts` and `HostTransport` in `app/frontend/src/api/client.ts`; `isSSH` is removed from `hosts.CanAutoSwitchURL`
+- [x] A-012 R6: `app/desktop/src/remote-host.ts` and `remote-host.test.ts` are deleted; `ensureRemoteConnected`, `HostEntry.remote`, `RecoverVariant = "ssh"`, and `webProxyModeFor` `remote` handling are completely removed
+- [x] A-013 R8: `TUNNEL_PORT_MIN`/`TUNNEL_PORT_MAX` (`3100–3199`) and `"tunnel"` are removed from `HostKind`, `hostReach`, `HOST_KIND_LABEL`, and `Nameplate` (`KIND_GLYPHS`)
 
 ### Scenario Coverage
 
-- [ ] A-014 R1: Unit tests in `app/backend/internal/hosts/bootstrap_test.go` exercise cold install, version skew upgrade/no-downgrade/dev-skip, `whoami` reuse, streaming `tailscale on` handoff, unreachable-peer warning, self-dedupe refusal, and clean error without tunnel fallback
-- [ ] A-015 R7: Unit tests in `app/desktop/src/hosts.test.ts` and `ssh-bootstrap.test.ts` verify legacy `hosts.json` `remote`-entry drop + `activeId` fallback and `parseHostsBootstrapJson` valid/malformed/error envelopes
-- [ ] A-016 R9: Updated Playwright e2e (`settings-remote-ssh.spec.ts`, `host-system-card.spec.ts`), Electron e2e (`ssh-tailscale-handoff.spec.ts`), CLI demo (`just test-demo`), and `docs/site/install.md` all pass and carry valid Test Intent Comments
+- [x] A-014 R1: Unit tests in `app/backend/internal/hosts/bootstrap_test.go` exercise cold install, version skew upgrade/no-downgrade/dev-skip, `whoami` reuse, streaming `tailscale on` handoff, unreachable-peer warning, self-dedupe refusal, and clean error without tunnel fallback
+- [x] A-015 R7: Unit tests in `app/desktop/src/hosts.test.ts` and `ssh-bootstrap.test.ts` verify legacy `hosts.json` `remote`-entry drop + `activeId` fallback and `parseHostsBootstrapJson` valid/malformed/error envelopes
+- [x] A-016 R9: Updated Playwright e2e (`settings-remote-ssh.spec.ts`, `host-system-card.spec.ts`), Electron e2e (`ssh-tailscale-handoff.spec.ts`), CLI demo (`just test-demo`), and `docs/site/install.md` all pass and carry valid Test Intent Comments
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R1: When `rk tailscale on` fails or prints no HTTPS URL, `hosts.Bootstrap` returns an actionable error and makes no mutation to `hosts.yaml`
-- [ ] A-018 R2: Re-bootstrapping an already registered URL is idempotent; passing a conflicting `--name` or colliding derived name against a different URL returns a clear error without clobbering `hosts.yaml`
+- [x] A-017 R1: When `rk tailscale on` fails or prints no HTTPS URL, `hosts.Bootstrap` returns an actionable error and makes no mutation to `hosts.yaml`
+- [x] A-018 R2: Re-bootstrapping an already registered URL is idempotent; passing a conflicting `--name` or colliding derived name against a different URL returns a clear error without clobbering `hosts.yaml`
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: New Go and TypeScript code follows naming, error-handling, `outputSink`, and pure-module patterns of surrounding code
-- [ ] A-020 No unnecessary duplication: Existing `hosts.ValidateName`, `hosts.NormalizeOrigin`, `hosts.Update`, `hosts.Probe`, `hosts.IsSelf`, and `validate.ValidateRemoteTarget` utilities are reused
-- [ ] A-021 Subprocess safety: Every Go `exec.CommandContext` and Node `execFile` call uses explicit argv slices and bounded timeouts — zero shell strings or `exec()`/`execSync()`
-- [ ] A-022 Closed-set enum discipline: `hosts.Transport` remains a closed-set named type with `ParseTransport` and exhaustive switches (`just lint` passes cleanly)
-- [ ] A-023 Frontend type narrowing: TypeScript code uses `if` guards and discriminated unions rather than unsafe `as` casts
-- [ ] A-024 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, `just test-e2e`, Desktop unit + Electron e2e, and `just build` all pass
+- [x] A-019 Pattern consistency: New Go and TypeScript code follows naming, error-handling, `outputSink`, and pure-module patterns of surrounding code
+- [x] A-020 No unnecessary duplication: Existing `hosts.ValidateName`, `hosts.NormalizeOrigin`, `hosts.Update`, `hosts.Probe`, `hosts.IsSelf`, and `validate.ValidateRemoteTarget` utilities are reused
+- [x] A-021 Subprocess safety: Every Go `exec.CommandContext` and Node `execFile` call uses explicit argv slices and bounded timeouts — zero shell strings or `exec()`/`execSync()`
+- [x] A-022 Closed-set enum discipline: `hosts.Transport` remains a closed-set named type with `ParseTransport` and exhaustive switches (`just lint` passes cleanly)
+- [x] A-023 Frontend type narrowing: TypeScript code uses `if` guards and discriminated unions rather than unsafe `as` casts
+- [x] A-024 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, `just test-e2e`, Desktop unit + Electron e2e, and `just build` all pass
 
 ### Security
 
-- [ ] A-025 R1: Hostile SSH targets (leading `-`, whitespace, control chars, quotes) are rejected by `validate.ValidateRemoteTarget` before any `ssh` subprocess spawns, and `ssh` always receives `-o BatchMode=yes -- <target> <fixed-literal>`
-- [ ] A-026 R5: `POST /api/hosts/connect-ssh` enforces loopback-only remote address (rejecting `X-Forwarded-For`) and non-Windows gate before executing `rk hosts bootstrap`
+- [x] A-025 R1: Hostile SSH targets (leading `-`, whitespace, control chars, quotes) are rejected by `validate.ValidateRemoteTarget` before any `ssh` subprocess spawns, and `ssh` always receives `-o BatchMode=yes -- <target> <fixed-literal>`
+- [x] A-026 R5: `POST /api/hosts/connect-ssh` enforces loopback-only remote address (rejecting `X-Forwarded-For`) and non-Windows gate before executing `rk hosts bootstrap`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/ports/collector.go:62` (`ListeningNow`) and `app/backend/internal/ports/collector_test.go:164` (`TestListeningNow_OneShotSortedEnumeration`) — one-shot synchronous listening-port enumeration added solely for `rk remote add`'s local-port collision check; now has zero production callers across the repository.
+
+## Deferred Findings
+
+- should-fix — `app/desktop/src/main.ts:2301` — `showWedgedDaemonDialog` still displays stale user-facing detail `"Restarting briefly interrupts local SSH tunnels; they reconnect automatically."` after SSH tunnels and tunnel reconnect were retired.
+- should-fix — `README.md:186,243,258` — still documents the retired `xk remote` CLI row, welcome SSH onboarding via `xk remote`, and `rk-remotes` / remote-tunnel reconnect under `xk daemon restart --full`.
+- should-fix — `app/desktop/src/main.ts:2588-2592` — `parsimony (reuse-existing-utility)`: inline `resultOrigin.includes(".ts.net")` transport classification duplicates `isTsnetOrigin` from `./hosts` (and `classifyBootstrapTransport` in `./ssh-bootstrap`) and uses substring `includes` rather than hostname suffix matching.
 
 ## Assumptions
 
