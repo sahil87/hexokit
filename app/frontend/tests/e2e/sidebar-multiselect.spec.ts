@@ -459,10 +459,11 @@ test.describe("Sidebar window-row multi-select", () => {
    *    focus.
    * 4. Modifier-click `keep` again; assert the live indicator falls to
    *    `1 selected` while the compose target remains `2 selected`.
-   * 5. Fill `run tests and report` and click Send.
+   * 5. Type `run tests`, press `Shift+Enter` (local newline), type `and report`,
+   *    verify the Send button carries the `⏎` pill, and press plain `Enter`.
    * 6. Assert `Sent prompt to 2 agents`, maximum request concurrency of one,
    *    and two ordered POSTs carrying each original window id, the tmux
-   *    server query, and exactly {text:"run tests and report",mode:"submit",
+   *    server query, and exactly {text:"run tests\nand report",mode:"submit",
    *    target:"agent"} (agent-pane targeting).
    * 7. Assert the selection indicator is gone after settlement.
    */
@@ -532,8 +533,13 @@ test.describe("Sidebar window-row multi-select", () => {
       "2 selected",
     );
 
-    await composeInput.fill("run tests and report");
-    await page.getByTestId("compose-strip-send").click();
+    await composeInput.click();
+    await composeInput.pressSequentially("run tests");
+    await composeInput.press("Shift+Enter");
+    await composeInput.pressSequentially("and report");
+    await expect(composeInput).toHaveValue("run tests\nand report");
+    await expect(page.getByTestId("compose-strip-send").locator("kbd")).toHaveText("⏎");
+    await composeInput.press("Enter");
 
     await expect(page.getByText("Sent prompt to 2 agents")).toBeVisible({
       timeout: 15_000,
@@ -543,12 +549,12 @@ test.describe("Sidebar window-row multi-select", () => {
       {
         server: TMUX_SERVER,
         windowId: gamma,
-        body: { text: "run tests and report", mode: "submit", target: "agent" },
+        body: { text: "run tests\nand report", mode: "submit", target: "agent" },
       },
       {
         server: TMUX_SERVER,
         windowId: keep,
-        body: { text: "run tests and report", mode: "submit", target: "agent" },
+        body: { text: "run tests\nand report", mode: "submit", target: "agent" },
       },
     ]);
     await expect(page.getByTestId("selection-indicator")).toHaveCount(0);

@@ -1,4 +1,4 @@
-import { detectPlatform, formatCombo } from "./keybindings";
+import { detectPlatform } from "./keybindings";
 
 /**
  * Shared Enter-key policy for run-kit's compose text inputs — the compose
@@ -7,14 +7,16 @@ import { detectPlatform, formatCombo } from "./keybindings";
  * classifier, so it stays the single authority for every compose surface's
  * Enter policy (docs/specs/compose.md).
  *
- *   - `"strip"` & `"quake"` — plain Enter and Cmd/Ctrl+Enter = `"submit"`
- *     (append to terminal and send; on empty compose over a visible terminal
- *     pane, bare `\r`), Alt+Enter = `"insert"` (bracketed append without
- *     sending; desktop-only, empty = no-op), Shift+Enter = `"default"` (local
- *     newline `\n`).
- *   - `"broadcast"` — plain Enter = `"default"` (local newline), Alt+Enter =
- *     `"default"` (disabled/no-op — no single visible pane to stage into),
- *     Cmd/Ctrl+Enter = `"submit"` (sole send chord across selected agents).
+ * Three documented chords across all surfaces, plus a silent submit alias:
+ *   - Plain `Enter` = `"submit"` on all three surfaces (`"strip"`, `"quake"`,
+ *     and `"broadcast"` — empty behavior lives at the call site: bare `\r` on
+ *     visible panes, no-op on broadcast and non-terminal quake segments).
+ *   - `Shift+Enter` = `"default"` (local newline `\n`) on all three surfaces.
+ *   - `Alt+Enter` = `"insert"` (bracketed append without sending) on `"strip"`
+ *     and `"quake"`, `"default"` (disabled/no-op) on `"broadcast"`.
+ *   - `Cmd/Ctrl+Enter` (shift-less) = `"submit"` on all three surfaces as a
+ *     silent alias of `Enter` so editor/form muscle memory never inserts a
+ *     surprise newline.
  *
  * Shared invariants across all surfaces:
  *   - Shift+Cmd/Ctrl+Enter = `"default"` (unconsumed so it bubbles to global
@@ -48,9 +50,10 @@ export interface ComposeKeyInput {
 /**
  * Classify an Enter keydown for a given surface. Precedence (first match
  * wins): non-Enter / IME-composing → default; meta/ctrl WITHOUT shift →
- * submit; meta/ctrl WITH shift → default (bubbles to zen-toggle); alt (without
- * meta/ctrl) → insert on strip/quake, default on broadcast; shift → default
- * (local newline); plain Enter → submit on strip/quake, default on broadcast.
+ * submit (silent Enter alias); meta/ctrl WITH shift → default (bubbles to
+ * zen-toggle); alt (without meta/ctrl) → insert on strip/quake, default on
+ * broadcast; shift → default (local newline); plain Enter → submit on all
+ * surfaces.
  */
 export function classifyComposeEnter(
   key: ComposeKeyInput,
@@ -60,15 +63,7 @@ export function classifyComposeEnter(
   if (key.metaKey || key.ctrlKey) return key.shiftKey ? "default" : "submit";
   if (key.altKey) return surface === "broadcast" ? "default" : "insert";
   if (key.shiftKey) return "default";
-  return surface === "broadcast" ? "default" : "submit";
-}
-
-/**
- * Platform-formatted keycap for the submit alias chord (`⌘Enter` on mac,
- * `Ctrl+Enter` elsewhere) — used in tooltips and placeholder microcopy.
- */
-export function composeSubmitKeycap(): string {
-  return formatCombo({ code: "Enter", tier: "cmd" }, detectPlatform());
+  return "submit";
 }
 
 /**

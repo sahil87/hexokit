@@ -25,7 +25,6 @@ import {
   classifyComposeEnter,
   composeInsertKeycap,
   composeInsertPill,
-  composeSubmitKeycap,
   composeSubmitPill,
   type ComposeEnterAction,
 } from "@/lib/compose-keys";
@@ -77,22 +76,22 @@ import {
  * user can tell which mode owns the draft before sending. Broadcast is
  * SUBMIT-ONLY (a cross-server recipient set has no single pane to address for
  * insert/raw and no shared worktree for upload), so it takes the classifier's
- * `"broadcast"` policy — plain Enter is a local
- * newline, Cmd/Ctrl+Enter is the sole submit, and `enterkeyhint` says so — and
- * a submit that reached NO recipient (0 of N) keeps the composed draft.
+ * `"broadcast"` policy — plain Enter submits non-empty text (empty is a no-op,
+ * Alt+Enter is disabled/no-op, Shift+Enter is local `\n`, and Cmd/Ctrl+Enter is
+ * a silent Enter alias) — and a submit that reached NO recipient (0 of N) keeps
+ * the composed draft.
  *
- * Interaction (the shared `classifyComposeEnter` classifier with
- * `surface: "strip"` — docs/specs/compose.md): plain Enter and Cmd/Ctrl+Enter
- * both append to the terminal and send (on an empty textarea, bare `\r` is
- * sent, completing `Alt+Enter` → `Enter` and confirming prompts). Shift+Enter
- * is local multi-line compose (`\n` in the textarea). Alt+Enter is desktop-only
- * bracketed append without sending (`insert-line` wire mode; consumed no-op on
- * empty). Shift+Cmd/Ctrl+Enter bubbles to global `zen-toggle`. Selection
- * broadcast deliberately diverges (keeps Enter=newline, Alt+Enter=no-op,
- * Cmd/Ctrl+Enter=sole submit). `enterkeyhint` is `"send"` on terminal targets
- * and `"enter"` on broadcast. Enter is guarded against IME composition. The
- * textarea also carries the shared readline editing layer (`handleReadlineKey`
- * — Ctrl+U/Ctrl+W/Alt+B/F/D; natively-bound macOS chords pass through).
+ * Interaction (the shared `classifyComposeEnter` classifier —
+ * docs/specs/compose.md): three documented chords across all surfaces (`Enter`
+ * sends, `Shift+Enter` inserts local `\n`, `Alt+Enter` is desktop-only
+ * bracketed append without sending on single-pane surfaces and disabled in
+ * broadcast), with shift-less `Cmd/Ctrl+Enter` accepted as a silent `Enter`
+ * alias and `Shift+Cmd/Ctrl+Enter` bubbling to global `zen-toggle`. On an empty
+ * textarea, `Enter` sends bare `\r` on terminal targets and is a consumed no-op
+ * in broadcast. `enterkeyhint` is `"send"` everywhere. Enter is guarded against
+ * IME composition. The textarea also carries the shared readline editing layer
+ * (`handleReadlineKey` — Ctrl+U/Ctrl+W/Alt+B/F/D; natively-bound macOS chords
+ * pass through).
  *
  * Focus contract (260801-sm6g, revising 260718-dhdj): the strip focuses its
  * textarea on the OPEN transition only — every open path funnels through
@@ -519,14 +518,11 @@ function ComposeStripExpanded({
   // in the UI. Fine pointers only: chord hints never render on touch. On
   // coarse pointers the terminal-target placeholder instead folds in the
   // target name (`→ {name}…`) — the header row it used to live in is folded
-  // away on touch (260814-ink6). The submit keycap comes from the shared
-  // `composeSubmitKeycap()` seam (⌘/Ctrl split); the Enter-policy chords are
-  // classifier-owned (not registry bindings), so a computed static keycap is
-  // the correct form.
+  // away on touch (260814-ink6).
   const placeholder = isSelectionTarget
     ? coarsePointer
       ? "Compose prompt…"
-      : `Compose prompt — ${composeSubmitKeycap()} sends to all selected`
+      : "Compose prompt — Enter sends to all selected · ⇧Enter newline"
     : hasTarget
       ? coarsePointer
         ? `→ ${focusedTargetName ?? ""}…`
@@ -905,8 +901,8 @@ function ComposeStripExpanded({
     }
     // Shared Enter policy (classifyComposeEnter — one classifier, declared per
     // surface). "default" leaves the keydown unconsumed (Shift+Enter local `\n`,
-    // Shift+Cmd/Ctrl+Enter global zen-toggle, IME composition, broadcast plain
-    // Enter / Alt+Enter).
+    // Shift+Cmd/Ctrl+Enter global zen-toggle, IME composition, broadcast
+    // Alt+Enter).
     const action = classifyComposeEnter(
       {
         key: e.key,
@@ -1164,12 +1160,9 @@ function ComposeStripExpanded({
       autoCorrect="off"
       autoCapitalize="off"
       spellCheck={false}
-      // Truthful hint, per target mode: on a terminal target Enter sends the
-      // composed text to the pane, so the mobile action key says "send"; in
-      // selection broadcast Enter is a local newline (submit is the
-      // Cmd/Ctrl+Enter chord), so it says "enter" rather than promising a send
-      // the key does not perform.
-      enterKeyHint={isSelectionTarget ? "enter" : "send"}
+      // Truthful hint: plain Enter sends on both terminal targets and
+      // selection broadcast, so the mobile action key always says "send".
+      enterKeyHint="send"
       aria-label={
         isSelectionTarget
           ? "Compose prompt to send to selection"
@@ -1272,11 +1265,9 @@ function ComposeStripExpanded({
     </Tip>
   );
   // The coarse-only ⏎ chip — the Shift+Enter local-newline path mobile
-  // keyboards cannot produce. It renders only in the card with a non-empty
-  // composer (hidden while empty; the compact row has no slot for it) and
-  // stays hidden in selection broadcast, where the broadcast Enter policy already
-  // makes plain Enter a local newline. No Tip — tips never render on the
-  // coarse pointers this chip targets.
+  // keyboards cannot produce. Renders in card form whenever the composer is
+  // non-empty (both terminal targets and selection broadcast, since plain
+  // Enter sends in both). No Tip — tips never render on coarse pointers.
   const newlineChip = (
     <button
       key="newline"
@@ -1317,14 +1308,13 @@ function ComposeStripExpanded({
       </button>
     </Tip>
   );
-  // Send mirrors Enter / Cmd+Enter including the empty bare-`\r` case on
-  // terminal targets, and Cmd/Ctrl+Enter in selection broadcast. Desktop card
-  // form carries `⏎` on terminal targets and the sole submit chord keycap in
-  // broadcast.
+  // Send mirrors Enter (with Cmd/Ctrl+Enter as a silent alias), including the
+  // empty bare-`\r` case on terminal targets. Desktop card form always carries
+  // the `⏎` pill.
   const sendChip = (
     <Tip
       label={isSelectionTarget ? "Send to selected agents" : "Append to terminal and send"}
-      kbd={isSelectionTarget ? composeSubmitKeycap() : `Enter / ${composeSubmitKeycap()}`}
+      kbd="Enter"
       placement="top"
     >
       <button
@@ -1347,7 +1337,7 @@ function ComposeStripExpanded({
             aria-hidden="true"
             className="rounded border border-current/25 px-1 text-[10px] leading-4 opacity-80"
           >
-            {isSelectionTarget ? composeSubmitKeycap() : composeSubmitPill()}
+            {composeSubmitPill()}
           </kbd>
         )}
       </button>
@@ -1479,7 +1469,7 @@ function ComposeStripExpanded({
         {textareaEl}
         {attachChip}
         {!coarsePointer && closeChip}
-        {coarsePointer && isCard && !isSelectionTarget && !composerEmpty && newlineChip}
+        {coarsePointer && isCard && !composerEmpty && newlineChip}
         {isCard && sentHistory.length > 0 && historyChip}
         {!coarsePointer && isCard && insertChip}
         {sendChip}

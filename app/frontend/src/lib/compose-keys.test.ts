@@ -3,7 +3,6 @@ import {
   classifyComposeEnter,
   composeInsertKeycap,
   composeInsertPill,
-  composeSubmitKeycap,
   composeSubmitPill,
   type ComposeKeyInput,
   type ComposeSurface,
@@ -25,13 +24,13 @@ const SINGLE_PANE_SURFACES: ComposeSurface[] = ["strip", "quake"];
 const ALL_SURFACES: ComposeSurface[] = ["strip", "quake", "broadcast"];
 
 describe("classifyComposeEnter", () => {
-  it("plain Enter submits on strip and quake, stays default (local newline) on broadcast", () => {
-    expect(classifyComposeEnter(key(), "strip")).toBe("submit");
-    expect(classifyComposeEnter(key(), "quake")).toBe("submit");
-    expect(classifyComposeEnter(key(), "broadcast")).toBe("default");
+  it("plain Enter submits on all three surfaces (strip, quake, broadcast)", () => {
+    for (const surface of ALL_SURFACES) {
+      expect(classifyComposeEnter(key(), surface)).toBe("submit");
+    }
   });
 
-  it("Cmd/Ctrl+Enter submits on all three surfaces", () => {
+  it("Cmd/Ctrl+Enter submits on all three surfaces as a silent Enter alias", () => {
     for (const surface of ALL_SURFACES) {
       expect(classifyComposeEnter(key({ metaKey: true }), surface)).toBe("submit");
       expect(classifyComposeEnter(key({ ctrlKey: true }), surface)).toBe("submit");
@@ -92,16 +91,14 @@ describe("classifyComposeEnter", () => {
 describe("compose keycap helpers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("formats submit, insert, and compact pills for macOS", () => {
+  it("formats insert and compact pills for macOS", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "test" });
-    expect(composeSubmitKeycap()).toBe("⌘Enter");
     expect(composeInsertKeycap()).toBe("⌥Enter");
     expect(composeInsertPill()).toBe("⌥⏎");
     expect(composeSubmitPill()).toBe("⏎");
   });
 
-  it("formats submit, insert, and compact pills for non-mac platforms", () => {
-    expect(composeSubmitKeycap()).toBe("Ctrl+Enter");
+  it("formats insert and compact pills for non-mac platforms", () => {
     expect(composeInsertKeycap()).toBe("Alt+Enter");
     expect(composeInsertPill()).toBe("Alt+⏎");
     expect(composeSubmitPill()).toBe("⏎");

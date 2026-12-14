@@ -13,31 +13,35 @@
 ## Core Mental Model
 
 The compose box is the human's native text-input surface in front of a terminal
-pane (IME, dictation, multi-line editing, large pastes, file uploads). Four Enter
-chords cover all composition and delivery intents:
+pane (IME, dictation, multi-line editing, large pastes, file uploads). Three
+Enter chords cover all composition and delivery intents:
 
 | Chord | Platform form | Intent |
 |-------|---------------|--------|
-| **Enter** | `Return` / mobile Return | Append to terminal and send |
+| **Enter** | `Return` / mobile Return | Append to terminal and send *(broadcast: send to all selected)* |
 | **Shift+Enter** | `⇧⏎` (mobile: `⏎` chip) | New line within the compose box |
-| **Alt+Enter** | `⌥⏎` (macOS) · `Alt+⏎` (Win/Linux) | Append to terminal, don't send *(desktop-only)* |
-| **Cmd+Enter** | `⌘⏎` (macOS) · `Ctrl+⏎` (Win/Linux) | Append to terminal and send *(exact alias of Enter on single-pane surfaces; sole submit in broadcast)* |
+| **Alt+Enter** | `⌥⏎` (macOS) · `Alt+⏎` (Win/Linux) | Append to terminal, don't send *(desktop-only; disabled in broadcast)* |
+
+> **Silent alias:** `Cmd+Enter` (macOS) / `Ctrl+Enter` (Win/Linux), without
+> `Shift`, is accepted as a silent alias of `Enter` across all compose surfaces
+> so form/editor muscle memory never inserts a surprise newline. It is not
+> advertised in button pills or tooltips.
 
 ## Enter-Key Matrix (Normal Terminal Compose)
 
 Behavior across all four combinations of compose-box text and terminal-composer
-text (whitespace-only compose text counts as empty and is never transmitted):
+text (whitespace-only compose text counts as empty and is never transmitted;
+`Cmd/Ctrl+Enter` follows the `Enter` row verbatim):
 
 | Command | S1: Compose empty · Terminal empty | S2: Compose empty · Terminal has text | S3: Compose has text · Terminal empty | S4: Compose has text · Terminal has text |
 |---------|------------------------------------|---------------------------------------|---------------------------------------|------------------------------------------|
 | **Enter** | Send bare Enter (`\r`) to terminal | Send bare Enter (`\r`) — submits existing terminal text | Bracketed paste + echo probe + Enter (send) | Literal bracketed append at cursor + echo probe + Enter (submit combined buffer) |
 | **Shift+Enter** | Insert local `\n` in compose box | Insert local `\n` in compose box | Insert local `\n` at caret in compose box | Insert local `\n` at caret in compose box |
 | **Alt+Enter** | No-op (consumed; no local `\n`) | No-op (consumed; terminal text untouched) | Bracketed paste + echo probe, no Enter | Literal bracketed append at cursor + echo probe, no Enter |
-| **Cmd+Enter** | Send bare Enter (`\r`) to terminal | Send bare Enter (`\r`) — submits existing terminal text | Bracketed paste + echo probe + Enter (send) | Literal bracketed append at cursor + echo probe + Enter (submit combined buffer) |
 
 Key workflows this matrix guarantees:
 - **Stage then send (`Alt+Enter` → `Enter`)**: staging text into the terminal with
-  `Alt+Enter` and then pressing `Enter` (or `Cmd+Enter`) on an empty compose box
+  `Alt+Enter` and then pressing `Enter` on an empty compose box
   submits what is in the terminal; adding more text and pressing `Enter` appends
   it literally and submits the combined input.
 - **Direct terminal + compose mix**: typing directly in xterm and then dictating,
@@ -73,26 +77,27 @@ One shared classifier (`classifyComposeEnter(key, surface)`) owns the Enter
 policy for every compose surface; intentional differences are declared there,
 never ad-hoc at call sites:
 
-| Surface | `Enter` | `Shift+Enter` | `Alt+Enter` | `Cmd/Ctrl+Enter` | Empty `Enter` / `Cmd+Enter` |
-|---------|---------|---------------|-------------|------------------|-----------------------------|
-| **Terminal compose (`strip`)** | Append + send | Local `\n` | Append, don't send | Append + send | Bare Enter (`\r`) |
-| **Quake drawer (`quake`)** | Append + send | Local `\n` | Append to operator pane, don't send | Append + send | Bare Enter (`\r`) on `Terminal` tab; no-op on non-terminal tabs (`Tasks`/`Activity`/`Cron`) |
-| **Selection broadcast (`broadcast`)** | Local `\n` | Local `\n` | Disabled / no-op | Send to all selected | No-op (text required) |
+| Surface | `Enter` *(alias: `Cmd/Ctrl+Enter`)* | `Shift+Enter` | `Alt+Enter` | Empty `Enter` |
+|---------|-------------------------------------|---------------|-------------|---------------|
+| **Terminal compose (`strip`)** | Append + send | Local `\n` | Append, don't send | Bare Enter (`\r`) |
+| **Quake drawer (`quake`)** | Append + send | Local `\n` | Append to operator pane, don't send | Bare Enter (`\r`) on `Terminal` tab; no-op on non-terminal tabs (`Tasks`/`Activity`/`Cron`) |
+| **Selection broadcast (`broadcast`)** | Send to all selected | Local `\n` | Disabled / no-op | No-op (text required) |
 
-Why `broadcast` is a subset: a frozen multi-agent selection has no single visible
-pane to stage into (so `Alt+Enter` has no meaning), and making `Cmd/Ctrl+Enter`
-the sole send chord prevents a reflexive `Enter` from blasting N live agents
-mid-sentence.
+All three surfaces share `Enter` = send and `Shift+Enter` = local `\n`.
+Selection broadcast disables `Alt+Enter` (a frozen multi-agent selection has no
+single visible pane to stage into) and requires non-empty text (sending bare
+`\r` to N agents is never meaningful).
 
 ## On-Screen Affordances & Discoverability
 
 - **Desktop (fine pointer)** shows both **Insert** (`Alt+Enter` — append without
-  sending) and **Send** (`Enter` / `⌘Enter` — append and send) in card form,
+  sending; disabled in broadcast) and **Send** (`Enter` / `⏎` pill) in card form,
   carrying visible keycap hints/pills and tooltips plus placeholder microcopy so
   users discover both actions and their chords without guessing.
 - **Mobile (coarse pointer)** shows **Send** and the **`⏎`** local-newline chip
-  (the mobile equivalent of `Shift+Enter`); soft-keyboard Return sends.
-  `Alt+Enter` / **Insert** is desktop-only.
+  (the mobile equivalent of `Shift+Enter`, available in terminal-target and
+  broadcast cards alike); soft-keyboard Return sends. `Alt+Enter` / **Insert**
+  is desktop-only.
 - **Empty Send button**: remains enabled whenever a target exists (the touch path
   to bare Enter `\r` in the pane) and communicates emptiness by visual style
   (neutral secondary face when empty, accented when text is present).
