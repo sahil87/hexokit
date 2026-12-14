@@ -88,19 +88,7 @@ byte-for-byte under `result` (no key renames or reordering), and
 ## Requirements
 
 ### Requirement: Strict target grammar and agent-pane resolution
-The pane-scoped verbs (send/await/capture/kill/process) SHALL accept exactly
-three `<target>` forms — pane ID (`%N`), window
-ID (`@N`), and exact session:window (`=session:window`) — rejecting everything
-else as a usage error (exit 2) naming the accepted forms
-(`tmux.ParsePaneTarget`). Bare `session:window` names are rejected: tmux's
-target grammar resolves a bare name against window names before session names,
-so a window named like a session would hijack the target (the `=` prefix forces
-exact-match parsing). Window forms resolve server-side to the window's **agent
-pane** (`tmux.ResolveAgentPane` / the pure `SelectAgentPane`): the pane carrying
-a known post-reconcile `@rk_pane_agent_state` — preferring the active pane when
-several qualify — falling back to the window's active pane (the
-`sessions.ResolveAgentPane` precedent: a window target must route to the agent pane, not
-whatever split happens to be active).
+The pane-scoped verbs (send/await/capture/kill/process) SHALL accept `%N` (pane ID), `@N` (window ID), `=session:window` (exact), slash shorthand `[host/]{server}/(@N|%N)`, and canonical tab URLs `http(s)://<origin>/{server}/{N}[#%P]` (accepting `N`, `@N`, or `%40N`, with optional `#%P` fragment; rejecting surface suffixes on `mux` targets) — rejecting everything else as a usage error (exit 2) naming `%N`, `@N`, and `=session:window` for bare local targets or the `ParseRef` error for malformed URLs/shorthand (`resolveMuxTarget` in `cmd/rk/target_resolve.go`, delegating local bare targets to `tmux.ParsePaneTarget`). Bare `session:window` names are rejected: tmux's target grammar resolves a bare name against window names before session names, so a window named like a session would hijack the target (the `=` prefix forces exact-match parsing). Self URLs and workspace shorthand run locally via the `IsSelf` fast-path against `-L <server>` with zero `/mcp` hop; non-self targets enforce `-L`/`--host` conflict checks and the `RK_MCP_TOOL_CHILD=1` exit-2 no-pivot guard before dialing `<origin>/mcp`, rendering standard human output when `--json` is omitted. Window forms resolve server-side to the window's **agent pane** (`tmux.ResolveAgentPane` / the pure `SelectAgentPane`): the pane carrying a known post-reconcile `@rk_pane_agent_state` — preferring the active pane when several qualify — falling back to the window's active pane (the `sessions.ResolveAgentPane` precedent: a window target must route to the agent pane, not whatever split happens to be active). (261214-w7ks)
 
 #### Scenario: Window target routes to the agent pane
 - **GIVEN** `rk mux send mysession:win "hi"` (a bare name)
@@ -238,10 +226,7 @@ refusal suggests `--answer`. (260911-i2vm, lx0f)
 [--after-active] [--ready] [--timeout <secs>] [--notify[=msg]]` SHALL block until any
 waitable signal fires, then print a one-line report and exit. Without `--any`
 exactly one target is required; with `--any` one-or-more targets are accepted —
-each uses the strict grammar and is resolved to a pane ID up front via
-`resolvePaneTarget`, before the wait begins, all on the one resolved `-L`
-server — and two targets resolving to the same pane ID are a usage error (exit
-2). The observer wakes on the FIRST signal:
+each resolves through `resolveMuxTarget` up front before the wait begins; mixed hosts across targets and remote `--any` invocations are rejected as usage errors (exit 2), while local multi-workspace `--any` calls (e.g. `hexokit/@12 other/@3`) track per-member `(paneID, server)` pairs and duplicate `(server, paneID)` pairs fail as usage errors (exit 2). The observer wakes on the FIRST signal:
 
 - a state in the `--until` set (default `idle`) was reached → report that state,
   exit 0 (`waiting` in the set reports `waiting` — the conversational wake);
@@ -399,10 +384,7 @@ capture the last N lines of the resolved pane's scrollback as **plain text — n
 stays untouched for the chat echo probe), never trimming the content. `--lines`
 defaults to 50; `< 1` is a usage error. `--json` and `--raw` are mutually
 exclusive via `MarkFlagsMutuallyExclusive`; `--raw` prints the captured text
-only, byte-identical to tmux's output. The default human output is the header
-block `--- pane %5 ---` / context line / `---` / content; the context line joins
-only the parts that resolved (` | `-separated) and is omitted entirely when
-empty. Enrichment is **substrate-only**: the pane's cwd (`#{pane_current_path}`)
+only, byte-identical to tmux's output. The default human output renders via `renderMuxCaptureHuman` (shared with remote `/mcp` capture dispatch, including `--raw` content pass-through and `--raw=false` header preservation) as the header block `--- pane %5 ---` / context line / `---` / content; the context line joins only the parts that resolved (` | `-separated) and is omitted entirely when empty. Enrichment is **substrate-only**: the pane's cwd (`#{pane_current_path}`)
 and the **reconciled** agent state, both read in one `display-message` round
 trip by `tmux.PaneFactsCtx` (the parse + pid-liveness reconcile shared with
 `PaneAgentState`; a legacy or dead-pid value reads as unknown) — fab's
