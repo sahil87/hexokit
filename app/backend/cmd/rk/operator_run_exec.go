@@ -74,7 +74,9 @@ func runOperatorRunExec(cmd *cobra.Command, args []string) error {
 	opts := operatorloop.ExecOptions{
 		Server: server, RunID: runID, Argv: args,
 		Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(), SetupError: setupErr,
-		Notify: func(ctx context.Context, title, body string) { sendNotify(ctx, title, body) },
+		Notify:          func(ctx context.Context, title, body string) { sendNotify(ctx, title, body) },
+		CanonicalOrigin: resolveCanonicalOrigin,
+		PaneWindows:     func(ctx context.Context) map[string]string { return bestEffortPaneWindows(ctx, server) },
 	}
 	if setupErr == nil {
 		opts.Pass = func(ctx context.Context) (*operatorloop.PassRecord, error) {

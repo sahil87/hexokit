@@ -62,6 +62,9 @@ func TestOperatorRunExecPassesArgvAndMirrorsExit(t *testing.T) {
 	if got.Server != "dev" || got.RunID != execTestRun || len(got.Argv) != 3 || got.Argv[0] != "sh" || got.Argv[2] != "claude -p" {
 		t.Fatalf("options = %+v", got)
 	}
+	if got.CanonicalOrigin == nil || got.PaneWindows == nil {
+		t.Fatalf("expected CanonicalOrigin and PaneWindows callbacks wired, got %+v", got)
+	}
 
 	failing := func(context.Context, operatorloop.ExecOptions) (operatorloop.ExecResult, error) {
 		return operatorloop.ExecResult{ExitCode: 7, Failed: true}, nil

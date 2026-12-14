@@ -60,11 +60,14 @@ three cobra command groups — *Messaging* (`send`, `await`), *Pane mechanics*
 stamped on the family instances only (see Design Decisions), so `rk mux -h`
 renders no "Additional Commands" bucket (`TestMuxHelpPresentsThreeGroups` pins
 the headings and the membership) (fvpu). Agent-facing docs split by altitude:
-the `rk skill messaging` topic page teaches the channel matrix and the
+the `rk skill messaging` topic page teaches the channel matrix, the
 readiness standard (concepts — which channel for write/read/wait, the
-spawn-then-deliver composite, the `parked` scope rule), while `rk skill mux`
-carries the verb-reference depth; the two pages cross-link rather than
-duplicate. The family parent also carries the shared persistent
+spawn-then-deliver composite, the `parked` scope rule), and the Paste-a-URL
+handoff pattern (passing canonical tab URLs and `[host/]{server}/@N` shorthand
+verbatim to `capture`/`send`/`await`, quoting own `xk tab url`, and fail-closed
+conflict/no-pivot rules), while `rk skill mux` carries the verb-reference depth
+including the full target grammar, `IsSelf` fast-path, and additive `"url"`
+receipt fields; the two pages cross-link rather than duplicate. (261214-a5fo) The family parent also carries the shared persistent
 `-L/--server` flag (the `fab pane` pattern). Server resolution: `-L` wins, else
 the caller's own server derived from the original `$TMUX` socket basename, else
 `default`. Only the pane-scoped verbs and the `panes`/`sessions` enumerations consume it —

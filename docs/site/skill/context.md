@@ -8,7 +8,7 @@ command -v xk >/dev/null 2>&1 || exit 0
 
 ## Save a handoff
 
-Use the template below and pass the Markdown body on stdin. HexoKit stamps the id, time, and available agent, session, original transcript path, cwd, repository, branch and commit in the YAML header.
+Use the template below and pass the Markdown body on stdin. HexoKit stamps the id, time, and available agent, session, original transcript path, `tab_url` (canonical `<canonicalUrl>/{server}/{N}` or bind-derived fallback when run inside a tmux pane; omitted outside tmux), cwd, repository, branch and commit in the YAML header.
 
 ```sh
 xk context save --name auth-refactor <<'EOF_NOTE'
@@ -35,7 +35,7 @@ xk context list --json
 
 Pass the id or name you were given. When a name has several saves, `load` picks the newest and identifies it on stderr. List by name to see the other saves. The default table shows the newest ten rows. `--all` shows the full table and `--json` includes every matching record.
 
-The file arrives verbatim on stdout. Compare its `repo`, `branch` and `head` with your checkout and surface any differences. Verify the previous agent's briefing against the repository before carrying on. If the summary missed a detail and a `transcript` path is present, search it for that detail.
+The file arrives verbatim on stdout. Compare its `repo`, `branch` and `head` with your checkout and surface any differences. Verify the previous agent's briefing against the repository before carrying on. If the summary missed a detail and a `transcript` path is present, search it for that detail; if `tab_url` is present and the source tab is still live, you can pass it straight to `xk mux capture` or `xk tab show`.
 
 ## Command contracts
 

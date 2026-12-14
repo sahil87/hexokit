@@ -597,3 +597,17 @@ func TestPaneIdentityAtSocketCtx(t *testing.T) {
 		t.Fatalf("dead identity = %q:%q, %v", provider, session, err)
 	}
 }
+
+func TestParsePaneWindows(t *testing.T) {
+	got := parsePaneWindows([]string{
+		"%1\t@0",
+		" %7 \t @12 ",
+		"no-tab-line",
+		"bad\t@3",
+		"%5\tbad-win",
+		"",
+	})
+	if len(got) != 2 || got["%1"] != "@0" || got["%7"] != "@12" {
+		t.Fatalf("parsePaneWindows = %#v, want %%1->@0 and %%7->@12", got)
+	}
+}

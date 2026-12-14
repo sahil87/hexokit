@@ -85,6 +85,12 @@ type ExecOptions struct {
 	// QueueEntries returns the autopilot queue entries the brief marks queue
 	// items with.
 	QueueEntries func(ctx context.Context) (map[string]operator.QueueEntry, error)
+	// CanonicalOrigin returns the host's canonical origin for pane tab_url
+	// lines in the brief; nil or empty degrades to short `{server}/@N`.
+	CanonicalOrigin func(ctx context.Context) string
+	// PaneWindows maps live pane IDs ("%N") to window IDs ("@M") on Server for
+	// pane tab_url lines in the brief; nil omits tab_url unless scope carries it.
+	PaneWindows func(ctx context.Context) map[string]string
 	// SetupError is an environment-construction failure discovered before the
 	// wrapper could build its mechanical pass. Exec still records start and end.
 	SetupError error
@@ -214,7 +220,18 @@ func mechanicalPhase(ctx context.Context, opts ExecOptions, recPath, briefPath s
 	if len(judgment) == 0 {
 		return false, actions, nil
 	}
-	brief := operator.RenderBrief(operator.BriefInput{State: state, Server: opts.Server, Now: nowTime(), Changed: judgment, Queue: queue})
+	var canonicalOrigin string
+	if opts.CanonicalOrigin != nil {
+		canonicalOrigin = opts.CanonicalOrigin(ctx)
+	}
+	var paneWindows map[string]string
+	if opts.PaneWindows != nil {
+		paneWindows = opts.PaneWindows(ctx)
+	}
+	brief := operator.RenderBrief(operator.BriefInput{
+		State: state, Server: opts.Server, Now: nowTime(), Changed: judgment, Queue: queue,
+		CanonicalOrigin: canonicalOrigin, PaneWindows: paneWindows,
+	})
 	if err := writeFile(briefPath, []byte(brief)); err != nil {
 		return false, 0, fmt.Errorf("writing judgment brief: %w", err)
 	}

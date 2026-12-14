@@ -10,7 +10,8 @@ description: "Private same-host agent handoff notes. Covers rk context save, loa
 
 `rk context` saves an agent's working summary and notes so another agent on the
 same host can pick up the task in any harness. `rk skill context` provides the
-handoff template and instructions. The CLI owns the note store, and the daemon
+handoff template and instructions, including the optional `tab_url` YAML header
+key stamped inside tmux panes. (261214-a5fo) The CLI owns the note store, and the daemon
 handles home migration and cleanup as described in [configuration](/run-kit/configuration.md).
 
 ## Requirements

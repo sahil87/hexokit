@@ -560,6 +560,7 @@ func TestRenderBrief_EscalationDiagnosis(t *testing.T) {
 	for _, want := range []string{
 		"An escalation is one note and one notify.",
 		"**diagnosis** from evidence the tools already print, about 800 characters",
+		"the item's `tab_url` when present in its brief block",
 		"last lines from the capture you already took",
 		"line and options (up to 300 characters)",
 		"gh pr checks <n>",
@@ -773,4 +774,66 @@ func TestRenderBrief_QueueLine(t *testing.T) {
 			t.Errorf("brief missing %q", want)
 		}
 	}
+}
+
+func TestRenderBrief_PaneTabURL(t *testing.T) {
+	livePane := briefTestItem("w-live", KindPane)
+	livePane.Scope = map[string]interface{}{"pane": "%7", "repo": "/src/app"}
+
+	scopeWin := briefTestItem("w-scope", KindPane)
+	scopeWin.Scope = map[string]interface{}{"pane": "%8", "window": "@21"}
+
+	badWin := briefTestItem("w-bad", KindPane)
+	badWin.Scope = map[string]interface{}{"pane": "%9", "window": "not-a-window"}
+
+	heldPane := briefTestItem("w-held", KindPane)
+	heldPane.Scope = map[string]interface{}{"pane": nil}
+
+	prItem := briefTestItem("pr-1", KindGitHubPR)
+	prItem.Scope = map[string]interface{}{"repo": "/src/app", "pr": 1}
+
+	st := &State{Tracked: []TrackedItem{livePane, scopeWin, badWin, heldPane, prItem}}
+	changed := []ChangedItem{{ID: "w-live"}, {ID: "w-scope"}, {ID: "w-bad"}, {ID: "w-held"}, {ID: "pr-1"}}
+
+	t.Run("canonical origin emits full URL", func(t *testing.T) {
+		out := RenderBrief(BriefInput{
+			State:           st,
+			Server:          "work",
+			Now:             briefTestNow,
+			Changed:         changed,
+			CanonicalOrigin: "https://hk-loom2.tail1234.ts.net/",
+			PaneWindows:     map[string]string{"%7": "@12"},
+		})
+		for _, want := range []string{
+			"### w-live (pane)\n\n- state: live\n- tab_url: https://hk-loom2.tail1234.ts.net/work/12\n- probe: pane",
+			"### w-scope (pane)\n\n- state: live\n- tab_url: https://hk-loom2.tail1234.ts.net/work/21\n- probe: pane",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("brief missing %q", want)
+			}
+		}
+		for _, id := range []string{"### w-bad (pane)", "### w-held (pane)", "### pr-1 (github-pr)"} {
+			block := sectionBody(t, out, id)
+			if strings.Contains(block, "- tab_url:") {
+				t.Errorf("%s should not emit tab_url:\n%s", id, block)
+			}
+		}
+	})
+
+	t.Run("empty or invalid origin falls back to short server/@N", func(t *testing.T) {
+		for _, origin := range []string{"", "not-a-url"} {
+			out := RenderBrief(BriefInput{
+				State:           st,
+				Server:          "work",
+				Now:             briefTestNow,
+				Changed:         []ChangedItem{{ID: "w-live"}},
+				CanonicalOrigin: origin,
+				PaneWindows:     map[string]string{"%7": "@12"},
+			})
+			want := "### w-live (pane)\n\n- state: live\n- tab_url: work/@12\n- probe: pane"
+			if !strings.Contains(out, want) {
+				t.Errorf("origin=%q: brief missing %q", origin, want)
+			}
+		}
+	})
 }

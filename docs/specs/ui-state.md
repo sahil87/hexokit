@@ -61,7 +61,7 @@ host ─ server (-L) ─ session ─ window ─ pane         tab ─ surface ─
 
 | Noun | Is | Address | Notes |
 |---|---|---|---|
-| **host** | a machine running `rk serve` | implicit (local daemon / `$TMUX` socket) | cross-host goes through `rk remote` tunnels; **not** in the address string (v1) |
+| **host** | a machine running `rk serve` | `<canonicalUrl>` (`https://<host>`) or `hosts.yaml` alias (omitted ⇒ local daemon / `$TMUX` socket) | canonical HTTPS URLs (`IsSelf` local fast-path; remote origins dispatch over `/mcp`); `[<host>/]` shorthand looks up `hosts.yaml` |
 | **server** | a tmux server | `-L <name>` | as `rk mux` today |
 | **session** | tmux session | `=<name>:` | exact-match form, never fuzzy |
 | **tab** | a tmux **window** | `@N` | immutable id; window *name* belongs to the user and is never parsed |
@@ -103,32 +103,59 @@ state (§ Layout in tmux).
 
 ## Addressing Grammar
 
-One string, most-specific-wins, extending tmux's own:
+One unified grammar across browsers, Desktop Shell, CLI, MCP, and skills —
+from globally routable canonical HTTPS URLs down to local tmux-native forms
+(`internal/tabaddr`):
 
 ```
-[-L <server>] [=<session>:]@N[/<surface>[/<n>]]
+<canonicalUrl>/{server}/{N}[#%P]                     canonical tab URL (primary identity)
+[<host>/]{server}/(@N|%N)[/<surface>[/<n>]]          slash shorthand
+[-L <server>] [=<session>:]@N[/<surface>[/<n>]]      local / tmux-native form
 
-@12              the tab
-@12/web          the web surface of the tab
-@12/web/2        web tab 2 inside it
-@12/code         the code surface
--L fabKit1 =fabKit:@3/web/1
+https://hk-loom2.tail1234.ts.net/hexokit/12          canonical tab URL
+https://hk-loom2.tail1234.ts.net/hexokit/12#%7       canonical tab URL with pane fragment
+loom2/hexokit/@12                                    host + workspace shorthand
+hexokit/@12/web/2                                    workspace shorthand + web tab slot
+@12                                                  the tab (caller's server)
+@12/web                                              the web surface of the tab
+@12/web/2                                            web tab 2 inside it
+@12/code                                             the code surface
+-L fabKit1 =fabKit:@3/web/1                          explicit flag + exact session
 ```
 
 Rules:
 
+- **Canonical tab URL (`<canonicalUrl>/{server}/{N}[#%P]`)** is the primary,
+  copy-pasteable tab identity. Writers emit `/{server}/{N}` without `@`
+  (matching SPA routes); parsers accept `/{server}/{N}`, `/{server}/@N`, and
+  `/{server}/%40N` with exact two path segments and no userinfo or query string.
+  An optional `#%P` fragment targets a specific pane (omitted defaults to the
+  tab's agent pane via `ResolveAgentPane`). When neither `tsnet` nor host
+  `tailscale serve` is active, emission degrades to the local bind origin
+  (`http://127.0.0.1:<port>/{server}/{N}`).
+- **Slash shorthand (`[<host>/]{server}/(@N|%N)[/<surface>[/<n>]]`)** uses the
+  single `@N` or `%N` segment as an unambiguous pivot: 1 prefix segment is
+  `server`, 2 prefix segments are `host/server` (`host` resolves via
+  `hosts.yaml` and self-names). Pane pivots (`%N`) forbid surface suffixes.
+- **Local fast-path & fail-closed routing**: a canonical URL matching the
+  caller's own host (`hosts.IsSelf`) executes locally against tmux `-L <server>`
+  with zero HTTP/MCP hop; a non-self origin dispatches over `<origin>/mcp`
+  (rejected with exit `2` inside `RK_MCP_TOOL_CHILD=1`). Combining a
+  host/server-bearing target with a conflicting explicit `--host` or `-L` flag
+  fails closed (exit `2`) before any tmux or network call.
 - `@N` is mandatory when addressing a tab from outside it. Inside a pane,
   every verb defaults to **the caller's own tab** (`$TMUX_PANE` → `@N`, the
   `rk present` resolution) — the common agent case needs no address at all.
-- Session/server qualifiers are exactly `rk mux`'s grammar (strict `%N/@N/=session:`);
+- Local session/server qualifiers remain `rk mux`'s grammar (strict `%N/@N/=session:`);
   nothing fuzzy, no name-based window targets (a window name is a user label).
 - Surfaces are addressed by *kind*, not by tile position. Position is a
   property of the layout (`@rk_win_layout`), so "slot A" is a layout
   question, never an address.
-- A **layout tile** uses this grammar: a bare kind names this tab's surface,
-  `@N/<kind>` another tab's (surface-layout.md § Tiles from other tabs).
-  Layout leaves are same-server only — no `-L`/`=session:` qualifiers — and
-  the `/<n>` suffix is grammar-only: it parses, and validation rejects it.
+- A **layout tile** uses the local subset of this grammar: a bare kind names
+  this tab's surface, `@N/<kind>` another tab's (surface-layout.md § Tiles from
+  other tabs). Layout leaves are same-server only — no host, `-L`, or
+  `=session:` qualifiers — and the `/<n>` suffix is grammar-only: it parses,
+  and validation rejects it.
 - Web tabs are **indexed, not named** — fewer round trips on the command line
   (`rk tab web rm 2`, not `rk tab web rm --name docs`). Titles are derived
   from the page and are display-only.
@@ -439,7 +466,8 @@ rk tab web select [@N/web/<n>] [--json]
 rk tab web mv     [@N/web/<n>] <m> [--json]                        → prints @N/web/<m>
 rk tab web ls     [@N]
 rk tab code set   [@N] <folder> [--json]
-rk tab show       [@N]                                             # dump every @rk_win_* of the tab
+rk tab url        [@N | <ref>] [--short] [--pane] [--json]         → prints <origin>/{server}/{N}[#%P]
+rk tab show       [@N]                                             # dump every @rk_win_* of the tab (+ url/short)
 ```
 
 `rk tab new`'s default session (no `--session`) is role-aware: outside tmux it
@@ -464,8 +492,10 @@ through the shared resolver.
 
 `--add/--rm/--promote/--cycle` are the same three layout mutations the UI
 verbs perform (surface-layout § Verbs), so agent and human go through one
-growth/collapse table. Address arguments accept the full grammar; omitted
-`@N` means the caller's tab.
+growth/collapse table. Address arguments accept the full addressing grammar —
+canonical tab URLs (`https://…/{server}/{N}[#%P]`), slash shorthand
+(`[host/]{server}/@N[/<surface>[/<n>]]`), and bare `@N`; omitted `@N` means the
+caller's tab.
 
 For `web mv`, the source accepts a bare index (`2`), a surface-relative
 address (`web/2`), or the full tab address (`@N/web/2`). The destination is

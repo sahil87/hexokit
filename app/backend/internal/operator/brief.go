@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"rk/internal/tabaddr"
+	"rk/internal/validate"
 )
 
 const (
@@ -66,6 +69,13 @@ type BriefInput struct {
 	// ledger projection of a queue item carries no queue marker, so this is
 	// the brief's only statement that an item is engine queue work.
 	Queue map[string]QueueEntry
+	// CanonicalOrigin is the host's normalized origin (e.g. "https://…"). When
+	// empty or invalid, pane items with a resolved window ID fall back to the
+	// short `{server}/@N` form.
+	CanonicalOrigin string
+	// PaneWindows optionally maps pane ID ("%N") -> window ID ("@M") on Server
+	// so RenderBrief stays pure (no tmux calls).
+	PaneWindows map[string]string
 }
 
 // QueueEntry is an autopilot queue item's entry as the engine file holds it:
@@ -142,7 +152,7 @@ func renderBriefLayout(in BriefInput, layout briefLayout) string {
 	var b strings.Builder
 	writeBriefHeader(&b, in)
 	writeWhatChanged(&b, items, in.Changed)
-	writeAffected(&b, items, affected, in.Queue, now, layout)
+	writeAffected(&b, in, items, affected, now, layout)
 	writeOthers(&b, items, affected, now, layout.showOthers)
 	flag := "-L " + ServerLabel(in.Server)
 	writeSection(&b, "Rules", withServerFlag(briefRules, flag))
@@ -219,15 +229,16 @@ func affectedSet(items []TrackedItem, changed []ChangedItem) map[string]bool {
 	return affected
 }
 
-func writeAffected(b *strings.Builder, items []TrackedItem, affected map[string]bool, queue map[string]QueueEntry, now time.Time, layout briefLayout) {
+func writeAffected(b *strings.Builder, in BriefInput, items []TrackedItem, affected map[string]bool, now time.Time, layout briefLayout) {
 	b.WriteString("## Affected items\n\n")
 	wrote := false
 	for _, it := range items {
 		if !affected[it.ID] {
 			continue
 		}
-		entry, inQueue := queue[it.ID]
-		writeItemBlock(b, items, it, entry, inQueue, now, layout)
+		entry, inQueue := in.Queue[it.ID]
+		tabURL := briefItemTabURL(in.Server, in.CanonicalOrigin, in.PaneWindows, it)
+		writeItemBlock(b, items, it, entry, inQueue, tabURL, now, layout)
 		wrote = true
 	}
 	if !wrote {
@@ -235,12 +246,45 @@ func writeAffected(b *strings.Builder, items []TrackedItem, affected map[string]
 	}
 }
 
-func writeItemBlock(b *strings.Builder, items []TrackedItem, it TrackedItem, entry QueueEntry, inQueue bool, now time.Time, layout briefLayout) {
+func briefItemTabURL(server, canonicalOrigin string, paneWindows map[string]string, it TrackedItem) string {
+	if it.Kind != KindPane {
+		return ""
+	}
+	var windowID string
+	if paneID := scopeString(it.Scope, "pane"); paneID != "" && len(paneWindows) > 0 {
+		windowID = strings.TrimSpace(paneWindows[paneID])
+	}
+	if windowID == "" {
+		if w := strings.TrimSpace(scopeString(it.Scope, "window")); w != "" {
+			windowID = w
+		} else if w := strings.TrimSpace(scopeString(it.Scope, "window_id")); w != "" {
+			windowID = w
+		}
+	}
+	if windowID == "" || validate.ValidateWindowID(windowID, "Window ID") != "" {
+		return ""
+	}
+	srv := ServerLabel(server)
+	if validate.ValidateServerName(srv) != "" {
+		return ""
+	}
+	if origin := strings.TrimSpace(canonicalOrigin); origin != "" {
+		if u, err := tabaddr.FormatCanonicalURL(origin, srv, windowID, ""); err == nil {
+			return u
+		}
+	}
+	return tabaddr.FormatShort("", srv, windowID, "")
+}
+
+func writeItemBlock(b *strings.Builder, items []TrackedItem, it TrackedItem, entry QueueEntry, inQueue bool, tabURL string, now time.Time, layout briefLayout) {
 	fmt.Fprintf(b, "### %s (%s)\n\n", it.ID, it.Kind)
 	if inQueue {
 		fmt.Fprintf(b, "- queue: %s\n", briefQueueEntry(entry))
 	}
 	fmt.Fprintf(b, "- state: %s\n", listState(items, it, now))
+	if tabURL != "" {
+		fmt.Fprintf(b, "- tab_url: %s\n", tabURL)
+	}
 	fmt.Fprintf(b, "- probe: %s\n", it.Probe.Mode)
 	fmt.Fprintf(b, "- check_every: %s\n", briefOptional(it.CheckEvery))
 	fmt.Fprintf(b, "- done_when: %s\n", briefOptional(it.DoneWhen))
@@ -340,7 +384,7 @@ func writeNotes(b *strings.Builder, notes []Note, layout briefLayout) {
 // membership is the engine file's fact (the run brief's block shows it).
 func ItemBlock(all []TrackedItem, it TrackedItem) string {
 	var b strings.Builder
-	writeItemBlock(&b, all, it, QueueEntry{}, false, clock().UTC(), briefLayout{notesShown: len(it.Notes)})
+	writeItemBlock(&b, all, it, QueueEntry{}, false, "", clock().UTC(), briefLayout{notesShown: len(it.Notes)})
 	return b.String()
 }
 

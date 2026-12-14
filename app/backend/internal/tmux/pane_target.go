@@ -358,6 +358,35 @@ func WindowForPane(ctx context.Context, paneID, server string) (id, name string,
 	return id, name, nil
 }
 
+// ListPaneWindows maps every live pane ID (%N) on server to its window ID (@M)
+// in one bounded tmux call. Malformed lines are skipped.
+func ListPaneWindows(ctx context.Context, server string) (map[string]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
+	defer cancel()
+	lines, err := tmuxExecServer(ctx, server, "list-panes", "-a", "-F", "#{pane_id}\t#{window_id}")
+	if err != nil {
+		return nil, err
+	}
+	return parsePaneWindows(lines), nil
+}
+
+func parsePaneWindows(lines []string) map[string]string {
+	out := make(map[string]string, len(lines))
+	for _, line := range lines {
+		paneID, winID, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		paneID = strings.TrimSpace(paneID)
+		winID = strings.TrimSpace(winID)
+		if !ValidPaneID(paneID) || !ValidWindowID(winID) {
+			continue
+		}
+		out[paneID] = winID
+	}
+	return out
+}
+
 // ResolveAgentPane resolves a WINDOW target (@N or =session:window) to the
 // window's agent pane: the pane carrying a known (post-reconcile)
 // @rk_agent_state, preferring the active pane when several qualify and falling
