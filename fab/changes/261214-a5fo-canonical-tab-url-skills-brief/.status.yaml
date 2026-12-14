@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-14T10:10:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:31:57Z", first_started_at: "2026-12-14T10:10:04Z", active_s: 1313}
     review: {started_at: "2026-12-14T10:31:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:55:20Z", first_started_at: "2026-12-14T10:31:57Z", active_s: 1403}
     hydrate: {started_at: "2026-12-14T10:55:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:57:01Z", first_started_at: "2026-12-14T10:55:20Z", active_s: 101}
-    ship: {started_at: "2026-12-14T10:57:01Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T10:57:01Z"}
-prs: []
+    ship: {started_at: "2026-12-14T10:57:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:58:06Z", first_started_at: "2026-12-14T10:57:01Z", active_s: 65}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1391
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 931
-    deleted: 95
-    net: 836
+    added: 966
+    deleted: 108
+    net: 858
     excluding:
         added: 447
         deleted: 48
@@ -49,9 +50,9 @@ true_impact:
         added: 233
         deleted: 1
         net: 232
-    computed_at: "2026-12-14T10:57:01Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-14T10:58:06Z"
+    computed_at_stage: ship
 summary: Add canonical tab URLs to agent skill bundle & topics, operator brief (- tab_url:), and ui-state addressing spec (T4)
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-14T10:57:01Z
+last_updated: 2026-12-14T10:58:06Z
