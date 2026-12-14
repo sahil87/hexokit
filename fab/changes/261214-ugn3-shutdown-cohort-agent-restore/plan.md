@@ -150,49 +150,59 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `Snapshotter` maintains `.active.json` with only covered non-infra non-ephemeral servers holding ≥1 user-facing session, drops 0-session `_rk-ctl`-only servers after one stable tick, and `Store.List` ignores dot-prefixed manifests
-- [ ] A-002 R2: `Store.ReconcileOnStartup` seals dead active servers into `.last-shutdown.json`, auto-tombstones non-cohort lingering `{server}.json` orphans, preserves non-empty `.last-shutdown.json` across back-to-back empty reboots, and `RestorableOffers` serves only `.last-shutdown.json` members (with pre-upgrade fallback when neither manifest exists)
-- [ ] A-003 R3: `tmux.ListLayoutPanes` captures `@rk_pane_agent_session` (dual-reading `@rk_pane_chat`) into `snapshot.Pane.AgentSession`, and `Offer` / `OfferWindow` expose `shutdownAt`, `resumableCount`, and `agentSessions`
-- [ ] A-004 R4: `snapshot.RestoreWithOptions` with `ResumeAgents: true` spawns qualifying panes via `shellq.WithShellFallback(shellq.Interactive("gig start session --resume <ref> --"))` (idle at composer, zero prompt), leaves non-agent panes as fresh shells, and populates `RestoredWindow.ResumedAgents` / `NotResumed`
-- [ ] A-005 R5: `GET /api/recovery` serves enriched cohort offers and `POST /api/recovery/restore` accepts `resumeAgents`, invokes `RestoreWithOptions`, and clears the server from `.last-shutdown.json` on success
-- [ ] A-006 R6: `rk mux snapshot offers [--json]` and `rk mux snapshot restore [<server>] [--resume] [--all] [--json]` work locally and over MCP / `--host <vm>` (`snapshot_offers`, `snapshot_restore` with `resume`/`all`)
-- [ ] A-007 R7: Host Overview Recovery section displays cohort-only offers with agent counts, per-row selection checkboxes, default-on `Resume agents` checkbox, per-tab agent pills, summary toast, and Command Palette parity
-- [ ] A-008 R8: `docs/site/skill/restore.md` (synced to `cmd/rk/skill/restore.md`, ≤150 lines) documents single-host, multi-VM `--host`, and MCP cohort restore with `--resume` and the idle-at-composer rule
+- [x] A-001 R1: `Snapshotter` maintains `.active.json` with only covered non-infra non-ephemeral servers holding ≥1 user-facing session, drops 0-session `_rk-ctl`-only servers after one stable tick, and `Store.List` ignores dot-prefixed manifests
+- [x] A-002 R2: `Store.ReconcileOnStartup` seals dead active servers into `.last-shutdown.json`, auto-tombstones non-cohort lingering `{server}.json` orphans, preserves non-empty `.last-shutdown.json` across back-to-back empty reboots, and `RestorableOffers` serves only `.last-shutdown.json` members (with pre-upgrade fallback when neither manifest exists)
+- [x] A-003 R3: `tmux.ListLayoutPanes` captures `@rk_pane_agent_session` (dual-reading `@rk_pane_chat`) into `snapshot.Pane.AgentSession`, and `Offer` / `OfferWindow` expose `shutdownAt`, `resumableCount`, and `agentSessions`
+- [x] A-004 R4: `snapshot.RestoreWithOptions` with `ResumeAgents: true` spawns qualifying panes via `shellq.WithShellFallback(shellq.Interactive("gig start session --resume <ref> --"))` (idle at composer, zero prompt), leaves non-agent panes as fresh shells, and populates `RestoredWindow.ResumedAgents` / `NotResumed`
+- [x] A-005 R5: `GET /api/recovery` serves enriched cohort offers and `POST /api/recovery/restore` accepts `resumeAgents`, invokes `RestoreWithOptions`, and clears the server from `.last-shutdown.json` on success
+- [x] A-006 R6: `rk mux snapshot offers [--json]` and `rk mux snapshot restore [<server>] [--resume] [--all] [--json]` work locally and over MCP / `--host <vm>` (`snapshot_offers`, `snapshot_restore` with `resume`/`all`)
+- [x] A-007 R7: Host Overview Recovery section displays cohort-only offers with agent counts, per-row selection checkboxes, default-on `Resume agents` checkbox, per-tab agent pills, summary toast, and Command Palette parity
+- [x] A-008 R8: `docs/site/skill/restore.md` (synced to `cmd/rk/skill/restore.md`, ≤150 lines) documents single-host, multi-VM `--host`, and MCP cohort restore with `--resume` and the idle-at-composer rule
 
 ### Behavioral Correctness
 
-- [ ] A-009 R2: Normal `KillMode=process` daemon restarts with live servers produce zero false recovery offers and never touch `.last-shutdown.json`
-- [ ] A-010 R4: Default `snapshot.Restore` and default `rk mux snapshot restore <server>` (without `--resume`) remain 100% layout-only fresh shells
-- [ ] A-011 R6: `rk mux snapshot restore --all` combined with `<server>` or `--at` exits with usage error code 2; `--all` on an empty cohort exits 0 cleanly
+- [x] A-009 R2: Normal `KillMode=process` daemon restarts with live servers produce zero false recovery offers and never touch `.last-shutdown.json`
+- [x] A-010 R4: Default `snapshot.Restore` and default `rk mux snapshot restore <server>` (without `--resume`) remain 100% layout-only fresh shells
+- [x] A-011 R6: `rk mux snapshot restore --all` combined with `<server>` or `--at` exits with usage error code 2; `--all` on an empty cohort exits 0 cleanly
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit/integration tests cover emptied `_rk-ctl` server leaving `.active.json`, startup reconciliation sealing dead cohort + auto-tombstoning strays, and back-to-back empty reboot preserving `.last-shutdown.json`
-- [ ] A-013 R4: Unit and live-tmux tests verify idle-at-composer resume launch argv (no prompt, interactive wrap + shell fallback), `$HOME`/non-git cwd support, multi-pane split resume, and non-agent command exclusion
-- [ ] A-014 R7: Frontend Vitest tests (`recovery-section.test.tsx`, `recovery.test.ts`, `client.test.ts`) and Playwright E2E test verify default-on `Resume agents`, partial checkbox selection (`Restore selected`), shells-only opt-out, and palette actions
+- [x] A-012 R1: Unit/integration tests cover emptied `_rk-ctl` server leaving `.active.json`, startup reconciliation sealing dead cohort + auto-tombstoning strays, and back-to-back empty reboot preserving `.last-shutdown.json`
+- [x] A-013 R4: Unit and live-tmux tests verify idle-at-composer resume launch argv (no prompt, interactive wrap + shell fallback), `$HOME`/non-git cwd support, multi-pane split resume, and non-agent command exclusion
+- [x] A-014 R7: Frontend Vitest tests (`recovery-section.test.tsx`, `recovery.test.ts`, `client.test.ts`) and Playwright E2E test verify default-on `Resume agents`, partial checkbox selection (`Restore selected`), shells-only opt-out, and palette actions
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R4: Missing `gig` binary on `PATH` degrades gracefully to fresh shells with a report note without failing layout restore
-- [ ] A-016 R4: Malformed or non-resumable `AgentSession` refs are skipped safely (recorded in `NotResumed`, pane opens as fresh shell)
-- [ ] A-017 R5: Startup reconciliation in `cmd/rk/serve.go` runs after initial socket scan and before `Snapshotter` overwrites `.active.json`
+- [x] A-015 R4: Missing `gig` binary on `PATH` degrades gracefully to fresh shells with a report note without failing layout restore
+- [x] A-016 R4: Malformed or non-resumable `AgentSession` refs are skipped safely (recorded in `NotResumed`, pane opens as fresh shell)
+- [x] A-017 R5: Startup reconciliation in `cmd/rk/serve.go` runs after initial socket scan and before `Snapshotter` overwrites `.active.json`
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: All new Go and TypeScript code follows existing conventions, closed-set typing, and `just lint` (`golangci-lint`) passes cleanly
-- [ ] A-019 No unnecessary duplication: Reuses `internal/shellq`, `internal/fsatomic`, `internal/gigfacts`, and existing `internal/tmux` / `internal/snapshot` seams
-- [ ] A-020 Test suite green: `just test-backend-race`, `just test-frontend`, `just test-demo`, `just test-e2e`, and `just build` pass with zero failures and all new Playwright `test()` blocks carry Test Intent Comments (Constitution)
+- [x] A-018 Pattern consistency: All new Go and TypeScript code follows existing conventions, closed-set typing, and `just lint` (`golangci-lint`) passes cleanly
+- [x] A-019 No unnecessary duplication: Reuses `internal/shellq`, `internal/fsatomic`, `internal/gigfacts`, and existing `internal/tmux` / `internal/snapshot` seams
+- [x] A-020 Test suite green: `just test-backend-race`, `just test-frontend`, `just test-demo`, `just test-e2e`, and `just build` pass with zero failures and all new Playwright `test()` blocks carry Test Intent Comments (Constitution)
 
 ### Security
 
-- [ ] A-021 R4: Every `AgentSession` MUST pass `gigfacts.ValidChatRef` before reaching `shellq.Interactive`, and all tmux subprocesses use `exec.CommandContext` with explicit argument slices and timeouts (Constitution I)
-- [ ] A-022 R5: Every mutating HTTP route remains `POST` only (Constitution IX), and server names pass `validate.ValidateServerName` before any filesystem or tmux access
+- [x] A-021 R4: Every `AgentSession` MUST pass `gigfacts.ValidChatRef` before reaching `shellq.Interactive`, and all tmux subprocesses use `exec.CommandContext` with explicit argument slices and timeouts (Constitution I)
+- [x] A-022 R5: Every mutating HTTP route remains `POST` only (Constitution IX), and server names pass `validate.ValidateServerName` before any filesystem or tmux access
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/tmux/layout.go:470` (`buildRestoreSessionArgs`) — unexported one-line wrapper superseded by `buildRestoreSessionArgsWithCommand`; only called in `layout_test.go`
+- `app/backend/internal/tmux/layout.go:533` (`buildRestoreWindowArgs`) — unexported one-line wrapper superseded by `buildRestoreWindowArgsWithCommand`; only called in `layout_test.go`
+
+## Deferred Findings
+
+- should-fix — `app/backend/internal/snapshot/restore.go:460-472` — `reuse-existing-utility`: `isPlainShellCommand` duplicates the shell-name set already exported by `tmux.IsShellCommand` (`app/backend/internal/tmux/tmux.go:847`); normalize `base := strings.TrimPrefix(path.Base(fields[0]), "-")` and delegate the lookup to `tmux.IsShellCommand(base)`.
+- should-fix — `app/frontend/src/components/recovery-section.tsx:146-150,224-228` — `restoreOne` and `dismiss` call `syncSelection(next)` (which calls `setSelected` and mutates `seenServersRef.current`) inside a `setOffers(prev => ...)` state updater; remove `server` from `selected` in a separate `setSelected` call after `setOffers` to keep state updaters pure under React StrictMode.
 
 ## Assumptions
 
