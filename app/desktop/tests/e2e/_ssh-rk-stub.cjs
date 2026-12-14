@@ -43,30 +43,26 @@ const execFileStub = (file, args, options, callback) => {
     return {};
   }
 
-  if (args[0] === "remote" && args[1] === "add") {
+  if (args[0] === "hosts" && args[1] === "bootstrap") {
     const target = args[2] || "box";
     const name = target.includes("@") ? target.split("@")[1] : target;
-    const out = `Name:   ${name}\nTarget: ${target}\nLocal:  http://127.0.0.1:3100\n`;
-    queueMicrotask(() => cb(null, out, ""));
-    return {};
-  }
-
-  if (args[0] === "remote" && args[1] === "connect") {
-    const target = args[2] || "box";
-    const name = target.includes("@") ? target.split("@")[1] : target;
-    const hasTailscale = args.includes("--tailscale");
-    const stderrLines = hasTailscale
-      ? [
-          `connecting to ${name}…`,
-          "enabling built-in Tailscale…",
-          "Sign in: https://login.tailscale.com/a/desktop123",
-          `direct access verified at ${directUrl} — saved to hosts.yaml as ${name}`,
-        ]
-      : [
-          `connecting to ${name}…`,
-          `direct access verified at ${directUrl} — saved to hosts.yaml as ${name}`,
-        ];
-    const stdout = `${directUrl}\n`;
+    const stderrLines = [
+      `connecting to ${name}…`,
+      "enabling built-in Tailscale…",
+      "Sign in: https://login.tailscale.com/a/desktop123",
+      `direct access verified at ${directUrl} — saved to hosts.yaml as ${name}`,
+    ];
+    const stdout =
+      JSON.stringify({
+        ok: true,
+        result: {
+          name,
+          url: directUrl,
+          canonicalUrl: directUrl,
+          transport: "tailnet",
+          probed: true,
+        },
+      }) + "\n";
 
     const { PassThrough } = require("node:stream");
     const stderrStream = new PassThrough();

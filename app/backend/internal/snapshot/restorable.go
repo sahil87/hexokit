@@ -63,7 +63,7 @@ type OfferWindow struct {
 // rule is a second line of defense.
 func infraServerName(name string) bool {
 	switch name {
-	case "rk-daemon", "rk-jobs", "rk-code-server", "rk-remotes":
+	case "rk-daemon", "rk-jobs", "rk-code-server":
 		return true
 	}
 	return strings.HasPrefix(name, "rk-test-")

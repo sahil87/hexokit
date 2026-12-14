@@ -292,7 +292,7 @@ test("the timeout kill shape (SIGTERM + null code) is classified as a timeout", 
   // The verified execFile error shape when the `timeout` option fires:
   // message="Command failed: …", signal="SIGTERM", code=null, stderr=undefined.
   assert.equal(
-    isExecTimeout({ message: "Command failed: /opt/homebrew/bin/rk remote connect buildbox", killed: true, signal: "SIGTERM", code: null }),
+    isExecTimeout({ message: "Command failed: /opt/homebrew/bin/rk hosts bootstrap buildbox --json", killed: true, signal: "SIGTERM", code: null }),
     true,
   );
 });
@@ -309,8 +309,8 @@ test("non-timeout failures are NOT classified as timeouts", () => {
 });
 
 test("rkTimeoutMessage names the xk args and the timeout, never the binary path", () => {
-  const message = rkTimeoutMessage(["remote", "connect", "buildbox"], 300_000);
-  assert.equal(message, "`xk remote connect buildbox` timed out after 300s");
+  const message = rkTimeoutMessage(["hosts", "bootstrap", "buildbox"], 300_000);
+  assert.equal(message, "`xk hosts bootstrap buildbox` timed out after 300s");
   assert.ok(!message.includes("/"));
 });
 

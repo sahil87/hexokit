@@ -107,11 +107,10 @@ import {
   welcomeStripColor,
 } from "./strip";
 import {
-  classifyConnectOrigin,
   createLineSplitter,
-  parseConnectOrigin,
-  parseRemoteAddOutput,
-} from "./remote-host";
+  parseHostsBootstrapError,
+  parseHostsBootstrapJson,
+} from "./ssh-bootstrap";
 import { adjacentHostId } from "./host-cycle";
 import {
   canAutostartAtBoot,
@@ -252,14 +251,10 @@ const LOCAL_DAEMON_ORIGIN_CACHE_TTL_MS = 15_000;
 const RK_STATUS_TIMEOUT_MS = 10_000;
 /** Daemon start/stop commands — bounded tmux work. */
 const RK_DAEMON_TIMEOUT_MS = 30_000;
-/** A full restart includes stop grace, port release, start, and tunnel reconnect. */
+/** A full restart includes stop grace, port release, and start. */
 const RK_DAEMON_RESTART_TIMEOUT_MS = 60_000;
-/** `rk remote add` — pure local registration, no ssh roundtrip. */
-const RK_REMOTE_ADD_TIMEOUT_MS = 10_000;
-/** `rk remote connect` — may bootstrap rk on the remote over ssh. */
+/** `rk hosts bootstrap` — may install rk and enable Tailscale over ssh. */
 const RK_REMOTE_CONNECT_TIMEOUT_MS = 300_000;
-/** Suppression window for activation-time reconnects after a success. */
-const REMOTE_RECONNECT_SUPPRESS_MS = 15_000;
 /** Cadence + cap for the post-start "waiting for the port to answer" poll. */
 const DAEMON_START_POLL_MS = 1000;
 const DAEMON_START_WAIT_MS = 30_000;
@@ -503,7 +498,7 @@ type HostsConnectSshResult =
       ok: true;
       host: HostInfo;
       origin: string;
-      transport: "tailnet" | "https" | "http" | "ssh";
+      transport: "tailnet" | "https" | "http";
       warning?: string;
     }
   | { ok: false; error: string };
@@ -527,7 +522,7 @@ type RecoverStateResult =
   | {
       ok: true;
       state: {
-        host: { name: string; origin: string; shortOrigin: string; remote: boolean; stored: boolean };
+        host: { name: string; origin: string; shortOrigin: string; stored: boolean };
         variant: ReturnType<typeof recoverFacts>["variant"];
         kind: RecoverKind;
         copy: ReturnType<typeof recoverCopy>;
@@ -1047,7 +1042,6 @@ interface ViewHost {
   name: string;
   url: string;
   lastPath?: string;
-  remote?: string;
 }
 
 function hostForView(hostId: string): ViewHost | null {
@@ -1148,11 +1142,10 @@ async function showDeadHostRecover(
 ): Promise<void> {
   const host = hostForView(hostId);
   if (!host || contents.isDestroyed()) return;
-  const kind = await recoverKindFor(host);
   if (contents.isDestroyed() || viewLoadFailed.get(viewKey(windowId, hostId)) !== true) return;
   try {
     await contents.loadURL(recoverPageUrl());
-    if (kind !== "remote") startRecoverHealthPoll(windowId, host, contents);
+    startRecoverHealthPoll(windowId, host, contents);
   } catch {
     // A concurrent heal may have navigated the view before this page loaded.
   }
@@ -1413,16 +1406,12 @@ function attachHostView(
     id: string;
     url: string;
     lastPath?: string;
-    remote?: string;
   },
   route?: string,
   options?: { openSettingsTab?: string; navigatePath?: string },
 ): void {
   if (win.isDestroyed()) return;
   const windowId = win.id;
-  // SSH-only hosts heal their tunnel on activation (never blocking the
-  // attach — a warm flip stays instant; a dead view reloads once healed).
-  void ensureRemoteConnected(win, host);
   const current = activeView(views, windowId);
   let entry = getView(views, windowId, host.id);
   let created = false;
@@ -2383,7 +2372,7 @@ function connectLocalHost(
     if (switched.ok) reloadFailedView(win.id, existing);
     return switched;
   }
-  const added = addHost(userDataDir(), hostname, origin, undefined, {
+  const added = addHost(userDataDir(), hostname, origin, {
     canonicalUrl,
     accentColor,
     yamlPath: resolveHostsYamlPath(),
@@ -2485,10 +2474,9 @@ async function startAndConnectLocal(
 /**
  * Restart followed by the same health/connect tail as Start. `full` runs
  * `rk daemon restart --full` — the whole rk-daemon tmux server dies (sibling
- * sessions included) and previously-up remote tunnels are reconnected by the
- * CLI. The renderer recovery paths (wedged welcome card, dead-host recover
- * page) and the not-responding dialog stay full; the menu's plain
- * Restart is the non-full daemon-only bounce.
+ * sessions included). The renderer recovery paths (wedged welcome card,
+ * dead-host recover page) and the not-responding dialog stay full; the menu's
+ * plain Restart is the non-full daemon-only bounce.
  */
 async function restartAndConnectLocal(
   win: BrowserWindow,
@@ -2543,19 +2531,17 @@ async function confirmAndStopDaemon(
   });
 }
 
-// ─── SSH remote hosts (rk remote — explicit user-initiated actions only) ────
+// ─── SSH host bootstrap (`rk hosts bootstrap`) ─────────────────────────────
 //
-// The CLI owns bootstrap and tunnel lifecycle; the shell only runs
-// user-initiated `rk remote add` / `rk remote connect` via execFile (argument
-// slices + timeouts — Constitution I applies to the Node side too) and
-// parses the CLI's stable stdout contracts (./remote-host, node:test
-// covered). Progress rides connect's stderr chatter, streamed line-by-line
-// to the welcome page.
+// The CLI owns SSH bootstrap and Tailscale enrollment; the shell only runs
+// user-initiated `rk hosts bootstrap <target> --json` via execFile (argument
+// slices + timeouts — Constitution I) and parses the structured JSON envelope
+// (`./ssh-bootstrap`, node:test covered). Progress rides stderr chatter,
+// streamed line-by-line to the renderer.
 
 /**
- * Streamed variant of runRk for `rk remote connect`: stderr chatter lines
- * are relayed to onLine as they arrive (the welcome progress feed) while
- * stdout is buffered for the origin data line.
+ * Streamed variant of runRk for `rk hosts bootstrap`: stderr chatter lines
+ * are relayed to onLine as they arrive while stdout is buffered for JSON.
  */
 function runRkStreaming(
   args: string[],
@@ -2575,6 +2561,11 @@ function runRkStreaming(
       (err, stdout, stderr) => {
         for (const line of splitter.flush()) onLine(line);
         if (err) {
+          const parsedErr = parseHostsBootstrapError(stdout);
+          if (parsedErr !== null) {
+            resolve({ ok: false, error: parsedErr, notInstalled: false });
+            return;
+          }
           const failure = stderr.trim();
           const error = rkInvocationErrorMessage(err, args, timeout, binary, failure);
           resolve({ ok: false, error, notInstalled: isEnoent(err) });
@@ -2590,304 +2581,123 @@ function runRkStreaming(
   });
 }
 
-/**
- * Reduce a failed connect's stderr (progress chatter + cobra's final
- * "Error: …" block) to the error block alone — the progress lines were
- * already streamed to the renderer.
- */
 function remoteErrorMessage(full: string): string {
   const idx = full.lastIndexOf("Error:");
   return idx >= 0 ? full.slice(idx).trim() : full;
 }
 
 /**
- * Connect an SSH-reachable host via `rk remote`. When `tailscale` is true,
- * invokes `rk remote connect <target> --tailscale` directly; otherwise runs
- * `rk remote add <target>` then `rk remote connect <name>`. If `rk remote
- * connect` hands off to a direct Tailscale/HTTPS URL (classified via
- * `classifyConnectOrigin`), reconciles `hosts.yaml` without attaching a
- * `remote` SSH-tunnel tag or calling `markRemoteConnected`.
+ * Onboard an SSH-reachable host into built-in Tailscale via `rk hosts
+ * bootstrap <target> --json`, reconciling `hosts.yaml` and enriching via
+ * best-effort `pingServer` (including eligible `*.ts.net` auto-switch).
  */
-async function connectRemoteHost(
+async function bootstrapSshHost(
   win: BrowserWindow | null,
   target: string,
   onProgress: (line: string) => void,
-  options?: { tailscale?: boolean; switchToHost?: boolean },
+  options?: { switchToHost?: boolean },
 ): Promise<HostsConnectSshResult> {
-  const tailscale = options?.tailscale ?? false;
   const shouldSwitch = options?.switchToHost ?? true;
 
-  let warning: string | undefined;
-  const relayProgress = (line: string): void => {
-    if (
-      line.startsWith("registered ") &&
-      line.includes("could not verify direct reachability")
-    ) {
-      warning = line;
+  const run = await runRkStreaming(
+    ["hosts", "bootstrap", target, "--json"],
+    RK_REMOTE_CONNECT_TIMEOUT_MS,
+    onProgress,
+  );
+  if (!run.ok) {
+    if (run.notInstalled) {
+      return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
     }
-    onProgress(line);
-  };
-
-  let remoteName: string | undefined;
-  let tunnelOrigin: string | undefined;
-  let origin: string | null = null;
-
-  if (tailscale) {
-    const connected = await runRkStreaming(
-      ["remote", "connect", target, "--tailscale"],
-      RK_REMOTE_CONNECT_TIMEOUT_MS,
-      relayProgress,
-    );
-    if (!connected.ok) {
-      if (connected.notInstalled) {
-        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
-      }
-      return { ok: false, error: remoteErrorMessage(connected.error) };
-    }
-    origin = parseConnectOrigin(connected.stdout);
-    if (!origin) {
-      return { ok: false, error: "Unexpected `xk remote connect` output — update HexoKit and retry" };
-    }
-  } else {
-    const added = await runRk(["remote", "add", target], RK_REMOTE_ADD_TIMEOUT_MS);
-    if (!added.ok) {
-      if (added.notInstalled) {
-        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
-      }
-      return { ok: false, error: remoteErrorMessage(added.error) };
-    }
-    const info = parseRemoteAddOutput(added.stdout);
-    if (!info) {
-      return { ok: false, error: "Unexpected `xk remote add` output — update HexoKit and retry" };
-    }
-    remoteName = info.name;
-    tunnelOrigin = info.origin;
-
-    const connected = await runRkStreaming(
-      ["remote", "connect", info.name],
-      RK_REMOTE_CONNECT_TIMEOUT_MS,
-      relayProgress,
-    );
-    if (!connected.ok) {
-      if (connected.notInstalled) {
-        return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
-      }
-      return { ok: false, error: remoteErrorMessage(connected.error) };
-    }
-    origin = parseConnectOrigin(connected.stdout) ?? info.origin;
+    return { ok: false, error: remoteErrorMessage(run.error) };
   }
 
-  const originKind = classifyConnectOrigin(origin, tunnelOrigin);
-  if (originKind === "direct") {
-    const normalized = normalizeOrigin(origin);
-    if (!normalized.ok) return normalized;
-    const directOrigin = normalized.origin;
+  const parsed = parseHostsBootstrapJson(run.stdout);
+  if (!parsed) {
+    return { ok: false, error: "Unexpected `xk hosts bootstrap` output — update HexoKit and retry" };
+  }
 
-    // Import the entry written to hosts.yaml by `rk remote connect` into
-    // hosts.json while preserving existing id/viewer metadata.
-    reconcileHostsYaml();
-    let entry = findHostByIdentity(loadHosts(userDataDir()), directOrigin);
+  reconcileHostsYaml();
+  let entry = findHostByIdentity(loadHosts(userDataDir()), parsed.url, parsed.canonicalUrl);
+  let resultOrigin = parsed.url;
+  let warning = parsed.warning;
 
-    let resultOrigin = directOrigin;
-    // Best-effort ping enriches accentColor / canonicalUrl when reachable,
-    // without failing if `--tailscale` enrolled a box not yet reachable locally.
-    const ping = await pingServer(directOrigin);
-    if (ping.ok) {
-      if (!entry) {
-        const displayName =
-          ping.instanceName || ping.hostname || remoteName || directOrigin;
-        const added = addHost(userDataDir(), displayName, directOrigin, undefined, {
-          canonicalUrl: ping.canonicalUrl ?? directOrigin,
-          accentColor: ping.instanceColor,
-          setActive: shouldSwitch,
-          yamlPath: resolveHostsYamlPath(),
-        });
-        if (!added.ok) return added;
-        entry = added.host;
-      } else {
-        if (ping.instanceColor) {
-          setHostAccentColor(userDataDir(), entry.id, ping.instanceColor);
-        }
-        if (ping.canonicalUrl) {
-          setHostCanonicalUrl(
-            userDataDir(),
-            entry.id,
-            ping.canonicalUrl,
-            resolveHostsYamlPath(),
-          );
-          if (canAutoSwitchHostUrl(entry, ping.canonicalUrl)) {
-            const switched = await tryAutoSwitchHostUrl(entry.id, ping.canonicalUrl);
-            if (switched.switched) {
-              resultOrigin = switched.url;
-            }
+  const ping = await pingServer(parsed.url);
+  if (ping.ok) {
+    if (!entry) {
+      const displayName =
+        ping.instanceName || ping.hostname || parsed.name || parsed.url;
+      const added = addHost(userDataDir(), displayName, parsed.url, {
+        canonicalUrl: ping.canonicalUrl ?? parsed.canonicalUrl ?? parsed.url,
+        accentColor: ping.instanceColor,
+        setActive: shouldSwitch,
+        yamlPath: resolveHostsYamlPath(),
+      });
+      if (!added.ok) return added;
+      entry = added.host;
+    } else {
+      if (ping.instanceColor) {
+        setHostAccentColor(userDataDir(), entry.id, ping.instanceColor);
+      }
+      const nextCanonical = ping.canonicalUrl ?? parsed.canonicalUrl;
+      if (nextCanonical) {
+        setHostCanonicalUrl(
+          userDataDir(),
+          entry.id,
+          nextCanonical,
+          resolveHostsYamlPath(),
+        );
+        if (canAutoSwitchHostUrl(entry, nextCanonical)) {
+          const switched = await tryAutoSwitchHostUrl(entry.id, nextCanonical);
+          if (switched.switched) {
+            resultOrigin = switched.url;
           }
         }
-        entry = findHostByIdentity(loadHosts(userDataDir()), resultOrigin, ping.canonicalUrl) ?? entry;
       }
-    } else {
-      if (!entry) {
-        const added = addHost(
-          userDataDir(),
-          remoteName || directOrigin,
-          directOrigin,
-          undefined,
-          {
-            canonicalUrl: directOrigin,
-            setActive: shouldSwitch,
-            yamlPath: resolveHostsYamlPath(),
-          },
-        );
-        if (!added.ok) return added;
-        entry = added.host;
-      }
-      if (!warning) {
-        warning = `Registered ${directOrigin}, but could not verify direct reachability from this machine (${ping.error})`;
-      }
+      entry =
+        findHostByIdentity(loadHosts(userDataDir()), resultOrigin, ping.canonicalUrl) ?? entry;
     }
-
-    rebuildMenu();
-    notifyServersChanged();
-    if (shouldSwitch && win) {
-      const switched = switchToHost(win, entry.id);
-      if (!switched.ok) return switched;
-    }
-
-    const finalList = loadHosts(userDataDir());
-    const info = hostInfos(finalList).find((h) => h.id === entry.id) ?? {
-      id: entry.id,
-      name: entry.name,
-      url: entry.url,
-      active: finalList.activeId === entry.id,
-      ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
-    };
-    const transport: "tailnet" | "https" | "http" = resultOrigin.includes(".ts.net")
-      ? "tailnet"
-      : resultOrigin.startsWith("https://")
-        ? "https"
-        : "http";
-    return {
-      ok: true,
-      host: info,
-      origin: resultOrigin,
-      transport,
-      ...(warning ? { warning } : {}),
-    };
-  }
-
-  // SSH tunnel path.
-  if (!remoteName) {
-    return { ok: false, error: "Unexpected tunnel origin without remote registration" };
-  }
-  const ping = await pingServer(origin);
-  if (!ping.ok) return { ok: false, error: ping.error };
-  markRemoteConnected(remoteName);
-
-  const existing = loadHosts(userDataDir()).hosts.find((h) => h.remote === remoteName);
-  let targetHostId: string;
-  if (existing) {
-    hostProxyStates.delete(existing.id);
-    closeHostProxyListener(existing.id);
-    targetHostId = existing.id;
   } else {
-    const addedHost = addHost(userDataDir(), remoteName, origin, remoteName, {
-      setActive: shouldSwitch,
-      yamlPath: resolveHostsYamlPath(),
-    });
-    if (!addedHost.ok) return addedHost;
-    targetHostId = addedHost.host.id;
+    if (!entry) {
+      const added = addHost(userDataDir(), parsed.name || parsed.url, parsed.url, {
+        canonicalUrl: parsed.canonicalUrl ?? parsed.url,
+        setActive: shouldSwitch,
+        yamlPath: resolveHostsYamlPath(),
+      });
+      if (!added.ok) return added;
+      entry = added.host;
+    }
+    if (!warning) {
+      warning = `Registered ${parsed.url}, but could not verify direct reachability from this machine (${ping.error})`;
+    }
   }
 
+  rebuildMenu();
+  notifyServersChanged();
   if (shouldSwitch && win) {
-    const switched = switchToHost(win, targetHostId);
+    const switched = switchToHost(win, entry.id);
     if (!switched.ok) return switched;
-  } else {
-    rebuildMenu();
-    notifyServersChanged();
   }
 
   const finalList = loadHosts(userDataDir());
-  const info = hostInfos(finalList).find((h) => h.id === targetHostId) ?? {
-    id: targetHostId,
-    name: remoteName,
-    url: origin,
-    active: finalList.activeId === targetHostId,
-    remote: remoteName,
+  const info = hostInfos(finalList).find((h) => h.id === entry.id) ?? {
+    id: entry.id,
+    name: entry.name,
+    url: entry.url,
+    active: finalList.activeId === entry.id,
+    ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
   };
+  const transport: "tailnet" | "https" | "http" = resultOrigin.includes(".ts.net")
+    ? "tailnet"
+    : resultOrigin.startsWith("https://")
+      ? "https"
+      : "http";
   return {
     ok: true,
     host: info,
-    origin,
-    transport: "ssh",
+    origin: resultOrigin,
+    transport,
+    ...(warning ? { warning } : {}),
   };
-}
-
-// Activation-time heal guards: one connect in flight per remote, and a short
-// suppression window after a success so the welcome flow's switchToHost does
-// not immediately re-run the connect it just finished.
-const remoteConnectsInFlight = new Set<string>();
-const remoteConnectedAt = new Map<string, number>();
-
-function markRemoteConnected(name: string): void {
-  remoteConnectedAt.set(name, Date.now());
-}
-
-/**
- * Re-run `rk remote connect` when a remote-carrying host is activated —
- * non-blocking (the attach seam stays an instant flip): the idempotent
- * connect heals a dead tunnel in the background, and only a view whose last
- * main-frame load FAILED is reloaded afterwards (a live view keeps its
- * state; its sockets reconnect on their own once the tunnel is back). Each
- * (window, host) view heals independently.
- */
-async function ensureRemoteConnected(
-  win: BrowserWindow,
-  host: {
-    id: string;
-    url: string;
-    lastPath?: string;
-    remote?: string;
-  },
-  options: { showError?: boolean; bypassSuppression?: boolean } = {},
-): Promise<IpcResult> {
-  const showError = options.showError ?? true;
-  const bypassSuppression = options.bypassSuppression ?? false;
-  const name = host.remote;
-  if (name === undefined || name === "") return { ok: true };
-  if (remoteConnectsInFlight.has(name)) {
-    return { ok: false, error: `Already reconnecting to ${name}` };
-  }
-  const lastOk = remoteConnectedAt.get(name);
-  if (
-    !bypassSuppression &&
-    lastOk !== undefined &&
-    Date.now() - lastOk < REMOTE_RECONNECT_SUPPRESS_MS
-  ) {
-    return { ok: false, error: `Reconnect to ${name} was attempted recently` };
-  }
-
-  const windowId = win.id;
-  remoteConnectsInFlight.add(name);
-  try {
-    const run = await runRkStreaming(
-      ["remote", "connect", name],
-      RK_REMOTE_CONNECT_TIMEOUT_MS,
-      () => {},
-    );
-    if (!run.ok) {
-      const error = remoteErrorMessage(run.error);
-      if (showError) dialog.showErrorBox(`Remote Host: ${name}`, error);
-      return { ok: false, error };
-    }
-    markRemoteConnected(name);
-    // A healed tunnel can carry a fresh origin — re-derive the host's proxy
-    // state lazily on the next ensure.
-    hostProxyStates.delete(host.id);
-    closeHostProxyListener(host.id);
-    reloadFailedView(windowId, host);
-    return { ok: true };
-  } finally {
-    remoteConnectsInFlight.delete(name);
-  }
 }
 
 // Cached menu-relevant daemon info. Application menus have no reliable
@@ -3107,22 +2917,17 @@ function parseHostsCheckIdsPayload(value: unknown): string[] | undefined | null 
 
 function parseHostsConnectSshPayload(
   value: unknown,
-): { target: string; tailscale: boolean; switchToHost: boolean } | null {
+): { target: string; switchToHost: boolean } | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("target" in value) || typeof value.target !== "string") return null;
   const target = value.target.trim();
   if (target === "") return null;
-  let tailscale = false;
-  if ("tailscale" in value && value.tailscale !== undefined) {
-    if (typeof value.tailscale !== "boolean") return null;
-    tailscale = value.tailscale;
-  }
   let switchToHost = false;
   if ("switchToHost" in value && value.switchToHost !== undefined) {
     if (typeof value.switchToHost !== "boolean") return null;
     switchToHost = value.switchToHost;
   }
-  return { target, tailscale, switchToHost };
+  return { target, switchToHost };
 }
 
 function duplicateIdentityError(existing: HostEntry): string {
@@ -3349,7 +3154,7 @@ function registerIpcHandlers(): void {
       parsed.canonicalUrl,
     );
     if (existing) return { ok: false, error: duplicateIdentityError(existing) };
-    const result = addHost(userDataDir(), parsed.name, normalized.origin, undefined, {
+    const result = addHost(userDataDir(), parsed.name, normalized.origin, {
       canonicalUrl: parsed.canonicalUrl,
       yamlPath: resolveHostsYamlPath(),
     });
@@ -3396,13 +3201,10 @@ function registerIpcHandlers(): void {
     return confirmAndStopDaemon(win);
   });
 
-  ipcMain.handle("recover:retry", async (event): Promise<IpcResult> => {
+  ipcMain.handle("recover:retry", (event): IpcResult => {
     const sender = recoverSender(event);
     if (!sender) return { ok: false, error: "Not allowed" };
-    const { entry, win, host } = sender;
-    if (host.remote !== undefined && host.remote !== "") {
-      return ensureRemoteConnected(win, host, { showError: false, bypassSuppression: true });
-    }
+    const { entry, host } = sender;
     void entry.handle.webContents.loadURL(host.url + (host.lastPath ?? ""));
     return { ok: true };
   });
@@ -3413,7 +3215,7 @@ function registerIpcHandlers(): void {
     const { host } = sender;
     const localOrigin = await localDaemonOrigin();
     let status: DaemonStatus | null = null;
-    if (host.id !== DEV_HOST_ID && process.platform !== "win32" && (host.remote === undefined || host.remote === "")) {
+    if (host.id !== DEV_HOST_ID && process.platform !== "win32") {
       const probe = await probeDaemonStatus();
       if (probe.ok) status = probe.status;
     }
@@ -3425,7 +3227,6 @@ function registerIpcHandlers(): void {
           name: host.name,
           origin: host.url,
           shortOrigin: shortOrigin(host.url),
-          remote: host.remote !== undefined && host.remote !== "",
           stored: host.id !== DEV_HOST_ID,
         },
         variant: facts.variant,
@@ -3501,9 +3302,6 @@ function registerIpcHandlers(): void {
     const sender = recoverSender(event);
     if (!sender || sender.host.id === DEV_HOST_ID) return { ok: false, error: "Not allowed" };
     const { win, host } = sender;
-    if (host.remote !== undefined && host.remote !== "") {
-      return { ok: false, error: "This host's URL is managed by its SSH connection" };
-    }
     if (typeof rawUrl !== "string") return { ok: false, error: "Invalid request" };
     const normalized = normalizeOrigin(rawUrl);
     if (!normalized.ok) return normalized;
@@ -3531,8 +3329,8 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
-  // remote:* — welcome-page-only surface (the SSH rung). Main runs the CLI
-  // and streams connect's chatter back over `remote:progress` sends.
+  // remote:* — welcome-page-only surface (the SSH rung). Main runs
+  // `rk hosts bootstrap` and streams progress chatter back over `remote:progress`.
   ipcMain.handle("remote:connect", async (event, rawTarget: unknown): Promise<IpcResult> => {
     if (!isWelcomeSender(event)) return { ok: false, error: "Not allowed" };
     if (typeof rawTarget !== "string" || rawTarget.trim() === "") {
@@ -3541,9 +3339,14 @@ function registerIpcHandlers(): void {
     const win = senderWindow(event);
     if (!win) return { ok: false, error: "No window" };
     const sender = event.sender;
-    return connectRemoteHost(win, rawTarget.trim(), (line) => {
-      if (!sender.isDestroyed()) sender.send("remote:progress", line);
-    });
+    return bootstrapSshHost(
+      win,
+      rawTarget.trim(),
+      (line) => {
+        if (!sender.isDestroyed()) sender.send("remote:progress", line);
+      },
+      { switchToHost: true },
+    );
   });
 
   // servers:* — the web SPA's contract (app/frontend/src/lib/shell.ts): the
@@ -3613,7 +3416,6 @@ function registerIpcHandlers(): void {
       userDataDir(),
       parsed.name.trim() || ping.instanceName || ping.hostname,
       normalized.origin,
-      undefined,
       {
         canonicalUrl: ping.canonicalUrl,
         accentColor: ping.instanceColor,
@@ -3694,13 +3496,6 @@ function registerIpcHandlers(): void {
     if (!normalized.ok) return normalized;
     const before = loadHosts(userDataDir()).hosts.find((h) => h.id === parsed.id);
     if (!before || before.url === normalized.origin) return { ok: true };
-    // SSH-tunnel hosts are url-managed by `rk remote connect` (their url IS
-    // the tunnel origin, and activation keeps healing it via `remote`):
-    // re-pointing one would leave a remote-carrying entry whose tunnel heals
-    // an origin the entry no longer registers.
-    if (before.remote !== undefined && before.remote !== "") {
-      return { ok: false, error: "This host's URL is managed by its SSH connection" };
-    }
     setHostUrl(userDataDir(), parsed.id, normalized.origin, resolveHostsYamlPath());
     hostProxyStates.delete(parsed.id); // the proxy mode re-derives lazily on
     // the next ensure against the NEW origin
@@ -3908,7 +3703,7 @@ function registerIpcHandlers(): void {
 
       const displayName =
         parsed.name || ping.instanceName || ping.hostname || normalized.origin;
-      const added = addHost(userDataDir(), displayName, normalized.origin, undefined, {
+      const added = addHost(userDataDir(), displayName, normalized.origin, {
         canonicalUrl: ping.canonicalUrl,
         accentColor: ping.instanceColor,
         setActive: parsed.switchToHost,
@@ -3936,7 +3731,7 @@ function registerIpcHandlers(): void {
       };
     }
 
-    const added = addHost(userDataDir(), parsed.name, normalized.origin, undefined, {
+    const added = addHost(userDataDir(), parsed.name, normalized.origin, {
       setActive: parsed.switchToHost,
       yamlPath: resolveHostsYamlPath(),
     });
@@ -4010,9 +3805,6 @@ function registerIpcHandlers(): void {
     reconcileHostsYaml();
     const existing = loadHosts(userDataDir()).hosts.find((h) => h.id === parsed.id);
     if (!existing) return { ok: false, error: "Unknown host" };
-    if (existing.remote !== undefined && existing.remote !== "") {
-      return { ok: false, error: "This host's URL is managed by its SSH connection" };
-    }
 
     const ping = await pingServer(normalized.origin, HEALTH_TIMEOUT_MS);
     if (!ping.ok) return { ok: false, error: ping.error };
@@ -4062,8 +3854,7 @@ function registerIpcHandlers(): void {
           error: ping.error,
         };
       }
-      const isSsh = host.remote !== undefined && host.remote !== "";
-      if (!isSsh && ping.canonicalUrl && canAutoSwitchHostUrl(host, ping.canonicalUrl)) {
+      if (ping.canonicalUrl && canAutoSwitchHostUrl(host, ping.canonicalUrl)) {
         const switched = await tryAutoSwitchHostUrl(host.id, ping.canonicalUrl);
         if (switched.switched) {
           return {
@@ -4080,7 +3871,6 @@ function registerIpcHandlers(): void {
         }
       }
       const drift =
-        !isSsh &&
         ping.canonicalUrl !== undefined &&
         (isLoopbackOrigin(host.url)
           ? host.canonicalUrl !== undefined && ping.canonicalUrl !== host.canonicalUrl
@@ -4116,13 +3906,13 @@ function registerIpcHandlers(): void {
       }
       const win = senderWindow(event);
       const sender = event.sender;
-      return connectRemoteHost(
+      return bootstrapSshHost(
         win,
         parsed.target,
         (line) => {
           if (!sender.isDestroyed()) sender.send("hosts:ssh-progress", line);
         },
-        { tailscale: parsed.tailscale, switchToHost: parsed.switchToHost },
+        { switchToHost: parsed.switchToHost },
       );
     },
   );

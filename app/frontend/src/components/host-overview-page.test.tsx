@@ -197,7 +197,7 @@ describe("HostOverviewPage — system card (HOST HEALTH zone)", () => {
 
     const card = screen.getByLabelText("HexoKit system");
     expect(within(card).getByText("1 job")).toBeInTheDocument();
-    expect(within(card).getAllByText("not running")).toHaveLength(2);
+    expect(within(card).getAllByText("not running")).toHaveLength(1);
     expect(within(card).getByRole("button", { name: "View" })).toBeInTheDocument();
   });
 

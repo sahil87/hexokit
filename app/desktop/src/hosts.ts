@@ -30,15 +30,6 @@ export interface HostEntry {
   /** Last-visited SPA route remainder (`pathname + search`), when known. */
   lastPath?: string;
   /**
-   * `rk remote` name for SSH-only hosts (additive, schema stays version 1).
-   * Present when the host is reached through an ssh tunnel: `url` is still
-   * the required, real, stable local origin (http://127.0.0.1:<port>), and
-   * activating the host re-runs `rk remote connect <remote>` to heal the
-   * tunnel. Older shells ignore the field and show the normal dead-host
-   * state when the tunnel is down — acceptable degradation, no v2 bump.
-   */
-  remote?: string;
-  /**
    * The host's instance accent color (`#…` hex as reported by the SPA's
    * `theme-color` meta via `did-change-theme-color`), persisted so the
    * host-switcher's edge bar survives cold start. Additive optional field
@@ -112,11 +103,11 @@ function normOriginOrRaw(raw: string): string {
 }
 
 /**
- * True iff this entry is a direct remote (non-loopback, non-SSH-tunnel) host
- * that belongs in `~/.config/hexokit/hosts.yaml`.
+ * True iff this entry is a direct remote (non-loopback) host that belongs in
+ * `~/.config/hexokit/hosts.yaml`.
  */
 export function isDirectRemoteEntry(entry: HostEntry): boolean {
-  return (entry.remote === undefined || entry.remote === "") && !isLoopbackOrigin(entry.url);
+  return !isLoopbackOrigin(entry.url);
 }
 
 /**
@@ -136,11 +127,10 @@ export function isTsnetOrigin(origin: string): boolean {
 
 /**
  * True iff a host entry may automatically migrate its stored `url` to
- * `canonicalUrl` after a reachability probe: non-SSH, non-loopback, both
- * origins `*.ts.net`, and distinct normalized origins.
+ * `canonicalUrl` after a reachability probe: non-loopback, both origins
+ * `*.ts.net`, and distinct normalized origins.
  */
 export function canAutoSwitchHostUrl(entry: HostEntry, canonicalUrl?: string): boolean {
-  if (entry.remote !== undefined && entry.remote !== "") return false;
   const normCur = normalizeStrictOrigin(entry.url);
   if (!normCur.ok || isLoopbackOrigin(normCur.origin) || !isTsnetOrigin(normCur.origin)) {
     return false;
@@ -166,8 +156,8 @@ export function mergeSettingsTabIntoRoute(lastPath: string | undefined, tab: str
 /**
  * Parse one stored entry. The required fields (id/name/url) must be strings —
  * anything else rejects the entry (and, via parseHostList, the file). The
- * optional `lastPath`, `remote`, `accentColor`, and `canonicalUrl` are
- * tolerant: absent → fine, string → kept, any other type → dropped.
+ * optional `lastPath`, `accentColor`, and `canonicalUrl` are tolerant:
+ * absent → fine, string → kept, any other type → dropped.
  */
 function parseHostEntry(value: unknown): HostEntry | null {
   if (typeof value !== "object" || value === null) return null;
@@ -183,9 +173,6 @@ function parseHostEntry(value: unknown): HostEntry | null {
   if ("lastPath" in value && typeof value.lastPath === "string") {
     entry.lastPath = value.lastPath;
   }
-  if ("remote" in value && typeof value.remote === "string") {
-    entry.remote = value.remote;
-  }
   if ("accentColor" in value && typeof value.accentColor === "string") {
     entry.accentColor = value.accentColor;
   }
@@ -199,6 +186,16 @@ function parseHostEntry(value: unknown): HostEntry | null {
   return entry;
 }
 
+function isLegacyRemoteEntry(value: unknown): value is { id?: unknown; remote: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "remote" in value &&
+    typeof value.remote === "string" &&
+    value.remote.trim() !== ""
+  );
+}
+
 function parseHostList(value: unknown): HostList | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("version" in value) || !("activeId" in value) || !("hosts" in value)) return null;
@@ -206,12 +203,21 @@ function parseHostList(value: unknown): HostList | null {
   if (value.activeId !== null && typeof value.activeId !== "string") return null;
   if (!Array.isArray(value.hosts)) return null;
   const hosts: HostEntry[] = [];
+  const droppedIds = new Set<string>();
   for (const raw of value.hosts) {
+    if (isLegacyRemoteEntry(raw)) {
+      if (typeof raw.id === "string") droppedIds.add(raw.id);
+      continue;
+    }
     const entry = parseHostEntry(raw);
     if (entry === null) return null;
     hosts.push(entry);
   }
-  const list: HostList = { version: 1, activeId: value.activeId, hosts };
+  let activeId = value.activeId;
+  if (activeId !== null && droppedIds.has(activeId)) {
+    activeId = hosts.length > 0 ? hosts[0].id : null;
+  }
+  const list: HostList = { version: 1, activeId, hosts };
   if ("hostsYamlSeeded" in value && typeof value.hostsYamlSeeded === "boolean") {
     list.hostsYamlSeeded = value.hostsYamlSeeded;
   }
@@ -285,7 +291,7 @@ function findMatchingYamlIndex(
 function localSelfCanonicalSet(hosts: readonly HostEntry[]): Set<string> {
   const set = new Set<string>();
   for (const h of hosts) {
-    if ((h.remote === undefined || h.remote === "") && isLoopbackOrigin(h.url) && h.canonicalUrl) {
+    if (isLoopbackOrigin(h.url) && h.canonicalUrl) {
       const c = normalizeStrictOrigin(h.canonicalUrl);
       if (c.ok) set.add(c.origin);
     }
@@ -541,7 +547,6 @@ export function addHost(
   dir: string,
   name: string,
   urlInput: string,
-  remote?: string,
   opts?: AddHostOptions,
 ): AddResult {
   const normalized = normalizeOrigin(urlInput);
@@ -563,8 +568,6 @@ export function addHost(
       ? { accentColor: opts.accentColor }
       : {}),
   };
-  const remoteName = remote?.trim() ?? "";
-  if (remoteName !== "") host.remote = remoteName;
 
   if (opts?.yamlPath && isDirectRemoteEntry(host)) {
     const yamlRes = mutateHostsYaml(opts.yamlPath, (file) => {
@@ -692,7 +695,7 @@ export function setHostUrl(dir: string, id: string, origin: string, yamlPath?: s
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry || entry.url === origin) return list;
 
-  if (yamlPath && (entry.remote === undefined || entry.remote === "")) {
+  if (yamlPath) {
     const wasDirect = isDirectRemoteEntry(entry);
     const nowDirect = !isLoopbackOrigin(origin);
     if (wasDirect && nowDirect) {
@@ -772,9 +775,6 @@ export function migrateHostUrl(
   if (idx < 0) return { ok: false, error: "Unknown host" };
 
   const entry = list.hosts[idx];
-  if (entry.remote !== undefined && entry.remote !== "") {
-    return { ok: false, error: "This host's URL is managed by its SSH connection" };
-  }
 
   for (let i = 0; i < list.hosts.length; i++) {
     if (i === idx) continue;
@@ -994,8 +994,6 @@ export interface HostInfo {
   accentColor?: string;
   /** Canonical externally-reachable URL reported by the host, when known. */
   canonicalUrl?: string;
-  /** `rk remote` name for SSH-tunnel hosts, when applicable. */
-  remote?: string;
   /** Cached waiting-agent count from the view registry — NEVER filled here
    *  (this module is store-pure); the `servers:list` / `hosts:list` handlers
    *  in main.ts join it in. */
@@ -1019,13 +1017,12 @@ export interface HostInfo {
  */
 export function hostInfos(list: HostList): HostInfo[] {
   const activeId = resolveActiveHost(list)?.id ?? null;
-  return list.hosts.map(({ id, name, url, accentColor, canonicalUrl, remote }) => ({
+  return list.hosts.map(({ id, name, url, accentColor, canonicalUrl }) => ({
     id,
     name,
     url,
     active: id === activeId,
     ...(accentColor !== undefined ? { accentColor } : {}),
     ...(canonicalUrl !== undefined ? { canonicalUrl } : {}),
-    ...(remote !== undefined ? { remote } : {}),
   }));
 }

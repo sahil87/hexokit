@@ -91,7 +91,7 @@ Transport) prints to stderr and drops under --quiet / -q, so scripts can run:
   url=$(xk whoami -q)
 
 Unlike 'xk whoami', 'rk url' stays strictly bind-derived (local address) for
-SSH tunnel scripts and 'rk remote connect'.`,
+local daemon scripts and 'rk doctor'.`,
 		Example: `  xk whoami
   xk whoami -q
   xk whoami --json`,

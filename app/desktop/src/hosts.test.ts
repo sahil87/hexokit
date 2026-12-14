@@ -419,55 +419,55 @@ test("hostInfos of an empty list is empty", () => {
   assert.deepEqual(hostInfos({ version: 1, activeId: null, hosts: [] }), []);
 });
 
-test("addHost persists a remote name and round-trips it through load", () => {
-  const dir = tmpDataDir();
-  const result = addHost(dir, "buildbox", "http://127.0.0.1:3100", "buildbox");
-  assert.equal(result.ok, true);
-  const loaded = loadHosts(dir);
-  assert.equal(loaded.hosts.length, 1);
-  assert.equal(loaded.hosts[0].remote, "buildbox");
-  assert.equal(loaded.hosts[0].url, "http://127.0.0.1:3100");
-});
-
-test("addHost without a remote (or with a blank one) persists no remote field", () => {
-  const dir = tmpDataDir();
-  addHost(dir, "plain", "http://host:3000");
-  addHost(dir, "blank", "http://host:3001", "  ");
-  const raw = JSON.parse(readFileSync(join(dir, "hosts.json"), "utf8")) as {
-    hosts: Record<string, unknown>[];
-  };
-  for (const entry of raw.hosts) {
-    assert.equal("remote" in entry, false);
-  }
-});
-
-test("loadHosts keeps a string remote", () => {
+test("loadHosts silently drops legacy remote-tagged SSH tunnel entries and falls back activeId", () => {
   const dir = tmpDataDir();
   const stored = {
     version: 1,
-    activeId: "a",
-    hosts: [{ id: "a", name: "buildbox", url: "http://127.0.0.1:3100", remote: "buildbox" }],
+    activeId: "old",
+    hosts: [
+      { id: "local", name: "mac", url: "http://127.0.0.1:6123" },
+      { id: "old", name: "box", url: "http://127.0.0.1:3100", remote: "box" },
+      { id: "peer", name: "loom2", url: "https://hk-loom2.tail1234.ts.net" },
+    ],
   };
   writeFileSync(join(dir, "hosts.json"), JSON.stringify(stored), "utf8");
   const loaded = loadHosts(dir);
-  assert.equal(loaded.hosts[0].remote, "buildbox");
+  assert.deepEqual(loaded, {
+    version: 1,
+    activeId: "local",
+    hosts: [
+      { id: "local", name: "mac", url: "http://127.0.0.1:6123" },
+      { id: "peer", name: "loom2", url: "https://hk-loom2.tail1234.ts.net" },
+    ],
+  });
 });
 
-test("loadHosts drops a wrong-typed remote but keeps the entry and the list", () => {
+test("loadHosts clears activeId to null when all entries were legacy remote-tagged", () => {
+  const dir = tmpDataDir();
+  const stored = {
+    version: 1,
+    activeId: "old",
+    hosts: [{ id: "old", name: "box", url: "http://127.0.0.1:3100", remote: "box" }],
+  };
+  writeFileSync(join(dir, "hosts.json"), JSON.stringify(stored), "utf8");
+  assert.deepEqual(loadHosts(dir), { version: 1, activeId: null, hosts: [] });
+});
+
+test("loadHosts ignores wrong-typed or empty remote field without dropping entry", () => {
   const dir = tmpDataDir();
   const stored = {
     version: 1,
     activeId: "a",
     hosts: [
       { id: "a", name: "bad", url: "http://h:1", remote: 42 },
-      { id: "b", name: "good", url: "http://h:2", remote: "vm2" },
+      { id: "b", name: "empty", url: "http://h:2", remote: "   " },
     ],
   };
   writeFileSync(join(dir, "hosts.json"), JSON.stringify(stored), "utf8");
   const loaded = loadHosts(dir);
   assert.equal(loaded.hosts.length, 2);
   assert.equal("remote" in loaded.hosts[0], false);
-  assert.equal(loaded.hosts[1].remote, "vm2");
+  assert.equal("remote" in loaded.hosts[1], false);
 });
 
 test("loadHosts keeps a pre-remote file unchanged (schema still version 1)", () => {
@@ -481,7 +481,6 @@ test("loadHosts keeps a pre-remote file unchanged (schema still version 1)", () 
   const loaded = loadHosts(dir);
   assert.equal(loaded.version, 1);
   assert.equal(loaded.hosts.length, 1);
-  assert.equal("remote" in loaded.hosts[0], false);
 });
 
 test("loadHosts keeps a string accentColor and drops a wrong-typed one (schema still version 1)", () => {
@@ -623,7 +622,7 @@ test("hostInfos carries accentColor when the entry has one (and never fills wait
   for (const info of infos) assert.equal("waiting" in info, false);
 });
 
-test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection of canonicalUrl/remote", () => {
+test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection of canonicalUrl", () => {
   const dir = tmpDataDir();
   saveHosts(dir, {
     version: 1,
@@ -635,12 +634,6 @@ test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection
         name: "mac",
         url: "http://127.0.0.1:6123",
         canonicalUrl: "https://hk-mac.tail1234.ts.net",
-      },
-      {
-        id: "h2",
-        name: "sshbox",
-        url: "http://127.0.0.1:3100",
-        remote: "sshbox",
       },
     ],
   });
@@ -654,13 +647,6 @@ test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection
       url: "http://127.0.0.1:6123",
       active: true,
       canonicalUrl: "https://hk-mac.tail1234.ts.net",
-    },
-    {
-      id: "h2",
-      name: "sshbox",
-      url: "http://127.0.0.1:3100",
-      active: false,
-      remote: "sshbox",
     },
   ]);
 
@@ -680,7 +666,7 @@ test("tolerant parse for canonicalUrl and hostsYamlSeeded + hostInfos projection
   assert.equal("canonicalUrl" in tolerated.hosts[0], false);
 });
 
-test("isDirectRemoteEntry excludes loopback and SSH remote entries", () => {
+test("isDirectRemoteEntry excludes loopback entries", () => {
   assert.equal(
     isDirectRemoteEntry({ id: "1", name: "local", url: "http://127.0.0.1:6123" }),
     false,
@@ -691,10 +677,6 @@ test("isDirectRemoteEntry excludes loopback and SSH remote entries", () => {
   );
   assert.equal(
     isDirectRemoteEntry({ id: "3", name: "local6", url: "http://[::1]:6123" }),
-    false,
-  );
-  assert.equal(
-    isDirectRemoteEntry({ id: "4", name: "ssh", url: "http://127.0.0.1:3100", remote: "buildbox" }),
     false,
   );
   assert.equal(
@@ -726,7 +708,7 @@ test("findHostByIdentity matches origin or canonicalUrl across stored url and ca
   assert.equal(findHostByIdentity(list, "https://hk-other.tail1234.ts.net"), null);
 });
 
-test("syncHostsWithYaml first-launch upgrade seed preserves loopback, SSH, metadata, and merges canonicalUrl", () => {
+test("syncHostsWithYaml first-launch upgrade seed preserves loopback, metadata, and merges canonicalUrl", () => {
   const dir = tmpDataDir();
   const yamlPath = join(dir, "config", "hosts.yaml");
   saveHosts(dir, {
@@ -738,12 +720,6 @@ test("syncHostsWithYaml first-launch upgrade seed preserves loopback, SSH, metad
         name: "macbook",
         url: "http://127.0.0.1:6123",
         canonicalUrl: "https://hk-macbook.tail1234.ts.net",
-      },
-      {
-        id: "ssh-1",
-        name: "buildbox",
-        url: "http://127.0.0.1:3100",
-        remote: "buildbox",
       },
       {
         id: "direct-1",
@@ -776,22 +752,21 @@ test("syncHostsWithYaml first-launch upgrade seed preserves loopback, SSH, metad
   assert.equal(synced.list.hostsYamlSeeded, true);
   assert.equal(synced.list.activeId, "direct-1");
 
-  // Loopback, SSH, direct-1 (with metadata), and imported box3 — self-dup skipped.
-  assert.equal(synced.list.hosts.length, 4);
+  // Loopback, direct-1 (with metadata), and imported box3 — self-dup skipped.
+  assert.equal(synced.list.hosts.length, 3);
   assert.equal(synced.list.hosts[0].id, "local-1");
-  assert.equal(synced.list.hosts[1].id, "ssh-1");
-  assert.deepEqual(synced.list.hosts[2], {
+  assert.deepEqual(synced.list.hosts[1], {
     id: "direct-1",
     name: "Loom 2",
     url: "https://hk-loom2.tail1234.ts.net",
     lastPath: "/work/@1",
     accentColor: "#8b7ff0",
   });
-  assert.equal(synced.list.hosts[3].name, "box3");
-  assert.equal(synced.list.hosts[3].url, "https://hk-box3.tail1234.ts.net");
-  assert.equal(synced.list.hosts[3].canonicalUrl, "https://hk-box3.tail1234.ts.net");
+  assert.equal(synced.list.hosts[2].name, "box3");
+  assert.equal(synced.list.hosts[2].url, "https://hk-box3.tail1234.ts.net");
+  assert.equal(synced.list.hosts[2].canonicalUrl, "https://hk-box3.tail1234.ts.net");
 
-  // hosts.yaml gained loom-2 (sanitized) and never gained loopback or SSH entries.
+  // hosts.yaml gained loom-2 (sanitized) and never gained loopback entries.
   const yamlAfter = loadHostsYaml(yamlPath);
   assert.equal(yamlAfter.ok, true);
   if (!yamlAfter.ok) return;
@@ -933,7 +908,7 @@ test("addHost, removeHost, setHostName, setHostUrl, and setHostCanonicalUrl alig
   const yamlPath = join(dir, "config", "hosts.yaml");
 
   // Loopback entry stays out of hosts.yaml.
-  const local = addHost(dir, "mac", "http://127.0.0.1:6123", undefined, {
+  const local = addHost(dir, "mac", "http://127.0.0.1:6123", {
     canonicalUrl: "https://hk-mac.tail1234.ts.net",
     yamlPath,
   });
@@ -941,7 +916,7 @@ test("addHost, removeHost, setHostName, setHostUrl, and setHostCanonicalUrl alig
   if (!local.ok) return;
 
   // Direct remote writes to hosts.yaml with setActive: false preserving activeId.
-  const peer = addHost(dir, "Loom 2", "https://hk-loom2.tail1234.ts.net", undefined, {
+  const peer = addHost(dir, "Loom 2", "https://hk-loom2.tail1234.ts.net", {
     canonicalUrl: "https://hk-loom2.tail1234.ts.net",
     accentColor: "#8b7ff0",
     setActive: false,
@@ -1007,13 +982,6 @@ test("isTsnetOrigin and canAutoSwitchHostUrl enforce strict *.ts.net eligibility
   );
   assert.equal(
     canAutoSwitchHostUrl(
-      { id: "3", name: "ssh", url: "https://loom2.tail1234.ts.net", remote: "loom2" },
-      "https://hk-loom2.tail1234.ts.net",
-    ),
-    false,
-  );
-  assert.equal(
-    canAutoSwitchHostUrl(
       { id: "4", name: "corp", url: "https://rk.company.com" },
       "https://hk-corp.tail1234.ts.net",
     ),
@@ -1024,11 +992,11 @@ test("isTsnetOrigin and canAutoSwitchHostUrl enforce strict *.ts.net eligibility
 test("migrateHostUrl updates url and canonicalUrl in place, preserves metadata and order, and rejects collisions", () => {
   const dir = tmpDataDir();
   const yamlPath = join(dir, "config", "hosts.yaml");
-  const a = addHost(dir, "alpha", "https://alpha.tail1234.ts.net", undefined, {
+  const a = addHost(dir, "alpha", "https://alpha.tail1234.ts.net", {
     canonicalUrl: "https://alpha.tail1234.ts.net",
     yamlPath,
   });
-  const b = addHost(dir, "loom2", "https://loom2.tail1234.ts.net", undefined, {
+  const b = addHost(dir, "loom2", "https://loom2.tail1234.ts.net", {
     canonicalUrl: "https://loom2.tail1234.ts.net",
     accentColor: "#8b7ff0",
     yamlPath,

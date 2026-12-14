@@ -8,12 +8,10 @@ import (
 	"testing"
 
 	"rk/internal/hosts"
-	"rk/internal/remote"
 )
 
 func TestTabURLOwnTabAndFlags(t *testing.T) {
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
 		Status:       "ok",
 		Hostname:     "loom2.local",
@@ -106,7 +104,6 @@ func TestTabURLExplicitLocalAndRemoteTargets(t *testing.T) {
 		hosts.Host{Name: "peer", URL: "http://10.0.0.8:6124", CanonicalURL: "https://hk-peer.tail1234.ts.net"},
 		hosts.Host{Name: "lan", URL: "http://10.0.0.9:6124"},
 	)
-	useMCPRemotes(t, remote.Remote{Name: "tun", Target: "builder", LocalPort: 3102})
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
 		Status:       "ok",
 		Hostname:     "loom2",
@@ -183,27 +180,10 @@ func TestTabURLExplicitLocalAndRemoteTargets(t *testing.T) {
 	if err != nil || stdout != "https://adhoc.tail1234.ts.net/work/4#%8\n" {
 		t.Fatalf("remote URL = %q, %v", stdout, err)
 	}
-
-	// SSH remote works without network hop and reports canonical: false.
-	stdout, _, err = runTargetCmd(t, "", "tab", "url", "tun/work/@7", "--short")
-	if err != nil || stdout != "tun/work/@7\n" {
-		t.Fatalf("tun/work/@7 --short = %q, %v", stdout, err)
-	}
-	stdout, _, err = runTargetCmd(t, "", "tab", "url", "tun/work/@7", "--json")
-	if err != nil {
-		t.Fatalf("tun/work/@7 --json err = %v", err)
-	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if doc.Result.URL != "http://127.0.0.1:3102/work/7" || doc.Result.Canonical || doc.Result.Host != "tun" {
-		t.Fatalf("tun result = %+v, want non-canonical http://127.0.0.1:3102/work/7", doc.Result)
-	}
 }
 
 func TestTabURLOfflineFallbackAndExitCodes(t *testing.T) {
 	useMCPHosts(t, hosts.Host{Name: "peer", URL: "https://hk-peer.tail1234.ts.net"})
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2.local", "")
 
 	origTMUX := ownTabOriginalTMUXFn

@@ -14,7 +14,6 @@ import (
 
 	"rk/internal/hosts"
 	"rk/internal/mcp"
-	"rk/internal/remote"
 	"rk/internal/settings"
 	"rk/internal/tmux"
 )
@@ -151,7 +150,6 @@ func TestResolveCLITargetIsSelfAndAliases(t *testing.T) {
 		hosts.Host{Name: "peer", URL: "https://hk-peer.tail1234.ts.net"},
 		hosts.Host{Name: "selfhost", URL: "http://127.0.0.1:6124", CanonicalURL: "https://hk-loom2.tail1234.ts.net"},
 	)
-	useMCPRemotes(t, remote.Remote{Name: "tun", Target: "builder", LocalPort: 3105})
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
 		Status:       "ok",
 		Hostname:     "loom2.local",
@@ -189,12 +187,6 @@ func TestResolveCLITargetIsSelfAndAliases(t *testing.T) {
 		t.Fatalf("peer resolve = %+v, %v", res, err)
 	}
 
-	// Registered SSH remote.
-	res, err = resolveCLITarget(context.Background(), "tun/work/%5", "", false)
-	if err != nil || res.IsSelf || res.Endpoint != "http://127.0.0.1:3105/mcp" || res.HostKind != mcpHostRemote {
-		t.Fatalf("remote resolve = %+v, %v", res, err)
-	}
-
 	// Unregistered HTTPS URL parity.
 	res, err = resolveCLITarget(context.Background(), "https://ad-hoc.tail9999.ts.net/work/4", "", false)
 	if err != nil || res.IsSelf || res.Endpoint != "https://ad-hoc.tail9999.ts.net/mcp" || res.HostKind != mcpHostURL {
@@ -211,7 +203,6 @@ func TestResolveCLITargetIsSelfAndAliases(t *testing.T) {
 func TestIsSelfExecutesLocallyWithZeroHTTPRequests(t *testing.T) {
 	remoteURL, hits := serveRemoteTargetMCP(t)
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	// Point canonicalUrl at remoteURL — IsSelf must win and execute locally
 	// against tmux without dialing /mcp.
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
@@ -241,7 +232,6 @@ func TestIsSelfExecutesLocallyWithZeroHTTPRequests(t *testing.T) {
 
 func TestTargetResolveOfflineDaemonFallback(t *testing.T) {
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2.local", "")
 
 	for _, tgt := range []string{"http://127.0.0.1:6124/hexokit/3", "loom2/hexokit/@3", "hexokit/@3"} {
@@ -255,7 +245,6 @@ func TestTargetResolveOfflineDaemonFallback(t *testing.T) {
 func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 	remoteURL, hits := serveRemoteTargetMCP(t)
 	useMCPHosts(t, hosts.Host{Name: "peer", URL: remoteURL})
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2", "")
 
 	tests := []struct {
@@ -419,7 +408,6 @@ func TestTargetFlagConflictsAndErrorsExit2BeforeIO(t *testing.T) {
 		hosts.Host{Name: "peer", URL: remoteURL},
 		hosts.Host{Name: "other", URL: otherURL},
 	)
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
 		Status:       "ok",
 		Hostname:     "loom2",
@@ -547,7 +535,6 @@ func TestTargetResolveMCPToolChildNoPivot(t *testing.T) {
 
 	remoteURL, hits := serveRemoteTargetMCP(t)
 	useMCPHosts(t, hosts.Host{Name: "peer", URL: remoteURL})
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
 		Status:       "ok",
 		Hostname:     "loom2",
@@ -577,7 +564,6 @@ func TestTargetResolveMCPToolChildNoPivot(t *testing.T) {
 
 func TestMuxAwaitAnyMultiWorkspaceLocal(t *testing.T) {
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2", "")
 
 	f := &muxFake{}
@@ -611,7 +597,6 @@ func TestMuxAwaitAnyMultiWorkspaceLocal(t *testing.T) {
 
 func TestTabWebAdd1ArgRemainsOwnTabWebTarget(t *testing.T) {
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2", "")
 
 	origTMUX := ownTabOriginalTMUXFn
@@ -646,7 +631,6 @@ func TestTabWebAdd1ArgRemainsOwnTabWebTarget(t *testing.T) {
 func TestTabLayout1ArgDisambiguatesRefVsExpr(t *testing.T) {
 	remoteURL, hits := serveRemoteTargetMCP(t)
 	useMCPHosts(t, hosts.Host{Name: "peer", URL: remoteURL})
-	useMCPRemotes(t)
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{}, false, "loom2", "")
 
 	// 1-arg ref reads remotely.

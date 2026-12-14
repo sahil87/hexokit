@@ -186,15 +186,10 @@ describe("shellHostMenuRows accentColor / waiting", () => {
 });
 
 describe("hostReach (kind + link from the origin)", () => {
-  it("reads a loopback port in 3100-3199 as an ssh tunnel", () => {
-    expect(hostReach("http://127.0.0.1:3142")).toEqual({ kind: "tunnel", link: "ssh tunnel :3142" });
-    expect(hostReach("http://localhost:3100").kind).toBe("tunnel");
-    expect(hostReach("http://127.0.0.1:3199").kind).toBe("tunnel");
-  });
-
-  it("reads any other loopback origin as local", () => {
+  it("reads any loopback origin (including retired 3100-3199 range) as local", () => {
     expect(hostReach("http://127.0.0.1:3000")).toEqual({ kind: "local", link: "local" });
-    expect(hostReach("http://127.0.0.1:3200").kind).toBe("local");
+    expect(hostReach("http://127.0.0.1:3142")).toEqual({ kind: "local", link: "local" });
+    expect(hostReach("http://127.0.0.1:3200")).toEqual({ kind: "local", link: "local" });
     expect(hostReach("http://localhost:3099").kind).toBe("local");
   });
 

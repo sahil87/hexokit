@@ -21,9 +21,6 @@ function protectedBlastRadius(target: string, sessions: ProjectSession[]): strin
     const running = jobs?.windows.filter((w) => w.activity === "active").length ?? 0;
     if (running > 0) parts.push(`${running} running job${running === 1 ? "" : "s"}`);
     if (sessions.some((s) => s.name === "rk-code-server")) parts.push("code-server");
-    const remotes = sessions.find((s) => s.name === "rk-remotes");
-    const tunnels = remotes?.windows.length ?? 0;
-    if (tunnels > 0) parts.push(`${tunnels} remote tunnel${tunnels === 1 ? "" : "s"}`);
     return `kills ${parts.join(", ")}`;
   }
   const sessionCount = sessions.length;

@@ -15,7 +15,6 @@ import (
 	"rk/internal/mcp"
 	"rk/internal/mcpclient"
 	"rk/internal/promptscan"
-	"rk/internal/remote"
 	"rk/internal/settings"
 	"rk/internal/tabaddr"
 	"rk/internal/tmux"
@@ -322,26 +321,6 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 		return out, nil
 	}
 
-	rPath, err := remotesPathFn()
-	if err != nil {
-		return resolvedCLITarget{}, err
-	}
-	rStore, err := remote.Load(rPath)
-	if err != nil {
-		return resolvedCLITarget{}, err
-	}
-	if r := rStore.Find(hostToken); r != nil {
-		if startedAsMCPToolChild {
-			return resolvedCLITarget{}, usageError(errors.New("cross-host tab targets are not available inside an MCP tool call"))
-		}
-		orig := r.Origin()
-		out.HostKind = mcpHostRemote
-		out.HostLabel = r.Name
-		out.Origin = orig
-		out.Endpoint = orig + mcp.HTTPRoutePath
-		return out, nil
-	}
-
 	if self.matchesName(hostToken) {
 		out.IsSelf = true
 		out.HostLabel = hostToken
@@ -350,11 +329,11 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 		return out, nil
 	}
 
-	return resolvedCLITarget{}, unknownHostAliasErr(hostToken, hStore, rStore)
+	return resolvedCLITarget{}, unknownHostAliasErr(hostToken, hStore)
 }
 
-func unknownHostAliasErr(raw string, hStore hosts.File, rStore remote.File) error {
-	return usageError(fmt.Errorf("unknown host %q — %s (run 'rk hosts list' to inspect)", raw, registeredHostsSummary(hStore, rStore)))
+func unknownHostAliasErr(raw string, hStore hosts.File) error {
+	return usageError(fmt.Errorf("unknown host %q — %s (run 'rk hosts list' to inspect)", raw, registeredHostsSummary(hStore)))
 }
 
 func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, ok bool) {
@@ -490,8 +469,7 @@ func checkHostDispatchConflict(ctx context.Context, host mcpHost, rawHost string
 		return nil
 	case tabaddr.RefHostShort:
 		if strings.EqualFold(ref.Host, rawHost) ||
-			(host.hostName != "" && strings.EqualFold(ref.Host, host.hostName)) ||
-			(host.remoteName != "" && strings.EqualFold(ref.Host, host.remoteName)) {
+			(host.hostName != "" && strings.EqualFold(ref.Host, host.hostName)) {
 			return nil
 		}
 		res, err := resolveCLITarget(ctx, ref.Host+"/"+ref.Server+"/@0", "", false)
@@ -550,9 +528,7 @@ func dispatchRemoteTarget(cmd *cobra.Command, args []string, targetIdx int, tabO
 		canonicalURL: res.CanonicalURL,
 		kind:         res.HostKind,
 	}
-	if res.HostKind == mcpHostRemote {
-		host.remoteName = res.HostLabel
-	} else if res.HostKind == mcpHostDirect {
+	if res.HostKind == mcpHostDirect {
 		host.hostName = res.HostLabel
 	}
 

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"rk/internal/hosts"
-	"rk/internal/remote"
+	"rk/internal/validate"
 
 	"github.com/spf13/cobra"
 )
@@ -23,6 +23,7 @@ var (
 	hostsPathFn       = hosts.DefaultPath
 	hostsHTTPClientFn = func() *http.Client { return nil }
 	selfHealthFn      = defaultSelfHealth
+	hostsBootstrapFn  = hosts.Bootstrap
 )
 
 func defaultSelfHealth(ctx context.Context, localOrigin string) (hosts.HealthInfo, bool) {
@@ -68,15 +69,14 @@ The hosts store is shared across the hexokit CLI (including --host <name>),
 Conductors, the web dashboard (Settings -> Remote), and the Desktop Shell,
 without requiring a running local daemon.
 
-SSH tunnel entries in ~/.config/rk/remotes.yaml remain managed by 'rk remote';
-'hosts list' and 'hosts check <name>' present both stores in one unified view.
-
 Subcommands:
-  add     Register a direct or tailnet HexoKit host URL
-  list    Show all registered direct, tailnet, and SSH hosts
-  remove  Remove a host from hosts.yaml
-  check   Probe hosts for reachability, version, and canonicalUrl drift`,
+  add        Register a direct or tailnet HexoKit host URL
+  bootstrap  Onboard an SSH-reachable machine onto built-in Tailscale
+  list       Show all registered direct and tailnet hosts
+  remove     Remove a host from hosts.yaml
+  check      Probe hosts for reachability, version, and canonicalUrl drift`,
 	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
+  hexokit hosts bootstrap user@freshbox
   hexokit hosts list
   hexokit hosts check
   hexokit hosts remove loom2`,
@@ -101,12 +101,36 @@ registered URL is idempotent and updates canonicalUrl if newly discovered.`,
 	RunE:         runHostsAdd,
 }
 
+var hostsBootstrapCmd = &cobra.Command{
+	Use:   "bootstrap <ssh-target>",
+	Short: "Onboard an SSH-reachable machine onto built-in Tailscale and register it",
+	Long: `One-shot SSH bootstrap into built-in Tailscale: probe rk on <ssh-target>
+over non-interactive SSH (BatchMode=yes), install rk if missing (or upgrade
+when older than this rk; never downgrades), ensure the remote daemon is running,
+and obtain its canonical HTTPS URL — reusing a ready 'rk whoami --json'
+canonicalUrl or running 'rk tailscale on' on the remote (streaming Tailscale
+login URLs and certificate progress to stderr).
+
+Once the canonical HTTPS URL is ready, probes GET <canonicalUrl>/api/health
+from this machine (best-effort; registers with a warning if currently offline),
+refuses adding this host to itself, and saves atomically to
+~/.config/hexokit/hosts.yaml.
+
+Progress lines go to stderr (suppressed under --quiet); stdout prints the
+canonical HTTPS URL (or the JSON envelope under --json).`,
+	Example: `  hexokit hosts bootstrap user@freshbox
+  hexokit hosts bootstrap user@freshbox --name buildbox
+  hexokit hosts bootstrap user@freshbox --json
+  url=$(hexokit hosts bootstrap user@freshbox -q)`,
+	Args:         cobra.ExactArgs(1),
+	SilenceUsage: true,
+	RunE:         runHostsBootstrap,
+}
+
 var hostsListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List all registered direct, tailnet, and SSH hosts",
-	Long: `List every host from ~/.config/hexokit/hosts.yaml (tailnet, https, http)
-followed by SSH tunnel remotes from ~/.config/rk/remotes.yaml (ssh) in a
-single unified view. Read-only.`,
+	Short: "List all registered direct and tailnet hosts",
+	Long:  `List every host from ~/.config/hexokit/hosts.yaml (tailnet, https, http). Read-only.`,
 	Example: `  hexokit hosts list
   hexokit hosts list --json`,
 	Args:         cobra.NoArgs,
@@ -117,8 +141,7 @@ single unified view. Read-only.`,
 var hostsRemoveCmd = &cobra.Command{
 	Use:   "remove <name>",
 	Short: "Remove a host from ~/.config/hexokit/hosts.yaml",
-	Long: `Remove <name> from ~/.config/hexokit/hosts.yaml. If <name> is an SSH remote
-in remotes.yaml instead, exits non-zero with a pointer to 'rk remote remove'.`,
+	Long:  `Remove <name> from ~/.config/hexokit/hosts.yaml.`,
 	Example: `  hexokit hosts remove loom2
   hexokit hosts remove loom2 --json`,
 	Args:         cobra.ExactArgs(1),
@@ -132,16 +155,15 @@ var hostsCheckCmd = &cobra.Command{
 	Long: `Concurrently probe registered hosts via GET <url>/api/health (5 s timeout
 per host) and report reachability, running version, and any canonicalUrl drift.
 
-When a reachable non-SSH *.ts.net host reports a different reachable *.ts.net
+When a reachable *.ts.net host reports a different reachable *.ts.net
 canonicalUrl (verified via GET <canonicalUrl>/api/health), hosts.yaml is updated
 in place automatically.
 
 With no arguments, checks all entries in ~/.config/hexokit/hosts.yaml. When one
-or more names are supplied, resolves each name against hosts.yaml first and
-then remotes.yaml (probing the SSH remote's local tunnel origin). Exits 1 if
+or more names are supplied, resolves each name against hosts.yaml. Exits 1 if
 any checked host is unreachable.`,
 	Example: `  hexokit hosts check
-  hexokit hosts check loom2 buildbox
+  hexokit hosts check loom2
   hexokit hosts check --json`,
 	Args:         cobra.ArbitraryArgs,
 	SilenceUsage: true,
@@ -153,11 +175,15 @@ func init() {
 	hostsAddCmd.Flags().Bool("no-probe", false, "skip probing /api/health (requires --name)")
 	hostsAddCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
+	hostsBootstrapCmd.Flags().String("name", "", "host name (default: derived from /api/health, whoami, or SSH target)")
+	hostsBootstrapCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
+
 	hostsListCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 	hostsRemoveCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 	hostsCheckCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
 	hostsCmd.AddCommand(hostsAddCmd)
+	hostsCmd.AddCommand(hostsBootstrapCmd)
 	hostsCmd.AddCommand(hostsListCmd)
 	hostsCmd.AddCommand(hostsRemoveCmd)
 	hostsCmd.AddCommand(hostsCheckCmd)
@@ -314,27 +340,108 @@ func runHostsAdd(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+type hostsBootstrapJSONResult struct {
+	Name          string          `json:"name"`
+	URL           string          `json:"url"`
+	CanonicalURL  string          `json:"canonicalUrl"`
+	Transport     hosts.Transport `json:"transport"`
+	RemoteVersion string          `json:"remoteVersion,omitempty"`
+	Installed     bool            `json:"installed"`
+	Updated       bool            `json:"updated"`
+	Probed        bool            `json:"probed"`
+	Existing      bool            `json:"existing"`
+	Warning       string          `json:"warning,omitempty"`
+}
+
+func runHostsBootstrap(cmd *cobra.Command, args []string) error {
+	sink := newSink(cmd)
+	nameFlag, _ := cmd.Flags().GetString("name")
+	jsonOn, _ := cmd.Flags().GetBool("json")
+
+	target := strings.TrimSpace(args[0])
+	if msg := validate.ValidateRemoteTarget(target); msg != "" {
+		uErr := usageError(fmt.Errorf("invalid SSH target: %s", msg))
+		if jsonOn {
+			return sink.Envelope(nil, uErr)
+		}
+		return uErr
+	}
+	explicitName := strings.TrimSpace(nameFlag)
+	if explicitName != "" {
+		if msg := hosts.ValidateName(explicitName); msg != "" {
+			uErr := usageError(fmt.Errorf("invalid --name: %s", msg))
+			if jsonOn {
+				return sink.Envelope(nil, uErr)
+			}
+			return uErr
+		}
+	}
+
+	path, err := hostsPathFn()
+	if err != nil {
+		if jsonOn {
+			return sink.Envelope(nil, err)
+		}
+		return err
+	}
+
+	ctx := cmdContext(cmd)
+	localOrigin := resolveOrigin(ctx)
+	selfOrigins := selfOriginsForOrigin(localOrigin)
+	var selfCanonical string
+	if info, ok := selfHealthFn(ctx, localOrigin); ok {
+		selfCanonical = info.CanonicalURL
+	}
+
+	res, err := hostsBootstrapFn(ctx, target, displayVersion(), hosts.BootstrapOptions{
+		Name:             explicitName,
+		HostsPath:        path,
+		HTTPClient:       hostsHTTPClientFn(),
+		SelfCanonicalURL: selfCanonical,
+		SelfOrigins:      selfOrigins,
+	}, func(format string, a ...any) {
+		sink.Notef(format+"\n", a...)
+	})
+	if err != nil {
+		if jsonOn {
+			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: err.Error()})
+			return err
+		}
+		return err
+	}
+
+	if res.Installed {
+		sink.Notef("installed rk v%s on %s\n", res.RemoteVersion, res.Name)
+	}
+	if res.Updated {
+		sink.Notef("updated rk on %s to v%s\n", res.Name, res.RemoteVersion)
+	}
+
+	if jsonOn {
+		sink.JSONResult(hostsBootstrapJSONResult{
+			Name:          res.Name,
+			URL:           res.URL,
+			CanonicalURL:  res.CanonicalURL,
+			Transport:     res.Transport,
+			RemoteVersion: res.RemoteVersion,
+			Installed:     res.Installed,
+			Updated:       res.Updated,
+			Probed:        res.Probed,
+			Existing:      res.Existing,
+			Warning:       res.Warning,
+		})
+		return nil
+	}
+
+	sink.Dataf("%s\n", res.URL)
+	return nil
+}
+
 type hostsListJSONEntry struct {
 	Name         string          `json:"name"`
 	URL          string          `json:"url"`
 	CanonicalURL string          `json:"canonicalUrl,omitempty"`
-	Target       string          `json:"target,omitempty"`
 	Transport    hosts.Transport `json:"transport"`
-	Source       string          `json:"source"`
-}
-
-func loadRemotesBestEffortForCLI(sink outputSink) remote.File {
-	rPath, err := remotesPathFn()
-	if err != nil {
-		sink.Notef("Warning: failed to resolve remotes.yaml: %v\n", err)
-		return remote.File{}
-	}
-	rf, err := remote.Load(rPath)
-	if err != nil {
-		sink.Notef("Warning: failed to load %s: %v\n", rPath, err)
-		return remote.File{}
-	}
-	return rf
 }
 
 func runHostsList(cmd *cobra.Command, _ []string) error {
@@ -349,25 +456,14 @@ func runHostsList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	rf := loadRemotesBestEffortForCLI(sink)
 
-	entries := make([]hostsListJSONEntry, 0, len(hf.Hosts)+len(rf.Remotes))
+	entries := make([]hostsListJSONEntry, 0, len(hf.Hosts))
 	for _, h := range hf.Hosts {
 		entries = append(entries, hostsListJSONEntry{
 			Name:         h.Name,
 			URL:          h.URL,
 			CanonicalURL: h.CanonicalURL,
 			Transport:    hosts.ClassifyTransport(h.URL),
-			Source:       "hosts",
-		})
-	}
-	for _, rem := range rf.Remotes {
-		entries = append(entries, hostsListJSONEntry{
-			Name:      rem.Name,
-			URL:       rem.Origin(),
-			Target:    rem.Target,
-			Transport: hosts.TransportSSH,
-			Source:    "remotes",
 		})
 	}
 
@@ -382,13 +478,9 @@ func runHostsList(cmd *cobra.Command, _ []string) error {
 	}
 
 	w := tabwriter.NewWriter(sink.data, 2, 8, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tTRANSPORT\tURL\tCANONICAL / TARGET")
+	fmt.Fprintln(w, "NAME\tTRANSPORT\tURL\tCANONICAL")
 	for _, e := range entries {
-		detail := e.CanonicalURL
-		if e.Source == "remotes" {
-			detail = e.Target
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Name, e.Transport, e.URL, optionalColumn(detail))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", e.Name, e.Transport, e.URL, optionalColumn(e.CanonicalURL))
 	}
 	return w.Flush()
 }
@@ -426,14 +518,8 @@ func runHostsRemove(cmd *cobra.Command, args []string) error {
 	}
 
 	if !removed {
-		var msg, hint string
-		if rf := loadRemotesBestEffortForCLI(sink); rf.FindByName(name) != nil {
-			msg = fmt.Sprintf("%q is an SSH remote, not a hosts.yaml entry", name)
-			hint = "rk remote remove " + name
-		} else {
-			msg = fmt.Sprintf("unknown host %q", name)
-			hint = "rk hosts list"
-		}
+		msg := fmt.Sprintf("unknown host %q", name)
+		hint := "rk hosts list"
 		if jsonOn {
 			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: msg, Hint: hint})
 			return errors.New(msg)
@@ -478,7 +564,6 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 			})
 		}
 	} else {
-		rf := loadRemotesBestEffortForCLI(sink)
 		targets = make([]hosts.CheckTarget, 0, len(args))
 		for _, name := range args {
 			if h := hf.FindByName(name); h != nil {
@@ -487,14 +572,6 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 					URL:          h.URL,
 					CanonicalURL: h.CanonicalURL,
 					Transport:    hosts.ClassifyTransport(h.URL),
-				})
-				continue
-			}
-			if rem := rf.FindByName(name); rem != nil {
-				targets = append(targets, hosts.CheckTarget{
-					Name:      rem.Name,
-					URL:       rem.Origin(),
-					Transport: hosts.TransportSSH,
 				})
 				continue
 			}
@@ -565,11 +642,7 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 		if res.Reachable {
 			continue
 		}
-		if res.Transport == hosts.TransportSSH {
-			sink.Notef("%s: %s (hint: rk remote connect %s)\n", res.Name, res.Error, res.Name)
-		} else {
-			sink.Notef("%s: %s\n", res.Name, res.Error)
-		}
+		sink.Notef("%s: %s\n", res.Name, res.Error)
 	}
 
 	return verdictErr

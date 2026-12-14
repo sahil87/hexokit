@@ -13,7 +13,7 @@ import (
 // disagree. Dev builds (version == "dev": just dev/air and the e2e rig's
 // un-ldflagged go build) drop ONLY the rig block — worktree dev servers and
 // e2e rigs sit on rig-block ports by design, so warning there would fire on
-// every dev loop with advice that does not apply. Tunnel and sentinel hits
+// every dev loop with advice that does not apply. Sentinel and gh-hooks hits
 // warn on every build. Tests flip the root.go `version` var directly.
 func reservedCollisions(cfg config.Config) []portpolicy.Block {
 	hits := portpolicy.Collisions(cfg.Port, cfg.ResolvedCodeServerPort())
@@ -42,7 +42,7 @@ type footprintHit struct {
 	envVar string
 }
 
-// String renders the hit as "daemon :3150" / "code-server :3100" — the one
+// String renders the hit as "daemon :21900" / "code-server :21900" — the one
 // fragment format serve's warning and doctor's note both use.
 func (h footprintHit) String() string {
 	return fmt.Sprintf("%s :%d", h.kind, h.port)

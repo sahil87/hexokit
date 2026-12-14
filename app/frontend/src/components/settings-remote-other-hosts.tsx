@@ -54,7 +54,6 @@ export interface OtherHostItem {
   url: string;
   canonicalUrl?: string;
   transport: OtherHostTransport;
-  readOnly: boolean;
   accentColor?: string;
   check?: HostCheckResult;
 }
@@ -78,10 +77,8 @@ export interface SettingsRemoteOtherHostsProps {
 const chipClass = controlClass({ variant: "chip" });
 const PROBE_DEBOUNCE_MS = 300;
 
-export function deriveShellTransport(url: string, remote?: string): OtherHostTransport {
-  if (remote !== undefined && remote.trim() !== "") return "ssh";
+export function deriveShellTransport(url: string): OtherHostTransport {
   const reach = hostReach(url);
-  if (reach.kind === "tunnel") return "ssh";
   if (reach.kind === "local") return "local";
   if (reach.link === "tailscale") return "tailnet";
   try {
@@ -382,7 +379,6 @@ function AddSshHostForm({
   onSavedShell: (warning: string) => Promise<void>;
 }) {
   const [targetDraft, setTargetDraft] = useState("");
-  const [tailscaleEnabled, setTailscaleEnabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [progressLines, setProgressLines] = useState<string[]>([]);
@@ -434,7 +430,6 @@ function AddSshHostForm({
         try {
           const res = await connectShellSsh({
             target: trimmed,
-            tailscale: tailscaleEnabled,
             switchToHost: false,
           });
           if (!mountedRef.current) return;
@@ -453,7 +448,7 @@ function AddSshHostForm({
         abortRef.current = controller;
         try {
           const res = await connectSshHost(
-            { target: trimmed, tailscale: tailscaleEnabled },
+            { target: trimmed },
             appendLine,
             controller.signal,
           );
@@ -509,26 +504,10 @@ function AddSshHostForm({
         />
       </div>
 
-      <div className="space-y-1">
-        <label
-          htmlFor="add-ssh-tailscale"
-          className="flex items-center gap-2 text-xs text-text-primary cursor-pointer"
-        >
-          <input
-            id="add-ssh-tailscale"
-            type="checkbox"
-            checked={tailscaleEnabled}
-            disabled={submitting}
-            onChange={(e) => setTailscaleEnabled(e.target.checked)}
-            className="h-3.5 w-3.5 accent-accent-green"
-          />
-          <span>Enable built-in Tailscale (--tailscale)</span>
-        </label>
-        <p className="text-[10px] text-text-secondary">
-          Boxes already running Tailscale use their direct HTTPS URL automatically. Check this to
-          enable built-in Tailscale during bootstrap.
-        </p>
-      </div>
+      <p className="text-[10px] text-text-secondary">
+        Installs or updates HexoKit on the remote machine, starts its daemon, and enables built-in
+        Tailscale to register its direct HTTPS URL.
+      </p>
 
       {progressLines.length > 0 && (
         <ul
@@ -629,14 +608,13 @@ function OtherHostRow({
   const canDirectShellRemove =
     surface === "shell" && (useShellHosts || canConfirmedRemoveShellHost());
   const canAnyShellRemove = surface === "shell" && (canDirectShellRemove || canRemoveShellHost());
-  const showRemove = surface === "browser" ? !item.readOnly : canAnyShellRemove;
+  const showRemove = surface === "browser" ? true : canAnyShellRemove;
   const driftCanonicalUrl =
     item.check?.drift && item.check.canonicalUrl && item.check.canonicalUrl !== item.url
       ? item.check.canonicalUrl
       : null;
   const canUseDriftUrl =
-    item.transport !== "ssh" &&
-    (surface === "browser" ? !item.readOnly : !item.readOnly && canSetShellHostEntryUrl());
+    surface === "browser" ? true : canSetShellHostEntryUrl();
 
   const executeRemove = async () => {
     setBusy(true);
@@ -800,11 +778,6 @@ function OtherHostRow({
             </button>
           )}
         </div>
-      )}
-      {item.readOnly && (
-        <p data-testid={`host-readonly-${item.name}`} className="text-[10px] text-text-secondary">
-          Remove with: <code>{`rk remote remove ${item.name}`}</code>
-        </p>
       )}
       <TextSettingError error={rowError} />
     </div>

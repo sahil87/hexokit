@@ -1,13 +1,12 @@
 import type { DaemonStatus } from "./local-daemon";
 import { hostCycleMenuItems } from "./host-cycle";
 
-export type RecoverKind = "local" | "remote" | "url";
-export type RecoverVariant = "stopped" | "stale-port" | "wedged" | "not-installed" | "ssh" | "url";
+export type RecoverKind = "local" | "url";
+export type RecoverVariant = "stopped" | "stale-port" | "wedged" | "not-installed" | "url";
 
 export interface RecoverHost {
   name: string;
   url: string;
-  remote?: string;
   devSentinel?: boolean;
 }
 
@@ -53,9 +52,6 @@ export function recoverFacts(
   status: DaemonStatus | null,
 ): RecoverFacts {
   const machineName = platform === "darwin" ? "this Mac" : "this machine";
-  if (host.remote !== undefined && host.remote !== "") {
-    return { variant: "ssh", kind: "remote", machineName, localOrigin, daemonRunning: false };
-  }
   if (host.devSentinel === true || platform === "win32" || !isLoopbackOrigin(host.url)) {
     return { variant: "url", kind: "url", machineName, localOrigin, daemonRunning: false };
   }
@@ -140,16 +136,6 @@ export function recoverCopy(host: RecoverHost, facts: RecoverFacts): RecoverCopy
         installCommand: "curl -fsSL https://hexokit.com/install | sh",
         checking: true,
         busy: null,
-      };
-    case "ssh":
-      return {
-        headline: `Can't reach ${host.name} over SSH`,
-        detail: "The SSH tunnel is down.",
-        primary: "Reconnect",
-        secondary: null,
-        installCommand: null,
-        checking: false,
-        busy: "Reconnecting…",
       };
     case "url":
       return {

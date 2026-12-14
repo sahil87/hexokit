@@ -15,7 +15,7 @@ import (
 
 // JobsSessionName is the tmux session hosting daemon-managed job windows
 // (update, restart). It is a SIBLING session on the rk-daemon socket — the
-// rk-code-server / rk-remotes precedent — never a window inside the rk-daemon
+// rk-code-server precedent — never a window inside the rk-daemon
 // session: daemon.Stop()'s exact-match =rk-daemon kill never touches it, so a
 // job window survives the daemon restart the job itself triggers (the
 // load-bearing property for `rk daemon restart` running as a job).
@@ -146,9 +146,9 @@ func RunJob(ctx context.Context, window string, argv []string) (target JobTarget
 	}
 
 	// 2. Session-absent fast path: create rk-jobs WITH the job window as its
-	// first window (the internal/remote/tunnel.go pattern) — new-session -d
-	// alone would mint a permanent idle default shell window, and no session
-	// means no job can be in flight, so the dedup probe is skipped.
+	// first window — new-session -d alone would mint a permanent idle default
+	// shell window, and no session means no job can be in flight, so the dedup
+	// probe is skipped.
 	winTarget := jobTargetFor(window)
 	spawned := false
 	if !jobSessionExists(cmdCtx, JobsSessionName) {

@@ -1463,10 +1463,9 @@ describe("canonicalUrl and hosts bridges", () => {
     progressCb?.(123);
     expect(lines).toEqual(["connecting to freshbox…"]);
 
-    const res = await connectShellSsh({ target: "user@freshbox", tailscale: true, switchToHost: false });
+    const res = await connectShellSsh({ target: "user@freshbox", switchToHost: false });
     expect(connectSsh).toHaveBeenCalledWith({
       target: "user@freshbox",
-      tailscale: true,
       switchToHost: false,
     });
     expect(res).toEqual({

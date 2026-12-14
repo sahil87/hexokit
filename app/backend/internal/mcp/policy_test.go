@@ -318,12 +318,13 @@ func TestTableOperatorRequestRow(t *testing.T) {
 }
 
 // TestTableNeverTools asserts no row's path names a never-tool and pins
-// hosts/remote exclusions.
+// hosts exclusions.
 func TestTableNeverTools(t *testing.T) {
-	for _, required := range []string{"hosts", "remote"} {
-		if !slices.Contains(neverTools, required) {
-			t.Errorf("neverTools missing %q", required)
-		}
+	if !slices.Contains(neverTools, "hosts") {
+		t.Errorf("neverTools missing %q", "hosts")
+	}
+	if slices.Contains(neverTools, "remote") {
+		t.Errorf("neverTools must not contain retired command %q", "remote")
 	}
 	for _, row := range Table {
 		for _, nt := range neverTools {

@@ -59,12 +59,14 @@ func TestParseAndClassifyTransport(t *testing.T) {
 		{"tailnet", TransportTailnet},
 		{"https", TransportHTTPS},
 		{"http", TransportHTTP},
-		{"ssh", TransportSSH},
 	} {
 		got, err := ParseTransport(tc.raw)
 		if err != nil || got != tc.want {
 			t.Errorf("ParseTransport(%q) = (%q, %v), want %q", tc.raw, got, err, tc.want)
 		}
+	}
+	if _, err := ParseTransport("ssh"); err == nil {
+		t.Error("ParseTransport(ssh) = nil error, want error")
 	}
 	if _, err := ParseTransport("ftp"); err == nil {
 		t.Error("ParseTransport(ftp) = nil error, want error")

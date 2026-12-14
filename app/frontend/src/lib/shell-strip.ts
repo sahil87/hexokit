@@ -277,17 +277,12 @@ export function isHintChord(
 
 // ── Host kind / link / OS labels ─────────────────────────────────────────────
 
-/** `rk remote` SSH tunnels bind loopback ports in this range
- *  (the backend's portpolicy tunnel block). */
-const TUNNEL_PORT_MIN = 3100;
-const TUNNEL_PORT_MAX = 3199;
-
 /** How the host is reached, derived from its origin (no configuration). */
-export type HostKind = "local" | "net" | "tunnel";
+export type HostKind = "local" | "net";
 
 export interface HostReach {
   kind: HostKind;
-  /** Human link label: `local`, `tailscale`, `lan`, or `ssh tunnel :PORT`. */
+  /** Human link label: `local`, `tailscale`, or `lan`. */
   link: string;
 }
 
@@ -301,10 +296,6 @@ export function hostReach(url: string): HostReach {
     return { kind: "net", link: "lan" };
   }
   const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
-  const port = Number(parsed.port);
-  if (loopback && port >= TUNNEL_PORT_MIN && port <= TUNNEL_PORT_MAX) {
-    return { kind: "tunnel", link: `ssh tunnel :${port}` };
-  }
   if (loopback) return { kind: "local", link: "local" };
   return { kind: "net", link: parsed.hostname.endsWith(".ts.net") ? "tailscale" : "lan" };
 }
@@ -313,7 +304,6 @@ export function hostReach(url: string): HostReach {
 export const HOST_KIND_LABEL: Record<HostKind, string> = {
   local: "this machine",
   net: "network host (Tailscale / LAN)",
-  tunnel: "xk remote · SSH tunnel",
 };
 
 /** Display label for the daemon's `runtime.GOOS`. */

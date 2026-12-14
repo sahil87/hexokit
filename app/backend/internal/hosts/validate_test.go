@@ -229,24 +229,22 @@ func TestCanAutoSwitchURL(t *testing.T) {
 		name      string
 		cur       string
 		canonical string
-		isSSH     bool
 		want      bool
 	}{
-		{"ts.net to distinct ts.net", "https://loom2.tail1234.ts.net", "https://hk-loom2.tail1234.ts.net", false, true},
-		{"ts.net normalized equivalent", "HTTPS://HK-Loom2.tail1234.ts.net:443", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"loopback 127.0.0.1 rejected", "http://127.0.0.1:6123", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"loopback localhost rejected", "http://localhost:6123", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"loopback ::1 rejected", "http://[::1]:6123", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"SSH rejected even with ts.net urls", "https://loom2.tail1234.ts.net", "https://hk-loom2.tail1234.ts.net", true, false},
-		{"custom domain rejected", "https://rk.company.com", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"non-tsnet canonical rejected", "https://loom2.tail1234.ts.net", "https://rk.company.com", false, false},
-		{"bare ts.net rejected", "https://ts.net", "https://hk-loom2.tail1234.ts.net", false, false},
-		{"empty canonical rejected", "https://loom2.tail1234.ts.net", "", false, false},
+		{"ts.net to distinct ts.net", "https://loom2.tail1234.ts.net", "https://hk-loom2.tail1234.ts.net", true},
+		{"ts.net normalized equivalent", "HTTPS://HK-Loom2.tail1234.ts.net:443", "https://hk-loom2.tail1234.ts.net", false},
+		{"loopback 127.0.0.1 rejected", "http://127.0.0.1:6123", "https://hk-loom2.tail1234.ts.net", false},
+		{"loopback localhost rejected", "http://localhost:6123", "https://hk-loom2.tail1234.ts.net", false},
+		{"loopback ::1 rejected", "http://[::1]:6123", "https://hk-loom2.tail1234.ts.net", false},
+		{"custom domain rejected", "https://rk.company.com", "https://hk-loom2.tail1234.ts.net", false},
+		{"non-tsnet canonical rejected", "https://loom2.tail1234.ts.net", "https://rk.company.com", false},
+		{"bare ts.net rejected", "https://ts.net", "https://hk-loom2.tail1234.ts.net", false},
+		{"empty canonical rejected", "https://loom2.tail1234.ts.net", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := CanAutoSwitchURL(tc.cur, tc.canonical, tc.isSSH); got != tc.want {
-				t.Errorf("CanAutoSwitchURL(%q, %q, %v) = %v, want %v", tc.cur, tc.canonical, tc.isSSH, got, tc.want)
+			if got := CanAutoSwitchURL(tc.cur, tc.canonical); got != tc.want {
+				t.Errorf("CanAutoSwitchURL(%q, %q) = %v, want %v", tc.cur, tc.canonical, got, tc.want)
 			}
 		})
 	}

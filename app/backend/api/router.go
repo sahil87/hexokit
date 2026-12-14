@@ -437,11 +437,10 @@ type Server struct {
 	tailnet tailnetController
 
 	// Injectable store/probe seams for /api/hosts (nil uses production
-	// defaults: hosts.DefaultPath, remote.DefaultPath, and a bounded HTTP client).
+	// defaults: hosts.DefaultPath and a bounded HTTP client).
 	hostsPathFn       func() (string, error)
-	remotesPathFn     func() (string, error)
 	hostsHTTPClient   *http.Client
-	hostsConnectSSHFn func(ctx context.Context, target string, tailscale bool, emit func(line string)) (hostsConnectSSHDone, error)
+	hostsConnectSSHFn func(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error)
 }
 
 type tailnetController interface {

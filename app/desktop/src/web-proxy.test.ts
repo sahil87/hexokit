@@ -21,15 +21,6 @@ test("guestPartitionName keys the partition on the host id", () => {
 
 // ── webProxyModeFor ─────────────────────────────────────────────────────────
 
-test("a remote-field host with a LOOPBACK origin is never direct (SSH tunnel)", () => {
-  const ssh = { url: "http://127.0.0.1:3100", remote: "buildbox" };
-  // The origin matches the local daemon origin exactly — remote still wins.
-  assert.equal(webProxyModeFor(ssh, "http://127.0.0.1:3100", true), "proxy");
-  assert.equal(webProxyModeFor(ssh, "http://127.0.0.1:3000", true), "proxy");
-  assert.equal(webProxyModeFor(ssh, null, true), "proxy");
-  assert.equal(webProxyModeFor(ssh, null, false), "legacy");
-});
-
 test("an exact local-daemon origin match is direct", () => {
   const host = { url: "http://localhost:3000" };
   assert.equal(webProxyModeFor(host, "http://localhost:3000", false), "direct");
@@ -115,7 +106,7 @@ function settleEffects(current: () => boolean, listener: { port: number } | null
   };
 }
 
-const remoteHost = { url: "http://100.101.2.3:3000", remote: "buildbox" };
+const remoteHost = { url: "http://100.101.2.3:3000" };
 
 test("settleHostProxy probes, creates the listener, and applies proxy rules", async () => {
   const { calls, effects } = settleEffects(() => true);

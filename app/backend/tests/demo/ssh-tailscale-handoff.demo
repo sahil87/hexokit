@@ -1,11 +1,13 @@
-# `rk remote connect` direct Tailscale handoff, --tailscale bootstrap, and hosts.yaml auto-add.
+# `rk hosts bootstrap` one-shot SSH onboarding into built-in Tailscale & retirement of `rk remote` / `3100-3199`.
 rk remote --help
-rk remote connect --help
-rk remote connect --tailscale -- -oProxyCommand=id
-rk remote connect user@freshbox
+rk hosts --help
+rk hosts bootstrap --help
+rk hosts bootstrap -- -oProxyCommand=id
 mkdir -p fakebin && printf '#!/bin/sh\ncase "$*" in\n  *"rk --version"*) echo "run-kit version v99.0.0" ;;\n  *"rk daemon start"*) exit 0 ;;\n  *"rk whoami --json"*) echo '\''{"ok":true,"result":{"name":"freshbox","hostname":"freshbox","transport":"local-only","daemonRunning":true}}'\'' ;;\n  *"rk tailscale on"*) echo "Sign in to Tailscale:" >&2; echo "https://login.tailscale.com/a/demo123" >&2; echo "Waiting for HTTPS certificate..." >&2; echo "https://hk-freshbox.tail1234.ts.net" ;;\n  *) exit 1 ;;\nesac\n' > fakebin/ssh && chmod +x fakebin/ssh
-PATH="$PWD/fakebin:$PATH" rk remote connect user@freshbox --tailscale
-PATH="$PWD/fakebin:$PATH" rk remote connect user@freshbox --tailscale --quiet
+PATH="$PWD/fakebin:$PATH" rk hosts bootstrap user@freshbox
+PATH="$PWD/fakebin:$PATH" rk hosts bootstrap user@freshbox --json
+PATH="$PWD/fakebin:$PATH" rk hosts bootstrap user@freshbox --quiet
 hexokit hosts list
+hexokit ports
 hexokit hosts remove freshbox
 rm -rf fakebin

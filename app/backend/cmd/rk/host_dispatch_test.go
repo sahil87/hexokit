@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,8 +17,6 @@ import (
 
 	"rk/internal/hosts"
 	"rk/internal/mcp"
-	"rk/internal/portpolicy"
-	"rk/internal/remote"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -241,43 +237,14 @@ func checkHostArgvReceipt(t *testing.T, out, argv, stdin string) {
 	}
 }
 
-func TestHostDispatchRegisteredRemote(t *testing.T) {
-	listener, port := listenOnTunnelPort(t)
-	_, handler := newMCPCommandHandler(t, hostDispatchStub)
-	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler}}
-	server.Start()
-	t.Cleanup(server.Close)
-	useMCPHosts(t)
-	useMCPRemotes(t, remote.Remote{Name: "build-1", Target: "builder", LocalPort: port})
-	out, stderr, err := runHostCmd(t, "", "mux", "panes", "-L", "work", "--json", "--host", "build-1")
-	if err != nil || stderr != "" {
-		t.Fatalf("run named remote: %q, %v", stderr, err)
-	}
-	checkHostArgvReceipt(t, out, "mux panes -L work --json", "")
-}
-
 func TestHostDispatchRegisteredDirectHost(t *testing.T) {
 	hostURL, _ := serveHostDispatch(t)
 	useMCPHosts(t, hosts.Host{Name: "loom2", URL: hostURL})
-	useMCPRemotes(t, remote.Remote{Name: "loom2", Target: "shadowed", LocalPort: 3101})
 	out, stderr, err := runHostCmd(t, "", "mux", "panes", "-L", "work", "--json", "--host", "loom2")
 	if err != nil || stderr != "" {
 		t.Fatalf("run named host: %q, %v", stderr, err)
 	}
 	checkHostArgvReceipt(t, out, "mux panes -L work --json", "")
-}
-
-func listenOnTunnelPort(t *testing.T) (net.Listener, int) {
-	t.Helper()
-	for port := portpolicy.Tunnel.Start; port <= portpolicy.Tunnel.End; port++ {
-		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err == nil {
-			t.Cleanup(func() { listener.Close() })
-			return listener, port
-		}
-	}
-	t.Fatal("no available port in the reserved tunnel range")
-	return nil, 0
 }
 
 func TestHostDispatchOutput(t *testing.T) {
@@ -325,8 +292,7 @@ func TestHostDispatchOutput(t *testing.T) {
 func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 	host, hits := serveHostDispatch(t)
 	pointConfigAt(t, host)
-	useMCPHosts(t)
-	useMCPRemotes(t, remote.Remote{Name: "build-1", Target: "builder", LocalPort: 3101})
+	useMCPHosts(t, hosts.Host{Name: "build-1", URL: "https://build-1.tail1234.ts.net"})
 	for _, tt := range []struct {
 		name, message, hint string
 		args                []string
@@ -397,12 +363,6 @@ func TestMCPToolChildRefusesHostBeforeResolution(t *testing.T) {
 		return "", fmt.Errorf("unexpected host lookup")
 	}
 	t.Cleanup(func() { hostsPathFn = originalHosts })
-	original := remotesPathFn
-	remotesPathFn = func() (string, error) {
-		t.Error("an MCP tool child attempted to resolve a registered remote")
-		return "", fmt.Errorf("unexpected remote lookup")
-	}
-	t.Cleanup(func() { remotesPathFn = original })
 	for _, args := range [][]string{
 		{"code", "exec", "ls", "--json", "--host=" + host},
 		{"code", "exec", "ls", "--json", "--host", "build-1"},

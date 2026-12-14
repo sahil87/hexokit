@@ -170,12 +170,11 @@ func TestCheckAll_OrderConcurrencyAndDrift(t *testing.T) {
 		{Name: "a", URL: driftSrv.URL, CanonicalURL: "https://hk-a.ts.net"},
 		{Name: "b", URL: deadURL},
 		{Name: "c", URL: matchSrv.URL, CanonicalURL: "https://hk-c.ts.net"},
-		{Name: "d", URL: driftSrv.URL, Transport: TransportSSH},
 	}
 
 	results := CheckAll(t.Context(), nil, targets, 2)
-	if len(results) != 4 {
-		t.Fatalf("len(results) = %d, want 4", len(results))
+	if len(results) != 3 {
+		t.Fatalf("len(results) = %d, want 3", len(results))
 	}
 	if maxInFlight.Load() > 2 {
 		t.Errorf("max concurrency = %d, want <= 2", maxInFlight.Load())
@@ -192,10 +191,6 @@ func TestCheckAll_OrderConcurrencyAndDrift(t *testing.T) {
 	// Matching canonicalUrl has Drift=false.
 	if results[2].Name != "c" || !results[2].Reachable || results[2].Drift {
 		t.Errorf("result[2] = %+v", results[2])
-	}
-	// SSH tunnel target ignores canonicalUrl drift.
-	if results[3].Name != "d" || !results[3].Reachable || results[3].Drift || results[3].Transport != TransportSSH {
-		t.Errorf("result[3] = %+v", results[3])
 	}
 }
 

@@ -1,16 +1,14 @@
 /**
  * Demo: Settings → Remote → Add via SSH (desktop and mobile). Before:
- * Other hosts offers only `+ Add host` with no SSH bootstrap option. After:
- * local-host browser renders `Add via SSH`, defaults `--tailscale` unchecked,
- * streams NDJSON progress with clickable Tailscale login links and copyable
- * Tailnet Lock commands, and registers the direct `tailnet` host.
+ * Other hosts renders the `Enable built-in Tailscale (--tailscale)` toggle.
+ * After: `Add via SSH` enrolls directly into built-in Tailscale without a
+ * checkbox, streams NDJSON progress with clickable Tailscale login links, and
+ * registers the direct `tailnet` host.
  *
  * Runs only under `just demo ssh-tailscale-handoff` (optionally `--before`),
  * against the throwaway e2e rig, desktop and mobile.
  */
 import { test, expect, beat } from "./_demo";
-
-const BEFORE = process.env.DEMO_VARIANT === "before";
 
 test.describe("ssh-tailscale-handoff web demo", () => {
   /**
@@ -20,10 +18,11 @@ test.describe("ssh-tailscale-handoff web demo", () => {
    * Steps:
    * 1. Intercept `POST /api/hosts/connect-ssh` and `GET /api/hosts` to drive
    *    an observable NDJSON bootstrap stream adding `freshbox`.
-   * 2. Open `/?settings=remote`.
-   * 3. Base build: dwell showing only `+ Add host`, then stop.
-   * 4. PR build: click `Add via SSH`, fill `user@freshbox`, toggle `--tailscale`,
-   *    click `Connect`, dwell on the streamed login URL + `freshbox` row.
+   * 2. Open `/?settings=remote` and click `Add via SSH`.
+   * 3. Dwell on the form (Before shows the checkbox; After shows checkbox-free
+   *    always-Tailscale bootstrap).
+   * 4. Fill `user@freshbox`, click `Connect`, and dwell on the registered
+   *    `freshbox` row.
    */
   test("Settings Remote Add via SSH flow", async ({ page }) => {
     let added = false;
@@ -41,8 +40,6 @@ test.describe("ssh-tailscale-handoff web demo", () => {
                   url: "https://hk-freshbox.tail1234.ts.net",
                   canonicalUrl: "https://hk-freshbox.tail1234.ts.net",
                   transport: "tailnet",
-                  source: "hosts",
-                  readOnly: false,
                 },
               ]
             : [],
@@ -80,23 +77,16 @@ test.describe("ssh-tailscale-handoff web demo", () => {
     await page.goto("/?settings=remote");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
-    await beat(page, 1_200);
+    await beat(page, 1_000);
 
     const addSshBtn = dialog.getByRole("button", { name: "Add via SSH" });
-    if (BEFORE || (await addSshBtn.count()) === 0) {
-      await beat(page, 2_500);
-      return;
-    }
-
     await addSshBtn.scrollIntoViewIfNeeded();
     await addSshBtn.click();
-    await beat(page, 600);
+    await beat(page, 1_000);
 
     const form = dialog.getByTestId("add-ssh-host-form");
     await form.getByLabel("SSH target").fill("user@freshbox");
-    await beat(page, 600);
-    await form.getByLabel(/Enable built-in Tailscale/).click();
-    await beat(page, 1_000);
+    await beat(page, 800);
 
     await form.getByRole("button", { name: "Connect" }).click();
     await expect(dialog.getByTestId("other-host-row-freshbox")).toBeVisible({ timeout: 10_000 });

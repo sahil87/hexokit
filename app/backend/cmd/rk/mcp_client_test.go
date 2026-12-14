@@ -8,7 +8,6 @@ import (
 
 	"rk/internal/hosts"
 	"rk/internal/mcpclient"
-	"rk/internal/remote"
 )
 
 func useMCPHosts(t *testing.T, entries ...hosts.Host) {
@@ -24,27 +23,10 @@ func useMCPHosts(t *testing.T, entries ...hosts.Host) {
 	t.Cleanup(func() { hostsPathFn = original })
 }
 
-func useMCPRemotes(t *testing.T, remotes ...remote.Remote) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "remotes.yaml")
-	if len(remotes) > 0 {
-		if err := remote.Save(path, remote.File{Remotes: remotes}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	original := remotesPathFn
-	remotesPathFn = func() (string, error) { return path, nil }
-	t.Cleanup(func() { remotesPathFn = original })
-}
-
 func TestResolveMCPHost(t *testing.T) {
 	useMCPHosts(t,
 		hosts.Host{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net"},
 		hosts.Host{Name: "shared", URL: "https://direct.tail1234.ts.net"},
-	)
-	useMCPRemotes(t,
-		remote.Remote{Name: "build-1", Target: "builder", LocalPort: 3101},
-		remote.Remote{Name: "shared", Target: "ssh-shared", LocalPort: 3102},
 	)
 	pointConfigAt(t, "http://127.0.0.1:6124")
 	tests := []struct {
@@ -53,7 +35,6 @@ func TestResolveMCPHost(t *testing.T) {
 	}{
 		{"loom2", mcpHost{endpoint: "https://hk-loom2.tail1234.ts.net/mcp", kind: mcpHostDirect, hostName: "loom2"}},
 		{"shared", mcpHost{endpoint: "https://direct.tail1234.ts.net/mcp", kind: mcpHostDirect, hostName: "shared"}},
-		{"build-1", mcpHost{endpoint: "http://127.0.0.1:3101/mcp", kind: mcpHostRemote, remoteName: "build-1"}},
 		{"http://box:6123", mcpHost{endpoint: "http://box:6123/mcp", kind: mcpHostURL}},
 		{"http://box:6123/?a=b", mcpHost{endpoint: "http://box:6123/mcp?a=b", kind: mcpHostURL}},
 		{"https://box.ts.net/custom/mcp", mcpHost{endpoint: "https://box.ts.net/custom/mcp", kind: mcpHostURL}},
@@ -70,10 +51,9 @@ func TestResolveMCPHost(t *testing.T) {
 }
 
 func TestResolveMCPHostUsageErrors(t *testing.T) {
-	useMCPHosts(t)
-	useMCPRemotes(t,
-		remote.Remote{Name: "b", Target: "build-b", LocalPort: 3102},
-		remote.Remote{Name: "a", Target: "build-a", LocalPort: 3101},
+	useMCPHosts(t,
+		hosts.Host{Name: "b", URL: "https://b.tail1234.ts.net"},
+		hosts.Host{Name: "a", URL: "https://a.tail1234.ts.net"},
 	)
 	for _, raw := range []string{"", "ssh://box", "http:///mcp", "https://:6123", "http://user:password@box"} {
 		t.Run(raw, func(t *testing.T) {
@@ -89,10 +69,7 @@ func TestMCPUnknownHostExamples(t *testing.T) {
 	useMCPHosts(t,
 		hosts.Host{Name: "c", URL: "https://c.tail1234.ts.net"},
 		hosts.Host{Name: "a", URL: "https://a.tail1234.ts.net"},
-	)
-	useMCPRemotes(t,
-		remote.Remote{Name: "b", Target: "build-b", LocalPort: 3102},
-		remote.Remote{Name: "a", Target: "build-a", LocalPort: 3101},
+		hosts.Host{Name: "b", URL: "https://b.tail1234.ts.net"},
 	)
 	for _, tt := range []struct{ raw, example string }{
 		{"nope", "http://nope:6123"},
@@ -123,9 +100,8 @@ func TestMCPUnknownHostExamples(t *testing.T) {
 
 func TestResolveMCPHostEmptyStore(t *testing.T) {
 	useMCPHosts(t)
-	useMCPRemotes(t)
 	_, err := resolveMCPHost(t.Context(), "nope", true)
-	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "no hosts or remotes are registered") {
+	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "no hosts are registered") {
 		t.Fatalf("resolveMCPHost = %v, want usage error describing the empty store", err)
 	}
 }
@@ -133,8 +109,8 @@ func TestResolveMCPHostEmptyStore(t *testing.T) {
 func TestMCPClientErrorDocs(t *testing.T) {
 	const endpoint = "http://box:6123/mcp"
 	cause := errors.New("test cause")
-	remoteHost := mcpHost{kind: mcpHostRemote, remoteName: "box", endpoint: endpoint}
 	directHost := mcpHost{kind: mcpHostDirect, hostName: "loom2", endpoint: endpoint}
+	urlHost := mcpHost{kind: mcpHostURL, endpoint: endpoint}
 	tests := []struct {
 		host mcpHost
 		err  error
@@ -144,21 +120,21 @@ func TestMCPClientErrorDocs(t *testing.T) {
 			Code: "operational", Message: "mcp: no answer from " + endpoint + " (test cause)",
 			Hint: "check that the host is online and reachable (rk hosts check loom2)", Reason: "unreachable",
 		}},
-		{remoteHost, &mcpclient.UnreachableError{Endpoint: endpoint, Err: cause}, envelopeError{
+		{urlHost, &mcpclient.UnreachableError{Endpoint: endpoint, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: no answer from " + endpoint + " (test cause)",
-			Hint: "rk remote connect box", Reason: "unreachable",
+			Hint: "check the address, and that rk serve is running there (rk url --mcp on that machine prints its endpoint)", Reason: "unreachable",
 		}},
-		{remoteHost, &mcpclient.TimeoutError{Endpoint: endpoint, Tool: "status", After: mcpclient.CallTimeout, Err: cause}, envelopeError{
+		{directHost, &mcpclient.TimeoutError{Endpoint: endpoint, Tool: "status", After: mcpclient.CallTimeout, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: status on " + endpoint + " did not answer within 50s", Reason: "timeout",
 		}},
-		{remoteHost, &mcpclient.TimeoutError{Endpoint: endpoint, After: mcpclient.ListTimeout, Err: cause}, envelopeError{
+		{directHost, &mcpclient.TimeoutError{Endpoint: endpoint, After: mcpclient.ListTimeout, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: tools/list on " + endpoint + " did not answer within 15s", Reason: "timeout",
 		}},
-		{remoteHost, &mcpclient.ProtocolError{Endpoint: endpoint, Err: cause}, envelopeError{
+		{directHost, &mcpclient.ProtocolError{Endpoint: endpoint, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: " + endpoint + " did not answer as an MCP server: test cause",
 			Hint: "rk url --mcp on that machine prints its endpoint",
 		}},
-		{remoteHost, &mcpclient.UnknownToolError{Endpoint: endpoint, Message: `unknown tool "nope"`, Err: cause}, envelopeError{
+		{directHost, &mcpclient.UnknownToolError{Endpoint: endpoint, Message: `unknown tool "nope"`, Err: cause}, envelopeError{
 			Code: "usage", Message: `unknown tool "nope"`, Hint: "rk mcp tools",
 		}},
 	}

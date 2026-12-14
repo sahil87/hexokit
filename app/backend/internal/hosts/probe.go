@@ -166,7 +166,7 @@ func CheckAll(ctx context.Context, client *http.Client, targets []CheckTarget, m
 			results[idx].CanonicalURL = info.CanonicalURL
 			results[idx].LatencyMs = latency.Milliseconds()
 
-			if tr != TransportSSH && info.CanonicalURL != "" {
+			if info.CanonicalURL != "" {
 				if !IsLoopbackOrigin(target.URL) {
 					if normURL, err := NormalizeOrigin(target.URL); err == nil && info.CanonicalURL != normURL {
 						results[idx].Drift = true
@@ -192,12 +192,11 @@ func CheckAll(ctx context.Context, client *http.Client, targets []CheckTarget, m
 	return results
 }
 
-// CheckAndAutoSwitch runs CheckAll and, for each reachable non-SSH,
-// non-loopback host whose *.ts.net URL differs from its reported *.ts.net
-// canonicalUrl, probes GET <canonicalUrl>/api/health first. Only when that
-// probe succeeds and no collision occurs in hostsPath does it atomically
-// update hosts.yaml in place and reflect the new URL with Drift=false and
-// AutoSwitched=true.
+// CheckAndAutoSwitch runs CheckAll and, for each reachable non-loopback host
+// whose *.ts.net URL differs from its reported *.ts.net canonicalUrl, probes
+// GET <canonicalUrl>/api/health first. Only when that probe succeeds and no
+// collision occurs in hostsPath does it atomically update hosts.yaml in place
+// and reflect the new URL with Drift=false and AutoSwitched=true.
 func CheckAndAutoSwitch(ctx context.Context, client *http.Client, hostsPath string, targets []CheckTarget, maxConcurrency int) []CheckResult {
 	results := CheckAll(ctx, client, targets, maxConcurrency)
 	if hostsPath == "" || len(results) == 0 {
@@ -206,7 +205,7 @@ func CheckAndAutoSwitch(ctx context.Context, client *http.Client, hostsPath stri
 
 	var eligible []int
 	for i, res := range results {
-		if res.Reachable && CanAutoSwitchURL(res.URL, res.CanonicalURL, res.Transport == TransportSSH) {
+		if res.Reachable && CanAutoSwitchURL(res.URL, res.CanonicalURL) {
 			eligible = append(eligible, i)
 		}
 	}

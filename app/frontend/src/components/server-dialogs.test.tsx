@@ -184,17 +184,13 @@ describe("ServerDialogs", () => {
         [client.DAEMON_SERVER, [
           { name: "rk-jobs", windows: [{ windowId: "@1", index: 0, name: "update", worktreePath: "", activity: "active", activityTimestamp: 0, isActiveWindow: true, panes: [] }] },
           { name: "rk-code-server", windows: [] },
-          { name: "rk-remotes", windows: [
-            { windowId: "@2", index: 0, name: "a", worktreePath: "", activity: "idle", activityTimestamp: 0, isActiveWindow: true, panes: [] },
-            { windowId: "@3", index: 1, name: "b", worktreePath: "", activity: "idle", activityTimestamp: 0, isActiveWindow: false, panes: [] },
-          ] },
         ]],
       ]),
     });
     fireEvent.click(screen.getByText("kill-daemon"));
 
     // Live blast-radius copy derived from the session data.
-    expect(screen.getByText(/kills the dashboard, 1 running job, code-server, 2 remote tunnels/)).toBeInTheDocument();
+    expect(screen.getByText(/kills the dashboard, 1 running job, code-server\./)).toBeInTheDocument();
 
     // Restart primary fires restartNow and closes — no kill.
     fireEvent.click(screen.getByText("Restart HexoKit"));

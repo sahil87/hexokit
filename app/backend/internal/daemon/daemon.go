@@ -279,8 +279,8 @@ func guardPortAvailable() error {
 // has-session first, and the teardown audit line and kill run only for one
 // that exists — a fresh machine's first start must log no WARN, and the audit
 // line must mean a kill actually happened. It MUST target sessions, never the
-// server — the rk-daemon socket is multi-tenant (rk-jobs, rk-code-server,
-// rk-remotes are sibling sessions that deliberately outlive the daemon), and
+// server — the rk-daemon socket is multi-tenant (rk-jobs and rk-code-server
+// are sibling sessions that deliberately outlive the daemon), and
 // the historical `kill-server` here destroyed all of them on every restart:
 // the rk-jobs update window SIGHUPed itself mid-`shll update` and
 // ensureCodeServer never ran, so code-server was absent after every
@@ -304,8 +304,7 @@ func reapStaleDaemonSocket(ctx context.Context) {
 }
 
 // KillServer kills the ENTIRE tmux server on the daemon socket — the daemon
-// session and every sibling (rk-jobs, rk-code-server, rk-remotes, the _rk-ctl
-// anchor). This is the opt-in "full restart" primitive behind
+// session and every sibling (rk-jobs, rk-code-server, the _rk-ctl anchor). This is the opt-in "full restart" primitive behind
 // `rk daemon restart --full`; ordinary restarts stay session-scoped
 // (reapStaleDaemonSocket) per the 260813 sibling-kill lesson. Delegates to
 // tmux.KillServer (which emits the killAudit teardown line and runs under its

@@ -65,7 +65,6 @@ func TestPortsJSONDefault(t *testing.T) {
 		},
 		"blocks": []any{
 			map[string]any{"name": "rig", "start": float64(21000), "end": float64(21299)},
-			map[string]any{"name": "tunnel", "start": float64(3100), "end": float64(3199)},
 		},
 		"sentinel":   float64(21999),
 		"collisions": []any{},
@@ -76,15 +75,15 @@ func TestPortsJSONDefault(t *testing.T) {
 	}
 }
 
-// TestPortsCollisionHuman: RK_PORT=3150 lands in the tunnel block — the human
-// output names the block and its range, still exit 0 (warn-only).
+// TestPortsCollisionHuman: RK_PORT=21900 lands in the gh-hooks block — the
+// human output names the block and its range, still exit 0 (warn-only).
 func TestPortsCollisionHuman(t *testing.T) {
-	t.Setenv("RK_PORT", "3150")
+	t.Setenv("RK_PORT", "21900")
 	t.Setenv("RK_CODE_SERVER_PORT", "")
 
 	stdout, _ := runPorts(t)
 
-	for _, want := range []string{"WARNING", "tunnel", "3100", "3150"} {
+	for _, want := range []string{"WARNING", "gh-hooks", "21900"} {
 		if !bytes.Contains([]byte(stdout), []byte(want)) {
 			t.Errorf("human output missing %q; got:\n%s", want, stdout)
 		}
@@ -94,7 +93,7 @@ func TestPortsCollisionHuman(t *testing.T) {
 // TestPortsCollisionJSON: the same collision surfaces in the envelope's
 // collisions list with the block's name/start/end.
 func TestPortsCollisionJSON(t *testing.T) {
-	t.Setenv("RK_PORT", "3150")
+	t.Setenv("RK_PORT", "21900")
 	t.Setenv("RK_CODE_SERVER_PORT", "")
 
 	stdout, _ := runPorts(t, "--json")
@@ -104,16 +103,15 @@ func TestPortsCollisionJSON(t *testing.T) {
 			"default_port":               float64(portpolicy.DaemonDefault),
 			"default_dev_backend_port":   float64(portpolicy.DaemonDefault + 1),
 			"default_code_server_port":   float64(portpolicy.DaemonDefault + 2),
-			"effective_port":             float64(3150),
-			"effective_code_server_port": float64(3152),
+			"effective_port":             float64(21900),
+			"effective_code_server_port": float64(21902),
 		},
 		"blocks": []any{
 			map[string]any{"name": "rig", "start": float64(21000), "end": float64(21299)},
-			map[string]any{"name": "tunnel", "start": float64(3100), "end": float64(3199)},
 		},
 		"sentinel": float64(21999),
 		"collisions": []any{
-			map[string]any{"name": "tunnel", "start": float64(3100), "end": float64(3199)},
+			map[string]any{"name": "gh-hooks", "start": float64(21900), "end": float64(21900)},
 		},
 	}
 	assertEnvelopeResult(t, stdout, want)

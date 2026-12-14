@@ -50,16 +50,7 @@ test("loopback forms classify as local on unix regardless of port", () => {
   }
 });
 
-test("remote and non-loopback classification precede local detection", () => {
-  assert.equal(
-    recoverFacts(
-      { name: "buildbox", url: "http://127.0.0.1:3100", remote: "buildbox" },
-      "darwin",
-      "http://127.0.0.1:6123",
-      stopped,
-    ).variant,
-    "ssh",
-  );
+test("non-loopback classification precedes local detection", () => {
   assert.equal(
     recoverFacts({ name: "public", url: "https://rk.example.com" }, "darwin", null, stopped).variant,
     "url",
@@ -117,7 +108,7 @@ test("stale copy selects start-or-use from the probed daemon state", () => {
   assert.equal(recoverCopy(host, staleRunning).busy, "Connecting…");
 });
 
-test("approved stopped, wedged, missing, SSH and URL copy is preserved", () => {
+test("approved stopped, wedged, missing and URL copy is preserved", () => {
   const host = { name: "This Mac", url: "http://127.0.0.1:6123" };
   assert.equal(
     recoverCopy(host, recoverFacts(host, "darwin", stopped.origin, stopped)).headline,
@@ -131,8 +122,6 @@ test("approved stopped, wedged, missing, SSH and URL copy is preserved", () => {
   assert.equal(missing.primary, "Copy command");
   assert.equal(missing.installCommand, "curl -fsSL https://hexokit.com/install | sh");
   assert.equal(missing.checking, true);
-  const sshHost = { name: "buildbox", url: "http://127.0.0.1:3100", remote: "buildbox" };
-  assert.equal(recoverCopy(sshHost, recoverFacts(sshHost, "linux", null, null)).headline, "Can't reach buildbox over SSH");
   const urlHost = { name: "public", url: "https://rk.example.com" };
   const url = recoverCopy(urlHost, recoverFacts(urlHost, "darwin", null, null));
   assert.equal(url.headline, "Can't reach public");

@@ -15,9 +15,6 @@ func TestCommittedValues(t *testing.T) {
 	if Rig != (Block{Name: "rig", Start: 21000, End: 21299}) {
 		t.Errorf("Rig = %+v, want {rig 21000 21299}", Rig)
 	}
-	if Tunnel != (Block{Name: "tunnel", Start: 3100, End: 3199}) {
-		t.Errorf("Tunnel = %+v, want {tunnel 3100 3199}", Tunnel)
-	}
 	if Sentinel != 21999 {
 		t.Errorf("Sentinel = %d, want 21999", Sentinel)
 	}
@@ -27,14 +24,11 @@ func TestCommittedValues(t *testing.T) {
 }
 
 func TestGHHooksOutsideOtherBlocks(t *testing.T) {
-	if Rig.Contains(GHHooks) || Tunnel.Contains(GHHooks) {
-		t.Errorf("gh-hooks port %d lies inside the rig or tunnel block", GHHooks)
+	if Rig.Contains(GHHooks) {
+		t.Errorf("gh-hooks port %d lies inside the rig block", GHHooks)
 	}
 	if GHHooks == Sentinel || GHHooks == DaemonDefault || GHHooks == DaemonLegacy {
 		t.Errorf("gh-hooks port %d collides with a default port", GHHooks)
-	}
-	if GHHooks >= 21500 && GHHooks <= 21599 {
-		t.Errorf("gh-hooks port %d lies in the rule-P tunnel target 21500-21599", GHHooks)
 	}
 }
 
@@ -50,17 +44,14 @@ func TestRigBlockInvariant(t *testing.T) {
 	if Rig.Contains(DaemonDefault) {
 		t.Errorf("daemon default %d lies inside rig block", DaemonDefault)
 	}
-	if Tunnel.Start <= Rig.End && Rig.Start <= Tunnel.End {
-		t.Errorf("tunnel %d-%d overlaps rig %d-%d", Tunnel.Start, Tunnel.End, Rig.Start, Rig.End)
-	}
 }
 
 func TestParseErrors(t *testing.T) {
 	cases := map[string]string{
 		"missing key":      "PORTPOLICY_DAEMON_DEFAULT=3000\n",
-		"non-integer":      "PORTPOLICY_DAEMON_DEFAULT=abc\nPORTPOLICY_RIG_START=21000\nPORTPOLICY_RIG_END=21299\nPORTPOLICY_TUNNEL_START=3100\nPORTPOLICY_TUNNEL_END=3199\nPORTPOLICY_SENTINEL=21999\nPORTPOLICY_GH_HOOKS=21900\n",
+		"non-integer":      "PORTPOLICY_DAEMON_DEFAULT=abc\nPORTPOLICY_RIG_START=21000\nPORTPOLICY_RIG_END=21299\nPORTPOLICY_SENTINEL=21999\nPORTPOLICY_GH_HOOKS=21900\n",
 		"not KEY=VALUE":    "PORTPOLICY_DAEMON_DEFAULT 3000\n",
-		"missing gh-hooks": "PORTPOLICY_DAEMON_DEFAULT=3000\nPORTPOLICY_DAEMON_LEGACY=3000\nPORTPOLICY_RIG_START=21000\nPORTPOLICY_RIG_END=21299\nPORTPOLICY_TUNNEL_START=3100\nPORTPOLICY_TUNNEL_END=3199\nPORTPOLICY_SENTINEL=21999\n",
+		"missing gh-hooks": "PORTPOLICY_DAEMON_DEFAULT=3000\nPORTPOLICY_DAEMON_LEGACY=3000\nPORTPOLICY_RIG_START=21000\nPORTPOLICY_RIG_END=21299\nPORTPOLICY_SENTINEL=21999\n",
 	}
 	for name, data := range cases {
 		if _, err := parse(data); err == nil {
@@ -77,9 +68,7 @@ func TestCollisions(t *testing.T) {
 	}{
 		{"default no hit", 3000, 3002, nil},
 		{"zero code-server ignored", 3000, 0, nil},
-		{"+2 straddles into tunnel", 3098, 3100, []string{"tunnel"}},
-		{"tunnel start", 3100, 3102, []string{"tunnel"}},
-		{"tunnel end", 3199, 3201, []string{"tunnel"}},
+		{"former tunnel range no longer reserved", 3150, 3152, nil},
 		{"rig start", 21000, 21002, []string{"rig"}},
 		{"rig end", 21299, 21301, []string{"rig"}},
 		{"sentinel", 21999, 22001, []string{"sentinel"}},
@@ -105,21 +94,21 @@ func TestCollisions(t *testing.T) {
 
 func TestReserved(t *testing.T) {
 	res := Reserved()
-	if len(res) != 4 {
-		t.Fatalf("Reserved() returned %d blocks, want 4", len(res))
+	if len(res) != 3 {
+		t.Fatalf("Reserved() returned %d blocks, want 3", len(res))
 	}
-	sentinel := res[2]
+	sentinel := res[1]
 	if sentinel.Start != Sentinel || sentinel.End != Sentinel {
 		t.Errorf("sentinel block = %+v, want one-port block at %d", sentinel, Sentinel)
 	}
-	hooks := res[3]
+	hooks := res[2]
 	if hooks.Name != "gh-hooks" || hooks.Start != GHHooks || hooks.End != GHHooks {
 		t.Errorf("gh-hooks block = %+v, want one-port block at %d", hooks, GHHooks)
 	}
 }
 
 func TestSummary(t *testing.T) {
-	want := "rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900"
+	want := "rig 21000–21299, sentinel 21999, gh-hooks 21900"
 	if got := Summary(); got != want {
 		t.Errorf("Summary() = %q, want %q", got, want)
 	}

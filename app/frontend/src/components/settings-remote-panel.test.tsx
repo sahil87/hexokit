@@ -131,7 +131,7 @@ beforeEach(() => {
   vi.mocked(postTailscaleLogout).mockResolvedValue(makeStatus({ state: "off", enabled: false }));
   vi.mocked(postTailscaleRetry).mockResolvedValue(makeStatus({ state: "starting", enabled: true }));
   vi.mocked(addHost).mockResolvedValue({
-    host: { name: "box2", url: "https://hk-box2.tail1234.ts.net", transport: "tailnet", source: "hosts", readOnly: false },
+    host: { name: "box2", url: "https://hk-box2.tail1234.ts.net", transport: "tailnet" },
     probed: true,
     existing: false,
   });
@@ -142,8 +142,6 @@ beforeEach(() => {
       url: "https://hk-box2-new.tail1234.ts.net",
       canonicalUrl: "https://hk-box2-new.tail1234.ts.net",
       transport: "tailnet",
-      source: "hosts",
-      readOnly: false,
     },
   });
   vi.mocked(probeRemoteHealth).mockResolvedValue({
@@ -408,8 +406,6 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
             name: "box2",
             url: "https://hk-box2.tail1234.ts.net",
             transport: "tailnet",
-            source: "hosts",
-            readOnly: false,
           },
         ],
       });
@@ -454,7 +450,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     expect(await screen.findByRole("alert")).toHaveTextContent("provide a name to add while offline");
   });
 
-  it("renders unified browser host list with single URL, single Copy, reachability, opt-in drift Use this URL, Configure host, editable Remove, and SSH read-only hint", async () => {
+  it("renders browser host list with single URL, single Copy, reachability, opt-in drift Use this URL, Configure host, and Remove", async () => {
     vi.mocked(getHosts).mockResolvedValue({
       self: { hostname: "loom", os: "linux" },
       hosts: [
@@ -463,16 +459,11 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           url: "https://rk.company.com",
           canonicalUrl: "https://hk-corp.tail1234.ts.net",
           transport: "https",
-          source: "hosts",
-          readOnly: false,
         },
         {
-          name: "gpu-ssh",
-          url: "http://127.0.0.1:3101",
-          target: "sahil@gpu",
-          transport: "ssh",
-          source: "remotes",
-          readOnly: true,
+          name: "deadbox",
+          url: "https://hk-dead.tail1234.ts.net",
+          transport: "tailnet",
         },
       ],
     });
@@ -488,9 +479,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           latencyMs: 12,
         },
         {
-          name: "gpu-ssh",
-          url: "http://127.0.0.1:3101",
-          transport: "ssh",
+          name: "deadbox",
+          url: "https://hk-dead.tail1234.ts.net",
+          transport: "tailnet",
           reachable: false,
           drift: false,
           error: "connection refused",
@@ -500,7 +491,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
 
     renderPanel({ surface: "browser", tailscale: makeStatus() });
     const corpRow = await screen.findByTestId("other-host-row-corp");
-    const sshRow = await screen.findByTestId("other-host-row-gpu-ssh");
+    const deadRow = await screen.findByTestId("other-host-row-deadbox");
 
     expect(within(corpRow).getByLabelText("Reachable")).toBeInTheDocument();
     // Strictly one URL and one Copy button per row (no duplicate canonicalUrl line).
@@ -528,8 +519,6 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           url: "https://hk-corp.tail1234.ts.net",
           canonicalUrl: "https://hk-corp.tail1234.ts.net",
           transport: "tailnet",
-          source: "hosts",
-          readOnly: false,
         },
       });
     fireEvent.click(within(driftEl).getByRole("button", { name: "Use this URL" }));
@@ -545,16 +534,11 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           url: "https://hk-corp.tail1234.ts.net",
           canonicalUrl: "https://hk-corp.tail1234.ts.net",
           transport: "tailnet",
-          source: "hosts",
-          readOnly: false,
         },
         {
-          name: "gpu-ssh",
-          url: "http://127.0.0.1:3101",
-          target: "sahil@gpu",
-          transport: "ssh",
-          source: "remotes",
-          readOnly: true,
+          name: "deadbox",
+          url: "https://hk-dead.tail1234.ts.net",
+          transport: "tailnet",
         },
       ],
     });
@@ -569,9 +553,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           drift: false,
         },
         {
-          name: "gpu-ssh",
-          url: "http://127.0.0.1:3101",
-          transport: "ssh",
+          name: "deadbox",
+          url: "https://hk-dead.tail1234.ts.net",
+          transport: "tailnet",
           reachable: false,
           drift: false,
           error: "connection refused",
@@ -587,9 +571,8 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     );
     await waitFor(() => expect(within(corpRow).queryByTestId("host-drift-corp")).not.toBeInTheDocument());
 
-    expect(within(sshRow).getByLabelText("Unreachable")).toBeInTheDocument();
-    expect(within(sshRow).getByTestId("host-readonly-gpu-ssh")).toHaveTextContent("rk remote remove gpu-ssh");
-    expect(within(sshRow).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    expect(within(deadRow).getByLabelText("Unreachable")).toBeInTheDocument();
+    expect(within(deadRow).getByRole("button", { name: "Remove" })).toBeInTheDocument();
 
     fireEvent.click(within(corpRow).getByRole("button", { name: "Remove" }));
     fireEvent.click(within(corpRow).getByRole("button", { name: "Confirm remove" }));
@@ -746,8 +729,6 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           name: "Existing",
           url: "https://hk-existing.tail1234.ts.net",
           transport: "tailnet",
-          source: "hosts",
-          readOnly: false,
         },
       ],
     });
@@ -772,7 +753,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     expect(onChanged).not.toBeNull();
   });
 
-  it("uses runkitShell.hosts for probe, offline-warning add, duplicate error, reachability/drift, and remote SSH transport", async () => {
+  it("uses runkitShell.hosts for probe, offline-warning add, duplicate error, and reachability/drift", async () => {
     const hostList: ShellServer[] = [
       {
         id: "local-id",
@@ -791,10 +772,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
         current: false,
       },
       {
-        id: "ssh-id",
-        name: "gpu-ssh",
-        url: "http://127.0.0.1:3100",
-        remote: "gpu-ssh",
+        id: "lan-id",
+        name: "gpu-lan",
+        url: "http://10.0.0.50:6123",
         active: false,
         current: false,
       },
@@ -832,9 +812,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           drift: true,
         },
         {
-          id: "ssh-id",
-          name: "gpu-ssh",
-          url: "http://127.0.0.1:3100",
+          id: "lan-id",
+          name: "gpu-lan",
+          url: "http://10.0.0.50:6123",
           reachable: false,
           error: "connection refused",
         },
@@ -863,14 +843,14 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     renderPanel({ surface: "shell", hostName: "MacBook", tailscale: makeStatus() });
 
     const loom2Row = await screen.findByTestId("other-host-row-loom2");
-    const sshRow = await screen.findByTestId("other-host-row-gpu-ssh");
+    const lanRow = await screen.findByTestId("other-host-row-gpu-lan");
 
     expect(within(loom2Row).getByLabelText("Reachable")).toBeInTheDocument();
     expect(within(loom2Row).getByTestId("host-drift-loom2")).toHaveTextContent(
       "https://hk-loom2-new.tail1234.ts.net",
     );
-    expect(within(sshRow).getByText("ssh")).toBeInTheDocument();
-    expect(within(sshRow).getByLabelText("Unreachable")).toBeInTheDocument();
+    expect(within(lanRow).getByText("http")).toBeInTheDocument();
+    expect(within(lanRow).getByLabelText("Unreachable")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check reachability" })).toBeInTheDocument();
 
     // Add host probes through main-process runkitShell.hosts.probe (not fetch probeRemoteHealth).
@@ -974,8 +954,6 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
           name: "box3",
           url: "https://hk-box3.tail1234.ts.net",
           transport: "tailnet",
-          source: "hosts",
-          readOnly: false,
         },
       ],
     });
@@ -1136,12 +1114,9 @@ describe("SettingsRemotePanel — Add via SSH", () => {
 
     const form = screen.getByTestId("add-ssh-host-form");
     const targetInput = within(form).getByLabelText("SSH target");
-    const tsCheckbox = within(form).getByLabelText(/Enable built-in Tailscale/);
-    expect(tsCheckbox).not.toBeChecked();
+    expect(within(form).queryByRole("checkbox")).not.toBeInTheDocument();
 
     fireEvent.change(targetInput, { target: { value: "user@freshbox" } });
-    fireEvent.click(tsCheckbox);
-    expect(tsCheckbox).toBeChecked();
 
     // First attempt fails: keeps target & streamed progress with clickable URL + lock copy button.
     fireEvent.click(within(form).getByRole("button", { name: "Connect" }));
@@ -1153,12 +1128,11 @@ describe("SettingsRemotePanel — Add via SSH", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
     expect(within(progressEl).getByRole("button", { name: "Copy lock command" })).toBeInTheDocument();
 
-    // Second attempt succeeds: passes tailscale:true, switchToHost:false, closes form, refreshes list, shows warning.
+    // Second attempt succeeds: passes target and switchToHost:false, closes form, refreshes list, shows warning.
     fireEvent.click(within(form).getByRole("button", { name: "Connect" }));
     await waitFor(() =>
       expect(connectSsh).toHaveBeenLastCalledWith({
         target: "user@freshbox",
-        tailscale: true,
         switchToHost: false,
       }),
     );
@@ -1204,8 +1178,6 @@ describe("SettingsRemotePanel — Add via SSH", () => {
           name: "buildbox",
           url: "https://hk-buildbox.tail1234.ts.net",
           transport: "tailnet",
-          source: "hosts",
-          readOnly: false,
         },
       ],
     });

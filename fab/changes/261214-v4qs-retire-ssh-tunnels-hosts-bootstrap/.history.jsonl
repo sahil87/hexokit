@@ -1,0 +1,22 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-14T08:23:12Z"}
+{"args":"Execute step R9 (Retire SSH tunnels (rk remote, remotes.yaml, 3100–3199) \u0026 move one-shot SSH bootstrap to rk hosts bootstrap) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-12-tsnet-remote-hosts.md","cmd":"fab-new","event":"command","ts":"2026-12-14T08:23:12Z"}
+{"delta":"+4.8","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-14T08:26:35Z"}
+{"action":"exit","duration_s":207,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T08:26:39Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T08:31:33Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T08:31:46Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"47fb4e12","rung":"pane","stage":"apply","ts":"2026-12-14T08:34:50Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-14T08:38:26Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-14T08:38:26Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-14T08:57:47Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-14T08:57:47Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-14T08:57:47Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-14T08:57:47Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-14T09:02:18Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-14T09:02:18Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-14T09:07:53Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-14T09:07:53Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-14T09:09:19Z"}
+{"action":"done","event":"task","task":"T012","ts":"2026-12-14T09:38:39Z"}
+{"action":"end","cli":"pi","duration_s":3840,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"47fb4e12","rung":"pane","stage":"apply","state":"done","ts":"2026-12-14T09:38:50Z"}
+{"action":"exit","driver":"fab-fff","duration_s":4039,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T09:39:05Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T09:39:05Z"}

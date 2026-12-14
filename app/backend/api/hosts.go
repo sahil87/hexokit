@@ -2,7 +2,6 @@ package api
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"rk/internal/hosts"
-	"rk/internal/remote"
 	"rk/internal/settings"
 	"rk/internal/validate"
 )
@@ -34,10 +32,7 @@ type hostListEntry struct {
 	Name         string          `json:"name"`
 	URL          string          `json:"url"`
 	CanonicalURL string          `json:"canonicalUrl,omitempty"`
-	Target       string          `json:"target,omitempty"`
 	Transport    hosts.Transport `json:"transport"`
-	Source       string          `json:"source"`
-	ReadOnly     bool            `json:"readOnly"`
 }
 
 type hostsListResponse struct {
@@ -79,27 +74,6 @@ func (s *Server) hostsPath() (string, error) {
 	return hosts.DefaultPath()
 }
 
-func (s *Server) remotesPath() (string, error) {
-	if s.remotesPathFn != nil {
-		return s.remotesPathFn()
-	}
-	return remote.DefaultPath()
-}
-
-func (s *Server) loadRemotesBestEffort() remote.File {
-	path, err := s.remotesPath()
-	if err != nil {
-		s.logger.Warn("hosts: failed to resolve remotes.yaml path", "error", err)
-		return remote.File{}
-	}
-	rf, err := remote.Load(path)
-	if err != nil {
-		s.logger.Warn("hosts: failed to load remotes.yaml", "path", path, "error", err)
-		return remote.File{}
-	}
-	return rf
-}
-
 func (s *Server) selfOrigins() []string {
 	if s.listenPort <= 0 {
 		return nil
@@ -117,8 +91,6 @@ func toHostListEntry(h hosts.Host) hostListEntry {
 		URL:          h.URL,
 		CanonicalURL: h.CanonicalURL,
 		Transport:    hosts.ClassifyTransport(h.URL),
-		Source:       "hosts",
-		ReadOnly:     false,
 	}
 }
 
@@ -134,20 +106,9 @@ func (s *Server) handleHostsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rf := s.loadRemotesBestEffort()
-	entries := make([]hostListEntry, 0, len(hf.Hosts)+len(rf.Remotes))
+	entries := make([]hostListEntry, 0, len(hf.Hosts))
 	for _, h := range hf.Hosts {
 		entries = append(entries, toHostListEntry(h))
-	}
-	for _, rem := range rf.Remotes {
-		entries = append(entries, hostListEntry{
-			Name:      rem.Name,
-			URL:       rem.Origin(),
-			Target:    rem.Target,
-			Transport: hosts.TransportSSH,
-			Source:    "remotes",
-			ReadOnly:  true,
-		})
 	}
 
 	stored := settings.Load()
@@ -326,10 +287,6 @@ func (s *Server) handleHostsRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !removed {
-		if rf := s.loadRemotesBestEffort(); rf.FindByName(name) != nil {
-			writeError(w, http.StatusConflict, fmt.Sprintf("%q is an SSH remote — remove it with: rk remote remove %s", name, name))
-			return
-		}
 		writeError(w, http.StatusNotFound, fmt.Sprintf("unknown host %q", name))
 		return
 	}
@@ -383,7 +340,6 @@ func (s *Server) handleHostsCheck(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	} else {
-		rf := s.loadRemotesBestEffort()
 		targets = make([]hosts.CheckTarget, 0, len(requested))
 		for _, name := range requested {
 			if h := hf.FindByName(name); h != nil {
@@ -392,14 +348,6 @@ func (s *Server) handleHostsCheck(w http.ResponseWriter, r *http.Request) {
 					URL:          h.URL,
 					CanonicalURL: h.CanonicalURL,
 					Transport:    hosts.ClassifyTransport(h.URL),
-				})
-				continue
-			}
-			if rem := rf.FindByName(name); rem != nil {
-				targets = append(targets, hosts.CheckTarget{
-					Name:      rem.Name,
-					URL:       rem.Origin(),
-					Transport: hosts.TransportSSH,
 				})
 				continue
 			}
@@ -442,10 +390,6 @@ func (s *Server) handleHostsUpdateURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if hf.FindByName(name) == nil {
-		if rf := s.loadRemotesBestEffort(); rf.FindByName(name) != nil {
-			writeError(w, http.StatusConflict, "SSH remote URLs cannot be updated directly")
-			return
-		}
 		writeError(w, http.StatusNotFound, fmt.Sprintf("unknown host %q", name))
 		return
 	}
@@ -490,8 +434,7 @@ const (
 var hostsConnectGOOS = runtime.GOOS
 
 type hostsConnectSSHRequest struct {
-	Target    string `json:"target"`
-	Tailscale bool   `json:"tailscale"`
+	Target string `json:"target"`
 }
 
 type hostsConnectSSHDone struct {
@@ -586,7 +529,7 @@ func (s *Server) handleHostsConnectSSH(w http.ResponseWriter, r *http.Request) {
 		runner = s.runHostsConnectSSH
 	}
 
-	done, err := runner(runCtx, target, req.Tailscale, emit)
+	done, err := runner(runCtx, target, emit)
 	if err != nil {
 		writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
 			Type:  "error",
@@ -603,48 +546,36 @@ func (s *Server) handleHostsConnectSSH(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runHostsConnectSSH(ctx context.Context, target string, tailscale bool, emit func(line string)) (hostsConnectSSHDone, error) {
+type hostsBootstrapEnvelope struct {
+	OK     bool `json:"ok"`
+	Result *struct {
+		Name      string          `json:"name"`
+		URL       string          `json:"url"`
+		Transport hosts.Transport `json:"transport"`
+		Warning   string          `json:"warning"`
+	} `json:"result"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (s *Server) runHostsConnectSSH(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error) {
 	selfPath, err := resolveSelfPathFn()
 	if err != nil {
 		return hostsConnectSSHDone{}, errors.New("could not determine executable path")
 	}
 
-	var (
-		connectArg = target
-		addName    string
-		addLocal   string
-		argv       []string
-	)
-	if tailscale {
-		argv = []string{selfPath, "remote", "connect", target, "--tailscale"}
-	} else {
-		addOut, addErr, err := runSelfBuffered(ctx, selfPath, "remote", "add", target)
-		if err != nil {
-			msg := lastLines(addErr, 5)
-			if msg == "" {
-				msg = err.Error()
-			}
-			return hostsConnectSSHDone{}, errors.New(msg)
-		}
-		addName, addLocal = parseRemoteAddOutput(addOut)
-		if addName != "" {
-			connectArg = addName
-		}
-		argv = []string{selfPath, "remote", "connect", connectArg}
+	stdout, stderr, err := runSelfStreaming(ctx, emit, selfPath, "hosts", "bootstrap", target, "--json")
+
+	var env hostsBootstrapEnvelope
+	if trimmed := strings.TrimSpace(stdout); trimmed != "" {
+		_ = json.Unmarshal([]byte(trimmed), &env)
 	}
 
-	var warning string
-	emitWrap := func(line string) {
-		if strings.HasPrefix(line, "registered ") && strings.Contains(line, "could not verify direct reachability") {
-			warning = line
-		}
-		if emit != nil {
-			emit(line)
-		}
-	}
-
-	stdout, stderr, err := runSelfStreaming(ctx, emitWrap, argv[0], argv[1:]...)
 	if err != nil {
+		if env.Error != nil && env.Error.Message != "" {
+			return hostsConnectSSHDone{}, errors.New(env.Error.Message)
+		}
 		msg := lastLines(stderr, 8)
 		if msg == "" {
 			msg = err.Error()
@@ -652,28 +583,21 @@ func (s *Server) runHostsConnectSSH(ctx context.Context, target string, tailscal
 		return hostsConnectSSHDone{}, errors.New(msg)
 	}
 
-	origin := lastNonEmptyLine(stdout)
-	if origin == "" {
-		return hostsConnectSSHDone{}, errors.New("remote connect completed without printing an origin URL")
+	if !env.OK || env.Result == nil || env.Result.URL == "" {
+		return hostsConnectSSHDone{}, errors.New("hosts bootstrap completed without returning a host URL")
 	}
 
-	transport := hosts.ClassifyTransport(origin)
-	name := addName
-	if !tailscale && addLocal != "" && origin == addLocal {
-		transport = hosts.TransportSSH
-	} else if norm, normErr := hosts.NormalizeOrigin(origin); normErr == nil {
+	origin := env.Result.URL
+	if norm, normErr := hosts.NormalizeOrigin(origin); normErr == nil {
 		origin = norm
-		transport = hosts.ClassifyTransport(origin)
-		if hPath, pErr := s.hostsPath(); pErr == nil {
-			if hf, lErr := hosts.Load(hPath); lErr == nil {
-				if h := hf.FindByURL(origin); h != nil {
-					name = h.Name
-				}
-			}
-		}
 	}
+	transport := env.Result.Transport
+	if transport == "" {
+		transport = hosts.ClassifyTransport(origin)
+	}
+	name := env.Result.Name
 	if name == "" {
-		if def, dErr := remote.DefaultName(target); dErr == nil {
+		if def, dErr := hosts.DefaultNameFromTarget(target); dErr == nil {
 			name = def
 		} else {
 			name = target
@@ -684,17 +608,8 @@ func (s *Server) runHostsConnectSSH(ctx context.Context, target string, tailscal
 		Origin:    origin,
 		Name:      name,
 		Transport: transport,
-		Warning:   warning,
+		Warning:   env.Result.Warning,
 	}, nil
-}
-
-func runSelfBuffered(ctx context.Context, selfPath string, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, selfPath, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
 }
 
 func runSelfStreaming(ctx context.Context, onStderrLine func(string), selfPath string, args ...string) (string, string, error) {
@@ -725,28 +640,6 @@ func runSelfStreaming(ctx context.Context, onStderrLine func(string), selfPath s
 		err = scanErr
 	}
 	return stdout.String(), stderr.String(), err
-}
-
-func parseRemoteAddOutput(stdout string) (name, local string) {
-	for _, raw := range strings.Split(stdout, "\n") {
-		line := strings.TrimSpace(raw)
-		if after, ok := strings.CutPrefix(line, "Name:"); ok {
-			name = strings.TrimSpace(after)
-		} else if after, ok := strings.CutPrefix(line, "Local:"); ok {
-			local = strings.TrimSpace(after)
-		}
-	}
-	return name, local
-}
-
-func lastNonEmptyLine(s string) string {
-	var out string
-	for _, raw := range strings.Split(s, "\n") {
-		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			out = trimmed
-		}
-	}
-	return out
 }
 
 func lastLines(s string, max int) string {

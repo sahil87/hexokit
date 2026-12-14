@@ -2800,9 +2800,9 @@ export async function postTailscaleRetry(): Promise<TailscaleSignal> {
   return narrowTailscaleSignal(await res.json());
 }
 
-// --- Unified Remote Hosts (~/.config/hexokit/hosts.yaml + remotes.yaml) ---
+// --- Unified Remote Hosts (~/.config/hexokit/hosts.yaml) ---
 
-export type HostTransport = "tailnet" | "https" | "http" | "ssh";
+export type HostTransport = "tailnet" | "https" | "http";
 
 export interface HostSelfInfo {
   hostname: string;
@@ -2816,10 +2816,7 @@ export interface HostListEntry {
   name: string;
   url: string;
   canonicalUrl?: string;
-  target?: string;
   transport: HostTransport;
-  source: string;
-  readOnly: boolean;
 }
 
 export interface HostsListResponse {
@@ -2864,7 +2861,6 @@ function parseHostTransport(value: unknown): HostTransport | null {
     case "tailnet":
     case "https":
     case "http":
-    case "ssh":
       return value;
     default:
       return null;
@@ -2892,10 +2888,7 @@ function parseHostListEntry(value: unknown): HostListEntry | null {
     name: value.name,
     url: value.url,
     ...(typeof value.canonicalUrl === "string" ? { canonicalUrl: value.canonicalUrl } : {}),
-    ...(typeof value.target === "string" ? { target: value.target } : {}),
     transport,
-    source: typeof value.source === "string" ? value.source : "hosts",
-    readOnly: value.readOnly === true,
   };
 }
 
@@ -3071,7 +3064,6 @@ export async function probeRemoteHealth(
 
 export interface HostConnectSshRequest {
   target: string;
-  tailscale?: boolean;
 }
 
 export interface HostConnectSshResult {
@@ -3107,7 +3099,7 @@ function parseSshConnectFrame(rawLine: string): SshConnectStreamFrame | null {
     typeof parsed.origin === "string" &&
     typeof parsed.name === "string"
   ) {
-    const transport = parseHostTransport(parsed.transport) ?? "ssh";
+    const transport = parseHostTransport(parsed.transport) ?? "https";
     return {
       type: "done",
       result: {
@@ -3137,7 +3129,6 @@ export async function connectSshHost(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       target: req.target,
-      tailscale: req.tailscale === true,
     }),
     signal,
   });

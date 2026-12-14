@@ -26,7 +26,7 @@ function twoHosts(): HostList {
     activeId: "host-a",
     hosts: [
       { id: "host-a", name: "studio-mac", url: "http://100.101.2.3:3000", lastPath: "/utils2/rk-dev" },
-      { id: "host-b", name: "buildbox", url: "http://127.0.0.1:3100" },
+      { id: "host-b", name: "buildbox", url: "https://hk-buildbox.tail1234.ts.net" },
     ],
   };
 }
@@ -221,7 +221,7 @@ test("hostRemovedFallback routes a window on the removed host to the first remai
   const after: HostList = {
     version: 1,
     activeId: "host-b", // removeHost promotes the first remaining entry
-    hosts: [{ id: "host-b", name: "buildbox", url: "http://127.0.0.1:3100" }],
+    hosts: [{ id: "host-b", name: "buildbox", url: "https://hk-buildbox.tail1234.ts.net" }],
   };
   const fallback = hostRemovedFallback(after, "host-a", "host-a");
   assert.equal(fallback.kind, "host");

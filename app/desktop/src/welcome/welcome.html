@@ -466,10 +466,9 @@
         <p id="local-error" hidden class="error"></p>
       </section>
       <!-- "or over SSH" middle rung — same darwin/linux gate as the local
-           section (tunnels need local rk + tmux; suppressed on win32, which
-           also hides both dividers so the URL form stands alone). The
-           renderer only renders: main runs `rk remote add` + `rk remote
-           connect` via execFile and streams progress back. -->
+           section (suppressed on win32, which also hides both dividers so the
+           URL form stands alone). The renderer only renders: main runs `rk
+           hosts bootstrap` via execFile and streams progress back. -->
       <section id="ssh" hidden>
         <div class="divider">or over SSH</div>
         <label for="ssh-target">SSH target <span class="hint">— user@host or a ~/.ssh/config alias</span></label>
