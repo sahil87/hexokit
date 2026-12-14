@@ -100,14 +100,20 @@ arguments never read as command words:
 - **THEN** the invocation is blocked; `["send-keys", "kill-server\\;", "Enter"]` passes
 
 ### Requirement: Real-tmux resolution never resolves the shim
-`findRealTmux(pathEnv, shimDir)` SHALL scan `PATH` and return the first
-executable regular file named `tmux` that is not the shim, erroring when none
-exists — it MUST never exec the shim (an infinite shim → `rk mux guard` → shim
-loop). Two independent exclusions apply: PATH entries equal to the rk shims dir
-are skipped, and any candidate whose head (first 512 bytes) sniffs as the rk shim
-— by ownership marker or by its `tmux-guard` invocation — is skipped regardless of
-location. Empty PATH entries (POSIX cwd) are skipped. The shim script's own
-fail-open walk (below) mirrors these exclusions in shell, more conservatively.
+`findRealTmux(pathEnv, shimDir)` delegates to `tmux.FindRealBinary(pathEnv, shimDir)`
+in `internal/tmux/binary.go` (wrapping errors with the `"rk mux guard: "` prefix),
+so `rk mux guard`, `rk doctor`, and `internal/tmux`'s own subprocess runner share
+one shim-skipping resolver (`tmux.Binary()` / `tmux.ResolveBinary(env)` let the
+daemon and CLI invoke the real `tmux` directly without hopping through the shim).
+`FindRealBinary` SHALL scan `PATH` and return the first executable regular file
+named `tmux` that is not the shim, erroring when none exists — it MUST never
+resolve the shim (an infinite shim → `rk mux guard` → shim loop). Two independent
+exclusions apply: PATH entries equal to the rk shims dir (`tmux.ShimsRelDir`)
+are skipped, and any candidate whose head (first `tmux.ShimSniffLimit` = 512
+bytes) sniffs as the rk shim (`tmux.SniffsAsShim`) — by `tmux.ShimMarker` or by
+its `tmux-guard` invocation — is skipped regardless of location. Empty PATH
+entries (POSIX cwd) are skipped. The shim script's own fail-open walk (below)
+mirrors these exclusions in shell, more conservatively.
 
 #### Scenario: shim-first PATH resolves the real binary
 - **GIVEN** a PATH of `[shimsDir, realDir]` with the shim in `shimsDir` and an

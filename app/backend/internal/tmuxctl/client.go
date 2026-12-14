@@ -443,7 +443,7 @@ func productionDial(ctx context.Context, socket string) (*exec.Cmd, io.ReadWrite
 	}
 	args = append(args, "-CC", "attach-session", "-t", "=" + bootstrap, "-f", "ignore-size")
 
-	cmd := exec.CommandContext(ctx, "tmux", args...)
+	cmd := exec.CommandContext(ctx, tmux.Binary(), args...)
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pty.Start: %w", err)
@@ -556,7 +556,7 @@ func probeAndFirstSession(ctx context.Context, socket string) (alive bool, first
 	args = append(args, "list-sessions", "-F", "#{session_name}")
 	cctx, cancel := context.WithTimeout(ctx, serverProbeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "tmux", args...)
+	cmd := exec.CommandContext(cctx, tmux.Binary(), args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
@@ -656,9 +656,10 @@ func anchorCommand(ctx context.Context, socket string) (*exec.Cmd, *bytes.Buffer
 		args = append(args, "-L", socket)
 	}
 	args = append(args, "new-session", "-d", "-s", tmux.ControlAnchorSessionName)
-	cmd := exec.CommandContext(ctx, "tmux", args...)
+	env := tmux.CleanEnvForServer()
+	cmd := exec.CommandContext(ctx, tmux.ResolveBinary(env), args...)
 	cmd.Dir = tmux.ServerBirthDir()
-	cmd.Env = tmux.CleanEnvForServer()
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	return cmd, &stderr

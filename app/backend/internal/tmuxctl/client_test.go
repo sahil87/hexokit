@@ -501,14 +501,14 @@ func TestAnchorCommand(t *testing.T) {
 	if cmd.Stderr != stderr {
 		t.Error("returned stderr buffer is not wired as cmd.Stderr (isDuplicateSessionError depends on it)")
 	}
-	wantArgs := []string{"tmux", "-L", "sock1", "new-session", "-d", "-s", tmux.ControlAnchorSessionName}
+	wantArgs := []string{tmux.ResolveBinary(cmd.Env), "-L", "sock1", "new-session", "-d", "-s", tmux.ControlAnchorSessionName}
 	if !slices.Equal(cmd.Args, wantArgs) {
 		t.Errorf("cmd.Args = %v, want %v", cmd.Args, wantArgs)
 	}
 
 	// The default socket omits -L (same branch createAnchor always had).
 	cmdDefault, _ := anchorCommand(context.Background(), "default")
-	wantDefault := []string{"tmux", "new-session", "-d", "-s", tmux.ControlAnchorSessionName}
+	wantDefault := []string{tmux.ResolveBinary(cmdDefault.Env), "new-session", "-d", "-s", tmux.ControlAnchorSessionName}
 	if !slices.Equal(cmdDefault.Args, wantDefault) {
 		t.Errorf("default-socket cmd.Args = %v, want %v", cmdDefault.Args, wantDefault)
 	}

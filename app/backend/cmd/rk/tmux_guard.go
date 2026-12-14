@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,7 +99,7 @@ const tmuxGuardBlockedMessage = "rk mux guard: BLOCKED: `tmux kill-server` witho
 // marker-owned contract as its other artifacts), and findRealTmux sniffs it to
 // avoid ever resolving the shim as "the real tmux" (exec recursion). The marker
 // TEXT is frozen — it matches artifacts already installed on user machines.
-const tmuxShimMarker = "managed-by: rk agent-setup (tmux guard shim)"
+const tmuxShimMarker = tmux.ShimMarker
 
 // The shim probes a momentarily-unreachable rk path for
 // tmuxShimProbeAttempts × tmuxShimProbeInterval (~3s) before failing open.
@@ -119,7 +118,7 @@ const (
 // (Go) and the shim script's own fail-open PATH walk (shell, composed from
 // $HOME at run time), so the directory findRealTmux skips and the one the
 // script skips can never disagree.
-const rkShimsRelDir = ".local/share/rk/shims"
+const rkShimsRelDir = tmux.ShimsRelDir
 
 // rkBinRelDir is the per-machine pointer directory relative to $HOME — a
 // sibling of the shims dir that MUST stay off PATH (see guiPointerPath).
@@ -497,61 +496,20 @@ func tmuxGuardBlocks(args []string) bool {
 
 // --- real tmux resolution -----------------------------------------------------
 
-// tmuxShimSniffLimit bounds how much of a candidate binary head is read when
-// sniffing for the shim marker — the shim script is tiny, so its markers
-// always sit within the first few hundred bytes.
-const tmuxShimSniffLimit = 512
+const tmuxShimSniffLimit = tmux.ShimSniffLimit
 
-// findRealTmux resolves the real tmux binary from pathEnv (a PATH-style list),
-// skipping the shim so the guard never execs itself:
-//
-//   - directory entries equal to shimDir are skipped (the installed layout);
-//   - any candidate whose head sniffs as the rk shim is skipped regardless of
-//     location (defense against a relocated shim copy — resolving it would
-//     exec-loop shim → rk mux guard → shim forever);
-//   - empty PATH entries (POSIX cwd) are skipped — the real tmux is never
-//     resolved from the current directory.
-//
-// The first surviving executable regular file named "tmux" wins.
+// findRealTmux delegates to tmux.FindRealBinary so `rk mux guard`, `rk doctor`,
+// and `internal/tmux`'s own subprocess runner share one shim-skipping resolver.
 func findRealTmux(pathEnv, shimDir string) (string, error) {
-	cleanShimDir := filepath.Clean(shimDir)
-	for _, dir := range filepath.SplitList(pathEnv) {
-		if dir == "" {
-			continue
-		}
-		if shimDir != "" && filepath.Clean(dir) == cleanShimDir {
-			continue
-		}
-		candidate := filepath.Join(dir, "tmux")
-		info, err := os.Stat(candidate)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-			continue
-		}
-		if sniffsAsTmuxShim(candidate) {
-			continue
-		}
-		return candidate, nil
+	bin, err := tmux.FindRealBinary(pathEnv, shimDir)
+	if err != nil {
+		return "", fmt.Errorf("rk mux guard: %w", err)
 	}
-	return "", fmt.Errorf("rk mux guard: no real tmux found on PATH (the rk shim itself is excluded); install tmux or fix PATH ordering")
+	return bin, nil
 }
 
-// sniffsAsTmuxShim reports whether the head of a candidate file identifies it
-// as the rk tmux shim (by ownership marker, or by the retained `tmux-guard`
-// literal that old-generation shims exec — kept to catch installed pre-move
-// copies). Read errors report false — the exec attempt will surface them.
 func sniffsAsTmuxShim(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	buf := make([]byte, tmuxShimSniffLimit)
-	n, err := io.ReadFull(f, buf)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return false
-	}
-	head := string(buf[:n])
-	return strings.Contains(head, tmuxShimMarker) || strings.Contains(head, "tmux-guard")
+	return tmux.SniffsAsShim(path)
 }
 
 // --- command ------------------------------------------------------------------

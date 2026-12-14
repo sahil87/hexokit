@@ -63,20 +63,22 @@ func runOutput(ctx context.Context, args []string, opts RunOpts) ([]byte, error)
 }
 
 // newRunCmd builds the exec.Cmd shared by Run/RunOutput, applying the
-// RunOpts inheritance semantics.
+// RunOpts inheritance semantics and resolving the real tmux binary (skipping
+// the rk tmux-guard shim).
 func newRunCmd(ctx context.Context, args []string, opts RunOpts) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "tmux", args...)
-	cmd.Env = opts.Env
-	if cmd.Env == nil {
+	env := opts.Env
+	if env == nil {
 		parentEnv := os.Environ()
-		cmd.Env = make([]string, 0, len(parentEnv))
+		env = make([]string, 0, len(parentEnv))
 		for _, entry := range parentEnv {
 			name, _, _ := strings.Cut(entry, "=")
 			if name != "TMUX" && name != "TMUX_PANE" {
-				cmd.Env = append(cmd.Env, entry)
+				env = append(env, entry)
 			}
 		}
 	}
+	cmd := exec.CommandContext(ctx, ResolveBinary(opts.Env), args...)
+	cmd.Env = env
 	cmd.Dir = opts.Dir
 	return cmd
 }
