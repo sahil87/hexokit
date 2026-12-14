@@ -27,6 +27,7 @@ import (
 	"rk/internal/gigfacts"
 	"rk/internal/gigsettings"
 	"rk/internal/gui"
+	"rk/internal/hosts"
 	"rk/internal/mcp"
 	"rk/internal/metrics"
 	"rk/internal/openaimcp"
@@ -473,6 +474,7 @@ func (s *Server) initSSEHub() {
 		}
 		s.sseHub = newSSEHub(s.sessions, s.metrics, s.services, pc)
 		s.sseHub.codeServerPort = s.codeServerPort
+		s.sseHub.canonicalURLFn = s.CanonicalOrigin
 		s.sseHub.getOperatorQueue().deliver = s.operatorQueueDeliver()
 		s.sseHub.setAutoName(s.autoNameEnabled, s.autoNameDeliver())
 		s.sseHub.setPRNudge(s.prNudgeAllowed && s.prNudgeEnabled, s.deliverPRNudge)
@@ -1184,6 +1186,20 @@ func (s *Server) canonicalURL() string {
 		return ""
 	}
 	return s.tailnet.Status().CanonicalURL
+}
+
+// CanonicalOrigin returns the daemon's normalized canonical HTTPS origin
+// when tailnet is ready, or "" when local-only. Zero subprocess calls.
+func (s *Server) CanonicalOrigin() string {
+	raw := strings.TrimSpace(s.canonicalURL())
+	if raw == "" {
+		return ""
+	}
+	norm, err := hosts.NormalizeOrigin(raw)
+	if err != nil {
+		return ""
+	}
+	return norm
 }
 
 func (s *Server) buildRouter() chi.Router {

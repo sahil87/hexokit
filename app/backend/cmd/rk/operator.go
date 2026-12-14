@@ -132,6 +132,7 @@ type operatorReceipt struct {
 	Window  string `json:"window"`
 	Server  string `json:"server"`
 	Created bool   `json:"created"`
+	URL     string `json:"url"`
 	Dir     string `json:"dir,omitempty"`
 	DirRung string `json:"dir_rung,omitempty"`
 }
@@ -357,15 +358,19 @@ func runOperator(cmd *cobra.Command) error {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit operator: tmux list-windows failed: %v", err)}
 	}
 	if id := findOperatorWindowID(string(out)); id != "" {
+		tabURL := formatLocalTabURL(resolveCanonicalOrigin(lookupCtx), serverLabel, id)
 		sink := newSink(cmd)
 		if serverMode {
 			// There is no client to switch — the hit alone satisfies the
 			// command (the message must not claim one happened).
 			if operatorJSONFlag {
-				sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false})
+				sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false, URL: tabURL})
 				return nil
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Operator tab already present.")
+			if tabURL != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "Open it: %s\n", tabURL)
+			}
 			return nil
 		}
 		if err := operatorRunFn(lookupCtx, []string{"select-window", "-t", id}, env); err != nil {
@@ -376,10 +381,13 @@ func runOperator(cmd *cobra.Command) error {
 		// is already preserved).
 		_ = operatorRunFn(lookupCtx, []string{"switch-client", "-t", id}, env)
 		if operatorJSONFlag {
-			sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false})
+			sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false, URL: tabURL})
 			return nil
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Switched to existing operator tab.")
+		if tabURL != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "Open it: %s\n", tabURL)
+		}
 		return nil
 	}
 
@@ -454,7 +462,7 @@ func runOperator(cmd *cobra.Command) error {
 			return operatorRunOutputFn(ctx, append(serverPrefix, args...), env)
 		}
 	}
-	paneID, err := createMarkedOperatorWindow(setupCtx, runOutput, env, socketPrefix, windowDir, shellCmd)
+	paneID, winID, err := createMarkedOperatorWindow(setupCtx, runOutput, env, socketPrefix, windowDir, shellCmd)
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
 	}
@@ -473,16 +481,12 @@ func runOperator(cmd *cobra.Command) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not record the launch directory on the server (%v)\n", err)
 	}
 
+	tabURL := formatLocalTabURL(resolveCanonicalOrigin(setupCtx), serverLabel, winID)
 	if operatorJSONFlag {
-		// The receipt names the created window's @N, resolved from the new pane
-		// through the same (server-prefixed in server mode) seam. dir/dir_rung
-		// ride along only when a directory decision was made (server mode or
-		// --dir) — the interactive default leaves both empty (omitempty).
-		winOut, werr := runOutput(setupCtx, []string{"display-message", "-p", "-t", paneID, "#{window_id}"}, env)
-		if werr != nil {
-			return fmt.Errorf("run-kit operator: resolve new window id: %w", werr)
-		}
-		receipt := operatorReceipt{Window: strings.TrimSpace(string(winOut)), Server: serverLabel, Created: true}
+		// dir/dir_rung ride along only when a directory decision was made
+		// (server mode or --dir) — the interactive default leaves both empty
+		// (omitempty).
+		receipt := operatorReceipt{Window: winID, Server: serverLabel, Created: true, URL: tabURL}
 		if rung != "" {
 			receipt.Dir = windowDir
 			receipt.DirRung = rung
@@ -490,6 +494,9 @@ func runOperator(cmd *cobra.Command) error {
 		newSink(cmd).JSONResult(receipt)
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "Opened operator tab (window %q).\n", operatorWindowName)
+		if tabURL != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "Open it: %s\n", tabURL)
+		}
 	}
 	cancelSetup()
 
@@ -588,35 +595,35 @@ func operatorServerPrefix(server string) []string {
 // exists unmarked. Returns the new pane's id — the kickoff delivery's target.
 // Error texts are caller-prefixed ("run-kit operator: "), so they carry no
 // command name of their own.
-func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutputFunc, env, socketPrefix []string, windowDir, shellCmd string) (string, error) {
+func createMarkedOperatorWindow(ctx context.Context, runOutput operatorRunOutputFunc, env, socketPrefix []string, windowDir, shellCmd string) (string, string, error) {
 	// -P -F captures the new pane's id — the typed delivery's send/capture
 	// target (pane-id targeting, like window-id, is exempt from name
 	// resolution).
 	newWindow := []string{"new-window", "-P", "-F", "#{pane_id}", "-c", windowDir, "-n", operatorWindowName}
 	paneOut, err := runOutput(ctx, append(newWindow, shellCmd), env)
 	if err != nil {
-		return "", fmt.Errorf("tmux new-window failed: %w", err)
+		return "", "", fmt.Errorf("tmux new-window failed: %w", err)
 	}
 	paneID := strings.TrimSpace(string(paneOut))
 	if paneID == "" {
-		return "", errors.New("tmux new-window output parse failed: empty pane id")
+		return "", "", errors.New("tmux new-window output parse failed: empty pane id")
 	}
 
 	winOut, err := runOutput(ctx, []string{"display-message", "-p", "-t", paneID, "#{window_id}"}, env)
 	if err != nil {
-		return "", fmt.Errorf("resolve new window id failed: %w", err)
+		return "", "", fmt.Errorf("resolve new window id failed: %w", err)
 	}
 	// Validate before stamping (the role.go pattern): an empty or malformed id
 	// reaching stampOperatorRole would radio-clear @rk_win_role from every
 	// window (ClearWindowRoleExcept keeps nothing when keepWindowID is "").
 	winID := strings.TrimSpace(string(winOut))
 	if errMsg := validate.ValidateWindowID(winID, "Window ID"); errMsg != "" {
-		return "", fmt.Errorf("resolve new window id failed: %s", errMsg)
+		return "", "", fmt.Errorf("resolve new window id failed: %s", errMsg)
 	}
 	if err := stampOperatorRole(ctx, socketPrefix, winID); err != nil {
-		return "", fmt.Errorf("mark operator role: %w", err)
+		return "", "", fmt.Errorf("mark operator role: %w", err)
 	}
-	return paneID, nil
+	return paneID, winID, nil
 }
 
 // operatorDeliverFn is the delivery seam (the tutorialDeliverFn pattern):

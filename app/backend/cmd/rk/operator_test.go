@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"rk/internal/config"
+	"rk/internal/hosts"
 	"rk/internal/inject"
 	"rk/internal/riff"
 	"rk/internal/testutil"
@@ -110,6 +111,7 @@ type operatorDelivery struct {
 // holding the rk-owned claude copy of the operator skill.
 func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 	t.Helper()
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
 	s := &operatorStub{listOutput: listOutput}
 
 	home := t.TempDir()
@@ -440,7 +442,7 @@ func TestOperatorSelectsExistingRoleWindow(t *testing.T) {
 	if len(s.deliverCalls) != 0 {
 		t.Errorf("deliveries = %v, want none when returning to an existing tab", s.deliverCalls)
 	}
-	if got := outBuf.String(); got != "Switched to existing operator tab.\n" {
+	if got := outBuf.String(); got != "Switched to existing operator tab.\nOpen it: http://127.0.0.1:6123/rk-test-sock/7\n" {
 		t.Errorf("stdout = %q, want the exact switch report", got)
 	}
 }
@@ -463,7 +465,7 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (switch-client is best-effort)", err)
 	}
-	if got := outBuf.String(); got != "Switched to existing operator tab.\n" {
+	if got := outBuf.String(); got != "Switched to existing operator tab.\nOpen it: http://127.0.0.1:6123/rk-test-sock/7\n" {
 		t.Errorf("stdout = %q, want the switch report", got)
 	}
 }
@@ -567,6 +569,7 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 		}
 		assertEnvelopeResult(t, outBuf.String(), map[string]any{
 			"window": operatorTestWindow, "server": "runKit", "created": true,
+			"url": "http://127.0.0.1:6123/runKit/42",
 			"dir": os.Getenv("HOME"), "dir_rung": dirRungHome,
 		})
 		if remaining := time.Until(setupDeadline); remaining <= 0 {
@@ -727,7 +730,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 		t.Errorf("delivery server = %q, want the $TMUX socket basename %q", d.server, "rk-test-sock")
 	}
 
-	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\n" {
+	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\nOpen it: http://127.0.0.1:6123/rk-test-sock/42\n" {
 		t.Errorf("stdout = %q, want the launch report", got)
 	}
 	if errBuf.Len() != 0 {
@@ -1025,7 +1028,7 @@ func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
 	if len(s.deliverCalls) != 1 || s.deliverCalls[0].server != "runKit" {
 		t.Errorf("deliveries = %v, want one kickoff addressed at runKit", s.deliverCalls)
 	}
-	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\n" {
+	if got := outBuf.String(); got != "Opened operator tab (window \"operator\").\nOpen it: http://127.0.0.1:6123/runKit/42\n" {
 		t.Errorf("stdout = %q, want the launch report", got)
 	}
 }
@@ -1077,7 +1080,7 @@ func TestOperatorServerFlagUsesStoredRoot(t *testing.T) {
 		t.Errorf("agent-resolution root = %q, want the stored dir %q (no git root found)", s.repoRoot, stored)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{
-		"window": "@42", "server": "runKit", "created": true, "dir": stored, "dir_rung": "stored",
+		"window": "@42", "server": "runKit", "created": true, "url": "http://127.0.0.1:6123/runKit/42", "dir": stored, "dir_rung": "stored",
 	})
 	if len(s.rootStamps) != 1 || s.rootStamps[0] != (operatorRootStamp{server: "runKit", dir: stored}) {
 		t.Errorf("root stamps = %v, want one stamp of %q on runKit", s.rootStamps, stored)
@@ -1206,7 +1209,7 @@ func TestOperatorStampFailureIsBestEffort(t *testing.T) {
 		t.Fatalf("runOperator() = %v, want nil (a stamp failure degrades, never errors)", err)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{
-		"window": "@42", "server": "runKit", "created": true, "dir": home, "dir_rung": "home",
+		"window": "@42", "server": "runKit", "created": true, "url": "http://127.0.0.1:6123/runKit/42", "dir": home, "dir_rung": "home",
 	})
 	if !strings.Contains(errBuf.String(), "could not record the launch directory") {
 		t.Errorf("stderr = %q, want the stamp-failure note", errBuf.String())
@@ -1232,7 +1235,7 @@ func TestOperatorServerFlagSingletonHit(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	if got := outBuf.String(); got != "Operator tab already present.\n" {
+	if got := outBuf.String(); got != "Operator tab already present.\nOpen it: http://127.0.0.1:6123/runKit/7\n" {
 		t.Errorf("stdout = %q, want the already-present report (no switch happened)", got)
 	}
 	for _, c := range s.calls {
@@ -1293,7 +1296,7 @@ func TestOperatorJSONServerModeSingletonHit(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "runKit", "created": false})
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "runKit", "created": false, "url": "http://127.0.0.1:6123/runKit/7"})
 	for _, c := range s.calls {
 		for _, a := range c.args {
 			if a == "select-window" || a == "switch-client" {
@@ -1316,31 +1319,39 @@ func TestOperatorJSONInteractiveSingletonHit(t *testing.T) {
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "rk-test-sock", "created": false})
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "rk-test-sock", "created": false, "url": "http://127.0.0.1:6123/rk-test-sock/7"})
 }
 
 // TestOperatorJSONCreatedReceipt: the create branch resolves the new window's
-// @N via display-message through the tmux seam and prints created:true; the
-// human line and the kickoff delivery are unchanged in shape.
+// @N via display-message once and prints created:true alongside url.
 func TestOperatorJSONCreatedReceipt(t *testing.T) {
 	resetOperatorWorkers(t)
 	resetOperatorJSON(t)
 	operatorJSONFlag = true
 	s := stubOperatorSeams(t, "")
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
 
 	cmd, outBuf, _ := operatorTestCmd()
 	if err := runOperator(cmd); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
-	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@42", "server": "rk-test-sock", "created": true})
+	assertEnvelopeResult(t, outBuf.String(), map[string]any{
+		"window":  "@42",
+		"server":  "rk-test-sock",
+		"created": true,
+		"url":     "https://hk-loom2.tail1234.ts.net/rk-test-sock/42",
+	})
 	displayCalls := 0
 	for _, c := range s.calls {
 		if len(c.args) > 0 && c.args[0] == "display-message" {
 			displayCalls++
 		}
 	}
-	if displayCalls != 2 {
-		t.Errorf("display-message calls = %d, want 2 (the create path's resolve + the receipt's)", displayCalls)
+	if displayCalls != 1 {
+		t.Errorf("display-message calls = %d, want 1 (resolved once in createMarkedOperatorWindow)", displayCalls)
 	}
 	if len(s.deliverCalls) != 1 {
 		t.Errorf("deliveries = %v, want the kickoff delivery to still run", s.deliverCalls)
@@ -1484,7 +1495,7 @@ func TestOperatorDirExplicitOverride(t *testing.T) {
 		t.Errorf("agent-resolution root = %q, want the --dir value %q (no git root found)", s.repoRoot, dir)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{
-		"window": "@42", "server": "runKit", "created": true, "dir": dir, "dir_rung": "explicit",
+		"window": "@42", "server": "runKit", "created": true, "url": "http://127.0.0.1:6123/runKit/42", "dir": dir, "dir_rung": "explicit",
 	})
 	if len(s.rootStamps) != 1 || s.rootStamps[0] != (operatorRootStamp{server: "runKit", dir: dir}) {
 		t.Errorf("root stamps = %v, want one stamp of the explicit dir on runKit", s.rootStamps)

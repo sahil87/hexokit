@@ -149,7 +149,7 @@ func (s *Server) deliverOpenURL(notice openURLNotice) {
 		return
 	}
 	body := openURLPushBody(notice)
-	path := waitingPushURL(notice.Server, notice.WindowID)
+	path := canonicalizePushURL(s.CanonicalOrigin(), waitingPushURL(notice.Server, notice.WindowID))
 	notify := openURLPush
 	go func() {
 		if _, err := notify(context.Background(), "Agent link", body, path); err != nil {

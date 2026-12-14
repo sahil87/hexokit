@@ -62,6 +62,7 @@ type riffWindowReceipt struct {
 	Panes    []string `json:"panes"`
 	Worktree string   `json:"worktree"`
 	Branch   string   `json:"branch"`
+	URL      string   `json:"url"`
 }
 
 var riffCmd = &cobra.Command{
@@ -486,6 +487,11 @@ func checkRiffAgentPreset(ctx context.Context, repoRoot string) error {
 // spawned window, in spawn order. The server label is the -L value, else the
 // caller's socket basename.
 func printRiffReceipts(cmd *cobra.Command, receipts []riff.SpawnReceipt) {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	origin := resolveCanonicalOrigin(ctx)
 	windows := make([]riffWindowReceipt, 0, len(receipts))
 	for _, r := range receipts {
 		server := r.Server
@@ -503,6 +509,7 @@ func printRiffReceipts(cmd *cobra.Command, receipts []riff.SpawnReceipt) {
 			Panes:    panes,
 			Worktree: r.WorktreePath,
 			Branch:   r.Branch,
+			URL:      formatLocalTabURL(origin, server, r.WindowID),
 		})
 	}
 	newSink(cmd).JSONResult(struct {

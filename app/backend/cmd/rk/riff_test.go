@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"rk/internal/config"
+	"rk/internal/hosts"
 	"rk/internal/riff"
 	"rk/internal/settings"
 	"rk/internal/testutil"
@@ -306,6 +307,7 @@ func wtReceiptStub(worktree, logCmd string) string {
 // .git dir, and the riff flag vars reset on cleanup.
 func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 	t.Helper()
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
 	dir := t.TempDir()
 	repoRoot = filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(filepath.Join(repoRoot, ".git"), 0o755); err != nil {
@@ -385,6 +387,7 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 				Panes    []string `json:"panes"`
 				Worktree string   `json:"worktree"`
 				Branch   string   `json:"branch"`
+				URL      string   `json:"url"`
 			} `json:"windows"`
 		} `json:"result"`
 	}
@@ -395,8 +398,8 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 		t.Fatalf("receipt = %q, want ok:true with one window", stdout.String())
 	}
 	w := doc.Result.Windows[0]
-	if w.ID != "@9" || w.Server != "scratch" || w.Branch != "feature-x" {
-		t.Errorf("window = %+v, want id @9, server scratch, branch feature-x", w)
+	if w.ID != "@9" || w.Server != "scratch" || w.Branch != "feature-x" || w.URL != "http://127.0.0.1:6123/scratch/9" {
+		t.Errorf("window = %+v, want id @9, server scratch, branch feature-x, url http://127.0.0.1:6123/scratch/9", w)
 	}
 	if len(w.Panes) != 2 || w.Panes[0] != "%20" || w.Panes[1] != "%21" {
 		t.Errorf("panes = %v, want [%%20 %%21]", w.Panes)

@@ -13,6 +13,7 @@ import (
 
 	"rk/internal/metrics"
 	"rk/internal/ports"
+	"rk/internal/push"
 	"rk/internal/sessions"
 	"rk/internal/tailnet"
 	"rk/internal/tmux"
@@ -1763,5 +1764,47 @@ func TestSSEHubTailscaleSlot(t *testing.T) {
 	}
 	if !strings.Contains(gotPayload, `"state":"ready"`) || !strings.Contains(gotPayload, `"canonicalUrl":"https://hk-loom2.tail1234.ts.net"`) {
 		t.Errorf("replayGlobalSlots tailscale payload = %q", gotPayload)
+	}
+}
+
+func TestSSEHubNotifyWindowCanonicalPushAndRelativeBroadcast(t *testing.T) {
+	hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+	conn := newTestStateConn(hub, "notify-win-client", 16)
+	hub.replayGlobalSlots(conn)
+	t.Cleanup(func() { hub.dropStateConn(conn) })
+
+	var pushedURL string
+	hub.pushNotifyFn = func(_ context.Context, title, body, pushURL string) (push.NotifyResult, error) {
+		pushedURL = pushURL
+		return push.NotifyResult{Sent: 1}, nil
+	}
+
+	// Local-only (no canonicalUrl): both broadcast and Web Push stay relative.
+	if err := hub.notifyWindow(context.Background(), "tab", "waiting", "/hexokit/12"); err != nil {
+		t.Fatalf("local notifyWindow err = %v", err)
+	}
+	if pushedURL != "/hexokit/12" {
+		t.Errorf("local pushedURL = %q, want /hexokit/12", pushedURL)
+	}
+
+	// Ready canonicalUrl: broadcast stays relative while Web Push gets canonical HTTPS URL.
+	hub.setTailscaleStatus(tailnet.Status{CanonicalURL: "https://hk-loom2.tail1234.ts.net"})
+	_ = drainFrames(conn.ch)
+	if err := hub.notifyWindow(context.Background(), "tab", "waiting", "/hexokit/12"); err != nil {
+		t.Fatalf("canonical notifyWindow err = %v", err)
+	}
+	if pushedURL != "https://hk-loom2.tail1234.ts.net/hexokit/12" {
+		t.Errorf("canonical pushedURL = %q, want https://hk-loom2.tail1234.ts.net/hexokit/12", pushedURL)
+	}
+	var gotBroadcast notifyPayload
+	for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+		if rawStr(f, "type") == "notify" {
+			if err := json.Unmarshal(f["data"], &gotBroadcast); err != nil {
+				t.Fatalf("decode notify: %v", err)
+			}
+		}
+	}
+	if gotBroadcast.URL != "/hexokit/12" {
+		t.Errorf("broadcastNotify URL = %q, want relative /hexokit/12", gotBroadcast.URL)
 	}
 }

@@ -1,0 +1,19 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-14T08:17:36Z"}
+{"args":"Execute step T2 (Additive url on JSON receipts, tab_url in xk context save, canonical deep links in push notifications) of the plan at /home/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-14-canonical-tab-identity.md. Read the whole plan first (Decisions and Rules bind you), then implement only the T2 Brief.","cmd":"fab-new","event":"command","ts":"2026-12-14T08:17:36Z"}
+{"delta":"+4.7","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-14T08:20:19Z"}
+{"action":"exit","duration_s":176,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T08:20:32Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T08:25:39Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T08:25:51Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"bcddf4bd","rung":"pane","stage":"apply","ts":"2026-12-14T08:27:55Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-14T08:39:03Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-14T08:39:03Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-14T09:00:12Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-14T09:00:12Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-14T09:00:12Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-14T09:00:12Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-14T09:00:12Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-14T09:04:34Z"}
+{"action":"end","cli":"pi","duration_s":2840,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"bcddf4bd","rung":"pane","stage":"apply","state":"done","ts":"2026-12-14T09:15:15Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-14T09:15:19Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2982,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T09:15:33Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T09:15:33Z"}

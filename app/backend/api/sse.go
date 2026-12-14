@@ -16,6 +16,7 @@ import (
 
 	"rk/internal/daemon"
 	"rk/internal/gui"
+	"rk/internal/hosts"
 	"rk/internal/metrics"
 	"rk/internal/ports"
 	"rk/internal/prstatus"
@@ -329,8 +330,12 @@ type sseHub struct {
 	openAIMCPGen uint64
 	// cachedTailscaleJSON implements the host-global `event: tailscale` slot,
 	// updated via setTailscaleStatus (change-only) and replayed on connect in
-	// replayGlobalSlots. Guarded by h.mu.
+	// replayGlobalSlots. cachedCanonicalURL caches the normalized canonical
+	// HTTPS origin from setTailscaleStatus, and canonicalURLFn reads Server's
+	// live tailnet state when wired in initSSEHub. Guarded by h.mu.
 	cachedTailscaleJSON string
+	cachedCanonicalURL  string
+	canonicalURLFn      func() string
 	// The guiEnabled/guiProbeAt/guiInfo/guiBackend/guiDisplay/guiWM/guiViewers/
 	// cachedGuiJSON group implements the host-global `event: gui` slot
 	// (mirroring the code-server slot). guiEnabled and guiGeometry are re-read
@@ -492,6 +497,10 @@ type sseHub struct {
 	// guiLockedFn reads the host resolution pin (@rk_gui_lock) on the gui
 	// tick, beside the stamps. Same per-hub seam idiom.
 	guiLockedFn func(ctx context.Context) bool
+
+	// pushNotifyFn defaults to push.Notify when nil; tests override per hub
+	// to assert canonical deep links passed to Web Push.
+	pushNotifyFn func(ctx context.Context, title, body, url string) (push.NotifyResult, error)
 }
 
 // getSubscriber returns the hub's current WindowChangeSubscriber under
@@ -614,9 +623,15 @@ func newSSEHub(fetcher SessionFetcher, mc *metrics.Collector, svc *ports.Collect
 }
 
 func (h *sseHub) notifyWindow(ctx context.Context, title, body, url string) error {
-	// Broadcast before the slower Web Push fan-out.
+	// Broadcast relative path before the slower Web Push fan-out so Desktop
+	// Shell's same-origin navigation works on 127.0.0.1 and ts.net alike.
 	h.broadcastNotify(title, body, url)
-	_, err := push.Notify(ctx, title, body, url)
+	pushURL := canonicalizePushURL(h.canonicalURL(), url)
+	notifyFn := h.pushNotifyFn
+	if notifyFn == nil {
+		notifyFn = push.Notify
+	}
+	_, err := notifyFn(ctx, title, body, pushURL)
 	return err
 }
 
@@ -832,13 +847,37 @@ func (h *sseHub) setTailscaleStatus(st tailnet.Status) {
 	data := string(encoded)
 	ev := preRendered(hubEvent{kind: kindGlobal, typ: "tailscale", data: data})
 
+	normCanonical := ""
+	if raw := strings.TrimSpace(st.CanonicalURL); raw != "" {
+		if norm, normErr := hosts.NormalizeOrigin(raw); normErr == nil {
+			normCanonical = norm
+		}
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.cachedCanonicalURL = normCanonical
 	if data == h.cachedTailscaleJSON {
 		return
 	}
 	h.cachedTailscaleJSON = data
 	h.broadcastGlobalLocked(ev)
+}
+
+func (h *sseHub) canonicalURL() string {
+	h.mu.RLock()
+	cached := h.cachedCanonicalURL
+	fn := h.canonicalURLFn
+	h.mu.RUnlock()
+	if cached != "" {
+		return cached
+	}
+	if fn != nil {
+		if norm, err := hosts.NormalizeOrigin(fn()); err == nil {
+			return norm
+		}
+	}
+	return ""
 }
 
 // openAIMCPTick maintains the `event: openai-mcp` slot: probe when the cache

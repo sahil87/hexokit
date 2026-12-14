@@ -27,6 +27,7 @@ type conductorReceipt struct {
 	Window  string `json:"window"`
 	Pane    string `json:"pane"`
 	Created bool   `json:"created"`
+	URL     string `json:"url"`
 }
 
 var conductorCmd = &cobra.Command{
@@ -144,6 +145,7 @@ func ensureConductor(ctx context.Context, server, daemonSession, dir string) (co
 }
 
 func printConductorReceipt(ctx context.Context, cmd *cobra.Command, receipt conductorReceipt) {
+	receipt.URL = formatLocalTabURL(resolveCanonicalOrigin(ctx), receipt.Server, receipt.Window)
 	sink := newSink(cmd)
 	if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput {
 		sink.JSONResult(receipt)
@@ -154,7 +156,11 @@ func printConductorReceipt(ctx context.Context, cmd *cobra.Command, receipt cond
 		message = "Started the Conductor"
 	}
 	sink.Dataf("%s: window %s, pane %s on %s.\n", message, receipt.Window, receipt.Pane, receipt.Server)
-	sink.Dataf("Open it: %s/%s/%s\n", resolveOrigin(ctx), receipt.Server, strings.TrimPrefix(receipt.Window, "@"))
+	openURL := receipt.URL
+	if openURL == "" {
+		openURL = fmt.Sprintf("%s/%s/%s", resolveOrigin(ctx), receipt.Server, strings.TrimPrefix(receipt.Window, "@"))
+	}
+	sink.Dataf("Open it: %s\n", openURL)
 }
 
 func deliverConductorKickoff(ctx context.Context, cmd *cobra.Command, receipt conductorReceipt, dir string) {

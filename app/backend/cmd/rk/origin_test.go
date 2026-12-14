@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"rk/internal/hosts"
 	"rk/internal/portpolicy"
 	"rk/internal/settings"
 )
@@ -188,4 +189,60 @@ func TestResolveOrigin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestResolveCanonicalOriginAndFormatLocalTabURL(t *testing.T) {
+	t.Run("ready canonicalUrl wins over localOrigin", func(t *testing.T) {
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+			Status:       "ok",
+			CanonicalURL: "HTTPS://HK-Loom2.tail1234.ts.net:443/",
+		}, true, "loom2", "")
+
+		got := resolveCanonicalOrigin(context.Background())
+		if got != "https://hk-loom2.tail1234.ts.net" {
+			t.Fatalf("resolveCanonicalOrigin() = %q, want https://hk-loom2.tail1234.ts.net", got)
+		}
+		if tabURL := formatLocalTabURL(got, "hexokit", "@12"); tabURL != "https://hk-loom2.tail1234.ts.net/hexokit/12" {
+			t.Fatalf("formatLocalTabURL() = %q, want https://hk-loom2.tail1234.ts.net/hexokit/12", tabURL)
+		}
+	})
+
+	t.Run("empty canonicalUrl falls back to localOrigin", func(t *testing.T) {
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+			Status: "ok",
+		}, true, "loom2", "")
+
+		got := resolveCanonicalOrigin(context.Background())
+		if got != "http://127.0.0.1:6123" {
+			t.Fatalf("resolveCanonicalOrigin() = %q, want http://127.0.0.1:6123", got)
+		}
+		if tabURL := formatLocalTabURL(got, "hexokit", "@12"); tabURL != "http://127.0.0.1:6123/hexokit/12" {
+			t.Fatalf("formatLocalTabURL() = %q, want http://127.0.0.1:6123/hexokit/12", tabURL)
+		}
+	})
+
+	t.Run("unreachable health falls back to localOrigin", func(t *testing.T) {
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
+
+		got := resolveCanonicalOrigin(context.Background())
+		if got != "http://127.0.0.1:6123" {
+			t.Fatalf("resolveCanonicalOrigin() = %q, want http://127.0.0.1:6123", got)
+		}
+	})
+
+	t.Run("invalid inputs to formatLocalTabURL return empty string", func(t *testing.T) {
+		for _, tc := range []struct {
+			origin, server, windowID string
+		}{
+			{"", "hexokit", "@12"},
+			{"https://hk-loom2.tail1234.ts.net", "", "@12"},
+			{"https://hk-loom2.tail1234.ts.net", "hexokit", ""},
+			{"https://hk-loom2.tail1234.ts.net", "hexokit", "bad"},
+			{"not-a-url", "hexokit", "@12"},
+		} {
+			if got := formatLocalTabURL(tc.origin, tc.server, tc.windowID); got != "" {
+				t.Errorf("formatLocalTabURL(%q, %q, %q) = %q, want empty", tc.origin, tc.server, tc.windowID, got)
+			}
+		}
+	})
 }

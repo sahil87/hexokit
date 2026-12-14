@@ -19,6 +19,7 @@ import (
 	"rk/internal/filelock"
 	"rk/internal/gigfacts"
 	"rk/internal/gigfacts/gigfactstest"
+	"rk/internal/hosts"
 	"rk/internal/inject"
 	"rk/internal/promptscan"
 	"rk/internal/riff"
@@ -31,6 +32,7 @@ const conductorTestServer = "rk-test-conductor"
 
 func stubConductor(t *testing.T) (dir string, exit *int) {
 	t.Helper()
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
@@ -89,10 +91,17 @@ func readConductorReceipt(t *testing.T, stdout []byte, created bool) {
 		OK     bool           `json:"ok"`
 		Result map[string]any `json:"result"`
 	}
-	if err := json.Unmarshal(stdout, &receipt); err != nil || !receipt.OK || len(receipt.Result) != 4 {
-		t.Fatalf("receipt = %s, err %v, want one success document with four result keys", stdout, err)
+	if err := json.Unmarshal(stdout, &receipt); err != nil || !receipt.OK || len(receipt.Result) != 5 {
+		t.Fatalf("receipt = %s, err %v, want one success document with five result keys", stdout, err)
 	}
-	for key, want := range map[string]any{"server": conductorTestServer, "window": "@5", "pane": "%7", "created": created} {
+	wantURL := fmt.Sprintf("http://127.0.0.1:6123/%s/5", conductorTestServer)
+	for key, want := range map[string]any{
+		"server":  conductorTestServer,
+		"window":  "@5",
+		"pane":    "%7",
+		"created": created,
+		"url":     wantURL,
+	} {
 		if got := receipt.Result[key]; got != want {
 			t.Errorf("receipt %s = %v, want %v", key, got, want)
 		}
@@ -134,6 +143,25 @@ func TestConductorHit(t *testing.T) {
 			readConductorReceipt(t, stdout.Bytes(), false)
 		} else if want := "Conductor already running: window @5, pane %7 on rk-test-conductor.\nOpen it: http://127.0.0.1:6123/rk-test-conductor/5\n"; stdout.String() != want {
 			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+	}
+
+	// Canonical URL from daemon health appears on both --json and human output.
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
+	for _, jsonOutput := range []bool{true, false} {
+		cmd, stdout, stderr := conductorTestCommand(t.Context(), jsonOutput)
+		if err := runConductorWithExitCode(cmd, nil); err != nil || *exit != 0 || stderr.Len() != 0 {
+			t.Fatalf("canonical error = %v, exit = %d, stderr = %q", err, *exit, stderr)
+		}
+		if jsonOutput {
+			if !strings.Contains(stdout.String(), `"url": "https://hk-loom2.tail1234.ts.net/rk-test-conductor/5"`) {
+				t.Errorf("canonical json stdout = %q", stdout.String())
+			}
+		} else if want := "Conductor already running: window @5, pane %7 on rk-test-conductor.\nOpen it: https://hk-loom2.tail1234.ts.net/rk-test-conductor/5\n"; stdout.String() != want {
+			t.Errorf("canonical human stdout = %q, want %q", stdout, want)
 		}
 	}
 }

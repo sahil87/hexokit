@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"rk/internal/sessions"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 )
 
@@ -284,5 +285,61 @@ func TestWaitingPushBroadcastsNotifyEvent(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("waiting push did not broadcast a notify event")
+	}
+}
+
+func TestCanonicalizePushURLAndWaitingPushURLWithOrigin(t *testing.T) {
+	cases := []struct {
+		name      string
+		origin    string
+		rawPath   string
+		want      string
+	}{
+		{"empty path stays empty", "https://hk-loom2.tail1234.ts.net", "", ""},
+		{"ready canonical origin prepended", "https://hk-loom2.tail1234.ts.net/", "/hexokit/12", "https://hk-loom2.tail1234.ts.net/hexokit/12"},
+		{"preserves query string", "HTTPS://HK-Loom2.tail1234.ts.net:443", "/hexokit/12?tab=cron", "https://hk-loom2.tail1234.ts.net/hexokit/12?tab=cron"},
+		{"empty origin keeps relative path", "", "/hexokit/12", "/hexokit/12"},
+		{"invalid origin keeps relative path", "not-a-url", "/hexokit/12", "/hexokit/12"},
+		{"protocol-relative path not joined", "https://hk-loom2.tail1234.ts.net", "//evil.example/x", "//evil.example/x"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := canonicalizePushURL(tc.origin, tc.rawPath); got != tc.want {
+				t.Errorf("canonicalizePushURL(%q, %q) = %q, want %q", tc.origin, tc.rawPath, got, tc.want)
+			}
+		})
+	}
+
+	if got := waitingPushURLWithOrigin("https://hk-loom2.tail1234.ts.net", "hexokit", "@12"); got != "https://hk-loom2.tail1234.ts.net/hexokit/12" {
+		t.Errorf("waitingPushURLWithOrigin ready = %q", got)
+	}
+	if got := waitingPushURLWithOrigin("", "hexokit", "@12"); got != "/hexokit/12" {
+		t.Errorf("waitingPushURLWithOrigin local-only = %q", got)
+	}
+}
+
+func TestServerCanonicalOriginAndSSEHubCanonicalURL(t *testing.T) {
+	srv := &Server{}
+	if got := srv.CanonicalOrigin(); got != "" {
+		t.Fatalf("nil tailnet CanonicalOrigin() = %q, want empty", got)
+	}
+	srv.SetTailnet(&mockTailnetController{status: tailnet.Status{CanonicalURL: "HTTPS://HK-Loom2.tail1234.ts.net:443/"}})
+	if got := srv.CanonicalOrigin(); got != "https://hk-loom2.tail1234.ts.net" {
+		t.Fatalf("ready CanonicalOrigin() = %q, want https://hk-loom2.tail1234.ts.net", got)
+	}
+	srv.initSSEHub()
+	if got := srv.sseHub.canonicalURL(); got != "https://hk-loom2.tail1234.ts.net" {
+		t.Fatalf("hub canonicalURL() via Server wiring = %q", got)
+	}
+
+	// Standalone hub updated via setTailscaleStatus works identically.
+	hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+	hub.setTailscaleStatus(tailnet.Status{CanonicalURL: "https://hk-peer.tail1234.ts.net"})
+	if got := hub.canonicalURL(); got != "https://hk-peer.tail1234.ts.net" {
+		t.Fatalf("hub canonicalURL() via setTailscaleStatus = %q", got)
+	}
+	hub.setTailscaleStatus(tailnet.Status{})
+	if got := hub.canonicalURL(); got != "" {
+		t.Fatalf("hub canonicalURL() after clear = %q, want empty", got)
 	}
 }

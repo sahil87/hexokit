@@ -170,3 +170,20 @@ func TestContextCorruptBodyIsSkipped(t *testing.T) {
 		})
 	}
 }
+
+func TestContextLoadV1WithoutTabURL(t *testing.T) {
+	dir := t.TempDir()
+	const id = "261205-v1ok"
+	legacy := "---\nschema_version: 1\nid: " + id + "\nsaved_at: 2026-12-05T00:00:00Z\ncwd: /work/repo\n---\nLegacy v1 body\n"
+	if err := os.WriteFile(filepath.Join(dir, id+".md"), []byte(legacy), fileMode); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := List(dir, "", nil)
+	if err != nil || len(rows) != 1 || rows[0].TabURL != "" || rows[0].CWD != "/work/repo" {
+		t.Fatalf("list legacy v1 = %+v, %v", rows, err)
+	}
+	doc, err := Load(dir, id, nil)
+	if err != nil || doc.ID != id {
+		t.Fatalf("load legacy v1 = %+v, %v", doc, err)
+	}
+}

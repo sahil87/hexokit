@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -8,6 +9,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"rk/internal/push"
+	"rk/internal/tailnet"
 )
 
 // isolatePush points state-home persistence at a throwaway HOME so push tests
@@ -147,5 +151,97 @@ func TestNotify_noSubscriptionsReturnsSummary(t *testing.T) {
 	}
 	if payload.Title != "HexoKit" || payload.Body != "hi" || payload.URL != "" {
 		t.Errorf("notify payload = %+v", payload)
+	}
+}
+
+func TestNotify_URLValidationAndCanonicalPush(t *testing.T) {
+	isolatePush(t)
+	_, s := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test-host")
+	s.listenPort = 6123
+	s.SetTailnet(&mockTailnetController{status: tailnet.Status{CanonicalURL: "https://hk-loom2.tail1234.ts.net"}})
+	s.initSSEHub()
+	conn := newTestStateConn(s.sseHub, "notify-url-client", 16)
+	s.sseHub.replayGlobalSlots(conn)
+	t.Cleanup(func() { s.sseHub.dropStateConn(conn) })
+
+	var pushedURL string
+	origPush := pushNotifyFn
+	pushNotifyFn = func(_ context.Context, _, _, pushURL string) (push.NotifyResult, error) {
+		pushedURL = pushURL
+		return push.NotifyResult{Sent: 1}, nil
+	}
+	t.Cleanup(func() { pushNotifyFn = origPush })
+	router := s.buildRouter()
+
+	// Relative path: broadcast stays relative, Web Push gets canonical origin.
+	req := httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(`{"body":"ready","url":"/hexokit/12"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("relative url status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if pushedURL != "https://hk-loom2.tail1234.ts.net/hexokit/12" {
+		t.Errorf("relative pushedURL = %q", pushedURL)
+	}
+	var gotBroadcast notifyPayload
+	for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+		if rawStr(f, "type") == "notify" {
+			_ = json.Unmarshal(f["data"], &gotBroadcast)
+		}
+	}
+	if gotBroadcast.URL != "/hexokit/12" {
+		t.Errorf("broadcast URL = %q, want /hexokit/12", gotBroadcast.URL)
+	}
+
+	// Self-origin and canonical-origin absolute URLs are accepted and split cleanly.
+	for _, absURL := range []string{
+		"http://127.0.0.1:6123/hexokit/15?tab=cron",
+		"https://hk-loom2.tail1234.ts.net/hexokit/15?tab=cron",
+	} {
+		pushedURL = ""
+		req = httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(`{"body":"ready","url":"`+absURL+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("self/canonical url %q status = %d: %s", absURL, rec.Code, rec.Body.String())
+		}
+		if pushedURL != "https://hk-loom2.tail1234.ts.net/hexokit/15?tab=cron" {
+			t.Errorf("abs pushedURL for %q = %q", absURL, pushedURL)
+		}
+		for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+			if rawStr(f, "type") == "notify" {
+				_ = json.Unmarshal(f["data"], &gotBroadcast)
+			}
+		}
+		if gotBroadcast.URL != "/hexokit/15?tab=cron" {
+			t.Errorf("abs broadcast URL for %q = %q", absURL, gotBroadcast.URL)
+		}
+	}
+
+	// Hostile / foreign-origin URLs return 400 and never fire push or broadcast.
+	for _, badURL := range []string{
+		"//evil.example/x",
+		"javascript:alert(1)",
+		"https://user:pass@hk-loom2.tail1234.ts.net/hexokit/12",
+		"https://evil.example/hexokit/12",
+		"/hexokit/12\n",
+	} {
+		pushedURL = "untouched"
+		b, _ := json.Marshal(map[string]string{"body": "hi", "url": badURL})
+		req = httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(string(b)))
+		req.Header.Set("Content-Type", "application/json")
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("bad url %q status = %d, want 400", badURL, rec.Code)
+		}
+		if pushedURL != "untouched" {
+			t.Errorf("bad url %q fired push (%q)", badURL, pushedURL)
+		}
+		if len(drainFrames(conn.ch)) != 0 {
+			t.Errorf("bad url %q broadcast notify", badURL)
+		}
 	}
 }
