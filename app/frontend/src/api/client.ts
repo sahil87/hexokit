@@ -491,9 +491,12 @@ export type WindowSendMode = "submit" | "insert-line" | "raw" | "enter";
 /**
  * Carries compose intent only: `mode` selects the server-side injection
  * strategy, and the server re-resolves the window's active pane per request —
- * or, with `target: "agent"` (the selection broadcast), the window's AGENT
- * pane via the @rk_pane_agent_session rollup, failing closed (404) when no
- * pane carries an agent session. Non-OK responses become `ApiError`s whose `code` separates
+ * or, with `target: "agent"` (selection broadcast / quake operator compose),
+ * the window's AGENT pane via the @rk_pane_agent_session rollup, failing
+ * closed (404) when no pane carries an agent session. `opts.append` allows
+ * `target: "agent"` interactive human compose (quake drawer) to append onto
+ * existing composer drafts while default active-pane compose always allows
+ * appending. Non-OK responses become `ApiError`s whose `code` separates
  * staged-but-unsent text from an unconfirmed submit because those outcomes
  * require opposite resend advice.
  */
@@ -503,13 +506,22 @@ export async function sendToWindow(
   text: string,
   mode: WindowSendMode,
   target?: "agent",
+  opts?: { append?: boolean },
 ): Promise<{ ok: boolean }> {
+  const body: {
+    text: string;
+    mode: WindowSendMode;
+    target?: "agent";
+    append?: boolean;
+  } = { text, mode };
+  if (target === "agent") body.target = target;
+  if (opts?.append) body.append = true;
   const res = await fetch(
     withServer(`/api/windows/${encodeURIComponent(windowId)}/send`, server),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(target === "agent" ? { text, mode, target } : { text, mode }),
+      body: JSON.stringify(body),
     },
   );
   if (!res.ok) await throwOnError(res);

@@ -54,7 +54,14 @@ vi.mock("@/hooks/use-file-upload", async (orig) => {
 });
 
 const sendToWindowMock = vi.fn<
-  (server: string, windowId: string, text: string, mode: WindowSendMode, target?: "agent") => Promise<{ ok: boolean }>
+  (
+    server: string,
+    windowId: string,
+    text: string,
+    mode: WindowSendMode,
+    target?: "agent",
+    opts?: { append?: boolean },
+  ) => Promise<{ ok: boolean }>
 >();
 const operatorRequestMock = vi.fn<
   (server: string, windowId: string, template: string, text?: string) => Promise<{ outcome: string }>
@@ -394,13 +401,35 @@ describe("ComposeStrip", () => {
   // (chord hints never render on coarse pointers), and the sole surfacing of
   // ↑ sent-history recall. jsdom's platform resolves "other" (no mac UA), so
   // the submit keycap is `Ctrl+Enter` here.
-  it("educates via placeholder on a terminal target (fine pointer): Enter inserts · keycap sends · ↑ history", () => {
+  it("educates via placeholder on a terminal target (fine pointer): Enter sends · ⇧Enter newline · insert keycap · ↑ history", () => {
     stubPointer(false);
     render(<Harness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />);
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
     expect(input().placeholder).toBe(
-      "Compose text — Enter inserts · Ctrl+Enter sends · ↑ history · Esc → terminal",
+      "Compose — Enter sends · ⇧Enter newline · Alt+Enter inserts · ↑ history · Esc → terminal",
     );
+  });
+
+  it("desktop card renders visible keycap pills on Insert and Send buttons; mobile hides Insert and keycap pills", () => {
+    stubPointer(false);
+    const desktop = render(
+      <Harness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    act(() => fireEvent.change(input(), { target: { value: "hello" } }));
+    expect(insertBtn().querySelector("kbd")?.textContent).toBe("Alt+⏎");
+    expect(sendBtn().querySelector("kbd")?.textContent).toBe("⏎");
+    desktop.unmount();
+
+    stubPointer(true);
+    render(
+      <Harness focus={{ wsRef: makeWs().ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    act(() => input().focus());
+    act(() => fireEvent.change(input(), { target: { value: "hello" } }));
+    expect(screen.queryByTestId("compose-strip-insert")).toBeNull();
+    expect(sendBtn().querySelector("kbd")).toBeNull();
   });
 
   it("educates via placeholder in selection broadcast (fine pointer): keycap sends to all selected", () => {
@@ -497,7 +526,7 @@ describe("ComposeStrip", () => {
     expect(screen.getByTestId("compose-strip-target").textContent).toBe("renamed-win");
   });
 
-  it("plain Enter sends insert-line intent and clears the draft on any pointer type", async () => {
+  it("plain Enter sends submit intent and clears the draft on any pointer type", async () => {
     for (const coarse of [false, true]) {
       stubPointer(coarse);
       const { ref, sent } = makeWs();
@@ -510,16 +539,16 @@ describe("ComposeStrip", () => {
         </ChromeProvider>,
       );
       act(() => fireEvent.click(screen.getByTestId("set-focus")));
-      act(() => fireEvent.change(input(), { target: { value: "stage this line" } }));
+      act(() => fireEvent.change(input(), { target: { value: "send this line" } }));
       await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
-      expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@1", "stage this line", "insert-line");
+      expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@1", "send this line", "submit");
       expect(sent).toEqual([]);
       expect(input().value).toBe("");
       view.unmount();
     }
   });
 
-  it("plain Enter on an EMPTY textarea is a FULL no-op: consumed, nothing sent, no local newline", () => {
+  it("plain Enter on an EMPTY or whitespace-only textarea sends bare enter intent and discards whitespace", async () => {
     const { ref, sent } = makeWs();
     render(
       <ChromeProvider>
@@ -530,20 +559,45 @@ describe("ComposeStrip", () => {
       </ChromeProvider>,
     );
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
-    // fireEvent returns false when preventDefault() was called — the keydown
-    // is consumed, so the textarea never inserts a local newline.
     let notPrevented = true;
-    act(() => {
+    await act(async () => {
       notPrevented = fireEvent.keyDown(input(), { key: "Enter" });
     });
     expect(notPrevented).toBe(false);
-    expect(sent).toEqual([]); // nothing transmitted
-    expect(input().value).toBe(""); // no draft change
-
-    // Whitespace-only counts as empty for insert-line too: consumed, no send.
-    act(() => fireEvent.change(input(), { target: { value: "   " } }));
-    act(() => fireEvent.keyDown(input(), { key: "Enter" }));
+    expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@1", "", "enter");
     expect(sent).toEqual([]);
+    expect(input().value).toBe("");
+
+    sendToWindowMock.mockClear();
+    act(() => fireEvent.change(input(), { target: { value: "   " } }));
+    await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
+    expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@1", "", "enter");
+    expect(input().value).toBe("");
+  });
+
+  it("Alt+Enter on an EMPTY or whitespace-only textarea is a consumed no-op: nothing sent, no local newline", () => {
+    const { ref, sent } = makeWs();
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={{ wsRef: ref, containerRef: { current: null }, server: "srv", session: "sess", windowId: "@1" }} />
+          <ComposeStrip />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(input(), { key: "Enter", altKey: true });
+    });
+    expect(notPrevented).toBe(false);
+    expect(sendToWindowMock).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(input().value).toBe("");
+
+    act(() => fireEvent.change(input(), { target: { value: "   " } }));
+    act(() => fireEvent.keyDown(input(), { key: "Enter", altKey: true }));
+    expect(sendToWindowMock).not.toHaveBeenCalled();
   });
 
   it("Shift+Enter does NOT send (inserts a newline via default behavior)", () => {
@@ -636,7 +690,27 @@ describe("ComposeStrip", () => {
     expect(sent).toEqual([]);
   });
 
-  // ── Enter=insert-line matrix (260802-lj98, revising 260801-hsxm) ───────────
+  it("selection broadcast renders the submit chord pill and tooltip (not ⏎ / Enter)", () => {
+    vi.useFakeTimers();
+    try {
+      stubPointer(false);
+      renderSelection(vi.fn().mockResolvedValue(2));
+      expect(sendBtn().querySelector("kbd")?.textContent).toBe("Ctrl+Enter");
+
+      act(() => {
+        fireEvent.mouseEnter(sendBtn());
+        vi.advanceTimersByTime(300);
+      });
+      const tip = screen.getByRole("tooltip");
+      expect(tip).toHaveTextContent("Send to selected agents");
+      expect(tip).toHaveTextContent("Ctrl+Enter");
+      expect(tip).not.toHaveTextContent("Enter / Ctrl+Enter");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // ── Enter-key matrix (docs/specs/compose.md) ───────────────────────────────
 
   it("Cmd/Ctrl+Enter sends submit intent on both pointer types", async () => {
     for (const coarse of [false, true]) {
@@ -662,7 +736,7 @@ describe("ComposeStrip", () => {
     }
   });
 
-  it("Alt+Enter sends raw intent and clears the draft", async () => {
+  it("Alt+Enter sends insert-line intent (bracketed append without sending) and clears the draft", async () => {
     const { ref, sent } = makeWs();
     render(
       <ChromeProvider>
@@ -675,7 +749,7 @@ describe("ComposeStrip", () => {
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
     act(() => fireEvent.change(input(), { target: { value: "stage me" } }));
     await act(async () => fireEvent.keyDown(input(), { key: "Enter", altKey: true }));
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "stage me", "raw");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "stage me", "insert-line");
     expect(sent).toEqual([]);
     expect(input().value).toBe("");
   });
@@ -691,9 +765,8 @@ describe("ComposeStrip", () => {
       </ChromeProvider>,
     );
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
-    // Empty draft: the compact row omits Insert entirely (it follows Enter's
-    // empty no-op) — but Send stays enabled: its chord's empty case is the
-    // bare-\r "Enter in the pane".
+    // Empty draft: the compact row omits Insert entirely (Alt+Enter is a no-op
+    // when empty) — but Send stays enabled (bare `\r` in the pane).
     expect(screen.queryByTestId("compose-strip-insert")).toBeNull();
     expect(sendBtn().disabled).toBe(false);
     // With text the strip is in card form and Insert renders, enabled.
@@ -716,19 +789,13 @@ describe("ComposeStrip", () => {
       </ChromeProvider>,
     );
     act(() => fireEvent.click(screen.getByTestId("set-focus")));
-    // Empty draft: Send stays enabled (target exists) but wears the neutral
-    // secondary face, not the lit accent fill (260814 revision of kvk7 —
-    // touch devices have no Cmd/Ctrl+Enter chord, so the button is the only
-    // bare-Enter path there).
     expect(sendBtn().disabled).toBe(false);
     expect(sendBtn().className).toContain("border-border");
     expect(sendBtn().className).not.toContain("rk-latch-well");
-    // Whitespace-only counts as empty too — enabled, still secondary.
     act(() => fireEvent.change(input(), { target: { value: "   " } }));
     expect(sendBtn().disabled).toBe(false);
     expect(sendBtn().className).toContain("border-border");
     expect(insertBtn().disabled).toBe(true);
-    // With text the latch well returns and Send transmits text + trailing \r.
     act(() => fireEvent.change(input(), { target: { value: "via send" } }));
     expect(sendBtn().className).toContain("rk-latch-well");
     expect(sendBtn().className).toContain("border-border-pressed");
@@ -742,7 +809,7 @@ describe("ComposeStrip", () => {
     expect(sent).toEqual([]);
   });
 
-  it("a closed relay stream does not block raw compose delivery", async () => {
+  it("a closed relay stream does not block insert-line compose delivery", async () => {
     const { ref, sent } = makeWs(false); // CLOSED
     render(
       <ChromeProvider>
@@ -756,7 +823,7 @@ describe("ComposeStrip", () => {
     act(() => fireEvent.change(input(), { target: { value: "keep insert" } }));
     await act(async () => fireEvent.keyDown(input(), { key: "Enter", altKey: true }));
     expect(sent).toEqual([]);
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "keep insert", "raw");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "keep insert", "insert-line");
     expect(input().value).toBe("");
   });
 
@@ -1406,7 +1473,7 @@ describe("ComposeStrip", () => {
     expect(screen.queryByTestId("compose-strip-history")).toBeNull();
     await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
 
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "recoverable text", "insert-line");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "recoverable text", "submit");
     expect(sent).toEqual([]);
     expect(screen.getByTestId("compose-strip-history")).toBeEnabled();
     type("draft typed after the send");
@@ -1499,8 +1566,8 @@ describe("ComposeStrip", () => {
   });
 
   it.each([
-    ["insert-line (plain Enter)", { key: "Enter" }, "insert-line"],
-    ["insert (Alt+Enter)", { key: "Enter", altKey: true }, "raw"],
+    ["submit (plain Enter)", { key: "Enter" }, "submit"],
+    ["insert (Alt+Enter)", { key: "Enter", altKey: true }, "insert-line"],
     ["submit (Cmd/Ctrl+Enter)", { key: "Enter", ctrlKey: true }, "submit"],
   ] as const)("records history on a delivered %s send, before the clear", async (_label, chord, mode) => {
     const { sent } = renderFocused();
@@ -1520,12 +1587,12 @@ describe("ComposeStrip", () => {
     expect(getComposeSentHistory(KEY)).toEqual([]);
   });
 
-  it("a closed relay stream still records a delivered insert-line", async () => {
+  it("a closed relay stream still records a delivered submit", async () => {
     const { sent } = renderFocused(false);
     type("delivered through API");
     await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
     expect(sent).toEqual([]);
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "delivered through API", "insert-line");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "delivered through API", "submit");
     expect(input().value).toBe("");
     expect(getComposeSentHistory(KEY)).toEqual(["delivered through API"]);
   });
@@ -1610,7 +1677,7 @@ describe("ComposeStrip", () => {
     // Re-sending the recalled text: adjacent-dedupe means it does not burn a
     // second slot, and the walk ends.
     await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "old one", "insert-line");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "old one", "submit");
     expect(sent).toEqual([]);
     expect(getComposeSentHistory(KEY)).toEqual(["old one"]);
     arrow("ArrowUp");
@@ -1852,7 +1919,7 @@ describe("ComposeStrip", () => {
     expect(screen.getByTestId("compose-strip-previews")).toBeInTheDocument();
 
     await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "/wt/.uploads/x.png", "insert-line");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "/wt/.uploads/x.png", "submit");
     expect(sent).toEqual([]);
     expect(screen.queryByTestId("compose-strip-previews")).not.toBeInTheDocument();
 
@@ -1957,7 +2024,7 @@ describe("ComposeStrip", () => {
     // Blurred + empty + no attachments → compact (focus drives the card).
     expect(screen.queryByTestId("compose-strip-card")).toBeNull();
     expect(input()).toHaveAttribute("rows", "1");
-    // The mobile return key already performs insert-line, so Insert is dropped…
+    // Alt+Enter / Insert is desktop-only…
     expect(screen.queryByTestId("compose-strip-insert")).toBeNull();
     // …the ⏎ chip hides while the composer is empty…
     expect(screen.queryByTestId("compose-strip-newline")).toBeNull();
@@ -2375,24 +2442,24 @@ describe("ComposeStrip window send path", () => {
     expect(getComposeSentHistory(entryKey("srv", "@1"))).toEqual(["one\ntwo"]);
   });
 
-  it("multi-line + plain Enter sends insert-line intent", async () => {
+  it("multi-line + plain Enter sends submit intent", async () => {
     const ws = mountFocused();
     act(() => fireEvent.change(input(), { target: { value: "one\ntwo" } }));
     await act(async () => {
       fireEvent.keyDown(input(), { key: "Enter" });
     });
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "one\ntwo", "insert-line");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "one\ntwo", "submit");
     expect(ws.sent).toEqual([]);
     expect(input().value).toBe("");
   });
 
-  it("multi-line + Alt+Enter sends raw intent without touching the websocket", async () => {
+  it("multi-line + Alt+Enter sends insert-line intent (bracketed paste, no Enter) without touching the websocket", async () => {
     const ws = mountFocused();
     act(() => fireEvent.change(input(), { target: { value: "one\ntwo" } }));
     await act(async () => {
       fireEvent.keyDown(input(), { key: "Enter", altKey: true });
     });
-    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "one\ntwo", "raw");
+    expect(sendToWindowMock).toHaveBeenCalledWith("srv", "@1", "one\ntwo", "insert-line");
     expect(ws.sent).toEqual([]);
   });
 
@@ -2635,20 +2702,14 @@ describe("ComposeStrip operator chat lane", () => {
     expect(operatorRequestMock).not.toHaveBeenCalled();
   });
 
-  it("insert-line and raw sends stay direct even with a subject attached", async () => {
+  it("Alt+Enter insert stays direct even with a subject attached", async () => {
     mountOperatorRoute();
 
     act(() => fireEvent.change(input(), { target: { value: "staged line" } }));
     await act(async () => {
-      fireEvent.keyDown(input(), { key: "Enter" });
-    });
-    expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@9", "staged line", "insert-line");
-
-    act(() => fireEvent.change(input(), { target: { value: "raw bytes" } }));
-    await act(async () => {
       fireEvent.keyDown(input(), { key: "Enter", altKey: true });
     });
-    expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@9", "raw bytes", "raw");
+    expect(sendToWindowMock).toHaveBeenLastCalledWith("srv", "@9", "staged line", "insert-line");
     expect(operatorRequestMock).not.toHaveBeenCalled();
   });
 

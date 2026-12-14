@@ -15,6 +15,7 @@ import {
   getQuakeComposeEngaged,
   getQuakeMachineState,
   getQuakePinned,
+  insertOperatorMessage,
   isQuakeTerminalRequest,
   isQuakeTerminalTarget,
   operatorComposeKey,
@@ -24,6 +25,7 @@ import {
   readQuakeOpacity,
   resetOperatorComposeFlags,
   resolveQuakeServer,
+  sendOperatorBareEnter,
   sendOperatorMessage,
   setQuakeComposeEngaged,
   setQuakeMachineState,
@@ -41,7 +43,13 @@ import {
 import { act, renderHook } from "@testing-library/react";
 import { clearOperatorBoardFocus, requestOperatorBoardFocus, useOperatorBoardFocus } from "./operator-board-focus";
 import { acquire } from "./overlay-presence";
-import { getComposeDraft, hydrateComposeDrafts, setComposeText } from "./compose-draft-store";
+import {
+  getComposeDraft,
+  getComposeSentHistory,
+  hydrateComposeDrafts,
+  hydrateComposeSentHistory,
+  setComposeText,
+} from "./compose-draft-store";
 import { entryKey } from "@/store/window-store";
 import type { ProjectSession, WindowInfo } from "@/types";
 
@@ -279,6 +287,7 @@ describe("shared compose seam", () => {
     mockUpload.mockResolvedValue({ ok: true, path: "/tmp/op/.uploads/shot.png" });
     localStorage.clear();
     hydrateComposeDrafts();
+    hydrateComposeSentHistory();
     resetOperatorComposeFlags();
   });
 
@@ -321,7 +330,7 @@ describe("shared compose seam", () => {
     expect(result.current).not.toBe(first);
   });
 
-  it("sendOperatorMessage delivers via the agent lane and clears the draft", async () => {
+  it("sendOperatorMessage delivers via the agent lane with append:true and clears the draft", async () => {
     const { result } = renderHook(() => useOperatorCompose("srv1", target));
     act(() => setOperatorComposeText("srv1", target, "restart the worker"));
     expect(result.current.text).toBe("restart the worker");
@@ -331,9 +340,104 @@ describe("shared compose seam", () => {
       ok = await sendOperatorMessage("srv1", target, "restart the worker");
     });
     expect(ok).toBe(true);
-    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "restart the worker", "submit", "agent");
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "restart the worker", "submit", "agent", {
+      append: true,
+    });
     expect(result.current.text).toBe("");
     expect(result.current.error).toBeNull();
+  });
+
+  it("insertOperatorMessage stages via insert-line with append:true, clears draft, and surfaces errors inline", async () => {
+    const { result } = renderHook(() => useOperatorCompose("srv1", target));
+    act(() => setOperatorComposeText("srv1", target, "check logs"));
+
+    let ok!: boolean;
+    await act(async () => {
+      ok = await insertOperatorMessage("srv1", target, "check logs");
+    });
+    expect(ok).toBe(true);
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "check logs", "insert-line", "agent", {
+      append: true,
+    });
+    expect(result.current.text).toBe("");
+    expect(result.current.error).toBeNull();
+
+    mockSend.mockRejectedValueOnce(new Error("probe_failure"));
+    act(() => setOperatorComposeText("srv1", target, "retry insert"));
+    await act(async () => {
+      ok = await insertOperatorMessage("srv1", target, "retry insert");
+    });
+    expect(ok).toBe(false);
+    expect(result.current.error).toBe("probe_failure");
+    expect(result.current.text).toBe("retry insert");
+  });
+
+  it("sendOperatorBareEnter sends bare enter to the operator pane", async () => {
+    let ok!: boolean;
+    await act(async () => {
+      ok = await sendOperatorBareEnter("srv1", target);
+    });
+    expect(ok).toBe(true);
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "", "enter", "agent");
+  });
+
+  it("edits typed while sendOperatorMessage, insertOperatorMessage, or sendOperatorBareEnter are in flight survive resolution", async () => {
+    const key = entryKey("srv1", "@9");
+
+    // 1. sendOperatorMessage preserves in-flight edits and still records sent history.
+    let releaseSend!: () => void;
+    mockSend.mockImplementationOnce(
+      () => new Promise<{ ok: boolean }>((resolve) => { releaseSend = () => resolve({ ok: true }); }),
+    );
+    const { result } = renderHook(() => useOperatorCompose("srv1", target));
+    act(() => setOperatorComposeText("srv1", target, "first message"));
+    let sendPromise!: Promise<boolean>;
+    act(() => {
+      sendPromise = sendOperatorMessage("srv1", target, "first message");
+    });
+    act(() => setOperatorComposeText("srv1", target, "follow-up draft"));
+    await act(async () => {
+      releaseSend();
+      await sendPromise;
+    });
+    expect(result.current.text).toBe("follow-up draft");
+    expect(getComposeSentHistory(key)).toEqual(["first message"]);
+
+    // 2. insertOperatorMessage preserves in-flight edits and still records sent history.
+    let releaseInsert!: () => void;
+    mockSend.mockImplementationOnce(
+      () => new Promise<{ ok: boolean }>((resolve) => { releaseInsert = () => resolve({ ok: true }); }),
+    );
+    act(() => setOperatorComposeText("srv1", target, "staged part"));
+    let insertPromise!: Promise<boolean>;
+    act(() => {
+      insertPromise = insertOperatorMessage("srv1", target, "staged part");
+    });
+    act(() => setOperatorComposeText("srv1", target, "next part typed mid-flight"));
+    await act(async () => {
+      releaseInsert();
+      await insertPromise;
+    });
+    expect(result.current.text).toBe("next part typed mid-flight");
+    expect(getComposeSentHistory(key)).toEqual(["staged part", "first message"]);
+
+    // 3. sendOperatorBareEnter preserves non-whitespace text typed while in flight,
+    // while whitespace-only drafts still clear.
+    let releaseBare!: () => void;
+    mockSend.mockImplementationOnce(
+      () => new Promise<{ ok: boolean }>((resolve) => { releaseBare = () => resolve({ ok: true }); }),
+    );
+    act(() => setOperatorComposeText("srv1", target, "   "));
+    let barePromise!: Promise<boolean>;
+    act(() => {
+      barePromise = sendOperatorBareEnter("srv1", target);
+    });
+    act(() => setOperatorComposeText("srv1", target, "typed during enter"));
+    await act(async () => {
+      releaseBare();
+      await barePromise;
+    });
+    expect(result.current.text).toBe("typed during enter");
   });
 
   it("guards whitespace-only and target-less sends as no-ops", async () => {

@@ -14,8 +14,8 @@ import { OperatorActivity } from "@/components/operator-activity";
 import { WatchedTasks } from "@/components/watched-tasks";
 import { OperatorContextChip } from "@/components/operator-context-chip";
 import { OperatorStateGlyph } from "@/components/operator-state-glyph";
-import { Tip } from "@/components/tip";
-import { Control } from "@/components/control";
+import { Tip, TipGroup } from "@/components/tip";
+import { Control, controlClass } from "@/components/control";
 import { formatDuration } from "@/lib/format";
 import { useMatches, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { prefersReducedMotion } from "@/lib/motion";
@@ -25,8 +25,13 @@ import { setComposeText } from "@/lib/compose-draft-store";
 import { focusComposeStrip } from "@/lib/compose-strip-events";
 import { ApiError, startOperator } from "@/api/client";
 import { entryKey } from "@/store/window-store";
-import { classifyComposeEnter } from "@/lib/compose-keys";
-import { insertTextAtCaret } from "@/lib/readline-keys";
+import {
+  classifyComposeEnter,
+  composeInsertKeycap,
+  composeInsertPill,
+  composeSubmitKeycap,
+  composeSubmitPill,
+} from "@/lib/compose-keys";
 import { useTextareaAutogrow } from "@/lib/textarea-autogrow";
 import { CRON_ZONE_HASH } from "@/components/server-watched-zone/cron-zone";
 import {
@@ -38,6 +43,7 @@ import {
   drainPendingQuakeRequest,
   findOperatorWindow,
   getQuakeMachineActivity,
+  insertOperatorMessage,
   isQuakeTerminalRequest,
   isQuakeTerminalTarget,
   requestQuakeTerminal,
@@ -46,6 +52,7 @@ import {
   registerQuakeDrawerTarget,
   resolveQuakeServer,
   resolveFromOrigin,
+  sendOperatorBareEnter,
   sendOperatorMessage,
   resetOperatorChatChip,
   setQuakeComposeEngaged,
@@ -1286,10 +1293,12 @@ export function QuakeTerminal() {
  *
  * The textarea rides the shared store (`useOperatorCompose` /
  * `setOperatorComposeText`) and the `quake` Enter policy of the shared
- * classifier: plain Enter sends once through `sendOperatorMessage` (the same
- * templated/direct fork as everywhere) with focus retained for follow-ups,
- * Shift+Enter inserts a local newline, an empty/whitespace Enter is a no-op.
- * Auto-grow is the route strip's bounded idiom (lib/textarea-autogrow.ts).
+ * classifier (docs/specs/compose.md): Enter / Cmd+Enter send (empty Enter /
+ * Cmd+Enter sends bare `\r` on the Terminal segment and no-ops on other
+ * segments) with focus retained for follow-ups, Alt+Enter stages via
+ * bracketed paste without sending (`insert-line`, empty = no-op), and
+ * Shift+Enter inserts a native local newline. Auto-grow is the route strip's
+ * bounded idiom (lib/textarea-autogrow.ts).
  * Esc is the ladder's first rung: on the Terminal segment it yields
  * to the embedded terminal (prevented, so the drawer's document listener
  * skips this press and the next Esc collapses) — but only when a terminal is
@@ -1356,20 +1365,31 @@ function QuakeCompose({
       },
       "quake",
     );
+    if (action === "default") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const value = e.currentTarget.value;
+    const empty = value.trim() === "";
     if (action === "submit") {
-      e.preventDefault();
-      const value = e.currentTarget.value;
-      if (value.trim() === "") return;
+      if (empty) {
+        if (segment === "terminal") {
+          void sendOperatorBareEnter(server, target);
+        }
+        return;
+      }
       // Focus stays in the textarea — Enter sends, the drawer stays open for
       // the follow-up.
       void sendOperatorMessage(server, target, value);
       return;
     }
-    if (action === "insert-line") {
-      e.preventDefault();
-      insertTextAtCaret(e.currentTarget, "\n");
-    }
+    if (empty) return;
+    void insertOperatorMessage(server, target, value);
   };
+
+  const composerEmpty = compose.text.trim() === "";
+  const canInsert = !noOperator && !composerEmpty && !compose.sending;
+  const canSubmit = !noOperator && !compose.sending && (!composerEmpty || segment === "terminal");
+  const preventFocusSteal = (e: React.MouseEvent) => e.preventDefault();
 
   return (
     <div
@@ -1415,7 +1435,7 @@ function QuakeCompose({
         </span>
         <OperatorContextChip server={server} compact />
         <span className="ml-auto shrink-0 text-right text-text-secondary text-[10px]">
-          Enter sends · ⇧Enter newline · Esc back to terminal
+          {`Enter sends · ⇧Enter newline · ${composeInsertKeycap()} inserts · Esc back to terminal`}
         </span>
       </div>
       <textarea
@@ -1433,10 +1453,68 @@ function QuakeCompose({
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
-        className={`mx-2 mb-2 resize-none rounded border bg-bg-card px-2 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-secondary outline-none ${
+        className={`mx-2 mb-1.5 resize-none rounded border bg-bg-card px-2 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-secondary outline-none ${
           engaged ? "border-accent-green" : "border-border"
         }`}
       />
+      <TipGroup>
+        <div className="flex items-center justify-end gap-1.5 px-2 pb-2">
+          <Tip label="Append to terminal without sending" kbd={composeInsertKeycap()} placement="top">
+            <button
+              type="button"
+              aria-label="Insert without sending"
+              disabled={!canInsert}
+              onMouseDown={preventFocusSteal}
+              onClick={() => void insertOperatorMessage(server, target, compose.text)}
+              data-testid="quake-terminal-compose-insert"
+              className="rk-glint inline-flex shrink-0 items-center gap-1 rounded border border-transparent px-2 py-1 text-xs text-text-secondary transition-colors hover:border-border disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <span>Insert</span>
+              <kbd
+                aria-hidden="true"
+                className="rounded border border-border px-1 text-[10px] leading-4 text-text-secondary"
+              >
+                {composeInsertPill()}
+              </kbd>
+            </button>
+          </Tip>
+          <Tip
+            label="Append to terminal and send"
+            kbd={`Enter / ${composeSubmitKeycap()}`}
+            placement="top"
+          >
+            <button
+              type="button"
+              aria-label="Send text"
+              disabled={!canSubmit}
+              onMouseDown={preventFocusSteal}
+              onClick={() => {
+                if (composerEmpty) {
+                  if (segment === "terminal") void sendOperatorBareEnter(server, target);
+                  return;
+                }
+                void sendOperatorMessage(server, target, compose.text);
+              }}
+              data-testid="quake-terminal-compose-send"
+              className={controlClass({
+                variant: "toggle",
+                base: "rk-glint inline-flex shrink-0 items-center gap-1 rounded border px-2.5 py-1 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
+                pressed: !composerEmpty,
+              })}
+            >
+              <span>{compose.sending ? "Sending…" : "Send"}</span>
+              {!compose.sending && (
+                <kbd
+                  aria-hidden="true"
+                  className="rounded border border-current/25 px-1 text-[10px] leading-4 opacity-80"
+                >
+                  {composeSubmitPill()}
+                </kbd>
+              )}
+            </button>
+          </Tip>
+        </div>
+      </TipGroup>
     </div>
   );
 }

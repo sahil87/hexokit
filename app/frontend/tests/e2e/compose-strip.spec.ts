@@ -26,13 +26,17 @@ import { TMUX_SERVER, createSession, killSession, listWindows, stampWebTab } fro
  * makes the target self-evident), or full-width at the shell footer (selection
  * broadcast, the board route, mobile, no-tty layouts). The dock split doubles
  * as the mode signal: in-tile = sends to this terminal, footer =
- * broadcast/fallback. Enter matrix (terminal-faithful): plain Enter = verified
- * insert-line (stages the text without Enter and clears the draft; empty Enter
- * is a full no-op);
- * Cmd/Ctrl+Enter = submit; EMPTY textarea sends a bare Enter; Alt+Enter =
- * chord-only byte-exact raw insert; Shift+Enter is the only local newline.
+ * broadcast/fallback. Enter matrix (docs/specs/compose.md): plain Enter and
+ * Cmd/Ctrl+Enter both append to terminal and send (on an empty textarea,
+ * both send bare Enter `\r` in S1 and S2); Shift+Enter inserts a local
+ * newline `\n` in the compose box; Alt+Enter stages via bracketed paste
+ * (`insert-line` wire mode, no Enter; desktop-only; empty = consumed no-op).
+ * Selection broadcast keeps plain Enter and Alt+Enter as non-sending (local
+ * newline / disabled) with Cmd/Ctrl+Enter as the sole send chord.
  * Every terminal-target intent uses `POST /api/windows/:id/send`; the backend
- * chooses bracketed verified delivery, byte-exact raw delivery, or bare Enter.
+ * allows appending onto existing terminal drafts (`AllowDraft: true` for
+ * `target: ""`) while retaining `409 draft_present` for `target: "agent"`
+ * without `append: true`.
  * Drafts are PER TARGET: keyed by the
  * focused window and persisted (text only) to localStorage, so they stay with
  * their addressee across navigation, dock flips, and survive reloads.
@@ -51,14 +55,16 @@ import { TMUX_SERVER, createSession, killSession, listWindows, stampWebTab } fro
  * never sends it.
  *
  * Shared setup: `beforeAll` creates two tmux sessions on the `rk-test-e2e`
- * server — `e2e-compose-<ts>`, a single window running `cat` so STDIN typed
- * via the strip echoes back into the pane (its window carries a stamped web tab,
- * stamped up front: the backend's window payload refreshes on an interval, and
- * the split-layout test's web tile reads the active web tab from it), and
+ * server — `e2e-compose-<ts>`, a single window running `bash --norc --noprofile`
+ * with `PS1='❯ '` so interactive sends (`Enter`, `Cmd+Enter`, `Alt+Enter`
+ * bracketed paste, and bare `Enter` commits) execute and redraw a recognized
+ * composer prompt (its window carries a stamped web tab, stamped up front: the
+ * backend's window payload refreshes on an interval, and the split-layout
+ * test's web tile reads the active web tab from it), and
  * `e2e-compose-board-<ts>`, two named windows (`cs-alpha`, `cs-bravo`) pinned
  * to a fresh per-run-unique board (`cs<digits>`) for the target-label test.
- * Draft-conflict tests create and clean up a separate pane with a visible draft.
- * `afterAll` breaks out of `cat` (C-c) and kills both sessions. Each test
+ * S4 literal-append tests create and clean up a separate pane holding an
+ * existing unsent draft. `afterAll` kills both sessions. Each test
  * resolves the tmux `windowId` via `GET /api/sessions` (by session, optionally
  * by window name) with a 5s poll. The coarse-pointer coverage runs via a
  * nested touch-emulated describe (`hasTouch: true` flips Chromium's
@@ -126,10 +132,15 @@ test.describe("Docked compose strip", () => {
   });
 
   test.beforeAll(async () => {
-    // Terminal-route session runs `cat` so typed STDIN echoes into the pane —
-    // this is how we verify Enter sends `text + \r` end-to-end.
-    createSession(TERM_SESSION);
-    tmux(`send-keys -t ${TERM_SESSION} 'cat' Enter`);
+    // Terminal-route session runs an interactive bash shell with `PS1='❯ '`
+    // and bracketed paste enabled so verified submits (`Enter`/`Cmd+Enter`),
+    // multi-line `Alt+Enter` bracketed staging, and bare `Enter` commits all
+    // run end-to-end against a recognized composer prompt.
+    createSession(TERM_SESSION, {
+      cwd: "/tmp",
+      windows: [{ name: "term", command: ["env", "PS1=❯ ", "bash", "--norc", "--noprofile"] }],
+    });
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 5_000 }).toContain("❯");
     // Stamp the slot-1 web tab up front: the split-layout test's web tile reads
     // the active tab
     // from the backend's window payload, which refreshes on an interval —
@@ -142,11 +153,10 @@ test.describe("Docked compose strip", () => {
       stampWebTab(first.windowId, (await reserveDeadPort()).url);
     }
     // Board-route session with two named windows for the target-label test.
-    createSession(BOARD_SESSION, { windows: ["cs-alpha", "cs-bravo"] });
+    createSession(BOARD_SESSION, { cwd: "/tmp", windows: ["cs-alpha", "cs-bravo"] });
   });
 
   test.afterAll(() => {
-    try { tmux(`send-keys -t ${TERM_SESSION} C-c`); } catch { /* ok */ }
     killSession(TERM_SESSION);
     killSession(BOARD_SESSION);
   });
@@ -175,6 +185,7 @@ test.describe("Docked compose strip", () => {
    */
   test("toggle via a▏ chip and via the command palette; persists across reload", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
@@ -221,44 +232,55 @@ test.describe("Docked compose strip", () => {
 
   for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
     /**
-     * Proves: a terminal draft causes the real send route to return a conflict
-     * and both drafts stay in place at desktop and mobile widths.
+     * Proves: interactive compose-strip sends over a pane holding an unsent
+     * terminal draft literally append onto that draft with no magic separator
+     * and submit the combined buffer (200 ok, no `draft_present` hold) at both
+     * desktop and mobile viewports.
      *
      * Steps:
-     * 1. Launch the rig's pane with an unsent prompt and open its compose strip.
-     * 2. Send a different message from the strip and observe the route response.
-     * 3. Verify the conflict, the recovery guidance and both untouched drafts.
+     * 1. Launch a pane displaying `❯ fix ` waiting on `read` and echoing the
+     *    combined line before redrawing an empty `❯ ` prompt.
+     * 2. Open the compose strip at the target viewport and fill `"tests"`.
+     * 3. Send via `Enter` (desktop) or the `Send` button (mobile) and wait for
+     *    `POST /api/windows/:id/send`.
+     * 4. Verify the route returns `200`, the strip input clears, and the tmux
+     *    pane captured `❯ fix tests` and `DONE:tests` (literal append).
      */
-    test(`pane draft conflict at ${viewport.width}px`, async ({ page }, testInfo) => {
-      const session = `e2e-draft-${viewport.width}-${testInfo.workerIndex}`;
-      const paneDraft = "terminal draft awaiting review";
-      const dashboardDraft = "dashboard message awaiting send";
+    test(`S4 literal append onto existing pane draft at ${viewport.width}px`, async ({ page }, testInfo) => {
+      const session = `e2e-s4-${viewport.width}-${testInfo.workerIndex}`;
+      const panePrefix = "fix ";
+      const composeSuffix = "tests";
       await page.setViewportSize(viewport);
       createSession(session, {
-        windows: [{ name: "draft", command: ["sh", "-c", "printf '❯ terminal draft awaiting review'; exec cat"] }],
+        windows: [{
+          name: "draft",
+          command: ["sh", "-c", "printf '❯ fix '; IFS= read -r rest; printf 'DONE:%s\\n❯ ' \"$rest\"; exec cat"],
+        }],
       });
       try {
-        await expect.poll(() => tmuxCapture(session)).toContain(paneDraft);
+        await expect.poll(() => tmuxCapture(session)).toContain("❯ fix");
         const windowId = await resolveWindowId(page, session);
         await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
         await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: READY_TIMEOUT });
         await expect.poll(() => page.evaluate((id) => Boolean(window.__rkTerminals?.[id]), windowId)).toBe(true);
         await page.getByTestId("compose-tongue").click();
         const input = page.getByTestId("compose-strip-input");
-        await input.fill(dashboardDraft);
+        await input.fill(composeSuffix);
 
         const sent = page.waitForResponse((response) =>
           response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/send"),
         );
-        await input.press("ControlOrMeta+Enter");
+        if (viewport.width < 600) {
+          await page.getByTestId("compose-strip-send").click();
+        } else {
+          await input.press("Enter");
+        }
         const response = await sent;
 
-        expect(response.status()).toBe(409);
-        expect(await response.json()).toMatchObject({ code: "draft_present" });
-        await expect(page.getByText("The pane already has an unsent draft. Submit or clear it there, then resend.")).toBeVisible();
-        await expect(input).toHaveValue(dashboardDraft);
-        expect(tmuxCapture(session)).toContain(`❯ ${paneDraft}`);
-        expect(tmuxCapture(session)).not.toContain(dashboardDraft);
+        expect(response.status()).toBe(200);
+        await expect(input).toHaveValue("");
+        await expect.poll(() => tmuxCapture(session)).toContain(`❯ ${panePrefix}${composeSuffix}`);
+        await expect.poll(() => tmuxCapture(session)).toContain(`DONE:${composeSuffix}`);
       } finally {
         killSession(session);
       }
@@ -291,6 +313,7 @@ test.describe("Docked compose strip", () => {
    */
   test("the on-strip a| closes the strip (the in-tile header is folded); the draft survives close→reopen", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
@@ -355,6 +378,7 @@ test.describe("Docked compose strip", () => {
    */
   test("drafts are per-target and survive a reload (260801-cyth)", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const alpha = await resolveWindowId(page, BOARD_SESSION, "cs-alpha");
     const bravo = await resolveWindowId(page, BOARD_SESSION, "cs-bravo");
 
@@ -399,37 +423,33 @@ test.describe("Docked compose strip", () => {
   });
 
   /**
-   * Proves: plain Enter in the strip performs a verified insert-line and
-   * clears the draft without pressing Enter in the pane, so the `cat` pane
-   * shows one tty input echo. An EMPTY textarea + Enter is a FULL no-op (the
-   * keydown is consumed — no local newline appears, nothing is sent).
-   * Cmd/Ctrl+Enter remains the only submit chord, and Escape blurs the
-   * textarea without closing the strip.
+   * Proves: plain Enter and Cmd/Ctrl+Enter in the compose strip both append
+   * and send (`mode: "submit"`), empty Enter sends bare `\r` (`mode: "enter"`),
+   * and Escape blurs the textarea without closing the strip.
    *
    * Steps:
-   * 1. Navigate to the `cat` session's window; wait for `.xterm-screen` and for
-   *    the relay stream to attach (`window.__rkTerminals[windowId]` present).
-   * 2. Enable the strip via the `a▏` chip; assert the input is visible.
-   * 3. With the input empty, press Enter; assert the value stays `""` (no local
-   *    newline — the keydown was consumed and nothing was sent).
-   * 4. Fill the input with a unique marker and press Enter; assert the input
-   *    clears to `""` and the strip stays visible.
-   * 5. Poll `capture-pane` until the marker appears exactly once, proving the
-   *    verified insert-line reached the pane without pressing Enter.
-   * 6. Fill a second marker and press `ControlOrMeta+Enter`; assert the draft
-   *    is retained on the unverified submit; poll `capture-pane` until it contains the marker (proves
-   *    `text + \r` still submits).
-   * 7. Focus the input, press Escape; assert the input is no longer focused and
+   * 1. Navigate to the interactive bash window; wait for `.xterm-screen` and
+   *    for the relay stream to attach (`window.__rkTerminals[windowId]`).
+   * 2. Enable the strip via the `a▏` chip; assert the input is visible and
+   *    desktop Send/Insert pills render once text is entered.
+   * 3. With the input empty, press Enter; assert `POST /send` carries
+   *    `mode: "enter"` and value stays `""`.
+   * 4. Fill `printf '%s\n' CSENT...` and press Enter; assert the input clears
+   *    to `""` and the strip stays visible while `tmux capture-pane` contains
+   *    the executed output.
+   * 5. Fill a second command and press `ControlOrMeta+Enter`; assert the input
+   *    clears and `tmux capture-pane` contains the executed output.
+   * 6. Focus the input, press Escape; assert the input is no longer focused and
    *    the strip is still visible.
    */
-  test("Enter stages the line; empty Enter is a no-op; Cmd/Ctrl+Enter submits; Escape blurs", async ({ page }) => {
+  test("Enter and Cmd/Ctrl+Enter submit; empty Enter sends bare enter; Escape blurs", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
     });
     await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: 15_000 });
-    // Wait for the relay stream to attach.
     await expect
       .poll(() => page.evaluate((w) => Boolean(window.__rkTerminals?.[w]), windowId), {
         timeout: 15_000,
@@ -441,33 +461,35 @@ test.describe("Docked compose strip", () => {
     const input = page.getByTestId("compose-strip-input");
     await expect(input).toBeVisible();
 
-    // Empty textarea + plain Enter = FULL no-op: the keydown is consumed, so
-    // no local newline appears and nothing is sent (260802-lj98).
+    // Empty textarea + plain Enter sends bare `\r` (mode: "enter").
     await input.click();
+    const emptyReq = page.waitForRequest((req) =>
+      req.method() === "POST" && new URL(req.url()).pathname.endsWith("/send"),
+    );
     await input.press("Enter");
+    expect((await emptyReq).postDataJSON()).toEqual({ text: "", mode: "enter" });
     await expect(input).toHaveValue("");
 
     const marker = `CSENT${Date.now()}`;
-    await input.fill(marker);
+    await input.fill(`printf '%s%s\\n' OUT_ ${marker}`);
+    await expect(page.getByTestId("compose-strip-insert")).toContainText("Insert");
+    await expect(page.getByTestId("compose-strip-insert").locator("kbd")).toHaveText("Alt+⏎");
+    await expect(page.getByTestId("compose-strip-send").locator("kbd")).toHaveText("⏎");
     await input.press("Enter");
     await expect(input).toHaveValue("");
     await expect(page.getByTestId("compose-strip")).toBeVisible();
     await expect
-      .poll(
-        () => (tmuxCapture(TERM_SESSION).match(new RegExp(marker, "g")) ?? []).length,
-        { timeout: 10_000 },
-      )
-      .toBe(1);
+      .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
+      .toContain(`OUT_${marker}`);
 
-    // Cmd/Ctrl+Enter — the ONLY submit chord — still sends `text + \r`.
+    // Cmd/Ctrl+Enter — exact alias of Enter — also submits.
     const chordMarker = `CSSUB${Date.now()}`;
-    await input.fill(chordMarker);
+    await input.fill(`printf '%s%s\\n' OUT_ ${chordMarker}`);
     await input.press("ControlOrMeta+Enter");
-    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
-    await expect(input).toHaveValue(chordMarker);
+    await expect(input).toHaveValue("");
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
-      .toContain(chordMarker);
+      .toContain(`OUT_${chordMarker}`);
 
     // Escape blurs the strip textarea (does NOT close the strip).
     await input.click();
@@ -478,23 +500,23 @@ test.describe("Docked compose strip", () => {
   });
 
   /**
-   * Proves: a MULTI-LINE draft submitted with Cmd/Ctrl+Enter reaches the pane
-   * with every line intact through the unified window-send route. The draft
-   * stays in the strip when the pane cannot confirm the submission. On the `cat` pane
-   * (no bracketed-paste mode requested) the paste degrades to raw bytes and
-   * each line commits, so both markers echo back.
+   * Proves: a MULTI-LINE draft composed with Shift+Enter and submitted with
+   * Cmd/Ctrl+Enter delivers every line intact through the unified window-send
+   * route, clears the compose box cleanly on a plain bash pane, and executes
+   * both lines in the pane.
    *
    * Steps:
-   * 1. Navigate to the `cat` session's window; wait for `.xterm-screen` and the
-   *    relay stream (`window.__rkTerminals[windowId]`).
+   * 1. Navigate to the interactive bash window; wait for `.xterm-screen` and
+   *    the relay stream (`window.__rkTerminals[windowId]`).
    * 2. Enable the strip via the `a▏` chip; click the input.
-   * 3. Type marker A, press Shift+Enter (local newline), type marker B; assert
-   *    the textarea holds both lines separated by `\n`.
-   * 4. Press `ControlOrMeta+Enter`; assert that the unverified submit retains the draft.
-   * 5. Poll `capture-pane` until it contains BOTH markers.
+   * 3. Type two `printf` commands separated by `Shift+Enter` (local newline);
+   *    assert the textarea holds both lines separated by `\n`.
+   * 4. Press `ControlOrMeta+Enter`; assert the textarea clears to `""` and
+   *    `capture-pane` contains BOTH executed outputs.
    */
   test("multi-line Cmd/Ctrl+Enter delivers every line", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
@@ -511,38 +533,40 @@ test.describe("Docked compose strip", () => {
     await expect(input).toBeVisible();
     await input.click();
 
-    const lineA = `CSMLA${Date.now()}`;
-    const lineB = `CSMLB${Date.now()}`;
+    const idA = `A${Date.now()}`;
+    const idB = `B${Date.now()}`;
+    const lineA = `printf '%s%s\\n' ML_ ${idA}`;
+    const lineB = `printf '%s%s\\n' ML_ ${idB}`;
     await input.pressSequentially(lineA);
     await input.press("Shift+Enter");
     await input.pressSequentially(lineB);
     await expect(input).toHaveValue(`${lineA}\n${lineB}`);
 
     await input.press("ControlOrMeta+Enter");
-    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
-    await expect(input).toHaveValue(`${lineA}\n${lineB}`);
+    await expect(input).toHaveValue("");
 
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
-      .toContain(lineA);
+      .toContain(`ML_${idA}`);
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
-      .toContain(lineB);
+      .toContain(`ML_${idB}`);
   });
 
   /**
-   * Proves: a SINGLE-line Cmd/Ctrl+Enter submit uses the unified `/send`
-   * request and reaches the active pane without writing through the relay.
+   * Proves: a SINGLE-line Enter or Cmd/Ctrl+Enter submit uses the unified
+   * `/send` request with `mode: "submit"` and reaches the active pane cleanly.
    *
    * Steps:
-   * 1. Navigate to the `cat` session's window and wait for the terminal stream.
-   * 2. Enable the compose strip and fill it with a unique single-line marker.
+   * 1. Navigate to the interactive bash window and wait for the terminal stream.
+   * 2. Enable the compose strip and fill it with a unique single-line command.
    * 3. Start observing the window's `/send` request, then press
    *    `ControlOrMeta+Enter` and assert its body carries `mode: "submit"`.
-   * 4. Assert that the unverified submit retains the draft and poll `capture-pane` for the marker.
+   * 4. Assert the draft clears and poll `capture-pane` for the executed output.
    */
   test("single-line Cmd/Ctrl+Enter reaches the pane through send", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
@@ -557,7 +581,8 @@ test.describe("Docked compose strip", () => {
     await page.getByRole("button", { name: "Compose", exact: true }).click();
     const input = page.getByTestId("compose-strip-input");
     const marker = `CSSINGLE${Date.now()}`;
-    await input.fill(marker);
+    const cmd = `printf '%s%s\\n' SG_ ${marker}`;
+    await input.fill(cmd);
 
     const sendRequest = page.waitForRequest((request) => {
       const url = new URL(request.url());
@@ -565,44 +590,41 @@ test.describe("Docked compose strip", () => {
     });
     await input.press("ControlOrMeta+Enter");
     const request = await sendRequest;
-    expect(request.postDataJSON()).toEqual({ text: marker, mode: "submit" });
-    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
-    await expect(input).toHaveValue(marker);
+    expect(request.postDataJSON()).toEqual({ text: cmd, mode: "submit" });
+    await expect(input).toHaveValue("");
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
-      .toContain(marker);
+      .toContain(`SG_${marker}`);
   });
 
   /**
-   * Proves: Alt+Enter — the chord-only raw insert — delivers the byte-exact
-   * text WITHOUT any trailing byte (staged on the pane's input line, appearing
-   * exactly once), with the same clear-on-delivery as a submit. An empty
-   * Cmd/Ctrl+Enter then sends a bare `\r` ("press Enter in the pane"),
-   * committing the staged line — the keyboard-complete stage-then-submit loop.
-   * The Insert button follows Enter (verified insert-line): it stages text
-   * without Enter on the `cat` pane. Also asserts `enterkeyhint="send"` (the
-   * truthful keyboard hint — Enter transmits the line).
+   * Proves: Alt+Enter and the Insert button stage text (including multi-line
+   * `Shift+Enter` text) via bracketed paste (`mode: "insert-line"`) without
+   * pressing Enter or executing prior lines; pressing `Enter` on the now-empty
+   * compose box sends bare `\r` (`mode: "enter"`) to commit the staged lines,
+   * completing the stage-then-submit workflow. Empty `Alt+Enter` is a consumed
+   * no-op. Also asserts `enterkeyhint="send"`.
    *
    * Steps:
-   * 1. Navigate to the `cat` session's window; wait for `.xterm-screen` and the
-   *    relay stream to attach.
+   * 1. Navigate to the interactive bash window; wait for `.xterm-screen` and
+   *    the relay stream to attach.
    * 2. Enable the strip via the `a▏` chip; assert the input is visible and
    *    carries `enterkeyhint="send"`.
-   * 3. Fill a unique staged marker and press `Alt+Enter`.
-   * 4. Assert the input clears (same clear-on-delivery as submit).
-   * 5. Poll `capture-pane` until it contains the staged marker; assert it
-   *    appears EXACTLY once — the tty echo of the input line (a committed line
-   *    would appear twice: input echo + `cat`'s output line).
-   * 6. With the input now EMPTY, press `ControlOrMeta+Enter` (bare `\r`); poll
-   *    `capture-pane` until the staged marker appears at least twice — proving
-   *    the raw insert was truly staged and the empty chord truly pressed Enter.
-   * 7. Fill a second marker and click the `Insert` button
-   *    (`compose-strip-insert`); assert the input clears; poll `capture-pane`
-   *    until that marker appears exactly once (the button staged it without
-   *    pressing Enter).
+   * 3. With input empty, press `Alt+Enter`; assert value stays `""` and no
+   *    `/send` request fires.
+   * 4. Compose a two-line command using `Shift+Enter`, then press `Alt+Enter`;
+   *    assert `/send` uses `mode: "insert-line"`, the input clears, both lines
+   *    appear staged in `capture-pane`, and NEITHER command executed yet.
+   * 5. With the input now EMPTY, press plain `Enter` (bare `\r`); poll
+   *    `capture-pane` until both executed outputs appear.
+   * 6. Fill another command and click the `Insert` button
+   *    (`compose-strip-insert`); assert the input clears and the command
+   *    stages in `capture-pane` without executing until `Send` (bare Enter) is
+   *    clicked.
    */
-  test("Alt+Enter stages raw text; empty Cmd/Ctrl+Enter presses Enter in the pane; Insert button inserts the line (260802-lj98)", async ({ page }) => {
+  test("Alt+Enter stages multi-line via bracketed paste; Enter commits; Insert button stages without sending", async ({ page }) => {
     test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1440, height: 800 });
     const windowId = await resolveWindowId(page, TERM_SESSION);
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`, {
       waitUntil: "domcontentloaded",
@@ -617,50 +639,55 @@ test.describe("Docked compose strip", () => {
     await page.getByRole("button", { name: "Compose", exact: true }).click();
     const input = page.getByTestId("compose-strip-input");
     await expect(input).toBeVisible();
-    // Enter transmits the line to the pane (insert-line) and clears the
-    // draft, so the keyboard hint states the "send" action.
     await expect(input).toHaveAttribute("enterkeyhint", "send");
 
-    // Alt+Enter — the chord-only raw insert: byte-exact text with NO trailing
-    // byte, staged on cat's input line, never committed.
-    const staged = `CSRAW${Date.now()}`;
+    // Empty Alt+Enter is a consumed no-op: no local newline, no request.
+    let sendCount = 0;
+    page.on("request", (req) => {
+      if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/send")) {
+        sendCount++;
+      }
+    });
     await input.click();
-    await input.fill(staged);
     await input.press("Alt+Enter");
-    // Same clear-on-delivery as submit; the strip stays open.
     await expect(input).toHaveValue("");
-    await expect
-      .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })
-      .toContain(staged);
-    // Exactly ONE occurrence — the tty echo of the staged input line. A
-    // committed line would appear twice (input echo + cat's output line).
-    expect(
-      (tmuxCapture(TERM_SESSION).match(new RegExp(staged, "g")) ?? []).length,
-    ).toBe(1);
+    await page.waitForTimeout(150);
+    expect(sendCount).toBe(0);
 
-    // The stage-then-submit loop: the textarea is now EMPTY, and Cmd/Ctrl+Enter
-    // on an empty textarea sends a bare `\r` — "press Enter in the pane" —
-    // committing the previously-staged line (it now appears a second time as
-    // cat's echoed output line). This proves both halves of the loop: the raw
-    // insert really was staged, and the empty chord really pressed Enter.
-    await input.press("ControlOrMeta+Enter");
-    await expect
-      .poll(
-        () => (tmuxCapture(TERM_SESSION).match(new RegExp(staged, "g")) ?? []).length,
-        { timeout: 10_000 },
-      )
-      .toBeGreaterThanOrEqual(2);
+    // Multi-line Shift+Enter → Alt+Enter stages via bracketed paste without executing line 1.
+    const id1 = `BP1_${Date.now()}`;
+    const id2 = `BP2_${Date.now()}`;
+    const cmd1 = `printf '%s%s\\n' RAN_ ${id1}`;
+    const cmd2 = `printf '%s%s\\n' RAN_ ${id2}`;
+    await input.pressSequentially(cmd1);
+    await input.press("Shift+Enter");
+    await input.pressSequentially(cmd2);
 
-    const inserted = `CSINS${Date.now()}`;
-    await input.fill(inserted);
+    const insertReq = page.waitForRequest((req) =>
+      req.method() === "POST" && new URL(req.url()).pathname.endsWith("/send"),
+    );
+    await input.press("Alt+Enter");
+    expect((await insertReq).postDataJSON()).toEqual({ text: `${cmd1}\n${cmd2}`, mode: "insert-line" });
+    await expect(input).toHaveValue("");
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 }).toContain(id2);
+    expect(tmuxCapture(TERM_SESSION)).not.toContain(`RAN_${id1}`);
+    expect(tmuxCapture(TERM_SESSION)).not.toContain(`RAN_${id2}`);
+
+    // Stage-then-submit: empty Enter sends bare `\r`, executing both staged lines.
+    await input.press("Enter");
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 }).toContain(`RAN_${id1}`);
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 }).toContain(`RAN_${id2}`);
+
+    // Insert button also stages via insert-line without executing; empty Send commits.
+    const id3 = `INS_${Date.now()}`;
+    await input.fill(`printf '%s%s\\n' RAN_ ${id3}`);
     await page.getByTestId("compose-strip-insert").click();
     await expect(input).toHaveValue("");
-    await expect
-      .poll(
-        () => (tmuxCapture(TERM_SESSION).match(new RegExp(inserted, "g")) ?? []).length,
-        { timeout: 10_000 },
-      )
-      .toBe(1);
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 }).toContain(id3);
+    expect(tmuxCapture(TERM_SESSION)).not.toContain(`RAN_${id3}`);
+
+    await page.getByTestId("compose-strip-send").click();
+    await expect.poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 }).toContain(`RAN_${id3}`);
   });
 
   /**

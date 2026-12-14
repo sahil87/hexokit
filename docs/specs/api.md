@@ -348,7 +348,8 @@ Send a message into a window's resolved pane — the compose strip's single deli
 {
   "text": "line one\nline two",
   "mode": "submit",
-  "target": "agent"
+  "target": "agent",
+  "append": true
 }
 ```
 
@@ -357,9 +358,11 @@ Send a message into a window's resolved pane — the compose strip's single deli
 | `text` | `string` | yes (except `mode:"enter"`) | Control bytes stripped (`inject.Sanitize`) **before** the check; non-empty after trim |
 | `mode` | `string` | yes | `submit` (paste + probed Enter) · `insert-line` (paste, Enter withheld) · `raw` (unbracketed LF-preserving paste) · `enter` (one bare Enter, no text) |
 | `target` | `string` | no | Absent = the window's **active** pane; `"agent"` = the window's agent pane via the `@rk_pane_agent_session` rollup, failing closed with `404` when no pane carries an agent session (the selection broadcast's mode); anything else `400` |
+| `append` | `bool` | no | Opt-in draft append when `target:"agent"` (used by interactive human compose in the quake drawer). Interactive active-pane calls (`target` absent) always allow appending onto existing composer drafts; `target:"agent"` without `append:true` (selection broadcast) retains the `409 draft_present` hold |
 
 **Behavior:**
 - Resolves the target pane server-side from one session snapshot (active pane by default; agent pane for `target:"agent"`)
+- Interactive compose sends (`target` absent or `append:true`) set `AllowDraft: true` on `internal/inject` so the pasted text literally appends onto any existing composer text, verifies novelty echo against the pre-paste baseline, and on `mode:"submit"` verifies submission against the combined staged composer buffer. `target:"agent"` without `append:true` retains `DraftPresent` (`409 draft_present`)
 - Drives the shared `internal/inject` engine: baseline `capture-pane` → `set-buffer -b rk-agent-send -- <text>` → `paste-buffer -d -p -t <pane>` → novelty echo probe → `send-keys Enter` only on probe success **and** `mode:"submit"`
 - `-p` brackets only when the pane's application requested bracketed paste; a plain shell receives raw bytes
 - One shared 4s deadline bounds the whole sequence; per-`(server, pane)` serialization across all modes
@@ -368,7 +371,7 @@ Send a message into a window's resolved pane — the compose strip's single deli
 - `200` `{ "ok": true }`
 - `400` invalid window id · invalid JSON · unknown mode/target · empty text after sanitization
 - `404` window not found (or no panes) · `target:"agent"` with no chat-carrying pane
-- `409` structured injection outcomes (`probe_failure` — Enter withheld, text staged; `staged_send_failure`; `submit_unverified`) — retrying would duplicate the staged text
+- `409` structured injection outcomes (`draft_present` — `target:"agent"` without `append:true` over unsent pane text; `probe_failure` — Enter withheld, text staged; `staged_send_failure`; `composer_changed`; `composer_unrecognized`; `submit_unverified`) — retrying would duplicate staged text
 - `500` session fetch or tmux subprocess failure
 
 #### `GET /api/operator/notes?server=<slug>&id=<item-id>`

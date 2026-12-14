@@ -858,9 +858,11 @@ describe("QuakeTerminal", () => {
     // Header row (addressee label + hints) and the textarea.
     expect(within(strip).getByText("→ operator")).toBeInTheDocument();
     expect(
-      within(strip).getByText("Enter sends · ⇧Enter newline · Esc back to terminal"),
+      within(strip).getByText("Enter sends · ⇧Enter newline · Alt+Enter inserts · Esc back to terminal"),
     ).toBeInTheDocument();
     expect(within(strip).getByTestId("quake-terminal-compose-input")).toBeInTheDocument();
+    expect(within(strip).getByTestId("quake-terminal-compose-insert").querySelector("kbd")?.textContent).toBe("Alt+⏎");
+    expect(within(strip).getByTestId("quake-terminal-compose-send").querySelector("kbd")?.textContent).toBe("⏎");
 
     // Rest → no strip (reduced motion skips the mounted-through-exit slide).
     stubMatchMedia((query) => query === "(prefers-reduced-motion: reduce)");
@@ -1022,7 +1024,9 @@ describe("QuakeTerminal", () => {
 
     expect(screen.getByTestId("quake-terminal")).toBeInTheDocument();
     await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
-    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "find the stuck deploy", "submit", "agent");
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "find the stuck deploy", "submit", "agent", {
+      append: true,
+    });
   });
 
   it("a fallback send against an operator-less server is dropped (the hint is the answer)", async () => {
@@ -1529,7 +1533,7 @@ describe("QuakeTerminal (docked compose)", () => {
     other.remove();
   });
 
-  it("Enter in the docked compose sends once, clears the draft, and keeps focus", async () => {
+  it("Enter in the docked compose sends once with append:true, clears the draft, and keeps focus", async () => {
     renderQuake();
     openDrawer();
     const textarea = screen.getByTestId("quake-terminal-compose-input");
@@ -1538,35 +1542,105 @@ describe("QuakeTerminal (docked compose)", () => {
     fireEvent.keyDown(textarea, { key: "Enter" });
 
     await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
-    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "Is peui done?", "submit", "agent");
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "Is peui done?", "submit", "agent", {
+      append: true,
+    });
     await waitFor(() => expect(textarea).toHaveValue(""));
     expect(textarea).toHaveFocus();
     expect(getQuakeMachineState()).toBe("open");
   });
 
-  it("⇧Enter in the docked compose inserts a newline without sending", () => {
+  it("⇧Enter in the docked compose stays native (not defaultPrevented) without sending", () => {
     renderQuake();
     openDrawer();
     const textarea = screen.getByTestId("quake-terminal-compose-input") as HTMLTextAreaElement;
 
     fireEvent.change(textarea, { target: { value: "line one" } });
-    textarea.setSelectionRange("line one".length, "line one".length);
-    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    let notPrevented = false;
+    act(() => {
+      notPrevented = fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    });
 
+    expect(notPrevented).toBe(true);
     expect(mockSend).not.toHaveBeenCalled();
-    expect(textarea).toHaveValue("line one\n");
   });
 
-  it("Enter on an empty draft is a no-op (no send, no state change)", () => {
+  it("Enter and Cmd/Ctrl+Enter on an empty draft send bare enter on Terminal segment, and no-op on non-terminal segments", async () => {
     renderQuake();
     openDrawer();
     const textarea = screen.getByTestId("quake-terminal-compose-input");
 
     fireEvent.keyDown(textarea, { key: "Enter" });
-    expect(mockSend).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    expect(mockSend).toHaveBeenLastCalledWith("srv1", "@9", "", "enter", "agent");
+
+    fireEvent.keyDown(textarea, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(2));
+    expect(mockSend).toHaveBeenLastCalledWith("srv1", "@9", "", "enter", "agent");
+
+    // Switch to Tasks segment: empty Enter / Cmd+Enter must not send blindly into hidden pane.
+    fireEvent.click(within(screen.getByTestId("terminal-activity-tabs")).getByRole("tab", { name: "Tasks" }));
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true });
+    expect(mockSend).toHaveBeenCalledTimes(2);
     expect(mockOperatorRequest).not.toHaveBeenCalled();
-    expect(textarea).toHaveValue("");
     expect(getQuakeMachineState()).toBe("open");
+  });
+
+  it("Alt+Enter stages via insert-line with append:true (even with context chip) and empty Alt+Enter is a no-op", async () => {
+    mockMatches = [{ params: { server: "srv1", window: "@1" } }];
+    renderQuake();
+    openDrawer();
+    const textarea = screen.getByTestId("quake-terminal-compose-input");
+
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(textarea, { key: "Enter", altKey: true });
+    });
+    expect(notPrevented).toBe(false);
+    expect(mockSend).not.toHaveBeenCalled();
+
+    fireEvent.change(textarea, { target: { value: "check logs" } });
+    fireEvent.keyDown(textarea, { key: "Enter", altKey: true });
+
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "check logs", "insert-line", "agent", {
+      append: true,
+    });
+    expect(mockOperatorRequest).not.toHaveBeenCalled();
+    await waitFor(() => expect(textarea).toHaveValue(""));
+  });
+
+  it("Insert and Send buttons trigger insertOperatorMessage and sendOperatorMessage / bare enter", async () => {
+    renderQuake();
+    openDrawer();
+    const textarea = screen.getByTestId("quake-terminal-compose-input");
+    const insertBtn = screen.getByTestId("quake-terminal-compose-insert");
+    const sendBtn = screen.getByTestId("quake-terminal-compose-send");
+
+    expect(insertBtn).toBeDisabled();
+    expect(sendBtn).toBeEnabled();
+
+    // Empty Send on Terminal segment triggers bare enter.
+    fireEvent.click(sendBtn);
+    await waitFor(() => expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "", "enter", "agent"));
+
+    fireEvent.change(textarea, { target: { value: "stage me" } });
+    expect(insertBtn).toBeEnabled();
+    fireEvent.click(insertBtn);
+    await waitFor(() =>
+      expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "stage me", "insert-line", "agent", {
+        append: true,
+      }),
+    );
+
+    fireEvent.change(textarea, { target: { value: "send me" } });
+    fireEvent.click(sendBtn);
+    await waitFor(() =>
+      expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "send me", "submit", "agent", {
+        append: true,
+      }),
+    );
   });
 
   it("Esc in the docked compose yields to the terminal first on the terminal segment; the next Esc collapses", async () => {
@@ -1685,7 +1759,9 @@ describe("QuakeTerminal (docked compose)", () => {
     fireEvent.keyDown(textarea, { key: "Enter" });
 
     await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
-    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "plain message", "submit", "agent");
+    expect(mockSend).toHaveBeenCalledWith("srv1", "@9", "plain message", "submit", "agent", {
+      append: true,
+    });
     expect(mockOperatorRequest).not.toHaveBeenCalled();
   });
 

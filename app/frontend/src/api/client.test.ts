@@ -399,7 +399,7 @@ describe("API client", () => {
     expect(capturedBody).toEqual({ text: "one\ntwo", mode: "submit" });
   });
 
-  it("sendToWindow serializes target:\"agent\" only when set (the selection broadcast)", async () => {
+  it("sendToWindow serializes target:\"agent\" and append:true only when set", async () => {
     const capturedBodies: unknown[] = [];
     mswServer.use(
       http.post("/api/windows/:windowId/send", async ({ request }) => {
@@ -408,9 +408,13 @@ describe("API client", () => {
       }),
     );
     await sendToWindow("runkit", "@0", "hello", "submit", "agent");
+    await sendToWindow("runkit", "@0", "hello", "submit", "agent", { append: true });
+    await sendToWindow("runkit", "@0", "hello", "insert-line", undefined, { append: true });
     await sendToWindow("runkit", "@0", "hello", "submit");
     expect(capturedBodies).toEqual([
       { text: "hello", mode: "submit", target: "agent" },
+      { text: "hello", mode: "submit", target: "agent", append: true },
+      { text: "hello", mode: "insert-line", append: true },
       { text: "hello", mode: "submit" },
     ]);
   });

@@ -1,0 +1,58 @@
+id: v5x4
+name: 261214-v5x4-compose-enter-append-contract
+created: 2026-12-14T05:45:28Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 6
+    acceptance_count: 17
+    acceptance_completed: 17
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 95.6
+        reversibility: 91.3
+        competence: 95.0
+        disambiguation: 95.0
+stage_metrics:
+    intake: {started_at: "2026-12-14T05:45:28Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-14T05:47:14Z", first_started_at: "2026-12-14T05:45:28Z", active_s: 65}
+    apply: {started_at: "2026-12-14T07:21:56Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-14T07:31:54Z", first_started_at: "2026-12-14T05:47:14Z", active_s: 4632}
+    review: {started_at: "2026-12-14T07:31:54Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-14T07:35:25Z", first_started_at: "2026-12-14T06:54:28Z", active_s: 1859}
+    hydrate: {started_at: "2026-12-14T07:35:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:42:54Z", first_started_at: "2026-12-14T07:35:25Z", active_s: 449}
+    ship: {started_at: "2026-12-14T07:42:54Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:45:49Z", first_started_at: "2026-12-14T07:42:54Z", active_s: 175}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1382
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1815
+    deleted: 487
+    net: 1328
+    excluding:
+        added: 1157
+        deleted: 441
+        net: 716
+    tests:
+        added: 537
+        deleted: 220
+        net: 317
+    computed_at: "2026-12-14T07:45:49Z"
+    computed_at_stage: ship
+summary: Unify compose Enter/Cmd+Enter send, Shift+Enter newline, Alt+Enter bracketed append, and interactive AllowDraft append across strip, quake, and /send.
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T07:45:49Z

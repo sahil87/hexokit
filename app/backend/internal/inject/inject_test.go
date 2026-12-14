@@ -1899,3 +1899,128 @@ func TestSendRefusesCodexDraftEndingInNewline(t *testing.T) {
 		}
 	}
 }
+
+func TestSendAllowDraftPolicy(t *testing.T) {
+	fastProbe(t)
+	fastSubmit(t)
+
+	t.Run("append and submit over existing draft", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{
+			"❯ fix ",
+			"❯ fix tests",
+			"fix tests\nworking\n❯ ",
+		}}
+		err := NewEngine("allow-draft-submit").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: true, AllowDraft: true})
+		if err != nil {
+			t.Fatalf("Send = %v, want nil", err)
+		}
+		if !ft.enterCalled {
+			t.Fatal("Enter was not sent after appending onto existing draft")
+		}
+		if ft.bufferText != "tests" {
+			t.Fatalf("bufferText = %q, want %q (literal append)", ft.bufferText, "tests")
+		}
+	})
+
+	t.Run("append and submit verifies combined buffer across Enter retry", func(t *testing.T) {
+		staged := "❯ fix tests"
+		ft := &fakeTmux{captureResults: []string{
+			"❯ fix ",
+			staged,
+			staged, staged, staged, staged, staged,
+			"fix tests\nworking\n❯ ",
+		}}
+		err := NewEngine("allow-draft-retry").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: true, AllowDraft: true})
+		if err != nil {
+			t.Fatalf("Send = %v, want nil", err)
+		}
+		if got := countCalls(ft.callStream(), "send-keys"); got != 2 {
+			t.Fatalf("send-keys count = %d, want 2 (retry Enter over combined staged buffer)", got)
+		}
+	})
+
+	t.Run("append without submit withholds Enter", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{
+			"❯ fix ",
+			"❯ fix tests",
+		}}
+		err := NewEngine("allow-draft-insert").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: false, AllowDraft: true})
+		if err != nil {
+			t.Fatalf("Send = %v, want nil", err)
+		}
+		if ft.enterCalled {
+			t.Fatal("Enter sent despite Submit: false")
+		}
+		if got := countCalls(ft.callStream(), "paste-buffer"); got != 1 {
+			t.Fatalf("paste-buffer count = %d, want 1", got)
+		}
+	})
+
+	t.Run("default AllowDraft false still returns DraftPresent", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"❯ fix ", "❯ fix tests"}}
+		err := NewEngine("default-draft-hold").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: true})
+		if !errors.Is(err, DraftPresent{}) {
+			t.Fatalf("Send = %v, want DraftPresent", err)
+		}
+		if countCalls(ft.callStream(), "paste-buffer") != 0 || ft.enterCalled {
+			t.Fatalf("expected pre-paste hold, got calls=%v", ft.callStream())
+		}
+	})
+
+	t.Run("AllowDraft still returns ProbeFailure when fragment fails to echo", func(t *testing.T) {
+		ft := &fakeTmux{captureResult: "❯ fix "}
+		err := NewEngine("allow-draft-probe-fail").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: true, AllowDraft: true})
+		var pf ProbeFailure
+		if !errors.As(err, &pf) {
+			t.Fatalf("Send = %v, want ProbeFailure", err)
+		}
+		if ft.enterCalled {
+			t.Fatal("Enter sent despite ProbeFailure")
+		}
+	})
+
+	t.Run("AllowDraft with empty baseline still rejects late unexpected draft", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"❯ ", "❯ late draft and tests"}}
+		err := NewEngine("allow-draft-late").Send(t.Context(), ft, "default", "%5", "tests", SendOpts{Submit: true, AllowDraft: true})
+		var changed ComposerChanged
+		if !errors.As(err, &changed) || ft.enterCalled {
+			t.Fatalf("Send = %v, enterCalled = %v, want ComposerChanged without Enter", err, ft.enterCalled)
+		}
+	})
+
+	t.Run("AllowDraft on plain non-composer pane succeeds after acknowledged Enter", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"$ ", "$ echo hi"}}
+		err := NewEngine("allow-draft-shell").Send(t.Context(), ft, "default", "%5", "echo hi", SendOpts{Submit: true, AllowDraft: true})
+		if err != nil {
+			t.Fatalf("Send = %v, want nil", err)
+		}
+		if got := countCalls(ft.callStream(), "send-keys"); got != 1 {
+			t.Fatalf("send-keys count = %d, want 1", got)
+		}
+		if got := countCalls(ft.callStream(), "capture-pane"); got != 2 {
+			t.Fatalf("capture-pane count = %d, want 2 (baseline + echo only)", got)
+		}
+	})
+
+	t.Run("AllowDraft on recognized composer still returns SubmitUnverified when stuck", func(t *testing.T) {
+		pre := "❯ hello"
+		ft := &fakeTmux{
+			captureResult:  pre,
+			captureResults: []string{"❯ ", pre, pre, pre, pre, pre, pre, pre, pre, pre},
+		}
+		err := NewEngine("allow-draft-stuck-composer").Send(t.Context(), ft, "default", "%5", "hello", SendOpts{Submit: true, AllowDraft: true})
+		var unverified SubmitUnverified
+		if !errors.As(err, &unverified) {
+			t.Fatalf("Send = %v, want SubmitUnverified", err)
+		}
+	})
+
+	t.Run("default AllowDraft false on plain non-composer pane still returns SubmitUnverified", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"$ ", "$ echo hi"}, captureResult: "$ echo hi"}
+		err := NewEngine("default-plain-unverified").Send(t.Context(), ft, "default", "%5", "echo hi", SendOpts{Submit: true})
+		var unverified SubmitUnverified
+		if !errors.As(err, &unverified) {
+			t.Fatalf("Send = %v, want SubmitUnverified", err)
+		}
+	})
+}

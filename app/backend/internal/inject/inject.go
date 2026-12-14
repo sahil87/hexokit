@@ -154,10 +154,13 @@ func IsComposerHold(err error) bool {
 	return errors.As(err, &draft) || errors.As(err, &unknown)
 }
 
-// SendOpts describes submission intent and the policy for an unknown composer.
+// SendOpts describes submission intent, unknown-composer policy, and whether
+// pre-existing composer drafts may be appended onto (interactive human compose
+// sets AllowDraft; unattended/agent-broadcast callers leave it false).
 type SendOpts struct {
 	Submit     bool
 	Unattended bool
+	AllowDraft bool
 }
 
 // SubmitUnverified reports insufficient evidence to confirm a submission.
@@ -393,7 +396,7 @@ func scanFrameComposer(frame tmux.PaneCapture) promptscan.Composer {
 
 func guardComposer(frame tmux.PaneCapture, opts SendOpts) error {
 	c := scanFrameComposer(frame)
-	if c.Found && c.Text != "" && !c.Ghost {
+	if !opts.AllowDraft && c.Found && c.Text != "" && !c.Ghost {
 		return DraftPresent{}
 	}
 	if opts.Unattended && !c.Found {
@@ -404,10 +407,16 @@ func guardComposer(frame tmux.PaneCapture, opts SendOpts) error {
 
 // verifyStagedComposer checks the entire live input, independently of the
 // short substring used to wait for a paste echo.
-func verifyStagedComposer(frame tmux.PaneCapture, text string, collapsible, imageish bool, unattended bool) error {
+func verifyStagedComposer(frame, baseline tmux.PaneCapture, text string, collapsible, imageish bool, opts SendOpts) error {
 	c := scanFrameComposer(frame)
-	if (!c.Found && !unattended) || c.MatchesInput(text, frame.Width) || composerIsChip(c, frame.Width, collapsible, imageish) {
+	if (!c.Found && !opts.Unattended) || c.MatchesInput(text, frame.Width) || composerIsChip(c, frame.Width, collapsible, imageish) {
 		return nil
+	}
+	if opts.AllowDraft {
+		base := scanFrameComposer(baseline)
+		if base.Found && base.Text != "" && !base.Ghost && c.Found && c.Text != "" && !c.Ghost {
+			return nil
+		}
 	}
 	return ComposerChanged{}
 }
@@ -438,12 +447,12 @@ func composerIsChip(c promptscan.Composer, width int, collapsible, imageish bool
 }
 
 func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, baseline tmux.PaneCapture, text string, collapsible, imageish bool, opts SendOpts) error {
-	if err := verifyStagedComposer(frame, text, collapsible, imageish, opts.Unattended); err != nil {
+	if err := verifyStagedComposer(frame, baseline, text, collapsible, imageish, opts); err != nil {
 		return err
 	}
 	staged := scanFrameComposer(frame)
 	if staged.Found && !staged.MatchesInput(text, frame.Width) {
-		// Compare subsequent captures with the chip we actually saw.
+		// Compare subsequent captures with the chip or combined buffer we actually saw.
 		text = staged.Text
 	}
 	state, stateErr := t.PaneAgentState(ctx, paneID, server)
@@ -451,6 +460,14 @@ func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, bas
 	popup := popupNewlyOpen(frame, baseline)
 	if err := t.SendEnter(ctx, paneID, server); err != nil {
 		return StagedSendFailure{Err: fmt.Errorf("send-keys: %w", err)}
+	}
+	// Interactive compose sends targeting a non-agent pane (plain shell, cat,
+	// ssh, multi-line bash) have neither a recognized composer nor agent-state
+	// telemetry to confirm post-Enter submission. Once the echo probe verified
+	// the paste and Enter was acknowledged, treat the send as complete instead
+	// of waiting out SubmitBackoff only to fail with SubmitUnverified.
+	if opts.AllowDraft && !opts.Unattended && !staged.Found && !canObserveActive {
+		return nil
 	}
 
 	if popup {
