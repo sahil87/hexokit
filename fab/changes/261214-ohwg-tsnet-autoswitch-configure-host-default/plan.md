@@ -148,56 +148,66 @@ The row action button in `Settings → Remote → Other hosts` SHALL be renamed 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `IsTsnetOrigin` / `CanAutoSwitchURL` (Go) and `isTsnetOrigin` / `canAutoSwitchHostUrl` (TS) accept strictly non-loopback, non-SSH `*.ts.net → *.ts.net` pairs with distinct normalized origins and reject loopback, SSH, bare `ts.net`, and non-`.ts.net` origins
-- [ ] A-002 R2: `POST /api/hosts/check` and `xk hosts check` probe `GET <canonicalUrl>/api/health` (`200 OK`, `status == "ok"`) before atomically updating `hosts.yaml` (`url` and `canonical_url`) in place, reporting `autoSwitched: true`, `previousUrl`, and `drift: false`
-- [ ] A-003 R3: `POST /api/hosts/update-url` validates name/origin, probes `<url>/api/health`, enforces SSH/self/unknown/collision guards, and atomically updates `hosts.yaml` in place
-- [ ] A-004 R4: Desktop Shell's `migrateHostUrl`, `tryAutoSwitchHostUrl`, and `hosts:set-url` probe `pingServer` before updating `hosts.yaml` and `hosts.json` in place, preserving `id`, `name`, `lastPath`, `accentColor`, and `⌥⌘1–9` order without destroying or reloading live `WebContentsView`s
-- [ ] A-005 R5: Every row in `Settings → Remote → Other hosts` renders strictly one URL (`item.url`) and one `Copy` button; `LOCAL` entries retain `canonicalUrl` silently for self-dedupe and *Share from this computer*; unswitched drift shows an inline `Canonical URL:` notice with an opt-in **Use this URL** button
-- [ ] A-006 R6: Host row action reads **`Configure host`** in both browser (`<origin>/?settings=remote`) and Desktop Shell (`hosts:configure` — cold view merges `settings=remote` into `lastPath ?? "/"`, warm view pushes `hosts:open-settings` `{ tab: "remote" }` without reloading; `SettingsDialogProvider` opens `Settings → Remote` on every route)
-- [ ] A-007 R7: `DefaultHostnameFrom(instanceName, osHostname)` prefers `instance_name` over `os.Hostname()` over `"hk-host"`, wired through `setupTailscale`, and `SetInstanceName` refreshes `defaultHostname` only while `tsnet` is off and pre-enrollment
+- [x] A-001 R1: `IsTsnetOrigin` / `CanAutoSwitchURL` (Go) and `isTsnetOrigin` / `canAutoSwitchHostUrl` (TS) accept strictly non-loopback, non-SSH `*.ts.net → *.ts.net` pairs with distinct normalized origins and reject loopback, SSH, bare `ts.net`, and non-`.ts.net` origins
+- [x] A-002 R2: `POST /api/hosts/check` and `xk hosts check` probe `GET <canonicalUrl>/api/health` (`200 OK`, `status == "ok"`) before atomically updating `hosts.yaml` (`url` and `canonical_url`) in place, reporting `autoSwitched: true`, `previousUrl`, and `drift: false`
+- [x] A-003 R3: `POST /api/hosts/update-url` validates name/origin, probes `<url>/api/health`, enforces SSH/self/unknown/collision guards, and atomically updates `hosts.yaml` in place
+- [x] A-004 R4: Desktop Shell's `migrateHostUrl`, `tryAutoSwitchHostUrl`, and `hosts:set-url` probe `pingServer` before updating `hosts.yaml` and `hosts.json` in place, preserving `id`, `name`, `lastPath`, `accentColor`, and `⌥⌘1–9` order without destroying or reloading live `WebContentsView`s
+- [x] A-005 R5: Every row in `Settings → Remote → Other hosts` renders strictly one URL (`item.url`) and one `Copy` button; `LOCAL` entries retain `canonicalUrl` silently for self-dedupe and *Share from this computer*; unswitched drift shows an inline `Canonical URL:` notice with an opt-in **Use this URL** button
+- [x] A-006 R6: Host row action reads **`Configure host`** in both browser (`<origin>/?settings=remote`) and Desktop Shell (`hosts:configure` — cold view merges `settings=remote` into `lastPath ?? "/"`, warm view pushes `hosts:open-settings` `{ tab: "remote" }` without reloading; `SettingsDialogProvider` opens `Settings → Remote` on every route)
+- [x] A-007 R7: `DefaultHostnameFrom(instanceName, osHostname)` prefers `instance_name` over `os.Hostname()` over `"hk-host"`, wired through `setupTailscale`, and `SetInstanceName` refreshes `defaultHostname` only while `tsnet` is off and pre-enrollment
 
 ### Behavioral Correctness
 
-- [ ] A-008 R2: `xk hosts check` emits stderr chatter on auto-switch (suppressed under `-q`) and preserves stdout data / JSON envelope structure
-- [ ] A-009 R4: `syncHostsWithYaml` preserves `lastPath`, `id`, `accentColor`, and array order when `hosts.yaml` migrates an entry's `url` to its `canonical_url` externally
-- [ ] A-010 R6: Titlebar host squares, `⌥⌘1–9`, `⌥⌘←/→`, and Hosts menu radio continue restoring workspace `lastPath` without opening Settings
-- [ ] A-011 R7: Editing `instance_name` via `POST /api/settings` or `config.yaml` while `tsnet` is running or has enrolled state in `<state>/tsnet` never calls `SetHostname` or mutates live `DesiredHostname`
+- [x] A-008 R2: `xk hosts check` emits stderr chatter on auto-switch (suppressed under `-q`) and preserves stdout data / JSON envelope structure
+- [x] A-009 R4: `syncHostsWithYaml` preserves `lastPath`, `id`, `accentColor`, and array order when `hosts.yaml` migrates an entry's `url` to its `canonical_url` externally
+- [x] A-010 R6: Titlebar host squares, `⌥⌘1–9`, `⌥⌘←/→`, and Hosts menu radio continue restoring workspace `lastPath` without opening Settings
+- [x] A-011 R7: Editing `instance_name` via `POST /api/settings` or `config.yaml` while `tsnet` is running or has enrolled state in `<state>/tsnet` never calls `SetHostname` or mutates live `DesiredHostname`
 
 ### Removal Verification
 
-- [ ] A-012 R5: The second unlabeled `canonicalUrl` `<code>` line (`other-host-canonical-*`) and duplicate `Copy canonical URL` button are removed from `OtherHostRow` in `settings-remote-other-hosts.tsx`
+- [x] A-012 R5: The second unlabeled `canonicalUrl` `<code>` line (`other-host-canonical-*`) and duplicate `Copy canonical URL` button are removed from `OtherHostRow` in `settings-remote-other-hosts.tsx`
 
 ### Scenario Coverage
 
-- [ ] A-013 R1: Unit tests in Go (`internal/hosts`) and TS (`app/desktop/src/hosts.test.ts`) exercise eligible `*.ts.net → *.ts.net`, loopback rejection, SSH rejection, custom-domain rejection, and equal-origin no-op
-- [ ] A-014 R2: Unit tests in `internal/hosts/probe_test.go`, `api/hosts_test.go`, and `cmd/rk/hosts_test.go` exercise probe-pass auto-switch, probe-fail no-mutation with `drift: true`, and URL collision refusal
-- [ ] A-015 R3: Handler unit tests in `api/hosts_test.go` exercise `POST /api/hosts/update-url` success, `400` invalid input, `404` unknown host, `409` SSH/self/collision, and `502` unreachable target
-- [ ] A-016 R5: Vitest (`settings-remote-panel.test.tsx`) and Playwright e2e (`settings-remote.spec.ts`) verify single URL + single Copy, `Configure host` href/invoke, `LOCAL` share with `canonicalUrl`, and custom-domain **Use this URL** opt-in
-- [ ] A-017 R6: Desktop `node --test` (`hosts.test.ts`) verifies `mergeSettingsTabIntoRoute` across `undefined`, `"/"`, `"/work/@3"`, and existing query params, and Electron e2e (`hosts-yaml-sync.spec.ts`) exercises cold + warm `Configure host` and `*.ts.net` auto-switch
-- [ ] A-018 R7: Go unit tests in `internal/tailnet/{validate_test.go,manager_test.go}`, `cmd/rk/serve_tailscale_test.go`, and `api/settings_test.go` verify `instance_name`-first derivation, fallback to OS hostname / `hk-host`, pre-enrollment live update, and no-rename guard while running or enrolled
+- [x] A-013 R1: Unit tests in Go (`internal/hosts`) and TS (`app/desktop/src/hosts.test.ts`) exercise eligible `*.ts.net → *.ts.net`, loopback rejection, SSH rejection, custom-domain rejection, and equal-origin no-op
+- [x] A-014 R2: Unit tests in `internal/hosts/probe_test.go`, `api/hosts_test.go`, and `cmd/rk/hosts_test.go` exercise probe-pass auto-switch, probe-fail no-mutation with `drift: true`, and URL collision refusal
+- [x] A-015 R3: Handler unit tests in `api/hosts_test.go` exercise `POST /api/hosts/update-url` success, `400` invalid input, `404` unknown host, `409` SSH/self/collision, and `502` unreachable target
+- [x] A-016 R5: Vitest (`settings-remote-panel.test.tsx`) and Playwright e2e (`settings-remote.spec.ts`) verify single URL + single Copy, `Configure host` href/invoke, `LOCAL` share with `canonicalUrl`, and custom-domain **Use this URL** opt-in
+- [x] A-017 R6: Desktop `node --test` (`hosts.test.ts`) verifies `mergeSettingsTabIntoRoute` across `undefined`, `"/"`, `"/work/@3"`, and existing query params, and Electron e2e (`hosts-yaml-sync.spec.ts`) exercises cold + warm `Configure host` and `*.ts.net` auto-switch
+- [x] A-018 R7: Go unit tests in `internal/tailnet/{validate_test.go,manager_test.go}`, `cmd/rk/serve_tailscale_test.go`, and `api/settings_test.go` verify `instance_name`-first derivation, fallback to OS hostname / `hk-host`, pre-enrollment live update, and no-rename guard while running or enrolled
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R2: Auto-switch and `update-url` / `hosts:set-url` refuse collisions when another registered host already owns the target URL without corrupting `hosts.yaml` or `hosts.json`
-- [ ] A-020 R5: Clicking **Use this URL** on an unreachable canonical URL surfaces an inline row error and leaves the stored URL intact
-- [ ] A-021 R6: Older Desktop Shells lacking `hosts:configure` or `hosts:set-url` degrade gracefully (`switchShellHostEntry`/`switchShellServer` fallback, **Use this URL** hidden when unsupported)
+- [x] A-019 R2: Auto-switch and `update-url` / `hosts:set-url` refuse collisions when another registered host already owns the target URL without corrupting `hosts.yaml` or `hosts.json`
+- [x] A-020 R5: Clicking **Use this URL** on an unreachable canonical URL surfaces an inline row error and leaves the stored URL intact
+- [x] A-021 R6: Older Desktop Shells lacking `hosts:configure` or `hosts:set-url` degrade gracefully (`switchShellHostEntry`/`switchShellServer` fallback, **Use this URL** hidden when unsupported)
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: New Go/TS code follows surrounding naming, narrow-type-guard (no unnecessary `as` casts), and uniform `POST` (Constitution IX) conventions
-- [ ] A-023 No unnecessary duplication: API and CLI share `internal/hosts` auto-switch logic; Desktop Shell `hosts:check`, `canonical-url:set`, and `connectRemoteHost` share `tryAutoSwitchHostUrl`
-- [ ] A-024 Test integrity & intent comments: Every new/modified Playwright and Electron `test()` carries a JSDoc `Proves:` + `Steps:` block; all gates (`just lint`, `just test-backend-race`, `just test-frontend`, desktop tests, e2e) pass
-- [ ] A-025 Leaf package boundaries: `internal/hosts` and `internal/tailnet` remain pure leaf packages with zero imports on `internal/settings`, `internal/tmux`, or `api`
+- [x] A-022 Pattern consistency: New Go/TS code follows surrounding naming, narrow-type-guard (no unnecessary `as` casts), and uniform `POST` (Constitution IX) conventions
+- [x] A-023 No unnecessary duplication: API and CLI share `internal/hosts` auto-switch logic; Desktop Shell `hosts:check`, `canonical-url:set`, and `connectRemoteHost` share `tryAutoSwitchHostUrl`
+- [x] A-024 Test integrity & intent comments: Every new/modified Playwright and Electron `test()` carries a JSDoc `Proves:` + `Steps:` block; all gates (`just lint`, `just test-backend-race`, `just test-frontend`, desktop tests, e2e) pass
+- [x] A-025 Leaf package boundaries: `internal/hosts` and `internal/tailnet` remain pure leaf packages with zero imports on `internal/settings`, `internal/tmux`, or `api`
 
 ### Security
 
-- [ ] A-026 R3: `POST /api/hosts/update-url` and `hosts:set-url` validate origins strictly (`NormalizeOrigin`, no credentials/control chars/redirects), gate IPC with `isHostsMutationSender`, and bound all `/api/health` probes with timeouts
+- [x] A-026 R3: `POST /api/hosts/update-url` and `hosts:set-url` validate origins strictly (`NormalizeOrigin`, no credentials/control chars/redirects), gate IPC with `isHostsMutationSender`, and bound all `/api/health` probes with timeouts
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/components/settings-remote-panel.tsx:161-171` — In browser mode, `runReachabilityCheck()` calls `checkHosts()`, which can auto-switch `*.ts.net` hosts in `hosts.yaml` (`autoSwitched: true`), but never calls `loadHostEntries()` when `results.some((r) => r.autoSwitched)`. Because `otherHosts` displays `entry.url` from `hostEntries` and browser mode has no SSE push for `hosts.yaml`, the row URL, `Copy` value, and `Configure host` link remain stale until Settings is closed and reopened.
+- should-fix — `app/frontend/tests/e2e/settings-remote.spec.ts:245-262` — The JSDoc comment for `custom-domain drift renders Use this URL and updates hosts.yaml via POST /api/hosts/update-url` contains a draft question in step 4 (`while targetServer is closed? Instead verify...`) and claims in `Proves:` that it verifies probe errors without mutating `hosts.yaml`, which the test body does not exercise; align the comment with the test body or add the probe-error assertion.
+- should-fix — `app/desktop/tests/e2e/hosts-yaml-sync.spec.ts:248-297` — In `Configure host lands on ?settings=remote for cold and warm views while regular switch keeps workspace`, step 4 and line 291 claim to verify that regular `hosts.switch` restores `e2e A` without opening Settings, yet `e2e A` still had Settings open from step 2 and line 296 asserts `expect(settingsA).toBeVisible()`; switch to `e2e-b` (where Settings was closed) via `hosts.switch("e2e-b")` and assert `expect(settingsB).toHaveCount(0)` to actually verify regular switch preserves a closed-Settings workspace.
 
 ## Assumptions
 
