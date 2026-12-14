@@ -178,48 +178,57 @@ The change SHALL ship with Playwright web e2e coverage, Electron desktop e2e cov
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/frontend/src/lib/tab-ref.ts` accurately parses canonical URLs (`/{server}/{N}`, `/{server}/@N`, `/{server}/%40N`, optional `#%P`), slash shorthand (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and bare refs, and formats canonical URLs (preferring `canonicalUrl` over `windowOrigin`) and short addresses identically to Go `internal/tabaddr`
-- [ ] A-002 R2: Terminal-mode `TopBar` renders the fixed-size Copy-Link button before `refresh`, copies the canonical URL with checkmark + toast feedback, hides on non-terminal routes, and provides `Copy tab link` in the overflow menu's **Tab** section when folded
-- [ ] A-003 R3: `WindowFlyoutContent` displays the `link` register row (short address + inline Copy button) and the `Copy tab link` `CardActionRow` on both desktop hover/focus and mobile coarse-pointer rail tap/scrub
-- [ ] A-004 R4: `⌘K` registers `Tab: Copy Canonical Link` and `Tab: Copy Short Address` on terminal routes without a colliding keyboard chord, copying and toasting accurately
-- [ ] A-005 R5: Pasting a canonical URL or `[host/]{server}/(@N|%N)` into `⌘K` surfaces a top-ranked `Jump to …` action that routes same-host jumps via TanStack Router, Desktop Shell remote jumps via `openShellHostPath`, and browser remote jumps via `window.open`
-- [ ] A-006 R6: `app/desktop/src/window-open.ts` exports `parseCanonicalTabUrl`, `validateOpenPath`, and `resolveHostTabDeeplink`, matching hosts by normalized `url` or `canonicalUrl`
-- [ ] A-007 R7: `runkitShell.hosts.openPath` / `onNavigate` switches hosts and navigates directly via `loadURL` on cold/failed views and via `hosts:navigate` + TanStack Router on warm healthy views without reloading
-- [ ] A-008 R8: Clicking or navigating to a registered host's canonical tab URL in a Desktop Shell host view routes internally via `openHostPath` without calling `shell.openExternal`, while unregistered origins open externally and web-tile guests remain unaffected
+- [x] A-001 R1: `app/frontend/src/lib/tab-ref.ts` accurately parses canonical URLs (`/{server}/{N}`, `/{server}/@N`, `/{server}/%40N`, optional `#%P`), slash shorthand (`[host/]{server}/(@N|%N)[/<surface>[/<n>]]`), and bare refs, and formats canonical URLs (preferring `canonicalUrl` over `windowOrigin`) and short addresses identically to Go `internal/tabaddr`
+- [x] A-002 R2: Terminal-mode `TopBar` renders the fixed-size Copy-Link button before `refresh`, copies the canonical URL with checkmark + toast feedback, hides on non-terminal routes, and provides `Copy tab link` in the overflow menu's **Tab** section when folded
+- [x] A-003 R3: `WindowFlyoutContent` displays the `link` register row (short address + inline Copy button) and the `Copy tab link` `CardActionRow` on both desktop hover/focus and mobile coarse-pointer rail tap/scrub
+- [x] A-004 R4: `⌘K` registers `Tab: Copy Canonical Link` and `Tab: Copy Short Address` on terminal routes without a colliding keyboard chord, copying and toasting accurately
+- [x] A-005 R5: Pasting a canonical URL or `[host/]{server}/(@N|%N)` into `⌘K` surfaces a top-ranked `Jump to …` action that routes same-host jumps via TanStack Router, Desktop Shell remote jumps via `openShellHostPath`, and browser remote jumps via `window.open`
+- [x] A-006 R6: `app/desktop/src/window-open.ts` exports `parseCanonicalTabUrl`, `validateOpenPath`, and `resolveHostTabDeeplink`, matching hosts by normalized `url` or `canonicalUrl`
+- [x] A-007 R7: `runkitShell.hosts.openPath` / `onNavigate` switches hosts and navigates directly via `loadURL` on cold/failed views and via `hosts:navigate` + TanStack Router on warm healthy views without reloading
+- [x] A-008 R8: Clicking or navigating to a registered host's canonical tab URL in a Desktop Shell host view routes internally via `openHostPath` without calling `shell.openExternal`, while unregistered origins open externally and web-tile guests remain unaffected
 
 ### Behavioral Correctness
 
-- [ ] A-009 R1: Live `event: tailscale` clearing `canonicalUrl` immediately falls back to `window.location.origin` across Top Bar, Flyout, and Palette (stale `/api/health` URL never leaks)
-- [ ] A-010 R3: Clicking either copy control in `WindowFlyoutContent` does not select the underlying sidebar row or fight row popovers
-- [ ] A-011 R7: A pinned popout window never re-homes to a different host when a cross-host tab link is opened; the jump routes to a main window (or refuses/opens externally cleanly)
+- [x] A-009 R1: Live `event: tailscale` clearing `canonicalUrl` immediately falls back to `window.location.origin` across Top Bar, Flyout, and Palette (stale `/api/health` URL never leaks)
+- [x] A-010 R3: Clicking either copy control in `WindowFlyoutContent` does not select the underlying sidebar row or fight row popovers
+- [x] A-011 R7: A pinned popout window never re-homes to a different host when a cross-host tab link is opened; the jump routes to a main window (or refuses/opens externally cleanly)
 
 ### Scenario Coverage
 
-- [ ] A-012 R9: Vitest unit tests (`tab-ref.test.ts`, `tab-link.test.ts`, `top-bar.test.tsx`, `row-flyout-card.test.tsx`, `command-palette.test.tsx`, `shell.test.ts`) and Desktop `node --test` (`window-open.test.ts`) pass via `just test-frontend` and `just test-desktop-unit`
-- [ ] A-013 R9: Playwright web e2e (`canonical-tab-links.spec.ts`) and Electron desktop e2e (`tab-deeplink.spec.ts`) carry required file-header and Proves/Steps JSDoc comments and pass via `just test-e2e` and `just test-desktop-e2e`
-- [ ] A-014 R9: Both web (`app/frontend/tests/demo/canonical-tab-links.demo.ts`) and desktop shell (`app/desktop/tests/demo/canonical-tab-links.demo.ts`) demo specs exist and `just check` + `just build` succeed
+- [x] A-012 R9: Vitest unit tests (`tab-ref.test.ts`, `tab-link.test.ts`, `top-bar.test.tsx`, `row-flyout-card.test.tsx`, `command-palette.test.tsx`, `shell.test.ts`) and Desktop `node --test` (`window-open.test.ts`) pass via `just test-frontend` and `just test-desktop-unit`
+- [x] A-013 R9: Playwright web e2e (`canonical-tab-links.spec.ts`) and Electron desktop e2e (`tab-deeplink.spec.ts`) carry required file-header and Proves/Steps JSDoc comments and pass via `just test-e2e` and `just test-desktop-e2e`
+- [x] A-014 R9: Both web (`app/frontend/tests/demo/canonical-tab-links.demo.ts`) and desktop shell (`app/desktop/tests/demo/canonical-tab-links.demo.ts`) demo specs exist and `just check` + `just build` succeed
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R1: `parseTabRef` and `parseCanonicalTabUrl` reject userinfo (`user@host`), query strings, invalid ports, path traversal (`..`), extra path segments, whitespace/control chars, invalid `#` fragments, and surface suffixes on `%N` pane refs
-- [ ] A-016 R5: Unrecognized `host-short` aliases in `⌘K` render a clear disabled row (`Unknown host "<name>" — add in Settings → Remote`), and bare `@N` queries do not hijack ordinary palette search
-- [ ] A-017 R7: `hosts:open-path` rejects non-hosts senders, malformed payloads, unknown host IDs, and protocol-relative (`//evil.com`) or control-character paths
+- [x] A-015 R1: `parseTabRef` and `parseCanonicalTabUrl` reject userinfo (`user@host`), query strings, invalid ports, path traversal (`..`), extra path segments, whitespace/control chars, invalid `#` fragments, and surface suffixes on `%N` pane refs
+- [x] A-016 R5: Unrecognized `host-short` aliases in `⌘K` render a clear disabled row (`Unknown host "<name>" — add in Settings → Remote`), and bare `@N` queries do not hijack ordinary palette search
+- [x] A-017 R7: `hosts:open-path` rejects non-hosts senders, malformed payloads, unknown host IDs, and protocol-relative (`//evil.com`) or control-character paths
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Frontend uses type narrowing over `as` casts, `controlClass({ variant: "icon" | "menu-row" })` for chrome controls, and structural narrowing for additive `runkitShell` bridge members
-- [ ] A-019 No unnecessary duplication: Live `canonicalUrl` derivation is centralized in `useTabLinkContext`, clipboard writes reuse `lib/clipboard.ts`, and desktop host matching reuses `findHostByIdentity` + `normalizeStrictOrigin`
-- [ ] A-020 Comment hygiene: Comments state invariants and non-obvious constraints only — no change IDs, PR numbers, or line-by-line narration
+- [x] A-018 Pattern consistency: Frontend uses type narrowing over `as` casts, `controlClass({ variant: "icon" | "menu-row" })` for chrome controls, and structural narrowing for additive `runkitShell` bridge members
+- [x] A-019 No unnecessary duplication: Live `canonicalUrl` derivation is centralized in `useTabLinkContext`, clipboard writes reuse `lib/clipboard.ts`, and desktop host matching reuses `findHostByIdentity` + `normalizeStrictOrigin`
+- [x] A-020 Comment hygiene: Comments state invariants and non-obvious constraints only — no change IDs, PR numbers, or line-by-line narration
 
 ### Security
 
-- [ ] A-021 R6: `hosts:open-path` enforces `isHostsSender` gating and `validateOpenPath` strict relative-path validation before any `loadURL` or IPC send, and `window-open.ts` preserves the strict `http(s)` + editor-deeplink scheme allowlist (Constitution I)
+- [x] A-021 R6: `hosts:open-path` enforces `isHostsSender` gating and `validateOpenPath` strict relative-path validation before any `loadURL` or IPC send, and `window-open.ts` preserves the strict `http(s)` + editor-deeplink scheme allowlist (Constitution I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/app.tsx:718,749-769` — `hostsLoadedRef.current = true` is set before `getHosts()` resolves and is never reset, so cancelling/failing on the first palette open permanently leaves browser `remoteHosts` empty, and hosts added later in Settings → Remote are not picked up without a page reload; refresh on palette open (matching the `listShellHosts()` branch) or only latch after a successful non-cancelled fetch
+- should-fix — `app/desktop/src/main.ts:4723-4727` — `guardNavigation` runs `tryRouteCanonicalTabDeeplink` on both `will-navigate` and `will-redirect` before `isAllowedNavigation(url)`; if a cold host view receives a same-host 3xx redirect to `/{server}/{N}` during its initial load, `event.preventDefault()` would cancel the redirect while `openHostPath` waits on `did-finish-load`
 
 ## Assumptions
 
