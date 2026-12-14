@@ -49,7 +49,9 @@ lock, then resolves the directory and publishes while holding that lock.
 Each note MUST begin with a `---`-delimited YAML header encoded from a struct.
 `schema_version: 1`, `id`, and `saved_at` (UTC RFC 3339 at second precision)
 are required. Optional keys are `name`, `agent`, `agent_session`,
-`transcript`, `cwd`, `repo`, `branch`, and `head`. The CLI omits unavailable
+`transcript`, `tab_url`, `cwd`, `repo`, `branch`, and `head` (`tab_url` uses
+`yaml:"tab_url,omitempty" json:"tab_url"`, keeping `schema_version: 1` so v1
+notes without `tab_url` continue loading cleanly). (261214-845a) The CLI omits unavailable
 values. The body follows the closing fence, preserves input bytes, and ends
 with a newline. Any fences inside the body remain Markdown content.
 
@@ -60,7 +62,13 @@ field. An unborn branch has no commit field and is resolved with
 `git symbolic-ref`.
 
 For a valid `TMUX_PANE` with an absolute socket path from the original
-`$TMUX`, `tmux.PaneIdentityAtSocketCtx` queries that exact `-S` socket and uses
+`$TMUX`, `readContextPane` resolves the caller's window ID via
+`contextPaneWindowFn` (`ownTabDisplayValue(..., "#{window_id}")`) and stamps
+`tab_url` (`formatLocalTabURL(resolveCanonicalOrigin(ctx), server, windowID)`)
+whenever inside tmux — independently of whether an agent provider identity
+exists (outside tmux `tab_url` is omitted from YAML frontmatter, and a
+window-ID lookup error emits an optional stderr diagnostic without failing the
+save). `tmux.PaneIdentityAtSocketCtx` queries that exact `-S` socket and uses
 the shared liveness parser. It reads identity without the Codex waiting-state
 projection. `agent` is the provider, and `agent_session` is
 `<provider>:<session-ref>`. `gigfacts.ChatPath` has a one-second
@@ -104,7 +112,7 @@ Save writes only the ID to stdout by default and reports the path on stderr.
 `list --json` returns every matching row in the shared envelope, with an
 empty array for zero matches and empty strings for optional text fields.
 Rows have fixed keys `id`, `name`, `saved_at`, `agent`, `agent_session`,
-`transcript`, `cwd`, `repo`, `branch`, `head`, `bytes`, and `path`.
+`transcript`, `tab_url`, `cwd`, `repo`, `branch`, `head`, `bytes`, and `path`.
 List counts stored body bytes. Load outputs Markdown and has no JSON flag.
 `--quiet` drops chatter while preserving data and errors.
 

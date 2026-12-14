@@ -21,6 +21,7 @@ type Facts struct {
 	Agent        string `yaml:"agent,omitempty" json:"agent"`
 	AgentSession string `yaml:"agent_session,omitempty" json:"agent_session"`
 	Transcript   string `yaml:"transcript,omitempty" json:"transcript"`
+	TabURL       string `yaml:"tab_url,omitempty" json:"tab_url"`
 	CWD          string `yaml:"cwd,omitempty" json:"cwd"`
 	Repo         string `yaml:"repo,omitempty" json:"repo"`
 	Branch       string `yaml:"branch,omitempty" json:"branch"`

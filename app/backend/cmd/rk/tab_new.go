@@ -88,11 +88,11 @@ var tabNewCmd = &cobra.Command{
 		"(; exec \"${SHELL:-/bin/sh}\") so the pane drops into an interactive shell\n" +
 		"when the command exits; --no-shell-fallback omits the tail and lets the\n" +
 		"pane die with the command.\n\n" +
-		"--json prints {\"session\", \"session_rung\", \"window_id\", \"pane_id\"}\n" +
+		"--json prints {\"session\", \"session_rung\", \"window_id\", \"pane_id\", \"url\"}\n" +
 		"inside the standard {\"ok\",\"result\"} envelope instead of the bare @N —\n" +
 		"session is tmux's own report of where the window landed, session_rung\n" +
 		"why it was chosen (explicit|caller|server|sole-user|cwd-root|\n" +
-		"most-attached). --ready\n" +
+		"most-attached), and url the tab's canonical URL. --ready\n" +
 		"(requires --json and a `--` command) also waits for the new pane's boot\n" +
 		"readiness — the rk mux await --ready classification — and adds the verdict\n" +
 		"as the JSON \"ready\" key: ready|settled|parked|narrow|running (exit 0; the parked\n" +
@@ -114,7 +114,7 @@ func init() {
 	tabNewCmd.Flags().StringVar(&tabNewLayoutFlag, "layout", "",
 		"Layout the window is born with, e.g. h(tty,web) (tree grammar; a legacy split-h:tty,web string still parses; validated before creation)")
 	tabNewCmd.Flags().BoolVar(&tabNewJSONFlag, "json", false,
-		"Print {session, session_rung, window_id, pane_id} as JSON inside the {\"ok\",\"result\"} envelope instead of the bare @N")
+		"Print {session, session_rung, window_id, pane_id, url} as JSON inside the {\"ok\",\"result\"} envelope instead of the bare @N")
 	tabNewCmd.Flags().BoolVar(&tabNewReadyFlag, "ready", false,
 		"Wait for the new pane's boot readiness (the rk mux await --ready classification) and add the verdict as the JSON \"ready\" key; requires --json and a `--` command")
 	tabNewCmd.Flags().IntVar(&tabNewTimeoutFlag, "timeout", awaitDefaultTimeoutSec,
@@ -360,6 +360,7 @@ type tabNewBirthJSON struct {
 	SessionRung string `json:"session_rung"`
 	WindowID    string `json:"window_id"`
 	PaneID      string `json:"pane_id"`
+	URL         string `json:"url"`
 	Ready       string `json:"ready,omitempty"`
 }
 
@@ -436,7 +437,13 @@ func runTabNew(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	out := tabNewBirthJSON{Session: birth.Session, SessionRung: rung, WindowID: birth.WindowID, PaneID: birth.PaneID}
+	out := tabNewBirthJSON{
+		Session:     birth.Session,
+		SessionRung: rung,
+		WindowID:    birth.WindowID,
+		PaneID:      birth.PaneID,
+		URL:         formatLocalTabURL(resolveCanonicalOrigin(ctx), server, birth.WindowID),
+	}
 	var reportErr error
 	if tabNewReadyFlag {
 		// The wait rides the command's parent context (never the creation

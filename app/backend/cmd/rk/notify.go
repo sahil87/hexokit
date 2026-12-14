@@ -147,20 +147,31 @@ func (g notifyGate) record() {
 // timeout) is swallowed and produces no output. The return is the one fact
 // the failure path hides: true iff the POST returned 2xx.
 func sendNotify(parent context.Context, title, body string) bool {
+	return sendNotifyWithURL(parent, title, body, "")
+}
+
+// sendNotifyWithURL POSTs {title, body, url?} to the local server's /api/notify,
+// targeting the origin resolveOrigin() derives for the caller. Fail-silent by
+// design: any error is swallowed and returns false.
+func sendNotifyWithURL(parent context.Context, title, body, deepLinkURL string) bool {
 	if parent == nil {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, notifyTimeout)
 	defer cancel()
 
-	url := resolveOrigin(ctx) + "/api/notify"
+	endpoint := resolveOrigin(ctx) + "/api/notify"
 
-	payload, err := json.Marshal(map[string]string{"title": title, "body": body})
+	fields := map[string]string{"title": title, "body": body}
+	if deepLinkURL != "" {
+		fields["url"] = deepLinkURL
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return false
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return false
 	}

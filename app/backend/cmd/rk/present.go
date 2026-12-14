@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -93,7 +94,7 @@ var (
 		return tmux.ReadWebTabFamily(ctx, windowID, server)
 	}
 	presentProbeFn  = func(ctx context.Context, port int) error { return present.ProbePort(ctx, port) }
-	presentNotifyFn = sendNotify
+	presentNotifyFn = sendNotifyWithURL
 	presentNowFn    = func() int64 { return time.Now().Unix() }
 )
 
@@ -124,18 +125,18 @@ func runPresent(cmd *cobra.Command, arg string) error {
 		}
 	}
 
-	var url, server string
+	var targetURL, server, windowID string
 	if cmd.Flags().Changed("window") {
-		url, server, err = presentViaNewWindow(ctx, cmd, target)
+		targetURL, server, windowID, err = presentViaNewWindow(ctx, cmd, target)
 	} else {
-		url, server, err = presentAttach(ctx, target)
+		targetURL, server, windowID, err = presentAttach(ctx, target)
 	}
 	if err != nil {
 		return err
 	}
 
 	sink := newSink(cmd)
-	sink.Dataf("%s\n", url)
+	sink.Dataf("%s\n", targetURL)
 	tabWakeFn(ctx, server)
 
 	// --notify is fail-silent by contract (rk notify): after a successful
@@ -145,7 +146,11 @@ func runPresent(cmd *cobra.Command, arg string) error {
 		if msg == presentFlagAuto {
 			msg = "presenting " + target.Name
 		}
-		presentNotifyFn(ctx, "", msg)
+		deepLink := ""
+		if server != "" && windowID != "" {
+			deepLink = "/" + url.PathEscape(server) + "/" + url.PathEscape(strings.TrimPrefix(windowID, "@"))
+		}
+		presentNotifyFn(ctx, "", msg, deepLink)
 	}
 	return nil
 }
@@ -156,13 +161,13 @@ func runPresent(cmd *cobra.Command, arg string) error {
 // show arm ensures web is in the window's layout (a full 3-tile layout
 // without web yields its last slot) and selects the slot. The window resolves
 // through the shared own-tab resolver (owntab.go).
-func presentAttach(ctx context.Context, target present.Target) (url, server string, err error) {
-	windowID, server, err := ownWindowID(ctx)
+func presentAttach(ctx context.Context, target present.Target) (targetURL, server, windowID string, err error) {
+	windowID, server, err = ownWindowID(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	_, url, err = webAddShow(ctx, windowID, server, target, true)
-	return url, server, err
+	_, targetURL, err = webAddShow(ctx, windowID, server, target, true)
+	return targetURL, server, windowID, err
 }
 
 // presentViaNewWindow implements the --window arm: `rk tab new --layout
@@ -173,21 +178,21 @@ func presentAttach(ctx context.Context, target present.Target) (url, server stri
 // id (the (server, roothash) form), so the add composes it once from the
 // target and the add lands on the new window id creation returns (never a
 // session:name re-resolution — window names are not unique).
-func presentViaNewWindow(ctx context.Context, cmd *cobra.Command, target present.Target) (url, server string, err error) {
+func presentViaNewWindow(ctx context.Context, cmd *cobra.Command, target present.Target) (targetURL, server, windowID string, err error) {
 	name := presentWindowFlag
 	if name == presentFlagAuto {
 		name = presentWindowName(target)
 	} else if errMsg := validate.ValidateNewName(name, "Window name"); errMsg != "" {
-		return "", "", fmt.Errorf("--window name: %s", errMsg)
+		return "", "", "", fmt.Errorf("--window name: %s", errMsg)
 	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", "", fmt.Errorf("resolve working directory: %w", err)
+		return "", "", "", fmt.Errorf("resolve working directory: %w", err)
 	}
 	session, server, _, err := resolveTabNewSession(ctx, "", cwd)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	// The tree form of "the web tile alone" — writers never emit a preset
@@ -196,7 +201,7 @@ func presentViaNewWindow(ctx context.Context, cmd *cobra.Command, target present
 	id, err := tabCreateWindowIDFn(session, name, "", server,
 		[]tmux.WindowOptionOp{{Key: tmux.LayoutOption, Value: &layout}})
 	if err != nil {
-		return "", "", fmt.Errorf("create window: %w", err)
+		return "", "", "", fmt.Errorf("create window: %w", err)
 	}
 	root := ""
 	if target.NeedsRoot() {
@@ -204,9 +209,9 @@ func presentViaNewWindow(ctx context.Context, cmd *cobra.Command, target present
 	}
 	_, _, err = presentWebAddFn(ctx, id, server, target.URL(server, root, presentNowFn), root)
 	if err != nil {
-		return "", "", fmt.Errorf("attach window %s: %w", id, err)
+		return "", "", "", fmt.Errorf("attach window %s: %w", id, err)
 	}
-	return target.URL(server, root, presentNowFn), server, nil
+	return target.URL(server, root, presentNowFn), server, id, nil
 }
 
 // presentWindowName derives the default standalone-window name from the

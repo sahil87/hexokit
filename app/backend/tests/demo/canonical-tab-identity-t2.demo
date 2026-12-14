@@ -1,0 +1,13 @@
+# Canonical tab URLs on JSON receipts, tab show, and xk context save (T2).
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -n agent -x 80 -y 24
+
+hexokit tab new -L "$DEMO_TMUX_SERVER" --session =demo --name t2tab --json
+hexokit mux panes -L "$DEMO_TMUX_SERVER" --json
+hexokit mux inventory -L "$DEMO_TMUX_SERVER" --json
+
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab show -L "$DEMO_TMUX_SERVER" "$win"
+win=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{window_id}') && hexokit tab show -L "$DEMO_TMUX_SERVER" "$win" --json
+
+sock=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p '#{socket_path}') && pane=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p '#{pane_id}') && printf 'handoff note\n' | env TMUX="${sock},1,0" TMUX_PANE="$pane" hexokit context save --name t2-demo
+hexokit context load t2-demo
+hexokit context list --json

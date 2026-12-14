@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"rk/internal/config"
+	"rk/internal/tabaddr"
 	"rk/internal/tmux"
 )
 
@@ -96,4 +97,26 @@ func validOrigin(raw string) string {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
+}
+
+// resolveCanonicalOrigin probes the local daemon's /api/health once (via
+// resolveLocalHostIdentity) and returns its normalized canonicalUrl when
+// non-empty, falling back to resolveOrigin(ctx) when local-only or offline.
+func resolveCanonicalOrigin(ctx context.Context) string {
+	self := resolveLocalHostIdentity(ctx)
+	if self.canonicalURL != "" {
+		return self.canonicalURL
+	}
+	return self.localOrigin
+}
+
+// formatLocalTabURL builds `<origin>/<server>/<N>` via tabaddr.FormatCanonicalURL,
+// returning "" if any input is incomplete or invalid so additive receipt fields
+// never fail a command on unusual substrate state.
+func formatLocalTabURL(origin, server, windowID string) string {
+	u, err := tabaddr.FormatCanonicalURL(origin, server, windowID, "")
+	if err != nil {
+		return ""
+	}
+	return u
 }

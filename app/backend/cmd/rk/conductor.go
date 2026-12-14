@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"rk/internal/apphome"
 	"rk/internal/daemon"
@@ -27,6 +26,7 @@ type conductorReceipt struct {
 	Window  string `json:"window"`
 	Pane    string `json:"pane"`
 	Created bool   `json:"created"`
+	URL     string `json:"url"`
 }
 
 var conductorCmd = &cobra.Command{
@@ -40,7 +40,7 @@ The command is idempotent. Repeating it reports the existing window and pane
 without switching your tmux client. The daemon must be running. Start it
 with 'rk daemon start'.
 
---json prints one standard receipt with server, window, pane, and created.
+--json prints one standard receipt with server, window, pane, created, and url.
 The default output includes a dashboard link to the window.
 
 Exit codes
@@ -144,6 +144,7 @@ func ensureConductor(ctx context.Context, server, daemonSession, dir string) (co
 }
 
 func printConductorReceipt(ctx context.Context, cmd *cobra.Command, receipt conductorReceipt) {
+	receipt.URL = formatLocalTabURL(resolveCanonicalOrigin(ctx), receipt.Server, receipt.Window)
 	sink := newSink(cmd)
 	if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput {
 		sink.JSONResult(receipt)
@@ -154,7 +155,9 @@ func printConductorReceipt(ctx context.Context, cmd *cobra.Command, receipt cond
 		message = "Started the Conductor"
 	}
 	sink.Dataf("%s: window %s, pane %s on %s.\n", message, receipt.Window, receipt.Pane, receipt.Server)
-	sink.Dataf("Open it: %s/%s/%s\n", resolveOrigin(ctx), receipt.Server, strings.TrimPrefix(receipt.Window, "@"))
+	if receipt.URL != "" {
+		sink.Dataf("Open it: %s\n", receipt.URL)
+	}
 }
 
 func deliverConductorKickoff(ctx context.Context, cmd *cobra.Command, receipt conductorReceipt, dir string) {

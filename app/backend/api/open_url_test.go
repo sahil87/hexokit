@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"rk/internal/push"
+	"rk/internal/tailnet"
 	"rk/internal/tmux"
 )
 
@@ -214,5 +215,35 @@ func TestOpenURLAcceptsEquivalentWindowSpelling(t *testing.T) {
 	rec := postWebVerb(t, router, "/api/windows/@00/open-url", `{"pane":"%1","server":"work","url":"https://example.com"}`)
 	if rec.Code != http.StatusOK || wrote != "@0" {
 		t.Fatalf("status %d, wrote window %q: %s", rec.Code, wrote, rec.Body)
+	}
+}
+
+func TestOpenURLPushUsesCanonicalOriginWhenReady(t *testing.T) {
+	router, s := NewTestRouterAndServer(slog.Default(), &mockSessionFetcher{}, &mockTmuxOps{}, "test-host")
+	s.SetTailnet(&mockTailnetController{status: tailnet.Status{CanonicalURL: "https://hk-loom2.tail1234.ts.net"}})
+	s.initSSEHub()
+	s.sseHub.stateConns[&stateConn{ch: make(chan hubEvent, 1)}] = true
+	origPane, origShow, origPush := openURLPaneWindow, openURLWebAddShow, openURLPush
+	t.Cleanup(func() { openURLPaneWindow, openURLWebAddShow, openURLPush = origPane, origShow, origPush })
+	openURLPaneWindow = func(context.Context, string, string) (string, string, error) {
+		return "@5", "agent tab", nil
+	}
+	openURLWebAddShow = func(context.Context, string, string, string, string) (int, bool, error) { return 1, false, nil }
+	pushed := make(chan string, 1)
+	openURLPush = func(_ context.Context, _, _, path string) (push.NotifyResult, error) {
+		pushed <- path
+		return push.NotifyResult{}, nil
+	}
+	rec := postWebVerb(t, router, "/api/windows/@5/open-url", `{"pane":"%12","server":"work","url":"https://example.test"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("push request failed: %s", rec.Body)
+	}
+	select {
+	case got := <-pushed:
+		if got != "https://hk-loom2.tail1234.ts.net/work/5" {
+			t.Errorf("canonical push path = %q, want https://hk-loom2.tail1234.ts.net/work/5", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no push")
 	}
 }

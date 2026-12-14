@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/hosts"
 	"rk/internal/tmux"
 )
 
 func installInventoryFakes(t *testing.T, names []string) {
 	t.Helper()
 	installMuxFakes(t, &muxFake{})
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 	oldServers, oldWindows := muxInventoryServersFn, muxInventoryWindowsFn
 	t.Cleanup(func() { muxInventoryServersFn, muxInventoryWindowsFn = oldServers, oldWindows })
 	muxInventoryServersFn = func(context.Context) ([]string, error) { return append([]string(nil), names...), nil }
@@ -235,8 +237,48 @@ func TestMuxInventoryQuietPreservesErrors(t *testing.T) {
 	muxInventoryWindowsFn = func(context.Context, string, string) ([]tmux.WindowInfo, error) {
 		return nil, errors.New("permission denied")
 	}
-	out, stderr, err := runMuxCmd(t, "inventory", "--quiet")
-	if err != nil || !strings.Contains(out, "broken") || !strings.Contains(stderr, "permission denied") {
+	if out, stderr, err := runMuxCmd(t, "inventory", "--quiet"); err != nil || !strings.Contains(out, "broken") || !strings.Contains(stderr, "permission denied") {
 		t.Fatalf("out=%s stderr=%s err=%v", out, stderr, err)
+	}
+}
+
+func TestMuxInventoryURLCanonicalAndSingleProbe(t *testing.T) {
+	installInventoryFakes(t, []string{"alpha", "zeta"})
+
+	var probes atomic.Int32
+	origHealth := targetSelfHealthFn
+	targetSelfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+		probes.Add(1)
+		return hosts.HealthInfo{
+			Status:       "ok",
+			CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+		}, true
+	}
+	t.Cleanup(func() { targetSelfHealthFn = origHealth })
+
+	// Human output must make zero health probes.
+	if _, _, err := runMuxCmd(t, "inventory"); err != nil {
+		t.Fatalf("human inventory err = %v", err)
+	}
+	if probes.Load() != 0 {
+		t.Fatalf("human inventory probed /api/health %d times, want 0", probes.Load())
+	}
+
+	// JSON output probes once across all discovered servers and populates url.
+	out, _, err := runMuxCmd(t, "inventory", "--json")
+	if err != nil {
+		t.Fatalf("json inventory err = %v", err)
+	}
+	if probes.Load() != 1 {
+		t.Fatalf("json inventory probed /api/health %d times, want 1", probes.Load())
+	}
+	r := decodeInventory(t, out)
+	for _, s := range r.Servers {
+		for _, p := range s.Panes {
+			want := fmt.Sprintf("https://hk-loom2.tail1234.ts.net/%s/3", s.Server)
+			if p.URL != want {
+				t.Errorf("server %s pane %s URL = %q, want %q", s.Server, p.Pane, p.URL, want)
+			}
+		}
 	}
 }

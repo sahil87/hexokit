@@ -24,6 +24,7 @@ type presentFake struct {
 	createdID   []presentCreatedID
 	showAdds    []presentWebAdd
 	notified    []string
+	notifyURLs  []string
 	probed      []int
 	wakes       []string
 }
@@ -88,8 +89,9 @@ func installPresentFakes(t *testing.T) *presentFake {
 		f.probed = append(f.probed, port)
 		return nil
 	}
-	presentNotifyFn = func(_ context.Context, title, body string) bool {
+	presentNotifyFn = func(_ context.Context, title, body, deepLinkURL string) bool {
 		f.notified = append(f.notified, body)
+		f.notifyURLs = append(f.notifyURLs, deepLinkURL)
 		return true
 	}
 	tabWakeFn = func(_ context.Context, server string) {
@@ -114,7 +116,7 @@ func installPresentFakes(t *testing.T) *presentFake {
 		tabCreateWindowIDFn = presentCreateWindowIDFn
 		presentWebAddShowFn = tmux.WebAddShow
 		presentProbeFn = func(ctx context.Context, port int) error { return present.ProbePort(ctx, port) }
-		presentNotifyFn = sendNotify
+		presentNotifyFn = sendNotifyWithURL
 		tabWakeFn = wakeTabHub
 		presentNowFn = func() int64 { return time.Now().Unix() }
 	})
@@ -415,6 +417,9 @@ func TestPresentNotifyDefaultMessage(t *testing.T) {
 	if len(f.notified) != 1 || f.notified[0] != "presenting mock.html" {
 		t.Errorf("notified = %v, want [presenting mock.html]", f.notified)
 	}
+	if len(f.notifyURLs) != 1 || f.notifyURLs[0] != "/dev/7" {
+		t.Errorf("notifyURLs = %v, want [/dev/7]", f.notifyURLs)
+	}
 
 	resetPresentFlagState(t)
 	if _, _, err := runPresentCmd(t, file, "--notify=look at this"); err != nil {
@@ -423,13 +428,25 @@ func TestPresentNotifyDefaultMessage(t *testing.T) {
 	if len(f.notified) != 2 || f.notified[1] != "look at this" {
 		t.Errorf("notified = %v, want second message \"look at this\"", f.notified)
 	}
+	if len(f.notifyURLs) != 2 || f.notifyURLs[1] != "/dev/7" {
+		t.Errorf("notifyURLs = %v, want second deep link /dev/7", f.notifyURLs)
+	}
+
+	// --window --notify sends the newly created window's deep link.
+	resetPresentFlagState(t)
+	if _, _, err := runPresentCmd(t, "--window", "--notify", file); err != nil {
+		t.Fatalf("runPresent --window --notify: %v", err)
+	}
+	if len(f.notifyURLs) != 3 || f.notifyURLs[2] != "/dev/42" {
+		t.Errorf("notifyURLs = %v, want third deep link /dev/42", f.notifyURLs)
+	}
 
 	// Without the flag, nothing is sent.
 	resetPresentFlagState(t)
 	if _, _, err := runPresentCmd(t, file); err != nil {
 		t.Fatalf("runPresent: %v", err)
 	}
-	if len(f.notified) != 2 {
+	if len(f.notified) != 3 {
 		t.Errorf("notify sent without the flag: %v", f.notified)
 	}
 }

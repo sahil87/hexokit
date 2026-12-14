@@ -21,7 +21,12 @@ const (
 	contextTranscriptTimeout = time.Second
 )
 
-var contextPaneIdentityFn = tmux.PaneIdentityAtSocketCtx
+var (
+	contextPaneIdentityFn = tmux.PaneIdentityAtSocketCtx
+	contextPaneWindowFn   = func(ctx context.Context, prefix []string, pane string) (string, error) {
+		return ownTabDisplayValue(ctx, prefix, pane, "#{window_id}")
+	}
+)
 
 func saveContextFacts(ctx context.Context, sink outputSink) agentcontext.Facts {
 	var facts agentcontext.Facts
@@ -41,12 +46,17 @@ func readContextPane(ctx context.Context, facts *agentcontext.Facts, sink output
 	if !tmux.ValidPaneID(pane) {
 		return
 	}
-	prefix, _, ok := callerContext()
+	prefix, server, ok := callerContext()
 	if !ok || !filepath.IsAbs(prefix[1]) {
 		return
 	}
 	paneCtx, cancel := context.WithTimeout(ctx, ownTabTimeout)
 	defer cancel()
+	if windowID, werr := contextPaneWindowFn(paneCtx, prefix, pane); werr != nil {
+		sink.Notef("tab URL capture skipped: %q\n", werr)
+	} else if u := formatLocalTabURL(resolveCanonicalOrigin(ctx), server, windowID); u != "" {
+		facts.TabURL = u
+	}
 	provider, ref, err := contextPaneIdentityFn(paneCtx, pane, prefix[1])
 	if err != nil {
 		sink.Notef("agent session capture skipped: %q\n", err)

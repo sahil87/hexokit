@@ -6,22 +6,56 @@
 
 const DEFAULT_ICON = "/generated-icons/icon-192.png";
 const DEFAULT_TITLE = "HexoKit";
+const TAB_ROUTE_RE = /^\/[^/]+\/\d+$/;
 
-// Normalize an untrusted deep-link value to a same-origin path, else "/".
-// Accepts only strings starting with "/" but not "//" (a protocol-relative
-// "//evil.example" resolves to an EXTERNAL origin), and belt-and-braces
-// verifies the resolved URL's origin matches the SW's own.
-function sameOriginPath(value) {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
-    return "/";
+// Normalize an untrusted deep-link value to `{ url, sameOrigin }`.
+// Accepts:
+// - relative same-origin paths (`/` and not `//` or `/\`)
+// - same-origin absolute `http:` / `https:` URLs without userinfo
+// - cross-origin `https:` URLs without userinfo whose pathname matches a tab
+//   route (`/{server}/{N}`), so a localhost-subscribed desktop PWA can open a
+//   canonical `https://<host>.ts.net/{server}/{N}` deep link directly
+// Everything else falls back safely to the SW's own root URL (`sameOrigin: true`).
+function normalizeNotificationTarget(value) {
+  const rootURL = new URL("/", self.location.origin).href;
+  const fallback = { url: rootURL, sameOrigin: true };
+  if (typeof value !== "string" || !value) {
+    return fallback;
   }
+
+  if (value.startsWith("/")) {
+    if (value.startsWith("//") || value.startsWith("/\\")) {
+      return fallback;
+    }
+    try {
+      const resolved = new URL(value, self.location.origin);
+      if (resolved.origin !== self.location.origin) {
+        return fallback;
+      }
+      return { url: resolved.href, sameOrigin: true };
+    } catch (_e) {
+      return fallback;
+    }
+  }
+
   try {
-    const resolved = new URL(value, self.location.origin);
-    if (resolved.origin !== self.location.origin) return "/";
+    const resolved = new URL(value);
+    if (resolved.username || resolved.password) {
+      return fallback;
+    }
+    if (
+      resolved.origin === self.location.origin &&
+      (resolved.protocol === "http:" || resolved.protocol === "https:")
+    ) {
+      return { url: resolved.href, sameOrigin: true };
+    }
+    if (resolved.protocol === "https:" && TAB_ROUTE_RE.test(resolved.pathname)) {
+      return { url: resolved.href, sameOrigin: false };
+    }
+    return fallback;
   } catch (_e) {
-    return "/";
+    return fallback;
   }
-  return value;
 }
 
 // `push`: the browser's push service wakes the SW even when the PWA tab is
@@ -42,28 +76,34 @@ self.addEventListener("push", (event) => {
   const title = (data && data.title) || DEFAULT_TITLE;
   const body = (data && data.body) || "";
   const icon = (data && data.icon) || DEFAULT_ICON;
-  // Optional deep-link target (260714-r7rq) — carried through to
-  // `notificationclick` via the notification's `data`. Only accept a
-  // same-origin relative path: it must start with "/" but NOT "//" — a
-  // protocol-relative "//evil.example" would resolve to an external origin —
-  // so a malformed/hostile payload can never redirect elsewhere.
-  const url = sameOriginPath(data && data.url);
+  const target = normalizeNotificationTarget(data && data.url);
 
   event.waitUntil(
-    self.registration.showNotification(title, { body, icon, data: { url } }),
+    self.registration.showNotification(title, {
+      body,
+      icon,
+      data: { url: target.url },
+    }),
   );
 });
 
-// `notificationclick`: focus an already-open HexoKit tab and navigate it to the
-// notification's deep-link target if one exists; otherwise open a new window at
-// that target (falling back to the app root when no target was carried).
+// `notificationclick`: focus an already-open HexoKit tab and navigate it when
+// the target shares the SW's origin; for cross-origin canonical HTTPS tab links
+// (e.g. a localhost SW receiving `https://*.ts.net/{server}/{N}`), open a new
+// window directly without attempting a cross-origin `client.navigate`.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const target = sameOriginPath(data.url);
-  // Resolve to an absolute URL against the SW's origin for `client.navigate`
-  // (which requires a full URL).
-  const absolute = new URL(target, self.location.origin).href;
+  const target = normalizeNotificationTarget(data.url);
+
+  if (!target.sameOrigin) {
+    event.waitUntil(
+      self.clients.openWindow
+        ? self.clients.openWindow(target.url)
+        : Promise.resolve(undefined),
+    );
+    return;
+  }
 
   event.waitUntil(
     self.clients
@@ -79,14 +119,14 @@ self.addEventListener("notificationclick", (event) => {
             // waitUntil (it would surface as an unhandled SW error).
             if ("navigate" in client) {
               return client
-                .navigate(absolute)
+                .navigate(target.url)
                 .then((c) => (c || client).focus())
                 .catch(() => client.focus());
             }
             return client.focus();
           }
         }
-        if (self.clients.openWindow) return self.clients.openWindow(absolute);
+        if (self.clients.openWindow) return self.clients.openWindow(target.url);
         return undefined;
       }),
   );

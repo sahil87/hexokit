@@ -20,9 +20,9 @@ condition), until a freshly spawned pane is **boot-ready** — safe to type into
 the generic pane-mechanics verbs: `rk mux capture` (scrollback capture with
 substrate-only enrichment), `rk mux kill` (pane removal gated on agent state and server protection), and
 `rk mux process` (the pane's process tree with agent classification). `rk mux
-panes` and `rk mux sessions` are the server-scoped enumeration queries (no
+panes`, `rk mux inventory`, and `rk mux sessions` are the server-scoped enumeration queries (no
 target argument), substrate facts only (no change/stage; choreography
-enrichment stays the fab layer's): one row per pane across all sessions, and
+enrichment stays the fab layer's): one row per pane across all sessions, one multi-server fleet inventory across discovered servers, and
 one row per session with its name-derived role. The
 operator tier groups the create verb, the janitor/recovery/scaffold verbs, the
 provenance verb, and
@@ -558,12 +558,18 @@ the fab layer's job, per cli-layering Part 8). The default output is an aligned
 one-pane-per-row table (session, window `index:name`, pane ID, active markers,
 agent state + duration, command, cwd) on stdout; diagnostics go to stderr.
 Under `--json` the envelope's `result` is a two-space-indented array, one
-object per pane, with exactly
-`session`, `session_id`, `window_index`, `window_id`, `window_name`,
-`window_active`, `pane`, `pane_index`, `pane_active`, `command`, `cwd`,
-`agent_state`, `agent_state_duration`, `has_agent` — in that order, `has_agent`
-last so the preceding key set is byte-stable for prefix decoders (fab's
-`rkPaneRow`); the agent fields are `null` when the pane
+object per pane, with `session`, `session_id`, `window_index`, `window_id`,
+`window_name`, `window_active`, `pane`, `pane_index`, `pane_active`,
+`command`, `cwd`, `agent_state`, `agent_state_duration`, `has_agent`,
+optional `context_usage`, and trailing `url` (`json:"url,omitempty"`,
+carrying the tab URL `<origin>/<server>/<N>` with no `#%P` fragment, resolved
+once per `--json` invocation via `resolveCanonicalOrigin` — `/api/health.canonicalUrl`
+when ready, else `resolveOrigin` — and zero health probes when `--json` is
+omitted) in that order so the preceding key set stays byte-stable for prefix
+decoders (fab's `rkPaneRow`); `rk mux inventory --json` shares `muxPanesRow`
+via `collectMuxPanesWith`, probing the local canonical origin once before its
+bounded per-server worker fan-out when `--json` is set (zero probes in human
+table mode) so every pane row across all discovered servers carries `url`; (261214-845a) the agent fields are `null` when the pane
 is uninstrumented or the reconciler rejects the value (the `mux capture --json`
 semantics), and the duration appears for any known state with epoch > 0 —
 `active` included, so the fab operator can apply an "active for Nm with no

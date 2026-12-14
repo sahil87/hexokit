@@ -64,10 +64,31 @@ func TestContextSaveFormat(t *testing.T) {
 	if !bytes.Equal(data[size:], append(slices.Clone(body), '\n')) {
 		t.Errorf("stored body = %q", data[size:])
 	}
-	for _, key := range []string{"agent:", "agent_session:", "transcript:", "repo:", "head:"} {
+	for _, key := range []string{"agent:", "agent_session:", "transcript:", "tab_url:", "repo:", "head:"} {
 		if bytes.Contains(data[:size], []byte(key)) {
 			t.Errorf("underivable %s is present in %q", key, data[:size])
 		}
+	}
+
+	// TabURL round-trips cleanly through YAML frontmatter while keeping schema_version 1.
+	withTab := Facts{
+		TabURL: "https://hk-loom2.tail1234.ts.net/hexokit/12",
+		CWD:    "/work/repo",
+	}
+	tabReceipt, err := Save(dir, "with_tab", []byte("handoff"), withTab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabData, err := os.ReadFile(tabReceipt.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tabHeader, _, err := parseHeader(bytes.NewReader(tabData), tabReceipt.ID)
+	if err != nil || tabHeader.SchemaVersion != 1 || tabHeader.Facts != withTab {
+		t.Fatalf("tab_url round-trip = %+v, %v", tabHeader, err)
+	}
+	if !bytes.Contains(tabData, []byte("tab_url: https://hk-loom2.tail1234.ts.net/hexokit/12\n")) {
+		t.Errorf("missing tab_url line in frontmatter:\n%s", tabData)
 	}
 }
 

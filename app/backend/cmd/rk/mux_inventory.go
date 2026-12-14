@@ -83,7 +83,7 @@ func inventoryAgentPane(p muxPanesRow) bool {
 	return p.AgentState != nil || proctree.Classify(p.Command, "") == proctree.ClassAgent
 }
 
-func readInventoryServer(ctx context.Context, server string, now int64) muxInventoryServer {
+func readInventoryServer(ctx context.Context, server string, now int64, origin string) muxInventoryServer {
 	r := muxInventoryServer{Server: server, Sessions: []tmux.SessionFacts{}, Panes: []muxPanesRow{}}
 	fail := func(err error) muxInventoryServer {
 		msg := err.Error()
@@ -107,7 +107,7 @@ func readInventoryServer(ctx context.Context, server string, now int64) muxInven
 	if facts != nil {
 		r.Sessions = facts
 	}
-	rows, err := collectMuxPanesWith(ctx, server, now, muxInventoryWindowsFn)
+	rows, err := collectMuxPanesWith(ctx, server, now, origin, muxInventoryWindowsFn)
 	r.PaneCount = len(rows)
 	for _, p := range rows {
 		if muxInventoryAgentsOnlyFlag && !inventoryAgentPane(p) {
@@ -158,6 +158,10 @@ func runMuxInventory(cmd *cobra.Command) error {
 		return fmt.Errorf("discover live tmux servers: %w", err)
 	}
 	sort.Strings(names)
+	var origin string
+	if muxInventoryJSONFlag {
+		origin = resolveCanonicalOrigin(ctx)
+	}
 	result := muxInventoryResult{ObservedAt: now.UTC().Format(time.RFC3339Nano), Servers: make([]muxInventoryServer, len(names))}
 	// Bounded fan-out. Each worker owns one slice slot, so no append lock or
 	// nondeterministic output order is needed.
@@ -172,7 +176,7 @@ func runMuxInventory(cmd *cobra.Command) error {
 				defer func() { <-sem }()
 			case <-ctx.Done():
 			}
-			result.Servers[i] = readInventoryServer(ctx, name, now.Unix())
+			result.Servers[i] = readInventoryServer(ctx, name, now.Unix(), origin)
 		}(i, name)
 	}
 	wg.Wait()

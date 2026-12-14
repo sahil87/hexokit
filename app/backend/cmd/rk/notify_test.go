@@ -433,3 +433,28 @@ func TestNotifyHelpDescribesTheInRunDedupe(t *testing.T) {
 		}
 	}
 }
+
+func TestSendNotifyWithURLPayload(t *testing.T) {
+	var bodies []map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		bodies = append(bodies, m)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	pointConfigAt(t, srv.URL)
+
+	if !sendNotifyWithURL(context.Background(), "t", "b", "/hexokit/12") {
+		t.Fatal("sendNotifyWithURL failed")
+	}
+	if !sendNotify(context.Background(), "t", "b") {
+		t.Fatal("sendNotify failed")
+	}
+	if len(bodies) != 2 || bodies[0]["url"] != "/hexokit/12" {
+		t.Fatalf("first payload = %+v, want url=/hexokit/12", bodies)
+	}
+	if _, hasURL := bodies[1]["url"]; hasURL {
+		t.Fatalf("second payload unexpectedly carried url: %+v", bodies[1])
+	}
+}

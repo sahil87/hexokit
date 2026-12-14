@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"rk/internal/hosts"
 	"rk/internal/inject"
 	"rk/internal/tmux"
 
@@ -37,6 +38,7 @@ type tabTestEnv struct {
 
 func withTabTestServer(t *testing.T) *tabTestEnv {
 	t.Helper()
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not available — skipping integration test")
 	}
@@ -420,8 +422,26 @@ func TestTabNewJSONEnvelope(t *testing.T) {
 	if _, ok := obj["ready"]; ok {
 		t.Errorf("json = %q, want no ready key without --ready", stdout)
 	}
-	if len(obj) != 4 {
-		t.Errorf("json keys = %v, want exactly session/session_rung/window_id/pane_id", obj)
+	if !strings.HasPrefix(obj["url"], "http://127.0.0.1:6123/") || !strings.HasSuffix(obj["url"], "/"+strings.TrimPrefix(obj["window_id"], "@")) {
+		t.Errorf("url = %q, want http://127.0.0.1:6123/<server>/<N>", obj["url"])
+	}
+	if len(obj) != 5 {
+		t.Errorf("json keys = %v, want exactly session/session_rung/window_id/pane_id/url", obj)
+	}
+
+	// Canonical URL from daemon health wins over local bind fallback.
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
+	stdout, _, err = runTabCmd(t, "new", "--json")
+	if err != nil {
+		t.Fatalf("tab new --json (canonical): %v", err)
+	}
+	var canonicalObj map[string]string
+	unwrapEnvelopeResult(t, stdout, &canonicalObj)
+	if !strings.HasPrefix(canonicalObj["url"], "https://hk-loom2.tail1234.ts.net/") {
+		t.Errorf("canonical url = %q, want https://hk-loom2.tail1234.ts.net/<server>/<N>", canonicalObj["url"])
 	}
 }
 
@@ -1116,12 +1136,37 @@ func TestTabCodeSet(t *testing.T) {
 func TestTabShow(t *testing.T) {
 	env := withTabTestServer(t)
 	id := env.bootID
+	wantShort := "loom2/" + env.server + "/" + id
+	wantLocalURL := "http://127.0.0.1:6123/" + env.server + "/" + strings.TrimPrefix(id, "@")
 
-	// Nothing set: empty stdout, exit 0.
+	// No @rk_win_* options set: still emits short and url and exits 0.
 	stdout, _, err := runTabCmd(t, "show", id)
-	if err != nil || stdout != "" {
-		t.Errorf("empty show: stdout = %q, err = %v", stdout, err)
+	if err != nil {
+		t.Fatalf("empty show err = %v", err)
 	}
+	emptyLines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+	if len(emptyLines) != 2 || !strings.Contains(emptyLines[0], "short") || !strings.Contains(emptyLines[0], wantShort) ||
+		!strings.Contains(emptyLines[1], "url") || !strings.Contains(emptyLines[1], wantLocalURL) {
+		t.Errorf("empty show stdout = %q, want short=%q and url=%q", stdout, wantShort, wantLocalURL)
+	}
+
+	stdout, _, err = runTabCmd(t, "show", id, "--json")
+	if err != nil {
+		t.Fatalf("empty show --json err = %v", err)
+	}
+	var emptyObj map[string]string
+	unwrapEnvelopeResult(t, stdout, &emptyObj)
+	if emptyObj["short"] != wantShort || emptyObj["url"] != wantLocalURL {
+		t.Errorf("empty show --json = %+v, want short=%q url=%q", emptyObj, wantShort, wantLocalURL)
+	}
+
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		Hostname:     "loom2.local",
+		InstanceName: "loom2",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2.local", "")
+	wantCanonicalURL := "https://hk-loom2.tail1234.ts.net/" + env.server + "/" + strings.TrimPrefix(id, "@")
 
 	tabTmuxDo(t, env.server, "set-option", "-w", "-t", id, tmux.LayoutOption, "split-h:tty,web")
 	tabTmuxDo(t, env.server, "set-option", "-w", "-t", id, tmux.WebTabOption(1), "/proxy/8080/")
@@ -1131,8 +1176,8 @@ func TestTabShow(t *testing.T) {
 		t.Fatalf("show: %v", err)
 	}
 	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("stdout = %q, want 2 sorted rows", stdout)
+	if len(lines) != 4 {
+		t.Fatalf("stdout = %q, want 4 sorted rows", stdout)
 	}
 	if !strings.HasPrefix(lines[0], tmux.LayoutOption) || !strings.Contains(lines[0], "split-h:tty,web") {
 		t.Errorf("row 1 = %q", lines[0])
@@ -1140,13 +1185,21 @@ func TestTabShow(t *testing.T) {
 	if !strings.HasPrefix(lines[1], tmux.WebTabOption(1)) {
 		t.Errorf("row 2 = %q, want sorted by key", lines[1])
 	}
+	if !strings.HasPrefix(lines[2], "short") || !strings.Contains(lines[2], wantShort) {
+		t.Errorf("row 3 = %q, want short=%q", lines[2], wantShort)
+	}
+	if !strings.HasPrefix(lines[3], "url") || !strings.Contains(lines[3], wantCanonicalURL) {
+		t.Errorf("row 4 = %q, want url=%q", lines[3], wantCanonicalURL)
+	}
 
 	stdout, _, err = runTabCmd(t, "show", id, "--json")
 	if err != nil {
 		t.Fatalf("show --json: %v, want exit 0", err)
 	}
 	if !strings.Contains(stdout, `"@rk_win_layout": "split-h:tty,web"`) ||
-		!strings.Contains(stdout, `"@rk_win_web_1": "/proxy/8080/"`) {
+		!strings.Contains(stdout, `"@rk_win_web_1": "/proxy/8080/"`) ||
+		!strings.Contains(stdout, `"short": "`+wantShort+`"`) ||
+		!strings.Contains(stdout, `"url": "`+wantCanonicalURL+`"`) {
 		t.Errorf("json = %q", stdout)
 	}
 }

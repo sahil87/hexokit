@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"rk/internal/hosts"
 	"rk/internal/tmux"
 )
 
@@ -20,6 +22,7 @@ import (
 func TestMuxPanesJSONShape(t *testing.T) {
 	f := &muxFake{}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, _, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
@@ -42,7 +45,8 @@ func TestMuxPanesJSONShape(t *testing.T) {
 		"      \"cwd\": \"/home/x/code/repo\",\n" +
 		"      \"agent_state\": \"idle\",\n" +
 		"      \"agent_state_duration\": \"5m\",\n" +
-		"      \"has_agent\": null\n" +
+		"      \"has_agent\": null,\n" +
+		"      \"url\": \"http://127.0.0.1:6123/default/3\"\n" +
 		"    },\n" +
 		"    {\n" +
 		"      \"session\": \"work\",\n" +
@@ -58,7 +62,8 @@ func TestMuxPanesJSONShape(t *testing.T) {
 		"      \"cwd\": \"/home/x/code/repo\",\n" +
 		"      \"agent_state\": null,\n" +
 		"      \"agent_state_duration\": null,\n" +
-		"      \"has_agent\": true\n" +
+		"      \"has_agent\": true,\n" +
+		"      \"url\": \"http://127.0.0.1:6123/default/3\"\n" +
 		"    }\n" +
 		"  ]\n" +
 		"}\n"
@@ -112,12 +117,13 @@ func TestMuxPanesHasAgentFalse(t *testing.T) {
 		}},
 	}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, stderr, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(stdout, "\"has_agent\": false\n") {
+	if !strings.Contains(stdout, "\"has_agent\": false,\n") {
 		t.Errorf("stdout = %q, want has_agent false", stdout)
 	}
 	if stderr != "" {
@@ -138,12 +144,13 @@ func TestMuxPanesHasAgentPIDCrossCheck(t *testing.T) {
 		}},
 	}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, _, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(stdout, "\"has_agent\": true\n") {
+	if !strings.Contains(stdout, "\"has_agent\": true,\n") {
 		t.Errorf("stdout = %q, want has_agent true via the pid cross-check", stdout)
 	}
 }
@@ -155,13 +162,14 @@ func TestMuxPanesHasAgentNull(t *testing.T) {
 	t.Run("non-shell foreground is not walked", func(t *testing.T) {
 		f := &muxFake{paneWindows: shellPaneWindows("node", 1234, 0)}
 		installMuxFakes(t, f)
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 		calls := countDiscoveries(t)
 
 		stdout, _, err := runMuxCmd(t, "panes", "--json")
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.Contains(stdout, "\"has_agent\": null\n") {
+		if !strings.Contains(stdout, "\"has_agent\": null,\n") {
 			t.Errorf("stdout = %q, want has_agent null", stdout)
 		}
 		if *calls != 0 {
@@ -172,13 +180,14 @@ func TestMuxPanesHasAgentNull(t *testing.T) {
 	t.Run("shell pane without a pane pid is not walked", func(t *testing.T) {
 		f := &muxFake{paneWindows: shellPaneWindows("zsh", 0, 0)}
 		installMuxFakes(t, f)
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 		calls := countDiscoveries(t)
 
 		stdout, _, err := runMuxCmd(t, "panes", "--json")
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.Contains(stdout, "\"has_agent\": null\n") {
+		if !strings.Contains(stdout, "\"has_agent\": null,\n") {
 			t.Errorf("stdout = %q, want has_agent null", stdout)
 		}
 		if *calls != 0 {
@@ -192,12 +201,13 @@ func TestMuxPanesHasAgentNull(t *testing.T) {
 			discoverErr: errors.New("proc unreadable"),
 		}
 		installMuxFakes(t, f)
+		stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 		stdout, stderr, err := runMuxCmd(t, "panes", "--json")
 		if err != nil {
 			t.Fatalf("err = %v, want exit 0 despite the failed walk", err)
 		}
-		if !strings.Contains(stdout, "\"has_agent\": null\n") {
+		if !strings.Contains(stdout, "\"has_agent\": null,\n") {
 			t.Errorf("stdout = %q, want has_agent null", stdout)
 		}
 		if stderr != "" {
@@ -209,6 +219,7 @@ func TestMuxPanesHasAgentNull(t *testing.T) {
 		for _, shell := range []string{"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu"} {
 			f := &muxFake{paneWindows: shellPaneWindows(shell, 1234, 0)}
 			installMuxFakes(t, f)
+			stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 			calls := countDiscoveries(t)
 			if _, _, err := runMuxCmd(t, "panes", "--json"); err != nil {
 				t.Fatalf("%s: err = %v", shell, err)
@@ -236,6 +247,7 @@ func TestMuxPanesActiveStateDuration(t *testing.T) {
 		}},
 	}}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, _, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
@@ -286,6 +298,7 @@ func TestMuxPanesTableOutput(t *testing.T) {
 func TestMuxPanesEmptyEnumeration(t *testing.T) {
 	f := &muxFake{paneSessions: []tmux.SessionInfo{}, paneSessionsSet: true}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, _, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
@@ -380,6 +393,7 @@ func TestMuxPanesContextUsageJSON(t *testing.T) {
 		},
 	}
 	installMuxFakes(t, f)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "test-host", "")
 
 	stdout, _, err := runMuxCmd(t, "panes", "--json")
 	if err != nil {
@@ -390,6 +404,42 @@ func TestMuxPanesContextUsageJSON(t *testing.T) {
 	}
 	if strings.Count(stdout, `"context_usage"`) != 1 {
 		t.Errorf("want context_usage only on instrumented pane %%5, got:\n%s", stdout)
+	}
+}
+
+func TestMuxPanesURLCanonicalAndHumanProbeCount(t *testing.T) {
+	f := &muxFake{server: "hexokit"}
+	installMuxFakes(t, f)
+
+	var probes atomic.Int32
+	origHealth := targetSelfHealthFn
+	targetSelfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+		probes.Add(1)
+		return hosts.HealthInfo{
+			Status:       "ok",
+			CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+		}, true
+	}
+	t.Cleanup(func() { targetSelfHealthFn = origHealth })
+
+	// Human table output must never probe /api/health.
+	if _, _, err := runMuxCmd(t, "panes", "-L", "hexokit"); err != nil {
+		t.Fatalf("human panes err = %v", err)
+	}
+	if probes.Load() != 0 {
+		t.Fatalf("human panes probed /api/health %d times, want 0", probes.Load())
+	}
+
+	// JSON output probes once and stamps canonical URL on every pane row.
+	stdout, _, err := runMuxCmd(t, "panes", "-L", "hexokit", "--json")
+	if err != nil {
+		t.Fatalf("json panes err = %v", err)
+	}
+	if probes.Load() != 1 {
+		t.Fatalf("json panes probed /api/health %d times, want 1", probes.Load())
+	}
+	if strings.Count(stdout, `"url": "https://hk-loom2.tail1234.ts.net/hexokit/3"`) != 2 {
+		t.Errorf("expected canonical URL on both pane rows, got:\n%s", stdout)
 	}
 }
 

@@ -10,16 +10,19 @@ import (
 	"testing"
 
 	"rk/internal/agentcontext"
+	"rk/internal/hosts"
 	"rk/internal/testutil"
 )
 
 func setContextPaneReader(t *testing.T, read func(context.Context, string, string) (string, string, error)) {
 	t.Helper()
-	originalPane, originalTMUX := contextPaneIdentityFn, ownTabOriginalTMUXFn
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{}, false, "loom2", "")
+	originalPane, originalWin, originalTMUX := contextPaneIdentityFn, contextPaneWindowFn, ownTabOriginalTMUXFn
 	t.Cleanup(func() {
-		contextPaneIdentityFn, ownTabOriginalTMUXFn = originalPane, originalTMUX
+		contextPaneIdentityFn, contextPaneWindowFn, ownTabOriginalTMUXFn = originalPane, originalWin, originalTMUX
 	})
 	contextPaneIdentityFn = read
+	contextPaneWindowFn = func(context.Context, []string, string) (string, error) { return "@12", nil }
 	ownTabOriginalTMUXFn = func() string { return "/tmp/custom-tmux/note.test.sock,132,0" }
 }
 
@@ -169,5 +172,48 @@ func TestContextFactsFailedReads(t *testing.T) {
 	}
 	if output := stderr.String(); !strings.Contains(output, "pane disconnected") || !strings.Contains(output, "git revision capture skipped") {
 		t.Errorf("stderr = %q", output)
+	}
+}
+
+func TestContextFactsTabURLWithoutAgentAndWindowError(t *testing.T) {
+	dir := isolateContextHome(t)
+	t.Setenv("TMUX_PANE", "%5")
+	setContextPaneReader(t, func(context.Context, string, string) (string, string, error) {
+		return "", "", nil
+	})
+	ownTabOriginalTMUXFn = func() string { return "/tmp/custom-tmux/hexokit,132,0" }
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
+		Status:       "ok",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
+
+	// Plain shell pane inside tmux (no agent provider) still stamps tab_url.
+	out, stderr, code := runContextTest(t, strings.NewReader("plain shell handoff"), "save")
+	if code != 0 {
+		t.Fatalf("save failed: code=%d stderr=%q", code, stderr)
+	}
+	id := strings.TrimSpace(out)
+	doc, err := agentcontext.Load(dir, id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(doc.Data, []byte("tab_url: https://hk-loom2.tail1234.ts.net/hexokit/12\n")) {
+		t.Errorf("saved note missing tab_url:\n%s", doc.Data)
+	}
+
+	// Failing window-ID lookup emits stderr note and still saves without tab_url.
+	contextPaneWindowFn = func(context.Context, []string, string) (string, error) {
+		return "", errors.New("window lookup failed")
+	}
+	out, stderr, code = runContextTest(t, strings.NewReader("fallback handoff"), "save")
+	if code != 0 || !strings.Contains(stderr, "tab URL capture skipped") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	doc, err = agentcontext.Load(dir, strings.TrimSpace(out), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(doc.Data, []byte("tab_url:")) {
+		t.Errorf("unexpected tab_url after window lookup failure:\n%s", doc.Data)
 	}
 }

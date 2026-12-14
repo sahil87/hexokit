@@ -71,7 +71,7 @@ func TestContextCLISaveAndLoad(t *testing.T) {
 	if !bytes.HasSuffix(data, []byte(body+"\n")) {
 		t.Fatalf("saved file = %q", data)
 	}
-	for _, key := range []string{"\nagent:", "\nagent_session:", "\ntranscript:"} {
+	for _, key := range []string{"\nagent:", "\nagent_session:", "\ntranscript:", "\ntab_url:"} {
 		if bytes.Contains(data, []byte(key)) {
 			t.Errorf("unexpected identity key %q in %s", key, data)
 		}
@@ -270,12 +270,12 @@ func TestContextCLIListAndRepeatedName(t *testing.T) {
 	}
 	out, _, code = runContextTest(t, nil, "list", "--quiet", "--json")
 	result := contextListResult(t, out, code, 12)
-	for _, key := range []string{"id", "name", "saved_at", "agent", "agent_session", "transcript", "cwd", "repo", "branch", "head", "path", "bytes"} {
+	for _, key := range []string{"id", "name", "saved_at", "agent", "agent_session", "transcript", "tab_url", "cwd", "repo", "branch", "head", "path", "bytes"} {
 		if _, ok := result[0][key]; !ok {
 			t.Errorf("list row is missing %q", key)
 		}
 	}
-	if len(result[0]) != 12 || result[0]["agent"] != "" {
+	if len(result[0]) != 13 || result[0]["agent"] != "" || result[0]["tab_url"] != "" {
 		t.Errorf("unexpected fields or values in list row: %v", result[0])
 	}
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"rk/internal/tabaddr"
 	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -21,12 +22,13 @@ var tabShowJSONFlag bool
 
 var tabShowCmd = &cobra.Command{
 	Use:   "show [@N] [--json]",
-	Short: "Dump every @rk_win_* option of a tab",
+	Short: "Dump every @rk_win_* option and canonical addresses of a tab",
 	Long: "Dump a tab's @rk_win_* tmux options (layout, web-tab family, code root)\n" +
-		"in one read: key<TAB>value rows sorted by key, so 'rk tab show | grep web_'\n" +
-		"works. --json prints the flat object inside the standard {\"ok\",\"result\"}\n" +
-		"envelope. An empty tab prints nothing and exits 0 — an unset tab is a\n" +
-		"state, not an error.",
+		"alongside its derived short address and canonical URL in one read:\n" +
+		"key<TAB>value rows sorted by key, so 'rk tab show | grep web_' works.\n" +
+		"--json prints the flat object inside the standard {\"ok\",\"result\"}\n" +
+		"envelope. Even a live tab with no @rk_win_* options emits short and url\n" +
+		"and exits 0.",
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE:         runTabShow,
@@ -55,6 +57,17 @@ func runTabShow(cmd *cobra.Command, args []string) error {
 	opts, err := tmux.ShowWindowOptions(ctx, windowID, server)
 	if err != nil {
 		return err
+	}
+	if opts == nil {
+		opts = make(map[string]string)
+	}
+	self := resolveLocalHostIdentity(ctx)
+	origin, hostLabel, _ := localTabURLOrigin(self, "")
+	if u := formatLocalTabURL(origin, server, windowID); u != "" {
+		opts["url"] = u
+	}
+	if short := tabaddr.FormatShort(hostLabel, server, windowID, ""); short != "" {
+		opts["short"] = short
 	}
 
 	sink := newSink(cmd)

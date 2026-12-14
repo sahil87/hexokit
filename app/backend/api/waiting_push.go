@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"rk/internal/hosts"
 	"rk/internal/tmux"
 )
 
@@ -48,6 +49,27 @@ func waitingKey(server, windowID string) string { return server + "\x00" + windo
 func waitingPushURL(server, windowID string) string {
 	seg := strings.TrimPrefix(windowID, "@")
 	return "/" + url.PathEscape(server) + "/" + url.PathEscape(seg)
+}
+
+// canonicalizePushURL prepends canonicalOrigin (normalized via hosts.NormalizeOrigin)
+// onto a valid relative path (`/` and not `//`). Empty rawPath returns ""; an
+// empty or invalid canonicalOrigin preserves rawPath unchanged.
+func canonicalizePushURL(canonicalOrigin, rawPath string) string {
+	if rawPath == "" {
+		return ""
+	}
+	if strings.HasPrefix(rawPath, "/") && !strings.HasPrefix(rawPath, "//") {
+		if norm, err := hosts.NormalizeOrigin(strings.TrimSpace(canonicalOrigin)); err == nil && norm != "" {
+			return norm + rawPath
+		}
+	}
+	return rawPath
+}
+
+// waitingPushURLWithOrigin returns `<canonicalOrigin>/{server}/{N}` when
+// canonicalOrigin is ready, or the relative `/{server}/{N}` path otherwise.
+func waitingPushURLWithOrigin(canonicalOrigin, server, windowID string) string {
+	return canonicalizePushURL(canonicalOrigin, waitingPushURL(server, windowID))
 }
 
 // waitingEpisode is the per-window tracked state: when the current waiting run

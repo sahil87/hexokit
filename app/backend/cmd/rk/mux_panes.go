@@ -108,8 +108,9 @@ type muxPanesRow struct {
 	AgentStateDuration *string `json:"agent_state_duration"`
 	// HasAgent is last so the preceding key set stays byte-stable for
 	// consumers that decode a prefix of the row.
-	HasAgent     *bool                `json:"has_agent"`
-	ContextUsage *tmux.CLIContextUsage `json:"context_usage,omitempty"`
+	HasAgent     *bool                   `json:"has_agent"`
+	ContextUsage *tmux.CLIContextUsage   `json:"context_usage,omitempty"`
+	URL          string                  `json:"url,omitempty"`
 }
 
 // runMuxPanes is the testable core: resolve server → enumerate → render
@@ -129,7 +130,12 @@ func runMuxPanes(cmd *cobra.Command) error {
 	server := muxServer()
 	sink := newSink(cmd)
 
-	rows, err := collectMuxPanes(ctx, server, muxPanesNowFn().Unix())
+	var origin string
+	if muxPanesJSONFlag {
+		origin = resolveCanonicalOrigin(ctx)
+	}
+
+	rows, err := collectMuxPanes(ctx, server, muxPanesNowFn().Unix(), origin)
 	if err != nil {
 		return err
 	}
@@ -167,11 +173,11 @@ func runMuxPanes(cmd *cobra.Command) error {
 // inventory. Keep visibility, state reconciliation and lazy liveness identical.
 // A failure preserves rows already observed so an inventory can report partial
 // results without presenting an unread session as empty.
-func collectMuxPanes(ctx context.Context, server string, nowUnix int64) ([]muxPanesRow, error) {
-	return collectMuxPanesWith(ctx, server, nowUnix, muxPanesWindowsFn)
+func collectMuxPanes(ctx context.Context, server string, nowUnix int64, origin string) ([]muxPanesRow, error) {
+	return collectMuxPanesWith(ctx, server, nowUnix, origin, muxPanesWindowsFn)
 }
 
-func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, windowsFn func(context.Context, string, string) ([]tmux.WindowInfo, error)) ([]muxPanesRow, error) {
+func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, origin string, windowsFn func(context.Context, string, string) ([]tmux.WindowInfo, error)) ([]muxPanesRow, error) {
 	rows := []muxPanesRow{}
 	sessionInfos, err := muxPanesSessionsFn(ctx, server)
 	if err != nil {
@@ -206,6 +212,7 @@ func collectMuxPanesWith(ctx context.Context, server string, nowUnix int64, wind
 					PaneActive:   p.IsActive,
 					Command:      p.Command,
 					CWD:          p.Cwd,
+					URL:          formatLocalTabURL(origin, server, w.WindowID),
 				}
 				// Duration follows the sessions rollup semantics: emitted for
 				// any known state with epoch > 0, active included — a lost
