@@ -68,37 +68,41 @@ On a board route with the docked Compose strip focused, board-scoped bindings (`
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `shouldSuppressChord` returns `false` for a `<textarea>` inside `[data-compose-strip]`, allowing non-`ignoreInputs` bindings (including `⌘E`, `⇧⌘E`, `⌘B`, macros) to dispatch while Compose is focused
-- [ ] A-002 R2: `shouldSuppressChord` returns `true` for `<input>`, `<textarea>`, and `contentEditable` elements outside `.xterm` and `[data-compose-strip]` (including inline rename `<input>` and Quake drawer compose `<textarea>`)
-- [ ] A-003 R3: `focusIsEngaged` returns `true` for a `<textarea>` inside `[data-compose-strip]` via the decoupled `isEditableElement` helper
-- [ ] A-004 R4: On a board route with focus inside `[data-compose-strip]`, board-scoped `board-cycle-prev`/`board-cycle-next` fires over global `go-back`/`go-forward`, while plain `<input>` focus still yields to `go-back`/`go-forward`
+- [x] A-001 R1: `shouldSuppressChord` returns `false` for a `<textarea>` inside `[data-compose-strip]`, allowing non-`ignoreInputs` bindings (including `⌘E`, `⇧⌘E`, `⌘B`, macros) to dispatch while Compose is focused
+- [x] A-002 R2: `shouldSuppressChord` returns `true` for `<input>`, `<textarea>`, and `contentEditable` elements outside `.xterm` and `[data-compose-strip]` (including inline rename `<input>` and Quake drawer compose `<textarea>`)
+- [x] A-003 R3: `focusIsEngaged` returns `true` for a `<textarea>` inside `[data-compose-strip]` via the decoupled `isEditableElement` helper
+- [x] A-004 R4: On a board route with focus inside `[data-compose-strip]`, board-scoped `board-cycle-prev`/`board-cycle-next` fires over global `go-back`/`go-forward`, while plain `<input>` focus still yields to `go-back`/`go-forward`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: Existing Compose strip editing keys (`Enter`, `Shift+Enter`, `Alt+Enter`, `Esc`, readline `Ctrl+*`) and existing `ignoreInputs` shortcuts continue to pass all frontend unit and E2E tests
+- [x] A-005 R1: Existing Compose strip editing keys (`Enter`, `Shift+Enter`, `Alt+Enter`, `Esc`, readline `Ctrl+*`) and existing `ignoreInputs` shortcuts continue to pass all frontend unit and E2E tests
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: Unit tests in `app/frontend/src/lib/keybindings.test.ts` and `app/frontend/src/hooks/use-keybinding-dispatch.test.ts` cover R1–R4 and pass via `just test-frontend`
-- [ ] A-007 R2: Playwright E2E test in `app/frontend/tests/e2e/shortcut-registry.spec.ts` verifies `⌘E` and `⇧⌘E` from focused Compose strip and suppression inside inline rename `<input>`, passing via `just pw test shortcut-registry`
-- [ ] A-008 R1: Demo spec `app/frontend/tests/demo/compose-strip-shortcuts.demo.ts` runs cleanly via `just demo`
+- [x] A-006 R1: Unit tests in `app/frontend/src/lib/keybindings.test.ts` and `app/frontend/src/hooks/use-keybinding-dispatch.test.ts` cover R1–R4 and pass via `just test-frontend`
+- [x] A-007 R2: Playwright E2E test in `app/frontend/tests/e2e/shortcut-registry.spec.ts` verifies `⌘E` and `⇧⌘E` from focused Compose strip and suppression inside inline rename `<input>`, passing via `just pw test shortcut-registry`
+- [x] A-008 R1: Demo spec `app/frontend/tests/demo/compose-strip-shortcuts.demo.ts` runs cleanly via `just demo`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: Non-element / `null` targets continue returning `false` from `shouldSuppressChord` and `focusIsEngaged`; `contentEditable = "true"` fallback continues working in jsdom
+- [x] A-009 R2: Non-element / `null` targets continue returning `false` from `shouldSuppressChord` and `focusIsEngaged`; `contentEditable = "true"` fallback continues working in jsdom
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code and JSDoc comments in `app/frontend/src/lib/keybindings.ts` match surrounding conventions; comments state invariants/contracts without narrating history or citing change IDs / PR numbers
-- [ ] A-011 No unnecessary duplication: Editability logic is factored into a single `isEditableElement` helper shared by `shouldSuppressChord` and `focusIsEngaged`
-- [ ] A-012 Test intent comments: New Playwright `test()` in `app/frontend/tests/e2e/shortcut-registry.spec.ts` carries a JSDoc block with **Proves:** and **Steps:** per Constitution § Test Intent Comments
-- [ ] A-013 Typecheck & verification: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and targeted E2E tests pass
+- [x] A-010 Pattern consistency: New code and JSDoc comments in `app/frontend/src/lib/keybindings.ts` match surrounding conventions; comments state invariants/contracts without narrating history or citing change IDs / PR numbers
+- [x] A-011 No unnecessary duplication: Editability logic is factored into a single `isEditableElement` helper shared by `shouldSuppressChord` and `focusIsEngaged`
+- [x] A-012 Test intent comments: New Playwright `test()` in `app/frontend/tests/e2e/shortcut-registry.spec.ts` carries a JSDoc block with **Proves:** and **Steps:** per Constitution § Test Intent Comments
+- [x] A-013 Typecheck & verification: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and targeted E2E tests pass
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/tests/e2e/macro-riff-bindings.spec.ts:126-131` (`leaveTextInput` and its three call sites at lines 203, 286, 337) — existed only to blur the docked compose strip textarea after closing Settings because macro chords were previously suppressed there by `shouldSuppressChord`; with `[data-compose-strip]` carved out, macro chords now fire directly from Compose.
 
 ## Assumptions
 
