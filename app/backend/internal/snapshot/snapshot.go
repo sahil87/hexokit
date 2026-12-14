@@ -92,14 +92,15 @@ type Window struct {
 }
 
 // Pane is one tmux pane in a snapshot. Command is informational only —
-// restore recreates fresh shells at Cwd and reports the former command so the
-// user can decide what to resume; it is never relaunched.
+// restore recreates fresh shells at Cwd unless ResumeAgents opts into
+// resuming a captured AgentSession.
 type Pane struct {
-	ID      string `json:"id"`
-	Index   int    `json:"index"`
-	Cwd     string `json:"cwd,omitempty"`
-	Command string `json:"command,omitempty"`
-	Active  bool   `json:"active,omitempty"`
+	ID           string `json:"id"`
+	Index        int    `json:"index"`
+	Cwd          string `json:"cwd,omitempty"`
+	Command      string `json:"command,omitempty"`
+	Active       bool   `json:"active,omitempty"`
+	AgentSession string `json:"agentSession,omitempty"`
 }
 
 // SessionCount / WindowCount summarize a snapshot for list rendering.
@@ -247,11 +248,12 @@ func layoutWindowToSnapshot(w tmux.LayoutWindow, panes []tmux.LayoutPane) Window
 	}
 	for _, p := range panes {
 		win.Panes = append(win.Panes, Pane{
-			ID:      p.PaneID,
-			Index:   p.Index,
-			Cwd:     p.Cwd,
-			Command: p.Command,
-			Active:  p.Active,
+			ID:           p.PaneID,
+			Index:        p.Index,
+			Cwd:          p.Cwd,
+			Command:      p.Command,
+			Active:       p.Active,
+			AgentSession: p.AgentSession,
 		})
 	}
 	sort.Slice(win.Panes, func(i, j int) bool { return win.Panes[i].Index < win.Panes[j].Index })

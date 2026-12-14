@@ -4,8 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
+	"path"
 	"strconv"
+	"strings"
 
+	"rk/internal/gigfacts"
+	"rk/internal/shellq"
 	"rk/internal/tmux"
 	"rk/internal/validate"
 )
@@ -15,20 +20,23 @@ import (
 // tests inject fakes so the engine's ordering/fallback logic is unit-testable
 // without a live tmux server.
 type restoreOps struct {
-	listSessions   func(ctx context.Context, server string) ([]tmux.SessionInfo, error)
-	createSession  func(name, windowName, cwd, server string) (windowID string, bornIndex int, err error)
-	createWindowAt func(session string, index int, name, cwd, server string) (windowID string, err error)
+	listSessions             func(ctx context.Context, server string) ([]tmux.SessionInfo, error)
+	createSession            func(name, windowName, cwd, server string) (windowID string, bornIndex int, err error)
+	createSessionWithCommand func(name, windowName, cwd, command, server string) (windowID string, bornIndex int, err error)
+	createWindowAt           func(session string, index int, name, cwd, server string) (windowID string, err error)
+	createWindowAtWithCommand func(session string, index int, name, cwd, command, server string) (windowID string, err error)
 	// createWindowAppend creates the window after the session's current window
 	// (new-window -a) — the documented fallback when the stored index is now
 	// occupied (the restore engine's append posture, minus MoveWindow: a reopen
 	// never renumbers a live session's neighbours).
-	createWindowAppend func(session, name, cwd, server string) (windowID string, err error)
-	renumberWindow     func(session, windowID string, index int, server string) error
-	splitWindow        func(windowID string, horizontal bool, cwd, server string) (paneID string, err error)
-	selectLayout       func(windowID, layout, server string) error
-	selectPane         func(paneID, server string) error
-	selectWindow       func(session, windowID, server string) error
-	setSessionColor    func(session, color, server string) error
+	createWindowAppend     func(session, name, cwd, server string) (windowID string, err error)
+	renumberWindow         func(session, windowID string, index int, server string) error
+	splitWindow            func(windowID string, horizontal bool, cwd, server string) (paneID string, err error)
+	splitWindowWithCommand func(windowID string, horizontal bool, cwd, command, server string) (paneID string, err error)
+	selectLayout           func(windowID, layout, server string) error
+	selectPane             func(paneID, server string) error
+	selectWindow           func(session, windowID, server string) error
+	setSessionColor        func(session, color, server string) error
 	// setSessionAgentPreset / setServerAgentPreset re-apply the group and
 	// workspace agent presets.
 	setSessionAgentPreset func(session, name, server string) error
@@ -39,35 +47,49 @@ type restoreOps struct {
 	// dirExists reports whether a stored pane cwd still exists on disk (a
 	// deleted worktree falls back to the server default dir with a note).
 	dirExists func(path string) bool
+	lookPath  func(file string) (string, error)
 }
 
 // ProductionRestoreOps returns the restoreOps wired to internal/tmux.
 func productionRestoreOps() restoreOps {
 	return restoreOps{
-		listSessions:   tmux.ListSessions,
-		createSession:  tmux.CreateSessionForRestore,
-		createWindowAt: tmux.CreateWindowAtIndex,
+		listSessions:              tmux.ListSessions,
+		createSession:             tmux.CreateSessionForRestore,
+		createSessionWithCommand:  tmux.CreateSessionForRestoreWithCommand,
+		createWindowAt:            tmux.CreateWindowAtIndex,
+		createWindowAtWithCommand: tmux.CreateWindowAtIndexWithCommand,
 		// Append passes nil options: the @rk_win_* re-stamp runs as a follow-up
 		// setWindowOpts once the new id is known, so it can degrade per-step.
 		createWindowAppend: func(session, name, cwd, server string) (string, error) {
 			return tmux.CreateWindowWithOptionsID(session, name, cwd, server, nil)
 		},
-		renumberWindow:        tmux.RenumberWindow,
-		splitWindow:           tmux.SplitWindow,
-		selectLayout:          tmux.SelectLayout,
-		selectPane:            tmux.SelectPane,
-		selectWindow:          tmux.SelectWindowInSession,
-		setSessionColor:       tmux.SetSessionColor,
-		setSessionAgentPreset: tmux.SetSessionAgentPreset,
-		setServerAgentPreset:  tmux.SetServerAgentPreset,
-		setWindowOpts:         tmux.SetWindowOptions,
-		setSessionOrder:       tmux.SetSessionOrder,
-		setServerRank:         tmux.SetServerRank,
+		renumberWindow:         tmux.RenumberWindow,
+		splitWindow:            tmux.SplitWindow,
+		splitWindowWithCommand: tmux.SplitWindowWithCommand,
+		selectLayout:           tmux.SelectLayout,
+		selectPane:             tmux.SelectPane,
+		selectWindow:           tmux.SelectWindowInSession,
+		setSessionColor:        tmux.SetSessionColor,
+		setSessionAgentPreset:  tmux.SetSessionAgentPreset,
+		setServerAgentPreset:   tmux.SetServerAgentPreset,
+		setWindowOpts:          tmux.SetWindowOptions,
+		setSessionOrder:        tmux.SetSessionOrder,
+		setServerRank:          tmux.SetServerRank,
 		dirExists: func(path string) bool {
 			info, err := os.Stat(path)
 			return err == nil && info.IsDir()
 		},
+		lookPath: exec.LookPath,
 	}
+}
+
+// RestoreOptions configures optional restore behavior.
+type RestoreOptions struct {
+	// ResumeAgents launches each pane carrying a captured, valid, resumable
+	// AgentSession via `gig start session --resume <ref> --` wrapped in an
+	// interactive shell with fallback (`; exec "$SHELL"`), sitting idle at
+	// the composer with NO prompt sent. Non-agent commands are never run.
+	ResumeAgents bool
 }
 
 // RestoredWindow is one recreated window in the restore report.
@@ -76,9 +98,15 @@ type RestoredWindow struct {
 	Name  string `json:"name"`
 	Panes int    `json:"panes"`
 	// FormerCommands lists each recreated pane's captured command (pane-index
-	// order). Purely informational — restore NEVER relaunches them; the user
-	// decides what to resume (e.g. `claude -c` per agent window).
+	// order). Purely informational — arbitrary non-agent commands are never
+	// relaunched.
 	FormerCommands []string `json:"formerCommands"`
+	// ResumedAgents lists each agent conversation (<cli>:<id>) launched idle at
+	// the composer when RestoreOptions.ResumeAgents is true.
+	ResumedAgents []string `json:"resumedAgents,omitempty"`
+	// NotResumed lists captured non-resumed agent sessions or non-agent
+	// commands left as fresh shells with a brief reason.
+	NotResumed []string `json:"notResumed,omitempty"`
 	// Notes records per-window degradations (missing cwd fallback, layout
 	// apply skipped).
 	Notes []string `json:"notes"`
@@ -101,21 +129,22 @@ type Report struct {
 }
 
 // Restore recreates a dead server's layout from a snapshot onto the named
-// server: sessions (oldest-first, original names), windows (original
-// indexes), pane cwds as fresh shells, split geometry from the stored layout
-// string (best-effort), and the rk-owned presentation options. The server
-// argument is the caller-validated target (the CLI runs ValidateServerName on
-// it) and MUST match the snapshot's own Server field — a snapshot is never
-// restored onto a server it was not captured from. Restore refuses to touch a
-// server that is alive with user-facing sessions — restore is for dead
-// servers (no --force in v1). Every tmux invocation goes through
-// internal/tmux with the explicit server socket (Constitution §I); restore is
-// user-initiated only, never daemon-automatic (Constitution §VI).
+// server as layout-only fresh shells (ResumeAgents: false).
 func Restore(ctx context.Context, server string, snap *Snapshot) (*Report, error) {
-	return restore(ctx, server, snap, productionRestoreOps())
+	return RestoreWithOptions(ctx, server, snap, RestoreOptions{})
+}
+
+// RestoreWithOptions recreates a dead server's layout from a snapshot onto the
+// named server with the specified RestoreOptions.
+func RestoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts RestoreOptions) (*Report, error) {
+	return restoreWithOptions(ctx, server, snap, opts, productionRestoreOps())
 }
 
 func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps) (*Report, error) {
+	return restoreWithOptions(ctx, server, snap, RestoreOptions{}, ops)
+}
+
+func restoreWithOptions(ctx context.Context, server string, snap *Snapshot, opts RestoreOptions, ops restoreOps) (*Report, error) {
 	if snap == nil || snap.Server == "" {
 		return nil, fmt.Errorf("restore: empty snapshot")
 	}
@@ -144,6 +173,18 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 
 	report := &Report{Server: server}
 
+	resumeActive := opts.ResumeAgents
+	if resumeActive && snapshotHasResumableCandidate(snap) {
+		look := ops.lookPath
+		if look == nil {
+			look = exec.LookPath
+		}
+		if _, lerr := look("gig"); lerr != nil {
+			resumeActive = false
+			report.Notes = append(report.Notes, "gig not found on PATH — restored as fresh shells")
+		}
+	}
+
 	for _, sess := range snap.Sessions {
 		if len(sess.Windows) == 0 {
 			report.Skipped = append(report.Skipped,
@@ -162,13 +203,22 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 			var werr error
 			cwd, cwdNote := restoreCwd(ops, firstPaneCwd(win))
 
+			var p0Cmd, p0Resumed, p0NotResumed string
+			if len(win.Panes) > 0 {
+				p0Cmd, p0Resumed, p0NotResumed = resolvePaneResume(win.Panes[0], opts, resumeActive)
+			}
+
 			if wi == 0 {
 				// First window rides the session create (which may birth the
 				// server). Renumber it from the born base-index to the stored
 				// index when they differ (RenumberWindow, not MoveWindow —
 				// the target index is unoccupied on a fresh session).
 				var born int
-				windowID, born, werr = ops.createSession(sess.Name, win.Name, cwd, server)
+				if p0Cmd != "" && ops.createSessionWithCommand != nil {
+					windowID, born, werr = ops.createSessionWithCommand(sess.Name, win.Name, cwd, p0Cmd, server)
+				} else {
+					windowID, born, werr = ops.createSession(sess.Name, win.Name, cwd, server)
+				}
 				if werr == nil && born != win.Index {
 					if merr := ops.renumberWindow(sess.Name, windowID, win.Index, server); merr != nil {
 						rw.Notes = append(rw.Notes,
@@ -176,7 +226,11 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 					}
 				}
 			} else {
-				windowID, werr = ops.createWindowAt(sess.Name, win.Index, win.Name, cwd, server)
+				if p0Cmd != "" && ops.createWindowAtWithCommand != nil {
+					windowID, werr = ops.createWindowAtWithCommand(sess.Name, win.Index, win.Name, cwd, p0Cmd, server)
+				} else {
+					windowID, werr = ops.createWindowAt(sess.Name, win.Index, win.Name, cwd, server)
+				}
 			}
 			if werr != nil {
 				report.Skipped = append(report.Skipped,
@@ -191,30 +245,34 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 			if cwdNote != "" {
 				rw.Notes = append(rw.Notes, cwdNote)
 			}
+			if p0Resumed != "" {
+				rw.ResumedAgents = append(rw.ResumedAgents, p0Resumed)
+			}
+			if p0NotResumed != "" {
+				rw.NotResumed = append(rw.NotResumed, p0NotResumed)
+			}
 			newIDs[win.ID] = windowID
 			rw.Index = win.Index
 			rw.Name = win.Name
 			rw.Panes = 1
 			rw.FormerCommands = formerCommands(win)
 
-			// Additional panes: fresh shells at the recorded cwds, appended as
-			// sequential splits. Fidelity note: select-layout below maps panes
-			// to layout cells POSITIONALLY (by pane order), so geometry is
-			// restored, but a window whose original panes were created in a
-			// different split order can see panes occupy different cells than
-			// they originally did — each pane's cwd/former-command stays with
-			// the pane, not the cell.
-			//
-			// newPaneIDs tracks the created pane id per stored-pane position
-			// for the active-pane re-select: position 0 rides the window
-			// create (no id handle), later positions are the split returns.
+			// Additional panes: fresh shells (or idle-at-composer agent resume)
+			// at the recorded cwds, appended as sequential detached splits.
 			newPaneIDs := make([]string, len(win.Panes))
 			for pi, pane := range win.Panes {
 				if pi == 0 {
 					continue // rides the window create
 				}
 				pcwd, pnote := restoreCwd(ops, pane.Cwd)
-				paneID, serr := ops.splitWindow(windowID, false, pcwd, server)
+				pCmd, pResumed, pNotResumed := resolvePaneResume(pane, opts, resumeActive)
+				var paneID string
+				var serr error
+				if pCmd != "" && ops.splitWindowWithCommand != nil {
+					paneID, serr = ops.splitWindowWithCommand(windowID, false, pcwd, pCmd, server)
+				} else {
+					paneID, serr = ops.splitWindow(windowID, false, pcwd, server)
+				}
 				if serr != nil {
 					rw.Notes = append(rw.Notes,
 						fmt.Sprintf("pane %d not recreated: %v", pane.Index, serr))
@@ -224,6 +282,12 @@ func restore(ctx context.Context, server string, snap *Snapshot, ops restoreOps)
 				rw.Panes++
 				if pnote != "" {
 					rw.Notes = append(rw.Notes, fmt.Sprintf("pane %d: %s", pane.Index, pnote))
+				}
+				if pResumed != "" {
+					rw.ResumedAgents = append(rw.ResumedAgents, pResumed)
+				}
+				if pNotResumed != "" {
+					rw.NotResumed = append(rw.NotResumed, pNotResumed)
 				}
 			}
 
@@ -349,6 +413,62 @@ func formerCommands(win Window) []string {
 		}
 	}
 	return out
+}
+
+func snapshotHasResumableCandidate(snap *Snapshot) bool {
+	for _, sess := range snap.Sessions {
+		for _, win := range sess.Windows {
+			for _, pane := range win.Panes {
+				if pane.AgentSession != "" && gigfacts.ValidChatRef(pane.AgentSession) {
+					cli, _, _ := strings.Cut(pane.AgentSession, ":")
+					if cliResumable(cli) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func resolvePaneResume(pane Pane, opts RestoreOptions, resumeActive bool) (cmd, resumedRef, notResumed string) {
+	if !opts.ResumeAgents {
+		return "", "", ""
+	}
+	if pane.AgentSession != "" {
+		if !gigfacts.ValidChatRef(pane.AgentSession) {
+			return "", "", fmt.Sprintf("%s (invalid agent session ref)", pane.AgentSession)
+		}
+		cli, _, _ := strings.Cut(pane.AgentSession, ":")
+		if !cliResumable(cli) {
+			return "", "", fmt.Sprintf("%s (non-resumable CLI %q)", pane.AgentSession, cli)
+		}
+		if !resumeActive {
+			return "", "", fmt.Sprintf("%s (gig not found on PATH)", pane.AgentSession)
+		}
+		// Never pass a trailing prompt argument: resumed agents sit idle at
+		// the composer waiting for user input.
+		launch := shellq.WithShellFallback(shellq.Interactive("gig start session --resume " + pane.AgentSession + " --"))
+		return launch, pane.AgentSession, ""
+	}
+	if pane.Command != "" && !isPlainShellCommand(pane.Command) {
+		return "", "", fmt.Sprintf("%s (non-agent command)", pane.Command)
+	}
+	return "", "", ""
+}
+
+func isPlainShellCommand(cmd string) bool {
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return true
+	}
+	base := strings.TrimPrefix(path.Base(fields[0]), "-")
+	switch base {
+	case "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "nu", "elvish":
+		return true
+	default:
+		return false
+	}
 }
 
 // WindowOptionOps maps a snapshot window's stored rk options onto the chained

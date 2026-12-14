@@ -326,3 +326,88 @@ func TestOperatorPromotionRoundTripLiveTmux(t *testing.T) {
 		t.Errorf("restored operator window role = %q, want %q", restoredRole, "operator")
 	}
 }
+
+func TestCaptureAndResumeAgentLiveTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available — skipping integration test")
+	}
+	SetResumableCLI(func(cli string) bool { return cli == "claude" })
+	t.Cleanup(func() { SetResumableCLI(nil) })
+
+	// Install a fake `gig` on PATH so RestoreWithOptions runs it cleanly inside
+	// a real tmux pane and logs its exact argv without needing a live agent.
+	binDir := t.TempDir()
+	logPath := binDir + "/gig.log"
+	gigScript := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logPath + "\n"
+	if err := os.WriteFile(binDir+"/gig", []byte(gigScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("ENV", "")
+
+	socket := fmt.Sprintf("rk-test-snapresume-%d-%d", os.Getpid(), time.Now().UnixNano())
+	t.Cleanup(func() {
+		_ = exec.Command("tmux", "-L", socket, "kill-server").Run()
+		_ = os.Remove(fmt.Sprintf("/tmp/tmux-%d/%s", os.Getuid(), socket))
+	})
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home dir")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "tmux", "-L", socket,
+		"new-session", "-d", "-s", "work", "-n", "main", "-c", home, "-x", "120", "-y", "40").CombinedOutput(); err != nil {
+		t.Skipf("could not start isolated tmux server: %v\n%s", err, out)
+	}
+	tmuxCmd(t, socket, "split-window", "-d", "-t", "=work:main", "-c", home)
+
+	// Stamp @rk_pane_agent_session on pane 1 (%1).
+	paneOut, err := exec.CommandContext(ctx, "tmux", "-L", socket,
+		"list-panes", "-t", "=work:main", "-F", "#{pane_id}").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	panes := strings.Fields(strings.TrimSpace(string(paneOut)))
+	if len(panes) != 2 {
+		t.Fatalf("panes = %v, want 2", panes)
+	}
+	tmuxCmd(t, socket, "set-option", "-p", "-t", panes[1], "@rk_pane_agent_session", "claude:abc12345")
+
+	snap, err := CaptureServer(context.Background(), socket)
+	if err != nil {
+		t.Fatalf("CaptureServer: %v", err)
+	}
+	if got := snap.Sessions[0].Windows[0].Panes[1].AgentSession; got != "claude:abc12345" {
+		t.Fatalf("captured AgentSession = %q, want claude:abc12345", got)
+	}
+
+	tmuxCmd(t, socket, "kill-server")
+	waitServerDead(t, socket)
+
+	report, err := RestoreWithOptions(context.Background(), socket, snap, RestoreOptions{ResumeAgents: true})
+	if err != nil {
+		t.Fatalf("RestoreWithOptions: %v", err)
+	}
+	if got := report.Sessions[0].Windows[0].ResumedAgents; !slices.Equal(got, []string{"claude:abc12345"}) {
+		t.Fatalf("ResumedAgents = %v, want [claude:abc12345]", got)
+	}
+
+	// Wait briefly for the interactive shell wrapper in the split pane to exec fake gig.
+	deadline := time.Now().Add(5 * time.Second)
+	var logged string
+	for time.Now().Before(deadline) {
+		data, rerr := os.ReadFile(logPath)
+		if rerr == nil && len(data) > 0 {
+			logged = strings.TrimSpace(string(data))
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if logged != "start session --resume claude:abc12345 --" {
+		t.Errorf("fake gig argv = %q, want %q", logged, "start session --resume claude:abc12345 --")
+	}
+}

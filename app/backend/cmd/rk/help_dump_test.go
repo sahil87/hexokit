@@ -232,13 +232,13 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if !ok {
 		t.Fatal("mux snapshot should be present")
 	}
-	for _, name := range []string{"list", "show", "restore"} {
+	for _, name := range []string{"list", "offers", "show", "restore"} {
 		if _, ok := childByName(muxSnap, name); !ok {
 			t.Errorf("mux snapshot should have its %q subcommand captured", name)
 		}
 	}
-	if len(muxSnap.Commands) != 3 {
-		t.Errorf("mux snapshot has %d captured subcommands, want exactly 3 (list, show, restore)", len(muxSnap.Commands))
+	if len(muxSnap.Commands) != 4 {
+		t.Errorf("mux snapshot has %d captured subcommands, want exactly 4 (list, offers, show, restore)", len(muxSnap.Commands))
 	}
 
 	// The code group is captured to full depth with exactly its three members.

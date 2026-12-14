@@ -78,9 +78,12 @@ type LayoutPane struct {
 	Index    int
 	Cwd      string
 	// Command is the pane's current command at snapshot time. Informational
-	// only — restore never relaunches it.
+	// only — restore never relaunches arbitrary commands.
 	Command string
 	Active  bool
+	// AgentSession is the captured @rk_pane_agent_session (dual-read from
+	// @rk_pane_chat) reference (<cli>:<id>), or "" when unset.
+	AgentSession string
 }
 
 // layoutSessionFormat lists name, creation time, the raw session color, and
@@ -131,7 +134,8 @@ var layoutWindowFormat = func() string {
 }()
 
 // layoutPaneFormat lists the owning window id plus everything needed to
-// recreate the pane (index, cwd) and report it (command).
+// recreate the pane (index, cwd), report it (command), and optionally resume
+// an agent conversation (@rk_pane_chat / @rk_pane_agent_session).
 var layoutPaneFormat = strings.Join([]string{
 	"#{window_id}",
 	"#{pane_id}",
@@ -139,6 +143,8 @@ var layoutPaneFormat = strings.Join([]string{
 	"#{pane_current_path}",
 	"#{pane_current_command}",
 	"#{pane_active}",
+	"#{" + LegacyAgentSessionOption + "}",
+	"#{" + AgentSessionOption + "}",
 }, listDelim)
 
 // isLayoutHiddenSession reports whether a session name is one of run-kit's
@@ -434,13 +440,21 @@ func parseLayoutPanes(lines []string) map[string][]LayoutPane {
 			continue
 		}
 		seen[paneID] = true
+		var agentSession string
+		if len(parts) > 7 {
+			agentSession = strings.TrimSpace(parts[7])
+		}
+		if agentSession == "" && len(parts) > 6 {
+			agentSession = strings.TrimSpace(parts[6])
+		}
 		byWindow[windowID] = append(byWindow[windowID], LayoutPane{
-			WindowID: windowID,
-			PaneID:   paneID,
-			Index:    index,
-			Cwd:      parts[3],
-			Command:  strings.TrimSpace(parts[4]),
-			Active:   strings.TrimSpace(parts[5]) == "1",
+			WindowID:     windowID,
+			PaneID:       paneID,
+			Index:        index,
+			Cwd:          parts[3],
+			Command:      strings.TrimSpace(parts[4]),
+			Active:       strings.TrimSpace(parts[5]) == "1",
+			AgentSession: agentSession,
 		})
 	}
 	if len(byWindow) == 0 {
@@ -454,6 +468,10 @@ func parseLayoutPanes(lines []string) map[string][]LayoutPane {
 // conditional branches are unit-testable without a live tmux server (mirrors
 // buildCreateWindowArgs).
 func buildRestoreSessionArgs(name, windowName, cwd string) []string {
+	return buildRestoreSessionArgsWithCommand(name, windowName, cwd, "")
+}
+
+func buildRestoreSessionArgsWithCommand(name, windowName, cwd, command string) []string {
 	// new-session may start the tmux server, so pass -f to load our config
 	// (same as CreateSession).
 	args := configArgs()
@@ -464,6 +482,9 @@ func buildRestoreSessionArgs(name, windowName, cwd string) []string {
 	if cwd != "" {
 		args = append(args, "-c", cwd)
 	}
+	if command != "" {
+		args = append(args, command)
+	}
 	return args
 }
 
@@ -471,12 +492,18 @@ func buildRestoreSessionArgs(name, windowName, cwd string) []string {
 // restored window (named windowName at cwd) and returns the created window's
 // id plus its born index (the server's base-index, which the restore engine
 // compares against the stored index for a RenumberWindow fixup).
+func CreateSessionForRestore(name, windowName, cwd, server string) (string, int, error) {
+	return CreateSessionForRestoreWithCommand(name, windowName, cwd, "", server)
+}
+
+// CreateSessionForRestoreWithCommand creates a detached session carrying its
+// first restored window, optionally running command (empty = login shell).
 // Server-birth-capable: the first restore invocation births the target
 // server, so it carries the same pins as CreateSession — config via -f,
 // sanitized environment (CleanEnvForServer), and CWD anchored to
 // ServerBirthDir so the born server never sits on rk's own (possibly
 // later-deleted) working directory.
-func CreateSessionForRestore(name, windowName, cwd, server string) (string, int, error) {
+func CreateSessionForRestoreWithCommand(name, windowName, cwd, command, server string) (string, int, error) {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
@@ -484,7 +511,7 @@ func CreateSessionForRestore(name, windowName, cwd, server string) (string, int,
 	// a create that births the server earns the ManagedOption stamp.
 	birthsServer := !probeServerAlive(ctx, server)
 
-	full := append(serverArgs(server), buildRestoreSessionArgs(name, windowName, cwd)...)
+	full := append(serverArgs(server), buildRestoreSessionArgsWithCommand(name, windowName, cwd, command)...)
 	out, err := RunOutput(ctx, full, RunOpts{Env: CleanEnvForServer(), Dir: ServerBirthDir()})
 	if err != nil {
 		return "", 0, err
@@ -504,6 +531,10 @@ func CreateSessionForRestore(name, windowName, cwd, server string) (string, int,
 // buildRestoreWindowArgs builds the argv slice for CreateWindowAtIndex. Pure
 // for unit testing (mirrors buildCreateWindowArgs).
 func buildRestoreWindowArgs(session string, index int, name, cwd string) []string {
+	return buildRestoreWindowArgsWithCommand(session, index, name, cwd, "")
+}
+
+func buildRestoreWindowArgsWithCommand(session string, index int, name, cwd, command string) []string {
 	args := []string{"new-window", "-d", "-P", "-F", "#{window_id}",
 		"-t", exactWindowInSession(session, strconv.Itoa(index))}
 	if name != "" {
@@ -512,19 +543,26 @@ func buildRestoreWindowArgs(session string, index int, name, cwd string) []strin
 	if cwd != "" {
 		args = append(args, "-c", cwd)
 	}
+	if command != "" {
+		args = append(args, command)
+	}
 	return args
 }
 
 // CreateWindowAtIndex creates a detached window at an explicit index in an
-// existing session and returns the created window's id. The target index must
-// be free — restore creates windows in ascending stored-index order on a
-// fresh server, so a conflict is unexpected and surfaces as a tmux error the
-// caller degrades on (append + MoveWindow fallback in the restore engine).
+// existing session and returns the created window's id.
 func CreateWindowAtIndex(session string, index int, name, cwd, server string) (string, error) {
+	return CreateWindowAtIndexWithCommand(session, index, name, cwd, "", server)
+}
+
+// CreateWindowAtIndexWithCommand creates a detached window at an explicit
+// index in an existing session, optionally running command (empty = login
+// shell), and returns the created window's id.
+func CreateWindowAtIndexWithCommand(session string, index int, name, cwd, command, server string) (string, error) {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
-	lines, err := tmuxExecServer(ctx, server, buildRestoreWindowArgs(session, index, name, cwd)...)
+	lines, err := tmuxExecServer(ctx, server, buildRestoreWindowArgsWithCommand(session, index, name, cwd, command)...)
 	if err != nil {
 		return "", err
 	}

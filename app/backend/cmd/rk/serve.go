@@ -446,18 +446,18 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 		// reads the SAME ring the snapshotter writes (nil ⇒ the seam stays
 		// unwired and the notify degrade stands).
 		var snapStore *snapshot.Store
+		var snapshotter *snapshot.Snapshotter
 		if snapDir, err := snapshot.DefaultDir(); err != nil {
 			slog.Warn("layout snapshots disabled: state dir unresolvable", "err", err)
 		} else {
 			snapshot.MigrateLegacyDir(snapDir)
 			snapStore = snapshot.NewStore(snapDir)
-			snapshotter := snapshot.NewSnapshotter(supervisor, snapStore)
+			snapshotter = snapshot.NewSnapshotter(supervisor, snapStore)
 			supervisor.OnSocketRemoved = snapshotter.OnServerRemoved
 			apiServer.SetServerKillNotifier(snapshotter.NoteAuditedKill)
 			// The recovery endpoints read from the SAME store the snapshotter
 			// writes to, so /api/recovery offers exactly what was persisted.
 			apiServer.SetSnapshotStore(snapStore)
-			snapshotter.Start(ctx)
 		}
 
 		// Cron ticker: the cron evaluator's daemon invoker — an isolated
@@ -500,6 +500,21 @@ To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest 
 			// (Tier 1), falling back to the base pointer (Tier 2) per group.
 			apiServer.SetActiveWindowProvider(supervisor)
 			apiServer.SetWindowChangeSubscriber(api.NewSupervisorSubscriber(supervisor))
+		}
+		if snapStore != nil {
+			// Reconcile the pre-shutdown active cohort AFTER supervisor.Start's
+			// initial socket enumeration and BEFORE snapshotter.Start writes
+			// this boot's .active.json.
+			var liveServers []string
+			if supervisorErr == nil {
+				liveServers = supervisor.Sockets()
+			} else if listed, err := tmux.ListServers(ctx); err == nil {
+				liveServers = listed
+			}
+			if err := snapStore.ReconcileOnStartup(liveServers, snapshot.HostBootID(ctx)); err != nil {
+				slog.Warn("snapshot: startup cohort reconcile failed", "err", err)
+			}
+			snapshotter.Start(ctx)
 		}
 		// Dev builds share the installed daemon's sockets. Acting on
 		// those servers in the background requires explicit opt-in.

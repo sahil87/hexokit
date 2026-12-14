@@ -885,20 +885,23 @@ describe("recovery offers client", () => {
   });
 
 
-  it("restoreRecoveryServer POSTs {server} in the body with no query string", async () => {
+  it("restoreRecoveryServer POSTs {server, resumeAgents} in the body with no query string", async () => {
     let capturedUrl = "";
-    let capturedBody: Record<string, string> = {};
+    let capturedBody: Record<string, unknown> = {};
     mswServer.use(
       http.post("/api/recovery/restore", async ({ request }) => {
         capturedUrl = request.url;
-        capturedBody = (await request.json()) as Record<string, string>;
+        capturedBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ sessionsCreated: 2 });
       }),
     );
     const report = await restoreRecoveryServer("kit");
     expect(capturedUrl).toMatch(/\/api\/recovery\/restore$/);
-    expect(capturedBody).toEqual({ server: "kit" });
+    expect(capturedBody).toEqual({ server: "kit", resumeAgents: false });
     expect(report).toEqual({ sessionsCreated: 2 });
+
+    await restoreRecoveryServer("kit", { resumeAgents: true });
+    expect(capturedBody).toEqual({ server: "kit", resumeAgents: true });
   });
 
 

@@ -67,4 +67,26 @@ describe("buildRecoveryActions", () => {
     actions[5].onSelect();
     expect(h.onDismissAll).toHaveBeenCalledTimes(1);
   });
+
+  it("registers shells-only restore and toggle-resume-agents when handlers are provided", () => {
+    const h = {
+      ...handlers(),
+      onRestoreAllShellsOnly: vi.fn(),
+      onToggleResumeAgents: vi.fn(),
+      resumeAgents: true,
+    };
+    const actions = buildRecoveryActions([offer("kit")], h);
+    expect(actions.map((a) => a.id)).toEqual([
+      "recovery-restore-kit",
+      "recovery-restore-all-shells-only",
+      "recovery-toggle-resume-agents",
+      "recovery-dismiss-kit",
+    ]);
+    expect(actions[2].label).toBe("Recovery: Toggle resume agents (on)");
+
+    actions[1].onSelect();
+    expect(h.onRestoreAllShellsOnly).toHaveBeenCalledTimes(1);
+    actions[2].onSelect();
+    expect(h.onToggleResumeAgents).toHaveBeenCalledTimes(1);
+  });
 });

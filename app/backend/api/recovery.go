@@ -17,10 +17,10 @@ import (
 // TmuxTimeout-bounded inside snapshot.Restore.
 const recoveryRestoreTimeout = 60 * time.Second
 
-// restoreSnapshotFn is the package-var seam over snapshot.Restore so handler
-// tests inject a fake engine without a live tmux server (mirrors
+// restoreSnapshotFn is the package-var seam over snapshot.RestoreWithOptions
+// so handler tests inject a fake engine without a live tmux server (mirrors
 // daemonRunningFn in update.go).
-var restoreSnapshotFn = snapshot.Restore
+var restoreSnapshotFn = snapshot.RestoreWithOptions
 
 // recoveryOffersResponse is the GET /api/recovery wire shape.
 type recoveryOffersResponse struct {
@@ -52,7 +52,8 @@ func (s *Server) handleRecoveryList(w http.ResponseWriter, r *http.Request) {
 // recoveryServerBody is the shared body of the two recovery mutations —
 // body-style server addressing, mirroring POST /api/servers/kill.
 type recoveryServerBody struct {
-	Server string `json:"server"`
+	Server       string `json:"server"`
+	ResumeAgents bool   `json:"resumeAgents,omitempty"`
 }
 
 // decodeRecoveryBody decodes and validates the body; on failure it writes the
@@ -96,10 +97,16 @@ func (s *Server) handleRecoveryRestore(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), recoveryRestoreTimeout)
 	defer cancel()
-	report, err := restoreSnapshotFn(ctx, body.Server, snap)
+	report, err := restoreSnapshotFn(ctx, body.Server, snap, snapshot.RestoreOptions{
+		ResumeAgents: body.ResumeAgents,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if err := s.snapshotStore.RemoveFromShutdownCohort(body.Server); err != nil {
+		s.logger.Warn("recovery: failed to remove restored server from shutdown cohort",
+			"server", body.Server, "err", err)
 	}
 	writeJSON(w, http.StatusOK, report)
 }

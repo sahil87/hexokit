@@ -1,0 +1,19 @@
+# Seed an isolated snapshot store modeling a pre-shutdown cohort (`kit` with a
+# captured claude agent pane) plus a lingering emptied `_rk-ctl` stray (`stray-empty`).
+mkdir -p "$XDG_STATE_HOME/hexokit/snapshots" "$HOME/proj"
+printf '%s\n' '{"bootId":"boot-1","shutdownAt":"2026-01-01T11:55:00Z","servers":["kit"]}' > "$XDG_STATE_HOME/hexokit/snapshots/.last-shutdown.json"
+printf '%s\n' '{"bootId":"boot-2","updatedAt":"2026-01-01T12:00:00Z","servers":[]}' > "$XDG_STATE_HOME/hexokit/snapshots/.active.json"
+printf '{"server":"kit","takenAt":"2026-01-01T11:50:00Z","sessions":[{"name":"main","createdAt":1700000000,"windows":[{"index":1,"id":"@1","name":"agent","active":true,"panes":[{"id":"%%0","index":0,"cwd":"%s","command":"claude","active":true,"agentSession":"claude:demo-123"}]}]}]}\n' "$HOME/proj" > "$XDG_STATE_HOME/hexokit/snapshots/kit.json"
+printf '{"server":"stray-empty","takenAt":"2025-12-30T09:00:00Z","diedAt":"2026-01-01T12:00:00Z","auditedKill":true,"sessions":[{"name":"old","createdAt":1699900000,"windows":[{"index":0,"id":"@0","name":"sh","panes":[{"id":"%%0","index":0,"cwd":"%s","command":"zsh"}]}]}]}\n' "$HOME/proj" > "$XDG_STATE_HOME/hexokit/snapshots/stray-empty.json"
+
+# Inspect pre-shutdown cohort offers (only `kit` appears; `stray-empty` is excluded).
+rk mux snapshot offers
+rk mux snapshot offers --json
+rk mux snapshot show kit
+
+# Restore the cohort with `--resume` and capture the restored pane output.
+SHELL=/bin/sh rk mux snapshot restore --all --resume --json
+sleep 0.5 && tmux -L kit capture-pane -p -t '=main:agent'
+
+# After restore, the cohort is cleared.
+rk mux snapshot offers --json

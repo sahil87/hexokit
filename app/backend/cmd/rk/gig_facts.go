@@ -70,6 +70,7 @@ func applyGigFacts(facts gigfacts.Facts) {
 		proctree.SetAgentCommNames(map[string]bool{})
 		inject.SetScreenPatterns(nil, nil, nil, nil)
 		snapshot.SetResumableCommand(nil)
+		snapshot.SetResumableCLI(nil)
 		chatLocator.FactsRefreshed()
 		return
 	}
@@ -85,6 +86,7 @@ func applyGigFacts(facts gigfacts.Facts) {
 	// Snapshot offers mark a window resumable when its recorded command names
 	// a CLI that can resume a chat — process facts mapped to can.resume.
 	snapshot.SetResumableCommand(facts.ResumableComm)
+	snapshot.SetResumableCLI(facts.CanResume)
 	// A refresh may carry definitions that can newly resolve a chat, so the
 	// locator's misses clear with it; found paths never do (a chat's file does
 	// not move).

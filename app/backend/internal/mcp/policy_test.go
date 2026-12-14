@@ -17,7 +17,7 @@ import (
 // thirteen W2c rows), every timeout within the cap, and no row exposing a
 // forbidden flag form.
 func TestTableShape(t *testing.T) {
-	want := []string{"sessions", "panes", "inventory", "capture", "process", "status", "cron_list", "gui_status", "tab_show", "tab_web_ls", "send", "board", "operator_request", "answer", "await", "snapshot_list", "snapshot_show", "skill_topic", "gui_shot", "notify", "riff", "new_server", "snapshot_restore", "new_window", "operator", "cron_add", "tab_layout", "tab_web", "tab_code", "code_exec", "gui_exec", "kill", "cron_rm", "cron_mute"}
+	want := []string{"sessions", "panes", "inventory", "capture", "process", "status", "cron_list", "gui_status", "tab_show", "tab_web_ls", "send", "board", "operator_request", "answer", "await", "snapshot_list", "snapshot_offers", "snapshot_show", "skill_topic", "gui_shot", "notify", "riff", "new_server", "snapshot_restore", "new_window", "operator", "cron_add", "tab_layout", "tab_web", "tab_code", "code_exec", "gui_exec", "kill", "cron_rm", "cron_mute"}
 	if len(Table) != len(want) {
 		t.Fatalf("Table has %d rows, want %d", len(Table), len(want))
 	}
@@ -360,8 +360,8 @@ func TestReadOnlyAnnotations(t *testing.T) {
 			t.Errorf("row %q result = %v, want %v", row.Tool, row.Result, wantResult)
 		}
 	}
-	if seen != 15 {
-		t.Errorf("%d read-only rows, want the nine See rows plus inventory, await, snapshot_list, snapshot_show, skill_topic and gui_shot", seen)
+	if seen != 16 {
+		t.Errorf("%d read-only rows, want the nine See rows plus inventory, await, snapshot_list, snapshot_offers, snapshot_show, skill_topic and gui_shot", seen)
 	}
 }
 
@@ -416,42 +416,51 @@ func TestTabSurfaceEnumsTrackTheRegistry(t *testing.T) {
 	}
 }
 
-// TestTableSnapshotRecoveryRows pins snapshot_show and snapshot_restore: the
-// server is a required positional validated like ValidateServerName (the
-// family rejects an inherited -L), `at` is the optional non-negative unix
-// timestamp, and both return text (the verbs have no --json). restore's
-// description must carry the refusal and point at the agent procedure, and
-// snapshot_list must stop claiming the pair is unexposed.
+// TestTableSnapshotRecoveryRows pins snapshot_offers, snapshot_show and
+// snapshot_restore.
 func TestTableSnapshotRecoveryRows(t *testing.T) {
-	for _, tool := range []string{"snapshot_show", "snapshot_restore"} {
-		row := findRow(t, tool)
-		wantPath := "mux snapshot " + strings.TrimPrefix(tool, "snapshot_")
-		if row.Path != wantPath {
-			t.Errorf("%s path = %q, want %q", tool, row.Path, wantPath)
-		}
-		if row.Result != ResultText {
-			t.Errorf("%s result = %v, want ResultText", tool, row.Result)
-		}
-		var server, at *Arg
-		for i := range row.Args {
-			switch row.Args[i].Name {
-			case "server":
-				server = &row.Args[i]
-			case "at":
-				at = &row.Args[i]
-			}
-		}
-		if server == nil || server.Positional != 1 || !server.Required || server.Flag != "" || server.Pattern != `^[a-zA-Z0-9_-]{1,64}$` {
-			t.Errorf("%s server arg = %+v, want required positional 1 with the server-name pattern", tool, server)
-		}
-		if at == nil || at.Flag != "--at" || at.Type != ArgInteger || at.Minimum == nil || *at.Minimum != 0 || at.Required {
-			t.Errorf("%s at arg = %+v, want optional --at integer with minimum 0", tool, at)
-		}
-		if len(row.Args) != 2 {
-			t.Errorf("%s has %d args, want exactly server and at", tool, len(row.Args))
+	offers := findRow(t, "snapshot_offers")
+	if offers.Path != "mux snapshot offers" || offers.Result != ResultJSON || offers.Annotations != readOnlyAnn {
+		t.Errorf("snapshot_offers = %+v, want mux snapshot offers / ResultJSON / readOnlyAnn", offers)
+	}
+
+	show := findRow(t, "snapshot_show")
+	if show.Path != "mux snapshot show" || show.Result != ResultText {
+		t.Errorf("snapshot_show = %+v", show)
+	}
+	if len(show.Args) != 2 || !show.Args[0].Required || show.Args[0].Positional != 1 {
+		t.Errorf("snapshot_show args = %+v, want required server + at", show.Args)
+	}
+
+	restore := findRow(t, "snapshot_restore")
+	if restore.Path != "mux snapshot restore" || restore.Result != ResultText {
+		t.Errorf("snapshot_restore = %+v", restore)
+	}
+	var server, at, resume, all *Arg
+	for i := range restore.Args {
+		switch restore.Args[i].Name {
+		case "server":
+			server = &restore.Args[i]
+		case "at":
+			at = &restore.Args[i]
+		case "resume":
+			resume = &restore.Args[i]
+		case "all":
+			all = &restore.Args[i]
 		}
 	}
-	restore := findRow(t, "snapshot_restore")
+	if server == nil || server.Positional != 1 || server.Required || server.Flag != "" || server.Pattern != `^[a-zA-Z0-9_-]{1,64}$` {
+		t.Errorf("snapshot_restore server arg = %+v, want optional positional 1 with the server-name pattern", server)
+	}
+	if at == nil || at.Flag != "--at" || at.Type != ArgInteger || at.Minimum == nil || *at.Minimum != 0 || at.Required {
+		t.Errorf("snapshot_restore at arg = %+v, want optional --at integer with minimum 0", at)
+	}
+	if resume == nil || resume.Flag != "--resume" || resume.Type != ArgBoolean {
+		t.Errorf("snapshot_restore resume arg = %+v, want --resume boolean", resume)
+	}
+	if all == nil || all.Flag != "--all" || all.Type != ArgBoolean {
+		t.Errorf("snapshot_restore all arg = %+v, want --all boolean", all)
+	}
 	for _, want := range []string{"Refuses", "fresh shells", "skill_topic"} {
 		if !strings.Contains(restore.Description, want) {
 			t.Errorf("snapshot_restore description missing %q: %q", want, restore.Description)

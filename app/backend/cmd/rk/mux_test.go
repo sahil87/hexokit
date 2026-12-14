@@ -63,13 +63,13 @@ func TestMuxFamilyRegistered(t *testing.T) {
 				case "snapshot":
 					for _, grand := range sub.Commands() {
 						switch grand.Name() {
-						case "list", "show", "restore":
+						case "list", "offers", "show", "restore":
 						default:
 							t.Errorf("unexpected mux snapshot subcommand %q", grand.Name())
 						}
 					}
-					if len(sub.Commands()) != 3 {
-						t.Errorf("mux snapshot has %d subcommands, want exactly 3 (list, show, restore)", len(sub.Commands()))
+					if len(sub.Commands()) != 4 {
+						t.Errorf("mux snapshot has %d subcommands, want exactly 4 (list, offers, show, restore)", len(sub.Commands()))
 					}
 				default:
 					t.Errorf("unexpected mux subcommand %q", sub.Name())

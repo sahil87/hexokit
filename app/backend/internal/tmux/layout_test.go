@@ -426,8 +426,8 @@ func TestParseLayoutWindowsDenseLegacyLine(t *testing.T) {
 func TestParseLayoutPanes(t *testing.T) {
 	lines := []string{
 		"@1\t%0\t0\t/home/u/proj\tzsh\t1",
-		"@1\t%1\t1\t/home/u/proj/sub\tclaude\t0",
-		"@2\t%2\t0\t/tmp\tbash\t1",
+		"@1\t%1\t1\t/home/u/proj/sub\tclaude\t0\tclaude:legacy1\tclaude:abc123",
+		"@2\t%2\t0\t/tmp\tbash\t1\tcodex:legacy2\t",
 		"@2\t%2\t0\t/tmp\tbash\t1",        // duplicate pane id collapses
 		"@3\t%3\tnot-an-index\t/x\tsh\t0", // malformed index skipped
 		"bad\t%4\t0\t/x\tsh\t0",           // invalid window id skipped
@@ -438,10 +438,10 @@ func TestParseLayoutPanes(t *testing.T) {
 	want := map[string][]LayoutPane{
 		"@1": {
 			{WindowID: "@1", PaneID: "%0", Index: 0, Cwd: "/home/u/proj", Command: "zsh", Active: true},
-			{WindowID: "@1", PaneID: "%1", Index: 1, Cwd: "/home/u/proj/sub", Command: "claude", Active: false},
+			{WindowID: "@1", PaneID: "%1", Index: 1, Cwd: "/home/u/proj/sub", Command: "claude", Active: false, AgentSession: "claude:abc123"},
 		},
 		"@2": {
-			{WindowID: "@2", PaneID: "%2", Index: 0, Cwd: "/tmp", Command: "bash", Active: true},
+			{WindowID: "@2", PaneID: "%2", Index: 0, Cwd: "/tmp", Command: "bash", Active: true, AgentSession: "codex:legacy2"},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -487,6 +487,13 @@ func TestBuildRestoreSessionArgs(t *testing.T) {
 	if !reflect.DeepEqual(tail, want) {
 		t.Errorf("buildRestoreSessionArgs(no name/cwd) tail = %v, want %v", tail, want)
 	}
+
+	got = buildRestoreSessionArgsWithCommand("kit", "agent", "/proj", "gig start session --resume claude:abc --")
+	tail = got[len(got)-12:]
+	want = []string{"new-session", "-d", "-P", "-F", "#{window_id}\t#{window_index}", "-s", "kit", "-n", "agent", "-c", "/proj", "gig start session --resume claude:abc --"}
+	if !reflect.DeepEqual(tail, want) {
+		t.Errorf("buildRestoreSessionArgsWithCommand tail = %v, want %v", tail, want)
+	}
 }
 
 func TestBuildRestoreWindowArgs(t *testing.T) {
@@ -501,6 +508,12 @@ func TestBuildRestoreWindowArgs(t *testing.T) {
 	want = []string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=kit:5"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("buildRestoreWindowArgs(no name/cwd) = %v, want %v", got, want)
+	}
+
+	got = buildRestoreWindowArgsWithCommand("kit", 3, "agent", "/tmp/w", "echo hi")
+	want = []string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=kit:3", "-n", "agent", "-c", "/tmp/w", "echo hi"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("buildRestoreWindowArgsWithCommand = %v, want %v", got, want)
 	}
 }
 

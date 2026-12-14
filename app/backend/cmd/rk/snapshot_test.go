@@ -31,23 +31,25 @@ func withTestSnapshotStore(t *testing.T, now time.Time) *snapshot.Store {
 // newTestSnapshotTree builds a fresh snapshot subtree and returns its children.
 // The constructor binds flag vars per instance, so tests drive flags through
 // cobra's flag set — there is no shared package flag state to reset.
-func newTestSnapshotTree(t *testing.T) (list, show, restore *cobra.Command) {
+func newTestSnapshotTree(t *testing.T) (list, offers, show, restore *cobra.Command) {
 	t.Helper()
 	parent := newSnapshotCmd(false)
 	for _, sub := range parent.Commands() {
 		switch sub.Name() {
 		case "list":
 			list = sub
+		case "offers":
+			offers = sub
 		case "show":
 			show = sub
 		case "restore":
 			restore = sub
 		}
 	}
-	if list == nil || show == nil || restore == nil {
-		t.Fatal("snapshot subtree must carry list, show, restore")
+	if list == nil || offers == nil || show == nil || restore == nil {
+		t.Fatal("snapshot subtree must carry list, offers, show, restore")
 	}
-	return list, show, restore
+	return list, offers, show, restore
 }
 
 func cliSnap(server string, takenAt time.Time) *snapshot.Snapshot {
@@ -79,7 +81,7 @@ func TestSnapshotListRendersLiveAndDied(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, _, _ := newTestSnapshotTree(t)
+	list, _, _, _ := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	list.SetOut(&buf)
 	if err := list.RunE(list, nil); err != nil {
@@ -124,7 +126,7 @@ func TestSnapshotListCapsWithTruncationNotice(t *testing.T) {
 		}
 	}
 
-	list, _, _ := newTestSnapshotTree(t)
+	list, _, _, _ := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	list.SetOut(&buf)
 	if err := list.RunE(list, nil); err != nil {
@@ -178,7 +180,7 @@ func TestSnapshotListJSONEmitsEveryRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, _, _ := newTestSnapshotTree(t)
+	list, _, _, _ := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	list.SetOut(&buf)
 	if err := list.Flags().Set("json", "true"); err != nil {
@@ -250,7 +252,7 @@ func TestSnapshotListJSONEmptyStoreIsEmptyArray(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	withTestSnapshotStore(t, now)
 
-	list, _, _ := newTestSnapshotTree(t)
+	list, _, _, _ := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	list.SetOut(&buf)
 	if err := list.Flags().Set("json", "true"); err != nil {
@@ -278,7 +280,7 @@ func TestSnapshotShowPrintsLayoutTree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, show, _ := newTestSnapshotTree(t)
+	_, _, show, _ := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	show.SetOut(&buf)
 	if err := show.RunE(show, []string{"kit"}); err != nil {
@@ -322,10 +324,12 @@ func TestSnapshotRestoreRendersReport(t *testing.T) {
 
 	var gotServer string
 	var gotSnap *snapshot.Snapshot
+	var gotOpts snapshot.RestoreOptions
 	origRestore := snapshotRestoreFn
-	snapshotRestoreFn = func(ctx context.Context, server string, snap *snapshot.Snapshot) (*snapshot.Report, error) {
+	snapshotRestoreFn = func(ctx context.Context, server string, snap *snapshot.Snapshot, opts snapshot.RestoreOptions) (*snapshot.Report, error) {
 		gotServer = server
 		gotSnap = snap
+		gotOpts = opts
 		return &snapshot.Report{
 			Server: snap.Server,
 			Sessions: []snapshot.RestoredSession{{
@@ -341,11 +345,14 @@ func TestSnapshotRestoreRendersReport(t *testing.T) {
 	}
 	t.Cleanup(func() { snapshotRestoreFn = origRestore })
 
-	_, _, restore := newTestSnapshotTree(t)
+	_, _, _, restore := newTestSnapshotTree(t)
 	var buf bytes.Buffer
 	restore.SetOut(&buf)
 	if err := restore.RunE(restore, []string{"kit"}); err != nil {
 		t.Fatal(err)
+	}
+	if gotOpts.ResumeAgents {
+		t.Fatal("default restore must have ResumeAgents=false")
 	}
 	if gotSnap == nil || gotSnap.Server != "kit" || gotSnap.DiedAt == nil {
 		t.Fatalf("restore engine received wrong snapshot: %+v", gotSnap)
@@ -451,6 +458,8 @@ func TestMuxSnapshotRejectsExplicitServerFlag(t *testing.T) {
 	for _, args := range [][]string{
 		{"mux", "-L", "zzz-nope", "snapshot", "list"},
 		{"mux", "-L", "zzz-nope", "snapshot", "list", "--json"},
+		{"mux", "-L", "zzz-nope", "snapshot", "offers"},
+		{"mux", "-L", "zzz-nope", "snapshot", "offers", "--json"},
 		{"mux", "-L", "zzz-nope", "snapshot", "show", "kit"},
 		{"mux", "-L", "zzz-nope", "snapshot", "restore", "kit"},
 	} {
@@ -487,5 +496,148 @@ func TestFormatSnapshotAge(t *testing.T) {
 	}
 	if got := formatSnapshotAge(time.Time{}); got != "-" {
 		t.Errorf("zero time = %q, want -", got)
+	}
+}
+
+func TestSnapshotOffersAndRestoreResumeAll(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	store := withTestSnapshotStore(t, now)
+
+	origListServers := snapshotListServersFn
+	snapshotListServersFn = func(context.Context) ([]string, error) { return []string{"live"}, nil }
+	t.Cleanup(func() { snapshotListServersFn = origListServers })
+
+	t.Run("empty cohort offers --json and restore --all exit cleanly", func(t *testing.T) {
+		_, offersCmd, _, restoreCmd := newTestSnapshotTree(t)
+		var buf bytes.Buffer
+		offersCmd.SetOut(&buf)
+		if err := offersCmd.Flags().Set("json", "true"); err != nil {
+			t.Fatal(err)
+		}
+		if err := offersCmd.RunE(offersCmd, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), `"result": []`) {
+			t.Errorf("empty offers --json = %q, want empty array", buf.String())
+		}
+
+		buf.Reset()
+		restoreCmd.SetOut(&buf)
+		if err := restoreCmd.Flags().Set("all", "true"); err != nil {
+			t.Fatal(err)
+		}
+		if err := restoreCmd.RunE(restoreCmd, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), "No pre-shutdown workspaces") {
+			t.Errorf("empty restore --all = %q", buf.String())
+		}
+	})
+
+	// Seed cohort with kit (1 agent pane) and work (0 agents).
+	kitSnap := &snapshot.Snapshot{
+		Server: "kit", TakenAt: now.Add(-10 * time.Minute),
+		Sessions: []snapshot.Session{{
+			Name: "main", CreatedAt: now.Add(-time.Hour).Unix(),
+			Windows: []snapshot.Window{{
+				Index: 1, ID: "@1", Name: "agent",
+				Panes: []snapshot.Pane{{ID: "%0", Index: 0, Cwd: "/proj", Command: "claude", AgentSession: "claude:abc123"}},
+			}},
+		}},
+	}
+	if _, err := store.Write(kitSnap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Write(cliSnap("work", now.Add(-5*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteShutdownCohort(&snapshot.ShutdownCohort{
+		BootID:     "boot-1",
+		ShutdownAt: now.Add(-2 * time.Minute),
+		Servers:    []string{"kit", "work"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// `show` renders captured AgentSession alongside [command].
+	_, _, showCmd, _ := newTestSnapshotTree(t)
+	var showBuf bytes.Buffer
+	showCmd.SetOut(&showBuf)
+	if err := showCmd.RunE(showCmd, []string{"kit"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(showBuf.String(), "[claude · claude:abc123]") {
+		t.Errorf("show output missing agentSession:\n%s", showBuf.String())
+	}
+
+	// `offers` lists both cohort members in human and JSON modes.
+	_, offersCmd, _, _ := newTestSnapshotTree(t)
+	var offersBuf bytes.Buffer
+	offersCmd.SetOut(&offersBuf)
+	if err := offersCmd.RunE(offersCmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(offersBuf.String(), "2 restorable workspace(s):") || !strings.Contains(offersBuf.String(), "kit") || !strings.Contains(offersBuf.String(), "work") {
+		t.Errorf("offers human output = %q", offersBuf.String())
+	}
+
+	// `restore --all` + `<server>` or `--at` is exit 2 usage error.
+	for _, badArgs := range [][]string{
+		{"mux", "snapshot", "restore", "--all", "kit"},
+		{"mux", "snapshot", "restore", "--all", "--at", "123"},
+	} {
+		_, _, err := runRootArgs(t, badArgs...)
+		if err == nil || exitCode(err) != exitUsage {
+			t.Errorf("rk %v: err=%v code=%d, want exit %d", badArgs, err, exitCode(err), exitUsage)
+		}
+	}
+
+	// `restore --all --resume --json` invokes restore with ResumeAgents:true
+	// for every cohort server and clears .last-shutdown.json.
+	var seenServers []string
+	origRestore := snapshotRestoreFn
+	snapshotRestoreFn = func(ctx context.Context, server string, snap *snapshot.Snapshot, opts snapshot.RestoreOptions) (*snapshot.Report, error) {
+		if !opts.ResumeAgents {
+			t.Errorf("server %s: ResumeAgents = false, want true", server)
+		}
+		seenServers = append(seenServers, server)
+		var resumed []string
+		if server == "kit" {
+			resumed = []string{"claude:abc123"}
+		}
+		return &snapshot.Report{
+			Server: server,
+			Sessions: []snapshot.RestoredSession{{
+				Name:    snap.Sessions[0].Name,
+				Windows: []snapshot.RestoredWindow{{Index: 1, Name: "w", Panes: 1, ResumedAgents: resumed}},
+			}},
+		}, nil
+	}
+	t.Cleanup(func() { snapshotRestoreFn = origRestore })
+
+	_, _, _, restoreCmd := newTestSnapshotTree(t)
+	var restoreBuf bytes.Buffer
+	restoreCmd.SetOut(&restoreBuf)
+	_ = restoreCmd.Flags().Set("all", "true")
+	_ = restoreCmd.Flags().Set("resume", "true")
+	_ = restoreCmd.Flags().Set("json", "true")
+	if err := restoreCmd.RunE(restoreCmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(seenServers) != 2 {
+		t.Fatalf("restored servers = %v, want 2", seenServers)
+	}
+	var env struct {
+		OK     bool                        `json:"ok"`
+		Result []snapshotRestoreJSONReport `json:"result"`
+	}
+	if err := json.Unmarshal(restoreBuf.Bytes(), &env); err != nil {
+		t.Fatalf("decode restore --json: %v\n%s", err, restoreBuf.String())
+	}
+	if !env.OK || len(env.Result) != 2 {
+		t.Fatalf("restore --json envelope = %+v", env)
+	}
+	if c, err := store.LoadShutdownCohort(); err != nil || c != nil {
+		t.Errorf("shutdown cohort after restore --all = %+v, %v, want nil", c, err)
 	}
 }

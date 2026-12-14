@@ -34,6 +34,8 @@ type fakeRestore struct {
 	// bornIndex is the index new sessions' first windows are born at
 	// (models base-index).
 	bornIndex int
+	// lookPathErr simulates missing gig binary on PATH.
+	lookPathErr error
 }
 
 func (f *fakeRestore) ops() restoreOps {
@@ -47,6 +49,12 @@ func (f *fakeRestore) ops() restoreOps {
 			f.calls = append(f.calls, fmt.Sprintf("new-session %s -n %s -c %q -> %s", name, windowName, cwd, id))
 			return id, f.bornIndex, nil
 		},
+		createSessionWithCommand: func(name, windowName, cwd, command, server string) (string, int, error) {
+			f.nextWindow++
+			id := fmt.Sprintf("@%d", f.nextWindow)
+			f.calls = append(f.calls, fmt.Sprintf("new-session %s -n %s -c %q cmd=%q -> %s", name, windowName, cwd, command, id))
+			return id, f.bornIndex, nil
+		},
 		createWindowAt: func(session string, index int, name, cwd, server string) (string, error) {
 			if err := f.failCreateAt[index]; err != nil {
 				return "", err
@@ -54,6 +62,15 @@ func (f *fakeRestore) ops() restoreOps {
 			f.nextWindow++
 			id := fmt.Sprintf("@%d", f.nextWindow)
 			f.calls = append(f.calls, fmt.Sprintf("new-window %s:%d -n %s -c %q -> %s", session, index, name, cwd, id))
+			return id, nil
+		},
+		createWindowAtWithCommand: func(session string, index int, name, cwd, command, server string) (string, error) {
+			if err := f.failCreateAt[index]; err != nil {
+				return "", err
+			}
+			f.nextWindow++
+			id := fmt.Sprintf("@%d", f.nextWindow)
+			f.calls = append(f.calls, fmt.Sprintf("new-window %s:%d -n %s -c %q cmd=%q -> %s", session, index, name, cwd, command, id))
 			return id, nil
 		},
 		createWindowAppend: func(session, name, cwd, server string) (string, error) {
@@ -74,6 +91,13 @@ func (f *fakeRestore) ops() restoreOps {
 				return "", f.failSplit
 			}
 			f.calls = append(f.calls, fmt.Sprintf("split-window %s -c %q", windowID, cwd))
+			return "%9", nil
+		},
+		splitWindowWithCommand: func(windowID string, horizontal bool, cwd, command, server string) (string, error) {
+			if f.failSplit != nil {
+				return "", f.failSplit
+			}
+			f.calls = append(f.calls, fmt.Sprintf("split-window %s -c %q cmd=%q", windowID, cwd, command))
 			return "%9", nil
 		},
 		selectLayout: func(windowID, layout, server string) error {
@@ -126,6 +150,12 @@ func (f *fakeRestore) ops() restoreOps {
 			return nil
 		},
 		dirExists: func(path string) bool { return !f.missingDirs[path] },
+		lookPath: func(file string) (string, error) {
+			if f.lookPathErr != nil {
+				return "", f.lookPathErr
+			}
+			return "/usr/local/bin/" + file, nil
+		},
 	}
 }
 
@@ -497,4 +527,104 @@ func TestWindowOptionOpsClosedSetsReparsed(t *testing.T) {
 			t.Errorf("empty window produced an unset op for %s", op.Key)
 		}
 	}
+}
+
+func TestRestoreWithOptions_ResumeAgents(t *testing.T) {
+	SetResumableCLI(func(cli string) bool {
+		return cli == "claude" || cli == "codex"
+	})
+	t.Cleanup(func() { SetResumableCLI(nil) })
+
+	snap := &Snapshot{
+		Server: "kit",
+		Sessions: []Session{{
+			Name: "main", CreatedAt: 100,
+			Windows: []Window{
+				{
+					Index: 0, ID: "@1", Name: "first",
+					Panes: []Pane{
+						{ID: "%0", Index: 0, Cwd: "/home/u", Command: "claude", AgentSession: "claude:abc123"},
+						{ID: "%1", Index: 1, Cwd: "/proj", Command: "codex", AgentSession: "codex:xyz99"},
+					},
+				},
+				{
+					Index: 1, ID: "@2", Name: "second",
+					Panes: []Pane{
+						{ID: "%2", Index: 0, Cwd: "/proj", Command: "doppler"},
+						{ID: "%3", Index: 1, Cwd: "/proj", Command: "zsh", AgentSession: "claude:../bad;rm -rf /"},
+						{ID: "%4", Index: 2, Cwd: "/proj", Command: "gemini", AgentSession: "gemini:gem1"},
+					},
+				},
+			},
+		}},
+	}
+
+	t.Run("layout-only default never composes resume commands", func(t *testing.T) {
+		f := &fakeRestore{bornIndex: 0}
+		report, err := restoreWithOptions(context.Background(), "kit", snap, RestoreOptions{ResumeAgents: false}, f.ops())
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		if strings.Contains(f.trace(), "cmd=") || strings.Contains(f.trace(), "gig start session") {
+			t.Errorf("default layout-only restore launched commands:\n%s", f.trace())
+		}
+		if len(report.Sessions[0].Windows[0].ResumedAgents) != 0 {
+			t.Errorf("ResumedAgents = %v, want empty", report.Sessions[0].Windows[0].ResumedAgents)
+		}
+	})
+
+	t.Run("ResumeAgents launches valid resumable agents idle at composer", func(t *testing.T) {
+		f := &fakeRestore{bornIndex: 0}
+		report, err := restoreWithOptions(context.Background(), "kit", snap, RestoreOptions{ResumeAgents: true}, f.ops())
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+
+		wantClaude := `${SHELL:-/bin/sh} -i -c 'gig start session --resume claude:abc123 --` + "\n" + `exit'; exec "${SHELL:-/bin/sh}"`
+		wantCodex := `${SHELL:-/bin/sh} -i -c 'gig start session --resume codex:xyz99 --` + "\n" + `exit'; exec "${SHELL:-/bin/sh}"`
+		trace := f.trace()
+		if !strings.Contains(trace, fmt.Sprintf("new-session main -n first -c %q cmd=%q", "/home/u", wantClaude)) {
+			t.Errorf("first pane resume command mismatch:\n%s", trace)
+		}
+		if !strings.Contains(trace, fmt.Sprintf("split-window @1 -c %q cmd=%q", "/proj", wantCodex)) {
+			t.Errorf("split pane resume command mismatch:\n%s", trace)
+		}
+		// Second window pane 0 is doppler -> no cmd= on new-window; malformed & gemini -> no cmd= on split-window.
+		if !strings.Contains(trace, `new-window main:1 -n second -c "/proj" -> @2`) {
+			t.Errorf("doppler window should open as fresh shell:\n%s", trace)
+		}
+		if strings.Contains(trace, "rm -rf") || strings.Contains(trace, "gemini:gem1") || strings.Contains(trace, "doppler") {
+			t.Errorf("malformed/non-resumable/non-agent command leaked into trace:\n%s", trace)
+		}
+
+		w0 := report.Sessions[0].Windows[0]
+		if len(w0.ResumedAgents) != 2 || w0.ResumedAgents[0] != "claude:abc123" || w0.ResumedAgents[1] != "codex:xyz99" {
+			t.Errorf("w0.ResumedAgents = %v, want [claude:abc123 codex:xyz99]", w0.ResumedAgents)
+		}
+		w1 := report.Sessions[0].Windows[1]
+		if len(w1.ResumedAgents) != 0 {
+			t.Errorf("w1.ResumedAgents = %v, want empty", w1.ResumedAgents)
+		}
+		if len(w1.NotResumed) != 3 {
+			t.Errorf("w1.NotResumed = %v, want 3 entries (doppler, invalid ref, non-resumable gemini)", w1.NotResumed)
+		}
+	})
+
+	t.Run("missing gig on PATH degrades cleanly to fresh shells with note", func(t *testing.T) {
+		f := &fakeRestore{bornIndex: 0, lookPathErr: errors.New("not found")}
+		report, err := restoreWithOptions(context.Background(), "kit", snap, RestoreOptions{ResumeAgents: true}, f.ops())
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		if strings.Contains(f.trace(), "cmd=") {
+			t.Errorf("missing gig must not compose cmd=:\n%s", f.trace())
+		}
+		notes := strings.Join(report.Notes, "\n")
+		if !strings.Contains(notes, "gig not found on PATH") {
+			t.Errorf("report notes missing gig notice: %q", notes)
+		}
+		if len(report.Sessions[0].Windows[0].ResumedAgents) != 0 || len(report.Sessions[0].Windows[0].NotResumed) != 2 {
+			t.Errorf("w0 report = %+v", report.Sessions[0].Windows[0])
+		}
+	})
 }

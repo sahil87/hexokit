@@ -140,6 +140,9 @@ export function HostOverviewPage() {
       buildRecoveryActions(recovery.offers, {
         onRestore: (server) => void recovery.restore(server),
         onRestoreAll: () => void recovery.restoreAll(),
+        onRestoreAllShellsOnly: () => void recovery.restoreAll({ resumeAgents: false }),
+        onToggleResumeAgents: () => recovery.setResumeAgents(!recovery.resumeAgents),
+        resumeAgents: recovery.resumeAgents,
         onDismiss: (server) => void recovery.dismiss(server),
         onDismissAll: () => void recovery.dismissAll(),
       }),

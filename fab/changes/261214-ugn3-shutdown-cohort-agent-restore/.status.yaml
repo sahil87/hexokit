@@ -1,0 +1,58 @@
+id: ugn3
+name: 261214-ugn3-shutdown-cohort-agent-restore
+created: 2026-12-14T05:56:24Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 13
+    acceptance_count: 22
+    acceptance_completed: 22
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 90.0
+        competence: 92.5
+        disambiguation: 90.6
+stage_metrics:
+    intake: {started_at: "2026-12-14T05:56:24Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-14T05:58:39Z", first_started_at: "2026-12-14T05:56:24Z", active_s: 85}
+    apply: {started_at: "2026-12-14T05:58:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T06:59:36Z", first_started_at: "2026-12-14T05:58:39Z", active_s: 3657}
+    review: {started_at: "2026-12-14T06:59:36Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:12:51Z", first_started_at: "2026-12-14T06:59:36Z", active_s: 795}
+    hydrate: {started_at: "2026-12-14T07:12:51Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:16:12Z", first_started_at: "2026-12-14T07:12:51Z", active_s: 201}
+    ship: {started_at: "2026-12-14T07:16:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T07:21:31Z", first_started_at: "2026-12-14T07:16:12Z", active_s: 319}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1383
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 3610
+    deleted: 680
+    net: 2930
+    excluding:
+        added: 2942
+        deleted: 533
+        net: 2409
+    tests:
+        added: 1087
+        deleted: 150
+        net: 937
+    computed_at: "2026-12-14T07:21:31Z"
+    computed_at_stage: ship
+summary: Track pre-shutdown active server cohorts (.active.json/.last-shutdown.json) and capture @rk_pane_agent_session for opt-in idle-at-composer agent restore across UI, API, CLI, MCP, and skill
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T07:21:31Z
