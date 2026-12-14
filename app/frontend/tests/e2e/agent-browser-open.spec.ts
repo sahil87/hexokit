@@ -97,7 +97,7 @@ test("agent link opens in its own tab and is reachable by toast and palette", as
     // cannot move the viewer onto the calling tab, where no toast is shown.
     tmux(["select-window", "-t", watching.windowId]);
     await gotoWindow(page, TMUX_SERVER, watching.windowId);
-    await expect(page.getByRole("button", { name: "Rename tab Watching" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Tab: Watching" })).toBeVisible();
     await page.route("**/proxy/4321/**", (route) =>
       route.fulfill({ contentType: "text/html", body: "<h1>Agent's report</h1>" }),
     );

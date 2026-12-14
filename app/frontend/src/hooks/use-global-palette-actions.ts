@@ -90,8 +90,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   const matches = useMatches();
   const router = useRouter();
   const navigate = useNavigate();
-  const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont, setSidebarOpen, setMinimalUI } = useChromeDispatch();
-  const { sidebarOpen, minimalUI } = useChromeState();
+  const { increaseTerminalFont, decreaseTerminalFont, resetTerminalFont, setSidebarOpen } = useChromeDispatch();
+  const { sidebarOpen } = useChromeState();
   const {
     isOpen: settingsOpen,
     activeTab: settingsTab,
@@ -282,7 +282,6 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     }),
     [openSettings],
   );
-  const isMobile = useIsMobile();
   const stripSettingsAvailable = isShell() && canUseShellPrefs();
   const settingsPlaceEntries: PaletteAction[] = useMemo(() => {
     const entries: { id: string; label: string; address: SettingsAddressInput }[] = [
@@ -296,27 +295,12 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     if (stripSettingsAvailable) {
       entries.push({ id: "settings-strip", label: "Settings: Strip appearance", address: SETTINGS_PLACES.strip });
     }
-    const actions: PaletteAction[] = entries.map((entry) => ({
+    return entries.map((entry) => ({
       id: entry.id,
       label: entry.label,
       onSelect: () => openSettings(entry.address),
     }));
-    if (!isMobile) {
-      actions.push({
-        id: "settings-minimal-ui",
-        label: minimalUI ? "Disable Minimal UI" : "Enable Minimal UI",
-        searchAlias: "Toggle Minimal UI",
-        onSelect: () => {
-          try {
-            setMinimalUI(!minimalUI);
-          } catch (err) {
-            addToast(err instanceof Error ? err.message : "Could not save Minimal UI", "error");
-          }
-        },
-      });
-    }
-    return actions;
-  }, [openSettings, isMobile, stripSettingsAvailable, minimalUI, setMinimalUI, addToast]);
+  }, [openSettings, stripSettingsAvailable]);
 
   const tailscaleSignal = useTailscale();
   const healthCanonicalUrl = useHealthCanonicalUrl();
@@ -841,6 +825,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     focusedServer: slot?.focusedPane?.server,
   });
   const sidebarCanMount = useSidebarHostAvailable();
+  const isMobile = useIsMobile();
   const sessionsScopeToggleEntry: PaletteAction = useMemo(
     () => ({
       id: "sessions-scope-toggle",

@@ -3620,3 +3620,53 @@ html.kb-open {
     animation: none;
   }
 }
+
+/* Terminal routes share the 28px machine strip with the surface controls. */
+.rk-strip:has(.rk-terminal-tools) { z-index: 10; }
+.rk-terminal-tools {
+  flex: 0 1 420px;
+  min-width: 0;
+  max-width: 54%;
+}
+.rk-terminal-tools [data-testid=surface-toggles] > span,
+.rk-terminal-tools button[aria-label="More controls"] { height: 22px; }
+.rk-terminal-tools [data-testid=surface-toggles] button,
+.rk-terminal-tools button[aria-label^="Open in"] { height: 20px; }
+.rk-terminal-host {
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 24px;
+  font: 500 10px/11px var(--font-sans);
+  letter-spacing: .015em;
+}
+.rk-terminal-host .rk-strip-np-name {
+  max-width: 100%;
+  font: 700 11px/12px var(--font-mono);
+  letter-spacing: .01em;
+}
+.rk-terminal-host .rk-strip-np-name button { display: flex; }
+.rk-terminal-host .rk-strip-np-field { gap: 3px; }
+.rk-terminal-host .rk-strip-np-field::before { margin: 0 4px; }
+.rk-terminal-host .rk-strip-np-field[data-np-shown=os]::before { display: none; }
+.rk-terminal-host :is([data-np-shown=os], [data-np-shown=link]) { text-transform: capitalize; }
+.rk-terminal-host .rk-strip-np-field svg {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+}
+.rk-terminal-heading { container-type: inline-size; }
+/* Reserve the agent identity and live usage. The copy buttons can elide
+   their labels, but keep both targets usable at the desktop breakpoint. */
+.rk-terminal-heading > button:not([aria-haspopup]) { min-width: 24px; }
+@media (max-width: 1000px) {
+  .rk-terminal-heading { column-gap: 10px; }
+}
+@container (max-width: 640px) {
+  .rk-terminal-heading .rk-terminal-model { display: none; }
+}
+@container (max-width: 410px) {
+  .rk-terminal-heading > button { gap: 3px; }
+}

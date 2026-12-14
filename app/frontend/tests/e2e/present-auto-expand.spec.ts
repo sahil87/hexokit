@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
+import { connectedIndicator, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
 import {
   TMUX_SERVER,
   createSession,
@@ -93,7 +93,7 @@ async function makeWindow(page: Page, name: string): Promise<string> {
 async function gotoWindow(page: Page, windowId: string): Promise<void> {
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
   await expect(
-    page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+    connectedIndicator(page),
   ).toBeVisible({
     timeout: READY_TIMEOUT,
   });

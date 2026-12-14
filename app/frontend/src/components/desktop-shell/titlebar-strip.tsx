@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useInstanceName } from "@/contexts/instance-name-context";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
 import { deriveUIColors } from "@/themes";
@@ -45,7 +46,6 @@ import type { HostMenuFocus } from "./host-menu";
 import { HostSquares } from "./host-squares";
 import type { HostSquaresHandle } from "./host-squares";
 import { KeyHintPill } from "./key-hint-pill";
-import { HostDetails } from "@/components/host-details";
 import { Nameplate } from "./nameplate";
 import { useHostNameplate } from "./use-host-nameplate";
 
@@ -111,7 +111,33 @@ function restartOneShot(el: HTMLElement, className: string): void {
   el.classList.add(className);
 }
 
-export function ShellTitlebarStrip({ title, connected }: { title?: string; connected?: boolean } = {}) {
+type ToolSlotProps = { toolRef?: React.Ref<HTMLDivElement> };
+
+// The persistent TopBar renders its existing controls into this slot. Keep
+// the probe and real buttons together so overflow fitting uses the same width.
+function ToolSlot({ toolRef }: ToolSlotProps) {
+  return <div ref={toolRef} className="rk-shell-no-drag rk-terminal-tools" />;
+}
+
+export function BrowserHostStrip({ connected, toolRef }: ToolSlotProps & { connected: boolean }) {
+  const facts = useHostNameplate();
+  const { displayName } = useInstanceName();
+  const data = {
+    name: displayName || window.location.hostname,
+    userMachine: facts.machine,
+    os: facts.os,
+    agents: facts.agents,
+    ...hostReach(window.location.origin),
+  };
+  return (
+    <div data-testid="browser-host-strip" className="flex h-7 items-center gap-4 border-b border-border bg-bg-chrome px-3">
+      <Nameplate data={data} connected={connected} />
+      <ToolSlot toolRef={toolRef} />
+    </div>
+  );
+}
+
+export function ShellTitlebarStrip({ title, connected, toolRef }: ToolSlotProps & { title?: string; connected?: boolean } = {}) {
   const { stripeHex, titlebarHex } = useInstanceAccent();
   const { theme } = useTheme();
   const { addToast } = useToast();
@@ -489,6 +515,17 @@ export function ShellTitlebarStrip({ title, connected }: { title?: string; conne
   const insets = stripInsets(platform);
   const hostLabel = activeShellHostName(servers) ?? window.location.hostname;
 
+  const reach = hostReach(self?.url ?? window.location.origin);
+  const activeData: NameplateData = {
+    name: self?.name ?? hostLabel,
+    userMachine: selfFacts.machine,
+    os: selfFacts.os,
+    kind: reach.kind,
+    link: reach.link,
+    agents: selfFacts.agents,
+  };
+  const tools = connected !== undefined && title === undefined && <ToolSlot toolRef={toolRef} />;
+
   // Popout and older-shell branches keep today's flat accent tint of the band.
   if (title !== undefined || !interactive) {
     const bg = titlebarHex ?? chrome;
@@ -504,27 +541,23 @@ export function ShellTitlebarStrip({ title, connected }: { title?: string; conne
           paddingRight: insets.right,
         }}
       >
-        <span
-          data-testid={title !== undefined ? "shell-titlebar-popout-title" : "shell-titlebar-host-name"}
-          className="min-w-0 truncate text-xs"
-        >
-          {title === undefined && connected !== undefined
-            ? <HostDetails connected={connected} name={hostLabel} machine={selfFacts.machine} />
-            : title ?? hostLabel}
-        </span>
+        {title === undefined && connected !== undefined ? (
+          <>
+            <Nameplate data={activeData} connected={connected} />
+            {tools}
+          </>
+        ) : (
+          <span
+            data-testid={title !== undefined ? "shell-titlebar-popout-title" : "shell-titlebar-host-name"}
+            className="min-w-0 truncate text-xs"
+          >
+            {title ?? hostLabel}
+          </span>
+        )}
       </div>
     );
   }
 
-  const reach = hostReach(self?.url ?? window.location.origin);
-  const activeData: NameplateData = {
-    name: self?.name ?? hostLabel,
-    userMachine: selfFacts.machine,
-    os: selfFacts.os,
-    kind: reach.kind,
-    link: reach.link,
-    agents: selfFacts.agents,
-  };
   const hovered = hoverId !== null ? servers.find((s) => s.id === hoverId) : undefined;
   const preview = hovered !== undefined && !isSelfHost(hovered);
   const hintsOn = holdHints || pillHover;
@@ -583,6 +616,7 @@ export function ShellTitlebarStrip({ title, connected }: { title?: string; conne
           connected={preview ? undefined : connected}
           onLayout={measureLight}
         />
+        {tools}
       </div>
       {menu !== null && (
         <HostMenu

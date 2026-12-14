@@ -181,7 +181,8 @@ test.describe("New split button (desktop)", () => {
 
     const win = await resolveWindow(page, TMUX_SERVER, SEED_SESSION);
     await gotoWindow(page, TMUX_SERVER, win.windowId);
-    await page.getByLabel("Switch tab").click();
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+    await expect(page.getByLabel("Switch tab")).toHaveCount(0);
     await expect(page.getByRole("menuitem", { name: "+ New Tab" })).toHaveCount(0);
     await expect(page.getByRole("menuitem", { name: "+ New Agent" })).toHaveCount(0);
   });

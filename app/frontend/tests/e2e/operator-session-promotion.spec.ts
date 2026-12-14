@@ -111,7 +111,7 @@ test.describe("Operator session physical promotion (skcr)", () => {
     // Row activation is ordinary navigation to the operator window's terminal
     // route — no quake terminal overlay opens.
     await row.click();
-    await expect(page.getByRole("button", { name: `Rename tab ${opName}` })).toBeVisible();
+    await expect(page.getByRole("group", { name: `Tab: ${opName}` })).toBeVisible();
     await expect(page.getByTestId("quake-terminal")).toHaveCount(0);
 
     // Demote (null per the partial-merge contract): the window moves OUT to a

@@ -598,7 +598,7 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
 
     // Arity 1 (a lone tty leaf — a header that renders zero LAYOUT verbs):
     // the bordered pane segment is right there with its three content verbs.
-    const segment = tile(page, "tty").getByTestId("pane-segment");
+    const segment = page.getByTestId("pane-segment");
     await expect(segment).toBeVisible();
     await expect(segment.getByRole("button", { name: "Split pane horizontally" })).toBeVisible();
     await expect(segment.getByRole("button", { name: "Split pane vertically" })).toBeVisible();
@@ -662,7 +662,7 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
     await gotoWindow(page, id);
     await expect(terminal(page)).toBeVisible({ timeout: 10_000 });
 
-    await tile(page, "tty")
+    await page.getByRole("banner")
       .getByTestId("pane-segment")
       .getByRole("button", { name: "Split pane horizontally" })
       .click();
@@ -1147,7 +1147,7 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
     // Resting desktop state (fine pointer, compose strip closed): the
     // bottombar row is empty, so the content column's bottom edge must land
     // flush with the row-spanning sidebar card's — both exactly 6px (the
-    // stage padding) above the status bar. A stage row-gap would charge the
+    // stage padding) above the bottom of the viewport. A stage row-gap would charge the
     // content column an extra 6px even at zero row height (grid gaps apply
     // between tracks regardless of track size), which is the regression this
     // guards against.
@@ -1156,16 +1156,15 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
     await expect(terminal(page)).toBeVisible({ timeout: 10_000 });
 
     const sidebar = await page.locator("aside[aria-label='Sidebar']").boundingBox();
-    const statusBar = await page.getByTestId("status-bar").boundingBox();
+    await expect(page.getByTestId("status-bar")).toHaveCount(0);
     const ttyTile = await tile(page, "tty").boundingBox();
     expect(sidebar).not.toBeNull();
-    expect(statusBar).not.toBeNull();
     expect(ttyTile).not.toBeNull();
 
     const sidebarBottom = sidebar!.y + sidebar!.height;
     const tileBottom = ttyTile!.y + ttyTile!.height;
     expect(Math.abs(sidebarBottom - tileBottom)).toBeLessThanOrEqual(1);
-    expect(Math.abs(statusBar!.y - sidebarBottom - 6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(page.viewportSize()!.height - sidebarBottom - 6)).toBeLessThanOrEqual(1);
   });
 
   /**

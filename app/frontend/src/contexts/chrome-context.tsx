@@ -30,7 +30,6 @@ export type BreadcrumbDropdownItem = {
   icon?: ReactNode;
 };
 
-const MINIMAL_UI_STORAGE_KEY = "hexokit-minimal-ui";
 const FIXED_WIDTH_STORAGE_KEY = "hexokit-fixed-width";
 const COMPOSE_STRIP_STORAGE_KEY = "hexokit-compose-strip";
 const SCROLL_LOCK_STORAGE_KEY = "hexokit-scroll-lock";
@@ -39,9 +38,9 @@ const SCROLL_LOCK_STORAGE_KEY = "hexokit-scroll-lock";
 const TERMINAL_FONT_DEFAULT_MOBILE = 11;
 const TERMINAL_FONT_DEFAULT_DESKTOP = 13;
 
-function readStoredFlag(key: string): boolean {
+function readFixedWidth(): boolean {
   try {
-    return localStorage.getItem(key) === "true";
+    return localStorage.getItem(FIXED_WIDTH_STORAGE_KEY) === "true";
   } catch {
     return false;
   }
@@ -115,7 +114,6 @@ type ChromeState = {
   sidebarOpen: boolean;
   sidebarWidth: number;
   isConnected: boolean;
-  minimalUI: boolean;
   fixedWidth: boolean;
   /** Effective terminal font size in px — the stored preference if set, else
    * the device default (11 mobile / 13 desktop). This is what `TerminalClient`
@@ -152,7 +150,6 @@ type ChromeDispatch = {
   /** Save the current sidebar width once the drag ends. */
   persistSidebarWidth: (width: number) => void;
   setIsConnected: (connected: boolean) => void;
-  setMinimalUI: (enabled: boolean) => void;
   toggleFixedWidth: () => void;
   /** Step the terminal font up/down by one step from the *effective* size,
    * clamped into TERMINAL_FONT_BOUNDS and saved as a viewer preference. The first
@@ -216,20 +213,7 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const [isConnected, setIsConnected] = useState(false);
-  // Local to this viewer and host. Read before layout, and commit each choice
-  // immediately so reloads and restarts never depend on an unload event.
-  const [minimalUI, setMinimalUIState] = useState(() => readStoredFlag(MINIMAL_UI_STORAGE_KEY));
-  const setMinimalUI = useCallback((enabled: boolean) => {
-    try {
-      localStorage.setItem(MINIMAL_UI_STORAGE_KEY, String(enabled));
-    } catch {
-      // BoolToggle surfaces the failure and keeps the last saved value.
-      throw new Error("Could not save Minimal UI. Allow local storage and try again.");
-    }
-    setMinimalUIState(enabled);
-  }, []);
-
-  const [fixedWidth, setFixedWidth] = useState(() => readStoredFlag(FIXED_WIDTH_STORAGE_KEY));
+  const [fixedWidth, setFixedWidth] = useState(readFixedWidth);
 
   const toggleFixedWidth = useCallback(() => {
     setFixedWidth((prev) => {
@@ -291,8 +275,8 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const stateValue = useMemo<ChromeState>(
-    () => ({ currentSession, currentWindow, sidebarOpen, sidebarWidth, isConnected, fixedWidth, minimalUI, terminalFontSize, composeStripEnabled, composeStripDefaulted, scrollLocked }),
-    [currentSession, currentWindow, sidebarOpen, sidebarWidth, isConnected, fixedWidth, minimalUI, terminalFontSize, composeStripEnabled, composeStripDefaulted, scrollLocked],
+    () => ({ currentSession, currentWindow, sidebarOpen, sidebarWidth, isConnected, fixedWidth, terminalFontSize, composeStripEnabled, composeStripDefaulted, scrollLocked }),
+    [currentSession, currentWindow, sidebarOpen, sidebarWidth, isConnected, fixedWidth, terminalFontSize, composeStripEnabled, composeStripDefaulted, scrollLocked],
   );
 
   const dispatchRef = useRef<ChromeDispatch | null>(null);
@@ -305,7 +289,6 @@ export function ChromeProvider({ children }: { children: React.ReactNode }) {
       setSidebarWidth,
       persistSidebarWidth,
       setIsConnected,
-      setMinimalUI,
       toggleFixedWidth,
       increaseTerminalFont,
       decreaseTerminalFont,

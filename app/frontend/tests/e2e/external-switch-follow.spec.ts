@@ -72,7 +72,7 @@ function urlFor(windowId: string): RegExp {
  *  where a send lands, not by a label (the in-tile dock folds the label away). */
 async function expectFollowed(page: Page, windowId: string, name: string, timeout?: number): Promise<void> {
   await expect(page).toHaveURL(urlFor(windowId), { timeout });
-  await expect(page.getByRole("button", { name: `Rename tab ${name}` })).toBeVisible();
+  await expect(page.getByRole("group", { name: `Tab: ${name}` })).toBeVisible();
 }
 
 /** Wait until the cold deep-link's alignment has reached tmux. The terminal

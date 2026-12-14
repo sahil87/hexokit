@@ -1,6 +1,6 @@
-import type { MinimalTerminal } from "@/contexts/top-bar-slot-context";
+import type { TerminalToolbar } from "@/contexts/top-bar-slot-context";
 import { CopyPaneRow, TerminalHeading, TerminalMenuRows } from "./minimal-terminal";
-import { HostDetails } from "./host-details";
+import { createPortal } from "react-dom";
 import { boardLabel, builtinBoard } from "@/lib/builtin-boards";
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -147,7 +147,8 @@ type RegistryEntry = {
 };
 
 type TopBarProps = {
-  minimalTerminal?: MinimalTerminal;
+  terminalToolbar?: TerminalToolbar;
+  toolSlot?: HTMLDivElement | null;
   /**
    * Mode controls the breadcrumb / informational region and the center page
    * heading. The center cell carries a universal `PageType: name` heading in
@@ -763,7 +764,8 @@ function SurfaceToggleMenuRows({ toggles }: { toggles: SurfaceTogglesToggle }) {
 }
 
 export function TopBar({
-  minimalTerminal,
+  terminalToolbar,
+  toolSlot = null,
   mode = "terminal",
   currentSession,
   currentWindow,
@@ -842,8 +844,8 @@ export function TopBar({
 
   // Hamburger animation is driven by `sidebarOpen` alone — both desktop
   // (grid column) and mobile (overlay) collapse to the same boolean state.
-  const minimal = mode === "terminal" && !!minimalTerminal && !!currentWindow && !isMobile;
-  const paneActions = minimal ? minimalTerminal.paneActions : undefined;
+  const showAgentTab = mode === "terminal" && !!terminalToolbar && !!currentWindow && !isMobile;
+  const paneActions = showAgentTab ? terminalToolbar.paneActions : undefined;
   const activePaneId = currentWindow?.panes?.find((p) => p.isActive)?.paneId;
   const hamburgerOpen = sidebarOpen;
   const sidebarChord = useActionChord("sidebar-toggle");
@@ -946,7 +948,7 @@ export function TopBar({
     ro.observe(section);
     ro.observe(probe);
     return () => ro.disconnect();
-  }, [hasCollapsibleCrumbs, mode, server, sessionName, minimal]);
+  }, [hasCollapsibleCrumbs, mode, server, sessionName, showAgentTab]);
 
   // The collapsed crumb's two levels: the server (link crumb, → its tmux
   // Server route) and the session (a static chip when expanded — it has no
@@ -1044,7 +1046,7 @@ export function TopBar({
       id: "quake-terminal",
       modes: ["terminal", "board", "server", "host"],
       menuGroup: "app",
-      menuOnly: isMobile || minimal,
+      menuOnly: isMobile || showAgentTab,
       dropLast: true,
       dividerAfter: true,
       barRender: (probe) => (
@@ -1146,7 +1148,7 @@ export function TopBar({
       modes: ["terminal"],
       menuGroup: "view",
       menuOnly: true,
-      hidden: !minimal,
+      hidden: !showAgentTab,
       barRender: () => null,
       menuRender: () => <TerminalMenuRows altScreen={currentWindow?.altScreen === true} />,
     },
@@ -1155,7 +1157,7 @@ export function TopBar({
       modes: ["terminal"],
       menuGroup: "window",
       menuOnly: true,
-      hidden: !minimal || !activePaneId,
+      hidden: !showAgentTab || !activePaneId,
       barRender: () => null,
       menuRender: () => activePaneId ? <CopyPaneRow paneId={activePaneId} /> : null,
     },
@@ -1168,7 +1170,7 @@ export function TopBar({
     // the layout slot (or off the window route).
     {
       id: "layout",
-      menuOnly: minimal,
+      menuOnly: showAgentTab,
       modes: ["terminal"],
       menuGroup: "view",
       hidden: !(mode === "terminal" && currentWindow && layout && onApplyLayout),
@@ -1231,6 +1233,7 @@ export function TopBar({
     },
     {
       id: "copy-link",
+      menuOnly: showAgentTab,
       modes: ["terminal"],
       menuGroup: "window",
       hidden: !(mode === "terminal" && currentWindow && server),
@@ -1297,7 +1300,7 @@ export function TopBar({
     },
     {
       id: "refresh",
-      menuOnly: minimal,
+      menuOnly: showAgentTab,
       modes: ["terminal", "board", "server", "host"],
       menuGroup: "app",
       barRender: () => <RefreshButton />,
@@ -1311,7 +1314,7 @@ export function TopBar({
     {
       id: "whats-new",
       modes: ["terminal", "board", "server", "host"],
-      menuOnly: minimal || !headShown,
+      menuOnly: showAgentTab || !headShown,
       menuGroup: "app",
       barRender: (probe) => <WhatsNewButton probe={probe} />,
       menuRender: () => <WhatsNewMenuRow />,
@@ -1487,7 +1490,7 @@ export function TopBar({
     if (pinnedRef.current) ro.observe(pinnedRef.current);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidateKey, compactDepth, mode, updateKey, showChip, !!paneActions]);
+  }, [candidateKey, compactDepth, mode, updateKey, showChip, showAgentTab, toolSlot]);
 
   // Keep the LAST `visibleCount` entries of the fit ORDER in-bar (the L3-end
   // suffix plus any `dropLast` entries); the rest (L1-end prefix) overflow.
@@ -1499,9 +1502,6 @@ export function TopBar({
   const splitAt = fitOrder.length - visibleCount;
   const visibleIds = new Set(fitOrder.slice(splitAt).map((e) => e.id));
   const visibleItems = fitCandidates.filter((e) => visibleIds.has(e.id));
-  // Keep tile switches before the pinned pane controls in both visual and
-  // keyboard order. They still participate in the regular overflow fitting.
-  const tileSwitches = paneActions && visibleItems.find((e) => e.id === "surface-toggles");
   const overflowItems = candidates.filter((e) => !visibleIds.has(e.id) && !e.pinned);
   const overflowRows: OverflowMenuRow[] = overflowItems
     .map((e) => ({ id: e.id, group: e.menuGroup, node: e.menuRender() }))
@@ -1549,7 +1549,8 @@ export function TopBar({
     // page's lifetime.
     <>
       <header
-        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${minimal ? "border-b" : "border-b-[3px]"} border-border`}
+        role={showAgentTab && !isShell() ? "presentation" : undefined}
+        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${showAgentTab ? "border-b" : "border-b-[3px]"} border-border`}
         // While the head shows, shift the bar's own grid right of the content
         // column's left edge; the +12 restores the `px-3` offset relative to that
         // edge (the grid otherwise starts 12px in from the window edge). Hidden:
@@ -1581,8 +1582,8 @@ export function TopBar({
             `minmax(0,1fr)` track keeps tracking the viewport — the overflow fit
             machinery needs a track-filling cell to measure (see the right-cell
             comment below). */}
-        <div className={minimal
-          ? `grid h-[39px] grid-cols-[auto_minmax(0,1fr)_clamp(180px,49%,510px)] items-center ${headShown && isShell() ? "" : "gap-2"}`
+        <div className={showAgentTab
+          ? "flex h-[39px] min-w-0 items-center gap-[18px] [&>div:empty]:hidden"
           : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
           {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
               drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
@@ -1632,10 +1633,9 @@ export function TopBar({
             {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
                 (macOS convention: sidebar toggle → back → forward → brand
                 crumb; the pair leads the cluster on the Host page and while the
-                sidebar head shows). Minimal UI keeps history navigation in
+                sidebar head shows). Terminal routes keep history navigation in
                 the command palette and browser shortcuts. */}
-            {!minimal && <HistoryNav />}
-            {minimal && !isShell() && <HostDetails connected={minimalTerminal.connected} />}
+            {!showAgentTab && <HistoryNav />}
 
             {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
                 is the clip backstop — any crumb content past the floor clips at
@@ -1660,7 +1660,7 @@ export function TopBar({
                 squeezed away) → BOTH crumbs collapse into a single `… ▾` crumb
                 (measurement-driven, below) → server crumb hides below `md` →
                 nav clips at its floor. */}
-            {!minimal && <nav
+            {!showAgentTab && <nav
               aria-label="Breadcrumb"
               className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
             >
@@ -1896,8 +1896,16 @@ export function TopBar({
               `shrink-0` controls + the inner `sm:min-w-[28ch]` anchor), so
               dropping `min-w-0` protects the center without a magic pixel min. Do
               NOT re-add `min-w-0` here. */}
-          {minimal ? (
-            <TerminalHeading win={currentWindow} server={server} />
+          {showAgentTab ? (
+            <WindowHeading
+              server={server}
+              windowId={currentWindow.windowId}
+              sessionName={sessionName}
+              name={windowName}
+              prefix={WINDOW_PREFIX}
+              operator={currentWindow.role === "operator"}
+              display={<TerminalHeading win={currentWindow} server={server} />}
+            />
           ) : (
           <div className="flex items-center justify-start sm:justify-center">
             {/* Center heading cluster's warm-tip group (260722-73al): the rename
@@ -1982,41 +1990,8 @@ export function TopBar({
           </div>
           )}
 
-          {/* Right cluster — registry-driven overflow (260715-h1ck). The ordered
-              registry (built above) is the single source: the first N candidates
-              that fit render as icon buttons; the rest overflow into the chevron
-              menu. `min-w-0` makes this `1fr` grid track squeezable (q8ey's
-              left/center floors bound the other tracks, so there is no feedback
-              loop). The pyramid invariant holds — overflow consumes L1→L2→L3 from
-              the left and surviving buttons keep their positions.
-
-              Only the trailing chevron and `pinned` entries (the mobile
-              surface-switch group) are EXEMPT (never overflow; the
-              connection dot moved to the sidebar footer, 260724-6j1v);
-              fixed-width / terminal-font /
-              close-pane (260731-oiho) are `menuOnly` — never in-bar, their rows
-              always in the menu. The `hidden sm:flex` breakpoint cliff is GONE:
-              below `sm`, controls overflow into the menu instead of vanishing. */}
-          {/* The cell must FILL its `1fr` grid track (NOT `justify-self-end`,
-              which would size the box to its own content and both (a) deadlock
-              `computeVisibleCount` — a content-sized box measures only the exempt
-              block, so budget < 0 forever at collapse-first — and (b) never fire
-              the ResizeObserver on window resize, since a content-sized box's
-              width doesn't track the viewport). Default grid stretch fills the
-              track; `justify-end` right-aligns the content inside it. */}
-          {/* `min-w-0` keeps the `1fr` track squeezable (M1: the cell fills the
-              track — no `justify-self-end`, which would content-size it and
-              deadlock the fit). NO `overflow-hidden` here: the candidate buttons
-              that don't fit are moved to the menu (never rendered in-bar), so the
-              only content that can exceed a very-narrow track is the ALWAYS-present
-              exempt block (the chevron). Clipping it would make the chevron
-              un-clickable at tight widths with a long center heading
-              (violating R6/(e) "exempt items always visible"). Letting the exempt
-              block paint (unclipped) keeps it usable; `.app-shell`/`header` still
-              clip any horizontal PAGE overflow, so no scrollbar appears. */}
-          {/* Right control cluster's warm-tip group (260722-73al) — includes the
-              overflow menu and every registry control's popover rows, so the
-              whole cluster sweeps as one warm group. */}
+          {paneActions && <div className="flex shrink-0 items-center gap-2.5">{paneActions}</div>}
+          <BarControls slot={showAgentTab ? toolSlot : undefined}>
           <TipGroup>
           <div
             ref={rightCellRef}
@@ -2058,14 +2033,8 @@ export function TopBar({
               </div>
             )}
 
-            {tileSwitches && barSlot(tileSwitches, { rung, divider: false })}
-            {paneActions && (
-              <div ref={pinnedRef} className="flex shrink-0 items-center gap-1.5 border-r border-border pr-3">
-                {paneActions}
-              </div>
-            )}
             {visibleItems.map((e, i) =>
-              e !== tileSwitches && barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
+              barSlot(e, { rung, divider: i < visibleItems.length - 1 }),
             )}
 
             {/* Hidden measurement probe — renders every FIT candidate's bar form
@@ -2114,11 +2083,19 @@ export function TopBar({
             </div>
           </div>
           </TipGroup>
+          </BarControls>
         </div>
       </header>
       {restartOpen && <RestartDialog onClose={() => setRestartOpen(false)} />}
     </>
   );
+}
+
+// Keep the fit probes, menu and buttons together when the machine strip
+// owns the controls. A null slot is waiting for the strip ref to attach.
+function BarControls({ slot, children }: { slot?: HTMLDivElement | null; children: ReactNode }) {
+  if (slot === undefined) return children;
+  return slot && createPortal(children, slot);
 }
 
 // Boot-sweep tuning (change 260704-pr0p, extending the 260703-5ilm decode).
@@ -2402,6 +2379,7 @@ function HeadingPrefix({
  * likewise pinned to the window it opened on).
  */
 function WindowHeading({
+  display,
   server,
   windowId,
   sessionName,
@@ -2409,6 +2387,8 @@ function WindowHeading({
   prefix,
   operator,
 }: {
+  /** Keep palette rename available when the agent tab replaces the heading. */
+  display?: ReactNode;
   server: string;
   windowId: string;
   sessionName: string;
@@ -2597,6 +2577,8 @@ function WindowHeading({
       </>
     );
   }
+
+  if (display) return display;
 
   return (
     // ONE hover owner for the whole heading: enter/leave live on this wrapper

@@ -1455,7 +1455,7 @@ test.describe("Settings dialog — Agents tab", () => {
       agent_preset_inherited: { name: "mine", from: "group" },
     } }));
     await page.goto(`/${SERVER}/1`);
-    await expect(page.getByRole("button", { name: "Rename tab main" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Tab: main" })).toBeVisible();
     const spawn = page.getByRole("dialog", { name: "Spawn agent in dev" });
     const settings = page.getByRole("dialog", { name: "Settings" });
     const paletteDialog = page.getByRole("dialog", { name: "Command palette" });

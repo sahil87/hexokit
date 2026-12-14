@@ -40,8 +40,6 @@ export type PaletteAction = {
   /** Optional secondary text after the label (the shortcuts panel's
    *  `label — description` idiom); joins the filter haystack. */
   description?: string;
-  /** Searchable wording for a command whose visible label changes with state. */
-  searchAlias?: string;
   shortcut?: string;
   /** When set, first selection enters a one-row confirmation step. */
   confirmLabel?: string;

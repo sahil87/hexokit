@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { gotoWindow as gotoWindowRaw, resolveWindow as resolveWindowRaw } from "./_ready";
-import { TMUX_SERVER, createSession, killSession, newWindow, stampWebTab } from "./_tmux";
+import { useWebOnlyLayout, TMUX_SERVER, createSession, killSession, newWindow, stampWebTab } from "./_tmux";
 import { reserveDeadPort, type DeadPort } from "./_ports";
 import { stubProxyPorts } from "./_web-tile";
 
@@ -64,8 +64,11 @@ const WINDOW_NAME = `overflow-win-${Date.now().toString().slice(-6)}`;
 // The width sweep from the intake (§8): fits-everything → mobile leaf.
 const WIDTHS = [1280, 1024, 800, 700, 640, 500, 375];
 
-const resolveWindow = async (page: Page, windowName: string) =>
-  (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName)).windowId;
+const resolveWindow = async (page: Page, windowName: string) => {
+  const { windowId } = await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName);
+  useWebOnlyLayout(windowId);
+  return windowId;
+};
 const gotoWindow = (page: Page, windowId: string) =>
   gotoWindowRaw(page, TMUX_SERVER, windowId);
 

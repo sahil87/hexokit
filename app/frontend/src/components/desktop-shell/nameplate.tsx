@@ -55,7 +55,7 @@ function FieldContent({ field }: { field: NameplateField }) {
 export interface NameplateProps {
   data: NameplateData;
   peek?: boolean;
-  /** Minimal UI moves the login behind the active host name. */
+  /** The terminal toolbar moves the login behind the active host name. */
   connected?: boolean;
   /** Called after each layout pass (fold changes included) so the strip can
    *  re-measure where the light should end. */
@@ -80,9 +80,12 @@ export function Nameplate({ data, peek = false, connected, onLayout }: Nameplate
       const widths = [...measure.querySelectorAll<HTMLElement>("[data-np-field]")].map(
         (el) => el.offsetWidth,
       );
+      // In the two-line host, only the 16px glyph and 8px gap share the
+      // metadata row. A long host name truncates independently above it.
+      const reserved = connected === undefined ? name?.offsetWidth ?? 0 : 24;
       // No layout (jsdom, a hidden strip): nothing to fold against — show all.
       const count =
-        available <= 0 ? widths.length : visibleFieldCount(name?.offsetWidth ?? 0, widths, available);
+        available <= 0 ? widths.length : visibleFieldCount(reserved, widths, available);
       setVisible(count);
     }
     fit();
@@ -97,23 +100,27 @@ export function Nameplate({ data, peek = false, connected, onLayout }: Nameplate
   });
 
   const shown = fields.slice(0, Math.min(visible, fieldCount));
+  const name = (
+    <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
+      {connected === undefined
+        ? (peek ? "→ " : "") + data.name
+        : <HostDetails connected={connected} name={data.name} machine={data.userMachine} />}
+    </span>
+  );
+  const metadata = shown.map((field) => (
+    <span key={field.key} data-np-shown={field.key} className="rk-strip-np-field">
+      <FieldContent field={field} />
+    </span>
+  ));
   return (
     <div
       ref={rootRef}
       data-testid="shell-nameplate"
       data-peek={peek ? "true" : "false"}
-      className="rk-strip-nameplate rk-shell-drag relative"
+      className={`rk-strip-nameplate rk-shell-drag relative${connected !== undefined ? " rk-terminal-host" : ""}`}
     >
-      <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
-        {connected === undefined
-          ? (peek ? "→ " : "") + data.name
-          : <HostDetails connected={connected} name={data.name} machine={data.userMachine} />}
-      </span>
-      {shown.map((field) => (
-        <span key={field.key} data-np-shown={field.key} className="rk-strip-np-field">
-          <FieldContent field={field} />
-        </span>
-      ))}
+      {name}
+      {connected !== undefined ? <span className="flex">{metadata}</span> : metadata}
       {/* Hidden clone at natural widths — the fold measurement source. Absolutely
           positioned so it never takes part in layout. */}
       <div
@@ -122,7 +129,6 @@ export function Nameplate({ data, peek = false, connected, onLayout }: Nameplate
         className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap"
       >
         <span data-np-name className="rk-strip-np-name">
-          {connected !== undefined && <span className="inline-block w-4" />}
           {peek ? "→ " : ""}
           {data.name}
         </span>

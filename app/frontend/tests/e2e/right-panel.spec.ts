@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
+import { connectedIndicator, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
 import {
   TMUX_SERVER,
   createSession,
@@ -112,7 +112,7 @@ async function makeWindow(page: Page, name: string, opts: { url?: string } = {})
  *  sidebar footer's own dot is MOBILE-ONLY since 260815-19me, so the old
  *  `nav [aria-label='Connected']` gate no longer resolves on desktop. */
 const statusDot = (page: Page) =>
-  page.getByTestId("status-bar").locator("[aria-label='Connected']");
+  connectedIndicator(page);
 
 /** Navigate to a window's terminal route (optionally with a search string) and
  *  wait for the connection. Desktop-only gate (mobile gates on the terminal). */

@@ -177,6 +177,10 @@ const mockSessions = JSON.stringify([
     name: "dev",
     windows: [
       {
+        // The status bar remains on Web-only tabs.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "shell",

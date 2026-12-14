@@ -243,7 +243,8 @@ test("notifications and quake opacity follow a host switch without reopening nav
     await expect(notificationRow(second).getByRole("status")).toHaveText("Enabled on this device");
     await expect(notificationRow(second).locator('[data-setting-scope="app"]')).toContainText("viewer.shellNotifications");
     await settingsDialog(second).getByRole("button", { name: "Close settings" }).click();
-    await second.getByTestId("quake-launcher").click();
+    await second.getByRole("button", { name: "More controls" }).click();
+    await second.getByRole("menuitem", { name: "Operator", exact: true }).click();
     await expect(second.getByRole("dialog", { name: "Quake terminal" }))
       .toHaveAttribute("style", /color-mix\(in srgb, var\(--color-bg-primary\) 65%, transparent\)/);
   } finally {
@@ -252,23 +253,23 @@ test("notifications and quake opacity follow a host switch without reopening nav
 });
 
 /**
- * Proves: Minimal UI survives a full Electron relaunch on the same host,
- * keeps the login and metrics accessible, and leaves other hosts unchanged.
+ * Proves: every host gets the same terminal layout across a full relaunch.
  * Steps:
- * 1. Enable Minimal UI in Appearance on host A, then quit the shell.
- * 2. Relaunch the same profile, visit the terminal and open host details.
- * 3. Switch to host B and verify that its terminal still uses standard chrome.
+ * 1. Visit host A and inspect the machine and terminal controls.
+ * 2. Relaunch, visit the terminal and open host details.
+ * 3. Switch to host B and verify the same layout.
  */
-test("Minimal UI persists across relaunch for this host only", async ({ profile, path }) => {
+test("desktop terminal layout survives relaunch and host switches", async ({ profile, path }) => {
   test.setTimeout(90_000);
   const first = await launchShell(profile);
   try {
     const page = await pageByOrigin(first, a, READY_TIMEOUT);
     await openTerminal(page, path);
-    await openAppearance(page);
-    await settingsDialog(page).getByRole("switch", { name: "Minimal UI" }).click();
-    await settingsDialog(page).getByRole("button", { name: "Close settings" }).click();
-    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+    const strip = page.getByTestId("shell-titlebar-strip");
+    await expect(strip).toHaveCSS("height", "28px");
+    await expect(strip.getByRole("button", { name: "More controls" })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByRole("banner").getByTestId("pane-segment")).toBeVisible();
+    await expect(page.getByRole("banner")).toHaveCSS("height", "40px");
   } finally {
     await first.close();
   }
@@ -292,9 +293,8 @@ test("Minimal UI persists across relaunch for this host only", async ({ profile,
 
     const second = await switchHost(app, page, b);
     await openTerminal(second, path);
-    await expect(second.getByRole("button", { name: "Switch tab" })).toBeVisible({ timeout: READY_TIMEOUT });
-    await expect(second.getByTestId("status-bar")).toBeVisible();
-    await expect(second.getByTestId("minimal-terminal-heading")).toHaveCount(0);
+    await expect(second.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(second.getByTestId("status-bar")).toHaveCount(0);
   } finally {
     await app.close();
   }

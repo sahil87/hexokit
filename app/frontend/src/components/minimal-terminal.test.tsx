@@ -40,3 +40,22 @@ it("preserves the deleted-directory warning and omits missing Git data", () => {
   expect(screen.getByText("deleted")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Copy git branch" })).toBeNull();
 });
+
+it("uses active pane usage, keeps warnings, and omits unavailable speed", async () => {
+  const contextUsage = {
+    usedTokens: 180_000, capacityTokens: 200_000, model: "claude-opus-4-6",
+    effort: "high", observedAt: "2026-12-12T12:00:00Z", agentSession: "claude:test",
+  };
+  const win = makeWindowWithPanes({
+    contextUsage: { ...contextUsage, tps: 68, percent: 43 },
+    panes: [{ paneId: "%1", paneIndex: 0, cwd: "/work", command: "claude", isActive: true, contextUsage }],
+  });
+  render(<TerminalHeading win={win} server="local" />);
+  expect(screen.getByText("90%")).toHaveClass("text-signal-red");
+  expect(screen.queryByText(/t\/s/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Agent details/ }));
+  const details = await screen.findByRole("dialog", { name: "Agent details" });
+  expect(details).toHaveTextContent("high");
+  expect(details).toHaveTextContent("180k / 200k");
+  expect(details).not.toHaveTextContent("Speed");
+});

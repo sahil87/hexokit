@@ -19,7 +19,7 @@
 // not on a hardcoded pixel.
 import { test, expect } from "@playwright/test";
 import { resolveWindow as resolveWindowRaw, gotoWindow as gotoWindowRaw } from "./_ready";
-import { TMUX_SERVER, createSession, killSession, newWindow } from "./_tmux";
+import { useWebOnlyLayout, TMUX_SERVER, createSession, killSession, newWindow } from "./_tmux";
 
 // Deliberately LONG names so both crumbs sit under real truncation pressure
 // through the whole responsive band (well over the 16ch crumb cap).
@@ -30,8 +30,11 @@ const WIDE_VIEWPORT = { width: 1280, height: 800 };
 
 // Shared readiness helpers (hoisted to `_ready.ts`) bound to this file's
 // server + session so call sites keep their two-arg shape.
-const resolveWindow = async (page: Parameters<typeof resolveWindowRaw>[0], windowName: string) =>
-  (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName)).windowId;
+const resolveWindow = async (page: Parameters<typeof resolveWindowRaw>[0], windowName: string) => {
+  const { windowId } = await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName);
+  useWebOnlyLayout(windowId);
+  return windowId;
+};
 const gotoWindow = (page: Parameters<typeof gotoWindowRaw>[0], windowId: string) =>
   gotoWindowRaw(page, TMUX_SERVER, windowId);
 

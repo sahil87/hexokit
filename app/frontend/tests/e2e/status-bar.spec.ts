@@ -30,6 +30,10 @@ const sessionsPayload = JSON.stringify([
     windows: [
       {
         // @1: all signal layers present — agent waiting, fab change, open PR.
+        // Web-only tabs retain the full workspace toolbar and status bar.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "full-stack",

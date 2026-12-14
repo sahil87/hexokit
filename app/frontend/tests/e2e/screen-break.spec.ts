@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { openPalette } from "./_ready";
+import { connectedIndicator, openPalette } from "./_ready";
 import { mockStateSocket } from "./_state-socket-mock";
 
 // The screen-break Easter-egg layer, fired from the command palette. Fully
@@ -87,7 +87,7 @@ test.describe("screen-break eggs — motion allowed", () => {
     test.setTimeout(30_000);
     await page.goto(`/${SERVER}/1`);
     await expect(
-      page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+      connectedIndicator(page),
     ).toBeVisible();
 
     await selectSmash(page);
@@ -115,7 +115,7 @@ test.describe("screen-break eggs — motion allowed", () => {
     test.setTimeout(30_000);
     await page.goto(`/${SERVER}/1`);
     await expect(
-      page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+      connectedIndicator(page),
     ).toBeVisible();
 
     await selectSmash(page);
@@ -149,7 +149,7 @@ test.describe("screen-break eggs — reduced motion (config default)", () => {
   test("palette Smash under reduced motion never mounts the layer", async ({ page }) => {
     await page.goto(`/${SERVER}/1`);
     await expect(
-      page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+      connectedIndicator(page),
     ).toBeVisible();
 
     await selectSmash(page);

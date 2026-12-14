@@ -55,6 +55,10 @@ const sessionsPayload = JSON.stringify([
         // id form (`y1ar · review · failed`) — the slug is written once, on
         // the git row. The long cwd exercises the basename-first rule: the
         // parent yields (head-truncates), the basename never clips.
+        // The status bar remains on Web-only tabs.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "full-stack",

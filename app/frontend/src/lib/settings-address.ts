@@ -34,7 +34,6 @@ export const SETTINGS_PLACES = {
   notifications: { tab: "general", section: "notifications" },
   autoName: { tab: "general", section: "auto-name" },
   easterEggs: { tab: "general", section: "easter-eggs" },
-  minimalUI: { tab: "appearance", section: "minimal-ui" },
   theme: { tab: "appearance", section: "theme" },
   hostColor: { tab: "appearance", section: "host-color" },
   strip: { tab: "appearance", section: "strip" },

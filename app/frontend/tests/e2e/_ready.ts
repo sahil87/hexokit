@@ -142,9 +142,13 @@ export async function resolveWindow(
   return win!;
 }
 
-/** Navigate to a specific window's terminal route and wait for connection.
- *  Same desktop-viewport precondition as `gotoServerReady` (the gate is the
- *  status bar's `Connected` dot — desktop-only chrome). */
+/** Desktop terminals put connection status on the machine name. Tabs
+ * without a terminal tile keep the status bar. */
+export function connectedIndicator(page: Page): Locator {
+  return page.locator(":is([data-testid=status-bar], [data-testid=shell-nameplate]) [aria-label='Connected']");
+}
+
+/** Navigate to a specific window and wait for the live desktop connection. */
 export async function gotoWindow(
   page: Page,
   server: string,
@@ -152,7 +156,7 @@ export async function gotoWindow(
 ): Promise<void> {
   await page.goto(`/${server}/${encodeURIComponent(windowId)}`);
   await expect(
-    page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+    connectedIndicator(page),
   ).toBeVisible({
     timeout: READY_TIMEOUT,
   });

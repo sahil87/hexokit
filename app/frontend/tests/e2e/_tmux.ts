@@ -280,6 +280,13 @@ export function stampWebTab(
   setWindowOption(windowId, "@rk_win_web_active", "1", opts);
 }
 
+/** Use a Web-only layout to exercise the full tab heading, breadcrumbs and
+ * overflow ladder. A visible desktop terminal uses the agent tab instead. */
+export function useWebOnlyLayout(windowId: string): void {
+  if (!windowOption(windowId, "@rk_win_web_1")) stampWebTab(windowId, "about:blank");
+  setWindowOption(windowId, "@rk_win_layout", "single:web");
+}
+
 /** Stamp a full web-tab family: one `@rk_win_web_<i>` per URL (1-based slot
  *  order) plus `@rk_win_web_active`. */
 export function stampWebTabs(

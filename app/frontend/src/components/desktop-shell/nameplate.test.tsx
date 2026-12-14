@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe("Nameplate", () => {
-  it("keeps the OS, connection type and agent count beside the host in Minimal UI", () => {
+  it("keeps the OS, connection type and agent count below the active terminal host", () => {
     const { rerender } = render(<Nameplate data={data} connected />);
     expect(shownKeys()).toEqual(["os", "link", "agents"]);
     expect(screen.getByRole("button", { name: "Host details: ws-01" })).toBeVisible();

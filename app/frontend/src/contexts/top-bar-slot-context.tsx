@@ -19,7 +19,7 @@ import type { GuiQuality } from "@/lib/gui-posture";
  *     handlers whose heavy logic (View-Transitions gate, optimistic ghosts)
  *     stays in `AppShell`/`BoardPage`. Pages publish these via
  *     `useRegisterTopBarSlot(...)` in an effect and clear on unmount.
- *     In Minimal UI, the host control also receives the connection state
+ *     On a desktop terminal, the host control also receives the connection state
  *     normally shown in the status bar.
  *
  * Precedent: `FocusedTerminalProvider` — a root-level provider that pages
@@ -31,14 +31,14 @@ import type { GuiQuality } from "@/lib/gui-posture";
  */
 
 /** Present only on a desktop terminal route with a live primary tty. */
-export type MinimalTerminal = {
+export type TerminalToolbar = {
   connected: boolean;
   /** Multi-tile layouts keep their pane actions on the individual headers. */
   paneActions?: React.ReactNode;
 };
 
 export type TopBarSlot = {
-  minimalTerminal?: MinimalTerminal;
+  terminalToolbar?: TerminalToolbar;
   sessions: ProjectSession[];
   currentSession: ProjectSession | null;
   currentWindow: WindowInfo | null;

@@ -770,7 +770,7 @@ interface SurfaceLayoutProps {
    *  The FULL record because `StatusDot` consumes `WindowInfo` — the `window`
    *  prop stays the pure-lib narrow `ViewWindow`. Null/non-tty → no dot. */
   statusWindow?: WindowInfo | null;
-  minimalUI?: boolean;
+  terminalToolbar?: boolean;
   hideTmuxStatus?: boolean;
   /** In-tile compose-strip dock (260813-j3jb): an opaque node the parent
    *  (app.tsx) hands over when the strip belongs INSIDE the tile — the
@@ -1137,7 +1137,7 @@ export function SurfaceLayout({
   enteringSplitLeaf,
   overlayContent,
   statusWindow,
-  minimalUI = false,
+  terminalToolbar = false,
   hideTmuxStatus = false,
   ttyDockContent,
   themePalette = DEFAULT_DARK_THEME.palette,
@@ -1438,8 +1438,8 @@ export function SurfaceLayout({
   }, [exportMenuPos]);
 
   useEffect(() => {
-    if (minimalUI) setExportMenuPos(null);
-  }, [minimalUI]);
+    if (terminalToolbar) setExportMenuPos(null);
+  }, [terminalToolbar]);
 
   const toggleExportMenu = () => {
     if (exportMenuPos) {
@@ -3438,7 +3438,7 @@ export function SurfaceLayout({
             chrome-rule weight (top bar, bottom bar, and sidebar panels all use
             3px rules). The background is the drag-to-snap grip surface:
             cursor-grab when a drag can arm, grabbing mid-drag. */}
-        {!mobile && !(minimalUI && arity === 1 && kind === "tty") && awayHolderId === undefined && !poppedPlaceholder && (
+        {!mobile && !(terminalToolbar && arity === 1 && kind === "tty") && awayHolderId === undefined && !poppedPlaceholder && (
           <div
             onPointerDown={canDragTiles ? onTileDragPointerDown(leafId) : undefined}
             className={`flex items-center gap-1.5 px-1.5 h-[35px] shrink-0 border-b-[3px] border-border bg-bg-primary font-mono text-[11px] text-text-secondary select-none ${
@@ -3579,7 +3579,7 @@ export function SurfaceLayout({
                 vocabulary: aria-pressed + accent-green while open). Primary
                 tty leaf only — duplicate tty tiles and other kinds render no
                 find affordance (the wsRef/focusRef primary-only precedent). */}
-            {!minimalUI && kind === "tty" && leafId === firstBareTtyLeafId && (
+            {!terminalToolbar && kind === "tty" && leafId === firstBareTtyLeafId && (
               <Tip label="Find in terminal">
                 <button
                   type="button"
@@ -3598,7 +3598,7 @@ export function SurfaceLayout({
                 </button>
               </Tip>
             )}
-            {!minimalUI && kind === "tty" && tile.visible && leafId === firstBareTtyLeafId && (
+            {!terminalToolbar && kind === "tty" && tile.visible && leafId === firstBareTtyLeafId && (
               <>
                 <Tip label="Export terminal output">
                   <button

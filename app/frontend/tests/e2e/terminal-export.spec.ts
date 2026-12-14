@@ -1,14 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { READY_TIMEOUT, openPalette, resolveWindow } from "./_ready";
+import { connectedIndicator, READY_TIMEOUT, openPalette, resolveWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
-// Terminal export e2e — the tty tile header's ⇩ export affordance: the
-// button renders on the desktop tty tile header, opens the two-section menu
-// ("This view — client buffer" / divider / "Full history — server capture"),
-// picking Download snapshot fires a real browser download whose filename
-// matches the `{session}-{window}-{YYMMDD-HHmmss}.html` convention, and the
-// four export rows are palette-reachable as `Terminal: …` entries on the
-// terminal route (Constitution V).
+// More controls and the command palette expose four terminal export actions.
+// Exercise a real HTML download, including the session and window filename.
 //
 // Shared setup: real tmux rig on the isolated e2e server — `beforeAll`
 // creates a detached 80×24 session (`e2e-texp-<ts>`, per-spec so files never
@@ -26,7 +21,7 @@ const WINDOW_NAME = "export";
 const DESKTOP_VIEWPORT = { width: 1440, height: 800 };
 
 const exportButton = (page: Page) =>
-  page.getByRole("button", { name: "Export terminal output" });
+  page.getByRole("menuitem", { name: "Export terminal output" });
 
 test.beforeAll(() => {
   // An idle pane with one printed line, so the client buffer is non-empty.
@@ -57,13 +52,13 @@ test.beforeEach(async ({ page }) => {
  *    derive from the SSE snapshot (sessionName + statusWindow), and that
  *    row renders from the same payload.
  * 2. Assert the `Export terminal output` button is visible; click it.
- * 3. Assert the menu is visible with both section labels and 4 menuitem
+ * 3. Assert the menu is visible with all 4 export
  *    rows.
  * 4. Start listening for a `download` event; click `Download snapshot`.
  * 5. Assert the suggested filename matches
  *    `^e2e-texp-<ts>-export-\d{6}-\d{6}\.html$`; assert the menu closed.
  */
-test("⇩ button opens the two-section menu; Download snapshot downloads a convention-named .html", async ({
+test("More controls offers all four export actions; Download snapshot downloads a convention-named .html", async ({
   page,
 }) => {
   // The SSE + terminal mount chain exceeds the 10s default on a contended dev box.
@@ -71,7 +66,7 @@ test("⇩ button opens the two-section menu; Download snapshot downloads a conve
   const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, WINDOW_NAME);
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(win.windowId)}`);
   await expect(
-    page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+    connectedIndicator(page),
   ).toBeVisible({ timeout: READY_TIMEOUT });
   const ttyTile = page.getByTestId("surface-tile-tty");
   await expect(ttyTile).toBeVisible({ timeout: READY_TIMEOUT });
@@ -84,15 +79,12 @@ test("⇩ button opens the two-section menu; Download snapshot downloads a conve
       .locator(`button[aria-label='Navigate to ${TEST_SESSION}']`),
   ).toBeVisible({ timeout: READY_TIMEOUT });
 
-  // The ⇩ export button sits on the tty tile header, left of the pane segment.
-  await expect(exportButton(page)).toBeVisible();
+  await page.getByRole("button", { name: "More controls" }).click();
   await exportButton(page).click();
-
-  const menu = page.getByTestId("export-menu");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByText("This view — client buffer")).toBeVisible();
-  await expect(menu.getByText("Full history — server capture")).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveCount(4);
+  const menu = page.getByRole("menu", { name: "More controls" });
+  for (const name of ["Download snapshot", "Download transcript", "Copy visible screen", "Download pane history"]) {
+    await expect(menu.getByRole("menuitem", { name: new RegExp(name) })).toBeVisible();
+  }
 
   // Picking the snapshot row fires one download named per
   // {session}-{window}-{YYMMDD-HHmmss}.html and closes the menu.

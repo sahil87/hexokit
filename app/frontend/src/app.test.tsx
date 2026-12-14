@@ -2008,6 +2008,8 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     });
 
     async function renderTerminalRoute() {
+      // A Web-only tab retains the status bar and its PANE handoff.
+      publishActiveWindow("@0", undefined, { "@0": "single:web" });
       const router = createRouter({
         routeTree: testRouteTree,
         history: createMemoryHistory({ initialEntries: ["/srv/0"] }),
