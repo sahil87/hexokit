@@ -868,7 +868,12 @@ cross-surface divergence the shared classifier forbids).
 **Decision**: Add an opt-in `AllowDraft bool` flag on `inject.SendOpts`
 (default `false`), enabled on `POST /api/windows/:windowId/send` when
 `target == ""` or `append == true`, and kept `false` on
-unattended/CLI/daemon/broadcast paths.
+unattended/CLI/daemon/broadcast paths. When `AllowDraft` is true and
+`!Unattended` against a plain non-agent pane with neither a recognized composer
+nor observable agent-state (`!staged.Found && !canObserveActive`), `submitStaged`
+returns `nil` immediately after an echo-probed, acknowledged `SendEnter` rather
+than waiting out `SubmitBackoff` to return `SubmitUnverified`; recognized agent
+composers and hooked agents retain full post-Enter verification and retry.
 **Why**: Human compose-box sends sit directly below a visible pane where the
 user deliberately mixes direct terminal typing, `Alt+Enter` staging, and
 `Enter` submission. Unattended sends (`operator`, `cron`, `autopilot`,

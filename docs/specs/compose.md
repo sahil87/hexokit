@@ -58,7 +58,10 @@ Key workflows this matrix guarantees:
      that the newly pasted fragment echoed (novelty against the pre-paste
      baseline), and on submit verify submission against the **combined** staged
      buffer rather than requiring the composer to equal the newly pasted text
-     alone.
+     alone. When the target pane is a plain non-agent shell or program with
+     neither a recognized composer nor agent-state telemetry (`!staged.Found &&
+     !canObserveActive`), an echo-probed, Enter-acknowledged interactive send
+     succeeds immediately without failing `submit_unverified`.
    - Automated / unattended deliveries (`operator`, `cron`, `autopilot`,
      `pr-nudge`, `rk mux send`, and `target:"agent"` sends) retain the
      `draft_present` hold so background automation never concatenates onto a

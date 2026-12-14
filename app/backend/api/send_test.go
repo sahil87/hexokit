@@ -237,11 +237,30 @@ func TestWindowSendProbeFailureCode(t *testing.T) {
 
 func TestWindowSendSubmitUnverifiedCode(t *testing.T) {
 	fastAgentSendProbe(t)
-	ops := unverifiedSubmitOps(t, "$ ", "$ hello")
+	ops := unverifiedSubmitOps(t, "❯ ", "❯ hello")
 	router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: activePaneWindow("@1")}, ops, "host")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, windowSendReq("@1", `{"text":"hello","mode":"submit"}`))
 	assertConflictCode(t, rec, "submit_unverified")
+}
+
+func TestWindowSendPlainShellSucceedsWithoutComposer(t *testing.T) {
+	fastAgentSendProbe(t)
+	ops := &mockTmuxOps{capturePaneResults: []string{"$ ", "$ echo hi"}, capturePaneResult: "$ echo hi"}
+	router := NewTestRouter(slog.Default(), &mockSessionFetcher{result: activePaneWindow("@1")}, ops, "host")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, windowSendReq("@1", `{"text":"echo hi","mode":"submit"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+
+	// Selection broadcast (target:"agent" without append:true) keeps strict
+	// post-Enter verification even on an unrecognized prompt.
+	agentOps := unverifiedSubmitOps(t, "$ ", "$ echo hi")
+	agentRouter := NewTestRouter(slog.Default(), &mockSessionFetcher{result: splitAgentWindow("@1")}, agentOps, "host")
+	agentRec := httptest.NewRecorder()
+	agentRouter.ServeHTTP(agentRec, windowSendReq("@1", `{"text":"echo hi","mode":"submit","target":"agent"}`))
+	assertConflictCode(t, agentRec, "submit_unverified")
 }
 
 func TestWindowSendStagedFailureCode(t *testing.T) {

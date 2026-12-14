@@ -1987,4 +1987,40 @@ func TestSendAllowDraftPolicy(t *testing.T) {
 			t.Fatalf("Send = %v, enterCalled = %v, want ComposerChanged without Enter", err, ft.enterCalled)
 		}
 	})
+
+	t.Run("AllowDraft on plain non-composer pane succeeds after acknowledged Enter", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"$ ", "$ echo hi"}}
+		err := NewEngine("allow-draft-shell").Send(t.Context(), ft, "default", "%5", "echo hi", SendOpts{Submit: true, AllowDraft: true})
+		if err != nil {
+			t.Fatalf("Send = %v, want nil", err)
+		}
+		if got := countCalls(ft.callStream(), "send-keys"); got != 1 {
+			t.Fatalf("send-keys count = %d, want 1", got)
+		}
+		if got := countCalls(ft.callStream(), "capture-pane"); got != 2 {
+			t.Fatalf("capture-pane count = %d, want 2 (baseline + echo only)", got)
+		}
+	})
+
+	t.Run("AllowDraft on recognized composer still returns SubmitUnverified when stuck", func(t *testing.T) {
+		pre := "❯ hello"
+		ft := &fakeTmux{
+			captureResult:  pre,
+			captureResults: []string{"❯ ", pre, pre, pre, pre, pre, pre, pre, pre, pre},
+		}
+		err := NewEngine("allow-draft-stuck-composer").Send(t.Context(), ft, "default", "%5", "hello", SendOpts{Submit: true, AllowDraft: true})
+		var unverified SubmitUnverified
+		if !errors.As(err, &unverified) {
+			t.Fatalf("Send = %v, want SubmitUnverified", err)
+		}
+	})
+
+	t.Run("default AllowDraft false on plain non-composer pane still returns SubmitUnverified", func(t *testing.T) {
+		ft := &fakeTmux{captureResults: []string{"$ ", "$ echo hi"}, captureResult: "$ echo hi"}
+		err := NewEngine("default-plain-unverified").Send(t.Context(), ft, "default", "%5", "echo hi", SendOpts{Submit: true})
+		var unverified SubmitUnverified
+		if !errors.As(err, &unverified) {
+			t.Fatalf("Send = %v, want SubmitUnverified", err)
+		}
+	})
 }

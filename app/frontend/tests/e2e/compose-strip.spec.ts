@@ -502,9 +502,8 @@ test.describe("Docked compose strip", () => {
   /**
    * Proves: a MULTI-LINE draft composed with Shift+Enter and submitted with
    * Cmd/Ctrl+Enter delivers every line intact through the unified window-send
-   * route. Because bare `bash` (`PS1='❯ '`) lacks a bordered multi-line TUI
-   * composer, the post-Enter check reports `submit_unverified` (retaining the
-   * draft) while both lines execute in the pane.
+   * route, clears the compose box cleanly on a plain bash pane, and executes
+   * both lines in the pane.
    *
    * Steps:
    * 1. Navigate to the interactive bash window; wait for `.xterm-screen` and
@@ -512,8 +511,8 @@ test.describe("Docked compose strip", () => {
    * 2. Enable the strip via the `a▏` chip; click the input.
    * 3. Type two `printf` commands separated by `Shift+Enter` (local newline);
    *    assert the textarea holds both lines separated by `\n`.
-   * 4. Press `ControlOrMeta+Enter`; assert the unverified-submit warning shows
-   *    and retains the draft, while `capture-pane` contains BOTH executed outputs.
+   * 4. Press `ControlOrMeta+Enter`; assert the textarea clears to `""` and
+   *    `capture-pane` contains BOTH executed outputs.
    */
   test("multi-line Cmd/Ctrl+Enter delivers every line", async ({ page }) => {
     test.setTimeout(60_000);
@@ -544,8 +543,7 @@ test.describe("Docked compose strip", () => {
     await expect(input).toHaveValue(`${lineA}\n${lineB}`);
 
     await input.press("ControlOrMeta+Enter");
-    await expect(page.getByText(/Enter was sent, but the message/)).toBeVisible();
-    await expect(input).toHaveValue(`${lineA}\n${lineB}`);
+    await expect(input).toHaveValue("");
 
     await expect
       .poll(() => tmuxCapture(TERM_SESSION), { timeout: 10_000 })

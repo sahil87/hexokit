@@ -452,7 +452,7 @@ func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, bas
 	}
 	staged := scanFrameComposer(frame)
 	if staged.Found && !staged.MatchesInput(text, frame.Width) {
-		// Compare subsequent captures with the chip we actually saw.
+		// Compare subsequent captures with the chip or combined buffer we actually saw.
 		text = staged.Text
 	}
 	state, stateErr := t.PaneAgentState(ctx, paneID, server)
@@ -460,6 +460,14 @@ func submitStaged(ctx context.Context, t Tmux, server, paneID string, frame, bas
 	popup := popupNewlyOpen(frame, baseline)
 	if err := t.SendEnter(ctx, paneID, server); err != nil {
 		return StagedSendFailure{Err: fmt.Errorf("send-keys: %w", err)}
+	}
+	// Interactive compose sends targeting a non-agent pane (plain shell, cat,
+	// ssh, multi-line bash) have neither a recognized composer nor agent-state
+	// telemetry to confirm post-Enter submission. Once the echo probe verified
+	// the paste and Enter was acknowledged, treat the send as complete instead
+	// of waiting out SubmitBackoff only to fail with SubmitUnverified.
+	if opts.AllowDraft && !opts.Unattended && !staged.Found && !canObserveActive {
+		return nil
 	}
 
 	if popup {
