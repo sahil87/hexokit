@@ -5,10 +5,14 @@ import { STAGE_COLUMN_GAP_PX, STAGE_PADDING_PX } from "@/components/shell/shell"
 import { TopBarOverflowMenu } from "./top-bar-overflow-menu";
 import { TIP_OPEN_DELAY_MS } from "@/components/tip";
 import { ChromeProvider } from "@/contexts/chrome-context";
+import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
+import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
+import * as clipboard from "@/lib/clipboard";
+import { narrowTailscaleSignal } from "@/lib/tailscale-signal";
 import type { ProjectSession, WindowInfo } from "@/types";
 import type { Layout, SurfaceKind } from "@/lib/surface-layout";
 import { buildGuiActions, type GuiPaletteInput } from "@/lib/palette/gui";
@@ -3049,5 +3053,155 @@ describe("TopBar operator launcher", () => {
     const rows = within(menu).getAllByRole("menuitem", { name: /Operator/ });
     expect(rows).toHaveLength(1);
     expect(within(menu).queryByRole("menuitem", { name: /Quake terminal/ })).toBeNull();
+  });
+});
+
+describe("TopBar copy-link control", () => {
+  const proto = HTMLElement.prototype;
+  const savedOffset = Object.getOwnPropertyDescriptor(proto, "offsetWidth");
+  const savedClient = Object.getOwnPropertyDescriptor(proto, "clientWidth");
+
+  const stubClusterWidth = (cellClientWidth: number) => {
+    Object.defineProperty(proto, "offsetWidth", {
+      configurable: true,
+      get() {
+        return 30;
+      },
+    });
+    Object.defineProperty(proto, "clientWidth", {
+      configurable: true,
+      get() {
+        return cellClientWidth;
+      },
+    });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanup();
+    if (savedOffset) Object.defineProperty(proto, "offsetWidth", savedOffset);
+    else delete (proto as { offsetWidth?: unknown }).offsetWidth;
+    if (savedClient) Object.defineProperty(proto, "clientWidth", savedClient);
+    else delete (proto as { clientWidth?: unknown }).clientWidth;
+  });
+
+  function renderWithCanonical(opts: {
+    healthCanonicalUrl?: string | null;
+    tailscaleCanonicalUrl?: string | null;
+    mode?: "terminal" | "board" | "server" | "host";
+  } = {}) {
+    const tailscale =
+      opts.tailscaleCanonicalUrl !== undefined
+        ? narrowTailscaleSignal({
+            state: opts.tailscaleCanonicalUrl ? "ready" : "off",
+            canonicalUrl: opts.tailscaleCanonicalUrl ?? "",
+          })
+        : null;
+    return render(
+      <ToastProvider>
+        <FocusedTerminalProvider>
+          <ThemeProvider>
+            <TestSettingsDialogProvider>
+              <ChromeProvider>
+                <InstanceNameValueProvider
+                  value={{
+                    hostname: "loom2",
+                    instanceName: null,
+                    displayName: "loom2",
+                    canonicalUrl: opts.healthCanonicalUrl ?? null,
+                    setInstanceName: vi.fn(),
+                  }}
+                >
+                  <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
+                    <TopBar
+                      mode={opts.mode ?? "terminal"}
+                      sessions={sessions}
+                      currentSession={opts.mode && opts.mode !== "terminal" ? null : sessions[0]}
+                      currentWindow={opts.mode && opts.mode !== "terminal" ? null : fabWindow}
+                      sessionName={opts.mode && opts.mode !== "terminal" ? "" : "run-kit"}
+                      windowName={opts.mode && opts.mode !== "terminal" ? "" : "main"}
+                      sidebarOpen={false}
+                      server={opts.mode === "board" || opts.mode === "host" ? "" : "runkit"}
+                      boardName={opts.mode === "board" ? "b" : undefined}
+                      paneCount={opts.mode === "board" ? 1 : undefined}
+                      serverCount={opts.mode === "board" ? 1 : undefined}
+                      boards={opts.mode === "board" ? [{ name: "b" }] : undefined}
+                      onNavigate={vi.fn()}
+                      onToggleSidebar={vi.fn()}
+                    />
+                  </StandaloneSessionContextProvider>
+                </InstanceNameValueProvider>
+              </ChromeProvider>
+            </TestSettingsDialogProvider>
+          </ThemeProvider>
+        </FocusedTerminalProvider>
+      </ToastProvider>,
+    );
+  }
+
+  it("renders in terminal mode with fixed icon geometry and copies canonical URL with feedback", async () => {
+    stubClusterWidth(2000);
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    renderWithCanonical({
+      healthCanonicalUrl: "https://stale-health.tail1234.ts.net",
+      tailscaleCanonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    });
+
+    const btn = screen.getByTestId("top-bar-copy-link");
+    expect(btn.className).toContain("w-[28px]");
+    expect(btn.className).toContain("coarse:w-[40px]");
+    expect(btn.querySelector('[data-icon="copy-link"]')).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+
+    expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
+    await waitFor(() => {
+      expect(btn.querySelector('[data-icon="copy-link-check"]')).not.toBeNull();
+      expect(screen.getByText("Copied https://hk-loom2.tail1234.ts.net/runkit/0")).toBeInTheDocument();
+    });
+  });
+
+  it("falls back to window.location.origin when live tailscale signal clears canonicalUrl", async () => {
+    stubClusterWidth(2000);
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    renderWithCanonical({
+      healthCanonicalUrl: "https://stale-health.tail1234.ts.net",
+      tailscaleCanonicalUrl: "",
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("top-bar-copy-link"));
+    });
+
+    expect(copySpy).toHaveBeenCalledWith(`${window.location.origin}/runkit/0`);
+  });
+
+  it("does not render in host, server, or board modes", () => {
+    stubClusterWidth(2000);
+    for (const mode of ["host", "server", "board"] as const) {
+      renderWithCanonical({ mode });
+      expect(screen.queryByTestId("top-bar-copy-link")).toBeNull();
+      act(() => fireEvent.click(screen.getByLabelText("More controls")));
+      const menu = screen.getByRole("menu", { name: "More controls" });
+      expect(within(menu).queryByRole("menuitem", { name: "Copy tab link" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("renders Copy tab link in the Tab overflow section when overflowed", async () => {
+    stubClusterWidth(60);
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    renderWithCanonical({ tailscaleCanonicalUrl: "https://hk-loom2.tail1234.ts.net" });
+    expect(screen.queryByTestId("top-bar-copy-link")).toBeNull();
+    act(() => fireEvent.click(screen.getByLabelText("More controls")));
+    const menu = screen.getByRole("menu", { name: "More controls" });
+    const row = within(menu).getByRole("menuitem", { name: "Copy tab link" });
+    expect(row.querySelector('[data-icon="copy-link"]')).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
   });
 });

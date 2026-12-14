@@ -19,6 +19,8 @@ import {
 import { PinIcon } from "@/components/pin-icon";
 import { LogoSpinner } from "@/components/logo-spinner";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
+import { useOptionalToast } from "@/components/toast";
+import { LinkGlyph } from "@/components/top-bar-icons";
 import type { ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon, SplitViewIcon } from "./icons";
 import {
@@ -36,8 +38,11 @@ import { PopupTitleBar, PopupTitleBarSecondary, notchFill } from "./popup-title-
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useAgentPresetList } from "@/hooks/use-agent-preset-list";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { copyToClipboard } from "@/lib/clipboard";
 import { chordHintFor } from "@/lib/keybindings";
 import { formatDuration } from "@/lib/format";
+import { buildCanonicalTabUrl, buildShortTabAddr } from "@/lib/tab-ref";
 import type { PrRef, WindowInfo } from "@/types";
 
 /**
@@ -806,6 +811,8 @@ function WindowFlyoutTitle({ win }: { win: WindowInfo }) {
  */
 export function WindowFlyoutContent({
   win,
+  server,
+  onClose,
   onChangeColorAction,
   onFork,
   onForkWorktree,
@@ -828,6 +835,11 @@ export function WindowFlyoutContent({
   agentPresetRows,
 }: {
   win: WindowInfo;
+  /** Workspace / tmux server name, omitted on ghost rows. Enables the `link`
+   *  register row and `Copy tab link` action row. */
+  server?: string;
+  /** Optional card close callback (used by `Copy tab link` action row). */
+  onClose?: () => void;
   /** Open the row's combined Label picker (the card's `Change color…` row —
    *  first on every tier's card). The consumer closes the card BEFORE invoking
    *  it (the Pin-row close-then-open idiom). OPTIONAL: a consumer wiring no
@@ -891,6 +903,23 @@ export function WindowFlyoutContent({
   const fabParts = getFabParts(win, win.panes?.find((p) => p.isActive)?.gitBranch);
   const prEntries = getPrListEntries(win);
   const [doneExpanded, setDoneExpanded] = useState(false);
+  const { canonicalUrl, windowOrigin, shortHostName } = useTabLinkContext();
+  const optionalToast = useOptionalToast();
+  const [linkCopied, setLinkCopied] = useState(false);
+  const linkCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (linkCopiedTimerRef.current !== null) clearTimeout(linkCopiedTimerRef.current);
+    };
+  }, []);
+  const canonicalTabUrl =
+    server && win.windowId
+      ? buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId: win.windowId })
+      : null;
+  const shortTabAddr =
+    server && win.windowId
+      ? buildShortTabAddr({ hostName: shortHostName, server, windowId: win.windowId })
+      : null;
   // The card holds no clock (the render-performance contract, same as
   // NoteLine): the `opr` tick age is as of this render frame.
   const operatorParts = getOperatorParts(win, operator, Math.floor(Date.now() / 1000));
@@ -971,7 +1000,8 @@ export function WindowFlyoutContent({
       win.monitored ||
       win.owner === "operator" ||
       showPresetLine ||
-      splitLineText,
+      splitLineText ||
+      (canonicalTabUrl && shortTabAddr),
   );
   // The fork row keeps the DOUBLE gate: a forkable window AND a wired handler.
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
@@ -1134,6 +1164,41 @@ export function WindowFlyoutContent({
               <span className="text-text-secondary">{splitLineText}</span>
             </RegisterLine>
           )}
+          {canonicalTabUrl && shortTabAddr && (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <RegisterLine prefix="link " testid="row-flyout-link">
+                <span className="text-text-primary" title={canonicalTabUrl}>
+                  {shortTabAddr}
+                </span>
+              </RegisterLine>
+              <button
+                type="button"
+                data-testid="row-flyout-link-copy"
+                aria-label="Copy canonical tab link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void copyToClipboard(canonicalTabUrl).then((ok) => {
+                    if (ok) {
+                      setLinkCopied(true);
+                      if (linkCopiedTimerRef.current !== null) {
+                        clearTimeout(linkCopiedTimerRef.current);
+                      }
+                      linkCopiedTimerRef.current = setTimeout(() => {
+                        setLinkCopied(false);
+                        linkCopiedTimerRef.current = null;
+                      }, 1500);
+                      optionalToast?.addToast(`Copied ${canonicalTabUrl}`, "info");
+                    } else {
+                      optionalToast?.addToast("Copy failed", "error");
+                    }
+                  });
+                }}
+                className="shrink-0 ml-auto px-1.5 py-0.5 rounded border border-border text-[10px] leading-none text-text-secondary hover:text-text-primary hover:border-text-secondary coarse:min-h-[28px] coarse:px-2 cursor-pointer"
+              >
+                {linkCopied ? "Copied ✓" : "Copy"}
+              </button>
+            </div>
+          )}
         </>
       )}
       {/* Sectioned action rows — the card's last block, rendered for ALL
@@ -1156,6 +1221,7 @@ export function WindowFlyoutContent({
         onOpenInNewWindow ||
         onFocusPopout ||
         onBringBack ||
+        canonicalTabUrl ||
         onPinAction ||
         onKillAction) && (
         <CardActionList flush={!hasBody}>
@@ -1213,6 +1279,23 @@ export function WindowFlyoutContent({
               hint="closes the window"
               testid="row-flyout-popout-bring-back-action"
               onClick={onBringBack}
+            />
+          )}
+          {canonicalTabUrl && (
+            <CardActionRow
+              icon={<LinkGlyph />}
+              label="Copy tab link"
+              hint="canonical URL"
+              testid="row-flyout-copy-link-action"
+              onClick={() => {
+                void copyToClipboard(canonicalTabUrl).then((ok) => {
+                  optionalToast?.addToast(
+                    ok ? `Copied ${canonicalTabUrl}` : "Copy failed",
+                    ok ? "info" : "error",
+                  );
+                });
+                onClose?.();
+              }}
             />
           )}
           {onPinAction && (

@@ -53,7 +53,12 @@ import {
   TerminalFontGlyph,
   MagnifierPlusGlyph,
   SparklesGlyph,
+  LinkGlyph,
+  CheckGlyph,
 } from "@/components/top-bar-icons";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
+import { copyToClipboard } from "@/lib/clipboard";
 import { LayoutChip, LayoutMenuRows } from "@/components/layout-chip";
 import { QuakeLauncher, QuakeLauncherFocusCapture } from "@/components/quake-launcher";
 import { useIsMobile } from "@/hooks/use-is-mobile";
@@ -1196,6 +1201,20 @@ export function TopBar({
       hidden: !(mode === "board" && !!onToggleAutofit),
       barRender: () => <BoardAutofitToggle autofit={autofit ?? false} onToggle={onToggleAutofit ?? (() => {})} />,
       menuRender: () => <AutofitMenuRow autofit={autofit ?? false} onToggle={onToggleAutofit ?? (() => {})} />,
+    },
+    {
+      id: "copy-link",
+      modes: ["terminal"],
+      menuGroup: "window",
+      hidden: !(mode === "terminal" && currentWindow && server),
+      barRender: (probe) =>
+        currentWindow && server ? (
+          <CopyLinkButton server={server} windowId={currentWindow.windowId} probe={probe} />
+        ) : null,
+      menuRender: () =>
+        currentWindow && server ? (
+          <CopyLinkMenuRow server={server} windowId={currentWindow.windowId} />
+        ) : null,
     },
     {
       // Close-pane / Kill ✕ — MENU-ONLY as of 260731-oiho: a destructive
@@ -2985,6 +3004,86 @@ export function forceReload() {
  * pre-existing, out-of-scope limitation (mounting one to add this entry would
  * grow UI surface against constitution IV, Minimal Surface Area).
  */
+function CopyLinkButton({
+  server,
+  windowId,
+  probe = false,
+}: {
+  server: string;
+  windowId: string;
+  probe?: boolean;
+}) {
+  const { canonicalUrl, windowOrigin } = useTabLinkContext();
+  const { addToast } = useToast();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const url = buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId });
+
+  const handleCopy = () => {
+    if (!url) return;
+    void copyToClipboard(url).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        if (timerRef.current !== null) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          setCopied(false);
+          timerRef.current = null;
+        }, 1500);
+        addToast(`Copied ${url}`, "info");
+      } else {
+        addToast("Copy failed", "error");
+      }
+    });
+  };
+
+  const tipLabel = copied && url ? `Copied ${url}` : url ? `Copy tab link (${url})` : "Copy tab link";
+  return (
+    <Tip label={tipLabel}>
+      <button
+        type="button"
+        onClick={handleCopy}
+        disabled={!url}
+        aria-label="Copy tab link"
+        data-testid={probe ? undefined : "top-bar-copy-link"}
+        className={controlClass({ variant: "icon", pressed: copied })}
+      >
+        {copied ? <CheckGlyph /> : <LinkGlyph />}
+      </button>
+    </Tip>
+  );
+}
+
+function CopyLinkMenuRow({ server, windowId }: { server: string; windowId: string }) {
+  const { canonicalUrl, windowOrigin } = useTabLinkContext();
+  const { addToast } = useToast();
+  const url = buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId });
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      disabled={!url}
+      onClick={() => {
+        if (!url) return;
+        void copyToClipboard(url).then((ok) => {
+          addToast(ok ? `Copied ${url}` : "Copy failed", ok ? "info" : "error");
+        });
+      }}
+      className={controlClass({ variant: "menu-row" })}
+    >
+      <LinkGlyph />
+      <span>Copy tab link</span>
+    </button>
+  );
+}
+
 function RefreshButton() {
   return (
     // The old "(Shift+click: force reload)" parenthetical becomes the tip's

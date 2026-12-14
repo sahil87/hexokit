@@ -103,3 +103,9 @@ export function useInstanceName(): InstanceName {
 export function useHealthCanonicalUrl(): string | null {
   return useContext(InstanceNameContext)?.canonicalUrl ?? null;
 }
+
+/** Tolerant reader for InstanceNameContext (returns null outside
+ *  InstanceNameProvider so unit tests and chrome surfaces degrade cleanly). */
+export function useOptionalInstanceName(): InstanceName | null {
+  return useContext(InstanceNameContext);
+}

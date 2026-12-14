@@ -1,0 +1,58 @@
+id: fp5s
+name: 261214-fp5s-canonical-tab-ui-shell-links
+created: 2026-12-14T08:17:14Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 21
+    acceptance_completed: 21
+confidence:
+    certain: 4
+    confident: 4
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 82.5
+        reversibility: 87.5
+        competence: 88.8
+        disambiguation: 80.6
+stage_metrics:
+    intake: {started_at: "2026-12-14T08:17:14Z", driver: fab-new, iterations: 1, completed_at: "2026-12-14T08:25:03Z", first_started_at: "2026-12-14T08:17:14Z", active_s: 169}
+    apply: {started_at: "2026-12-14T08:25:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T08:56:25Z", first_started_at: "2026-12-14T08:25:03Z", active_s: 1882}
+    review: {started_at: "2026-12-14T08:56:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:07:47Z", first_started_at: "2026-12-14T08:56:25Z", active_s: 682}
+    hydrate: {started_at: "2026-12-14T09:07:47Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:10:53Z", first_started_at: "2026-12-14T09:07:47Z", active_s: 186}
+    ship: {started_at: "2026-12-14T09:10:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:14:35Z", first_started_at: "2026-12-14T09:10:53Z", active_s: 222}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1388
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 3745
+    deleted: 41
+    net: 3704
+    excluding:
+        added: 3184
+        deleted: 30
+        net: 3154
+    tests:
+        added: 1265
+        deleted: 8
+        net: 1257
+    computed_at: "2026-12-14T09:14:35Z"
+    computed_at_stage: ship
+summary: Add canonical tab link copy controls (Top Bar, Flyout, ⌘K), Paste-to-Jump, and Desktop Shell deep-link routing
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T09:14:35Z

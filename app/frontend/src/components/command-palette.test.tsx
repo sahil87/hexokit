@@ -920,4 +920,86 @@ describe("CommandPalette", () => {
       expect(storedMru()).toEqual(["sort-windows"]);
     });
   });
+
+  describe("resolveQueryAction synthetic top row", () => {
+    beforeEach(() => {
+      localStorage.clear();
+    });
+    afterEach(() => {
+      localStorage.clear();
+    });
+
+    function renderedLabels(): string[] {
+      return Array.from(
+        screen.getByRole("listbox").querySelectorAll('[role="option"]'),
+      ).map((row) => row.textContent ?? "");
+    }
+
+    function storedMru(): string[] {
+      const raw = localStorage.getItem(PALETTE_MRU_KEY);
+      return raw === null ? [] : (JSON.parse(raw) as string[]);
+    }
+
+    it("injects the synthetic action at index 0, suppresses askOperator, and invokes without MRU recording", () => {
+      const onJump = vi.fn();
+      const onAsk = vi.fn();
+      const resolveQueryAction = vi.fn((q: string) =>
+        q.trim() === "hexokit/@12"
+          ? {
+              id: "paste-jump",
+              label: "Jump to hexokit › @12",
+              description: "/hexokit/12",
+              onSelect: onJump,
+            }
+          : null,
+      );
+      const actions: PaletteAction[] = [
+        { id: "new-session", label: "New Session", onSelect: vi.fn() },
+      ];
+      render(
+        <CommandPalette
+          actions={actions}
+          askOperator={{ hasOperator: true, onAsk }}
+          resolveQueryAction={resolveQueryAction}
+        />,
+      );
+      openPalette();
+
+      const input = screen.getByPlaceholderText(/^Type a command/);
+      fireEvent.change(input, { target: { value: "hexokit/@12" } });
+
+      expect(renderedLabels()).toEqual(["Jump to hexokit › @12 — /hexokit/12"]);
+      expect(screen.queryByText(/Ask operator/)).toBeNull();
+
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onJump).toHaveBeenCalledTimes(1);
+      expect(onAsk).not.toHaveBeenCalled();
+      expect(storedMru()).toEqual([]);
+    });
+
+    it("does not inject during confirm sub-steps", () => {
+      const resolveQueryAction = vi.fn(() => ({
+        id: "paste-jump",
+        label: "Jump to hexokit › @12",
+        onSelect: vi.fn(),
+      }));
+      const actions: PaletteAction[] = [
+        {
+          id: "kill-win",
+          label: "Kill Window",
+          confirmLabel: "Confirm kill",
+          onSelect: vi.fn(),
+        },
+      ];
+      render(<CommandPalette actions={actions} resolveQueryAction={resolveQueryAction} />);
+      openPalette();
+
+      const input = screen.getByPlaceholderText(/^Type a command/);
+      // Index 0 is paste-jump while query is active; clear query first or select action at index 1.
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(renderedLabels()).toEqual(["Confirm kill"]);
+    });
+  });
 });

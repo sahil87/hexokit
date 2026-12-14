@@ -12,6 +12,7 @@ import {
   checkShellHosts,
   canConfirmedRemoveShellHost,
   canNewShellWindow,
+  canOpenShellHostPath,
   canParkShellWebView,
   canRemoveShellHost,
   canRenameShellHost,
@@ -37,11 +38,13 @@ import {
   loadShellWebView,
   onShellAttached,
   onShellHostsChanged,
+  onShellNavigate,
   onShellPrefsChange,
   onShellSshProgress,
   onShellViewerPrefsChange,
   onShellServersChanged,
   onShellWebEvent,
+  openShellHostPath,
   openShellWebViewDevTools,
   parkShellWebView,
   parseShellWebEvent,
@@ -1491,5 +1494,65 @@ describe("canonicalUrl and hosts bridges", () => {
       ok: false,
       error: "The desktop app did not answer",
     });
+  });
+
+  it("narrows additive runkitShell.hosts.{openPath,onNavigate} and validates paths", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "linux",
+      hosts: {
+        list: async () => ({ ok: true, hosts: [] }),
+        add: async () => ({ ok: false, error: "unused" }),
+        remove: async () => ({ ok: true }),
+        switch: async () => ({ ok: true }),
+        probe: async () => ({ ok: false, error: "unused" }),
+        check: async () => ({ ok: true, results: [] }),
+      },
+    };
+    expect(canOpenShellHostPath()).toBe(false);
+    expect(await openShellHostPath("h1", "/hexokit/12")).toBe(false);
+
+    let navCb: ((payload: unknown) => void) | undefined;
+    const dispose = vi.fn();
+    const openPath = vi.fn().mockResolvedValue({ ok: true });
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "linux",
+      hosts: {
+        list: async () => ({ ok: true, hosts: [] }),
+        add: async () => ({ ok: false, error: "unused" }),
+        remove: async () => ({ ok: true }),
+        switch: async () => ({ ok: true }),
+        probe: async () => ({ ok: false, error: "unused" }),
+        check: async () => ({ ok: true, results: [] }),
+        openPath,
+        onNavigate: (cb: (payload: unknown) => void) => {
+          navCb = cb;
+          return dispose;
+        },
+      },
+    };
+
+    expect(canOpenShellHostPath()).toBe(true);
+    expect(await openShellHostPath("h2", "/hexokit/12")).toBe(true);
+    expect(openPath).toHaveBeenCalledWith("h2", "/hexokit/12");
+
+    openPath.mockResolvedValueOnce({ ok: false, error: "unknown host" });
+    expect(await openShellHostPath("h-missing", "/hexokit/12")).toBe(false);
+    openPath.mockRejectedValueOnce(new Error("ipc error"));
+    expect(await openShellHostPath("h2", "/hexokit/12")).toBe(false);
+
+    const navigated: string[] = [];
+    const off = onShellNavigate((path) => navigated.push(path));
+    navCb?.({ path: "/hexokit/12" });
+    navCb?.({ path: "//evil.com/hexokit/12" });
+    navCb?.({ path: "hexokit/12" });
+    navCb?.({ path: "/hexokit/12\n" });
+    navCb?.(null);
+    navCb?.({ path: 123 });
+    expect(navigated).toEqual(["/hexokit/12"]);
+
+    off();
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });

@@ -965,6 +965,37 @@ export function onShellOpenSettings(handler: (tab: SettingsTab) => void): () => 
   });
 }
 
+/** True when the shell exposes additive `runkitShell.hosts.openPath`. */
+export function canOpenShellHostPath(): boolean {
+  return typeof bridgeGroup("hosts")?.openPath === "function";
+}
+
+/** Switch to a host and navigate to a relative SPA path via `runkitShell.hosts.openPath`. */
+export async function openShellHostPath(hostId: string, path: string): Promise<boolean> {
+  const fn = bridgeGroup("hosts")?.openPath;
+  if (typeof fn !== "function") return false;
+  try {
+    return isOkResult(await fn(hostId, path));
+  } catch {
+    return false;
+  }
+}
+
+/** Subscribe to `runkitShell.hosts.onNavigate` (validating relative `{ path }`). */
+export function onShellNavigate(handler: (path: string) => void): () => void {
+  return subscribe("hosts", "onNavigate", (payload) => {
+    if (typeof payload !== "object" || payload === null || !("path" in payload)) return;
+    if (
+      typeof payload.path === "string" &&
+      payload.path.startsWith("/") &&
+      !payload.path.startsWith("//") &&
+      !/[\s\x00-\x1f\x7f]/.test(payload.path)
+    ) {
+      handler(payload.path);
+    }
+  });
+}
+
 /** True when the shell exposes additive `runkitShell.hosts.setUrl` (probe-gated in-place migration). */
 export function canSetShellHostEntryUrl(): boolean {
   return typeof bridgeGroup("hosts")?.setUrl === "function";

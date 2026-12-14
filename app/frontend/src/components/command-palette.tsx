@@ -70,9 +70,12 @@ type CommandPaletteProps = {
    *  query to the quake terminal (open + immediate send). Omitted entirely
    *  (never disabled) when the gate fails. */
   askOperator?: { hasOperator: boolean; onAsk: (query: string) => void };
+  /** Optional synthetic top-row resolver (e.g. Paste-to-Jump on canonical tab
+   *  URLs and slash shorthand). Active only at the root search step. */
+  resolveQueryAction?: (query: string) => PaletteAction | null;
 };
 
-export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({ actions, askOperator, resolveQueryAction, onOpenChange }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -182,6 +185,11 @@ export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPa
               }))
         : rankedActions;
 
+  const resolvedQueryAction =
+    confirming === null && picking === null && subListing === null && resolveQueryAction
+      ? resolveQueryAction(query)
+      : null;
+
   // The Ask-operator fallback row rides the ordinary row machinery (selection,
   // Enter, scroll-into-view) as a synthesized last row — present ONLY at zero
   // action matches on an operator-bearing server with a floor-length query,
@@ -190,6 +198,7 @@ export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPa
     confirming === null &&
     picking === null &&
     subListing === null &&
+    resolvedQueryAction === null &&
     askOperator !== undefined &&
     shouldShowAskOperatorRow(query, baseFiltered.length, askOperator.hasOperator);
   const filtered: PaletteAction[] = showAskRow
@@ -200,7 +209,9 @@ export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPa
           onSelect: () => askOperator.onAsk(query.trim()),
         },
       ]
-    : baseFiltered;
+    : resolvedQueryAction
+      ? [resolvedQueryAction, ...baseFiltered]
+      : baseFiltered;
 
   // The toggle chords come from the keybinding registry: ⌘K on mac, and on
   // Win/Linux both Ctrl+K and the shifted alias. `ignoreInputs` semantics are
@@ -316,12 +327,17 @@ export function CommandPalette({ actions, askOperator, onOpenChange }: CommandPa
       // Sub-step and fallback rows carry ids that match no registered action
       // (`${id}-confirm`, `${id}-sub-${row}`, `ask-operator`), so the MRU takes
       // the ORIGINATING action's id — and nothing when there is no such action.
+      const isQuerySynthetic =
+        resolvedQueryAction !== null &&
+        confirming === null &&
+        subListing === null &&
+        action.id === resolvedQueryAction.id;
       const originatingId =
-        confirming?.id ?? subListing?.id ?? (showAskRow ? null : action.id);
+        confirming?.id ?? subListing?.id ?? (showAskRow || isQuerySynthetic ? null : action.id);
       if (originatingId) recordUse(originatingId);
       action.onSelect();
     },
-    [closePalette, confirming, subListing, showAskRow, recordUse],
+    [closePalette, confirming, subListing, showAskRow, resolvedQueryAction, recordUse],
   );
 
   const togglePick = useCallback((key: string) => {
