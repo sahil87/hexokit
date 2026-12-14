@@ -8,7 +8,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { ProgressAddon } from "@xterm/addon-progress";
-import { useEffect, useRef, useCallback, useState, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
 import { useOptionalToast } from "@/components/toast";
 import { useChromeState, useChromeDispatch } from "@/contexts/chrome-context";
@@ -233,6 +233,7 @@ type ResizableSocket = WebSocket & {
 };
 
 type TerminalClientProps = {
+  hideTmuxStatus?: boolean;
   sessionName: string;
   windowId: string;
   server: string;
@@ -365,6 +366,7 @@ function computeLinkAnchor(
 const SWALLOWED_LINK_DEDUPE_MS = 100;
 
 export function TerminalClient({
+  hideTmuxStatus = false,
   sessionName,
   windowId,
   server,
@@ -393,6 +395,7 @@ export function TerminalClient({
   const xtermRef = useRef<import("@xterm/xterm").Terminal | null>(null);
   const onFocusReadyRef = useRef(onFocusReady);
   onFocusReadyRef.current = onFocusReady;
+  const hideTmuxStatusRef = useRef(hideTmuxStatus);
   const fitAddonRef = useRef<import("@xterm/addon-fit").FitAddon | null>(null);
   const onGridChangeRef = useRef(onGridChange);
   onGridChangeRef.current = onGridChange;
@@ -828,7 +831,17 @@ export function TerminalClient({
         },
       });
 
-      const fitAddon = new FitAddon();
+      // tmux owns the last row. Give this viewer one extra PTY row so
+      // every fitted row is usable by the shell without changing the shared
+      // session options. All fit paths (open, reconnect, resize) use it.
+      class ViewerFitAddon extends FitAddon {
+        override proposeDimensions() {
+          const grid = super.proposeDimensions();
+          if (grid && hideTmuxStatusRef.current) grid.rows++;
+          return grid;
+        }
+      }
+      const fitAddon = new ViewerFitAddon();
       terminal.loadAddon(fitAddon);
       // open() runs under the visibility shim so xterm never registers its
       // page-level IntersectionObserver (lib/terminal-visibility.ts owns the
@@ -1043,6 +1056,39 @@ export function TerminalClient({
   useEffect(() => {
     visibilityShimRef.current?.setLocallyVisible(!hidden);
   }, [hidden]);
+
+  // Clip the whole status row, including any fraction that fits below
+  // the last shell line. A tmux command prompt owns that row while active,
+  // so bring it back into view when the cursor moves there.
+  useLayoutEffect(() => {
+    if (hideTmuxStatusRef.current !== hideTmuxStatus) {
+      hideTmuxStatusRef.current = hideTmuxStatus;
+      if (xtermRef.current) fitAndSync();
+    }
+    const term = xtermRef.current;
+    if (!hideTmuxStatus || !terminalReady || !term) return;
+    const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+    if (!screen) return;
+    let lastRows = 0;
+    let showingPrompt = false;
+    const update = () => {
+      const prompt = term.buffer.active.cursorY === term.rows - 1;
+      if (term.rows === lastRows && prompt === showingPrompt) return;
+      lastRows = term.rows;
+      showingPrompt = prompt;
+      screen.style.clipPath = prompt ? "" : `inset(0 0 calc(100% / ${term.rows}) 0)`;
+      screen.style.transform = prompt ? `translateY(calc(-100% / ${term.rows}))` : "";
+    };
+    update();
+    const resize = term.onResize(update);
+    const cursor = term.onCursorMove(update);
+    return () => {
+      resize.dispose();
+      cursor.dispose();
+      screen.style.clipPath = "";
+      screen.style.transform = "";
+    };
+  }, [hideTmuxStatus, terminalReady, fitAndSync]);
 
   // Apply terminal-font CHANGES to the live xterm instance. The font size lives
   // in ChromeContext (global, all terminals react), so when the user steps or

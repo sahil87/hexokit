@@ -771,6 +771,7 @@ interface SurfaceLayoutProps {
    *  prop stays the pure-lib narrow `ViewWindow`. Null/non-tty → no dot. */
   statusWindow?: WindowInfo | null;
   minimalUI?: boolean;
+  hideTmuxStatus?: boolean;
   /** In-tile compose-strip dock (260813-j3jb): an opaque node the parent
    *  (app.tsx) hands over when the strip belongs INSIDE the tile — the
    *  desktop terminal route's single-send mode. Rendered as the last child of
@@ -1137,6 +1138,7 @@ export function SurfaceLayout({
   overlayContent,
   statusWindow,
   minimalUI = false,
+  hideTmuxStatus = false,
   ttyDockContent,
   themePalette = DEFAULT_DARK_THEME.palette,
 }: SurfaceLayoutProps) {
@@ -2973,6 +2975,7 @@ export function SurfaceLayout({
             // key).
             isolate={foreign || popoutTile}
             switchReceiptSource={primaryTty}
+            hideTmuxStatus={primaryTty && hideTmuxStatus}
             clearOnRide={clearOnWindowChange}
             hidden={hidden}
             wsRef={primaryTty ? wsRef : ttyWsRefFor(leafId)}

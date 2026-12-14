@@ -5,7 +5,7 @@
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { READY_TIMEOUT, resolveWindow } from "./_ready";
-import { TMUX_SERVER, createSession, killSession, paneIdForWindow, sessionOption, windowOption } from "./_tmux";
+import { TMUX_SERVER, createSession, killSession, paneIdForWindow, sendKeysToPane, sessionOption, setSessionOption, windowOption } from "./_tmux";
 
 const session = `e2e-minimal-${Date.now()}`;
 const desktop = { width: 1440, height: 860 };
@@ -17,8 +17,8 @@ test.beforeAll(() => {
 });
 test.afterAll(() => killSession(session));
 
-async function openTerminal(page: Page) {
-  const { windowId } = await resolveWindow(page, TMUX_SERVER, session, "example");
+async function openTerminal(page: Page, target = session) {
+  const { windowId } = await resolveWindow(page, TMUX_SERVER, target, "example");
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
   await expect(page.getByTestId("surface-tile-tty").locator(".xterm")).toBeVisible({ timeout: READY_TIMEOUT });
   return windowId;
@@ -80,6 +80,7 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
 
   await page.reload();
   await expect(heading(page)).toBeVisible({ timeout: READY_TIMEOUT });
+  await expect.poll(() => bottomRows(page, id)).toMatchObject([{}, { visible: false }]);
   await page.keyboard.press("Shift+Control+Enter");
   await page.getByTestId("status-bar-exit-zen").click();
   await expect(heading(page)).toBeVisible();
@@ -95,6 +96,71 @@ test("Minimal UI is opt-in, persistent and reversible", async ({ page }) => {
   await expect(heading(page)).toBeHidden();
   await expect(page.getByRole("button", { name: "Switch tab" })).toBeVisible();
 });
+
+// Read the live xterm buffer and hit-test the screen. The tmux row still
+// exists in the PTY but must be entirely outside the visible terminal.
+async function bottomRows(page: Page, id: string) {
+  return page.evaluate(windowId => {
+    const term = window.__rkTerminals?.[windowId];
+    const screen = term?.element?.querySelector(".xterm-screen");
+    if (!term || !screen) return [];
+    const { x, y, height } = screen.getBoundingClientRect();
+    const rowHeight = height / term.rows;
+    const buffer = term.buffer.active;
+    return [term.rows - 2, term.rows - 1].map(row => ({
+      text: buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "",
+      visible: screen.contains(document.elementFromPoint(x + 10, y + row * rowHeight + 1)),
+    }));
+  }, id);
+}
+
+/**
+ * Proves: the viewer hides only the tmux status row while the sidebar
+ * supplies navigation. The last line of shell output stays available.
+ * Steps:
+ * 1. Enable Minimal UI on a session with a known status setting.
+ * 2. Print on the last shell line and check its text and visibility.
+ * 3. Open and dismiss the tmux prompt, then toggle the sidebar and layout.
+ */
+for (const status of ["on", "off"]) {
+  test(`Minimal UI respects tmux status ${status} and keeps the last shell line`, async ({ page }) => {
+    const target = `${session}-${status}`;
+    createSession(target, { windows: [{ name: "example", command:
+      "stty -echo; while read -r msg; do printf '\\033[999;1H%s' \"$msg\"; done" }] });
+    try {
+      setSessionOption(target, "status", status);
+      const id = await openTerminal(page, target);
+      await toggle(page, false);
+      const rows = () => bottomRows(page, id);
+      const lastLine = { text: "last-line", visible: true };
+      if (status === "on") {
+        await expect.poll(rows).toMatchObject([{}, { text: expect.stringMatching(/example.*\d\d:\d\d/), visible: false }]);
+      }
+      sendKeysToPane(paneIdForWindow(id), ["last-line", "Enter"]);
+      await expect.poll(rows).toMatchObject(status === "on" ? [lastLine, { visible: false }] : [{}, lastLine]);
+      if (status === "on") {
+        // Send the managed tmux prefix (C-s) directly to the live terminal.
+        const input = (keys: string) => page.evaluate(({ id, keys }) => {
+          window.__rkTerminals![id].input(keys);
+        }, { id, keys });
+        await input("\x13:check-prompt");
+        await expect.poll(rows).toMatchObject([{}, { text: ":check-prompt", visible: true }]);
+        await input("\x1b");
+        await expect.poll(rows).toMatchObject([lastLine, { visible: false }]);
+      }
+      const navigation = page.getByRole("button", { name: "Toggle navigation" });
+      await navigation.click();
+      await expect.poll(rows).toMatchObject([{}, { visible: true }]);
+      await navigation.click();
+      await expect.poll(rows).toMatchObject([{}, { visible: status === "off" }]);
+      await toggle(page, true);
+      await expect.poll(rows).toMatchObject([{}, { visible: true }]);
+      expect(sessionOption(target, "status")).toBe(status);
+    } finally {
+      killSession(target);
+    }
+  });
+}
 
 /**
  * Proves: moved actions still target the live primary terminal.

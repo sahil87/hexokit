@@ -67,7 +67,8 @@ type ProjectSession struct {
 	SessionID string `json:"sessionId,omitempty"`
 	// SessionPath is the session working directory (#{session_path}). Raw
 	// derived state; display abbreviation is the frontend's concern.
-	SessionPath string `json:"sessionPath,omitempty"`
+	SessionPath  string `json:"sessionPath,omitempty"`
+	BottomStatus bool   `json:"bottomStatus,omitempty"`
 	// Flair is the session's per-row flair decoration ("" = unset; one of the
 	// validate.Flair closed set), sourced from the @rk_ses_flair tmux
 	// session option (scope-split from the window @rk_win_flair — see
@@ -1300,7 +1301,7 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			}
 		}
 
-		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, Flair: sd.info.Flair, AgentPreset: sd.info.AgentPreset, Windows: sd.windows, Hidden: agentSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
+		result[i] = ProjectSession{Name: sd.info.Name, SessionColor: sd.info.Color, SessionID: sd.info.ID, SessionPath: sd.info.Path, BottomStatus: sd.info.BottomStatus, Flair: sd.info.Flair, AgentPreset: sd.info.AgentPreset, Windows: sd.windows, Hidden: agentSessionHidden(sd.info.Name, sd.windows), Viewers: viewers[sd.info.Name], OperatorLastTickAt: operatorLastTickAt, OperatorStale: operatorStale, OperatorTracked: operatorTracked}
 	}
 
 	return result, nil

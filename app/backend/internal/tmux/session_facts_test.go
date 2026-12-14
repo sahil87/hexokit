@@ -30,20 +30,34 @@ func TestSessionRole(t *testing.T) {
 }
 
 // factsLine builds one sessionListFormat line: name, grouped, group,
-// group_size, color, windows, flair, id, agent preset, path.
+// group_size, color, windows, flair, id, agent preset, status, path.
 func factsLine(name, grouped, group, groupSize, windows, id, path string) string {
-	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, "", path}, listDelim)
+	return strings.Join([]string{name, grouped, group, groupSize, "", windows, "", id, "", "bottom:on", path}, listDelim)
 }
 
-// TestSessionListFormatFields pins the shared 10-field shape: the agent preset
+// TestSessionListFormatFields pins the shared 11-field shape: status metadata
 // precedes the free-form session_path, which stays last.
 func TestSessionListFormatFields(t *testing.T) {
 	fields := strings.Split(sessionListFormat(), listDelim)
-	if len(fields) != 10 {
-		t.Fatalf("sessionListFormat has %d fields, want 10", len(fields))
+	if len(fields) != 11 {
+		t.Fatalf("sessionListFormat has %d fields, want 11", len(fields))
 	}
-	if fields[8] != "#{"+SessionAgentPresetOption+"}" || fields[9] != "#{session_path}" {
-		t.Errorf("fields[8:] = %q, want agent preset then session_path", fields[8:])
+	if fields[8] != "#{"+SessionAgentPresetOption+"}" || fields[9] != "#{status-position}:#{status}" || fields[10] != "#{session_path}" {
+		t.Errorf("fields[8:] = %q, want agent preset, status and session_path", fields[8:])
+	}
+}
+
+func TestParseSessionsBottomStatus(t *testing.T) {
+	for status, want := range map[string]bool{
+		"bottom:on": true, "bottom:1": true, "top:on": false,
+		"bottom:off": false, "bottom:2": false, ":": false,
+	} {
+		path := "/p" + listDelim + "dir"
+		line := strings.Replace(factsLine("proj", "0", "", "0", "2", "$1", path), "bottom:on", status, 1)
+		got := parseSessions([]string{line})
+		if len(got) != 1 || got[0].Path != path || got[0].BottomStatus != want {
+			t.Errorf("status %q: got %+v, want path %q and bottom status %t", status, got, path, want)
+		}
 	}
 }
 

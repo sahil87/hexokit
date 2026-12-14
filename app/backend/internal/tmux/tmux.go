@@ -1517,6 +1517,8 @@ type SessionInfo struct {
 	ID string `json:"id,omitempty"`
 	// Path is the session working directory (#{session_path}). Additive JSON key.
 	Path string `json:"path,omitempty"`
+	// BottomStatus is true only for a single tmux status line at the bottom.
+	BottomStatus bool `json:"-"`
 	// Flair is the session's per-row flair decoration, sourced from the
 	// SessionFlairOption session user option (scope-split from the window's
 	// FlairOption — see SetSessionFlair): "" (unset)/"nyan"/"naruto"/"onepiece".
@@ -1534,26 +1536,27 @@ type SessionInfo struct {
 // parseSessions parses tmux list-sessions output lines into SessionInfo structs,
 // filtering out session-group copies.
 // Format: name, grouped, group, group_size, @rk_ses_color, windows, @rk_ses_flair,
-// session_id, @rk_ses_agent_preset, session_path (10 fields).
+// session_id, @rk_ses_agent_preset, status position and size, session_path.
 // Exported for testing.
 func parseSessions(lines []string) []SessionInfo {
 	type rawEntry struct {
-		name      string
-		grouped   bool
-		group     string
-		groupSize int
-		colorStr  string
-		windows   int
-		flair     validate.Flair
-		id        string
-		preset    string
-		path      string
+		name         string
+		grouped      bool
+		group        string
+		groupSize    int
+		colorStr     string
+		windows      int
+		flair        validate.Flair
+		id           string
+		preset       string
+		bottomStatus bool
+		path         string
 	}
 
 	// Pass 1: parse all valid lines.
 	var entries []rawEntry
 	for _, line := range lines {
-		parts := strings.Split(line, listDelim)
+		parts := strings.SplitN(line, listDelim, 11)
 		if len(parts) < 2 {
 			continue
 		}
@@ -1607,9 +1610,7 @@ func parseSessions(lines []string) []SessionInfo {
 			// must stay visible so the UI can offer to clear it.
 			e.preset = strings.TrimSpace(parts[8])
 		}
-		if len(parts) >= 10 {
-			e.path = parts[9]
-		}
+		e.path, e.bottomStatus = sessionPathAndStatus(parts)
 		entries = append(entries, e)
 	}
 
@@ -1641,7 +1642,7 @@ func parseSessions(lines []string) []SessionInfo {
 			keep = true
 		}
 		if keep {
-			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, AgentPreset: e.preset, Path: e.path}
+			si := SessionInfo{Name: e.name, Windows: e.windows, Flair: e.flair, ID: e.id, AgentPreset: e.preset, Path: e.path, BottomStatus: e.bottomStatus}
 			// Color is a value descriptor ("4" / "1+3"); normalize the raw
 			// option token, dropping anything malformed.
 			if normalized, ok := validate.NormalizeColorValue(e.colorStr); ok {
@@ -1677,19 +1678,31 @@ func ListPinSessionNames(ctx context.Context, server string) ([]string, error) {
 	return pins, nil
 }
 
+// Keep older rows without status information visible in full. The last
+// field is free-form, so both consumers split at most ten delimiters.
+func sessionPathAndStatus(parts []string) (path string, bottomStatus bool) {
+	if len(parts) == 11 {
+		return parts[10], parts[9] == "bottom:on" || parts[9] == "bottom:1"
+	}
+	if len(parts) == 10 {
+		return parts[9], false
+	}
+	return "", false
+}
+
+// sessionListFormat is shared by parseSessions and buildSessionFacts.
+// Keep session_path last so it can contain the delimiter.
+func sessionListFormat() string {
+	return strings.Join([]string{
+		"#{session_name}", "#{session_grouped}", "#{session_group}", "#{session_group_size}",
+		"#{" + SessionColorOption + "}", "#{session_windows}", "#{" + SessionFlairOption + "}",
+		"#{session_id}", "#{" + SessionAgentPresetOption + "}", "#{status-position}:#{status}", "#{session_path}",
+	}, listDelim)
+}
+
 // ListSessions returns sessions from the specified tmux server,
 // filtering out session-group copies and run-kit's hidden link-target
 // sessions (pin/iso — see IsHiddenLinkSession). Returns nil if no server is running.
-// sessionListFormat is the 10-field list-sessions format string consumed by
-// parseSessions AND buildSessionFacts (session_facts.go) — shared so the two
-// enumerations can never read differently-shaped lines: name, grouped, group,
-// group_size, @rk_ses_color, windows, @rk_ses_flair, session_id,
-// @rk_ses_agent_preset, session_path. session_path stays last: it is free-form
-// text, safest as the trailing field.
-func sessionListFormat() string {
-	return fmt.Sprintf("#{session_name}%s#{session_grouped}%s#{session_group}%s#{session_group_size}%s#{%s}%s#{session_windows}%s#{%s}%s#{session_id}%s#{%s}%s#{session_path}", listDelim, listDelim, listDelim, listDelim, SessionColorOption, listDelim, listDelim, SessionFlairOption, listDelim, listDelim, SessionAgentPresetOption, listDelim)
-}
-
 func ListSessions(ctx context.Context, server string) ([]SessionInfo, error) {
 	sessions, err := ListSessionsStrict(ctx, server)
 	if IsServerGone(err) {

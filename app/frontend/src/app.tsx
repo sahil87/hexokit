@@ -7002,6 +7002,7 @@ function AppShell() {
               // single-leaf tree in the popout posture. Mutations keep
               // computing from the full shared tree.
               minimalUI={minimal}
+              hideTmuxStatus={minimal && sidebarOpen && currentSession?.bottomStatus === true}
               layout={renderLayout}
               server={server}
               windowId={windowParam}
