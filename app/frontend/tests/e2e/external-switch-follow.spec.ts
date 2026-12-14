@@ -86,12 +86,14 @@ async function expectAligned(windowId: string): Promise<void> {
   await expect.poll(() => tmuxActiveWindow(TEST_SESSION)).toBe(windowId);
 }
 
-/** Submit a marker through the Compose strip and return it. */
+/** Stage a marker into the focused pane through the Compose strip (`Alt+Enter`,
+ *  bracketed insert-without-submit; `cat` echoes the pasted bytes directly
+ *  without a TUI composer prompt) and return it. */
 async function sendViaCompose(page: Page, label: string): Promise<string> {
   const marker = `${label}${Date.now()}`;
   const input = page.getByTestId("compose-strip-input");
   await input.fill(marker);
-  await input.press("Enter");
+  await input.press("Alt+Enter");
   await expect(input).toHaveValue("");
   return marker;
 }
