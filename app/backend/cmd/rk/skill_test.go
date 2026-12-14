@@ -396,7 +396,7 @@ var skillTopicSeparators = []string{" #", " |", "&&", ";", ")", " >", " <"}
 
 // Fenced examples must name commands and flags from the live tree.
 func TestSkillTopicCommandsResolve(t *testing.T) {
-	for _, topic := range []string{"restore", "context", "code", "conductor"} {
+	for _, topic := range []string{"restore", "context", "code", "conductor", "messaging", "display"} {
 		t.Run(topic, func(t *testing.T) {
 			assertSkillTopicExamples(t, skillTopics[topic])
 		})
@@ -641,5 +641,59 @@ func TestConductorTopicRules(t *testing.T) {
 		if strings.Contains(topic, banned) {
 			t.Errorf("conductor topic carries %q", banned)
 		}
+	}
+}
+
+func TestSkillCanonicalTabURLCoverage(t *testing.T) {
+	checks := []struct {
+		name    string
+		content []byte
+		wants   []string
+	}{
+		{
+			name:    "core",
+			content: skillBundle,
+			wants:   []string{"xk tab url", "[host/]{server}/@N", "IsSelf"},
+		},
+		{
+			name:    "messaging",
+			content: skillMessagingTopic,
+			wants:   []string{"## Paste-a-URL handoff pattern", "xk tab url", "xk mux capture https://", "IsSelf"},
+		},
+		{
+			name:    "mux",
+			content: skillMuxTopic,
+			wants:   []string{"https://…/{server}/{N}[#%P]", "[host/]{server}/@N", "IsSelf"},
+		},
+		{
+			name:    "conductor",
+			content: skillConductorTopic,
+			wants:   []string{"| Workspace | Operator | Plan |", "canonical tab URL", "canonical tab `url`"},
+		},
+		{
+			name:    "operator",
+			content: skillOperatorTopic,
+			wants:   []string{"Speak canonical tab URLs natively", "tab_url", "[host/]{server}/@N"},
+		},
+		{
+			name:    "context",
+			content: skillContextTopic,
+			wants:   []string{"`tab_url`", "<canonicalUrl>/{server}/{N}"},
+		},
+		{
+			name:    "display",
+			content: skillDisplayTopic,
+			wants:   []string{"xk tab url", "<canonicalUrl>/{server}/{N}", "[host/]{server}/@N"},
+		},
+	}
+	for _, tc := range checks {
+		t.Run(tc.name, func(t *testing.T) {
+			text := string(tc.content)
+			for _, want := range tc.wants {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s skill content missing %q", tc.name, want)
+				}
+			}
+		})
 	}
 }

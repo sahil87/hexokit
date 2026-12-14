@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,4 +200,72 @@ func TestOperatorBriefIsRegisteredAndInHelpDump(t *testing.T) {
 	if _, ok := childByName(op, "brief"); !ok {
 		t.Error("operator brief missing from the help-dump tree")
 	}
+}
+
+func TestOperatorBriefCanonicalTabURLAndOfflineFallback(t *testing.T) {
+	const livePaneYAML = `tracked:
+  - id: w1
+    kind: pane
+    probe: {mode: pane}
+    depends_on: []
+    scope: {pane: "%7", repo: "/src/app"}
+    added_at: "2026-11-10T08:05:00Z"
+    updated_at: "2026-11-10T08:05:00Z"
+`
+	t.Run("canonical origin and live pane window", func(t *testing.T) {
+		operatorSandbox(t)
+		prevOrigin, prevWins := operatorBriefOriginFn, operatorBriefPaneWindowsFn
+		operatorBriefOriginFn = func(context.Context) string { return "https://hk-loom2.tail1234.ts.net" }
+		operatorBriefPaneWindowsFn = func(context.Context, string) map[string]string { return map[string]string{"%7": "@12"} }
+		t.Cleanup(func() {
+			operatorBriefOriginFn, operatorBriefPaneWindowsFn = prevOrigin, prevWins
+		})
+
+		out, errOut, err := runBrief(t, "-L", "work", "--state", briefStateFile(t, livePaneYAML), "--changed", "w1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if errOut != "" {
+			t.Errorf("stderr = %q, want empty", errOut)
+		}
+		if !strings.Contains(out, "- tab_url: https://hk-loom2.tail1234.ts.net/work/12\n") {
+			t.Errorf("brief missing canonical tab_url:\n%s", out)
+		}
+	})
+
+	t.Run("empty origin falls back to short server/@N", func(t *testing.T) {
+		operatorSandbox(t)
+		prevOrigin, prevWins := operatorBriefOriginFn, operatorBriefPaneWindowsFn
+		operatorBriefOriginFn = func(context.Context) string { return "" }
+		operatorBriefPaneWindowsFn = func(context.Context, string) map[string]string { return map[string]string{"%7": "@12"} }
+		t.Cleanup(func() {
+			operatorBriefOriginFn, operatorBriefPaneWindowsFn = prevOrigin, prevWins
+		})
+
+		out, _, err := runBrief(t, "-L", "work", "--state", briefStateFile(t, livePaneYAML), "--changed", "w1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "- tab_url: work/@12\n") {
+			t.Errorf("brief missing short tab_url fallback:\n%s", out)
+		}
+	})
+
+	t.Run("offline tmux degrades without error", func(t *testing.T) {
+		operatorSandbox(t)
+		prevOrigin, prevWins := operatorBriefOriginFn, operatorBriefPaneWindowsFn
+		operatorBriefOriginFn = func(context.Context) string { return "" }
+		operatorBriefPaneWindowsFn = func(context.Context, string) map[string]string { return nil }
+		t.Cleanup(func() {
+			operatorBriefOriginFn, operatorBriefPaneWindowsFn = prevOrigin, prevWins
+		})
+
+		out, _, err := runBrief(t, "-L", "work", "--state", briefStateFile(t, livePaneYAML), "--changed", "w1")
+		if err != nil {
+			t.Fatalf("offline brief failed: %v", err)
+		}
+		if strings.Contains(out, "- tab_url:") {
+			t.Errorf("offline brief should omit tab_url when pane window cannot be resolved:\n%s", out)
+		}
+	})
 }

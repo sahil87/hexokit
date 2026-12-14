@@ -172,3 +172,32 @@ func TestExecBriefMarksQueueItems(t *testing.T) {
 		})
 	}
 }
+
+func TestExecBriefEmitsPaneTabURL(t *testing.T) {
+	r := newRig(t)
+	r.seedItem("w1", nil, func(it *operator.TrackedItem) {
+		it.Kind = operator.KindPane
+		it.Probe.Mode = "pane"
+		it.Scope = map[string]interface{}{"pane": "%7", "repo": "/src/app"}
+	})
+	r.writeRun(Record{ID: runA, Server: testServer, Entry: "lp01", FiredAt: "2026-11-12T10:15:00Z",
+		Changed: []string{"w1"}, Changes: []ChangeRecord{{ID: "w1", Reasons: []string{"agent_aged idle 31m"}}}, Window: "run-aaaa"})
+	var stdout, stderr bytes.Buffer
+	_, err := Exec(context.Background(), ExecOptions{
+		Server: testServer, RunID: runA, Argv: []string{"sh", "-c", "cat >/dev/null; echo 'outcome: judged'"}, Stdout: &stdout, Stderr: &stderr,
+		Pass:            func(context.Context) (*PassRecord, error) { return &PassRecord{Escalations: []string{}}, nil },
+		CanonicalOrigin: func(context.Context) string { return "https://hk-loom2.tail1234.ts.net" },
+		PaneWindows:     func(context.Context) map[string]string { return map[string]string{"%7": "@12"} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief, err := os.ReadFile(r.runsDir() + "/" + runA + briefSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "- tab_url: https://hk-loom2.tail1234.ts.net/" + testServer + "/12\n"
+	if !strings.Contains(string(brief), want) {
+		t.Fatalf("judgment brief missing %q:\n%s", want, brief)
+	}
+}

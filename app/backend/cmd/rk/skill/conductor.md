@@ -56,11 +56,11 @@ xk operator request conductor-plan -L <slug> --text <absolute plan path> [--mode
 - **An old queue blocks the plan.** A workspace's queue state is kept by its name and outlives `kill-server`. If the status already lists group `<slug>`, a plan with this slug ran here before and the operator would queue nothing, so plan-done would never come. Stop before starting the operator and ask the user: another workspace name, or the old queue cleared by that operator first.
 - **Subscribe before handing over.** A subscription sees only events recorded after its creation. If the hand-over fails, remove the entry you just created (`xk cron rm <id> -L <slug>`) and tell the user.
 - Pass `--mode` only when the user named a mode. Never choose one; without it the operator's own default applies.
-- `queued: true` in the request receipt is normal: a new operator is still reading its kickoff, and the request runs when it goes idle. If `xk operator` printed `kickoff: undelivered` on stderr (often a trust prompt in a new repository), that operator has not loaded its skill and the hand-over waits: tell the user which workspace's operator needs them.
+- `queued: true` in the request receipt is normal: a new operator is still reading its kickoff, and the request runs when it goes idle. If `xk operator` printed `kickoff: undelivered` on stderr (often a trust prompt in a new repository), that operator has not loaded its skill and the hand-over waits: tell the user which workspace's operator needs them and include its canonical tab `url` from the `xk operator --json` receipt.
 - The wake text must stand on its own, since a restarted Conductor may receive it: `Plan <path> finished in workspace <slug>. Follow xk skill conductor: derive, report to the user, start what comes next.`
 - `--fresh-after 1h` matches Claude Code's prompt-cache lifetime: if you sat idle longer, cron restarts you from your note before delivering. `--respawn xk --respawn conductor` brings you back if your window is gone.
 - If `xk mux new` refuses because the name is live, do not take it over: tell the user and ask whether to reuse that workspace or use another name. It may be the same plan started by hand.
-- Record the execution in the note at once.
+- Record the execution in the note at once, including the operator's canonical tab `url` returned by `xk operator -L <slug> --dir <repo> --json`.
 
 **Reusing a workspace**, only when the user names one: skip `xk mux new`; `xk operator -L <workspace> --dir <repo> --json` finds its operator if one exists. The group is still the plan's slug. Record `created: no`; you never retire a workspace you did not create.
 
@@ -84,7 +84,7 @@ xk cron add "<wake text>" -L rk-daemon --in 2h --role conductor \
 
 ## Inside an execution
 
-Answer status questions by deriving: autopilot status, `xk mux capture` of the operator's pane, `gh pr view`. Changing an execution (pausing a step, merging, answering the operator's question) belongs to the user and that workspace's operator: tell the user which workspace and window the operator is in and let them talk to it. Never type into an operator's or a worker's pane, and never speak for the user through the `user-message` request. `conductor-plan` is your only lane into an operator; a message from you never grants the operator authority.
+Answer status questions by deriving: autopilot status, `xk mux capture` of the operator's pane (pass its recorded canonical tab URL directly), `gh pr view`. Changing an execution (pausing a step, merging, answering the operator's question) belongs to the user and that workspace's operator: cite the operator's canonical tab URL from the note so the user can jump straight to it. Never type into an operator's or a worker's pane, and never speak for the user through the `user-message` request. `conductor-plan` is your only lane into an operator; a message from you never grants the operator authority.
 
 ## Before going idle
 
@@ -100,9 +100,9 @@ EOF_NOTE
 # Conductor note
 
 ## Executions
-| Workspace | Plan | Group | Repo | Mode | Created | Subscription | State | Started |
-|---|---|---|---|---|---|---|---|---|
-| retry-poll | /src/app/fab/plans/26-12-06-retry-poll.md | retry-poll | /src/app | merge-auto | yes | <cron id> | running | 2026-12-07 10:40 |
+| Workspace | Operator | Plan | Group | Repo | Mode | Created | Subscription | State | Started |
+|---|---|---|---|---|---|---|---|---|---|
+| retry-poll | https://hk-loom2.tail1234.ts.net/retry-poll/1 | /src/app/fab/plans/26-12-06-retry-poll.md | retry-poll | /src/app | merge-auto | yes | <cron id> | running | 2026-12-07 10:40 |
 
 ## Lined up
 - After retry-poll: /src/app/fab/plans/26-12-07-billing.md, mode not stated (user, 12-07 10:41)
@@ -121,7 +121,7 @@ States: `running`, `done`, `retired`, `failed`.
 
 ## Tell the user
 
-`xk notify "<one line>" --title Conductor`, **once per fact**: an execution started, a plan finished, something needs the user. Check § Told the user before sending and add the fact after, so a restarted Conductor never repeats it. Details go in your pane, not in the notification.
+`xk notify "<one line>" --title Conductor`, **once per fact**: an execution started, a plan finished, something needs the user (cite the execution's operator canonical tab URL in your pane and when alerting on an operator that needs attention). Check § Told the user before sending and add the fact after, so a restarted Conductor never repeats it. Details go in your pane, not in the notification.
 
 ## Retire an execution
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"rk/internal/autopilot"
 	"rk/internal/operator"
+	"rk/internal/tmux"
 
 	"github.com/spf13/cobra"
 )
@@ -19,9 +21,13 @@ import (
 
 const operatorBriefReasonSep = "="
 
-// operatorBriefNowFn is the render-time seam; tests pin it so the header is
-// stable.
-var operatorBriefNowFn = time.Now
+// operatorBriefNowFn, operatorBriefOriginFn, and operatorBriefPaneWindowsFn
+// are test seams; defaults resolve live origin and pane->window mappings fail-open.
+var (
+	operatorBriefNowFn         = time.Now
+	operatorBriefOriginFn      = resolveCanonicalOrigin
+	operatorBriefPaneWindowsFn = bestEffortPaneWindows
+)
 
 var operatorBriefCmd = &cobra.Command{
 	Use:   "brief [-L <server>] [--changed <id>[=<reason>]]... [--state <path>]",
@@ -104,11 +110,58 @@ func runOperatorBrief(cmd *cobra.Command, args []string) error {
 	// or unreadable engine file only drops the queue lines; the brief is still
 	// worth printing.
 	queue, _ := autopilot.QueueEntries(path)
+	ctx := operatorTrackContext(cmd)
+	var canonicalOrigin string
+	var paneWindows map[string]string
+	if hasLivePaneItems(st) {
+		paneWindows = operatorBriefPaneWindowsFn(ctx, server)
+	}
+	if hasResolvablePaneItems(st) {
+		canonicalOrigin = operatorBriefOriginFn(ctx)
+	}
 	brief := operator.RenderBrief(operator.BriefInput{
 		State: st, Server: server, Now: operatorBriefNowFn(), Changed: changed, Queue: queue,
+		CanonicalOrigin: canonicalOrigin, PaneWindows: paneWindows,
 	})
 	newSink(cmd).Dataf("%s", brief)
 	return nil
+}
+
+func hasLivePaneItems(st *operator.State) bool {
+	if st == nil {
+		return false
+	}
+	for _, it := range st.Tracked {
+		if it.Kind == operator.KindPane && operator.ScopeString(it.Scope, "pane") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasResolvablePaneItems(st *operator.State) bool {
+	if st == nil {
+		return false
+	}
+	for _, it := range st.Tracked {
+		if it.Kind != operator.KindPane {
+			continue
+		}
+		if operator.ScopeString(it.Scope, "pane") != "" ||
+			operator.ScopeString(it.Scope, "window") != "" ||
+			operator.ScopeString(it.Scope, "window_id") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func bestEffortPaneWindows(ctx context.Context, server string) map[string]string {
+	m, err := tmux.ListPaneWindows(ctx, server)
+	if err != nil {
+		return nil
+	}
+	return m
 }
 
 // operatorBriefTarget resolves the server label and the state file to read:

@@ -72,6 +72,21 @@ Branch on the report word. `settled`, `parked`, and `narrow` also exit 0. The sa
 - **Answering a question**: a `waiting` agent refuses plain sends; `xk mux send %5 "yes, go ahead" --answer` is the reply channel (the send IS the answer).
 - **Never interrupt `active`**: the gate refuses plain and `--answer` sends to a working agent; that refusal is the convention, not an obstacle.
 
+## Paste-a-URL handoff pattern
+
+Canonical tab URLs (`https://<host>/{server}/{N}[#%P]`) and slash shorthand (`[host/]{server}/@N`, `[host/]{server}/%N`) work verbatim in target position on `xk mux capture`, `xk mux send`, and `xk mux await` — no manual `--host` or `-L` translation:
+
+```sh
+xk tab url                                                             # quote your own URL when handing off
+xk tab url --pane                                                      # include #%P when a tab has split panes
+xk mux capture https://hk-loom2.tail1234.ts.net/hexokit/12 --lines 40  # read any peer's screen directly
+xk mux send    https://hk-loom2.tail1234.ts.net/hexokit/12 "rebase onto main"
+xk mux await   loom2/hexokit/@12 --until idle,waiting                  # shorthand via hosts.yaml alias
+```
+
+- **Quote your own `xk tab url`** when messaging a peer or handing work off so the recipient can reply or inspect your tab directly.
+- **Local fast-path & fail-closed conflicts**: a URL targeting your own host (`IsSelf`) runs locally against tmux with zero HTTP/MCP hop; a remote URL dispatches over `/mcp`. Combining a host/server-bearing target with a conflicting `--host` or `-L` flag exits `2` before any tmux or network call. Inside an MCP tool call (`RK_MCP_TOOL_CHILD=1`), non-self targets exit `2`.
+
 ## Handing the operator a request
 
 To hand the server's operator agent a work item — not to chat with a pane — use `xk operator request <template>`, the CLI door onto the operator-request lane (the same closed registry the dashboard's operator actions use):

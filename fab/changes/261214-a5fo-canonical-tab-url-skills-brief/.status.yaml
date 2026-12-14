@@ -1,0 +1,54 @@
+id: a5fo
+name: 261214-a5fo-canonical-tab-url-skills-brief
+created: 2026-12-14T10:03:20Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 16
+    acceptance_completed: 0
+confidence:
+    certain: 5
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 81.7
+        reversibility: 91.7
+        competence: 85.8
+        disambiguation: 81.7
+stage_metrics:
+    intake: {started_at: "2026-12-14T10:03:20Z", driver: fab-new, iterations: 1, completed_at: "2026-12-14T10:10:04Z", first_started_at: "2026-12-14T10:03:20Z", active_s: 131}
+    apply: {started_at: "2026-12-14T10:10:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:31:57Z", first_started_at: "2026-12-14T10:10:04Z", active_s: 1313}
+    review: {started_at: "2026-12-14T10:31:57Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T10:31:57Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 1740
+    deleted: 188
+    net: 1552
+    excluding:
+        added: 1231
+        deleted: 147
+        net: 1084
+    tests:
+        added: 847
+        deleted: 46
+        net: 801
+    computed_at: "2026-12-14T10:31:57Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T10:31:57Z

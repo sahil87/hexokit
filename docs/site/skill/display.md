@@ -30,7 +30,7 @@ xk present ./mock.html --notify            # message: "presenting mock.html"
 xk present ./mock.html --notify "report ready"
 ```
 
-The notify send is fail-silent (like `xk notify`) — never branch on it.
+The notify send is fail-silent (like `xk notify`) — never branch on it. On tailnet hosts where `canonicalUrl` is ready (`tsnet` or `tailscale serve`), `xk present --notify` and agent-link push notifications carry the canonical HTTPS tab URL (`<canonicalUrl>/{server}/{N}`) so they open cleanly on phones and tailnet devices; on local-only hosts they stay relative (`/{server}/{N}`).
 
 ## Browser opens from agent panes
 
@@ -79,6 +79,7 @@ xk present --window=report ./dist/                # explicit name
 `xk present` is sugar over the `xk tab` family; the same verbs drive the follow-up:
 
 ```sh
+xk tab url                       # print this tab's canonical URL (--short for [host/]server/@N, --pane for #%P)
 xk tab web ls                    # the strip: index, '*' on active, url (--json for machines: {"ok":true,"result":{…}})
 xk tab web select 2              # switch the tile to tab 2 (also @N/web/2 on another tab)
 xk tab web rm 2                  # drop tab 2; slots above shift down
@@ -86,7 +87,7 @@ xk tab layout                    # print the effective layout (unset ⇒ tty)
 xk tab layout 'h(tty,web)'       # set it (tree form; a legacy split-h:tty,web string still parses); --add/--rm/--promote/--cycle mutate through the verbs
 ```
 
-Address another tab with a leading `@N` (`xk tab web ls @5`); `-L <server>` names a foreign server (then `@N` is mandatory). Depth: `xk tab --help`.
+Address another tab with a leading `@N`, a canonical tab URL (`https://…/{server}/{N}`), or slash shorthand (`[host/]{server}/@N`) — e.g. `xk tab web ls hexokit/@5`; `-L <server>` names a foreign server when using bare `@N`. Depth: `xk tab --help`.
 
 ## Proxy
 

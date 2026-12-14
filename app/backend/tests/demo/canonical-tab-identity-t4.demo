@@ -1,0 +1,9 @@
+# Canonical tab URLs in agent skills and operator run briefs (T4).
+hexokit skill | grep -n 'xk tab url'
+hexokit skill messaging | grep -A 12 '^## Paste-a-URL handoff pattern$'
+hexokit skill conductor | grep -A 2 '^## Executions$'
+
+# Live pane tracked in an operator ledger renders `- tab_url:` in `operator brief`.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -n agent -x 80 -y 24
+pane=$(tmux -L "$DEMO_TMUX_SERVER" display-message -p -t '=demo:' '#{pane_id}') && printf 'tracked:\n  - id: w1\n    kind: pane\n    probe: {mode: pane}\n    depends_on: []\n    scope: {pane: "%s", repo: "/src/app"}\n    added_at: "2026-12-14T10:00:00Z"\n    updated_at: "2026-12-14T10:00:00Z"\n' "$pane" > ledger.yaml
+hexokit operator brief -L "$DEMO_TMUX_SERVER" --state ledger.yaml --changed w1 | sed -n '/^### w1 (pane)$/,/^## Other tracked items$/p'

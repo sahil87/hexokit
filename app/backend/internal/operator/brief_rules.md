@@ -255,9 +255,10 @@ retries table. An escalation is one note and one notify.
 Before the notify, gather a **diagnosis** from evidence the tools already print, about 800
 characters at most:
 
-- The pane id and the last lines from the capture you already took. For a prompt, use its first
-  line and options (up to 300 characters) and include what you sent and the send result. For a stuck
-  agent, include its stage and when you nudged it.
+- The pane id (and the item's `tab_url` when present in its brief block) and the last lines from
+  the capture you already took. For a prompt, use its first line and options (up to 300 characters)
+  and include what you sent and the send result. For a stuck agent, include its stage and when you
+  nudged it.
 - For a red check, take the failing rows from `gh pr checks <n>` and the tail of that check's failed
   job from `gh run view --job <job-id> --log-failed | tail -n 40`. Read `<job-id>` from the failing
   check's link (`…/actions/runs/<run-id>/job/<job-id>`). If the link carries only a run id, use
