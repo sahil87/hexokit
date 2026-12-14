@@ -14,7 +14,7 @@ files:
   - "!dist/**/*.test.js"
 mac:
   category: public.app-category.developer-tools
-  # Per-arch DMGs (mirrors the rk-darwin-{arm64,amd64} artifact convention);
+  # Per-arch DMGs (mirrors the hexokit-darwin-{arm64,amd64} artifact convention);
   # a universal binary would be ~2x the size for no benefit.
   target:
     - target: dmg

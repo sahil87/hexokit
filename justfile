@@ -1,4 +1,4 @@
-# run-kit task runner
+# HexoKit task runner
 # Usage: just <recipe>    List all: just --list
 
 # This is automatically done by direnv
@@ -30,9 +30,9 @@ setup: _ensure-tmux-conf
 dev *args:
     scripts/dev.sh {{args}}
 
-# Run any rk CLI command from source (just dev-rk serve -d)
+# Run any xk CLI command from source (just dev-xk serve -d)
 # Port default comes from ports.env (the one source of truth).
-dev-rk *args:
+dev-xk *args:
     . app/backend/internal/portpolicy/ports.env && cd app/backend && RK_PORT=$(( ${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT} + 1 )) go run ./cmd/xk {{args}}
 
 # Start only the Go backend with live-reload (port RK_PORT+1, default 6124)
@@ -60,21 +60,21 @@ whats-new-preview:
 # Build and run production binary
 prod:
     just build
-    ./dist/rk
+    ./dist/hexokit
 
-# Start rk daemon in background tmux session
+# Start HexoKit daemon in background tmux session
 up:
     just build
-    ./dist/rk serve -d
+    ./dist/hexokit serve -d
 
-# Stop rk daemon
+# Stop HexoKit daemon
 down:
-    ./dist/rk serve --stop
+    ./dist/hexokit serve --stop
 
-# Restart rk daemon
+# Restart HexoKit daemon
 restart:
     just build
-    ./dist/rk serve --restart
+    ./dist/hexokit serve --restart
 
 # ─── Desktop shell ───────────────────────────────────────────
 
@@ -144,9 +144,9 @@ demo *args:
     scripts/demo.sh {{args}}
 
 # Idle-CPU probe against a LIVE daemon (just perf-idle-cpu /runKit 30, just perf-idle-cpu /runKit/@99 --reduced-motion)
-# Loads one rk route, idles N seconds, prints per-process CPU %, renderer
+# Loads one HexoKit route, idles N seconds, prints per-process CPU %, renderer
 # main-thread breakdown, running animations, per-socket msg/s + kB/s by event
-# type, and the top JS self-time entries. Base URL from `rk url` (--url
+# type, and the top JS self-time entries. Base URL from `xk url` (--url
 # overrides). Not a test — it asserts nothing; one instance at a time.
 perf-idle-cpu *args:
     scripts/perf-idle-cpu.sh {{args}}

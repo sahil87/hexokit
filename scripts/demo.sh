@@ -377,9 +377,9 @@ build_cli() (
   version="$(git -C "$app_root" describe --tags --always 2>/dev/null || printf 'dev')"
   cd "$app_root/app/backend" || return 1
   cp "$app_root/configs/tmux/default.conf" build/tmux.conf || return 1
+  local cmd_pkg="./cmd/xk"
+  [ -d "$app_root/app/backend/cmd/xk" ] || cmd_pkg="./cmd/rk"
   TEST_TELEMETRY_DIR="$cli_scratch/go-telemetry" \
-    local cmd_pkg="./cmd/xk"
-    [ -d "$app_root/app/backend/cmd/xk" ] || cmd_pkg="./cmd/rk"
     go build -ldflags "-X main.version=$version" -o "$binary" "$cmd_pkg"
 )
 
@@ -390,7 +390,7 @@ run_cli_pass() {
     return 1
   fi
   printf 'Building the CLI for %s\n' "${variant:-after}" >&2
-  if ! build_cli "$app_root" "$rig/bin/hexokit" >&2 || ! ln -s hexokit "$rig/bin/rk"; then
+  if ! build_cli "$app_root" "$rig/bin/hexokit" >&2 || ! ln -s hexokit "$rig/bin/xk" || ! ln -s hexokit "$rig/bin/rk"; then
     cli_problem="the CLI build failed"
     return 1
   fi

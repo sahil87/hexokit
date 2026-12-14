@@ -33,10 +33,10 @@ echo "==> Copying code bridge VSIX to backend embed directory..."
 cp "rk-code-bridge-${VERSION}.vsix" "$REPO_ROOT/app/backend/build/codebridge/rk-code-bridge.vsix"
 echo "${VERSION}" > "$REPO_ROOT/app/backend/build/codebridge/VERSION"
 
-echo "==> Building rk v${VERSION}..."
+echo "==> Building hexokit v${VERSION}..."
 
 cd "$REPO_ROOT/app/backend"
 mkdir -p "$REPO_ROOT/dist"
-CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o "$REPO_ROOT/dist/rk" ./cmd/xk
+CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o "$REPO_ROOT/dist/hexokit" ./cmd/xk
 
-echo "==> Built dist/rk (v${VERSION})"
+echo "==> Built dist/hexokit (v${VERSION})"
