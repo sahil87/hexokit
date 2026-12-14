@@ -118,7 +118,6 @@ var neverTools = []string{
 	"serve",
 	"daemon",
 	"hosts",
-	"remote",
 	"desktop",
 	"update",
 	"agent setup",

@@ -1,0 +1,58 @@
+id: v4qs
+name: 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap
+created: 2026-12-14T08:23:12Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 12
+    acceptance_count: 26
+    acceptance_completed: 26
+confidence:
+    certain: 3
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 81.3
+        reversibility: 80.6
+        competence: 87.5
+        disambiguation: 82.5
+stage_metrics:
+    intake: {started_at: "2026-12-14T08:23:12Z", driver: fab-new, iterations: 1, completed_at: "2026-12-14T08:31:46Z", first_started_at: "2026-12-14T08:23:12Z", active_s: 207}
+    apply: {started_at: "2026-12-14T08:31:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T09:39:05Z", first_started_at: "2026-12-14T08:31:46Z", active_s: 4039}
+    review: {started_at: "2026-12-14T09:39:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:12:20Z", first_started_at: "2026-12-14T09:39:05Z", active_s: 1995}
+    hydrate: {started_at: "2026-12-14T10:12:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:35:57Z", first_started_at: "2026-12-14T10:12:20Z", active_s: 1417}
+    ship: {started_at: "2026-12-14T10:35:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T10:42:55Z", first_started_at: "2026-12-14T10:35:57Z", active_s: 418}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1390
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 3013
+    deleted: 6183
+    net: -3170
+    excluding:
+        added: 2304
+        deleted: 5769
+        net: -3465
+    tests:
+        added: 1124
+        deleted: 2793
+        net: -1669
+    computed_at: "2026-12-14T10:42:55Z"
+    computed_at_stage: ship
+summary: Retire legacy SSH tunnels and move one-shot SSH bootstrap to rk hosts bootstrap
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T10:42:55Z

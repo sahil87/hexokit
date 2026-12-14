@@ -27,30 +27,24 @@ import { isLoopbackOrigin } from "./recover";
 export type WebProxyMode = "direct" | "proxy" | "legacy";
 
 /** The per-host guest partition: keyed on the hosts.json id (a randomUUID,
- *  stable across setHostUrl/SSH heal), so two hosts serving the same
+ *  stable across setHostUrl), so two hosts serving the same
  *  loopback port never share a cookie/localStorage jar. */
 export function guestPartitionName(hostId: string): string {
   return `persist:rk-web:${hostId}`;
 }
 
 /**
- * The mode derivation deliberately differs from recovery's locality rule.
- * Both classify a non-empty `remote` field REMOTE FIRST because an SSH host's
- * origin IS loopback (`http://127.0.0.1:<L>`, the tunnel's local end). But
- * guests are direct only for the exact configured daemon origin, or for a
+ * Guests are direct only for the exact configured daemon origin, or for a
  * loopback origin when no configured answer exists off Windows; a loopback
  * host on another port is probe-gated. Recovery instead treats every
  * non-Windows loopback origin as this machine so stale ports get local help.
  */
 export function webProxyModeFor(
-  host: { url: string; remote?: string },
+  host: { url: string },
   localOrigin: string | null,
   probeOk: boolean,
   platform: string = process.platform,
 ): WebProxyMode {
-  if (host.remote !== undefined && host.remote !== "") {
-    return probeOk ? "proxy" : "legacy";
-  }
   if (localOrigin !== null && host.url === localOrigin) return "direct";
   if (localOrigin === null && platform !== "win32" && isLoopbackOrigin(host.url)) return "direct";
   return probeOk ? "proxy" : "legacy";
@@ -107,7 +101,7 @@ export interface HostProxySettleEffects {
  * mode is the derivation either way; only the apply is gated.
  */
 export async function settleHostProxy(
-  host: { url: string; remote?: string },
+  host: { url: string },
   localOrigin: string | null,
   effects: HostProxySettleEffects,
 ): Promise<WebProxyMode> {

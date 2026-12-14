@@ -7,27 +7,26 @@ import { test, expect } from "@playwright/test";
  * rig. Browser SSH bootstrap calls (`POST /api/hosts/connect-ssh`) and host
  * listings (`GET /api/hosts`) are intercepted via `page.route` where needed so
  * tests deterministically exercise NDJSON progress streaming, clickable
- * `safeHttpUrl` Tailscale sign-in links, copyable lock commands, Cancel abort,
- * OS gating, and mobile (`375×812`) layout without real SSH network calls.
+ * `safeHttpUrl` Tailscale sign-in links, copyable lock commands, OS gating,
+ * and mobile (`375×812`) layout without real SSH network calls.
  */
 
 test.describe("Settings → Remote → Add via SSH", () => {
   /**
    * Proves: in a local-host browser, Settings → Remote → Other hosts renders
-   * `Add via SSH`, defaults `--tailscale` unchecked, streams NDJSON progress
-   * with clickable Tailscale login links and copyable lock commands, and
-   * updates the host list on completion without closing Settings.
+   * `Add via SSH` without a Tailscale checkbox, streams NDJSON progress with
+   * clickable Tailscale login links and copyable lock commands, and updates
+   * the host list on completion without closing Settings.
    *
    * Steps:
    * 1. Stub `POST /api/hosts/connect-ssh` to emit NDJSON progress lines (login
    *    URL + Tailnet Lock command) and a `done` frame, and stub `GET /api/hosts`
    *    to return the newly added host after completion.
    * 2. Open `/?settings=remote` at `1280×800` and click `Add via SSH`.
-   * 3. Verify `--tailscale` starts unchecked, fill `user@freshbox`, check
-   *    `Enable built-in Tailscale (--tailscale)`, and click `Connect`.
-   * 4. Verify streamed progress renders a safe clickable sign-in link and
-   *    `Copy lock command` button, then closes the form and displays `freshbox`
-   *    in Other hosts.
+   * 3. Verify no checkbox is rendered, fill `user@freshbox`, and click `Connect`.
+   * 4. Verify the request sends `{ target: "user@freshbox" }`, the form closes
+   *    after completion, and `freshbox` appears in Other hosts while Settings
+   *    stays open.
    */
   test("streams NDJSON progress with clickable login links and updates host list", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -47,8 +46,6 @@ test.describe("Settings → Remote → Add via SSH", () => {
                   url: "https://hk-freshbox.tail1234.ts.net",
                   canonicalUrl: "https://hk-freshbox.tail1234.ts.net",
                   transport: "tailnet",
-                  source: "hosts",
-                  readOnly: false,
                 },
               ]
             : [],
@@ -57,8 +54,8 @@ test.describe("Settings → Remote → Add via SSH", () => {
     });
 
     await page.route("**/api/hosts/connect-ssh", async (route) => {
-      const body = route.request().postDataJSON() as { target: string; tailscale?: boolean };
-      expect(body).toEqual({ target: "user@freshbox", tailscale: true });
+      const body = route.request().postDataJSON() as { target: string };
+      expect(body).toEqual({ target: "user@freshbox" });
       added = true;
       await route.fulfill({
         status: 200,
@@ -92,14 +89,9 @@ test.describe("Settings → Remote → Add via SSH", () => {
     await dialog.getByRole("button", { name: "Add via SSH" }).click();
     const form = dialog.getByTestId("add-ssh-host-form");
     await expect(form).toBeVisible();
-
-    const checkbox = form.getByLabel(/Enable built-in Tailscale/);
-    await expect(checkbox).not.toBeChecked();
+    await expect(form.getByRole("checkbox")).toHaveCount(0);
 
     await form.getByLabel("SSH target").fill("user@freshbox");
-    await checkbox.click();
-    await expect(checkbox).toBeChecked();
-
     await form.getByRole("button", { name: "Connect" }).click();
 
     await expect(dialog.getByTestId("other-host-row-freshbox")).toBeVisible({ timeout: 10_000 });

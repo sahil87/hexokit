@@ -21,3 +21,7 @@ From `run-kit/ui/index.md` (removed by 260911-hcon-cron-surface-consolidation):
 From `run-kit/ui/index.md` (removed by 260912-nynf-quake-terminal-rename):
 
 | Quake terminal pre-rename file | Renamed to [quake-terminal](/run-kit/ui/quake-terminal.md) — the file's scope (the operator chat surface: the rk:quake-terminal event seam with segment-carrying opens, the operator-route no-op toast gate's non-terminal bypass, the ⌘J two-state machine, the Operator Terminal|Operator Tasks|Cron List|Cron Log segment strip, mobile ?from= context + draft seeding, the quake launcher + shared compose lanes, file paste, availability) lives there under its post-rename vocabulary. |
+
+From `run-kit/index.md` (removed by 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap):
+
+| [remote-hosts](remote-hosts.md) | SSH-only remote hosts (`rk remote` CLI, `~/.config/rk/remotes.yaml` v1 store, 3100–3199 tunnel ports, `rk-remotes` tmux session, `HostEntry.remote`, SSH tunnel heal). One-shot SSH bootstrap to built-in Tailscale lives in [hosts](/run-kit/hosts.md) (`rk hosts bootstrap`). |

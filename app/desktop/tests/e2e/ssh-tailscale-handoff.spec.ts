@@ -1,11 +1,11 @@
 /**
  * Desktop-shell e2e tests for SSH bootstrap Tailscale handoff (`hosts:connect-ssh`,
- * `hosts:ssh-progress`, and welcome-page direct-URL handoff).
+ * `hosts:ssh-progress`, and welcome-page direct-URL handoff via `rk hosts bootstrap`).
  *
  * Shared setup: each test allocates an isolated `configHome` directory (used
  * as both `--user-data-dir` and `RK_CONFIG_DIR`), preloads `_ssh-rk-stub.cjs`
- * in the main process to intercept `rk remote` calls without real SSH, and
- * maps `peer-a.test` to `127.0.0.1` via `--host-resolver-rules` so main's
+ * in the main process to intercept `rk hosts bootstrap` calls without real SSH,
+ * and maps `peer-a.test` to `127.0.0.1` via `--host-resolver-rules` so main's
  * `/api/health` ping hits the live rig server.
  */
 import { expect, test as base } from "@playwright/test";
@@ -30,19 +30,18 @@ const test = base.extend<{ configHome: string }>({
 });
 
 /**
- * Proves: Settings → Remote → Other hosts in Desktop Shell renders `Add via SSH`,
- * streams progress lines including a clickable Tailscale sign-in link, reconciles
- * `hosts.yaml` on direct handoff with NO `remote` tag, and stays in Settings
- * (`switchToHost: false`).
+ * Proves: Settings → Remote → Other hosts in Desktop Shell renders `Add via SSH`
+ * without a Tailscale checkbox, streams progress lines including a clickable
+ * Tailscale sign-in link, reconciles `hosts.yaml` with NO `remote` tag, and
+ * stays in Settings (`switchToHost: false`).
  *
  * Steps:
  * 1. Seed `hosts.json` with local `e2e-a` and launch the shell with the SSH stub
  *    preload and `peer-a.test` resolver mapping.
- * 2. Open Settings → Remote, click `Add via SSH`, enter `user@freshbox`, check
- *    `Enable built-in Tailscale (--tailscale)`, and click `Connect`.
- * 3. Verify the streamed Tailscale login link renders inside `add-ssh-progress`,
- *    `freshbox` appears in Other hosts, Settings stays open on `e2e-a`, and
- *    `hosts.json` carries NO `remote` field on `freshbox`.
+ * 2. Open Settings → Remote, click `Add via SSH`, verify no checkbox is rendered,
+ *    enter `user@freshbox`, and click `Connect`.
+ * 3. Verify `freshbox` appears in Other hosts, Settings stays open on `e2e-a`,
+ *    and `hosts.json` carries NO `remote` field on `freshbox`.
  */
 test("Settings → Remote Add via SSH hands off direct URL without switching or remote tag", async ({
   configHome,
@@ -71,10 +70,9 @@ test("Settings → Remote Add via SSH hands off direct URL without switching or 
     await settings.getByRole("button", { name: "Add via SSH" }).click();
     const form = settings.getByTestId("add-ssh-host-form");
     await expect(form).toBeVisible();
-    await expect(form.getByLabel(/Enable built-in Tailscale/)).not.toBeChecked();
+    await expect(form.getByRole("checkbox")).toHaveCount(0);
 
     await form.getByLabel("SSH target").fill("user@freshbox");
-    await form.getByLabel(/Enable built-in Tailscale/).click();
     await form.getByRole("button", { name: "Connect" }).click();
 
     await expect(settings.getByTestId("other-host-row-freshbox")).toBeVisible({
@@ -95,9 +93,9 @@ test("Settings → Remote Add via SSH hands off direct URL without switching or 
 });
 
 /**
- * Proves: the welcome page's SSH connect (`__remote.connect`) handles a direct
- * non-loopback Tailscale handoff by reconciling `hosts.yaml`, switching the
- * window to that host, and storing NO `remote` SSH-tunnel tag on the entry.
+ * Proves: the welcome page's SSH connect (`__remote.connect`) invokes
+ * `rk hosts bootstrap`, reconciles `hosts.yaml`, switches the window to that
+ * host, and stores NO `remote` SSH-tunnel tag on the entry.
  *
  * Steps:
  * 1. Launch the shell with an empty `configHome` (opens on the welcome page)

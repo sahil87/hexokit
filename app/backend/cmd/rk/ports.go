@@ -83,7 +83,7 @@ var portsCmd = &cobra.Command{
 					EffectivePort:           cfg.Port,
 					EffectiveCodeServerPort: codeServer,
 				},
-				Blocks:     []portsBlockDoc{blockDoc(portpolicy.Rig), blockDoc(portpolicy.Tunnel)},
+				Blocks:     []portsBlockDoc{blockDoc(portpolicy.Rig)},
 				Sentinel:   portpolicy.Sentinel,
 				Collisions: collisions,
 			})

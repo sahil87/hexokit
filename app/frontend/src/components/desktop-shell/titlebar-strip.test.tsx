@@ -1545,14 +1545,14 @@ describe("ShellTitlebarStrip host squares", () => {
   });
 
   it("shows the active host's own facts: user@machine from health, OS, a labelled kind glyph and the link", async () => {
-    await renderSquares({ servers: [{ ...threeHosts[0], url: "http://127.0.0.1:3142" }, threeHosts[1]] });
+    await renderSquares({ servers: [{ ...threeHosts[0], url: "http://127.0.0.1:6123" }, threeHosts[1]] });
     await waitFor(() => {
       expect(screen.getByTestId("shell-nameplate")).toHaveTextContent("sahil@box");
     });
     const nameplate = screen.getByTestId("shell-nameplate");
     expect(nameplate).toHaveTextContent("linux");
-    expect(nameplate).toHaveTextContent("ssh tunnel :3142");
-    expect(within(nameplate).getAllByRole("img", { name: "xk remote · SSH tunnel" }).length).toBeGreaterThan(0);
+    expect(nameplate).toHaveTextContent("local");
+    expect(within(nameplate).getAllByRole("img", { name: "this machine" }).length).toBeGreaterThan(0);
   });
 });
 

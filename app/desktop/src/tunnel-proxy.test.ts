@@ -42,7 +42,7 @@ test("tunnelWsUrl maps https→wss (a TLS front end passes the upgrade)", () => 
   );
 });
 
-test("tunnelWsUrl an SSH host's viewer-side tunnel origin stays loopback ws", () => {
+test("tunnelWsUrl a loopback origin stays loopback ws", () => {
   assert.equal(
     tunnelWsUrl("http://127.0.0.1:3100", "127.0.0.1:3000"),
     "ws://127.0.0.1:3100/ws/tunnel?target=127.0.0.1%3A3000",

@@ -44,9 +44,6 @@ var (
 	// Rig is the e2e rig block, allocated in triples (Vite, Go backend,
 	// code-server stub).
 	Rig Block
-	// Tunnel is the rk remote SSH-tunnel local-port block. Values are
-	// persisted in remotes.yaml.
-	Tunnel Block
 	// Sentinel is the Playwright fail-closed port: a bare `playwright test`
 	// connects here and finds nothing listening.
 	Sentinel int
@@ -63,7 +60,6 @@ func init() {
 	DaemonDefault = vals["PORTPOLICY_DAEMON_DEFAULT"]
 	DaemonLegacy = vals["PORTPOLICY_DAEMON_LEGACY"]
 	Rig = Block{Name: "rig", Start: vals["PORTPOLICY_RIG_START"], End: vals["PORTPOLICY_RIG_END"]}
-	Tunnel = Block{Name: "tunnel", Start: vals["PORTPOLICY_TUNNEL_START"], End: vals["PORTPOLICY_TUNNEL_END"]}
 	Sentinel = vals["PORTPOLICY_SENTINEL"]
 	GHHooks = vals["PORTPOLICY_GH_HOOKS"]
 }
@@ -93,8 +89,6 @@ func parse(data string) (map[string]int, error) {
 		"PORTPOLICY_DAEMON_LEGACY",
 		"PORTPOLICY_RIG_START",
 		"PORTPOLICY_RIG_END",
-		"PORTPOLICY_TUNNEL_START",
-		"PORTPOLICY_TUNNEL_END",
 		"PORTPOLICY_SENTINEL",
 		"PORTPOLICY_GH_HOOKS",
 	} {
@@ -106,18 +100,17 @@ func parse(data string) (map[string]int, error) {
 }
 
 // Reserved returns every block a daemon must not land in: the rig block,
-// the tunnel block, and the sentinel and the webhook receiver port as
-// one-port blocks.
+// the sentinel, and the webhook receiver port as one-port blocks.
 func Reserved() []Block {
 	return []Block{
-		Rig, Tunnel,
+		Rig,
 		{Name: "sentinel", Start: Sentinel, End: Sentinel},
 		{Name: "gh-hooks", Start: GHHooks, End: GHHooks},
 	}
 }
 
 // Summary renders the reserved blocks as a one-line list
-// ("rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900"). It is the single
+// ("rig 21000–21299, sentinel 21999, gh-hooks 21900"). It is the single
 // formatter for that list — `rk ports` and the doctor ports row both use it
 // so the two surfaces can never disagree.
 func Summary() string {

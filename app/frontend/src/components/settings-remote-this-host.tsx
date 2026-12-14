@@ -530,16 +530,14 @@ function RemotePeersSubsection({
                 </div>
                 <code className="block text-[10px] text-text-secondary break-all">{peer.url}</code>
               </div>
-              {!peer.readOnly && (
-                <button
-                  type="button"
-                  disabled={busyKey === `rm:${peer.name}`}
-                  className={chipClass}
-                  onClick={() => runAction(`rm:${peer.name}`, () => onRemovePeer(peer.name))}
-                >
-                  Remove
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={busyKey === `rm:${peer.name}`}
+                className={chipClass}
+                onClick={() => runAction(`rm:${peer.name}`, () => onRemovePeer(peer.name))}
+              >
+                Remove
+              </button>
             </li>
           ))}
         </ul>

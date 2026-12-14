@@ -2458,22 +2458,22 @@ describe("Tailscale & Hosts client helpers", () => {
         HttpResponse.json({
           self: { hostname: "local-box", os: "linux" },
           hosts: [
-            { name: "loom2", url: "https://hk-loom2.tail1234.ts.net", transport: "tailnet", source: "hosts", readOnly: false },
+            { name: "loom2", url: "https://hk-loom2.tail1234.ts.net", transport: "tailnet" },
           ],
         }),
       ),
       http.post("/api/hosts/add", async ({ request }) => {
         const body = (await request.json()) as { url: string; name?: string };
         return HttpResponse.json({
-          host: { name: body.name ?? "loom2", url: body.url, transport: "tailnet", source: "hosts", readOnly: false },
+          host: { name: body.name ?? "loom2", url: body.url, transport: "tailnet" },
           probed: true,
           existing: false,
         });
       }),
       http.post("/api/hosts/remove", async ({ request }) => {
         const body = (await request.json()) as { name: string };
-        if (body.name === "ssh-box") {
-          return HttpResponse.json({ error: "\"ssh-box\" is an SSH remote — remove it with: rk remote remove ssh-box" }, { status: 409 });
+        if (body.name === "ghost") {
+          return HttpResponse.json({ error: 'unknown host "ghost"' }, { status: 404 });
         }
         return HttpResponse.json({ removed: true, name: body.name });
       }),
@@ -2492,7 +2492,7 @@ describe("Tailscale & Hosts client helpers", () => {
     expect(added.probed).toBe(true);
     expect(added.host.name).toBe("loom2");
 
-    await expect(removeHost("ssh-box")).rejects.toThrow("rk remote remove ssh-box");
+    await expect(removeHost("ghost")).rejects.toThrow('unknown host "ghost"');
     await expect(removeHost("loom2")).resolves.toEqual({ removed: true, name: "loom2" });
 
     const checked = await checkHosts();
@@ -2536,8 +2536,8 @@ describe("Tailscale & Hosts client helpers", () => {
   it("connectSshHost streams NDJSON progress across chunks and handles errors/aborts", async () => {
     mswServer.use(
       http.post("/api/hosts/connect-ssh", async ({ request }) => {
-        const body = (await request.json()) as { target: string; tailscale?: boolean };
-        expect(body).toEqual({ target: "user@box", tailscale: true });
+        const body = (await request.json()) as { target: string };
+        expect(body).toEqual({ target: "user@box" });
 
         const encoder = new TextEncoder();
         const stream = new ReadableStream({
@@ -2560,7 +2560,7 @@ describe("Tailscale & Hosts client helpers", () => {
 
     const progress: string[] = [];
     const result = await connectSshHost(
-      { target: "user@box", tailscale: true },
+      { target: "user@box" },
       (line) => progress.push(line),
     );
     expect(progress).toEqual([

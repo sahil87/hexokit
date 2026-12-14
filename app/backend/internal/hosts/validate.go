@@ -15,12 +15,12 @@ import (
 	"rk/internal/validate"
 )
 
-// MaxNameLength bounds host names in hosts.yaml, matching remotes.yaml's bound.
+// MaxNameLength bounds host names in hosts.yaml.
 const MaxNameLength = 64
 
-// ValidateName validates a host entry name using the remotes.yaml name rules
-// (non-empty, ≤64 chars, no spaces, colons, periods, slashes, leading hyphen,
-// or tmux-forbidden metacharacters). Returns "" when valid.
+// ValidateName validates a host entry name (non-empty, ≤64 chars, no spaces,
+// colons, periods, slashes, leading hyphen, or tmux-forbidden metacharacters).
+// Returns "" when valid.
 func ValidateName(name string) string {
 	if msg := validate.ValidateRemoteName(name); msg != "" {
 		return msg
@@ -229,11 +229,8 @@ func IsTsnetOrigin(origin string) bool {
 
 // CanAutoSwitchURL reports whether a host entry may automatically migrate its
 // stored URL from currentURL to canonicalURL after a reachability probe:
-// non-SSH, non-loopback, both origins *.ts.net, and distinct normalized origins.
-func CanAutoSwitchURL(currentURL, canonicalURL string, isSSH bool) bool {
-	if isSSH {
-		return false
-	}
+// non-loopback, both origins *.ts.net, and distinct normalized origins.
+func CanAutoSwitchURL(currentURL, canonicalURL string) bool {
 	normCur, err := NormalizeOrigin(currentURL)
 	if err != nil || IsLoopbackOrigin(normCur) || !IsTsnetOrigin(normCur) {
 		return false

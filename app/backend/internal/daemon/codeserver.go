@@ -21,8 +21,8 @@ import (
 
 const (
 	// CodeServerSessionName is the tmux session running the daemon-managed
-	// code-server. It is a SIBLING session on the rk-daemon socket (the
-	// rk-remotes precedent), never a window inside the rk-daemon session:
+	// code-server. It is a SIBLING session on the rk-daemon socket, never a
+	// window inside the rk-daemon session:
 	// code-server must survive `rk serve` exits and `daemon stop` (Stop()'s
 	// exact-match =rk-daemon target and its kill-session fallback never touch
 	// it), because server-side terminals and hot-exit state live in that

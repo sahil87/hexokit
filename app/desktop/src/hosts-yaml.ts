@@ -153,7 +153,7 @@ export function validateStrictOrigin(raw: string): string {
 }
 
 /**
- * Validate a host entry name using the `hosts.yaml` / `remotes.yaml` rule:
+ * Validate a host entry name using the `hosts.yaml` rule:
  * non-empty, `<= 64` chars, no leading `-`, `[A-Za-z0-9_][A-Za-z0-9_-]{0,63}`.
  * Returns `""` when valid.
  */

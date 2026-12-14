@@ -215,7 +215,6 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     }
     return shellServers.filter((s) => {
       if (isSelfHost(s)) return false;
-      if (s.remote !== undefined && s.remote.trim() !== "") return false;
       const isLocal = hostReach(s.url).kind === "local";
       const shareOrigin = isLocal
         ? s.canonicalUrl
@@ -236,7 +235,7 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
       return shellServers
         .filter((s) => !isSelfHost(s))
         .map((s) => {
-          const transport = deriveShellTransport(s.url, s.remote);
+          const transport = deriveShellTransport(s.url);
           const check = shellChecksById[s.id];
           return {
             id: s.id,
@@ -244,7 +243,6 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
             url: s.url,
             canonicalUrl: s.canonicalUrl,
             transport,
-            readOnly: false,
             accentColor: s.accentColor,
             ...(check
               ? {
@@ -272,7 +270,6 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
       url: entry.url,
       ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
       transport: entry.transport,
-      readOnly: entry.readOnly,
       check: checksByName[entry.name],
     }));
   }, [surface, shellServers, shellChecksById, hostEntries, checksByName]);

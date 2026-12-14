@@ -42,14 +42,12 @@ const (
 	TransportTailnet Transport = "tailnet"
 	TransportHTTPS   Transport = "https"
 	TransportHTTP    Transport = "http"
-	TransportSSH     Transport = "ssh"
 )
 
 var validTransports = map[Transport]bool{
 	TransportTailnet: true,
 	TransportHTTPS:   true,
 	TransportHTTP:    true,
-	TransportSSH:     true,
 }
 
 // ParseTransport parses a raw string into the closed Transport set.

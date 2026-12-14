@@ -50,8 +50,6 @@ export interface ShellServer {
   current?: boolean;
   /** Canonical externally-reachable origin reported by the host, when known. */
   canonicalUrl?: string;
-  /** `rk remote` name for SSH-tunnel hosts, when applicable. */
-  remote?: string;
 }
 
 /** The bridge's `servers` group — thin IPC invokers resolving unknown shapes. */
@@ -132,8 +130,7 @@ function isShellServer(value: unknown): value is ShellServer {
     (!("os" in value) || typeof value.os === "string") &&
     (!("agents" in value) || typeof value.agents === "number") &&
     (!("current" in value) || typeof value.current === "boolean") &&
-    (!("canonicalUrl" in value) || typeof value.canonicalUrl === "string") &&
-    (!("remote" in value) || typeof value.remote === "string")
+    (!("canonicalUrl" in value) || typeof value.canonicalUrl === "string")
   );
 }
 
@@ -1155,17 +1152,15 @@ function narrowShellTransport(value: unknown): HostTransport {
     case "tailnet":
     case "https":
     case "http":
-    case "ssh":
       return value;
     default:
-      return "ssh";
+      return "https";
   }
 }
 
 /** Connect or bootstrap an SSH host via `runkitShell.hosts.connectSsh` (default non-switching). */
 export async function connectShellSsh(input: {
   target: string;
-  tailscale?: boolean;
   switchToHost?: boolean;
 }): Promise<ConnectShellSshResult> {
   const fn = bridgeGroup("hosts")?.connectSsh;
@@ -1182,7 +1177,7 @@ export async function connectShellSsh(input: {
     if (result.ok === true) {
       const host = "host" in result && isShellServer(result.host) ? result.host : null;
       const origin = "origin" in result && typeof result.origin === "string" ? result.origin : "";
-      const transport = "transport" in result ? narrowShellTransport(result.transport) : "ssh";
+      const transport = "transport" in result ? narrowShellTransport(result.transport) : "https";
       const warning =
         "warning" in result && typeof result.warning === "string" && result.warning !== ""
           ? result.warning

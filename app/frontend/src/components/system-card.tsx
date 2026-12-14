@@ -10,8 +10,8 @@ import { windowIdToUrlSegment } from "@/lib/router-url";
 import type { ProjectSession, WindowInfo } from "@/types";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 
-/** A daemon-hosted sibling service (jobs / code-server / remotes) derived from
- *  the rk-daemon server's sessions — the same derivation the protected kill
+/** A daemon-hosted sibling service (jobs / code-server) derived from the
+ *  rk-daemon server's sessions — the same derivation the protected kill
  *  dialog's blast-radius copy uses (server-dialogs.tsx). */
 type ServiceRow = {
   key: string;
@@ -36,7 +36,6 @@ function activeOrFirstWindow(session: ProjectSession): WindowInfo | null {
 function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
   const jobs = sessions.find((s) => s.name === "rk-jobs");
   const codeServer = sessions.find((s) => s.name === "rk-code-server");
-  const remotes = sessions.find((s) => s.name === "rk-remotes");
   return [
     {
       key: "jobs",
@@ -52,14 +51,6 @@ function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
       status: codeServer ? "up" : "not running",
       window: codeServer ? activeOrFirstWindow(codeServer) : null,
     },
-    {
-      key: "remotes",
-      label: "remotes",
-      status: remotes
-        ? `${remotes.windows.length} tunnel${remotes.windows.length === 1 ? "" : "s"}`
-        : "not running",
-      window: remotes ? activeOrFirstWindow(remotes) : null,
-    },
   ];
 }
 
@@ -67,7 +58,7 @@ function deriveServiceRows(sessions: ProjectSession[]): ServiceRow[] {
  * The HexoKit system card — the daemon read as a SYSTEM surface (mounted inside
  * the host page's HOST HEALTH zone): a daemon line (version / uptime / port)
  * with the Restart service verb, and one row per daemon-hosted sibling service
- * (jobs, code-server, remotes) with live status + a View deep-link to that
+ * (jobs, code-server) with live status + a View deep-link to that
  * session's terminal route. Service verbs, not tmux-server verbs — nothing
  * loses terminal access (View rides the ordinary `/$server/$window` route).
  *

@@ -67,8 +67,8 @@ interface RecoverBridge {
 }
 
 interface RecoverState {
-  host: { name: string; origin: string; shortOrigin: string; remote: boolean; stored: boolean };
-  variant: "stopped" | "stale-port" | "wedged" | "not-installed" | "ssh" | "url";
+  host: { name: string; origin: string; shortOrigin: string; stored: boolean };
+  variant: "stopped" | "stale-port" | "wedged" | "not-installed" | "url";
   copy: {
     headline: string;
     detail: string;
@@ -485,7 +485,6 @@ function recoverStateOf(value: unknown): RecoverState | null {
     !("name" in host) || typeof host.name !== "string" ||
     !("origin" in host) || typeof host.origin !== "string" ||
     !("shortOrigin" in host) || typeof host.shortOrigin !== "string" ||
-    !("remote" in host) || typeof host.remote !== "boolean" ||
     !("stored" in host) || typeof host.stored !== "boolean" ||
     !("headline" in copy) || typeof copy.headline !== "string" ||
     !("detail" in copy) || typeof copy.detail !== "string" ||
@@ -500,14 +499,13 @@ function recoverStateOf(value: unknown): RecoverState | null {
   const variant = state.variant;
   if (
     variant !== "stopped" && variant !== "stale-port" && variant !== "wedged" &&
-    variant !== "not-installed" && variant !== "ssh" && variant !== "url"
+    variant !== "not-installed" && variant !== "url"
   ) return null;
   return {
     host: {
       name: host.name,
       origin: host.origin,
       shortOrigin: host.shortOrigin,
-      remote: host.remote,
       stored: host.stored,
     },
     variant,
@@ -990,11 +988,11 @@ function wireLocalSection(els: WelcomeElements, daemon: DaemonBridge, heading: s
 
 /**
  * The "or over SSH" middle rung — one input, one button, one amber progress
- * line. The renderer only renders: main runs `rk remote add` + `rk remote
- * connect` (execFile) and streams connect's chatter lines back over the
- * `remote:progress` subscription; each line extends the arrow chain
- * (`connecting to buildbox… → opening tunnel on :3100…`). Success means main
- * is navigating this window away (switchToHost) — the rung stays busy.
+ * line. The renderer only renders: main runs `rk hosts bootstrap` (execFile)
+ * and streams progress lines back over `remote:progress`; each line extends the
+ * arrow chain (`connecting to buildbox… → enabling built-in Tailscale…`).
+ * Success means main is navigating this window away (`switchToHost`) — the
+ * rung stays busy.
  */
 function wireSshSection(
   els: WelcomeElements,
@@ -1167,7 +1165,7 @@ function wireRecoverPage(
     }, LOCAL_STATUS_POLL_MS);
   }
   recover.thisSection.hidden = !state.host.stored;
-  recover.editToggle.hidden = state.host.remote;
+  recover.editToggle.hidden = false;
   recover.editUrl.value = state.host.origin;
   recover.removeToggle.textContent = `Remove ${state.host.name}`;
   recover.removeQuestion.textContent = `Remove ${state.host.name}? This removes its saved address from HexoKit.`;

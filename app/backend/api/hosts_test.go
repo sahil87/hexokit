@@ -18,24 +18,21 @@ import (
 	"testing"
 
 	"rk/internal/hosts"
-	"rk/internal/remote"
 	"rk/internal/settings"
 	"rk/internal/tailnet"
 )
 
-func newTestHostsServer(t *testing.T) (http.Handler, *Server, string, string) {
+func newTestHostsServer(t *testing.T) (http.Handler, *Server, string) {
 	t.Helper()
 	isolateSettings(t)
 	dir := t.TempDir()
 	hostsPath := filepath.Join(dir, "hosts.yaml")
-	remotesPath := filepath.Join(dir, "remotes.yaml")
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	_, s := NewTestRouterAndServer(logger, nil, nil, "loom1")
 	s.hostsPathFn = func() (string, error) { return hostsPath, nil }
-	s.remotesPathFn = func() (string, error) { return remotesPath, nil }
 	s.SetVersion("v3.25.0", "boot-1", false, 1000, 6123)
-	return s.buildRouter(), s, hostsPath, remotesPath
+	return s.buildRouter(), s, hostsPath
 }
 
 func doJSONPost(router http.Handler, path string, body string) *httptest.ResponseRecorder {
@@ -47,7 +44,7 @@ func doJSONPost(router http.Handler, path string, body string) *httptest.Respons
 }
 
 func TestHostsListEndpoint(t *testing.T) {
-	_, s, hostsPath, remotesPath := newTestHostsServer(t)
+	_, s, hostsPath := newTestHostsServer(t)
 	name := "Loom 1"
 	if err := settings.SetInstanceName(&name); err != nil {
 		t.Fatal(err)
@@ -68,13 +65,6 @@ func TestHostsListEndpoint(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Save(remotesPath, remote.File{
-		Remotes: []remote.Remote{
-			{Name: "buildbox", Target: "sahil@buildbox", LocalPort: 3100},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hosts", nil))
@@ -91,47 +81,21 @@ func TestHostsListEndpoint(t *testing.T) {
 		got.Self.Version != "v3.25.0" || got.Self.OS != runtime.GOOS {
 		t.Errorf("self = %+v", got.Self)
 	}
-	if len(got.Hosts) != 2 {
-		t.Fatalf("hosts len = %d, want 2: %+v", len(got.Hosts), got.Hosts)
+	if len(got.Hosts) != 1 {
+		t.Fatalf("hosts len = %d, want 1: %+v", len(got.Hosts), got.Hosts)
 	}
-	if got.Hosts[0].Name != "loom2" || got.Hosts[0].Transport != hosts.TransportTailnet || got.Hosts[0].Source != "hosts" || got.Hosts[0].ReadOnly {
+	if got.Hosts[0].Name != "loom2" || got.Hosts[0].Transport != hosts.TransportTailnet {
 		t.Errorf("hosts[0] = %+v", got.Hosts[0])
-	}
-	if got.Hosts[1].Name != "buildbox" || got.Hosts[1].Transport != hosts.TransportSSH || got.Hosts[1].Source != "remotes" || !got.Hosts[1].ReadOnly || got.Hosts[1].Target != "sahil@buildbox" {
-		t.Errorf("hosts[1] = %+v", got.Hosts[1])
 	}
 }
 
-func TestHostsListEndpoint_EmptyAndCorruptRemotesDegradesGracefully(t *testing.T) {
-	router, _, hostsPath, remotesPath := newTestHostsServer(t)
+func TestHostsListEndpoint_EmptyReturnsNonNullArray(t *testing.T) {
+	router, _, _ := newTestHostsServer(t)
 
-	// Empty stores yield non-null [] array.
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/hosts", nil))
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"hosts":[]`)) {
 		t.Fatalf("empty GET /api/hosts = %d %s, want []", rec.Code, rec.Body.String())
-	}
-
-	// Corrupt remotes.yaml logs warning and still returns hosts.yaml.
-	if err := hosts.Save(hostsPath, hosts.File{
-		Hosts: []hosts.Host{{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(remotesPath, []byte(":\n\tbad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec2 := httptest.NewRecorder()
-	router.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/api/hosts", nil))
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("status with corrupt remotes = %d, want 200", rec2.Code)
-	}
-	var got hostsListResponse
-	if err := json.NewDecoder(rec2.Body).Decode(&got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Hosts) != 1 || got.Hosts[0].Name != "loom2" {
-		t.Errorf("hosts = %+v, want [loom2]", got.Hosts)
 	}
 }
 
@@ -152,7 +116,7 @@ func TestHostsAddEndpoint(t *testing.T) {
 	dead.Close()
 
 	t.Run("probed add and idempotent re-add", func(t *testing.T) {
-		router, _, hostsPath, _ := newTestHostsServer(t)
+		router, _, hostsPath := newTestHostsServer(t)
 
 		rec := doJSONPost(router, "/api/hosts/add", `{"url":"`+peer.URL+`/extra"}`)
 		if rec.Code != http.StatusOK {
@@ -198,7 +162,7 @@ func TestHostsAddEndpoint(t *testing.T) {
 	})
 
 	t.Run("validation, offline, noProbe, and self-dedupe", func(t *testing.T) {
-		_, s, hostsPath, _ := newTestHostsServer(t)
+		_, s, hostsPath := newTestHostsServer(t)
 		s.SetTailnet(&mockTailnetController{
 			status: tailnet.Status{
 				State:        tailnet.StateReady,
@@ -251,14 +215,9 @@ func TestHostsAddEndpoint(t *testing.T) {
 }
 
 func TestHostsRemoveEndpoint(t *testing.T) {
-	router, _, hostsPath, remotesPath := newTestHostsServer(t)
+	router, _, hostsPath := newTestHostsServer(t)
 	if err := hosts.Save(hostsPath, hosts.File{
 		Hosts: []hosts.Host{{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := remote.Save(remotesPath, remote.File{
-		Remotes: []remote.Remote{{Name: "buildbox", Target: "sahil@buildbox", LocalPort: 3100}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -268,9 +227,6 @@ func TestHostsRemoveEndpoint(t *testing.T) {
 	}
 	if rec := doJSONPost(router, "/api/hosts/remove", `{"name":"-bad"}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("invalid name status = %d, want 400", rec.Code)
-	}
-	if rec := doJSONPost(router, "/api/hosts/remove", `{"name":"buildbox"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "rk remote remove buildbox") {
-		t.Errorf("ssh remote status = %d, body = %s, want 409 with rk remote remove hint", rec.Code, rec.Body.String())
 	}
 	if rec := doJSONPost(router, "/api/hosts/remove", `{"name":"ghost"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown status = %d, want 404", rec.Code)
@@ -297,7 +253,7 @@ func TestHostsCheckEndpoint(t *testing.T) {
 	}))
 	defer peer.Close()
 
-	router, _, hostsPath, _ := newTestHostsServer(t)
+	router, _, hostsPath := newTestHostsServer(t)
 	if err := hosts.Save(hostsPath, hosts.File{
 		Hosts: []hosts.Host{
 			{Name: "loom2", URL: peer.URL, CanonicalURL: "https://hk-loom2.tail1234.ts.net"},
@@ -336,7 +292,7 @@ type apiRoundTripFunc func(*http.Request) (*http.Response, error)
 func (f apiRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestHostsCheckEndpoint_AutoSwitch(t *testing.T) {
-	_, s, hostsPath, _ := newTestHostsServer(t)
+	_, s, hostsPath := newTestHostsServer(t)
 	s.hostsHTTPClient = &http.Client{
 		Transport: apiRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			var body string
@@ -403,7 +359,7 @@ func TestHostsUpdateURLEndpoint(t *testing.T) {
 	deadURL := dead.URL
 	dead.Close()
 
-	_, s, hostsPath, remotesPath := newTestHostsServer(t)
+	_, s, hostsPath := newTestHostsServer(t)
 	s.SetTailnet(&mockTailnetController{
 		status: tailnet.Status{
 			State:        tailnet.StateReady,
@@ -422,11 +378,6 @@ func TestHostsUpdateURLEndpoint(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Save(remotesPath, remote.File{
-		Remotes: []remote.Remote{{Name: "buildbox", Target: "sahil@buildbox", LocalPort: 3100}},
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	// 400 invalid inputs.
 	for _, body := range []string{"{", `{"name":"-bad","url":"https://a.ts.net"}`, `{"name":"corp","url":"ssh://bad"}`} {
@@ -437,10 +388,6 @@ func TestHostsUpdateURLEndpoint(t *testing.T) {
 	// 404 unknown host.
 	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"ghost","url":"`+peer.URL+`"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown -> %d, want 404", rec.Code)
-	}
-	// 409 SSH remote.
-	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"buildbox","url":"`+peer.URL+`"}`); rec.Code != http.StatusConflict {
-		t.Errorf("ssh remote -> %d, want 409", rec.Code)
 	}
 	// 502 unreachable target without mutating disk.
 	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"corp","url":"`+deadURL+`"}`); rec.Code != http.StatusBadGateway {
@@ -499,9 +446,9 @@ func TestHostsUpdateURLEndpoint(t *testing.T) {
 }
 
 func TestHostsConnectSSHEndpoint_SecurityAndValidationGates(t *testing.T) {
-	_, s, _, _ := newTestHostsServer(t)
+	_, s, _ := newTestHostsServer(t)
 	called := false
-	s.hostsConnectSSHFn = func(context.Context, string, bool, func(string)) (hostsConnectSSHDone, error) {
+	s.hostsConnectSSHFn = func(context.Context, string, func(string)) (hostsConnectSSHDone, error) {
 		called = true
 		return hostsConnectSSHDone{}, nil
 	}
@@ -556,10 +503,10 @@ func TestHostsConnectSSHEndpoint_SecurityAndValidationGates(t *testing.T) {
 }
 
 func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
-	_, s, _, _ := newTestHostsServer(t)
-	s.hostsConnectSSHFn = func(_ context.Context, target string, tailscale bool, emit func(string)) (hostsConnectSSHDone, error) {
-		if target != "user@box" || !tailscale {
-			return hostsConnectSSHDone{}, fmt.Errorf("unexpected args (%q, %v)", target, tailscale)
+	_, s, _ := newTestHostsServer(t)
+	s.hostsConnectSSHFn = func(_ context.Context, target string, emit func(string)) (hostsConnectSSHDone, error) {
+		if target != "user@box" {
+			return hostsConnectSSHDone{}, fmt.Errorf("unexpected target %q", target)
 		}
 		emit("connecting to box…")
 		emit("Sign in to Tailscale:")
@@ -572,7 +519,7 @@ func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 	}
 	router := s.buildRouter()
 
-	req := httptest.NewRequest(http.MethodPost, "/api/hosts/connect-ssh", strings.NewReader(`{"target":"user@box","tailscale":true}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/hosts/connect-ssh", strings.NewReader(`{"target":"user@box"}`))
 	req.RemoteAddr = "127.0.0.1:55555"
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -612,8 +559,8 @@ func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 }
 
 func TestHostsConnectSSHEndpoint_StreamsErrorFrame(t *testing.T) {
-	_, s, _, _ := newTestHostsServer(t)
-	s.hostsConnectSSHFn = func(context.Context, string, bool, func(string)) (hostsConnectSSHDone, error) {
+	_, s, _ := newTestHostsServer(t)
+	s.hostsConnectSSHFn = func(context.Context, string, func(string)) (hostsConnectSSHDone, error) {
 		return hostsConnectSSHDone{}, errors.New("ssh to user@box failed non-interactively")
 	}
 	router := s.buildRouter()
@@ -636,29 +583,18 @@ func TestHostsConnectSSHEndpoint_StreamsErrorFrame(t *testing.T) {
 }
 
 func TestRunHostsConnectSSH_SubprocessSeam(t *testing.T) {
-	name, local := parseRemoteAddOutput("Name:   buildbox\nTarget: user@buildbox\nLocal:  http://127.0.0.1:3102\n")
-	if name != "buildbox" || local != "http://127.0.0.1:3102" {
-		t.Errorf("parseRemoteAddOutput = (%q, %q)", name, local)
-	}
-
 	tmp := t.TempDir()
 	fakeRK := filepath.Join(tmp, "rk")
 	script := `#!/bin/sh
-if [ "$1" = "remote" ] && [ "$2" = "add" ]; then
-  echo "Name:   box"
-  echo "Target: $3"
-  echo "Local:  http://127.0.0.1:3100"
-  exit 0
+if [ "$1" = "hosts" ] && [ "$2" = "bootstrap" ] && [ "$3" = "user@fail" ] && [ "$4" = "--json" ]; then
+  echo "connecting to fail…" >&2
+  echo '{"ok":false,"error":{"code":"operational","message":"tailscale failed cleanly"}}'
+  exit 1
 fi
-if [ "$1" = "remote" ] && [ "$2" = "connect" ] && [ "$4" = "--tailscale" ]; then
+if [ "$1" = "hosts" ] && [ "$2" = "bootstrap" ] && [ "$4" = "--json" ]; then
   echo "connecting to fresh…" >&2
   echo "Sign in at https://login.tailscale.com/a/xyz" >&2
-  echo "https://hk-fresh.tail1234.ts.net"
-  exit 0
-fi
-if [ "$1" = "remote" ] && [ "$2" = "connect" ]; then
-  echo "connecting to $3…" >&2
-  echo "http://127.0.0.1:3100"
+  echo '{"ok":true,"result":{"name":"fresh-box","url":"https://hk-fresh.tail1234.ts.net","canonicalUrl":"https://hk-fresh.tail1234.ts.net","transport":"tailnet","warning":"offline warning"}}'
   exit 0
 fi
 exit 2
@@ -670,40 +606,23 @@ exit 2
 	resolveSelfPathFn = func() (string, error) { return fakeRK, nil }
 	t.Cleanup(func() { resolveSelfPathFn = origSelf })
 
-	_, s, hostsPath, _ := newTestHostsServer(t)
-	if err := hosts.Save(hostsPath, hosts.File{
-		Hosts: []hosts.Host{{Name: "fresh-box", URL: "https://hk-fresh.tail1234.ts.net"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	_, s, _ := newTestHostsServer(t)
 
-	// Non-tailscale tunnel flow: remote add + remote connect <name>.
-	var lines []string
-	done, err := s.runHostsConnectSSH(context.Background(), "user@box", false, func(l string) {
-		lines = append(lines, l)
-	})
-	if err != nil {
-		t.Fatalf("tunnel runHostsConnectSSH error = %v", err)
-	}
-	if done.Origin != "http://127.0.0.1:3100" || done.Name != "box" || done.Transport != hosts.TransportSSH {
-		t.Errorf("tunnel done = %+v", done)
-	}
-	if len(lines) != 1 || lines[0] != "connecting to box…" {
-		t.Errorf("tunnel lines = %v", lines)
-	}
-
-	// Tailscale flow: remote connect <target> --tailscale.
 	var tsLines []string
-	tsDone, err := s.runHostsConnectSSH(context.Background(), "user@fresh", true, func(l string) {
+	tsDone, err := s.runHostsConnectSSH(context.Background(), "user@fresh", func(l string) {
 		tsLines = append(tsLines, l)
 	})
 	if err != nil {
-		t.Fatalf("tailscale runHostsConnectSSH error = %v", err)
+		t.Fatalf("runHostsConnectSSH error = %v", err)
 	}
-	if tsDone.Origin != "https://hk-fresh.tail1234.ts.net" || tsDone.Name != "fresh-box" || tsDone.Transport != hosts.TransportTailnet {
-		t.Errorf("tailscale done = %+v", tsDone)
+	if tsDone.Origin != "https://hk-fresh.tail1234.ts.net" || tsDone.Name != "fresh-box" || tsDone.Transport != hosts.TransportTailnet || tsDone.Warning != "offline warning" {
+		t.Errorf("tsDone = %+v", tsDone)
 	}
 	if len(tsLines) != 2 || tsLines[1] != "Sign in at https://login.tailscale.com/a/xyz" {
-		t.Errorf("tailscale lines = %v", tsLines)
+		t.Errorf("tsLines = %v", tsLines)
+	}
+
+	if _, err := s.runHostsConnectSSH(context.Background(), "user@fail", nil); err == nil || !strings.Contains(err.Error(), "tailscale failed cleanly") {
+		t.Errorf("error = %v, want JSON error message", err)
 	}
 }

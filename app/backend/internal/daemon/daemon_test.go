@@ -1137,7 +1137,7 @@ func TestReapStaleDaemonSocket_NoOp(t *testing.T) {
 }
 
 // TestReapStaleDaemonSocket_SparesSiblings asserts the reap is session-scoped:
-// sibling sessions on the daemon socket (rk-jobs, rk-code-server, rk-remotes —
+// sibling sessions on the daemon socket (rk-jobs, rk-code-server — plus
 // plus anything a prefix-match could hijack, e.g. rk-daemon-x) survive, while
 // stale current-name and legacy-name daemon sessions are killed. The historical
 // `kill-server` here destroyed the siblings on every restart — the rk-jobs

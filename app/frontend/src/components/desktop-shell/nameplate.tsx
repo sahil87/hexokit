@@ -20,11 +20,6 @@ const KIND_GLYPHS: Record<HostKind, string[]> = {
     '<rect x="2.5" y="9" width="11" height="4.5" rx="1"/>',
     '<path d="M5 4.75h.01M5 11.25h.01"/>',
   ],
-  tunnel: [
-    '<path d="M2 13.5V8a6 6 0 0 1 12 0v5.5"/>',
-    '<path d="M5.5 13.5V8.5a2.5 2.5 0 0 1 5 0v5"/>',
-    '<path d="M1 13.5h14"/>',
-  ],
 };
 
 /** Monochrome kind glyph (`currentColor`), labelled for assistive tech. */

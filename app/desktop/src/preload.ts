@@ -79,9 +79,9 @@
  *     actions. Main resolves the host and kind from the sender view, never
  *     renderer query parameters or a renderer-supplied host id.
  *   - `__remote`: the welcome page's "or over SSH" rung — `connect` invokes
- *     the main-side `rk remote add` + `rk remote connect` flow (gated
- *     exactly like `__welcome`), `onProgress` subscribes to the streamed
- *     `remote:progress` chatter lines main relays while connect runs.
+ *     the main-side `rk hosts bootstrap` flow (gated exactly like `__welcome`),
+ *     `onProgress` subscribes to the streamed `remote:progress` chatter lines
+ *     main relays while bootstrap runs.
  *
  * The shell version arrives via `additionalArguments` (sandboxed preloads
  * read `process.argv`), keeping `app.getVersion()` out of renderer reach.
@@ -193,7 +193,6 @@ contextBridge.exposeInMainWorld("runkitShell", {
     check: (ids?: string[]): Promise<unknown> => ipcRenderer.invoke("hosts:check", ids),
     connectSsh: (payload: {
       target: string;
-      tailscale?: boolean;
       switchToHost?: boolean;
     }): Promise<unknown> => ipcRenderer.invoke("hosts:connect-ssh", payload),
     onSshProgress: (handler: (line: string) => void): (() => void) => {

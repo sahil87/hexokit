@@ -99,18 +99,14 @@ describe("SystemCard — service rows", () => {
     const sessions: ProjectSession[] = [
       { name: "rk-jobs", windows: [daemonWindow("@7", "job-a", true)] },
       { name: "rk-code-server", windows: [daemonWindow("@9", "code")] },
-      {
-        name: "rk-remotes",
-        windows: [daemonWindow("@11", "box-1"), daemonWindow("@12", "box-2", true)],
-      },
     ];
     renderCard({ sessionsByServer: new Map([["rk-daemon", sessions]]) });
 
     expect(screen.getByText("jobs")).toBeInTheDocument();
     expect(screen.getByText("1 job")).toBeInTheDocument();
     expect(screen.getByText("up")).toBeInTheDocument();
-    expect(screen.getByText("2 tunnels")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "View" })).toHaveLength(3);
+    expect(screen.queryByText("remotes")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "View" })).toHaveLength(2);
   });
 
   it("View deep-links to the session's active window on the rk-daemon terminal route", () => {
@@ -144,14 +140,14 @@ describe("SystemCard — service rows", () => {
   it("renders absent sibling sessions as not-running with no View link", () => {
     renderCard({ sessionsByServer: new Map([["rk-daemon", []]]) });
 
-    expect(screen.getAllByText("not running")).toHaveLength(3);
+    expect(screen.getAllByText("not running")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "View" })).not.toBeInTheDocument();
   });
 
   it("renders all rows not-running when the daemon server is unattached (no session data)", () => {
     renderCard({ sessionsByServer: new Map() });
 
-    expect(screen.getAllByText("not running")).toHaveLength(3);
+    expect(screen.getAllByText("not running")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "View" })).not.toBeInTheDocument();
   });
 
@@ -162,7 +158,7 @@ describe("SystemCard — service rows", () => {
     renderCard({ sessionsByServer: new Map([["rk-daemon", sessions]]) });
 
     expect(screen.getByText("1 job")).toBeInTheDocument();
-    expect(screen.getAllByText("not running")).toHaveLength(2);
+    expect(screen.getAllByText("not running")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "View" })).toHaveLength(1);
   });
 });
@@ -232,7 +228,7 @@ describe("SystemCard — autostart row", () => {
     await waitFor(() => expect(getDaemonAutostartMock).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("system-card-autostart")).not.toBeInTheDocument();
     expect(screen.getByLabelText("HexoKit system")).toHaveTextContent("v3.9.1");
-    expect(screen.getAllByText("not running")).toHaveLength(3);
+    expect(screen.getAllByText("not running")).toHaveLength(2);
   });
 
   it("fetches the autostart state exactly once on mount, with no polling", async () => {

@@ -49,8 +49,7 @@ const OperatorRootOption = "@rk_srv_operator_root"
 // no explicit RK_HOST/RK_PORT env is set. It is NOT an environment variable:
 // nothing sprays into child process environments, and a daemon restarted on a
 // new port re-stamps on its next dial. Named "origin" (not the window-scoped
-// @rk_win_web_<n> present/iframe URL) after internal/remote's "origin via
-// `rk url`" language.
+// @rk_win_web_<n> present/iframe URL) after `rk url`'s origin convention.
 const OriginOption = "@rk_srv_origin"
 
 // EphemeralOption is the tmux server-scoped user option marking the whole

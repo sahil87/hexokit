@@ -617,14 +617,12 @@ func ValidateWorktreeName(name string) string {
 	return ""
 }
 
-// ValidateRemoteName validates an `rk remote` name. The name becomes a tmux
-// window name on the rk-daemon socket (`rk-remotes` session), a remotes.yaml
-// lookup key, and a bare argv element after `-n` / inside `-t` targets — so it
-// layers remote-seam hardening over the shared tmux-safe ValidateNewName rule
+// ValidateRemoteName validates a host entry name stored in hosts.yaml. It
+// layers hyphen/slash hardening over the shared tmux-safe ValidateNewName rule
 // (which already bans empty/overlong names, forbidden metacharacters, colons,
-// periods, and spaces). The extra rejections mirror ValidateWorktreeName: a
-// leading `-` could read as a flag, and a `/` corrupts tmux target syntax.
-// Returns empty string if valid, an error message otherwise.
+// periods, and spaces): a leading `-` could read as a flag, and a `/` would
+// look like a path segment. Returns empty string if valid, an error message
+// otherwise.
 func ValidateRemoteName(name string) string {
 	if msg := ValidateNewName(name, "Remote name"); msg != "" {
 		return msg
@@ -638,10 +636,10 @@ func ValidateRemoteName(name string) string {
 	return ""
 }
 
-// ValidateRemoteTarget validates an `rk remote` ssh target — a verbatim SSH
-// destination (a ~/.ssh/config alias or `user@host` form) that flows into ssh
-// argv as a bare positional. It applies the ValidateSSHHost rules (no
-// whitespace/control characters, no double quotes, DNS-bounded length) plus a
+// ValidateRemoteTarget validates an `rk hosts bootstrap` ssh target — a verbatim
+// SSH destination (a ~/.ssh/config alias or `user@host` form) that flows into
+// ssh argv as a bare positional after `--`. It applies the ValidateSSHHost rules
+// (no whitespace/control characters, no double quotes, DNS-bounded length) plus a
 // leading-`-` rejection so a hostile target can never be parsed as an ssh
 // option (constitution §I — Security First; mirrors identifierPattern's
 // flag-injection defense). Returns empty string if valid, an error message

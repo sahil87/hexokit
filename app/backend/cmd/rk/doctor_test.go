@@ -2104,31 +2104,31 @@ func TestPortsDoctorCheck(t *testing.T) {
 		{
 			name:     "default port",
 			cfg:      config.Config{Port: portpolicy.DaemonDefault},
-			wantNote: fmt.Sprintf("daemon :%d (default); reserved: rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900", portpolicy.DaemonDefault),
+			wantNote: fmt.Sprintf("daemon :%d (default); reserved: rig 21000–21299, sentinel 21999, gh-hooks 21900", portpolicy.DaemonDefault),
 		},
 		{
-			name: "tunnel collision",
-			cfg:  config.Config{Port: 3150},
-			wantNote: "WARNING: port inside reserved block(s) tunnel 3100–3199: daemon :3150, code-server :3152 — set RK_PORT outside; " +
-				"daemon :3150; code-server :3152; reserved: rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900",
+			name: "gh-hooks collision",
+			cfg:  config.Config{Port: 21900},
+			wantNote: "WARNING: port inside reserved block(s) gh-hooks 21900: daemon :21900 — set RK_PORT outside; " +
+				"daemon :21900; code-server :21902; reserved: rig 21000–21299, sentinel 21999, gh-hooks 21900",
 		},
 		{
 			name:    "rig collision via code-server straddle, released build",
 			version: "1.2.3",
 			cfg:     config.Config{Port: 21297},
 			wantNote: "WARNING: port inside reserved block(s) rig 21000–21299: daemon :21297, code-server :21299 — set RK_PORT outside; " +
-				"daemon :21297; code-server :21299; reserved: rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900",
+				"daemon :21297; code-server :21299; reserved: rig 21000–21299, sentinel 21999, gh-hooks 21900",
 		},
 		{
 			name: "code-server-only collision via explicit override",
-			cfg:  config.Config{Port: portpolicy.DaemonDefault, CodeServerPort: 3100},
-			wantNote: fmt.Sprintf("WARNING: port inside reserved block(s) tunnel 3100–3199: code-server :3100 — set RK_CODE_SERVER_PORT outside; "+
-				"daemon :%d (default); code-server :3100; reserved: rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900", portpolicy.DaemonDefault),
+			cfg:  config.Config{Port: portpolicy.DaemonDefault, CodeServerPort: 21900},
+			wantNote: fmt.Sprintf("WARNING: port inside reserved block(s) gh-hooks 21900: code-server :21900 — set RK_CODE_SERVER_PORT outside; "+
+				"daemon :%d (default); code-server :21900; reserved: rig 21000–21299, sentinel 21999, gh-hooks 21900", portpolicy.DaemonDefault),
 		},
 		{
 			name:     "rig port, dev build — rig block exempt",
 			cfg:      config.Config{Port: 21297},
-			wantNote: "daemon :21297; reserved: rig 21000–21299, tunnel 3100–3199, sentinel 21999, gh-hooks 21900",
+			wantNote: "daemon :21297; reserved: rig 21000–21299, sentinel 21999, gh-hooks 21900",
 		},
 	}
 	for _, tc := range cases {
@@ -2165,7 +2165,7 @@ func TestPortsRowNeverFlipsVerdict(t *testing.T) {
 	t.Setenv("RK_PORT", "")
 	without := runDoctorChecks().OK
 
-	t.Setenv("RK_PORT", "3150")
+	t.Setenv("RK_PORT", "21900")
 	with := runDoctorChecks()
 	if with.OK != without {
 		t.Errorf("report.OK flipped with a colliding RK_PORT: %v → %v", without, with.OK)
@@ -2177,7 +2177,7 @@ func TestPortsRowNeverFlipsVerdict(t *testing.T) {
 		if !c.OK {
 			t.Errorf("ports row not OK on collision: %+v", c)
 		}
-		if !strings.HasPrefix(c.Note, "WARNING:") || !strings.Contains(c.Note, "tunnel") {
+		if !strings.HasPrefix(c.Note, "WARNING:") || !strings.Contains(c.Note, "gh-hooks") {
 			t.Errorf("collision note must lead with the warning naming the block, got %q", c.Note)
 		}
 		return

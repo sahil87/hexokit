@@ -147,7 +147,7 @@ The bridge is a same-user, local-only RCE into the editor — that is the featur
 ## Non-goals
 
 - **`rk code open`** — deferred: the code surface's folder is the shared `@rk_win_code_root` tmux option (seeded from the derived git root, moved by the editor's own navigation or `rk tab code set`), so a bridge-level open verb would duplicate the tab verb's write. Until then: `rk tab code set <folder>`, or File > Open Folder in the editor.
-- **Remote exec over `rk remote` tunnels** — local-only; a thin daemon proxy can be added later if cross-machine exec is needed.
+- **Remote exec** — local-only; a thin daemon proxy can be added later if cross-machine exec is needed.
 - **A `rk.bridge.deny` allowlist** — see § Security stance.
 - **Marketplace publishing** — distribution is the embedded VSIX only.
 
