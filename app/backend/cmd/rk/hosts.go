@@ -132,6 +132,10 @@ var hostsCheckCmd = &cobra.Command{
 	Long: `Concurrently probe registered hosts via GET <url>/api/health (5 s timeout
 per host) and report reachability, running version, and any canonicalUrl drift.
 
+When a reachable non-SSH *.ts.net host reports a different reachable *.ts.net
+canonicalUrl (verified via GET <canonicalUrl>/api/health), hosts.yaml is updated
+in place automatically.
+
 With no arguments, checks all entries in ~/.config/hexokit/hosts.yaml. When one
 or more names are supplied, resolves each name against hosts.yaml first and
 then remotes.yaml (probing the SSH remote's local tunnel origin). Exits 1 if
@@ -502,7 +506,7 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	results := hosts.CheckAll(ctx, hostsHTTPClientFn(), targets, hosts.DefaultCheckConcurrency)
+	results := hosts.CheckAndAutoSwitch(ctx, hostsHTTPClientFn(), hPath, targets, hosts.DefaultCheckConcurrency)
 
 	reachable := 0
 	unreachable := 0
@@ -541,7 +545,9 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 			status = "unreachable"
 		}
 		drift := "-"
-		if res.Drift {
+		if res.AutoSwitched {
+			drift = "updated"
+		} else if res.Drift {
 			drift = "yes -> " + res.CanonicalURL
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
@@ -552,6 +558,10 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	for _, res := range results {
+		if res.AutoSwitched {
+			sink.Notef("%s: updated url -> %s (was %s)\n", res.Name, res.URL, res.PreviousURL)
+			continue
+		}
 		if res.Reachable {
 			continue
 		}

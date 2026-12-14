@@ -257,6 +257,8 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
                     version: check.version,
                     canonicalUrl: check.canonicalUrl,
                     drift: check.drift ?? false,
+                    ...(check.autoSwitched !== undefined ? { autoSwitched: check.autoSwitched } : {}),
+                    ...(check.previousUrl !== undefined ? { previousUrl: check.previousUrl } : {}),
                     error: check.error,
                   },
                 }
@@ -319,6 +321,10 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
         canAddViaSsh={canAddViaSsh}
         onCheckAll={() => void runReachabilityCheck()}
         onAddedBrowserHost={async () => {
+          await loadHostEntries();
+          await runReachabilityCheck();
+        }}
+        onUpdatedBrowserHost={async () => {
           await loadHostEntries();
           await runReachabilityCheck();
         }}

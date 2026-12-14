@@ -112,6 +112,7 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	_, hasGUIEnabled := patch["gui.enabled"]
 	_, hasGUIGeometry := patch["gui.geometry"]
 	_, hasOpenAIMCPEnabled := patch["openai_mcp.enabled"]
+	_, hasInstanceName := patch["instance_name"]
 	hasTailscale := false
 	for _, k := range []string{"tailscale.enabled", "tailscale.hostname", "tailscale.allow_tailnet_members", "tailscale.control_url"} {
 		if _, ok := patch[k]; ok {
@@ -225,6 +226,11 @@ func (s *Server) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 	openAIMCPTunnelChanged := current.OpenAIMCPTunnelID != prevOpenAIMCPTunnelID
 	if hasOpenAIMCPEnabled || openAIMCPTunnelChanged {
 		s.applyOpenAIMCPSettings(current, hasOpenAIMCPEnabled, openAIMCPTunnelChanged)
+	}
+
+	if hasInstanceName && s.tailnet != nil {
+		s.tailnet.SetInstanceName(current.InstanceName)
+		s.SetTailscaleStatus(s.tailnet.Status())
 	}
 
 	if hasTailscale {

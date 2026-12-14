@@ -103,6 +103,17 @@ func TestSetupTailscaleDefaultOffAndWireMCPDynamicOrigins(t *testing.T) {
 	mgr := setupTailscale(ctx, apiServer, router, 6123, logger)
 	defer func() { _ = mgr.Close(context.Background()) }()
 
+	// Seed instance_name and confirm setupTailscale prefers it over OS hostname.
+	instName := "ws-03"
+	if err := settings.SetInstanceName(&instName); err != nil {
+		t.Fatal(err)
+	}
+	mgr2 := setupTailscale(ctx, apiServer, router, 6123, logger)
+	defer func() { _ = mgr2.Close(context.Background()) }()
+	if got := mgr2.Status().DesiredHostname; got != "hk-ws-03" {
+		t.Errorf("setupTailscale DesiredHostname with instance_name = %q, want hk-ws-03", got)
+	}
+
 	// Default is off -> /api/tailscale/status reports off.
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tailscale/status", nil))
@@ -224,6 +235,18 @@ func TestWatchTailscaleSettingsReconcilesExternalEdits(t *testing.T) {
 	}
 	if mgr.Status().State != tailnet.StateOff {
 		t.Fatalf("after external config edit: state = %q, want off", mgr.Status().State)
+	}
+
+	// Pre-enrollment instance_name edit in config.yaml reconciles defaultHostname via watchTailscaleSettings.
+	if err := os.WriteFile(cfgFile, []byte("tailscale.enabled: false\ninstance_name: \"ws-07\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && mgr.Status().DesiredHostname != "hk-ws-07" {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if mgr.Status().DesiredHostname != "hk-ws-07" {
+		t.Errorf("after external instance_name edit: DesiredHostname = %q, want hk-ws-07", mgr.Status().DesiredHostname)
 	}
 
 	cancel()

@@ -75,6 +75,7 @@ type Backend interface {
 type ManagerOptions struct {
 	StateDir        string
 	OSHostname      string
+	InstanceName    string
 	ListenPort      int
 	Router          http.Handler
 	Logger          *slog.Logger
@@ -100,6 +101,7 @@ type detachedSupervisor struct {
 // cert-gated state machine, and status broadcasts.
 type Manager struct {
 	stateDir        string
+	osHostname      string
 	defaultHostname string
 	listenPort      int
 	router          http.Handler
@@ -169,9 +171,10 @@ func NewManager(opts ManagerOptions) *Manager {
 	if loginWait <= 0 {
 		loginWait = defaultLoginWait
 	}
-	defaultHost := DefaultHostname(opts.OSHostname)
+	defaultHost := DefaultHostnameFrom(opts.InstanceName, opts.OSHostname)
 	return &Manager{
 		stateDir:        opts.StateDir,
+		osHostname:      opts.OSHostname,
 		defaultHostname: defaultHost,
 		listenPort:      opts.ListenPort,
 		router:          opts.Router,
@@ -211,6 +214,36 @@ func (m *Manager) MCPAllowedOrigins() []string {
 		return nil
 	}
 	return []string{"https://" + net.JoinHostPort(st.FQDN, "443")}
+}
+
+// SetInstanceName updates the derived default hostname while tsnet is off
+// and not yet enrolled. When tsnet is enabled, running, or has existing
+// enrolled state in stateDir, it is a strict no-op so instance_name edits never
+// silently rename an active or enrolled tailnet node.
+func (m *Manager) SetInstanceName(instanceName string) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	if hasEnrolledState(m.stateDir) {
+		return
+	}
+
+	m.mu.Lock()
+	if m.closed || m.cfg.Enabled || !isDoneClosed(m.runDone) || m.status.State != StateOff {
+		m.mu.Unlock()
+		return
+	}
+	nextDefault := DefaultHostnameFrom(instanceName, m.osHostname)
+	if nextDefault == m.defaultHostname {
+		m.mu.Unlock()
+		return
+	}
+	m.defaultHostname = nextDefault
+	committed, cb, changed := m.commitStatusLocked(m.offStatusLocked())
+	m.mu.Unlock()
+	if changed && cb != nil {
+		cb(committed)
+	}
 }
 
 // Start initializes the manager with ctx and initial cfg. Host `tailscale serve`
@@ -1222,4 +1255,12 @@ func clearStateDir(dir string) error {
 		}
 	}
 	return nil
+}
+
+func hasEnrolledState(stateDir string) bool {
+	if stateDir == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(stateDir, "tailscaled.state"))
+	return err == nil && !info.IsDir() && info.Size() > 0
 }

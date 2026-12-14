@@ -2837,6 +2837,8 @@ export interface HostCheckResult {
   canonicalUrl?: string;
   storedCanonicalUrl?: string;
   drift: boolean;
+  autoSwitched?: boolean;
+  previousUrl?: string;
   latencyMs?: number;
   error?: string;
 }
@@ -2900,6 +2902,8 @@ function parseHostCheckResult(value: unknown): HostCheckResult | null {
     ...(typeof value.canonicalUrl === "string" ? { canonicalUrl: value.canonicalUrl } : {}),
     ...(typeof value.storedCanonicalUrl === "string" ? { storedCanonicalUrl: value.storedCanonicalUrl } : {}),
     drift: value.drift === true,
+    ...(value.autoSwitched === true ? { autoSwitched: true } : {}),
+    ...(typeof value.previousUrl === "string" ? { previousUrl: value.previousUrl } : {}),
     ...(typeof value.latencyMs === "number" && Number.isFinite(value.latencyMs) ? { latencyMs: value.latencyMs } : {}),
     ...(typeof value.error === "string" ? { error: value.error } : {}),
   };
@@ -2954,6 +2958,19 @@ export async function checkHosts(req?: {
       .map(parseHostCheckResult)
       .filter((entry): entry is HostCheckResult => entry !== null),
   };
+}
+
+export async function updateHostUrl(req: {
+  name: string;
+  url: string;
+}): Promise<{ host: HostListEntry }> {
+  const res = await fetch("/api/hosts/update-url", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) await throwOnError(res);
+  return res.json();
 }
 
 const REMOTE_HEALTH_PROBE_TIMEOUT_MS = 5000;

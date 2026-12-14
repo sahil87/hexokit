@@ -67,6 +67,11 @@ type hostsCheckRequest struct {
 	Names []string `json:"names"`
 }
 
+type hostsUpdateURLRequest struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 func (s *Server) hostsPath() (string, error) {
 	if s.hostsPathFn != nil {
 		return s.hostsPathFn()
@@ -403,9 +408,77 @@ func (s *Server) handleHostsCheck(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	results := hosts.CheckAll(r.Context(), s.hostsHTTPClient, targets, hosts.DefaultCheckConcurrency)
+	results := hosts.CheckAndAutoSwitch(r.Context(), s.hostsHTTPClient, hPath, targets, hosts.DefaultCheckConcurrency)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"results": results,
+	})
+}
+
+func (s *Server) handleHostsUpdateURL(w http.ResponseWriter, r *http.Request) {
+	var req hostsUpdateURLRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if msg := hosts.ValidateName(name); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	origin, err := hosts.NormalizeOrigin(req.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	hPath, err := s.hostsPath()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	hf, err := hosts.Load(hPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if hf.FindByName(name) == nil {
+		if rf := s.loadRemotesBestEffort(); rf.FindByName(name) != nil {
+			writeError(w, http.StatusConflict, "SSH remote URLs cannot be updated directly")
+			return
+		}
+		writeError(w, http.StatusNotFound, fmt.Sprintf("unknown host %q", name))
+		return
+	}
+
+	info, _, probeErr := hosts.Probe(r.Context(), s.hostsHTTPClient, origin)
+	if probeErr != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("could not reach %s/api/health (%v)", origin, probeErr))
+		return
+	}
+	if hosts.IsSelf(origin, info.CanonicalURL, s.canonicalURL(), s.selfOrigins()) {
+		writeError(w, http.StatusConflict, fmt.Sprintf("refusing to point host %q to this host (%s)", name, origin))
+		return
+	}
+
+	canonical := info.CanonicalURL
+	if canonical == "" {
+		canonical = origin
+	}
+	updated, err := hosts.UpdateURL(hPath, name, origin, canonical)
+	if err != nil {
+		switch {
+		case errors.Is(err, hosts.ErrURLCollision):
+			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, hosts.ErrHostNotFound):
+			writeError(w, http.StatusNotFound, err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"host": toHostListEntry(updated),
 	})
 }
 

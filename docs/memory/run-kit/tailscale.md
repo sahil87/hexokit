@@ -20,12 +20,14 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 
 - `ValidateHostname(s)` enforces a non-empty RFC 1123 single DNS label (`1..63` chars, `[a-z0-9-]`, starting and ending with `[a-z0-9]`, no dots).
 - `DefaultHostname(osHostname)` derives `hk-<sanitized-first-label>` (lowercased, invalid runs collapsed to `-`, trimmed, capped at 63 chars, falling back to `"hk-host"`).
+- `DefaultHostnameFrom(instanceName, osHostname)` derives `hk-<sanitized>` from `instanceName` first (replacing non-`[a-z0-9]` runes including dots and spaces with `-` without dot-splitting), falling back to `DefaultHostname(osHostname)` when `instanceName` sanitizes empty, then `"hk-host"`. Every output satisfies `ValidateHostname`.
 - `ValidateControlURL(s)` enforces a bare `http`/`https` URL with a non-empty host and no whitespace, userinfo, query string, or fragment.
 
-#### Scenario: Hostname derivation from OS hostname
-- **GIVEN** `osHostname` `"Loom2.local"`
-- **WHEN** `DefaultHostname(osHostname)` runs
-- **THEN** it returns `"hk-loom2"`, which passes `ValidateHostname`
+#### Scenario: Hostname derivation prefers `instance_name` over OS hostname
+- **GIVEN** `instanceName` `"ws-03"` and `osHostname` `"Loom2.local"`
+- **WHEN** `DefaultHostnameFrom(instanceName, osHostname)` runs
+- **THEN** it returns `"hk-ws-03"`, which passes `ValidateHostname`
+- **AND** when `instanceName` is empty or punctuation-only (`"!!!"`), it falls back to `"hk-loom2"`
 
 ### Requirement: Fail-closed WhoIs guard on the tsnet listener
 `WhoIsMiddleware` wraps ONLY the `http.Server` bound to `tsnet.Server.ListenTLS("tcp", ":443")` — the daemon's loopback listener is untouched. Every `tsnet` request undergoes a `5 s` bounded `WhoIs` lookup:
@@ -51,6 +53,7 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 - `Running` with empty `CertDomains` → `StateError` with MagicDNS/HTTPS hint and `docsUrl: "https://login.tailscale.com/admin/dns"`.
 - `Running` with cert domain → `StateWaitingCert` (`url` stays empty) until `EnsureCert` (`90 s` timeout) and `ListenTLS("tcp", ":443")` succeed → `StateReady` with `url: "https://<fqdn>"` and `canonicalUrl: "https://<fqdn>"`.
 - `ApplyConfig`: handles live `Enabled` toggle (disable shuts down server/listener without calling `Logout` or deleting `<state>/tsnet`), live `AllowTailnetMembers` flip without restart, live `Hostname` rename when signed in (computing effective `hk-*` hostnames so `""` ↔ derived default is a no-op and resets pass the derived default rather than `""`), and `ControlURL` changes via backend restart. Halted supervisors (`isDoneClosed(runDone)`) restart cleanly on re-apply.
+- `SetInstanceName(instanceName)`: initializes `defaultHostname` from `ManagerOptions.InstanceName` via `DefaultHostnameFrom` (populated from `settings.Load().InstanceName` in `setupTailscale`) and accepts live `instance_name` updates from `POST /api/settings` and `watchTailscaleSettings`. Updates `defaultHostname` and emits updated `StateOff` status ONLY when `tsnet` is off and pre-enrollment (`!m.cfg.Enabled && isDoneClosed(m.runDone) && m.status.State == StateOff && !hasEnrolledState(m.stateDir)`, checking for non-empty `tailscaled.state`); when `tsnet` is running or already enrolled, it is a strict no-op and never invokes `backend.SetHostname` or mutates live `DesiredHostname`.
 - `Login(ctx, authKey)`: returns `ErrDisabled` (`409`) when disabled; accepts optional one-shot `authKey` without persisting to `config.yaml` or logging.
 - `Logout(ctx)`: invokes `backend.Logout`, shuts down the TLS server and backend, deletes enrolled state under `<state>/tsnet`, and transitions to `StateOff` (persisting `tailscale.enabled: false` via `POST /api/tailscale/logout`).
 - `Rename(ctx, hostname)`: validates, updates desired hostname (empty reverts to derived default), invokes `SetHostname`, and refreshes status/cert live.
@@ -66,7 +69,7 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 - `on [--hostname NAME] [--auth-key-file FILE] [--control-url URL] [--allow-tailnet-members] [--no-wait] [--timeout DURATION] [--json]`: sends `POST /api/settings` with `"tailscale.enabled": true` and only explicitly changed optional keys; reads auth keys strictly from a file or stdin (`"-"`, 64 KiB cap) and posts them to `POST /api/tailscale/login` without logging or persisting; polls `GET /api/tailscale/status` using `//exhaustive:enforce` until `tailnet.StateReady` (streaming deduplicated login URL, Tailnet Lock command, approval URL, and cert wait notes to stderr) and prints the ready URL on stdout (unless `--no-wait`).
 - `off [--json]`: posts `{"tailscale.enabled": false}` to `/api/settings` (preserving `<state>/tsnet` node keys) idempotently.
 - `logout [--json]`: non-interactively posts to `/api/tailscale/logout` to sign out and clear enrolled node state.
-- `status [--json]`: queries `GET /api/tailscale/status` and degrades gracefully (exit `0`) to local `settings.Load()` state with an `'rk daemon start'` hint when the daemon is unreachable.
+- `status [--json]`: queries `GET /api/tailscale/status` and degrades gracefully (exit `0`) to local `settings.Load()` state (`DefaultHostnameFrom(cur.InstanceName, host)` when `tailscale.hostname` is unset) with an `'rk daemon start'` hint when the daemon is unreachable.
 - `rename <name> [--json]`: validates the RFC 1123 DNS label client-side and posts `{"hostname": name}` to `/api/tailscale/rename`.
 
 `app/backend/cmd/rk/whoami.go` exposes `xk whoami [--json]` with closed-set `whoamiTransport` (`tsnet` | `tailscale-serve` | `local-only`, enforced by `parseWhoamiTransport` / `UnmarshalText`), probing `/api/health` and `/api/tailscale/status` under a `3 s` bound and degrading to `local-only` (exit `0`) when the daemon is stopped. Non-JSON output writes only the bare canonical URL to stdout (`Dataf`, empty when `local-only`) and labeled metadata (`MCP`, `Name`, `Transport`) to stderr (`Notef`, dropped by `-q`/`--quiet` without changing exit codes), while `rk url` remains strictly bind-derived.

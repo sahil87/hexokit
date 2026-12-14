@@ -3,8 +3,11 @@ package hosts
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,4 +197,183 @@ func TestCheckAll_OrderConcurrencyAndDrift(t *testing.T) {
 	if results[3].Name != "d" || !results[3].Reachable || results[3].Drift || results[3].Transport != TransportSSH {
 		t.Errorf("result[3] = %+v", results[3])
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func jsonResponse(status int, body any) *http.Response {
+	b, _ := json.Marshal(body)
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(string(b))),
+	}
+}
+
+func TestCheckAll_NonLoopbackDriftComparesTargetURL(t *testing.T) {
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return jsonResponse(http.StatusOK, map[string]any{
+				"status":       "ok",
+				"hostname":     "corp",
+				"canonicalUrl": "https://hk-corp.tail1234.ts.net",
+			}), nil
+		}),
+	}
+	results := CheckAll(t.Context(), client, []CheckTarget{
+		{
+			Name:         "corp",
+			URL:          "https://rk.company.com",
+			CanonicalURL: "https://hk-corp.tail1234.ts.net", // already stored equal to reported canonicalUrl
+			Transport:    TransportHTTPS,
+		},
+	}, 2)
+	if len(results) != 1 || !results[0].Reachable || !results[0].Drift {
+		t.Errorf("expected Drift=true when non-loopback url != canonicalUrl even if stored canonical_url matches: %+v", results)
+	}
+}
+
+func TestCheckAndAutoSwitch(t *testing.T) {
+	t.Run("probes canonicalUrl and updates hosts.yaml on 200 OK", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		if err := Save(hostsPath, File{
+			Hosts: []Host{
+				{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+				{Name: "corp", URL: "https://rk.company.com"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var canonicalProbed atomic.Bool
+		client := &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host {
+				case "loom2.tail1234.ts.net":
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "loom2",
+						"version":      "v3.26.0",
+						"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+					}), nil
+				case "hk-loom2.tail1234.ts.net":
+					canonicalProbed.Store(true)
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "hk-loom2",
+						"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+					}), nil
+				case "rk.company.com":
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "corp",
+						"canonicalUrl": "https://hk-corp.tail1234.ts.net",
+					}), nil
+				default:
+					return nil, errors.New("unexpected host: " + r.URL.Host)
+				}
+			}),
+		}
+
+		results := CheckAndAutoSwitch(t.Context(), client, hostsPath, []CheckTarget{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net", Transport: TransportTailnet},
+			{Name: "corp", URL: "https://rk.company.com", Transport: TransportHTTPS},
+		}, 2)
+
+		if !canonicalProbed.Load() {
+			t.Fatal("expected reachability probe to https://hk-loom2.tail1234.ts.net/api/health")
+		}
+		if len(results) != 2 {
+			t.Fatalf("len(results) = %d, want 2", len(results))
+		}
+		if !results[0].AutoSwitched || results[0].Drift || results[0].URL != "https://hk-loom2.tail1234.ts.net" || results[0].PreviousURL != "https://loom2.tail1234.ts.net" {
+			t.Errorf("loom2 result = %+v", results[0])
+		}
+		// Custom domain never auto-switches; reports Drift=true.
+		if results[1].AutoSwitched || !results[1].Drift || results[1].URL != "https://rk.company.com" {
+			t.Errorf("corp result = %+v", results[1])
+		}
+
+		loaded, err := Load(hostsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Hosts[0].URL != "https://hk-loom2.tail1234.ts.net" || loaded.Hosts[0].CanonicalURL != "https://hk-loom2.tail1234.ts.net" {
+			t.Errorf("persisted loom2 = %+v", loaded.Hosts[0])
+		}
+		if loaded.Hosts[1].URL != "https://rk.company.com" {
+			t.Errorf("persisted corp = %+v", loaded.Hosts[1])
+		}
+	})
+
+	t.Run("probe failure leaves hosts.yaml untouched and keeps Drift=true", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		if err := Save(hostsPath, File{
+			Hosts: []Host{
+				{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		client := &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "loom2.tail1234.ts.net" {
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "loom2",
+						"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+					}), nil
+				}
+				return nil, errors.New("dial timeout")
+			}),
+		}
+
+		results := CheckAndAutoSwitch(t.Context(), client, hostsPath, []CheckTarget{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net", Transport: TransportTailnet},
+		}, 2)
+
+		if results[0].AutoSwitched || !results[0].Drift || results[0].URL != "https://loom2.tail1234.ts.net" {
+			t.Errorf("result on probe failure = %+v", results[0])
+		}
+		loaded, err := Load(hostsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Hosts[0].URL != "https://loom2.tail1234.ts.net" {
+			t.Errorf("hosts.yaml modified on failed probe: %+v", loaded.Hosts[0])
+		}
+	})
+
+	t.Run("collision blocks auto-switch without corrupting hosts.yaml", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		if err := Save(hostsPath, File{
+			Hosts: []Host{
+				{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+				{Name: "existing", URL: "https://hk-loom2.tail1234.ts.net", CanonicalURL: "https://hk-loom2.tail1234.ts.net"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		client := &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return jsonResponse(http.StatusOK, map[string]any{
+					"status":       "ok",
+					"hostname":     "loom2",
+					"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+				}), nil
+			}),
+		}
+
+		results := CheckAndAutoSwitch(t.Context(), client, hostsPath, []CheckTarget{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net", Transport: TransportTailnet},
+		}, 2)
+
+		if results[0].AutoSwitched || !results[0].Drift || results[0].URL != "https://loom2.tail1234.ts.net" {
+			t.Errorf("result on collision = %+v", results[0])
+		}
+	})
 }

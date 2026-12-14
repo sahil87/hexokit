@@ -889,3 +889,100 @@ func TestManagerRefreshesHostServeOnTransitionsAndCloseHonorsCtx(t *testing.T) {
 	cancel()
 	_ = m.Close(expiredCtx)
 }
+
+func TestManagerInstanceNameDefaultAndLiveSafety(t *testing.T) {
+	t.Run("prefers InstanceName at init and updates while off and pre-enrollment", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "tsnet")
+		var changes []Status
+		var mu sync.Mutex
+
+		m := NewManager(ManagerOptions{
+			StateDir:        stateDir,
+			OSHostname:      "hk-dev-ws-sahil-03.local",
+			InstanceName:    "ws-03",
+			Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = m.Close(context.Background()) }()
+
+		m.OnStatusChange(func(st Status) {
+			mu.Lock()
+			changes = append(changes, st)
+			mu.Unlock()
+		})
+
+		m.Start(context.Background(), Config{Enabled: false})
+		if got := m.Status().DesiredHostname; got != "hk-ws-03" {
+			t.Fatalf("initial DesiredHostname = %q, want hk-ws-03", got)
+		}
+
+		// Live update before enrollment emits new off status with updated default.
+		m.SetInstanceName("studio-box")
+		if got := m.Status().DesiredHostname; got != "hk-studio-box" {
+			t.Fatalf("after SetInstanceName DesiredHostname = %q, want hk-studio-box", got)
+		}
+
+		// Clearing instance_name falls back to OS hostname.
+		m.SetInstanceName("")
+		if got := m.Status().DesiredHostname; got != "hk-hk-dev-ws-sahil-03" {
+			t.Fatalf("after clearing InstanceName DesiredHostname = %q, want hk-hk-dev-ws-sahil-03", got)
+		}
+
+		mu.Lock()
+		count := len(changes)
+		mu.Unlock()
+		if count < 2 {
+			t.Errorf("OnStatusChange emitted %d updates, want >= 2", count)
+		}
+	})
+
+	t.Run("never renames while running or when enrolled state exists", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "tsnet")
+		var fb *fakeBackend
+		m := NewManager(ManagerOptions{
+			StateDir:     stateDir,
+			OSHostname:   "box.local",
+			InstanceName: "ws-03",
+			Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				fb = newFakeBackend(opts)
+				fb.snap = BackendSnapshot{
+					BackendState: "Running",
+					FQDN:         "hk-ws-03.tail1234.ts.net.",
+					CertDomains:  []string{"hk-ws-03.tail1234.ts.net"},
+				}
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = m.Close(context.Background()) }()
+
+		m.Start(context.Background(), Config{Enabled: true})
+		st := waitForState(t, m, StateReady)
+		if st.DesiredHostname != "hk-ws-03" {
+			t.Fatalf("Ready DesiredHostname = %q, want hk-ws-03", st.DesiredHostname)
+		}
+
+		// Editing instance_name while running must be a strict no-op.
+		m.SetInstanceName("other-name")
+		fb.mu.Lock()
+		calls := append([]string(nil), fb.setHostCalls...)
+		fb.mu.Unlock()
+		if len(calls) != 0 {
+			t.Fatalf("SetInstanceName while running called SetHostname(%v), want none", calls)
+		}
+		if got := m.Status().DesiredHostname; got != "hk-ws-03" {
+			t.Fatalf("DesiredHostname changed while running to %q, want hk-ws-03", got)
+		}
+
+		// Turn off, write enrolled tailscaled.state, and verify SetInstanceName is still a no-op.
+		if err := os.WriteFile(filepath.Join(stateDir, "tailscaled.state"), []byte("enrolled"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m.ApplyConfig(context.Background(), Config{Enabled: false})
+		m.SetInstanceName("other-name")
+		if got := m.Status().DesiredHostname; got != "hk-ws-03" {
+			t.Fatalf("DesiredHostname changed with enrolled state to %q, want hk-ws-03", got)
+		}
+	})
+}

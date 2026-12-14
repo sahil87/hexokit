@@ -174,3 +174,80 @@ func TestIsSelf(t *testing.T) {
 		t.Error("empty self identity must not match")
 	}
 }
+
+func TestIsLoopbackOrigin(t *testing.T) {
+	for _, yes := range []string{
+		"http://127.0.0.1:6123",
+		"http://127.0.1.1:6123/api",
+		"http://localhost:6123",
+		"https://LOCALHOST",
+		"http://[::1]:6123",
+	} {
+		if !IsLoopbackOrigin(yes) {
+			t.Errorf("IsLoopbackOrigin(%q) = false, want true", yes)
+		}
+	}
+	for _, no := range []string{
+		"https://hk-loom2.tail1234.ts.net",
+		"https://rk.company.com",
+		"http://10.0.0.5:6123",
+		"not-a-url",
+	} {
+		if IsLoopbackOrigin(no) {
+			t.Errorf("IsLoopbackOrigin(%q) = true, want false", no)
+		}
+	}
+}
+
+func TestIsTsnetOrigin(t *testing.T) {
+	for _, yes := range []string{
+		"https://loom2.tail1234.ts.net",
+		"HTTPS://HK-LOOM2.TAIL1234.TS.NET:443/api",
+		"http://box.ts.net:8080",
+	} {
+		if !IsTsnetOrigin(yes) {
+			t.Errorf("IsTsnetOrigin(%q) = false, want true", yes)
+		}
+	}
+	for _, no := range []string{
+		"https://ts.net",
+		"https://rk.company.com",
+		"https://not-ts-net.example.com",
+		"http://127.0.0.1:6123",
+		"http://localhost:6123",
+		"",
+		"ssh://box.ts.net",
+	} {
+		if IsTsnetOrigin(no) {
+			t.Errorf("IsTsnetOrigin(%q) = true, want false", no)
+		}
+	}
+}
+
+func TestCanAutoSwitchURL(t *testing.T) {
+	cases := []struct {
+		name      string
+		cur       string
+		canonical string
+		isSSH     bool
+		want      bool
+	}{
+		{"ts.net to distinct ts.net", "https://loom2.tail1234.ts.net", "https://hk-loom2.tail1234.ts.net", false, true},
+		{"ts.net normalized equivalent", "HTTPS://HK-Loom2.tail1234.ts.net:443", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"loopback 127.0.0.1 rejected", "http://127.0.0.1:6123", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"loopback localhost rejected", "http://localhost:6123", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"loopback ::1 rejected", "http://[::1]:6123", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"SSH rejected even with ts.net urls", "https://loom2.tail1234.ts.net", "https://hk-loom2.tail1234.ts.net", true, false},
+		{"custom domain rejected", "https://rk.company.com", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"non-tsnet canonical rejected", "https://loom2.tail1234.ts.net", "https://rk.company.com", false, false},
+		{"bare ts.net rejected", "https://ts.net", "https://hk-loom2.tail1234.ts.net", false, false},
+		{"empty canonical rejected", "https://loom2.tail1234.ts.net", "", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CanAutoSwitchURL(tc.cur, tc.canonical, tc.isSSH); got != tc.want {
+				t.Errorf("CanAutoSwitchURL(%q, %q, %v) = %v, want %v", tc.cur, tc.canonical, tc.isSSH, got, tc.want)
+			}
+		})
+	}
+}

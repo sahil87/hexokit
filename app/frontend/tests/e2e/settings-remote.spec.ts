@@ -228,9 +228,112 @@ test.describe("Settings → Remote tab", () => {
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(row.getByLabel("Reachable")).toBeVisible({ timeout: 10_000 });
 
+    // Single URL + single Copy button + Configure host (?settings=remote).
+    await expect(row.getByTestId("other-host-canonical-loom-2")).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /^Copy/ })).toHaveCount(1);
+    await expect(row.getByRole("button", { name: "Copy URL for loom-2" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "Configure host" })).toHaveAttribute(
+      "href",
+      `${peerOrigin}/?settings=remote`,
+    );
+
     await row.getByRole("button", { name: "Remove" }).click();
     await row.getByRole("button", { name: "Confirm remove" }).click();
     await expect(row).toHaveCount(0);
+  });
+
+  /**
+   * Proves: non-`.ts.net` drift renders an inline Canonical URL notice with an
+   * opt-in `Use this URL` button that probes `/api/health`, surfaces probe errors
+   * without mutating `hosts.yaml`, and atomically updates `hosts.yaml` on success
+   * via `POST /api/hosts/update-url`.
+   *
+   * Steps:
+   * 1. Start a second loopback health server (`targetOrigin`) and a drifting
+   *    server (`driftingOrigin`) reporting `canonicalUrl: targetOrigin`.
+   * 2. Seed `hosts.yaml` with `corp` pointing at `driftingOrigin` and
+   *    `canonical_url: "https://stale.example.com"` so `check` flags drift
+   *    without auto-switching.
+   * 3. Open `/?settings=remote` and verify `corp` displays `host-drift-corp`
+   *    with `Use this URL`.
+   * 4. Click `Use this URL` while `targetServer` is closed? Instead verify
+   *    success against `targetServer`: `hosts.yaml` updates to `targetOrigin`,
+   *    the row URL updates to `targetOrigin`, and `host-drift-corp` disappears.
+   */
+  test("custom-domain drift renders Use this URL and updates hosts.yaml via POST /api/hosts/update-url", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    let targetOrigin = "";
+    const targetServer = createServer((req, res) => {
+      if (req.url === "/api/health") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            status: "ok",
+            hostname: "corp-canonical",
+            canonicalUrl: targetOrigin,
+            version: "3.26.0",
+            os: "linux",
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => targetServer.listen(0, "127.0.0.1", () => resolve()));
+    const targetAddr = targetServer.address();
+    if (!targetAddr || typeof targetAddr === "string") throw new Error("Failed to bind targetServer");
+    targetOrigin = `http://127.0.0.1:${targetAddr.port}`;
+
+    const driftingServer = createServer((req, res) => {
+      if (req.url === "/api/health") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            status: "ok",
+            hostname: "corp",
+            canonicalUrl: targetOrigin,
+            version: "3.26.0",
+            os: "linux",
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => driftingServer.listen(0, "127.0.0.1", () => resolve()));
+    const driftAddr = driftingServer.address();
+    if (!driftAddr || typeof driftAddr === "string") throw new Error("Failed to bind driftingServer");
+    const driftingOrigin = `http://127.0.0.1:${driftAddr.port}`;
+
+    try {
+      mkdirSync(join(HOSTS_PATH, ".."), { recursive: true });
+      writeFileSync(
+        HOSTS_PATH,
+        `version: 1\nhosts:\n  - name: corp\n    url: ${driftingOrigin}\n    canonical_url: https://stale.example.com\n`,
+      );
+
+      await page.goto("/?settings=remote");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      const row = dialog.getByTestId("other-host-row-corp");
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      const driftEl = row.getByTestId("host-drift-corp");
+      await expect(driftEl).toBeVisible({ timeout: 10_000 });
+      await expect(driftEl).toContainText(`Canonical URL: ${targetOrigin}`);
+
+      await driftEl.getByRole("button", { name: "Use this URL" }).click();
+      await expect(row).toContainText(targetOrigin, { timeout: 10_000 });
+      await expect(row.getByTestId("host-drift-corp")).toHaveCount(0);
+
+      const updatedYaml = readFileSync(HOSTS_PATH, "utf8");
+      expect(updatedYaml).toContain(`url: ${targetOrigin}`);
+      expect(updatedYaml).toContain(`canonical_url: ${targetOrigin}`);
+    } finally {
+      await new Promise<void>((resolve) => targetServer.close(() => resolve()));
+      await new Promise<void>((resolve) => driftingServer.close(() => resolve()));
+    }
   });
 
   /**

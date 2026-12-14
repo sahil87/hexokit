@@ -6,6 +6,7 @@ import {
   probeRemoteHealth,
   removeHost,
   safeHttpUrl,
+  updateHostUrl,
   type HealthResponse,
   type HostCheckResult,
   type HostTransport,
@@ -28,14 +29,18 @@ import {
   addShellHostEntry,
   canAddShellHostDirect,
   canConfirmedRemoveShellHost,
+  canConfigureShellHost,
   canRemoveShellHost,
+  canSetShellHostEntryUrl,
   canUseShellHosts,
+  configureShellHost,
   confirmedRemoveShellHost,
   connectShellSsh,
   onShellSshProgress,
   probeShellHost,
   removeShellHost,
   removeShellHostEntry,
+  setShellHostEntryUrl,
   switchShellHostEntry,
   switchShellServer,
 } from "@/lib/shell";
@@ -65,6 +70,7 @@ export interface SettingsRemoteOtherHostsProps {
   canAddViaSsh?: boolean;
   onCheckAll: () => void;
   onAddedBrowserHost: (warning: string) => Promise<void>;
+  onUpdatedBrowserHost: () => Promise<void>;
   onRemovedBrowserHost: () => Promise<void>;
   onShellHostsRefresh: () => Promise<void>;
 }
@@ -592,6 +598,7 @@ function OtherHostRow({
   surface,
   checking,
   showReachability,
+  onUpdatedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: {
@@ -599,21 +606,37 @@ function OtherHostRow({
   surface: "shell" | "browser";
   checking: boolean;
   showReachability: boolean;
+  onUpdatedBrowserHost: () => Promise<void>;
   onRemovedBrowserHost: () => Promise<void>;
   onShellHostsRefresh: () => Promise<void>;
 }) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [updatingUrl, setUpdatingUrl] = useState(false);
   const [rowError, setRowError] = useState("");
   const safeOpenUrl = safeHttpUrl(item.url);
+
+  let configureHref: string | null = null;
+  if (safeOpenUrl) {
+    try {
+      configureHref = new URL("/?settings=remote", safeOpenUrl).toString();
+    } catch {
+      configureHref = null;
+    }
+  }
 
   const useShellHosts = surface === "shell" && canUseShellHosts();
   const canDirectShellRemove =
     surface === "shell" && (useShellHosts || canConfirmedRemoveShellHost());
   const canAnyShellRemove = surface === "shell" && (canDirectShellRemove || canRemoveShellHost());
   const showRemove = surface === "browser" ? !item.readOnly : canAnyShellRemove;
-  const distinctCanonicalUrl =
-    item.canonicalUrl && item.canonicalUrl !== item.url ? item.canonicalUrl : null;
+  const driftCanonicalUrl =
+    item.check?.drift && item.check.canonicalUrl && item.check.canonicalUrl !== item.url
+      ? item.check.canonicalUrl
+      : null;
+  const canUseDriftUrl =
+    item.transport !== "ssh" &&
+    (surface === "browser" ? !item.readOnly : !item.readOnly && canSetShellHostEntryUrl());
 
   const executeRemove = async () => {
     setBusy(true);
@@ -642,6 +665,28 @@ function OtherHostRow({
     }
   };
 
+  const executeUseDriftUrl = async (nextUrl: string) => {
+    setUpdatingUrl(true);
+    setRowError("");
+    try {
+      if (surface === "shell") {
+        const res = await setShellHostEntryUrl(item.id, nextUrl);
+        if (!res.ok) {
+          setRowError(res.error);
+          return;
+        }
+        await onShellHostsRefresh();
+      } else {
+        await updateHostUrl({ name: item.name, url: nextUrl });
+        await onUpdatedBrowserHost();
+      }
+    } catch (err: unknown) {
+      setRowError(err instanceof Error && err.message ? err.message : "Failed to update URL");
+    } finally {
+      setUpdatingUrl(false);
+    }
+  };
+
   return (
     <div
       data-testid={`other-host-row-${item.name}`}
@@ -661,26 +706,18 @@ function OtherHostRow({
               </span>
             </div>
             <code className="block text-[11px] text-text-secondary break-all">{item.url}</code>
-            {distinctCanonicalUrl && (
-              <code
-                data-testid={`other-host-canonical-${item.name}`}
-                className="block text-[10px] text-text-secondary break-all"
-              >
-                {distinctCanonicalUrl}
-              </code>
-            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {surface === "browser" ? (
-            safeOpenUrl && (
+            configureHref && (
               <a
-                href={safeOpenUrl}
+                href={configureHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={chipClass}
               >
-                Open
+                Configure host
               </a>
             )
           ) : (
@@ -689,28 +726,24 @@ function OtherHostRow({
               className={chipClass}
               onClick={() => {
                 setRowError("");
-                const switchPromise = useShellHosts
-                  ? switchShellHostEntry(item.id)
-                  : switchShellServer(item.id);
-                void switchPromise.then((ok) => {
+                const configurePromise = canConfigureShellHost()
+                  ? configureShellHost(item.id)
+                  : useShellHosts
+                    ? switchShellHostEntry(item.id)
+                    : switchShellServer(item.id);
+                void configurePromise.then((ok) => {
                   if (!ok) setRowError("Host switch failed");
                 });
               }}
             >
-              Switch
+              Configure host
             </button>
           )}
           <CopyValueButton value={item.url} label={`Copy URL for ${item.name}`} />
-          {distinctCanonicalUrl && (
-            <CopyValueButton
-              value={distinctCanonicalUrl}
-              label={`Copy canonical URL for ${item.name}`}
-            />
-          )}
           {showRemove && !confirmRemove && (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || updatingUrl}
               className={chipClass}
               onClick={() => {
                 if (surface === "shell" && !canDirectShellRemove) {
@@ -748,10 +781,25 @@ function OtherHostRow({
         </div>
       )}
 
-      {item.check?.drift && item.check.canonicalUrl && (
-        <p data-testid={`host-drift-${item.name}`} className="text-[10px] text-signal-yellow break-all">
-          Canonical URL changed to <code>{item.check.canonicalUrl}</code>
-        </p>
+      {driftCanonicalUrl && (
+        <div
+          data-testid={`host-drift-${item.name}`}
+          className="flex flex-wrap items-center gap-2 text-[10px] text-signal-yellow break-all"
+        >
+          <span>
+            Canonical URL: <code>{driftCanonicalUrl}</code>
+          </span>
+          {canUseDriftUrl && (
+            <button
+              type="button"
+              disabled={updatingUrl || busy}
+              onClick={() => void executeUseDriftUrl(driftCanonicalUrl)}
+              className={chipClass}
+            >
+              {updatingUrl ? "Updating…" : "Use this URL"}
+            </button>
+          )}
+        </div>
       )}
       {item.readOnly && (
         <p data-testid={`host-readonly-${item.name}`} className="text-[10px] text-text-secondary">
@@ -774,6 +822,7 @@ export function SettingsRemoteOtherHosts({
   canAddViaSsh = false,
   onCheckAll,
   onAddedBrowserHost,
+  onUpdatedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: SettingsRemoteOtherHostsProps) {
@@ -882,6 +931,7 @@ export function SettingsRemoteOtherHosts({
                 checking={checking}
                 showReachability={showReachability}
                 onRemovedBrowserHost={onRemovedBrowserHost}
+                onUpdatedBrowserHost={onUpdatedBrowserHost}
                 onShellHostsRefresh={onShellHostsRefresh}
               />
             ))}

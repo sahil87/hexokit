@@ -87,6 +87,10 @@ export interface SyncHostsResult {
   yamlError?: string;
 }
 
+export type MigrateUrlResult =
+  | { ok: true; list: HostList; changed: boolean; host: HostEntry }
+  | { ok: false; error: string };
+
 const FILE_NAME = "hosts.json";
 
 export function emptyList(): HostList {
@@ -113,6 +117,50 @@ function normOriginOrRaw(raw: string): string {
  */
 export function isDirectRemoteEntry(entry: HostEntry): boolean {
   return (entry.remote === undefined || entry.remote === "") && !isLoopbackOrigin(entry.url);
+}
+
+/**
+ * True iff `origin` normalizes to a valid HTTP(S) origin whose hostname
+ * strictly ends with `.ts.net` (never bare `ts.net`).
+ */
+export function isTsnetOrigin(origin: string): boolean {
+  const norm = normalizeStrictOrigin(origin);
+  if (!norm.ok) return false;
+  try {
+    const hostname = new URL(norm.origin).hostname.toLowerCase();
+    return hostname.endsWith(".ts.net") && hostname.length > ".ts.net".length;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True iff a host entry may automatically migrate its stored `url` to
+ * `canonicalUrl` after a reachability probe: non-SSH, non-loopback, both
+ * origins `*.ts.net`, and distinct normalized origins.
+ */
+export function canAutoSwitchHostUrl(entry: HostEntry, canonicalUrl?: string): boolean {
+  if (entry.remote !== undefined && entry.remote !== "") return false;
+  const normCur = normalizeStrictOrigin(entry.url);
+  if (!normCur.ok || isLoopbackOrigin(normCur.origin) || !isTsnetOrigin(normCur.origin)) {
+    return false;
+  }
+  if (canonicalUrl === undefined || canonicalUrl.trim() === "") return false;
+  const normCanon = normalizeStrictOrigin(canonicalUrl);
+  if (!normCanon.ok || !isTsnetOrigin(normCanon.origin)) return false;
+  return normCanon.origin !== normCur.origin;
+}
+
+/**
+ * Merge `settings=<tab>` into a host's `lastPath` route remainder while
+ * preserving the underlying pathname and any existing query parameters.
+ */
+export function mergeSettingsTabIntoRoute(lastPath: string | undefined, tab: string): string {
+  const safeBase =
+    lastPath && lastPath.startsWith("/") && !lastPath.startsWith("//") ? lastPath : "/";
+  const url = new URL(safeBase, "http://hexokit.local");
+  url.searchParams.set("settings", tab);
+  return url.pathname + url.search;
 }
 
 /**
@@ -429,7 +477,11 @@ export function syncHostsWithYaml(dir: string, yamlPath: string): SyncHostsResul
       : !urlChanged && entry.canonicalUrl
         ? entry.canonicalUrl
         : undefined;
-    const nextLastPath = urlChanged ? undefined : entry.lastPath;
+    const normYUrl = normOriginOrRaw(y.url);
+    const migratedToCanonical =
+      (entry.canonicalUrl !== undefined && normOriginOrRaw(entry.canonicalUrl) === normYUrl) ||
+      (y.canonical_url !== undefined && normOriginOrRaw(y.canonical_url) === normYUrl);
+    const nextLastPath = !urlChanged || migratedToCanonical ? entry.lastPath : undefined;
 
     if (
       entry.name !== y.name ||
@@ -690,6 +742,97 @@ export function setHostUrl(dir: string, id: string, origin: string, yamlPath?: s
   };
   saveHosts(dir, next);
   return next;
+}
+
+/**
+ * In-place host URL migration (used for `*.ts.net` auto-switch and custom-domain
+ * opt-in `Use this URL`): updates `url` and `canonicalUrl` in `hosts.yaml`
+ * first, then `hosts.json`, strictly preserving `id`, `name`, `lastPath`,
+ * `accentColor`, and array order while rejecting collisions with other entries.
+ */
+export function migrateHostUrl(
+  dir: string,
+  id: string,
+  newOrigin: string,
+  yamlPath?: string,
+  canonicalUrl?: string,
+): MigrateUrlResult {
+  const normNew = normalizeStrictOrigin(newOrigin);
+  if (!normNew.ok) return normNew;
+
+  let nextCanonical = normNew.origin;
+  if (canonicalUrl !== undefined && canonicalUrl.trim() !== "") {
+    const normCanon = normalizeStrictOrigin(canonicalUrl);
+    if (!normCanon.ok) return normCanon;
+    nextCanonical = normCanon.origin;
+  }
+
+  const list = loadHosts(dir);
+  const idx = list.hosts.findIndex((h) => h.id === id);
+  if (idx < 0) return { ok: false, error: "Unknown host" };
+
+  const entry = list.hosts[idx];
+  if (entry.remote !== undefined && entry.remote !== "") {
+    return { ok: false, error: "This host's URL is managed by its SSH connection" };
+  }
+
+  for (let i = 0; i < list.hosts.length; i++) {
+    if (i === idx) continue;
+    const other = list.hosts[i];
+    if (
+      normOriginOrRaw(other.url) === normNew.origin ||
+      (other.canonicalUrl !== undefined && normOriginOrRaw(other.canonicalUrl) === normNew.origin)
+    ) {
+      return { ok: false, error: `Already registered as "${other.name}" (${other.url})` };
+    }
+  }
+
+  if (entry.url === normNew.origin && entry.canonicalUrl === nextCanonical) {
+    return { ok: true, list, changed: false, host: entry };
+  }
+
+  if (yamlPath && !isLoopbackOrigin(normNew.origin)) {
+    const yamlRes = mutateHostsYaml(yamlPath, (file) => {
+      const yamlIdx = findMatchingYamlIndex(file.hosts, entry);
+      for (let i = 0; i < file.hosts.length; i++) {
+        if (i === yamlIdx) continue;
+        const other = file.hosts[i];
+        if (
+          normOriginOrRaw(other.url) === normNew.origin ||
+          (other.canonical_url !== undefined &&
+            normOriginOrRaw(other.canonical_url) === normNew.origin)
+        ) {
+          throw new Error(`Already registered as "${other.name}" (${other.url})`);
+        }
+      }
+      if (yamlIdx >= 0) {
+        file.hosts[yamlIdx].url = normNew.origin;
+        file.hosts[yamlIdx].canonical_url = nextCanonical;
+        return true;
+      }
+      const usedNames = new Set(file.hosts.map((y) => y.name));
+      file.hosts.push({
+        name: sanitizeYamlHostName(entry.name, normNew.origin, usedNames),
+        url: normNew.origin,
+        canonical_url: nextCanonical,
+      });
+      return true;
+    });
+    if (!yamlRes.ok) return yamlRes;
+  }
+
+  const updatedHost: HostEntry = {
+    ...entry,
+    url: normNew.origin,
+    canonicalUrl: nextCanonical,
+  };
+  const next = withPreservedListFlags(
+    list,
+    list.activeId,
+    list.hosts.map((h, i) => (i === idx ? updatedHost : h)),
+  );
+  saveHosts(dir, next);
+  return { ok: true, list: next, changed: true, host: updatedHost };
 }
 
 /**

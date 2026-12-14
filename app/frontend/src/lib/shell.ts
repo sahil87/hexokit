@@ -14,6 +14,7 @@
  */
 
 import { getHealth, type HealthResponse, type HostTransport } from "@/api/client";
+import { isSettingsTab, type SettingsTab } from "@/lib/settings-address";
 import type { AppZoomStep } from "./app-zoom";
 import { parseStripPrefs, type StripEffect, type StripPrefs, type StoredStripMotion } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
@@ -938,6 +939,67 @@ export async function switchShellHostEntry(id: string): Promise<boolean> {
   }
 }
 
+/** True when the shell exposes additive `runkitShell.hosts.configure`. */
+export function canConfigureShellHost(): boolean {
+  return typeof bridgeGroup("hosts")?.configure === "function";
+}
+
+/** Switch to a host and open Settings -> Remote (`runkitShell.hosts.configure`). */
+export async function configureShellHost(id: string): Promise<boolean> {
+  const fn = bridgeGroup("hosts")?.configure;
+  if (typeof fn !== "function") return false;
+  try {
+    return isOkResult(await fn(id));
+  } catch {
+    return false;
+  }
+}
+
+/** Subscribe to `runkitShell.hosts.onOpenSettings` (validating payload `{ tab }`). */
+export function onShellOpenSettings(handler: (tab: SettingsTab) => void): () => void {
+  return subscribe("hosts", "onOpenSettings", (payload) => {
+    if (typeof payload !== "object" || payload === null || !("tab" in payload)) return;
+    if (typeof payload.tab === "string" && isSettingsTab(payload.tab)) {
+      handler(payload.tab);
+    }
+  });
+}
+
+/** True when the shell exposes additive `runkitShell.hosts.setUrl` (probe-gated in-place migration). */
+export function canSetShellHostEntryUrl(): boolean {
+  return typeof bridgeGroup("hosts")?.setUrl === "function";
+}
+
+export type SetShellHostEntryUrlResult =
+  | { ok: true; url: string }
+  | { ok: false; error: string };
+
+/** Probe-gated in-place URL migration via `runkitShell.hosts.setUrl`. */
+export async function setShellHostEntryUrl(
+  id: string,
+  url: string,
+): Promise<SetShellHostEntryUrlResult> {
+  const fn = bridgeGroup("hosts")?.setUrl;
+  if (typeof fn !== "function") {
+    return { ok: false, error: "This desktop app does not support updating host URLs" };
+  }
+  let result: unknown;
+  try {
+    result = await fn(id, url);
+  } catch {
+    return { ok: false, error: "The desktop app did not answer" };
+  }
+  if (typeof result === "object" && result !== null && "ok" in result) {
+    if (result.ok === true && "url" in result && typeof result.url === "string") {
+      return { ok: true, url: result.url };
+    }
+    if ("error" in result && typeof result.error === "string" && result.error !== "") {
+      return { ok: false, error: result.error };
+    }
+  }
+  return { ok: false, error: "The desktop app could not update the host URL" };
+}
+
 function narrowProbeHealth(value: unknown): HealthResponse | null {
   if (typeof value !== "object" || value === null) return null;
   if (!("ok" in value) || value.ok !== true) return null;
@@ -986,6 +1048,8 @@ export interface ShellHostCheckResult {
   version?: string;
   canonicalUrl?: string;
   drift?: boolean;
+  autoSwitched?: boolean;
+  previousUrl?: string;
   error?: string;
 }
 
@@ -1008,6 +1072,8 @@ function isShellHostCheckResult(value: unknown): value is ShellHostCheckResult {
     (!("version" in value) || value.version === undefined || typeof value.version === "string") &&
     (!("canonicalUrl" in value) || value.canonicalUrl === undefined || typeof value.canonicalUrl === "string") &&
     (!("drift" in value) || value.drift === undefined || typeof value.drift === "boolean") &&
+    (!("autoSwitched" in value) || value.autoSwitched === undefined || typeof value.autoSwitched === "boolean") &&
+    (!("previousUrl" in value) || value.previousUrl === undefined || typeof value.previousUrl === "string") &&
     (!("error" in value) || value.error === undefined || typeof value.error === "string")
   );
 }

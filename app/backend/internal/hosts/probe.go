@@ -40,7 +40,7 @@ type CheckTarget struct {
 }
 
 // CheckResult captures the reachability, version, latency, and canonical-URL
-// drift for one probed host.
+// drift (or reachability-gated auto-switch) for one probed host.
 type CheckResult struct {
 	Name               string    `json:"name"`
 	URL                string    `json:"url"`
@@ -50,6 +50,8 @@ type CheckResult struct {
 	CanonicalURL       string    `json:"canonicalUrl,omitempty"`
 	StoredCanonicalURL string    `json:"storedCanonicalUrl,omitempty"`
 	Drift              bool      `json:"drift"`
+	AutoSwitched       bool      `json:"autoSwitched,omitempty"`
+	PreviousURL        string    `json:"previousUrl,omitempty"`
 	LatencyMs          int64     `json:"latencyMs,omitempty"`
 	Error              string    `json:"error,omitempty"`
 }
@@ -165,17 +167,94 @@ func CheckAll(ctx context.Context, client *http.Client, targets []CheckTarget, m
 			results[idx].LatencyMs = latency.Milliseconds()
 
 			if tr != TransportSSH && info.CanonicalURL != "" {
-				expected := target.CanonicalURL
-				if expected == "" {
-					expected = target.URL
-				}
-				if normExpected, err := NormalizeOrigin(expected); err == nil && info.CanonicalURL != normExpected {
-					results[idx].Drift = true
+				if !IsLoopbackOrigin(target.URL) {
+					if normURL, err := NormalizeOrigin(target.URL); err == nil && info.CanonicalURL != normURL {
+						results[idx].Drift = true
+					} else if target.CanonicalURL != "" {
+						if normCanon, err := NormalizeOrigin(target.CanonicalURL); err == nil && info.CanonicalURL != normCanon {
+							results[idx].Drift = true
+						}
+					}
+				} else {
+					expected := target.CanonicalURL
+					if expected == "" {
+						expected = target.URL
+					}
+					if normExpected, err := NormalizeOrigin(expected); err == nil && info.CanonicalURL != normExpected {
+						results[idx].Drift = true
+					}
 				}
 			}
 		}(i, tgt, transport)
 	}
 
 	wg.Wait()
+	return results
+}
+
+// CheckAndAutoSwitch runs CheckAll and, for each reachable non-SSH,
+// non-loopback host whose *.ts.net URL differs from its reported *.ts.net
+// canonicalUrl, probes GET <canonicalUrl>/api/health first. Only when that
+// probe succeeds and no collision occurs in hostsPath does it atomically
+// update hosts.yaml in place and reflect the new URL with Drift=false and
+// AutoSwitched=true.
+func CheckAndAutoSwitch(ctx context.Context, client *http.Client, hostsPath string, targets []CheckTarget, maxConcurrency int) []CheckResult {
+	results := CheckAll(ctx, client, targets, maxConcurrency)
+	if hostsPath == "" || len(results) == 0 {
+		return results
+	}
+
+	var eligible []int
+	for i, res := range results {
+		if res.Reachable && CanAutoSwitchURL(res.URL, res.CanonicalURL, res.Transport == TransportSSH) {
+			eligible = append(eligible, i)
+		}
+	}
+	if len(eligible) == 0 {
+		return results
+	}
+
+	conc := maxConcurrency
+	if conc <= 0 {
+		conc = DefaultCheckConcurrency
+	}
+	if conc > len(eligible) {
+		conc = len(eligible)
+	}
+
+	probeOK := make([]bool, len(results))
+	sem := make(chan struct{}, conc)
+	var wg sync.WaitGroup
+	for _, idx := range eligible {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			if _, _, err := Probe(ctx, client, results[i].CanonicalURL); err == nil {
+				probeOK[i] = true
+			}
+		}(idx)
+	}
+	wg.Wait()
+
+	for _, idx := range eligible {
+		if !probeOK[idx] {
+			continue
+		}
+		res := results[idx]
+		updated, err := UpdateURL(hostsPath, res.Name, res.CanonicalURL, res.CanonicalURL)
+		if err != nil {
+			continue
+		}
+		results[idx].PreviousURL = res.URL
+		results[idx].URL = updated.URL
+		results[idx].StoredCanonicalURL = updated.CanonicalURL
+		results[idx].Transport = ClassifyTransport(updated.URL)
+		results[idx].Drift = false
+		results[idx].AutoSwitched = true
+	}
+
 	return results
 }

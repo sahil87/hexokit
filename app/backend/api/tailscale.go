@@ -19,7 +19,7 @@ type tailscaleLoginRequest struct {
 func (s *Server) defaultTailscaleStatus(cur settings.Settings) tailnet.Status {
 	desired := cur.TailscaleHostname
 	if desired == "" {
-		desired = tailnet.DefaultHostname(s.hostname)
+		desired = tailnet.DefaultHostnameFrom(cur.InstanceName, s.hostname)
 	}
 	return tailnet.Status{
 		State:               tailnet.StateOff,

@@ -190,3 +190,57 @@ func IsSelf(targetOrigin, targetCanonical, selfCanonical string, selfOrigins []s
 	}
 	return false
 }
+
+// IsLoopbackOrigin reports whether origin normalizes to an HTTP(S) loopback
+// host (localhost, 127.0.0.0/8, or ::1).
+func IsLoopbackOrigin(origin string) bool {
+	norm, err := NormalizeOrigin(origin)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(norm)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
+// IsTsnetOrigin reports whether origin normalizes to a valid HTTP(S) origin
+// whose hostname strictly ends with .ts.net (never bare ts.net).
+func IsTsnetOrigin(origin string) bool {
+	norm, err := NormalizeOrigin(origin)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(norm)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return strings.HasSuffix(host, ".ts.net") && len(host) > len(".ts.net")
+}
+
+// CanAutoSwitchURL reports whether a host entry may automatically migrate its
+// stored URL from currentURL to canonicalURL after a reachability probe:
+// non-SSH, non-loopback, both origins *.ts.net, and distinct normalized origins.
+func CanAutoSwitchURL(currentURL, canonicalURL string, isSSH bool) bool {
+	if isSSH {
+		return false
+	}
+	normCur, err := NormalizeOrigin(currentURL)
+	if err != nil || IsLoopbackOrigin(normCur) || !IsTsnetOrigin(normCur) {
+		return false
+	}
+	normCanon, err := NormalizeOrigin(canonicalURL)
+	if err != nil || !IsTsnetOrigin(normCanon) {
+		return false
+	}
+	return normCanon != normCur
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -327,6 +328,173 @@ func TestHostsCheckEndpoint(t *testing.T) {
 	// Malformed JSON -> 400.
 	if rec400 := doJSONPost(router, "/api/hosts/check", "{"); rec400.Code != http.StatusBadRequest {
 		t.Errorf("malformed status = %d, want 400", rec400.Code)
+	}
+}
+
+type apiRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f apiRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHostsCheckEndpoint_AutoSwitch(t *testing.T) {
+	_, s, hostsPath, _ := newTestHostsServer(t)
+	s.hostsHTTPClient = &http.Client{
+		Transport: apiRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var body string
+			switch r.URL.Host {
+			case "loom2.tail1234.ts.net":
+				body = `{"status":"ok","hostname":"loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+			case "hk-loom2.tail1234.ts.net":
+				body = `{"status":"ok","hostname":"hk-loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+			default:
+				return nil, fmt.Errorf("unexpected host %s", r.URL.Host)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(body)),
+			}, nil
+		}),
+	}
+	router := s.buildRouter()
+
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doJSONPost(router, "/api/hosts/check", `{}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Results []hosts.CheckResult `json:"results"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Results) != 1 || !got.Results[0].AutoSwitched || got.Results[0].Drift ||
+		got.Results[0].URL != "https://hk-loom2.tail1234.ts.net" ||
+		got.Results[0].PreviousURL != "https://loom2.tail1234.ts.net" {
+		t.Errorf("check auto-switch results = %+v", got.Results)
+	}
+	loaded, err := hosts.Load(hostsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Hosts[0].URL != "https://hk-loom2.tail1234.ts.net" {
+		t.Errorf("persisted URL = %q", loaded.Hosts[0].URL)
+	}
+}
+
+func TestHostsUpdateURLEndpoint(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "corp",
+			"canonicalUrl": "https://hk-corp.tail1234.ts.net",
+		})
+	}))
+	defer peer.Close()
+
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close()
+
+	_, s, hostsPath, remotesPath := newTestHostsServer(t)
+	s.SetTailnet(&mockTailnetController{
+		status: tailnet.Status{
+			State:        tailnet.StateReady,
+			Enabled:      true,
+			CanonicalURL: "https://hk-self.tail1234.ts.net",
+		},
+	})
+	s.listenPort = 6123
+	router := s.buildRouter()
+
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "corp", URL: "https://rk.company.com"},
+			{Name: "other", URL: "https://other.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Save(remotesPath, remote.File{
+		Remotes: []remote.Remote{{Name: "buildbox", Target: "sahil@buildbox", LocalPort: 3100}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 400 invalid inputs.
+	for _, body := range []string{"{", `{"name":"-bad","url":"https://a.ts.net"}`, `{"name":"corp","url":"ssh://bad"}`} {
+		if rec := doJSONPost(router, "/api/hosts/update-url", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s -> %d, want 400", body, rec.Code)
+		}
+	}
+	// 404 unknown host.
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"ghost","url":"`+peer.URL+`"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown -> %d, want 404", rec.Code)
+	}
+	// 409 SSH remote.
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"buildbox","url":"`+peer.URL+`"}`); rec.Code != http.StatusConflict {
+		t.Errorf("ssh remote -> %d, want 409", rec.Code)
+	}
+	// 502 unreachable target without mutating disk.
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"corp","url":"`+deadURL+`"}`); rec.Code != http.StatusBadGateway {
+		t.Errorf("unreachable -> %d, want 502", rec.Code)
+	}
+	// 409 self target.
+	selfPeer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "self",
+			"canonicalUrl": "https://hk-self.tail1234.ts.net",
+		})
+	}))
+	defer selfPeer.Close()
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"corp","url":"`+selfPeer.URL+`"}`); rec.Code != http.StatusConflict {
+		t.Errorf("self -> %d, want 409", rec.Code)
+	}
+	// 409 collision with another entry.
+	otherPeer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "hostname": "other"})
+	}))
+	defer otherPeer.Close()
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "corp", URL: "https://rk.company.com"},
+			{Name: "other", URL: otherPeer.URL},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"corp","url":"`+otherPeer.URL+`"}`); rec.Code != http.StatusConflict {
+		t.Errorf("collision -> %d, want 409", rec.Code)
+	}
+
+	// 200 OK updates url and canonical_url in place.
+	rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"corp","url":"`+peer.URL+`/extra"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid update -> %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Host hostListEntry `json:"host"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Host.Name != "corp" || resp.Host.URL != peer.URL || resp.Host.CanonicalURL != "https://hk-corp.tail1234.ts.net" {
+		t.Errorf("updated host = %+v", resp.Host)
+	}
+	loaded, err := hosts.Load(hostsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Hosts[0].Name != "corp" || loaded.Hosts[0].URL != peer.URL || loaded.Hosts[0].CanonicalURL != "https://hk-corp.tail1234.ts.net" || loaded.Hosts[1].Name != "other" {
+		t.Errorf("persisted hosts = %+v", loaded.Hosts)
 	}
 }
 

@@ -126,6 +126,7 @@ import { availableUpdateVersion, isUpdateCheckDue } from "./update-check";
 import { guestNavigationAction, isEditorDeeplink, isHttpUrl, windowOpenAction } from "./window-open";
 import {
   addHost,
+  canAutoSwitchHostUrl,
   findHostByIdentity,
   findHostByOrigin,
   HostEntry,
@@ -133,6 +134,8 @@ import {
   hostInfos,
   isHostAccentHex,
   loadHosts,
+  mergeSettingsTabIntoRoute,
+  migrateHostUrl,
   moveHost,
   normalizeOrigin,
   removeHost,
@@ -449,11 +452,17 @@ interface HostCheckEntry {
   version?: string;
   canonicalUrl?: string;
   drift?: boolean;
+  autoSwitched?: boolean;
+  previousUrl?: string;
   error?: string;
 }
 
 type HostsCheckResult =
   | { ok: true; results: HostCheckEntry[] }
+  | { ok: false; error: string };
+
+type HostsSetUrlResult =
+  | { ok: true; url: string }
   | { ok: false; error: string };
 
 type HostsConnectSshResult =
@@ -1374,6 +1383,7 @@ function attachHostView(
     remote?: string;
   },
   route?: string,
+  options?: { openSettingsTab?: string },
 ): void {
   if (win.isDestroyed()) return;
   const windowId = win.id;
@@ -1421,7 +1431,11 @@ function attachHostView(
   repaintBadge(); // the displayed set changed — recompute the aggregate
   if (created) {
     // Restore is creation-time only: warm switches keep the live route.
-    void entry.handle.webContents.loadURL(host.url + (route ?? host.lastPath ?? ""));
+    const targetRoute =
+      options?.openSettingsTab !== undefined
+        ? mergeSettingsTabIntoRoute(route ?? host.lastPath, options.openSettingsTab)
+        : (route ?? host.lastPath ?? "");
+    void entry.handle.webContents.loadURL(host.url + targetRoute);
   }
   entry.handle.webContents.focus();
   syncConnectingOverlay(win); // the incoming view may itself be mid-load
@@ -1432,6 +1446,17 @@ function attachHostView(
   // created just now is still loading (no listener), so it simply cuts.
   if (!created && current && current.hostId !== host.id && !entry.handle.webContents.isDestroyed()) {
     entry.handle.webContents.send("strip:attached", { previousId: current.hostId });
+  }
+  if (!created && options?.openSettingsTab !== undefined && !entry.handle.webContents.isDestroyed()) {
+    const wc = entry.handle.webContents;
+    const tab = options.openSettingsTab;
+    if (wc.isLoadingMainFrame()) {
+      wc.once("did-finish-load", () => {
+        if (!wc.isDestroyed()) wc.send("hosts:open-settings", { tab });
+      });
+    } else {
+      wc.send("hosts:open-settings", { tab });
+    }
   }
 }
 
@@ -1821,7 +1846,11 @@ function notifyServersChanged(): void {
  * live renderer state (WS/SSE connections, xterm scrollback, scroll
  * position).
  */
-function switchToHost(win: BrowserWindow, id: string): IpcResult {
+function switchToHost(
+  win: BrowserWindow,
+  id: string,
+  options?: { settingsTab?: string },
+): IpcResult {
   // A popout is pinned to the host its route belongs to — host-switch paths
   // (the menu radio on a focused popout, `servers:switch` from a popout's
   // renderer) are refused, never re-home it.
@@ -1829,10 +1858,59 @@ function switchToHost(win: BrowserWindow, id: string): IpcResult {
   const list = loadHosts(userDataDir());
   const entry = list.hosts.find((h) => h.id === id);
   if (!entry) return { ok: false, error: "Unknown host" };
-  attachHostView(win, entry);
+  attachHostView(
+    win,
+    entry,
+    undefined,
+    options?.settingsTab !== undefined ? { openSettingsTab: options.settingsTab } : undefined,
+  );
   if (focusedWindow()?.id === win.id) trackActiveId(id);
   rebuildMenu();
   return { ok: true };
+}
+
+/**
+ * Reachability-gated `*.ts.net -> *.ts.net` auto-switch: probes
+ * `GET <canonicalUrl>/api/health` first and, on 200 OK, updates `url` +
+ * `canonicalUrl` in `hosts.yaml` and `hosts.json` in place without yanking
+ * any live `WebContentsView` mid-session.
+ */
+async function tryAutoSwitchHostUrl(
+  hostId: string,
+  reportedCanonicalUrl: string,
+): Promise<{ switched: boolean; url: string; previousUrl?: string }> {
+  const initial = loadHosts(userDataDir()).hosts.find((h) => h.id === hostId);
+  if (!initial || !canAutoSwitchHostUrl(initial, reportedCanonicalUrl)) {
+    return { switched: false, url: initial?.url ?? "" };
+  }
+  const normCanon = normalizeOrigin(reportedCanonicalUrl);
+  if (!normCanon.ok) {
+    return { switched: false, url: initial.url };
+  }
+  const probe = await pingServer(normCanon.origin, HEALTH_TIMEOUT_MS);
+  if (!probe.ok) {
+    return { switched: false, url: initial.url };
+  }
+  const latest = loadHosts(userDataDir()).hosts.find((h) => h.id === hostId);
+  if (!latest || !canAutoSwitchHostUrl(latest, normCanon.origin)) {
+    return { switched: false, url: latest?.url ?? initial.url };
+  }
+  const migrated = migrateHostUrl(
+    userDataDir(),
+    latest.id,
+    normCanon.origin,
+    resolveHostsYamlPath(),
+    probe.canonicalUrl ?? normCanon.origin,
+  );
+  if (!migrated.ok || !migrated.changed) {
+    return { switched: false, url: latest.url };
+  }
+  if (!views.entries.some((e) => e.hostId === latest.id)) {
+    hostProxyStates.delete(latest.id);
+    closeHostProxyListener(latest.id);
+  }
+  rebuildMenu();
+  return { switched: true, url: migrated.host.url, previousUrl: latest.url };
 }
 
 /**
@@ -2511,6 +2589,7 @@ async function connectRemoteHost(
     reconcileHostsYaml();
     let entry = findHostByIdentity(loadHosts(userDataDir()), directOrigin);
 
+    let resultOrigin = directOrigin;
     // Best-effort ping enriches accentColor / canonicalUrl when reachable,
     // without failing if `--tailscale` enrolled a box not yet reachable locally.
     const ping = await pingServer(directOrigin);
@@ -2537,8 +2616,14 @@ async function connectRemoteHost(
             ping.canonicalUrl,
             resolveHostsYamlPath(),
           );
+          if (canAutoSwitchHostUrl(entry, ping.canonicalUrl)) {
+            const switched = await tryAutoSwitchHostUrl(entry.id, ping.canonicalUrl);
+            if (switched.switched) {
+              resultOrigin = switched.url;
+            }
+          }
         }
-        entry = findHostByIdentity(loadHosts(userDataDir()), directOrigin, ping.canonicalUrl) ?? entry;
+        entry = findHostByIdentity(loadHosts(userDataDir()), resultOrigin, ping.canonicalUrl) ?? entry;
       }
     } else {
       if (!entry) {
@@ -2576,15 +2661,15 @@ async function connectRemoteHost(
       active: finalList.activeId === entry.id,
       ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
     };
-    const transport: "tailnet" | "https" | "http" = directOrigin.includes(".ts.net")
+    const transport: "tailnet" | "https" | "http" = resultOrigin.includes(".ts.net")
       ? "tailnet"
-      : directOrigin.startsWith("https://")
+      : resultOrigin.startsWith("https://")
         ? "https"
         : "http";
     return {
       ok: true,
       host: info,
-      origin: directOrigin,
+      origin: resultOrigin,
       transport,
       ...(warning ? { warning } : {}),
     };
@@ -3683,6 +3768,12 @@ function registerIpcHandlers(): void {
     if (entry) {
       setHostCanonicalUrl(userDataDir(), entry.hostId, normalizedUrl, resolveHostsYamlPath());
       notifyServersChanged();
+      if (normalizedUrl !== "") {
+        const hostEntry = loadHosts(userDataDir()).hosts.find((h) => h.id === entry.hostId);
+        if (hostEntry && canAutoSwitchHostUrl(hostEntry, normalizedUrl)) {
+          void tryAutoSwitchHostUrl(entry.hostId, normalizedUrl);
+        }
+      }
     }
     return { ok: true };
   });
@@ -3784,6 +3875,48 @@ function registerIpcHandlers(): void {
     return switchToHost(win, id);
   });
 
+  ipcMain.handle("hosts:configure", (event, id: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (typeof id !== "string") return { ok: false, error: "Invalid request" };
+    const win = senderWindow(event);
+    if (!win) return { ok: false, error: "No window" };
+    return switchToHost(win, id, { settingsTab: "remote" });
+  });
+
+  ipcMain.handle("hosts:set-url", async (event, payload: unknown): Promise<HostsSetUrlResult> => {
+    if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
+    const parsed = parseSetUrlPayload(payload);
+    if (!parsed) return { ok: false, error: "Invalid request" };
+    const normalized = normalizeOrigin(parsed.url);
+    if (!normalized.ok) return normalized;
+
+    reconcileHostsYaml();
+    const existing = loadHosts(userDataDir()).hosts.find((h) => h.id === parsed.id);
+    if (!existing) return { ok: false, error: "Unknown host" };
+    if (existing.remote !== undefined && existing.remote !== "") {
+      return { ok: false, error: "This host's URL is managed by its SSH connection" };
+    }
+
+    const ping = await pingServer(normalized.origin, HEALTH_TIMEOUT_MS);
+    if (!ping.ok) return { ok: false, error: ping.error };
+
+    const migrated = migrateHostUrl(
+      userDataDir(),
+      existing.id,
+      normalized.origin,
+      resolveHostsYamlPath(),
+      ping.canonicalUrl ?? normalized.origin,
+    );
+    if (!migrated.ok) return migrated;
+
+    if (!views.entries.some((e) => e.hostId === existing.id)) {
+      hostProxyStates.delete(existing.id);
+      closeHostProxyListener(existing.id);
+    }
+    rebuildMenu();
+    return { ok: true, url: migrated.host.url };
+  });
+
   ipcMain.handle("hosts:probe", async (event, rawUrl: unknown): Promise<PingResult> => {
     if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
     if (typeof rawUrl !== "string") return { ok: false, error: "Invalid request" };
@@ -3813,13 +3946,29 @@ function registerIpcHandlers(): void {
         };
       }
       const isSsh = host.remote !== undefined && host.remote !== "";
-      const expectedCanonical =
-        host.canonicalUrl ?? (isLoopbackOrigin(host.url) ? undefined : host.url);
+      if (!isSsh && ping.canonicalUrl && canAutoSwitchHostUrl(host, ping.canonicalUrl)) {
+        const switched = await tryAutoSwitchHostUrl(host.id, ping.canonicalUrl);
+        if (switched.switched) {
+          return {
+            id: host.id,
+            name: host.name,
+            url: switched.url,
+            reachable: true,
+            latencyMs: ping.latencyMs,
+            ...(ping.version !== undefined ? { version: ping.version } : {}),
+            canonicalUrl: ping.canonicalUrl,
+            autoSwitched: true,
+            ...(switched.previousUrl !== undefined ? { previousUrl: switched.previousUrl } : {}),
+          };
+        }
+      }
       const drift =
         !isSsh &&
         ping.canonicalUrl !== undefined &&
-        expectedCanonical !== undefined &&
-        ping.canonicalUrl !== expectedCanonical;
+        (isLoopbackOrigin(host.url)
+          ? host.canonicalUrl !== undefined && ping.canonicalUrl !== host.canonicalUrl
+          : ping.canonicalUrl !== host.url ||
+            (host.canonicalUrl !== undefined && ping.canonicalUrl !== host.canonicalUrl));
       return {
         id: host.id,
         name: host.name,

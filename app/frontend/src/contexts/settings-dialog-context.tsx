@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { discardPresetsIntentOutside } from "@/lib/agent-presets-intent";
 import {
@@ -11,6 +11,7 @@ import {
   type SettingsAddressInput,
   type SettingsTab,
 } from "@/lib/settings-address";
+import { onShellOpenSettings } from "@/lib/shell";
 import { setQuakeMachineState } from "@/lib/quake-terminal";
 
 export type { SettingsTab } from "@/lib/settings-address";
@@ -110,6 +111,15 @@ export function SettingsDialogProvider({ children, onOpenRequest }: {
   }, [isOpen, updateSearch]);
 
   const setActiveTab = useCallback((tab: SettingsTab) => openSettings(tab), [openSettings]);
+  const openSettingsRef = useRef(openSettings);
+  openSettingsRef.current = openSettings;
+
+  useEffect(() => {
+    return onShellOpenSettings((tab) => {
+      openSettingsRef.current(tab);
+    });
+  }, []);
+
   const value = useMemo<SettingsDialogState>(() => ({
     isOpen,
     activeTab: address.tab,
