@@ -3,6 +3,8 @@ package snapshot
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -90,6 +92,14 @@ type serverState struct {
 	// dirtySince marks when the generation was first observed ahead of
 	// writtenGen; zero while clean. Drives the maxHold churn bound.
 	dirtySince time.Time
+	// active is true while the server's latest settled observation held >= 1
+	// user-facing session (excluding infra/ephemeral servers).
+	active bool
+	// emptyPending is true after a 0-session capture of a previously active
+	// server; the next tick re-checks so a transient session-recreation gap
+	// does not drop the server from .active.json, while an emptied _rk-ctl
+	// server leaves after one stable tick.
+	emptyPending bool
 }
 
 // Snapshotter periodically persists layout snapshots for every covered server
@@ -115,6 +125,8 @@ type Snapshotter struct {
 
 	// now is a clock seam for tests.
 	now func() time.Time
+	// bootID is the host boot identifier stamped into .active.json.
+	bootID string
 
 	// stampMu guards stamped. The tick goroutine is its only writer, but the
 	// lock keeps the map race-safe against tests that drive stampGitInfo
@@ -144,6 +156,10 @@ type Snapshotter struct {
 	// legitimately part of it); any write acquiring writeMu afterwards
 	// observes the bumped epoch and drops.
 	writeMu sync.Mutex
+	// activeInitialized and lastWrittenActive are guarded by writeMu and
+	// suppress steady-state .active.json rewrites when membership is unchanged.
+	activeInitialized bool
+	lastWrittenActive []string
 }
 
 // NewSnapshotter constructs a Snapshotter over the given source and store
@@ -162,6 +178,7 @@ func NewSnapshotter(src ServerSource, store *Store) *Snapshotter {
 		auditWindow:     defaultAuditWindow,
 		maxHold:         defaultMaxHold,
 		now:             time.Now,
+		bootID:          HostBootID(context.Background()),
 		stamped:         map[string]map[string]stampedGit{},
 		servers:         map[string]*serverState{},
 		auditedAt:       map[string]time.Time{},
@@ -212,6 +229,10 @@ func (s *Snapshotter) tick(ctx context.Context) {
 			// snapshot immediately so coverage begins without waiting a full
 			// safety interval.
 			due = true
+		case st.emptyPending:
+			// Re-check a previously active server that captured 0 sessions on
+			// the next tick without waiting out safetyInterval.
+			due = true
 		case gen == st.writtenGen:
 			// No event movement: safety pass when due.
 			st.dirtySince = time.Time{}
@@ -233,12 +254,29 @@ func (s *Snapshotter) tick(ctx context.Context) {
 			// bookkept as written and parked until the safety interval. The
 			// entry may have been deleted by a concurrent OnServerRemoved —
 			// then there is nothing to advance.
-			if s.snapshot(ctx, server) {
+			if ok, hasSessions, isEphemeral := s.snapshot(ctx, server); ok {
 				s.mu.Lock()
-				if st, ok := s.servers[server]; ok {
+				if st, exists := s.servers[server]; exists {
 					st.lastPass = now
 					st.writtenGen = gen
 					st.dirtySince = time.Time{}
+					switch {
+					case isEphemeral:
+						st.active = false
+						st.emptyPending = false
+					case hasSessions:
+						st.active = true
+						st.emptyPending = false
+					case st.active:
+						if !st.emptyPending {
+							st.emptyPending = true
+						} else {
+							st.active = false
+							st.emptyPending = false
+						}
+					default:
+						st.emptyPending = false
+					}
 				}
 				s.mu.Unlock()
 			}
@@ -273,6 +311,8 @@ func (s *Snapshotter) tick(ctx context.Context) {
 		}
 	}
 	s.stampMu.Unlock()
+
+	s.syncActiveCohort(now)
 }
 
 // stampGitInfo stamps each of the server's panes with its derived git branch,
@@ -421,7 +461,7 @@ func (s *Snapshotter) stampGitInfo(ctx context.Context, server string) {
 // anything else warns. A capture that raced OnServerRemoved (removedEpoch
 // advanced while it was in flight) is dropped under writeMu so it can never
 // land after the tombstone.
-func (s *Snapshotter) snapshot(ctx context.Context, server string) bool {
+func (s *Snapshotter) snapshot(ctx context.Context, server string) (ok bool, hasSessions bool, isEphemeral bool) {
 	s.mu.Lock()
 	epoch := s.removedEpoch[server]
 	s.mu.Unlock()
@@ -432,7 +472,7 @@ func (s *Snapshotter) snapshot(ctx context.Context, server string) bool {
 		// not-ephemeral — snapshot coverage is the safer default.
 		slog.Warn("snapshot: ephemeral read failed, proceeding as durable", "server", server, "err", err)
 	} else if eph {
-		return s.retire(ctx, server, epoch)
+		return s.retire(ctx, server, epoch), false, true
 	}
 
 	snap, err := s.capture(ctx, server)
@@ -442,8 +482,10 @@ func (s *Snapshotter) snapshot(ctx context.Context, server string) bool {
 		} else {
 			slog.Warn("snapshot: capture failed", "server", server, "err", err)
 		}
-		return false
+		return false, false, false
 	}
+
+	hasSessions = snap.SessionCount() > 0
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -452,18 +494,18 @@ func (s *Snapshotter) snapshot(ctx context.Context, server string) bool {
 	s.mu.Unlock()
 	if removed {
 		slog.Debug("snapshot: write dropped, server removed mid-capture", "server", server)
-		return false
+		return false, false, false
 	}
 	wrote, err := s.store.Write(snap)
 	if err != nil {
 		slog.Warn("snapshot: write failed", "server", server, "err", err)
-		return false
+		return false, false, false
 	}
 	if wrote {
 		slog.Debug("snapshot: written", "server", server,
 			"sessions", snap.SessionCount(), "windows", snap.WindowCount())
 	}
-	return true
+	return true, hasSessions, false
 }
 
 // retire handles a due pass for an ephemeral-marked server: no capture, no
@@ -525,6 +567,7 @@ func (s *Snapshotter) OnServerRemoved(server string) {
 	// then legitimately part of the tombstone) and excludes later ones.
 	s.writeMu.Lock()
 	created, err := s.store.Tombstone(server, now, audited)
+	s.syncActiveCohortLocked(now)
 	s.writeMu.Unlock()
 	if err != nil {
 		slog.Warn("snapshot: tombstone failed", "server", server, "err", err)
@@ -536,4 +579,54 @@ func (s *Snapshotter) OnServerRemoved(server string) {
 		return
 	}
 	slog.Info("snapshot: tombstoned dead server", "server", server, "audited", audited)
+}
+
+func (s *Snapshotter) activeServerSlice() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.servers))
+	for srv, st := range s.servers {
+		if st.active && !infraServerName(srv) {
+			out = append(out, srv)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (s *Snapshotter) syncActiveCohort(now time.Time) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.syncActiveCohortLocked(now)
+}
+
+// syncActiveCohortLocked persists .active.json when the sorted active server
+// slice changes. Caller must hold writeMu.
+func (s *Snapshotter) syncActiveCohortLocked(now time.Time) {
+	next := s.activeServerSlice()
+
+	if !s.activeInitialized {
+		// On a pre-upgrade store with lingering legacy snapshots and no active
+		// servers yet, avoid creating .active.json until an active server
+		// appears so pre-upgrade reboot offers are not prematurely hidden.
+		if len(next) == 0 && !s.store.HasActiveCohort() && s.store.HasLegacyLingeringOffers() {
+			return
+		}
+		if prev, err := s.store.LoadActiveCohort(); err == nil && prev != nil &&
+			prev.BootID == s.bootID && slices.Equal(prev.Servers, next) {
+			s.lastWrittenActive = prev.Servers
+			s.activeInitialized = true
+			return
+		}
+	}
+
+	if s.activeInitialized && slices.Equal(next, s.lastWrittenActive) {
+		return
+	}
+	if err := s.store.WriteActiveCohort(s.bootID, now, next); err != nil {
+		slog.Warn("snapshot: write active cohort failed", "err", err)
+		return
+	}
+	s.lastWrittenActive = next
+	s.activeInitialized = true
 }

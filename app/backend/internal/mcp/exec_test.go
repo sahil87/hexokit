@@ -34,6 +34,16 @@ func TestBuildArgvSeededNewRows(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("snapshot_list argv = %v, want %v", got, want)
 	}
+	got = BuildArgv(byName["snapshot_offers"], map[string]any{})
+	want = []string{"mux", "snapshot", "offers", "--json"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("snapshot_offers argv = %v, want %v", got, want)
+	}
+	got = BuildArgv(byName["snapshot_restore"], map[string]any{"all": true, "resume": true})
+	want = []string{"mux", "snapshot", "restore", "--resume", "--all"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("snapshot_restore(--all --resume) argv = %v, want %v", got, want)
+	}
 	got = BuildArgv(byName["gui_shot"], map[string]any{"max_width": float64(800)})
 	want = []string{"gui", "shot", "--max-width", "800", "--json"}
 	if !reflect.DeepEqual(got, want) {

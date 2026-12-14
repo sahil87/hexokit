@@ -124,6 +124,20 @@ func TestSkillRestoreProcedureE2E(t *testing.T) {
 		t.Fatalf("inventory before restore lists %v, want no live server", servers)
 	}
 
+	// `mux snapshot offers --json` excludes rk-test-* sockets by design (never
+	// offers test strays).
+	var offers struct {
+		Result []struct {
+			Server string `json:"server"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(hmRun(t, bin, env, "mux", "snapshot", "offers", "--json")), &offers); err != nil {
+		t.Fatalf("parse snapshot offers --json: %v", err)
+	}
+	if len(offers.Result) != 0 {
+		t.Fatalf("snapshot offers --json = %+v, want [] (rk-test-* excluded)", offers.Result)
+	}
+
 	// Step 3 of the page: restore the layout.
 	report := hmRun(t, bin, env, "mux", "snapshot", "restore", server)
 	for _, want := range []string{"was running: claude", "fresh shells"} {

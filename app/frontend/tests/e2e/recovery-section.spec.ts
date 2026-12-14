@@ -1,19 +1,18 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Recovery section on the Host Overview (`/`) — the zone for
-// reboot-orphaned tmux servers whose layout snapshots survived on disk. It
+// pre-shutdown cohort workspaces whose layout snapshots survived on disk. It
 // renders ONLY when GET /api/recovery returns a non-empty offers list (zero
 // footprint otherwise), slotted between the WORKSPACES and SERVICES zones
 // with a SectionHeading labelled "Recovery". Each offer renders one row: a
-// hollow (non-live) dot, the server name, a meta line, a Restore button, an ×
-// dismiss button, and a chevron that expands a read-only session tree.
-// Restore all (N) and Dismiss all ride the heading's side slot when more than
-// one offer exists and run sequential per-server restore/dismiss POSTs (no
-// bulk endpoint). The offer list and both mutating POSTs are route-mocked
-// (the mutating routes carry the trailing `*` glob — the mutating-route
-// idiom from the withServer era, kept so a query string can never slip past
-// the mock). Everything else (state socket, boards, metrics) rides the real
-// e2e backend.
+// selection checkbox (checked by default), a chevron expander, a hollow
+// (non-live) dot, the server name, a meta line, a Restore button, and an ×
+// dismiss button. When >=1 resumable agent exists across offers, a default-on
+// `Resume agents (N)` checkbox rides the heading's side slot alongside
+// `Restore all (N)` / `Restore selected (K)` and `Dismiss all` / `Dismiss
+// selected` when more than one offer exists. The offer list and both mutating
+// POSTs are route-mocked (the mutating routes carry the trailing `*` glob);
+// everything else rides the real e2e backend.
 //
 // Shared setup: **/api/recovery (GET) → {"offers": [...]} from a MUTABLE list
 // the mutation tests shrink before the component's post-mutation refetch,
@@ -21,27 +20,29 @@ import { test, expect, type Page } from "@playwright/test";
 // **/api/recovery/restore* (POST) → 200 with a report body, request body
 // captured; **/api/recovery/dismiss* (POST) → 200 {"ok":true}, body captured.
 // **/api/servers (GET) → a single server `dev`, so the WORKSPACES zone is
-// deterministic (the section under test sits directly below it, and a restore
-// success refetches this list). Two offer fixtures: `kit` (one session `dev`
-// with color 4, a 1-pane zsh window and a 2-pane `zsh, claude -c` tab flagged
-// resumable, takenAt one hour old) and `work` (two sessions, three tabs,
-// takenAt two minutes old). Readiness signal: the `WORKSPACES` zone heading
-// is visible. Rows are located by data-testid="recovery-row-<server>"; the
-// expanded tree by data-testid="recovery-session-<name>"; controls by their
-// accessible names.
+// deterministic. Readiness signal: the `Workspaces` zone heading is visible.
 
 const OFFER_KIT = {
   server: "kit",
   takenAt: new Date(Date.now() - 3600_000).toISOString(),
+  shutdownAt: new Date(Date.now() - 3600_000).toISOString(),
   sessionCount: 1,
   windowCount: 2,
+  resumableCount: 1,
   sessions: [
     {
       name: "dev",
       color: "4",
       windows: [
         { index: 0, name: "shell", paneCount: 1, commands: ["zsh"], resumable: false },
-        { index: 1, name: "agent", paneCount: 2, commands: ["zsh", "claude -c"], resumable: true },
+        {
+          index: 1,
+          name: "agent",
+          paneCount: 2,
+          commands: ["zsh", "claude -c"],
+          agentSessions: [{ cli: "claude", ref: "claude:abc123", resumable: true }],
+          resumable: true,
+        },
       ],
     },
   ],
@@ -50,13 +51,22 @@ const OFFER_KIT = {
 const OFFER_WORK = {
   server: "work",
   takenAt: new Date(Date.now() - 120_000).toISOString(),
+  shutdownAt: new Date(Date.now() - 120_000).toISOString(),
   sessionCount: 2,
   windowCount: 3,
+  resumableCount: 1,
   sessions: [
     {
       name: "ops",
       windows: [
-        { index: 0, name: "logs", paneCount: 1, commands: ["htop"], resumable: false },
+        {
+          index: 0,
+          name: "codex-tab",
+          paneCount: 1,
+          commands: ["codex"],
+          agentSessions: [{ cli: "codex", ref: "codex:xyz99", resumable: true }],
+          resumable: true,
+        },
       ],
     },
   ],
@@ -70,15 +80,21 @@ async function mockRecovery(page: Page, offers: object[]) {
   const restoreBodies: unknown[] = [];
   const dismissBodies: unknown[] = [];
 
-  // Mutating routes first (trailing `*` — a `?server=` suffix must never miss
-  // the mock); the plain GET glob matches `/api/recovery` exactly, never the
-  // POST subpaths.
   await page.route("**/api/recovery/restore*", async (route) => {
-    restoreBodies.push(route.request().postDataJSON());
+    const body = route.request().postDataJSON() as { server?: string };
+    restoreBodies.push(body);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ sessionsCreated: 1 }),
+      body: JSON.stringify({
+        server: body.server,
+        sessions: [
+          {
+            name: "dev",
+            windows: [{ index: 1, name: "agent", panes: 2, resumedAgents: ["claude:abc123"] }],
+          },
+        ],
+      }),
     });
   });
   await page.route("**/api/recovery/dismiss*", async (route) => {
@@ -111,7 +127,6 @@ async function mockServers(page: Page) {
 
 async function gotoHost(page: Page) {
   await page.goto("/");
-  // Readiness: the WORKSPACES zone has rendered its (mocked) tile grid.
   await expect(page.getByRole("heading", { name: "Workspaces" })).toBeVisible({
     timeout: 15_000,
   });
@@ -137,25 +152,24 @@ test.describe("Recovery section", () => {
 
     await expect(page.getByRole("region", { name: "Recovery" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Recovery" })).toHaveCount(0);
-    // The surrounding zones render normally — nothing reserved the space.
     await expect(page.getByRole("heading", { name: "Services" })).toBeVisible();
   });
 
   /**
-   * Proves: the section anatomy — heading, one row per offer (hollow dot,
-   * meta line, Restore + dismiss buttons), and the Restore-all control in the
-   * heading's side slot gated on more than one offer.
+   * Proves: the section anatomy — heading, default-on `Resume agents` checkbox,
+   * one row per offer (selection checkbox, hollow dot, meta line with agent
+   * count and shutdown age, Restore + dismiss buttons), and Restore all (2).
    *
    * Steps:
    * 1. Mock two offers (`kit`, `work`); load `/`.
-   * 2. Assert the `Recovery` region and heading are visible, plus the
-   *    `Restore all (2)` button.
-   * 3. On the `kit` row assert the hollow dot (`not running`), the meta line
-   *    `1 group · 2 tabs · last seen 1h ago · system restart`, and the
-   *    `Restore kit` / `Dismiss recovery for kit` buttons; assert the `work`
-   *    row exists.
+   * 2. Assert the `Recovery` region, heading, checked `Resume agents`
+   *    checkbox, and `Restore all (2)` button are visible.
+   * 3. On the `kit` row assert the checked selection checkbox, hollow dot
+   *    (`not running`), meta line `1 group · 2 tabs · 1 agent · active before
+   *    shutdown (1h ago)`, and `Restore kit` / `Dismiss recovery for kit`
+   *    buttons; assert the `work` row exists.
    */
-  test("populated offers render the heading, one row per offer, and Restore all (2)", async ({
+  test("populated offers render the heading, Resume agents toggle, per-row checkboxes, and Restore all (2)", async ({
     page,
   }) => {
     await mockRecovery(page, [OFFER_KIT, OFFER_WORK]);
@@ -165,34 +179,36 @@ test.describe("Recovery section", () => {
     const region = page.getByRole("region", { name: "Recovery" });
     await expect(region).toBeVisible();
     await expect(page.getByRole("heading", { name: "Recovery" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Resume agents" })).toBeChecked();
     await expect(page.getByRole("button", { name: "Restore all (2)" })).toBeVisible();
 
     const kitRow = page.getByTestId("recovery-row-kit");
     await expect(kitRow).toBeVisible();
+    await expect(kitRow.getByRole("checkbox", { name: "Select kit" })).toBeChecked();
     await expect(kitRow.getByRole("img", { name: "not running" })).toBeVisible();
-    await expect(kitRow).toContainText("1 group · 2 tabs · last seen 1h ago · system restart");
+    await expect(kitRow).toContainText(
+      "1 group · 2 tabs · 1 agent · active before shutdown (1h ago)",
+    );
     await expect(kitRow.getByRole("button", { name: "Restore kit" })).toBeVisible();
     await expect(kitRow.getByRole("button", { name: "Dismiss recovery for kit" })).toBeVisible();
     await expect(page.getByTestId("recovery-row-work")).toBeVisible();
   });
 
   /**
-   * Proves: the row's expand affordance reveals the offer payload's inline
-   * layout tree — no second request — with tabs, pane counts, former
-   * commands, and the display-only resumable tag.
+   * Proves: expanding a row reveals its inline layout tree with per-agent pills
+   * reflecting the `Resume agents` checkbox (`claude · resume` when checked,
+   * `claude · shell only` when unchecked), and carries no interactive buttons.
    *
    * Steps:
    * 1. Mock one offer (`kit`); load `/`.
-   * 2. Assert the toggle starts aria-expanded="false" and no `resumable` tag
-   *    is in the DOM.
-   * 3. Click `Show layout for kit`; assert the toggle flips to `Hide layout
-   *    for kit` with aria-expanded="true" and the tree carries the session
-   *    name, both tab lines (`0: shell · 1 pane`, `1: agent · 2 panes`), the
-   *    joined former commands (`zsh, claude -c`), and the `resumable` tag.
-   * 4. Assert the tree contains no buttons (read-only — no resume
-   *    affordance).
+   * 2. Assert the toggle starts aria-expanded="false" and no `claude · resume`
+   *    pill is in the DOM.
+   * 3. Click `Show layout for kit`; assert the tree shows both tab lines,
+   *    former commands, and `claude · resume` with zero buttons inside.
+   * 4. Uncheck `Resume agents` and assert the pill switches to
+   *    `claude · shell only`.
    */
-  test("the chevron expands the read-only session tree (swatch, tabs, commands, resumable tag)", async ({
+  test("the chevron expands the read-only session tree and pills reflect the Resume agents toggle", async ({
     page,
   }) => {
     await mockRecovery(page, [OFFER_KIT]);
@@ -202,10 +218,9 @@ test.describe("Recovery section", () => {
     const toggle = page.getByRole("button", { name: "Show layout for kit" });
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByText("resumable")).toHaveCount(0);
+    await expect(page.getByText("claude · resume")).toHaveCount(0);
 
     await toggle.click();
-    // The toggle's accessible name flips Show → Hide with the state.
     const expandedToggle = page.getByRole("button", { name: "Hide layout for kit" });
     await expect(expandedToggle).toHaveAttribute("aria-expanded", "true");
     const tree = page.getByTestId("recovery-session-dev");
@@ -214,26 +229,24 @@ test.describe("Recovery section", () => {
     await expect(tree).toContainText("0: shell · 1 pane");
     await expect(tree).toContainText("1: agent · 2 panes");
     await expect(tree).toContainText("zsh, claude -c");
-    await expect(tree.getByText("resumable")).toBeVisible();
-
-    // Read-only: the tree carries no buttons (no resume affordance).
+    await expect(tree.getByText("claude · resume")).toBeVisible();
     await expect(tree.getByRole("button")).toHaveCount(0);
+
+    await page.getByRole("checkbox", { name: "Resume agents" }).uncheck();
+    await expect(tree.getByText("claude · shell only")).toBeVisible();
   });
 
   /**
-   * Proves: the restore flow's success path — body-addressed POST, row
-   * removal, and the mount-fetch + post-mutation refetch cadence.
+   * Proves: the restore flow's default path sends `resumeAgents: true`,
+   * removes the row, and refetches the offers list.
    *
    * Steps:
-   * 1. Mock two offers; load `/`; assert the `kit` row and exactly one GET so
-   *    far.
-   * 2. Shrink the mocked offers to `work` only (what the backend returns
-   *    after the restore), then click `Restore kit`.
-   * 3. Assert one restore POST with body {"server": "kit"}.
-   * 4. Assert the `kit` row is gone, `work` remains, and the GET counter
-   *    reaches 2 (mount fetch + post-mutation refetch).
+   * 1. Mock two offers; load `/`; assert `kit` and 1 GET so far.
+   * 2. Shrink the mocked offers to `work` only, then click `Restore kit`.
+   * 3. Assert one restore POST with body {"server": "kit", "resumeAgents": true}.
+   * 4. Assert the `kit` row is gone, `work` remains, and GET reaches 2.
    */
-  test("restore POSTs the server name, removes the row, and refetches the offers", async ({
+  test("restore POSTs {server, resumeAgents:true} by default, removes the row, and refetches", async ({
     page,
   }) => {
     const { state, getCount, restoreBodies } = await mockRecovery(page, [OFFER_KIT, OFFER_WORK]);
@@ -242,16 +255,50 @@ test.describe("Recovery section", () => {
     await expect(page.getByTestId("recovery-row-kit")).toBeVisible();
     expect(getCount.n).toBe(1);
 
-    // The backend drops the offer once restored — the refetch returns less.
     state.offers = [OFFER_WORK];
     await page.getByRole("button", { name: "Restore kit" }).click();
 
     await expect.poll(() => restoreBodies.length).toBe(1);
-    expect(restoreBodies[0]).toEqual({ server: "kit" });
+    expect(restoreBodies[0]).toEqual({ server: "kit", resumeAgents: true });
     await expect(page.getByTestId("recovery-row-kit")).toHaveCount(0);
     await expect(page.getByTestId("recovery-row-work")).toBeVisible();
-    // Mount fetch + the post-mutation refetch.
     await expect.poll(() => getCount.n).toBe(2);
+  });
+
+  /**
+   * Proves: unchecking a workspace row narrows bulk restore to the selected
+   * subset (`Restore selected (1)`), and unchecking `Resume agents` sends
+   * `resumeAgents: false` (shells-only opt-out).
+   *
+   * Steps:
+   * 1. Mock two offers (`kit`, `work`); load `/`.
+   * 2. Uncheck `Select work`; assert the bulk button reads `Restore selected (1)`.
+   * 3. Uncheck `Resume agents`.
+   * 4. Update the mutable offers list to `[OFFER_WORK]` and click
+   *    `Restore selected (1)`.
+   * 5. Assert only one restore POST landed with `{"server": "kit", "resumeAgents": false}`
+   *    and `work` remains in the DOM.
+   */
+  test("partial checkbox selection and shells-only opt-out send only selected workspaces with resumeAgents:false", async ({
+    page,
+  }) => {
+    const { state, restoreBodies } = await mockRecovery(page, [OFFER_KIT, OFFER_WORK]);
+    await mockServers(page);
+    await gotoHost(page);
+
+    await expect(page.getByRole("button", { name: "Restore all (2)" })).toBeVisible();
+    await page.getByRole("checkbox", { name: "Select work" }).uncheck();
+    const restoreSelected = page.getByRole("button", { name: "Restore selected (1)" });
+    await expect(restoreSelected).toBeVisible();
+    await page.getByRole("checkbox", { name: "Resume agents" }).uncheck();
+
+    state.offers = [OFFER_WORK];
+    await restoreSelected.click();
+
+    await expect.poll(() => restoreBodies.length).toBe(1);
+    expect(restoreBodies[0]).toEqual({ server: "kit", resumeAgents: false });
+    await expect(page.getByTestId("recovery-row-kit")).toHaveCount(0);
+    await expect(page.getByTestId("recovery-row-work")).toBeVisible();
   });
 
   /**
@@ -280,19 +327,14 @@ test.describe("Recovery section", () => {
   });
 
   /**
-   * Proves: the heading's Dismiss-all control drives the same sequential
-   * per-server dismiss flow as the per-row × (one POST per offer, no bulk
-   * endpoint), and with every offer dismissed the Recovery region disappears
-   * entirely — zero footprint.
+   * Proves: the heading's Dismiss-all control drives sequential per-server
+   * dismisses and collapses the Recovery region when empty.
    *
    * Steps:
-   * 1. Mock two offers (`kit`, `work`); load `/`; assert the `Dismiss all`
-   *    button is visible in the heading's side slot.
-   * 2. Empty the mocked offers list (what the backend returns once everything
-   *    is dismissed), then click `Dismiss all`.
-   * 3. Assert two dismiss POSTs land, in offer order: {"server": "kit"} then
-   *    {"server": "work"}.
-   * 4. Assert the `Recovery` region has left the DOM.
+   * 1. Mock two offers (`kit`, `work`); load `/`; assert `Dismiss all`.
+   * 2. Empty the mocked offers list, then click `Dismiss all`.
+   * 3. Assert two dismiss POSTs land: {"server": "kit"} then {"server": "work"}.
+   * 4. Assert the `Recovery` region leaves the DOM.
    */
   test("Dismiss all POSTs one dismiss per server and the section leaves the DOM", async ({
     page,
@@ -302,8 +344,6 @@ test.describe("Recovery section", () => {
     await gotoHost(page);
     await expect(page.getByRole("button", { name: "Dismiss all" })).toBeVisible();
 
-    // The backend drops each offer once dismissed — the refetches return less,
-    // then nothing.
     state.offers = [];
     await page.getByRole("button", { name: "Dismiss all" }).click();
 

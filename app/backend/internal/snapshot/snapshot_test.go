@@ -58,7 +58,7 @@ func TestCaptureServerAssemblesSnapshot(t *testing.T) {
 		}, nil,
 		map[string][]tmux.LayoutPane{
 			"@1": {
-				{WindowID: "@1", PaneID: "%1", Index: 1, Cwd: "/b", Command: "claude"},
+				{WindowID: "@1", PaneID: "%1", Index: 1, Cwd: "/b", Command: "claude", AgentSession: "claude:abc123"},
 				{WindowID: "@1", PaneID: "%0", Index: 0, Cwd: "/a", Command: "zsh", Active: true},
 			},
 		}, nil,
@@ -104,6 +104,9 @@ func TestCaptureServerAssemblesSnapshot(t *testing.T) {
 	}
 	if w1.Panes[0].Cwd != "/a" || w1.Panes[0].Command != "zsh" || !w1.Panes[0].Active {
 		t.Errorf("pane %%0 = %+v", w1.Panes[0])
+	}
+	if w1.Panes[1].AgentSession != "claude:abc123" {
+		t.Errorf("pane %%1 AgentSession = %q, want claude:abc123", w1.Panes[1].AgentSession)
 	}
 	if snap.WindowCount() != 3 || snap.SessionCount() != 2 {
 		t.Errorf("counts = %d sessions / %d windows", snap.SessionCount(), snap.WindowCount())

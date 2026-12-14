@@ -209,3 +209,78 @@ func TestInfraServerName(t *testing.T) {
 		}
 	}
 }
+
+func TestRestorableOffers_CohortFilteringAndAgentSessions(t *testing.T) {
+	SetResumableCLI(func(cli string) bool {
+		return cli == "claude" || cli == "codex"
+	})
+	t.Cleanup(func() { SetResumableCLI(nil) })
+
+	s := NewStore(t.TempDir())
+	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	tShutdown := time.Date(2026, 12, 14, 11, 55, 0, 0, time.UTC)
+
+	kitSnap := &Snapshot{
+		Server:  "kit",
+		TakenAt: t0,
+		Sessions: []Session{{
+			Name: "main",
+			Windows: []Window{{
+				Index: 1, ID: "@1", Name: "agents",
+				Panes: []Pane{
+					{ID: "%0", Index: 0, Cwd: "/proj", Command: "zsh", AgentSession: "claude:abc12345"},
+					{ID: "%1", Index: 1, Cwd: "/proj", Command: "codex", AgentSession: "codex:xyz99"},
+					{ID: "%2", Index: 2, Cwd: "/proj", Command: "gemini", AgentSession: "gemini:gem1"},
+					{ID: "%3", Index: 3, Cwd: "/proj", Command: "zsh", AgentSession: "claude:../bad;rm"},
+				},
+			}},
+		}},
+	}
+	if _, err := s.Write(kitSnap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write(testSnap("old-empty", t0, "shell")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteActiveCohort("boot-1", tShutdown, []string{"kit"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReconcileOnStartup(nil, "boot-2"); err != nil {
+		t.Fatal(err)
+	}
+
+	offers, err := s.RestorableOffers(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offers) != 1 || offers[0].Server != "kit" {
+		t.Fatalf("offers = %+v, want only [kit]", offers)
+	}
+	o := offers[0]
+	if o.ShutdownAt == nil || !o.ShutdownAt.Equal(tShutdown) {
+		t.Errorf("ShutdownAt = %v, want %v", o.ShutdownAt, tShutdown)
+	}
+	if o.ResumableCount != 2 {
+		t.Errorf("ResumableCount = %d, want 2 (claude + codex)", o.ResumableCount)
+	}
+	win := o.Sessions[0].Windows[0]
+	if !win.Resumable || len(win.AgentSessions) != 3 {
+		t.Fatalf("AgentSessions = %+v (resumable=%v), want 3 valid refs (malformed skipped)", win.AgentSessions, win.Resumable)
+	}
+	if win.AgentSessions[2].CLI != "gemini" || win.AgentSessions[2].Resumable {
+		t.Errorf("gemini entry = %+v, want resumable=false", win.AgentSessions[2])
+	}
+
+	// Dismissing kit clears .last-shutdown.json while .active.json remains,
+	// so RestorableOffers returns [] (no fallback to old snapshots).
+	if err := s.Dismiss("kit"); err != nil {
+		t.Fatal(err)
+	}
+	offers, err = s.RestorableOffers(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offers) != 0 {
+		t.Fatalf("offers after dismiss = %+v, want []", offers)
+	}
+}

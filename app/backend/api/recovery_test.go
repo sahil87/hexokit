@@ -128,7 +128,7 @@ func TestHandleRecoveryRestore_ValidationBeforeAnyAccess(t *testing.T) {
 
 	restoreCalls := 0
 	orig := restoreSnapshotFn
-	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot) (*snapshot.Report, error) {
+	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot, opts snapshot.RestoreOptions) (*snapshot.Report, error) {
 		restoreCalls++
 		return &snapshot.Report{Server: server}, nil
 	}
@@ -162,21 +162,31 @@ func TestHandleRecoveryRestore_Success(t *testing.T) {
 	if _, err := store.Write(recoverySnap("kit", base, "zsh")); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.WriteShutdownCohort(&snapshot.ShutdownCohort{
+		BootID:     "boot-1",
+		ShutdownAt: base,
+		Servers:    []string{"kit"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
+	var gotOpts snapshot.RestoreOptions
 	orig := restoreSnapshotFn
-	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot) (*snapshot.Report, error) {
+	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot, opts snapshot.RestoreOptions) (*snapshot.Report, error) {
 		if server != "kit" || snap == nil || snap.Server != "kit" {
 			t.Errorf("engine args = %q %+v, want kit snapshot", server, snap)
 		}
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("engine context carries no deadline (the ~60s restore bound)")
 		}
+		gotOpts = opts
 		return &snapshot.Report{
 			Server: server,
 			Sessions: []snapshot.RestoredSession{{
 				Name: "s1",
 				Windows: []snapshot.RestoredWindow{{
 					Index: 1, Name: "w1", Panes: 1, FormerCommands: []string{"zsh"},
+					ResumedAgents: []string{"claude:abc123"},
 				}},
 			}},
 		}, nil
@@ -188,10 +198,13 @@ func TestHandleRecoveryRestore_Success(t *testing.T) {
 	router := s.buildRouter()
 
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest("POST", "/api/recovery/restore", strings.NewReader(`{"server":"kit"}`)))
+	router.ServeHTTP(rec, httptest.NewRequest("POST", "/api/recovery/restore", strings.NewReader(`{"server":"kit","resumeAgents":true}`)))
 
 	if rec.Code != 200 {
 		t.Fatalf("status = %d, want 200. body=%s", rec.Code, rec.Body.String())
+	}
+	if !gotOpts.ResumeAgents {
+		t.Error("ResumeAgents = false, want true")
 	}
 	var report snapshot.Report
 	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
@@ -199,6 +212,12 @@ func TestHandleRecoveryRestore_Success(t *testing.T) {
 	}
 	if report.Server != "kit" || len(report.Sessions) != 1 || report.Sessions[0].Windows[0].FormerCommands[0] != "zsh" {
 		t.Errorf("report = %+v", report)
+	}
+	if got := report.Sessions[0].Windows[0].ResumedAgents; len(got) != 1 || got[0] != "claude:abc123" {
+		t.Errorf("resumedAgents = %v, want [claude:abc123]", got)
+	}
+	if cohort, err := store.LoadShutdownCohort(); err != nil || cohort != nil {
+		t.Errorf("shutdown cohort after restore = %+v, %v, want nil (kit removed)", cohort, err)
 	}
 }
 
@@ -212,7 +231,7 @@ func TestHandleRecoveryRestore_EngineErrorSurfaces(t *testing.T) {
 	}
 
 	orig := restoreSnapshotFn
-	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot) (*snapshot.Report, error) {
+	restoreSnapshotFn = func(ctx context.Context, server string, snap *snapshot.Snapshot, opts snapshot.RestoreOptions) (*snapshot.Report, error) {
 		return nil, errors.New(`server "kit" is alive with 2 session(s) — refusing to restore over it`)
 	}
 	t.Cleanup(func() { restoreSnapshotFn = orig })

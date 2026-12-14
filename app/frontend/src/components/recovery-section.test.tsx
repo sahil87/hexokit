@@ -36,15 +36,24 @@ function makeOffer(server: string, overrides: Partial<RecoveryOffer> = {}): Reco
   return {
     server,
     takenAt: new Date(Date.now() - 3600_000).toISOString(),
+    shutdownAt: new Date(Date.now() - 3600_000).toISOString(),
     sessionCount: 1,
     windowCount: 2,
+    resumableCount: 1,
     sessions: [
       {
         name: "dev",
         color: "4",
         windows: [
           { index: 0, name: "shell", paneCount: 1, commands: ["zsh"], resumable: false },
-          { index: 1, name: "agent", paneCount: 2, commands: ["zsh", "claude -c"], resumable: true },
+          {
+            index: 1,
+            name: "agent",
+            paneCount: 2,
+            commands: ["zsh", "claude -c"],
+            agentSessions: [{ cli: "claude", ref: "claude:abc123", resumable: true }],
+            resumable: true,
+          },
         ],
       },
     ],
@@ -109,7 +118,7 @@ describe("RecoverySection", () => {
     );
   });
 
-  it("renders one row per offer with hollow dot, name, meta line, Restore, ×, and chevron", async () => {
+  it("renders one row per offer with hollow dot, name, meta line, Resume agents toggle, Restore, ×, and chevron", async () => {
     vi.mocked(getRecoveryOffers).mockResolvedValue([makeOffer("kit")]);
     renderSection();
 
@@ -118,7 +127,9 @@ describe("RecoverySection", () => {
     const row = screen.getByTestId("recovery-row-kit");
     expect(row).toHaveTextContent("kit");
     expect(within(row).getByRole("img", { name: "not running" })).toBeInTheDocument();
-    expect(row).toHaveTextContent("1 group · 2 tabs · last seen 1h ago · system restart");
+    expect(within(row).getByRole("checkbox", { name: "Select kit" })).toBeChecked();
+    expect(row).toHaveTextContent("1 group · 2 tabs · 1 agent · active before shutdown (1h ago)");
+    expect(screen.getByRole("checkbox", { name: "Resume agents" })).toBeChecked();
     expect(within(row).getByRole("button", { name: "Restore kit" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Dismiss recovery for kit" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Show layout for kit" })).toHaveAttribute(
@@ -139,12 +150,12 @@ describe("RecoverySection", () => {
     expect(screen.getByRole("button", { name: "Dismiss all" })).toBeInTheDocument();
   });
 
-  it("expands the chevron to the read-only session tree (swatch, windows, commands, resumable tag)", async () => {
+  it("expands the chevron to the read-only session tree (swatch, windows, commands, per-agent pills)", async () => {
     vi.mocked(getRecoveryOffers).mockResolvedValue([makeOffer("kit")]);
     renderSection();
 
     const toggle = await screen.findByRole("button", { name: "Show layout for kit" });
-    expect(screen.queryByText("resumable")).not.toBeInTheDocument();
+    expect(screen.queryByText("claude · resume")).not.toBeInTheDocument();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -153,15 +164,18 @@ describe("RecoverySection", () => {
     expect(tree).toHaveTextContent("0: shell · 1 pane");
     expect(tree).toHaveTextContent("1: agent · 2 panes");
     expect(tree).toHaveTextContent("zsh, claude -c");
-    // Only the agent window is tagged; the tag is display-only (no affordance).
-    expect(within(tree).getByText("resumable")).toBeInTheDocument();
+    expect(within(tree).getByText("claude · resume")).toBeInTheDocument();
     expect(within(tree).queryByRole("button")).toBeNull();
 
+    // Unchecking "Resume agents" switches the pill to shell only.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Resume agents" }));
+    expect(within(tree).getByText("claude · shell only")).toBeInTheDocument();
+
     fireEvent.click(toggle);
-    expect(screen.queryByText("resumable")).not.toBeInTheDocument();
+    expect(screen.queryByText("claude · shell only")).not.toBeInTheDocument();
   });
 
-  it("restore: shows restoring… in flight, then removes the row, refetches offers, and refreshes the live server list", async () => {
+  it("restore: sends resumeAgents:true by default, shows restoring… in flight, toasts summary, and refreshes servers", async () => {
     // Mount fetch returns the offer; the post-restore refetch returns none
     // (the backend drops the offer once its server is restored).
     vi.mocked(getRecoveryOffers)
@@ -172,13 +186,16 @@ describe("RecoverySection", () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole("button", { name: "Restore kit" }));
-    expect(restoreRecoveryServer).toHaveBeenCalledWith("kit");
+    expect(restoreRecoveryServer).toHaveBeenCalledWith("kit", { resumeAgents: true });
     // Indeterminate per-row state while the POST is in flight.
     expect(await screen.findByText("restoring…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore kit" })).not.toBeInTheDocument();
     expect(screen.getByTestId("recovery-row-kit")).toBeInTheDocument();
 
-    restoreCall.resolve({});
+    restoreCall.resolve({
+      server: "kit",
+      sessions: [{ name: "dev", windows: [{ index: 1, name: "agent", panes: 2, resumedAgents: ["claude:abc123"] }] }],
+    });
     await waitFor(() =>
       expect(screen.queryByTestId("recovery-row-kit")).not.toBeInTheDocument(),
     );
@@ -187,6 +204,27 @@ describe("RecoverySection", () => {
     // Mount fetch + post-mutation refetch.
     await waitFor(() => expect(getRecoveryOffers).toHaveBeenCalledTimes(2));
     expect(refreshServersMock).toHaveBeenCalledTimes(1);
+    expect(addToastMock).toHaveBeenCalledWith("Restored kit (1 agent resumed)");
+  });
+
+  it("restore with Resume agents unchecked sends resumeAgents:false and supports partial row selection", async () => {
+    vi.mocked(getRecoveryOffers)
+      .mockResolvedValueOnce([makeOffer("kit"), makeOffer("work")])
+      .mockResolvedValue([makeOffer("work")]);
+    vi.mocked(restoreRecoveryServer).mockResolvedValue({ server: "kit", sessions: [] });
+    renderSection();
+
+    await screen.findByRole("button", { name: "Restore all (2)" });
+    // Uncheck work -> button label updates to Restore selected (1).
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select work" }));
+    const restoreSelectedBtn = screen.getByRole("button", { name: "Restore selected (1)" });
+    // Uncheck Resume agents -> passes resumeAgents: false.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Resume agents" }));
+
+    fireEvent.click(restoreSelectedBtn);
+    await waitFor(() => expect(restoreRecoveryServer).toHaveBeenCalledTimes(1));
+    expect(restoreRecoveryServer).toHaveBeenCalledWith("kit", { resumeAgents: false });
+    expect(addToastMock).toHaveBeenCalledWith("Restored kit");
   });
 
   it("restore failure: the row returns to rest and the error surfaces via toast", async () => {

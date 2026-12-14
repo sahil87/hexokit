@@ -4015,6 +4015,12 @@ func SelectWindowInSession(session, windowID, server string) error {
 // If horizontal is true, the pane is split left/right (-h flag); otherwise top/bottom.
 // If cwd is non-empty, the new pane starts in that directory (-c flag).
 func SplitWindow(windowID string, horizontal bool, cwd string, server string) (string, error) {
+	return SplitWindowWithCommand(windowID, horizontal, cwd, "", server)
+}
+
+// SplitWindowWithCommand splits a window and optionally starts command in the
+// new pane (empty = fresh shell).
+func SplitWindowWithCommand(windowID string, horizontal bool, cwd, command, server string) (string, error) {
 	ctx, cancel := withTimeout()
 	defer cancel()
 
@@ -4026,6 +4032,9 @@ func SplitWindow(windowID string, horizontal bool, cwd string, server string) (s
 		args = append(args, "-c", cwd)
 	}
 	args = append(args, "-t", windowID, "-d", "-P", "-F", "#{pane_id}")
+	if command != "" {
+		args = append(args, command)
+	}
 	lines, err := tmuxExecServer(ctx, server, args...)
 	if err != nil {
 		return "", err

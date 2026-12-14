@@ -210,7 +210,9 @@ const operatorRequestDescription = "Hand the server's operator agent a templated
 // snapshotListDescription overrides `mux snapshot list`'s Cobra help: the verb
 // has no Long of its own, and the parent's help is terminal prose about the
 // whole family (docs/specs/mcp.md § Policy table rules).
-const snapshotListDescription = "List layout-recovery snapshots of tmux servers, newest first. Each row is {server, taken_at, died_at, audited_kill, sessions, windows, history_count}; died_at is null for a live server and set on a died tombstone. A live row whose server is missing from `inventory` died together with the daemon (an update or restart). Drill into one with `snapshot_show`; recreate a dead one with `snapshot_restore`."
+const snapshotListDescription = "List layout-recovery snapshots of tmux servers, newest first. Each row is {server, taken_at, died_at, audited_kill, sessions, windows, history_count}; died_at is null for a live server and set on a died tombstone. Prefer `snapshot_offers` to see the exact pre-shutdown recovery cohort; drill into one with `snapshot_show`; recreate dead workspaces with `snapshot_restore`."
+
+const snapshotOffersDescription = "List the pre-shutdown active workspaces eligible for recovery (empty array when none). Each row includes {server, taken_at, shutdown_at, sessions, windows, resumable_agents, layout}. Use with `snapshot_restore(all: true, resume: true)` or per-server `snapshot_restore(server, resume: true)`."
 
 // snapshotShowDescription overrides `mux snapshot show`'s Cobra help, whose
 // one-line Short leaves out what a model needs: the history selector and that
@@ -221,7 +223,7 @@ const snapshotShowDescription = "Print one tmux server's stored layout snapshot 
 // its Long suggests `claude -c` per agent window, which resumes the wrong
 // conversation when two agents shared a directory, and it cannot point at the
 // agent procedure.
-const snapshotRestoreDescription = "Recreate a DEAD tmux server's layout from its snapshot: sessions and windows with their original names and indexes, panes as fresh shells at the recorded working directories, and run-kit window options. Nothing is relaunched; the text report names each window's former command (`was running: claude`). Refuses, touching nothing, when the server is alive with sessions. `at` restores a history or tombstone entry (default: the latest). Resuming the agents is a separate procedure: read it with skill_topic(topic: restore) before calling this."
+const snapshotRestoreDescription = "Recreate a DEAD tmux server's layout from its snapshot: sessions and windows with their original names and indexes, panes as fresh shells at the recorded working directories, and run-kit window options. Pass `resume: true` to relaunch captured resumable agent conversations idle at their composer (never sends a prompt), and `all: true` to restore every workspace in the pre-shutdown cohort (cannot be combined with `server` or `at`). Refuses, touching nothing, when a target server is alive with sessions. `at` restores a history or tombstone entry (default: the latest). Read `skill_topic(topic: restore)` for the full recovery procedure."
 
 // skillTopicIDs is the shipped topic-page set, mirrored here because
 // internal/mcp cannot import the cmd/rk main package that embeds the pages.
@@ -458,6 +460,14 @@ var Table = []Row{
 		Description: snapshotListDescription,
 	},
 	{
+		Tool:        "snapshot_offers",
+		Path:        "mux snapshot offers",
+		Args:        []Arg{jsonLiteral},
+		Result:      ResultJSON,
+		Annotations: readOnlyAnn,
+		Description: snapshotOffersDescription,
+	},
+	{
 		// The server is the positional (the family rejects an inherited -L);
 		// the pattern mirrors ValidateServerName like snapshot_list's filter.
 		Tool: "snapshot_show", Path: "mux snapshot show",
@@ -559,11 +569,15 @@ var Table = []Row{
 		Tool: "snapshot_restore", Path: "mux snapshot restore",
 		Args: []Arg{
 			{
-				Name: "server", Positional: 1, Type: ArgString, Required: true,
+				Name: "server", Positional: 1, Type: ArgString,
 				Pattern:     `^[a-zA-Z0-9_-]{1,64}$`,
-				Description: "The dead tmux server to recreate from its snapshot",
+				Description: "The dead tmux server to recreate from its snapshot (required unless all is true)",
 			},
 			{Name: "at", Flag: "--at", Type: ArgInteger, Minimum: intPtr(0)},
+			{Name: "resume", Flag: "--resume", Type: ArgBoolean,
+				Description: "Relaunch captured resumable agent conversations idle at the composer (no prompt sent)"},
+			{Name: "all", Flag: "--all", Type: ArgBoolean,
+				Description: "Restore every workspace in the pre-shutdown recovery cohort (cannot be combined with server or at)"},
 		},
 		Result:      ResultText,
 		Description: snapshotRestoreDescription,

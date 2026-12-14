@@ -1,0 +1,54 @@
+id: ugn3
+name: 261214-ugn3-shutdown-cohort-agent-restore
+created: 2026-12-14T05:56:24Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 13
+    acceptance_count: 22
+    acceptance_completed: 0
+confidence:
+    certain: 8
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 90.0
+        competence: 92.5
+        disambiguation: 90.6
+stage_metrics:
+    intake: {started_at: "2026-12-14T05:56:24Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-14T05:58:39Z", first_started_at: "2026-12-14T05:56:24Z", active_s: 85}
+    apply: {started_at: "2026-12-14T05:58:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T06:59:36Z", first_started_at: "2026-12-14T05:58:39Z", active_s: 3657}
+    review: {started_at: "2026-12-14T06:59:36Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-14T06:59:36Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-14T06:59:36Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T06:59:36Z

@@ -156,6 +156,17 @@ func TestMCPRestoreProcedureE2E(t *testing.T) {
 		t.Fatalf("inventory before restore = %v, want no live server", servers)
 	}
 
+	// `snapshot_offers` excludes rk-test-* sockets (never offers test strays).
+	var offerRows []struct {
+		Server string `json:"server"`
+	}
+	if err := json.Unmarshal([]byte(mustCall("snapshot_offers", nil)), &offerRows); err != nil {
+		t.Fatalf("parse snapshot_offers: %v", err)
+	}
+	if len(offerRows) != 0 {
+		t.Fatalf("snapshot_offers = %+v, want [] (rk-test-* excluded)", offerRows)
+	}
+
 	// Step 3: the stored layout, touching no tmux.
 	shown := mustCall("snapshot_show", map[string]any{"server": server})
 	for _, want := range []string{"window 1: agent", workDir, "[claude]"} {

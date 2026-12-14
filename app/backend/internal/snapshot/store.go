@@ -384,13 +384,16 @@ func (s *Store) RetireLatest(server string) error {
 }
 
 // Dismiss converts the server's lingering live-latest into a never-re-offerable
-// tombstone. A user-driven dismissal is a deliberate run-kit action, so the
-// tombstone carries the audited marker — the same marker that already excludes
-// audited tombstones from the restorable-offer set. Idempotent: a server with
-// no latest snapshot is a no-op success. History is left intact.
+// tombstone and removes it from .last-shutdown.json. A user-driven dismissal is
+// a deliberate run-kit action, so the tombstone carries the audited marker — the
+// same marker that already excludes audited tombstones from the restorable-offer
+// set. Idempotent: a server with no latest snapshot is a no-op success. History
+// is left intact.
 func (s *Store) Dismiss(server string) error {
-	_, err := s.Tombstone(server, time.Now(), true)
-	return err
+	if _, err := s.Tombstone(server, time.Now(), true); err != nil {
+		return err
+	}
+	return s.RemoveFromShutdownCohort(server)
 }
 
 // Entry is one row in a store listing: a live latest snapshot or a died
@@ -420,7 +423,7 @@ func (s *Store) List(serverFilter string) ([]Entry, error) {
 	}
 	var out []Entry
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), jsonExt) {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), jsonExt) {
 			continue
 		}
 		base := strings.TrimSuffix(e.Name(), jsonExt)

@@ -767,3 +767,80 @@ func TestSnapshotterStampGitInfoPrunesClosedPanes(t *testing.T) {
 		t.Errorf("after prune tick: has1=%v has2=%v n=%d, want has1=true has2=false n=1", has1, has2, n)
 	}
 }
+
+func TestSnapshotterActiveCohortMaintenance(t *testing.T) {
+	src := newFakeSource()
+	src.set("kit", 1)
+	src.set("work", 1)
+	src.set("scratch", 1)
+	src.set("rk-daemon", 1)
+
+	s, _, store := newTestSnapshotter(t, src)
+	s.bootID = "boot-test"
+	s.ephemeral = func(_ context.Context, server string) (bool, error) {
+		return server == "scratch", nil
+	}
+
+	sessionsByServer := map[string]int{
+		"kit":       1,
+		"work":      1,
+		"scratch":   1,
+		"rk-daemon": 1,
+	}
+	s.capture = func(_ context.Context, server string) (*Snapshot, error) {
+		count := sessionsByServer[server]
+		var sess []Session
+		for i := 0; i < count; i++ {
+			sess = append(sess, Session{
+				Name:    "s1",
+				Windows: []Window{{Index: 1, ID: "@1", Name: "main"}},
+			})
+		}
+		return &Snapshot{Server: server, TakenAt: time.Now().UTC(), Sessions: sess}, nil
+	}
+
+	// First tick: kit and work active; scratch (ephemeral) and rk-daemon (infra) excluded.
+	s.tick(context.Background())
+	c, err := store.LoadActiveCohort()
+	if err != nil || c == nil {
+		t.Fatalf("LoadActiveCohort = %+v, %v", c, err)
+	}
+	if c.BootID != "boot-test" || len(c.Servers) != 2 || c.Servers[0] != "kit" || c.Servers[1] != "work" {
+		t.Fatalf("active servers = %+v, want [kit work]", c.Servers)
+	}
+
+	// Close the last session in `work` (_rk-ctl holds socket alive -> 0 sessions).
+	sessionsByServer["work"] = 0
+	src.set("work", 2)
+	s.tick(context.Background()) // debounce wait (gen changed)
+	s.tick(context.Background()) // first 0-session capture -> emptyPending (still active)
+	c, _ = store.LoadActiveCohort()
+	if len(c.Servers) != 2 {
+		t.Fatalf("work dropped prematurely before stable confirmation: %v", c.Servers)
+	}
+	s.tick(context.Background()) // confirmed empty after one stable tick -> removed
+	c, _ = store.LoadActiveCohort()
+	if len(c.Servers) != 1 || c.Servers[0] != "kit" {
+		t.Fatalf("work not removed after stable 0-session tick: %v", c.Servers)
+	}
+
+	// Transient 0-session blip on `kit` that recovers before confirmation stays active.
+	sessionsByServer["kit"] = 0
+	src.set("kit", 2)
+	s.tick(context.Background()) // debounce wait
+	s.tick(context.Background()) // first 0-session capture -> emptyPending
+	sessionsByServer["kit"] = 1
+	s.tick(context.Background()) // re-check sees 1 session -> stays active
+	c, _ = store.LoadActiveCohort()
+	if len(c.Servers) != 1 || c.Servers[0] != "kit" {
+		t.Fatalf("transient 0-session blip dropped kit: %v", c.Servers)
+	}
+
+	// OnServerRemoved drops kit from .active.json immediately.
+	s.OnServerRemoved("kit")
+	c, _ = store.LoadActiveCohort()
+	if len(c.Servers) != 0 {
+		t.Fatalf("OnServerRemoved did not clear kit from active cohort: %v", c.Servers)
+	}
+}
+
