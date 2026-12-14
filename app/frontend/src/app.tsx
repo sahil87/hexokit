@@ -300,8 +300,8 @@ import {
   classifyTerminalLink,
   isTerminalLinkOpenDetail,
   terminalLinkHostLabel,
-  type TerminalLinkHost,
 } from "@/lib/terminal-links";
+import { useShellTerminalLinkHosts } from "@/hooks/use-shell-terminal-link-hosts";
 import { useBrowserTitle } from "@/hooks/use-browser-title";
 import { usePushSubscription } from "@/hooks/use-push-subscription";
 import { useShellNotifications } from "@/hooks/use-shell-notifications";
@@ -461,29 +461,7 @@ function AppLayoutContent() {
   const { sessionsByServer: layoutSessionsByServer } = useSessionContext();
   const layoutGui = useGui();
   const { addToast: layoutAddToast } = useToast();
-  const [layoutShellHosts, setLayoutShellHosts] = useState<TerminalLinkHost[]>([]);
-
-  useEffect(() => {
-    if (!isShell()) return;
-    let cancelled = false;
-    void listShellHosts()
-      .then((hosts) => hosts ?? listShellServers())
-      .then((hosts) => {
-        if (cancelled || !hosts) return;
-        setLayoutShellHosts(
-          hosts.map((h) => ({
-            id: h.id,
-            name: h.name,
-            url: h.url,
-            canonicalUrl: h.canonicalUrl,
-          })),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const layoutShellHosts = useShellTerminalLinkHosts();
 
   // Root-level terminal-link listener (bubble phase, after AppShell's capture
   // listener): owns external opens, cross-workspace / remote canonical tab
@@ -1279,6 +1257,7 @@ function AppShell() {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const tabLinkCtx = useTabLinkContext();
+  const shellHosts = useShellTerminalLinkHosts();
   // The current server's recently-closed mirror — gates the
   // `Tab: Reopen closed` palette entry (and thereby the reopen chord).
   const { stack: recentlyClosedStack } = useRecentlyClosed(server);
@@ -3442,7 +3421,7 @@ function AppShell() {
       if (detail.mode !== "internal") return;
 
       const selfOrigins = [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin];
-      const classification = classifyTerminalLink(detail.uri, selfOrigins);
+      const classification = classifyTerminalLink(detail.uri, selfOrigins, shellHosts);
       if (classification.kind === "tab") {
         if (classification.scope === "self" && classification.server === server) {
           event.preventDefault();
@@ -3490,6 +3469,7 @@ function AppShell() {
     addToast,
     tabLinkCtx.canonicalUrl,
     tabLinkCtx.windowOrigin,
+    shellHosts,
     navigateToWindow,
   ]);
 

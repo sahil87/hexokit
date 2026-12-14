@@ -6,9 +6,9 @@
  * the isolated tmux server with a real loopback HTTP report server and two
  * windows (`links-<ts>` for interactive link tests and `target-<ts>` as a
  * canonical tab jump destination). `beforeEach` route-stubs external URLs
- * (`https://hexokit.com/**`, `https://example.test/**`) with lightweight HTML
- * pages and replaces `window.open` with a recorder on `window.__openedUrls`
- * so external opens are observable without spawning real browser tabs.
+ * (`https://example.test/**`) with lightweight HTML pages and replaces
+ * `window.open` with a recorder on `window.__openedUrls` so external opens are
+ * observable without spawning real browser tabs.
  * Link cell coordinates are read directly from `window.__rkTerminals[windowId]`
  * (the dev/e2e terminal registry) and converted to `.xterm-screen` client px.
  */
@@ -27,8 +27,14 @@ let reportServer: http.Server;
 let reportPort = 0;
 
 function sendLine(target: string, line: string): void {
-  execFileSync("tmux", ["-L", TMUX_SERVER, "send-keys", "-t", target, "-l", line], { stdio: "ignore" });
-  execFileSync("tmux", ["-L", TMUX_SERVER, "send-keys", "-t", target, "Enter"], { stdio: "ignore" });
+  execFileSync("tmux", ["-L", TMUX_SERVER, "send-keys", "-t", target, "-l", line], {
+    stdio: "ignore",
+    timeout: 5_000,
+  });
+  execFileSync("tmux", ["-L", TMUX_SERVER, "send-keys", "-t", target, "Enter"], {
+    stdio: "ignore",
+    timeout: 5_000,
+  });
 }
 
 async function stubWindowOpen(page: Page): Promise<void> {
@@ -121,6 +127,7 @@ test.beforeAll(async () => {
   // attaches so OSC 8 passthrough is active on the initial attach.
   execFileSync("tmux", ["-L", TMUX_SERVER, "set-option", "-as", "terminal-features", ",xterm-256color:hyperlinks"], {
     stdio: "ignore",
+    timeout: 5_000,
   });
 });
 

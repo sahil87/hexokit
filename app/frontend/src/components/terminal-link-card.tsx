@@ -170,7 +170,7 @@ export function TerminalLinkCard({
           onMouseDown={stopMouseDown}
           onClick={handleCopy}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied ? "Copied ✓" : "Copy"}
         </button>
       </div>
     </div>

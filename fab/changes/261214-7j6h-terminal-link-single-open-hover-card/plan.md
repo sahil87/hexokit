@@ -140,26 +140,26 @@ On coarse-pointer devices (`evaluateMediaQuery(COARSE_POINTER_QUERY)`), tapping 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Capture-phase `mousedown`/`mouseup` listener swallows unmodified left-clicks and `Cmd/Ctrl+Click`s on hovered terminal links before xterm's mouse reporter runs, while passing `Shift+Click`, non-left clicks, and non-link clicks through to tmux/TUI
-- [ ] A-002 R2: Plain left-click dispatches `mode: "internal"` and `Cmd+Click` (macOS) / `Ctrl+Click` (Linux & Windows) dispatches `mode: "external"` uniformly across both OSC 8 (`linkHandler`) and bare URL (`WebLinksAddon`) sources with zero double-opening
-- [ ] A-003 R3: Desktop hover card (`TerminalLinkCard`) implements Option A (1-line for bare single-line URLs; 2-line with kind chip and URI header for OSC 8, wrapped multi-line, and canonical tab URLs), clamps strictly inside the terminal tile container, and preserves terminal focus on click
-- [ ] A-004 R4: Mobile / coarse-pointer link tap (when `!scrollLocked`) intercepts the tap before tmux/TUI and opens the M2 `TerminalLinkBar` with `Web tile` / `Jump to tab`, `Open ↗`, `Copy`, and dismiss `×`
-- [ ] A-005 R5: `AppShell` / `RootLayout` routes `TERMINAL_LINK_EVENT` internal clicks to in-app tab navigation for canonical HexoKit tab URLs (never nesting HexoKit in a web tile), to `addWebTab` + expand + `selectWebTab` on matching terminal routes, and to backing-tab open + `Show` toast from Board/Quake mounts
-- [ ] A-006 R6: `docs/specs/index.md` lists `docs/wiki/terminal-link-opening-studies.html` under `## Wiki`
+- [x] A-001 R1: Capture-phase `mousedown`/`mouseup` listener swallows unmodified left-clicks and `Cmd/Ctrl+Click`s on hovered terminal links before xterm's mouse reporter runs, while passing `Shift+Click`, non-left clicks, and non-link clicks through to tmux/TUI
+- [x] A-002 R2: Plain left-click dispatches `mode: "internal"` and `Cmd+Click` (macOS) / `Ctrl+Click` (Linux & Windows) dispatches `mode: "external"` uniformly across both OSC 8 (`linkHandler`) and bare URL (`WebLinksAddon`) sources with zero double-opening
+- [x] A-003 R3: Desktop hover card (`TerminalLinkCard`) implements Option A (1-line for bare single-line URLs; 2-line with kind chip and URI header for OSC 8, wrapped multi-line, and canonical tab URLs), clamps strictly inside the terminal tile container, and preserves terminal focus on click
+- [x] A-004 R4: Mobile / coarse-pointer link tap (when `!scrollLocked`) intercepts the tap before tmux/TUI and opens the M2 `TerminalLinkBar` with `Web tile` / `Jump to tab`, `Open ↗`, `Copy`, and dismiss `×`
+- [x] A-005 R5: `AppShell` / `RootLayout` routes `TERMINAL_LINK_EVENT` internal clicks to in-app tab navigation for canonical HexoKit tab URLs (never nesting HexoKit in a web tile), to `addWebTab` + expand + `selectWebTab` on matching terminal routes, and to backing-tab open + `Show` toast from Board/Quake mounts
+- [x] A-006 R6: `docs/specs/index.md` lists `docs/wiki/terminal-link-opening-studies.html` under `## Wiki`
 
 ### Behavioral Correctness & Edge Cases
 
-- [ ] A-007 R1: Pressing on a hovered link and dragging > 5 px cancels the click without opening any link
-- [ ] A-008 R1: Hover state and card dismiss cleanly on `wheel`, `keydown`, `Escape`, container `mouseleave`, and window switch (`[server, windowId]`)
-- [ ] A-009 R3: Hover card bridges pointer travel from link cells into the card via the 150 ms leave grace without flashing on quick cursor sweeps (250 ms open delay) and never calls `useOccludes`
-- [ ] A-010 R5: When a terminal layout has no room to add a `web` surface, `mode: "internal"` opens externally synchronously before awaiting while still adding the tab; when `addWebTab` fails (including HTTP 409 web strip full), an error toast renders with an `Open ↗` action
-- [ ] A-011 R2: `allowNonHttpProtocols` remains unset on `Terminal.options.linkHandler`
+- [x] A-007 R1: Pressing on a hovered link and dragging > 5 px cancels the click without opening any link
+- [x] A-008 R1: Hover state and card dismiss cleanly on `wheel`, `keydown`, `Escape`, container `mouseleave`, and window switch (`[server, windowId]`)
+- [x] A-009 R3: Hover card bridges pointer travel from link cells into the card via the 150 ms leave grace without flashing on quick cursor sweeps (250 ms open delay) and never calls `useOccludes`
+- [x] A-010 R5: When a terminal layout has no room to add a `web` surface, `mode: "internal"` opens externally synchronously before awaiting while still adding the tab; when `addWebTab` fails (including HTTP 409 web strip full), an error toast renders with an `Open ↗` action
+- [x] A-011 R2: `allowNonHttpProtocols` remains unset on `Terminal.options.linkHandler`
 
 ### Code Quality & Verification
 
-- [ ] A-012 Type safety: Frontend passes `tsc --noEmit` with zero type errors and uses type guards / discriminated unions rather than unsafe `as` casts
-- [ ] A-013 Pattern consistency: Reuses `parseTabRef`/`normalizeTabOrigin` (`lib/tab-ref.ts`), `copyToClipboard` (`lib/clipboard.ts`), `addWebTab`/`selectWebTab` (`api/client.ts`), and `HELP_TOPIC_EVENT` cancelable-event idiom without duplicating utilities
-- [ ] A-014 Verification gates: `just test-frontend` and `just lint` pass cleanly, and production frontend build succeeds
+- [x] A-012 Type safety: Frontend passes `tsc --noEmit` with zero type errors and uses type guards / discriminated unions rather than unsafe `as` casts
+- [x] A-013 Pattern consistency: Reuses `parseTabRef`/`normalizeTabOrigin` (`lib/tab-ref.ts`), `copyToClipboard` (`lib/clipboard.ts`), `addWebTab`/`selectWebTab` (`api/client.ts`), and `HELP_TOPIC_EVENT` cancelable-event idiom without duplicating utilities
+- [x] A-014 Verification gates: `just test-frontend` and `just lint` pass cleanly, and production frontend build succeeds
 
 ## Assumptions
 
@@ -172,3 +172,7 @@ On coarse-pointer devices (`evaluateMediaQuery(COARSE_POINTER_QUERY)`), tapping 
 | 5 | Confident | Root-level `TERMINAL_LINK_EVENT` handler lives in `RootLayout` (handling canonical tab jumps, external opens, and Board/Quake backing-tab opens) while `AppShell` handles matching terminal-route layout growth (`addSurface` + `applyLayout` / `switchToTile`), using capture/bubble or a shared hook | Mirrors `HELP_TOPIC_EVENT` where `AppShell` cancels while mounted on a terminal route and root handles all other mounts cleanly | S:85 R:90 A:90 D:85 |
 
 5 assumptions (3 certain, 2 confident, 0 tentative).
+
+## Deletion Candidates
+
+- None — this change replaces `TerminalClient`'s direct `window.open` handlers with capture-phase link ownership, adaptive hover card, and mobile link bar without making other existing code redundant.

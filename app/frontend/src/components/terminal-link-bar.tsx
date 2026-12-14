@@ -35,7 +35,7 @@ export function TerminalLinkBar({
       role="region"
       aria-label="Terminal link actions"
       data-testid="terminal-link-bar"
-      className="shrink-0 border-t border-accent-green/60 bg-bg-card px-2.5 py-2 font-mono text-[11px] text-text-primary"
+      className="absolute inset-x-0 bottom-0 z-30 border-t border-accent-green/60 bg-bg-card px-2.5 py-2 font-mono text-[11px] text-text-primary shadow-lg"
       onMouseDown={stopMouseDown}
     >
       <div className="mb-1.5 flex items-center gap-2">

@@ -129,7 +129,7 @@ describe("TerminalLinkCard (Option A Adaptive)", () => {
     const copyBtn = screen.getByTestId("terminal-link-copy");
     fireEvent.click(copyBtn);
     expect(copyToClipboardMock).toHaveBeenCalledWith("https://github.com/sahil87/hexokit/pull/1394");
-    expect(copyBtn.textContent).toBe("Copied");
+    expect(copyBtn.textContent).toBe("Copied ✓");
 
     act(() => {
       vi.advanceTimersByTime(950);

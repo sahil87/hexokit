@@ -1847,13 +1847,26 @@ describe("TerminalClient single-open link capture, hover card, and mobile bar", 
     });
     expect(queryByTestId("terminal-link-card")).toBeTruthy();
 
+    // Gliding directly from Link A to Link B while Link A's card is open swaps immediately at 0ms.
+    act(() => {
+      linkHandler?.leave?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
+        start: { x: 1, y: 2 },
+        end: { x: 10, y: 2 },
+      });
+      linkHandler?.hover?.(new MouseEvent("mousemove"), "https://hexokit.com/docs", {
+        start: { x: 1, y: 3 },
+        end: { x: 10, y: 3 },
+      });
+    });
+    expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://hexokit.com/docs");
+
     // Clicking Open external in the card dispatches external mode and dismisses.
     act(() => {
       fireEvent.click(getByTestId("terminal-link-open-external"));
     });
     expect(queryByTestId("terminal-link-card")).toBeNull();
     expect(received).toEqual([
-      { uri: "https://code.claude.com/docs", mode: "external", server: "default", windowId: "@0" },
+      { uri: "https://hexokit.com/docs", mode: "external", server: "default", windowId: "@0" },
     ]);
 
     // Re-hovering within the warm window opens immediately, and wheel dismisses it.

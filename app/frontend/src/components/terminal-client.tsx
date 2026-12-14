@@ -37,13 +37,12 @@ import {
   isExternalLinkClick,
   type HoveredTerminalLink,
   type TerminalLinkBufferRange,
-  type TerminalLinkHost,
   type TerminalLinkKind,
   type TerminalLinkOpenMode,
   type TerminalLinkRect,
 } from "@/lib/terminal-links";
-import { isShell, listShellHosts, listShellServers } from "@/lib/shell";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useShellTerminalLinkHosts } from "@/hooks/use-shell-terminal-link-hosts";
 import { useTabLinkContext } from "@/hooks/use-tab-link-context";
 import { evaluateMediaQuery } from "@/hooks/use-media-query";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
@@ -441,28 +440,7 @@ export function TerminalClient({
   // swallows a non-link click); `cardLink` holds the desktop hover card through
   // the 150ms leave grace so the pointer can glide into its buttons.
   const tabLinkCtx = useTabLinkContext();
-  const [shellHosts, setShellHosts] = useState<TerminalLinkHost[]>([]);
-  useEffect(() => {
-    if (!isShell()) return;
-    let cancelled = false;
-    void listShellHosts()
-      .then((hosts) => hosts ?? listShellServers())
-      .then((hosts) => {
-        if (cancelled || !hosts) return;
-        setShellHosts(
-          hosts.map((h) => ({
-            id: h.id,
-            name: h.name,
-            url: h.url,
-            canonicalUrl: h.canonicalUrl,
-          })),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const shellHosts = useShellTerminalLinkHosts();
 
   const serverRef = useRef(server);
   serverRef.current = server;
@@ -471,6 +449,8 @@ export function TerminalClient({
 
   const hoveredLinkRef = useRef<HoveredTerminalLink | null>(null);
   const [cardLink, setCardLink] = useState<HoveredTerminalLink | null>(null);
+  const cardLinkRef = useRef<HoveredTerminalLink | null>(null);
+  cardLinkRef.current = cardLink;
   const [mobileLinkUri, setMobileLinkUri] = useState<string | null>(null);
   const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -531,7 +511,8 @@ export function TerminalClient({
       hoveredLinkRef.current = next;
       if (evaluateMediaQuery(COARSE_POINTER_QUERY)) return;
       clearHoverTimers();
-      const delay = Date.now() < hoverWarmUntilRef.current ? 0 : TERMINAL_LINK_HOVER_OPEN_DELAY_MS;
+      const warm = cardLinkRef.current !== null || Date.now() < hoverWarmUntilRef.current;
+      const delay = warm ? 0 : TERMINAL_LINK_HOVER_OPEN_DELAY_MS;
       if (delay === 0) {
         setCardLink(next);
         return;

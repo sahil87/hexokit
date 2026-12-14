@@ -3580,6 +3580,7 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
   });
 
   afterEach(() => {
+    delete window.runkitShell;
     cleanup();
     vi.restoreAllMocks();
     localStorage.clear();
@@ -3645,6 +3646,56 @@ describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/srv/5");
+    });
+    expect(apiSpies.addWebTab).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("routes Desktop Shell remote-host canonical tab URLs via openShellHostPath from a terminal route instead of nesting in Web Tile", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const openPath = vi.fn().mockResolvedValue({ ok: true });
+    const list = vi.fn().mockResolvedValue({
+      ok: true,
+      hosts: [
+        {
+          id: "host-remote",
+          name: "loom2",
+          url: "http://127.0.0.1:6123",
+          canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+          active: false,
+        },
+      ],
+    });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list,
+        add: vi.fn(),
+        remove: vi.fn(),
+        switch: vi.fn(),
+        probe: vi.fn(),
+        check: vi.fn(),
+        openPath,
+      },
+    };
+
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await act(async () => {});
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "https://hk-loom2.tail1234.ts.net/work/@9",
+        mode: "internal",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(openPath).toHaveBeenCalledWith("host-remote", "/work/9");
     });
     expect(apiSpies.addWebTab).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
