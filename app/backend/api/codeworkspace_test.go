@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/codeworkspace"
-	"rk/internal/tmux"
+	"hexokit/internal/codeworkspace"
+	"hexokit/internal/tmux"
 )
 
 // stubCodeRootOption installs the shared handler tmux read seam (the

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"rk/internal/operator"
-	"rk/internal/settings"
+	"hexokit/internal/operator"
+	"hexokit/internal/settings"
 )
 
 func TestSettingsModesMatchOperator(t *testing.T) {

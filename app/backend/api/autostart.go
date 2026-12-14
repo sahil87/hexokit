@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"time"
 
-	"rk/internal/daemon/autostart"
+	"hexokit/internal/daemon/autostart"
 )
 
 // autostartProbeTimeout bounds the service-manager probe behind

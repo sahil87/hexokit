@@ -216,7 +216,7 @@ function BoardPageContent({ name }: { name: string }) {
   // to the initial `focusedIndex` (0) so the first settled render on board
   // load does NOT auto-focus pane 0's terminal. See `shouldFocusPane` and the
   // "SSE must not steal focus" invariant
-  // (`docs/memory/run-kit/ui-patterns.md` § Keyboard Navigation).
+  // (`docs/memory/hexokit/ui-patterns.md` § Keyboard Navigation).
   const prevFocusedIndexRef = useRef(0);
 
   const pendingOperatorFocus = useOperatorBoardFocus();

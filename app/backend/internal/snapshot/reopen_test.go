@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // reopenFixture is a one-record fixture: a two-pane window with a stored active

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/ghprobe"
+	"hexokit/internal/ghprobe"
 )
 
 // checkEveryDefault is the cadence applied to an item whose check_every is

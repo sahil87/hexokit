@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/inject"
-	"rk/internal/tmux"
+	"hexokit/internal/inject"
+	"hexokit/internal/tmux"
 )
 
 // Task delivery: a skill pane's non-empty Value is the task. A start command
@@ -85,7 +85,7 @@ var taskEngine = inject.NewEngine(taskSendBuffer)
 
 // riffInjectTmux is the engine's inject.Tmux substrate: the name-parameterized
 // buffer primitives of internal/tmux, addressed by server label
-// (deliveryServer). The cmd/rk mux family carries its own near-identical
+// (deliveryServer). The cmd/xk mux family carries its own near-identical
 // adapter; cmd packages cannot be imported from here.
 type riffInjectTmux struct{}
 

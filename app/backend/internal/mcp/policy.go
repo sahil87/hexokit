@@ -12,10 +12,10 @@ package mcp
 import (
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/layoutspec"
-	"rk/internal/operator"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/layoutspec"
+	"hexokit/internal/operator"
+	"hexokit/internal/tmux"
 )
 
 // ToolTimeoutCap bounds every tool call's subprocess (docs/specs/mcp.md
@@ -192,7 +192,7 @@ const boardDescription = "List boards and pin/unpin/reorder windows on the cross
 
 // operatorTemplateIDs is the closed template registry's id set, mirrored here
 // because internal/mcp must not import rk/api (the daemon's /mcp route would
-// close an import cycle). cmd/rk's TestOperatorRequestEnumMatchesRegistry pins
+// close an import cycle). cmd/xk's TestOperatorRequestEnumMatchesRegistry pins
 // it to api.OperatorTemplateList(); a registry edit that forgets this list
 // fails the build.
 var operatorTemplateIDs = []string{
@@ -225,8 +225,8 @@ const snapshotShowDescription = "Print one tmux server's stored layout snapshot 
 const snapshotRestoreDescription = "Recreate a DEAD tmux server's layout from its snapshot: sessions and windows with their original names and indexes, panes as fresh shells at the recorded working directories, and HexoKit window options. Pass `resume: true` to relaunch captured resumable agent conversations idle at their composer (never sends a prompt), and `all: true` to restore every workspace in the pre-shutdown cohort (cannot be combined with `server` or `at`). Refuses, touching nothing, when a target server is alive with sessions. `at` restores a history or tombstone entry (default: the latest). Read `skill_topic(topic: restore)` for the full recovery procedure."
 
 // skillTopicIDs is the shipped topic-page set, mirrored here because
-// internal/mcp cannot import the cmd/rk main package that embeds the pages.
-// cmd/rk's TestSkillTopicEnumMatchesTopics pins it to skillTopicNames(); a
+// internal/mcp cannot import the cmd/xk main package that embeds the pages.
+// cmd/xk's TestSkillTopicEnumMatchesTopics pins it to skillTopicNames(); a
 // topic added without the mirror fails the build. The reserved `topics`
 // enumeration is not a page and stays out.
 var skillTopicIDs = []string{"change", "code", "conductor", "context", "cron", "display", "gui", "messaging", "mux", "operator", "restore", "tutorial"}

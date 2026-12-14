@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // fastProbe shrinks the probe settle/gap so the retry loop runs quickly under

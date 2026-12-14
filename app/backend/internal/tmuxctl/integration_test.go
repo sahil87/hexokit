@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 // testSocketName builds a unified test socket name: rk-test-<role>-<pid>-<ns>.

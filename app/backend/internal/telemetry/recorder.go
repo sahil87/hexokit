@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/clientkind"
-	"rk/internal/settings"
+	"hexokit/internal/clientkind"
+	"hexokit/internal/settings"
 )
 
 // Recorder tracks the active connections and the kinds observed on the

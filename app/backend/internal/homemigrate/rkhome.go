@@ -1,5 +1,5 @@
 // MoveRKTenants is the one-shot ~/.rk → state-home move, run from
-// cmd/rk/serve.go right after Migrate (inheriting its dev-build skip and
+// cmd/xk/serve.go right after Migrate (inheriting its dev-build skip and
 // port-busy deferral). Every ~/.rk tenant that rk manages — the VAPID
 // keypair, push subscriptions, the code-server install and profile, job logs,
 // the Linux desktop install — moves into apphome.NewStateDir(); user-owned
@@ -23,17 +23,17 @@ import (
 	"strings"
 	"syscall"
 
-	"rk/internal/apphome"
-	"rk/internal/codebridge"
-	"rk/internal/codeserver"
-	"rk/internal/daemon"
-	"rk/internal/desktop"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
-	"rk/internal/versionprune"
+	"hexokit/internal/apphome"
+	"hexokit/internal/codebridge"
+	"hexokit/internal/codeserver"
+	"hexokit/internal/daemon"
+	"hexokit/internal/desktop"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
+	"hexokit/internal/versionprune"
 )
 
-// The package-var seams below mirror cmd/rk/serve.go's migrateHomes idiom so
+// The package-var seams below mirror cmd/xk/serve.go's migrateHomes idiom so
 // tests drive the move without a live tmux server, a bundled VSIX, or a real
 // desktop integration — the defaults would touch the developer's machine.
 
@@ -56,7 +56,7 @@ var desktopReintegrateFn = desktop.ReintegrateLinux
 
 // rkHomeGOOS gates the Linux-only desktop leg. A seam var (not runtime.GOOS
 // inline) so tests exercise both platforms deterministically — the desktopGOOS
-// idiom in cmd/rk/desktop.go.
+// idiom in cmd/xk/desktop.go.
 var rkHomeGOOS = runtime.GOOS
 
 // RKTenant is one fixed-name ~/.rk entry the move relocates: Src is its name

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // Step runs one idempotent pass over the server's ledger: observe the facts

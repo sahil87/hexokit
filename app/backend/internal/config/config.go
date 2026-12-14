@@ -4,9 +4,9 @@ import (
 	"os"
 	"strconv"
 
-	"rk/internal/apphome"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
+	"hexokit/internal/apphome"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
 )
 
 // Deployment-binding env var names — the ONLY keys with env forms

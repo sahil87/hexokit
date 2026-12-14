@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // mergeAutoBarrier reports whether dep is a merge-auto queue item the

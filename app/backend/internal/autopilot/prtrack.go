@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"rk/internal/operator"
-	"rk/internal/validate"
+	"hexokit/internal/operator"
+	"hexokit/internal/validate"
 )
 
 // The engine projects PRs as ordinary github-pr ledger items. The source

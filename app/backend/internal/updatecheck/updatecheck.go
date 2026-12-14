@@ -64,7 +64,7 @@ const (
 	// checkInterval is the steady-state cadence. ~4 checks/day.
 	checkInterval = 6 * time.Hour
 	// devVersion is the sentinel for local (non-ldflags) builds — the checker is
-	// suppressed for it (matches cmd/rk/root.go's `version = "dev"`).
+	// suppressed for it (matches cmd/xk/root.go's `version = "dev"`).
 	devVersion = "dev"
 	// checkUpdatesSchema is the `schema` value this caller understands. A report
 	// with any other value is a failed check (fail-closed on contract drift).

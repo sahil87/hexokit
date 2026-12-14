@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/inject"
+	"hexokit/internal/inject"
 )
 
 // Shared seams for the tests of the chat-infrastructure consumers (operator

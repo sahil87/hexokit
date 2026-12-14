@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 func TestParseApps(t *testing.T) {

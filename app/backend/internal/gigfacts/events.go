@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"rk/internal/gigsettings"
+	"hexokit/internal/gigsettings"
 )
 
 // Lifecycle events are gig's second caller-facing surface: `gig events

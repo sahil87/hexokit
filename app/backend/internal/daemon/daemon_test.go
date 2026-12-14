@@ -20,10 +20,10 @@ import (
 
 	"github.com/creack/pty"
 
-	"rk/internal/config"
-	"rk/internal/settings"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/config"
+	"hexokit/internal/settings"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // testSocketName builds a unified test socket name: rk-test-<role>-<pid>-<ns>.

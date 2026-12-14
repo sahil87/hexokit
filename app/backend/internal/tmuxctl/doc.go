@@ -4,7 +4,7 @@
 // Unlike sibling subprocess work (which goes through internal/tmux/), this
 // package opens a `tmux -CC` connection per tmux server via a PTY and parses
 // the streamed notifications. It is the only sanctioned bypass of the
-// internal/tmux/ boundary — analogous to how cmd/rk/riff.go bypasses tmux/
+// internal/tmux/ boundary — analogous to how cmd/xk/riff.go bypasses tmux/
 // for user-server reasons, tmuxctl/ bypasses for a different reason: a single
 // long-lived subscription is the wrong shape for a request-response helper
 // package built around exec.CommandContext + 10s timeouts.

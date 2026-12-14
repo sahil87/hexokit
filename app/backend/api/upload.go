@@ -12,8 +12,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 const uploadMaxBytes = 50 * 1024 * 1024 // 50MB

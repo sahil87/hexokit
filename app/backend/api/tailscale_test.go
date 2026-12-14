@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/settings"
-	"rk/internal/tailnet"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
 )
 
 type mockTailnetController struct {

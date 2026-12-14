@@ -16,12 +16,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigfacts/gigfactstest"
-	"rk/internal/gigsettings"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigfacts/gigfactstest"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // operatorReq builds a POST /operator-request request for subject window @1

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/inject"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/inject"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 type windowSendRequest struct {

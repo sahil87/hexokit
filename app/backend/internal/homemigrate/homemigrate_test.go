@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/gui"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
+	"hexokit/internal/apphome"
+	"hexokit/internal/gui"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
 )
 
 // isolateHomes points HOME and XDG_STATE_HOME at a fresh temp root and

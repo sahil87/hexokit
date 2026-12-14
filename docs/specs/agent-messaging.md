@@ -3,7 +3,7 @@
 > Decided 2026-09-04 (discussion session). This spec fixes the **target shape** of
 > pane-to-pane and operator-to-pane communication: one delivery engine, one safety
 > convention, one CLI surface, with policy kept caller-side. The memory file
-> [`docs/memory/run-kit/agent-messaging.md`](../memory/run-kit/agent-messaging.md)
+> [`docs/memory/hexokit/agent-messaging.md`](../memory/run-kit/agent-messaging.md)
 > records what has shipped; this spec records where it converges. Companion:
 > [`cli-layering.md`](cli-layering.md) (which tool owns which layer — its
 > decisions are inputs here, not reopened).
@@ -43,7 +43,7 @@ the prompt** and **what a busy operator means**. The razor: **chat is a human
 steer from a user watching the pane** — the message must land now (allow +
 probe, no queue); **a request is work handed over** — a busy operator queues it
 (202, drain on idle). Shipped state lives in
-[`docs/memory/run-kit/operator-actuation.md`](../memory/run-kit/operator-actuation.md).
+[`docs/memory/hexokit/operator-actuation.md`](../memory/run-kit/operator-actuation.md).
 
 | Lane | Route | Prompt composition | Busy posture |
 |------|-------|--------------------|--------------|

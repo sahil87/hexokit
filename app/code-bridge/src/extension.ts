@@ -7,7 +7,7 @@ import { startBridge, BridgeDeps } from './bridge';
 import { readTabIdentity, TabIdentity } from './tab';
 import { identityFromWorkspaceFile } from './workspace-file';
 import { ownsFile, buildBootMarker } from './ownership';
-import { resolveRkPath, runRk, RunRkResult } from './rk';
+import { resolveRkPath, runRk, RunRkResult } from './xk';
 import { stateDir } from './state-dir';
 import {
   WEB_ADD_TIMEOUT_MS,

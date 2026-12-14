@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/push"
-	"rk/internal/tailnet"
+	"hexokit/internal/push"
+	"hexokit/internal/tailnet"
 )
 
 // isolatePush points state-home persistence at a throwaway HOME so push tests

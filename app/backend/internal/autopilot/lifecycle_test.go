@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // readOnlyState makes the state directory unwritable until the test ends, so

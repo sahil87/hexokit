@@ -21,8 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/icontint"
-	"rk/internal/settings"
+	"hexokit/internal/icontint"
+	"hexokit/internal/settings"
 )
 
 // spaPublicFallbackDirs are filesystem locations for the stock frontend

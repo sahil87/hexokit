@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/apphome"
-	"rk/internal/shellq"
-	"rk/internal/validate"
+	"hexokit/internal/apphome"
+	"hexokit/internal/shellq"
+	"hexokit/internal/validate"
 )
 
 // JobsSessionName is the tmux session hosting daemon-managed job windows

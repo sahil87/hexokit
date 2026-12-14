@@ -2,7 +2,7 @@
 // directory layout under <state>/code-server/bin (the apphome state home,
 // ${XDG_STATE_HOME:-~/.local/state}/hexokit), GitHub release resolution, and
 // the download-verify-extract-flip install flow. It has zero tmux coupling —
-// the daemon (internal/daemon) and the CLI (cmd/rk) both consume it, mirroring
+// the daemon (internal/daemon) and the CLI (cmd/xk) both consume it, mirroring
 // the desktop-installer precedent (install engine as a library, callers stay
 // thin).
 //
@@ -26,7 +26,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 // currentLinkName is the symlink beside the version dirs pointing at the

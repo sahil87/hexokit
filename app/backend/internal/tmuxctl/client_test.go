@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // recordingSink captures sink callbacks for assertions.

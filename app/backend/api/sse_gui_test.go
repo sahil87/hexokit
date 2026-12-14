@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/gui"
-	"rk/internal/settings"
+	"hexokit/internal/gui"
+	"hexokit/internal/settings"
 )
 
 // guiProbeStub is a scripted gui.Probe stand-in counting its invocations.

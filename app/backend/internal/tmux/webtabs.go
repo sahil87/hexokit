@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/layoutspec"
-	"rk/internal/present"
+	"hexokit/internal/layoutspec"
+	"hexokit/internal/present"
 )
 
 // webNowFn is the clock behind WebAdd's ?v= refresh — a seam so tests can pin
-// the cache-buster (mirrors cmd/rk's presentNowFn).
+// the cache-buster (mirrors cmd/xk's presentNowFn).
 var webNowFn = func() int64 { return time.Now().Unix() }
 
 // WebTabFamily is one window's dense web-tab state plus its layout option,

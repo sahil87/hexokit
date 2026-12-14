@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // Diagnostic is a structured skip/suppression note — never an error. Ticks and

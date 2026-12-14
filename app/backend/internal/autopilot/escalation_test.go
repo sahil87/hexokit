@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func assertEscalationNote(t *testing.T, h *harness, res *StepResult, id, reason string) {

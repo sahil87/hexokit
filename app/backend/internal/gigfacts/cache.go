@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/boundedfile"
-	"rk/internal/fsatomic"
-	"rk/internal/gigsettings"
+	"hexokit/internal/apphome"
+	"hexokit/internal/boundedfile"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/gigsettings"
 )
 
 // cacheVersion is the seed cache's own format version. It is bumped when the

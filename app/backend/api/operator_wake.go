@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"rk/internal/cron"
-	"rk/internal/validate"
+	"hexokit/internal/cron"
+	"hexokit/internal/validate"
 )
 
 // operator_wake.go — POST /api/operator/wake {"server": "<name>", "reason":

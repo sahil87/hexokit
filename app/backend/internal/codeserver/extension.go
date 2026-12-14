@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/codebridge"
+	"hexokit/internal/codebridge"
 )
 
 // bridgeInstallTimeout bounds the code-server --install-extension subprocess:

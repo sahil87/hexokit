@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/codexstatus"
+	"hexokit/internal/codexstatus"
 )
 
 const codexStatusSession = "11111111-2222-4333-8444-555555555555"

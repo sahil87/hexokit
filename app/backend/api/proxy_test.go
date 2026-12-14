@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/config"
-	"rk/internal/settings"
+	"hexokit/internal/config"
+	"hexokit/internal/settings"
 )
 
 func TestProxyInvalidPort(t *testing.T) {

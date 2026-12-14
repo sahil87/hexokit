@@ -58,7 +58,7 @@ const (
 	detectTokenTTL = 5 * time.Minute
 
 	// The fixed header set every request sends. GitHub rejects requests
-	// without a User-Agent; the build version lives in cmd/rk (package main)
+	// without a User-Agent; the build version lives in cmd/xk (package main)
 	// and is not importable from here, and the UA's job is identification,
 	// not version reporting.
 	detectAcceptHeader = "application/vnd.github+json"

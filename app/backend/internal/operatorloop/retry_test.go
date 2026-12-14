@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/shellq"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/shellq"
+	"hexokit/internal/tmux"
 )
 
 // TestFailedRunIsRetriedOnTheNextFire runs the loop's real check → launch →

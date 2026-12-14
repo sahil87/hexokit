@@ -13,11 +13,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/operatorloop"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/operatorloop"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // operator_activity.go — the read side of the Activity tab. GET

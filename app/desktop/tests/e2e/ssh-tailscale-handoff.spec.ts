@@ -3,7 +3,7 @@
  * `hosts:ssh-progress`, and welcome-page direct-URL handoff via `rk hosts bootstrap`).
  *
  * Shared setup: each test allocates an isolated `configHome` directory (used
- * as both `--user-data-dir` and `RK_CONFIG_DIR`), preloads `_ssh-rk-stub.cjs`
+ * as both `--user-data-dir` and `RK_CONFIG_DIR`), preloads `_ssh-xk-stub.cjs`
  * in the main process to intercept `rk hosts bootstrap` calls without real SSH,
  * and maps `peer-a.test` to `127.0.0.1` via `--host-resolver-rules` so main's
  * `/api/health` ping hits the live rig server.
@@ -16,7 +16,7 @@ import { E2E_PORT, attachedOrigin, findPage, hostOrigins, launchShell, pageByOri
 
 const READY_TIMEOUT = process.env.CI ? 20_000 : 10_000;
 const DIRECT_PEER_ORIGIN = `http://peer-a.test:${E2E_PORT}`;
-const STUB_PRELOAD = join(__dirname, "_ssh-rk-stub.cjs");
+const STUB_PRELOAD = join(__dirname, "_ssh-xk-stub.cjs");
 
 const test = base.extend<{ configHome: string }>({
   configHome: async ({}, use) => {
@@ -99,7 +99,7 @@ test("Settings → Remote Add via SSH hands off direct URL without switching or 
  *
  * Steps:
  * 1. Launch the shell with an empty `configHome` (opens on the welcome page)
- *    with `_ssh-rk-stub.cjs` returning `peer-a.test`.
+ *    with `_ssh-xk-stub.cjs` returning `peer-a.test`.
  * 2. Submit `user@directbox` in the welcome page's SSH connect input.
  * 3. Wait for the shell to attach the `peer-a.test` host view and verify
  *    `hosts.json` carries `directbox` with NO `remote` field.

@@ -11,9 +11,9 @@ import (
 	"sort"
 	"sync"
 
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // daemonServerName is the tmux server name of the live production daemon

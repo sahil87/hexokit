@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/codeserver"
-	"rk/internal/config"
-	"rk/internal/selfpath"
-	"rk/internal/shellq"
+	"hexokit/internal/apphome"
+	"hexokit/internal/codeserver"
+	"hexokit/internal/config"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/shellq"
 )
 
 const (

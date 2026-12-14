@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/proctree"
-	"rk/internal/tmux"
+	"hexokit/internal/proctree"
+	"hexokit/internal/tmux"
 )
 
 func scopeOf(e *checkEnv, id, key string) interface{} { return e.item(id).Scope[key] }

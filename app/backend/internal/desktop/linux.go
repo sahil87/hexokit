@@ -14,7 +14,7 @@ import (
 	"strings"
 	"syscall"
 
-	"rk/internal/versionprune"
+	"hexokit/internal/versionprune"
 )
 
 // Linux layout (the internal/codeserver layout idiom, Constitution II — the

@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"sort"
 
-	"rk/internal/settings"
-	"rk/internal/telemetry"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/settings"
+	"hexokit/internal/telemetry"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // settingEntry is one registry row in the GET /api/settings payload: the

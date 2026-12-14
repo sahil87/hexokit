@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/settings"
-	"rk/internal/tmux"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
 )
 
 func TestBoards_GET_empty(t *testing.T) {

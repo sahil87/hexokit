@@ -12,13 +12,13 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/inject"
-	"rk/internal/operator"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/inject"
+	"hexokit/internal/operator"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // operatorTextLimit caps the client-supplied text an acceptsText template will

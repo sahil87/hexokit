@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
+	"hexokit/internal/cron"
 )
 
 // cron_once_test.go — the one-shot (schedule kind `once`) slice of the cron

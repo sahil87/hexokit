@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"time"
 
-	"rk/internal/daemon"
-	"rk/internal/selfpath"
-	"rk/internal/updatecheck"
-	"rk/internal/validate"
+	"hexokit/internal/daemon"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/updatecheck"
+	"hexokit/internal/validate"
 )
 
 // postRemediationRecheckDelay is how long after a scoped `shll update` spawn the
@@ -27,7 +27,7 @@ const postRemediationRecheckDelay = 2 * time.Minute
 const maxUpdatesCheckBodyBytes = 4 * 1024
 
 // resolveSelfPathFn resolves this daemon's own on-disk executable path. Package
-// var seam (mirrors cmd/rk/upgrade.go's resolveExeFn) so tests can return a
+// var seam (mirrors cmd/xk/upgrade.go's resolveExeFn) so tests can return a
 // synthetic Cellar (or non-Cellar) path without depending on the test binary's
 // real location. Default: the shared selfpath.Resolve (os.Executable +
 // EvalSymlinks) — the same resolver upgrade.go uses, so brew-install detection

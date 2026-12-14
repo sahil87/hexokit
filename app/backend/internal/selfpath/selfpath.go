@@ -1,6 +1,6 @@
 // Package selfpath resolves the running binary's own on-disk executable path and
 // detects a Homebrew ("brew") install via its Cellar keg path. Both the CLI
-// upgrade command (cmd/rk/upgrade.go) and the web update handler (api/update.go)
+// upgrade command (cmd/xk/upgrade.go) and the web update handler (api/update.go)
 // share these so the brew-install detection cannot drift between the two entry
 // points into the same self-upgrade behavior.
 //

@@ -564,7 +564,7 @@ pipeline cost of ~29 ms click-to-pixel on every link (met; the remaining
 latency is the link's own RTT); 59 fps on loopback and 34 fps at 260 ms RTT
 uncapped (met), 11 fps at 260 ms / 40 Mbit/s (missed — bytes per frame, not
 latency, bound the rate). The table, method, and re-run recipe live in
-`docs/memory/run-kit/gui.md` § Smoothness (C5).
+`docs/memory/hexokit/gui.md` § Smoothness (C5).
 
 The user-facing lever behind which C6 later sits is three named quality
 presets — `Sharp` / `Balanced` / `Smooth`, the per-viewer posture

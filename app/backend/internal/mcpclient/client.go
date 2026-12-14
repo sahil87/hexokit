@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"rk/internal/mcp"
+	"hexokit/internal/mcp"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )

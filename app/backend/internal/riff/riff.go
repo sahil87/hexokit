@@ -11,7 +11,7 @@
 // call with no attached client lands the window in the socket's ambient
 // session, not the requested one). Two frontends drive it:
 //
-//   - The CLI (cmd/rk/riff.go) derives its targets from $TMUX + process cwd and
+//   - The CLI (cmd/xk/riff.go) derives its targets from $TMUX + process cwd and
 //     calls the engine with an EMPTY server label — meaning "target the user's
 //     current tmux server via the restored $TMUX env" (EffectiveSpec.OriginalTMUX,
 //     sourced from internal/tmux.OriginalTMUX), preserving byte-identical behavior.
@@ -43,10 +43,10 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/gigfacts"
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Subprocess timeouts — `wt create` is the slowest step (matches constitution
@@ -68,7 +68,7 @@ const (
 // is 2; ExitPrecondition (operational: $TMUX unset, wt missing, not in a git
 // repo) is 1.
 const (
-	ExitValidation   = 2 // usage: unknown layout, invalid count, unknown/conflicting riff preset (CLI flag-parse errors are tagged usageError in cmd/rk/riff.go, not emitted here)
+	ExitValidation   = 2 // usage: unknown layout, invalid count, unknown/conflicting riff preset (CLI flag-parse errors are tagged usageError in cmd/xk/riff.go, not emitted here)
 	ExitPrecondition = 1 // operational: $TMUX unset, wt not on PATH, not in a git repo (CLI-only preconditions)
 	ExitSubprocess   = 3 // operational: wt/tmux non-zero exit, output parse failure, timeouts
 )

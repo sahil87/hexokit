@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy the canonical skill bundle + topic pages into the cmd/rk package so they
+# Copy the canonical skill bundle + topic pages into the cmd/xk package so they
 # can be embedded via //go:embed. The Go module root is app/backend/ and
 # docs/site/ sits above it, so embed cannot reach the canonical files directly —
 # this copy step bridges the gap (Constitution VIII: thin justfile, logic in
@@ -12,7 +12,7 @@ set -euo pipefail
 # Run from the repo root regardless of caller CWD.
 cd "$(dirname "$0")/.."
 
-DEST_DIR="app/backend/cmd/rk/skill"
+DEST_DIR="app/backend/cmd/xk/skill"
 mkdir -p "$DEST_DIR"
 
 # core bundle + each topic page under docs/site/skill/. Add a row per topic page.

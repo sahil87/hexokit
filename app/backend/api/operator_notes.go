@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/sessions"
-	"rk/internal/validate"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/sessions"
+	"hexokit/internal/validate"
 )
 
 // operator_notes.go — GET /api/operator/notes?server=<slug>&id=<item-id>: one

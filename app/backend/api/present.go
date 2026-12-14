@@ -53,8 +53,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // presentWindowIDPattern gates the {windowId} path param before any tmux

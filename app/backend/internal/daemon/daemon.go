@@ -17,9 +17,9 @@ import (
 	"syscall"
 	"time"
 
-	"rk/internal/config"
-	"rk/internal/ports"
-	"rk/internal/tmux"
+	"hexokit/internal/config"
+	"hexokit/internal/ports"
+	"hexokit/internal/tmux"
 )
 
 const (
@@ -43,8 +43,8 @@ const (
 
 	// LogEnvVar is the env var the daemonized inner serve reads to learn that
 	// it should tee slog output to a file in addition to stderr. Set by
-	// startSession on the inner `rk serve` invocation, read by cmd/rk/serve.go.
-	// Exported as the single source of truth so cmd/rk does not duplicate the
+	// startSession on the inner `rk serve` invocation, read by cmd/xk/serve.go.
+	// Exported as the single source of truth so cmd/xk does not duplicate the
 	// literal.
 	LogEnvVar = "RK_DAEMON_LOG"
 	// daemonLogDirName is the subdirectory under os.UserCacheDir() that holds
@@ -85,7 +85,7 @@ var serverSocket = ServerSocket
 
 // stopGracePeriod bounds Stop()'s wait for the inner `rk serve` to exit after
 // C-c. It must exceed the inner serve's combined graceful-shutdown budget —
-// supervisor stop (5s) + server.Shutdown (5s) in cmd/rk/serve.go, run
+// supervisor stop (5s) + server.Shutdown (5s) in cmd/xk/serve.go, run
 // sequentially, ~10s worst case — plus margin for C-c keystroke delivery and
 // tmux round-trips. It feeds Stop()'s grace-deadline timer (NOT a context
 // bounding the operation); each individual tmux command keeps the shorter
@@ -448,7 +448,7 @@ func StartWithBinary(binPath string) error {
 // startSession creates the daemon tmux session with the given resolved binary path.
 // When os.UserCacheDir() resolves successfully, the inner serve is spawned with
 // RK_DAEMON_LOG=<cache>/rk/daemon.log in its environment so it can tee slog
-// output to a durable log file (read by cmd/rk/serve.go). On UserCacheDir
+// output to a durable log file (read by cmd/xk/serve.go). On UserCacheDir
 // failure we proceed without the env var — file logging is best-effort and
 // MUST NOT block daemon creation.
 //

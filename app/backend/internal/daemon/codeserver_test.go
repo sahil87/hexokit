@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/codeserver"
-	"rk/internal/selfpath"
-	"rk/internal/testutil"
+	"hexokit/internal/codeserver"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/testutil"
 )
 
 // withCodeServerSeams substitutes the session-exists, spawn, home-dir,

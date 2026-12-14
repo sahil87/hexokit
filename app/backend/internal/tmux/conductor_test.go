@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 func TestParseConductorPanes(t *testing.T) {

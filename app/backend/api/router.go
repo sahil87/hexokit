@@ -18,31 +18,31 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"rk/internal/announce"
-	"rk/internal/config"
-	"rk/internal/cron"
-	"rk/internal/daemon"
-	"rk/internal/daemon/autostart"
-	"rk/internal/fabsysconfig"
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/gui"
-	"rk/internal/hosts"
-	"rk/internal/mcp"
-	"rk/internal/metrics"
-	"rk/internal/openaimcp"
-	"rk/internal/operatorloop"
-	"rk/internal/ports"
-	"rk/internal/prstatus"
-	"rk/internal/riff"
-	"rk/internal/sessions"
-	"rk/internal/settings"
-	"rk/internal/snapshot"
-	"rk/internal/tailnet"
-	"rk/internal/tmux"
-	"rk/internal/updatecheck"
-	"rk/internal/validate"
-	"rk/internal/wt"
+	"hexokit/internal/announce"
+	"hexokit/internal/config"
+	"hexokit/internal/cron"
+	"hexokit/internal/daemon"
+	"hexokit/internal/daemon/autostart"
+	"hexokit/internal/fabsysconfig"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/gui"
+	"hexokit/internal/hosts"
+	"hexokit/internal/mcp"
+	"hexokit/internal/metrics"
+	"hexokit/internal/openaimcp"
+	"hexokit/internal/operatorloop"
+	"hexokit/internal/ports"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/riff"
+	"hexokit/internal/sessions"
+	"hexokit/internal/settings"
+	"hexokit/internal/snapshot"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/tmux"
+	"hexokit/internal/updatecheck"
+	"hexokit/internal/validate"
+	"hexokit/internal/wt"
 )
 
 const (
@@ -427,7 +427,7 @@ type Server struct {
 	tintCache map[string][]byte
 
 	// mcpHandler is the MCP streamable-HTTP handler behind /mcp, wired by
-	// `rk serve` via SetMCPHandler (the api package cannot import cmd/rk's
+	// `rk serve` via SetMCPHandler (the api package cannot import cmd/xk's
 	// rootCmd, so the MCP server is built there). Nil answers 503 — see
 	// handleMCP.
 	mcpHandler http.Handler

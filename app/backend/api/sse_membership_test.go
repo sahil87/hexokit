@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 type testSocketInventory struct {

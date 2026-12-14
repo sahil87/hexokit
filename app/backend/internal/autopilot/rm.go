@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // Remove drops an unspawned queue item, removes its projection, and runs one

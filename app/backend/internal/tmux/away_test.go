@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"rk/internal/layoutspec"
+	"hexokit/internal/layoutspec"
 )
 
 func TestDeriveAwayIn(t *testing.T) {

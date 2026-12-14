@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"rk/internal/fsatomic"
+	"hexokit/internal/fsatomic"
 )
 
 // log.go — the append-only per-server delivery log (<slug>.log, JSON lines).

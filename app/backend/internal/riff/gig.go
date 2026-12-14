@@ -11,10 +11,10 @@ import (
 	"regexp"
 	"strings"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigsettings"
-	"rk/internal/shellq"
-	"rk/internal/validate"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/shellq"
+	"hexokit/internal/validate"
 )
 
 // gig is the only owner of which agent CLI, model and effort a role gets and of

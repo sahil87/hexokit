@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Config carries everything internal/mcp needs from its host (cmd/rk): the
+// Config carries everything internal/mcp needs from its host (cmd/xk): the
 // Cobra tree is introspected, never executed (Principle 8); Exe is the rk
 // binary the executor spawns; Instructions is the core skill bundle verbatim.
 // A zero Table defaults to the compiled-in allowlist.

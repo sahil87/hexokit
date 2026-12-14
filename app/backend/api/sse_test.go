@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/metrics"
-	"rk/internal/ports"
-	"rk/internal/push"
-	"rk/internal/sessions"
-	"rk/internal/tailnet"
-	"rk/internal/tmux"
-	"rk/internal/updatecheck"
+	"hexokit/internal/metrics"
+	"hexokit/internal/ports"
+	"hexokit/internal/push"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/tmux"
+	"hexokit/internal/updatecheck"
 )
 
 // addTestClient wires a state-socket-style test connection into the hub: it

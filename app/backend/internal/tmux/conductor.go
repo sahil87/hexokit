@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 const conductorWindowName = "conductor"

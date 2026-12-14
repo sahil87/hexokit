@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // noSleep makes the readiness poll loop run without real waiting.

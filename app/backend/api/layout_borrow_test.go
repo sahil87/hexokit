@@ -15,8 +15,8 @@ import (
 
 	"log/slog"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 // --- Cross-tab layout verb tests (POST /api/layout/borrow, /api/layout/return) ---

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/hosts"
-	"rk/internal/push"
+	"hexokit/internal/hosts"
+	"hexokit/internal/push"
 )
 
 var pushNotifyFn = push.Notify

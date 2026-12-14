@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"rk/internal/filelock"
+	"hexokit/internal/filelock"
 )
 
 const stateHomeLockTimeout = 5 * time.Second

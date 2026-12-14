@@ -34,12 +34,12 @@ import (
 	"strconv"
 	"strings"
 
-	"rk/internal/apphome"
-	"rk/internal/gui"
-	"rk/internal/openaimcp"
-	"rk/internal/portpolicy"
-	"rk/internal/tailnet"
-	"rk/internal/validate"
+	"hexokit/internal/apphome"
+	"hexokit/internal/gui"
+	"hexokit/internal/openaimcp"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/tailnet"
+	"hexokit/internal/validate"
 )
 
 // Settings holds user preferences persisted at ~/.config/hexokit/config.yaml

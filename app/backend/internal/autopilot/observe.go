@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // observe is the first stage of a pass. It loads the ledger, takes one pane

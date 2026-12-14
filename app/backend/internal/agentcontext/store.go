@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"rk/internal/fsatomic"
-	"rk/internal/validate"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/validate"
 )
 
 const (

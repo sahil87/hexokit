@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
 )
 
 // execRig stores a launched-run record + brief and returns the run's paths.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/daemon"
+	"hexokit/internal/daemon"
 )
 
 func newRestartServer(version string) *Server {

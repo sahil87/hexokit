@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigfacts/gigfactstest"
+	"hexokit/internal/gigfacts/gigfactstest"
 )
 
 // GigWho describes the `result` of a canned `gig who --json` envelope.

@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Where an inherited agent preset came from.

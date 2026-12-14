@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/riff"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/riff"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 // Fork endpoint coverage (260806-s4av) — POST /api/windows/{windowId}/fork.

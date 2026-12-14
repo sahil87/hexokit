@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 func addLegacyPane(t *testing.T, h *harness, id string, deps []string, scope map[string]interface{}) {

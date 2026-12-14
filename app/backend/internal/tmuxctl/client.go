@@ -16,7 +16,7 @@ import (
 
 	"github.com/creack/pty"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // Backoff bounds for the reconnect FSM. The sequence is 250ms → 500ms → 1s →
@@ -45,7 +45,7 @@ type dialFn func(ctx context.Context, socket string) (*exec.Cmd, io.ReadWriteClo
 type sleepFn func(ctx context.Context, d time.Duration) <-chan struct{}
 
 // stampOrigin is the deployment origin (e.g. "http://127.0.0.1:3001") the serve
-// process injects once at startup (cmd/rk/serve.go) so every dial can stamp it
+// process injects once at startup (cmd/xk/serve.go) so every dial can stamp it
 // onto the covered tmux server's @rk_srv_origin option. Empty (the zero value,
 // e.g. when tmuxctl is used outside `rk serve`) means "no stamping".
 //

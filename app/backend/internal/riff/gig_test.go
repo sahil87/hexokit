@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 func withGig(t *testing.T, g testutil.GigStub) (calls func() []testutil.GigCall) {

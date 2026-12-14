@@ -13,7 +13,7 @@ import (
 	"image/png"
 	"strings"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // hostHexByCell mirrors configs/host-colors.json. Host identity colors are

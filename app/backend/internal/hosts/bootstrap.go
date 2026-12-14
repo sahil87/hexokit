@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/updatecheck"
-	"rk/internal/validate"
+	"hexokit/internal/updatecheck"
+	"hexokit/internal/validate"
 )
 
 // Timeouts for SSH bootstrap steps. Every subprocess runs under an explicit

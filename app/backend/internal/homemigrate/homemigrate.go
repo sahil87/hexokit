@@ -26,10 +26,10 @@ import (
 	"strconv"
 	"strings"
 
-	"rk/internal/apphome"
-	"rk/internal/gui"
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
+	"hexokit/internal/apphome"
+	"hexokit/internal/gui"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
 )
 
 // tempPrefix names the staging sibling next to each publish target

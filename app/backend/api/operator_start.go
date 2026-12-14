@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/gitinfo"
-	"rk/internal/sessions"
-	"rk/internal/validate"
+	"hexokit/internal/gitinfo"
+	"hexokit/internal/sessions"
+	"hexokit/internal/validate"
 )
 
 // operatorStartProcessTimeout bounds the spawned `rk operator` process itself.
@@ -27,7 +27,7 @@ import (
 // cron.DefaultRespawnTimeout precedent). DETACHED from the request: the
 // response goes out on the JSON receipt while the process finishes its kickoff.
 // operatorStartReceiptTimeout bounds the wait for the receipt line only. Vars
-// (not consts) so tests can shrink the receipt bound — the cmd/rk
+// (not consts) so tests can shrink the receipt bound — the cmd/xk
 // operatorDeliverDeadline precedent.
 var (
 	operatorStartProcessTimeout = 90 * time.Second
@@ -39,8 +39,8 @@ var (
 var errOperatorStartTimeout = errors.New("operator start timed out")
 
 // operatorStartReceipt is the parsed `rk operator --json` success document (the
-// envelope's result — see cmd/rk's operatorReceipt). Dir/DirRung are additive
-// cmd/rk fields: omitted by older binaries, tolerated by this parse.
+// envelope's result — see cmd/xk's operatorReceipt). Dir/DirRung are additive
+// cmd/xk fields: omitted by older binaries, tolerated by this parse.
 type operatorStartReceipt struct {
 	Window  string `json:"window"`
 	Server  string `json:"server"`

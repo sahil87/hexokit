@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/codexstatus"
+	"hexokit/internal/codexstatus"
 )
 
 func TestParsePaneTarget(t *testing.T) {

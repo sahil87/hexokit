@@ -11,8 +11,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"rk/internal/apphome"
-	"rk/internal/fsatomic"
+	"hexokit/internal/apphome"
+	"hexokit/internal/fsatomic"
 )
 
 const (

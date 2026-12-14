@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unicode"
 
-	"rk/internal/hosts"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/hosts"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // RefKind is the closed set of target reference shapes ParseRef produces.

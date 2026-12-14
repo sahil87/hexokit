@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/ghhooks"
-	"rk/internal/portpolicy"
+	"hexokit/internal/ghhooks"
+	"hexokit/internal/portpolicy"
 )
 
 // fakeGHHooksTmux models the rk-gh-hooks session: its windows, and every tmux

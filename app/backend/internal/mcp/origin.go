@@ -102,7 +102,7 @@ func (p OriginPolicy) Origins() []string {
 // host lowercased, a missing port filled with the scheme default (so
 // http://box and http://box:80 compare equal), IPv6 hosts bracketed. Anything
 // with a path, query, fragment, or userinfo, or a scheme other than
-// http/https, is not an origin (the validOrigin posture from cmd/rk/origin.go).
+// http/https, is not an origin (the validOrigin posture from cmd/xk/origin.go).
 func normalizeOrigin(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil {

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // gig_presets_test.go — the /api/gig/* Settings routes and the tab preset
@@ -450,8 +450,8 @@ func newGigBindingTmux() *gigBindingTmux {
 			"work": {{Name: "api", AgentPreset: "p"}},
 		},
 		windows: map[string][]tmux.WindowInfo{
-			"rk/dev":   {{WindowID: "@4", Name: "main", AgentPreset: "p"}, {WindowID: "@5", Name: "side", AgentPreset: "x"}},
-			"rk/ops":   {{WindowID: "@9", Name: "ops", AgentPreset: "p"}},
+			"hexokit/dev":   {{WindowID: "@4", Name: "main", AgentPreset: "p"}, {WindowID: "@5", Name: "side", AgentPreset: "x"}},
+			"hexokit/ops":   {{WindowID: "@9", Name: "ops", AgentPreset: "p"}},
 			"work/api": {{WindowID: "@12", Name: "api"}},
 		},
 	}

@@ -1,6 +1,6 @@
 package tmux
 
-import "rk/build"
+import "hexokit/build"
 
 // DefaultConfigBytes returns the embedded tmux.conf content.
 func DefaultConfigBytes() []byte {

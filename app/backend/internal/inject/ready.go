@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // Boot-readiness defaults — the field-proven settle heuristic values: a

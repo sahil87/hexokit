@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/inject"
-	"rk/internal/prstatus"
-	"rk/internal/sessions"
-	"rk/internal/settings"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/inject"
+	"hexokit/internal/prstatus"
+	"hexokit/internal/sessions"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // The live settings route re-arms with a fresh tracker after opt-out and

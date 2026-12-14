@@ -8,7 +8,7 @@ import (
 	robfigcron "github.com/robfig/cron/v3"
 	"gopkg.in/yaml.v3"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // schema.go — the cron entry schema (docs/specs/cron.md § Cron State). Entry

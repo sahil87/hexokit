@@ -10,8 +10,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"rk/internal/filelock"
-	"rk/internal/fsatomic"
+	"hexokit/internal/filelock"
+	"hexokit/internal/fsatomic"
 )
 
 // store.go — the tolerant entry-file load and the atomic mutation helpers.

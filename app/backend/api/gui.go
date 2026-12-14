@@ -11,10 +11,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"rk/internal/daemon"
-	"rk/internal/gui"
-	"rk/internal/settings"
-	"rk/internal/validate"
+	"hexokit/internal/daemon"
+	"hexokit/internal/gui"
+	"hexokit/internal/settings"
+	"hexokit/internal/validate"
 )
 
 // guiStatusBuildTimeout bounds the tmux reads + RFB probe behind

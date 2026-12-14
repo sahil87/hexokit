@@ -2,7 +2,7 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o ./tmp/rk ./cmd/rk"
+  cmd = "go build -o ./tmp/rk ./cmd/xk"
   bin = "./tmp/rk"
   include_ext = ["go"]
   exclude_dir = ["tmp", "vendor"]

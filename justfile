@@ -33,7 +33,7 @@ dev *args:
 # Run any rk CLI command from source (just dev-rk serve -d)
 # Port default comes from ports.env (the one source of truth).
 dev-rk *args:
-    . app/backend/internal/portpolicy/ports.env && cd app/backend && RK_PORT=$(( ${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT} + 1 )) go run ./cmd/rk {{args}}
+    . app/backend/internal/portpolicy/ports.env && cd app/backend && RK_PORT=$(( ${RK_PORT:-$PORTPOLICY_DAEMON_DEFAULT} + 1 )) go run ./cmd/xk {{args}}
 
 # Start only the Go backend with live-reload (port RK_PORT+1, default 6124)
 dev-backend:

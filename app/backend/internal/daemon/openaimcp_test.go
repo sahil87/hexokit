@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/openaimcp"
+	"hexokit/internal/openaimcp"
 )
 
 const testOpenAIKey = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"

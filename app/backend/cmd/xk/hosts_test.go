@@ -1,0 +1,550 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"hexokit/internal/hosts"
+)
+
+func withHostsStores(t *testing.T, selfHealth hosts.HealthInfo, selfOK bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	hostsPath := filepath.Join(dir, "hosts.yaml")
+
+	origHosts := hostsPathFn
+	origSelf := selfHealthFn
+	hostsPathFn = func() (string, error) { return hostsPath, nil }
+	selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+		return selfHealth, selfOK
+	}
+	t.Cleanup(func() {
+		hostsPathFn = origHosts
+		selfHealthFn = origSelf
+	})
+	return hostsPath
+}
+
+func resetHostsFlags() {
+	for _, cmd := range hostsCmd.Commands() {
+		for _, name := range []string{"name", "no-probe", "json"} {
+			if f := cmd.Flags().Lookup(name); f != nil {
+				_ = f.Value.Set(f.DefValue)
+				f.Changed = false
+			}
+		}
+	}
+	quiet = false
+	if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
+		_ = f.Value.Set("false")
+		f.Changed = false
+	}
+}
+
+func execHosts(t *testing.T, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	resetHostsFlags()
+	t.Cleanup(resetHostsFlags)
+	var out, errBuf bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errBuf)
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+	})
+	rootCmd.SetArgs(args)
+	err = rootCmd.Execute()
+	return out.String(), errBuf.String(), err
+}
+
+func TestHostsCommandSurface(t *testing.T) {
+	want := map[string]bool{"add": true, "bootstrap": true, "list": true, "remove": true, "check": true}
+	var got []string
+	for _, c := range hostsCmd.Commands() {
+		got = append(got, c.Name())
+		if !want[c.Name()] {
+			t.Errorf("unexpected hosts subcommand %q", c.Name())
+		}
+		if c.Hidden {
+			t.Errorf("hosts %s must be visible", c.Name())
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("hosts subcommands = %v, want %v", got, want)
+	}
+
+	doc := buildDump(rootCmd, displayVersion())
+	if _, hasRemote := childByName(doc.Root, "remote"); hasRemote {
+		t.Error("help-dump must omit retired remote command")
+	}
+	hostsNode, ok := childByName(doc.Root, "hosts")
+	if !ok {
+		t.Fatal("help-dump omits hosts")
+	}
+	for sub := range want {
+		if _, ok := childByName(hostsNode, sub); !ok {
+			t.Errorf("help-dump omits hosts %s", sub)
+		}
+	}
+}
+
+func TestHostsAdd_ProbedAndIdempotent(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "loom2.tail1234.ts.net",
+			"instanceName": "Loom 2",
+			"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+			"version":      "v3.25.0",
+		})
+	}))
+	defer peer.Close()
+
+	hostsPath := withHostsStores(t, hosts.HealthInfo{CanonicalURL: "https://hk-loom1.tail1234.ts.net"}, true)
+
+	stdout, _, err := execHosts(t, "hosts", "add", peer.URL+"/api/health", "--json")
+	if err != nil {
+		t.Fatalf("hosts add --json error = %v", err)
+	}
+	assertEnvelopeResult(t, stdout, map[string]any{
+		"name":         "loom-2",
+		"url":          peer.URL,
+		"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+		"transport":    "http",
+		"probed":       true,
+		"existing":     false,
+	})
+
+	// Idempotent re-add succeeds with existing=true.
+	stdout2, _, err := execHosts(t, "hosts", "add", peer.URL, "--json")
+	if err != nil {
+		t.Fatalf("hosts re-add error = %v", err)
+	}
+	assertEnvelopeResult(t, stdout2, map[string]any{
+		"name":         "loom-2",
+		"url":          peer.URL,
+		"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+		"transport":    "http",
+		"probed":       true,
+		"existing":     true,
+	})
+
+	// Conflicting rename of existing URL fails.
+	if _, _, err := execHosts(t, "hosts", "add", peer.URL, "--name", "other"); err == nil || exitCode(err) != 1 {
+		t.Errorf("rename conflict err = %v, want exit 1", err)
+	}
+	// Name collision on a different URL fails.
+	if _, _, err := execHosts(t, "hosts", "add", "https://other.ts.net", "--name", "loom-2", "--no-probe"); err == nil || exitCode(err) != 1 {
+		t.Errorf("name collision err = %v, want exit 1", err)
+	}
+
+	f, err := hosts.Load(hostsPath)
+	if err != nil || len(f.Hosts) != 1 || f.Hosts[0].Name != "loom-2" {
+		t.Errorf("persisted hosts = %+v, err=%v", f.Hosts, err)
+	}
+}
+
+func TestHostsAdd_OfflineNoProbeSelfAndUsage(t *testing.T) {
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close()
+
+	pointConfigAt(t, "http://127.0.0.1:6123")
+	withHostsStores(t, hosts.HealthInfo{CanonicalURL: "https://hk-loom1.tail1234.ts.net"}, true)
+
+	// Invalid URL -> exit 2.
+	if _, _, err := execHosts(t, "hosts", "add", "ssh://bad"); exitCode(err) != exitUsage {
+		t.Errorf("invalid URL exit = %d, want %d", exitCode(err), exitUsage)
+	}
+	// Invalid --name -> exit 2.
+	if _, _, err := execHosts(t, "hosts", "add", "https://box.ts.net", "--name", "-bad", "--no-probe"); exitCode(err) != exitUsage {
+		t.Errorf("invalid --name exit = %d, want %d", exitCode(err), exitUsage)
+	}
+	// --no-probe without --name -> exit 2.
+	if _, _, err := execHosts(t, "hosts", "add", "https://box.ts.net", "--no-probe"); exitCode(err) != exitUsage {
+		t.Errorf("--no-probe without --name exit = %d, want %d", exitCode(err), exitUsage)
+	}
+	// Offline without --name -> exit 1 with --name hint.
+	if _, _, err := execHosts(t, "hosts", "add", deadURL); err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "--name") {
+		t.Errorf("offline without --name err = %v, want exit 1 with --name hint", err)
+	}
+	// Self-dedupe via canonicalUrl and local loopback -> exit 1.
+	if _, _, err := execHosts(t, "hosts", "add", "https://hk-loom1.tail1234.ts.net", "--name", "self", "--no-probe"); err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "itself") {
+		t.Errorf("self canonical err = %v, want exit 1", err)
+	}
+	if _, _, err := execHosts(t, "hosts", "add", "http://localhost:6123", "--name", "self", "--no-probe"); err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "itself") {
+		t.Errorf("self loopback err = %v, want exit 1", err)
+	}
+
+	// Offline with explicit --name emits stderr warning (suppressed under --quiet) and saves.
+	stdout, stderr, err := execHosts(t, "hosts", "add", deadURL, "--name", "offline-box")
+	if err != nil {
+		t.Fatalf("offline with --name error = %v", err)
+	}
+	if !strings.Contains(stdout, "Name:      offline-box") || !strings.Contains(stderr, "Warning:") {
+		t.Errorf("offline output stdout=%q stderr=%q", stdout, stderr)
+	}
+
+	// --quiet drops warning while keeping data lines.
+	stdoutQ, stderrQ, err := execHosts(t, "hosts", "add", deadURL, "--name", "offline-box", "--quiet")
+	if err != nil {
+		t.Fatalf("offline --quiet error = %v", err)
+	}
+	if !strings.Contains(stdoutQ, "Name:      offline-box") || stderrQ != "" {
+		t.Errorf("quiet output stdout=%q stderr=%q", stdoutQ, stderrQ)
+	}
+}
+
+func TestHostsBootstrap_HumanQuietJSONAndErrors(t *testing.T) {
+	hostsPath := withHostsStores(t, hosts.HealthInfo{CanonicalURL: "https://hk-self.tail1234.ts.net"}, true)
+
+	t.Run("human prints bare canonical URL on stdout and progress on stderr", func(t *testing.T) {
+		orig := hostsBootstrapFn
+		hostsBootstrapFn = func(_ context.Context, target, _ string, opts hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
+			if target != "user@freshbox" || opts.HostsPath != hostsPath || opts.Name != "custom" {
+				return hosts.BootstrapResult{}, fmt.Errorf("unexpected args (%q, %+v)", target, opts)
+			}
+			progress("connecting to custom…")
+			progress("https://login.tailscale.com/a/123")
+			return hosts.BootstrapResult{
+				Name:          "custom",
+				URL:           "https://hk-freshbox.tail1234.ts.net",
+				CanonicalURL:  "https://hk-freshbox.tail1234.ts.net",
+				Transport:     hosts.TransportTailnet,
+				RemoteVersion: "3.25.0",
+				Installed:     true,
+				Probed:        true,
+			}, nil
+		}
+		t.Cleanup(func() { hostsBootstrapFn = orig })
+
+		stdout, stderr, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--name", "custom")
+		if err != nil {
+			t.Fatalf("hosts bootstrap error = %v", err)
+		}
+		if stdout != "https://hk-freshbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want bare canonical URL", stdout)
+		}
+		if !strings.Contains(stderr, "https://login.tailscale.com/a/123") || !strings.Contains(stderr, "installed HexoKit v3.25.0 on custom") {
+			t.Errorf("stderr missing progress or install notice: %q", stderr)
+		}
+	})
+
+	t.Run("--quiet suppresses stderr chatter while keeping URL on stdout", func(t *testing.T) {
+		orig := hostsBootstrapFn
+		hostsBootstrapFn = func(_ context.Context, _ string, _ string, _ hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
+			progress("connecting to freshbox…")
+			return hosts.BootstrapResult{
+				Name:         "freshbox",
+				URL:          "https://hk-freshbox.tail1234.ts.net",
+				CanonicalURL: "https://hk-freshbox.tail1234.ts.net",
+				Transport:    hosts.TransportTailnet,
+				Updated:      true,
+			}, nil
+		}
+		t.Cleanup(func() { hostsBootstrapFn = orig })
+
+		stdout, stderr, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--quiet")
+		if err != nil {
+			t.Fatalf("hosts bootstrap --quiet error = %v", err)
+		}
+		if stdout != "https://hk-freshbox.tail1234.ts.net\n" || stderr != "" {
+			t.Errorf("quiet stdout=%q stderr=%q", stdout, stderr)
+		}
+	})
+
+	t.Run("--json emits envelope on success and operational error", func(t *testing.T) {
+		orig := hostsBootstrapFn
+		hostsBootstrapFn = func(_ context.Context, _ string, _ string, _ hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
+			progress("connecting to freshbox…")
+			return hosts.BootstrapResult{
+				Name:          "freshbox",
+				URL:           "https://hk-freshbox.tail1234.ts.net",
+				CanonicalURL:  "https://hk-freshbox.tail1234.ts.net",
+				Transport:     hosts.TransportTailnet,
+				RemoteVersion: "3.25.0",
+				Probed:        true,
+			}, nil
+		}
+		t.Cleanup(func() { hostsBootstrapFn = orig })
+
+		stdout, _, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--json")
+		if err != nil {
+			t.Fatalf("hosts bootstrap --json error = %v", err)
+		}
+		assertEnvelopeResult(t, stdout, map[string]any{
+			"name":          "freshbox",
+			"url":           "https://hk-freshbox.tail1234.ts.net",
+			"canonicalUrl":  "https://hk-freshbox.tail1234.ts.net",
+			"transport":     "tailnet",
+			"remoteVersion": "3.25.0",
+			"installed":     false,
+			"updated":       false,
+			"probed":        true,
+			"existing":      false,
+		})
+
+		hostsBootstrapFn = func(context.Context, string, string, hosts.BootstrapOptions, func(string, ...any)) (hosts.BootstrapResult, error) {
+			return hosts.BootstrapResult{}, errors.New("ssh failed")
+		}
+		failOut, _, failErr := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--json")
+		if exitCode(failErr) != 1 {
+			t.Fatalf("fail exit = %d, want 1", exitCode(failErr))
+		}
+		if doc := parseFailureEnvelope(t, failOut); doc.Code != "operational" || doc.Message != "ssh failed" {
+			t.Errorf("fail envelope = %+v", doc)
+		}
+	})
+
+	t.Run("invalid target and invalid --name return usage exit 2", func(t *testing.T) {
+		if _, _, err := execHosts(t, "hosts", "bootstrap", "--", "-oProxyCommand=id"); exitCode(err) != exitUsage {
+			t.Errorf("hostile target exit = %d, want %d", exitCode(err), exitUsage)
+		}
+		if _, _, err := execHosts(t, "hosts", "bootstrap", "user@box", "--name", "-bad"); exitCode(err) != exitUsage {
+			t.Errorf("invalid --name exit = %d, want %d", exitCode(err), exitUsage)
+		}
+	})
+}
+
+func TestHostsList_DirectHostsAndEmpty(t *testing.T) {
+	hostsPath := withHostsStores(t, hosts.HealthInfo{}, false)
+
+	// Empty store.
+	stdout, _, err := execHosts(t, "hosts", "list")
+	if err != nil || !strings.Contains(stdout, "No hosts registered") {
+		t.Fatalf("empty list = (%q, %v)", stdout, err)
+	}
+	stdoutJSON, _, err := execHosts(t, "hosts", "list", "--json")
+	if err != nil {
+		t.Fatalf("empty list --json = %v", err)
+	}
+	assertEnvelopeResult(t, stdoutJSON, map[string]any{"hosts": []any{}})
+
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net", CanonicalURL: "https://hk-loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	table, _, err := execHosts(t, "hosts", "list")
+	if err != nil {
+		t.Fatalf("list error = %v", err)
+	}
+	for _, want := range []string{"NAME", "TRANSPORT", "URL", "CANONICAL", "loom2", "tailnet"} {
+		if !strings.Contains(table, want) {
+			t.Errorf("list table missing %q:\n%s", want, table)
+		}
+	}
+
+	js, _, err := execHosts(t, "hosts", "list", "--json")
+	if err != nil {
+		t.Fatalf("list --json error = %v", err)
+	}
+	if strings.Contains(js, `"source"`) || strings.Contains(js, `"target"`) {
+		t.Errorf("list --json should drop legacy source/target fields: %s", js)
+	}
+}
+
+func TestHostsRemove(t *testing.T) {
+	hostsPath := withHostsStores(t, hosts.HealthInfo{}, false)
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unknown host gives rk hosts list hint (even if remotes.yaml existed).
+	_, _, err := execHosts(t, "hosts", "remove", "ghost")
+	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "xk hosts list") || strings.Contains(err.Error(), "rk remote") {
+		t.Errorf("remove ghost err = %v, want xk hosts list hint without rk remote", err)
+	}
+	outGhostJSON, _, err := execHosts(t, "hosts", "remove", "ghost", "--json")
+	if err == nil || exitCode(err) != 1 {
+		t.Fatalf("remove ghost --json err = %v", err)
+	}
+	if doc := parseFailureEnvelope(t, outGhostJSON); doc.Hint != "xk hosts list" {
+		t.Errorf("remove ghost json error = %+v", doc)
+	}
+
+	// Remove direct host succeeds.
+	out, _, err := execHosts(t, "hosts", "remove", "loom2", "--json")
+	if err != nil {
+		t.Fatalf("remove loom2 error = %v", err)
+	}
+	assertEnvelopeResult(t, out, map[string]any{
+		"name":    "loom2",
+		"url":     "https://hk-loom2.tail1234.ts.net",
+		"removed": true,
+	})
+}
+
+func TestHostsCheck(t *testing.T) {
+	hostsPath := withHostsStores(t, hosts.HealthInfo{}, false)
+
+	// Empty store -> exit 0.
+	if out, _, err := execHosts(t, "hosts", "check"); err != nil || !strings.Contains(out, "No hosts registered") {
+		t.Fatalf("empty check = (%q, %v)", out, err)
+	}
+
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "loom2",
+			"version":      "v3.25.0",
+			"canonicalUrl": "https://hk-loom2-new.tail1234.ts.net",
+		})
+	}))
+	defer live.Close()
+
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close()
+
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: live.URL, CanonicalURL: "https://hk-loom2.tail1234.ts.net"},
+			{Name: "deadbox", URL: deadURL},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Single reachable host with drift exits 0.
+	outOK, _, err := execHosts(t, "hosts", "check", "loom2")
+	if err != nil {
+		t.Fatalf("check loom2 error = %v", err)
+	}
+	if !strings.Contains(outOK, "reachable") || !strings.Contains(outOK, "v3.25.0") || !strings.Contains(outOK, "yes -> https://hk-loom2-new.tail1234.ts.net") {
+		t.Errorf("check loom2 table:\n%s", outOK)
+	}
+
+	// All hosts with one unreachable -> exits 1 and emits verdict-bearing JSON envelope.
+	outJSON, _, err := execHosts(t, "hosts", "check", "--json")
+	if exitCode(err) != 1 {
+		t.Fatalf("check all --json exit = %d, want 1 (err=%v)", exitCode(err), err)
+	}
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Reachable   int                 `json:"reachable"`
+			Unreachable int                 `json:"unreachable"`
+			Results     []hosts.CheckResult `json:"results"`
+		} `json:"result"`
+		Error envelopeError `json:"error"`
+	}
+	if jerr := json.Unmarshal([]byte(outJSON), &env); jerr != nil {
+		t.Fatalf("unmarshal verdict envelope: %v (%s)", jerr, outJSON)
+	}
+	if env.OK || env.Result.Reachable != 1 || env.Result.Unreachable != 1 || len(env.Result.Results) != 2 || env.Error.Code != "operational" {
+		t.Errorf("verdict envelope = %+v", env)
+	}
+
+	// Unknown name -> exit 2 usage error.
+	if _, _, err := execHosts(t, "hosts", "check", "ghost"); exitCode(err) != exitUsage {
+		t.Errorf("check unknown exit = %d, want %d", exitCode(err), exitUsage)
+	}
+}
+
+type cliRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f cliRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHostsCheck_AutoSwitchAndQuietChatter(t *testing.T) {
+	hostsPath := withHostsStores(t, hosts.HealthInfo{}, false)
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	origHTTP := hostsHTTPClientFn
+	hostsHTTPClientFn = func() *http.Client {
+		return &http.Client{
+			Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				var body string
+				switch r.URL.Host {
+				case "loom2.tail1234.ts.net":
+					body = `{"status":"ok","hostname":"loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+				case "hk-loom2.tail1234.ts.net":
+					body = `{"status":"ok","hostname":"hk-loom2","version":"v3.26.0","canonicalUrl":"https://hk-loom2.tail1234.ts.net"}`
+				default:
+					return nil, fmt.Errorf("unexpected host %s", r.URL.Host)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}, nil
+			}),
+		}
+	}
+	t.Cleanup(func() { hostsHTTPClientFn = origHTTP })
+
+	// First run: auto-switches in place, emits table + stderr chatter.
+	stdout, stderr, err := execHosts(t, "hosts", "check")
+	if err != nil {
+		t.Fatalf("hosts check error = %v", err)
+	}
+	if !strings.Contains(stdout, "updated") || !strings.Contains(stdout, "https://hk-loom2.tail1234.ts.net") {
+		t.Errorf("stdout missing updated URL:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "loom2: updated url -> https://hk-loom2.tail1234.ts.net (was https://loom2.tail1234.ts.net)") {
+		t.Errorf("stderr missing chatter:\n%s", stderr)
+	}
+
+	// Reset and verify --quiet suppresses chatter while still persisting + --json carries fields.
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stdoutQ, stderrQ, err := execHosts(t, "hosts", "check", "--quiet")
+	if err != nil {
+		t.Fatalf("hosts check --quiet error = %v", err)
+	}
+	if stderrQ != "" || !strings.Contains(stdoutQ, "https://hk-loom2.tail1234.ts.net") {
+		t.Errorf("quiet output stdout=%q stderr=%q", stdoutQ, stderrQ)
+	}
+
+	// Reset and verify --json emits autoSwitched + previousUrl.
+	if err := hosts.Save(hostsPath, hosts.File{
+		Hosts: []hosts.Host{
+			{Name: "loom2", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stdoutJ, _, err := execHosts(t, "hosts", "check", "--json")
+	if err != nil {
+		t.Fatalf("hosts check --json error = %v", err)
+	}
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Results []hosts.CheckResult `json:"results"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(stdoutJ), &env); err != nil {
+		t.Fatalf("unmarshal json: %v (%s)", err, stdoutJ)
+	}
+	if !env.OK || len(env.Result.Results) != 1 || !env.Result.Results[0].AutoSwitched ||
+		env.Result.Results[0].PreviousURL != "https://loom2.tail1234.ts.net" ||
+		env.Result.Results[0].URL != "https://hk-loom2.tail1234.ts.net" {
+		t.Errorf("json envelope = %+v", env)
+	}
+}

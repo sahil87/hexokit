@@ -3,8 +3,8 @@ package tmux
 import (
 	"context"
 
-	"rk/internal/codexstate"
-	"rk/internal/codexstatus"
+	"hexokit/internal/codexstate"
+	"hexokit/internal/codexstatus"
 )
 
 var readCodexStatus = codexstatus.Read

@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"os"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // noteBy is the `by` of every note this package writes: a scheduled run.

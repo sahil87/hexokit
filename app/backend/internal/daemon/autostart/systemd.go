@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"rk/internal/fsatomic"
-	"rk/internal/loginshell"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/loginshell"
 )
 
 // systemdUnitName is the user unit `on` writes and `off` removes. It names

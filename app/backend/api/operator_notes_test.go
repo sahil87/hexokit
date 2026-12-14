@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/sessions"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/sessions"
 )
 
 // operator_notes_test.go — GET /api/operator/notes round-trips. The state home

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/tabaddr"
-	"rk/internal/validate"
+	"hexokit/internal/tabaddr"
+	"hexokit/internal/validate"
 )
 
 const (

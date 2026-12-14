@@ -114,7 +114,7 @@ func TestEnforcedSwitchesHaveNoDefault(t *testing.T) {
 	for _, p := range problems {
 		t.Error(p)
 	}
-	// The three cmd/rk Ensure*Outcome switches alone are enforced; a walker that
+	// The three cmd/xk Ensure*Outcome switches alone are enforced; a walker that
 	// finds none is broken, not clean.
 	if enforced < 3 {
 		t.Errorf("found %d //exhaustive:enforce switches, want at least 3", enforced)

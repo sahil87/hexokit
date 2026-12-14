@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/fsatomic"
-	"rk/internal/loginshell"
+	"hexokit/internal/apphome"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/loginshell"
 )
 
 // The macOS backend: a per-user LaunchAgent in the gui/<uid> domain, run once

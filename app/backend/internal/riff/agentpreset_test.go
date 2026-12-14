@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/testutil"
+	"hexokit/internal/testutil"
 )
 
 func TestPickAgentPreset(t *testing.T) {

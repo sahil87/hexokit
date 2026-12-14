@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"rk/internal/announce"
+	"hexokit/internal/announce"
 )
 
 func announcementTestServer(t *testing.T, version string, entries []announce.Entry) *Server {

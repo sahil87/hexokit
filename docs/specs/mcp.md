@@ -6,7 +6,7 @@
 > [`cli-layering.md`](cli-layering.md) (rk owns the substrate verbs),
 > [`agent-messaging.md`](agent-messaging.md) (the single injection engine),
 > [`api.md`](api.md) (the route table). Shipped state, once it exists, lives in
-> `docs/memory/run-kit/`.
+> `docs/memory/hexokit/`.
 
 **What this is.** A chat client with no shell on the box — the Claude desktop app
 first, any MCP client on the tailnet later — sees and steers the HexoKit estate

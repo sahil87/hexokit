@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
 )
 
 func prItem(t *testing.T, id, nwo string, pr int, branch string) operator.TrackedItem {

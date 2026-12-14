@@ -85,7 +85,7 @@ func TestParseRejections(t *testing.T) {
 		"@1/bogus",   // unknown surface
 		"desktop",    // spec'd-but-unshipped surface
 		"web/x",      // non-integer <n>
-		"=s:1",       // session:window qualifiers are cmd/rk's job, not tabaddr's
+		"=s:1",       // session:window qualifiers are cmd/xk's job, not tabaddr's
 		"s:1",        // bare session:window is rejected (the rk mux rule)
 	} {
 		if _, err := Parse(in); err == nil {

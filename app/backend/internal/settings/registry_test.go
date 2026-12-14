@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/portpolicy"
+	"hexokit/internal/portpolicy"
 )
 
 func TestRegistry_orderAndMetadata(t *testing.T) {

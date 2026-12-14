@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/riff"
-	"rk/internal/settings"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/riff"
+	"hexokit/internal/settings"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // mockRiffEngine records the Options it was called with and returns a canned

@@ -14,7 +14,7 @@ import (
 	"runtime"
 	"strings"
 
-	"rk/internal/versionprune"
+	"hexokit/internal/versionprune"
 )
 
 // Installer carries the seams and platform configuration for the code-server

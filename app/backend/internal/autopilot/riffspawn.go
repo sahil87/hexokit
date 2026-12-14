@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"rk/internal/riff"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/riff"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // RiffSpawner is the production Spawner: the wt + tmux window + launcher engine

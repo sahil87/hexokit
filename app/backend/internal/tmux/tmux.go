@@ -19,9 +19,9 @@ import (
 	"syscall"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/settings"
-	"rk/internal/validate"
+	"hexokit/internal/apphome"
+	"hexokit/internal/settings"
+	"hexokit/internal/validate"
 )
 
 // SessionOrderOption is the tmux server-scoped user option that stores the
@@ -358,7 +358,7 @@ const WindowAgentPresetOption = "@rk_win_agent_preset"
 
 // OriginalTMUX captures the TMUX env var before init() strips it.
 // Package-level var init runs before init(), so this sees the original value.
-// Used by cmd/rk/context.go to restore TMUX in child process environments
+// Used by cmd/xk/context.go to restore TMUX in child process environments
 // when querying the pane's own tmux server.
 var OriginalTMUX = os.Getenv("TMUX")
 
@@ -4696,7 +4696,7 @@ func SetServerRank(ctx context.Context, server string, rank int) error {
 //
 // Other subprocess failures propagate as wrapped errors. The stored value is
 // returned verbatim (no validation) — validation for use as a request target
-// is the consumer's job (see cmd/rk/origin.go).
+// is the consumer's job (see cmd/xk/origin.go).
 func GetServerOrigin(ctx context.Context, server string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, TmuxTimeout)
 	defer cancel()

@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/gigfacts/gigfactstest"
-	"rk/internal/gigsettings"
-	"rk/internal/testutil"
+	"hexokit/internal/apphome"
+	"hexokit/internal/gigfacts/gigfactstest"
+	"hexokit/internal/gigsettings"
+	"hexokit/internal/testutil"
 )
 
 func fixtureFacts(t *testing.T) Facts {
@@ -38,7 +38,7 @@ func isolateState(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 }
 
-// TestInstallHint pins the one sentence: cmd/rk's copy is a delegate, so this
+// TestInstallHint pins the one sentence: cmd/xk's copy is a delegate, so this
 // is the byte-level contract every gig-missing error shares.
 func TestInstallHint(t *testing.T) {
 	want := "gig is required for starting an agent: install it with shll install (brew install sahil87/tap/gig)"

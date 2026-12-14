@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // optionScope selects the set-option flag and the carrier enumeration for a

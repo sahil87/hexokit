@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/gui"
-	"rk/internal/selfpath"
-	"rk/internal/settings"
-	"rk/internal/tmux"
+	"hexokit/internal/gui"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/settings"
+	"hexokit/internal/tmux"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"rk/internal/settings"
-	"rk/internal/tailnet"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
 )
 
 type tailscaleLoginRequest struct {

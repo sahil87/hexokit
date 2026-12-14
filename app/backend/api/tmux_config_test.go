@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/tmux"
+	"hexokit/internal/tmux"
 )
 
 // TestHandleTmuxReloadConfig pins the managed-only gate: an external target is

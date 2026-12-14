@@ -18,8 +18,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"rk/internal/promptscan"
-	"rk/internal/tmux"
+	"hexokit/internal/promptscan"
+	"hexokit/internal/tmux"
 )
 
 // Tmux is the tmux substrate the engine needs — context-bound primitives.

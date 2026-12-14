@@ -18,7 +18,7 @@ export type VersionPaletteAction = {
 
 /**
  * Format a version for display, mirroring the backend `displayVersion()`
- * (app/backend/cmd/rk/root.go): prefix a `v` to a numeric version, leave the
+ * (app/backend/cmd/xk/root.go): prefix a `v` to a numeric version, leave the
  * `dev` sentinel (and any already-`v`-prefixed string) bare so we never render
  * `vdev` or `vv0.6.2`. This is the single frontend source of the v-prefix
  * convention — reused by the connection-dot title and the Host stamp.

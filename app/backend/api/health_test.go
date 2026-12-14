@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"testing"
 
-	"rk/internal/portpolicy"
-	"rk/internal/settings"
-	"rk/internal/tailnet"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/settings"
+	"hexokit/internal/tailnet"
 )
 
 func TestHealthEndpoint(t *testing.T) {

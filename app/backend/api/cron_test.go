@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/tmux"
 )
 
 // cron_test.go — table-driven HTTP round-trips for the five /api/cron routes

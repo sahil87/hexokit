@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigfacts/gigfactstest"
-	"rk/internal/inject"
-	"rk/internal/proctree"
-	"rk/internal/promptscan"
-	"rk/internal/testutil"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigfacts/gigfactstest"
+	"hexokit/internal/inject"
+	"hexokit/internal/proctree"
+	"hexokit/internal/promptscan"
+	"hexokit/internal/testutil"
 )
 
 // TestMain post-sweeps dead-PID test sockets AFTER all tests run, self-healing
@@ -105,7 +105,7 @@ func parseTestSocketPID(name string) (int, bool) {
 	return pid, true
 }
 
-// testPIDAlive mirrors cmd/rk/serve_sweep.go:pidAlive — biased toward "alive" on
+// testPIDAlive mirrors cmd/xk/serve_sweep.go:pidAlive — biased toward "alive" on
 // any non-ESRCH ambiguity so the post-sweep leaks rather than reaps a socket
 // whose owner may still be running. A non-positive pid is treated as dead: a
 // real socket embeds os.Getpid() (≥ 1), and syscall.Kill(0, 0) / negative pids

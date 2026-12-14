@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"rk/internal/announce"
+	"hexokit/internal/announce"
 )
 
 // errUsage marks a usage failure the flag package has already reported; main

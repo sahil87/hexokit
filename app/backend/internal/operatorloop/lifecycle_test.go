@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // lifecycle_test.go — the wrapper's end-of-run ledger writes (answered

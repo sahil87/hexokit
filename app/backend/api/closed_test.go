@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/gigfacts"
-	"rk/internal/gigfacts/gigfactstest"
-	"rk/internal/riff"
-	"rk/internal/snapshot"
+	"hexokit/internal/gigfacts"
+	"hexokit/internal/gigfacts/gigfactstest"
+	"hexokit/internal/riff"
+	"hexokit/internal/snapshot"
 )
 
 // Recently-closed surface coverage — GET /api/windows/closed and the

@@ -18,10 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/shellq"
-	"rk/internal/tmux"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/shellq"
+	"hexokit/internal/tmux"
 )
 
 // exec.go — the body of the hidden `rk operator run-exec` wrapper: it runs

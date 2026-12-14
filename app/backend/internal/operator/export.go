@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"rk/internal/validate"
+	"hexokit/internal/validate"
 )
 
 // The helpers below are the ledger primitives the autopilot engine builds on:

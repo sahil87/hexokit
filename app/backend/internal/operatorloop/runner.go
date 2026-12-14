@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/cron"
-	"rk/internal/operator"
-	"rk/internal/riff"
-	"rk/internal/selfpath"
-	"rk/internal/shellq"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/cron"
+	"hexokit/internal/operator"
+	"hexokit/internal/riff"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/shellq"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // runner.go — the production cron.Deps.LoopRunner: what a `run: operator-loop`

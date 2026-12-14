@@ -3,7 +3,7 @@ package operatorloop
 import (
 	"testing"
 
-	"rk/internal/cron"
+	"hexokit/internal/cron"
 )
 
 // Only a trigger:manual fire waives the idle floor; schedule, wake and other

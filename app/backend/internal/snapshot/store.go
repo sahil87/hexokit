@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/apphome"
-	"rk/internal/fsatomic"
+	"hexokit/internal/apphome"
+	"hexokit/internal/fsatomic"
 )
 
 const (

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/sessions"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 // stubOperatorStartRun swaps the exec + self-path seams for the duration of a

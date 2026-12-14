@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/cron"
+	"hexokit/internal/cron"
 )
 
 // wakeServer builds a bare Server whose cron dir is a temp dir; the handler

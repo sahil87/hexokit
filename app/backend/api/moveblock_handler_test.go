@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"rk/internal/sessions"
-	"rk/internal/tmux"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
 )
 
 func moveBlockFixture() []sessions.ProjectSession {

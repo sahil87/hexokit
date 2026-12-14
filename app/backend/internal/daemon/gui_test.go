@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/selfpath"
+	"hexokit/internal/selfpath"
 )
 
 // guiSeamRec records what the gui seams observed in one test.

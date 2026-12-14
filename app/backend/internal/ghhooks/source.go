@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"time"
 
-	"rk/internal/operator"
-	"rk/internal/tmux"
+	"hexokit/internal/operator"
+	"hexokit/internal/tmux"
 )
 
 // gitTimeout bounds the `git remote get-url` lookup of one checkout.

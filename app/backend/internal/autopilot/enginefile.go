@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"rk/internal/fsatomic"
-	"rk/internal/operator"
+	"hexokit/internal/fsatomic"
+	"hexokit/internal/operator"
 
 	"gopkg.in/yaml.v3"
 )

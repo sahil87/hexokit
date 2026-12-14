@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"rk/internal/apphome"
+	"hexokit/internal/apphome"
 )
 
 // maxSocketPathBytes caps the unix socket path length: struct sockaddr_un's

@@ -16,8 +16,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"rk/internal/apphome"
-	"rk/internal/validate"
+	"hexokit/internal/apphome"
+	"hexokit/internal/validate"
 )
 
 // StateDir resolves the code-workspace state root: <state home>/code, where

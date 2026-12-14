@@ -8,7 +8,7 @@ import "fmt"
 const installHintFormat = "gig is required for %s: install it with shll install (brew install sahil87/tap/gig)"
 
 // InstallHint renders the install-hint sentence for a gig-dependent feature.
-// riff and cmd/rk both route through it so the surface never grows a second
+// riff and cmd/xk both route through it so the surface never grows a second
 // copy of the sentence.
 func InstallHint(what string) string {
 	return fmt.Sprintf(installHintFormat, what)

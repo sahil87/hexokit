@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/autopilot"
-	"rk/internal/cron"
-	"rk/internal/ghprobe"
-	"rk/internal/operator"
-	"rk/internal/testutil"
-	"rk/internal/tmux"
+	"hexokit/internal/autopilot"
+	"hexokit/internal/cron"
+	"hexokit/internal/ghprobe"
+	"hexokit/internal/operator"
+	"hexokit/internal/testutil"
+	"hexokit/internal/tmux"
 )
 
 const conflictPR = "pr-41"

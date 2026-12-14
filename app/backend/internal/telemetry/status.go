@@ -8,7 +8,7 @@ import (
 
 	shared "github.com/sahil87/shll/src/telemetry"
 
-	"rk/internal/settings"
+	"hexokit/internal/settings"
 )
 
 // Gate names the condition that keeps the daemon from sending.

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"rk/internal/daemon"
-	"rk/internal/updatecheck"
+	"hexokit/internal/daemon"
+	"hexokit/internal/updatecheck"
 )
 
 // qualifyingChecker returns a checker whose cached snapshot reports a pending

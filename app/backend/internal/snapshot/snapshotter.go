@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/gitinfo"
-	"rk/internal/tmux"
+	"hexokit/internal/gitinfo"
+	"hexokit/internal/tmux"
 )
 
 const (

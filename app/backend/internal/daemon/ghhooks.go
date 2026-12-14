@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"rk/internal/ghhooks"
-	"rk/internal/portpolicy"
-	"rk/internal/selfpath"
-	"rk/internal/settings"
+	"hexokit/internal/ghhooks"
+	"hexokit/internal/portpolicy"
+	"hexokit/internal/selfpath"
+	"hexokit/internal/settings"
 )
 
 const (

@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"rk/internal/operator"
+	"hexokit/internal/operator"
 )
 
 // Subprocess bounds by class (Constitution I): the engine's calls are local or
@@ -158,7 +158,7 @@ type Spawner interface {
 }
 
 // Env is everything a verb needs. Run, Spawn, Panes and Session are seams;
-// tests inject fakes, and cmd/rk wires the production ones.
+// tests inject fakes, and cmd/xk wires the production ones.
 type Env struct {
 	Server    string
 	StatePath string

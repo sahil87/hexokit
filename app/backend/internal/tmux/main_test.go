@@ -75,7 +75,7 @@ func parseTestSocketPID(name string) (int, bool) {
 	return pid, true
 }
 
-// testPIDAlive mirrors cmd/rk/serve_sweep.go:pidAlive — biased toward "alive" on
+// testPIDAlive mirrors cmd/xk/serve_sweep.go:pidAlive — biased toward "alive" on
 // any non-ESRCH ambiguity (EPERM, etc.) so the post-sweep leaks rather than
 // reaps a socket whose owner may still be running. Duplicated here (small,
 // test-only) rather than exporting test-scoped logic from production code.

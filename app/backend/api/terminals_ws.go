@@ -19,10 +19,10 @@ import (
 	"github.com/creack/pty"
 	"github.com/gorilla/websocket"
 
-	"rk/internal/clientkind"
-	"rk/internal/sessions"
-	"rk/internal/tmux"
-	"rk/internal/validate"
+	"hexokit/internal/clientkind"
+	"hexokit/internal/sessions"
+	"hexokit/internal/tmux"
+	"hexokit/internal/validate"
 )
 
 // Terminals socket — `/ws/terminals` (change 260717-803u-relay-mux).
