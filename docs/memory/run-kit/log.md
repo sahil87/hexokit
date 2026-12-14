@@ -6,6 +6,7 @@
 - **Update** [desktop-shell](/run-kit/desktop-shell.md) — Reachability-gated *.ts.net auto-switch, Configure host (?settings=remote), and instance_name-first tsnet default (ohwg)
 - **Update** [hosts](/run-kit/hosts.md) — Reachability-gated *.ts.net auto-switch, Configure host (?settings=remote), and instance_name-first tsnet default (ohwg)
 - **Update** [tailscale](/run-kit/tailscale.md) — Reachability-gated *.ts.net auto-switch, Configure host (?settings=remote), and instance_name-first tsnet default (ohwg)
+- **Update** [tmux-guard-shim](/run-kit/tmux-guard-shim.md) — tmux-explicit-default-socket-bypass-shim (v4lc)
 
 ## 2026-11-16
 - **Update** [operator-autopilot](/run-kit/operator-autopilot.md) — Stacked-prs merge-all: stale-base status, B1/B2 rows, restack executor, direct merge of stacked chains (hv61)
