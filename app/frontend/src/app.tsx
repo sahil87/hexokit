@@ -145,7 +145,7 @@ import { loadGroupAgentPresets, loadMachineAgentPresets } from "@/lib/agent-pres
 import { useMachineAgentPresets } from "@/hooks/use-machine-agent-presets";
 import { buildShellServerActions } from "@/lib/palette/shell";
 import { buildWebEngineActions, buildWebInspectActions } from "@/lib/palette/web-engine";
-import { canCloseShellWindow, canNewShellWindow, canShellPopout, canShellWeb, closeShellWindow, isShell, newShellWindow, switchShellServer } from "@/lib/shell";
+import { canCloseShellWindow, canNewShellWindow, canOpenShellHostPath, canShellPopout, canShellWeb, closeShellWindow, isShell, listShellHosts, listShellServers, newShellWindow, onShellNavigate, openShellHostPath, switchShellServer } from "@/lib/shell";
 import { WEB_NATIVE_ENGINE_DEFAULT, WEB_NATIVE_ENGINE_PREF_KEY, selectWebEngineKind } from "@/lib/web-engine-pref";
 import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { ShellAccentReporter } from "@/components/desktop-shell/accent-reporter";
@@ -191,7 +191,7 @@ import {
 } from "@/lib/switch-overlay";
 import { ThemeProvider, useTheme, useThemeActions } from "@/contexts/theme-context";
 import { InstanceAccentProvider, useInstanceAccent } from "@/contexts/instance-accent-context";
-import { InstanceNameProvider, useInstanceName } from "@/contexts/instance-name-context";
+import { InstanceNameProvider, useInstanceName, useOptionalInstanceName } from "@/contexts/instance-name-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { GuiOffRequestProvider, useGuiOffRequest, type GuiOffRequest } from "@/contexts/gui-off-context";
 import { GuiOffDialog } from "@/components/gui-off-dialog";
@@ -265,8 +265,10 @@ import { relayMux } from "@/lib/relay-mux";
 import type { ServerInfo, SelectWindowResult } from "@/api/client";
 import type { ProjectSession, WindowInfo } from "@/types";
 
-import { selectWindow, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
+import { selectWindow, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
+import { buildTabLinkActions, resolvePasteJumpAction, type PasteJumpHost } from "@/lib/palette/tab-link";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
 import { buildCronActions, type CronActionHandlers } from "@/lib/palette/cron";
 import { buildDataTableActions } from "@/lib/palette/data-table";
 import { useMountedDataTables } from "@/components/data-table";
@@ -504,6 +506,12 @@ function AppLayoutContent() {
   const topBarSlot = useTopBarSlot();
   const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
   const navigate = useNavigate();
+  const router = useRouter();
+  useEffect(() => {
+    return onShellNavigate((path) => {
+      void router.navigate({ href: path });
+    });
+  }, [router]);
 
   const { zenActive } = useZenState();
   const matches = useMatches();
@@ -697,6 +705,73 @@ function AppLayoutContent() {
  *  `PaletteActionsProvider` and read back via `usePaletteActions()`. */
 function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
   const allActions = usePaletteActions();
+  const navigate = useNavigate();
+  const tabLinkCtx = useTabLinkContext();
+  const optionalInstance = useOptionalInstanceName();
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [remoteHosts, setRemoteHosts] = useState<PasteJumpHost[]>([]);
+  const [selfHints, setSelfHints] = useState<{
+    hostname?: string;
+    instanceName?: string;
+    canonicalUrl?: string;
+  } | null>(null);
+  const hostsLoadedRef = useRef(false);
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      setIsPaletteOpen(open);
+      onOpenChange(open);
+    },
+    [onOpenChange],
+  );
+
+  useEffect(() => {
+    if (!isPaletteOpen) return;
+    let cancelled = false;
+    if (isShell()) {
+      void listShellHosts()
+        .then((hosts) => hosts ?? listShellServers())
+        .then((hosts) => {
+          if (cancelled || !hosts) return;
+          setRemoteHosts(
+            hosts.map((h) => ({
+              id: h.id,
+              name: h.name,
+              url: h.url,
+              canonicalUrl: h.canonicalUrl,
+              machine: h.machine,
+              current: h.current,
+              active: h.active,
+            })),
+          );
+        })
+        .catch(() => {});
+    } else if (!hostsLoadedRef.current) {
+      hostsLoadedRef.current = true;
+      void getHosts()
+        .then((res) => {
+          if (cancelled) return;
+          setSelfHints({
+            hostname: res.self.hostname,
+            instanceName: res.self.instanceName,
+            canonicalUrl: res.self.canonicalUrl,
+          });
+          setRemoteHosts(
+            res.hosts.map((h) => ({
+              id: h.name,
+              name: h.name,
+              url: h.url,
+              canonicalUrl: h.canonicalUrl,
+            })),
+          );
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isPaletteOpen]);
+
   // The Ask-operator fallback row's availability gate: resolve the quake terminal's
   // server context (route server, else sole/last-viewed/first listed) and
   // check its sessions payload for an operator window. Servers with no
@@ -725,9 +800,62 @@ function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) 
     }),
     [hasOperator, quakeServer],
   );
+
+  const resolveQueryAction = useCallback(
+    (query: string) =>
+      resolvePasteJumpAction({
+        query,
+        selfOrigins: [tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, selfHints?.canonicalUrl],
+        selfNames: [
+          tabLinkCtx.shortHostName,
+          optionalInstance?.hostname,
+          optionalInstance?.instanceName,
+          selfHints?.hostname,
+          selfHints?.instanceName,
+        ],
+        sessionsByServer,
+        inShell: isShell(),
+        remoteHosts,
+        onNavigateLocal: (targetServer, windowId) => {
+          void navigate({
+            to: "/$server/$window",
+            params: { server: targetServer, window: windowIdToUrlSegment(windowId) },
+          });
+        },
+        onNavigateShellHost: (hostId, path) => {
+          if (canOpenShellHostPath()) {
+            void openShellHostPath(hostId, path);
+          } else {
+            void switchShellServer(hostId);
+          }
+        },
+        onOpenExternal: (url) => {
+          window.open(url, "_blank", "noopener,noreferrer");
+        },
+      }),
+    [
+      tabLinkCtx.canonicalUrl,
+      tabLinkCtx.windowOrigin,
+      tabLinkCtx.shortHostName,
+      optionalInstance?.hostname,
+      optionalInstance?.instanceName,
+      selfHints?.canonicalUrl,
+      selfHints?.hostname,
+      selfHints?.instanceName,
+      sessionsByServer,
+      remoteHosts,
+      navigate,
+    ],
+  );
+
   return (
     <Suspense fallback={null}>
-      <CommandPalette actions={allActions} askOperator={askOperator} onOpenChange={onOpenChange} />
+      <CommandPalette
+        actions={allActions}
+        askOperator={askOperator}
+        resolveQueryAction={resolveQueryAction}
+        onOpenChange={handleOpenChange}
+      />
     </Suspense>
   );
 }
@@ -1016,6 +1144,7 @@ function AppShell() {
   const { setCurrentSession, setCurrentWindow, setSidebarOpen, dismissSidebar, toggleFixedWidth, toggleComposeStrip } = useChromeDispatch();
   const navigate = useNavigate();
   const { addToast } = useToast();
+  const tabLinkCtx = useTabLinkContext();
   // The current server's recently-closed mirror — gates the
   // `Tab: Reopen closed` palette entry (and thereby the reopen chord).
   const { stack: recentlyClosedStack } = useRecentlyClosed(server);
@@ -4176,6 +4305,25 @@ function AppShell() {
               label: "Copy: tmux Commands",
               onSelect: () => setShowTmuxCommands(true),
             },
+            ...buildTabLinkActions({
+              canonicalUrl: tabLinkCtx.canonicalUrl,
+              windowOrigin: tabLinkCtx.windowOrigin,
+              shortHostName: tabLinkCtx.shortHostName,
+              server,
+              windowId: currentWindow.windowId,
+              onCopy: (value, kind) => {
+                void copyToClipboard(value).then((ok) => {
+                  addToast(
+                    ok
+                      ? kind === "canonical"
+                        ? `Copied ${value}`
+                        : `Copied short address: ${value}`
+                      : "Copy failed",
+                    ok ? "info" : "error",
+                  );
+                });
+              },
+            }),
             // The window-register copy segments' palette arms, each gated on
             // its raw value's presence (omit-not-disable). cwd matches the
             // status bar's ACTIVE-pane rule (`activePane.cwd ?? worktreePath`),
@@ -4202,7 +4350,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction],
+    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under

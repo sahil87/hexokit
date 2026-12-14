@@ -123,7 +123,14 @@ import {
   type RecoverKind,
 } from "./recover";
 import { availableUpdateVersion, isUpdateCheckDue } from "./update-check";
-import { guestNavigationAction, isEditorDeeplink, isHttpUrl, windowOpenAction } from "./window-open";
+import {
+  guestNavigationAction,
+  isEditorDeeplink,
+  isHttpUrl,
+  resolveHostTabDeeplink,
+  validateOpenPath,
+  windowOpenAction,
+} from "./window-open";
 import {
   addHost,
   canAutoSwitchHostUrl,
@@ -301,6 +308,32 @@ let quitCaptures = new Map<number, WindowRecord>();
  *  window's record goes last). Never spliced: the quit path needs the
  *  positions of windows already closed earlier in the same quit. */
 const windowCreationOrder: number[] = [];
+
+/** Window focus recency order (ids, most recently focused last) — used to
+ *  pick the target main window when a pinned popout clicks a cross-host link. */
+const windowFocusOrder: number[] = [];
+
+function touchWindowFocusOrder(windowId: number): void {
+  const idx = windowFocusOrder.indexOf(windowId);
+  if (idx >= 0) windowFocusOrder.splice(idx, 1);
+  windowFocusOrder.push(windowId);
+}
+
+function mostRecentMainWindow(): BrowserWindow | null {
+  for (let i = windowFocusOrder.length - 1; i >= 0; i--) {
+    const id = windowFocusOrder[i];
+    if (popouts.has(id)) continue;
+    const w = windows.get(id);
+    if (w && !w.isDestroyed()) return w;
+  }
+  for (let i = windowCreationOrder.length - 1; i >= 0; i--) {
+    const id = windowCreationOrder[i];
+    if (popouts.has(id)) continue;
+    const w = windows.get(id);
+    if (w && !w.isDestroyed()) return w;
+  }
+  return null;
+}
 
 /** Per-(window, host) view registry — pure logic in ./views, handles are
  *  WebContentsViews. */
@@ -1383,7 +1416,7 @@ function attachHostView(
     remote?: string;
   },
   route?: string,
-  options?: { openSettingsTab?: string },
+  options?: { openSettingsTab?: string; navigatePath?: string },
 ): void {
   if (win.isDestroyed()) return;
   const windowId = win.id;
@@ -1430,11 +1463,14 @@ function attachHostView(
   applyOverlayColor(paint.themeColor ?? DEFAULT_STRIP_COLOR, win);
   repaintBadge(); // the displayed set changed — recompute the aggregate
   if (created) {
-    // Restore is creation-time only: warm switches keep the live route.
+    // Restore is creation-time only: warm switches keep the live route unless
+    // an explicit navigatePath or settings deep-link was requested.
     const targetRoute =
-      options?.openSettingsTab !== undefined
-        ? mergeSettingsTabIntoRoute(route ?? host.lastPath, options.openSettingsTab)
-        : (route ?? host.lastPath ?? "");
+      options?.navigatePath !== undefined
+        ? options.navigatePath
+        : options?.openSettingsTab !== undefined
+          ? mergeSettingsTabIntoRoute(route ?? host.lastPath, options.openSettingsTab)
+          : (route ?? host.lastPath ?? "");
     void entry.handle.webContents.loadURL(host.url + targetRoute);
   }
   entry.handle.webContents.focus();
@@ -1446,6 +1482,19 @@ function attachHostView(
   // created just now is still loading (no listener), so it simply cuts.
   if (!created && current && current.hostId !== host.id && !entry.handle.webContents.isDestroyed()) {
     entry.handle.webContents.send("strip:attached", { previousId: current.hostId });
+  }
+  if (!created && options?.navigatePath !== undefined && !entry.handle.webContents.isDestroyed()) {
+    const wc = entry.handle.webContents;
+    const navPath = options.navigatePath;
+    if (viewLoadFailed.get(viewKey(windowId, host.id)) === true) {
+      void wc.loadURL(host.url + navPath);
+    } else if (wc.isLoadingMainFrame()) {
+      wc.once("did-finish-load", () => {
+        if (!wc.isDestroyed()) wc.send("hosts:navigate", { path: navPath });
+      });
+    } else {
+      wc.send("hosts:navigate", { path: navPath });
+    }
   }
   if (!created && options?.openSettingsTab !== undefined && !entry.handle.webContents.isDestroyed()) {
     const wc = entry.handle.webContents;
@@ -1867,6 +1916,56 @@ function switchToHost(
   if (focusedWindow()?.id === win.id) trackActiveId(id);
   rebuildMenu();
   return { ok: true };
+}
+
+/**
+ * Switch to `hostId` and navigate to a validated relative SPA `path` without
+ * reloading warm healthy views. Pinned popout windows stay pinned and route
+ * the jump to the most recently focused main window.
+ */
+function openHostPath(
+  sourceWin: BrowserWindow | null,
+  hostId: string,
+  rawPath: string,
+): IpcResult {
+  const path = validateOpenPath(rawPath);
+  if (!path) return { ok: false, error: "Invalid request" };
+  const list = loadHosts(userDataDir());
+  const entry = list.hosts.find((h) => h.id === hostId);
+  if (!entry) return { ok: false, error: "Unknown host" };
+
+  let targetWin = sourceWin && !sourceWin.isDestroyed() ? sourceWin : null;
+  const reroutedFromPopout = targetWin !== null && popouts.has(targetWin.id);
+  if (targetWin === null || reroutedFromPopout) {
+    targetWin = mostRecentMainWindow();
+    if (!targetWin) return { ok: false, error: "No main window" };
+  }
+
+  attachHostView(targetWin, entry, undefined, { navigatePath: path });
+  if (reroutedFromPopout || targetWin !== sourceWin) {
+    if (targetWin.isMinimized()) targetWin.restore();
+    targetWin.focus();
+  }
+  if (focusedWindow()?.id === targetWin.id || reroutedFromPopout) {
+    trackActiveId(hostId);
+  }
+  rebuildMenu();
+  return { ok: true };
+}
+
+/**
+ * Route a canonical tab URL click/navigation from a non-guest host view
+ * internally when its origin matches a registered host.
+ */
+function tryRouteCanonicalTabDeeplink(contents: WebContents, url: string): boolean {
+  if (isGuestContents(webViews, contents.id)) return false;
+  const hostView = findViewByWebContentsId(views, contents.id);
+  if (!hostView) return false;
+  reconcileHostsYaml();
+  const match = resolveHostTabDeeplink(url, loadHosts(userDataDir()));
+  if (!match) return false;
+  const sourceWin = windows.get(hostView.windowId) ?? null;
+  return openHostPath(sourceWin, match.hostId, match.path).ok;
 }
 
 /**
@@ -3883,6 +3982,24 @@ function registerIpcHandlers(): void {
     return switchToHost(win, id, { settingsTab: "remote" });
   });
 
+  ipcMain.handle("hosts:open-path", (event, payload: unknown): IpcResult => {
+    if (!isHostsSender(event)) return { ok: false, error: "Not allowed" };
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      !("hostId" in payload) ||
+      typeof payload.hostId !== "string" ||
+      !("path" in payload)
+    ) {
+      return { ok: false, error: "Invalid request" };
+    }
+    const path = validateOpenPath(payload.path);
+    if (!path) return { ok: false, error: "Invalid request" };
+    reconcileHostsYaml();
+    const win = senderWindow(event);
+    return openHostPath(win, payload.hostId, path);
+  });
+
   ipcMain.handle("hosts:set-url", async (event, payload: unknown): Promise<HostsSetUrlResult> => {
     if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
     const parsed = parseSetUrlPayload(payload);
@@ -4417,6 +4534,7 @@ function createWindow(bounds: WindowBounds | null): BrowserWindow {
   // Focus drives: the cosmetic `activeId` (the LAST FOCUSED window's host)
   // and the menu's rendered state (radio checks + the window-list check).
   win.on("focus", () => {
+    touchWindowFocusOrder(windowId);
     reconcileHostsYaml();
     trackActiveId(activeHostForWindow(views, windowId));
     rebuildMenu();
@@ -4490,12 +4608,15 @@ function createWindow(bounds: WindowBounds | null): BrowserWindow {
   win.on("closed", () => {
     windows.delete(windowId);
     popouts.delete(windowId);
+    const focusIdx = windowFocusOrder.indexOf(windowId);
+    if (focusIdx >= 0) windowFocusOrder.splice(focusIdx, 1);
     destroyWindowViews(windowId); // idempotent — 'close' already ran it
     repaintBadge(); // the displayed set lost this window's host
     rebuildMenu(); // the mac Window-menu list
   });
   windows.set(windowId, win);
   windowCreationOrder.push(windowId);
+  touchWindowFocusOrder(windowId);
   return win;
 }
 
@@ -4575,6 +4696,7 @@ app.on("web-contents-created", (_event, contents) => {
   // node:test). There is no in-window branch: a new-window intent never
   // navigates the shell window.
   contents.setWindowOpenHandler(({ url }) => {
+    if (tryRouteCanonicalTabDeeplink(contents, url)) return { action: "deny" };
     if (windowOpenAction(url) === "open-external") void shell.openExternal(url);
     return { action: "deny" };
   });
@@ -4596,6 +4718,10 @@ app.on("web-contents-created", (_event, contents) => {
     // the SPA's own deeplink targets; a guest is an arbitrary web page).
     if (isGuestContents(webViews, contents.id)) {
       if (guestNavigationAction(url) === "deny") event.preventDefault();
+      return;
+    }
+    if (tryRouteCanonicalTabDeeplink(contents, url)) {
+      event.preventDefault();
       return;
     }
     if (isAllowedNavigation(url)) return;

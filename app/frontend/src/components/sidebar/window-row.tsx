@@ -402,6 +402,8 @@ function WindowRowInner({
     content: ({ close }) => (
       <WindowFlyoutContent
         win={win}
+        server={!ghost ? server : undefined}
+        onClose={close}
         // The card's action rows (the coarse-pointer color/pin/kill home —
         // additive on fine pointers). Change color… and Pin run the
         // close-then-open idiom: close the card, THEN open the row's existing

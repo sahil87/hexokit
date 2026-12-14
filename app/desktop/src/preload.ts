@@ -35,11 +35,12 @@
  *     Gated and view-resolved exactly like `accent:*`.
  *   - `hosts`: local machine's `hosts.yaml`-backed host-list contract
  *     (`hosts:list`, `hosts:add`, `hosts:remove`, `hosts:switch`,
- *     `hosts:probe`, `hosts:check`, `hosts:connect-ssh`, `onSshProgress`,
+ *     `hosts:configure`, `hosts:open-path`, `hosts:probe`, `hosts:check`,
+ *     `hosts:connect-ssh`, `onSshProgress`, `onOpenSettings`, `onNavigate`,
  *     `onChanged`) for Settings → Remote → Other hosts (`scope="app"`),
  *     providing CORS-free main-process probing, non-switching add, offline-with-name
- *     registration, SSH bootstrap/Tailscale handoff, and drift checks.
- *     Gated like `servers:*`.
+ *     registration, SSH bootstrap/Tailscale handoff, warm/cold route navigation,
+ *     and drift checks. Gated like `servers:*`.
  *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
  *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
  *     `get` and both change subscriptions carry the shared snapshot.
@@ -168,6 +169,8 @@ contextBridge.exposeInMainWorld("runkitShell", {
     remove: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:remove", id),
     switch: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:switch", id),
     configure: (id: string): Promise<unknown> => ipcRenderer.invoke("hosts:configure", id),
+    openPath: (hostId: string, path: string): Promise<unknown> =>
+      ipcRenderer.invoke("hosts:open-path", { hostId, path }),
     setUrl: (id: string, url: string): Promise<unknown> =>
       ipcRenderer.invoke("hosts:set-url", { id, url }),
     probe: (url: string): Promise<unknown> => ipcRenderer.invoke("hosts:probe", url),
@@ -188,6 +191,11 @@ contextBridge.exposeInMainWorld("runkitShell", {
       const listener = (_event: unknown, payload: unknown): void => handler(payload);
       ipcRenderer.on("hosts:open-settings", listener);
       return () => ipcRenderer.removeListener("hosts:open-settings", listener);
+    },
+    onNavigate: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("hosts:navigate", listener);
+      return () => ipcRenderer.removeListener("hosts:navigate", listener);
     },
     onChanged: (handler: () => void): (() => void) => {
       const listener = (): void => handler();

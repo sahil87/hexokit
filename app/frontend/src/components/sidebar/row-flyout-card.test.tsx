@@ -37,6 +37,11 @@ import { statusDotState } from "@/components/pr-status-model";
 import type { OperatorLoopFacts } from "./registers";
 import type { WindowInfo } from "@/types";
 import { makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
+import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
+import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { ToastProvider } from "@/components/toast";
+import * as clipboard from "@/lib/clipboard";
+import { narrowTailscaleSignal } from "@/lib/tailscale-signal";
 
 // The row-hover register flyout card (93dy) — the tier-2 surface replacing the
 // retired StatusDotTip. The card opens on hover of its REFERENCE element after
@@ -1851,5 +1856,131 @@ describe("edge-anchored mount (edgeAnchor)", () => {
     );
     expect(screen.getByTestId("row-flyout-split")).toHaveTextContent("split in tab-split-view");
     expect(screen.getByTestId("row-flyout-split-action")).toHaveTextContent("Remove from split");
+  });
+});
+
+describe("link register row and Copy tab link action row", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderWithServer({
+    server = "hexokit",
+    windowId = "@12",
+    shortHost = "loom2",
+    tailscaleCanonicalUrl = "https://hk-loom2.tail1234.ts.net",
+    healthCanonicalUrl = null,
+    onRowClick,
+  }: {
+    server?: string;
+    windowId?: string;
+    shortHost?: string;
+    tailscaleCanonicalUrl?: string | null;
+    healthCanonicalUrl?: string | null;
+    onRowClick?: () => void;
+  } = {}) {
+    const win = makeWindow({ windowId });
+    const tailscale =
+      tailscaleCanonicalUrl !== undefined
+        ? narrowTailscaleSignal({
+            state: tailscaleCanonicalUrl ? "ready" : "off",
+            canonicalUrl: tailscaleCanonicalUrl ?? "",
+          })
+        : null;
+
+    function TestRow() {
+      const flyout = useRowFlyout({
+        content: ({ close }) => (
+          <WindowFlyoutContent win={win} server={server} onClose={close} />
+        ),
+      });
+      return (
+        <div
+          ref={flyout.setReference}
+          {...flyout.referenceProps}
+          onClick={onRowClick}
+          data-rail-row=""
+          data-testid="row"
+        >
+          row
+          <button
+            type="button"
+            data-testid="open-now"
+            onClick={(e) => {
+              e.stopPropagation();
+              flyout.openNow();
+            }}
+          />
+          {flyout.card}
+        </div>
+      );
+    }
+
+    return render(
+      <ToastProvider>
+        <InstanceNameValueProvider
+          value={{
+            hostname: shortHost,
+            instanceName: null,
+            displayName: shortHost,
+            canonicalUrl: healthCanonicalUrl,
+            setInstanceName: vi.fn(),
+          }}
+        >
+          <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
+            <TestRow />
+          </StandaloneSessionContextProvider>
+        </InstanceNameValueProvider>
+      </ToastProvider>,
+    );
+  }
+
+  it("renders link register with short address and inline Copy button that copies canonical URL without selecting row", async () => {
+    const onRowClick = vi.fn();
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    renderWithServer({ onRowClick });
+    act(() => {
+      fireEvent.click(screen.getByTestId("open-now"));
+    });
+
+    const linkReg = screen.getByTestId("row-flyout-link");
+    expect(linkReg).toHaveTextContent("link loom2/hexokit/@12");
+    expect(linkReg.querySelector('[title="https://hk-loom2.tail1234.ts.net/hexokit/12"]')).not.toBeNull();
+
+    const copyBtn = screen.getByTestId("row-flyout-link-copy");
+    expect(copyBtn).toHaveTextContent("Copy");
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
+    expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/hexokit/12");
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(copyBtn).toHaveTextContent("Copied ✓");
+    expect(screen.getByText("Copied https://hk-loom2.tail1234.ts.net/hexokit/12")).toBeInTheDocument();
+  });
+
+  it("renders Copy tab link action row that copies canonical URL, toasts, closes card, and falls back to window.location.origin", async () => {
+    const onRowClick = vi.fn();
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    renderWithServer({
+      tailscaleCanonicalUrl: "",
+      healthCanonicalUrl: "https://stale.tail1234.ts.net",
+      onRowClick,
+    });
+    act(() => {
+      fireEvent.click(screen.getByTestId("open-now"));
+    });
+
+    const action = screen.getByTestId("row-flyout-copy-link-action");
+    expect(action).toHaveTextContent("Copy tab link");
+    expect(action).toHaveTextContent("canonical URL");
+
+    await act(async () => {
+      fireEvent.click(action);
+    });
+    const expectedUrl = `${window.location.origin}/hexokit/12`;
+    expect(copySpy).toHaveBeenCalledWith(expectedUrl);
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("row-flyout-card")).toBeNull();
+    expect(screen.getByText(`Copied ${expectedUrl}`)).toBeInTheDocument();
   });
 });

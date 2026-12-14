@@ -732,13 +732,13 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
    * 1. Seed the sidebar preference (open), land on the terminal window at
    *    1700px and wait for the full form.
    * 2. Step the viewport DOWN (the fit's expand hysteresis makes the state
-   *    history-dependent, so each ladder walks narrower only): 1500 full,
-   *    1280 label, 1100 glyph, 870 menu row. At each, assert the launcher's
-   *    form; at 1280 assert the label is visible and no keycap renders; at
+   *    history-dependent, so each ladder walks narrower only): 1600 full,
+   *    1360 label, 1100 glyph, 870 menu row. At each, assert the launcher's
+   *    form; at 1360 assert the label is visible and no keycap renders; at
    *    1100 assert `aria-label="Operator"` and Refresh + Gear still in-bar;
    *    at 870 assert exactly one `Operator` menu row and no in-bar launcher.
-   * 3. Repeat with the sidebar closed (it frees ~232px): 1300 full, 1120
-   *    label, 850 glyph, 660 menu row.
+   * 3. Repeat with the sidebar closed (it frees ~232px): 1400 full, 1200
+   *    label, 930 glyph, 660 menu row.
    */
   test("the Operator launcher folds full → label → glyph → menu row, sidebar open and closed", async ({ page }) => {
     test.setTimeout(120_000);
@@ -765,8 +765,8 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
         .toBe(form);
     };
     const ladders: { sidebar: "true" | "false"; steps: [number, "full" | "label" | "glyph" | "menu"][] }[] = [
-      { sidebar: "true", steps: [[1700, "full"], [1500, "full"], [1280, "label"], [1100, "glyph"], [870, "menu"]] },
-      { sidebar: "false", steps: [[1700, "full"], [1300, "full"], [1120, "label"], [850, "glyph"], [660, "menu"]] },
+      { sidebar: "true", steps: [[1700, "full"], [1600, "full"], [1360, "label"], [1100, "glyph"], [870, "menu"]] },
+      { sidebar: "false", steps: [[1700, "full"], [1400, "full"], [1200, "label"], [930, "glyph"], [660, "menu"]] },
     ];
     for (const { sidebar, steps } of ladders) {
       await page.addInitScript((v) => localStorage.setItem("hexokit-sidebar-open", v), sidebar);

@@ -5,7 +5,16 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { guestNavigationAction, isEditorDeeplink, isHttpUrl, windowOpenAction } from "./window-open";
+import {
+  guestNavigationAction,
+  isEditorDeeplink,
+  isHttpUrl,
+  parseCanonicalTabUrl,
+  resolveHostTabDeeplink,
+  validateOpenPath,
+  windowOpenAction,
+} from "./window-open";
+import type { HostList } from "./hosts";
 
 test("https URLs open externally", () => {
   assert.equal(windowOpenAction("https://github.com/sahil87/run-kit/pull/1"), "open-external");
@@ -94,4 +103,117 @@ test("guest navigation to a non-http(s) scheme is denied, not forwarded", () => 
   assert.equal(guestNavigationAction("about:blank"), "deny");
   assert.equal(guestNavigationAction("javascript:alert(1)"), "deny");
   assert.equal(guestNavigationAction("smb://fileserver/share"), "deny");
+});
+
+test("parseCanonicalTabUrl parses canonical, @N, %40N, and #%N pane fragments", () => {
+  assert.deepEqual(parseCanonicalTabUrl("https://hk-loom2.tail1234.ts.net/hexokit/12"), {
+    origin: "https://hk-loom2.tail1234.ts.net",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12",
+  });
+  assert.deepEqual(parseCanonicalTabUrl("HTTPS://HK-Loom2.tail1234.ts.net:443/hexokit/%4012#%7"), {
+    origin: "https://hk-loom2.tail1234.ts.net",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12",
+  });
+  assert.deepEqual(parseCanonicalTabUrl("http://127.0.0.1:6123/work/@3#%12"), {
+    origin: "http://127.0.0.1:6123",
+    server: "work",
+    windowId: "@3",
+    path: "/work/3",
+  });
+});
+
+test("parseCanonicalTabUrl rejects malformed, query-bearing, and hostile tab URLs", () => {
+  const bad = [
+    "",
+    " https://box.ts.net/hexokit/12",
+    "https://user:pass@box.ts.net/hexokit/12",
+    "https://box.ts.net/hexokit/12?x=1",
+    "https://box.ts.net/hexokit/12?",
+    "https://box.ts.net/hexokit",
+    "https://box.ts.net/hexokit/12/",
+    "https://box.ts.net/hexokit/12/extra",
+    "https://box.ts.net/bad.server/12",
+    "https://box.ts.net/../12",
+    "https://box.ts.net/hexokit%2Fevil/12",
+    "https://box.ts.net/hexokit/%254012",
+    "https://box.ts.net/hexokit/12#",
+    "https://box.ts.net/hexokit/12#foo",
+    "https://box.ts.net/hexokit/12#@12",
+    "vscode://vscode-remote/ssh-remote+h/p",
+  ];
+  for (const input of bad) {
+    assert.equal(parseCanonicalTabUrl(input), null, `expected null for ${input}`);
+  }
+});
+
+test("validateOpenPath accepts safe relative paths and rejects unsafe targets", () => {
+  assert.equal(validateOpenPath("/hexokit/12"), "/hexokit/12");
+  assert.equal(validateOpenPath("/hexokit/12?tab=cron"), "/hexokit/12?tab=cron");
+  assert.equal(validateOpenPath("/"), "/");
+
+  for (const bad of [
+    null,
+    undefined,
+    123,
+    "",
+    "hexokit/12",
+    "//evil.com/hexokit/12",
+    "/\\evil.com",
+    "/hexokit/12\n",
+    "/hexokit/12 foo",
+    "/hexokit/../12",
+  ]) {
+    assert.equal(validateOpenPath(bad), null, `expected null for ${String(bad)}`);
+  }
+});
+
+test("resolveHostTabDeeplink matches registered hosts by url or canonicalUrl (active wins)", () => {
+  const list: HostList = {
+    version: 1,
+    activeId: "h2",
+    hosts: [
+      {
+        id: "h1",
+        name: "local",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "https://hk-loom1.tail1234.ts.net",
+      },
+      {
+        id: "h2",
+        name: "loom2",
+        url: "http://127.0.0.1:6223",
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      },
+      {
+        id: "h3",
+        name: "loom2-dup",
+        url: "https://hk-loom2.tail1234.ts.net",
+      },
+    ],
+  };
+
+  assert.deepEqual(
+    resolveHostTabDeeplink("https://hk-loom1.tail1234.ts.net/hexokit/12#%7", list),
+    { hostId: "h1", path: "/hexokit/12" },
+  );
+  assert.deepEqual(
+    resolveHostTabDeeplink("https://hk-loom2.tail1234.ts.net/work/@5", list),
+    { hostId: "h2", path: "/work/5" },
+  );
+  assert.deepEqual(
+    resolveHostTabDeeplink("http://127.0.0.1:6123/hexokit/12", list),
+    { hostId: "h1", path: "/hexokit/12" },
+  );
+  assert.equal(
+    resolveHostTabDeeplink("https://unregistered.tail1234.ts.net/hexokit/12", list),
+    null,
+  );
+  assert.equal(
+    resolveHostTabDeeplink("https://hk-loom2.tail1234.ts.net/board/conductors", list),
+    null,
+  );
 });
