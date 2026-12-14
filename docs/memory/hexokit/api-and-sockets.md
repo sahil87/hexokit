@@ -793,7 +793,7 @@ extraction mode; externally hosted pages; agent-generated companion pages.
 
 ### File upload via server filesystem (not terminal binary injection)
 **Decision**: the browser uploads the file to `POST /api/sessions/:session/upload`, the server writes it to `.uploads/` in the target window's worktree, and the path is auto-inserted into the docked compose strip's textarea. The session is identified by URL param (consistent with other session-scoped endpoints).
-**Why**: xk server and tmux are always co-located; the browser is the remote part.
+**Why**: HexoKit server and tmux are always co-located; the browser is the remote part.
 **Rejected**: terminal binary injection; a form-field session identifier.
 
 ### Handler files split by resource domain (not monolithic routes.go)

@@ -32,8 +32,8 @@ func init() {
 // this command is the seam that keeps that door open.)
 var urlCmd = &cobra.Command{
 	Use:   "url",
-	Short: "Print the xk server URL (env → tmux option → default)",
-	Long: fmt.Sprintf("Print the xk server URL resolved for this caller. Precedence: "+
+	Short: "Print the HexoKit server URL (env → tmux option → default)",
+	Long: fmt.Sprintf("Print the HexoKit server URL resolved for this caller. Precedence: "+
 		"explicit RK_HOST/RK_PORT env vars win; when run inside a tmux pane, the "+
 		"covering tmux server's @rk_srv_origin option (stamped by the HexoKit daemon "+
 		"covering that server) is used next; otherwise the config default "+

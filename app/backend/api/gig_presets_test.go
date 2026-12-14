@@ -450,8 +450,8 @@ func newGigBindingTmux() *gigBindingTmux {
 			"work": {{Name: "api", AgentPreset: "p"}},
 		},
 		windows: map[string][]tmux.WindowInfo{
-			"hexokit/dev":   {{WindowID: "@4", Name: "main", AgentPreset: "p"}, {WindowID: "@5", Name: "side", AgentPreset: "x"}},
-			"hexokit/ops":   {{WindowID: "@9", Name: "ops", AgentPreset: "p"}},
+			"rk/dev":   {{WindowID: "@4", Name: "main", AgentPreset: "p"}, {WindowID: "@5", Name: "side", AgentPreset: "x"}},
+			"rk/ops":   {{WindowID: "@9", Name: "ops", AgentPreset: "p"}},
 			"work/api": {{WindowID: "@12", Name: "api"}},
 		},
 	}

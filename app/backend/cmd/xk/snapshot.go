@@ -84,7 +84,7 @@ func newSnapshotCmd(deprecated bool) *cobra.Command {
 		Use:   "snapshot",
 		Short: "Inspect and restore tmux server layout snapshots",
 		Long: `The HexoKit daemon periodically snapshots the layout of every tmux server it
-covers — sessions, windows, pane working directories, and xk presentation
+covers — sessions, windows, pane working directories, and HexoKit presentation
 options — into ` + "`~/.local/state/hexokit/snapshots/`" + ` (recovery backups; live state is
 still derived from tmux — the /api/recovery endpoints serve them read-only). When a server dies, its last snapshot
 is kept as a ` + "`{server}.died-{ts}.json`" + ` tombstone.

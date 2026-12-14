@@ -450,7 +450,7 @@ func TestTmuxShimUninstallRemovesExactly(t *testing.T) {
 	}
 	for _, name := range []string{".zshenv", ".bashrc"} {
 		content := readFileOrEmpty(t, filepath.Join(home, name))
-		if strings.Contains(content, tmuxGuardBlockBegin) || strings.Contains(content, "hexokit/shims") {
+		if strings.Contains(content, tmuxGuardBlockBegin) || strings.Contains(content, "rk/shims") {
 			t.Errorf("%s still carries the PATH block after uninstall: %q", name, content)
 		}
 	}

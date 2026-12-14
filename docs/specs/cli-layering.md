@@ -50,7 +50,7 @@ The persistent root flag `--host <name|url>` dispatches allowlisted verbs throug
 | Member | From | Cost |
 |--------|------|------|
 | `xk agent setup` | `xk agent-setup` | rename + deprecation alias (human-typed). Hook placement is delegated: `gig events install --by hexokit -- <rk> agent hook … {moment}` writes each installed CLI's config, and `gig events status` is the doctor's source |
-| `xk agent teardown` | — | new: removes every hook hexokit installed — gig's (`gig events rm --by hexokit`) and the entries an older xk wrote itself — after a preview and consent |
+| `xk agent teardown` | — | new: removes every hook hexokit installed — gig's (`gig events rm --by hexokit`) and the entries an older HexoKit wrote itself — after a preview and consent |
 | `xk agent hook` | `xk agent-hook` | move + **permanent hidden root alias** (installed settings hooks carry the literal command line; setup writes the new form going forward) |
 
 `role` stays at root — it marks the operator window, an operator-workflow verb, not instrumentation.

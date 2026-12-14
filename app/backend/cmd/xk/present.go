@@ -52,7 +52,7 @@ var presentCmd = &cobra.Command{
 		"  ./dist/              a directory — served live (index.html default)\n" +
 		"  :5173                a local port already serving — attached via /proxy/5173/\n" +
 		"  http://localhost:N/… same, rewritten to the relative /proxy/N/… form\n" +
-		"  $(xk url)/path        a URL on the xk server's own origin — attached as /path\n" +
+		"  $(xk url)/path        a URL on the HexoKit server's own origin — attached as /path\n" +
 		"  https://…            an external URL — attached verbatim\n\n" +
 		"Stdout carries exactly the resolved URL (relative for /present, /proxy,\n" +
 		"and same-origin /path targets; absolute for external URLs). --window spawns a\n" +

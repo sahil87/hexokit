@@ -65,7 +65,7 @@ var tutorialRoleFlag string
 var tutorialCmd = &cobra.Command{
 	Use:   "tutorial [--role <role>]",
 	Short: "Open the guided tour — an agent-run tutorial tab in this session",
-	Long: `Open the xk guided tour: a window named 'tutorial' in the current
+	Long: `Open the HexoKit guided tour: a window named 'tutorial' in the current
 tmux session, running an agent that walks you through HexoKit chapter by chapter.
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
