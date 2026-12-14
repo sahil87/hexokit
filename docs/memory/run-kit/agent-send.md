@@ -130,15 +130,19 @@ own session resolution and busy gate
 engine's tmux primitives are the pane-targeted `internal/tmux` wrappers (§
 Pane-targeted tmux primitives and the injection interface).
 
-**Sender intent.** Dashboard text sends, CLI text sends, and operator chat
-use interactive policy. Operator requests and queue drains, auto-name, PR
-nudges, cron delivery and session respawn, riff task delivery, and agent
-kickoff use `SendOpts{Submit: true, Unattended: true}`. Every probed send
-refuses an identified draft. Unattended delivery also holds on an
-unrecognized composer. The [operator queue](/run-kit/operator-actuation.md),
+**Sender intent.** Dashboard text sends (`target` absent or `append: true`)
+and operator chat use interactive policy with `AllowDraft: true` so human
+compose appends literally onto pre-existing composer drafts. Selection
+broadcast (`target: "agent"` without `append: true`) and CLI `rk mux send` keep
+`AllowDraft: false` and refuse any identified draft with `DraftPresent`.
+Operator requests and queue drains, auto-name, PR nudges, cron delivery and
+session respawn, riff task delivery, and agent kickoff use
+`SendOpts{Submit: true, Unattended: true}` (`AllowDraft: false`), refusing an
+identified draft and holding on an unrecognized composer. The
+[operator queue](/run-kit/operator-actuation.md),
 [PR nudge tracker](/run-kit/pr-nudge.md), and [cron](/run-kit/cron.md) own
 their hold policies. Riff and kickoff report delivery failure and leave
-manual delivery available. (lx0f)
+manual delivery available. (lx0f, 261214-v5x4-compose-enter-append-contract)
 
 **Selection broadcast = a client-side fan-out over `/send`.** The sidebar
 selection's bulk prompt broadcast (`Selection: Send prompt to N agents` →
@@ -159,27 +163,35 @@ prompt is cleared or retained for a retry. (260808-ebgs, 260904-39bp)
 
 **The quake terminal is the other `target:"agent"` consumer**
 ([ui/quake-terminal](/run-kit/ui/quake-terminal.md)). Its compose strip
-delivers via `sendToWindow(server, operatorWindowId, text, "submit", "agent")`
-— one POST per Enter, an in-flight guard against re-send, and a whitespace-trim
-floor. Busy semantics are this path's Allow + probe: no client-side busy gate
+delivers via `sendToWindow(server, operatorWindowId, text, "submit", "agent", { append: true })`
+(plus `insert-line` with `append: true` for `Alt+Enter`, and `enter` for bare
+Enter on empty compose)
+— one POST per action, an in-flight guard against re-send, and `append: true`
+so human compose appends onto pre-existing operator-pane drafts. Busy semantics
+are this path's Allow + probe: no client-side busy gate
 and no operator-queue interaction (a quake terminal message is a human steer —
 [operator-actuation](/run-kit/operator-actuation.md)). The quake terminal's error
 contract differs from the broadcast's per-recipient accounting: a structured
 `409` (see § Injection 409 outcomes) surfaces INLINE in the quake terminal as an error line between
 terminal and compose, never as a toast, and the composed text is preserved in
-the input for retry or edit. (260904-qa85-operator-chat-console)
+the input for retry or edit. (260904-qa85-operator-chat-console, 261214-v5x4-compose-enter-append-contract)
 
 ### Requirement: Send endpoint `POST /api/windows/{windowId}/send`
 The backend SHALL expose `POST /api/windows/{windowId}/send?server={server}`
 (mutation ⇒ POST, Constitution IX), implemented as `handleWindowSend`
 (`api/send.go`). The JSON body is `{"text": "<message>", "mode":
-"submit"|"insert-line"|"raw"|"enter", "target"?: "agent"}`
+"submit"|"insert-line"|"raw"|"enter", "target"?: "agent", "append"?: bool}`
 (`windowSendRequest`). The client names an INTENT, never a mechanism: `mode`
 selects the injection strategy (`submit` = paste + probed Enter; `insert-line` =
 insert-without-submit — the text is pasted into the pane's input box but the
 final gated Enter is skipped, § Pane-targeted injection sequence; `raw` = raw
 paste; `enter` = a bare Enter) and the handler picks the tmux mechanics, so a
 caller cannot make verification depend on the shape of the text it sends.
+For `submit` and `insert-line`, `handleWindowSend` derives
+`allowDraft := body.Target == "" || body.Append` and passes `AllowDraft: allowDraft`
+into `inject.SendOpts` (`target == ""` or `append: true` allows appending onto
+existing composer drafts; `target: "agent"` without `append: true` retains
+`DraftPresent`).
 Validation order: `parseWindowID` (`400`) → JSON decode (`400`) → mode allow-list
 (`400`) → target allow-list (absent or `"agent"`; anything else `400`) →
 `inject.Sanitize(text)` → emptiness check (`400`; `enter` is exempt — it carries
@@ -264,8 +276,9 @@ engine. Each subprocess uses an argv slice against the resolved pane, with
 
 1. Take the pane lock and call `ClearPaneMode` to cancel copy mode if present.
 2. Capture the attributed pane tail and cursor geometry. Refuse typed input
-   with `DraftPresent` and hold unattended sends with `ComposerUnrecognized`
-   when the composer is unrecognized. A renderer's placeholder counts as empty.
+   with `DraftPresent` unless `opts.AllowDraft` is `true`, and hold unattended
+   sends with `ComposerUnrecognized` when the composer is unrecognized. A
+   renderer's placeholder counts as empty.
 3. Under the server's buffer lock, set the sanitized text with
    `set-buffer -b <name> -- <text>` and paste with
    `paste-buffer -d -p -b <name> -t <paneID>`. The `--` delimiter preserves
@@ -273,7 +286,10 @@ engine. Each subprocess uses an argv slice against the resolved pane, with
 4. Require a fresh echo against the baseline count. With `Submit: false`, the
    send returns once the probe passes and leaves the text staged.
 5. Before the first Enter, require the recognized composer to contain the
-   entire staged text or an eligible whole-input paste or image chip.
+   entire staged text or an eligible whole-input paste or image chip — or, when
+   `opts.AllowDraft` is `true` and the pre-paste baseline already held non-ghost
+   composer text, accept the combined non-ghost composer and pass its text
+   (`staged.Text`) into post-Enter submission verification.
    Unexpected input, or an unattended send whose composer disappears, gives
    `ComposerChanged`. Interactive sends can use the novelty gate on an opaque
    pane. Observe the result after Enter and apply the bounded recovery below.
@@ -282,10 +298,13 @@ The dashboard has no agent-state gate or server-side queue. Raw paste and
 explicit Enter are separate user-directed modes. They share pane serialization
 and the mode guard, and raw paste shares the buffer lock.
 
-#### Scenario: Preserve a draft before paste
+#### Scenario: Preserve a draft before paste or append when opted in
 - **GIVEN** a recognized composer holding typed text
-- **WHEN** a probed send resolves the pane
+- **WHEN** a probed send with `AllowDraft: false` resolves the pane
 - **THEN** it returns `DraftPresent` before setting the buffer or sending Enter.
+- **AND WHEN** `SendOpts{AllowDraft: true}` is passed, **THEN** it pastes
+  literally, requires a novelty echo against the pre-paste baseline, and (when
+  `Submit: true`) verifies submission against the combined composer text.
 - **AND GIVEN** an opaque composer and an unattended send, **THEN** it returns
   `ComposerUnrecognized` without staging text.
 
@@ -832,8 +851,9 @@ subprocesses and backoff sleeps on client disconnect.
 **Decision**: Insert-without-submit is the `insert-line` value of `/send`'s
 closed-set `mode` field, mapping to `Engine.Send(…, submit:false)` — it skips
 Enter, post-Enter observation, and recovery; baseline/set/paste/probe/lock/budget
-still apply, and a failing probe still 409s. The default body stays exactly
-`{ text, mode }` — the optional `target` field is serialized only when set.
+still apply, and a failing probe still 409s. The default body stays
+`{ text, mode }` — the optional `target` and `append` fields are serialized only
+when set.
 **Why**: A closed-set `mode` keeps the caller naming intent while the server owns
 mechanism, and reusing the hardened paste path ensures staged text demonstrably
 echoed before it is left for a human or a later submit, without running any
@@ -843,6 +863,22 @@ delta — Constitution IV/IX prefer the additive body field); a parallel
 insert-mode state machine on the client (a second lock/clear/error path is the
 cross-surface divergence the shared classifier forbids).
 *Introduced by*: 260719-mxvw-pointer-aware-enter-insert-mode
+
+### AllowDraft separates human compose-box append from unattended draft_present holds
+**Decision**: Add an opt-in `AllowDraft bool` flag on `inject.SendOpts`
+(default `false`), enabled on `POST /api/windows/:windowId/send` when
+`target == ""` or `append == true`, and kept `false` on
+unattended/CLI/daemon/broadcast paths.
+**Why**: Human compose-box sends sit directly below a visible pane where the
+user deliberately mixes direct terminal typing, `Alt+Enter` staging, and
+`Enter` submission. Unattended sends (`operator`, `cron`, `autopilot`,
+`pr-nudge`, `rk mux send`, multi-agent broadcast) cannot see or coordinate with a
+human's half-typed draft, so keeping `AllowDraft: false` as the default
+preserves safety everywhere by construction.
+**Rejected**: Removing `DraftPresent` globally (lets background automation
+concatenate onto user drafts); routing `Alt+Enter` through unbracketed
+`SendRaw` (executes embedded newlines in shells and skips echo probing).
+*Introduced by*: 261214-v5x4-compose-enter-append-contract
 
 ### Agent-pane targeting is an explicit `target:"agent"` mode that fails closed
 **Decision**: `POST /api/windows/{windowId}/send` carries an optional `target`
