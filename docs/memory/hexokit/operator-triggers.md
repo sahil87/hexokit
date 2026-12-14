@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "What wakes the operator loop: the triggers table (agent stop/question, PR event, user/note, clock backstop and idle-floor rechecks), the one-door rule (the cron/<slug>.wake marker), and the opportunistic PR hook — operator.pr_hooks, admin probe, the rk-gh-hooks session, the loopback receiver and its server mapping, the pr:<nwo>#<n>:<event> reason, the forwarder supervisor, `rk operator hooks stop`, doctor states."
+description: "What wakes the operator loop: the triggers table (agent stop/question, PR event, user/note, clock backstop and idle-floor rechecks), the one-door rule (the cron/<slug>.wake marker), and the opportunistic PR hook — operator.pr_hooks, admin probe, the rk-gh-hooks session, the loopback receiver and its server mapping, the pr:<nwo>#<n>:<event> reason, the forwarder supervisor, `xk operator hooks stop`, doctor states."
 ---
 # Operator Triggers
 
@@ -16,7 +16,7 @@ The operator loop runs on a clock ([cron](/hexokit/cron.md) § Operator Loop Ent
 |---|---|---|
 | Agent stop / question | an agent pane going idle or waiting (the `wake_on` edge, [cron](/hexokit/cron.md)) | a loop fire from the wake edge |
 | PR event | a forwarded GitHub delivery for a tracked PR (below) | `trigger:pr:<nwo>#<n>:<event>` |
-| User / note | `rk operator wake`, `POST /api/operator/wake`, a chat note ([operator-state](/hexokit/operator-state.md)) | `trigger:<reason>` (default `manual`) |
+| User / note | `xk operator wake`, `POST /api/operator/wake`, a chat note ([operator-state](/hexokit/operator-state.md)) | `trigger:<reason>` (default `manual`) |
 | Clock backstop | the earlier of the loop's `LoopLadder` deadline and the pending idle-floor crossing | a scheduled fire at the current ladder rung |
 
 The clock checks the ledger on schedule. An eligible pane can reach its idle floor while its state stays idle, so the clock can recheck it without a new agent-state edge. No trigger is required for correctness. One trigger changes what the check reports: a `trigger:manual` fire reports an idle agent regardless of the idle floor (the active-sibling rule still holds), because Check now is the user asking to look now ([operator-state](/hexokit/operator-state.md) § Conditions).
@@ -40,18 +40,18 @@ An empty list (the default) turns the whole feature off: no session, no probe, o
 
 ### The `rk-gh-hooks` Session
 
-A sibling tmux session on the rk-daemon socket, built by `internal/daemon/ghhooks.go` on the `rk-openai-mcp` pattern ([daemon-lifecycle](/hexokit/daemon-lifecycle.md)), so it outlives `rk serve` restarts.
+A sibling tmux session on the rk-daemon socket, built by `internal/daemon/ghhooks.go` on the `rk-openai-mcp` pattern ([daemon-lifecycle](/hexokit/daemon-lifecycle.md)), so it outlives `xk serve` restarts.
 
 | Window | Runs |
 |---|---|
-| `receiver` | `rk operator hooks serve --port 21900` |
-| `fwd-<owner>--<name>` (one per admin repo; `.` → `_`) | `rk operator hooks forward --repo <nwo> --port 21900` |
+| `receiver` | `xk operator hooks serve --port 21900` |
+| `fwd-<owner>--<name>` (one per admin repo; `.` → `_`) | `xk operator hooks forward --repo <nwo> --port 21900` |
 
 The ensure reconciles to the setting: empty list ⇒ kill a stale session; otherwise probe every repo (concurrently), ensure the receiver, ensure one forwarder window per admin repo, remove forwarder windows of unlisted or definitively non-admin repos, replace dead windows. With no admin repo, or the extension missing and no forwarder already running, no session is built (a stale one is killed). It is daemon-gated (no tmux command without a running daemon) and never fails serve-start; failures are logged and surface through doctor.
 
 ### The Receiver
 
-`rk operator hooks serve` (hidden) binds `127.0.0.1` only, port `PORTPOLICY_GH_HOOKS` (21900), and serves only `POST /hooks/github` (other methods 405, other paths 404). Loopback is the trust boundary; an unauthenticated local POST costs at worst one spurious trigger.
+`xk operator hooks serve` (hidden) binds `127.0.0.1` only, port `PORTPOLICY_GH_HOOKS` (21900), and serves only `POST /hooks/github` (other methods 405, other paths 404). Loopback is the trust boundary; an unauthenticated local POST costs at worst one spurious trigger.
 
 - **Events.** `X-GitHub-Event` selects the extraction: `pull_request` / `pull_request_review` → `pull_request.number` + `pull_request.head.ref`; `check_suite` → `check_suite.pull_requests[].number` + `head_branch`; `workflow_run` → `workflow_run.pull_requests[].number` + `head_branch`; the repository is `repository.full_name`. Any other event is ignored.
 - **Body.** Capped at 5 MiB (over ⇒ 413). A well-formed delivery is answered 2xx (202) immediately; malformed bodies, unknown events, no PR identity, and mapping errors all end without a marker and never a 5xx, so the forwarder never retries.
@@ -61,29 +61,29 @@ The ensure reconciles to the setting: empty list ⇒ kill a stale session; other
 
 ### The Forwarder Supervisor
 
-`rk operator hooks forward --repo <nwo>` (hidden) is a Go supervisor over `gh webhook forward --repo <nwo> --events pull_request,pull_request_review,check_suite,workflow_run --url http://127.0.0.1:21900/hooks/github`, run via `exec.CommandContext` with no shell.
+`xk operator hooks forward --repo <nwo>` (hidden) is a Go supervisor over `gh webhook forward --repo <nwo> --events pull_request,pull_request_review,check_suite,workflow_run --url http://127.0.0.1:21900/hooks/github`, run via `exec.CommandContext` with no shell.
 
 - **Backoff.** The forwarder exits when its relay websocket drops and at once when hook creation fails, so it restarts after 5 s, doubling to a 5 min cap; a run of 10 min or more resets the wait to 5 s. The schedule is a pure function under test.
 - **Process group.** The child runs in its own process group and a stop signal SIGTERMs the group: `gh` does not pass signals to the extension, and the extension removes its repository hook only on its own SIGTERM. Ten seconds of grace precede the kill.
 - **One forwarder per repo.** A second forwarder on a repo that already has a forwarder hook fails with HTTP 422 `Hook already exists`. A crashed supervisor that orphaned its extension therefore blocks restarts until the orphan or its hook is removed; the supervisor keeps retrying with backoff and never sweeps hooks itself, so it cannot delete a forwarder a user started by hand.
 - **Events** are the four above; `check_run` is deliberately absent. The hook-create call accepts all four.
 
-### Hook Identity and `rk operator hooks stop`
+### Hook Identity and `xk operator hooks stop`
 
 A hook the extension creates is named `cli` with `config.url` `https://webhook-forwarder.github.com/hook` (the GitHub relay, not the local `--url`), `config.content_type: json`, `type: Repository`. `ghhooks.IsForwarderHook` is the one predicate keyed on name + relay URL.
 
-`rk operator hooks stop [--json]` (visible) kills the `rk-gh-hooks` session (exact-match target; absent is success) and, for each listed repo whose probe says admin, lists `gh api repos/<nwo>/hooks` (paginated) and deletes only hooks matching the predicate via `gh api -X DELETE repos/<nwo>/hooks/<id>`. A repo whose probe failed is reported and makes the stop incomplete (exit 1): unknown is not "no admin", since a hook may be left behind. It never touches any other hook. It is a cleanup, not a switch: the session returns at the next serve-start or settings edit unless `operator.pr_hooks` is emptied. Exit codes 0 ok, 1 operational, 2 usage; `--json` emits the standard envelope around `{session_killed, repos: [{repo, admin, removed, error?}]}`.
+`xk operator hooks stop [--json]` (visible) kills the `rk-gh-hooks` session (exact-match target; absent is success) and, for each listed repo whose probe says admin, lists `gh api repos/<nwo>/hooks` (paginated) and deletes only hooks matching the predicate via `gh api -X DELETE repos/<nwo>/hooks/<id>`. A repo whose probe failed is reported and makes the stop incomplete (exit 1): unknown is not "no admin", since a hook may be left behind. It never touches any other hook. It is a cleanup, not a switch: the session returns at the next serve-start or settings edit unless `operator.pr_hooks` is emptied. Exit codes 0 ok, 1 operational, 2 usage; `--json` emits the standard envelope around `{session_killed, repos: [{repo, admin, removed, error?}]}`.
 
 ### Doctor States
 
-`rk doctor` appends one `pr hooks <nwo>` row per listed repo (a single `pr hooks` row when the list is empty). Rows are always OK-shaped and never flip the verdict, like the `gui` and `openai-mcp` rows; the probes and tmux reads are bounded by a 15 s timeout.
+`xk doctor` appends one `pr hooks <nwo>` row per listed repo (a single `pr hooks` row when the list is empty). Rows are always OK-shaped and never flip the verdict, like the `gui` and `openai-mcp` rows; the probes and tmux reads are bounded by a 15 s timeout.
 
 | Note | When |
 |---|---|
 | `off` | `operator.pr_hooks` empty |
 | `running` | admin, daemon up, the `receiver` window and the repo's forwarder window alive |
 | `polled — no admin` | probe says no admin; a failed probe reads `polled — no admin (probe failed: <err>)` |
-| `forwarder missing` | admin, but the extension is absent (install hint), the daemon is down (`rk serve -d`), or a window is missing or dead |
+| `forwarder missing` | admin, but the extension is absent (install hint), the daemon is down (`xk serve -d`), or a window is missing or dead |
 
 ## Requirements
 
@@ -92,7 +92,7 @@ The operator MUST work identically, merely slower to notice PR changes, with `op
 
 #### Scenario: Non-admin repo
 - **GIVEN** `operator.pr_hooks: ["b/noadmin"]` and a probe answering `false`
-- **WHEN** the daemon ensures the session and `rk doctor` runs
+- **WHEN** the daemon ensures the session and `xk doctor` runs
 - **THEN** no tmux window or process exists for the repo and the row reads `polled — no admin`
 
 ### Requirement: Only tracked PRs trigger
@@ -113,7 +113,7 @@ The receiver MUST write a wake marker only for live servers whose ledger tracks 
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks
 
 ### The receiver writes the marker, not the daemon
-**Decision**: `rk operator hooks serve` calls `cron.WriteWakeMarker` directly for each matched server.
+**Decision**: `xk operator hooks serve` calls `cron.WriteWakeMarker` directly for each matched server.
 **Why**: The door is the marker file — it survives daemon restarts and has no HTTP dependency, and the receiver runs on the box with the same state home.
 **Rejected**: POSTing `/api/operator/wake` — adds an HTTP dependency the door is designed without.
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks
@@ -125,7 +125,7 @@ The receiver MUST write a wake marker only for live servers whose ledger tracks 
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks
 
 ### Go supervisor, in its own process group
-**Decision**: A hidden `rk operator hooks forward` verb supervises `gh webhook forward` with capped exponential backoff and SIGTERMs the child's process group on stop.
+**Decision**: A hidden `xk operator hooks forward` verb supervises `gh webhook forward` with capped exponential backoff and SIGTERMs the child's process group on stop.
 **Why**: The forwarder exits on relay loss and on create failure; the shell-string loop alternative is forbidden by Constitution I; and only the extension process, not `gh`, removes the hook on SIGTERM, so a group signal is what keeps hooks from leaking.
 **Rejected**: a shell `while true` loop in the tmux window; a per-repo tmux respawn hook; signalling `gh` alone (orphans the extension and its hook).
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks
@@ -137,7 +137,7 @@ The receiver MUST write a wake marker only for live servers whose ledger tracks 
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks
 
 ### Settings watcher gated off dev builds
-**Decision**: `rk serve` starts the `operator.pr_hooks` settings watcher only when `version != "dev"`.
+**Decision**: `xk serve` starts the `operator.pr_hooks` settings watcher only when `version != "dev"`.
 **Why**: The watcher's ensure acts on the rk-daemon tmux socket, which a dev rig or e2e rig shares with the box's live daemon; a rig's empty `pr_hooks` would otherwise kill the live `rk-gh-hooks` session and the repo hooks it holds.
 **Rejected**: running the watcher everywhere and relying on a per-rig `RK_CONFIG_DIR` — it protects the setting, not the shared socket.
 *Introduced by*: 261120-xdig-operator-pr-trigger-hooks

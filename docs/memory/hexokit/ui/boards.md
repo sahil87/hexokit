@@ -2,7 +2,7 @@
 description: "Built-in Conductors and Operators boards, live role membership, and link-based pinned boards. Covers layout, isolated terminal panes, workspace colors, focus, Kill confirmation, autofit, reordering, the mobile carousel, sidebar and palette entries, and pinning."
 type: memory
 ---
-# run-kit UI — Boards
+# HexoKit UI — Boards
 
 ## Boards View
 
@@ -179,7 +179,7 @@ When the current route is `/board/<name>`, the cue for a window pinned to **that
 | Command palette | `boardActions` block in `app.tsx` (AppShell mount) and BoardPage's own mount | Direct `Pin: Current Window to <board>` per unpinned board + `Pin: Current Window to new board…` (opens the popover) — the keyboard-first pin path (Constitution V). See § Boards Command Palette (260718-gxrq) |
 | Board pane header | `BoardHeader` (only on `/board/<name>`) | Per-pane unpin button (a pin-glyph SVG, § Board Tile Header) — no confirmation (pin is cheap to restore) (260715-6jwn) |
 | Drag window row onto board row | Sidebar window rows (drag source) → sidebar BOARDS panel rows (drop target) | Direct-manipulation pin — gated on the marker MIME `application/x-window-drag` with a copy cursor + drop-target ring; drop calls `usePinActions.pin` unchanged (§ Sidebar Boards Section) (260811-g0t1) |
-| CLI (`rk board`) | Any shell or pane agent (`app/backend/cmd/rk/board.go`) | `rk board pin <name> <@N>` / `unpin` / `reorder` (and `show` for reading) ride the same five routes, so a CLI pin fires the same `board-changed` SSE broadcast and open dashboards repaint; needs `rk serve` up. See [cli](/hexokit/architecture/cli.md) (260911-u49l-rk-board-verb) |
+| CLI (`xk board`) | Any shell or pane agent (`app/backend/cmd/xk/board.go`) | `xk board pin <name> <@N>` / `unpin` / `reorder` (and `show` for reading) ride the same five routes, so a CLI pin fires the same `board-changed` SSE broadcast and open dashboards repaint; needs `xk serve` up. See [cli](/hexokit/architecture/cli.md) (260911-u49l-rk-board-verb) |
 
 There is no right-click context-menu pin entry — no context-menu pattern exists in the sidebar to extend, and the five entry points above cover all flows.
 
@@ -314,7 +314,7 @@ The board view has two membership sources. Role boards derive entries from the s
 | Interface | `app/backend/api/router.go` `TmuxOps` | `ListBoards`, `GetBoard`, `ListBoardEntries`, `PinBoard`→`tmux.Pin`, `UnpinBoard`→`tmux.Unpin`, `ReorderBoard` (uses `lookupNeighbourKeys` + `ComputeOrderKey` then `tmux.Reorder`). **Cross-server neighbour resolution** (260708-rmiq-board-pane-reorder): `lookupNeighbourKeys` enumerates `ListServers` and aggregates the board's `windowId → orderKey` map across EVERY reachable server (mirroring `GetBoard`/`handleGetBoard`'s cross-server aggregation, `boards.go`), NOT just the moved pane's own server — because a board spans servers (`move-window` can't cross servers, but a board is the union of `_rk-pin-*` sessions sharing an `@rk_ses_pin_board` on ANY server). The `400 neighbour window not found on board` (`neighbourNotFoundError`) fires ONLY when the `before`/`after` windowId is absent from the board on every server. A server-scoped lookup would 400 any move on a mixed-server board whose new neighbour was pinned from a different server, failing the reorder and permanently desyncing the client's optimistic preview. A per-server `ListBoardEntries` error is `slog.Warn("board: ListBoardEntries failed", ...)` + skipped (log-and-continue like `GetBoard`/`ListBoards`), so an unreachable server leaves a trace rather than silently degrading to a 400 |
 | SSE | `app/backend/api/sse.go` | `BoardEntriesFetcher` (a one-method `ListBoardEntries` interface for test stubbing), `broadcastBoardChanged(server, payload)`, `event: board-changed` (kebab-case; `change` ∈ `pin`/`unpin`/`reorder` only). There is NO `previousBoardJSON` cache, NO bootstrap-on-first-poll, NO cached-snapshot replay, NO window-kill `cleanup` diff — a killed pinned window's pin-session just disappears from the next live `ListBoardEntries` read (260602-qn62-move-based-board-pin-sessions). **Separately, `broadcastBoardOrder(order)` + `event: board-order` + the single `cachedBoardOrderJSON` replay slot** (260708-a2qd-board-list-reorder) — the server-global board-DISPLAY-order broadcast, distinct from the per-server `board-changed`; see the § SSE Hub `broadcastBoardOrder` note |
 
-The five routes are also reachable from a CLI door (`rk board` — see [cli](/hexokit/architecture/cli.md)) and an MCP tool (`board` — see [mcp](/hexokit/mcp.md)); both ride the same handlers and therefore the same `board-changed` SSE broadcast, with no frontend involvement.
+The five routes are also reachable from a CLI door (`xk board` — see [cli](/hexokit/architecture/cli.md)) and an MCP tool (`board` — see [mcp](/hexokit/mcp.md)); both ride the same handlers and therefore the same `board-changed` SSE broadcast, with no frontend involvement.
 
 ### Constitution Alignment
 

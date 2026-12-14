@@ -2,7 +2,7 @@
 description: "Persistent top-bar chrome, sidebar head and New split button, center heading and rename, Operator, Copy-Link, and overflow cluster with What's new and the Terminal and App zoom rows, latched Settings gear and in-context appearance and SSH links, surface controls, Open split button, history and breadcrumbs, desktop host strip and host actions, and shared control glyphs."
 type: memory
 ---
-# run-kit UI — Top Bar
+# HexoKit UI — Top Bar
 
 ## Chrome (Top Bar)
 

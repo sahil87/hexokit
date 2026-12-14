@@ -2,7 +2,7 @@
 description: "Bottom bar (coarse-pointer-only) and docked compose strip: pointer-gated bar existence, mode-carrying send semantics, staged-text recovery and in-flight locking, the Enter classifier, drafts + sent history, readline chords, file upload, iOS keyboard support, the card/compact layout, edge-docked padding, the mobile operator page’s forced footer dock, the collapsed tongue, the on-by-default preference with its one-time notice, first-visit focus, the Escape hand-off, and the stateful compose chord."
 type: memory
 ---
-# run-kit UI — Compose & Bottom Bar
+# HexoKit UI — Compose & Bottom Bar
 
 ## Bottom Bar (Shell-level, Shared Across Routes)
 

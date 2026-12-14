@@ -2,7 +2,7 @@
 type: memory
 description: "The screen-break Easter eggs — a one-shot, whole-viewport event layer clipping the .app-root glass with a real evenodd hole, a seeded crack web plus flickering dead-pixel LCD lines, falling shards, and a slow 12 s timeline; a green fist on PR merged (smash), an eye on update available (peek). The `easter_eggs` setting (default on) gates the automatic occasions; the two palette entries bypass it. Triggers fire once per identity; reduced motion never mounts; viewports < 640 px no-op."
 ---
-# run-kit UI — Screen-Break Easter Eggs
+# HexoKit UI — Screen-Break Easter Eggs
 
 **Domain**: run-kit/ui
 
@@ -176,7 +176,7 @@ Colocated Vitest covers the geometry determinism and shape contracts (`screen-br
 ### Triggers are derived transitions, never a pushed channel
 **Decision**: Both automatic occasions are previous→next comparisons on data the frontend already has (the viewed window's `prState`; the UpdateChip's `showChip`/`key`), fired once per event identity stored per viewer in localStorage. There is no daily cap.
 **Why**: A trigger file under `$XDG_STATE_HOME/run-kit/` would be a hand-rolled event queue with a watcher and a consume-once contract — exactly what Constitution II (no state store) and X (hooks carry only the underivable) exist to prevent. A daily cap misfires in the wrong direction: two merges in a day both deserve the fist.
-**Rejected**: A trigger file under `$XDG_STATE_HOME/run-kit/`; an `rk tab smash` CLI one-shot (no ephemeral event channel exists — flairs are persistent state and would leave the egg "on"); a Konami code on the terminal (the keys go to the tmux pane); a daily cap.
+**Rejected**: A trigger file under `$XDG_STATE_HOME/run-kit/`; an `xk tab smash` CLI one-shot (no ephemeral event channel exists — flairs are persistent state and would leave the egg "on"); a Konami code on the terminal (the keys go to the tmux pane); a daily cap.
 *Introduced by*: 260915-kp2l-screen-break-easter-eggs
 
 ### Variant C — glass realism plus dead-pixel lines, no ink

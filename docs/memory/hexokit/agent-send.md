@@ -133,7 +133,7 @@ Pane-targeted tmux primitives and the injection interface).
 **Sender intent.** Dashboard text sends (`target` absent or `append: true`)
 and operator chat use interactive policy with `AllowDraft: true` so human
 compose appends literally onto pre-existing composer drafts. Selection
-broadcast (`target: "agent"` without `append: true`) and CLI `rk mux send` keep
+broadcast (`target: "agent"` without `append: true`) and CLI `xk mux send` keep
 `AllowDraft: false` and refuse any identified draft with `DraftPresent`.
 Operator requests and queue drains, auto-name, PR nudges, cron delivery and
 session respawn, riff task delivery, and agent kickoff use
@@ -543,7 +543,7 @@ its owned sentinel cleanup. `SendKeys` remains the separate window-targeted
 report `ReadyBySettle` without typing. Unattended `DeliverWhenReady` holds
 when it cannot identify the composer. With `ReadyOpts.WaitThroughWalls`,
 the wait polls parked or unrecognized unattended frames without typing
-until they change or the deadline expires. Server-mode `rk operator -L`
+until they change or the deadline expires. Server-mode `xk operator -L`
 enables this option. A typed draft returns a hold.
 
 Only a recognized empty composer can receive `#rk-ready-probe`. After the
@@ -783,7 +783,7 @@ recorded as unverified rather than claimed.
 raw-needle-only probe withholds Enter from a paste that demonstrably reached the
 composer, and repeated deliveries then accumulate as unsubmitted chips. One
 shared predicate gives every engine consumer (compose-send, the operator routes,
-`rk mux send`, cron's `EngineDeliverer`, riff, tutorial kickoffs) the same
+`xk mux send`, cron's `EngineDeliverer`, riff, tutorial kickoffs) the same
 compatibility, and the strict-increase rule keeps a stale chip a floor to beat
 whatever its form; identical character counts on repeats count independently
 because each chip is one occurrence.
@@ -877,7 +877,7 @@ composers and hooked agents retain full post-Enter verification and retry.
 **Why**: Human compose-box sends sit directly below a visible pane where the
 user deliberately mixes direct terminal typing, `Alt+Enter` staging, and
 `Enter` submission. Unattended sends (`operator`, `cron`, `autopilot`,
-`pr-nudge`, `rk mux send`, multi-agent broadcast) cannot see or coordinate with a
+`pr-nudge`, `xk mux send`, multi-agent broadcast) cannot see or coordinate with a
 human's half-typed draft, so keeping `AllowDraft: false` as the default
 preserves safety everywhere by construction.
 **Rejected**: Removing `DraftPresent` globally (lets background automation
@@ -986,7 +986,7 @@ interface, and every api test fake for a path no daemon route executes.
 the churn; if a daemon route ever awaits readiness, lift it to the seam then.
 
 ### Wait through walls only where nobody is watching
-**Decision**: `ReadyOpts.WaitThroughWalls` lets `rk operator -L` wait through a
+**Decision**: `ReadyOpts.WaitThroughWalls` lets `xk operator -L` wait through a
 known login wall or unrecognized composer, paired with the 60 s
 `operatorServerDeliverDeadline`.
 **Why**: A user can dismiss the wall from the drawer while server-mode kickoff

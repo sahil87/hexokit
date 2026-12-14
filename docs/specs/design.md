@@ -439,7 +439,7 @@ Each line: `{change-name}:{stage}:{state}:{confidence}:{indicative}`. We can mat
 
 | 22 | Cmd modifier removed | Cmd toggle removed from bottom bar. On desktop, users hold the real Cmd key. On mobile, Cmd combos aren't used in terminal workflows. Armed modifier bridging code simplified (Alt prefix only). |
 | 23 | Compose button location | Moved from bottom bar to top bar right section (rightmost item). Visible on all viewports including mobile. Frees bottom bar space for larger touch targets. |
-| 24 | Top bar branding | RunKit logo + "Run Kit" text on right side of top bar (desktop). Connection indicator reduced to dot-only (no "live"/"disconnected" text). Mobile hides all right-side elements except compose button. |
+| 24 | Top bar branding | HexoKit logo + "Run Kit" text on right side of top bar (desktop). Connection indicator reduced to dot-only (no "live"/"disconnected" text). Mobile hides all right-side elements except compose button. |
 | 25 | Session name max width | Session name in breadcrumb truncated at 7 characters (`max-w-[7ch]` + text overflow ellipsis). Keeps top bar compact on narrow screens. |
 | 26 | Top bar button sizing | FixedWidthToggle, ⌘K, and compose (`>_`) all use `min-w-[24px] min-h-[24px]` on desktop, matching bottom bar button proportions. Consistent visual weight across all chrome controls. |
 | 27 | Window info popover removed | Replaced the info `ⓘ` button + popover on window rows with a direct kill `✕` button. Reduces interaction complexity — window metadata (path, process, state) is available in the dashboard cards instead. |

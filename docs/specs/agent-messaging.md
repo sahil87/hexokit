@@ -14,7 +14,7 @@
 |-------|-------|---------|
 | **Mechanism** | `internal/inject` | The one typing engine: sanitize → named-buffer bracketed paste → novelty echo probe → probe-gated Enter → post-Enter observation → evidence-gated recovery. Every rk-owned code path that types into a pane goes through it — **no exceptions** (the single-engine invariant). |
 | **Safety convention** | `@rk_pane_agent_state` + gates | The three-state lifecycle (`active`/`waiting`/`idle` + unknown), the send/kill gate matrices, probe-fail-closed delivery, toolkit exit codes, first-token report words. |
-| **Surface** | `rk mux` (pane-scoped verbs) | `send` / `await` / `capture` / `kill` / `process` / `panes` — the de-facto cross-agent CLI. The daemon routes (`/send`, operator actuation, selection broadcast) are HTTP doors onto the same engine, not a second standard. The MCP `send` / `answer` / `await` tools ([mcp.md](mcp.md)) are a **fourth door** — `rk mux send --json` executed as argv — onto the same engine; the `--json` receipt is the frozen report word plus the engine's evidence, never a new lane. |
+| **Surface** | `xk mux` (pane-scoped verbs) | `send` / `await` / `capture` / `kill` / `process` / `panes` — the de-facto cross-agent CLI. The daemon routes (`/send`, operator actuation, selection broadcast) are HTTP doors onto the same engine, not a second standard. The MCP `send` / `answer` / `await` tools ([mcp.md](mcp.md)) are a **fourth door** — `xk mux send --json` executed as argv — onto the same engine; the `--json` receipt is the frozen report word plus the engine's evidence, never a new lane. |
 | **Policy** | Callers (fab-operator, skills, humans) | Who to message, when, what a trust wall wants, retry budgets, escalation. Never encoded in the binary. |
 
 **Terminals vs agents are one standard, not two.** Whether the target pane runs
@@ -28,12 +28,12 @@ words.
 
 | Need | Channel | Why this channel |
 |------|---------|------------------|
-| **Write** (message, answer, keystroke) | `rk mux send` (plain / `--answer` / `--force` / `--no-enter` / `--key` / stdin `-`) | Gated, probe-verified, engine-backed |
-| **Read: screen** | `rk mux capture` | The painted frame + reconciled state; the *only* screen truth for alt-screen TUIs |
-| **Read: state** | `rk mux await`, `rk mux panes`, `rk mux process` | Lifecycle without scraping |
+| **Write** (message, answer, keystroke) | `xk mux send` (plain / `--answer` / `--force` / `--no-enter` / `--key` / stdin `-`) | Gated, probe-verified, engine-backed |
+| **Read: screen** | `xk mux capture` | The painted frame + reconciled state; the *only* screen truth for alt-screen TUIs |
+| **Read: state** | `xk mux await`, `xk mux panes`, `xk mux process` | Lifecycle without scraping |
 | **Read: results** | **Artifact files** the worker is told to write (`{stage}-result.yaml`, `await --file`) | Unambiguous, survives scrollback, readable without the pane. Agent TUIs run alt-screen with zero scrollback, so transcript-shaped reads from the screen are structurally impossible — artifact-first is a consequence, not a preference |
-| **Wait** | `rk mux await` (`--until` / `--any` / `--file` / `--ready`), composed `send --await` | Event-shaped, first-sweep-before-sleep, fleet wake |
-| **Conversation** (multi-turn cross-provider) | Outbound MCP bridge (e.g. `codex mcp-server`) | Tool-mediated dialogue is not pane-driving; see `_cli-agents` § Codex MCP Bridge. The *inbound* direction — a chat client with no shell driving HexoKit — is `rk mcp` ([mcp.md](mcp.md)), a door onto these same channels |
+| **Wait** | `xk mux await` (`--until` / `--any` / `--file` / `--ready`), composed `send --await` | Event-shaped, first-sweep-before-sleep, fleet wake |
+| **Conversation** (multi-turn cross-provider) | Outbound MCP bridge (e.g. `codex mcp-server`) | Tool-mediated dialogue is not pane-driving; see `_cli-agents` § Codex MCP Bridge. The *inbound* direction — a chat client with no shell driving HexoKit — is `xk mcp` ([mcp.md](mcp.md)), a door onto these same channels |
 
 ## Messaging the operator — three lanes
 
@@ -51,7 +51,7 @@ probe, no queue); **a request is work handed over** — a busy operator queues i
 | **Operator chat, templated** *(target)* | window-scoped `POST /api/windows/{windowId}/operator-request`, a chat template (e.g. `user-message`) | Server-derived **source envelope** (addressee header) + the user's text fenced | Allow + probe — the registry entry declares `chatDelivery: true`, which skips the busy gate and the queue |
 | **Operator request** | the two `/operator-request` routes, closed template registry | Fully server-rendered work item (Constitution X facts; optional delimited client text) | Busy ⇒ enqueue (`202 {"queued":true}`), in-memory per-server queue drained on idle |
 
-`rk operator request` ([mcp.md](mcp.md) § New verb families) is a **CLI door onto the
+`xk operator request` ([mcp.md](mcp.md) § New verb families) is a **CLI door onto the
 request lane** — same closed registry, same busy ⇒ 202 posture for non-`chatDelivery`
 templates, surfaced in its `--json` receipt as `queued:true`. The Conductor can
 send a plan with `conductor-plan` through the request lane within the same
@@ -88,7 +88,7 @@ transcript line is best-effort, never a precondition).
 The spawn-then-deliver composite is **open bare → classify → answer → verified
 deliver**, with a strict split of labor:
 
-1. **Classification is mechanical and rk-owned.** `rk mux await --ready` is the
+1. **Classification is mechanical and rk-owned.** `xk mux await --ready` is the
    readiness gate. Target semantics:
    - **State-present** (preferred, touch-nothing): a reconciled agent state
      exists → `ready %N (state)`.
@@ -110,7 +110,7 @@ deliver**, with a strict split of labor:
      state and echo verdicts — its composer echoes and its hooks may fire, but
      the agent cannot act. The notice paints asynchronously (observed 2–20 s
      after boot), so only a check made once it is drawn sees it; the
-     interactive-shell launch (`rk tab new`, riff, operator) is what keeps the
+     interactive-shell launch (`xk tab new`, riff, operator) is what keeps the
      wall from appearing in the first place.
    - **Geometry floor**: the probe is gated on geometry — below the 80×20
      readiness floor (either dimension) a bordered composer reflows or is not
@@ -127,7 +127,7 @@ deliver**, with a strict split of labor:
      use `await --until` / `capture`.
 2. **Judgment is caller-side.** The caller reads the pane capture or the
    `parked` snippet to identify a trust prompt, survey, or theme picker, and
-   answers with the standard write channel (`rk mux send --key Enter`,
+   answers with the standard write channel (`xk mux send --key Enter`,
    `--key Down`, …). Login/credential walls escalate to a human, never
    answered. rk never auto-answers a wall.
 3. **The safety net is the probe.** Even a mis-classified pane cannot receive a
@@ -135,8 +135,8 @@ deliver**, with a strict split of labor:
    any screen that does not echo the paste — a permission dialog, a mid-boot
    TUI, a dead pane.
 
-For a hookless agent, run `rk mux await --ready %5` and check the report.
-After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
+For a hookless agent, run `xk mux await --ready %5` and check the report.
+After `ready %5 (echo)`, use `xk mux send --force %5 '<prompt>'`. A
 `settled` report calls for inspection before sending.
 
 ## Delivery hardening — target invariants
@@ -184,18 +184,18 @@ After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
 
 ## Surface and naming — settled
 
-- **`rk mux` stays the umbrella.** The pane conversation verbs, substrate
+- **`xk mux` stays the umbrella.** The pane conversation verbs, substrate
   twins, and operator members share one target grammar, one `-L` resolution,
   one state convention, and one report contract — a family split (a dedicated
   "communication" family, or reserving `mux` for lifecycle) would duplicate or
   fracture that shared contract, and would be the third address change in a
   year against cli-layering rule 3's permanent-alias tax. **Rejected**: a new
   `rk msg`-style family; elevating `send`/`await` to root.
-- **Discoverability is a help problem, not a naming problem.** `rk mux -h`
+- **Discoverability is a help problem, not a naming problem.** `xk mux -h`
   presents the family in three groups — *messaging* (`send`, `await`),
   *pane mechanics* (`capture`, `kill`, `process`, `panes`), *server ops*
   (`new`, `reap`, `snapshot`, `init-conf`, `adopt`, `guard`) — and the
-  `rk skill` bundle carries a messaging topic page teaching the channel matrix
+  `xk skill` bundle carries a messaging topic page teaching the channel matrix
   above.
 - **No third binary** (reaffirming cli-layering): the substrate verbs are only
   valuable with rk's conventions present.
@@ -207,7 +207,7 @@ After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
 
 ## Deferred — named, not designed
 
-- **`rk mux transcript`** (CLI transcript read resolving `@rk_pane_chat`):
+- **`xk mux transcript`** (CLI transcript read resolving `@rk_pane_chat`):
   deferred, and further away since the chat-lens removal — chat location is
   gig's (`gig chat path` through `internal/gigfacts`' locator; hexokit holds
   no per-CLI reader); the event-stream parser was deliberately deleted with
@@ -224,14 +224,14 @@ After `ready %5 (echo)`, use `rk mux send --force %5 '<prompt>'`. A
 The delta between shipped and this spec, in priority order (the follow-up plan
 keys off these numbers):
 
-1. **Pane-mode guard in `rk mux send`** (and the `--key` path) — probe
+1. **Pane-mode guard in `xk mux send`** (and the `--key` path) — probe
    `#{pane_in_mode}`, cancel, then deliver.
-2. **`rk mux await --ready` classification** — hook state, owned sentinel
+2. **`xk mux await --ready` classification** — hook state, owned sentinel
    echo, a settled opaque screen, or a known login wall with a snippet.
-3. **Help grouping + `rk skill` messaging topic page** for the `mux` family.
+3. **Help grouping + `xk skill` messaging topic page** for the `mux` family.
 4. **Foreground-naming warning** on unknown-state sends (small, rides 1).
 5. **fab delegation of the dispatch gate's classification half** to
-   `rk mux await --ready` (fab-kit change; keeps judgment rounds and the
+   `xk mux await --ready` (fab-kit change; keeps judgment rounds and the
    rk-less fallback).
 
 ## Execution plan
@@ -239,15 +239,15 @@ keys off these numbers):
 Each part is one fab change, sized for a single pipeline run. *(released)*
 gates on the dependency being shipped in a release (brew-installable), not
 merely merged. Run-kit parts touching the CLI surface intrinsically include
-the standards audit (`shll standards`), the help-dump test, and `rk skill`
+the standards audit (`shll standards`), the help-dump test, and `xk skill`
 topic-page updates.
 
 | # | Part | Repo | Delivers | Depends on |
 |---|------|------|----------|------------|
 | A | send hardening | run-kit | Gaps 1 + 4 — pane-mode guard (`#{pane_in_mode}` probe + cancel) on every delivery path, foreground-naming warning on unknown-state sends | — |
-| B | parked classification | run-kit | Gap 2 — sentinel classifier in `inject.AwaitReady`, `parked %N` report + stderr snippet in `rk mux await --ready` | — (parallel-safe with A; shared `internal/inject` + help-dump adjacency — sequence or rebase) |
-| C | discoverability | run-kit | Gap 3 — `rk mux -h` command groups (messaging / pane mechanics / server ops) + `rk skill` messaging topic page teaching the channel matrix | B (the topic page documents `parked`) |
-| D | gate delegation | fab-kit | Gap 5 — the dispatch gate's classification half delegates to `rk mux await --ready` (judgment rounds and the rk-less fallback stay fab-side) | B *(released)* |
+| B | parked classification | run-kit | Gap 2 — sentinel classifier in `inject.AwaitReady`, `parked %N` report + stderr snippet in `xk mux await --ready` | — (parallel-safe with A; shared `internal/inject` + help-dump adjacency — sequence or rebase) |
+| C | discoverability | run-kit | Gap 3 — `xk mux -h` command groups (messaging / pane mechanics / server ops) + `xk skill` messaging topic page teaching the channel matrix | B (the topic page documents `parked`) |
+| D | gate delegation | fab-kit | Gap 5 — the dispatch gate's classification half delegates to `xk mux await --ready` (judgment rounds and the rk-less fallback stay fab-side) | B *(released)* |
 
 Sequencing summary: **A ∥ B → C; D after B releases.**
 
@@ -257,4 +257,4 @@ Sequencing summary: **A ∥ B → C; D after B releases.**
   synchronous, state derives from tmux at request time (Constitution II).
 - No auto-answering of walls of any kind; no credential handling ever.
 - No caller-declared "this is a terminal" / "this is an agent" mode.
-- No renames of shipped `rk mux` members.
+- No renames of shipped `xk mux` members.

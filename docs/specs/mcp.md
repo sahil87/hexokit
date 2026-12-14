@@ -18,11 +18,11 @@ lands in a verb, so every pane agent gets it for free.
 
 | Role | Is | Owns |
 |------|----|------|
-| **MCP client** | Claude Desktop (stdio, connector command `ssh <box> rk mcp`); Claude Code or any MCP client on the tailnet (streamable HTTP at `/mcp`) | Tool selection, the confirmation UX driven by tool annotations, its own call timeout |
-| **`rk` as an MCP client** | `rk mcp tools` and `rk mcp call` over streamable HTTP | Endpoint selection, tool discovery, call deadlines, and the CLI output envelope |
-| **MCP server** | `internal/mcp` inside the `rk` binary, reached as `rk mcp` (stdio) or as the daemon's `/mcp` handler | The policy table, schema generation, argv execution, envelope parsing, `isError` mapping, the timeout cap. Holds **no** state beyond the live transport |
+| **MCP client** | Claude Desktop (stdio, connector command `ssh <box> xk mcp`); Claude Code or any MCP client on the tailnet (streamable HTTP at `/mcp`) | Tool selection, the confirmation UX driven by tool annotations, its own call timeout |
+| **`rk` as an MCP client** | `xk mcp tools` and `xk mcp call` over streamable HTTP | Endpoint selection, tool discovery, call deadlines, and the CLI output envelope |
+| **MCP server** | `internal/mcp` inside the `rk` binary, reached as `xk mcp` (stdio) or as the daemon's `/mcp` handler | The policy table, schema generation, argv execution, envelope parsing, `isError` mapping, the timeout cap. Holds **no** state beyond the live transport |
 | **`rk` verbs** | The CLI — the single contract | Behavior, validation, exit codes, the `--json` envelope, receipts. Every tool is exactly one verb invocation |
-| **Daemon** | `rk serve` | Reached only *through* verbs that already call it (`notify`, `present`, `operator request`, `board`, `tab wake`); hosts the `/mcp` route |
+| **Daemon** | `xk serve` | Reached only *through* verbs that already call it (`notify`, `present`, `operator request`, `board`, `tab wake`); hosts the `/mcp` route |
 | **Substrate** | tmux + agent panes | Untouched. MCP reads agent state through the same verbs any pane agent uses and pushes nothing (Constitution X) |
 
 ## Principles
@@ -30,7 +30,7 @@ lands in a verb, so every pane agent gets it for free.
 1. **The CLI is the single contract.** Every MCP tool SHALL execute exactly one `rk`
    verb. A tool MUST NOT call `internal/` packages, the daemon API, or tmux directly.
    Where a capability exists only as a daemon route, the CLI verb is added first and
-   the tool proxies it — this is why `rk operator request` and `rk board` exist
+   the tool proxies it — this is why `xk operator request` and `xk board` exist
    (§ New verb families). A capability that seems to need a bypass is a missing verb,
    never a special tool.
 2. **Allowlist, default-excluded.** A verb is exposed if and only if it has a row in
@@ -64,7 +64,7 @@ The MCP server has no pane, no `$TMUX`, no `$TMUX_PANE`. Therefore:
 
 - **No own-pane or own-tab default reaches any tool schema.** Every pane- or
   window-scoped tool declares its target as a **required** input: `target` for pane
-  verbs (`%N`, `@N`, or `=session:window` — the `rk mux` grammar), `window` (`@N`)
+  verbs (`%N`, `@N`, or `=session:window` — the `xk mux` grammar), `window` (`@N`)
   for `tab_*` and the `board` mutations. `cron_add` requires exactly one of `pane` /
   `session` / `role`. `operator_request` takes `window` **iff** its template is
   window-scoped — server-scoped templates reject it — so the schema marks `window`
@@ -85,7 +85,7 @@ The MCP server has no pane, no `$TMUX`, no `$TMUX_PANE`. Therefore:
   `inventory` and pass each returned server name alongside its pane/window ids
   on later calls; ids are scoped to their server. Recovery snapshots do not
   establish live server state.
-- **Change bootstrap.** `new_server` takes a required positional `name`, not an inherited `server`/`-L`. Names match `^[A-Za-z0-9_-]{1,64}$`; `ephemeral` is optional and defaults to false in the CLI. Durable change servers stay persistent. `operator.dir` is an optional absolute existing directory validated by the CLI, selecting repo-local agent configuration for a new operator. Omission uses the recorded server directory then home; an existing singleton is never relocated. `rk skill change` defines the operator-led integration workflow, and the core MCP instructions carry its bootstrap.
+- **Change bootstrap.** `new_server` takes a required positional `name`, not an inherited `server`/`-L`. Names match `^[A-Za-z0-9_-]{1,64}$`; `ephemeral` is optional and defaults to false in the CLI. Durable change servers stay persistent. `operator.dir` is an optional absolute existing directory validated by the CLI, selecting repo-local agent configuration for a new operator. Omission uses the recorded server directory then home; an existing singleton is never relocated. `xk skill change` defines the operator-led integration workflow, and the core MCP instructions carry its bootstrap.
 - No tool takes a shell string, a raw tmux target expression beyond the three forms
   above, or a filesystem path beyond what the verb already validates. `riff`'s
   `--cmd` (a pane shell command; its bare form drops into `$SHELL`) is therefore
@@ -125,7 +125,7 @@ stdout; diagnostics stay on stderr. Two shapes:
   injection-outcome tokens (§ Receipts).
 - `--json` is **opt-in on every verb**. A verb without the flag is not
   envelope-capable and its policy row MUST say `result: text` until the flag lands.
-- One helper in `cmd/rk` emits the envelope (the report-word sink in `output.go` is
+- One helper in `cmd/xk` emits the envelope (the report-word sink in `output.go` is
   the natural home); verbs never hand-format it.
 
 ## Receipts
@@ -143,7 +143,7 @@ below are the contract; a verb MAY add fields, never rename these.
 | Talk | `notify` | `{"delivered":bool}` — `true` on a 2xx from `/api/notify`; `false` when the send was swallowed. Exit stays 0 either way (the fail-silent contract); the receipt is where the truth goes |
 | Talk | `operator request` | `{"template":"<id>","window":"@N"?,"queued":bool}` — `queued:true` ⇔ the daemon answered `202` |
 | Spawn | `riff` | `{"windows":[{"id":"@N","name":"…","server":"…","panes":["%N",…],"worktree":"/abs/path","branch":"…"}]}` — one element per spawned window (`--count N` ⇒ N elements, in index order); `panes[0]` is the task pane. The verb gains `-L`/`--session =S`/`--repo` targeting flags so the tool is satisfiable with `$TMUX` stripped |
-| Spawn | `tab new` | `{"session":"<name>","session_rung":"explicit"\|"caller"\|"server"\|"sole-user"\|"cwd-root"\|"most-attached","window_id":"@N","pane_id":"%N"[,"ready":…]}` — the shipped document, verbatim inside `result` (the envelope wraps, never reshapes); `session_rung` (always present) says why the landing session was chosen (ui-state.md § `rk tab`) |
+| Spawn | `tab new` | `{"session":"<name>","session_rung":"explicit"\|"caller"\|"server"\|"sole-user"\|"cwd-root"\|"most-attached","window_id":"@N","pane_id":"%N"[,"ready":…]}` — the shipped document, verbatim inside `result` (the envelope wraps, never reshapes); `session_rung` (always present) says why the landing session was chosen (ui-state.md § `xk tab`) |
 | Spawn | `mux new` | `{"report":"created","server":"…","ephemeral":bool}` — not idempotent; a live collision fails without mutation |
 | Spawn | `operator` | `{"window":"@N","server":"…","created":bool,"dir":"/abs/path"?,"dir_rung":"explicit\|stored\|home"?}` — idempotent; existing operators return `created:false` and omit directory fields |
 | Spawn | `cron add` | `{"id":"<entry id>","name":"…","schedule":"…","target":"…"}` (the four fields the human line already prints, as the same strings) |
@@ -348,7 +348,7 @@ Row-level rules:
   description overrides the verb's Long, which suggests `claude -c` per agent
   window, and points at the agent procedure (`skill_topic`, topic `restore`).
 - `skill_topic`'s topic enum mirrors the shipped pages; internal/mcp cannot import
-  the `cmd/rk` package that embeds them, so a `cmd/rk` test pins the mirror. The
+  the `cmd/xk` package that embeds them, so a `cmd/xk` test pins the mirror. The
   reserved `topics` enumeration is not a page and stays out.
 
 ### Tier two
@@ -376,7 +376,7 @@ Principle 1 forbids a tool that bypasses a verb. Both are thin wrappers over the
 daemon via the CLI's existing origin-resolution pattern (`resolveOrigin(ctx)` —
 the same door `notify`, `present`, and `tab wake` use).
 
-**`rk operator request <template> [--window @N] [--text <t>] [--session <s>] [--mode <m>] [--list] [--json]`**
+**`xk operator request <template> [--window @N] [--text <t>] [--session <s>] [--mode <m>] [--list] [--json]`**
 — a subcommand of the existing `operator` verb. `--list` prints the closed template
 registry: each id and which of `requiresAgentSessionRef` / `acceptsText` /
 `serverScoped` / `requiresWaiting` / `acceptsSession` / `acceptsMode` / `chatDelivery` it declares.
@@ -391,8 +391,8 @@ template (`user-message`) skips the busy gate and the queue by design and always
 reports `queued:false`. The verb adds **no** lane: it is a CLI door onto the existing
 request lane (agent-messaging.md § Messaging the operator — three lanes).
 
-**`rk board show [name] [--json]` · `rk board pin <name> <@N>` · `rk board unpin <name> <@N>` ·
-`rk board reorder <name> <@N> [--before <@N>] [--after <@N>]`** — a new flat root
+**`xk board show [name] [--json]` · `xk board pin <name> <@N>` · `xk board unpin <name> <@N>` ·
+`xk board reorder <name> <@N> [--before <@N>] [--after <@N>]`** — a new flat root
 family (like `tab`, with which it shares the `@N` grammar). Over `GET /api/boards`,
 `GET /api/boards/{name}`, and `POST /api/boards/{name}/pin|unpin|reorder`; `-L` /
 `--server` fills the routes' `server` body field. `show` without a name lists
@@ -403,10 +403,10 @@ dashboard. The `board` tool returns the daemon's built-in-board refusal for
 
 ## Instructions and discovery
 
-- The server's MCP `instructions` field is the output of `rk skill` (the full
+- The server's MCP `instructions` field is the output of `xk skill` (the full
   bundle), captured at startup. Topic pages are reached through one read-only
   tool, `skill_topic`, whose `topic` is a required closed enum of the shipped
-  pages. The bundle's Topics index names `rk skill <topic>`, which an MCP-only
+  pages. The bundle's Topics index names `xk skill <topic>`, which an MCP-only
   client cannot run, so it also names `skill_topic`. One tool rather than a tool
   per page keeps the budget flat, and a tool rather than MCP resources reaches
   clients that surface only tools.
@@ -417,11 +417,11 @@ dashboard. The `board` tool returns the daemon's built-in-board refusal for
 
 ## Transports
 
-### `rk mcp` (stdio)
+### `xk mcp` (stdio)
 
-Bare `rk mcp` serves stdio. The Claude Desktop connector command is
-`ssh <box> rk mcp`. The bare command takes no transport flags. See [Client](#client)
-for the HTTP command variants. `rk doctor` lists the tool count and confirms that
+Bare `xk mcp` serves stdio. The Claude Desktop connector command is
+`ssh <box> xk mcp`. The bare command takes no transport flags. See [Client](#client)
+for the HTTP command variants. `xk doctor` lists the tool count and confirms that
 every policy row resolves.
 
 ### `/mcp` (streamable HTTP)
@@ -461,12 +461,12 @@ The SDK's streamable-HTTP handler, mounted on the daemon router and sharing
   to the SPA catch-all. This is a documented exception to Constitution IX, recorded
   in [`api.md`](api.md) § MCP. It is transport-defined, scoped to `/mcp` alone, and
   grants nothing to `/api/*`.
-- `rk url --mcp` prints the `/mcp` URL for the resolved daemon origin (a new flag on
-  the existing `url` verb); `rk doctor` gains a row for the route.
+- `xk url --mcp` prints the `/mcp` URL for the resolved daemon origin (a new flag on
+  the existing `url` verb); `xk doctor` gains a row for the route.
 - The dashboard shows the endpoint read-only in Settings → General (**This host**)
   with a copy button, plus a `Copy: MCP Endpoint` palette entry. Its value is the
   page's own origin + `/mcp` — the address that reached the daemon from that device,
-  through any proxy — not the daemon's bind address `rk url --mcp` reports.
+  through any proxy — not the daemon's bind address `xk url --mcp` reports.
 - **Stateless.** The handler issues no `Mcp-Session-Id` and holds nothing between
   requests (Constitution II), so every request is answered alone, whatever proxy or
   tunnel carried it. MCP `2026-07-28` clients (ChatGPT through OpenAI's
@@ -482,31 +482,31 @@ requests. The SDK can fall back to the legacy `initialize` handshake. Each
 invocation opens and closes a session with the stateless daemon. Requests use
 HTTP POST only and carry no `Origin` header. Transport retries are disabled.
 
-- `rk mcp tools [tool...] [--host <name|url>] [--json]` lists tools by name.
+- `xk mcp tools [tool...] [--host <name|url>] [--json]` lists tools by name.
   The table marks required inputs with `*` and shows a short description.
   JSON output includes the endpoint, server name and version, full descriptions,
   input schemas, and tool annotations. Pass tool names to narrow either form.
-- `rk mcp call <tool> [--host <name|url>] [--input '<json>' | --input -]`
+- `xk mcp call <tool> [--host <name|url>] [--input '<json>' | --input -]`
   runs a tool and can change remote state. Check the annotations in
-  `rk mcp tools --json`. Input defaults to `{}` and must be a JSON object.
+  `xk mcp tools --json`. Input defaults to `{}` and must be a JSON object.
   Use `--input -` to read up to 1 MiB from stdin. Object input accepts the
   whitespace defined by JSON (space, tab, line feed, and carriage return).
 
 Both commands use the root `--host` flag, which resolves in order:
-1. A registered host name in `~/.config/hexokit/hosts.yaml` (`rk hosts`) uses its
+1. A registered host name in `~/.config/hexokit/hosts.yaml` (`xk hosts`) uses its
    normalized origin plus `/mcp`.
 2. A registered SSH remote name in `~/.config/rk/remotes.yaml` (`rk remote`)
    uses its local tunnel origin plus `/mcp`.
 3. A raw HTTP(S) URL (empty path or `/` becomes `/mcp`; a custom path is used
    as given; URLs with embedded credentials are rejected).
 
-Omit `--host` to use the local endpoint printed by `rk url --mcp`. An explicit
+Omit `--host` to use the local endpoint printed by `xk url --mcp`. An explicit
 empty value is a usage error. An unknown bare name lists registered hosts and
 remotes across both stores and shows an example HTTP URL that can be passed to
-`--host` (with hint `rk hosts list`). Unreachable hosts hint `rk hosts check <name>`
+`--host` (with hint `xk hosts list`). Unreachable hosts hint `xk hosts check <name>`
 for `hosts.yaml` entries and `rk remote connect <name>` for `remotes.yaml` entries.
 
-`rk mcp call` joins text blocks with newlines and rebuilds one JSON envelope
+`xk mcp call` joins text blocks with newlines and rebuilds one JSON envelope
 from the text and the MCP `isError` flag. Non-text blocks produce a note on stderr.
 
 | MCP result | CLI envelope |
@@ -529,22 +529,22 @@ Both client verbs are excluded from the MCP tool policy.
 
 ### `--host` on ordinary verbs
 
-`rk mux panes -L work --json --host build-1` runs the verb on `build-1` through
+`xk mux panes -L work --json --host build-1` runs the verb on `build-1` through
 its MCP endpoint. Use the same registered host name (`hosts.yaml`), remote name
-(`remotes.yaml`), or HTTP(S) URL as `rk mcp call`. Place the flag anywhere Cobra
+(`remotes.yaml`), or HTTP(S) URL as `xk mcp call`. Place the flag anywhere Cobra
 accepts a persistent flag, before any `--` passthrough separator. The command's
 inputs go to that endpoint.
 
-Commands that pass raw arguments to a local program (`rk browse`,
-`rk mux guard` and `rk tmux-guard`) pass `--host` through with the rest of
+Commands that pass raw arguments to a local program (`xk browse`,
+`xk mux guard` and `xk tmux-guard`) pass `--host` through with the rest of
 their arguments. A command group with no action of its own, such as
-`rk daemon`, displays its help.
+`HexoKit daemon`, displays its help.
 
 After Cobra parses and validates the command line, the client finds a policy
 row by exact command path. If only the parent path has a row, its first
 positional input must list the subcommand as an action. For a shared path such
 as `mux send`, the first row in table order that covers every supplied verb
-flag and validates the input wins. Run `rk mcp tools --host <host>` to discover
+flag and validates the input wins. Run `xk mcp tools --host <host>` to discover
 what the endpoint exposes.
 
 The client rebuilds tool input from the row's flags, positionals and formatted
@@ -553,12 +553,12 @@ slot contains `-`. The tool's argv inverts back to input that rebuilds the
 same argv in the row's canonical order. Unexposed flags fail locally.
 Value-taking flags that accept an optional value, such as `code exec --tab`,
 also fail locally because the server passes a flag and its value as separate
-argv tokens. The row's defaults and limits apply. For example, `rk mux await %3 -L work --json
+argv tokens. The row's defaults and limits apply. For example, `xk mux await %3 -L work --json
 --host build-1` defaults to 40 seconds and accepts timeouts from 1 to 40.
 
 JSON rows require `--json` and print one envelope. The text tools
 `skill_topic`, `snapshot_show` and `snapshot_restore` print the returned text.
-`gui exec` requires `--detach`. Use `rk mcp call <tool> --host <host>` directly
+`gui exec` requires `--detach`. Use `xk mcp call <tool> --host <host>` directly
 for `gui_shot`, whose image the client cannot save, and `riff`, whose shared
 `--skill` and `--cmd` parser does not expose each flag's values.
 
@@ -573,8 +573,8 @@ Supply explicit pane and tab targets where required.
 The remote machine has no calling pane or tab to use as a default.
 
 The client validates tool input before making a request. The remote daemon
-validates it again. Use `rk mcp tools --host <host>` to check a different
-version's schema and `rk mcp call` to supply inputs that the local table
+validates it again. Use `xk mcp tools --host <host>` to check a different
+version's schema and `xk mcp call` to supply inputs that the local table
 doesn't have.
 
 An `rk` child started by the MCP executor refuses `--host` before resolving a
@@ -597,7 +597,7 @@ for the whole invocation independently of those environment variables.
   beyond the live transport; nothing is persisted.
 - **III Wrap, Don't Reinvent** — the official SDK owns the protocol; the tools are
   the existing verbs, not reimplementations.
-- **IV Minimal Surface Area** — one new root verb (`rk mcp`), one route (`/mcp`),
+- **IV Minimal Surface Area** — one new root verb (`xk mcp`), one route (`/mcp`),
   ≤ 40 tools by policy; two new verb families only because their capabilities were
   already routes with no CLI door.
 - **IX Uniform HTTP Verb** — the single recorded exception, scoped to `/mcp`.

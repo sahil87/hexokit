@@ -1,42 +1,42 @@
 ---
 type: memory
-description: "The rk mux tmux-substrate commands for messaging, pane inspection, and server operations. Covers target resolution, state gates, confirmed sends and raw paste, await readiness and fleet wake, cursor-aware capture classification, and text and JSON receipts."
+description: "The xk mux tmux-substrate commands for messaging, pane inspection, and server operations. Covers target resolution, state gates, confirmed sends and raw paste, await readiness and fleet wake, cursor-aware capture classification, and text and JSON receipts."
 ---
-# Agent-to-Agent Messaging (`rk mux`)
+# Agent-to-Agent Messaging (`xk mux`)
 
 **Domain**: run-kit
 
 ## Overview
 
-`rk mux` is the tmux-substrate CLI family (per `docs/specs/cli-layering.md`):
+`xk mux` is the tmux-substrate CLI family (per `docs/specs/cli-layering.md`):
 operations that talk to tmux directly from the caller's context with **no daemon
-dependency** (the `rk present` pattern), so they work while `rk serve` is down.
+dependency** (the `xk present` pattern), so they work while `xk serve` is down.
 The family has thirteen members. The messaging pair is the conversation loop's
-halves: `rk mux send` delivers a message into another agent's pane — the
-agent→agent counterpart of `rk present`'s agent→user attach — and `rk mux await`
+halves: `xk mux send` delivers a message into another agent's pane — the
+agent→agent counterpart of `xk present`'s agent→user attach — and `xk mux await`
 blocks until a peer's state (or a file signal) fires — under `--any`, until the
 FIRST of several panes fires, and under `--ready` (a distinct, combinable-with-nothing
 condition), until a freshly spawned pane is **boot-ready** — safe to type into. The substrate twins are
-the generic pane-mechanics verbs: `rk mux capture` (scrollback capture with
-substrate-only enrichment), `rk mux kill` (pane removal gated on agent state and server protection), and
-`rk mux process` (the pane's process tree with agent classification). `rk mux
-panes`, `rk mux inventory`, and `rk mux sessions` are the server-scoped enumeration queries (no
+the generic pane-mechanics verbs: `xk mux capture` (scrollback capture with
+substrate-only enrichment), `xk mux kill` (pane removal gated on agent state and server protection), and
+`xk mux process` (the pane's process tree with agent classification). `xk mux
+panes`, `xk mux inventory`, and `xk mux sessions` are the server-scoped enumeration queries (no
 target argument), substrate facts only (no change/stage; choreography
 enrichment stays the fab layer's): one row per pane across all sessions, one multi-server fleet inventory across discovered servers, and
 one row per session with its name-derived role. The
 operator tier groups the create verb, the janitor/recovery/scaffold verbs, the
 provenance verb, and
-the guard: `rk mux new` (detached server creation on a named socket — the
+the guard: `xk mux new` (detached server creation on a named socket — the
 family's create verb; `--ephemeral` marks the new server `@rk_srv_ephemeral`
-before return), `rk mux reap` (test-socket and scratch-server cleanup — a prefix sweep,
+before return), `xk mux reap` (test-socket and scratch-server cleanup — a prefix sweep,
 unioned with every live `@rk_srv_ephemeral`-marked server under `--ephemeral`;
-full contract in [tmux-sessions](/hexokit/tmux-sessions.md) § `rk mux reap`), `rk mux snapshot list|show|restore`
+full contract in [tmux-sessions](/hexokit/tmux-sessions.md) § `xk mux reap`), `xk mux snapshot list|show|restore`
 (layout recovery, [layout-snapshots](/hexokit/layout-snapshots.md)),
-`rk mux init-conf` (scaffolds the rk-managed tmux.conf and the
-`tmux.d/user.conf` override starter under `~/.config/hexokit/`), `rk mux adopt` (converts an
+`xk mux init-conf` (scaffolds the rk-managed tmux.conf and the
+`tmux.d/user.conf` override starter under `~/.config/hexokit/`), `xk mux adopt` (converts an
 external tmux server to rk-managed — stamps `@rk_srv_managed` then sources the
 managed conf, rolling the stamp back on a failed reload; idempotent, and the
-bulk-migration path for rk-born servers that predate the stamp), and `rk mux guard` (fronts the real
+bulk-migration path for rk-born servers that predate the stamp), and `xk mux guard` (fronts the real
 tmux binary, refusing a bare `kill-server` — the verb the installed PATH shim
 execs; full contract in [tmux-guard-shim](/hexokit/tmux-guard-shim.md)). The
 pane-scoped verbs (send/await/capture/kill/process) are first-party readers of
@@ -46,26 +46,26 @@ reuses the hardened injection engine the daemon's compose-send route also drives
 — the
 shared `internal/inject` package ([agent-send](/hexokit/agent-send.md) § Send Path) — so the
 daemon route and the CLI verb run ONE implementation. The MCP `send`/`answer` tools are argv
-doors onto the same engine — one invocation of `rk mux send <target> -` with
+doors onto the same engine — one invocation of `xk mux send <target> -` with
 the body on stdin for `send`, the `--answer`/`--key` forms for `answer` —
-served by the `rk mcp` stdio server alongside the `await` tool
+served by the `xk mcp` stdio server alongside the `await` tool
 ([mcp](/hexokit/mcp.md)); the tools' receipts are the verbs' `--json` envelope
 documents (see the report-contract requirements). (260910-nuf6-rk-mcp-stdio)
 (260911-i2vm-cli-send-await-receipts)
 
-The family parent (`muxCmd`, `cmd/rk/mux.go`) presents the thirteen members in
+The family parent (`muxCmd`, `cmd/xk/mux.go`) presents the thirteen members in
 three cobra command groups — *Messaging* (`send`, `await`), *Pane mechanics*
 (`capture`, `kill`, `process`, `panes`, `sessions`), *Server ops* (`new`, `adopt`, `reap`,
 `snapshot`, `init-conf`, `guard`) — registered in its `init()` with `GroupID`
-stamped on the family instances only (see Design Decisions), so `rk mux -h`
+stamped on the family instances only (see Design Decisions), so `xk mux -h`
 renders no "Additional Commands" bucket (`TestMuxHelpPresentsThreeGroups` pins
 the headings and the membership) (fvpu). Agent-facing docs split by altitude:
-the `rk skill messaging` topic page teaches the channel matrix, the
+the `xk skill messaging` topic page teaches the channel matrix, the
 readiness standard (concepts — which channel for write/read/wait, the
 spawn-then-deliver composite, the `parked` scope rule), and the Paste-a-URL
 handoff pattern (passing canonical tab URLs and `[host/]{server}/@N` shorthand
 verbatim to `capture`/`send`/`await`, quoting own `xk tab url`, and fail-closed
-conflict/no-pivot rules), while `rk skill mux` carries the verb-reference depth
+conflict/no-pivot rules), while `xk skill mux` carries the verb-reference depth
 including the full target grammar, `IsSelf` fast-path, and additive `"url"`
 receipt fields; the two pages cross-link rather than duplicate. (261214-a5fo) The family parent also carries the shared persistent
 `-L/--server` flag (the `fab pane` pattern). Server resolution: `-L` wins, else
@@ -75,9 +75,9 @@ the operator members reject
 an explicitly-set `-L` (see Requirements), **except `guard`**: its
 `DisableFlagParsing` means nothing is parsed and `-L`/`-S` flow verbatim into
 the tmux argv, where they are genuinely tmux's socket flags. The old root forms
-(`rk reaper`, `rk snapshot …`, `rk init-conf`) survive as hidden deprecation
+(`xk reaper`, `xk snapshot …`, `xk init-conf`) survive as hidden deprecation
 aliases that run byte-identically while printing cobra's deprecation pointer;
-`rk tmux-guard` survives as a PERMANENT hidden root alias (never warns, never
+`xk tmux-guard` survives as a PERMANENT hidden root alias (never warns, never
 removed — installed shims exec the literal name).
 
 The four `--json` read verbs — `sessions`, `panes`, `capture`, `process` — emit
@@ -91,17 +91,17 @@ byte-for-byte under `result` (no key renames or reordering), and
 ## Requirements
 
 ### Requirement: Strict target grammar and agent-pane resolution
-The pane-scoped verbs (send/await/capture/kill/process) SHALL accept `%N` (pane ID), `@N` (window ID), `=session:window` (exact), slash shorthand `[host/]{server}/(@N|%N)`, and canonical tab URLs `http(s)://<origin>/{server}/{N}[#%P]` (accepting `N`, `@N`, or `%40N`, with optional `#%P` fragment; rejecting surface suffixes on `mux` targets) — rejecting everything else as a usage error (exit 2) naming `%N`, `@N`, and `=session:window` for bare local targets or the `ParseRef` error for malformed URLs/shorthand (`resolveMuxTarget` in `cmd/rk/target_resolve.go`, delegating local bare targets to `tmux.ParsePaneTarget`). Bare `session:window` names are rejected: tmux's target grammar resolves a bare name against window names before session names, so a window named like a session would hijack the target (the `=` prefix forces exact-match parsing). Self URLs and workspace shorthand run locally via the `IsSelf` fast-path against `-L <server>` with zero `/mcp` hop; non-self targets enforce `-L`/`--host` conflict checks and the `RK_MCP_TOOL_CHILD=1` exit-2 no-pivot guard before dialing `<origin>/mcp`, rendering standard human output when `--json` is omitted. Window forms resolve server-side to the window's **agent pane** (`tmux.ResolveAgentPane` / the pure `SelectAgentPane`): the pane carrying a known post-reconcile `@rk_pane_agent_state` — preferring the active pane when several qualify — falling back to the window's active pane (the `sessions.ResolveAgentPane` precedent: a window target must route to the agent pane, not whatever split happens to be active). (261214-w7ks)
+The pane-scoped verbs (send/await/capture/kill/process) SHALL accept `%N` (pane ID), `@N` (window ID), `=session:window` (exact), slash shorthand `[host/]{server}/(@N|%N)`, and canonical tab URLs `http(s)://<origin>/{server}/{N}[#%P]` (accepting `N`, `@N`, or `%40N`, with optional `#%P` fragment; rejecting surface suffixes on `mux` targets) — rejecting everything else as a usage error (exit 2) naming `%N`, `@N`, and `=session:window` for bare local targets or the `ParseRef` error for malformed URLs/shorthand (`resolveMuxTarget` in `cmd/xk/target_resolve.go`, delegating local bare targets to `tmux.ParsePaneTarget`). Bare `session:window` names are rejected: tmux's target grammar resolves a bare name against window names before session names, so a window named like a session would hijack the target (the `=` prefix forces exact-match parsing). Self URLs and workspace shorthand run locally via the `IsSelf` fast-path against `-L <server>` with zero `/mcp` hop; non-self targets enforce `-L`/`--host` conflict checks and the `RK_MCP_TOOL_CHILD=1` exit-2 no-pivot guard before dialing `<origin>/mcp`, rendering standard human output when `--json` is omitted. Window forms resolve server-side to the window's **agent pane** (`tmux.ResolveAgentPane` / the pure `SelectAgentPane`): the pane carrying a known post-reconcile `@rk_pane_agent_state` — preferring the active pane when several qualify — falling back to the window's active pane (the `sessions.ResolveAgentPane` precedent: a window target must route to the agent pane, not whatever split happens to be active). (261214-w7ks)
 
 #### Scenario: Window target routes to the agent pane
-- **GIVEN** `rk mux send mysession:win "hi"` (a bare name)
+- **GIVEN** `xk mux send mysession:win "hi"` (a bare name)
 - **WHEN** the target parses
 - **THEN** it is a usage error (exit 2) naming `%N`, `@N`, and
   `=session:window`; **AND GIVEN** `@3` whose pane `%7` carries
   `@rk_pane_agent_state`, **THEN** delivery targets `%7`.
 
-### Requirement: `rk mux send` payload forms (XOR)
-`rk mux send` SHALL take exactly one payload kind — a positional `<message>`,
+### Requirement: `xk mux send` payload forms (XOR)
+`xk mux send` SHALL take exactly one payload kind — a positional `<message>`,
 the literal `-` (read the message from stdin, the `fab dispatch start`
 precedent; bracketed paste delivers multi-line text as one block), or
 one-or-more repeatable `--key <name>` flags (tmux key names: `Enter`, `Up`,
@@ -115,13 +115,13 @@ text sends (below) before the key send, through the same
 `tmux.ClearPaneModeCtx` decision site — never a divergent copy.
 
 #### Scenario: Multi-line stdin arrives as one paste
-- **GIVEN** `rk mux send %5 -` with a multi-line heredoc on stdin
+- **GIVEN** `xk mux send %5 -` with a multi-line heredoc on stdin
 - **WHEN** the send runs
 - **THEN** the full text lands as one bracketed paste; **AND GIVEN** both a
   positional message and `--key`, **THEN** usage error.
 
 ### Requirement: The agent-state gate
-Before any delivery `rk mux send` SHALL read the target pane's facts via the
+Before any delivery `xk mux send` SHALL read the target pane's facts via the
 superset `tmux.PaneFactsCtx` — requesting both agent-state option names and
 preferring the scope-named `@rk_pane_agent_state`, with the same parse +
 pid-liveness reconcile the sessions path applies (a legacy two-segment or
@@ -157,12 +157,12 @@ silent force-wins precedence.
 
 #### Scenario: Refusal names the state
 - **GIVEN** a pane with `@rk_pane_agent_state=active:…`
-- **WHEN** `rk mux send %5 "x" --answer` runs
+- **WHEN** `xk mux send %5 "x" --answer` runs
 - **THEN** it refuses naming `active`, exits 1, and performs no tmux mutation.
 
 #### Scenario: Unknown state names a non-shell foreground
 - **GIVEN** an uninstrumented pane whose foreground command is `htop`
-- **WHEN** a plain `rk mux send %5 "x"` runs
+- **WHEN** a plain `xk mux send %5 "x"` runs
 - **THEN** stderr carries the foreground-naming warning and the send proceeds;
   **AND GIVEN** an uninstrumented `zsh` pane, **THEN** the warning is the plain
   no-state text with no foreground clause; **AND GIVEN** `--force`, **THEN** no
@@ -196,7 +196,7 @@ stderr, subject to `--quiet`. Without confirmation the CLI reports
 
 #### Scenario: Raw paste into a shell
 - **GIVEN** a shell pane and a text payload
-- **WHEN** `rk mux send %5 --raw '<text>'` runs
+- **WHEN** `xk mux send %5 --raw '<text>'` runs
 - **THEN** the CLI reports `pasted %5` and leaves the input staged without Enter.
 
 ### Requirement: One-line stdout report contract and exit codes
@@ -224,8 +224,8 @@ The last three include hints appropriate to their Enter boundary. After
 `submit_unverified`, capture the pane before resending. A `waiting` gate
 refusal suggests `--answer`. (260911-i2vm, lx0f)
 
-### Requirement: `rk mux await` observer
-`rk mux await [--any] <target>... [--until <state>[,<state>]] [--file <path>]
+### Requirement: `xk mux await` observer
+`xk mux await [--any] <target>... [--until <state>[,<state>]] [--file <path>]
 [--after-active] [--ready] [--timeout <secs>] [--notify[=msg]]` SHALL block until any
 waitable signal fires, then print a one-line report and exit. Without `--any`
 exactly one target is required; with `--any` one-or-more targets are accepted —
@@ -254,9 +254,9 @@ with no `--file` errors immediately — nothing observable to wait on — under
 `--any` failing the whole arm on the first sweep, naming the offending pane;
 `--after-active` requires observing `active` at least once before an `--until`
 state counts (the composable fix for the stale-state race when awaiting a pane
-that was just sent to outside `rk mux send --await`) and is tracked PER PANE
+that was just sent to outside `xk mux send --await`) and is tracked PER PANE
 under `--any` — one pane's activity never unlocks another's; `--notify[=msg]`
-sends a fail-silent Web Push via the existing `rk notify` path when a signal
+sends a fail-silent Web Push via the existing `xk notify` path when a signal
 fires (default message `agent <target> is <report>`; under `--any`,
 `agent %N is <state>` when a pane fired — including `agent %N is gone` — and
 `await --any is <report>` for `file`/`running`). The observer loop rides the
@@ -300,11 +300,11 @@ or `capture` when observing an existing turn.
 incompatible with `--until`, `--file`, `--after-active`, and `--any`.
 
 The readiness→report mapping itself is one shared helper (`mapReadyReport` in
-`cmd/rk/mux_await.go` — word + pane form, the ungated stderr diagnostic for
+`cmd/xk/mux_await.go` — word + pane form, the ungated stderr diagnostic for
 the parked/narrow verdicts, the exit-classifying error for `gone`) consumed by
-both `rk mux await --ready` and `rk tab new --ready` (wzve): the word
+both `xk mux await --ready` and `xk tab new --ready` (wzve): the word
 vocabulary and this verb's stdout/stderr/exit contract are the single mapping;
-`rk tab new --ready` carries the word as the `ready` key of its `--json`
+`xk tab new --ready` carries the word as the `ready` key of its `--json`
 envelope instead of a bare stdout line, and its probe is legal by construction
 (the pane was created by that very call — nothing has been delivered to it).
 
@@ -323,13 +323,13 @@ inter-wake spacing is the re-armer's property.
 
 #### Scenario: Already-fired signal returns immediately
 - **GIVEN** an already-idle instrumented pane
-- **WHEN** `rk mux await %5` runs
+- **WHEN** `xk mux await %5` runs
 - **THEN** `idle` prints with no sleep; **AND GIVEN** `--after-active` on that
   same pane, **THEN** the observer keeps waiting until an active→idle
   round-trip is seen.
 
 #### Scenario: Any-of wake names the firing pane
-- **GIVEN** `rk mux await --any %1 %5 --until waiting,idle` with `%1` active
+- **GIVEN** `xk mux await --any %1 %5 --until waiting,idle` with `%1` active
   and `%5` already idle
 - **WHEN** the first sweep runs
 - **THEN** `idle %5` prints with no sleep, exit 0; **AND GIVEN** `%1` dies
@@ -339,14 +339,14 @@ inter-wake spacing is the re-armer's property.
 
 #### Scenario: Boot readiness and opaque input
 - **GIVEN** a fresh pane with reconciled hook state
-- **WHEN** `rk mux await --ready %5` runs
+- **WHEN** `xk mux await --ready %5` runs
 - **THEN** it reports `ready %5 (state)` without typing.
 - **AND GIVEN** an opaque settled pane at or above the floor, **THEN** it
   reports `settled %5` without typing.
 - **AND GIVEN** a known login wall, **THEN** it reports `parked %5` with the
   login notice on stderr.
 
-### Requirement: Composed ask-and-wait (`rk mux send --await`)
+### Requirement: Composed ask-and-wait (`xk mux send --await`)
 `--await[=<states>]` (default `idle,waiting`) SHALL, after a successful submit,
 first watch for the pane's state to flip to `active` under a bounded grace
 (`sendAwaitActiveGrace`, ~10s) and only then run the await observer with the
@@ -375,13 +375,13 @@ hint `delivered; the wait could not start`, exit 1.
 (260911-i2vm-cli-send-await-receipts)
 
 #### Scenario: Ask-and-wait in one call
-- **GIVEN** `rk mux send %5 "question" --await --timeout 120`
+- **GIVEN** `xk mux send %5 "question" --await --timeout 120`
 - **WHEN** the peer answers within budget
 - **THEN** stdout ends with `waiting %5` or `idle %5`; **WHEN** not, **THEN**
   `running %5`, exit 0.
 
-### Requirement: `rk mux capture` — plain scrollback with substrate-only enrichment
-`rk mux capture <target> [-l/--lines <N>] [--json | --raw] [--classify]` SHALL
+### Requirement: `xk mux capture` — plain scrollback with substrate-only enrichment
+`xk mux capture <target> [-l/--lines <N>] [--json | --raw] [--classify]` SHALL
 capture the last N lines of the resolved pane's scrollback as **plain text — no
 `-e` ANSI escapes** — via `tmux.CapturePanePlainCtx` (the `-e` `CapturePaneCtx` variant
 stays untouched for the chat echo probe), never trimming the content. `--lines`
@@ -437,22 +437,22 @@ select menu.
 
 #### Scenario: Reconciled state with duration, no choreography fields
 - **GIVEN** a pane whose `@rk_pane_agent_state` is `waiting:<epoch 2m ago>:<live-pid>`
-- **WHEN** `rk mux capture %5` runs
+- **WHEN** `xk mux capture %5` runs
 - **THEN** the context line contains `agent: waiting (2m)` and no
   `change:`/`stage:` parts; **AND GIVEN** a dead-pid value, **THEN** no
   `agent:` part appears (reconciled to unknown).
 
 #### Scenario: Classify reports a pending prompt on a hook-less pane
 - **GIVEN** an uninstrumented pane whose last screen line is `Overwrite file [y/N]`
-- **WHEN** `rk mux capture %5 --lines 20 --classify --json` runs
+- **WHEN** `xk mux capture %5 --lines 20 --classify --json` runs
 - **THEN** the `result` document ends with `"questions": {"indicator": "yes_no", "snippet":
   "Overwrite file [y/N]", "reason": null}` and exit is 0; **AND GIVEN** the last
   two lines are `done` / `>`, **THEN** `questions` is `{"indicator": "none",
   "snippet": "", "reason": "turn_boundary"}`; **AND WHEN** `--classify --raw` is
   passed, **THEN** exit is 2 and nothing is captured.
 
-### Requirement: `rk mux kill` — gated pane removal
-`rk mux kill <target> [--force]` SHALL refuse through two gates before killing,
+### Requirement: `xk mux kill` — gated pane removal
+`xk mux kill <target> [--force]` SHALL refuse through two gates before killing,
 both evaluated against the resolved `-L` server scope and both skipped by
 `--force` (target existence is still validated via `tmux.PaneExists`):
 
@@ -486,20 +486,20 @@ failure is operational (exit 1). (260911-fr5t-cli-spawn-and-steer-receipts)
 
 #### Scenario: Refusal names the state and touches nothing
 - **GIVEN** a pane with `@rk_pane_agent_state=active:<epoch>:<live-pid>`
-- **WHEN** `rk mux kill %5` runs
+- **WHEN** `xk mux kill %5` runs
 - **THEN** it refuses naming `active`, exits 1, and the pane survives; **AND
-  WHEN** `rk mux kill %5 --force` runs, **THEN** the pane is killed and stdout
+  WHEN** `xk mux kill %5 --force` runs, **THEN** the pane is killed and stdout
   is `killed %5`.
 
 #### Scenario: Protected-server refusal names the server
 - **GIVEN** a pane on a server marked `@rk_srv_protected`
-- **WHEN** `rk mux kill %5` runs
+- **WHEN** `xk mux kill %5` runs
 - **THEN** it refuses naming the protected server, exits 1, and the pane
-  survives; **AND WHEN** `rk mux kill %5 --force` runs, **THEN** both gates
+  survives; **AND WHEN** `xk mux kill %5 --force` runs, **THEN** both gates
   are skipped and stdout is `killed %5`.
 
-### Requirement: `rk mux process` — process tree with agent-state pid cross-check
-`rk mux process <target> [--json]` SHALL resolve the pane's shell PID
+### Requirement: `xk mux process` — process tree with agent-state pid cross-check
+`xk mux process <target> [--json]` SHALL resolve the pane's shell PID
 (`#{pane_pid}` via `tmux.PanePIDCtx`) and discover its process tree — **linux**:
 a `/proc` walk (`comm`, NUL-joined `cmdline`, children via
 `/proc/<pid>/task/<tid>/children`, unreadable children skipped); **darwin**: a
@@ -526,8 +526,8 @@ authoritative, comm heuristics are fallback; a failed state read degrades to
 comm-only with a stderr warning. `has_agent` is true iff any node classifies
 `agent` by either route. The discover → pid-cross-check → has-agent core
 is the single helper `proctree.PaneHasAgentVia(ctx, discover, pid, agentPID)`, reached from
-`cmd/rk` through the `paneHasAgent(ctx, pid, agentPID)` forwarder (discovery through the
-`muxProcessDiscoverFn` seam), shared with the `rk mux panes` row field below and the
+`cmd/xk` through the `paneHasAgent(ctx, pid, agentPID)` forwarder (discovery through the
+`muxProcessDiscoverFn` seam), shared with the `xk mux panes` row field below and the
 operator check's `agent_exited` walk ([operator-state](/hexokit/operator-state.md)) —
 `process` prints the tree it returns, `panes` consumes only the bool. Human
 output: `Pane %5 (PID 1234)` plus indented
@@ -540,11 +540,11 @@ children}], "has_agent"}`.
 #### Scenario: Instrumented agent behind a wrapper comm
 - **GIVEN** an agent launched through a wrapper whose comm is `my-wrapper`, with
   `@rk_pane_agent_state=active:<epoch>:<that-pid>` (or the legacy name — the dual-read accepts either)
-- **WHEN** `rk mux process %5` runs
+- **WHEN** `xk mux process %5` runs
 - **THEN** that node is tagged `[agent]` and `Agent process detected.` prints.
 
-### Requirement: `rk mux panes` — whole-server enumeration, substrate facts only
-`rk mux panes [--json]` SHALL enumerate every pane of every session on the
+### Requirement: `xk mux panes` — whole-server enumeration, substrate facts only
+`xk mux panes [--json]` SHALL enumerate every pane of every session on the
 resolved server — one row per pane, with **no positional target** (an
 enumeration query, not a pane-scoped verb; a stray argument is usage, exit 2).
 It consumes the family's inherited `-L/--server` with the standard resolution
@@ -569,7 +569,7 @@ carrying the tab URL `<origin>/<server>/<N>` with no `#%P` fragment, resolved
 once per `--json` invocation via `resolveCanonicalOrigin` — `/api/health.canonicalUrl`
 when ready, else `resolveOrigin` — and zero health probes when `--json` is
 omitted) in that order so the preceding key set stays byte-stable for prefix
-decoders (fab's `rkPaneRow`); `rk mux inventory --json` shares `muxPanesRow`
+decoders (fab's `rkPaneRow`); `xk mux inventory --json` shares `muxPanesRow`
 via `collectMuxPanesWith`, probing the local canonical origin once before its
 bounded per-server worker fan-out when `--json` is set (zero probes in human
 table mode) so every pane row across all discovered servers carries `url`; (261214-845a) the agent fields are `null` when the pane
@@ -578,7 +578,7 @@ semantics), and the duration appears for any known state with epoch > 0 —
 `active` included, so the fab operator can apply an "active for Nm with no
 stage/PR delta" staleness rule — formatted via `tmux.FormatAgentDuration`. **`has_agent` is
 liveness, not instrumentation** — a tri-state `*bool` computed lazily by the
-`paneHasAgent` walk (the `rk mux process` walk above, comm/cmdline classification
+`paneHasAgent` walk (the `xk mux process` walk above, comm/cmdline classification
 plus the agent-state pid cross-check): the walk runs only for rows whose
 foreground `command` is a shell (`tmux.IsShellCommand` — `sh bash zsh fish dash
 ksh tcsh csh nu`) AND whose `PanePID` is non-zero, yielding `true` when the tree
@@ -603,9 +603,9 @@ diagnostic on stderr; **2** usage.
 
 #### Scenario: Empty enumeration succeeds; a dead socket is operational
 - **GIVEN** an alive server with no sessions
-- **WHEN** `rk mux panes --json` runs
+- **WHEN** `xk mux panes --json` runs
 - **THEN** the envelope's `result` is `[]` and exit is 0; **AND GIVEN** no server on socket
-  `nope`, **WHEN** `rk mux panes -L nope` runs, **THEN** exit is 1 with tmux's
+  `nope`, **WHEN** `xk mux panes -L nope` runs, **THEN** exit is 1 with tmux's
   diagnostic on stderr; **AND GIVEN** a stray positional argument, **THEN**
   exit 2.
 
@@ -613,12 +613,12 @@ diagnostic on stderr; **2** usage.
 - **GIVEN** a `zsh`-foreground pane whose tree holds a `claude` child, a
   `zsh`-foreground pane whose tree holds only `git`, a `node`-foreground pane,
   and a `fish`-foreground pane whose `/proc` walk fails
-- **WHEN** `rk mux panes --json` runs
+- **WHEN** `xk mux panes --json` runs
 - **THEN** the rows read `has_agent` `true`, `false`, `null`, `null`
   respectively, exit is 0, and stderr is empty.
 
-### Requirement: `rk mux sessions` — session enumeration with derived roles
-`rk mux sessions [--json] [--all]` SHALL enumerate the sessions of the resolved
+### Requirement: `xk mux sessions` — session enumeration with derived roles
+`xk mux sessions [--json] [--all]` SHALL enumerate the sessions of the resolved
 server — one row per session, no positional target (an enumeration query like
 `panes`; a stray argument is usage, exit 2), consuming the family's inherited
 `-L/--server` without `muxRejectInheritedServerFlag`. Each row carries `name`,
@@ -629,7 +629,7 @@ role derives from the session NAME at request time via `tmux.SessionRole`
 `reserved` (any other `_rk-*` name — see
 [tmux-sessions](/hexokit/tmux-sessions.md) § Session Role Taxonomy). The
 default listing is `role: user` rows only — the spawn-candidate set that external
-tools such as `fab operator` consume, and the same rows drive `rk tab new`'s
+tools such as `fab operator` consume, and the same rows drive `xk tab new`'s
 default-session resolution in-process: an infrastructure-session caller's
 landing session is picked from them in this enumeration order (see
 [tmux-sessions](/hexokit/tmux-sessions.md) § Session Role Taxonomy) (xga4);
@@ -649,13 +649,13 @@ alive-but-empty (`result` `[]`,
 
 #### Scenario: Default lists the spawn-candidate set; --all labels infrastructure
 - **GIVEN** a server holding `_rk-ctl`, `_rk-operator`, and `fabKit`
-- **WHEN** `rk mux sessions --json` runs
+- **WHEN** `xk mux sessions --json` runs
 - **THEN** the `result` array carries exactly the `fabKit` row (`role: user`)
-- **AND WHEN** `rk mux sessions --all --json` runs
+- **AND WHEN** `xk mux sessions --all --json` runs
 - **THEN** all three rows appear with roles `control`, `operator`, `user`
 
-### Requirement: `rk mux new` — validated detached server creation
-`rk mux new <name> [--ephemeral]` SHALL create a detached tmux server on
+### Requirement: `xk mux new` — validated detached server creation
+`xk mux new <name> [--ephemeral]` SHALL create a detached tmux server on
 socket `<name>` with a single session named `<name>`, reusing
 `tmux.CreateSession(name, "", name)` — the same server-birth path the
 create-server API flow uses (env sanitization via `CleanEnvForServer`, CWD
@@ -686,14 +686,14 @@ unmarked server behind.
 
 #### Scenario: Collision refusal touches nothing; `--ephemeral` reads back
 - **GIVEN** a live server on socket `busy`
-- **WHEN** `rk mux new busy` runs
+- **WHEN** `xk mux new busy` runs
 - **THEN** it exits 1 naming `busy` as already running, and the existing
-  server is untouched; **AND GIVEN** `rk mux new scratch --ephemeral`,
+  server is untouched; **AND GIVEN** `xk mux new scratch --ephemeral`,
   **THEN** `tmux.IsEphemeralServer(ctx, "scratch")` reads `true` after
   return, and a failed mark kills the fresh server with exit 1.
 
-### Requirement: `rk mux adopt` — convert an external server to managed
-`rk mux adopt <server>` (`cmd/rk/mux_adopt.go`, `mux_new.go` as the template)
+### Requirement: `xk mux adopt` — convert an external server to managed
+`xk mux adopt <server>` (`cmd/xk/mux_adopt.go`, `mux_new.go` as the template)
 SHALL convert an external (unmarked) tmux server into an rk-managed one
 (stamping `@rk_srv_managed`, const `tmux.ManagedOption`; the full class contract is
 [tmux-sessions](/hexokit/tmux-sessions.md) § Server-Scoped User Options).
@@ -720,13 +720,13 @@ HTTP twin `POST /api/servers/adopt` ([tmux-sessions](/hexokit/tmux-sessions.md)
 
 #### Scenario: Adopt twice mutates once; a dead socket is operational
 - **GIVEN** a live unmarked server `ext`
-- **WHEN** `rk mux adopt ext` runs
+- **WHEN** `xk mux adopt ext` runs
 - **THEN** stdout is `adopted ext`, exit 0, and `IsManagedServer` reads true;
   **AND WHEN** it runs again, **THEN** stdout is `already managed ext`, exit 0,
   no mutation; **AND GIVEN** no live server on the socket, **THEN** exit 1
 
-### Requirement: `rk mux init-conf` — managed tmux.conf scaffold
-`rk mux init-conf [--force]` SHALL write the rk-managed tmux.conf to
+### Requirement: `xk mux init-conf` — managed tmux.conf scaffold
+`xk mux init-conf [--force]` SHALL write the rk-managed tmux.conf to
 `~/.config/hexokit/tmux.conf` through the shared managed write path
 (`tmux.ForceWriteConfig` — the hash-stamped header + embed body; see
 [configuration](/hexokit/configuration.md) § Managed tmux.conf), ensure the
@@ -742,7 +742,7 @@ write path; `POST /api/tmux/init-conf` rides the same `ForceWriteConfig`.
 
 #### Scenario: --force refreshes the managed file only
 - **GIVEN** an existing managed tmux.conf and a customized `tmux.d/user.conf`
-- **WHEN** `rk mux init-conf --force` runs
+- **WHEN** `xk mux init-conf --force` runs
 - **THEN** the managed file is rewritten with the current embed and
   `user.conf` is byte-identical to before; **AND GIVEN** no `--force` with an
   existing managed file, **THEN** the error names `tmux.d/user.conf` for
@@ -751,8 +751,8 @@ write path; `POST /api/tmux/init-conf` rides the same `ForceWriteConfig`.
 ### Requirement: No daemon dependency; bounded subprocesses
 The pane-scoped verbs SHALL address tmux directly from the caller's context
 (`-L <server>`
-or the `$TMUX`-derived socket basename — the `rk present` pattern), so
-agent-to-agent messaging works while `rk serve` is down. Every subprocess is an
+or the `$TMUX`-derived socket basename — the `xk present` pattern), so
+agent-to-agent messaging works while `xk serve` is down. Every subprocess is an
 `exec.CommandContext` argv slice under a bounded context (5s per tmux operation,
 Constitution §I); the verbs hold no state beyond the invocation (Constitution
 §II).
@@ -761,12 +761,12 @@ Constitution §I); the verbs hold no state beyond the invocation (Constitution
 The operator members (`new`, `reap`, `snapshot list|show|restore`, `init-conf`, `adopt`) do not
 consume the mux parent's persistent `-L/--server` flag; each SHALL return a usage
 error (exit 2) naming `--server` when the inherited flag was explicitly set
-(e.g. `rk mux -L foo reap`), rather than silently ignoring it. **`guard` is
+(e.g. `xk mux -L foo reap`), rather than silently ignoring it. **`guard` is
 exempt**: `DisableFlagParsing` means no flag is ever parsed on it, so `-L` flows
 verbatim into the tmux argv (it is genuinely tmux's socket flag there) and
 `muxRejectInheritedServerFlag` is never called — the pinned invariant is no
 silent retarget. The old root forms
-`rk reaper`, `rk snapshot …`, and `rk init-conf` SHALL remain functional as
+`xk reaper`, `xk snapshot …`, and `xk init-conf` SHALL remain functional as
 hidden deprecation aliases — each carries `Hidden: true` plus a cobra
 `Deprecated` pointer (on the alias's executed command, including the snapshot
 alias's children), prints the pointer to stderr, and runs with identical flags,
@@ -775,18 +775,18 @@ permanent: they are human-typed verbs, so they are removable in a future release
 (cli-layering.md delegation rule 3 does not apply).
 
 #### Scenario: An explicit `-L` on an operator member is refused
-- **GIVEN** `rk mux -L foo reap`
+- **GIVEN** `xk mux -L foo reap`
 - **WHEN** the command runs
 - **THEN** it exits 2 with a usage error naming `--server`, and nothing is
-  reaped; **AND GIVEN** `rk reaper --yes`, **THEN** it reaps exactly as before
+  reaped; **AND GIVEN** `xk reaper --yes`, **THEN** it reaps exactly as before
   with a deprecation pointer on stderr
 
 ## Design Decisions
 
 ### A login wall gates both ready verdicts
 **Decision**: `inject.AwaitReady` checks every successful capture for each wall text gig's `screen.walls` facts carry (claude's right-aligned `Not logged in · Run /login` notice) before returning `ready (state)` or probing, and classifies it as `ParkedError` (snippet: the matched wall text); the match requires the notice to end its line after only whitespace or a ≥ 2-space gap, on an ANSI-stripped capture.
-**Why**: an unauthenticated Claude boots a full TUI — its composer echoes and its SessionStart hook stamps `idle` — so both existing signals read ready and a delivery lands in an agent that cannot act. The shared classifier gives every `--ready` consumer (`rk mux await --ready`, `rk tab new --ready`, `fab dispatch ready`, operator kickoff, riff delivery) the verdict at once. The notice paints 2–20 s after boot, so this is a safety net for a wall already drawn; the interactive-shell launch prevents the wall.
-**Rejected**: a `rk tab new`-only check (leaves fab dispatch, kickoff, and riff delivery blind); matching the phrase anywhere on screen (a transcript that quotes it would refuse delivery to a healthy agent); holding every ready verdict ~20 s until the notice could have painted (slows every spawn for a rare failure whose root cause the launch wrap removes).
+**Why**: an unauthenticated Claude boots a full TUI — its composer echoes and its SessionStart hook stamps `idle` — so both existing signals read ready and a delivery lands in an agent that cannot act. The shared classifier gives every `--ready` consumer (`xk mux await --ready`, `xk tab new --ready`, `fab dispatch ready`, operator kickoff, riff delivery) the verdict at once. The notice paints 2–20 s after boot, so this is a safety net for a wall already drawn; the interactive-shell launch prevents the wall.
+**Rejected**: a `xk tab new`-only check (leaves fab dispatch, kickoff, and riff delivery blind); matching the phrase anywhere on screen (a transcript that quotes it would refuse delivery to a healthy agent); holding every ready verdict ~20 s until the notice could have painted (slows every spawn for a rare failure whose root cause the launch wrap removes).
 *Introduced by*: 261111-c8sc-tab-new-interactive-shell-wrap
 
 
@@ -806,7 +806,7 @@ across nine files).
 ### Messaging topic page carries concepts; mux page keeps verb depth
 **Decision**: `docs/site/skill/messaging.md` teaches the channel matrix,
 readiness standard, scope rule, and judgment split, and cross-links
-`rk skill mux` for flags, gate matrices, report words, and gotchas.
+`xk skill mux` for flags, gate matrices, report words, and gotchas.
 **Why**: Both pages are bounded at ≤150 lines and the mux page sits at its cap;
 duplicated verb reference would drift, and the two altitudes serve different
 moments (choosing a channel vs. driving a verb).
@@ -832,12 +832,12 @@ injection cluster is named agent-send).
 ### Submit observation and recovery stay in the shared engine
 **Decision**: Post-Enter observation, `SubmitUnverified`, and bounded recovery
 belong to `internal/inject.Engine.Send`, behind the pane-scoped context-bound
-`Tmux` interface, so `rk mux send` and all daemon injection routes inherit the
+`Tmux` interface, so `xk mux send` and all daemon injection routes inherit the
 same behavior.
 **Why**: Delivery safety is an engine property. Keeping the choreography at the
 shared seam gives every consumer the same evidence threshold, retry bound,
 deadline propagation, and duplicate-prevention rule.
-**Rejected**: Implementing verification only in `cmd/rk/mux_send.go` (leaves the
+**Rejected**: Implementing verification only in `cmd/xk/mux_send.go` (leaves the
 four daemon routes vulnerable and duplicates the choreography); implementing it
 independently in each HTTP handler (five contracts that can drift).
 *Introduced by*: 260830-nyvm-mux-send-submit-verification
@@ -914,7 +914,7 @@ inherited `--server` flag was explicitly set; the five pane-scoped verbs
 `DisableFlagParsing` means `-L` is never parsed and flows verbatim into the tmux
 argv, so there is nothing to reject (see
 [tmux-guard-shim](/hexokit/tmux-guard-shim.md) § Design Decisions).
-**Why**: toolkit Principle 1/9 posture — `rk mux -L foo reap` silently ignoring
+**Why**: toolkit Principle 1/9 posture — `xk mux -L foo reap` silently ignoring
 `-L` is a success-looking misinterpretation (user believes the reap is
 server-scoped).
 **Rejected**: silently ignoring the flag (footgun); plumbing `-L` semantics into
@@ -922,7 +922,7 @@ the moved commands (new behavior, out of scope of the consolidation).
 *Introduced by*: `260815-lsgf-mux-consolidation-low-risk`
 
 ### Kill gate refuses active AND waiting
-**Decision**: `rk mux kill` refuses `active` and `waiting` panes without
+**Decision**: `xk mux kill` refuses `active` and `waiting` panes without
 `--force`; `idle`/unknown kill.
 **Why**: the send gate's never-interrupt posture applied to destruction — a
 waiting pane holds a pending human question; killing it silently loses that.
@@ -933,7 +933,7 @@ subtler footgun).
 *Introduced by*: `260815-82w7-mux-substrate-twins`
 
 ### Protected-server gate joins the kill refusal set
-**Decision**: `rk mux kill` refuses panes on protected servers (the derived
+**Decision**: `xk mux kill` refuses panes on protected servers (the derived
 daemon server `rk-daemon`, or any server marked `@rk_srv_protected`) under the
 same refusal shape as the agent-state gate — naming the protected server on
 stderr, exit 1, no tmux mutation; the existing `--force` flag skips both
@@ -967,7 +967,7 @@ artifacts (contradicts Constitution II and status-pyramid.md).
 `260820-hol4-mux-panes-native-pane-map`
 
 ### `panes` enumerates the `parseSessions`-filtered view
-**Decision**: `rk mux panes` lists the same filtered view the dashboard shows —
+**Decision**: `xk mux panes` lists the same filtered view the dashboard shows —
 `_rk-pin-*` pin-sessions, `_rk-iso-*` isolated relay sessions and the `_rk-ctl`
 anchor are skipped, and a dual-membership (pinned/isolated) window appears once, via its home session.
 **Why**: matches the dashboard's user-facing truth and avoids duplicate rows
@@ -977,7 +977,7 @@ internal sessions).
 *Introduced by*: `260820-hol4-mux-panes-native-pane-map`
 
 ### `panes` carries liveness as a lazy, tri-state `has_agent`
-**Decision**: `rk mux panes --json` rows end with `has_agent`; the process-tree
+**Decision**: `xk mux panes --json` rows end with `has_agent`; the process-tree
 walk runs only for shell-foreground rows (yielding `true`/`false`) and every
 other row — non-shell foreground, or a failed walk — is `null`.
 **Why**: `agent_state` is instrumentation and can outlive its agent (a legacy
@@ -990,7 +990,7 @@ tick drop its own duplicate tree walker (cli-layering: rk owns the substrate
 fact).
 **Rejected**: walking every row (pays the darwin `ps` cost on rows nobody
 consults); deriving liveness from `agent_state` alone (the stale-value problem
-is the reason the walk exists); a bulk `rk mux process --all` verb (a second
+is the reason the walk exists); a bulk `xk mux process --all` verb (a second
 enumeration surface).
 *Introduced by*: `260910-7pek-mux-panes-has-agent`
 
@@ -1044,7 +1044,7 @@ byte-identical to tmux output).
 *Introduced by*: `260815-82w7-mux-substrate-twins`
 
 ### Prompt classification is substrate, prompt policy is fab's
-**Decision**: `rk mux capture --classify` classifies any resolvable pane's
+**Decision**: `xk mux capture --classify` classifies any resolvable pane's
 screen text on request and reports `{indicator, snippet}` or `none` + reason;
 which panes to sweep, what to answer, and when to escalate stay in
 fab-operator. The classifier is the pure package `internal/promptscan`, and its
@@ -1059,7 +1059,7 @@ delegation a structural pass-through; a pure package is unit-testable without
 tmux fakes and reusable by future rk consumers.
 **Rejected**: filtering to `waiting`/`idle` inside rk (duplicates fab's
 candidate policy and blocks classifying an `active` hook-less pane); a separate
-`rk mux questions` verb (a second capture with its own flags for one extra
+`xk mux questions` verb (a second capture with its own flags for one extra
 field); always emitting `questions` under `--json` (silent shape change for
 every caller); placing the scanner in `internal/tmux` or `internal/inject`
 (neither is about text classification); rk-native class names (forces a
@@ -1067,7 +1067,7 @@ translation table in fab).
 *Introduced by*: `260910-a7g2-capture-classify-pending-prompts`
 
 ### Server-create collision probe is `ServerAlive`, refusal is operational
-**Decision**: `rk mux new` probes `tmux.ServerAlive` before creating; a live
+**Decision**: `xk mux new` probes `tmux.ServerAlive` before creating; a live
 server refuses with exit 1 (operational), a dead/stale socket proceeds.
 **Why**: creating over an existing live socket must fail clearly, not attach;
 `ServerAlive` is the diagnostic-carrying liveness probe built for exactly this
@@ -1079,7 +1079,7 @@ the failure is environmental. Attaching/adopting the live server.
 
 ### Mark failure kills the fresh server
 **Decision**: when `--ephemeral`'s option write fails after a successful
-create, `rk mux new` best-effort `KillServer`s the new socket and exits 1.
+create, `xk mux new` best-effort `KillServer`s the new socket and exits 1.
 **Why**: the verb exists to prevent unmarked scratch servers; returning
 success-shaped debris on a failed mark would recreate the exact leak it fixes.
 The server is milliseconds old and owned by this invocation — killing it is
@@ -1090,7 +1090,7 @@ that just booted signals something structurally wrong).
 *Introduced by*: 260821-hbmh-ephemeral-creation-adoption
 
 ### Adopt rolls back its stamp on a failed reload
-**Decision**: `rk mux adopt` (and the `POST /api/servers/adopt` endpoint) stamp `@rk_srv_managed` first, then source the managed conf; a failed reload best-effort unmarks and fails the verb.
+**Decision**: `xk mux adopt` (and the `POST /api/servers/adopt` endpoint) stamp `@rk_srv_managed` first, then source the managed conf; a failed reload best-effort unmarks and fails the verb.
 **Why**: the mark means "the managed conf applied" — a stamped server whose conf never applied would be a lying provenance record; the rollback keeps the stamp truthful. Ordering stamp-first guarantees the rollback target exists.
 **Rejected**: reload-then-stamp (a crash between the two leaves a confed-but-external server — the inverse lie); leaving the stamp on reload failure (silently opts the server into future conf reloads it never received).
 *Introduced by*: 260826-lv87-external-server-provenance-adopt

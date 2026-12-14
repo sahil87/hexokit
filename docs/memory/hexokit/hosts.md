@@ -50,10 +50,10 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 ### Requirement: One-shot SSH bootstrap to built-in Tailscale (`bootstrap.go`)
 `Bootstrap(ctx, target, localVersion, opts, progress)` (`app/backend/internal/hosts/bootstrap.go`) implements one-shot SSH onboarding into built-in Tailscale (`BootstrapOptions{Name, HostsPath, HTTPClient, SelfCanonicalURL, SelfOrigins}` → `BootstrapResult{Name, URL, CanonicalURL, Transport, RemoteVersion, Installed, Updated, Probed, Existing, Warning}`). All subprocess calls use `exec.CommandContext` via `runCmdFn`/`runCmdStreamFn` seams with explicit timeouts (`sshProbeTimeout = 20s`, `sshInstallTimeout = 5m`, `sshDaemonStartTimeout = 60s`, `sshTailscaleOnTimeout = 5m30s`), explicit argv slices (`ssh -o BatchMode=yes -o ConnectTimeout=5 -- <target> <literal-cmd>`), strict target validation (`validate.ValidateRemoteTarget`), and fixed PATH-prefixed literal remote commands (Constitution I). In order:
 1. Validate `target` and optional `opts.Name`.
-2. Probe `rk --version`; install via `curl -fsSL https://shll.ai/install | sh -s -- run-kit` when missing (`Installed = true`), or upgrade when `VersionOlder(remoteVer, localVersion)` is true (`Updated = true`, never downgrading; `"dev"` and unparseable versions skip).
-3. Start the remote daemon (`rk daemon start`; `daemon already running` and `already serving on` succeed).
-4. Probe `rk whoami --json` (`parseRemoteWhoami`); if it reports a ready HTTPS `canonicalUrl` (normalized via `NormalizeOrigin`), reuse it directly.
-5. Otherwise stream `rk tailscale on` over SSH (relaying each trimmed stderr line to `progress`) and extract the normalized HTTPS `canonicalUrl` from stdout (falling back once to `rk whoami --json`). Any failure or missing HTTPS URL returns an actionable error without modifying `hosts.yaml` and without an SSH tunnel fallback.
+2. Probe `xk --version`; install via `curl -fsSL https://shll.ai/install | sh -s -- run-kit` when missing (`Installed = true`), or upgrade when `VersionOlder(remoteVer, localVersion)` is true (`Updated = true`, never downgrading; `"dev"` and unparseable versions skip).
+3. Start the remote daemon (`xk daemon start`; `daemon already running` and `already serving on` succeed).
+4. Probe `xk whoami --json` (`parseRemoteWhoami`); if it reports a ready HTTPS `canonicalUrl` (normalized via `NormalizeOrigin`), reuse it directly.
+5. Otherwise stream `xk tailscale on` over SSH (relaying each trimmed stderr line to `progress`) and extract the normalized HTTPS `canonicalUrl` from stdout (falling back once to `xk whoami --json`). Any failure or missing HTTPS URL returns an actionable error without modifying `hosts.yaml` and without an SSH tunnel fallback.
 6. Probe `GET <canonicalUrl>/api/health` best-effort (5 s), check `IsSelf` to refuse self-registration, and atomically save or idempotently update `hosts.yaml` via `Update` (name precedence: `opts.Name` → `DeriveName(health)` → `DeriveName(whoami)` → `DefaultNameFromTarget(target)`), returning a non-fatal `Warning` if the local reachability probe failed.
 
 ### Requirement: Bounded health probing, concurrent drift checks, and `*.ts.net` auto-switch
@@ -62,12 +62,12 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 `CheckAndAutoSwitch(ctx, client, hostsPath, targets, maxConcurrency)` runs `CheckAll` and, for every reachable result satisfying `CanAutoSwitchURL(res.URL, res.CanonicalURL)`, probes `GET <canonicalUrl>/api/health` first. Only when that probe returns `200 OK` (`status == "ok"`) and `UpdateURL` succeeds without a collision does it update `hosts.yaml` atomically in place (`url` and `canonical_url` set to `canonicalUrl`) and update the `CheckResult` with `URL`, `StoredCanonicalURL`, refreshed `Transport`, `Drift: false`, `AutoSwitched: true`, and `PreviousURL`. Failed probes or collisions leave `hosts.yaml` untouched with `Drift: true` and `AutoSwitched: false`. Non-`.ts.net` custom domains and loopback origins never auto-switch.
 
 ### Requirement: `xk hosts` CLI surface
-`cmd/rk/hosts.go` registers `hostsCmd` (`add`, `bootstrap`, `list`, `remove`, `check`) on `rootCmd` with `usageArgs` on all child arg validators, `--json` envelopes via `outputSink`, `--quiet` data-vs-chatter split, and package seams (`hostsPathFn`, `hostsHTTPClientFn`, `selfHealthFn`, `hostsBootstrapFn`):
+`cmd/xk/hosts.go` registers `hostsCmd` (`add`, `bootstrap`, `list`, `remove`, `check`) on `rootCmd` with `usageArgs` on all child arg validators, `--json` envelopes via `outputSink`, `--quiet` data-vs-chatter split, and package seams (`hostsPathFn`, `hostsHTTPClientFn`, `selfHealthFn`, `hostsBootstrapFn`):
 
 - `hosts add <url> [--name NAME] [--no-probe] [--json]`: normalizes URL and validates `--name` (exit 2 on invalid input or `--no-probe` without `--name`); probes `/api/health` unless `--no-probe`; allows offline registration with a stderr warning when `--name` is explicit and fails exit 1 with a `--name` hint when offline without `--name`; refuses self (comparing against local `canonicalUrl` and `127.0.0.1`/`localhost`/`[::1]` loopback equivalents); re-adds matching URLs idempotently (updating newly learned `canonical_url`); rejects name or conflicting-rename collisions (exit 1).
 - `hosts bootstrap <ssh-target> [--name NAME] [--json]`: drives `hosts.Bootstrap`; emits progress lines to stderr (`sink.Notef`, suppressed under `--quiet`), prints the bare canonical HTTPS URL on stdout (`sink.Dataf`) or the standard `--json` envelope (`{name, url, canonicalUrl, transport, remoteVersion?, installed, updated, probed, existing, warning?}`).
 - `hosts list [--json]`: read-only table (`NAME`, `TRANSPORT`, `URL`, `CANONICAL`) and JSON listing of `hosts.yaml` entries (`tailnet`/`https`/`http`).
-- `hosts remove <name> [--json]`: removes `<name>` from `hosts.yaml`; exits 1 with hint `rk hosts list` when unknown.
+- `hosts remove <name> [--json]`: removes `<name>` from `hosts.yaml`; exits 1 with hint `xk hosts list` when unknown.
 - `hosts check [name...] [--json]`: without positional args probes all `hosts.yaml` entries; with `[name...]` resolves each name against `hosts.yaml` (usage exit 2 on unknown names). Runs `CheckAndAutoSwitch` by default so reachable `*.ts.net → *.ts.net` hosts update `hosts.yaml` in place after probing `canonicalUrl`, printing `updated` in the `DRIFT` column, emitting `<name>: updated url -> <new> (was <old>)` to stderr (suppressed under `-q`/`--quiet`), and including additive `autoSwitched` / `previousUrl` fields in the verdict-bearing `--json` envelope (`{results, reachable, unreachable}`). Exits 1 when any checked host is unreachable.
 
 ## Design Decisions
@@ -78,10 +78,10 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 **Rejected**: Using `os.UserConfigDir()` or `$XDG_CONFIG_HOME` (forks config paths across daemon/CLI/panes); importing `internal/settings.Dir()` (unnecessary coupling to the settings registry).
 *Introduced by*: 261212-8wb6-shared-hosts-store-cli-api
 
-### Single-mode `rk hosts bootstrap` with built-in Tailscale and zero tunnel fallback
-**Decision**: Place one-shot SSH onboarding in `internal/hosts/bootstrap.go` behind `rk hosts bootstrap <ssh-target> [--name NAME] [--json]`, always enrolling into built-in Tailscale (or reusing a ready `canonicalUrl`) with no SSH tunnel fallback and no `internal/tmux` dependency.
-**Why**: Keeps `internal/hosts` a pure leaf package, eliminates the tmux ≥3.4 floor gate for SSH onboarding, and leaves HexoKit with one host store (`hosts.yaml`) and one host CLI (`rk hosts`).
-**Rejected**: Keeping `rk remote` tunnels alongside `hosts.yaml`, or overloading `rk hosts add --ssh <target>` (conflates mutually exclusive `<url>` vs `<ssh-target>` positional semantics).
+### Single-mode `xk hosts bootstrap` with built-in Tailscale and zero tunnel fallback
+**Decision**: Place one-shot SSH onboarding in `internal/hosts/bootstrap.go` behind `xk hosts bootstrap <ssh-target> [--name NAME] [--json]`, always enrolling into built-in Tailscale (or reusing a ready `canonicalUrl`) with no SSH tunnel fallback and no `internal/tmux` dependency.
+**Why**: Keeps `internal/hosts` a pure leaf package, eliminates the tmux ≥3.4 floor gate for SSH onboarding, and leaves HexoKit with one host store (`hosts.yaml`) and one host CLI (`xk hosts`).
+**Rejected**: Keeping `rk remote` tunnels alongside `hosts.yaml`, or overloading `xk hosts add --ssh <target>` (conflates mutually exclusive `<url>` vs `<ssh-target>` positional semantics).
 *Introduced by*: 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap
 
 ### Sidecar file locking around atomic `hosts.yaml` mutations

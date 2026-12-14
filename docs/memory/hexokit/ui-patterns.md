@@ -2,7 +2,7 @@
 description: "Map file — the UI patterns moved to the ui/ sub-domain; routes old ui-patterns.md section references (historical logs, code comments) to their new homes."
 type: memory
 ---
-# run-kit UI Patterns (moved)
+# HexoKit UI Patterns (moved)
 
 This file's content was split into the [ui/](/hexokit/ui/index.md) sub-domain. It remains only so
 historical references (`log.md` entries, code comments citing `ui-patterns.md § …`) keep resolving.

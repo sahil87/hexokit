@@ -2,7 +2,7 @@
 type: memory
 description: "The shared DataTable component over @tanstack/react-table — column contract, sortable aria-sort headers with the Control toggle vocabulary, fine-pointer column resizing over --rk-col-<id> CSS vars, the per-viewer hexokit-table-<id> view-state store (clamped reads, pub/sub + storage event), the mounted-table registry, the Table: Reset columns palette action, and the four table ids (watched, watched-dense, cron-list, cron-log)."
 ---
-# run-kit UI — Data Table
+# HexoKit UI — Data Table
 
 **Domain**: run-kit/ui
 

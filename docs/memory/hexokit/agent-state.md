@@ -5,7 +5,7 @@ type: memory
 # Agent-State Tier (`@rk_pane_agent_state`)
 
 The generic agent-lifecycle tier: a tmux **pane** user option that any agent
-harness writes and run-kit reads natively. (260705-dmex) The cross-repo
+harness writes and HexoKit reads natively. (260705-dmex) The cross-repo
 contract lives in [`docs/specs/agent-state.md`](../../specs/agent-state.md) (this
 memory file records what run-kit actually implemented).
 
@@ -19,7 +19,7 @@ Agent status splits into two tiers with distinct owners:
   [tmux-sessions](/hexokit/tmux-sessions.md) § Fab-Tier Derivation). Stays
   fab's.
 - **Tier 2 — generic agent-lifecycle state** (`active` / `waiting` / `idle`):
-  owned by run-kit, carried in the `@rk_pane_agent_state` tmux pane user option,
+  owned by HexoKit, carried in the `@rk_pane_agent_state` tmux pane user option,
   written by agent-harness hooks for **any** agent (Claude, codex, copilot,
   gemini, opencode, …) in **any** directory under **any** workflow.
 
@@ -43,11 +43,11 @@ The epoch suffix is **mandatory** — readers compute the state's age from it
 (idle/waiting rest durations, and `active`'s age as the downstream staleness
 signal for a lost write). Values MAY carry a third `:<pid>` segment (the agent process's pid, for the
 PID-liveness reconciler); the schema is `<state>:<epoch>[:<pid>]`, formatted by
-the pure `formatAgentStateValue(state, epoch, pid)` in `cmd/rk/agent_hook.go`. The
+the pure `formatAgentStateValue(state, epoch, pid)` in `cmd/xk/agent_hook.go`. The
 option name and public state constants live in
 `app/backend/internal/tmux/tmux.go` (`AgentStateOption`,
-`AgentStateActive`/`Waiting`/`Idle`); `cmd/rk/agent_setup.go` and
-`cmd/rk/agent_hook.go` alias them. `AgentState` is a named string type
+`AgentStateActive`/`Waiting`/`Idle`); `cmd/xk/agent_setup.go` and
+`cmd/xk/agent_hook.go` alias them. `AgentState` is a named string type
 (`type AgentState string`, with `String()`) whose zero value is
 `AgentStateUnknown = ""`; `tmux.ParseAgentState(token) AgentState` maps any token
 outside `active|waiting|idle` (including `""`) to `AgentStateUnknown`. The
@@ -75,7 +75,7 @@ boot stamp exploits (see § Boot-Ready Signal).
 `#{@rk_pane_agent_session}`, `pane_pid`) —
 **dual-read** with the retired unscoped name at field 6: `parsePanes` resolves
 `agentStateRaw` as field 8 when non-empty else field 6 (lines with fewer than 12
-fields are skipped). Field 11 (`pane_pid`) is the `rk mux panes` liveness-walk
+fields are skipped). Field 11 (`pane_pid`) is the `xk mux panes` liveness-walk
 root (`PaneInfo.PanePID`, `json:"-"`; see
 [agent-messaging](/hexokit/agent-messaging.md)). It costs **zero extra subprocess** — it rides the existing
 `list-panes` call `ListWindows` already issues per session. The same dual-read
@@ -87,7 +87,7 @@ the fallback name carried for one release). (260904-bf1l-agent-session-identity-
 (`json:"agentState,omitempty"`, `active|waiting|idle`, empty = unknown) and
 `AgentStateEpoch int64` (`json:"agentStateEpoch,omitempty"`, 0 = unknown), plus
 the unserialized `AgentPID int` (`json:"-"` — the reconciled pid segment, 0 when
-absent or stale, zeroed together with `AgentState`; the `rk mux panes`
+absent or stale, zeroed together with `AgentState`; the `xk mux panes`
 liveness-walk cross-check pid). All are parsed and reconciled in `parsePanes`
 (which skips a line with fewer than 12 fields):
 
@@ -100,8 +100,8 @@ liveness-walk cross-check pid). All are parsed and reconciled in `parsePanes`
 - **Shell-command reconciler** — applied in `parsePanes` right after parse: if
   `tmux.IsShellCommand(command)` (the pane's `#{pane_current_command}` is one of
   the set `shellCommands = {sh, bash, zsh, fish, dash, ksh, tcsh, csh, nu}`,
-  matched case-sensitively — the ONE shell predicate, also read by the `rk mux
-  send` unknown-state warning and as the `rk mux panes` liveness-walk trigger;
+  matched case-sensitively — the ONE shell predicate, also read by the `xk mux
+  send` unknown-state warning and as the `xk mux panes` liveness-walk trigger;
   see [agent-messaging](/hexokit/agent-messaging.md)),
   **both** `AgentState` and `AgentStateEpoch` are zeroed regardless of a leftover
   option value. This auto-clears a stranded `active` left by an Esc-interrupted or
@@ -111,7 +111,7 @@ liveness-walk cross-check pid). All are parsed and reconciled in `parsePanes`
   the agent process is alive (kill-0 liveness), and a legacy two-segment value
   falls back to the shell-command heuristic.
 
-**Single-pane read for the `rk mux` verbs** — `PaneAgentState(ctx, paneID,
+**Single-pane read for the `xk mux` verbs** — `PaneAgentState(ctx, paneID,
 server) (AgentState, error)` (`internal/tmux/pane_target.go`) reads ONE pane's
 `#{pane_current_command}` + `#{@rk_agent_state}` + `#{@rk_pane_agent_state}` via
 `display-message -pt` (requesting both names), prefers the new name when
@@ -121,8 +121,8 @@ through the SAME `agentStateStale` helper `parsePanes` applies — one reconcile
 decision, never a divergent copy. An
 absent, unparseable, or reconciled-away value reads as `""` (unknown, never
 partial trust); a tmux failure (e.g. a dead pane) is the error return. It backs
-the two first-party CLI readers of the convention: the **`rk mux send`
-agent-state gate** and the **`rk mux await` observer** (both in
+the two first-party CLI readers of the convention: the **`xk mux send`
+agent-state gate** and the **`xk mux await` observer** (both in
 [agent-messaging](/hexokit/agent-messaging.md)).
 
 ### Codex waiting reconciliation
@@ -178,7 +178,7 @@ or client polling loop. (a24w)
   `idle` write on a live agent reads as a fresh `active` indefinitely (the
   pid-liveness reconciler trusts a live pid, so nothing else ever flags it);
   unknown produces `""`. The SPA renders the duration only for the two rest
-  states (`waiting`/`idle`) — the machine surfaces (`rk mux panes`, `rk mux
+  states (`waiting`/`idle`) — the machine surfaces (`xk mux panes`, `xk mux
   capture` — see [agent-messaging](/hexokit/agent-messaging.md)) carry it for
   `active` as well.
 - **`tmux.FormatAgentDuration(elapsedSeconds int64) string`** — the `Ns`/`Nm`/`Nh`
@@ -190,7 +190,7 @@ or client polling loop. (a24w)
 `FetchSessions` calls the rollup per window inside the enrichment loop
 (`nowUnix := time.Now().Unix()` captured once for the whole loop).
 
-## `rk agent hook` — Hook Logic in the Binary (`cmd/rk/agent_hook.go`)
+## `xk agent hook` — Hook Logic in the Binary (`cmd/xk/agent_hook.go`)
 
 The hook body gig installs into each CLI's config is a stable
 *interface*: `gigfacts.HookArgv` builds `<rk> agent hook --agent {cli}
@@ -200,9 +200,9 @@ placeholders per CLI and moment at install time. Runtime logic lives in this Go
 subcommand and its shared projection packages; binary-only fixes apply to
 existing installed lines, and an ordinary xk upgrade needs no setup because the
 line's format constant (`gigfacts.HookFormat`) changes only when the line does.
-(260707-qfps) (a24w) The canonical invocation is `rk agent hook … <moment>` —
+(260707-qfps) (a24w) The canonical invocation is `xk agent hook … <moment>` —
 the `hook` member of the `agent` family (`agent.go`); the old root form
-`rk agent-hook <state>` is a **permanent hidden alias** (never deprecated, never
+`xk agent-hook <state>` is a **permanent hidden alias** (never deprecated, never
 warns — installed hook lines carry that literal frozen at install time, so it
 must resolve silently forever; cli-layering delegation rule 3). Both instances
 are factory-built (`newAgentHookCmd`) off the one `runAgentHook` core with the
@@ -326,7 +326,7 @@ on the child re-exporting `$TMUX`) also survives hook contexts like
 the `<socket>,<pid>,<session>` `$TMUX` value on the first comma; empty/malformed →
 bare invocation (default socket, best effort — the never-fail contract holds).
 
-**Known gap — the tmux exec has the same upgrade-window class.** `rk agent hook`
+**Known gap — the tmux exec has the same upgrade-window class.** `xk agent hook`
 execs `tmux` via PATH (through the tmux guard shim → brew symlink), so a **tmux**
 upgrade re-opens the same dangling-binary window for the write itself that the
 launcher-first hook line narrows for the rk binary. Not addressed — recorded as
@@ -334,7 +334,7 @@ the residual gap.
 
 ## Codex Lifecycle Projection
 
-`cmd/rk/agent_hook_codex.go` passes Codex payload fields to
+`cmd/xk/agent_hook_codex.go` passes Codex payload fields to
 `internal/codexstate.HookState` before either state or identity is written.
 The installed state token is a default refined by `hook_event_name`, tool
 input/output, the current prompt, and the hook-supplied transcript's effective
@@ -378,13 +378,13 @@ have deterministic production regressions based on observed payloads, without
 a fresh live async-dialog or child-overwrite claim. Detailed test results and
 coverage limits live in the change's `verification.md`. (a24w)
 
-## `rk agent setup` — Hook Setup (`cmd/rk/agent_setup.go`)
+## `xk agent setup` — Hook Setup (`cmd/xk/agent_setup.go`)
 
-`rk agent setup` (the `setup` member of the `agent` family in `agent.go`) is
+`xk agent setup` (the `setup` member of the `agent` family in `agent.go`) is
 the explicit opt-in
 command that registers an agent harness's **user-global** hooks (through gig) so
 any session of that agent, anywhere, reports state. The old root form
-`rk agent-setup` survives as a **hidden deprecation alias** — a second
+`xk agent-setup` survives as a **hidden deprecation alias** — a second
 factory-built instance (`newAgentSetupCmd`) sharing the `runAgentSetup` core,
 `Hidden` + cobra `Deprecated`, printing a one-line stderr pointer naming the new
 form while running identically with the same flags and exit codes.
@@ -419,7 +419,7 @@ transcript. The consent-context renderers (`renderHooksSummary` /
 
 **TTY detection uses `term.IsTerminal`, NOT a bare `os.ModeCharDevice` check**
 (`isTerminal(r io.Reader)`): a char-device test alone classifies `/dev/null`
-(`rk agent setup </dev/null` — the exact non-interactive shape an agent uses) as a
+(`xk agent setup </dev/null` — the exact non-interactive shape an agent uses) as a
 terminal, which would make the refusal silently not fire. A non-`*os.File` reader
 (a test's `strings.Reader` or a pipe) is not a TTY, so tests default to the
 non-interactive path unless they set `stdinIsTTY` explicitly. Pinned by
@@ -438,20 +438,20 @@ The command owns six artifact families.
   The shared marker block prepends the shims directory and exports
   `BROWSER=rk-browser`. See [tmux guard](/hexokit/tmux-guard-shim.md) and
   [browser shim](/hexokit/browser-shim.md).
-- The **GUI display block** evaluates `rk gui env` through the launcher pointer
+- The **GUI display block** evaluates `xk gui env` through the launcher pointer
   inside tmux panes, so enabled GUI displays reach new shells via `DISPLAY` and
   `RK_GUI_SOCKET`. See [GUI agent verbs](/hexokit/gui.md#agent-verbs).
 - The **gig context hook** (`gig hook add hexokit -- xk gig-context`) is
   registered when gig is installed.
 - The **`/operator` pointer skill** is installed by `agent_setup_operator_skill.go`.
 
-The command surface is `rk agent setup` / `rk agent setup --uninstall`, and
+The command surface is `xk agent setup` / `xk agent setup --uninstall`, and
 `--uninstall` reverses every family. The
-visual-display context-injection role belongs to the **`rk skill` bundle** (served
+visual-display context-injection role belongs to the **`xk skill` bundle** (served
 by the `skill` subcommand, aggregated by the coming `shll agent-setup`), described
-in [cli](/hexokit/architecture/cli.md) § CLI Subcommands. `rk agent setup` places
+in [cli](/hexokit/architecture/cli.md) § CLI Subcommands. `xk agent setup` places
 exactly one skill, and it carries no content: the **`/operator` pointer skill**,
-whose body tells the agent to run `rk skill operator` and follow it, so nothing
+whose body tells the agent to run `xk skill operator` and follow it, so nothing
 placed can go stale against the binary. Placement follows the toolkit's
 two-tier rule over gig's data: the neutral
 `~/.agents/skills/operator/SKILL.md` is always written, and each installed CLI
@@ -461,16 +461,16 @@ user directory (with v0.5.3 that is claude, `$CLAUDE_CONFIG_DIR/skills` else
 `disable-model-invocation: true`; the neutral copy keeps to the portable
 `name`/`description`/`metadata` fields. Placement is resolved by
 `operatorSkillTarget(home, dirs)`; `operatorSkillPlacement(home, cli)` asks gig
-for that CLI's directories, and `rk operator`'s kickoff checks the copy its
+for that CLI's directories, and `xk operator`'s kickoff checks the copy its
 agent's CLI reads through the same function. Uninstall enumerates gig's current
 definitions with a fresh `gig clis --json --full` read (not the identity
 cache), so a definition added after the cache was written is still cleaned up. Ownership is the
 `metadata: managed-by: rk agent setup` marker: a marker-less file at either path
 (zero-byte included) is never written or removed. Install shows a one-line
 summary (the full body under `--dry-run`) and asks; uninstall is ungated, removes
-only `SKILL.md`, and prunes the directory only when empty. `rk operator` types
+only `SKILL.md`, and prunes the directory only when empty. `xk operator` types
 `/operator` only when the harness's copy is rk-owned
-([cli](/hexokit/architecture/cli.md) § `rk operator` runs without fab).
+([cli](/hexokit/architecture/cli.md) § `xk operator` runs without fab).
 (260717-agst)
 
 ### Hook Placement Through gig
@@ -577,7 +577,7 @@ removed on uninstall only when they are, because the installed line may exec it.
 
 ### Doctor
 
-`rk doctor`'s `agent hooks` row (`agentHooksCheck`) is computed
+`xk doctor`'s `agent hooks` row (`agentHooksCheck`) is computed
 from `gig events status --json` over an injected status reader plus the legacy
 scan's findings (file reads only), so tests never depend on the host's gig:
 
@@ -615,7 +615,7 @@ The **launcher's own target** is resolved separately from the path in the hook
 line: `filepath.EvalSymlinks(rkPath)` of the validated PATH-found stable
 symlink — the resolved Cellar binary — falling back to `rkPath` unchanged when
 it does not resolve. The running setup binary's own location is deliberately
-not trusted: a dev-worktree `bin/rk agent setup` still points the machine's
+not trusted: a dev-worktree `bin/hexokit agent setup` still points the machine's
 launcher at the installed Homebrew binary (the same posture `resolveRkPath`
 takes). The serve-time re-point, which runs from the installed daemon, uses
 `selfpath.Resolve()` instead.
@@ -695,9 +695,9 @@ The fab tier carries only fab pipeline state: the native derivation yields
 first-seen.
 See [backend-packages](/hexokit/architecture/backend-packages.md) § `internal/sessions`.
 
-There is **no dual-source fallback**: until `rk agent setup` has been run on a
+There is **no dual-source fallback**: until `xk agent setup` has been run on a
 machine, agent columns read unknown (`—`). Accepted for a single-operator
-deployment — rollout is "deploy rk, run `rk agent setup` once per machine"
+deployment — rollout is "deploy rk, run `xk agent setup` once per machine"
 (fallback code would contradict minimal-surface §IV and would linger). fab-kit
 keeps writing `.fab-runtime.yaml` `_agents` until its own reader-side change
 (fab-kit backlog `[ioku]`) lands — harmless coexistence, run-kit simply stops
@@ -758,8 +758,8 @@ a new state**. A pane is **boot-ready** when:
 The primitive lives in `internal/inject` (`AwaitReady` polls both signals,
 first hit wins; `DeliverWhenReady` is the spawn-then-deliver composite —
 readiness wait, then the engine's verified send) and is exposed on the CLI as
-`rk mux await --ready` — see [agent-messaging](/hexokit/agent-messaging.md)
-§ `rk mux await` observer and [architecture](/hexokit/architecture.md)
+`xk mux await --ready` — see [agent-messaging](/hexokit/agent-messaging.md)
+§ `xk mux await` observer and [architecture](/hexokit/architecture.md)
 § Backend Libraries → `internal/inject`. Between the state signal and the
 sentinel probe sits a geometry floor: a settled pane below 80×20
 (`inject.ReadyMinCols`×`inject.ReadyMinRows`) in either dimension classifies
@@ -769,7 +769,7 @@ Ahead of both signals, a capture carrying Claude Code's right-aligned
 an unauthenticated boot is not boot-readiness, because the agent cannot act on
 a delivery. The notice paints 2–20 s after boot (after the SessionStart `idle`
 stamp), so the check only sees a wall already drawn. For hook-less agents the documented
-composition is `rk mux await --ready %5 && rk mux send --force %5 '<prompt>'`
+composition is `xk mux await --ready %5 && xk mux send --force %5 '<prompt>'`
 (`send` stays gated on agent state, which a hook-less pane never has; `--force`
 is the documented pairing). Caveat: a settled **first-run dialog** can
 false-fire the settle signal — the delivery engine's echo probe catches it
@@ -778,7 +778,7 @@ proof.
 
 ## Agent Session Identity (`@rk_pane_agent_session`)
 
-A **second** pane user option, written by the **same** `rk agent hook` binary on
+A **second** pane user option, written by the **same** `xk agent hook` binary on
 the same hook fires, ties a pane to the **live** agent session running in
 it. It keys every agent-session-identity consumer: the operator-request seam's
 `TranscriptPath` fact derivation, fork/resume's session-ref resolution,
@@ -821,7 +821,7 @@ hooks.
   (providers never contain a colon; a ref might in principle, so the tail is the
   ref verbatim).
 - `tmux.AgentSessionOption = "@rk_pane_agent_session"` is declared **once** in
-  `internal/tmux/tmux.go`; `cmd/rk/agent_hook.go` aliases it
+  `internal/tmux/tmux.go`; `cmd/xk/agent_hook.go` aliases it
   (`agentSessionOption = tmux.AgentSessionOption`) rather than
   re-declaring — one source of truth per binary (A-021), same discipline as
   `AgentStateOption`. The retired previous name survives as
@@ -869,7 +869,7 @@ hooks.
   transcript-reading consumers (operator actuation, fork, closed-resume,
   auto-name) surface a missing transcript naturally as a read error.
 
-### Writer: `rk agent hook` stdin-JSON seam + session stamp (`cmd/rk/agent_hook.go`)
+### Writer: `xk agent hook` stdin-JSON seam + session stamp (`cmd/xk/agent_hook.go`)
 
 The hook reads the session identity from the harness's hook JSON on stdin (the
 field varies per CLI — the resolved facts' `chatField`, from the line's
@@ -881,7 +881,7 @@ stdin seam:
 
 - **`readHookInput(r io.Reader) (hookInput, bool)`** — the conservative stdin parse:
   - **TTY guard** — if `r` is an `*os.File` in char-device mode
-    (`os.ModeCharDevice`), it is NOT read, so a manual `rk agent hook` invocation
+    (`os.ModeCharDevice`), it is NOT read, so a manual `xk agent hook` invocation
     in a terminal never blocks on stdin.
   - **Bounded** — reads through `io.LimitReader(r, hookStdinReadLimit)` where
     `hookStdinReadLimit = 1 << 20` (~1 MiB), so a hung/pathological producer can't
@@ -959,7 +959,7 @@ stdin seam:
   (`TestAgentHookCmdNeverErrorsOnMalformedInvocation`) holds — the stdin
   seam adds no new error path.
 
-### Hook Entry: the `session_start` moment (`cmd/rk/agent_setup.go`)
+### Hook Entry: the `session_start` moment (`cmd/xk/agent_setup.go`)
 
 gig installs a `session_start` entry for every CLI whose definition carries a
 session-start event (claude/codex/gemini/kimi `SessionStart`, copilot
@@ -976,7 +976,7 @@ fire). The entry writes:
   the stamp lands within seconds of session start — **before any prompt is
   submitted** (the acceptance bar) — and re-stamps on every session-id rotation.
   It also **clears a stale `waiting`/`active`** left in the pane by a previous
-  agent. The write ships inside the `rk agent hook` binary, so it reaches
+  agent. The write ships inside the `xk agent hook` binary, so it reaches
   running fleets on `brew upgrade rk` with no settings churn (the § Migration
   binary-vs-settings split); which sources are mid-turn comes from the flags gig
   wrote into the line, or from the seed cache for a line an older xk wrote.
@@ -1015,7 +1015,7 @@ deliberately no writer-side clear and no `SessionEnd` row, per above).
 
 The retired unscoped agent-state name `@rk_agent_state` is dual-read
 (`paneFormat` field 6, `PaneFactsCtx`'s legacy field, preferring
-the scope-named field new-wins) and dual-written (`rk agent hook`'s `;`-chained
+the scope-named field new-wins) and dual-written (`xk agent hook`'s `;`-chained
 second `set-option`), and the migration table holds its pane row as `CopyOnly`
 until the follow-up removal change lands. The agent-session key's generations
 sit one step further along: the unscoped `@rk_chat` generation is closed for
@@ -1027,12 +1027,12 @@ migration table carries the key's two `CopyOnly` pane rows in chain order —
 so a pane holding only `@rk_chat` chains forward transitively in ONE sweep pass
 (each row re-reads the carrier); the sweep is idempotent and the chained copy is
 pinned by a test. The hook writer and the daemon reader upgrade atomically per
-host (the gen-3 hook text names no option — it calls `rk agent hook`), which is
-what makes the `@rk_chat` close-out safe; no `rk doctor` migration row.
+host (the gen-3 hook text names no option — it calls `xk agent hook`), which is
+what makes the `@rk_chat` close-out safe; no `xk doctor` migration row.
 (260904-bf1l-agent-session-identity-rename) The agent-state removal change is
 gated on fab-kit shipping
 its new-then-old pane read (the daemon cannot dictate when other machines' fab-kit
-reads the new name) with a fleet-clean `rk doctor` `agent hooks` row for about a
+reads the new name) with a fleet-clean `xk doctor` `agent hooks` row for about a
 week of updates; it removes the exported `LegacyAgentStateOption`/
 `LegacyAgentSessionOption`
 constants, the legacy format fields and parser fallbacks, the dual-write second
@@ -1049,7 +1049,7 @@ window.
 
 Mirrors the agent-state binary-vs-settings split:
 
-- **Every-fire stamping is binary-only** — it ships in `rk agent hook` and reaches
+- **Every-fire stamping is binary-only** — it ships in `xk agent hook` and reaches
   already-running agents on `brew upgrade rk` with **no settings churn and no
   session restarts** (gig's installed line pipes stdin through).
 - **A new event registration is an event-mapping change** and follows the
@@ -1064,7 +1064,7 @@ Mirrors the agent-state binary-vs-settings split:
 
 A third group of `@rk_pane_*` options carries **git info for the tmux pane
 border**, and unlike the agent-state/agent-session tiers it is **written by the
-run-kit daemon, not by an agent harness hook**:
+HexoKit daemon, not by an agent harness hook**:
 
 | Option | Const | Value |
 |--------|-------|-------|
@@ -1114,7 +1114,7 @@ set and split the rule from its data); computing the rollup in `internal/tmux`
 (window-level rollup is enrichment, not raw tmux parsing).
 *Introduced by*: `260705-dmex-generic-agent-state-tier`
 
-### Explicit `rk agent setup` opt-in, not silent sync
+### Explicit `xk agent setup` opt-in, not silent sync
 **Decision**: an explicit installer command that shows a diff and asks for
 confirmation before mutating user-global config, with `--uninstall`. Every artifact
 — the gig hooks step (and `xk agent teardown`), the user-global tmux guard shim
@@ -1137,7 +1137,7 @@ shape a released xk wrote: a handler calling `agent hook --agent` or `agent-hook
 --agent` without gig's `gig-events:` mark, one of the exact released inline
 `@rk_agent_state` commands, Copilot's `hooks/run-kit.json`, OpenCode's
 `plugins/run-kit.js` with its managed-by header, a Kimi `[[hooks]]` table whose
-command is exactly a released Kimi hook (wherever the table sits) with the run-kit
+command is exactly a released Kimi hook (wherever the table sits) with the HexoKit
 marker lines, or agy's `"run-kit"` key. Everything else in each file is kept, and
 a file it cannot edit safely is named and left byte-identical.
 **Why**: teardown edits a user-global file other tools also write. A looser rule
@@ -1152,7 +1152,7 @@ handlers and user wrappers); recognizing shapes no release wrote, such as a bare
 ### Kimi old hooks are judged by content, not by the marker block
 **Decision**: Kimi's old entries are the `[[hooks]]` tables whose decoded
 command is exactly a released Kimi hook command, wherever they sit, removed as
-whole lines with every other byte kept; the run-kit marker lines go with them.
+whole lines with every other byte kept; the HexoKit marker lines go with them.
 The launcher rung is matched by its `/.local/share/rk/bin/run-kit` suffix, on
 the standing assumptions that such tables are hexokit-written (no hand-added
 lookalikes) and no home directory is `/`.
@@ -1182,7 +1182,7 @@ trusting only the legacy scan (blind to gig's own staleness and dangling paths).
 *Introduced by*: `261207-nwno-hooks-through-gig-events`
 
 ### Non-interactive consent: `--yes`/`--dry-run` + non-TTY refusal (not a silent decline)
-**Decision**: gate every `rk agent setup` write through a `consent` struct
+**Decision**: gate every `xk agent setup` write through a `consent` struct
 (`yes`/`dryRun`/`stdinIsTTY`) and one `authorizeWrite` decision point:
 `--dry-run` shows the diff and writes nothing (and **wins over `--yes`**),
 `--yes`/`-y` writes without prompting, a TTY with neither flag reads `[y/N]`, and
@@ -1198,7 +1198,7 @@ happened). Principle 5 requires a destructive write support `--dry-run`, and a
 dry-run that could still write would break its accurate-preview promise, so
 dry-run wins under contradictory intent. `term.IsTerminal` (a real ioctl) is
 required because `os.ModeCharDevice` classifies `/dev/null` — the exact
-`rk agent setup </dev/null` shape an agent uses — as a terminal, which would make the
+`xk agent setup </dev/null` shape an agent uses — as a terminal, which would make the
 refusal silently not fire. The `[y/N]` prompt suffix is emitted only on the
 interactive path so the auto-answered paths don't dangle an unread prompt that
 reads as a hang in a transcript.
@@ -1208,7 +1208,7 @@ still writes when combined with `--yes` (violates the preview promise); a bare
 *Introduced by*: `260717-c424-toolkit-standards-conformance`
 
 ### Consent context is a semantic summary; full bodies are `--dry-run`-only
-**Decision**: on the interactive and `--yes` paths every `rk agent setup` pending
+**Decision**: on the interactive and `--yes` paths every `xk agent setup` pending
 write renders a semantic summary — gig's per-CLI preview rows (path, action,
 moments) plus the legacy files to clean, a one-line tmux-shim summary, the exact
 3-line PATH block plus placement — and the full current+proposed bodies render
@@ -1235,22 +1235,22 @@ marker-less file at either placement is never written or removed.
 **Why**: the marker gates the removal so a user rewrite that drops it is left
 untouched, without any out-of-band ownership manifest (Constitution §II — no
 persistent state store). The pointer carries no content — it tells the agent to
-run `rk skill operator` — so the capability content ships in the binary and
+run `xk skill operator` — so the capability content ships in the binary and
 reaches agents on `brew upgrade rk` with no skill-file churn (the **same
-anti-freeze principle as `rk agent hook`**).
+anti-freeze principle as `xk agent hook`**).
 **Rejected**: tracking ownership in a manifest/state file (Constitution §II);
 embedding the recipe/server-URL/pane-identity in a skill body (re-freezes the
-exact content `rk skill operator` exists to keep current); a SessionStart hook /
+exact content `xk skill operator` exists to keep current); a SessionStart hook /
 CLAUDE.md pointer / launch-time `--append-system-prompt` injection / MCP
 `display_html` tool (all rejected in intake — compaction cost, passivity, missing
 hand-launched agents, and Constitution §IV minimal surface respectively).
 *Introduced by*: `260714-popk-rk-display-skill-agent-setup` (repurposed for the operator pointer by `260717-agst`)
 
 ### Public convention constants and the Codex leaf package
-**Decision**: `cmd/rk/agent_setup.go` aliases `tmux.LegacyAgentStateOption` /
+**Decision**: `cmd/xk/agent_setup.go` aliases `tmux.LegacyAgentStateOption` /
 `tmux.AgentStateOption` +
 `tmux.AgentState*` rather than re-declaring `"@rk_agent_state"` and the state
-literals locally; `cmd/rk/agent_hook.go` (the writer) likewise aliases the same
+literals locally; `cmd/xk/agent_hook.go` (the writer) likewise aliases the same
 `tmux.AgentState*` constants and resolves the CLI through `internal/gigfacts`.
 `internal/codexstate` holds three matching private
 wire-token constants and exports `CLIName` so the hook writer carries no Codex
@@ -1261,9 +1261,9 @@ Codex projection must avoid an import cycle with its tmux consumer.
 literal in `agent_hook.go`.
 *Introduced by*: 260705-dmex-generic-agent-state-tier; 261026-a24w-fix-codex-waiting-indicator; 261207-nwno-hooks-through-gig-events
 
-### Stable interface in settings, logic in the binary (`rk agent hook`)
+### Stable interface in settings, logic in the binary (`xk agent hook`)
 **Decision**: gig installs a thin, never-changing line that delegates to the
-`rk agent hook` subcommand (also permanently invocable as the hidden root alias
+`xk agent hook` subcommand (also permanently invocable as the hidden root alias
 `agent-hook`); put ALL logic (moment mapping, per-fire fact resolution,
 comm-validated ancestor walk, value formatting, `tmux set-option` write) in the
 Go binary.
@@ -1345,7 +1345,7 @@ chain would re-freeze logic in settings); inline `tmux set-option` fallback
 `filepath.EvalSymlinks(rkPath)` (fallback: `rkPath` unchanged), not the running
 setup binary's `selfpath.Resolve()`; the serve-time re-point (which runs from
 the installed daemon) uses `selfpath.Resolve()`.
-**Why**: `bin/rk agent setup` from a dev worktree is routine here, and
+**Why**: `bin/hexokit agent setup` from a dev worktree is routine here, and
 `resolveRkPath` deliberately does not trust the running binary's location — the
 machine's launcher must point at the installed Homebrew binary regardless of
 which build ran the installer.
@@ -1402,7 +1402,7 @@ with the same rule the reader applies to a ref before stamping.
 Every failure is silent — no stamp — and the agent-state write still proceeds.
 **Why**: the harness docs don't guarantee stdin EOF semantics, so a single-object
 Decode (not `io.ReadAll`) is the correct primitive; the TTY guard keeps a manual
-`rk agent hook` from blocking; the bound guards a hung producer; validating before
+`xk agent hook` from blocking; the bound guards a hung producer; validating before
 write keeps a value the reader would reject from ever being stamped (writer/reader
 symmetry). This preserves the tested never-fail contract with no new error path.
 **Rejected**: `io.ReadAll` to EOF (can block indefinitely — no EOF guarantee);
@@ -1508,7 +1508,7 @@ family member (needless indirection, breaks flag passthrough).
 
 ### Deprecation alias hidden; permanent alias silent
 **Decision**: the `agent-setup` root alias is `Hidden: true` + cobra
-`Deprecated` (a one-line stderr pointer naming `rk agent setup`, then runs
+`Deprecated` (a one-line stderr pointer naming `xk agent setup`, then runs
 normally with identical flags and exit codes); the `agent-hook` root alias is
 `Hidden: true` with NO `Deprecated` and no warning of any kind, comment-marked
 permanent so no future cleanup sweep removes it.
@@ -1523,7 +1523,7 @@ forever).
 *Introduced by*: `260815-r2wp-agent-family`
 
 ### Dual-write both pane names in one chained exec
-**Decision**: `rk agent hook` writes both `@rk_pane_agent_state`/`@rk_agent_state`
+**Decision**: `xk agent hook` writes both `@rk_pane_agent_state`/`@rk_agent_state`
 (and both agent-session names, `@rk_pane_agent_session`/`@rk_pane_chat`) in one
 `;`-chained tmux exec (the shared `dualWritePaneOption` helper) — discrete argv
 elements, no shell.
@@ -1607,14 +1607,14 @@ treating every Stop as idle.
 
 ## Context Usage and Step TPS (`@rk_pane_context_usage`, `@rk_pane_step_start`)
 
-At turn boundaries (`idle`, `tool_start`, `waiting`, `session_end`), `rk agent hook` resolves the pane's `<cli>:<id>` reference (from the hook stdin payload's `chatField` or the pane's existing `@rk_pane_agent_session`) and calls `gigfacts.ChatStats(ctx, ref)` (`gig chat stats <ref> --json`) to read the latest turn's `used_tokens`, `capacity_tokens`, `output_tokens`, `tps`, `model`, `effort`, and `observed_at`. Lifecycle state (`@rk_pane_agent_state`) and session identity (`@rk_pane_agent_session`) always write first so a slow or failing stats read cannot delay the state transition.
+At turn boundaries (`idle`, `tool_start`, `waiting`, `session_end`), `xk agent hook` resolves the pane's `<cli>:<id>` reference (from the hook stdin payload's `chatField` or the pane's existing `@rk_pane_agent_session`) and calls `gigfacts.ChatStats(ctx, ref)` (`gig chat stats <ref> --json`) to read the latest turn's `used_tokens`, `capacity_tokens`, `output_tokens`, `tps`, `model`, `effort`, and `observed_at`. Lifecycle state (`@rk_pane_agent_state`) and session identity (`@rk_pane_agent_session`) always write first so a slow or failing stats read cannot delay the state transition.
 
-- **Step-TPS bracketing (`@rk_pane_step_start`, `tmux.PaneStepStartOption`)**: On `turn_start`, `tool_end`, and `active`, `rk agent hook` writes `<epoch_ms>:<pid>` to `@rk_pane_step_start`. When `gig chat stats` returns `output_tokens > 0` with `tps == nil` (for CLIs whose transcripts record completion timestamps only), `rk agent hook` computes step-level TPS as `round1(output_tokens / ((now_ms - step_start_ms) / 1000.0))` when the step PID matches and the elapsed duration lies in `[200ms, 600_000ms]`. If a subsequent fire (such as Claude Code's `Notification(idle_prompt)` after `Stop`) observes the same `(observed_unix, pid, session_ref)` after `@rk_pane_step_start` was cleared, the existing TPS for that observation is preserved across 7-, 8-, and 9-segment values.
-- **Compaction and session rotation**: On `session_start` / `stamp` with `source == "clear"` or a mid-turn source (`compact`), or when the incoming `<cli>:<id>` differs from the pane's existing `@rk_pane_context_usage` session reference, `rk agent hook` unsets `@rk_pane_context_usage` and `@rk_pane_step_start`. When `gigfacts.ChatStats` returns `ErrChatStatsUnavailable` (`gig` exit 1 — no valid current-window measurement), `@rk_pane_context_usage` is unset; when `gig` is older (`ErrInvalidChat` on exit 2) or not installed, `@rk_pane_context_usage` is left untouched and the hook exits 0.
-- **Read and reconciliation (`internal/tmux`, `internal/sessions`, `cmd/rk`)**: `#{@rk_pane_context_usage}` is field 12 of `paneFormat` (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>[|<effort>]]`), parsed by `parsePaneContextUsage` (accepting 7, 8, or 9 pipe-separated segments, with `model` and `effort` sanitized via `SanitizeContextModel`) into `PaneInfo.ContextUsage *PaneContextUsage` (`UsedTokens`, `CapacityTokens`, `Percent`, `OutputTokens`, `TPS`, `Model`, `Effort`, `ObservedAt`, `AgentSession`). `parsePanes` zeroes `ContextUsage` whenever the agent PID is stale/dead, differs from `@rk_pane_agent_state`'s PID, or `AgentSession` differs from the pane's reconciled `AgentProvider:AgentSessionRef`. `sessions.FetchSessions` rolls `ContextUsage` up to `WindowInfo.ContextUsage` (active pane first, else first set), and `rk mux panes --json` and `rk status --json` project the `snake_case` `CLIContextUsage` (`ToCLI()`) under `context_usage`. (261212-q983) (261212-12r9)
+- **Step-TPS bracketing (`@rk_pane_step_start`, `tmux.PaneStepStartOption`)**: On `turn_start`, `tool_end`, and `active`, `xk agent hook` writes `<epoch_ms>:<pid>` to `@rk_pane_step_start`. When `gig chat stats` returns `output_tokens > 0` with `tps == nil` (for CLIs whose transcripts record completion timestamps only), `xk agent hook` computes step-level TPS as `round1(output_tokens / ((now_ms - step_start_ms) / 1000.0))` when the step PID matches and the elapsed duration lies in `[200ms, 600_000ms]`. If a subsequent fire (such as Claude Code's `Notification(idle_prompt)` after `Stop`) observes the same `(observed_unix, pid, session_ref)` after `@rk_pane_step_start` was cleared, the existing TPS for that observation is preserved across 7-, 8-, and 9-segment values.
+- **Compaction and session rotation**: On `session_start` / `stamp` with `source == "clear"` or a mid-turn source (`compact`), or when the incoming `<cli>:<id>` differs from the pane's existing `@rk_pane_context_usage` session reference, `xk agent hook` unsets `@rk_pane_context_usage` and `@rk_pane_step_start`. When `gigfacts.ChatStats` returns `ErrChatStatsUnavailable` (`gig` exit 1 — no valid current-window measurement), `@rk_pane_context_usage` is unset; when `gig` is older (`ErrInvalidChat` on exit 2) or not installed, `@rk_pane_context_usage` is left untouched and the hook exits 0.
+- **Read and reconciliation (`internal/tmux`, `internal/sessions`, `cmd/xk`)**: `#{@rk_pane_context_usage}` is field 12 of `paneFormat` (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>[|<effort>]]`), parsed by `parsePaneContextUsage` (accepting 7, 8, or 9 pipe-separated segments, with `model` and `effort` sanitized via `SanitizeContextModel`) into `PaneInfo.ContextUsage *PaneContextUsage` (`UsedTokens`, `CapacityTokens`, `Percent`, `OutputTokens`, `TPS`, `Model`, `Effort`, `ObservedAt`, `AgentSession`). `parsePanes` zeroes `ContextUsage` whenever the agent PID is stale/dead, differs from `@rk_pane_agent_state`'s PID, or `AgentSession` differs from the pane's reconciled `AgentProvider:AgentSessionRef`. `sessions.FetchSessions` rolls `ContextUsage` up to `WindowInfo.ContextUsage` (active pane first, else first set), and `xk mux panes --json` and `xk status --json` project the `snake_case` `CLIContextUsage` (`ToCLI()`) under `context_usage`. (261212-q983) (261212-12r9)
 
 ### Hook-time `@rk_pane_context_usage` stamp instead of daemon derive-tick polling
-**Decision**: Query `gig chat stats` inside `rk agent hook` at turn transitions and store the compact result in the `@rk_pane_context_usage` tmux pane option, read by the daemon in the existing `list-panes` batch call.
+**Decision**: Query `gig chat stats` inside `xk agent hook` at turn transitions and store the compact result in the `@rk_pane_context_usage` tmux pane option, read by the daemon in the existing `list-panes` batch call.
 **Why**: Constitution Principle III forbids running `gig` on the daemon derive tick, and reading a tmux pane option adds zero subprocesses or file I/O to the SSE loop.
 **Rejected**: Polling `gig chat stats` or transcript files inside `sessions.FetchSessions` — violates Constitution Principle III and adds per-pane I/O latency to every SSE tick.
 *Introduced by*: 261212-q983-pane-context-stats-backend

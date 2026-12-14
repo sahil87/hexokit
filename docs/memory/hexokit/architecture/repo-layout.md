@@ -1,5 +1,5 @@
 ---
-description: "Repository layout at directory granularity — app/backend (cmd/rk, internal, api, frontend, build), app/frontend, app/code-bridge, app/desktop, config, scripts, .github, fab, docs — with pointers to the files that own the per-file detail."
+description: "Repository layout at directory granularity — app/backend (cmd/xk, internal, api, frontend, build), app/frontend, app/code-bridge, app/desktop, config, scripts, .github, fab, docs — with pointers to the files that own the per-file detail."
 type: memory
 ---
 # run-kit Architecture — Repository Layout
@@ -15,10 +15,10 @@ the corresponding surface — the CLI table in [cli](/hexokit/architecture/cli.m
 ```
 app/
   backend/            # Go module — the rk binary
-    cmd/rk/           # Cobra CLI entry point: main.go calls execute(); root.go registers every subcommand;
+    cmd/xk/           # Cobra CLI entry point: main.go calls execute(); root.go registers every subcommand;
                       #   one file (or file family) per subcommand — see architecture/cli.md
       skill/          # committed embed copies of docs/site/skill.md (skill.md) and the code.md/display.md/gui.md/messaging.md/mux.md/tutorial.md
-                      #   topic pages (synced by scripts/sync-skill.sh; //go:embed source for `rk skill`)
+                      #   topic pages (synced by scripts/sync-skill.sh; //go:embed source for `xk skill`)
     internal/         # Go packages, one row each in architecture/backend-packages.md; the tmux runner
                       #   (architecture/tmux-runner.md) and the PR-status collector (architecture/pr-status.md) have their own files
     api/              # HTTP + WebSocket handlers — one file per resource domain, router.go (chi router, CORS/logger/recovery
@@ -35,7 +35,7 @@ config/
   tmux.conf           # tmux config for the runkit server (status bar, keybindings, sources tmux.d/*.conf)
 VERSION               # Semver source of truth (e.g. 0.1.0) — injected via ldflags (see build-and-release.md)
 scripts/              # build.sh (frontend → copy dist → copy tmux.conf → go build), release.sh (bump VERSION, tag, push),
-                      #   sync-skill.sh (skill bundle + topic pages → cmd/rk/skill/), dev-desktop.sh, build-desktop.sh,
+                      #   sync-skill.sh (skill bundle + topic pages → cmd/xk/skill/), dev-desktop.sh, build-desktop.sh,
                       #   test-*.sh / pw.sh (test harness), perf-idle-cpu.sh/.mjs (live-daemon idle-CPU probe) — see build-and-release.md and architecture/testing.md
 .github/              # workflows/release.yml (v* tag → cross-compile 4 targets → GitHub Release → Homebrew tap; desktop jobs
                       #   attach packages) and formula-template.rb (Homebrew formula template) — see build-and-release.md

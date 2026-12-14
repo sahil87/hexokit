@@ -63,7 +63,7 @@ Key workflows this matrix guarantees:
      !canObserveActive`), an echo-probed, Enter-acknowledged interactive send
      succeeds immediately without failing `submit_unverified`.
    - Automated / unattended deliveries (`operator`, `cron`, `autopilot`,
-     `pr-nudge`, `rk mux send`, and `target:"agent"` sends) retain the
+     `pr-nudge`, `xk mux send`, and `target:"agent"` sends) retain the
      `draft_present` hold so background automation never concatenates onto a
      human's in-progress draft.
 

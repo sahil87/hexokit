@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Private same-host agent handoff notes. Covers rk context save, load, and list, the Markdown and YAML file format, caller identity and transcript pointers, safe publication across state-home migration, and lookup and exit contracts."
+description: "Private same-host agent handoff notes. Covers xk context save, load, and list, the Markdown and YAML file format, caller identity and transcript pointers, safe publication across state-home migration, and lookup and exit contracts."
 ---
 # Agent Context
 
@@ -8,8 +8,8 @@ description: "Private same-host agent handoff notes. Covers rk context save, loa
 
 ## Overview
 
-`rk context` saves an agent's working summary and notes so another agent on the
-same host can pick up the task in any harness. `rk skill context` provides the
+`xk context` saves an agent's working summary and notes so another agent on the
+same host can pick up the task in any harness. `xk skill context` provides the
 handoff template and instructions, including the optional `tab_url` YAML header
 key stamped inside tmux panes. (261214-a5fo) The CLI owns the note store, and the daemon
 handles home migration and cleanup as described in [configuration](/hexokit/configuration.md).
@@ -29,7 +29,7 @@ temporary file before hard-linking it exclusively to the final path.
 fresh ID up to 64 attempts. The store derives listings from files and has no
 index, delete verb, or pruning.
 
-`rk context save [--name <name>] [--json]` reads Markdown from redirected stdin
+`xk context save [--name <name>] [--json]` reads Markdown from redirected stdin
 and rejects terminal input. It reads at most 64 KiB plus one byte to detect
 oversize input. The input MUST contain nonblank UTF-8 text without NUL. Names
 are optional and repeatable, follow `validate.ValidateIdentifier` (up to 64
@@ -82,14 +82,14 @@ optional stderr diagnostics, and a save can use the facts it has.
 
 ### Requirement: Exact lookup and validated records
 
-`rk context load <id-or-name>` SHALL require one explicit selector. An ID
+`xk context load <id-or-name>` SHALL require one explicit selector. An ID
 matching `^[0-9]{6}-[a-z0-9]{4}$` selects its own file. A valid name selects
 the newest matching note by `saved_at`, with descending ID as the tie-break.
 Names match exactly and case-sensitively. The CLI validates selectors before
 path lookup. Load writes the complete stored document to stdout and prints
 the picked ID to stderr, with the match count when a name is reused.
 
-`rk context list [--name <name>] [--all] [--json]` sorts by the same order,
+`xk context list [--name <name>] [--all] [--json]` sorts by the same order,
 supports exact filtering, and returns an empty listing for a missing directory.
 The table has `ID NAME AGENT BRANCH SAVED` columns, uses `-` for absent values,
 and defaults to ten rows with a truncation notice. `--all` removes that display

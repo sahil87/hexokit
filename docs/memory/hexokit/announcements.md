@@ -53,7 +53,7 @@ The routes return `200 {"status":"ok"}` on success. Malformed, reserved, or unkn
 
 `docs/whats-new/_README.md` is the authoring guide. It covers post-ID naming including `welcome/`, the required head fields and shared assets, page shape and media rules, which posts reach the corner card, voice, and the preview and merge workflow.
 
-`docs/whats-new/welcome/index.html` is the published welcome post. Its feed title is **Welcome. Here is where everything is.** It covers workspaces, groups, and tabs as tmux servers, sessions, and windows, the ⌘K palette, the ⌘J operator drawer, and **Agent: Spawn**, and ends with `rk tutorial`. It uses only the shared assets and an inline `<style>`. The copy depends on those labels and keys staying current.
+`docs/whats-new/welcome/index.html` is the published welcome post. Its feed title is **Welcome. Here is where everything is.** It covers workspaces, groups, and tabs as tmux servers, sessions, and windows, the ⌘K palette, the ⌘J operator drawer, and **Agent: Spawn**, and ends with `xk tutorial`. It uses only the shared assets and an inline `<style>`. The copy depends on those labels and keys staying current.
 
 | Required head field | Contract |
 |---|---|

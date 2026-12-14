@@ -2,7 +2,7 @@
 type: memory
 description: "Desktop quake drawer and mobile operator page. Covers the Operator launcher, event seam, Terminal, Tasks, Activity and Cron segments, deep links, the Operators board focus handoff, context and compose drafts, pinning, resize, glass opacity, file paste, and operator-less availability."
 ---
-# run-kit UI — Quake Terminal
+# HexoKit UI — Quake Terminal
 
 **Domain**: run-kit/ui
 
@@ -317,9 +317,9 @@ The segment strip, page-local `?tab=` state, forced footer compose, and tongue r
 **Rejected**: rendering `QuakeCompose` on the page — it would split the route's input per form factor and duplicate inputs whenever the strip preference is on.
 *Introduced by*: 260912-7usy-quake-terminal-operator-page
 
-### Start operator is an HTTP door onto `rk operator -L --json`, responding on the receipt line
+### Start operator is an HTTP door onto `xk operator -L --json`, responding on the receipt line
 **Decision**: the daemon execs its own binary (`resolveSelfPathFn`) as `operator -L <server> [--dir <derived>] --json`, responds once the JSON receipt parses (30 s bound) and lets the kickoff delivery finish under a detached 90 s context. When the request body names the viewed window, the daemon derives its active-pane cwd (collapsed to the main checkout) and passes it as `--dir`, so the operator starts where the user is; with no viewed window the CLI's recorded-`@rk_srv_operator_root` → home rule decides (rrax). The server-mode kickoff wait rides out a trust wall under a 60 s deadline (t7vy). An undelivered kickoff surfaces in the drawer: the daemon's post-receipt exit callback broadcasts a host-global `notify` tagged `operator-kickoff`, and the quake terminal subscribes via `useSessionContext().subscribeNotify` and toasts exactly that tag's body through its `useOptionalToast` seam (other tags and untagged payloads are ignored there — the shell OS-notification path is untouched) (t7vy).
-**Why**: `rk operator` already owns creation, role-stamping, singleton probing, agent resolution and kickoff; the receipt precedes the kickoff delivery, so waiting for exit would make the button feel hung; 90 s mirrors the cron respawn's bound for the identical launch. Deriving the directory from the viewed window keeps the operator's default project predictable — the operator's cwd is what its "start a session/tab" requests resolve against.
+**Why**: `xk operator` already owns creation, role-stamping, singleton probing, agent resolution and kickoff; the receipt precedes the kickoff delivery, so waiting for exit would make the button feel hung; 90 s mirrors the cron respawn's bound for the identical launch. Deriving the directory from the viewed window keeps the operator's default project predictable — the operator's cwd is what its "start a session/tab" requests resolve against.
 **Rejected**: the managed job window (`runJobFn`) — asynchronous, no `windowId` in the response; PATH-resolved `rk` — the daemon's PATH is not the user's.
 *Introduced by*: 260912-7usy-quake-terminal-operator-page
 

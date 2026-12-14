@@ -2,7 +2,7 @@
 description: "Per-window focus memory for terminal, compose, code and GUI, the desktop restore router and code-server focus guard, quake terminal origin and focus return, Settings modal ownership, focus-trap resumption, inline confirms and anchor focus handoff."
 type: memory
 ---
-# run-kit UI — Focus Ownership
+# HexoKit UI — Focus Ownership
 
 ## Focus-Memory Module (`lib/focus-memory.ts`)
 

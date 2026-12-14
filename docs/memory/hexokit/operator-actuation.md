@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Operator messaging over three lanes: direct chat, templated chat with operator context, and templated requests that queue on a busy or held composer and drain on idle. Covers the registry, Conductor plan handoff, fact derivation with transcript fill, the `conversationAvailable` gate, delivery conflicts, auto-name dispatch, and `rk operator request`."
+description: "Operator messaging over three lanes: direct chat, templated chat with operator context, and templated requests that queue on a busy or held composer and drain on idle. Covers the registry, Conductor plan handoff, fact derivation with transcript fill, the `conversationAvailable` gate, delivery conflicts, auto-name dispatch, and `xk operator request`."
 ---
 # Operator Actuation
 
@@ -18,7 +18,7 @@ window). The loop is **delivery + derive, nothing else**:
 the backend composes a prompt from facts it derives itself (Constitution X),
 delivers it through the shared injection machinery
 ([agent-send](/hexokit/agent-send.md) § Send Path), and the operator acts through its own
-shell (e.g. `tmux rename-window`, `rk riff`); the outcome surfaces on the normal derive
+shell (e.g. `tmux rename-window`, `xk riff`); the outcome surfaces on the normal derive
 tick. There is NO persisted mailbox, NO response channel or reply parsing —
 the operator is not an RPC service. The two HTTP handlers enqueue valid
 non-chat requests when delivery returns a busy rejection or a pre-paste
@@ -40,7 +40,7 @@ under the shared deadline): the two HTTP handlers (window- and
 server-scoped), the system-initiated **auto-name tracker**
 (`api/auto_name.go`), which rides the SSE per-server tick beside the
 waiting-push tracker and fires the `fix-tab-name` request when a subject window
-transitions busy→idle — run-kit owns the derivable trigger, the operator owns
+transitions busy→idle — HexoKit owns the derivable trigger, the operator owns
 the rename judgment — and the **queue-tracker drain**, which enters the same
 core through its detached delivery closure, which validates queued inputs
 and renders from freshly fetched sessions. The window-scoped subject-fact
@@ -54,10 +54,10 @@ registered in `api/router.go` beside the other window verbs (`/send`,
 UI request path routes through the operator — operator features degrade to
 **absent** when no operator runs, never to blocking (the inside/outside razor).
 
-The operator window's creation is rk's: `rk operator`
+The operator window's creation is rk's: `xk operator`
 ([cli](/hexokit/architecture/cli.md) § CLI Subcommands, `operator` row)
 creates the window and stamps `@rk_win_role=operator` atomically — the role
-mark rides the create path's full `rk role` write-path sequence, so no operator
+mark rides the create path's full `xk role` write-path sequence, so no operator
 window exists unmarked. fab-kit's `fab operator` remains the legacy launcher
 entry pending the `[rkop]` delegation. (260903-a8e4-rk-operator-launcher)
 
@@ -90,7 +90,7 @@ composer hold queues it (202, drain on idle).
   server-rendered, busy ⇒ enqueue ⇒ `202 {"queued": true}`.
   The Conductor hands over plans through the same lane with `conductor-plan`.
 
-The request lane's CLI door is `rk operator request` (the Requirement below): a
+The request lane's CLI door is `xk operator request` (the Requirement below): a
 thin client over the two routes via `resolveOrigin` — a pane agent (and the MCP
 `operator_request` tool, [mcp](/hexokit/mcp.md)) can hand the operator a work
 item without the dashboard. It adds NO lane — the closed registry is the single
@@ -148,11 +148,11 @@ undecodable body (400).
 - **THEN** it returns `400` with a `writeError` JSON body and performs no
   session fetch and no tmux call.
 
-**Server-initiated, subject-addressed sends.** `operatorTemplates` contains the client-selectable request IDs published by `OperatorTemplateList()` and `rk operator request --list`. The [PR nudge tracker](/hexokit/pr-nudge.md) is a sibling of the registry. It composes facts as plain strings, resolves the subject window's agent pane, checks idle state, and submits through the shared `injectIntoPane` adapter. Its source is the live PR observation. The operator-request registry and queue serve requests addressed to the operator window. (h1vs)
+**Server-initiated, subject-addressed sends.** `operatorTemplates` contains the client-selectable request IDs published by `OperatorTemplateList()` and `xk operator request --list`. The [PR nudge tracker](/hexokit/pr-nudge.md) is a sibling of the registry. It composes facts as plain strings, resolves the subject window's agent pane, checks idle state, and submits through the shared `injectIntoPane` adapter. Its source is the live PR observation. The operator-request registry and queue serve requests addressed to the operator window. (h1vs)
 
-### Requirement: The `rk operator request` verb — the CLI door onto the request lane
-`rk operator request <template> [--window @N] [--text <t>] [--session <s>] [--mode <mode>] [-L <server>] [--json] | --list [--json]`
-(`cmd/rk/operator_request.go`) is a client over the two operator-request
+### Requirement: The `xk operator request` verb — the CLI door onto the request lane
+`xk operator request <template> [--window @N] [--text <t>] [--session <s>] [--mode <mode>] [-L <server>] [--json] | --list [--json]`
+(`cmd/xk/operator_request.go`) is a client over the two operator-request
 routes via `resolveOrigin`. The verb's handler runs pre-flight before the
 daemon POST. It requires a single positional template id from
 `api.OperatorTemplateList()` except for `--list`, and validates the window
@@ -178,7 +178,7 @@ work, it is not refused) plus one stderr chatter note (`operator is busy; the
 request is queued and drains when it is idle`); `400` ⇒ usage (exit 2); any
 other non-2xx or a transport error ⇒ operational (exit 1), the daemon's
 optional `code` field riding through as `error.reason` under `--json` and an
-unreachable daemon carrying the hint `start it with rk daemon start`. Unlike
+unreachable daemon carrying the hint `start it with xk daemon start`. Unlike
 `notify`/`tab wake` the verb is NOT fail-silent. Under `--json`, stdout carries
 exactly one envelope document via the shared `outputSink` helper
 (`JSONResult`/`JSONError` — [cli](/hexokit/architecture/cli.md) § CLI
@@ -193,13 +193,13 @@ the same verb is the `operator_request` policy row ([mcp](/hexokit/mcp.md)).
 (sjs1)
 
 #### Scenario: A busy operator is a queued success
-- **GIVEN** a valid `rk operator request brief-me` against a busy operator
+- **GIVEN** a valid `xk operator request brief-me` against a busy operator
 - **WHEN** the daemon answers `202 {"queued":true}`
 - **THEN** the verb exits 0, prints `queued brief-me` on stdout and the busy
   note on stderr, and under `--json` reports `result.queued:true`.
 
 #### Scenario: Handler pre-flight precedes the daemon POST
-- **GIVEN** `rk operator request brief-me --window @3` (a server-scoped
+- **GIVEN** `xk operator request brief-me --window @3` (a server-scoped
   template with `--window`)
 - **WHEN** the verb runs
 - **THEN** it exits 2 naming the server-scoped rule and the daemon receives
@@ -527,7 +527,7 @@ actuation command
 (`tmux rename-window -t {windowId} "<new-name>"`, 2-4 words, kebab-case
 preferred), instructs the operator to DO NOTHING when the current name already
 accurately describes the work (the no-op judgment belongs to the operator, not
-to run-kit — the inside/outside razor), and explicitly bounds the operator's
+to HexoKit — the inside/outside razor), and explicitly bounds the operator's
 action ("Do not reply to this message or take any other action").
 
 #### Scenario: Rendered prompt carries the derived facts
@@ -695,7 +695,7 @@ returns 404 with `plan file not found: <path>`. Validation failures never queue.
 machine's Conductor. It renders the cleaned path with `%q` and includes
 the supplied mode when present. The prompt directs the operator to use the
 plan file's slug as the group, dry-run the queue, then use the same entries
-and mode in one live `rk operator autopilot queue` call without waiting for
+and mode in one live `xk operator autopilot queue` call without waiting for
 group, step, or mode confirmation. When the mode is omitted, the dry-run
 resolves it from `operator.merge_mode`, falling back to `cherry-pick-ladder`,
 and the live call uses that mode explicitly.
@@ -704,8 +704,8 @@ The prompt grants confirmation to queue the plan. Held modes
 (`cherry-pick-ladder` and `stacked-prs`) require the user's word to
 merge. `merge-auto` merges green PRs. If another decision is needed, the
 operator leaves the plan unqueued, explains the question in its pane, and
-sends one `rk notify` to the user. It checks the full queue listing with
-`rk operator autopilot status --json` and skips the handoff if its group
+sends one `xk notify` to the user. It checks the full queue listing with
+`xk operator autopilot status --json` and skips the handoff if its group
 already has a queue. The operator sends no reply to the Conductor. The
 group's `plan-done` event is the outcome signal.
 
@@ -721,9 +721,9 @@ SHALL render the routing fact table — for every non-operator window across the
 server's sessions: session name, `@N` window id, window name, worktree path,
 agent state, and fab change/stage when non-empty — then the user's task text
 in the delimited data block, then the instruction to pick an appropriate
-worktree/riff preset and spawn via the `rk riff` CLI (naming the discovery commands
-`rk riff --list-riff-presets`, the `rk riff [--riff-preset <p>] "<task>"` shape, and
-`rk riff --help` for the full flags), and the explicit bounds: spawn EXACTLY
+worktree/riff preset and spawn via the `xk riff` CLI (naming the discovery commands
+`xk riff --list-riff-presets`, the `xk riff [--riff-preset <p>] "<task>"` shape, and
+`xk riff --help` for the full flags), and the explicit bounds: spawn EXACTLY
 ONE agent, do not modify any existing window, and on repo/project ambiguity
 ask nothing — pick the current server's dominant project and note the choice
 in the spawned window's name. The operator spawns through its own shell —
@@ -733,7 +733,7 @@ run-kit adds no backend spawn path.
 - **GIVEN** derived facts for a server with two work windows and an operator
 - **WHEN** the template renders with text "add retry to the flaky poll"
 - **THEN** the prompt contains both windows' rows (and not the operator's own
-  row), the delimited task text, the `rk riff` instructions, and the
+  row), the delimited task text, the `xk riff` instructions, and the
   spawn-exactly-one bound.
 
 ### Requirement: The `find-discussion` template (server-scoped)
@@ -792,9 +792,9 @@ ONLY the waiting rows (filtered in the render func; the handler's
 waiting tab the prompt instructs the operator to read the transcript tail to
 find the pending question. ROUTINE prompts (trust/permission dialogs, yes/no
 confirmations with an obvious safe answer) may be answered directly via the
-named verb `rk mux send @N "<answer>" --answer` (the `--answer` flag is
+named verb `xk mux send @N "<answer>" --answer` (the `--answer` flag is
 required: a waiting pane refuses a plain send). Everything else is ESCALATED,
-never answered, via `rk notify --title "<window-name>: stuck" "<the pending
+never answered, via `xk notify --title "<window-name>: stuck" "<the pending
 question>"`. The prompt carries the hard never-answer list — credential or
 login prompts, destructive confirmations (delete/overwrite/reset), anything
 ambiguous — escalate those instead. Bounds: touch only the waiting windows
@@ -803,8 +803,8 @@ listed; do not rename or kill any window.
 #### Scenario: Only waiting rows, both verbs, the never-answer list
 - **GIVEN** two waiting windows and one active window
 - **WHEN** `whats-stuck` renders
-- **THEN** the prompt lists exactly the two waiting rows, names `rk mux send
-  @N "<answer>" --answer` and `rk notify --title` verbatim, and carries the
+- **THEN** the prompt lists exactly the two waiting rows, names `xk mux send
+  @N "<answer>" --answer` and `xk notify --title` verbatim, and carries the
   never-answer list.
 
 ### Requirement: The `color-tabs` template (server-scoped)
@@ -818,7 +818,7 @@ operator needs to see what is already set for its do-nothing judgment), and the
 transcript path or a `transcript unavailable` note. The prompt then instructs,
 in order: (1) READ each tab — the transcript JSONL tail (~30 lines; never
 capture-pane for an agent tab — alt-screen zero scrollback), with
-`rk mux capture @N` as the fallback for a tab with no transcript (plain shell
+`xk mux capture @N` as the fallback for a tab with no transcript (plain shell
 windows have real scrollback); (2) CATEGORIZE — a suggested default scheme
 (feature → `blue`, bugfix → `red`, infra/tooling → `slate`, docs → `teal`,
 experiments → `purple`); the operator MAY substitute a scheme that better fits
@@ -849,7 +849,7 @@ trivially-answerable nothing-to-color prompt (the brief-me posture).
   unlabeled with no transcript)
 - **WHEN** `color-tabs` renders
 - **THEN** the prompt contains both rows with their `labels:` clauses, the
-  `rk mux capture` fallback, all three closed vocabularies verbatim, the unset
+  `xk mux capture` fallback, all three closed vocabularies verbatim, the unset
   form, the coherent-scheme and do-nothing clauses, the repaint note, and the
   bounds; the operator's own row never appears.
 - **AND GIVEN** zero non-operator windows, **THEN** the prompt still renders
@@ -860,11 +860,11 @@ The registry's `update-annotations` entry (`serverScoped: true`,
 `acceptsSession: true`, no `acceptsText`) SHALL render a note-writing prompt
 over the routing table — one `writeDigestRow` row per non-operator window
 (identity session/`@N`/name, worktree, agent state + duration, fab change/stage
-when non-empty, and the per-row transcript JSONL path or the `rk mux capture
+when non-empty, and the per-row transcript JSONL path or the `xk mux capture
 @N` fallback note for a tab with no transcript — plain shell windows have real
 scrollback, agent TUIs do not). For each tab the prompt instructs the operator
 to: READ the transcript tail (~30 JSONL lines; NEVER capture-pane an agent
-tab), with `rk mux capture @N` as the fallback for a transcript-less tab; then
+tab), with `xk mux capture @N` as the fallback for a transcript-less tab; then
 WRITE or refresh a short one-line `@rk_win_note` saying WHY the tab is in its
 current state via the exact epoch-prefixed actuation
 `tmux set-option -wt @N @rk_win_note "$(date +%s):<one-line note>"`, bounded at
@@ -884,7 +884,7 @@ acceptsSession lane above).
 - **GIVEN** a server with two agent windows and an idle operator
 - **WHEN** `update-annotations` renders
 - **THEN** the prompt lists both rows (the operator's own row never appears),
-  the transcript-tail read instruction with the `rk mux capture` fallback, the
+  the transcript-tail read instruction with the `xk mux capture` fallback, the
   exact epoch-prefixed `tmux set-option -wt @N @rk_win_note` command with the
   ~100-char bound, the skip-when-nothing-meaningful clause, the repaint note,
   and the write-only bounds.
@@ -1089,13 +1089,13 @@ every caller for one consumer).
 '<value>'` (and `-u` to unset) as the actuation, with the closed vocabularies
 enumerated verbatim; the repaint arrives on the ~12s safety poll.
 **Why**: matches every shipped template's actuation style (rename-window,
-kill-window, rk riff, rk mux send); zero new failure modes (no daemon-URL
+kill-window, xk riff, xk mux send); zero new failure modes (no daemon-URL
 resolution, works for remote-host operators); the operation is a minutes-long
 fire-and-forget batch, so a trailing ≤12s repaint is marginal. Invalid typed
 values degrade harmlessly (`parseWindows` collapses unknown marker tokens and
 normalizes stored flat marker tokens; color and flair are picker-reversible).
 **Rejected**: instructing the operator to `curl POST
-$(rk url)/api/windows/@N/options` (immediate repaint + validation, but a longer
+$(xk url)/api/windows/@N/options` (immediate repaint + validation, but a longer
 fragile prompt introducing an operator→HTTP dependency no template has); a new
 rk label verb (CLI-surface expansion for a cosmetic-latency win).
 *Introduced by*: 260824-4940-operator-semantic-tab-coloring
@@ -1199,7 +1199,7 @@ single delivery attempt.
 retry semantics (Constitution II rejects it); a response channel would turn the
 operator into an RPC service and require reply parsing. The operator acts
 through its shell and the result arrives through the derive loop rk already
-runs — run-kit owns the derivable and deterministic; the operator owns judgment
+runs — HexoKit owns the derivable and deterministic; the operator owns judgment
 over content (Constitution II/X). The in-memory queue preserves an explicit
 user action across a busy window without crossing either line.
 **Rejected**: a persisted request queue/mailbox (Constitution II); a response
@@ -1373,14 +1373,14 @@ window).
 **Decision**: `api.OperatorTemplateList()` returns one `OperatorTemplateInfo`
 (id and declared flags) per registry entry, sorted by id. The
 `operatorTemplates` map remains unexported.
-**Why**: `cmd/rk` already links `rk/api`; `--list` and the pre-flight scope
+**Why**: `cmd/xk` already links `rk/api`; `--list` and the pre-flight scope
 checks need only data; the daemon remains the enforcer.
 **Rejected**: a `GET /api/operator-templates` route (new surface for data
 compiled into the same binary, Constitution IV); moving the registry to an
 internal package (churns `api/operator.go` for no behavior gain).
 *Introduced by*: 260911-sjs1-rk-operator-request-verb
 
-### `rk operator request` is not fail-silent
+### `xk operator request` is not fail-silent
 **Decision**: unlike `notify` and `tab wake`, an unreachable daemon or a
 non-2xx is a non-zero exit with a message (and a `hint` under `--json`).
 **Why**: a request is work handed over — the receipt is the verb's purpose, and

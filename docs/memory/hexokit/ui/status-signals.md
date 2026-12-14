@@ -2,7 +2,7 @@
 description: "Status signaling: PR registers and glyphs, the compositional status dot, the server-class glyph axis (protected shield + external ↗), waiting/attention surfacing + the neutral count chip, the tty tile header's progress chip, the row flyout card (one shared shell on four mounts, both pointer classes), the two-tier tooltip taxonomy, and the desktop status bar (window-mirror + host clusters, the ◷ clock chip, raw-value copy segments, measured priority fold, PANE-on yield)."
 type: memory
 ---
-# run-kit UI — Status Signals
+# HexoKit UI — Status Signals
 
 ## PR Status
 

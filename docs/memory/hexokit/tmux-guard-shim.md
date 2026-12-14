@@ -1,8 +1,8 @@
 ---
 type: memory
-description: "The tmux guard PATH shim fronts tmux with `rk mux guard` and refuses `kill-server` without an explicit socket. Covers the permanent `tmux-guard` alias, real-tmux resolution, pass-through, fail-open behavior, shared browser and tmux startup wiring, shell-init PATH ordering, and doctor diagnostics."
+description: "The tmux guard PATH shim fronts tmux with `xk mux guard` and refuses `kill-server` without an explicit socket. Covers the permanent `tmux-guard` alias, real-tmux resolution, pass-through, fail-open behavior, shared browser and tmux startup wiring, shell-init PATH ordering, and doctor diagnostics."
 ---
-# tmux Guard PATH Shim (`rk mux guard`)
+# tmux Guard PATH Shim (`xk mux guard`)
 
 **Domain**: run-kit
 
@@ -14,24 +14,24 @@ tmux pane kills the host tmux server it lives in — a class prose guidance
 
 ## Overview
 
-- **`rk mux guard [tmux args…]`** (`app/backend/cmd/rk/tmux_guard.go`) — the
+- **`xk mux guard [tmux args…]`** (`app/backend/cmd/xk/tmux_guard.go`) — the
   canonical command, a visible `mux` family member that decides block vs pass
   over the tmux argv, then process-replaces itself with the real tmux on pass.
-  **`rk tmux-guard` survives as a PERMANENT hidden root alias** — Hidden, no
+  **`xk tmux-guard` survives as a PERMANENT hidden root alias** — Hidden, no
   cobra `Deprecated`, never warns, never removable: installed shims exec the
   literal name, so this form must resolve silently forever (cli-layering
   delegation rule 3, the same class as `agent-hook`). Both instances are built
   by one factory (`newTmuxGuardCmd`) sharing the untouched `runTmuxGuard` core.
 - **The shim** at `~/.local/share/rk/shims/tmux` — a self-healing `#!/bin/sh`
-  script that probes the embedded rk path, execs `rk mux guard`, or fails open
-  to the real tmux. `rk agent setup` installs and removes the script and a
+  script that probes the embedded rk path, execs `xk mux guard`, or fails open
+  to the real tmux. `xk agent setup` installs and removes the script and a
   marker-owned shell startup block shared with the browser openers. See
-  [agent-state](/hexokit/agent-state.md) § `rk agent setup`.
-- **A `rk shell-init zsh|bash` PATH re-assert** (`app/backend/cmd/rk/shell_init.go`,
+  [agent-state](/hexokit/agent-state.md) § `xk agent setup`.
+- **A `xk shell-init zsh|bash` PATH re-assert** (`app/backend/cmd/xk/shell_init.go`,
   `shimPathReassert`) — a second, later assertion that moves the shims dir back
   to the front of `PATH` from `.zshrc`/`.bashrc`, after login-profile prepends
   such as `brew shellenv` have run.
-- **A `rk doctor` check** (`tmux-guard shim`) reporting install state and PATH
+- **A `xk doctor` check** (`tmux-guard shim`) reporting install state and PATH
   resolution.
 
 The guard covers **every** harness that resolves `tmux` through `PATH` — Claude
@@ -101,13 +101,13 @@ arguments never read as command words:
 
 ### Requirement: Real-tmux resolution never resolves the shim
 `findRealTmux(pathEnv, shimDir)` delegates to `tmux.FindRealBinary(pathEnv, shimDir)`
-in `internal/tmux/binary.go` (wrapping errors with the `"rk mux guard: "` prefix),
-so `rk mux guard`, `rk doctor`, and `internal/tmux`'s own subprocess runner share
+in `internal/tmux/binary.go` (wrapping errors with the `"xk mux guard: "` prefix),
+so `xk mux guard`, `xk doctor`, and `internal/tmux`'s own subprocess runner share
 one shim-skipping resolver (`tmux.Binary()` / `tmux.ResolveBinary(env)` let the
 daemon and CLI invoke the real `tmux` directly without hopping through the shim).
 `FindRealBinary` SHALL scan `PATH` and return the first executable regular file
 named `tmux` that is not the shim, erroring when none exists — it MUST never
-resolve the shim (an infinite shim → `rk mux guard` → shim loop). Two independent
+resolve the shim (an infinite shim → `xk mux guard` → shim loop). Two independent
 exclusions apply: PATH entries equal to the rk shims dir (`tmux.ShimsRelDir`)
 are skipped, and any candidate whose head (first `tmux.ShimSniffLimit` = 512
 bytes) sniffs as the rk shim (`tmux.SniffsAsShim`) — by `tmux.ShimMarker` or by
@@ -128,9 +128,9 @@ exit code with no relay code. On block it SHALL print the refusal message to
 stderr and exit **1** (operational class per the toolkit exit-code convention),
 naming the precedence trap, the canonical remedy (`tmux -L <name> kill-server`),
 and the bypass. Every user-facing message prefix names the canonical command
-(`rk mux guard: BLOCKED: …`); first-generation installed shims keep their frozen
-old-prefix (`rk tmux-guard:`) fallback text — installed-artifact text is never
-rewritten outside `rk agent setup`. The exec call sits behind the injectable `tmuxGuardExec` seam so
+(`xk mux guard: BLOCKED: …`); first-generation installed shims keep their frozen
+old-prefix (`xk tmux-guard:`) fallback text — installed-artifact text is never
+rewritten outside `xk agent setup`. The exec call sits behind the injectable `tmuxGuardExec` seam so
 tests never execute a real binary, and the subcommand carries
 `DisableFlagParsing` + `ArbitraryArgs` so tmux flags reach the guard rather than
 cobra.
@@ -167,7 +167,7 @@ The installed shim (`tmuxShimScript`) SHALL run three stages, in file order:
   form), passing the original argv verbatim. This MUST stay the script's
   **first** `exec ` line with the rk path spelled **literally**, because
   `tmuxShimExecTarget` reads the first double-quoted value on the first such
-  line and every `rk doctor` shim state is built on it; that parse is
+  line and every `xk doctor` shim state is built on it; that parse is
   generation-agnostic (the rk path is the first quoted token in both the
   `tmux-guard` and `mux guard` exec forms), so doctor verifies both shim
   generations identically. The fail-open exec of the resolved tmux comes later
@@ -200,7 +200,7 @@ compile-time constant or composed at run time from `$HOME`.
 - **GIVEN** the embedded rk path is momentarily absent (a package manager's
   non-atomic relink) and returns within the probe budget
 - **WHEN** any `tmux …` resolves through the shim
-- **THEN** the shim stalls silently and then execs `rk mux guard` with the
+- **THEN** the shim stalls silently and then execs `xk mux guard` with the
   original argv — never exiting 127
 
 #### Scenario: a permanently dangling rk path falls open
@@ -223,7 +223,7 @@ compile-time constant or composed at run time from `$HOME`.
   `["-L", "scratch", "kill-server"]` and `RK_TMUX_GUARD=off` both pass through,
   and the exec'd environment carries neither `RK_TMUX_GUARD` nor any `_rk_*` value
 
-### Requirement: `rk agent setup` install/uninstall contract
+### Requirement: `xk agent setup` install/uninstall contract
 The managed shims and their shared PATH block are **user-global**. Setup applies
 them once after the per-agent hook loop, with consent for file writes, idempotent
 replacement, and exact removal on `--uninstall`. Interactive and `--yes` runs
@@ -263,7 +263,7 @@ is available under `--dry-run`.
 
 #### Scenario: fresh install then uninstall
 - **GIVEN** a fresh temp home
-- **WHEN** `rk agent setup` runs with consent, then `--uninstall` runs with consent
+- **WHEN** `xk agent setup` runs with consent, then `--uninstall` runs with consent
 - **THEN** setup installs the executable shims and writes the block to `.zshenv`
   and `.bashrc`. Uninstall removes the owned shims and the block while preserving
   the rest of each startup file.
@@ -273,8 +273,8 @@ is available under `--dry-run`.
 - **WHEN** install re-runs
 - **THEN** the block is replaced in position, exactly once, with no duplicate
 
-### Requirement: `rk shell-init` re-asserts the shims dir at the front of PATH
-`rk shell-init zsh` and `rk shell-init bash` SHALL emit, after the completion
+### Requirement: `xk shell-init` re-asserts the shims dir at the front of PATH
+`xk shell-init zsh` and `xk shell-init bash` SHALL emit, after the completion
 script, a POSIX block (valid in both shells and under `set -eu`) that — only when
 `$HOME/.local/share/rk/shims` is a directory **at eval time** — removes every
 occurrence of that directory from `PATH` and prepends it exactly once. The path is
@@ -282,12 +282,12 @@ written `$HOME/` + `rkShimsRelDir`, shell-expanded like the agent-setup PATH blo
 (a test pins the two together); the directory is matched literally (quoted inside
 the `case` and `%%`/`#` patterns); every temporary is `_rk_`-prefixed and unset.
 Repeated evals converge on the same `PATH`. `fish` and `powershell` output carries
-no block — the shim is wired only into zsh/bash startup files. The `rk agent setup`
+no block — the shim is wired only into zsh/bash startup files. The `xk agent setup`
 PATH block is the first assertion and the only one non-interactive zsh reads.
 
 #### Scenario: a later brew shellenv is undone
 - **GIVEN** the shims dir exists and `PATH=/opt/homebrew/bin:<shims>:/usr/bin:<shims>`
-- **WHEN** the `rk shell-init` output is eval'd (once or twice)
+- **WHEN** the `xk shell-init` output is eval'd (once or twice)
 - **THEN** `PATH` is `<shims>:/opt/homebrew/bin:/usr/bin` and no `_rk_*` variable remains
 
 #### Scenario: no shim installed
@@ -295,7 +295,7 @@ PATH block is the first assertion and the only one non-interactive zsh reads.
 - **WHEN** the output is eval'd
 - **THEN** `PATH` is unchanged
 
-### Requirement: `rk doctor` check states
+### Requirement: `xk doctor` check states
 The `tmux-guard shim` check SHALL be pure over an injected
 `(home, pathEnv, lookPath)` triple and report:
 
@@ -304,7 +304,7 @@ The `tmux-guard shim` check SHALL be pure over an injected
 | No file at the shim path | OK + note "not installed (optional …)" |
 | Marker-less file at the shim path | OK + note (a user file, not an installed shim) |
 | File exists but cannot be read | FAIL + permissions hint (PATH resolution needs no read permission, so tmux may already be dying against it) |
-| Shim's embedded rk path missing or not executable, or its exec line unparseable | FAIL + `rk agent setup` re-install hint naming the dangling path and the ~3s-stall-then-unguarded consequence |
+| Shim's embedded rk path missing or not executable, or its exec line unparseable | FAIL + `xk agent setup` re-install hint naming the dangling path and the ~3s-stall-then-unguarded consequence |
 | `LookPath("tmux")` resolves elsewhere, or nowhere | FAIL + PATH-ordering hint (open a new shell / check the block) |
 | Resolves to the shim but `findRealTmux` finds nothing behind it | FAIL + install-tmux hint |
 | Resolves to the shim, embedded rk alive, real tmux behind it | OK + note "installed; PATH resolves tmux to the shim" |
@@ -315,7 +315,7 @@ Path comparison uses symlink evaluation with a lexical-clean fallback
 (`doctorSamePath`). Per toolkit Principle 9, `[ OK ]` rows route through the
 quiet-gated `sink.Notef` and only `[FAIL]` rows use ungated stderr.
 
-**As-planned transient**: immediately after `rk agent setup` and before a new shell
+**As-planned transient**: immediately after `xk agent setup` and before a new shell
 is opened, the check FAILs because the current shell's `PATH` predates the block —
 the hint says to open a new shell.
 
@@ -338,9 +338,9 @@ incidents share. These shapes pass by design, not by defect:
   re-implementing each wrapper's argument grammar.
 - **PATH prepends after the shell-init line** — zsh reads `~/.zprofile` *after*
   `.zshenv`, so an `eval "$(brew shellenv)"` there re-prepends `/opt/homebrew/bin`
-  ahead of the shims dir. `rk shell-init` (eval'd later, from `.zshrc`/`.bashrc`)
+  ahead of the shims dir. `xk shell-init` (eval'd later, from `.zshrc`/`.bashrc`)
   re-asserts the shim and undoes that; what still passes is a shell that never
-  evals `rk shell-init` (or `shll shell-init` once it wires hexokit) and any prepend
+  evals `xk shell-init` (or `shll shell-init` once it wires hexokit) and any prepend
   that runs **after** the shell-init line. The doctor PATH-resolution check is the
   detection surface; `docs/site/customizing-tmux.md` documents the rc-file order.
 - **Scoped kills** (`kill-session`/`kill-window`/`kill-pane`) — deliberate v1
@@ -350,7 +350,7 @@ incidents share. These shapes pass by design, not by defect:
   shape the Go decision catches beyond a literal bare `kill-server` passes. The
   trade is deliberate (see § Design Decisions → *Availability wins when rk is
   unreachable*), and the window is a few seconds per upgrade unless the path is
-  permanently dangling — which `rk doctor` FAILs on.
+  permanently dangling — which `xk doctor` FAILs on.
 
 A harness-specific pre-tool hook (e.g. Claude Code `PreToolUse`) is a separate,
 complementary mechanism with a different owner surface — not part of this shim.
@@ -383,7 +383,7 @@ artifact already solved the stable-path problem with the
 `resolveRkPath`/`validateHookPath` pattern, so the shim mirrors the established
 managed-artifact contract. The same shell-unsafe-char rejection applies, since the
 path sits inside double quotes in the script.
-**Rejected**: a bare `exec rk mux guard "$@"` — simpler but PATH-fragile in
+**Rejected**: a bare `exec xk mux guard "$@"` — simpler but PATH-fragile in
 precisely the non-interactive-shell environments this change targets.
 *Introduced by*: `260805-blyf-tmux-guard-path-shim`
 
@@ -422,7 +422,7 @@ invocation IS tmux's socket flag, and consuming it would change the guarded
 command's meaning. The pinned invariant is no silent retarget: the explicit
 socket either rides into tmux or the invocation is blocked with the canonical
 remedy.
-**Rejected**: rejecting `-L` (would break `rk mux guard -L x kill-server`, the
+**Rejected**: rejecting `-L` (would break `xk mux guard -L x kill-server`, the
 canonical explicit-socket form).
 *Introduced by*: `260815-mi5s-mux-guard-move`
 
@@ -511,7 +511,7 @@ passing check with an informational note; the check FAILs only on mis-wiring
 (unreadable file, dangling embedded rk path, PATH resolving elsewhere, no real
 tmux behind the shim).
 **Why**: the shim is optional, so failing every machine that has not installed it
-would make `rk doctor` useless as a dependency gate. The dangling-rk case is
+would make `xk doctor` useless as a dependency gate. The dangling-rk case is
 promoted to a FAIL specifically because it is the most damaging mis-wiring the
 shim cannot self-heal: the probe budget absorbs a *transient* dangle (an upgrade's
 relink window) but cannot outwait a *permanent* one — the recorded brew
@@ -631,10 +631,10 @@ guarded against); script-content pins alone for the shim stages (they pin text, 
 behavior — the fork-loop bug lived in a shape a content pin would have accepted).
 *Introduced by*: `260805-blyf-tmux-guard-path-shim`
 
-### The PATH re-assert lives in `rk shell-init`, checked at eval time
-**Decision**: `rk shell-init zsh|bash` emits a `[ -d "$HOME/.local/share/rk/shims" ]`-guarded
+### The PATH re-assert lives in `xk shell-init`, checked at eval time
+**Decision**: `xk shell-init zsh|bash` emits a `[ -d "$HOME/.local/share/rk/shims" ]`-guarded
 block that drops every occurrence of the shims dir from `PATH` and prepends it once;
-the `rk agent setup` block in `.zshenv`/`.bashrc` stays as the first assertion.
+the `xk agent setup` block in `.zshenv`/`.bashrc` stays as the first assertion.
 **Why**: shell-init is eval'd from `.zshrc`/`.bashrc`, which run after `.zprofile`'s
 `brew shellenv`, so it is the assertion interactive shells end on; `.zshenv` remains
 the only one non-interactive agent zsh shells read. Checking the directory in the

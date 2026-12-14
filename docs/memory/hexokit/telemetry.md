@@ -8,7 +8,7 @@ description: "Anonymous HexoKit usage telemetry through the shared shll sender. 
 
 ## Overview
 
-`rk serve` records UI connections through `/ws/state` and runs one sender goroutine. HexoKit decides when to offer the day's client kinds to the shared Go library `github.com/sahil87/shll/src/telemetry`, whose `upload` package talks to the collector. Once a minute the same sender uploads the uses the toolkit's command-line tools record.
+`xk serve` records UI connections through `/ws/state` and runs one sender goroutine. HexoKit decides when to offer the day's client kinds to the shared Go library `github.com/sahil87/shll/src/telemetry`, whose `upload` package talks to the collector. Once a minute the same sender uploads the uses the toolkit's command-line tools record.
 
 ## Requirements
 
@@ -58,7 +58,7 @@ The upload runs in one goroutine beside the sender, under a context bounded by `
 
 ### Requirement: Notice grace period
 
-Both `rk serve` and `rk telemetry status` use the `NoticeGate` from `daemonTelemetryConfig()`. It reads the first-shown mark for `shared-telemetry-notice` from the announcement store in `<state>/announcements.json`. A missing, unreadable, malformed, or zero mark keeps the gate closed. Only the mark for this in-app notice qualifies, even if the shared state contains a mark from another tool's terminal notice.
+Both `xk serve` and `xk telemetry status` use the `NoticeGate` from `daemonTelemetryConfig()`. It reads the first-shown mark for `shared-telemetry-notice` from the announcement store in `<state>/announcements.json`. A missing, unreadable, malformed, or zero mark keeps the gate closed. Only the mark for this in-app notice qualifies, even if the shared state contains a mark from another tool's terminal notice.
 
 The frontend records that mark when the notice strip first displays the notice. Each page load reports `shown` at most once per notice, so the 24-hour grace period starts at the first render of the strip. [Notice strip](/hexokit/announcements.md#notice-strip)
 
@@ -68,11 +68,11 @@ The sender copies the in-app timestamp with `shared.MarkNoticeShown(mark)` and w
 
 The library owns the v1 payload, compiled endpoint `https://telemetry.shll.ai/v1/ping`, daily send state, 15-minute hold on unanswered requests, and retirement. Its machine-wide file `~/.config/shll/telemetry.json` holds the random install ID shared by the shll tools and the machine-wide opt-out. Daily state lives in `$XDG_STATE_HOME/shll/telemetry/hexokit.json`, with `~/.local/state` as the default state root. Each command-line tool has a file of its own beside it, holding its last day sent and, until it is sent, the use recorded that day. It suppresses repeat pings for the same kinds after a daemon restart on the same UTC day. A new kind can qualify for another same-day ping under the same ID.
 
-Only an official release build sends. `cmd/rk` sets `telemetry.Config.Release` from `main.telemetryRelease`, which the release workflow alone stamps as `true`. Without it `Config.sendingVersion()` hands the library an empty version, so the daemon calls neither `Send` nor `Flush` and status reports `development_build`, whatever `main.version` holds. The library also requires a numeric `x.y.z` release version and blocks sending when `DO_NOT_TRACK` is nonempty and differs from `0`, when `CI` is nonempty, or when the collector has retired that release. The public contract defines the payload fields, client enums, and collector responses. [Public telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md) · [Release version stamping](/hexokit/build-and-release.md)
+Only an official release build sends. `cmd/xk` sets `telemetry.Config.Release` from `main.telemetryRelease`, which the release workflow alone stamps as `true`. Without it `Config.sendingVersion()` hands the library an empty version, so the daemon calls neither `Send` nor `Flush` and status reports `development_build`, whatever `main.version` holds. The library also requires a numeric `x.y.z` release version and blocks sending when `DO_NOT_TRACK` is nonempty and differs from `0`, when `CI` is nonempty, or when the collector has retired that release. The public contract defines the payload fields, client enums, and collector responses. [Public telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md) · [Release version stamping](/hexokit/build-and-release.md)
 
 ### Requirement: What the two switches guarantee
 
-HexoKit's own switch, `telemetry.enabled`, is available in Settings under Behavior, through **Telemetry: Enable for HexoKit** and **Telemetry: Disable for HexoKit** in the palette, and through `rk telemetry enable` and `rk telemetry disable`. Switching it off changes only the setting on disk. The machine-wide switch is controlled through `shll telemetry disable` and `shll telemetry enable`. `DO_NOT_TRACK=1` also suppresses sending in processes that inherit it.
+HexoKit's own switch, `telemetry.enabled`, is available in Settings under Behavior, through **Telemetry: Enable for HexoKit** and **Telemetry: Disable for HexoKit** in the palette, and through `xk telemetry enable` and `xk telemetry disable`. Switching it off changes only the setting on disk. The machine-wide switch is controlled through `shll telemetry disable` and `shll telemetry enable`. `DO_NOT_TRACK=1` also suppresses sending in processes that inherit it.
 
 1. **A saved HexoKit switch-off stops everything the daemon sends: its own ping and the upload of recorded uses.** Settings writes that include the switch and CLI switch writes acquire `settings.LockTelemetrySwitch` before saving. The lock is on the directory containing the resolved `config.yaml` target, so processes that reach the same file through different links or use different state homes share it. The directory itself is the lock target. The sender makes one non-blocking attempt at that lock, rereads the switch, and holds the lock through the shared send and collector response. The attempt runs before any deadline exists, so a descheduled sender still takes a free lock. A busy lock skips that step's send, and a later step arms a fresh debounce. The upload of recorded uses takes the same lock the same way, rereads the switch under it once for the whole upload, and holds the lock until the upload returns or its bound ends; a busy lock skips that tick's upload. The upload keeps clear of a tick on which the daemon's own request is armed or less than a tick old, so the sender never holds the lock twice in a row and a writer's six-second wait (`switchLockWait`) outlasts one hold. A writer that cannot acquire the lock saves nothing and returns an error. Hand edits take effect on the sender's next read, which for recorded uses is the start of the next upload.
 2. **A ping only includes kinds observed while the machine-wide switch allows telemetry.** The sender snapshots the day's kinds, reads the machine-wide switch, then stats the shared config and its `telemetry.json.disabled` marker without opening them. It compares file identity, modification time, and size with the preceding step. On the first sample, on a file change, or when the switch first reads as on after being off, the sender keeps only currently connected kinds and clears its in-memory acknowledgements. It skips that step's send and arms a fresh debounce if the snapshot showed active clients and HexoKit's switch on. An off reading discards all observations. The sender checks the shared file identities again under the HexoKit switch lock immediately before calling `Send`.
@@ -81,7 +81,7 @@ A shared file change can drop a kind whose client has disconnected even if the s
 
 ### Requirement: Status gates
 
-`rk telemetry status` reads `shared.Inspect`, `shared.ReadMachine`, and the HexoKit setting without writing state or sending a ping. It reports the first closed gate in this order.
+`xk telemetry status` reads `shared.Inspect`, `shared.ReadMachine`, and the HexoKit setting without writing state or sending a ping. It reports the first closed gate in this order.
 
 | Gate | Condition |
 |---|---|

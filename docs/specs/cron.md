@@ -1,6 +1,6 @@
 # Cron — rk-Owned Clock Substrate
 
-> A server-scoped scheduling substrate hosted by the rk daemon: durable cron
+> A server-scoped scheduling substrate hosted by the HexoKit daemon: durable cron
 > entries in one intent file per tmux server, fired into agents resolved at
 > delivery time. The operator is the predominant client — its tick rides an
 > idle-anchored backoff schedule and survives operator death — but any agent
@@ -23,8 +23,8 @@
 > (`fab/plans/sahil/26-09-03-operator-pulse-plan.md`, apt-marten worktree) —
 > the clock moves into rk; fab keeps owning what a tick *means*. The operator
 > substrate it builds on is **shipped** (#839–#842 wave): `@rk_win_role=operator`
-> radio semantics with the `_rk-operator` home session, the `rk operator`
-> launcher, `rk mux sessions` role facts, and the quake terminal
+> radio semantics with the `_rk-operator` home session, the `xk operator`
+> launcher, `xk mux sessions` role facts, and the quake terminal
 > (the drawer + the top-bar quake launcher).
 
 ---
@@ -55,7 +55,7 @@ deliberately out of scope:
 | Interval (`every`) | time since last delivery | yes |
 | Duration-since-state (`backoff`) | a derived epoch (pane idle-since) | yes |
 | Edge trigger (`wake_on`) | a state *transition* (agent-state change) | yes — a watch, not a timer, but it shares everything except the predicate |
-| Ephemeral wait | one-shot, held by a live caller | **no** — `rk mux await` owns it (shipped); the boundary rule: a wait that must **outlive its intender** is a one-shot cron entry, an ephemeral one is an await |
+| Ephemeral wait | one-shot, held by a live caller | **no** — `xk mux await` owns it (shipped); the boundary rule: a wait that must **outlive its intender** is a one-shot cron entry, an ephemeral one is an await |
 
 Two scope rules:
 
@@ -70,7 +70,7 @@ Two scope rules:
 ## The Model
 
 1. **A stateless evaluator, pluggable invokers.** The clock's core is
-   `rk cron tick` — a short-lived idempotent verb: read the entry files,
+   `xk cron tick` — a short-lived idempotent verb: read the entry files,
    derived state (idle epochs, pane liveness), and the delivery log; compute
    what is due; deliver; append to the log; exit. (The fab operator state
    file is read for watchlist display only — § Watchlist — never to decide
@@ -196,7 +196,7 @@ every payload must tolerate that (ticks are idempotent by contract).
 `max < min`) and collapses the ladder to a flat "every `min` of quiet": every
 gap is `min`, anchored on the same last-genuine-idle epoch under the same
 anchor-join rule — the clock's own pings never restart the count, real
-activity does. `rk cron add --idle-every <dur>` is sugar that writes exactly
+activity does. `xk cron add --idle-every <dur>` is sugar that writes exactly
 `{kind: backoff, min: dur, max: dur}` — no new kind, no schema field. The two
 idle-aware clocks are not interchangeable:
 
@@ -208,7 +208,7 @@ idle-aware clocks are not interchangeable:
 The operator's "wake me every 3 minutes of quiet" reminder is the flat
 backoff, not the grid version.
 
-**One-shot (`once`).** `rk cron add --in <dur>` and `--at <RFC 3339 time>`
+**One-shot (`once`).** `xk cron add --in <dur>` and `--at <RFC 3339 time>`
 both store `{kind: once, at: <unix seconds>}`; `--in` is turned into the
 absolute time when the entry is added, so a daemon restart does not move it.
 Add and edit reject a time that is not in the future. A stored time that has
@@ -238,12 +238,12 @@ passed still loads, because that is the late fire.
   entry the tolerant load skips and one whose kind or time was mistyped in a
   hand edit; if the file cannot be decoded at all, nothing is trimmed.
 - **An unreadable log holds one-shots, id assignment and orphan expiry.** If the log
-  exists but cannot be read, one-shots do not fire, `rk cron add` assigns no
+  exists but cannot be read, one-shots do not fire, `xk cron add` assigns no
   id, and orphan expiry is skipped, until it can be read again.
 - **Held is not a fire.** A `when-idle` hold writes no line, so the entry
   stays due. A one-shot's fire carries `DueAt = now`, which opts it out of the
   2h hold bound: it waits for an idle agent for as long as that takes.
-- **Re-arming.** `rk cron edit <id> --in 20m` re-arms a one-shot, or turns a
+- **Re-arming.** `xk cron edit <id> --in 20m` re-arms a one-shot, or turns a
   repeating entry into one. The new time is what binds its receipts, so the
   entry's earlier lines do not count against it.
 - **Default policy.** A one-shot added with no `deliver` is stored as
@@ -255,7 +255,7 @@ passed still loads, because that is the late fire.
   on its next tick and removes it without firing it again.
 - **Timed form.** An entry with `at` accepts no wake trigger.
 
-**Plan-done subscription.** `rk cron add --once --wake-on plan-done --group <name>`
+**Plan-done subscription.** `xk cron add --once --wake-on plan-done --group <name>`
 stores `{kind: once}` and a `wake_on` with a valid autopilot group. `plan-done`
 means the group's items finished their pipelines and their PRs are ready for
 review. They may still be open. Ungrouped items produce no event, and a paused
@@ -294,7 +294,7 @@ URLs are comma-separated, in queue order. The first 20 are included and
     dropped) and fires on a later poll; a burst still coalesces into one
     delivery. The typed operator-tick entry's consumer seeds `60s` (rk defines
     the schema and the evaluator; the consumer — fab's clock reconcile — seeds
-    and tunes it through `rk cron add`/`edit`; `rk operator` is launcher-only and
+    and tunes it through `xk cron add`/`edit`; `xk operator` is launcher-only and
     never touches it). The operator loop entry is rk's own — see § Operator Loop
     Entry.
 
@@ -315,7 +315,7 @@ A second entry kind fires a **daemon function instead of typing a prompt**: a
 top-level `run: operator-loop` key (a closed set of one) marks it. It has no
 target, so `payload`, `target`, `deliver`, `if_absent`, `respawn` and `fresh_after` are not
 used and validation rejects them; at most one loop entry exists per server file,
-`rk cron add` has no flag to create one, and `edit` (schedule, wake), `mute`,
+`xk cron add` has no flag to create one, and `edit` (schedule, wake), `mute`,
 `pin` and `rm` work on it unchanged. An older binary reading a file with the key
 sees an entry with no target, skips it as invalid, and loads the rest.
 
@@ -336,8 +336,8 @@ uses) and whose cron file has no loop entry, the daemon adds the entry above and
 same atomic write. An existing loop entry, muted or not, is never re-seeded or
 rewritten, so a user who mutes the loop and unmutes the legacy entry has rolled
 back and stays rolled back. With no rk state file nothing changes: a server keeps
-fab's typed tick until an rk state write creates the file — `rk operator adopt`,
-`rk operator track add`, or `rk operator check` (which records `last_check_at`),
+fab's typed tick until an rk state write creates the file — `xk operator adopt`,
+`xk operator track add`, or `xk operator check` (which records `last_check_at`),
 so a manual check on a server is enough to switch it.
 
 **Schedule.** The backoff ladder derives from the entry's own log. Each
@@ -407,7 +407,7 @@ storing the entry. The entry's server still owns its schedule, events, wake
 cursor, and delivery log. The target's server supplies its pane, state, and
 idle epoch.
 
-**Creator auto-capture**: `rk cron add` run inside a pane derives the caller's
+**Creator auto-capture**: `xk cron add` run inside a pane derives the caller's
 identity from `$TMUX_PANE` + socket → its `@rk_pane_agent_session` session and role, and
 defaults `target` to the session (role if one is held). "The agent that uses it
 becomes the target" costs no arguments.
@@ -415,7 +415,7 @@ becomes the target" costs no arguments.
 **`if_absent` ladder** when the target server is absent or its target fails to resolve:
 
 - `skip` — record `skipped-absent`. Session and pane targets accrue an orphan streak.
-- `notify` — `rk notify` (fail-silent contract) with the entry name and target server.
+- `notify` — `xk notify` (fail-silent contract) with the entry name and target server.
   Cross-server notifications name both servers and link to the entry server's Cron tab.
 - `respawn` — run the entry's own `respawn: [argv...]` command as an
   argv-slice exec (never a shell string) under a timeout; the `{server}`
@@ -423,7 +423,7 @@ becomes the target" costs no arguments.
   on. This is the entry server unless `target.server` names another. For example,
   `respawn: ["rk", "operator", "-L", "{server}"]`. The command owns the whole
   bring-back even when the target server is down, including spawn, readiness classification, and the kickoff
-  (`rk operator -L {server}` creates the operator window and delivers the
+  (`xk operator -L {server}` creates the operator window and delivers the
   `/fab-operator` kickoff itself, which runs startup and re-establishes
   context). The window opens in a project root derived from the server's
   sessions (the home directory only as a last resort), and an undelivered
@@ -434,7 +434,7 @@ becomes the target" costs no arguments.
   the resumed pane — the standard
   spawn-then-deliver composite ([`agent-messaging.md`](agent-messaging.md)
   § Spawn and trust walls): `await --ready` classifies the fresh pane
-  (`ready`/`parked`), a `parked` wall escalates via `rk notify` (the clock
+  (`ready`/`parked`), a `parked` wall escalates via `xk notify` (the clock
   never auto-answers walls — judgment is caller-side and the daemon has no
   judge), and delivery proceeds only on `ready`. Session resume requires a live
   target server. If that server is down, the tick degrades to `notify` and
@@ -447,7 +447,7 @@ becomes the target" costs no arguments.
   (§ Schedules, One-shot).
 
 **Orphan GC**: a `session`/`pane` entry that fails resolution goes **orphaned**
-— visible in the UI and `rk cron list`, never silently dropped — and expires
+— visible in the UI and `xk cron list`, never silently dropped — and expires
 after a TTL (default 7d) unless `pinned`, including when the target server is down.
 Role entries are exempt from orphan expiry.
 
@@ -457,7 +457,7 @@ Role entries are exempt from orphan expiry.
 server-scoped radio — every role write routes through the shared promote
 helpers, which clear the role from any other window (`ClearWindowRoleExcept`)
 and physically move the carrier into the per-server `_rk-operator` home
-session; `rk operator`'s create path stamps atomically, and `rk mux sessions`
+session; `xk operator`'s create path stamps atomically, and `xk mux sessions`
 exposes the role taxonomy as substrate facts. This is what makes
 `target: role` well-defined and is the durable identity that lets the
 operator's crons survive its death: the entry outlives the pane, the role
@@ -477,7 +477,7 @@ and the gathered window has exactly one pane. Tmux checks the pane count again
 in the same command queue as the kill. Cron then runs the stored respawn argv
 with `{server}` set to the target server. Retiring the last window ends its
 session and retiring the last session ends the tmux server, so the respawn
-command must recreate them as needed, as `rk conductor` does.
+command must recreate them as needed, as `xk conductor` does.
 
 A delivery attempt to the pane earlier in the same tick prevents retirement,
 even if the idle state has yet to change. A prior delivery attempt, changed
@@ -532,7 +532,7 @@ receipt keeps its name visible in Cron Log.
    a receipt for). A pending respawn receipt carries `pending: true`.
    `missed` and `rescheduled` are schedule-history lines, not deliveries: each
    advances the anchor without being a delivery (`rescheduled` is appended by
-   `rk cron edit` when the schedule or deliver policy changes). Two
+   `xk cron edit` when the schedule or deliver policy changes). Two
    `rescheduled` boundary rules: the backoff ladder walk reads only lines
    newer than the entry's newest `rescheduled` line (the edit cuts the streak,
    so pre-edit deliveries are not misread as rungs of the new ladder), and
@@ -569,12 +569,12 @@ replace every remaining `/` with `-`, empty ⇒ `default` (e.g.
 (`tmux.SocketPath` + `cron.FabOperatorSlug`), never writes the file, and
 falls back to slug `default` on a socket-path query failure — matching fab.
 rk's own operator state file (`$XDG_STATE_HOME/hexokit/operator/<slug>.yaml`,
-same slug, written only by `rk operator`) is the **primary source** of the
+same slug, written only by `xk operator`) is the **primary source** of the
 watchlist seam: while it exists on disk — even empty, even corrupt — it is the
 only file read and fab's is ignored, so a corrupt or empty rk file reads as
 no list or an empty one, never as fab's frozen copy. Fab's file is the
-fallback while no rk file exists (before `rk operator adopt` or the first
-`rk operator track add`). The read never creates, converts or writes either
+fallback while no rk file exists (before `xk operator adopt` or the first
+`xk operator track add`). The read never creates, converts or writes either
 file. Both files share the `tracked:` schema family, and items may carry a
 `notes:` list (`{at, by, text}`, oldest first) that the read parses
 tolerantly; a fab `note` item's `text` reads as one `user` note stamped at
@@ -644,7 +644,7 @@ tiered; each tier reuses a shipped mechanism:
    probes, shell probes, held tasks) as item rows with kind chip, refs, latest
    note (truncated, expand-in-place to all notes), and paused/done state; done-but-unacked
    items render dimmed until the operator removes them, and the tab's count
-   line matches what `rk operator track list` reports (`fab operator track list` before cutover). A row's note cell
+   line matches what `xk operator track list` reports (`fab operator track list` before cutover). A row's note cell
    shows the item's latest note (author, age, `+N` for further notes) and
    expands in place to every note, fetched on demand from
    `GET /api/operator/notes`; a worker row without an item note shows the
@@ -655,7 +655,7 @@ tiered; each tier reuses a shipped mechanism:
    terminal's title strip also carries the operator tick-age stamp after the live
    agent-state line. Neither cron segment depends on an operator window: the
    desktop drawer renders `Cron List` / `Cron Log` whenever a server
-   resolves (cron needs no operator — agents schedule with `rk cron add`,
+   resolves (cron needs no operator — agents schedule with `xk cron add`,
    entries target any role/session/pane); only `Terminal` reads the
    operator target — Tasks renders on the server too, with its own
    no-operator hint — while on mobile the terminal and tasks requests still
@@ -737,7 +737,7 @@ tiered; each tier reuses a shipped mechanism:
      lease presets, an edit row, delete and pin rows. No flyout cards on
      mobile.
    - **Push on mobile** opens the operator route's Cron segment with
-     `?tab=cron`. Escalations, orphans, and staleness use `rk notify`.
+     `?tab=cron`. Escalations, orphans, and staleness use `xk notify`.
    - The tree's watched-row underbars remain on both form factors.
    - **Desktop has parity**: the desktop quake drawer ships the same
      four segments (tier 2) — one registry, log, watchlist, banner, and
@@ -773,9 +773,9 @@ tmux event — the safety-poll lesson).
 |---------|------|
 | Read | `GET /api/cron?server=<slug>` — entries + derived next-fire + orphan state, with `wakeOn.group` for subscriptions and `event` on their delivery records; watchlist rides the existing SSE state doc (`operatorTracked[]` carries each item's latest note and note count); `GET /api/operator/notes?server=<slug>&id=<item-id>` — one tracked item's full notes |
 | Mutate | `POST /api/cron/create`, `POST /api/cron/delete`, `POST /api/cron/mute` (optional `for` duration leases the mute), `POST /api/cron/edit` (partial-merge body; immutable target; returns the entry) — POST-only (Constitution IX). A `once` schedule body names its time with exactly one of `at` (unix seconds) or `in` (a Go duration, resolved on the server). Create subscriptions through the CLI or MCP. The dialog can edit their name and delivery policies. |
-| CLI | `rk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> \| --once --wake-on plan-done --group <name> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `rk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `rk cron list [--json]`, `rk cron rm <id> [--json]`, `rk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
+| CLI | `xk cron add <prompt> --every 1h \| --idle-every 3m \| --backoff \| --cron "<expr>" \| --in 20m \| --at <RFC 3339> \| --once --wake-on plan-done --group <name> [--json] [--name N] [--deliver when-idle\|skip-if-busy] [--if-absent skip] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on agent-state-change [--wake-scope server] [--wake-debounce 60s]]`, `xk cron edit <id> [<schedule flag>] [--deliver P] [--name N] [--if-absent P] [--respawn <arg>…] [--fresh-after <dur>] [--wake-on <event>\|none …]` (target and creator immutable; a schedule or deliver change logs `rescheduled`; `--wake-on` replaces the whole block, `none`/`off` clears it, and a wake-only edit logs nothing), `xk cron list [--json]`, `xk cron rm <id> [--json]`, `xk cron mute <id> [--for <dur>] [--off] [--json]` — agent-friendly: no flags beyond the schedule are required |
 
-`rk cron mute <id> --for <dur>` mutes until now+dur; expiry unmutes
+`xk cron mute <id> --for <dur>` mutes until now+dur; expiry unmutes
 automatically with no further call — the evaluator reads an expired lease as
 unmuted. Plain `mute` is indefinite; `--off` clears both. On `add`,
 `--respawn` is repeatable — one argv element per occurrence, passed exactly
@@ -785,9 +785,9 @@ the daemon exec a command — but it could already type arbitrary text into an
 agent's chat (command execution by proxy), so the trust boundary does not
 move.
 
-`rk cron add --target-server <name>` requires `--role`, `--session`, or `--pane`.
+`xk cron add --target-server <name>` requires `--role`, `--session`, or `--pane`.
 The add confirmation, four-field JSON receipt, and list table render foreign
-targets as `<kind>:<value>@<server>`. `rk cron list --json` always includes
+targets as `<kind>:<value>@<server>`. `xk cron list --json` always includes
 `target_server`, with `""` for a local target. `POST /api/cron/create` accepts
 `target.server`. `GET /api/cron` includes `target.server` on entries and
 `targetServer` on delivery records when set. Cron List renders foreign targets
@@ -804,7 +804,7 @@ string as `freshAfter`, applying the same entry rule. Edit accepts `""` or
 List and add receipts display `once on plan-done <group>`; list JSON includes
 `wake_on.group`. To convert a subscription to a timer, edit it with
 `--wake-on none --in <duration>` or `--at <time>` in place of `--in`. To remove
-the entry, use `rk cron rm <id>`.
+the entry, use `xk cron rm <id>`.
 
 
 ## Constitution Alignment
@@ -826,7 +826,7 @@ the entry, use `rk cron rm <id>`.
 - **P1 — substrate + operator tick**: the evaluator verb + daemon-ticker
   invoker + flock, entry file, `role` target, `backoff` (with the anchor-join)
   + `every` schedules, `wake_on`, injection-engine
-  delivery, evaluator guards (live-server filter, rate caps), `rk cron` CLI,
+  delivery, evaluator guards (live-server filter, rate caps), `xk cron` CLI,
   API.
 - **P1.5 — backstop live** (before any UI): the operator-tick entry
   (`if_absent: respawn` with `respawn: ["rk", "operator", "-L", "{server}"]`)
@@ -834,22 +834,22 @@ the entry, use `rk cron rm <id>`.
   (2026-09-12): **rk defines the schema and the evaluator; the consumer (fab)
   seeds and tunes its entry.** The handover ran in two steps, both shipped:
   STEP 1 exposed `wake_on` on the CLI (`--wake-on`/`--wake-scope`/
-  `--wake-debounce` on `rk cron add` and `edit`) so a consumer can seed the
+  `--wake-debounce` on `xk cron add` and `edit`) so a consumer can seed the
   full entry through rk verbs alone; STEP 2 deleted the rk-side seed once
   fab-kit's clock reconcile seeded the entry itself (fab-kit ≥ 2.26.2 —
-  `rk cron add … --pinned` on a server with no `role:operator` row, healed by
+  `xk cron add … --pinned` on a server with no `role:operator` row, healed by
   every reconcile entry point and by `fab operator clock sync`), leaving `rk
   operator` launcher-only. (The operator loop entry is the exception: rk seeds
   it itself once a server has rk's operator state file — § Operator Loop
   Entry.) Silence while the
   operator's in-session `/loop` lives is **lease arbitration**: the loop
-  renews a mute lease (`rk cron mute <id> --for <dur>`) each tick, and when
+  renews a mute lease (`xk cron mute <id> --for <dur>`) each tick, and when
   the loop dies the lease lapses and the cron backstop resumes on its own.
   The fab-kit side that issues the renewals is a follow-up — until it ships,
   the idle operator is ticked every backoff step (loud but safe; mute by hand
   if needed). Gate before proceeding: kill the loop → a tick arrives within
   one backoff step; with the lease renewing, no double ticks while the loop
-  is healthy; `rk cron add/list/rm` works from inside a pane. Kills the
+  is healthy; `xk cron add/list/rm` works from inside a pane. Kills the
   incident class.
 - **P2 — visibility**: the quake terminal's five-segment strip (`Terminal |
   Tasks | Activity | Cron List | Cron Log`) on the desktop drawer
