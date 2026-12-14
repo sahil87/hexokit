@@ -20,10 +20,10 @@ var (
 	mcpCallCmd = &cobra.Command{
 		Use:   "call <tool>",
 		Short: "Run an MCP tool on a daemon and print its JSON envelope",
-		Long: "Run an MCP tool on a daemon. A call may change remote state. See tool annotations in 'rk mcp tools --json'.\n" +
+		Long: "Run an MCP tool on a daemon. A call may change remote state. See tool annotations in 'xk mcp tools --json'.\n" +
 			"Pass a JSON object with --input, or use --input - to read it from stdin. " +
 			"Output is a JSON envelope containing the text result. Image blocks are omitted.",
-		Example:      "  rk mcp call capture --host http://build-1:6123 --input '{\"target\":\"%3\"}'",
+		Example:      "  xk mcp call capture --host http://build-1:6123 --input '{\"target\":\"%3\"}'",
 		Args:         usageArgs(cobra.ExactArgs(1)),
 		SilenceUsage: true,
 		RunE:         runMCPCall,
@@ -50,7 +50,7 @@ func runMCPCall(cmd *cobra.Command, args []string) error {
 		if reply.Omitted == 1 {
 			suffix = ""
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "note: %d image block%s not shown (rk mcp call prints text content only)\n", reply.Omitted, suffix)
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: %d image block%s not shown (xk mcp call prints text content only)\n", reply.Omitted, suffix)
 	}
 	ok, result, doc := reply.Envelope()
 	if ok {

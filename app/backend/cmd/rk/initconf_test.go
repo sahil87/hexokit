@@ -76,13 +76,13 @@ func TestInitConfAliasRunsWithDeprecationPointer(t *testing.T) {
 
 	stdout, stderr, err := runRootArgs(t, "init-conf")
 	if err != nil {
-		t.Fatalf("rk init-conf alias run error: %v", err)
+		t.Fatalf("xk init-conf alias run error: %v", err)
 	}
 	if !strings.Contains(stdout, "Wrote ") {
 		t.Errorf("alias must scaffold identically, got stdout: %q", stdout)
 	}
-	if got := stdout + stderr; !strings.Contains(got, `Command "init-conf" is deprecated, use `+"`rk mux init-conf`") {
-		t.Errorf("alias must print the deprecation pointer naming `rk mux init-conf`, got stdout: %q stderr: %q", stdout, stderr)
+	if got := stdout + stderr; !strings.Contains(got, `Command "init-conf" is deprecated, use `+"`xk mux init-conf`") {
+		t.Errorf("alias must print the deprecation pointer naming `xk mux init-conf`, got stdout: %q stderr: %q", stdout, stderr)
 	}
 	if !initConfAliasCmd.Hidden {
 		t.Error("the init-conf alias must be hidden from help and the help-dump")
@@ -92,7 +92,7 @@ func TestInitConfAliasRunsWithDeprecationPointer(t *testing.T) {
 	// runs warning-free.
 	_, stderr, err = runRootArgs(t, "mux", "init-conf", "--force")
 	if err != nil {
-		t.Fatalf("rk mux init-conf --force run error: %v", err)
+		t.Fatalf("xk mux init-conf --force run error: %v", err)
 	}
 	if strings.Contains(stderr, "deprecated") {
 		t.Errorf("the family form must not print a deprecation warning, got stderr: %q", stderr)
@@ -106,7 +106,7 @@ func TestMuxInitConfRejectsExplicitServerFlag(t *testing.T) {
 
 	_, _, err := runRootArgs(t, "mux", "-L", "zzz-nope", "init-conf")
 	if err == nil {
-		t.Fatal("rk mux -L zzz-nope init-conf: expected a usage error, got nil")
+		t.Fatal("xk mux -L zzz-nope init-conf: expected a usage error, got nil")
 	}
 	if got := exitCode(err); got != exitUsage {
 		t.Errorf("exit code = %d, want %d (usage)", got, exitUsage)

@@ -221,13 +221,13 @@ func runRootArgs(t *testing.T, args ...string) (string, string, error) {
 func TestReapAliasRunsWithDeprecationPointer(t *testing.T) {
 	stdout, stderr, err := runRootArgs(t, "reaper", "--prefix", "rk-test-reap-alias-nomatch")
 	if err != nil {
-		t.Fatalf("rk reaper alias run error: %v", err)
+		t.Fatalf("xk reaper alias run error: %v", err)
 	}
 	if !strings.Contains(stdout, "Dry run: nothing to reap.") {
 		t.Errorf("alias must run the dry run identically, got stdout: %q", stdout)
 	}
-	if got := stdout + stderr; !strings.Contains(got, `Command "reaper" is deprecated, use `+"`rk mux reap`") {
-		t.Errorf("alias must print the deprecation pointer naming `rk mux reap`, got stdout: %q stderr: %q", stdout, stderr)
+	if got := stdout + stderr; !strings.Contains(got, `Command "reaper" is deprecated, use `+"`xk mux reap`") {
+		t.Errorf("alias must print the deprecation pointer naming `xk mux reap`, got stdout: %q stderr: %q", stdout, stderr)
 	}
 	if !reapAliasCmd.Hidden {
 		t.Error("the reaper alias must be hidden from help and the help-dump")
@@ -239,7 +239,7 @@ func TestReapAliasRunsWithDeprecationPointer(t *testing.T) {
 func TestMuxReapNoDeprecation(t *testing.T) {
 	stdout, stderr, err := runRootArgs(t, "mux", "reap", "--prefix", "rk-test-reap-alias-nomatch")
 	if err != nil {
-		t.Fatalf("rk mux reap run error: %v", err)
+		t.Fatalf("xk mux reap run error: %v", err)
 	}
 	if !strings.Contains(stdout, "Dry run: nothing to reap.") {
 		t.Errorf("family member must run the dry run identically, got stdout: %q", stdout)
@@ -255,7 +255,7 @@ func TestMuxReapNoDeprecation(t *testing.T) {
 func TestMuxReapRejectsExplicitServerFlag(t *testing.T) {
 	stdout, _, err := runRootArgs(t, "mux", "-L", "zzz-nope", "reap")
 	if err == nil {
-		t.Fatal("rk mux -L zzz-nope reap: expected a usage error, got nil")
+		t.Fatal("xk mux -L zzz-nope reap: expected a usage error, got nil")
 	}
 	if got := exitCode(err); got != exitUsage {
 		t.Errorf("exit code = %d, want %d (usage)", got, exitUsage)

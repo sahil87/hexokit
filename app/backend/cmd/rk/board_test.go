@@ -352,8 +352,8 @@ func TestBoardUnreachableDaemon(t *testing.T) {
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("err = %v (code %d), want exit 1", err, exitCode(err))
 	}
-	if !strings.Contains(err.Error(), "unreachable at http://127.0.0.1:1") || !strings.Contains(err.Error(), "rk serve") {
-		t.Errorf("err = %v, want the origin and rk serve named", err)
+	if !strings.Contains(err.Error(), "unreachable at http://127.0.0.1:1") || !strings.Contains(err.Error(), "xk serve") {
+		t.Errorf("err = %v, want the origin and xk serve named", err)
 	}
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty on failure", stdout)

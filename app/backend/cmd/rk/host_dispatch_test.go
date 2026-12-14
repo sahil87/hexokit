@@ -299,18 +299,18 @@ func TestHostDispatchRefusesBeforeRequest(t *testing.T) {
 		host                string
 		json                bool
 	}{
-		{name: "no row", args: []string{"daemon", "status"}, host: host, message: "daemon status", hint: "rk mcp tools --host " + host},
+		{name: "no row", args: []string{"daemon", "status"}, host: host, message: "daemon status", hint: "xk mcp tools --host " + host},
 		{name: "bare root", host: host, message: "RK_HOST / RK_PORT"},
 		{name: "missing json", args: []string{"mux", "panes", "-L", "work"}, host: host, message: "add --json"},
 		{name: "human diagnostic for silent verb", args: []string{"notify", "hello"}, host: host, message: "add --json"},
 		{name: "missing server", args: []string{"mux", "panes", "--json"}, host: host, json: true, message: "needs -L <server>"},
 		{name: "missing detach", args: []string{"gui", "exec", "xterm", "--json"}, host: host, json: true, message: "add --detach"},
-		{name: "unexposed flag", args: []string{"mux", "send", "%3", "yes", "--force", "-L", "work", "--json"}, host: host, json: true, message: "--force is not available over --host", hint: "rk mcp tools send --host " + host},
+		{name: "unexposed flag", args: []string{"mux", "send", "%3", "yes", "--force", "-L", "work", "--json"}, host: host, json: true, message: "--force is not available over --host", hint: "xk mcp tools send --host " + host},
 		{name: "not one key", args: []string{"mux", "send", "%3", "--key", "Enter", "--key", "Up", "-L", "work", "--json"}, host: host, json: true, message: "only one --key"},
 		{name: "unknown remote", args: []string{"mux", "panes", "--json", "-L", "work"}, host: "nope", json: true, message: "registered hosts: build-1"},
 		{name: "empty host", args: []string{"mux", "panes", "--json", "-L", "work"}, json: true, message: "--host cannot be empty"},
-		{name: "call-only image", args: []string{"gui", "shot", "--json"}, host: host, json: true, message: "returns an image", hint: "rk mcp call gui_shot --host " + host},
-		{name: "call-only riff", args: []string{"riff", "--skill", "/test", "--json"}, host: host, json: true, message: "shared --skill and --cmd", hint: "rk mcp call riff --host " + host},
+		{name: "call-only image", args: []string{"gui", "shot", "--json"}, host: host, json: true, message: "returns an image", hint: "xk mcp call gui_shot --host " + host},
+		{name: "call-only riff", args: []string{"riff", "--skill", "/test", "--json"}, host: host, json: true, message: "shared --skill and --cmd", hint: "xk mcp call riff --host " + host},
 		{name: "invalid timeout", args: []string{"mux", "await", "%3", "-L", "work", "--timeout", "300", "--json"}, host: host, json: true, message: "timeout"},
 		{name: "invalid web move destination", args: []string{"tab", "web", "mv", "@3/web/2", "nope", "-L", "work", "--json"}, host: host, json: true, message: `argument "to" must be an integer`},
 		{name: "out of range web move destination", args: []string{"tab", "web", "mv", "@3/web/2", "0", "-L", "work", "--json"}, host: host, json: true, message: `argument "to" must be >= 1`},

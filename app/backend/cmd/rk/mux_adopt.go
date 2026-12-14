@@ -41,7 +41,7 @@ var muxAdoptCmd = &cobra.Command{
 		"The server must be live; a dead or absent socket is an operational " +
 		"error (exit 1). stdout carries exactly one report line: " +
 		"adopted <server>.",
-	Example: `  rk mux adopt ext1`,
+	Example: `  xk mux adopt ext1`,
 	Args:    usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxAdopt(cmd, args[0])

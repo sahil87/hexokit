@@ -32,12 +32,12 @@ func ResolveActiveRiffPreset(args []string, positionalCandidate, riffPresetFlag 
 	positionalMatch := positionalCandidate != "" && hasRiffPreset(available, positionalCandidate)
 
 	if riffPresetFlag != "" && positionalMatch {
-		return nil, args, fmt.Errorf("run-kit riff: positional riff preset %q and --riff-preset %q are mutually exclusive", positionalCandidate, riffPresetFlag)
+		return nil, args, fmt.Errorf("xk riff: positional riff preset %q and --riff-preset %q are mutually exclusive", positionalCandidate, riffPresetFlag)
 	}
 	if riffPresetFlag != "" {
 		skill, ok := available[riffPresetFlag]
 		if !ok {
-			return nil, args, fmt.Errorf("run-kit riff: unknown riff preset %q (defined: %s)", riffPresetFlag, joinRiffPresetNames(available))
+			return nil, args, fmt.Errorf("xk riff: unknown riff preset %q (defined: %s)", riffPresetFlag, joinRiffPresetNames(available))
 		}
 		return &RiffPreset{Name: riffPresetFlag, Skill: skill}, args, nil
 	}

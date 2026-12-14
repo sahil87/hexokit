@@ -122,18 +122,18 @@ var cronAddCmd = &cobra.Command{
 		"--target-server names another) — required for role and " +
 		"pane targets, optional for session targets (which default to resuming " +
 		"the closed session).",
-	Example: `  rk cron add "check PRs" --every 1h
-  rk cron add "wake up" --idle-every 3m
-  rk cron add "tick" --backoff --min 2m --max 30m
-  rk cron add "nightly" --cron "0 3 * * *" --role operator
-  rk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy
-  rk cron add "re-check the deploy and report" --in 20m --role operator
-  rk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
-  rk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
-  rk cron add "Review the auth plan PRs" --in 20m --role conductor --target-server home -L work
-  rk cron add "The auth plan finished." --once --wake-on plan-done --group auth --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L work
-  rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
-  rk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
+	Example: `  xk cron add "check PRs" --every 1h
+  xk cron add "wake up" --idle-every 3m
+  xk cron add "tick" --backoff --min 2m --max 30m
+  xk cron add "nightly" --cron "0 3 * * *" --role operator
+  xk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy
+  xk cron add "re-check the deploy and report" --in 20m --role operator
+  xk cron add "standup in five" --at 2026-12-06T09:25:00+05:30
+  xk cron add "Review the auth plan PRs" --once --wake-on plan-done --group auth --role operator
+  xk cron add "Review the auth plan PRs" --in 20m --role conductor --target-server home -L work
+  xk cron add "The auth plan finished." --once --wake-on plan-done --group auth --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L work
+  xk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
+  xk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runCronAdd(cmd, args[0])
@@ -538,7 +538,7 @@ func cronWakeOnFromFlags(cmd *cobra.Command, on, scope string, debounce time.Dur
 		return nil, nil
 	}
 	if allowClear && on == cron.WakePlanDone {
-		return nil, usageError(fmt.Errorf("create a plan-done subscription with rk cron add --once --wake-on plan-done --group <name>"))
+		return nil, usageError(fmt.Errorf("create a plan-done subscription with xk cron add --once --wake-on plan-done --group <name>"))
 	}
 	if err := cronAddValidateEnum("--wake-on", on, cron.WakeAgentStateChange); err != nil {
 		return nil, err

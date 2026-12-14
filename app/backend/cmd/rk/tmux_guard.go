@@ -86,7 +86,7 @@ const (
 
 // tmuxGuardBlockedMessage is the exact refusal printed on a blocked
 // invocation. It states the resolution-precedence trap and both remedies.
-const tmuxGuardBlockedMessage = "rk mux guard: BLOCKED: `tmux kill-server` without an explicit -L/-S socket.\n" +
+const tmuxGuardBlockedMessage = "xk mux guard: BLOCKED: `tmux kill-server` without an explicit -L/-S socket.\n" +
 	"Socket resolution is -L/-S > $TMUX > TMUX_TMPDIR — inside a tmux pane this\n" +
 	"command targets the HOST server ($TMUX), even under TMUX_TMPDIR.\n" +
 	"Re-run with an explicit socket:  tmux -L <scratch-name> kill-server\n" +
@@ -170,7 +170,7 @@ _rk_normpath() {
 const tmuxShimTemplate = `#!/bin/sh
 # %[1]s
 #
-# Hands every PATH-resolved tmux invocation to rk mux guard, which refuses a
+# Hands every PATH-resolved tmux invocation to xk mux guard, which refuses a
 # bare kill-server (no -L/-S). rk sits behind a package-manager symlink that
 # dangles for a few seconds during an upgrade, and this shim fronts EVERY tmux
 # caller on the machine — so a hard failure here is a machine-wide tmux outage.
@@ -198,7 +198,7 @@ while [ ! -x "$_rk_path" ] && [ "$_rk_n" -lt %[3]d ]; do
 done
 
 # NOTE: keep this the FIRST exec line in the script, with the rk path spelled
-# LITERALLY — rk doctor reads the path back out of it (tmuxShimExecTarget).
+# LITERALLY — xk doctor reads the path back out of it (tmuxShimExecTarget).
 if [ -x "$_rk_path" ]; then
 	_rk_scrub
 	exec "%[2]s" mux guard "$@"
@@ -219,7 +219,7 @@ if [ "$RK_TMUX_GUARD" != off ]; then
 		esac
 	done
 	if [ "$_rk_ks" = 1 ] && [ "$_rk_sock" = 0 ]; then
-		echo "rk mux guard: BLOCKED: tmux kill-server without an explicit -L/-S socket (fallback guard — rk is unreachable at $_rk_path)." >&2
+		echo "xk mux guard: BLOCKED: tmux kill-server without an explicit -L/-S socket (fallback guard — HexoKit is unreachable at $_rk_path)." >&2
 		echo "Re-run with an explicit socket:  tmux -L <scratch-name> kill-server" >&2
 		exit 1
 	fi
@@ -275,8 +275,8 @@ if [ -n "$_rk_real" ]; then
 	set -- "$_rk_real" "$@"
 	# The notice sits here, not before the walk: the no-real-tmux path below
 	# must not first claim the invocation is running unguarded.
-	echo "rk mux guard: $_rk_path is not executable (rk may be mid-upgrade) — running tmux unguarded for this invocation." >&2
-	# RK_TMUX_GUARD goes too, for the same reason rk mux guard strips it
+	echo "xk mux guard: $_rk_path is not executable (HexoKit may be mid-upgrade) — running tmux unguarded for this invocation." >&2
+	# RK_TMUX_GUARD goes too, for the same reason xk mux guard strips it
 	# (tmuxGuardExecEnv): forwarding it through "tmux new-session -d" would bake
 	# the per-invocation hatch into the new server's global environment, making
 	# it permanent for every future pane.
@@ -285,7 +285,7 @@ if [ -n "$_rk_real" ]; then
 	exec "$@"
 fi
 
-echo "rk mux guard: no real tmux found on PATH (the rk shim itself is excluded); install tmux or fix PATH ordering." >&2
+echo "xk mux guard: no real tmux found on PATH (the HexoKit shim itself is excluded); install tmux or fix PATH ordering." >&2
 exit 1
 `
 
@@ -503,7 +503,7 @@ const tmuxShimSniffLimit = tmux.ShimSniffLimit
 func findRealTmux(pathEnv, shimDir string) (string, error) {
 	bin, err := tmux.FindRealBinary(pathEnv, shimDir)
 	if err != nil {
-		return "", fmt.Errorf("rk mux guard: %w", err)
+		return "", fmt.Errorf("xk mux guard: %w", err)
 	}
 	return bin, nil
 }
@@ -577,7 +577,7 @@ func runTmuxGuard(args []string) error {
 	}
 	argv := append([]string{realTmux}, args...)
 	if err := tmuxGuardExec(realTmux, argv, tmuxGuardExecEnv()); err != nil {
-		return &exitCodeError{code: 1, msg: fmt.Sprintf("rk mux guard: exec %s: %v", realTmux, err)}
+		return &exitCodeError{code: 1, msg: fmt.Sprintf("xk mux guard: exec %s: %v", realTmux, err)}
 	}
 	return nil
 }
@@ -591,7 +591,7 @@ func newTmuxGuardCmd(use string) *cobra.Command {
 		Use:   use,
 		Short: "Front the real tmux binary, blocking bare kill-server",
 		Long: "Guard wrapper installed in front of the real tmux binary (via the PATH shim " +
-			"written by `rk agent setup`). A `kill-server` invocation without an explicit " +
+			"written by `xk agent setup`). A `kill-server` invocation without an explicit " +
 			"-L/-S socket is refused with an explanation of the socket-resolution trap " +
 			"(-L/-S > $TMUX > TMUX_TMPDIR); every other invocation execs the real tmux " +
 			"verbatim, preserving argv, stdio, and exit code. Set RK_TMUX_GUARD=off to " +

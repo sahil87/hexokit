@@ -41,7 +41,7 @@ var browseCmd = &cobra.Command{
 		"Other opener arguments pass through. JavaScript and data URLs are refused. " +
 		"On macOS, direct /usr/bin/open calls open on the Mac host. " +
 		"See 'rk help browse' for this help.",
-	Example:            "  rk browse https://example.com\n  rk browse :4321",
+	Example:            "  xk browse https://example.com\n  xk browse :4321",
 	DisableFlagParsing: true,
 	Args:               cobra.ArbitraryArgs,
 	SilenceUsage:       true,

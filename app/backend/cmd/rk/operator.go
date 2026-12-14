@@ -65,7 +65,7 @@ const (
 	operatorKickoffPrompt = "/" + operatorSkillName
 	// operatorKickoffFallback is typed instead when that skill is absent or
 	// not rk-owned: the instruction the placed skill itself carries.
-	operatorKickoffFallback = "Run `rk skill operator` and follow its output as your operator skill for this session."
+	operatorKickoffFallback = "Run `xk skill operator` and follow its output as your operator skill for this session."
 	// operatorWindowName is the created window's name and the exact-name
 	// singleton fallback — no prefix/substring.
 	operatorWindowName = "operator"
@@ -140,7 +140,7 @@ type operatorReceipt struct {
 var operatorCmd = &cobra.Command{
 	Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
 	Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
-	Long: `Open (or switch to) the run-kit operator: a per-tmux-server singleton
+	Long: `Open (or switch to) the xk operator: a per-tmux-server singleton
 window named 'operator' running the orchestrator agent, role-marked so the
 dashboard pins it as the server's orchestrator.
 
@@ -156,12 +156,12 @@ with the install hint or error before anything is created — there is no
 default launcher.
 Once the agent has booted, the kickoff is typed into it and submitted —
 never passed as a positional argument, so any provider's CLI works. The kickoff
-is /operator (re-prefixed for the resolved provider) when 'rk agent setup' has
+is /operator (re-prefixed for the resolved provider) when 'xk agent setup' has
 placed the operator skill the agent's harness reads, else an instruction to
-run 'rk skill operator' and follow it. If that delivery cannot be verified, the
+run 'xk skill operator' and follow it. If that delivery cannot be verified, the
 command says exactly what to paste instead. A newly
 created window is marked @rk_win_role=operator and promoted into the server's
-operator session atomically — the same end state 'rk role operator' produces.
+operator session atomically — the same end state 'xk role operator' produces.
 The pane drops to an interactive shell when the agent exits.
 
 --workers <provider> sets FAB_AGENT_WORKERS for the launched agent. The value
@@ -184,16 +184,16 @@ drives agent resolution. The recorded-directory lookup above does not run when
 respawns.
 
 To hand the operator a templated work item (fix-tab-name, brief-me,
-spawn-task, …) from the shell, use 'rk operator request' — see
-'rk operator request --help'.
+spawn-task, …) from the shell, use 'xk operator request' — see
+'xk operator request --help'.
 
 Prerequisite (hard — the command refuses without it):
   - You must be inside a tmux session ($TMUX set), unless -L/--server is given.
 
 Examples:
-  run-kit operator                  # open (or return to) the server operator
-  run-kit operator --workers kimi   # run its stage workers on another provider
-  run-kit operator -L runKit        # ensure the operator on server runKit
+  xk operator                  # open (or return to) the server operator
+  xk operator --workers kimi   # run its stage workers on another provider
+  xk operator -L runKit        # ensure the operator on server runKit
 
 Exit codes:
   0  success (including a window opened with an undeliverable kickoff)
@@ -309,7 +309,7 @@ func runOperator(cmd *cobra.Command) error {
 		}
 	}
 	// The kickoff delivery and the placed skill depend on gig's facts.
-	if err := loadGigFacts(cmd.Context(), "rk operator"); err != nil {
+	if err := loadGigFacts(cmd.Context(), "xk operator"); err != nil {
 		return err
 	}
 	// -L/--server is the daemon-invocable form: it addresses a named server
@@ -318,7 +318,7 @@ func runOperator(cmd *cobra.Command) error {
 	serverMode := operatorServerFlag != ""
 	originalTMUX := operatorOriginalTMUXFn()
 	if !serverMode && originalTMUX == "" {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit operator: not inside a tmux session ($TMUX unset) — open the run-kit dashboard, create a session/window for this directory, then run `rk operator` inside it (or pass -L <server> to address a server by name)"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk operator: not inside a tmux session ($TMUX unset) — open the HexoKit dashboard, create a session/window for this directory, then run `xk operator` inside it (or pass -L <server> to address a server by name)"}
 	}
 
 	// The server label keys the kickoff delivery's tmux addressing and the
@@ -355,7 +355,7 @@ func runOperator(cmd *cobra.Command) error {
 	// targeting is exempt from tmux's prefix/glob name resolution.
 	out, err := operatorRunOutputFn(lookupCtx, append(serverPrefix, "list-windows", "-a", "-F", operatorListFormat), env)
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit operator: tmux list-windows failed: %v", err)}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk operator: tmux list-windows failed: %v", err)}
 	}
 	if id := findOperatorWindowID(string(out)); id != "" {
 		tabURL := formatLocalTabURL(resolveCanonicalOrigin(lookupCtx), serverLabel, id)
@@ -374,7 +374,7 @@ func runOperator(cmd *cobra.Command) error {
 			return nil
 		}
 		if err := operatorRunFn(lookupCtx, []string{"select-window", "-t", id}, env); err != nil {
-			return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit operator: tmux select-window failed: %v", err)}
+			return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk operator: tmux select-window failed: %v", err)}
 		}
 		// Best-effort: the window may live in another session, so move the
 		// user's client there — a failure is ignored (the singleton invariant
@@ -419,14 +419,14 @@ func runOperator(cmd *cobra.Command) error {
 		} else {
 			home, err := os.UserHomeDir()
 			if err != nil {
-				return fmt.Errorf("run-kit operator: resolve home directory: %w", err)
+				return fmt.Errorf("xk operator: resolve home directory: %w", err)
 			}
 			windowDir, rung = home, dirRungHome
 		}
 	default:
 		cwd, err := os.Getwd()
 		if err != nil {
-			return fmt.Errorf("run-kit operator: resolve working directory: %w", err)
+			return fmt.Errorf("xk operator: resolve working directory: %w", err)
 		}
 		root = config.FindGitRoot(cwd)
 		windowDir = root
@@ -444,7 +444,7 @@ func runOperator(cmd *cobra.Command) error {
 	agent, err := resolveOperatorAgent(lookupCtx, root, agentPreset)
 	cancelLookup()
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "xk operator: " + err.Error()}
 	}
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
 	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
@@ -464,7 +464,7 @@ func runOperator(cmd *cobra.Command) error {
 	}
 	paneID, winID, err := createMarkedOperatorWindow(setupCtx, runOutput, env, socketPrefix, windowDir, shellCmd)
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "run-kit operator: " + err.Error()}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "xk operator: " + err.Error()}
 	}
 
 	// Record the launch directory on the server for later -L respawns (the
@@ -478,7 +478,7 @@ func runOperator(cmd *cobra.Command) error {
 		stampServer = cliServerLabel(originalTMUX)
 	}
 	if err := operatorStampRootFn(setupCtx, stampServer, windowDir); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not record the launch directory on the server (%v)\n", err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "xk operator: could not record the launch directory on the server (%v)\n", err)
 	}
 
 	tabURL := formatLocalTabURL(resolveCanonicalOrigin(setupCtx), serverLabel, winID)
@@ -515,7 +515,7 @@ func runOperator(cmd *cobra.Command) error {
 		deliverOpts = inject.ReadyOpts{Deadline: operatorServerDeliverDeadline, WaitThroughWalls: true, IsGone: isPaneGoneErr}
 	}
 	if deliverErr := deliverAgentKickoff(parent, operatorDeliverFn, serverLabel, paneID, kickoff, deliverOpts, operatorCmdTimeout); deliverErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit operator: could not deliver the kickoff prompt (%v) — paste this into the operator agent yourself:\n  %s\n", deliverErr, kickoff)
+		fmt.Fprintf(cmd.ErrOrStderr(), "xk operator: could not deliver the kickoff prompt (%v) — paste this into the operator agent yourself:\n  %s\n", deliverErr, kickoff)
 		// The machine-readable form of the miss is one stderr kickoff: line in
 		// EVERY mode — the cron respawn argv carries no --json and reads it
 		// from the combined-output tail, and the daemon's post-receipt log

@@ -21,7 +21,7 @@ var tabColorCmd = &cobra.Command{
 		"-dark/-light suffixed), or a two-hue blend a+b (each 0-15). The value is\n" +
 		"stored and printed in its normalized form (\"01\" → \"1\", \" 1 + 3 \" →\n" +
 		"\"1+3\"). --off clears the option and prints nothing (also when already\n" +
-		"unset). Reads go through 'rk tab show'.",
+		"unset). Reads go through 'xk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

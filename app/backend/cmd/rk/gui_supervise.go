@@ -151,7 +151,7 @@ func guiDesktopInvalidLine(stored string) string {
 }
 
 func guiNoWMLine(hint string) string {
-	return fmt.Sprintf("gui: no window manager found (tried %s); running bare — %s, then rk gui restart",
+	return fmt.Sprintf("gui: no window manager found (tried %s); running bare — %s, then xk gui restart",
 		strings.Join(gui.WMLadder(), ", "), hint)
 }
 
@@ -220,7 +220,7 @@ func guiRootBackgroundFailedLine(err error) string {
 }
 
 func guiBackendExitLine(bin string, status int, display string) string {
-	return fmt.Sprintf("gui: %s exited (status %d) — display %s is down; run 'rk gui restart' or turn the GUI off", bin, status, display)
+	return fmt.Sprintf("gui: %s exited (status %d) — display %s is down; run 'xk gui restart' or turn the GUI off", bin, status, display)
 }
 
 func guiScreenSharingLine(reachable bool) string {
@@ -263,7 +263,7 @@ quick-launch entries regenerate on every start). macOS: spawns nothing and
 logs the Screen Sharing probe once a minute.
 
 When the backend exits on its own the supervisor logs the exit, cleans up, and
-stays alive idle — the pane keeps the log readable; 'rk gui restart' is the
+stays alive idle — the pane keeps the log readable; 'xk gui restart' is the
 recovery verb.`,
 		Hidden:       true,
 		Args:         usageArgs(cobra.ExactArgs(1)),

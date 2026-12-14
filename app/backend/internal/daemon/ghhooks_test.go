@@ -370,7 +370,7 @@ func TestClassifyGHHooks(t *testing.T) {
 		{"no admin", mut(func(p *ghHooksRepoProbe) { p.probe = probeNoAdmin }), GHHooksStatePolledNoAdmin, ""},
 		{"probe failed reads as no admin", mut(func(p *ghHooksRepoProbe) { p.probe = ghhooks.ProbeResult{Err: errors.New("gh: auth")} }), GHHooksStatePolledNoAdmin, "probe failed: gh: auth"},
 		{"no admin wins over a down daemon", mut(func(p *ghHooksRepoProbe) { p.probe = probeNoAdmin; p.daemonDown = true }), GHHooksStatePolledNoAdmin, ""},
-		{"daemon down", mut(func(p *ghHooksRepoProbe) { p.daemonDown = true }), GHHooksStateForwarderLost, "rk serve -d"},
+		{"daemon down", mut(func(p *ghHooksRepoProbe) { p.daemonDown = true }), GHHooksStateForwarderLost, "xk serve -d"},
 		{"extension absent", mut(func(p *ghHooksRepoProbe) { p.extensionAbsent = true }), GHHooksStateForwarderLost, "gh extension install cli/gh-webhook"},
 		{"receiver missing", mut(func(p *ghHooksRepoProbe) { p.receiverLive = false }), GHHooksStateForwarderLost, "receiver"},
 		{"forwarder missing", mut(func(p *ghHooksRepoProbe) { p.forwarderLive = false }), GHHooksStateForwarderLost, "forwarder window"},
@@ -417,7 +417,7 @@ func TestProbeGHHooks(t *testing.T) {
 		f.probes["a/admin"] = probeAdmin
 		f.daemonUp = false
 		got := ProbeGHHooks(context.Background())
-		if got[0].State != GHHooksStateForwarderLost || !strings.Contains(got[0].Detail, "rk serve -d") {
+		if got[0].State != GHHooksStateForwarderLost || !strings.Contains(got[0].Detail, "xk serve -d") {
 			t.Errorf("status = %+v", got[0])
 		}
 		if len(f.argv) != 0 {

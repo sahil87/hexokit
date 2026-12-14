@@ -166,8 +166,8 @@ func init() {
 var updateCmd = &cobra.Command{
 	Use:     "update",
 	Aliases: []string{"upgrade"},
-	Short:   "Update the run-kit CLI and desktop app to the latest version",
-	Long: `Update everything run-kit that is installed on this machine, in two
+	Short:   "Update the HexoKit CLI and desktop app to the latest version",
+	Long: `Update everything HexoKit that is installed on this machine, in two
 independent legs:
 
   CLI leg      When this binary is a Homebrew install: brew update (skippable
@@ -194,7 +194,7 @@ not stop the other.
 
 The desktop leg only looks at the platform's default install root
 (/Applications on macOS, ~/.local/state/hexokit/desktop on Linux) — an app
-installed elsewhere is invisible to this command; keep using 'run-kit desktop
+installed elsewhere is invisible to this command; keep using 'xk desktop
 update --path <dir>' for custom locations.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// stdout carries data (outcome lines + the not-brew guidance), stderr
@@ -300,11 +300,11 @@ func runUpdateCLILeg(sink outputSink) error {
 
 	// Restart daemon so it picks up the new binary.
 	// Idempotent: if no daemon is running, this starts one.
-	sink.Notef("Restarting run-kit daemon...\n")
+	sink.Notef("Restarting HexoKit daemon...\n")
 	if err := restartDaemonFn(brewBinPath); err != nil {
 		return fmt.Errorf("restarting daemon after upgrade: %w", err)
 	}
-	sink.Notef("run-kit daemon started (%s/%s/%s)\n",
+	sink.Notef("HexoKit daemon started (%s/%s/%s)\n",
 		daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 
 	return nil
@@ -330,7 +330,7 @@ func runUpdateCLILeg(sink outputSink) error {
 func runUpdateCodeServerLeg(cmd *cobra.Command, sink outputSink) {
 	home, err := codeServerUserHomeFn()
 	if err != nil {
-		sink.Notef("warning: code-server leg skipped (home unresolvable: %v) — run `rk code-server update` manually\n", err)
+		sink.Notef("warning: code-server leg skipped (home unresolvable: %v) — run `xk code-server update` manually\n", err)
 		return
 	}
 	if _, err := os.Stat(codeserver.BinDir(home)); errors.Is(err, fs.ErrNotExist) {
@@ -338,11 +338,11 @@ func runUpdateCodeServerLeg(cmd *cobra.Command, sink outputSink) {
 	} else if err != nil {
 		// A real Stat failure (permissions, a corrupted path) is NOT proof of
 		// non-ownership — warn instead of silently skipping, still exit-0.
-		sink.Notef("warning: code-server leg skipped (checking %s: %v) — run `rk code-server update` manually\n", codeserver.BinDir(home), err)
+		sink.Notef("warning: code-server leg skipped (checking %s: %v) — run `xk code-server update` manually\n", codeserver.BinDir(home), err)
 		return
 	}
 	if err := runCodeServerUpdateFlow(cmd, sink); err != nil {
-		sink.Notef("warning: code-server update failed (%v) — the daemon's install job retries on the next start, or run `rk code-server update`\n", err)
+		sink.Notef("warning: code-server update failed (%v) — the daemon's install job retries on the next start, or run `xk code-server update`\n", err)
 	}
 }
 

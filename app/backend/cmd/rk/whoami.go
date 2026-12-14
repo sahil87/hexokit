@@ -90,8 +90,8 @@ Transport) prints to stderr and drops under --quiet / -q, so scripts can run:
 
   url=$(xk whoami -q)
 
-Unlike 'xk whoami', 'rk url' stays strictly bind-derived (local address) for
-local daemon scripts and 'rk doctor'.`,
+Unlike 'xk whoami', 'xk url' stays strictly bind-derived (local address) for
+local daemon scripts and 'xk doctor'.`,
 		Example: `  xk whoami
   xk whoami -q
   xk whoami --json`,
@@ -129,7 +129,7 @@ func runWhoami(cmd *cobra.Command, asJSON bool) error {
 	sink.Notef("Canonical URL: (none — local-only)\nLocal URL:     %s\nName:          %s\nTransport:     %s\n",
 		info.LocalURL, info.Name, info.Transport)
 	if !info.DaemonRunning {
-		sink.Notef("Hint:          daemon not running — start it with 'rk daemon start'\n")
+		sink.Notef("Hint:          daemon not running — start it with 'xk daemon start'\n")
 	} else {
 		sink.Notef("Hint:          run 'xk tailscale on' to enable built-in Tailscale\n")
 	}

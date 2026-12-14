@@ -627,7 +627,7 @@ func TestAutopilotHelpDescribesTheQueueOnlyEngine(t *testing.T) {
 		},
 		"stop": {
 			"0  stopped, or busy", "pause every unspawned, unfinished queue item", "no PR is read or changed",
-			"rk operator autopilot resume <id>",
+			"xk operator autopilot resume <id>",
 		},
 		"rm": {
 			"unspawned queue item", "any other id, including a pr's, is an unknown id",

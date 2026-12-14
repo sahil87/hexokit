@@ -14,17 +14,17 @@ var daemonRestartFn = daemon.Restart
 
 var daemonRestartCmd = &cobra.Command{
 	Use:   "restart",
-	Short: "Restart the run-kit daemon",
-	Long: `Restart the run-kit daemon — stop the running daemon (if any) then start
+	Short: "Restart the HexoKit daemon",
+	Long: `Restart the HexoKit daemon — stop the running daemon (if any) then start
 a new one.
 
-Without --force, behaves like the historical 'run-kit serve --restart'. If the port
+Without --force, behaves like the historical 'xk serve --restart'. If the port
 is held by a non-daemon process at the start step, the underlying port-probe
 refusal surfaces.
 
 With --force, after stopping the daemon the port is probed and any non-daemon
 holder is SIGTERMed BEFORE the new daemon is started. Refuses to --force-kill
-the run-kit daemon itself (defensive — should not happen after a successful Stop).
+the HexoKit daemon itself (defensive — should not happen after a successful Stop).
 
 Every start reads a fresh environment from your login shell (<shell> -lc, the
 same way autostart starts the daemon) and applies it to the rk-daemon tmux
@@ -41,12 +41,12 @@ server). Refuses to run from a pane inside the rk-daemon server, where the
 kill would take down the invoking pane mid-restart.
 
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
-time, so editing either and running 'run-kit daemon restart' moves it.
+time, so editing either and running 'xk daemon restart' moves it.
 
 With --via-launchd (macOS only), the stop, --full and --force steps run in this
 process as usual, and only the start goes through a one-off launchd job, so the
 new daemon, its tmux server and every agent get their own resource coalition
-rather than this process's. See 'run-kit daemon start --help'.`,
+rather than this process's. See 'xk daemon start --help'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		force, _ := cmd.Flags().GetBool("force")
 		full, _ := cmd.Flags().GetBool("full")
@@ -63,7 +63,7 @@ rather than this process's. See 'run-kit daemon start --help'.`,
 		if err := daemonRestartFn(opts); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "run-kit daemon started (%s/%s/%s)\n",
+		fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
 			daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 		return nil
 	},

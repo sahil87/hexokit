@@ -25,7 +25,7 @@ var tabCmd = &cobra.Command{
 	Use:   "tab",
 	Short: "Drive a tab's UI state — layout, web tabs, code root, signals — from the shell",
 	Long: "Drive a tab's UI state from the shell — substrate verbs over the @rk_win_*\n" +
-		"tmux options the dashboard renders; works with rk serve down.\n\n" +
+		"tmux options the dashboard renders; works with xk serve down.\n\n" +
 		"Every verb takes a tab address: @N, =session:window, or omitted for the\n" +
 		"caller's own tab (requires $TMUX_PANE). Web slots address as @N/web/<n>,\n" +
 		"web/<n>, or a bare <n> (own tab). -L/--server names a foreign tmux server\n" +
@@ -42,7 +42,7 @@ var tabCmd = &cobra.Command{
 		"  owner    Set or clear the tab's operator-ownership trail\n" +
 		"  show     Dump every @rk_win_* option of a tab\n" +
 		"  url      Print the canonical URL (or short address) of a tab\n\n" +
-		"See 'rk tab <subcommand> --help' for details.",
+		"See 'xk tab <subcommand> --help' for details.",
 }
 
 func init() {

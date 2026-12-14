@@ -19,7 +19,7 @@ const linuxDesktopEntryName = "hexokit-desktop.desktop"
 func linuxDesktopEntry(appRun string) string {
 	return "[Desktop Entry]\n" +
 		"Name=HexoKit\n" +
-		"Comment=HexoKit desktop viewer shell — loads an existing rk serve URL (client only, never spawns or supervises the daemon)\n" +
+		"Comment=HexoKit desktop viewer shell — loads an existing HexoKit URL (client only, never spawns or supervises the daemon)\n" +
 		"Exec=\"" + appRun + "\" %U\n" +
 		"Terminal=false\n" +
 		"Type=Application\n" +

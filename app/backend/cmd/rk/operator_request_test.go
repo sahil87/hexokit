@@ -112,7 +112,7 @@ func TestOperatorRequestRegisteredUnderOperator(t *testing.T) {
 		t.Error("operatorCmd must keep its own Args validator and RunE")
 	}
 	if err := operatorCmd.Args(operatorCmd, []string{"stray"}); err == nil {
-		t.Error("rk operator <stray> must still be rejected (NoArgs)")
+		t.Error("xk operator <stray> must still be rejected (NoArgs)")
 	}
 }
 
@@ -139,7 +139,7 @@ func TestOperatorRequestUsageErrorsMakeNoHTTPCall(t *testing.T) {
 		wantMsg string
 	}{
 		{"unknown template", []string{"bogus"}, `unknown operator template "bogus"`},
-		{"unknown template names --list", []string{"bogus"}, "rk operator request --list"},
+		{"unknown template names --list", []string{"bogus"}, "xk operator request --list"},
 		{"server-scoped rejects --window", []string{"brief-me", "--window", "@3"}, `server-scoped; drop --window`},
 		{"window-scoped requires --window", []string{"fix-tab-name"}, `window-scoped; pass --window @N`},
 		{"text on a closed template", []string{"brief-me", "--text", "x"}, `does not accept --text`},
@@ -413,7 +413,7 @@ func TestOperatorRequestNonJSONErrorFallsBack(t *testing.T) {
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("err = %v, want exit 1", err)
 	}
-	if !strings.Contains(err.Error(), "run-kit daemon answered 500") {
+	if !strings.Contains(err.Error(), "HexoKit daemon answered 500") {
 		t.Errorf("error %q, want the fallback status message", err.Error())
 	}
 }
@@ -432,7 +432,7 @@ func TestOperatorRequestUnreachableDaemon(t *testing.T) {
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("err = %v, want exit 1 (not fail-silent)", err)
 	}
-	if !strings.Contains(err.Error(), "run-kit daemon unreachable at http://127.0.0.1:1") {
+	if !strings.Contains(err.Error(), "HexoKit daemon unreachable at http://127.0.0.1:1") {
 		t.Errorf("error %q, want the unreachable message naming the origin", err.Error())
 	}
 	if !strings.Contains(stderr, "Error:") {
@@ -453,7 +453,7 @@ func TestOperatorRequestUnreachableDaemon(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace([]byte(stdout)), &doc); err != nil {
 		t.Fatalf("--json stdout is not one document: %v (%q)", err, stdout)
 	}
-	if doc.OK || doc.Error.Code != "operational" || doc.Error.Hint != "start it with rk daemon start" {
+	if doc.OK || doc.Error.Code != "operational" || doc.Error.Hint != "start it with xk daemon start" {
 		t.Errorf("document = %+v, want ok:false operational with the daemon hint", doc)
 	}
 }
@@ -585,7 +585,7 @@ func TestOperatorRequestTimeoutBound(t *testing.T) {
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("err = %v, want exit 1 on a hung daemon past the bound", err)
 	}
-	if !strings.Contains(err.Error(), "run-kit daemon unreachable") {
+	if !strings.Contains(err.Error(), "HexoKit daemon unreachable") {
 		t.Errorf("error %q, want the unreachable-class message", err.Error())
 	}
 }

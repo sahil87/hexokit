@@ -265,7 +265,7 @@ func migrateHomesUnlessDev() {
 		return
 	}
 	if daemonPortBusyFn() {
-		slog.Warn("home migration deferred: the daemon port is already in use — restart the daemon (rk daemon restart) to migrate")
+		slog.Warn("home migration deferred: the daemon port is already in use — restart the daemon (xk daemon restart) to migrate")
 		return
 	}
 	migrateHomes(slog.Default())
@@ -287,11 +287,11 @@ Port resolution (lowest to highest): default %[1]d < 'port:' in
 ~/.config/hexokit/config.yaml < RK_PORT.
 
 Examples:
-  run-kit serve                              # foreground on 127.0.0.1:%[1]d
-  RK_HOST=0.0.0.0 RK_PORT=8080 run-kit serve # bind all interfaces, port 8080
+  xk serve                              # foreground on 127.0.0.1:%[1]d
+  RK_HOST=0.0.0.0 RK_PORT=8080 xk serve # bind all interfaces, port 8080
 
-To run run-kit as a background daemon, see 'run-kit daemon start' (and the rest of the
-'run-kit daemon' subcommand tree).`, portpolicy.DaemonDefault),
+To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of the
+'HexoKit daemon' subcommand tree).`, portpolicy.DaemonDefault),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		migrateHomesUnlessDev()
 		cfg := config.Load()

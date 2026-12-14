@@ -164,7 +164,7 @@ func TestContextCLIRefusals(t *testing.T) {
 	defer master.Close()
 	defer stdin.Close()
 	out, stderr, code := runContextTest(t, stdin, "save")
-	if code != 2 || out != "" || !strings.Contains(stderr, "rk context save < note.md") {
+	if code != 2 || out != "" || !strings.Contains(stderr, "xk context save < note.md") {
 		t.Errorf("TTY refusal stdout = %q, stderr = %q, exit %d", out, stderr, code)
 	}
 }

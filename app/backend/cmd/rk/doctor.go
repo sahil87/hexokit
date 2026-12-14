@@ -282,7 +282,7 @@ func portPinCheck(pinned, def, legacy int, envOverride bool) (doctorCheck, bool)
 	return doctorCheck{
 		Name: "port pin",
 		OK:   true,
-		Note: fmt.Sprintf("pinned at :%d (kept through the HexoKit rename); new installs default to :%d — to move: set port: %d in ~/.config/hexokit/config.yaml, rk daemon restart, then re-point Tailscale Serve, bookmarks/phone shortcuts, and MCP clients at :%d/mcp",
+		Note: fmt.Sprintf("pinned at :%d (kept through the HexoKit rename); new installs default to :%d — to move: set port: %d in ~/.config/hexokit/config.yaml, xk daemon restart, then re-point Tailscale Serve, bookmarks/phone shortcuts, and MCP clients at :%d/mcp",
 			pinned, def, def, def),
 	}, true
 }
@@ -387,7 +387,7 @@ func localeCheck(forced func() (string, string, bool), lookup func(string) (stri
 		if utf8 {
 			frags = append(frags, fmt.Sprintf("%s server: %s=%s", daemon.ServerSocket, name, value))
 		} else {
-			frags = append(frags, fmt.Sprintf("%s server env: no UTF-8 locale — panes born there run without one; run 'rk daemon restart --full' from a terminal with LANG set", daemon.ServerSocket))
+			frags = append(frags, fmt.Sprintf("%s server env: no UTF-8 locale — panes born there run without one; run 'xk daemon restart --full' from a terminal with LANG set", daemon.ServerSocket))
 		}
 	}
 	check.Note = strings.Join(frags, "; ")
@@ -440,7 +440,7 @@ func autostartCheck(status func(context.Context) (autostart.Status, error)) doct
 	summary := s.Summary()
 	frags := []string{summary}
 	if s.Stale {
-		frags = append(frags, "registration stale — re-run 'rk daemon autostart on'")
+		frags = append(frags, "registration stale — re-run 'xk daemon autostart on'")
 	}
 	if s.LastExitCode != nil && *s.LastExitCode != 0 {
 		frag := fmt.Sprintf("last start exited %d", *s.LastExitCode)
@@ -451,9 +451,9 @@ func autostartCheck(status func(context.Context) (autostart.Status, error)) doct
 	}
 	switch {
 	case strings.HasPrefix(summary, autostart.SummaryOff):
-		frags = append(frags, "enable with 'rk daemon autostart on'")
+		frags = append(frags, "enable with 'xk daemon autostart on'")
 	case summary == autostart.SummaryLoginNotBoot:
-		frags = append(frags, "details: 'rk daemon autostart status'")
+		frags = append(frags, "details: 'xk daemon autostart status'")
 	}
 	check.Note = strings.Join(frags, "; ")
 	return check
@@ -487,7 +487,7 @@ func riffPresetsBlockCheck(repoRoot string, hasKey func(string, string) bool) (d
 	return doctorCheck{
 		Name: "riff presets",
 		OK:   true,
-		Note: "fab/project/config.yaml has a riff: block that rk no longer reads — define riff presets under riff_presets in ~/.config/hexokit/config.yaml",
+		Note: "fab/project/config.yaml has a riff: block that HexoKit no longer reads — define riff presets under riff_presets in ~/.config/hexokit/config.yaml",
 	}, true
 }
 
@@ -511,7 +511,7 @@ func ephemeralServersCheck() doctorCheck {
 		check.Note = "none"
 		return check
 	}
-	check.Note = fmt.Sprintf("%d live server(s) marked %s — sweep with `rk mux reap --ephemeral`", len(marked), tmux.EphemeralOption)
+	check.Note = fmt.Sprintf("%d live server(s) marked %s — sweep with `xk mux reap --ephemeral`", len(marked), tmux.EphemeralOption)
 	return check
 }
 
@@ -582,9 +582,9 @@ func legacyOptionsCheck() doctorCheck {
 		check.Note = "none"
 		return check
 	}
-	check.Note = fmt.Sprintf("%d server(s) still carry legacy option names (@color/@session_color) — attach from the dashboard or run `rk mux adopt <server>` to sweep", dirty)
+	check.Note = fmt.Sprintf("%d server(s) still carry legacy option names (@color/@session_color) — attach from the dashboard or run `xk mux adopt <server>` to sweep", dirty)
 	if external > 0 {
-		check.Note += fmt.Sprintf(", of which %d external — rk will not rewrite those", external)
+		check.Note += fmt.Sprintf(", of which %d external — HexoKit will not rewrite those", external)
 	}
 	return check
 }
@@ -661,7 +661,7 @@ var tmuxUserOwnedPath = tmux.UserOwnedConfigPath
 // created after reload.
 func tmuxConfigCheck() doctorCheck {
 	check := doctorCheck{Name: "tmux config", OK: true}
-	recipe := "move your customizations into ~/.config/hexokit/tmux.d/user.conf, then run `rk mux init-conf --force` to restore the managed file"
+	recipe := "move your customizations into ~/.config/hexokit/tmux.d/user.conf, then run `xk mux init-conf --force` to restore the managed file"
 	if tmuxUserOwnedPath() {
 		check.Note = "user-owned (tmux_conf set) — unmanaged"
 		return check
@@ -696,9 +696,9 @@ func tmuxConfigCheck() doctorCheck {
 	case tmux.ConfManagedStale:
 		check.Note = "managed, stale — refreshes on next daemon start (history-limit-class options apply only to panes created after the reload)"
 	case tmux.ConfMissing:
-		check.Note = "not written yet — scaffolds on next daemon start or via `rk mux init-conf`"
+		check.Note = "not written yet — scaffolds on next daemon start or via `xk mux init-conf`"
 	case tmux.ConfHandEdited:
-		check.Note = "hand-edited — rk leaves it untouched; " + recipe
+		check.Note = "hand-edited — HexoKit leaves it untouched; " + recipe
 	}
 	return check
 }
@@ -779,7 +779,7 @@ func rkHomeCheck(home string) doctorCheck {
 		remaining = append(remaining, name)
 	}
 	if !movedNote {
-		check.Note = fmt.Sprintf("present — the one-shot move into %s runs at daemon start (`rk daemon restart`)", state)
+		check.Note = fmt.Sprintf("present — the one-shot move into %s runs at daemon start (`xk daemon restart`)", state)
 		return check
 	}
 	if len(remaining) == 0 {
@@ -935,7 +935,7 @@ func codeServerCheck(home string, lookPath func(string) (string, error), dial fu
 		if dial(fmt.Sprintf("127.0.0.1:%d", port)) {
 			return fmt.Sprintf("reachable on 127.0.0.1:%d", port)
 		}
-		return fmt.Sprintf("not currently reachable on 127.0.0.1:%d (the daemon starts it on `rk daemon start`)", port)
+		return fmt.Sprintf("not currently reachable on 127.0.0.1:%d (the daemon starts it on `xk daemon start`)", port)
 	}
 	// The managed rung mirrors the daemon's resolution ladder: the rk-owned
 	// install wins over a PATH install when both exist.
@@ -950,7 +950,7 @@ func codeServerCheck(home string, lookPath func(string) (string, error), dial fu
 		}
 	}
 	if _, err := lookPath("code-server"); err != nil {
-		check.Note = fmt.Sprintf("not installed — the daemon-managed editor behind /code/ is unavailable (resolved port :%d; the daemon installs it automatically on start, or run `rk code-server install`)", port)
+		check.Note = fmt.Sprintf("not installed — the daemon-managed editor behind /code/ is unavailable (resolved port :%d; the daemon installs it automatically on start, or run `xk code-server install`)", port)
 		return check
 	}
 	check.Note = "installed (PATH); " + reachability()
@@ -1000,7 +1000,7 @@ func codeBridgeCheck(extensionsDir string, embeddedVersion string, listHosts fun
 		return check
 	}
 	if installed == "" {
-		check.Note = "not installed — run rk code-server install"
+		check.Note = "not installed — run xk code-server install"
 		return check
 	}
 	n, err := listHosts()
@@ -1010,7 +1010,7 @@ func codeBridgeCheck(extensionsDir string, embeddedVersion string, listHosts fun
 		check.Note = fmt.Sprintf("installed v%s; %d live editor(s)", installed, n)
 	}
 	if embeddedVersion != "" && codebridge.OlderThan(installed, embeddedVersion) {
-		check.Note += fmt.Sprintf("; bundled v%s is newer — run rk code-server update", embeddedVersion)
+		check.Note += fmt.Sprintf("; bundled v%s is newer — run xk code-server update", embeddedVersion)
 	}
 	return check
 }
@@ -1042,15 +1042,15 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 		// optional "not installed" OK note would let doctor exit 0 on a
 		// machine where every tmux command fails.
 		check.OK = false
-		check.Hint = fmt.Sprintf("unreadable file at %s (%v) — PATH may still resolve tmux to it; fix its permissions (chmod 0755) or remove it, then re-run `rk doctor`", shimPath, err)
+		check.Hint = fmt.Sprintf("unreadable file at %s (%v) — PATH may still resolve tmux to it; fix its permissions (chmod 0755) or remove it, then re-run `xk doctor`", shimPath, err)
 		return check
 	}
 	if shimInfo == nil {
-		check.Note = "not installed (optional — install with `rk agent setup`)"
+		check.Note = "not installed (optional — install with `xk agent setup`)"
 		return check
 	}
 	if !hasShimOwnership(content, tmuxShimMarker) {
-		check.Note = fmt.Sprintf("not installed (a non-rk file occupies %s — rk only recognizes shims it owns)", shimPath)
+		check.Note = fmt.Sprintf("not installed (a non-HexoKit file occupies %s — HexoKit only recognizes shims it owns)", shimPath)
 		return check
 	}
 	// The shim is only as alive as the rk binary its exec line names: verify
@@ -1065,18 +1065,18 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 	target := tmuxShimExecTarget(content)
 	if target == "" {
 		check.OK = false
-		check.Hint = fmt.Sprintf("shim at %s carries no parseable exec target — re-install it with `rk agent setup`", shimPath)
+		check.Hint = fmt.Sprintf("shim at %s carries no parseable exec target — re-install it with `xk agent setup`", shimPath)
 		return check
 	}
 	info, statErr := os.Stat(target)
 	if statErr != nil {
 		check.OK = false
-		check.Hint = fmt.Sprintf("shim at %s execs %q, which is missing (%v) — every tmux command would stall ~3s and then run UNGUARDED; re-install the shim with `rk agent setup`", shimPath, target, statErr)
+		check.Hint = fmt.Sprintf("shim at %s execs %q, which is missing (%v) — every tmux command would stall ~3s and then run UNGUARDED; re-install the shim with `xk agent setup`", shimPath, target, statErr)
 		return check
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		check.OK = false
-		check.Hint = fmt.Sprintf("shim at %s execs %q, which is not an executable file (mode %v) — every tmux command would stall ~3s and then run UNGUARDED; re-install the shim with `rk agent setup`", shimPath, target, info.Mode())
+		check.Hint = fmt.Sprintf("shim at %s execs %q, which is not an executable file (mode %v) — every tmux command would stall ~3s and then run UNGUARDED; re-install the shim with `xk agent setup`", shimPath, target, info.Mode())
 		return check
 	}
 	resolved, err := lookPath("tmux")
@@ -1094,7 +1094,7 @@ func tmuxGuardShimCheck(home, pathEnv string, lookPath func(string) (string, err
 	// it, or every guarded tmux invocation dies at exec time.
 	if _, err := findRealTmux(pathEnv, rkShimsDir(home)); err != nil {
 		check.OK = false
-		check.Hint = "PATH resolves tmux to the shim but no real tmux exists behind it — every tmux command will fail; install tmux (or fix PATH), then re-run `rk doctor`"
+		check.Hint = "PATH resolves tmux to the shim but no real tmux exists behind it — every tmux command will fail; install tmux (or fix PATH), then re-run `xk doctor`"
 		return check
 	}
 	check.Note = "installed; PATH resolves tmux to the shim"
@@ -1138,18 +1138,18 @@ func browserShimStatus(dir, name, marker string, lookPath func(string) (string, 
 		return "", fmt.Sprintf("unreadable shim at %s (%v), fix its permissions (chmod 0755) or repair the path", path, err)
 	}
 	if shimInfo == nil {
-		return name + " not installed (optional, install with `rk agent setup`)", ""
+		return name + " not installed (optional, install with `xk agent setup`)", ""
 	}
 	if !hasShimOwnership(content, marker) {
-		return fmt.Sprintf("%s not installed (a non-rk file occupies %s)", name, path), ""
+		return fmt.Sprintf("%s not installed (a non-HexoKit file occupies %s)", name, path), ""
 	}
 	if shimInfo.Mode().Perm()&0o111 == 0 {
-		return "", fmt.Sprintf("shim at %s is not executable, restore permissions with chmod 0755 or rerun `rk agent setup`", path)
+		return "", fmt.Sprintf("shim at %s is not executable, restore permissions with chmod 0755 or rerun `xk agent setup`", path)
 	}
 	target := tmuxShimExecTarget(content)
 	info, err := os.Stat(target)
 	if !filepath.IsAbs(target) || err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return "", fmt.Sprintf("shim at %s has an unusable rk executable %q, reinstall with `rk agent setup`", path, target)
+		return "", fmt.Sprintf("shim at %s has an unusable HexoKit executable %q, reinstall with `xk agent setup`", path, target)
 	}
 	if name == browserShimName && getenv("BROWSER") != browserShimName {
 		return "", "BROWSER is not set to rk-browser, open a new shell to load the managed startup block"
@@ -1226,9 +1226,9 @@ func mcpRouteCheck(origin string, tools int, get func(url string) (int, string, 
 	status, _, err := get(origin + mcp.HTTPRoutePath)
 	switch {
 	case err != nil:
-		check.Note = fmt.Sprintf("not reachable at %s/mcp — is the daemon running? (rk daemon start)", origin)
+		check.Note = fmt.Sprintf("not reachable at %s/mcp — is the daemon running? (xk daemon start)", origin)
 	case status == http.StatusNotFound:
-		check.Note = fmt.Sprintf("daemon at %s answers 404 for /mcp — it predates the route; restart it (rk daemon restart)", origin)
+		check.Note = fmt.Sprintf("daemon at %s answers 404 for /mcp — it predates the route; restart it (xk daemon restart)", origin)
 	case status == http.StatusServiceUnavailable:
 		check.Note = "route present but the transport is not configured — the daemon logged why at start (see the mcp row above)"
 	case status == http.StatusBadRequest || status == http.StatusMethodNotAllowed || (status >= 200 && status < 300):
@@ -1277,7 +1277,7 @@ func tailscaleDoctorCheckFrom(enabled bool, st *tailnet.Status, fetchErr error) 
 		if !enabled {
 			check.Note = "off"
 		} else {
-			check.Note = "enabled — daemon not running (rk daemon start)"
+			check.Note = "enabled — daemon not running (xk daemon start)"
 		}
 		return check
 	}
@@ -1435,7 +1435,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	rows, err := status(ctx)
 	if err != nil {
 		check.OK = false
-		check.Hint = "gig events status failed: " + err.Error() + " — fix gig, then re-run `rk doctor`"
+		check.Hint = "gig events status failed: " + err.Error() + " — fix gig, then re-run `xk doctor`"
 		return check
 	}
 
@@ -1453,15 +1453,15 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 			}
 		}
 		if strings.Contains(detail, "distinct events.path") {
-			return "give the user definition a distinct `events.path`, then re-run `rk agent setup`"
+			return "give the user definition a distinct `events.path`, then re-run `xk agent setup`"
 		}
 		// Marker-specific repair is only for a diagnostic that identifies a
 		// marker. Any other file-level error is structural (`"hooks" is not an
 		// object`, malformed JSON): fix the file itself, then retry.
 		if strings.Contains(detail, "marker") {
-			return "fix or remove the malformed gig events block by hand, then re-run `rk agent setup`"
+			return "fix or remove the malformed gig events block by hand, then re-run `xk agent setup`"
 		}
-		return "fix the config file the error names by hand, then re-run `rk agent setup`"
+		return "fix the config file the error names by hand, then re-run `xk agent setup`"
 	}
 	var installed []string
 	var warnings []string
@@ -1477,17 +1477,17 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 			return check
 		}
 		if !row.Present {
-			warnings = append(warnings, fmt.Sprintf("WARNING: %s installed without hooks — run `rk agent setup`", row.CLI))
+			warnings = append(warnings, fmt.Sprintf("WARNING: %s installed without hooks — run `xk agent setup`", row.CLI))
 			continue
 		}
 		if row.Runnable != nil && !*row.Runnable {
 			check.OK = false
-			check.Hint = fmt.Sprintf("%s: the hexokit hook at %s no longer resolves — re-run `rk agent setup`", row.CLI, row.Path)
+			check.Hint = fmt.Sprintf("%s: the hexokit hook at %s no longer resolves — re-run `xk agent setup`", row.CLI, row.Path)
 			return check
 		}
 		if !row.Current {
 			check.OK = false
-			check.Hint = fmt.Sprintf("%s: hexokit hooks at %s are stale (%s) — re-run `rk agent setup`", row.CLI, row.Path, orDetail(row.Detail))
+			check.Hint = fmt.Sprintf("%s: hexokit hooks at %s are stale (%s) — re-run `xk agent setup`", row.CLI, row.Path, orDetail(row.Detail))
 			return check
 		}
 		installed = append(installed, row.CLI)
@@ -1524,7 +1524,7 @@ func agentHooksCheck(home string, version string, versionErr error, status func(
 	if len(installed) > 0 {
 		note = fmt.Sprintf("installed via gig: %s; writes %s + legacy name", strings.Join(installed, ", "), tmux.AgentStateOption)
 	} else {
-		note = "not installed (optional — install with `rk agent setup`)"
+		note = "not installed (optional — install with `xk agent setup`)"
 	}
 	if len(warnings) > 0 {
 		note = strings.Join(warnings, "; ") + "; " + note

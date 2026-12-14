@@ -73,7 +73,7 @@ esac
 		{tool: "capture", flags: []string{"--input", `{"target":"%3"}`}, code: 2,
 			doc: &envelopeError{Code: "usage", Message: "bad target", Hint: "retry", Reason: "bad_target"}},
 		{tool: "capture", code: 2, doc: &envelopeError{Code: "usage", Message: `missing required argument "target"`}},
-		{tool: "nope", code: 2, doc: &envelopeError{Code: "usage", Message: `unknown tool "nope"`, Hint: "rk mcp tools --host " + host}},
+		{tool: "nope", code: 2, doc: &envelopeError{Code: "usage", Message: `unknown tool "nope"`, Hint: "xk mcp tools --host " + host}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.tool, func(t *testing.T) {
@@ -141,8 +141,8 @@ func TestMCPCallUnreachable(t *testing.T) {
 		args []string
 		hint string
 	}{
-		{"URL", []string{"--host", host}, "check the address, and that rk serve is running there (rk url --mcp on that machine prints its endpoint)"},
-		{"local", nil, "is rk serve running? (rk daemon status)"},
+		{"URL", []string{"--host", host}, "check the address, and that xk serve is running there (xk url --mcp on that machine prints its endpoint)"},
+		{"local", nil, "is xk serve running? (xk daemon status)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, _, err := runMCPCmd(t, "", append([]string{"call", "status"}, tt.args...)...)
@@ -177,7 +177,7 @@ func TestMCPCallImageNote(t *testing.T) {
 	if err := json.Unmarshal(envelope.Result, &result); err != nil || result.Path != path {
 		t.Errorf("image result = %s, want path %s", envelope.Result, path)
 	}
-	if want := "note: 1 image block not shown (rk mcp call prints text content only)\n"; stderr != want {
+	if want := "note: 1 image block not shown (xk mcp call prints text content only)\n"; stderr != want {
 		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 }

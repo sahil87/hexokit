@@ -116,7 +116,7 @@ func TestGuiTreeRegistered(t *testing.T) {
 		}
 	}
 	if parent == nil {
-		t.Fatal("rk gui is not registered on rootCmd")
+		t.Fatal("xk gui is not registered on rootCmd")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -170,7 +170,7 @@ func TestGuiOnDaemonDownPersistsAndSkipsTmux(t *testing.T) {
 	if *ensures != 0 {
 		t.Errorf("ensure called %d times with the daemon down, want 0 (no tmux on a dead socket)", *ensures)
 	}
-	if got, want := out.String(), "enabled — the daemon starts the GUI on 'rk serve -d'\n"; got != want {
+	if got, want := out.String(), "enabled — the daemon starts the GUI on 'xk serve -d'\n"; got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 }
@@ -221,7 +221,7 @@ func TestGuiOnBarePrintsWMHint(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 	want := "  no window manager — running bare. Install one: sudo apt install --no-install-recommends icewm\n" +
-		"  then: rk gui restart\n"
+		"  then: xk gui restart\n"
 	if got := errOut.String(); got != want {
 		t.Errorf("stderr = %q, want exactly %q", got, want)
 	}
@@ -536,7 +536,7 @@ func TestGuiStatusDaemonDownReadsSessionAbsent(t *testing.T) {
 	if err := runGuiStatus(statusCmdWith(&out, &bytes.Buffer{}, false), nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "gui: on — not running (rk-gui session absent; the daemon starts it on 'rk daemon start')\n"
+	want := "gui: on — not running (rk-gui session absent; the daemon starts it on 'xk daemon start')\n"
 	if got := out.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
@@ -616,7 +616,7 @@ func TestGuiEnvOffRefuses(t *testing.T) {
 	withGuiCLISeams(t)
 
 	err := runGuiEnv(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
-	if err == nil || err.Error() != "gui is off — turn it on with 'rk gui on'" {
+	if err == nil || err.Error() != "gui is off — turn it on with 'xk gui on'" {
 		t.Errorf("err = %v, want the off refusal", err)
 	}
 	if code := exitCode(err); code != 1 {
@@ -632,7 +632,7 @@ func TestGuiEnvNotRunningRefuses(t *testing.T) {
 	}
 
 	err := runGuiEnv(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
-	if err == nil || err.Error() != "gui is on but not running — see 'rk gui status'" {
+	if err == nil || err.Error() != "gui is on but not running — see 'xk gui status'" {
 		t.Errorf("err = %v, want the not-running refusal", err)
 	}
 	if code := exitCode(err); code != 1 {
@@ -679,7 +679,7 @@ func TestGuiRestartRefusesWhenDisabled(t *testing.T) {
 	_, _, restarts := withGuiCLISeams(t)
 
 	err := runGuiRestart(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
-	if err == nil || err.Error() != "gui is off — turn it on with 'rk gui on'" {
+	if err == nil || err.Error() != "gui is off — turn it on with 'xk gui on'" {
 		t.Errorf("err = %v, want the disabled refusal", err)
 	}
 	if code := exitCode(err); code != 1 {
@@ -696,8 +696,8 @@ func TestGuiRestartRefusesWhenDaemonDown(t *testing.T) {
 	guiDaemonRunningFn = func() bool { return false }
 
 	err := runGuiRestart(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
-	if err == nil || !strings.Contains(err.Error(), "rk serve -d") {
-		t.Errorf("err = %v, want the daemon-down refusal naming rk serve -d", err)
+	if err == nil || !strings.Contains(err.Error(), "xk serve -d") {
+		t.Errorf("err = %v, want the daemon-down refusal naming xk serve -d", err)
 	}
 	if *restarts != 0 {
 		t.Errorf("restart seam called %d times with the daemon down", *restarts)
@@ -749,7 +749,7 @@ func TestGuiRestartBarePrintsWMHint(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "  no window manager — running bare. Install one: sudo apt install --no-install-recommends icewm\n" +
-		"  then: rk gui restart\n"
+		"  then: xk gui restart\n"
 	if got := errOut.String(); got != want {
 		t.Errorf("stderr = %q, want exactly %q", got, want)
 	}

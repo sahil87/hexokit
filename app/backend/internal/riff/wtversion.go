@@ -44,15 +44,15 @@ func ensureWtVersion(parent context.Context) error {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "wt", "--version").Output()
 	if err != nil {
-		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("run-kit riff: could not read the wt version (%v) — rk needs wt >= %s (run: wt update)", err, wtMinVersionText)}
+		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("xk riff: could not read the wt version (%v) — HexoKit needs wt >= %s (run: wt update)", err, wtMinVersionText)}
 	}
 	raw := strings.TrimSpace(string(out))
 	version, ok := parseWtVersion(raw)
 	if !ok {
-		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("run-kit riff: cannot parse the wt version %q — rk needs wt >= %s (run: wt update)", raw, wtMinVersionText)}
+		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("xk riff: cannot parse the wt version %q — HexoKit needs wt >= %s (run: wt update)", raw, wtMinVersionText)}
 	}
 	if wtVersionLess(version, wtMinVersion) {
-		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("run-kit riff: wt v%d.%d.%d is too old — rk needs wt >= %s (run: wt update)", version[0], version[1], version[2], wtMinVersionText)}
+		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("xk riff: wt v%d.%d.%d is too old — HexoKit needs wt >= %s (run: wt update)", version[0], version[1], version[2], wtMinVersionText)}
 	}
 	wtVersionGate.ok = true
 	return nil

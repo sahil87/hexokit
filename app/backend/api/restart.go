@@ -41,7 +41,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	// decision 1 — no detached-spawn fallback).
 	if !daemonRunningFn() {
 		writeError(w, http.StatusConflict,
-			"restart requires the rk daemon — start it with `rk serve -d`")
+			"restart requires the HexoKit daemon — start it with `xk serve -d`")
 		return
 	}
 

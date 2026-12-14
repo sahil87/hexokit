@@ -1472,7 +1472,7 @@ func TestGuiDisplayForeignPointerSkipsBlock(t *testing.T) {
 	if got := readFileOrEmpty(t, link); got != foreign {
 		t.Errorf("uninstall touched the foreign pointer file: %q", got)
 	}
-	if !strings.Contains(out.String(), "rk only removes pointers it owns") {
+	if !strings.Contains(out.String(), "HexoKit only removes pointers it owns") {
 		t.Errorf("uninstall did not note the foreign pointer: %q", out.String())
 	}
 }

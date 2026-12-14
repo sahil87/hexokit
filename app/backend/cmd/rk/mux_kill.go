@@ -44,9 +44,9 @@ var muxKillCmd = &cobra.Command{
 		"--force skips both gates; the target's existence is still validated.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  rk mux kill %12
-  rk mux kill %12 --force
-  rk mux kill @3`,
+	Example: `  xk mux kill %12
+  xk mux kill %12 --force
+  xk mux kill @3`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxKill(cmd, args[0])

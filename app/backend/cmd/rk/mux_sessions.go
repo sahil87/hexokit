@@ -41,7 +41,7 @@ var muxSessionsCmd = &cobra.Command{
 		"session name at request time — `user` for ordinary sessions, and `pin` " +
 		"(`_rk-pin-*` board pin-sessions), `iso` (`_rk-iso-*`), `control` (the `_rk-ctl` anchor), " +
 		"`operator` (`_rk-operator`), `conductor` (`_rk-conductor`), or `reserved` (any other `_rk-*` name) for " +
-		"run-kit infrastructure. By default only `user` sessions list — the " +
+		"HexoKit infrastructure. By default only `user` sessions list — the " +
 		"spawn-candidate set a caller wants; --all includes infrastructure " +
 		"rows labeled with their roles. Session-group copies fold onto their " +
 		"leader, and the attached count credits viewers to the leader row. " +
@@ -49,10 +49,10 @@ var muxSessionsCmd = &cobra.Command{
 		"--json emits the machine-readable array, wrapped in the standard " +
 		"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
 		"family's -L/--server flag (default: your own server, from $TMUX).",
-	Example: `  rk mux sessions
-  rk mux sessions --all
-  rk mux sessions --json
-  rk mux sessions -L foo --all --json`,
+	Example: `  xk mux sessions
+  xk mux sessions --all
+  xk mux sessions --json
+  xk mux sessions -L foo --all --json`,
 	Args: usageArgs(cobra.NoArgs),
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runMuxSessions(cmd)

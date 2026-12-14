@@ -27,13 +27,13 @@ func shellInitBanner(shell string) string {
 	if emitsShimPathReassert(shell) {
 		reassert = `
 #
-# It also re-asserts the rk tmux guard shim (~/.local/share/rk/shims) at the
+# It also re-asserts the HexoKit tmux guard shim (~/.local/share/rk/shims) at the
 # front of PATH when that directory exists, so a PATH prepend that ran earlier
 # in startup (e.g. ` + "`brew shellenv`" + ` in ~/.zprofile) cannot shadow it.`
 	}
 	return fmt.Sprintf(`# hexokit(1) %[1]s completion
 # Install:
-#   echo 'eval "$(rk shell-init %[1]s)"' >> %[2]s
+#   echo 'eval "$(xk shell-init %[1]s)"' >> %[2]s
 #
 # This snippet is intended for `+"`eval`"+`, not for autoload via $fpath. It defines
 # the cobra-generated _hexokit completion function and registers it with the shell's
@@ -56,7 +56,7 @@ func shellInitBanner(shell string) string {
 // match literal; every temporary is _rk_-prefixed and unset; repeated evals
 // converge on the same PATH.
 const shimPathReassert = `
-# Keep the rk tmux guard shim first on PATH (idempotent: drops every
+# Keep the HexoKit tmux guard shim first on PATH (idempotent: drops every
 # occurrence, then prepends it once).
 if [ -d "$HOME/.local/share/rk/shims" ]; then
   _rk_shims="$HOME/.local/share/rk/shims"
@@ -151,7 +151,7 @@ func newShellInitCmd() *cobra.Command {
 
 The output is intended to be sourced via:
 
-  eval "$(rk shell-init zsh)"
+  eval "$(xk shell-init zsh)"
 
 hexokit has no shell function wrapper — the snippet registers the
 cobra-generated completion function for the hexokit command and the rk, xk,
@@ -159,7 +159,7 @@ and run-kit invocation names. compinit is lazy-loaded for zsh so the snippet is
 safe to eval from a shell that hasn't yet run compinit.
 
 For zsh and bash it also moves the tmux guard shim directory
-(~/.local/share/rk/shims, installed by rk agent setup) to the front of PATH
+(~/.local/share/rk/shims, installed by xk agent setup) to the front of PATH
 when that directory exists, undoing any earlier prepend that shadowed it. The
 step is idempotent and safe to eval more than once.`,
 		Args:          cobra.MaximumNArgs(1),
@@ -185,19 +185,19 @@ step is idempotent and safe to eval more than once.`,
 // triggers in the wrapper.
 func runShellInit(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
-		return &exitCodeError{code: 2, msg: "run-kit shell-init: missing shell. Supported: zsh, bash"}
+		return &exitCodeError{code: 2, msg: "xk shell-init: missing shell. Supported: zsh, bash"}
 	}
 	shell := args[0]
 	switch shell {
 	case "zsh", "bash", "fish", "powershell":
 		// supported
 	default:
-		return &exitCodeError{code: 2, msg: fmt.Sprintf("run-kit shell-init: unsupported shell '%s'. Supported: zsh, bash", shell)}
+		return &exitCodeError{code: 2, msg: fmt.Sprintf("xk shell-init: unsupported shell '%s'. Supported: zsh, bash", shell)}
 	}
 
 	out := cmd.OutOrStdout()
 	if _, err := io.WriteString(out, shellInitBanner(shell)); err != nil {
-		return fmt.Errorf("run-kit shell-init: write banner: %w", err)
+		return fmt.Errorf("xk shell-init: write banner: %w", err)
 	}
 
 	// Delegate the actual completion-script generation to cobra. The root
@@ -216,35 +216,35 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	switch shell {
 	case "zsh":
 		if _, err := io.WriteString(out, zshCompinitShim); err != nil {
-			return fmt.Errorf("run-kit shell-init: write compinit shim: %w", err)
+			return fmt.Errorf("xk shell-init: write compinit shim: %w", err)
 		}
 		if err := rootCmd.GenZshCompletion(out); err != nil {
-			return fmt.Errorf("run-kit shell-init: zsh completion: %w", err)
+			return fmt.Errorf("xk shell-init: zsh completion: %w", err)
 		}
 		if _, err := io.WriteString(out, zshAliasCompdef); err != nil {
-			return fmt.Errorf("run-kit shell-init: zsh alias compdef: %w", err)
+			return fmt.Errorf("xk shell-init: zsh alias compdef: %w", err)
 		}
 	case "bash":
 		// V2 emits a richer script (with descriptions support); the second arg
 		// enables completion descriptions.
 		if err := rootCmd.GenBashCompletionV2(out, true); err != nil {
-			return fmt.Errorf("run-kit shell-init: bash completion: %w", err)
+			return fmt.Errorf("xk shell-init: bash completion: %w", err)
 		}
 		if _, err := io.WriteString(out, bashAliasComplete); err != nil {
-			return fmt.Errorf("run-kit shell-init: bash alias complete: %w", err)
+			return fmt.Errorf("xk shell-init: bash alias complete: %w", err)
 		}
 	case "fish":
 		if err := rootCmd.GenFishCompletion(out, true); err != nil {
-			return fmt.Errorf("run-kit shell-init: fish completion: %w", err)
+			return fmt.Errorf("xk shell-init: fish completion: %w", err)
 		}
 	case "powershell":
 		if err := rootCmd.GenPowerShellCompletionWithDesc(out); err != nil {
-			return fmt.Errorf("run-kit shell-init: powershell completion: %w", err)
+			return fmt.Errorf("xk shell-init: powershell completion: %w", err)
 		}
 	}
 	if emitsShimPathReassert(shell) {
 		if _, err := io.WriteString(out, shimPathReassert); err != nil {
-			return fmt.Errorf("run-kit shell-init: write tmux guard PATH re-assert: %w", err)
+			return fmt.Errorf("xk shell-init: write tmux guard PATH re-assert: %w", err)
 		}
 	}
 	return nil

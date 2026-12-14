@@ -87,7 +87,7 @@ func TestMCPUnknownHostExamples(t *testing.T) {
 			}
 			doc := mcpHostError(host, err)
 			_, example, found := strings.Cut(doc.Message, "registered hosts: a, b, c; or pass a full URL such as ")
-			if !found || example != tt.example || doc.Hint != "rk hosts list" {
+			if !found || example != tt.example || doc.Hint != "xk hosts list" {
 				t.Fatalf("unknown host diagnostic = %+v, want complete example URL %q", doc, tt.example)
 			}
 			resolved, err := resolveMCPHost(t.Context(), example, true)
@@ -118,11 +118,11 @@ func TestMCPClientErrorDocs(t *testing.T) {
 	}{
 		{directHost, &mcpclient.UnreachableError{Endpoint: endpoint, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: no answer from " + endpoint + " (test cause)",
-			Hint: "check that the host is online and reachable (rk hosts check loom2)", Reason: "unreachable",
+			Hint: "check that the host is online and reachable (xk hosts check loom2)", Reason: "unreachable",
 		}},
 		{urlHost, &mcpclient.UnreachableError{Endpoint: endpoint, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: no answer from " + endpoint + " (test cause)",
-			Hint: "check the address, and that rk serve is running there (rk url --mcp on that machine prints its endpoint)", Reason: "unreachable",
+			Hint: "check the address, and that xk serve is running there (xk url --mcp on that machine prints its endpoint)", Reason: "unreachable",
 		}},
 		{directHost, &mcpclient.TimeoutError{Endpoint: endpoint, Tool: "status", After: mcpclient.CallTimeout, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: status on " + endpoint + " did not answer within 50s", Reason: "timeout",
@@ -132,10 +132,10 @@ func TestMCPClientErrorDocs(t *testing.T) {
 		}},
 		{directHost, &mcpclient.ProtocolError{Endpoint: endpoint, Err: cause}, envelopeError{
 			Code: "operational", Message: "mcp: " + endpoint + " did not answer as an MCP server: test cause",
-			Hint: "rk url --mcp on that machine prints its endpoint",
+			Hint: "xk url --mcp on that machine prints its endpoint",
 		}},
 		{directHost, &mcpclient.UnknownToolError{Endpoint: endpoint, Message: `unknown tool "nope"`, Err: cause}, envelopeError{
-			Code: "usage", Message: `unknown tool "nope"`, Hint: "rk mcp tools",
+			Code: "usage", Message: `unknown tool "nope"`, Hint: "xk mcp tools",
 		}},
 	}
 	for _, tt := range tests {

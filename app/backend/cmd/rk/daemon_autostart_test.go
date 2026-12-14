@@ -232,7 +232,7 @@ func TestDaemonStart_IfNotRunning(t *testing.T) {
 		wantErr bool
 		wantOut string
 	}{
-		{"already running is success", []string{"daemon", "start", "--if-not-running"}, daemon.ErrAlreadyRunning, false, "run-kit daemon already running"},
+		{"already running is success", []string{"daemon", "start", "--if-not-running"}, daemon.ErrAlreadyRunning, false, "HexoKit daemon already running"},
 		{"other failure stays an error", []string{"daemon", "start", "--if-not-running"}, errors.New("tmux not found"), true, ""},
 		{"without the flag already running is an error", []string{"daemon", "start"}, daemon.ErrAlreadyRunning, true, ""},
 	}

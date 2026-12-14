@@ -61,7 +61,7 @@ var cronEditCmd = &cobra.Command{
 		"repeating entry into one; the stored --deliver policy is kept, so " +
 		"pass --deliver when-idle as well if the one-shot should wait for an " +
 		"idle agent. A timed one-shot carries no --wake-on: clear it with --wake-on " +
-		"none in the same edit. Create a plan-done subscription with add. To clear its wake, provide a replacement schedule or remove it with rk cron rm. A change to the schedule " +
+		"none in the same edit. Create a plan-done subscription with add. To clear its wake, provide a replacement schedule or remove it with xk cron rm. A change to the schedule " +
 		"or the deliver policy logs a `rescheduled` line — the anchor reset: " +
 		"every/cron then count from the edit and a backoff streak restarts " +
 		"from the target's idle epoch. Target and creator are immutable: " +
@@ -73,13 +73,13 @@ var cronEditCmd = &cobra.Command{
 		"not given); --wake-on none (or off) clears it, and either form logs " +
 		"no rescheduled line — wake_on carries no schedule anchor. Exits non-zero " +
 		"with `no entry <id>` when the id is unknown.",
-	Example: `  rk cron edit a3f9 --idle-every 3m
-  rk cron edit a3f9 --deliver skip-if-busy
-  rk cron edit a3f9 --backoff --min 2m --max 10m
-  rk cron edit k7q2 --in 45m
-  rk cron edit a3f9 --wake-on agent-state-change --wake-debounce 2m
-  rk cron edit a3f9 --wake-on none
-  rk cron edit a3f9 --name "morning digest"`,
+	Example: `  xk cron edit a3f9 --idle-every 3m
+  xk cron edit a3f9 --deliver skip-if-busy
+  xk cron edit a3f9 --backoff --min 2m --max 10m
+  xk cron edit k7q2 --in 45m
+  xk cron edit a3f9 --wake-on agent-state-change --wake-debounce 2m
+  xk cron edit a3f9 --wake-on none
+  xk cron edit a3f9 --name "morning digest"`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runCronEdit(cmd, args[0])
@@ -179,7 +179,7 @@ func runCronEdit(cmd *cobra.Command, id string) error {
 		merged := stored
 		apply(&merged)
 		if stored.IsPlanSubscription() && merged.Schedule.At == 0 && !scheduleSet && !merged.IsPlanSubscription() {
-			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use rk cron rm %s", id))
+			return usageError(fmt.Errorf("a plan-done subscription needs its wake; pass a replacement schedule or use xk cron rm %s", id))
 		}
 		if err := cronOnceWakeOnUsage(merged.Schedule, merged.WakeOn != nil); err != nil {
 			return err

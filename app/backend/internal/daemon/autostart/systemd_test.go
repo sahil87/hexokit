@@ -118,7 +118,7 @@ func newSystemdTestBackend(t *testing.T, f *systemdFakeRun) (*systemd, string) {
 	return s, filepath.Join(dir, "systemd", "user", systemdUnitName)
 }
 
-const systemdGoldenUnit = `# Managed by rk daemon autostart — rewritten by ` + "`rk daemon autostart on`" + `, removed by ` + "`off`" + `. Do not edit.
+const systemdGoldenUnit = `# Managed by rk daemon autostart — rewritten by ` + "`xk daemon autostart on`" + `, removed by ` + "`off`" + `. Do not edit.
 [Unit]
 Description=HexoKit daemon (started once at boot/login, not supervised)
 
@@ -775,7 +775,7 @@ func TestSystemdStatus(t *testing.T) {
 			if got := st.Summary(); got != c.wantSummary {
 				t.Errorf("summary = %q, want %q", got, c.wantSummary)
 			}
-			if c.linger == "no" && !systemdHasHint(st.Hints, "re-run `rk daemon autostart on`") {
+			if c.linger == "no" && !systemdHasHint(st.Hints, "re-run `xk daemon autostart on`") {
 				t.Errorf("hints = %v, want re-run remediation", st.Hints)
 			}
 			if got := f.mutating(); c.install == false && len(got) != 0 {

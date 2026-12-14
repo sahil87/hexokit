@@ -50,8 +50,8 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator check
-  rk operator check -L work --json
+  xk operator check
+  xk operator check -L work --json
 
 Exit codes:
   0  checked (with or without changes)
@@ -81,7 +81,7 @@ func runOperatorCheck(cmd *cobra.Command, args []string) error {
 
 	// The process walk inside the check needs gig's process-name facts; without
 	// them a live agent below a shell would look exited.
-	if err := loadGigFacts(cmd.Context(), "rk operator check"); err != nil {
+	if err := loadGigFacts(cmd.Context(), "xk operator check"); err != nil {
 		return fail(err)
 	}
 	server, err := operatorServer(cmd)

@@ -92,7 +92,7 @@ func TestOpenAIMCPTreeRegistered(t *testing.T) {
 		}
 	}
 	if parent == nil {
-		t.Fatal("rk openai-mcp is not registered on rootCmd")
+		t.Fatal("xk openai-mcp is not registered on rootCmd")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -203,8 +203,8 @@ func TestOpenAIMCPCheckNotes(t *testing.T) {
 		{daemon.OpenAIMCPStatus{State: daemon.OpenAIMCPStateOff}, "off"},
 		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateUnconfigured, Detail: "save an API key"}, "on: unconfigured, save an API key (Settings → ChatGPT connector)"},
 		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateInstalling}, "on: installing tunnel-client (rk-jobs window openai-mcp-install)"},
-		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateStopped}, "on: not running (rk openai-mcp start)"},
-		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateStopped, Detail: "tunnel-client is not installed (rk openai-mcp install)"}, "on: not running, tunnel-client is not installed (rk openai-mcp install)"},
+		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateStopped}, "on: not running (xk openai-mcp start)"},
+		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateStopped, Detail: "tunnel-client is not installed (xk openai-mcp install)"}, "on: not running, tunnel-client is not installed (xk openai-mcp install)"},
 		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateStarting}, "on: starting"},
 		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateReady}, "on: ready (rk-openai-mcp session)"},
 		{daemon.OpenAIMCPStatus{Enabled: true, State: daemon.OpenAIMCPStateDegraded, Detail: "startup catalog pending"}, "on: degraded, startup catalog pending"},
@@ -234,7 +234,7 @@ func TestOpenAIMCPDoctorCheckGatesTmuxOnDaemon(t *testing.T) {
 
 	writeOpenAIMCPSettings(t, "openai_mcp.enabled: true\n")
 	openAIMCPDaemonRunningFn = func() bool { return false }
-	if got := openAIMCPDoctorCheck(); !strings.Contains(got.Note, "rk serve -d") || probes != 0 {
+	if got := openAIMCPDoctorCheck(); !strings.Contains(got.Note, "xk serve -d") || probes != 0 {
 		t.Errorf("daemon down: %+v, probes %d; want a daemon note and no tmux probe", got, probes)
 	}
 

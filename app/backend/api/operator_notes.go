@@ -116,7 +116,7 @@ func (s *Server) handleOperatorNoteAdd(w http.ResponseWriter, r *http.Request) {
 	// no rk file and must not get one from a note.
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			writeError(w, http.StatusNotFound, "no rk operator state for this server")
+			writeError(w, http.StatusNotFound, "no HexoKit operator state for this server")
 			return
 		}
 		s.logger.Error("failed to stat operator state", "server", body.Server, "error", err)

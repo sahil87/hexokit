@@ -18,7 +18,7 @@ import (
 
 const (
 	conductorDirLeaf = "conductor"
-	conductorKickoff = "Run `rk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop."
+	conductorKickoff = "Run `xk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop."
 )
 
 type conductorReceipt struct {
@@ -38,7 +38,7 @@ _rk-conductor session on the rk-daemon tmux server.
 
 The command is idempotent. Repeating it reports the existing window and pane
 without switching your tmux client. The daemon must be running. Start it
-with 'rk daemon start'.
+with 'xk daemon start'.
 
 --json prints one standard receipt with server, window, pane, created, and url.
 The default output includes a dashboard link to the window.
@@ -78,21 +78,21 @@ func runConductor(cmd *cobra.Command) error {
 	}
 	// The kickoff's unattended send identifies the agent's input from gig's
 	// screen facts; without them every composer reads as unrecognized.
-	if err := loadGigFacts(parent, "rk conductor"); err != nil {
+	if err := loadGigFacts(parent, "xk conductor"); err != nil {
 		return err
 	}
 	setupCtx, cancelSetup := context.WithTimeout(parent, operatorSetupTimeout)
 	defer cancelSetup()
 	daemonSession, err := conductorDaemonSessionFn(setupCtx, conductorHomeServer)
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: probe daemon: %v", err)}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk conductor: probe daemon: %v", err)}
 	}
 	if daemonSession == "" {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "rk conductor: daemon is not running. Start it with 'rk daemon start'."}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk conductor: daemon is not running. Start it with 'xk daemon start'."}
 	}
 	stateDir, err := apphome.StateDir()
 	if err != nil {
-		return fmt.Errorf("rk conductor: resolve state home: %w", err)
+		return fmt.Errorf("xk conductor: resolve state home: %w", err)
 	}
 	dir := filepath.Join(stateDir, conductorDirLeaf)
 	receipt, err := ensureConductor(setupCtx, conductorHomeServer, daemonSession, dir)
@@ -109,19 +109,19 @@ func runConductor(cmd *cobra.Command) error {
 
 func ensureConductor(ctx context.Context, server, daemonSession, dir string) (conductorReceipt, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return conductorReceipt{}, fmt.Errorf("rk conductor: create working directory: %w", err)
+		return conductorReceipt{}, fmt.Errorf("xk conductor: create working directory: %w", err)
 	}
 	lock, err := os.Open(tmux.SocketDir())
 	if err != nil {
-		return conductorReceipt{}, fmt.Errorf("rk conductor: open tmux socket directory: %w", err)
+		return conductorReceipt{}, fmt.Errorf("xk conductor: open tmux socket directory: %w", err)
 	}
 	defer lock.Close()
 	if err := filelock.Exclusive(ctx, lock); err != nil {
-		return conductorReceipt{}, fmt.Errorf("rk conductor: lock tmux socket directory: %w", err)
+		return conductorReceipt{}, fmt.Errorf("xk conductor: lock tmux socket directory: %w", err)
 	}
 	window, pane, err := conductorFindFn(ctx, server)
 	if err != nil {
-		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: find window: %v", err)}
+		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk conductor: find window: %v", err)}
 	}
 	if window != "" {
 		return conductorReceipt{Server: server, Window: window, Pane: pane}, nil
@@ -133,12 +133,12 @@ func ensureConductor(ctx context.Context, server, daemonSession, dir string) (co
 	agent, err := conductorResolveAgentFn(lookupCtx, "", preset)
 	cancelLookup()
 	if err != nil {
-		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: %v", err)}
+		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk conductor: %v", err)}
 	}
 
 	birth, err := conductorLaunchFn(ctx, server, dir, riff.SkillPaneCommand(agent.Launcher, riff.StartPromptNone, ""), daemonSession)
 	if err != nil {
-		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("rk conductor: %v", err)}
+		return conductorReceipt{}, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk conductor: %v", err)}
 	}
 	return conductorReceipt{Server: server, Window: birth.WindowID, Pane: birth.PaneID, Created: true}, nil
 }
@@ -164,7 +164,7 @@ func deliverConductorKickoff(ctx context.Context, cmd *cobra.Command, receipt co
 	opts := inject.ReadyOpts{Deadline: operatorServerDeliverDeadline, WaitThroughWalls: true, IsGone: isPaneGoneErr}
 	if err := deliverAgentKickoff(ctx, conductorDeliverFn, receipt.Server, receipt.Pane, conductorKickoff, opts, operatorCmdTimeout); err != nil {
 		stderr := cmd.ErrOrStderr()
-		fmt.Fprintf(stderr, "rk conductor: could not deliver the kickoff (%v). Paste this into the Conductor agent:\n  %s\n", err, conductorKickoff)
+		fmt.Fprintf(stderr, "xk conductor: could not deliver the kickoff (%v). Paste this into the Conductor agent:\n  %s\n", err, conductorKickoff)
 		fmt.Fprintf(stderr, "kickoff: undelivered reason=%s prompt=%q dir=%q\n", kickoffReason(err), conductorKickoff, dir)
 	}
 }

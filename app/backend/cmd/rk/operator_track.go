@@ -50,9 +50,9 @@ operator chat, scheduled runs, and the daemon can write concurrently.
 
 Verbs: add, update, observe, rm, list, show, note, pause, resume. list and show
 are pure reads. All verbs take -L/--server (default: the caller's own server from $TMUX).`,
-	Example: `  rk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state
-  rk operator track note pr-1234 "waiting on the design review" --by chat
-  rk operator track list --json`,
+	Example: `  xk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state
+  xk operator track note pr-1234 "waiting on the design review" --by chat
+  xk operator track list --json`,
 	Args: usageArgs(cobra.NoArgs),
 	RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 }
@@ -69,7 +69,7 @@ named by scope.repo). A pane item seeds the pinned scope keys, accepts the
 pane flags, and records the pane's shell pid. A note item takes --text (and
 --by) and starts with that one note.
 
---mode is removed. Queue merge modes belong to rk operator autopilot queue;
+--mode is removed. Queue merge modes belong to xk operator autopilot queue;
 passing --mode here is a usage error pointing at that verb.
 
 --scope accepts any JSON object and merges its keys. scope.memo remains a
@@ -89,16 +89,16 @@ Flags:
   --depends-on    comma-separated item ids this item depends on
   --scope         scope metadata as a JSON object (merged on update)
   --text, --by    note kind only: the first note's text and author (user, run, chat)
-  --mode          removed; use rk operator autopilot queue
+  --mode          removed; use xk operator autopilot queue
   pane flags      --pane --repo --session --branch --stage --agent --stop-stage --spawned-by --change
   -L, --server    tmux server (default: the caller's own server from $TMUX)
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track add n1 --kind note --text "remember X"
-  rk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state,mergedAt
-  rk operator track add w1 --kind pane --pane %5 --change 260101-ab12-x --repo /src/app --branch feat
-  rk operator track add w2 --kind pane --pane %6 --scope '{"memo":{"why":"waiting on design"}}'
+  xk operator track add n1 --kind note --text "remember X"
+  xk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state,mergedAt
+  xk operator track add w1 --kind pane --pane %5 --change 260101-ab12-x --repo /src/app --branch feat
+  xk operator track add w2 --kind pane --pane %6 --scope '{"memo":{"why":"waiting on design"}}'
 
 Exit codes:
   0  added
@@ -114,7 +114,7 @@ var operatorTrackUpdateCmd = &cobra.Command{
 	Short: "Change a tracked item's cadence, predicate, then, deps, or scope",
 	Long: `Change a tracked item. Only the flags given change; --scope merges per key and a
 changed scope.pane re-records the pane's shell pid. Notes are append-only: use
-rk operator track note. Use pause and resume to flip paused.
+xk operator track note. Use pause and resume to flip paused.
 
 --scope accepts any JSON object. Keys merge into the item's scope; a null value
 stores null. scope.memo must be a JSON object (or null to clear it), merges per
@@ -131,9 +131,9 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track update pr-1234 --check-every 10m
-  rk operator track update w1 --scope '{"pane":"%9"}'
-  rk operator track update w1 --scope '{"memo":{"why":"waiting on design"}}'
+  xk operator track update pr-1234 --check-every 10m
+  xk operator track update w1 --scope '{"pane":"%9"}'
+  xk operator track update w1 --scope '{"memo":{"why":"waiting on design"}}'
 
 Exit codes:
   0  updated
@@ -160,8 +160,8 @@ Flags:
   -L, --server    tmux server (default: the caller's own server from $TMUX)
 
 Examples:
-  rk operator track observe pr-1234 --json '{"state":"OPEN","mergeable":"MERGEABLE"}'
-  rk operator track observe pr-1234 --error "gh: HTTP 502"
+  xk operator track observe pr-1234 --json '{"state":"OPEN","mergeable":"MERGEABLE"}'
+  xk operator track observe pr-1234 --error "gh: HTTP 502"
 
 Exit codes:
   0  recorded
@@ -179,7 +179,7 @@ var operatorTrackRmCmd = &cobra.Command{
 from every dependent's depends_on so the chain advances; a not-done removal
 keeps the edges. The branch_map is untouched.
 
-Removing a projection never changes autopilot engine intent; use rk operator
+Removing a projection never changes autopilot engine intent; use xk operator
 autopilot rm for an unspawned queue item.
 
 Flags:
@@ -187,7 +187,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track rm pr-1234
+  xk operator track rm pr-1234
 
 Exit codes:
   0  removed
@@ -211,8 +211,8 @@ Flags:
   --json          machine-readable envelope on stdout (the full items array)
 
 Examples:
-  rk operator track list
-  rk operator track list --kind pane --json
+  xk operator track list
+  xk operator track list --kind pane --json
 
 Exit codes:
   0  listed (an absent state file lists nothing)
@@ -236,8 +236,8 @@ Flags:
   --json          machine-readable envelope on stdout (the full item)
 
 Examples:
-  rk operator track show pr-913
-  rk operator track show w1 --json -L work
+  xk operator track show pr-913
+  xk operator track show w1 --json -L work
 
 Exit codes:
   0  shown
@@ -262,8 +262,8 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track note pr-1234 "waiting on the design review"
-  echo "long note" | rk operator track note pr-1234 - --by run
+  xk operator track note pr-1234 "waiting on the design review"
+  echo "long note" | xk operator track note pr-1234 - --by run
 
 Exit codes:
   0  appended
@@ -284,7 +284,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track pause pr-1234
+  xk operator track pause pr-1234
 
 Exit codes:
   0  paused
@@ -305,7 +305,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator track resume pr-1234
+  xk operator track resume pr-1234
 
 Exit codes:
   0  resumed
@@ -334,7 +334,7 @@ func init() {
 	f.String("scope", "", "scope metadata as a JSON object")
 	f.String("text", "", "note kind only: the first note's text")
 	f.String("by", "", "note kind only: the first note's author (user, run, chat; default user)")
-	f.String("mode", "", "removed; use rk operator autopilot queue")
+	f.String("mode", "", "removed; use xk operator autopilot queue")
 	for _, name := range operator.PaneSugarFlags() {
 		f.String(name, "", "pane scope shortcut")
 	}
@@ -470,7 +470,7 @@ func scopeFlag(cmd *cobra.Command) (map[string]interface{}, error) {
 func runOperatorTrackAdd(cmd *cobra.Command, args []string) error {
 	f := cmd.Flags()
 	if f.Changed("mode") {
-		return operatorTrackDone(cmd, operatorTrackReceipt{}, usageError(errors.New("--mode was removed from track add; use rk operator autopilot queue")))
+		return operatorTrackDone(cmd, operatorTrackReceipt{}, usageError(errors.New("--mode was removed from track add; use xk operator autopilot queue")))
 	}
 	kind, _ := f.GetString("kind")
 	if kind == "" {

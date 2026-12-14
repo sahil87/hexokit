@@ -91,7 +91,7 @@ func InstallBridgeExtension(ctx context.Context, home string, vsix []byte, versi
 
 	binary := ManagedBinary(home)
 	if binary == "" {
-		return false, fmt.Errorf("managed code-server binary not resolvable — install it with `rk code-server install`")
+		return false, fmt.Errorf("managed code-server binary not resolvable — install it with `xk code-server install`")
 	}
 
 	tmp, err := os.MkdirTemp("", "rk-code-bridge-")

@@ -26,7 +26,7 @@ var newDesktopInstallerFn = func() *desktop.Installer { return desktop.New() }
 // stay REGISTERED on every platform so the `rk help-dump` command tree is
 // platform-stable (help-dump is a contract surface per the toolkit
 // standards); only running them is gated. Operational failure — exit 1.
-var errDesktopUnsupportedPlatform = fmt.Errorf("rk desktop supports macOS and Linux (the shell is packaged as a macOS .app and a Linux AppImage)")
+var errDesktopUnsupportedPlatform = fmt.Errorf("xk desktop supports macOS and Linux (the shell is packaged as a macOS .app and a Linux AppImage)")
 
 // desktopRestartAnnouncement is the auto-restart outcome line — data (stdout,
 // survives --quiet): a caller must be able to tell "updated in place" from
@@ -37,7 +37,7 @@ var desktopCmd = &cobra.Command{
 	Use:   "desktop",
 	Short: "Install and update the HexoKit desktop app (macOS, Linux)",
 	Long: `Install and update the HexoKit desktop app — the Electron shell that wraps an
-rk serve dashboard (macOS and Linux).
+xk serve dashboard (macOS and Linux).
 
 On macOS the CLI path produces a quarantine-free install: a browser DMG
 download stamps the app with com.apple.quarantine, so Gatekeeper blocks it on
@@ -63,7 +63,7 @@ Subcommands:
   status     Show installed version vs latest (read-only)
   uninstall  Remove the app and its desktop integration (Linux only)
 
-See 'run-kit desktop <subcommand> --help' for flags on each.`,
+See 'xk desktop <subcommand> --help' for flags on each.`,
 	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
 		if desktopGOOS != "darwin" && desktopGOOS != "linux" {
 			return errDesktopUnsupportedPlatform
@@ -109,13 +109,13 @@ var desktopUpdateCmd = &cobra.Command{
 	Short: "Update the HexoKit desktop app when a newer release exists",
 	Long: `Update the HexoKit desktop app to the latest release. A no-op (exit 0) when
 the installed app is already current; errors when no app is installed (run
-'run-kit desktop install' first).
+'xk desktop install' first).
 
 The installed version is derived from the install at check time (the app
 bundle's Info.plist on macOS, the 'current' symlink on Linux) — never assumed
 equal to the CLI version. There is deliberately no --version flag: update
 means "go to latest"; to pin a specific release use
-'run-kit desktop install --version <tag>'.
+'xk desktop install --version <tag>'.
 
 A running HexoKit app is handled automatically: the new version is staged
 while the app runs, then the app is quit gracefully, swapped, and relaunched.
@@ -271,7 +271,7 @@ func runDesktopUpdate(cmd *cobra.Command, _ []string) error {
 	}
 	if installed == "" {
 		// An update of nothing is a user error, not a silent no-op.
-		return fmt.Errorf("HexoKit is not installed at %s — run 'rk desktop install' first", ins.AppPath())
+		return fmt.Errorf("HexoKit is not installed at %s — run 'xk desktop install' first", ins.AppPath())
 	}
 
 	return desktopUpdateToLatest(ctx, ins, sink, installed, force)
@@ -317,7 +317,7 @@ func runDesktopUninstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if desktopGOOS == "darwin" {
-		return fmt.Errorf(`rk desktop uninstall is Linux-only — on macOS drag "HexoKit.app" to the Trash`)
+		return fmt.Errorf(`xk desktop uninstall is Linux-only — on macOS drag "HexoKit.app" to the Trash`)
 	}
 	res, err := ins.Uninstall(cmd.Context())
 	if err != nil {
@@ -351,13 +351,13 @@ func runDesktopStatus(cmd *cobra.Command, _ []string) error {
 	if installed == "" {
 		sink.Dataf("Installed: not installed\n")
 		sink.Dataf("Latest:    v%s\n", rel.Version)
-		sink.Dataf("Run 'rk desktop install' to install.\n")
+		sink.Dataf("Run 'xk desktop install' to install.\n")
 		return nil
 	}
 	sink.Dataf("Installed: v%s\n", installed)
 	sink.Dataf("Latest:    v%s\n", rel.Version)
 	if updatecheck.AnyIncrease(installed, rel.Version) {
-		sink.Dataf("Update available — run 'rk desktop update'.\n")
+		sink.Dataf("Update available — run 'xk desktop update'.\n")
 	} else {
 		sink.Dataf("Up to date.\n")
 	}

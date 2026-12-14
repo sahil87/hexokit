@@ -50,8 +50,8 @@ func blockDoc(b portpolicy.Block) portsBlockDoc {
 // and a warn-only collision verdict. It always exits 0.
 var portsCmd = &cobra.Command{
 	Use:   "ports",
-	Short: "Print the run-kit port policy (reserved blocks, defaults, collisions)",
-	Long: "Print the run-kit port POLICY — the reserved port blocks and the daemon " +
+	Short: "Print the HexoKit port policy (reserved blocks, defaults, collisions)",
+	Long: "Print the HexoKit port POLICY — the reserved port blocks and the daemon " +
 		"default with its footprint arithmetic (dev backend = port+1, code-server = " +
 		"port+2 or RK_CODE_SERVER_PORT). Also prints the EFFECTIVE daemon port " +
 		"(RK_PORT env over the default) with its resolved code-server port, and " +
@@ -60,8 +60,8 @@ var portsCmd = &cobra.Command{
 		"policy, not a listing of live listening ports — for those see the " +
 		"dashboard's Ports tile (internal/ports collector). Warn-only: a collision " +
 		"never fails; the exit code is always 0.",
-	Example: `  rk ports
-  rk ports --json`,
+	Example: `  xk ports
+  xk ports --json`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -90,7 +90,7 @@ var portsCmd = &cobra.Command{
 			return nil
 		}
 
-		sink.Dataf("run-kit port policy (reserved blocks and defaults — not live listening ports)\n\n")
+		sink.Dataf("HexoKit port policy (reserved blocks and defaults — not live listening ports)\n\n")
 		sink.Dataf("Daemon default:  %d (dev backend +1 → %d, code-server +2 → %d)\n",
 			portpolicy.DaemonDefault, portpolicy.DaemonDefault+1, portpolicy.DaemonDefault+2)
 		sink.Dataf("Reserved blocks: %s\n", portpolicy.Summary())

@@ -92,7 +92,7 @@ func mustTrack(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := track(t, args...)
 	if err != nil {
-		t.Fatalf("rk operator track %v: %v", args, err)
+		t.Fatalf("xk operator track %v: %v", args, err)
 	}
 	return out
 }
@@ -262,7 +262,7 @@ func TestOperatorTrackAddShellObservePauseResumeRm(t *testing.T) {
 func TestOperatorTrackAddModePointsAtAutopilotQueue(t *testing.T) {
 	operatorSandbox(t)
 	_, err := track(t, "add", "p1", "--kind", "pane", "--mode", "merge-auto")
-	wantExit(t, err, 2, "rk operator autopilot queue")
+	wantExit(t, err, 2, "xk operator autopilot queue")
 	if got := listJSON(t); len(got) != 0 {
 		t.Fatalf("removed --mode wrote an item: %+v", got)
 	}
@@ -316,7 +316,7 @@ func TestOperatorTrackExitCodes(t *testing.T) {
 		{"by on non-note", []string{"add", "x", "--kind", "task", "--by", "chat"}, 2, "--by applies only to kind note"},
 		{"note without text", []string{"add", "x", "--kind", "note"}, 2, "requires --text"},
 		{"text on non-note", []string{"add", "x", "--kind", "task", "--text", "hi"}, 2, "--text applies only to kind note"},
-		{"invalid mode", []string{"add", "x", "--kind", "pane", "--mode", "yolo"}, 2, "rk operator autopilot queue"},
+		{"invalid mode", []string{"add", "x", "--kind", "pane", "--mode", "yolo"}, 2, "xk operator autopilot queue"},
 		{"unknown flag", []string{"add", "x", "--kind", "task", "--bogus"}, 2, "unknown flag"},
 		{"clock is gone", []string{"clock"}, 2, "unknown command"},
 		{"update text is gone", []string{"update", "x", "--text", "hi"}, 2, "unknown flag"},

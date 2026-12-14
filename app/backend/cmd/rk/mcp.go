@@ -25,10 +25,10 @@ var mcpCmd = &cobra.Command{
 	Short: "Serve MCP over stdio or use 'mcp tools' and 'mcp call' over HTTP",
 	Long: "Serve run-kit's MCP (Model Context Protocol) tools over stdio — an " +
 		"allowlisted proxy over rk verbs for chat clients with no shell on the box " +
-		"(Claude Desktop connector command: `ssh <box> rk mcp`). Every tool is exactly " +
+		"(Claude Desktop connector command: `ssh <box> xk mcp`). Every tool is exactly " +
 		"one rk verb invocation; the tool list is the compiled-in policy table " +
 		"(docs/specs/mcp.md). stdout is the protocol channel — all diagnostics go to " +
-		"stderr. Use 'rk mcp tools' to list a daemon's tools and 'rk mcp call' to run one over HTTP.",
+		"stderr. Use 'xk mcp tools' to list a daemon's tools and 'xk mcp call' to run one over HTTP.",
 	Args:         usageArgs(cobra.NoArgs),
 	SilenceUsage: true,
 	RunE:         runMCP,

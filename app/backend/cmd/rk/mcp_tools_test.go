@@ -94,7 +94,7 @@ func TestMCPToolsListing(t *testing.T) {
 			if err := json.Unmarshal(list, &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Endpoint != host+mcp.HTTPRoutePath || got.Server.Name != "run-kit" || got.Server.Version != "v1-test" {
+			if got.Endpoint != host+mcp.HTTPRoutePath || got.Server.Name != "hexokit" || got.Server.Version != "v1-test" {
 				t.Errorf("listing identifies %q and %+v", got.Endpoint, got.Server)
 			}
 			var names []string
@@ -197,7 +197,7 @@ func TestMCPClientHelpDump(t *testing.T) {
 	for _, args := range [][]string{{"bogus"}, {"call"}, {"call", "status", "--json"}} {
 		out, _, err := runMCPCmd(t, "", args...)
 		if exitCode(err) != exitUsage || out != "" {
-			t.Errorf("rk mcp %v = %q, %v; want exit 2 and no document", args, out, err)
+			t.Errorf("xk mcp %v = %q, %v; want exit 2 and no document", args, out, err)
 		}
 	}
 }

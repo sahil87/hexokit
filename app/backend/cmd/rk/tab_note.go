@@ -30,7 +30,7 @@ var tabNoteCmd = &cobra.Command{
 		"characters; the stored value is \"<unix-epoch>:<text>\" (the CLI owns the\n" +
 		"clock) and printed on stdout. Quote multi-word text, or pass - to read\n" +
 		"the text from stdin. --off clears the option and prints nothing (also\n" +
-		"when already unset). Reads go through 'rk tab show'.",
+		"when already unset). Reads go through 'xk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE:         runTabNote,

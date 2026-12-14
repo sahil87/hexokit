@@ -75,7 +75,7 @@ Subcommands:
   start    Start the daemon-managed code-server session now
   update   Install the latest release and respawn the session to apply it
 
-See 'run-kit code-server <subcommand> --help' for details.`,
+See 'xk code-server <subcommand> --help' for details.`,
 }
 
 var codeServerInstallCmd = &cobra.Command{
@@ -109,18 +109,18 @@ var codeServerStartCmd = &cobra.Command{
 	Use:   "start",
 	Short: "Start the daemon-managed code-server session now",
 	Long: `Start the daemon-managed code-server session (rk-code-server, a sibling of
-rk-daemon on the same tmux socket) — the same ensure path 'rk daemon start'
+rk-daemon on the same tmux socket) — the same ensure path 'xk daemon start'
 runs, exposed as a subcommand so the rk-jobs install chain and manual recovery
 share one implementation.
 
 Gated on the daemon running: any tmux command on a dead socket would silently
 birth a server, so a down daemon is an operational error — start it with
-'rk serve -d' first.
+'xk serve -d' first.
 
 Idempotent: an existing session or an already-serving port (an externally
 managed instance) is a skip, not an error. A missing binary IS an error here
 (unlike the daemon's warn-and-continue posture): install it first with
-'rk code-server install'.`,
+'xk code-server install'.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE:         runCodeServerStart,
@@ -136,7 +136,7 @@ so a hung instance or one spawned from a since-removed binary path (e.g. after
 it never does. A missing binary spawns the install-then-start job in rk-jobs.
 The same action as the /code lens's "Restart code-server" button.
 
-Gated on the daemon running — start it with 'rk serve -d' first.`,
+Gated on the daemon running — start it with 'xk serve -d' first.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE:         runCodeServerRestart,
@@ -157,7 +157,7 @@ PATH is never touched. When the managed install is already current, nothing is
 downloaded
 and the session is NOT restarted.
 
-'rk update' runs this leg automatically (best-effort) after upgrading the CLI.`,
+'xk update' runs this leg automatically (best-effort) after upgrading the CLI.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE:         runCodeServerUpdate,
@@ -235,7 +235,7 @@ func installBridgeExtension(cmd *cobra.Command, sink outputSink, home string) bo
 	}
 	changed, err := installBridgeExtensionFn(ctx, home, vsix, version, sink.chatter)
 	if err != nil {
-		sink.Notef("Code bridge extension install failed: %v — the code-server binary itself is installed; retry the extension with `rk code-server update`.\n", err)
+		sink.Notef("Code bridge extension install failed: %v — the code-server binary itself is installed; retry the extension with `xk code-server update`.\n", err)
 		return false
 	}
 	if changed {
@@ -306,7 +306,7 @@ func respawnCodeServerSession(sink outputSink, version string) (respawnOutcome, 
 	// still fires unchanged.
 	outcome, err := codeServerStartFn()
 	if err != nil {
-		return respawnFailed, fmt.Errorf("respawning code-server (the new version IS installed — start it with `rk code-server start`): %w", err)
+		return respawnFailed, fmt.Errorf("respawning code-server (the new version IS installed — start it with `xk code-server start`): %w", err)
 	}
 	if outcome == daemon.EnsureExternallyManaged {
 		// StartCodeServer legitimately declines to respawn when the port is
@@ -333,7 +333,7 @@ func migrateForeignCodeServerSession(sink outputSink, home, version string) erro
 		// A foreign session (if any) persists across daemon restarts — the
 		// daemon's ensure path skips on session-exists — so it does NOT
 		// self-heal. The state-free detection makes a re-run converge.
-		sink.Dataf("Daemon not running — skipped checking the running code-server session; run `rk code-server install` again once the daemon is up (`rk serve -d`).\n")
+		sink.Dataf("Daemon not running — skipped checking the running code-server session; run `xk code-server install` again once the daemon is up (`xk serve -d`).\n")
 		return nil
 	}
 	startCmd, exists, err := codeServerSessionCommandFn()
@@ -452,7 +452,7 @@ func runCodeServerUpdateFlow(cmd *cobra.Command, sink outputSink) error {
 		// command names the same `current` path) — the manual chain is the
 		// honest recovery, exact-match and socket-scoped like the helper's own
 		// kill.
-		sink.Dataf("Daemon not running — the session was not respawned. v%s is installed; after `rk serve -d`, apply it with: tmux -L rk-daemon kill-session -t '=rk-code-server' && rk code-server start\n", res.Version)
+		sink.Dataf("Daemon not running — the session was not respawned. v%s is installed; after `xk serve -d`, apply it with: tmux -L rk-daemon kill-session -t '=rk-code-server' && xk code-server start\n", res.Version)
 	}
 	if binaryChanged {
 		if before == "" {

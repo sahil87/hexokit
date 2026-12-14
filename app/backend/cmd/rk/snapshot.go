@@ -83,8 +83,8 @@ func newSnapshotCmd(deprecated bool) *cobra.Command {
 	parent := &cobra.Command{
 		Use:   "snapshot",
 		Short: "Inspect and restore tmux server layout snapshots",
-		Long: `The run-kit daemon periodically snapshots the layout of every tmux server it
-covers — sessions, windows, pane working directories, and run-kit presentation
+		Long: `The HexoKit daemon periodically snapshots the layout of every tmux server it
+covers — sessions, windows, pane working directories, and xk presentation
 options — into ` + "`~/.local/state/hexokit/snapshots/`" + ` (recovery backups; live state is
 still derived from tmux — the /api/recovery endpoints serve them read-only). When a server dies, its last snapshot
 is kept as a ` + "`{server}.died-{ts}.json`" + ` tombstone.
@@ -320,7 +320,7 @@ when the target server is alive with sessions.`,
 	parent.AddCommand(restore)
 	if deprecated {
 		parent.Hidden = true
-		parent.Deprecated = "use `rk mux snapshot` instead"
+		parent.Deprecated = "use `xk mux snapshot` instead"
 		for _, sub := range parent.Commands() {
 			sub.Deprecated = parent.Deprecated
 		}
@@ -524,7 +524,7 @@ func renderSnapshotOffers(w io.Writer, offers []snapshot.Offer) {
 		fmt.Fprintf(w, "  %-20s %-14s %8d %8d %8d\n",
 			o.Server, age, o.SessionCount, o.WindowCount, o.ResumableCount)
 	}
-	fmt.Fprintln(w, "Restore all with: rk mux snapshot restore --all --resume")
+	fmt.Fprintln(w, "Restore all with: xk mux snapshot restore --all --resume")
 }
 
 // renderSnapshotShow prints a snapshot's layout tree: sessions → windows →

@@ -61,7 +61,7 @@ func dispatchHost(cmd *cobra.Command, args []string) (dispatchErr error) {
 		if reason := mcp.CallOnlyTools[row.Tool]; reason != "" {
 			return writeMCPError(sink, jsonOutput, hostUsage(
 				fmt.Sprintf("%s is not available over --host (%s)", row.Path, reason),
-				"rk mcp call "+row.Tool+" --host "+commandHost))
+				"xk mcp call "+row.Tool+" --host "+commandHost))
 		}
 	}
 	row, input, err := mcp.SelectInvocation(rows, inv)
@@ -86,19 +86,19 @@ func noHostTool(cmd *cobra.Command) envelopeError {
 	if cmd == rootCmd || cmd == serveCmd {
 		message += ". Set RK_HOST / RK_PORT to change where this daemon listens"
 	}
-	return hostUsage(message, "rk mcp tools --host "+commandHost)
+	return hostUsage(message, "xk mcp tools --host "+commandHost)
 }
 
 func hostInvocationError(row mcp.Row, err error) envelopeError {
 	if errors.Is(err, mcp.ErrInvocationServerRequired) {
-		return hostUsage(row.Path+" "+err.Error(), "rk mux inventory --json --host "+commandHost)
+		return hostUsage(row.Path+" "+err.Error(), "xk mux inventory --json --host "+commandHost)
 	}
 	message := err.Error()
 	switch message {
 	case `missing required argument "target"`, `missing required argument "window"`:
 		message += " (another machine has no own pane or tab to default to)"
 	}
-	return hostUsage(message, "rk mcp tools "+row.Tool+" --host "+commandHost)
+	return hostUsage(message, "xk mcp tools "+row.Tool+" --host "+commandHost)
 }
 
 func writeHostResult(sink outputSink, jsonOutput bool, kind mcp.ResultKind, result mcpclient.Result) error {

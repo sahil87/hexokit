@@ -90,17 +90,17 @@ var tabWebCmd = &cobra.Command{
 	Use:   "web",
 	Short: "Add, remove, move, select, or list a tab's web tabs",
 	Long: "Manage a tab's web-tab family (@rk_win_web_<n>): 'add' attaches a file,\n" +
-		"directory, port, or URL target (the rk present resolution) to the next\n" +
+		"directory, port, or URL target (the xk present resolution) to the next\n" +
 		"slot; 'rm', 'select', and 'mv' address slots as @N/web/<n>, web/<n>, or\n" +
 		"a bare <n> on the caller's own tab; 'ls' lists the slots.\n\n" +
-		"See 'rk tab web <subcommand> --help' for details.",
+		"See 'xk tab web <subcommand> --help' for details.",
 }
 
 var tabWebAddCmd = &cobra.Command{
 	Use:   "add [@N] <target> [--show]",
 	Short: "Attach a file, directory, port, or URL to a tab's web-tab strip",
 	Long: "Attach web content to a tab's web-tab family. The target resolves exactly\n" +
-		"like 'rk present' (see 'rk present --help'): a file or directory is served\n" +
+		"like 'xk present' (see 'xk present --help'): a file or directory is served\n" +
 		"live, :PORT and localhost URLs attach via the relative /proxy/<port>/ form,\n" +
 		"and any other URL attaches verbatim. Port targets get a best-effort\n" +
 		"reachability probe first.\n\n" +

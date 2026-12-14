@@ -49,12 +49,12 @@ var gigSkillDirsFn = gigfacts.ReadSkillDirs
 
 // operatorSkillDescription is the frontmatter description: activation text for
 // a skill that should only ever run when typed explicitly.
-const operatorSkillDescription = "HexoKit operator chat: coordinate agents across tmux panes, keep the operator's tracked items and notes, and run autopilot queues. Use only when invoked as /operator in a HexoKit operator window (`rk operator` opens one); loads the chat skill from `rk skill operator`."
+const operatorSkillDescription = "HexoKit operator chat: coordinate agents across tmux panes, keep the operator's tracked items and notes, and run autopilot queues. Use only when invoked as /operator in a HexoKit operator window (`xk operator` opens one); loads the chat skill from `xk skill operator`."
 
 // operatorSkillBody is the shared Markdown body below the frontmatter.
 const operatorSkillBody = `# /operator
 
-Pointer written by ` + "`rk agent setup`" + `. The operator chat skill ships inside the rk binary, so it always matches the installed version.
+Pointer written by ` + "`xk agent setup`" + `. The operator chat skill ships inside the HexoKit binary, so it always matches the installed version.
 
 Run:
 
@@ -231,7 +231,7 @@ func installOperatorSkill(sink outputSink, reader *bufio.Reader, path, desired s
 	} else if exists {
 		fmt.Fprintf(cons.diffWriter(sink), "%s: will update the rk-owned /%s skill at %s.\n", operatorSkillLabel, operatorSkillName, path)
 	} else {
-		fmt.Fprintf(cons.diffWriter(sink), "%s: will install the /%s skill at %s (a pointer to `rk skill operator`).\n", operatorSkillLabel, operatorSkillName, path)
+		fmt.Fprintf(cons.diffWriter(sink), "%s: will install the /%s skill at %s (a pointer to `xk skill operator`).\n", operatorSkillLabel, operatorSkillName, path)
 	}
 	ok, err := cons.authorizeWrite(sink.data, reader, operatorSkillLabel+": dry run — no skill written.", "\nWrite the operator skill? [y/N] ")
 	if err != nil {

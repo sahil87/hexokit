@@ -20,8 +20,8 @@ func newContextSaveCmd() *cobra.Command {
 		Long: "Create a private note in the state home's contexts/ directory. Pipe a Markdown summary of at most 64 KiB. " +
 			"HexoKit adds a YAML header with the id, time and available agent, transcript path, cwd and git facts. " +
 			"Stdout is the id, or a JSON receipt with --json. Exit 2 means invalid input and exit 1 means the save failed.",
-		Example: `  rk context save --name auth-refactor < note.md
-  rk context save --json < note.md`,
+		Example: `  xk context save --name auth-refactor < note.md
+  xk context save --json < note.md`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runContextSave(cmd, name, jsonOn)
@@ -38,7 +38,7 @@ func runContextSave(cmd *cobra.Command, name string, jsonOn bool) error {
 	}
 	in := cmd.InOrStdin()
 	if isTerminal(in) {
-		return usageError(fmt.Errorf("context save requires a Markdown summary on stdin. Use rk context save < note.md or a heredoc"))
+		return usageError(fmt.Errorf("context save requires a Markdown summary on stdin. Use xk context save < note.md or a heredoc"))
 	}
 	body, err := agentcontext.ReadBody(in)
 	var invalid agentcontext.InputError

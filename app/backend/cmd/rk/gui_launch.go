@@ -60,14 +60,14 @@ var guiLaunchCmd = &cobra.Command{
 	Use:   "launch <terminal|browser>",
 	Short: "Open a terminal or browser on the GUI display",
 	Long: `Open a terminal or browser on the GUI display — the allowlisted
-launcher: the argument is a role, never an arbitrary command (use 'rk gui
+launcher: the argument is a role, never an arbitrary command (use 'xk gui
 exec' for that). The role resolves server-side through a fixed ladder of
 known binaries (the first one on PATH wins); the app starts detached on the
 rk-gui display with DISPLAY and RK_GUI_SOCKET set and rk returns immediately.
 
 When no binary on the role's ladder is installed, the verb prints the install
 line and exits 1. Refuses (exit 1) when the GUI is off or enabled but not
-running ('rk gui status' has the reason); on macOS the surface mirrors your
+running ('xk gui status' has the reason); on macOS the surface mirrors your
 live session view-only, so there is no display to launch on.
 
 'launch browser --cdp [--port 9222]' adds --remote-debugging-port with a

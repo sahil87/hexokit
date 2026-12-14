@@ -146,7 +146,7 @@ func deliverCliTask(ctx context.Context, spec EffectiveSpec, window, paneID stri
 		return
 	}
 	if err := deliverTaskFn(ctx, deliveryServer(spec), paneID, task); err != nil {
-		fmt.Fprintf(cliStderrFn(), "run-kit riff: could not deliver the task to window %q (%v) — paste this into the agent yourself:\n  %s\n", window, err, inject.Sanitize(task))
+		fmt.Fprintf(cliStderrFn(), "xk riff: could not deliver the task to window %q (%v) — paste this into the agent yourself:\n  %s\n", window, err, inject.Sanitize(task))
 	}
 }
 
@@ -164,7 +164,7 @@ var deliverTaskAsyncFn = func(server, window, paneID, task string) {
 		ctx, cancel := context.WithTimeout(context.Background(), taskDeliveryBudget)
 		defer cancel()
 		if err := deliverTaskFn(ctx, server, paneID, task); err != nil {
-			log.Printf("run-kit riff: task delivery failed (server %q, window %q, pane %s): %v", server, window, paneID, err)
+			log.Printf("xk riff: task delivery failed (server %q, window %q, pane %s): %v", server, window, paneID, err)
 		}
 	}()
 }

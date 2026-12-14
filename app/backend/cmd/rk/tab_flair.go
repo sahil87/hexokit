@@ -20,7 +20,7 @@ var tabFlairCmd = &cobra.Command{
 		"Accepted values: rain, scan, nyan, naruto, onepiece, pacman, matrix,\n" +
 		"aquarium, nemo, roadrunner, invaders, cube, warp, spidey, ironman, noon.\n" +
 		"Prints the stored token on stdout; --off clears the option and prints\n" +
-		"nothing (also when already unset). Reads go through 'rk tab show'.",
+		"nothing (also when already unset). Reads go through 'xk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

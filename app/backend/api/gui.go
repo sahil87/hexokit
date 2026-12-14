@@ -262,7 +262,7 @@ func (s *Server) handleGuiLaunch(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	st := s.buildGuiStatus(ctx, id)
 	if !st.Reachable {
-		writeError(w, http.StatusConflict, "gui is on but not running — see 'rk gui status'")
+		writeError(w, http.StatusConflict, "gui is on but not running — see 'xk gui status'")
 		return
 	}
 	name, path, ok := gui.ResolveApp(role, s.guiLookPath, s.guiStat)
@@ -339,7 +339,7 @@ func (s *Server) handleGuiResize(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	st := s.buildGuiStatus(ctx, id)
 	if !st.Reachable {
-		writeError(w, http.StatusConflict, "gui is on but not running — see 'rk gui status'")
+		writeError(w, http.StatusConflict, "gui is on but not running — see 'xk gui status'")
 		return
 	}
 	target := gui.GeometryAuto
@@ -387,7 +387,7 @@ func (s *Server) applyGuiGeometryLive(rctx context.Context, current settings.Set
 		return
 	}
 	fail := func(err error) {
-		s.logger.Warn("gui.geometry: live resize failed (the setting is saved; rk gui restart applies it)", "error", err)
+		s.logger.Warn("gui.geometry: live resize failed (the setting is saved; xk gui restart applies it)", "error", err)
 	}
 	if _, err := s.guiLookPath("xrandr"); err != nil {
 		fail(err)

@@ -66,7 +66,7 @@ var codeCmd = &cobra.Command{
 	Short: "Run VS Code commands in an editor from the shell",
 	Long: `Act inside the code-server editor behind the dashboard's /code lens.
 
-The rk-code-bridge extension (installed by 'rk code-server install') opens a
+The rk-code-bridge extension (installed by 'xk code-server install') opens a
 same-user Unix socket per open folder and registers a host record under the
 run-kit state dir; these subcommands are the shell side of that channel.
 An editor is one open code-server window with the extension active. The
@@ -82,7 +82,7 @@ Subcommands:
   editors   List live editors (pruning dead records)
   commands  List the command ids an editor can execute
 
-See 'run-kit code <subcommand> --help' for details.`,
+See 'xk code <subcommand> --help' for details.`,
 }
 
 var codeExecCmd = &cobra.Command{
@@ -145,7 +145,7 @@ inside the standard {"ok":true,"result":…} envelope.`,
 		"Print the host records as a JSON array inside the {\"ok\",\"result\"} envelope")
 	if deprecated {
 		cmd.Hidden = true
-		cmd.Deprecated = "use `rk code editors` instead"
+		cmd.Deprecated = "use `xk code editors` instead"
 		cmd.SetOut(codeEditorsAliasOutput{
 			cmd:     cmd,
 			warning: fmt.Sprintf("Command %q is deprecated, %s\n", cmd.Name(), cmd.Deprecated),
@@ -171,7 +171,7 @@ func (w codeEditorsAliasOutput) Write(p []byte) (int, error) {
 var codeCommandsCmd = &cobra.Command{
 	Use:   "commands [--folder <path>]",
 	Short: "List the command ids an editor can execute",
-	Long: `Resolve an editor exactly like 'rk code exec' (--editor wins, then
+	Long: `Resolve an editor exactly like 'xk code exec' (--editor wins, then
 --tab — a direct tab-identity match plus the tab's @rk_win_code_root — then
 --folder or the default: the caller's own tab inside tmux, else the git
 toplevel of the cwd, then the single-editor fallback), ask
@@ -188,7 +188,7 @@ func init() {
 	codeExecCmd.Flags().StringVar(&codeExecFolderFlag, "folder", "",
 		"Target the editor by workspace folder (default: git toplevel of the cwd)")
 	codeExecCmd.Flags().StringVar(&codeExecEditorFlag, "editor", "",
-		"Target the editor by id (see rk code editors)")
+		"Target the editor by id (see xk code editors)")
 	codeExecCmd.Flags().StringVar(&codeExecTabFlag, "tab", "",
 		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another; --all ignores it)")
 	codeExecCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
@@ -205,7 +205,7 @@ func init() {
 	codeCommandsCmd.Flags().StringVar(&codeCmdsFolderFlag, "folder", "",
 		"Target the editor by workspace folder (default: git toplevel of the cwd)")
 	codeCommandsCmd.Flags().StringVar(&codeCmdsEditorFlag, "editor", "",
-		"Target the editor by id (see rk code editors)")
+		"Target the editor by id (see xk code editors)")
 	codeCommandsCmd.Flags().StringVar(&codeCmdsTabFlag, "tab", "",
 		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another)")
 	codeCommandsCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
@@ -302,7 +302,7 @@ func codeSkewWarn(sink outputSink, host codebridge.HostRecord) {
 		return
 	}
 	if codebridge.OlderThan(host.ExtVersion, bundled) {
-		sink.Notef("code bridge extension v%s is older than the bundled v%s — run rk code-server update\n", host.ExtVersion, bundled)
+		sink.Notef("code bridge extension v%s is older than the bundled v%s — run xk code-server update\n", host.ExtVersion, bundled)
 	}
 }
 
@@ -402,7 +402,7 @@ func codeResolveError(cmd *cobra.Command, sel codebridge.Selector, err error) er
 		if sel.HostID != "" {
 			message = fmt.Sprintf("no editor with id %s", sel.HostID)
 		} else {
-			message = fmt.Sprintf("no live editor — open the code lens on %s (or check `rk doctor`)", sel.Folder)
+			message = fmt.Sprintf("no live editor — open the code lens on %s (or check `xk doctor`)", sel.Folder)
 		}
 	default:
 		return err

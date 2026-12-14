@@ -43,8 +43,8 @@ var presentCmd = &cobra.Command{
 	Use:   "present <target> [--window[=name]] [--notify[=msg]]",
 	Short: "Show a file, directory, port, or URL to the user as a web tile",
 	Long: "Attach web content to the user's view. Alias of\n" +
-		"'rk tab web add <target> --show' on the caller's own tab (plus\n" +
-		"--window = 'rk tab new --layout web' then the add, and\n" +
+		"'xk tab web add <target> --show' on the caller's own tab (plus\n" +
+		"--window = 'xk tab new --layout web' then the add, and\n" +
 		"--notify): the target attaches to the tab's web-tab strip, the web\n" +
 		"tile is ensured in the tab's layout, and the tab is selected.\n\n" +
 		"The target resolves to one of:\n" +
@@ -52,7 +52,7 @@ var presentCmd = &cobra.Command{
 		"  ./dist/              a directory — served live (index.html default)\n" +
 		"  :5173                a local port already serving — attached via /proxy/5173/\n" +
 		"  http://localhost:N/… same, rewritten to the relative /proxy/N/… form\n" +
-		"  $(rk url)/path        a URL on the run-kit server's own origin — attached as /path\n" +
+		"  $(xk url)/path        a URL on the xk server's own origin — attached as /path\n" +
 		"  https://…            an external URL — attached verbatim\n\n" +
 		"Stdout carries exactly the resolved URL (relative for /present, /proxy,\n" +
 		"and same-origin /path targets; absolute for external URLs). --window spawns a\n" +

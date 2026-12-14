@@ -407,7 +407,7 @@ func TestStart_TmuxMissingFailsFastWithHint(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s with tmux missing should return error", name)
 		}
-		for _, want := range []string{"tmux not found on PATH", wantHint, "rk doctor"} {
+		for _, want := range []string{"tmux not found on PATH", wantHint, "xk doctor"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s error = %q, want it to contain %q", name, err, want)
 			}

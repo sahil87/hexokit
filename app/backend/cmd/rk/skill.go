@@ -177,9 +177,9 @@ var skillCmd = &cobra.Command{
 		"for an agent operating run-kit (when to reach for it, its capabilities, how " +
 		"it composes, and the gotchas). The bytes are identical on every invocation " +
 		"and byte-identical to the repo's canonical docs/site/skill.md. Pass a topic " +
-		"(e.g. `run-kit skill display`) to print that topic page instead, or `run-kit " +
+		"(e.g. `xk skill display`) to print that topic page instead, or `run-kit " +
 		"skill topics` to list the topic names one per line. The bundle is static-only " +
-		"— derive your location directly (get the server URL from `run-kit url`).\n\n" +
+		"— derive your location directly (get the server URL from `xk url`).\n\n" +
 		"Topics: " + strings.Join(skillTopicNames(), ", "),
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,

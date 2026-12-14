@@ -305,7 +305,7 @@ func TestUpdate_Quiet_OutcomeSurvivesProgressDropped(t *testing.T) {
 		t.Errorf("--quiet must keep the outcome line on stdout, got: %q", stdout.String())
 	}
 	// Progress/decoration lines are chatter — dropped under --quiet.
-	for _, chatter := range []string{"Current version", "Updating v", "Restarting run-kit daemon", "run-kit daemon started"} {
+	for _, chatter := range []string{"Current version", "Updating v", "Restarting HexoKit daemon", "HexoKit daemon started"} {
 		if strings.Contains(stderr.String(), chatter) {
 			t.Errorf("--quiet must drop chatter %q, got stderr: %q", chatter, stderr.String())
 		}

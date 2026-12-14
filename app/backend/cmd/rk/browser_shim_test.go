@@ -155,7 +155,7 @@ func TestManagedBrowserShimRequiresOwnedRegularEntry(t *testing.T) {
 				t.Fatalf("install over foreign entry = %v, %v", installed, err)
 			}
 			note, hint := browserShimStatus(dir, browserShimName, browserMarker, nil, nil)
-			if !strings.Contains(note, "non-rk file") || hint != "" {
+			if !strings.Contains(note, "non-HexoKit file") || hint != "" {
 				t.Errorf("doctor note = %q, hint = %q", note, hint)
 			}
 			if err := removeManagedShim(sink, reader, path, browserMarker, "browser opener", browserShimName, consent{yes: true}); err != nil {

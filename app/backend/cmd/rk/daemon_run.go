@@ -28,7 +28,7 @@ the pane remains so the output stays visible; the next run of the same
 --window respawns it in place. Output is also teed to
 ~/.local/state/hexokit/logs/<name>.log.
 
-The daemon must be running (rk serve -d) — the command refuses rather than
+The daemon must be running (xk serve -d) — the command refuses rather than
 birthing a tmux server. Re-running while a job window is live is a no-op: the
 existing window's target is printed ('already running: ...') and nothing is
 spawned.`,

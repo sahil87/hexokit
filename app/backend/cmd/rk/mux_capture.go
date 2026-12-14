@@ -63,15 +63,15 @@ var muxCaptureCmd = &cobra.Command{
 		"harness's input line) from an attribute-preserving capture: a composer object " +
 		"{text, ghost} under --json (null when no composer line was found), a composer: " +
 		"line otherwise. Ghost marks a suggestion or placeholder drawn by the harness. " +
-		"rk mux send refuses a recognized draft. Any pane classifies regardless of agent state. " +
+		"xk mux send refuses a recognized draft. Any pane classifies regardless of agent state. " +
 		"Not combinable with --raw.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  rk mux capture %5
-  rk mux capture @3 --lines 200
-  rk mux capture %5 --raw
-  rk mux capture %5 --json
-  rk mux capture %5 --lines 20 --classify --json`,
+	Example: `  xk mux capture %5
+  xk mux capture @3 --lines 200
+  xk mux capture %5 --raw
+  xk mux capture %5 --json
+  xk mux capture %5 --lines 20 --classify --json`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxCapture(cmd, args[0])
@@ -226,7 +226,7 @@ func runMuxCapture(cmd *cobra.Command, target string) error {
 	if muxCaptureClassifyFlag {
 		// Only --classify reads screen facts; a raw or plain capture does not
 		// need gig.
-		if err := loadGigFacts(ctx, "rk mux capture --classify"); err != nil {
+		if err := loadGigFacts(ctx, "xk mux capture --classify"); err != nil {
 			return err
 		}
 		classification = promptscan.Scan(content)

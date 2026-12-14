@@ -129,7 +129,7 @@ func TestScreenFreeModesDoNotNeedGig(t *testing.T) {
 func TestOperatorCheckStopsWithoutGig(t *testing.T) {
 	stubNoGig(t)
 	_, _, err := check(t, "-L", "demo")
-	if err == nil || !strings.Contains(err.Error(), "gig is required for rk operator check") {
+	if err == nil || !strings.Contains(err.Error(), "gig is required for xk operator check") {
 		t.Errorf("operator check without gig: err = %v, want the install hint", err)
 	}
 }
@@ -145,7 +145,7 @@ func TestFactsDependentVerbStopsWithoutGig(t *testing.T) {
 	if err == nil {
 		t.Fatal("mux process ran with no gig")
 	}
-	const want = "gig is required for rk mux process: install it with shll install (brew install sahil87/tap/gig)"
+	const want = "gig is required for xk mux process: install it with shll install (brew install sahil87/tap/gig)"
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %q, want the install hint %q", err, want)
 	}

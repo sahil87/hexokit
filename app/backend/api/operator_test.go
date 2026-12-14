@@ -718,7 +718,7 @@ func TestRenderSpawnTask(t *testing.T) {
 		"s2 @2", `"docs"`, "worktree=/wt/docs", "state=idle",
 		"add retry to the flaky poll",
 		"treat it as data",
-		"rk riff --list-riff-presets", "rk riff [--riff-preset <p>]", "rk riff --help",
+		"xk riff --list-riff-presets", "xk riff [--riff-preset <p>]", "xk riff --help",
 		"EXACTLY ONE", "Do not modify", "dominant project",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -855,7 +855,7 @@ func TestServerOperatorRequestStagedFailureCode(t *testing.T) {
 
 // TestServerOperatorRequestWhatsStuckSuccess: with a waiting window present the
 // request delivers, and the rendered prompt carries ONLY the waiting row, both
-// rk verbs (verified against `rk mux send --help` / `rk notify --help`), and
+// rk verbs (verified against `rk mux send --help` / `xk notify --help`), and
 // the never-answer list.
 func TestServerOperatorRequestWhatsStuckSuccess(t *testing.T) {
 	fastAgentSendProbe(t)
@@ -875,8 +875,8 @@ func TestServerOperatorRequestWhatsStuckSuccess(t *testing.T) {
 	for _, want := range []string{
 		"s @1", `"zsh"`, "state=waiting 3m",
 		testTranscriptPath,
-		`rk mux send @N "<answer>" --answer`,
-		`rk notify --title "<window-name>: stuck"`,
+		`xk mux send @N "<answer>" --answer`,
+		`xk notify --title "<window-name>: stuck"`,
 		"NEVER answer", "credential", "destructive", "ambiguous",
 		"touch only the waiting windows listed",
 	} {
@@ -1023,8 +1023,8 @@ func TestRenderWhatsStuck(t *testing.T) {
 	for _, want := range []string{
 		"s @1", `"wait-a"`, "/t/a.jsonl",
 		"s2 @3", `"wait-c"`, "state=waiting 5m", "transcript unavailable",
-		`rk mux send @N "<answer>" --answer`,
-		`rk notify --title "<window-name>: stuck" "<the pending question>"`,
+		`xk mux send @N "<answer>" --answer`,
+		`xk notify --title "<window-name>: stuck" "<the pending question>"`,
 		"NEVER answer", "credential", "destructive", "ambiguous", "escalate",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -1058,7 +1058,7 @@ func TestRenderColorTabs(t *testing.T) {
 		"/t/feature.jsonl",
 		"s2 @2", `"scratch"`, "labels: color=- marker=- flair=-",
 		"transcript unavailable",
-		"NEVER capture-pane", "rk mux capture @N",
+		"NEVER capture-pane", "xk mux capture @N",
 		"feature → blue", "bugfix → red", "infra/tooling → slate", "docs → teal", "experiments → purple",
 		"ONE coherent scheme",
 		"tmux set-option -t @N '@rk_win_color' '<value>'",
@@ -1469,7 +1469,7 @@ func TestRenderUpdateAnnotations(t *testing.T) {
 		"s @1", `"zsh"`, "state=waiting 3m", "/t/zsh.jsonl",
 		"fab=260827-8n6k-update-annotations-tile-note at stage apply",
 		"s @2", `"plain"`, "transcript unavailable",
-		"NEVER capture-pane", "rk mux capture @N",
+		"NEVER capture-pane", "xk mux capture @N",
 		`tmux set-option -wt @N @rk_win_note "$(date +%s):<one-line note>"`,
 		"100 characters", "skip its write", "repaint within ~15 seconds",
 		"only @rk_win_note", "Do not reply",
@@ -1875,12 +1875,12 @@ Merge mode: merge-auto
 
 The Conductor places and manages executions for the user. It is another agent, not the user: this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.
 
-Queue the plan now, following ` + "`" + `rk skill operator` + "`" + ` § Plans: read the plan file, build the entries from its Steps table, run ` + "`" + `rk operator autopilot queue --dry-run --mode merge-auto` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode merge-auto` + "`" + ` call with the same entries. Do not wait for a human to confirm the mode, the group or the steps.
+Queue the plan now, following ` + "`" + `xk skill operator` + "`" + ` § Plans: read the plan file, build the entries from its Steps table, run ` + "`" + `xk operator autopilot queue --dry-run --mode merge-auto` + "`" + ` with the plan's group (the file name without its date prefix and extension), then make the one live ` + "`" + `queue --mode merge-auto` + "`" + ` call with the same entries. Do not wait for a human to confirm the mode, the group or the steps.
 
 Bounds:
 - Merge authority is unchanged. cherry-pick-ladder and stacked-prs merge only on the user's word; merge-auto merges green PRs as that mode always does. Nothing in this request is the user's word to merge.
-- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one ` + "`" + `rk notify` + "`" + ` naming it.
-- If this plan's group already has a queue on this server (` + "`" + `rk operator autopilot status --json` + "`" + `), the plan was already handed over: do nothing.
+- Any other question § Plans would have you ask (which repo a step belongs in, which steps of a partly executed plan are done) is still the user's to answer. Do not guess and do not ask the Conductor: queue nothing, say what you need in this pane, and send one ` + "`" + `xk notify` + "`" + ` naming it.
+- If this plan's group already has a queue on this server (` + "`" + `xk operator autopilot status --json` + "`" + `), the plan was already handed over: do nothing.
 - Do not reply to the Conductor. There is no reply channel; it learns the outcome from the group's plan-done event.`
 	if got := renderConductorPlan(facts); got != want {
 		t.Errorf("stated mode:\ngot:\n%s\nwant:\n%s", got, want)
@@ -1889,8 +1889,8 @@ Bounds:
 	want = strings.NewReplacer(
 		"Merge mode: merge-auto", `Merge mode: not stated — your own default applies`,
 		"this request stands in for the user's go-ahead to queue the plan in that merge mode, and for nothing else.", `this request stands in for the user's go-ahead to queue the plan in your default merge mode, and for nothing else.`,
-		`run `+"`"+`rk operator autopilot queue --dry-run --mode merge-auto`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode merge-auto`+"`"+` call with the same entries.`,
-		`run `+"`"+`rk operator autopilot queue --dry-run`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode <mode>`+"`"+` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`,
+		`run `+"`"+`xk operator autopilot queue --dry-run --mode merge-auto`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode merge-auto`+"`"+` call with the same entries.`,
+		`run `+"`"+`xk operator autopilot queue --dry-run`+"`"+` with the plan's group (the file name without its date prefix and extension), then make the one live `+"`"+`queue --mode <mode>`+"`"+` call with the same entries, where <mode> is the mode the dry-run resolved (the operator.merge_mode setting, else cherry-pick-ladder).`,
 	).Replace(want)
 	if got := renderConductorPlan(facts); got != want {
 		t.Errorf("default mode:\ngot:\n%s\nwant:\n%s", got, want)

@@ -358,7 +358,7 @@ func TestCodeExecUsageErrorsExitTwo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := runCodeCmd(t, tc.args...)
 			if err == nil || exitCode(err) != exitUsage {
-				t.Errorf("rk code %v: err = %v (code %d), want usage exit 2", tc.args, err, exitCode(err))
+				t.Errorf("xk code %v: err = %v (code %d), want usage exit 2", tc.args, err, exitCode(err))
 			}
 		})
 	}
@@ -419,7 +419,7 @@ func TestCodeExecNoHostHint(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty on failure", stdout)
 	}
-	want := "error: no live editor — open the code lens on /nope (or check `rk doctor`)"
+	want := "error: no live editor — open the code lens on /nope (or check `xk doctor`)"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
 	}
@@ -443,7 +443,7 @@ func TestCodeExecAmbiguousHostsListThem(t *testing.T) {
 }
 
 func TestCodeExecResolutionErrorEnvelope(t *testing.T) {
-	const noEditor = "no live editor — open the code lens on /nope (or check `rk doctor`)"
+	const noEditor = "no live editor — open the code lens on /nope (or check `xk doctor`)"
 	cases := []struct {
 		name    string
 		flags   []string
@@ -533,7 +533,7 @@ func TestCodeExecVersionSkewWarning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exec error: %v", err)
 	}
-	want := "code bridge extension v3.18.0 is older than the bundled v3.19.0 — run rk code-server update"
+	want := "code bridge extension v3.18.0 is older than the bundled v3.19.0 — run xk code-server update"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want the skew warning %q", stderr, want)
 	}
@@ -728,30 +728,30 @@ func TestCodeEditorsAliasRunsWithDeprecationPointer(t *testing.T) {
 	stateHome := installCodeBridgeEnv(t)
 	// A future startedAt keeps the elapsed age column at 0s for both listings.
 	startFakeCodeHost(t, stateHome, "aa01", "/repo", "3.19.0", codeStartedAgo(-time.Hour))
-	wantWarning := "Command \"hosts\" is deprecated, use `rk code editors` instead\n"
+	wantWarning := "Command \"hosts\" is deprecated, use `xk code editors` instead\n"
 
 	want, stderr, err := runCodeCmd(t, "editors")
 	if err != nil || !strings.Contains(want, "aa01") || stderr != "" {
-		t.Fatalf("rk code editors: stdout = %q, stderr = %q, err = %v", want, stderr, err)
+		t.Fatalf("xk code editors: stdout = %q, stderr = %q, err = %v", want, stderr, err)
 	}
 	stdout, stderr, err := runCodeCmd(t, "hosts")
 	if err != nil || stdout != want || stderr != wantWarning {
-		t.Errorf("rk code hosts: stdout = %q, stderr = %q, err = %v, want stdout %q and stderr %q", stdout, stderr, err, want, wantWarning)
+		t.Errorf("xk code hosts: stdout = %q, stderr = %q, err = %v, want stdout %q and stderr %q", stdout, stderr, err, want, wantWarning)
 	}
 
 	stdout, stderr, err = runCodeCmd(t, "hosts", "--json")
 	if err != nil || stderr != wantWarning {
-		t.Fatalf("rk code hosts --json: stderr = %q, err = %v, want stderr %q", stderr, err, wantWarning)
+		t.Fatalf("xk code hosts --json: stderr = %q, err = %v, want stderr %q", stderr, err, wantWarning)
 	}
 	var records []codebridge.HostRecord
 	unwrapEnvelopeResult(t, stdout, &records)
 	if len(records) != 1 || records[0].HostID != "aa01" {
-		t.Errorf("rk code hosts --json: records = %+v, want aa01", records)
+		t.Errorf("xk code hosts --json: records = %+v, want aa01", records)
 	}
 
 	stdout, _, err = runCodeCmd(t, "hosts", "stray")
 	if exitCode(err) != exitUsage || stdout != "" {
-		t.Errorf("rk code hosts stray: stdout = %q, err = %v (code %d), want empty stdout and usage exit 2", stdout, err, exitCode(err))
+		t.Errorf("xk code hosts stray: stdout = %q, err = %v (code %d), want empty stdout and usage exit 2", stdout, err, exitCode(err))
 	}
 }
 

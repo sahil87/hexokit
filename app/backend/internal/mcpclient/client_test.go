@@ -90,7 +90,7 @@ func checkListing(t *testing.T, client *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (ServerInfo{Name: "run-kit", Version: "v1-test"}); list.Server != want {
+	if want := (ServerInfo{Name: "hexokit", Version: "v1-test"}); list.Server != want {
 		t.Errorf("server = %+v, want %+v", list.Server, want)
 	}
 	var names []string

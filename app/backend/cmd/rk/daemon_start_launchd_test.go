@@ -23,7 +23,7 @@ func stubViaLaunchd(t *testing.T, goos string, startErr error) *int {
 	daemonIsRunningFn = func() bool { return false }
 	startViaLaunchdFn = func(ctx context.Context) (string, error) {
 		*calls++
-		return "run-kit daemon started (rk-daemon/rk-daemon/serve)", startErr
+		return "HexoKit daemon started (rk-daemon/rk-daemon/serve)", startErr
 	}
 	return calls
 }
@@ -62,7 +62,7 @@ func TestDaemonStart_ViaLaunchdRunsTheJobAndRelaysItsLog(t *testing.T) {
 	if *calls != 1 {
 		t.Errorf("launchd start ran %d times, want 1", *calls)
 	}
-	if !strings.Contains(out, "run-kit daemon started (rk-daemon/rk-daemon/serve)") {
+	if !strings.Contains(out, "HexoKit daemon started (rk-daemon/rk-daemon/serve)") {
 		t.Errorf("output = %q, want the job's log relayed", out)
 	}
 }
@@ -102,7 +102,7 @@ func TestDaemonStart_ViaLaunchdAlreadyRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("--if-not-running with a running daemon: %v", err)
 	}
-	if !strings.Contains(out, "run-kit daemon already running") {
+	if !strings.Contains(out, "HexoKit daemon already running") {
 		t.Errorf("output = %q, want the already-running line", out)
 	}
 	if *calls != 0 {

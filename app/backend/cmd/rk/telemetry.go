@@ -25,9 +25,9 @@ func newTelemetryCmd() *cobra.Command {
 		Use:   "telemetry",
 		Short: "Control HexoKit's anonymous usage telemetry",
 		Long:  telemetryLong,
-		Example: `  rk telemetry status --json
-  rk telemetry disable
-  rk telemetry enable`,
+		Example: `  xk telemetry status --json
+  xk telemetry disable
+  xk telemetry enable`,
 	}
 	status := &cobra.Command{
 		Use:   "status",
@@ -37,7 +37,7 @@ machine's shared install ID, the last day sent, and the request body a ping carr
 and retired gates hold HexoKit's own ping only: the daemon can still send the uses the other shll
 tools record. Read-only: it sends nothing and creates nothing. DO_NOT_TRACK and CI are read from
 this command's environment, which can differ from a running daemon's.`,
-		Example: "  rk telemetry status --json",
+		Example: "  xk telemetry status --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runTelemetryStatus(cmd, daemonTelemetryConfig(), time.Now())
@@ -72,7 +72,7 @@ func setTelemetryEnabled(out io.Writer, enabled bool) error {
 		return fmt.Errorf("save telemetry setting: %w", err)
 	}
 	if enabled {
-		fmt.Fprintln(out, "HexoKit's telemetry switch is on. Run `rk telemetry status` to see whether anything else keeps it from sending.")
+		fmt.Fprintln(out, "HexoKit's telemetry switch is on. Run `xk telemetry status` to see whether anything else keeps it from sending.")
 		return nil
 	}
 	fmt.Fprintln(out, "HexoKit's telemetry switch is off: this daemon sends no usage pings.")

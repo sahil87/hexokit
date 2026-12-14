@@ -126,7 +126,7 @@ Pairing: `xk notify` for out-of-band pings, `xk present` when the content is HTM
 ## Exit codes
 
 - `0` success — stdout carries only the datum (`shot`: the PNG path; `wait --window`: the window id; `exec --detach` / `open`: `started <pid> on :N`; `launch`: `started <name> (pid <n>) on :N`, plus the `cdp` line with `--cdp`; `env`: the export lines; `windows`: the inventory; `clip get`: the clipboard; `lock`/`unlock`: `locked`/`unlocked`; `resize`: `resized :10 to 1600x900 (was 1920x1080)`). Diagnostics go to stderr.
-- `1` operational — the gate refusals (`gui is off — turn it on with 'rk gui on'` / `gui is on but not running — see 'rk gui status'`), the human-input guard, a missing X tool (the apt hints), `not found on PATH`, a launch ladder miss (the install line), no/ambiguous window match, a `wait` timeout, a failed capture tool (`error: <tool> failed: <stderr tail>`).
+- `1` operational — the gate refusals (`gui is off — turn it on with 'xk gui on'` / `gui is on but not running — see 'xk gui status'`), the human-input guard, a missing X tool (the apt hints), `not found on PATH`, a launch ladder miss (the install line), no/ambiguous window match, a `wait` timeout, a failed capture tool (`error: <tool> failed: <stderr tail>`).
 - `2` usage — missing command word, stray arg, unknown flag, a launch role other than `terminal`/`browser`, a bad flag combo (`--scale` with `--max-width`, `wait` with neither/both flags, `type` with an argument and `--stdin`, `--cdp` on `terminal`, a bad `scroll` direction). A literal `--` ends flag parsing for `exec`.
 
 ## Gotchas

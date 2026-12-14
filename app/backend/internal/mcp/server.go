@@ -46,7 +46,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	sdkServer := mcpsdk.NewServer(
-		&mcpsdk.Implementation{Name: "run-kit", Version: cfg.Version},
+		&mcpsdk.Implementation{Name: "hexokit", Version: cfg.Version},
 		&mcpsdk.ServerOptions{Instructions: cfg.Instructions, Logger: cfg.Logger},
 	)
 	s := &Server{sdk: sdkServer, executor: Executor{Exe: cfg.Exe}, resolved: resolved}

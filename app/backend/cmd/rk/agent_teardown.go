@@ -29,7 +29,7 @@ var agentTeardownCmd = func() *cobra.Command {
 			"Kimi's `# >>> rk agent hooks >>>` block and agy's \"run-kit\" key. Only those entries are " +
 			"removed; the rest of each file is kept. Anything that cannot be removed safely is listed " +
 			"and left as it is. A preview is shown before anything is written. Run " +
-			"`rk agent teardown && rk agent setup` once to move from the old hooks to gig's. Use --yes " +
+			"`xk agent teardown && xk agent setup` once to move from the old hooks to gig's. Use --yes " +
 			"to remove without prompting, or --dry-run to preview and write nothing.",
 		Args:         usageArgs(cobra.NoArgs),
 		SilenceUsage: true,

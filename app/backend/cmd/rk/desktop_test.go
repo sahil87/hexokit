@@ -295,7 +295,7 @@ func TestDesktopPlatformGate(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected the platform-gate error, got nil")
 			}
-			want := "rk desktop supports macOS and Linux (the shell is packaged as a macOS .app and a Linux AppImage)"
+			want := "xk desktop supports macOS and Linux (the shell is packaged as a macOS .app and a Linux AppImage)"
 			if err.Error() != want {
 				t.Errorf("error = %q, want %q", err.Error(), want)
 			}
@@ -402,8 +402,8 @@ func TestDesktopUpdateNotInstalled(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a not-installed error, got nil")
 	}
-	if !strings.Contains(err.Error(), "rk desktop install") {
-		t.Errorf("error = %q, want a pointer at 'rk desktop install'", err.Error())
+	if !strings.Contains(err.Error(), "xk desktop install") {
+		t.Errorf("error = %q, want a pointer at 'xk desktop install'", err.Error())
 	}
 	if got := exitCode(err); got != 1 {
 		t.Errorf("exitCode = %d, want 1", got)
@@ -553,7 +553,7 @@ func TestDesktopStatusNotInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	for _, want := range []string{"Installed: not installed", "Latest:    v3.13.0", "rk desktop install"} {
+	for _, want := range []string{"Installed: not installed", "Latest:    v3.13.0", "xk desktop install"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout = %q, want it to contain %q", stdout, want)
 		}
@@ -845,7 +845,7 @@ func TestDesktopUninstallDarwinRefusal(t *testing.T) {
 	t.Cleanup(func() { newDesktopInstallerFn = origFactory })
 
 	_, _, err := execDesktop(t, "desktop", "uninstall")
-	want := `rk desktop uninstall is Linux-only — on macOS drag "HexoKit.app" to the Trash`
+	want := `xk desktop uninstall is Linux-only — on macOS drag "HexoKit.app" to the Trash`
 	if err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %q", err, want)
 	}

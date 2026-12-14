@@ -139,7 +139,7 @@ func TestGuiWMForcePinsOnPathMiss(t *testing.T) {
 	if got := settings.Load().GUIWM; got != "startlxqt" {
 		t.Errorf("gui.wm = %q, want startlxqt (--force pins anyway)", got)
 	}
-	want := "set gui.wm=startlxqt — takes effect on rk gui restart (kills apps on the display)\n"
+	want := "set gui.wm=startlxqt — takes effect on xk gui restart (kills apps on the display)\n"
 	if got := out.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
@@ -156,7 +156,7 @@ func TestGuiWMSetWhileOffSucceeds(t *testing.T) {
 	if got := settings.Load().GUIWM; got != "startlxqt" {
 		t.Errorf("gui.wm = %q, want startlxqt", got)
 	}
-	want := "set gui.wm=startlxqt — takes effect on rk gui restart (kills apps on the display)\n"
+	want := "set gui.wm=startlxqt — takes effect on xk gui restart (kills apps on the display)\n"
 	if got := out.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
@@ -339,7 +339,7 @@ func TestGuiWMAutoNeverProbesPath(t *testing.T) {
 	if got := settings.Load().GUIWM; got != "" {
 		t.Errorf("gui.wm = %q, want cleared", got)
 	}
-	want := "set gui.wm= (ladder) — takes effect on rk gui restart (kills apps on the display)\n"
+	want := "set gui.wm= (ladder) — takes effect on xk gui restart (kills apps on the display)\n"
 	if got := out.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}

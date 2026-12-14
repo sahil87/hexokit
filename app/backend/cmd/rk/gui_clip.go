@@ -96,7 +96,7 @@ fallback; neither installed is an error with the apt hint).
 
 'clip get' prints the clipboard verbatim on stdout (no trailing newline
 added). 'clip set <text>' / 'clip set --stdin' writes it and prints nothing —
-pair 'clip set' with 'rk gui key ctrl+v' to paste a paragraph instead of
+pair 'clip set' with 'xk gui key ctrl+v' to paste a paragraph instead of
 typing it. The write leaves xclip/xsel's forked child alive: on a desktop
 with no clipboard manager that child IS the clipboard.
 

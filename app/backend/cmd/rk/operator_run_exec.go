@@ -38,7 +38,7 @@ Flags:
   --run           run id, YYYYMMDDTHHMMSS-xxxx (required)
 
 Examples:
-  rk operator run-exec --server work --run 20261112T101500-ab12 -- sh -c 'claude -p'
+  xk operator run-exec --server work --run 20261112T101500-ab12 -- sh -c 'claude -p'
 
 Exit codes:
   the launcher's exit status

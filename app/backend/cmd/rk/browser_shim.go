@@ -46,7 +46,7 @@ for _rk_a do
 		done
 		case "$_rk_scheme" in
 		[Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt]|[Dd][Aa][Tt][Aa])
-			echo "rk browse: javascript and data URLs are refused." >&2
+			echo "xk browse: javascript and data URLs are refused." >&2
 			exit 1
 			;;
 		esac
@@ -58,7 +58,7 @@ done
 
 if [ -n "$_rk_real" ]; then
 	set -- "$_rk_real" "$@"
-	echo "rk browse: $_rk_path is not executable (rk may be mid-upgrade) — using the platform opener." >&2
+	echo "xk browse: $_rk_path is not executable (HexoKit may be mid-upgrade) — using the platform opener." >&2
 	# xdg-open may itself consult BROWSER.
 	if [ "${BROWSER-}" = "%[6]s" ]; then
 		unset BROWSER
@@ -66,7 +66,7 @@ if [ -n "$_rk_real" ]; then
 	_rk_scrub
 	exec "$@"
 fi
-echo "rk browse: no platform opener found — install xdg-utils or fix PATH ordering." >&2
+echo "xk browse: no platform opener found — install xdg-utils or fix PATH ordering." >&2
 exit 1
 `
 
@@ -131,7 +131,7 @@ func applyManagedShims(sink outputSink, reader *bufio.Reader, home, zdotdir, rkP
 		inPlace = inPlace && installed
 	}
 	if !inPlace {
-		sink.Notef("rk agent setup: skipping the PATH block (a managed shim is not in place).\n")
+		sink.Notef("xk agent setup: skipping the PATH block (a managed shim is not in place).\n")
 		return nil
 	}
 	return applyTmuxGuardPathBlocks(sink, reader, home, zdotdir, uninstall, cons)

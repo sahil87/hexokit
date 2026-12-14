@@ -47,9 +47,9 @@ Flags:
   -L, --server    tmux server (default: the caller's own server from $TMUX)
 
 Examples:
-  rk operator brief
-  rk operator brief --changed pr-1234=merged --changed pr-1234=ci-green
-  rk operator brief --state ./ledger.yaml --changed w1
+  xk operator brief
+  xk operator brief --changed pr-1234=merged --changed pr-1234=ci-green
+  xk operator brief --state ./ledger.yaml --changed w1
 
 Exit codes:
   0  printed

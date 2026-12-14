@@ -47,11 +47,11 @@ long-lived app).
 A literal -- ends flag parsing so dash-prefixed program args pass through.
 
 Examples:
-  rk gui exec xterm                          # runs in the foreground on the GUI display
-  rk gui exec --detach chromium https://example.com
-  rk gui exec xdotool key ctrl+l             # drive the display; pair with rk gui shot
+  xk gui exec xterm                          # runs in the foreground on the GUI display
+  xk gui exec --detach chromium https://example.com
+  xk gui exec xdotool key ctrl+l             # drive the display; pair with xk gui shot
 
-Refuses (exit 1) when the GUI is off or enabled but not running ('rk gui
+Refuses (exit 1) when the GUI is off or enabled but not running ('xk gui
 status' has the reason); on macOS the surface mirrors your live session
 view-only, so there is no display to run on.`,
 	Args:         cobra.MinimumNArgs(1),

@@ -48,7 +48,7 @@ const (
 
 // errOpenAIMCPMissing is the CLI posture's missing-binary error; the daemon
 // posture spawns the install job instead.
-var errOpenAIMCPMissing = errors.New("tunnel-client is not installed; run `rk openai-mcp install`")
+var errOpenAIMCPMissing = errors.New("tunnel-client is not installed; run `xk openai-mcp install`")
 
 // The package seams below mirror the gui/code-server ones so tests drive
 // every branch without a live tmux server, network, or real install.
@@ -246,14 +246,14 @@ func resolveOpenAIMCPBinary(l openaimcp.Layout) string {
 func spawnOpenAIMCPInstallJob(ctx context.Context) error {
 	exe, err := openAIMCPSelfPath()
 	if err != nil {
-		return fmt.Errorf("tunnel-client is not installed and the rk path is unresolvable; run `rk openai-mcp install`: %w", err)
+		return fmt.Errorf("tunnel-client is not installed and the HexoKit path is unresolvable; run `xk openai-mcp install`: %w", err)
 	}
 	quoted := shellq.Quote(exe)
 	argv := []string{quoted + " openai-mcp install && " + quoted + " openai-mcp start"}
 	target, started, err := openAIMCPRunJob(ctx, OpenAIMCPInstallJobWindow, argv)
 	switch {
 	case err != nil:
-		return fmt.Errorf("tunnel-client is not installed and the install job failed to start; run `rk openai-mcp install`: %w", err)
+		return fmt.Errorf("tunnel-client is not installed and the install job failed to start; run `xk openai-mcp install`: %w", err)
 	case !started:
 		slog.Info("chatgpt connector: tunnel-client install already running", "window", target.Window)
 	default:
@@ -274,7 +274,7 @@ func ensureOpenAIMCP() {
 
 // errOpenAIMCPDaemonDown is the gate's error: a spawn (tmux new-session) on a
 // rk-daemon socket with no daemon would birth a tmux server of its own.
-var errOpenAIMCPDaemonDown = errors.New("rk daemon is not running; start it with `rk serve -d`")
+var errOpenAIMCPDaemonDown = errors.New("HexoKit daemon is not running; start it with `xk serve -d`")
 
 // EnsureOpenAIMCP is `rk openai-mcp start`: strict, never installs, never
 // restarts a running session. Gated on the daemon running.
@@ -484,11 +484,11 @@ func classifyOpenAIMCP(p openAIMCPProbe) OpenAIMCPStatus {
 	case !p.keySet:
 		st.State, st.Detail = OpenAIMCPStateUnconfigured, "save an API key"
 	case p.daemonDown:
-		st.State, st.Detail = OpenAIMCPStateStopped, "rk daemon is not running (rk serve -d)"
+		st.State, st.Detail = OpenAIMCPStateStopped, "HexoKit daemon is not running (xk serve -d)"
 	case p.installing:
 		st.State = OpenAIMCPStateInstalling
 	case !p.session && p.binaryMissing:
-		st.State, st.Detail = OpenAIMCPStateStopped, "tunnel-client is not installed (rk openai-mcp install)"
+		st.State, st.Detail = OpenAIMCPStateStopped, "tunnel-client is not installed (xk openai-mcp install)"
 	case !p.session:
 		st.State = OpenAIMCPStateStopped
 	case p.healthURL == "" || p.readyErr != nil:

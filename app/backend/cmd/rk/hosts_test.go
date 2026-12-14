@@ -234,7 +234,7 @@ func TestHostsBootstrap_HumanQuietJSONAndErrors(t *testing.T) {
 		if stdout != "https://hk-freshbox.tail1234.ts.net\n" {
 			t.Errorf("stdout = %q, want bare canonical URL", stdout)
 		}
-		if !strings.Contains(stderr, "https://login.tailscale.com/a/123") || !strings.Contains(stderr, "installed rk v3.25.0 on custom") {
+		if !strings.Contains(stderr, "https://login.tailscale.com/a/123") || !strings.Contains(stderr, "installed HexoKit v3.25.0 on custom") {
 			t.Errorf("stderr missing progress or install notice: %q", stderr)
 		}
 	})
@@ -366,14 +366,14 @@ func TestHostsRemove(t *testing.T) {
 
 	// Unknown host gives rk hosts list hint (even if remotes.yaml existed).
 	_, _, err := execHosts(t, "hosts", "remove", "ghost")
-	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "rk hosts list") || strings.Contains(err.Error(), "rk remote") {
-		t.Errorf("remove ghost err = %v, want rk hosts list hint without rk remote", err)
+	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "xk hosts list") || strings.Contains(err.Error(), "rk remote") {
+		t.Errorf("remove ghost err = %v, want xk hosts list hint without rk remote", err)
 	}
 	outGhostJSON, _, err := execHosts(t, "hosts", "remove", "ghost", "--json")
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("remove ghost --json err = %v", err)
 	}
-	if doc := parseFailureEnvelope(t, outGhostJSON); doc.Hint != "rk hosts list" {
+	if doc := parseFailureEnvelope(t, outGhostJSON); doc.Hint != "xk hosts list" {
 		t.Errorf("remove ghost json error = %+v", doc)
 	}
 

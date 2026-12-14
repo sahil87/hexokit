@@ -42,9 +42,9 @@ func gigContextHookCheck() doctorCheck {
 		if slices.Equal(h.Argv, riff.GigHookArgv()) {
 			return doctorCheck{Name: name, OK: true}
 		}
-		return doctorCheck{Name: name, OK: false, failLabel: name + " misregistered", Hint: "run rk agent setup to re-register"}
+		return doctorCheck{Name: name, OK: false, failLabel: name + " misregistered", Hint: "run xk agent setup to re-register"}
 	}
-	return doctorCheck{Name: name, OK: false, failLabel: name + " not registered", Hint: "run rk agent setup"}
+	return doctorCheck{Name: name, OK: false, failLabel: name + " not registered", Hint: "run xk agent setup"}
 }
 
 const (

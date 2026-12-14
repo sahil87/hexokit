@@ -87,7 +87,7 @@ authority.
 
 Verbs: queue, step, stop, status, rm, resume, pause. Engine intent lives in a
 per-server YAML file beside the ledger; ledger items are projections only.
-Escalations become by: run notes and rk notify calls. Only status is a pure read.
+Escalations become by: run notes and xk notify calls. Only status is a pure read.
 All verbs take -L/--server (default: the caller's own server from $TMUX).
 
 Every writing verb is single-writer: it takes a per-server pass lock for the
@@ -105,9 +105,9 @@ spawned and tell the operator its merge authority:
   merge-auto          every PR is based on the default branch, unchained; the next
                       change waits until the previous PR is merged; the operator
                       merges green PRs without asking`,
-	Example: `  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | rk operator autopilot queue
-  rk operator autopilot step --json
-  rk operator autopilot status`,
+	Example: `  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | xk operator autopilot queue
+  xk operator autopilot step --json
+  xk operator autopilot status`,
 	Args: usageArgs(cobra.NoArgs),
 	RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 }
@@ -171,9 +171,9 @@ Flags:
   --json          complete machine-readable envelope on stdout
 
 Examples:
-  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | rk operator autopilot queue
-  rk operator autopilot queue --mode stacked-prs < queue.json
-  rk operator autopilot queue --group operator-triggers < queue.json
+  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | xk operator autopilot queue
+  xk operator autopilot queue --mode stacked-prs < queue.json
+  xk operator autopilot queue --group operator-triggers < queue.json
 
 Exit codes:
   0  queued
@@ -210,7 +210,7 @@ step takes the per-server pass lock (a --dry-run does not). If another pass
 holds it, step does nothing, prints "busy" and exits 0.
 
 The output lists actions taken (spawned, respawned, cherry-picked, paused, done,
-pr-tracked, removed, resumed) and escalations. The engine writes each escalation as a by: run note and sends rk notify once per dedupe key.
+pr-tracked, removed, resumed) and escalations. The engine writes each escalation as a by: run note and sends xk notify once per dedupe key.
 --dry-run reads but changes nothing: it lists each chosen row as
 "dry-run: <action> <item> (<row>)", for example "dry-run: spawn ab12 (Q2)".
 
@@ -221,8 +221,8 @@ Flags:
   --json          complete machine-readable envelope on stdout
 
 Examples:
-  rk operator autopilot step
-  rk operator autopilot step --dry-run --json
+  xk operator autopilot step
+  xk operator autopilot step --dry-run --json
 
 Exit codes:
   0  stepped (with or without actions or escalations), or busy
@@ -239,7 +239,7 @@ var operatorAutopilotStopCmd = &cobra.Command{
 	Short: "Pause every unspawned queue item",
 	Long: `Global user stop: pause every unspawned, unfinished queue item so a later step
 does not spawn it, then run one pass. Live panes are left untouched, and no PR is
-read or changed. Use rk operator autopilot resume <id> to release an item.
+read or changed. Use xk operator autopilot resume <id> to release an item.
 
 stop takes the per-server pass lock. If another pass holds it, stop does
 nothing, prints "busy" and exits 0.
@@ -250,7 +250,7 @@ Flags:
   --json          complete machine-readable envelope on stdout
 
 Examples:
-  rk operator autopilot stop
+  xk operator autopilot stop
 
 Exit codes:
   0  stopped, or busy
@@ -267,7 +267,7 @@ var operatorAutopilotStatusCmd = &cobra.Command{
 	Long: `Queue view: per item the derived status (done, paused, skipped, held,
 pending, spawn-unknown, spawned, dead), mode, repo and branch. Status writes
 nothing, takes no pass lock and reports no escalations. It lists queue items
-only; PRs are read with rk operator track list.
+only; PRs are read with xk operator track list.
 
 Statuses are derived by the same observe and derive stages as step, so status
 makes read-only GitHub calls: whether a same-repo dependency's PR exists (a
@@ -285,8 +285,8 @@ Flags:
                   state, mode, task, change, stop_stage and group)
 
 Examples:
-  rk operator autopilot status
-  rk operator autopilot status --json
+  xk operator autopilot status
+  xk operator autopilot status --json
 
 Exit codes:
   0  listed (an absent state file lists nothing)

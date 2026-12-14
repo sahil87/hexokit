@@ -159,9 +159,9 @@ func TestDoctorGigContextHookRow(t *testing.T) {
 	}{
 		{"gig not installed", nil, true, "gig not installed — skipped", ""},
 		{"registered", &testutil.GigStub{HookLs: registered}, true, "", ""},
-		{"absent", &testutil.GigStub{HookLs: `{"schema":1,"result":[{"name":"other","argv":["x"],"path":"/p"}]}`}, false, "", "run rk agent setup"},
-		{"empty list", &testutil.GigStub{HookLs: `{"schema":1,"result":[]}`}, false, "", "run rk agent setup"},
-		{"different argv", &testutil.GigStub{HookLs: `{"schema":1,"result":[{"name":"hexokit","argv":["rk","gig-context"],"path":"/p"}]}`}, false, "", "run rk agent setup to re-register"},
+		{"absent", &testutil.GigStub{HookLs: `{"schema":1,"result":[{"name":"other","argv":["x"],"path":"/p"}]}`}, false, "", "run xk agent setup"},
+		{"empty list", &testutil.GigStub{HookLs: `{"schema":1,"result":[]}`}, false, "", "run xk agent setup"},
+		{"different argv", &testutil.GigStub{HookLs: `{"schema":1,"result":[{"name":"hexokit","argv":["rk","gig-context"],"path":"/p"}]}`}, false, "", "run xk agent setup to re-register"},
 		{"ls errors", &testutil.GigStub{HookLsExit: 1}, false, "", "hook ls failed"},
 		{"malformed JSON", &testutil.GigStub{HookLs: "not json"}, false, "", "gig hook ls"},
 	}

@@ -50,7 +50,7 @@ func newInitConfCmd(use string, deprecated bool) *cobra.Command {
 	c.Flags().BoolVar(&force, "force", false, "Overwrite the rk-managed tmux.conf; overrides in tmux.d/ are untouched")
 	if deprecated {
 		c.Hidden = true
-		c.Deprecated = "use `rk mux init-conf` instead"
+		c.Deprecated = "use `xk mux init-conf` instead"
 	}
 	return c
 }

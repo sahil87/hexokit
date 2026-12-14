@@ -195,7 +195,7 @@ func TestResolveCLITargetIsSelfAndAliases(t *testing.T) {
 
 	// Unknown host alias exits 2 and lists registered hosts.
 	_, err = resolveCLITarget(context.Background(), "ghost/hexokit/@12", "", false)
-	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "peer") || !strings.Contains(err.Error(), "rk hosts list") {
+	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "peer") || !strings.Contains(err.Error(), "xk hosts list") {
 		t.Fatalf("unknown host err = %v (code %d)", err, exitCode(err))
 	}
 }

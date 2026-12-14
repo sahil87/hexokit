@@ -2572,7 +2572,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	h.mu.Unlock()
 	if hadPrevReal {
 		for _, name := range detectDisappearedSessions(prevReal, currentReal) {
-			slog.Warn("real session disappeared between SSE polls (not killed by run-kit's audited path)",
+			slog.Warn("real session disappeared between SSE polls (not killed by HexoKit's audited path)",
 				"server", server, "session", name,
 				"remaining", len(currentReal))
 		}

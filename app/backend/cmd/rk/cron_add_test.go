@@ -921,9 +921,9 @@ func TestCronAddHelpText(t *testing.T) {
 		t.Errorf("add Long still carries the stale \"delivery wave\" clause:\n%s", cronAddCmd.Long)
 	}
 	for _, want := range []string{
-		`rk cron add "wake up" --idle-every 3m`,
-		`rk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy`,
-		`rk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn`,
+		`xk cron add "wake up" --idle-every 3m`,
+		`xk cron add "morning digest" --cron "0 9 * * *" --deliver skip-if-busy`,
+		`xk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn`,
 	} {
 		if !strings.Contains(cronAddCmd.Example, want) {
 			t.Errorf("add Example missing %q", want)

@@ -6,10 +6,10 @@ import (
 
 var daemonCmd = &cobra.Command{
 	Use:   "daemon",
-	Short: "Manage the background run-kit daemon (tmux-managed run-kit serve)",
-	Long: `Manage the background run-kit daemon — a run-kit serve instance running in a
+	Short: "Manage the background HexoKit daemon (tmux-managed xk serve)",
+	Long: `Manage the background HexoKit daemon — an xk serve instance running in a
 dedicated rk-daemon tmux session. The daemon survives shell exits and SSH
-disconnects; the foreground run-kit serve does not.
+disconnects; the foreground xk serve does not.
 
 Subcommands:
   start      Start the daemon
@@ -19,7 +19,7 @@ Subcommands:
   run        Run a command in a managed job window (rk-jobs session)
   autostart  Start the daemon once at boot (on | off | status)
 
-See 'run-kit daemon <subcommand> --help' for flags on each.`,
+See 'xk daemon <subcommand> --help' for flags on each.`,
 }
 
 func init() {

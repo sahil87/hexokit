@@ -36,9 +36,9 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator adopt --dry-run
-  rk operator adopt
-  rk operator adopt --from ~/.local/state/fab/operator/default.yaml --json
+  xk operator adopt --dry-run
+  xk operator adopt
+  xk operator adopt --from ~/.local/state/fab/operator/default.yaml --json
 
 Exit codes:
   0  adopted, nothing to adopt, or dry-run complete

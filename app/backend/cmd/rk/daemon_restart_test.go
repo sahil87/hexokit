@@ -99,7 +99,7 @@ func TestDaemonRestart_ViaLaunchdRoutesOnlyTheStartStep(t *testing.T) {
 	if launchdCalls != 1 {
 		t.Errorf("launchd start ran %d times, want 1", launchdCalls)
 	}
-	if !strings.Contains(out, "job log line") || !strings.Contains(out, "run-kit daemon started") {
+	if !strings.Contains(out, "job log line") || !strings.Contains(out, "HexoKit daemon started") {
 		t.Errorf("output = %q, want the relayed job log and the started line", out)
 	}
 }

@@ -434,8 +434,8 @@ func TestCronEditHelpText(t *testing.T) {
 		t.Errorf("edit Use = %q, want the --wake-on alternation", cronEditCmd.Use)
 	}
 	for _, want := range []string{
-		`rk cron edit a3f9 --wake-on agent-state-change --wake-debounce 2m`,
-		`rk cron edit a3f9 --wake-on none`,
+		`xk cron edit a3f9 --wake-on agent-state-change --wake-debounce 2m`,
+		`xk cron edit a3f9 --wake-on none`,
 	} {
 		if !strings.Contains(cronEditCmd.Example, want) {
 			t.Errorf("edit Example missing %q", want)
@@ -503,7 +503,7 @@ func TestCronEditPlanSubscription(t *testing.T) {
 	dir := stubCronDir(t)
 	stubCronTMUX(t)
 	writeCronFixture(t, dir, "work", cronSubscriptionFixture)
-	for wake, want := range map[string]string{"plan-done": "rk cron add --once", "none": "rk cron rm"} {
+	for wake, want := range map[string]string{"plan-done": "xk cron add --once", "none": "xk cron rm"} {
 		_, _, err := runCronCmd(t, "edit", "p3x8", "--wake-on", wake)
 		if err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), want) {
 			t.Fatalf("edit %s = %v, want usage containing %q", wake, err, want)

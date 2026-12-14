@@ -365,7 +365,7 @@ func TestEnsureGUIDaemonDown(t *testing.T) {
 	rec := withGUISeams(t, false)
 
 	_, err := EnsureGUI()
-	if err == nil || !strings.Contains(err.Error(), "rk serve -d") {
+	if err == nil || !strings.Contains(err.Error(), "xk serve -d") {
 		t.Errorf("err = %v, want an operational error naming `rk serve -d`", err)
 	}
 	if rec.existsProbes != 0 || len(rec.spawnArgs) != 0 {
@@ -397,7 +397,7 @@ func TestRestartGUIRefusesWhenDisabled(t *testing.T) {
 	rec := withGUISeams(t, false)
 
 	err := RestartGUI()
-	if err == nil || !strings.Contains(err.Error(), "gui is off — turn it on with 'rk gui on'") {
+	if err == nil || !strings.Contains(err.Error(), "gui is off — turn it on with 'xk gui on'") {
 		t.Errorf("err = %v, want the off refusal", err)
 	}
 	if len(rec.killArgs) != 0 || len(rec.spawnArgs) != 0 {

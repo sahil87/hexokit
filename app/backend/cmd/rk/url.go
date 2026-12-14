@@ -32,17 +32,17 @@ func init() {
 // this command is the seam that keeps that door open.)
 var urlCmd = &cobra.Command{
 	Use:   "url",
-	Short: "Print the run-kit server URL (env → tmux option → default)",
-	Long: fmt.Sprintf("Print the run-kit server URL resolved for this caller. Precedence: "+
+	Short: "Print the xk server URL (env → tmux option → default)",
+	Long: fmt.Sprintf("Print the xk server URL resolved for this caller. Precedence: "+
 		"explicit RK_HOST/RK_PORT env vars win; when run inside a tmux pane, the "+
-		"covering tmux server's @rk_srv_origin option (stamped by the run-kit daemon "+
+		"covering tmux server's @rk_srv_origin option (stamped by the HexoKit daemon "+
 		"covering that server) is used next; otherwise the config default "+
 		"(127.0.0.1:%d) applies. This is a heuristic: it reports "+
 		"what the server WOULD bind, not proof that a server is running. It "+
 		"performs no liveness or port-owner probe. --mcp prints the MCP "+
 		"streamable-HTTP endpoint (<url>/mcp) instead — the endpoint an MCP client "+
 		"on the tailnet (Claude Code and kin) is pointed at; the Claude desktop app "+
-		"uses `ssh <box> rk mcp` instead.", portpolicy.DaemonDefault),
+		"uses `ssh <box> xk mcp` instead.", portpolicy.DaemonDefault),
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, _ []string) error {

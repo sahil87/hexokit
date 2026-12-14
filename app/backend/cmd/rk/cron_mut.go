@@ -21,7 +21,7 @@ var cronRmCmd = &cobra.Command{
 	Short: "Remove a cron entry by id",
 	Long: "Remove the cron entry with the given id from the resolved server's " +
 		"intent file. Exits non-zero with `no entry <id>` when the id is unknown.",
-	Example: `  rk cron rm a3f9`,
+	Example: `  xk cron rm a3f9`,
 	Args:    usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		slug, dir, err := cronMutTarget()
@@ -77,9 +77,9 @@ var cronMuteCmd = &cobra.Command{
 		"holds the entry back while it is alive; when the loop dies the lease " +
 		"lapses and the entry resumes on its own. Exits non-zero with " +
 		"`no entry <id>` when the id is unknown.",
-	Example: `  rk cron mute a3f9
-  rk cron mute a3f9 --for 30m
-  rk cron mute a3f9 --off`,
+	Example: `  xk cron mute a3f9
+  xk cron mute a3f9 --for 30m
+  xk cron mute a3f9 --off`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if cmd.Flags().Changed("for") {
@@ -95,8 +95,8 @@ var cronPinCmd = &cobra.Command{
 	Long: "Pin the cron entry with the given id: a pinned entry is exempt from " +
 		"orphan expiry. --off unpins. Exits non-zero with `no entry <id>` when " +
 		"the id is unknown.",
-	Example: `  rk cron pin a3f9
-  rk cron pin a3f9 --off`,
+	Example: `  xk cron pin a3f9
+  xk cron pin a3f9 --off`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runCronSetFlag(cmd, args[0], "pinned", !cronPinOffFlag, cron.SetPinned)

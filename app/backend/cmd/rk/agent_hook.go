@@ -252,10 +252,10 @@ func newAgentHookCmd(use string) *cobra.Command {
 	var agentFlag, chatField, midTurnSources, idleField, hookFormat string
 	c := &cobra.Command{
 		Use:   use,
-		Short: "Report an agent's lifecycle state to run-kit (invoked by installed hooks)",
+		Short: "Report an agent's lifecycle state to HexoKit (invoked by installed hooks)",
 		Long: "Write the " + tmux.AgentStateOption + " tmux pane option for the current pane so " +
-			"run-kit can show this agent's active/waiting/idle state. This is the " +
-			"stable interface installed by `run-kit agent setup` — the harness config " +
+			"HexoKit can show this agent's active/waiting/idle state. This is the " +
+			"stable interface installed by `xk agent setup` — the harness config " +
 			"carries only a thin wrapper and all logic lives in the binary, so hook " +
 			"behavior tracks `brew upgrade hexokit` with no settings changes or session " +
 			"restarts. It no-ops outside tmux and always exits 0 (a hook must never " +

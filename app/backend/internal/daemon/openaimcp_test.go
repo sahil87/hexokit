@@ -321,7 +321,7 @@ func TestRestartOpenAIMCP(t *testing.T) {
 			t.Fatal(err)
 		}
 		jobDaemonRunning = func(context.Context) bool { return false }
-		if err := RestartOpenAIMCP(); err == nil || !strings.Contains(err.Error(), "rk serve -d") {
+		if err := RestartOpenAIMCP(); err == nil || !strings.Contains(err.Error(), "xk serve -d") {
 			t.Errorf("restart with the daemon down = %v, want the daemon error", err)
 		}
 		if len(rec.spawnArgs) != 0 {
@@ -358,7 +358,7 @@ func TestClassifyOpenAIMCP(t *testing.T) {
 		{"no key", openAIMCPProbe{enabled: true, tunnelIDSet: true}, OpenAIMCPStateUnconfigured, "API key"},
 		{"installing", with(configured, func(p *openAIMCPProbe) { p.installing = true }), OpenAIMCPStateInstalling, ""},
 		{"stopped", configured, OpenAIMCPStateStopped, ""},
-		{"stopped, not installed", with(configured, func(p *openAIMCPProbe) { p.binaryMissing = true }), OpenAIMCPStateStopped, "rk openai-mcp install"},
+		{"stopped, not installed", with(configured, func(p *openAIMCPProbe) { p.binaryMissing = true }), OpenAIMCPStateStopped, "xk openai-mcp install"},
 		{"starting, no health url", with(configured, func(p *openAIMCPProbe) { p.session = true }), OpenAIMCPStateStarting, ""},
 		{"starting, health unreachable", with(configured, func(p *openAIMCPProbe) {
 			p.session = true

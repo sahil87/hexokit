@@ -65,7 +65,7 @@ func BackendArgv(bin, display, socket, geometry string) []string {
 		"-AcceptSetDesktopSize",
 		"-geometry", geometry,
 		"-FrameRate=60",
-		"-desktop", "run-kit",
+		"-desktop", "HexoKit",
 	}
 }
 

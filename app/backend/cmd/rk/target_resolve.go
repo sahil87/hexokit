@@ -333,7 +333,7 @@ func resolveHostShortTarget(ctx context.Context, out resolvedCLITarget, cache *t
 }
 
 func unknownHostAliasErr(raw string, hStore hosts.File) error {
-	return usageError(fmt.Errorf("unknown host %q — %s (run 'rk hosts list' to inspect)", raw, registeredHostsSummary(hStore)))
+	return usageError(fmt.Errorf("unknown host %q — %s (run 'xk hosts list' to inspect)", raw, registeredHostsSummary(hStore)))
 }
 
 func targetArgSpec(cmd *cobra.Command, args []string) (idx int, tabOnly bool, ok bool) {

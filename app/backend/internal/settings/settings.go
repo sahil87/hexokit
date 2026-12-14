@@ -247,7 +247,7 @@ const (
 // above a pinned `port:` key. parse recognizes the exact line and sets
 // Settings.PortPinNote so serialize can re-emit it — without the round-trip
 // the comment would vanish on the first whole-file Save.
-const PortPinComment = "# port pinned during the HexoKit rename so remote access keeps working (fresh installs use the new default; see rk doctor)"
+const PortPinComment = "# port pinned during the HexoKit rename so remote access keeps working (fresh installs use the new default; see xk doctor)"
 
 // Dir returns the config root: the resolved home under the fixed
 // $HOME/.config (apphome.ConfigDir — the dual-read rule picks the legacy
@@ -507,7 +507,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: "port", kind: "port", def: strconv.Itoa(portpolicy.DaemonDefault),
-		desc:     "Daemon listen port. RK_PORT wins when set. Takes effect on the next daemon restart (rk daemon restart); re-point Tailscale Serve / bookmarks after a move.",
+		desc:     "Daemon listen port. RK_PORT wins when set. Takes effect on the next daemon restart (xk daemon restart); re-point Tailscale Serve / bookmarks after a move.",
 		category: "connectivity", ui: false, live: false,
 		// Tolerant read: quote-stripped, trimmed, kept only when a valid port;
 		// anything else stays unset and never errors.
@@ -562,7 +562,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: "instance_name", kind: "string", def: "",
-		desc:     "Display-name override for this run-kit instance.",
+		desc:     "Display-name override for this HexoKit instance.",
 		category: "identity", ui: true, live: true,
 		parse:     quoteTrimmedScalar(func(s *Settings) *string { return &s.InstanceName }),
 		serialize: quotedScalar("instance_name", func(s *Settings) *string { return &s.InstanceName }),
@@ -712,7 +712,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: "gui.wm", kind: "string", def: "",
-		desc:     "Pin the window manager the GUI supervisor starts. Empty picks the first installed one from the ladder (icewm-session → openbox → xfwm4 → i3 → kwin_x11 → x-session-manager). Takes effect on rk gui restart. Run rk gui wm --list for installed and installable desktops.",
+		desc:     "Pin the window manager the GUI supervisor starts. Empty picks the first installed one from the ladder (icewm-session → openbox → xfwm4 → i3 → kwin_x11 → x-session-manager). Takes effect on xk gui restart. Run xk gui wm --list for installed and installable desktops.",
 		category: "behavior", ui: true, live: false,
 		parse:     quoteTrimmedScalar(func(s *Settings) *string { return &s.GUIWM }),
 		serialize: quotedScalar("gui.wm", func(s *Settings) *string { return &s.GUIWM }),
@@ -826,7 +826,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: "tmux_conf", kind: "path", def: "",
-		desc:     "Path to the tmux.conf rk passes to tmux; empty uses the built-in default. The RK_TMUX_CONF env escape wins when set.",
+		desc:     "Path to the tmux.conf HexoKit passes to tmux; empty uses the built-in default. The RK_TMUX_CONF env escape wins when set.",
 		category: "advanced", ui: true, live: false,
 		parse:     quoteTrimmedScalar(func(s *Settings) *string { return &s.TmuxConf }),
 		serialize: quotedScalar("tmux_conf", func(s *Settings) *string { return &s.TmuxConf }),
@@ -892,7 +892,7 @@ var registry = []registryEntry{
 	},
 	{
 		key: "riff_presets", kind: "map", def: riffPresetsDefaultText,
-		desc:     "Riff preset name → skill invocation for rk riff <name>; a name matching a built-in (discuss, incognito, blank) overrides it, any other name is an addition. Empty value = bare agent.",
+		desc:     "Riff preset name → skill invocation for xk riff <name>; a name matching a built-in (discuss, incognito, blank) overrides it, any other name is an addition. Empty value = bare agent.",
 		category: "behavior", ui: false, live: true,
 		// Preset names are strict identifiers: a name is a line-scanner map key
 		// (a `:` would split the line) and a CLI positional (`rk riff <name>` —

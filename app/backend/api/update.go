@@ -55,7 +55,7 @@ var runJobFn = daemon.RunJob
 // daemonRequiredError is the 409 body for update/restart when the rk-daemon
 // tmux server is down (intake decision 1: no fallback fork — the managed
 // window IS the spawn mechanism).
-const daemonRequiredError = "updates require the rk daemon — start it with `rk serve -d`"
+const daemonRequiredError = "updates require the HexoKit daemon — start it with `xk serve -d`"
 
 // jobWatchPayload is the `watch` key of the update/restart responses: where
 // the job window lives, so the client can offer jump-to-window (terminal route
@@ -304,7 +304,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request, force 
 
 	if !selfpath.IsBrewInstalled(selfPath) {
 		writeError(w, http.StatusConflict,
-			"hexokit was not installed via Homebrew — update manually with `rk update` in a shell, or `brew install "+selfpath.BrewFormula+"`")
+			"hexokit was not installed via Homebrew — update manually with `xk update` in a shell, or `brew install "+selfpath.BrewFormula+"`")
 		return
 	}
 

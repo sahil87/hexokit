@@ -56,8 +56,8 @@ var (
 // strings are user-facing copy, so every verb prints the identical sentence
 // for the same state.
 const (
-	guiErrOff        = "gui is off — turn it on with 'rk gui on'"
-	guiErrNotRunning = "gui is on but not running — see 'rk gui status'"
+	guiErrOff        = "gui is off — turn it on with 'xk gui on'"
+	guiErrNotRunning = "gui is on but not running — see 'xk gui status'"
 )
 
 // guiHumanInputGrace is the guard window for the input verbs: a relayed human
@@ -214,7 +214,7 @@ dashboard over /ws/gui/host.
 
 The gui.enabled setting is the one switch: 'on' flips it and (when the daemon
 is running) starts the session immediately; the daemon's boot hook re-ensures
-it on every 'rk serve -d'. The backend is Xtigervnc (Xvnc fallback) on a unix
+it on every 'xk serve -d'. The backend is Xtigervnc (Xvnc fallback) on a unix
 socket only — nothing ever listens on TCP; on macOS the surface mirrors Screen
 Sharing view-only.
 
@@ -232,7 +232,7 @@ source geometry and scale on stderr.
 Guide (desktops, resolution, phone controls, troubleshooting):
   https://shll.ai/run-kit/gui/
 
-See 'run-kit gui <subcommand> --help' for details.`,
+See 'xk gui <subcommand> --help' for details.`,
 }
 
 var guiOnCmd = &cobra.Command{
@@ -243,11 +243,11 @@ running — starts the rk-gui session immediately (idempotent: an existing
 session is a skip, not an error).
 
 With the daemon down the setting is still persisted and the daemon starts the
-GUI on 'rk serve -d' — no tmux command is ever issued on a dead socket.
+GUI on 'xk serve -d' — no tmux command is ever issued on a dead socket.
 
 Linux needs a VNC backend and a window manager installed; their absence is
 reported with the install hint but the setting stays on (enabling is the
-user's intent — the stream and 'rk gui status' carry the not-running state).`,
+user's intent — the stream and 'xk gui status' carry the not-running state).`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE:         runGuiOn,
@@ -258,7 +258,7 @@ var guiOffCmd = &cobra.Command{
 	Short: "Turn the GUI off and kill the rk-gui session",
 	Long: `Turn the GUI off: kills the rk-gui session (and with it every app
 running on its display), persists gui.enabled=false, and waits for the RFB
-socket to be released so an immediate 'rk gui on' never sees the dying socket.
+socket to be released so an immediate 'xk gui on' never sees the dying socket.
 
 When apps are running on the display the command lists them and asks for
 confirmation first; --yes skips the prompt (required on a non-tty stdin). On
@@ -290,13 +290,13 @@ var guiEnvCmd = &cobra.Command{
 	Use:   "env",
 	Short: "Print DISPLAY/RK_GUI_SOCKET exports for eval",
 	Long: `Print 'export DISPLAY=:N' and 'export RK_GUI_SOCKET=<path>' for
-'eval "$(rk gui env)"' — the shell-side door to the GUI display.
+'eval "$(xk gui env)"' — the shell-side door to the GUI display.
 
-'rk agent setup' installs this eval into your shell startup files (inside tmux
+'xk agent setup' installs this eval into your shell startup files (inside tmux
 panes, when DISPLAY is unset), so new shells land on the display with no
 per-shell eval.
 
-Exits 1 when the GUI is off or enabled but not running; 'rk gui status' has
+Exits 1 when the GUI is off or enabled but not running; 'xk gui status' has
 the reason.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
@@ -308,7 +308,7 @@ var guiRestartCmd = &cobra.Command{
 	Short: "Kill and respawn the rk-gui session",
 	Long: `Kill and respawn the rk-gui session — the recovery verb when the
 backend exited (the supervisor stays idle with the exit line in its pane; the
-session still exists, so 'rk gui on' would skip it).
+session still exists, so 'xk gui on' would skip it).
 
 Refuses when the GUI is off (a restart must never flip the switch on) or the
 daemon is down (a tmux command on a dead socket would birth a server).`,
@@ -325,8 +325,8 @@ session, and every viewer's tile stops driving SetDesktopSize while it is set
 — the loop-safe answer when an agent's coordinates must not move mid-loop (a
 viewer's window resize otherwise follows the last fine-pointer viewer's size).
 
-The pin dies with the rk-gui session: 'rk gui restart' and 'rk gui off' clear
-it. 'rk gui status' shows 'locked' while pinned. Idempotent.
+The pin dies with the rk-gui session: 'xk gui restart' and 'xk gui off' clear
+it. 'xk gui status' shows 'locked' while pinned. Idempotent.
 
 Refuses (exit 1) when the GUI is off or enabled but not running — a lock on a
 dead display is meaningless.`,
@@ -338,7 +338,7 @@ dead display is meaningless.`,
 var guiUnlockCmd = &cobra.Command{
 	Use:   "unlock",
 	Short: "Clear the host display-resolution pin",
-	Long: `Clear the host display-resolution pin ('rk gui lock'): unsets
+	Long: `Clear the host display-resolution pin ('xk gui lock'): unsets
 @rk_gui_lock on the rk-gui session, so the focused fine-pointer viewer's tile
 drives SetDesktopSize again. Idempotent.
 
@@ -412,7 +412,7 @@ func runGuiOn(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	if !guiDaemonRunningFn() {
-		sink.Dataf("enabled — the daemon starts the GUI on 'rk serve -d'\n")
+		sink.Dataf("enabled — the daemon starts the GUI on 'xk serve -d'\n")
 		return nil
 	}
 	outcome, err := guiEnsureFn()
@@ -569,7 +569,7 @@ func runGuiRestart(cmd *cobra.Command, _ []string) error {
 		return errors.New(guiErrOff)
 	}
 	if !guiDaemonRunningFn() {
-		return errors.New("rk daemon is not running — start it with 'rk serve -d'")
+		return errors.New("HexoKit daemon is not running — start it with 'xk serve -d'")
 	}
 	if err := guiRestartFn(); err != nil {
 		return err
@@ -631,7 +631,7 @@ func guiWMLines(sink outputSink, wm string) {
 		return
 	}
 	sink.Notef("  no window manager — running bare. Install one: %s\n", hint)
-	sink.Notef("  then: rk gui restart\n")
+	sink.Notef("  then: xk gui restart\n")
 }
 
 // gatherGUIStatus assembles the shared gui.Status document for the CLI verbs

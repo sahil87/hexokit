@@ -125,7 +125,7 @@ func TestGuiSuperviseLineFormats(t *testing.T) {
 		t.Errorf("invalid desktop line = %q, want %q", got, want)
 	}
 	if got, want := guiNoWMLine("sudo apt install --no-install-recommends icewm"),
-		"gui: no window manager found (tried icewm-session, openbox, xfwm4, i3, kwin_x11, x-session-manager); running bare — sudo apt install --no-install-recommends icewm, then rk gui restart"; got != want {
+		"gui: no window manager found (tried icewm-session, openbox, xfwm4, i3, kwin_x11, x-session-manager); running bare — sudo apt install --no-install-recommends icewm, then xk gui restart"; got != want {
 		t.Errorf("no-WM line = %q, want %q", got, want)
 	}
 	if got, want := guiPinMissLine("xfwm4", "sudo apt install --no-install-recommends icewm"),
@@ -173,7 +173,7 @@ func TestGuiSuperviseLineFormats(t *testing.T) {
 		t.Errorf("toolbar line = %q, want %q", got, want)
 	}
 	if got, want := guiBackendExitLine("Xtigervnc", 1, ":10"),
-		"gui: Xtigervnc exited (status 1) — display :10 is down; run 'rk gui restart' or turn the GUI off"; got != want {
+		"gui: Xtigervnc exited (status 1) — display :10 is down; run 'xk gui restart' or turn the GUI off"; got != want {
 		t.Errorf("exit line = %q, want %q", got, want)
 	}
 	if got, want := guiNoRootBackgroundLine(),
@@ -613,7 +613,7 @@ func TestGuiSuperviseLinuxBackendExitStaysIdle(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runGuiSuperviseCtx(ctx, "host", ":10") }()
 
-	waitForGuiLog(t, buf, "gui: Xtigervnc exited (status 3) — display :10 is down; run 'rk gui restart' or turn the GUI off")
+	waitForGuiLog(t, buf, "gui: Xtigervnc exited (status 3) — display :10 is down; run 'xk gui restart' or turn the GUI off")
 	// The exit line is logged before the socket is removed, so poll rather
 	// than stat once — a single stat races the teardown.
 	deadline := time.Now().Add(5 * time.Second)
@@ -871,7 +871,7 @@ func TestGuiSuperviseLinuxNoWMStampsEmptyAndLogsHint(t *testing.T) {
 	waitForGuiLog(t, buf, guiNoWMLine("sudo apt install --no-install-recommends icewm"))
 	line := guiNoWMLine("sudo apt install --no-install-recommends icewm")
 	if !strings.Contains(line, "tried icewm-session, openbox, xfwm4, i3, kwin_x11, x-session-manager") ||
-		!strings.HasSuffix(line, ", then rk gui restart") {
+		!strings.HasSuffix(line, ", then xk gui restart") {
 		t.Errorf("no-WM line = %q, want the six-rung ladder and the restart suffix", line)
 	}
 

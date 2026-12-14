@@ -20,8 +20,8 @@ func newContextListCmd() *cobra.Command {
 		Long: "List ids, names and available agent and git metadata from the saved YAML headers in the state home's contexts/ directory. " +
 			"The table shows the newest ten rows unless --all is set. --json returns every matching record. " +
 			"Exit 2 means invalid input and exit 1 means the directory could not be listed.",
-		Example: `  rk context list
-  rk context list --name auth-refactor --json`,
+		Example: `  xk context list
+  xk context list --name auth-refactor --json`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runContextList(cmd, name, all, jsonOn)

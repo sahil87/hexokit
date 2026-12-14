@@ -74,7 +74,7 @@ var muxCmd = &cobra.Command{
 		"pane; `panes` enumerates every pane on the server, one row per pane, " +
 		"with substrate facts (window, command, cwd, reconciled agent state); " +
 		"`sessions` enumerates the server's sessions with their name-derived " +
-		"roles (user, or run-kit infrastructure: pin/iso/control/operator/reserved). " +
+		"roles (user, or HexoKit infrastructure: pin/iso/control/operator/reserved). " +
 		"`inventory` reads sessions and panes across all live servers in one bounded query. " +
 		"`adopt` converts an external tmux server to rk-managed (stamp " +
 		"@rk_srv_managed, source the managed config, roll back the stamp when the " +

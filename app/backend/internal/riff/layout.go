@@ -41,7 +41,7 @@ func ResolveLayout(raw string) (string, error) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return "", fmt.Errorf("run-kit riff: unknown --layout %q (valid values: %s)", raw, strings.Join(keys, ", "))
+	return "", fmt.Errorf("xk riff: unknown --layout %q (valid values: %s)", raw, strings.Join(keys, ", "))
 }
 
 // autoLayout maps a pane count to the layout that `auto` resolves to:

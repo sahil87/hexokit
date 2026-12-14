@@ -49,7 +49,7 @@ func TestAgentHooksCheckStaleRowFails(t *testing.T) {
 	if got.OK {
 		t.Fatal("a stale row must fail")
 	}
-	for _, want := range []string{"claude", row.Path, "re-run `rk agent setup`"} {
+	for _, want := range []string{"claude", row.Path, "re-run `xk agent setup`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
@@ -71,7 +71,7 @@ func TestAgentHooksCheckErrorRowFailsNamingThePath(t *testing.T) {
 	if got.OK {
 		t.Fatal("an error row must fail")
 	}
-	for _, want := range []string{"kimi", row.Path, "malformed marker block", "re-run `rk agent setup`"} {
+	for _, want := range []string{"kimi", row.Path, "malformed marker block", "re-run `xk agent setup`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
@@ -314,7 +314,7 @@ func TestAgentHooksCheckGigOwnedMarkerAdvice(t *testing.T) {
 	if strings.Contains(got.Hint, "run-kit") {
 		t.Errorf("a gig-owned marker was blamed on a run-kit block: %q", got.Hint)
 	}
-	for _, want := range []string{"kimi", path, "gig events block", "re-run `rk agent setup`"} {
+	for _, want := range []string{"kimi", path, "gig events block", "re-run `xk agent setup`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}
@@ -344,7 +344,7 @@ func TestAgentHooksCheckStructuralErrorAdvice(t *testing.T) {
 	if got.OK {
 		t.Fatal("the row must fail")
 	}
-	for _, want := range []string{"claude", path, "re-run `rk agent setup`"} {
+	for _, want := range []string{"claude", path, "re-run `xk agent setup`"} {
 		if !strings.Contains(got.Hint, want) {
 			t.Errorf("hint %q missing %q", got.Hint, want)
 		}

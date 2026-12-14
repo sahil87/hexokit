@@ -391,12 +391,12 @@ func TestSnapshotAliasRunsWithDeprecationPointer(t *testing.T) {
 
 	stdout, stderr, err := runRootArgs(t, "snapshot", "list")
 	if err != nil {
-		t.Fatalf("rk snapshot list alias run error: %v", err)
+		t.Fatalf("xk snapshot list alias run error: %v", err)
 	}
 	if !strings.Contains(stdout, "No snapshots found.") {
 		t.Errorf("alias must list identically, got stdout: %q", stdout)
 	}
-	if got := stdout + stderr; !strings.Contains(got, `Command "list" is deprecated, use `+"`rk mux snapshot`") {
+	if got := stdout + stderr; !strings.Contains(got, `Command "list" is deprecated, use `+"`xk mux snapshot`") {
 		t.Errorf("the executed child must print the deprecation pointer, got stdout: %q stderr: %q", stdout, stderr)
 	}
 	if !snapshotAliasCmd.Hidden {
@@ -413,12 +413,12 @@ func TestSnapshotAliasRunsWithDeprecationPointer(t *testing.T) {
 	}
 	stdout, stderr, err = runRootArgs(t, "snapshot", "show", "kit")
 	if err != nil {
-		t.Fatalf("rk snapshot show kit alias run error: %v", err)
+		t.Fatalf("xk snapshot show kit alias run error: %v", err)
 	}
 	if !strings.Contains(stdout, `Snapshot of server "kit"`) {
 		t.Errorf("alias show must render identically, got stdout: %q", stdout)
 	}
-	if got := stdout + stderr; !strings.Contains(got, `Command "show" is deprecated, use `+"`rk mux snapshot`") {
+	if got := stdout + stderr; !strings.Contains(got, `Command "show" is deprecated, use `+"`xk mux snapshot`") {
 		t.Errorf("the executed show child must print the deprecation pointer, got stdout: %q stderr: %q", stdout, stderr)
 	}
 
@@ -426,7 +426,7 @@ func TestSnapshotAliasRunsWithDeprecationPointer(t *testing.T) {
 	// pre-wrapped validator.
 	_, _, err = runRootArgs(t, "snapshot", "show")
 	if err == nil {
-		t.Fatal("rk snapshot show with no arg: expected a usage error, got nil")
+		t.Fatal("xk snapshot show with no arg: expected a usage error, got nil")
 	}
 	if got := exitCode(err); got != exitUsage {
 		t.Errorf("exit code = %d, want %d (usage)", got, exitUsage)
@@ -441,7 +441,7 @@ func TestMuxSnapshotNoDeprecation(t *testing.T) {
 
 	stdout, stderr, err := runRootArgs(t, "mux", "snapshot", "list")
 	if err != nil {
-		t.Fatalf("rk mux snapshot list run error: %v", err)
+		t.Fatalf("xk mux snapshot list run error: %v", err)
 	}
 	if !strings.Contains(stdout, "No snapshots found.") {
 		t.Errorf("family member must list identically, got stdout: %q", stdout)

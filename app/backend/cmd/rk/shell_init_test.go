@@ -41,7 +41,7 @@ func TestShellInitZshContainsBannerAndCompletion(t *testing.T) {
 	if !strings.Contains(out, "# hexokit(1) zsh completion") {
 		t.Errorf("expected `# hexokit(1) zsh completion` banner, got:\n%s", out)
 	}
-	if !strings.Contains(out, `eval "$(rk shell-init zsh)"`) {
+	if !strings.Contains(out, `eval "$(xk shell-init zsh)"`) {
 		t.Errorf("expected install hint with eval form, got:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.zshrc") {
@@ -105,7 +105,7 @@ func TestShellInitBashContainsBannerAndCompletion(t *testing.T) {
 	if !strings.Contains(out, "# hexokit(1) bash completion") {
 		t.Errorf("expected `# hexokit(1) bash completion` banner, got:\n%s", out)
 	}
-	if !strings.Contains(out, `eval "$(rk shell-init bash)"`) {
+	if !strings.Contains(out, `eval "$(xk shell-init bash)"`) {
 		t.Errorf("expected install hint for bash, got:\n%s", out)
 	}
 	if !strings.Contains(out, "~/.bashrc") {
@@ -203,7 +203,7 @@ func TestShellInitRegisteredOnRoot(t *testing.T) {
 	// Restore args after the test so it doesn't leak into other tests.
 	t.Cleanup(func() { rootCmd.SetArgs(nil) })
 	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("rk completion --help: %v", err)
+		t.Fatalf("xk completion --help: %v", err)
 	}
 
 	var hasShellInit, hasCompletion bool

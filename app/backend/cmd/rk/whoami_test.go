@@ -225,7 +225,7 @@ func TestWhoamiLocalOnlyAndOfflineDegrade(t *testing.T) {
 		if err != nil {
 			t.Fatalf("offline whoami err = %v, want nil", err)
 		}
-		if stdout != "" || !strings.Contains(stderr, "rk daemon start") {
+		if stdout != "" || !strings.Contains(stderr, "xk daemon start") {
 			t.Errorf("offline whoami stdout=%q stderr=%q", stdout, stderr)
 		}
 

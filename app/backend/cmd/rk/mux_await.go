@@ -99,7 +99,7 @@ var muxAwaitCmd = &cobra.Command{
 		"The first check runs before any sleep, so an already-fired signal returns " +
 		"immediately. --after-active requires observing `active` before an --until " +
 		"state counts (closes the stale-state race when awaiting right after a send " +
-		"outside `rk mux send --await`). --notify sends a fail-silent Web Push when " +
+		"outside `xk mux send --await`). --notify sends a fail-silent Web Push when " +
 		"the signal fires.\n\n" +
 		"--ready classifies boot readiness. Agent hooks report `ready %N (state)`. " +
 		"After the screen settles, an identified empty composer can receive a sentinel. " +
@@ -315,7 +315,7 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 	if awaitReadyFlag {
 		// Only the readiness probe reads screen facts; observer-only waits do
 		// not need gig.
-		if err := loadGigFacts(parent, "rk mux await --ready"); err != nil {
+		if err := loadGigFacts(parent, "xk mux await --ready"); err != nil {
 			return fail(err)
 		}
 		return runMuxAwaitReady(cmd, parent, primaryServer, panes[0], deps)

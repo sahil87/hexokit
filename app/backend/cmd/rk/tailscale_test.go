@@ -391,8 +391,8 @@ func TestTailscaleValidationAndOfflineHandling(t *testing.T) {
 	})
 
 	_, _, err = execTailscale(t, nil, "off")
-	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "rk daemon start") {
-		t.Errorf("offline off: err=%v exit=%d, want exit 1 with 'rk daemon start'", err, exitCode(err))
+	if err == nil || exitCode(err) != 1 || !strings.Contains(err.Error(), "xk daemon start") {
+		t.Errorf("offline off: err=%v exit=%d, want exit 1 with 'xk daemon start'", err, exitCode(err))
 	}
 
 	stdout, _, err := execTailscale(t, nil, "status", "--json")
@@ -406,7 +406,7 @@ func TestTailscaleValidationAndOfflineHandling(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil || !env.OK {
 		t.Fatalf("offline status envelope = %s (err=%v)", stdout, err)
 	}
-	if env.Result.DesiredHostname != "hk-loom2" || !strings.Contains(env.Result.Hint, "rk daemon start") {
+	if env.Result.DesiredHostname != "hk-loom2" || !strings.Contains(env.Result.Hint, "xk daemon start") {
 		t.Errorf("offline status result = %+v", env.Result)
 	}
 }

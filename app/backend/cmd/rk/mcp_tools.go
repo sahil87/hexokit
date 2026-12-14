@@ -22,7 +22,7 @@ var (
 		Use:          "tools [tool...]",
 		Short:        "List MCP tools and their inputs on a daemon",
 		Long:         "List MCP tools on a daemon. Pass tool names to limit the listing or --json for full schemas and annotations.",
-		Example:      "  rk mcp tools capture --host http://build-1:6123 --json",
+		Example:      "  xk mcp tools capture --host http://build-1:6123 --json",
 		Args:         usageArgs(cobra.ArbitraryArgs),
 		SilenceUsage: true,
 		RunE:         runMCPTools,

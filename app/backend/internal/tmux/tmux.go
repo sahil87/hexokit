@@ -547,7 +547,7 @@ func ensureDropInDir() error {
 // Returns an error if no config path is set or the source-file command fails.
 func ReloadConfig(server string) error {
 	if configPath == "" {
-		return fmt.Errorf("no tmux config path (run 'rk mux init-conf' or set the tmux_conf key in ~/.config/hexokit/config.yaml)")
+		return fmt.Errorf("no tmux config path (run 'xk mux init-conf' or set the tmux_conf key in ~/.config/hexokit/config.yaml)")
 	}
 	ctx, cancel := withTimeout()
 	defer cancel()

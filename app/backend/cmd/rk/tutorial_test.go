@@ -214,7 +214,7 @@ func TestTutorialLauncherRepoRoot(t *testing.T) {
 // takes none composes bare and the kickoff is typed after boot.
 func TestTutorialKickoffComposition(t *testing.T) {
 	got := riff.SkillPaneCommand("gig start fast --", riff.StartPromptArgument, tutorialKickoffPrompt)
-	want := `${SHELL:-/bin/sh} -i -c 'gig start fast -- '\''Run rk skill tutorial and follow it exactly'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
+	want := `${SHELL:-/bin/sh} -i -c 'gig start fast -- '\''Run xk skill tutorial and follow it exactly'\''` + "\nexit'; exec \"${SHELL:-/bin/sh}\""
 	if got != want {
 		t.Errorf("SkillPaneCommand(argument, kickoff) =\n  %q\nwant\n  %q", got, want)
 	}

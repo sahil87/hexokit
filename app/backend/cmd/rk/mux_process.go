@@ -52,8 +52,8 @@ var muxProcessCmd = &cobra.Command{
 		"{\"ok\":true,\"result\":…} envelope.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  rk mux process %5
-  rk mux process %5 --json`,
+	Example: `  xk mux process %5
+  xk mux process %5 --json`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxProcess(cmd, args[0])
@@ -118,7 +118,7 @@ func runMuxProcess(cmd *cobra.Command, target string) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	if err := loadGigFacts(ctx, "rk mux process"); err != nil {
+	if err := loadGigFacts(ctx, "xk mux process"); err != nil {
 		return err
 	}
 

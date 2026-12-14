@@ -53,7 +53,7 @@ Subcommands:
   rename  Update this host's tailnet DNS label live
 
 All mutating verbs communicate with the running daemon over HTTP. Start the
-daemon first with 'rk daemon start'.`,
+daemon first with 'xk daemon start'.`,
 		Example: `  xk tailscale on
   xk tailscale on --hostname hk-workbox
   xk tailscale on --auth-key-file /run/secrets/ts-authkey
@@ -534,7 +534,7 @@ func offlineTailscaleStatus() tailnet.Status {
 		Enabled:             cur.TailscaleEnabled,
 		DesiredHostname:     desired,
 		AllowTailnetMembers: cur.TailscaleAllowTailnetMembers,
-		Hint:                "daemon not running — start it with 'rk daemon start'",
+		Hint:                "daemon not running — start it with 'xk daemon start'",
 	}
 }
 
@@ -666,7 +666,7 @@ func tailscaleDoJSON(ctx context.Context, method, origin, path string, payload, 
 	}
 	resp, err := tailscaleHTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("hexokit daemon unreachable at %s — start it with 'rk daemon start'", origin)
+		return fmt.Errorf("hexokit daemon unreachable at %s — start it with 'xk daemon start'", origin)
 	}
 	defer resp.Body.Close()
 

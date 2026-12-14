@@ -35,8 +35,8 @@ var cronListCmd = &cobra.Command{
 		"schedule as a structured object (kind plus its parameters) beside the " +
 		"intent fields wake_on, if_absent, respawn, fresh_after and target_server; schedule_summary carries " +
 		"the table's rendering.",
-	Example: `  rk cron list
-  rk cron list -L work --json`,
+	Example: `  xk cron list
+  xk cron list -L work --json`,
 	Args: usageArgs(cobra.NoArgs),
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runCronList(cmd)

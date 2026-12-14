@@ -25,7 +25,7 @@ var tabShowCmd = &cobra.Command{
 	Short: "Dump every @rk_win_* option and canonical addresses of a tab",
 	Long: "Dump a tab's @rk_win_* tmux options (layout, web-tab family, code root)\n" +
 		"alongside its derived short address and canonical URL in one read:\n" +
-		"key<TAB>value rows sorted by key, so 'rk tab show | grep web_' works.\n" +
+		"key<TAB>value rows sorted by key, so 'xk tab show | grep web_' works.\n" +
 		"--json prints the flat object inside the standard {\"ok\",\"result\"}\n" +
 		"envelope. Even a live tab with no @rk_win_* options emits short and url\n" +
 		"and exits 0.",

@@ -115,7 +115,7 @@ func TestConductorDaemonDown(t *testing.T) {
 	if err := runConductorWithExitCode(cmd, nil); err == nil || *exit != 1 {
 		t.Fatalf("error = %v, exit = %d, want exit 1", err, *exit)
 	}
-	if !strings.Contains(stderr.String(), "daemon is not running") || !strings.Contains(stderr.String(), "rk daemon start") {
+	if !strings.Contains(stderr.String(), "daemon is not running") || !strings.Contains(stderr.String(), "xk daemon start") {
 		t.Errorf("stderr = %q, want the daemon failure and start command", stderr)
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -240,7 +240,7 @@ func TestConductorStopsWithoutGig(t *testing.T) {
 	}
 	cmd, _, _ := conductorTestCommand(t.Context(), false)
 	err := runConductor(cmd)
-	if err == nil || !strings.Contains(err.Error(), "gig is required for rk conductor") {
+	if err == nil || !strings.Contains(err.Error(), "gig is required for xk conductor") {
 		t.Fatalf("error = %v, want the install hint", err)
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -275,7 +275,7 @@ func stubConductorCreate(t *testing.T, dir string, stdout *bytes.Buffer, deliver
 	calls := new(int)
 	conductorDeliverFn = func(ctx context.Context, _ *inject.Engine, _ inject.Tmux, server, pane, prompt string, opts inject.ReadyOpts) (inject.Readiness, error) {
 		*calls++
-		const wantPrompt = "Run `rk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop."
+		const wantPrompt = "Run `xk skill conductor` and follow its output as your Conductor skill for this session. If the command fails, tell the user and stop."
 		if server != conductorTestServer || pane != "%7" || prompt != wantPrompt {
 			t.Errorf("kickoff got (%q, %q, %q)", server, pane, prompt)
 		}

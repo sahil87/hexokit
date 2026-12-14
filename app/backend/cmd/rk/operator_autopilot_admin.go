@@ -21,7 +21,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator autopilot rm ab12
+  xk operator autopilot rm ab12
 
 Exit codes:
   0  removed, or busy
@@ -44,7 +44,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator autopilot resume ab12
+  xk operator autopilot resume ab12
 
 Exit codes:
   0  resumed, or busy
@@ -77,7 +77,7 @@ var operatorAutopilotPauseCmd = &cobra.Command{
 	Use:   "pause <id> [--json]",
 	Short: "Hold an unspawned queue item until resume",
 	Long: `Set paused on one unspawned engine queue item, so the spawn gate skips it
-until 'rk operator autopilot pause' is undone by 'rk operator autopilot resume
+until 'xk operator autopilot pause' is undone by 'xk operator autopilot resume
 <id>' — the user gate of a plan step. A queue entry can also start paused
 ('"paused": true' in its JSON). A spawned, done, or non-queue id is a usage
 error: a live pane is not held by a flag (stop its agent instead). An already
@@ -88,7 +88,7 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator autopilot pause mp-f2
+  xk operator autopilot pause mp-f2
 
 Exit codes:
   0  paused, already paused, or busy

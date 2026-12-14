@@ -90,7 +90,7 @@ func TestEnsureCodeServerSpawnsSiblingSession(t *testing.T) {
 	}
 	got := strings.Join((*spawned)[0], " ")
 	want := fmt.Sprintf(
-		"new-session -d -s rk-code-server -n code-server env -u VSCODE_IPC_HOOK_CLI RK_BIN=/usr/local/bin/rk %s --bind-addr 127.0.0.1:%d --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --disable-getting-started-override --app-name run-kit --user-data-dir %s --extensions-dir %s",
+		"new-session -d -s rk-code-server -n code-server env -u VSCODE_IPC_HOOK_CLI RK_BIN=/usr/local/bin/rk %s --bind-addr 127.0.0.1:%d --auth none --disable-telemetry --disable-update-check --disable-workspace-trust --disable-getting-started-override --app-name HexoKit --user-data-dir %s --extensions-dir %s",
 		filepath.Join(stubDir, "code-server"), // the ladder's PATH rung resolves absolute
 		port,
 		profileDirFor(home),
@@ -330,7 +330,7 @@ func TestEnsureCodeServerHomeFailureDropsProfileFlags(t *testing.T) {
 	if strings.Contains(got, "--user-data-dir") || strings.Contains(got, "--extensions-dir") {
 		t.Errorf("spawn argv = %q, want the pre-profile argv when home is unresolvable", got)
 	}
-	if !strings.HasSuffix(got, "--app-name run-kit") {
+	if !strings.HasSuffix(got, "--app-name HexoKit") {
 		t.Errorf("spawn argv = %q, want it to end at the curation flags", got)
 	}
 }
@@ -595,7 +595,7 @@ func TestStartCodeServerDaemonDown(t *testing.T) {
 	withDaemonGate(t, false)
 
 	_, err := StartCodeServer()
-	if err == nil || !strings.Contains(err.Error(), "rk serve -d") {
+	if err == nil || !strings.Contains(err.Error(), "xk serve -d") {
 		t.Errorf("err = %v, want an operational error naming `rk serve -d`", err)
 	}
 }
@@ -624,7 +624,7 @@ func TestStartCodeServerMissingBinaryIsOperationalError(t *testing.T) {
 	_, jobs, _ := withCodeServerSeams(t, false)
 
 	_, err := StartCodeServer()
-	if err == nil || !strings.Contains(err.Error(), "rk code-server install") {
+	if err == nil || !strings.Contains(err.Error(), "xk code-server install") {
 		t.Errorf("err = %v, want an operational error naming `rk code-server install`", err)
 	}
 	if len(*jobs) != 0 {

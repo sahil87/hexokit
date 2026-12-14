@@ -58,9 +58,9 @@ var muxPanesCmd = &cobra.Command{
 		"--json emits the machine-readable array, wrapped in the standard " +
 		"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
 		"family's -L/--server flag (default: your own server, from $TMUX).",
-	Example: `  rk mux panes
-  rk mux panes --json
-  rk mux panes -L foo`,
+	Example: `  xk mux panes
+  xk mux panes --json
+  xk mux panes -L foo`,
 	Args: usageArgs(cobra.NoArgs),
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runMuxPanes(cmd)
@@ -123,7 +123,7 @@ func runMuxPanes(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	if err := loadGigFacts(ctx, "rk mux panes"); err != nil {
+	if err := loadGigFacts(ctx, "xk mux panes"); err != nil {
 		return err
 	}
 

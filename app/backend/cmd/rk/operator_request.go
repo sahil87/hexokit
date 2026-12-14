@@ -43,7 +43,7 @@ const (
 	operatorRequestQueuedNote = "operator is busy; the request is queued and drains when it is idle"
 	// operatorRequestDaemonHint is the machine-neutral next step an unreachable
 	// daemon carries under --json (spec § Envelope's optional hint).
-	operatorRequestDaemonHint = "start it with rk daemon start"
+	operatorRequestDaemonHint = "start it with xk daemon start"
 )
 
 // operatorRequestTimeout bounds the POST. The daemon's delivery budget is
@@ -105,12 +105,12 @@ Flags:
   --json          machine-readable envelope on stdout
 
 Examples:
-  rk operator request --list
-  rk operator request brief-me
-  rk operator request fix-tab-name --window @7
-  rk operator request spawn-task --text "add retry to the flaky poll"
-  rk operator request user-message --window @2 --text "can you check the failing spec?"
-  rk operator request conductor-plan -L payments --text /src/app/fab/plans/26-12-06-retry-poll.md --mode merge-auto
+  xk operator request --list
+  xk operator request brief-me
+  xk operator request fix-tab-name --window @7
+  xk operator request spawn-task --text "add retry to the flaky poll"
+  xk operator request user-message --window @2 --text "can you check the failing spec?"
+  xk operator request conductor-plan -L payments --text /src/app/fab/plans/26-12-06-retry-poll.md --mode merge-auto
 
 Exit codes:
   0  delivered (200) or queued for a busy operator (202)
@@ -161,12 +161,12 @@ func runOperatorRequest(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	if len(args) != 1 {
-		return usageError(fmt.Errorf("rk operator request takes exactly one template argument (%d given) — run `rk operator request --list`", len(args)))
+		return usageError(fmt.Errorf("xk operator request takes exactly one template argument (%d given) — run `xk operator request --list`", len(args)))
 	}
 	id := args[0]
 	tmpl := findOperatorTemplate(templates, id)
 	if tmpl == nil {
-		return usageError(fmt.Errorf("unknown operator template %q — run `rk operator request --list`", id))
+		return usageError(fmt.Errorf("unknown operator template %q — run `xk operator request --list`", id))
 	}
 
 	window := operatorRequestWindow
@@ -254,7 +254,7 @@ func postOperatorRequest(cmd *cobra.Command, sink outputSink, tmpl api.OperatorT
 	if err != nil {
 		envErr := envelopeError{
 			Code:    envelopeCodeOperational,
-			Message: fmt.Sprintf("run-kit daemon unreachable at %s: %v", origin, err),
+			Message: fmt.Sprintf("HexoKit daemon unreachable at %s: %v", origin, err),
 			Hint:    operatorRequestDaemonHint,
 		}
 		if operatorRequestJSON {
@@ -310,7 +310,7 @@ func operatorRequestErrorBody(data []byte, status string) (message, code string)
 	if err := json.Unmarshal(data, &body); err == nil && body.Error != "" {
 		return body.Error, body.Code
 	}
-	return fmt.Sprintf("run-kit daemon answered %s", status), ""
+	return fmt.Sprintf("HexoKit daemon answered %s", status), ""
 }
 
 // printOperatorTemplateList renders --list: one line per template, sorted by id

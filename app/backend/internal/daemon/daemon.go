@@ -266,7 +266,7 @@ func guardPortAvailable() error {
 	}
 	return fmt.Errorf(
 		"something is already serving on %s:%d, but not under the rk-daemon tmux session "+
-			"(likely a foreground `rk serve`, or another process holding the port). "+
+			"(likely a foreground `xk serve`, or another process holding the port). "+
 			"Stop it first, or set a different port (port: in ~/.config/hexokit/config.yaml, or RK_PORT).",
 		probeHost(cfg.Host), cfg.Port,
 	)
@@ -363,7 +363,7 @@ var daemonWarnWriter io.Writer = os.Stderr
 // hard-require ≥ 3.4); unknown versions neither warn nor block.
 func checkTmuxPresent() error {
 	if _, err := daemonTmuxLookPath("tmux"); err != nil {
-		return fmt.Errorf("tmux not found on PATH — the run-kit daemon runs inside a tmux session; %s (or run `rk doctor` for a full dependency check)",
+		return fmt.Errorf("tmux not found on PATH — the HexoKit daemon runs inside a tmux session; %s (or run `xk doctor` for a full dependency check)",
 			tmux.InstallHint(runtime.GOOS, daemonTmuxLookPath))
 	}
 	warnTmuxBelowFloor()

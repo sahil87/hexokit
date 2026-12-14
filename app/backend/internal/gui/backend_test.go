@@ -69,7 +69,7 @@ func TestBackendArgv(t *testing.T) {
 		"-AcceptSetDesktopSize",
 		"-geometry", "1600x900",
 		"-FrameRate=60",
-		"-desktop", "run-kit",
+		"-desktop", "HexoKit",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("BackendArgv() = %v, want %v", got, want)

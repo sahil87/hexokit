@@ -104,11 +104,11 @@ registered URL is idempotent and updates canonicalUrl if newly discovered.`,
 var hostsBootstrapCmd = &cobra.Command{
 	Use:   "bootstrap <ssh-target>",
 	Short: "Onboard an SSH-reachable machine onto built-in Tailscale and register it",
-	Long: `One-shot SSH bootstrap into built-in Tailscale: probe rk on <ssh-target>
-over non-interactive SSH (BatchMode=yes), install rk if missing (or upgrade
+	Long: `One-shot SSH bootstrap into built-in Tailscale: probe HexoKit on <ssh-target>
+over non-interactive SSH (BatchMode=yes), install HexoKit if missing (or upgrade
 when older than this rk; never downgrades), ensure the remote daemon is running,
-and obtain its canonical HTTPS URL — reusing a ready 'rk whoami --json'
-canonicalUrl or running 'rk tailscale on' on the remote (streaming Tailscale
+and obtain its canonical HTTPS URL — reusing a ready 'xk whoami --json'
+canonicalUrl or running 'xk tailscale on' on the remote (streaming Tailscale
 login URLs and certificate progress to stderr).
 
 Once the canonical HTTPS URL is ready, probes GET <canonicalUrl>/api/health
@@ -411,10 +411,10 @@ func runHostsBootstrap(cmd *cobra.Command, args []string) error {
 	}
 
 	if res.Installed {
-		sink.Notef("installed rk v%s on %s\n", res.RemoteVersion, res.Name)
+		sink.Notef("installed HexoKit v%s on %s\n", res.RemoteVersion, res.Name)
 	}
 	if res.Updated {
-		sink.Notef("updated rk on %s to v%s\n", res.Name, res.RemoteVersion)
+		sink.Notef("updated HexoKit on %s to v%s\n", res.Name, res.RemoteVersion)
 	}
 
 	if jsonOn {
@@ -519,7 +519,7 @@ func runHostsRemove(cmd *cobra.Command, args []string) error {
 
 	if !removed {
 		msg := fmt.Sprintf("unknown host %q", name)
-		hint := "rk hosts list"
+		hint := "xk hosts list"
 		if jsonOn {
 			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: msg, Hint: hint})
 			return errors.New(msg)

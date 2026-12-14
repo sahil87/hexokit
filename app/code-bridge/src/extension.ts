@@ -238,7 +238,7 @@ function registerActions(
 
   const showRunError = (result: RunRkResult): void => {
     if (result.error === 'enoent') {
-      void vscode.window.showErrorMessage('HexoKit: rk not found — set rk.bridge.rkPath');
+      void vscode.window.showErrorMessage('HexoKit: xk not found — set rk.bridge.rkPath');
       return;
     }
     const detail = firstLine(result.stderr);

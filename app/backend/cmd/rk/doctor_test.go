@@ -328,8 +328,8 @@ func TestTmuxGuardShimCheckMarkerlessFile(t *testing.T) {
 	if !c.OK {
 		t.Errorf("marker-less file must read as not-installed (OK), got %+v", c)
 	}
-	if !strings.Contains(c.Note, "non-rk file") {
-		t.Errorf("note should say a non-rk file occupies the path, got %+v", c)
+	if !strings.Contains(c.Note, "non-HexoKit file") {
+		t.Errorf("note should say a non-HexoKit file occupies the path, got %+v", c)
 	}
 }
 
@@ -356,8 +356,8 @@ func TestTmuxGuardShimCheckDanglingRkPath(t *testing.T) {
 		if !strings.Contains(c.Hint, gone) {
 			t.Errorf("hint should name the dangling path %q, got %+v", gone, c)
 		}
-		if !strings.Contains(c.Hint, "rk agent setup") {
-			t.Errorf("hint should carry the re-install remedy `rk agent setup`, got %+v", c)
+		if !strings.Contains(c.Hint, "xk agent setup") {
+			t.Errorf("hint should carry the re-install remedy `xk agent setup`, got %+v", c)
 		}
 	})
 
@@ -375,8 +375,8 @@ func TestTmuxGuardShimCheckDanglingRkPath(t *testing.T) {
 		if c.OK {
 			t.Errorf("shim with no parseable exec target must FAIL, got %+v", c)
 		}
-		if !strings.Contains(c.Hint, "rk agent setup") {
-			t.Errorf("hint should carry the re-install remedy `rk agent setup`, got %+v", c)
+		if !strings.Contains(c.Hint, "xk agent setup") {
+			t.Errorf("hint should carry the re-install remedy `xk agent setup`, got %+v", c)
 		}
 	})
 
@@ -398,8 +398,8 @@ func TestTmuxGuardShimCheckDanglingRkPath(t *testing.T) {
 		if !strings.Contains(c.Hint, "not an executable file") {
 			t.Errorf("hint should say the target is not an executable file, got %+v", c)
 		}
-		if !strings.Contains(c.Hint, "rk agent setup") {
-			t.Errorf("hint should carry the re-install remedy `rk agent setup`, got %+v", c)
+		if !strings.Contains(c.Hint, "xk agent setup") {
+			t.Errorf("hint should carry the re-install remedy `xk agent setup`, got %+v", c)
 		}
 	})
 
@@ -418,8 +418,8 @@ func TestTmuxGuardShimCheckDanglingRkPath(t *testing.T) {
 		if !strings.Contains(c.Hint, "not an executable file") {
 			t.Errorf("hint should say the target is not an executable file, got %+v", c)
 		}
-		if !strings.Contains(c.Hint, "rk agent setup") {
-			t.Errorf("hint should carry the re-install remedy `rk agent setup`, got %+v", c)
+		if !strings.Contains(c.Hint, "xk agent setup") {
+			t.Errorf("hint should carry the re-install remedy `xk agent setup`, got %+v", c)
 		}
 	})
 }
@@ -486,7 +486,7 @@ func TestTmuxGuardShimCheckBothGenerations(t *testing.T) {
 				if c.OK {
 					t.Errorf("a dangling embedded rk path must FAIL, got %+v", c)
 				}
-				if !strings.Contains(c.Hint, danglingRk) || !strings.Contains(c.Hint, "rk agent setup") {
+				if !strings.Contains(c.Hint, danglingRk) || !strings.Contains(c.Hint, "xk agent setup") {
 					t.Errorf("hint should name the dangling path and the re-install remedy, got %+v", c)
 				}
 			})
@@ -500,8 +500,8 @@ func TestTmuxGuardShimCheckBothGenerations(t *testing.T) {
 				if c.OK {
 					t.Errorf("an unparseable exec target must FAIL, got %+v", c)
 				}
-				if !strings.Contains(c.Hint, "rk agent setup") {
-					t.Errorf("hint should carry the re-install remedy `rk agent setup`, got %+v", c)
+				if !strings.Contains(c.Hint, "xk agent setup") {
+					t.Errorf("hint should carry the re-install remedy `xk agent setup`, got %+v", c)
 				}
 			})
 		})
@@ -802,7 +802,7 @@ func TestEphemeralServersCheckBranches(t *testing.T) {
 		if !c.OK {
 			t.Errorf("nonzero count must stay OK, got %+v", c)
 		}
-		want := "2 live server(s) marked " + tmux.EphemeralOption + " — sweep with `rk mux reap --ephemeral`"
+		want := "2 live server(s) marked " + tmux.EphemeralOption + " — sweep with `xk mux reap --ephemeral`"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
@@ -880,7 +880,7 @@ func TestLegacyOptionsCheckBranches(t *testing.T) {
 		if !c.OK {
 			t.Errorf("dirty servers must stay OK, got %+v", c)
 		}
-		want := "2 server(s) still carry legacy option names (@color/@session_color) — attach from the dashboard or run `rk mux adopt <server>` to sweep"
+		want := "2 server(s) still carry legacy option names (@color/@session_color) — attach from the dashboard or run `xk mux adopt <server>` to sweep"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
@@ -895,7 +895,7 @@ func TestLegacyOptionsCheckBranches(t *testing.T) {
 		if !c.OK {
 			t.Errorf("must stay OK, got %+v", c)
 		}
-		if !strings.Contains(c.Note, "2 server(s)") || !strings.Contains(c.Note, ", of which 1 external — rk will not rewrite those") {
+		if !strings.Contains(c.Note, "2 server(s)") || !strings.Contains(c.Note, ", of which 1 external — HexoKit will not rewrite those") {
 			t.Errorf("note = %q, want the external suffix", c.Note)
 		}
 	})
@@ -979,7 +979,7 @@ func TestCodeServerCheckAbsentBinaryIsWarnNotFail(t *testing.T) {
 	if !strings.Contains(c.Note, "not installed") || !strings.Contains(c.Note, ":3939") {
 		t.Errorf("note = %q, want remediation + resolved port", c.Note)
 	}
-	if !strings.Contains(c.Note, "rk code-server install") {
+	if !strings.Contains(c.Note, "xk code-server install") {
 		t.Errorf("note = %q, want the rk-managed install hint", c.Note)
 	}
 	if strings.Contains(c.Note, "brew") {
@@ -1169,7 +1169,7 @@ func TestTmuxConfigCheckStates(t *testing.T) {
 		if !c.OK {
 			t.Errorf("hand-edited row must stay OK, got %+v", c)
 		}
-		if !strings.Contains(c.Note, "tmux.d/user.conf") || !strings.Contains(c.Note, "rk mux init-conf --force") {
+		if !strings.Contains(c.Note, "tmux.d/user.conf") || !strings.Contains(c.Note, "xk mux init-conf --force") {
 			t.Errorf("note = %q, want the recipe (user.conf + init-conf --force)", c.Note)
 		}
 	})
@@ -1218,7 +1218,7 @@ func TestTmuxConfigCheckStates(t *testing.T) {
 		if !strings.Contains(c.Note, legacy) {
 			t.Errorf("note = %q, want the recipe naming the old path %q", c.Note, legacy)
 		}
-		if !strings.Contains(c.Note, "rk mux init-conf --force") {
+		if !strings.Contains(c.Note, "xk mux init-conf --force") {
 			t.Errorf("note = %q, want the init-conf --force recipe", c.Note)
 		}
 	})
@@ -1531,7 +1531,7 @@ func TestCodeBridgeCheckNotInstalled(t *testing.T) {
 	if !c.OK {
 		t.Errorf("not-installed row must stay OK, got %+v", c)
 	}
-	if c.Note != "not installed — run rk code-server install" {
+	if c.Note != "not installed — run xk code-server install" {
 		t.Errorf("note = %q, want the install remediation", c.Note)
 	}
 }
@@ -1556,7 +1556,7 @@ func TestCodeBridgeCheckBundledNewer(t *testing.T) {
 	dir := writeBridgeFixture(t, "1.2.3")
 
 	newer := codeBridgeCheck(dir, "1.3.0", func() (int, error) { return 0, nil })
-	want := "installed v1.2.3; 0 live editor(s); bundled v1.3.0 is newer — run rk code-server update"
+	want := "installed v1.2.3; 0 live editor(s); bundled v1.3.0 is newer — run xk code-server update"
 	if newer.Note != want {
 		t.Errorf("note = %q, want %q", newer.Note, want)
 	}
@@ -1738,11 +1738,11 @@ func TestGuiCheckStates(t *testing.T) {
 		{"on reachable empty geometry stays bare", true, true, ":10", "Xtigervnc", "icewm-session", "", reachable, 1, false, resolveAll,
 			"on (Xtigervnc, :10, 1920x1080, 1 viewer, icewm-session)"},
 		{"on session absent", true, false, "", "", "", "", down, 0, false, resolveAll,
-			"on — not running (rk-gui session absent; the daemon starts it on 'rk daemon start')"},
+			"on — not running (rk-gui session absent; the daemon starts it on 'xk daemon start')"},
 		{"on no backend", true, true, "", "", "", "", down, 0, false, resolveNone,
 			"on — not running (no VNC backend: install a VNC X server (TigerVNC) and icewm with your package manager)"},
 		{"on backend exited", true, true, ":10", "Xtigervnc", "", "", down, 0, false, resolveAll,
-			"on — not running (Xtigervnc exited — see the rk-gui pane; 'rk gui restart')"},
+			"on — not running (Xtigervnc exited — see the rk-gui pane; 'xk gui restart')"},
 		{"on screen sharing off", true, true, "", "screen-sharing", "", "", down, 0, false, resolveAll,
 			"on — not running (Screen Sharing is off: System Settings › General › Sharing › Screen Sharing)"},
 	}
@@ -1809,9 +1809,9 @@ func TestMCPRouteCheckBranches(t *testing.T) {
 		wantNote string
 	}{
 		{"dial error", 0, fmt.Errorf("dial tcp: connection refused"), 10,
-			"not reachable at http://127.0.0.1:3000/mcp — is the daemon running? (rk daemon start)"},
+			"not reachable at http://127.0.0.1:3000/mcp — is the daemon running? (xk daemon start)"},
 		{"404 predates the route", 404, nil, 10,
-			"daemon at http://127.0.0.1:3000 answers 404 for /mcp — it predates the route; restart it (rk daemon restart)"},
+			"daemon at http://127.0.0.1:3000 answers 404 for /mcp — it predates the route; restart it (xk daemon restart)"},
 		{"503 transport unconfigured", 503, nil, 10,
 			"route present but the transport is not configured — the daemon logged why at start (see the mcp row above)"},
 		{"400 mounted with tools", 400, nil, 10,
@@ -1930,7 +1930,7 @@ func TestLocaleCheckNoteShapes(t *testing.T) {
 		if !strings.HasPrefix(c.Note, "process: LANG=en_IN.UTF-8; ") {
 			t.Errorf("note = %q, want the process fragment first", c.Note)
 		}
-		if !strings.Contains(c.Note, "rk-daemon server env: no UTF-8 locale") || !strings.Contains(c.Note, "rk daemon restart --full") {
+		if !strings.Contains(c.Note, "rk-daemon server env: no UTF-8 locale") || !strings.Contains(c.Note, "xk daemon restart --full") {
 			t.Errorf("note = %q, want the pane consequence and the --full remediation", c.Note)
 		}
 	})
@@ -2013,7 +2013,7 @@ func TestRiffPresetsBlockCheck(t *testing.T) {
 		if c.Name != "riff presets" {
 			t.Errorf("name = %q, want %q", c.Name, "riff presets")
 		}
-		want := "fab/project/config.yaml has a riff: block that rk no longer reads — define riff presets under riff_presets in ~/.config/hexokit/config.yaml"
+		want := "fab/project/config.yaml has a riff: block that HexoKit no longer reads — define riff presets under riff_presets in ~/.config/hexokit/config.yaml"
 		if c.Note != want {
 			t.Errorf("note = %q, want %q", c.Note, want)
 		}
@@ -2085,7 +2085,7 @@ func TestRiffPresetsBlockRowGating(t *testing.T) {
 		if !found {
 			t.Fatal("riff: key present: row absent, want present")
 		}
-		if !c.OK || !strings.Contains(c.Note, "riff: block that rk no longer reads") {
+		if !c.OK || !strings.Contains(c.Note, "riff: block that HexoKit no longer reads") {
 			t.Errorf("row = %+v, want OK with the advisory note", c)
 		}
 	})
@@ -2245,7 +2245,7 @@ func TestPortPinCheck(t *testing.T) {
 			if !strings.Contains(c.Note, pinnedFrag) || !strings.Contains(c.Note, defFrag) {
 				t.Errorf("note %q must name the pinned port and the new default", c.Note)
 			}
-			if !strings.Contains(c.Note, "rk daemon restart") {
+			if !strings.Contains(c.Note, "xk daemon restart") {
 				t.Errorf("note %q must carry the move recipe", c.Note)
 			}
 		})
@@ -2296,7 +2296,7 @@ func TestPortPinRowRealPolicyValues(t *testing.T) {
 			t.Errorf("row = %+v, want OK-shaped (advisory)", row)
 		}
 		defFrag := fmt.Sprintf(":%d", portpolicy.DaemonDefault)
-		if !strings.Contains(row.Note, defFrag) || !strings.Contains(row.Note, "rk daemon restart") {
+		if !strings.Contains(row.Note, defFrag) || !strings.Contains(row.Note, "xk daemon restart") {
 			t.Errorf("note %q must name :%d and the move recipe", row.Note, portpolicy.DaemonDefault)
 		}
 		if !report.OK {
@@ -2356,14 +2356,14 @@ func TestAutostartCheck(t *testing.T) {
 		err    error
 		want   string
 	}{
-		{"off", autostart.Status{}, nil, "off; enable with 'rk daemon autostart on'"},
+		{"off", autostart.Status{}, nil, "off; enable with 'xk daemon autostart on'"},
 		{"boot", reg(autostart.StartsAtBoot, &yes), nil, "on (boot)"},
-		{"lingering off", reg(autostart.StartsAtLogin, &no), nil, "off (lingering is off); enable with 'rk daemon autostart on'"},
-		{"lingering unknown", reg(autostart.StartsAtLogin, nil), nil, "off (lingering unknown); enable with 'rk daemon autostart on'"},
-		{"macOS login only", func() autostart.Status { s := reg(autostart.StartsAtLogin, nil); s.Platform = "darwin"; return s }(), nil, "login only (not boot); details: 'rk daemon autostart status'"},
-		{"disabled", autostart.Status{Registered: true, StartsAt: autostart.StartsAtLogin}, nil, "off (registered but disabled); enable with 'rk daemon autostart on'"},
+		{"lingering off", reg(autostart.StartsAtLogin, &no), nil, "off (lingering is off); enable with 'xk daemon autostart on'"},
+		{"lingering unknown", reg(autostart.StartsAtLogin, nil), nil, "off (lingering unknown); enable with 'xk daemon autostart on'"},
+		{"macOS login only", func() autostart.Status { s := reg(autostart.StartsAtLogin, nil); s.Platform = "darwin"; return s }(), nil, "login only (not boot); details: 'xk daemon autostart status'"},
+		{"disabled", autostart.Status{Registered: true, StartsAt: autostart.StartsAtLogin}, nil, "off (registered but disabled); enable with 'xk daemon autostart on'"},
 		{"stale", func() autostart.Status { s := reg(autostart.StartsAtBoot, &yes); s.Stale = true; return s }(), nil,
-			"on (boot); registration stale — re-run 'rk daemon autostart on'"},
+			"on (boot); registration stale — re-run 'xk daemon autostart on'"},
 		{"exit code zero is silent", func() autostart.Status { s := reg(autostart.StartsAtBoot, &yes); s.LastExitCode = &zero; return s }(), nil, "on (boot)"},
 		{"non-zero exit", func() autostart.Status { s := reg(autostart.StartsAtBoot, &yes); s.LastExitCode = &three; return s }(), nil,
 			"on (boot); last start exited 3"},
@@ -2376,7 +2376,7 @@ func TestAutostartCheck(t *testing.T) {
 			s := reg(autostart.StartsAtLogin, &no)
 			s.Stale, s.LastExitCode = true, &three
 			return s
-		}(), nil, "off (lingering is off); registration stale — re-run 'rk daemon autostart on'; last start exited 3; enable with 'rk daemon autostart on'"},
+		}(), nil, "off (lingering is off); registration stale — re-run 'xk daemon autostart on'; last start exited 3; enable with 'xk daemon autostart on'"},
 		{"backend resolution error", autostart.Status{}, fmt.Errorf("daemon autostart is not supported on darwin (supported: linux)"),
 			"unavailable — daemon autostart is not supported on darwin (supported: linux)"},
 		{"status error", autostart.Status{}, fmt.Errorf("systemd user manager not available"), "unavailable — systemd user manager not available"},
@@ -2489,14 +2489,14 @@ func TestBrowserShimDoctorStates(t *testing.T) {
 	}
 	check(dir, look, env, true, "not installed")
 	writeStub(t, dir, browserShimName, "", 0o755)
-	check(dir, look, env, true, "non-rk file")
+	check(dir, look, env, true, "non-HexoKit file")
 	if err := os.Remove(browser); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(browser, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	check(dir, look, env, true, "non-rk file")
+	check(dir, look, env, true, "non-HexoKit file")
 	if err := os.Remove(browser); err != nil {
 		t.Fatal(err)
 	}
@@ -2538,7 +2538,7 @@ func TestTailscaleDoctorCheckFromStates(t *testing.T) {
 			name:     "daemon down enabled",
 			enabled:  true,
 			err:      errors.New("dial refused"),
-			wantNote: "enabled — daemon not running (rk daemon start)",
+			wantNote: "enabled — daemon not running (xk daemon start)",
 		},
 		{
 			name:     "off plain",

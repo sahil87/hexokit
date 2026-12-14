@@ -43,7 +43,7 @@ import (
 const (
 	// tutorialKickoffPrompt is the exact kickoff typed into the tour agent
 	// after it boots.
-	tutorialKickoffPrompt = "Run rk skill tutorial and follow it exactly"
+	tutorialKickoffPrompt = "Run xk skill tutorial and follow it exactly"
 	// tutorialWindowName is the exact window name the singleton probe
 	// matches — no prefix/substring.
 	tutorialWindowName = "tutorial"
@@ -65,8 +65,8 @@ var tutorialRoleFlag string
 var tutorialCmd = &cobra.Command{
 	Use:   "tutorial [--role <role>]",
 	Short: "Open the guided tour — an agent-run tutorial tab in this session",
-	Long: `Open the run-kit guided tour: a window named 'tutorial' in the current
-tmux session, running an agent that walks you through run-kit chapter by chapter.
+	Long: `Open the xk guided tour: a window named 'tutorial' in the current
+tmux session, running an agent that walks you through HexoKit chapter by chapter.
 
 The agent launcher is resolved for the --role gig role via 'gig who <role>
 --json'. gig is required: when it is missing or its answer fails, the command
@@ -77,17 +77,17 @@ an opening prompt, else it is typed into the booted agent and submitted; if
 that typed delivery cannot be verified (an unusually slow boot, a first-run
 dialog), the command says exactly what to paste instead.
 
-Re-running 'rk tutorial' when a window named 'tutorial' already exists in the
+Re-running 'xk tutorial' when a window named 'tutorial' already exists in the
 current session switches to it instead of opening a duplicate. The pane drops
 to an interactive shell when the agent exits.
 
 Prerequisites:
   - You must be inside a tmux session ($TMUX set). Not inside one? Open the
-    run-kit dashboard, create a session/window, and run this inside it.
+    HexoKit dashboard, create a session/window, and run this inside it.
 
 Examples:
-  run-kit tutorial               # open (or return to) the tour on the fast role
-  run-kit tutorial --role worker # run the tour on another gig role
+  xk tutorial               # open (or return to) the tour on the fast role
+  xk tutorial --role worker # run the tour on another gig role
 
 Exit codes:
   0  success (including a window opened with an undeliverable kickoff)
@@ -144,7 +144,7 @@ func runTutorialWithExitCode(cmd *cobra.Command, _ []string) error {
 // delivery otherwise. No tmux subprocess runs before the precondition passes.
 func runTutorial(cmd *cobra.Command) error {
 	if tutorialOriginalTMUXFn() == "" {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit tutorial: not inside a tmux session ($TMUX unset) — open the run-kit dashboard, create a session/window for this directory, then run `rk tutorial` inside it"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk tutorial: not inside a tmux session ($TMUX unset) — open the HexoKit dashboard, create a session/window for this directory, then run `xk tutorial` inside it"}
 	}
 
 	parent := cmd.Context()
@@ -154,7 +154,7 @@ func runTutorial(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, tutorialCmdTimeout)
 	defer cancel()
 
-	if err := loadGigFacts(ctx, "rk tutorial"); err != nil {
+	if err := loadGigFacts(ctx, "xk tutorial"); err != nil {
 		return err
 	}
 
@@ -165,11 +165,11 @@ func runTutorial(cmd *cobra.Command) error {
 	// targeting is exempt from tmux's prefix/glob name resolution.
 	out, err := tutorialRunOutputFn(ctx, []string{"list-windows", "-F", "#{window_id}\t#{window_name}"}, env)
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit tutorial: tmux list-windows failed: %v", err)}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk tutorial: tmux list-windows failed: %v", err)}
 	}
 	if id := findTutorialWindowID(string(out)); id != "" {
 		if err := tutorialRunFn(ctx, []string{"select-window", "-t", id}, env); err != nil {
-			return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit tutorial: tmux select-window failed: %v", err)}
+			return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk tutorial: tmux select-window failed: %v", err)}
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "Switched to existing tutorial tab.")
 		return nil
@@ -177,7 +177,7 @@ func runTutorial(cmd *cobra.Command) error {
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return fmt.Errorf("run-kit tutorial: resolve working directory: %w", err)
+		return fmt.Errorf("xk tutorial: resolve working directory: %w", err)
 	}
 
 	// gig is required: a missing gig or a failed resolution stops the command
@@ -200,7 +200,7 @@ func runTutorial(cmd *cobra.Command) error {
 	// resolution).
 	paneOut, err := tutorialRunOutputFn(ctx, []string{"new-window", "-P", "-F", "#{pane_id}", "-c", cwd, "-n", tutorialWindowName, shellCmd}, env)
 	if err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("run-kit tutorial: tmux new-window failed: %v", err)}
+		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: fmt.Sprintf("xk tutorial: tmux new-window failed: %v", err)}
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Opened tutorial tab (window %q, role %q).\n", tutorialWindowName, tutorialRoleFlag)
 
@@ -217,7 +217,7 @@ func runTutorial(cmd *cobra.Command) error {
 		}
 	}
 	if deliverErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "run-kit tutorial: could not deliver the kickoff prompt (%v) — paste this into the tour agent yourself:\n  %s\n", deliverErr, tutorialKickoffPrompt)
+		fmt.Fprintf(cmd.ErrOrStderr(), "xk tutorial: could not deliver the kickoff prompt (%v) — paste this into the tour agent yourself:\n  %s\n", deliverErr, tutorialKickoffPrompt)
 	}
 	return nil
 }

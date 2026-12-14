@@ -133,9 +133,9 @@ var muxSendCmd = &cobra.Command{
 		"submit_unverified). Exit codes are unchanged.\n\n" +
 		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
 		"=session:window (exact). Bare session:window names are rejected.",
-	Example: "  rk mux send %5 \"keep going\"\n" +
-		"  rk mux send @3 - < prompt.txt\n" +
-		"  rk mux send =work:agent --key Enter",
+	Example: "  xk mux send %5 \"keep going\"\n" +
+		"  xk mux send @3 - < prompt.txt\n" +
+		"  xk mux send =work:agent --key Enter",
 	Args: usageArgs(cobra.RangeArgs(1, 2)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxSend(cmd, args)
@@ -379,7 +379,7 @@ func runMuxSend(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	if err := loadGigFacts(ctx, "rk mux send"); err != nil {
+	if err := loadGigFacts(ctx, "xk mux send"); err != nil {
 		return fail(err)
 	}
 

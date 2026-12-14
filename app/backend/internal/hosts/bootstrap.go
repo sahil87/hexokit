@@ -36,7 +36,7 @@ const (
 	remoteDaemonStartCmd = remotePathPrefix + " rk daemon start"
 	remoteWhoamiJSONCmd  = remotePathPrefix + " rk whoami --json"
 	remoteTailscaleOnCmd = remotePathPrefix + " rk tailscale on"
-	remoteInstallCmd     = "curl -fsSL https://shll.ai/install | sh -s -- run-kit"
+	remoteInstallCmd     = "curl -fsSL https://hexokit.com/install | sh -s -- hexokit"
 )
 
 type execResult struct {
@@ -314,15 +314,15 @@ func Bootstrap(ctx context.Context, target, localVersion string, opts BootstrapO
 		return BootstrapResult{}, authFailureError(target, probe)
 	}
 
-	// 2. Install rk when missing, or upgrade if older than localVersion.
+	// 2. Install HexoKit when missing, or upgrade if older than localVersion.
 	if rkMissing(probe) {
-		progress("installing rk on %s…", displayName)
+		progress("installing HexoKit on %s…", displayName)
 		install := sshExec(ctx, target, remoteInstallCmd, sshInstallTimeout)
 		if sshUnreachable(install) {
 			return BootstrapResult{}, authFailureError(target, install)
 		}
 		if install.err != nil {
-			return BootstrapResult{}, fmt.Errorf("installing rk on %s failed: %s", displayName, installFailureDetail(install))
+			return BootstrapResult{}, fmt.Errorf("installing HexoKit on %s failed: %s", displayName, installFailureDetail(install))
 		}
 		res.Installed = true
 		probe = sshExec(ctx, target, remoteVersionCmd, sshProbeTimeout)
@@ -330,21 +330,21 @@ func Bootstrap(ctx context.Context, target, localVersion string, opts BootstrapO
 			return BootstrapResult{}, authFailureError(target, probe)
 		}
 		if probe.err != nil {
-			return BootstrapResult{}, fmt.Errorf("rk still not runnable on %s after install: %s", displayName, stderrTail(probe.stderr))
+			return BootstrapResult{}, fmt.Errorf("HexoKit still not runnable on %s after install: %s", displayName, stderrTail(probe.stderr))
 		}
 	} else if probe.err != nil {
-		return BootstrapResult{}, fmt.Errorf("probing rk on %s failed: %s", displayName, stderrTail(probe.stderr))
+		return BootstrapResult{}, fmt.Errorf("probing HexoKit on %s failed: %s", displayName, stderrTail(probe.stderr))
 	}
 	res.RemoteVersion = parseRemoteVersion(probe.stdout)
 
 	if !res.Installed && VersionOlder(res.RemoteVersion, localVersion) {
-		progress("updating rk on %s (v%s → v%s)…", displayName, res.RemoteVersion, parseRemoteVersion(localVersion))
+		progress("updating HexoKit on %s (v%s → v%s)…", displayName, res.RemoteVersion, parseRemoteVersion(localVersion))
 		update := sshExec(ctx, target, remoteInstallCmd, sshInstallTimeout)
 		if sshUnreachable(update) {
 			return BootstrapResult{}, authFailureError(target, update)
 		}
 		if update.err != nil {
-			return BootstrapResult{}, fmt.Errorf("updating rk on %s failed: %s", displayName, installFailureDetail(update))
+			return BootstrapResult{}, fmt.Errorf("updating HexoKit on %s failed: %s", displayName, installFailureDetail(update))
 		}
 		res.Updated = true
 		if reprobe := sshExec(ctx, target, remoteVersionCmd, sshProbeTimeout); reprobe.err == nil {
@@ -359,7 +359,7 @@ func Bootstrap(ctx context.Context, target, localVersion string, opts BootstrapO
 		if sshUnreachable(start) {
 			return BootstrapResult{}, authFailureError(target, start)
 		}
-		return BootstrapResult{}, fmt.Errorf("starting the rk daemon on %s failed: %s", displayName, stderrTail(start.stderr))
+		return BootstrapResult{}, fmt.Errorf("starting the HexoKit daemon on %s failed: %s", displayName, stderrTail(start.stderr))
 	}
 
 	// 4. Probe `rk whoami --json`; reuse ready HTTPS canonicalUrl if present.
@@ -406,7 +406,7 @@ func Bootstrap(ctx context.Context, target, localVersion string, opts BootstrapO
 			}
 		}
 		if canonicalURL == "" {
-			return BootstrapResult{}, fmt.Errorf("`rk tailscale on` on %s did not produce a canonical HTTPS URL — ensure built-in Tailscale sign-in completed and retry", displayName)
+			return BootstrapResult{}, fmt.Errorf("`xk tailscale on` on %s did not produce a canonical HTTPS URL — ensure built-in Tailscale sign-in completed and retry", displayName)
 		}
 	}
 

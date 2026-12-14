@@ -15,7 +15,7 @@ import (
 
 const briefShapeServer = "loom"
 
-var briefShapePattern = regexp.MustCompile("rk ((?:mux|operator|tab|riff)(?: [a-z|]+)*) -L " + briefShapeServer)
+var briefShapePattern = regexp.MustCompile("xk ((?:mux|operator|tab|riff)(?: [a-z|]+)*) -L " + briefShapeServer)
 
 // expandVerbAlternatives expands `a b|c` into ["a b", "a c"].
 func expandVerbAlternatives(path string) []string {

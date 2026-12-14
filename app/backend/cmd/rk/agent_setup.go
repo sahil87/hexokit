@@ -92,20 +92,20 @@ const hookUnsafePathChars = "'\"$`\\"
 // is interactive, so the user is present to see the error and act on it.
 func validateHookPath(path string) error {
 	if path == "" {
-		return fmt.Errorf("could not resolve the run-kit binary path; install run-kit on PATH (or at a conventional Homebrew location) and re-run")
+		return fmt.Errorf("could not resolve the HexoKit binary path; install HexoKit on PATH (or at a conventional Homebrew location) and re-run")
 	}
 	if !filepath.IsAbs(path) {
-		return fmt.Errorf("resolved run-kit path %q is not absolute; the hook must embed an absolute path to be PATH-independent at fire time — install run-kit at a conventional path and re-run", path)
+		return fmt.Errorf("resolved HexoKit path %q is not absolute; the hook must embed an absolute path to be PATH-independent at fire time — install HexoKit at a conventional path and re-run", path)
 	}
 	if strings.ContainsAny(path, hookUnsafePathChars) {
-		return fmt.Errorf("resolved run-kit path %q contains a shell-unsafe character (one of %s) and cannot be embedded in the hook command; install run-kit at a conventional path and re-run", path, hookUnsafePathChars)
+		return fmt.Errorf("resolved HexoKit path %q contains a shell-unsafe character (one of %s) and cannot be embedded in the hook command; install HexoKit at a conventional path and re-run", path, hookUnsafePathChars)
 	}
 	// Control characters (newline, tab, DEL, …) are legal in a Unix path but
 	// break the generated OpenCode JS string and Kimi TOML basic string, so the
 	// install would succeed and leave an unparsable hook file behind.
 	for _, r := range path {
 		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("resolved run-kit path %q contains a control character and cannot be embedded in the hook command; install run-kit at a conventional path and re-run", path)
+			return fmt.Errorf("resolved HexoKit path %q contains a control character and cannot be embedded in the hook command; install HexoKit at a conventional path and re-run", path)
 		}
 	}
 	return nil
@@ -198,7 +198,7 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 	var uninstall, yes, dryRun bool
 	c := &cobra.Command{
 		Use:          use,
-		Short:        "Install agent-harness hooks that report agent state to run-kit",
+		Short:        "Install agent-harness hooks that report agent state to HexoKit",
 		Long:         agentSetupLong,
 		Args:         usageArgs(cobra.NoArgs),
 		SilenceUsage: true,
@@ -207,12 +207,12 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 			return runAgentSetup(newSink(cmd), in, uninstall, consent{yes: yes, dryRun: dryRun, stdinIsTTY: isTerminal(in)})
 		},
 	}
-	c.Flags().BoolVar(&uninstall, "uninstall", false, "Remove everything setup installed instead, every agent hook included (as `rk agent teardown`)")
+	c.Flags().BoolVar(&uninstall, "uninstall", false, "Remove everything setup installed instead, every agent hook included (as `xk agent teardown`)")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "Write without prompting (non-interactive consent)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "Show the diff and write nothing (wins over --yes)")
 	if deprecated {
 		c.Hidden = true
-		c.Deprecated = "use `rk agent setup` instead"
+		c.Deprecated = "use `xk agent setup` instead"
 	}
 	return c
 }
@@ -220,24 +220,24 @@ func newAgentSetupCmd(use string, deprecated bool) *cobra.Command {
 // agentSetupLong is the setup command's Long help. It delegates hook placement
 // to gig and names the other artifacts setup manages.
 const agentSetupLong = "Install (or --uninstall) the hooks that write the " + tmux.AgentStateOption + " tmux " +
-	"pane option so run-kit can show any agent's active/waiting/idle state and its " +
+	"pane option so HexoKit can show any agent's active/waiting/idle state and its " +
 	"session identity. Hook placement is delegated to `gig events install --by hexokit`: " +
 	"gig knows every supported agent CLI, its config format and its lifecycle events, " +
 	"so a new CLI or vendor event needs no hexokit release. Installs preserve existing " +
 	"configuration, re-running is idempotent, and a summary is shown for confirmation " +
 	"before anything is written. Codex skips new hooks until they are trusted — after " +
 	"installing, run `codex` and review them via /hooks. Hooks an older xk installed " +
-	"itself (the run-kit mark) are reported, never changed: `rk agent teardown && rk " +
+	"itself (the run-kit mark) are reported, never changed: `xk agent teardown && rk " +
 	"agent setup` replaces them once. An xk upgrade needs no setup — the installed line " +
 	"calls the binary, and its format (--hook-format) changes only when the line does. Also " +
 	"installs the tmux guard shim (~/.local/share/rk/shims/tmux plus a marker-owned " +
 	"PATH block in the shell startup files) so `tmux kill-server` without an " +
-	"explicit -L/-S socket is blocked via `rk mux guard`. The same startup block sets " +
+	"explicit -L/-S socket is blocked via `xk mux guard`. The same startup block sets " +
 	"BROWSER=rk-browser and installs rk-browser plus xdg-open on Linux to route links " +
-	"through `rk browse`. Also installs the /operator " +
+	"through `xk browse`. Also installs the /operator " +
 	"skill at ~/.agents/skills/operator/SKILL.md, plus a per-CLI copy wherever an " +
 	"installed CLI's skill directories (`gig skills dirs`) do not already include " +
-	"~/.agents/skills — a pointer to `rk skill operator` that `rk operator` " +
+	"~/.agents/skills — a pointer to `xk skill operator` that `xk operator` " +
 	"types into the operator agent. When gig is installed it also registers the " +
 	"hexokit context hook (`gig hook add hexokit -- xk gig-context`), so a `gig` " +
 	"lookup inside any hexokit pane follows that tab's, group's or workspace's " +
@@ -275,7 +275,7 @@ func runAgentSetup(sink outputSink, in io.Reader, uninstall bool, cons consent) 
 	// still run without gig — the legacy removal is file-only — and reports
 	// what gig would have removed.
 	if !uninstall {
-		if err := requireGigVersion(context.Background(), "rk agent setup"); err != nil {
+		if err := requireGigVersion(context.Background(), "xk agent setup"); err != nil {
 			return err
 		}
 	}
@@ -1229,7 +1229,7 @@ func installManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker,
 	exists := info != nil
 	if exists && !hasShimOwnership(current, marker) {
 		// Chatter — rk only overwrites files it owns.
-		sink.Notef("%s: %s exists without the %q marker — leaving it untouched (rk only overwrites files it owns).\n", label, shimPath, marker)
+		sink.Notef("%s: %s exists without the %q marker — leaving it untouched (HexoKit only overwrites files it owns).\n", label, shimPath, marker)
 		return false, nil
 	}
 	if current == desired {
@@ -1313,7 +1313,7 @@ func removeManagedShim(sink outputSink, reader *bufio.Reader, shimPath, marker, 
 	// A marker-less file — including a zero-byte one (existence, not content,
 	// is what makes it the user's) — is never removed.
 	if !hasShimOwnership(current, marker) {
-		sink.Notef("%s: %s has no %q ownership header — leaving it untouched (rk only removes files it owns).\n", label, shimPath, marker)
+		sink.Notef("%s: %s has no %q ownership header — leaving it untouched (HexoKit only removes files it owns).\n", label, shimPath, marker)
 		return nil
 	}
 
@@ -1584,7 +1584,7 @@ func installLauncherPointer(sink outputSink, reader *bufio.Reader, home, target 
 		return guiPointerDeclined, err
 	}
 	if foreign {
-		sink.Notef("launcher: %s exists and is not a symlink — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
+		sink.Notef("launcher: %s exists and is not a symlink — leaving it untouched (HexoKit only replaces pointers it owns).\n", linkPath)
 		return guiPointerForeign, nil
 	}
 	if exists && current == target {
@@ -1626,7 +1626,7 @@ func installLauncherPointer(sink outputSink, reader *bufio.Reader, home, target 
 	}
 	switch {
 	case foreign:
-		sink.Notef("launcher: %s changed to a non-symlink while the prompt was pending — leaving it untouched (rk only replaces pointers it owns).\n", linkPath)
+		sink.Notef("launcher: %s changed to a non-symlink while the prompt was pending — leaving it untouched (HexoKit only replaces pointers it owns).\n", linkPath)
 		return guiPointerForeign, nil
 	case !freshExists && exists:
 		sink.Notef("launcher: %s was removed while the prompt was pending — leaving it absent.\n", linkPath)
@@ -1688,11 +1688,11 @@ func removeLauncherPointer(sink outputSink, reader *bufio.Reader, home string, c
 		return nil
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		sink.Notef("launcher: %s is not a symlink — leaving it untouched (rk only removes pointers it owns).\n", linkPath)
+		sink.Notef("launcher: %s is not a symlink — leaving it untouched (HexoKit only removes pointers it owns).\n", linkPath)
 		return nil
 	}
 
-	sink.Notef("launcher: found the rk pointer at %s.\n\n", linkPath)
+	sink.Notef("launcher: found the HexoKit pointer at %s.\n\n", linkPath)
 	promptSuffix := fmt.Sprintf("Remove %s? [y/N] ", linkPath)
 	ok, err := cons.authorizeWrite(sink.data, reader, "launcher: dry run — pointer left in place (nothing removed).", promptSuffix)
 	if err != nil {

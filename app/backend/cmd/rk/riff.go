@@ -71,7 +71,7 @@ var riffCmd = &cobra.Command{
 	Long: `Create a git worktree via wt, open a new tmux window in it, and launch
 a Claude Code session with a skill or slash-command. Supports multi-pane
 windows via repeatable --skill and --cmd flags, named layouts, riff presets
-from run-kit's riff_presets, and parallel spawning across N worktrees via --count.
+from HexoKit's riff_presets, and parallel spawning across N worktrees via --count.
 
 Prerequisites:
   - You must be inside a tmux session ($TMUX set).
@@ -83,7 +83,7 @@ Prerequisites:
     no built-in fallback launcher. A command-only riff (--cmd panes only)
     launches shell commands and works without gig.
 
-Flags before -- are parsed by run-kit; flags after -- are forwarded verbatim to
+Flags before -- are parsed by HexoKit; flags after -- are forwarded verbatim to
 wt create (e.g., --name, --base, --reuse). Run 'wt create --help' to
 see the available passthrough flags.
 
@@ -110,13 +110,13 @@ Agent presets:
   unknown name exits 2 before anything is created.
 
 Riff presets:
-  Named invocations like 'run-kit riff incognito' or 'run-kit riff
-  --riff-preset incognito' resolve against run-kit's riff_presets: three
+  Named invocations like 'xk riff incognito' or 'xk riff
+  --riff-preset incognito' resolve against HexoKit's riff_presets: three
   built-ins ship with the binary (discuss → /fab-discuss, incognito →
   /fab-incognito, blank → a bare agent), and user entries under riff_presets in
   ~/.config/hexokit/config.yaml add to them — a name matching a built-in
   overrides it. Each riff preset is exactly one skill pane. CLI --skill/--cmd
-  flags replace the riff preset's pane entirely. Run 'run-kit riff
+  flags replace the riff preset's pane entirely. Run 'xk riff
   --list-riff-presets' to see the merged list.
 
 Count:
@@ -126,15 +126,15 @@ Count:
   before returning a non-zero exit.
 
 Examples:
-  run-kit riff                                           # default: 1 pane, /fab-discuss
-  run-kit riff --skill /review                           # single-pane with specific skill
-  run-kit riff --skill /fab-fff --cmd "just dev"         # 2 panes (even-horizontal by default)
-  run-kit riff --cmd --skill /fab --cmd htop --skill     # 4 interleaved panes (auto-tiled)
-  run-kit riff --skill /a --cmd x --cmd y --layout main-vertical
-  run-kit riff incognito                                 # invoke the 'incognito' built-in riff preset
-  run-kit riff --riff-preset blank                       # named-flag riff preset
-  run-kit riff discuss --count 3                         # 3 parallel discuss workspaces (also: -N 3)
-  run-kit riff -- --name pacing-canyon                   # name the worktree
+  xk riff                                           # default: 1 pane, /fab-discuss
+  xk riff --skill /review                           # single-pane with specific skill
+  xk riff --skill /fab-fff --cmd "just dev"         # 2 panes (even-horizontal by default)
+  xk riff --cmd --skill /fab --cmd htop --skill     # 4 interleaved panes (auto-tiled)
+  xk riff --skill /a --cmd x --cmd y --layout main-vertical
+  xk riff incognito                                 # invoke the 'incognito' built-in riff preset
+  xk riff --riff-preset blank                       # named-flag riff preset
+  xk riff discuss --count 3                         # 3 parallel discuss workspaces (also: -N 3)
+  xk riff -- --name pacing-canyon                   # name the worktree
 
 Exit codes:
   0  success
@@ -176,7 +176,7 @@ func init() {
 
 	riffCmd.Flags().StringVar(&riffLayoutFlag, "layout", "auto", layoutFlagUsage())
 	riffCmd.Flags().IntVarP(&riffCountFlag, "count", "N", 1, "Spawn N worktree/window pairs in parallel (N >= 1)")
-	riffCmd.Flags().StringVar(&riffRiffPresetFlag, "riff-preset", "", "Named riff preset from run-kit's riff_presets (built-ins: discuss, incognito, blank)")
+	riffCmd.Flags().StringVar(&riffRiffPresetFlag, "riff-preset", "", "Named riff preset from HexoKit's riff_presets (built-ins: discuss, incognito, blank)")
 	riffCmd.Flags().StringVar(&riffAgentPresetFlag, "agent-preset", "", "Agent preset for this spawn (a gig preset name, or 'none'); recorded on the new tab; default: the session's, then the server's agent preset")
 	riffCmd.Flags().BoolVar(&riffListRiffPresetsFlag, "list-riff-presets", false, "List defined riff presets and exit")
 	riffCmd.Flags().StringVar(&riffLegacyPresetFlag, "preset", "", "Deprecated spelling of --riff-preset")
@@ -363,14 +363,14 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	if session == "" && riffServerFlag != "" && tmux.OriginalTMUX == "" {
 		s, err := riffCurrentSessionFn(ctx, riffServerFlag)
 		if err != nil {
-			return fmt.Errorf("run-kit riff: resolve the current session of server %s: %w", riffServerFlag, err)
+			return fmt.Errorf("xk riff: resolve the current session of server %s: %w", riffServerFlag, err)
 		}
 		session = s
 	}
 
 	// Step 4a: count validation — must be ≥ 1.
 	if riffCountFlag < 1 {
-		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: fmt.Sprintf("run-kit riff: --count requires a positive integer (got %d)", riffCountFlag)}
+		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: fmt.Sprintf("xk riff: --count requires a positive integer (got %d)", riffCountFlag)}
 	}
 
 	// Step 4b: layout validation — resolve to canonical or error with full list.
@@ -437,7 +437,7 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 		spec.SkillPrefix = agent.SkillPrefix
 		spec = riff.ApplySkillPrefix(spec)
 		// Delivery's chip and composer recognition needs gig's facts too.
-		if err := loadGigFacts(ctx, "rk riff"); err != nil {
+		if err := loadGigFacts(ctx, "xk riff"); err != nil {
 			return err
 		}
 	}
@@ -478,7 +478,7 @@ func checkRiffAgentPreset(ctx context.Context, repoRoot string) error {
 		return nil
 	}
 	if err := riff.CheckPickedPreset(ctx, riffAgentPresetFlag, repoRoot); err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: "run-kit riff: " + err.Error()}
+		return &riff.ExitCodeError{Code: riff.ExitValidation, Msg: "xk riff: " + err.Error()}
 	}
 	return nil
 }
@@ -568,13 +568,13 @@ var riffCurrentSessionFn = func(ctx context.Context, server string) (string, err
 // original via tmux.OriginalTMUX (captured pre-init).
 func checkPreconditions(server, repoRoot string) error {
 	if server == "" && tmux.OriginalTMUX == "" {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: not inside a tmux session ($TMUX unset) — start tmux first (or pass -L <server> to address a server by name)"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: not inside a tmux session ($TMUX unset) — start tmux first (or pass -L <server> to address a server by name)"}
 	}
 	if _, err := exec.LookPath("wt"); err != nil {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: wt not found on PATH (required companion tool — see https://github.com/sahil87/wt)"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: wt not found on PATH (required companion tool — see https://github.com/sahil87/wt)"}
 	}
 	if repoRoot == "" {
-		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "run-kit riff: not inside a git repository — cd into a repo or pass --repo <path>"}
+		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk riff: not inside a git repository — cd into a repo or pass --repo <path>"}
 	}
 	return nil
 }

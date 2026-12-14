@@ -19,7 +19,7 @@ var tabMarkCmd = &cobra.Command{
 		"Accepted values: manual|auto|blocked, each optionally suffixed :1|:2|:3\n" +
 		"(a bare mode means stage 1). Prints the stored token on stdout; --off\n" +
 		"clears the option and prints nothing (also when already unset).\n" +
-		"Reads go through 'rk tab show'.",
+		"Reads go through 'xk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

@@ -71,12 +71,12 @@ within seconds instead of at the next scheduled check.
 
 It is never required: where the account cannot create a hook (no admin), or the
 cli/gh-webhook extension is missing, nothing is built and the operator loop's
-clock picks every PR change up. 'rk doctor' shows one 'pr hooks' row per listed
+clock picks every PR change up. 'xk doctor' shows one 'pr hooks' row per listed
 repository.
 
 Only stop is for typing: the receiver and forwarder verbs run inside the
 rk-gh-hooks session.`,
-	Example: `  rk operator hooks stop`,
+	Example: `  xk operator hooks stop`,
 	Args:    usageArgs(cobra.NoArgs),
 	RunE:    func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 }
@@ -101,7 +101,7 @@ Flags:
   --port    port to listen on (default: the port policy's gh-hooks port)
 
 Examples:
-  rk operator hooks serve --port 21900
+  xk operator hooks serve --port 21900
 
 Exit codes:
   0  stopped by a signal
@@ -131,7 +131,7 @@ Flags:
   --port    port of the local receiver (default: the port policy's gh-hooks port)
 
 Examples:
-  rk operator hooks forward --repo sahil87/hexokit
+  xk operator hooks forward --repo sahil87/hexokit
 
 Exit codes:
   0  stopped by a signal
@@ -159,8 +159,8 @@ Flags:
   --json    machine-readable envelope on stdout
 
 Examples:
-  rk operator hooks stop
-  rk operator hooks stop --json
+  xk operator hooks stop
+  xk operator hooks stop --json
 
 Exit codes:
   0  session stopped (or absent) and every forwarder hook removed

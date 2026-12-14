@@ -69,22 +69,22 @@ const portInUseSubstring = "already serving on"
 
 var daemonStartCmd = &cobra.Command{
 	Use:   "start",
-	Short: "Start the run-kit daemon",
-	Long: `Start the run-kit daemon — a run-kit serve instance running in a dedicated
+	Short: "Start the HexoKit daemon",
+	Long: `Start the HexoKit daemon — an xk serve instance running in a dedicated
 rk-daemon tmux session.
 
-Without --force, behaves like the historical 'run-kit serve -d': calls daemon.Start()
+Without --force, behaves like the historical 'xk serve -d': calls daemon.Start()
 and surfaces the port-probe refusal if another process holds the port.
 
 With --force, on a port-in-use refusal: locates the port owner via lsof/ss and
 SIGTERMs it (with graceful-then-forceful escalation), then retries the start.
-Refuses to --force-kill the run-kit daemon itself.
+Refuses to --force-kill the HexoKit daemon itself.
 
 The daemon resolves its port from config.yaml ('port:') plus RK_PORT at start
-time, so editing either and running 'run-kit daemon restart' moves it.
+time, so editing either and running 'xk daemon restart' moves it.
 
 Every start reads a fresh environment from your login shell (<shell> -lc) and
-applies it to the rk-daemon tmux server; see 'run-kit daemon restart --help'.
+applies it to the rk-daemon tmux server; see 'xk daemon restart --help'.
 
 With --via-launchd (macOS only), the daemon is started by a one-off launchd job
 in your gui domain instead of as a child of this process, so the daemon, its
@@ -95,7 +95,7 @@ combined with --force.
 
 With --if-not-running, an already-running daemon is success (exit 0) rather
 than an error; every other failure still exits non-zero. This is the form an
-OS autostart job runs ('rk daemon autostart').`,
+OS autostart job runs ('xk daemon autostart').`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		force, _ := cmd.Flags().GetBool("force")
 		ifNotRunning, _ := cmd.Flags().GetBool("if-not-running")
@@ -107,7 +107,7 @@ OS autostart job runs ('rk daemon autostart').`,
 		if viaLaunchd {
 			if daemonIsRunningFn() {
 				if ifNotRunning {
-					fmt.Fprintln(cmd.OutOrStdout(), "run-kit daemon already running")
+					fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
 					return nil
 				}
 				return daemon.ErrAlreadyRunning
@@ -117,11 +117,11 @@ OS autostart job runs ('rk daemon autostart').`,
 
 		err = daemonStartFn()
 		if ifNotRunning && errors.Is(err, daemon.ErrAlreadyRunning) {
-			fmt.Fprintln(cmd.OutOrStdout(), "run-kit daemon already running")
+			fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
 			return nil
 		}
 		if err == nil {
-			fmt.Fprintf(cmd.OutOrStdout(), "run-kit daemon started (%s/%s/%s)\n",
+			fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
 				daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 			return nil
 		}
@@ -149,7 +149,7 @@ OS autostart job runs ('rk daemon autostart').`,
 		if err := daemonStartFn(); err != nil {
 			return fmt.Errorf("starting daemon after --force port reclaim: %w", err)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "run-kit daemon started (%s/%s/%s)\n",
+		fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
 			daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 		return nil
 	},

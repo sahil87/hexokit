@@ -32,7 +32,7 @@ var guiWMAliases = map[string]string{
 // guiWMTakesEffect is the suffix a bare set carries: the pin is read once at
 // supervise start, so it applies on the next restart — which kills every app
 // on the display.
-const guiWMTakesEffect = " — takes effect on rk gui restart (kills apps on the display)"
+const guiWMTakesEffect = " — takes effect on xk gui restart (kills apps on the display)"
 
 var guiWmCmd = &cobra.Command{
 	Use:   "wm [auto|icewm|lxqt|xfce|plasma|lxde|mate|cinnamon|<binary>]",
@@ -62,7 +62,7 @@ manager (apt, dnf, pacman); Fedora 40+ ships no Plasma X11 session. Session
 starters run under dbus-run-session; bare window managers run unwrapped.
 
 To run a desktop rk does not know: install it ('sudo apt install <pkg>'),
-then 'rk gui wm <starter> --restart'. A binary not in the known list runs
+then 'xk gui wm <starter> --restart'. A binary not in the known list runs
 bare — the panels and trays of an unlisted full desktop may fail on the
 headless display; ask for it to be added, or run --list to see the known
 set.
@@ -70,7 +70,7 @@ set.
 A name not on PATH is refused with the install hint unless --force pins it
 anyway (the supervisor logs the miss and falls back to the ladder). The pin
 is read once at supervise start: without --restart it takes effect on the
-next 'rk gui restart'; --restart chains into that verb (which refuses when
+next 'xk gui restart'; --restart chains into that verb (which refuses when
 the GUI is off or the daemon is down).
 
 --list prints the candidate table the pickers read — installed desktops

@@ -23,7 +23,7 @@ var tabOwnerCmd = &cobra.Command{
 		"the sidebar shows it as done · operator-touched). The only accepted value\n" +
 		"is operator. Prints the stored token on stdout; --off clears the option\n" +
 		"and prints nothing (also when already unset). Reads go through\n" +
-		"'rk tab show'.",
+		"'xk tab show'.",
 	Args:         cobra.RangeArgs(0, 2),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {

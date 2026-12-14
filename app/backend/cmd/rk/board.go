@@ -57,16 +57,16 @@ var (
 
 var boardCmd = &cobra.Command{
 	Use:   "board",
-	Short: "List boards and pin/unpin/reorder windows on them (needs rk serve up)",
+	Short: "List boards and pin/unpin/reorder windows on them (needs xk serve up)",
 	Long: "Drive the cross-server board dashboards from the shell — a thin door onto\n" +
-		"the daemon's board routes, so this family needs rk serve up (unlike rk tab,\n" +
+		"the daemon's board routes, so this family needs xk serve up (unlike xk tab,\n" +
 		"which is substrate-only).\n\n" +
 		"Subcommands:\n" +
 		"  show     List boards, or one board's pinned windows\n" +
 		"  pin      Pin a window to a board\n" +
 		"  unpin    Remove a window from a board\n" +
 		"  reorder  Move a pinned window within a board\n\n" +
-		"See 'rk board <subcommand> --help' for details.",
+		"See 'xk board <subcommand> --help' for details.",
 }
 
 var boardShowCmd = &cobra.Command{
@@ -88,7 +88,7 @@ var boardPinCmd = &cobra.Command{
 	Short: "Pin a window to a board",
 	Long: "Pin a window to a board; the board is created implicitly on first pin.\n" +
 		"The dashboard boards conductors and operators are filled by role and reserved.\n" +
-		"The window addresses as @N or =session:window exactly as in rk tab; -L\n" +
+		"The window addresses as @N or =session:window exactly as in xk tab; -L\n" +
 		"names the tmux server the window lives on (default: the caller's own\n" +
 		"server from $TMUX, else the default server). Prints 'pinned @N to <name>';\n" +
 		"--json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
@@ -102,7 +102,7 @@ var boardUnpinCmd = &cobra.Command{
 	Short: "Remove a window from a board",
 	Long: "Remove a window from a board; the window stays alive in its home\n" +
 		"session. The window addresses as @N or =session:window exactly as in\n" +
-		"rk tab; -L names the tmux server the window lives on. Prints\n" +
+		"xk tab; -L names the tmux server the window lives on. Prints\n" +
 		"'unpinned @N from <name>'; --json prints {\"board\",\"window\"} inside the {ok, result} envelope.",
 	Args:         cobra.ExactArgs(2),
 	SilenceUsage: true,
@@ -202,7 +202,7 @@ func boardRequest(ctx context.Context, method, path string, body any) ([]byte, e
 	}
 	resp, err := boardHTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("board: run-kit daemon unreachable at %s — is rk serve running?", origin)
+		return nil, fmt.Errorf("board: HexoKit daemon unreachable at %s — is xk serve running?", origin)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)

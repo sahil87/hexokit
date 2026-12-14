@@ -73,7 +73,7 @@ tunnel-client profile is regenerated from settings first.
 
 Errors when the connector is unconfigured (no tunnel ID or API key) or
 tunnel-client is not installed. Gated on the daemon running: start it with
-'rk serve -d' first. A connector that is off is a skip, never a start.`,
+'xk serve -d' first. A connector that is off is a skip, never a start.`,
 	Args:         cobra.NoArgs,
 	SilenceUsage: true,
 	RunE:         runOpenAIMCPStart,
@@ -183,7 +183,7 @@ func openAIMCPCheck(st daemon.OpenAIMCPStatus) doctorCheck {
 		if st.Detail != "" {
 			check.Note = "on: not running, " + st.Detail
 		} else {
-			check.Note = "on: not running (rk openai-mcp start)"
+			check.Note = "on: not running (xk openai-mcp start)"
 		}
 	case daemon.OpenAIMCPStateStarting:
 		check.Note = "on: starting"
@@ -202,7 +202,7 @@ func openAIMCPDoctorCheck() doctorCheck {
 		return openAIMCPCheck(daemon.OpenAIMCPStatus{State: daemon.OpenAIMCPStateOff})
 	}
 	if !openAIMCPDaemonRunningFn() {
-		return doctorCheck{Name: "openai-mcp", OK: true, Note: "on: daemon not running (rk serve -d)"}
+		return doctorCheck{Name: "openai-mcp", OK: true, Note: "on: daemon not running (xk serve -d)"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), openAIMCPDoctorTimeout)
 	defer cancel()

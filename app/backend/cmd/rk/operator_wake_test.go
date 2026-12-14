@@ -53,7 +53,7 @@ func TestOperatorWakeRegisteredAndDocumented(t *testing.T) {
 	if sh := operatorWakeCmd.Flags().ShorthandLookup("L"); sh == nil || sh.Name != "server" {
 		t.Error("wake lacks the -L shorthand for --server")
 	}
-	for _, section := range []string{"Flags:", "Examples:", "Exit codes:", "rk operator check"} {
+	for _, section := range []string{"Flags:", "Examples:", "Exit codes:", "xk operator check"} {
 		if !strings.Contains(operatorWakeCmd.Long, section) {
 			t.Errorf("long help lacks %q", section)
 		}

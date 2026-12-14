@@ -48,15 +48,15 @@ var muxNewCmd = &cobra.Command{
 		"scripts to create scratch servers instead of improvising raw " +
 		"new-session calls.\n\n" +
 		"Pass --ephemeral to mark the new server " + tmux.EphemeralOption + " 1 before the " +
-		"command returns, opting it into the `rk mux reap --ephemeral` bulk " +
+		"command returns, opting it into the `xk mux reap --ephemeral` bulk " +
 		"cleanup sweep and out of layout-snapshot coverage. If the mark fails, " +
 		"the just-created server is killed — a --ephemeral invocation never " +
 		"leaves an unmarked server behind.\n\n" +
 		"A live server already answering on <name> is a refusal (exit 1, " +
 		"nothing touched); a dead or stale socket proceeds. stdout carries " +
 		"exactly one report line: `created <name>`.",
-	Example: `  rk mux new scratch1
-  rk mux new scratch2 --ephemeral`,
+	Example: `  xk mux new scratch1
+  xk mux new scratch2 --ephemeral`,
 	Args: usageArgs(cobra.ExactArgs(1)),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runMuxNew(cmd, args[0])
@@ -65,7 +65,7 @@ var muxNewCmd = &cobra.Command{
 
 func init() {
 	muxNewCmd.Flags().BoolVar(&muxNewEphemeralFlag, "ephemeral", false,
-		"Mark the new server "+tmux.EphemeralOption+" 1 (creator opt-out: reaped by rk mux reap --ephemeral, skipped by layout snapshots)")
+		"Mark the new server "+tmux.EphemeralOption+" 1 (creator opt-out: reaped by xk mux reap --ephemeral, skipped by layout snapshots)")
 	muxNewCmd.Flags().BoolVar(&muxNewJSONFlag, "json", false,
 		"Emit the machine-readable envelope (exactly one JSON document on stdout)")
 }

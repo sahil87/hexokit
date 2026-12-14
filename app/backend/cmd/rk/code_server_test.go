@@ -144,7 +144,7 @@ func TestCodeServerTreeRegistered(t *testing.T) {
 		}
 	}
 	if parent == nil {
-		t.Fatal("rk code-server is not registered on rootCmd")
+		t.Fatal("xk code-server is not registered on rootCmd")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -237,12 +237,12 @@ func TestCodeServerStartAlreadyRunning(t *testing.T) {
 func TestCodeServerStartDaemonDownPropagates(t *testing.T) {
 	withCodeServerCLISeams(t, t.TempDir(), nil)
 	codeServerStartFn = func() (daemon.EnsureOutcome, error) {
-		return daemon.EnsureAlreadyRunning, fmt.Errorf("rk daemon is not running — start it with `rk serve -d`")
+		return daemon.EnsureAlreadyRunning, fmt.Errorf("HexoKit daemon is not running — start it with `xk serve -d`")
 	}
 
 	err := runCodeServerStart(bareCmd(&bytes.Buffer{}, &bytes.Buffer{}), nil)
-	if err == nil || !strings.Contains(err.Error(), "rk serve -d") {
-		t.Errorf("err = %v, want the daemon-down error naming `rk serve -d`", err)
+	if err == nil || !strings.Contains(err.Error(), "xk serve -d") {
+		t.Errorf("err = %v, want the daemon-down error naming `xk serve -d`", err)
 	}
 	if code := exitCode(err); code != 1 {
 		t.Errorf("exit code = %d, want 1 (operational)", code)
@@ -396,7 +396,7 @@ func TestCodeServerUpdateDaemonDownNoKillNamesManualChain(t *testing.T) {
 	if *kills != 0 || *starts != 0 {
 		t.Errorf("kills=%d starts=%d, want 0/0 — the gate fires before any tmux command", *kills, *starts)
 	}
-	if !strings.Contains(out.String(), "tmux -L rk-daemon kill-session -t '=rk-code-server' && rk code-server start") {
+	if !strings.Contains(out.String(), "tmux -L rk-daemon kill-session -t '=rk-code-server' && xk code-server start") {
 		t.Errorf("stdout = %q, want the manual recovery chain", out.String())
 	}
 	if !strings.Contains(out.String(), "Updated code-server v4.132.0 -> v4.133.0") {
@@ -529,7 +529,7 @@ func TestCodeServerInstallDaemonDownSkipsMigrationCheck(t *testing.T) {
 	if *kills != 0 || *starts != 0 {
 		t.Errorf("kills=%d starts=%d, want 0/0", *kills, *starts)
 	}
-	if !strings.Contains(out.String(), "run `rk code-server install` again once the daemon is up") {
+	if !strings.Contains(out.String(), "run `xk code-server install` again once the daemon is up") {
 		t.Errorf("stdout = %q, want the re-run recovery line", out.String())
 	}
 }
