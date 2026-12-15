@@ -53,10 +53,9 @@ test("compact HostMenu density and Edit Hosts action", async ({ page }) => {
       version: "3.42.0",
       titlebarInsets: { left: 72, right: 0, top: 32 },
       servers: {
-        list: async () => list,
-        select: async () => ({ ok: true }),
+        list: async () => ({ ok: true, servers: list }),
+        switch: async () => ({ ok: true }),
         add: async () => ({ ok: true }),
-        onChange: () => () => {},
       },
     };
   }, SHELL_SERVERS);
