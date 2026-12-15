@@ -128,44 +128,53 @@ The Electron desktop shell SHALL track system sleep and screen lock independentl
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `openOp` decodes optional `noSelect`; `attachStream` skips `SelectWindowInSession` when `op.NoSelect` is `true` while still resolving the session and returning `4004` for nonexistent windows
-- [ ] A-002 R2: `RelayMux` omits `noSelect` on initial `open` (including when queued before `ws.onopen`) and sends `noSelect: true` on every socket reconnect and every suspension resume
-- [ ] A-003 R3: `app/desktop/src/power-state.ts` tracks `sleeping` and `locked` independently; `main.ts` hooks `powerMonitor` `suspend`/`resume`/`lock-screen`/`unlock-screen` and broadcasts `"power:changed"` via `broadcastToHostViews` on effective transitions; `preload.ts` exposes `runkitShell.power.onChange`
-- [ ] A-004 R4: `app/frontend/src/lib/shell.ts` exposes non-throwing `canSubscribeShellPower`/`onShellPowerChanged`; `RelayMux` immediately suspends live streams on `suspended: true`, blocks Dark Wake (`online`/`pageshow`/`visibilitychange`/`connect`/`openStream`) while suspended, and resumes (with `noSelect: true`) on `suspended: false` only when visible
-- [ ] A-005 R5: `tailnet.CallerIdentity` carries `ComputedName` and `NodeName` from `tsnetBackend.WhoIs`, and `WhoIsMiddleware` exposes it via `tailnet.CallerIdentityFromContext`
-- [ ] A-006 R6: `handleTerminalsWS` resolves `tc.peer` once at upgrade via `hosts.yaml` FQDN match → `tsnet` WhoIs `ComputedName` → TTL-cached `tailscale whois --json` `ComputedName` → loopback self-name → raw IP fallback
+- [x] A-001 R1: `openOp` decodes optional `noSelect`; `attachStream` skips `SelectWindowInSession` when `op.NoSelect` is `true` while still resolving the session and returning `4004` for nonexistent windows
+- [x] A-002 R2: `RelayMux` omits `noSelect` on initial `open` (including when queued before `ws.onopen`) and sends `noSelect: true` on every socket reconnect and every suspension resume
+- [x] A-003 R3: `app/desktop/src/power-state.ts` tracks `sleeping` and `locked` independently; `main.ts` hooks `powerMonitor` `suspend`/`resume`/`lock-screen`/`unlock-screen` and broadcasts `"power:changed"` via `broadcastToHostViews` on effective transitions; `preload.ts` exposes `runkitShell.power.onChange`
+- [x] A-004 R4: `app/frontend/src/lib/shell.ts` exposes non-throwing `canSubscribeShellPower`/`onShellPowerChanged`; `RelayMux` immediately suspends live streams on `suspended: true`, blocks Dark Wake (`online`/`pageshow`/`visibilitychange`/`connect`/`openStream`) while suspended, and resumes (with `noSelect: true`) on `suspended: false` only when visible
+- [x] A-005 R5: `tailnet.CallerIdentity` carries `ComputedName` and `NodeName` from `tsnetBackend.WhoIs`, and `WhoIsMiddleware` exposes it via `tailnet.CallerIdentityFromContext`
+- [x] A-006 R6: `handleTerminalsWS` resolves `tc.peer` once at upgrade via `hosts.yaml` FQDN match → `tsnet` WhoIs `ComputedName` → TTL-cached `tailscale whois --json` `ComputedName` → loopback self-name → raw IP fallback
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: Live tmux relay test confirms a reconnect `open` with `noSelect: true` targeting a non-active window `@B` leaves session active window on `@A`
-- [ ] A-008 R2: `RelayMux` unit tests verify initial open has no `noSelect`, post-drop reconnect sends `noSelect: true`, and post-suspension resume (both on open socket and after socket close) sends `noSelect: true`
-- [ ] A-009 R3: `power-state.test.ts` covers `suspend` → `lock-screen` → `resume` → `unlock-screen` interleavings and verifies no duplicate transitions
+- [x] A-007 R1: Live tmux relay test confirms a reconnect `open` with `noSelect: true` targeting a non-active window `@B` leaves session active window on `@A`
+- [x] A-008 R2: `RelayMux` unit tests verify initial open has no `noSelect`, post-drop reconnect sends `noSelect: true`, and post-suspension resume (both on open socket and after socket close) sends `noSelect: true`
+- [x] A-009 R3: `power-state.test.ts` covers `suspend` → `lock-screen` → `resume` → `unlock-screen` interleavings and verifies no duplicate transitions
 
 ### Scenario Coverage
 
-- [ ] A-010 R4: `relay-mux.test.ts` verifies `setSystemSuspended(true)` immediately sends `close`, ignores subsequent `online` / `pageshow` / `visibilitychange → visible` / `probeLiveness` events, and `setSystemSuspended(false)` resumes with `noSelect: true` when visible and stays suspended when hidden
-- [ ] A-011 R6: `peer_resolver_test.go` verifies every rung of the resolution ladder (`hosts.yaml` match, `tsnet` context identity, cached host `tailscale whois --json` for IPv4 CGNAT and IPv6 Tailscale ULA, negative-cache / missing-CLI fallback, loopback self-name via `InstanceName` and short `hostname`, non-Tailscale IP passthrough without invoking subprocess)
+- [x] A-010 R4: `relay-mux.test.ts` verifies `setSystemSuspended(true)` immediately sends `close`, ignores subsequent `online` / `pageshow` / `visibilitychange → visible` / `probeLiveness` events, and `setSystemSuspended(false)` resumes with `noSelect: true` when visible and stays suspended when hidden
+- [x] A-011 R6: `peer_resolver_test.go` verifies every rung of the resolution ladder (`hosts.yaml` match, `tsnet` context identity, cached host `tailscale whois --json` for IPv4 CGNAT and IPv6 Tailscale ULA, negative-cache / missing-CLI fallback, loopback self-name via `InstanceName` and short `hostname`, non-Tailscale IP passthrough without invoking subprocess)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R4: `openStream` invoked while `systemSuspended` is `true` registers the stream suspended without opening a WebSocket, and opens it once system resumes while visible
-- [ ] A-013 R6: `tailscale whois` failure, malformed JSON, timeout, or absent binary never fails `/ws/terminals` upgrade and degrades cleanly to the raw IP; concurrent upgrades are race-free under `go test -race`
+- [x] A-012 R4: `openStream` invoked while `systemSuspended` is `true` registers the stream suspended without opening a WebSocket, and opens it once system resumes while visible
+- [x] A-013 R6: `tailscale whois` failure, malformed JSON, timeout, or absent binary never fails `/ws/terminals` upgrade and degrades cleanly to the raw IP; concurrent upgrades are race-free under `go test -race`
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named types/guards, no `as` casts in `shell.ts`, `exec.CommandContext` with timeout and explicit argv slices)
-- [ ] A-015 No unnecessary duplication: Reuses `broadcastToHostViews` in `main.ts`, `hosts.Load` in `peer_resolver.go`, and `suspendLiveStreams`/`resumeSuspended` in `relay-mux.ts`
-- [ ] A-016 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, and desktop build/unit tests (`cd app/desktop && npm run build && npm test`) all pass
+- [x] A-014 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named types/guards, no `as` casts in `shell.ts`, `exec.CommandContext` with timeout and explicit argv slices)
+- [x] A-015 No unnecessary duplication: Reuses `broadcastToHostViews` in `main.ts`, `hosts.Load` in `peer_resolver.go`, and `suspendLiveStreams`/`resumeSuspended` in `relay-mux.ts`
+- [x] A-016 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, and desktop build/unit tests (`cd app/desktop && npm run build && npm test`) all pass *(verified via `just lint`, `just test-backend`, `go test -race ./api ./internal/tailnet`, `just test-frontend`, `tsc --noEmit`, and `just test-desktop-unit`)*
 
 ### Security
 
-- [ ] A-017 R6: Host `tailscale whois` invokes `exec.CommandContext` with explicit argument slice (`"whois"`, `"--json"`, `ip.String()`) and a 2 s timeout after strict `netip.ParseAddr` + Tailscale prefix validation — never shell strings and never passing unvalidated `X-Forwarded-For` text to a subprocess (Constitution §I)
+- [x] A-017 R6: Host `tailscale whois` invokes `exec.CommandContext` with explicit argument slice (`"whois"`, `"--json"`, `ip.String()`) and a 2 s timeout after strict `netip.ParseAddr` + Tailscale prefix validation — never shell strings and never passing unvalidated `X-Forwarded-For` text to a subprocess (Constitution §I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `app/backend/api/peer_resolver.go:206` — `resolvePeerName` passes `r.Context()` into `lookupTailscaleIP` after `upgrader.Upgrade(w, r, nil)` in `terminals_ws.go:374`, contradicting `terminals_ws.go:363`'s own post-hijack context note; rooting the bounded 2 s subprocess context from `context.WithoutCancel(r.Context())` or `context.Background()` avoids spurious `context canceled` negative-cache entries if a server/wrapper cancels `r.Context()` on hijack.
+- should-fix — `app/backend/api/peer_resolver_test.go:21` — `execTailscaleWhoIs` (`app/backend/api/peer_resolver.go:84-106`) is bypassed by the injected `whoisFn` in all subtests; add a unit test (e.g., stub `tailscale` binary on `PATH` or extracted JSON parser) covering valid JSON, empty `ComputedName` falling back to `firstDNSLabel(Node.Name)`, and malformed JSON.
 
 ## Assumptions
 
