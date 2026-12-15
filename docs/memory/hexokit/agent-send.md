@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-send backend: gig's chat client and locator (ChatPath reference floor and error mapping, ChatLocator cache and derive-tick rules) and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers cursor-aware composer detection, draft holds, owned readiness probes, confirmed submission, and per-server paste locking."
+description: "Agent-send backend: gig's chat client and locator (ChatPath, ChatExport, and ChatExportRender; reference/export-ID floors and error mapping; ChatLocator cache and derive-tick rules) and the pane injection engine for agent-targeted sends, operator requests, and PR nudges. Covers cursor-aware composer detection, draft holds, owned readiness probes, confirmed submission, and per-server paste locking."
 ---
 # Agent Send
 
@@ -11,8 +11,12 @@ description: "Agent-send backend: gig's chat client and locator (ChatPath refere
 `internal/gigfacts` is the chat client: `ChatPath` resolves a window's
 reconciled `@rk_pane_agent_session = <provider>:<session-ref>` (from
 [agent-state](/hexokit/agent-state.md) § Agent Session Identity) to the
-conversation it names by running gig's `gig chat path <ref> --json`, and the
-daemon's `ChatLocator` caches what may be cached. Server consumers include the
+conversation it names by running gig's `gig chat path <ref> --json`,
+`ChatExport` / `ChatExportRender` snapshot and render exportable chats via
+`gig chat export`, and the daemon's `ChatLocator` caches what may be cached.
+`Can` carries `Export` / `Import` booleans (`Facts.CanExport(name)`), and
+`cacheVersion = 4` invalidates pre-v4 seed caches lacking those capability
+fields so `Load` / `LoadCache` re-read `gig clis --json --full`. (261207-0upn-chats-launch-from-gig, 261215-rkud-gig-chat-export-transcript) Server consumers include the
 operator-request handlers' transcript fact derivation
 ([operator-actuation](/hexokit/operator-actuation.md)) and the conversation
 availability flag on the window payload
@@ -95,6 +99,28 @@ The daemon SHALL hold ONE `ChatLocator`, constructed over a facts getter
   a repeat call within 30 s schedules nothing more; **AND GIVEN** an
   opencode ref, **THEN** it answers from facts alone (installed + id grammar)
   and never runs the export.
+
+### Requirement: `ChatExport` and `ChatExportRender` — chat export client (`chat.go`)
+`gigfacts.ChatExport(ctx, ref, outArchive)` SHALL validate `ValidChatRef(ref)`
+before calling `gig chat export <ref> [--out <outArchive>] --json` via
+`gigsettings.ReadJSON` with `gigsettings.RefreshTimeout` (15 s, covering
+OpenCode's export subprocess), validate the returned `id` with
+`ValidExportID` (`^[0-9]{6}-[0-9a-z]{6}$`), and decode
+`ChatExportResult{ID, Path, Archive, TurnCount, Digest, Redacted, HasNative, HasSummary, ExportedAt}`.
+`gigfacts.ChatExportRender(ctx, exportID)` SHALL validate `ValidExportID(exportID)`
+before calling `gig chat export render <exportID> --format md --json` via
+`gigsettings.ReadJSON` with `gigsettings.Timeout` (5 s), verify the returned `id`
+matches `exportID`, and decode `ChatExportRenderResult{ID, Format, Markdown, Out}`.
+Exit classes map through `mapChatError` identically to `ChatPath`: gig missing
+→ `gigsettings.ErrNotInstalled`, exit 2 (`UsageError`) → `ErrInvalidChat`, exit 1
+(`RefusedError`) → `ErrChatNotFound`. `Can.Export` / `Can.Import` decode on
+`CLI.Can`, `(Facts).CanExport(name)` reports `can.export`, and `cacheVersion = 4`
+rejects v3 seed caches lacking those fields. (261215-rkud-gig-chat-export-transcript)
+
+#### Scenario: Floors reject invalid refs and export IDs before any gig run
+- **GIVEN** an invalid chat ref (`claude:../etc`) or an invalid export ID (`../bad`)
+- **WHEN** `ChatExport` or `ChatExportRender` is called
+- **THEN** each returns `ErrInvalidChat` without spawning a subprocess.
 
 ## Send Path
 
@@ -996,3 +1022,15 @@ classification for the caller to handle.
 a separate readiness loop for the operator.
 *Introduced by*: 260913-t7vy-operator-daemon-launch-root-kickoff
 *Introduced by*: 260906-dm30-await-ready-narrow-pane-verdict
+
+### Capability-gated `agentCanExport` without raising `minGigVersion`
+**Decision**: Gate UI export actions on server-derived `WindowInfo.agentCanExport`
+(`conversationAvailable && gigfacts.CanExport(provider) && ValidChatRef(ref)`),
+bumping `gigfacts` `cacheVersion` to `4` while keeping `minGigVersion` at `v0.5.3`.
+**Why**: Older `gig` binaries without `can.export` decode as `false` and degrade
+cleanly without breaking `xk doctor` or other daemon features, while upgraded
+`gig v0.5.16+` hosts automatically invalidate v3 seed caches and light up export
+for every CLI `gig` declares exportable (Constitution III).
+**Rejected**: Hardcoding provider names in the frontend (violates Constitution
+III) or hard-failing `xk doctor` on pre-v0.5.16 `gig` installs.
+*Introduced by*: 261215-rkud-gig-chat-export-transcript
