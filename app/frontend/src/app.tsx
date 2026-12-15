@@ -723,7 +723,7 @@ function AppLayoutContent() {
   }, [layoutActiveServer, layoutSessionsByServer, zenWindowParam]);
 
   const handleLauncherNewGroup = useCallback(() => {
-    if (!layoutActiveServer) return;
+    if (!layoutActiveServer || layoutActiveServer === DAEMON_SERVER) return;
     const sessList = layoutSessionsByServer.get(layoutActiveServer) ?? [];
     const name = deriveSheetName("group", layoutCurrentPath ?? "", sessList.map((s) => s.name));
     if (!createGroupLayout(layoutActiveServer, name, layoutCurrentPath)) {
@@ -984,7 +984,7 @@ function AppLayoutContent() {
         activeServer={layoutActiveServer}
         currentPath={layoutCurrentPath}
         sidebarOpen={layoutSidebarOpen}
-        hasActiveWorkspace={Boolean(layoutActiveServer)}
+        hasActiveWorkspace={Boolean(layoutActiveServer && layoutActiveServer !== DAEMON_SERVER)}
         servers={layoutServerNames}
         sessionsByServer={layoutSessionsRecord}
         canNewAppWindow={canNewShellWindow()}

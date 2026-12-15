@@ -2629,7 +2629,6 @@ describe("Tailscale & Hosts client helpers", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("exportWindowChat", () => {
   it("POSTs format and returns the blob plus X-Gig-Export-Id header", async () => {
     mswServer.use(
