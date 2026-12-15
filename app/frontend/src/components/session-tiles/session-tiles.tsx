@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, type ReactNode } from "react";
 import { parseFabChange, formatDuration } from "@/lib/format";
 import { StatusDot } from "@/components/status-dot";
-import { markWindowRead } from "@/lib/tab-unread";
+import { markWindowRead, resolveUnreadState, useWindowUnread } from "@/lib/tab-unread";
 import { prOwnsGlyph, prGlyphColor, statusDotState } from "@/components/pr-status-model";
 import { prGlyphIcon } from "@/components/sidebar/icons";
 import { NOTE_STALE_SECONDS } from "@/components/sidebar/row-flyout-card";
@@ -11,6 +11,114 @@ import { useSessionContext } from "@/contexts/session-context";
 import type { ProjectSession } from "@/types";
 import { isGhostWindow } from "@/contexts/optimistic-context";
 import type { MergedSession } from "@/contexts/optimistic-context";
+
+function WindowTileButton({
+  server,
+  sessionName,
+  win,
+  preview,
+  onNavigate,
+}: {
+  server: string;
+  sessionName: string;
+  win: (ProjectSession | MergedSession)["windows"][number];
+  preview: string | undefined;
+  onNavigate: (windowId: string) => void;
+}) {
+  const fabInfo = parseFabChange(win.fabChange ?? "");
+  const ghost = isGhostWindow(win);
+  useWindowUnread(server, win.windowId);
+  const isUnread = ghost ? false : resolveUnreadState(server, win, false);
+
+  return (
+    <button
+      onClick={() => {
+        if (!ghost) {
+          markWindowRead(server, win.windowId);
+          onNavigate(win.windowId);
+        }
+      }}
+      disabled={ghost}
+      data-testid={ghost ? undefined : `window-tile-${sessionName}-${win.index}`}
+      style={{ ["--rk-dot-cutout" as string]: "var(--color-bg-primary)" }}
+      className={`w-full text-left rounded border border-border bg-bg-primary hover:border-text-secondary transition-colors p-2 min-h-[36px] coarse:min-h-[44px]${ghost ? " opacity-50 animate-pulse" : ""}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <StatusDot win={win} server={server} unread={isUnread} />
+          <span
+            className={`text-text-primary text-sm truncate ${isUnread ? "font-bold" : "font-medium"}`}
+          >
+            {win.name}
+          </span>
+        </span>
+        <span className="flex items-center gap-1 shrink-0">
+          {win.fabStage && (
+            <span className="text-xs px-1.5 py-0.5 rounded bg-accent/10 text-accent shrink-0">
+              {win.fabStage}
+            </span>
+          )}
+          {!ghost && prOwnsGlyph(win) && (
+            <span
+              aria-hidden="true"
+              data-testid="tile-pr-glyph"
+              className={`flex items-center shrink-0 ${prGlyphColor(win)}`}
+            >
+              {prGlyphIcon(win)}
+            </span>
+          )}
+          {!ghost && (
+            <span
+              aria-hidden="true"
+              data-testid="tile-unread-slot"
+              className="flex w-3 shrink-0 items-center justify-center"
+            >
+              {isUnread && (
+                <span
+                  data-testid="tile-unread-dot"
+                  className="w-[6px] h-[6px] rounded-full bg-accent-green"
+                />
+              )}
+            </span>
+          )}
+        </span>
+      </div>
+
+      {!ghost && win.note ? (
+        (() => {
+          const epoch = win.noteEpoch ?? 0;
+          const ageSeconds =
+            epoch > 0 ? Math.max(0, Math.floor(Date.now() / 1000) - epoch) : null;
+          const stale = ageSeconds !== null && ageSeconds > NOTE_STALE_SECONDS;
+          return (
+            <div
+              data-testid={`window-tile-note-${win.windowId}`}
+              className={`mt-1.5 text-[10px] leading-tight font-mono text-text-secondary${stale ? " opacity-50" : ""}`}
+            >
+              {win.note}
+              {ageSeconds !== null && (
+                <span className="text-text-secondary">{` · ${formatDuration(ageSeconds)} ago`}</span>
+              )}
+            </div>
+          );
+        })()
+      ) : (
+        <div
+          data-testid={ghost ? undefined : `window-tile-preview-${win.windowId}`}
+          className="mt-1.5 h-40 overflow-hidden text-[10px] leading-tight text-text-secondary font-mono bg-bg-inset rounded px-1.5 py-1 flex flex-col justify-end"
+        >
+          <div className="whitespace-pre">{preview ? <AnsiText text={preview} /> : ""}</div>
+        </div>
+      )}
+
+      {fabInfo && (
+        <div className="text-xs text-text-secondary mt-1">
+          {fabInfo.id} &middot; {fabInfo.slug}
+        </div>
+      )}
+    </button>
+  );
+}
 
 type SessionTilesProps = {
   server: string;
@@ -108,8 +216,10 @@ export function SessionTiles({
             const isExpanded = expanded[session.name] ?? false;
             const counts = { working: 0, waiting: 0, failed: 0 };
             for (const win of session.windows) {
-              const { status } = statusDotState(win);
-              if (status === "working" || status === "waiting" || status === "failed") counts[status]++;
+              const { execution } = statusDotState(win);
+              if (execution === "working" || execution === "waiting" || execution === "failed") {
+                counts[execution]++;
+              }
             }
             const summary = [
               `${counts.working} active`,
@@ -158,133 +268,16 @@ export function SessionTiles({
                 {isExpanded && (
                   <div className="border-t border-border px-3 pb-3 pt-2 flex flex-col gap-2">
                     {session.windows.map((win) => {
-                      const fabInfo = parseFabChange(win.fabChange ?? "");
                       const ghost = isGhostWindow(win);
-                      const preview = ghost
-                        ? undefined
-                        : previews[win.windowId];
-
                       return (
-                        <button
-                          key={
-                            ghost
-                              ? `ghost-${win.optimisticId}`
-                              : win.windowId
-                          }
-                          onClick={() => {
-                            if (!ghost) {
-                              markWindowRead(server, win.windowId);
-                              onNavigate(win.windowId);
-                            }
-                          }}
-                          disabled={ghost}
-                          data-testid={
-                            ghost
-                              ? undefined
-                              : `window-tile-${session.name}-${win.index}`
-                          }
-                          className={`w-full text-left rounded border border-border bg-bg-primary hover:border-text-secondary transition-colors p-2 min-h-[36px] coarse:min-h-[44px]${ghost ? " opacity-50 animate-pulse" : ""}`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 min-w-0">
-                              <StatusDot win={win} server={server} />
-                              <span className="text-text-primary text-sm font-medium truncate">
-                                {win.name}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1 shrink-0">
-                              {win.fabStage && (
-                                <span className="text-xs px-1.5 py-0.5 rounded bg-accent/10 text-accent shrink-0">
-                                  {win.fabStage}
-                                </span>
-                              )}
-                              {/* Rest-state PR glyph (aqo6 → xuej) — the tile's
-                                  only PR channel, mirroring the sidebar row's
-                                  glyph (window-row.tsx): same prOwnsGlyph gate
-                                  (closed earns the glyph too), same shared
-                                  prGlyphColor vocabulary (red closed / red
-                                  failing / gray draft / yellow checks-running /
-                                  green open / purple merged), same state-picked
-                                  icon via prGlyphIcon (✕ closed / dotted-rail
-                                  draft / arc otherwise), same aria-hidden
-                                  decoration semantics (the dot's aria-label +
-                                  the register surfaces carry the info). Never
-                                  on ghost windows. */}
-                              {!ghost && prOwnsGlyph(win) && (
-                                <span
-                                  aria-hidden="true"
-                                  data-testid="tile-pr-glyph"
-                                  className={`flex items-center shrink-0 ${prGlyphColor(win)}`}
-                                >
-                                  {prGlyphIcon(win)}
-                                </span>
-                              )}
-                            </span>
-                          </div>
-
-                          {/* Pane text preview — static monospace snapshot,
-                              never a live xterm. Empty until the first
-                              `event: preview` arrives for this expanded set.
-                              Bottom-anchored (flex-col justify-end): when the
-                              text is taller than the box, the OLDEST lines are
-                              clipped off the top so the newest output — "what
-                              is this agent doing right now" — stays visible.
-                              Colors are rendered by AnsiText from the ANSI
-                              escapes tmux `capture-pane -e` preserves. The inner
-                              `whitespace-pre` block keeps colored runs flowing
-                              inline (the outer flex would otherwise stack each
-                              span on its own row) while the block sits at the
-                              bottom. */}
-                          {!ghost && win.note ? (
-                            /* A written note answers "why is this tab here"
-                               better than the capture, so it REPLACES the
-                               preview as the tile body (degrade-to-absent: no
-                               note → the preview renders exactly as before).
-                               Same conventions as the flyout's NoteLine —
-                               relative age via formatDuration, dimmed past
-                               NOTE_STALE_SECONDS (never hidden), epoch-0
-                               text-only. Compact body, no fixed h-40 box. */
-                            (() => {
-                              const epoch = win.noteEpoch ?? 0;
-                              const ageSeconds =
-                                epoch > 0
-                                  ? Math.max(0, Math.floor(Date.now() / 1000) - epoch)
-                                  : null;
-                              const stale =
-                                ageSeconds !== null && ageSeconds > NOTE_STALE_SECONDS;
-                              return (
-                                <div
-                                  data-testid={`window-tile-note-${win.windowId}`}
-                                  className={`mt-1.5 text-[10px] leading-tight font-mono text-text-secondary${stale ? " opacity-50" : ""}`}
-                                >
-                                  {win.note}
-                                  {ageSeconds !== null && (
-                                    <span className="text-text-secondary">{` · ${formatDuration(ageSeconds)} ago`}</span>
-                                  )}
-                                </div>
-                              );
-                            })()
-                          ) : (
-                            <div
-                              data-testid={
-                                ghost
-                                  ? undefined
-                                  : `window-tile-preview-${win.windowId}`
-                              }
-                              className="mt-1.5 h-40 overflow-hidden text-[10px] leading-tight text-text-secondary font-mono bg-bg-inset rounded px-1.5 py-1 flex flex-col justify-end"
-                            >
-                              <div className="whitespace-pre">
-                                {preview ? <AnsiText text={preview} /> : ""}
-                              </div>
-                            </div>
-                          )}
-
-                          {fabInfo && (
-                            <div className="text-xs text-text-secondary mt-1">
-                              {fabInfo.id} &middot; {fabInfo.slug}
-                            </div>
-                          )}
-                        </button>
+                        <WindowTileButton
+                          key={ghost ? `ghost-${win.optimisticId}` : win.windowId}
+                          server={server}
+                          sessionName={session.name}
+                          win={win}
+                          preview={ghost ? undefined : previews[win.windowId]}
+                          onNavigate={onNavigate}
+                        />
                       );
                     })}
 

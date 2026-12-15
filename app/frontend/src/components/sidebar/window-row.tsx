@@ -34,7 +34,7 @@ import {
 import { AnchoredSwatchPopover } from "./anchored-popover";
 import { FlairOverlay } from "@/components/flair-overlay";
 import { StatusDot } from "@/components/status-dot";
-import { markWindowRead } from "@/lib/tab-unread";
+import { markWindowRead, resolveUnreadState, useWindowUnread } from "@/lib/tab-unread";
 import { prOwnsGlyph, prGlyphColor, otherOpenPrSummary } from "@/components/pr-status-model";
 import { PinPopover } from "./pin-popover";
 import {
@@ -313,6 +313,8 @@ function WindowRowInner({
 }: WindowRowProps) {
   const ghost = isGhostWindow(win);
   const srv = server ?? "";
+  useWindowUnread(srv, win.windowId);
+  const isUnread = ghost ? false : resolveUnreadState(srv, win, isSelected);
   // Drag is wired only for non-ghost rows that opted in via `draggable`.
   const dragEnabled = draggable && !ghost;
   const isEditing = editingWindow?.session === session && editingWindow.windowId === win.windowId;
@@ -1062,6 +1064,7 @@ function WindowRowInner({
               win={win}
               server={srv}
               isSelected={isSelected}
+              unread={isUnread}
             />
           </span>
           {win.role === "operator" && (
@@ -1089,7 +1092,7 @@ function WindowRowInner({
               aria-label="Rename tab"
             />
           ) : (
-            <span className="truncate">{win.name}</span>
+            <span className={`truncate${isUnread ? " font-bold text-text-primary" : ""}`}>{win.name}</span>
           )}
           {!ghost && <AgentPresetMarker name={win.agentPreset} />}
         </span>
@@ -1150,12 +1153,30 @@ function WindowRowInner({
             failing (both red) and draft from open (both arc-less/arc), color
             separates closed from draft. The glyph is the row's ONLY PR
             channel (the dot never renders PR state; see pr-status-model.ts). */}
+        {/* R1 fixed rightmost unread rail (12px at right-0): locks every green
+            unread dot onto a single vertical rail regardless of 0 / 1 / +N PRs
+            or split badges. Hidden on hover/focus alongside the PR glyph so the
+            hover action cluster reveals without shifting. */}
+        {!ghost && (
+          <span
+            aria-hidden="true"
+            data-testid="row-unread-slot"
+            className="absolute right-0 top-1/2 -translate-y-1/2 w-3 min-h-[24px] flex items-center justify-center pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden"
+          >
+            {isUnread && (
+              <span
+                data-testid="row-unread-dot"
+                className="w-[6px] h-[6px] rounded-full bg-accent-green"
+              />
+            )}
+          </span>
+        )}
         {!ghost && prOwnsGlyph(win) && (
           <>
             <span
               aria-hidden="true"
               data-testid="row-pr-glyph"
-              className={`absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center ${
+              className={`absolute right-3 top-1/2 -translate-y-1/2 flex items-center justify-center ${
                 otherOpenPr.count > 0 ? "pr-3.5 " : ""
               }px-0.5 min-w-[24px] min-h-[24px] pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${prGlyphColor(win)}`}
             >
@@ -1165,7 +1186,7 @@ function WindowRowInner({
               <span
                 aria-hidden="true"
                 data-testid="row-pr-more"
-                className={`absolute right-0 top-1/2 -translate-y-1/2 text-[10px] font-mono leading-none pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${
+                className={`absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono leading-none pointer-events-none group-hover:hidden group-has-[:focus-visible]/icons:hidden ${
                   otherOpenPr.failing ? "text-signal-red" : "text-text-secondary"
                 }`}
               >
@@ -1176,20 +1197,18 @@ function WindowRowInner({
         )}
         {/* Option 4A rest-state split badges (hidden on hover when row actions
             appear): compact `◫N` on host tabs, muted `◫` on borrowed tabs.
-            Offset left of any rest-visible trailing icons (PR glyph / +N /
-            persistent pin / popped marker) so badges never overlap them. */}
+            Offset left of the fixed 12px unread rail + any rest-visible trailing
+            icons (PR glyph / +N / persistent pin / popped marker). */}
         {!ghost &&
           (splitHostCount !== undefined && splitHostCount > 1 || Boolean(splitAwayHolderName)) && (() => {
             const prActive = prOwnsGlyph(win);
             const persistentButtons =
               (isPinnedToAny && showPinIcon ? 1 : 0) +
               (poppedOut && tabPopout && popoutLeaf !== undefined ? 1 : 0);
-            // Each persistent button takes ~28px in the flex row; PR glyph
-            // sits at right-0 (~24px, or ~38px with +N).
             const rightPx =
               Math.max(
-                prActive ? (otherOpenPr.count > 0 ? 40 : 24) : 4,
-                persistentButtons * 28 + (prActive ? 24 : 4),
+                prActive ? (otherOpenPr.count > 0 ? 52 : 36) : 16,
+                persistentButtons * 28 + (prActive ? 36 : 16),
               );
             const isHost = splitHostCount !== undefined && splitHostCount > 1;
             return isHost ? (
@@ -1336,6 +1355,20 @@ function WindowRowInner({
                   </span>
                 )}
               </>
+            )}
+          </span>
+          {/* Fixed 8px unread slot — keeps every mobile green unread dot
+              vertically aligned before the chevron regardless of PR count. */}
+          <span
+            aria-hidden="true"
+            data-testid="rail-unread-slot"
+            className="flex w-2 shrink-0 items-center justify-center"
+          >
+            {isUnread && (
+              <span
+                data-testid="row-unread-dot"
+                className="w-[6px] h-[6px] rounded-full bg-accent-green"
+              />
             )}
           </span>
           {/* 12px chevron hint — aria-hidden decoration (the Icon-System

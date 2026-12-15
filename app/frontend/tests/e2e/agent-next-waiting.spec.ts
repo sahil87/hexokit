@@ -129,32 +129,28 @@ test.describe("Agent: Next waiting palette action", () => {
    * 1. Emulate reduced motion; mock the backend with @2 waiting; navigate to
    *    /default/1.
    * 2. Locate the waiting window's status dot by its composed aria-label
-   *    (`agent — waiting 3m`) and assert it carries the
-   *    `rk-waiting-halo` class.
-   * 3. Assert the dot's ::after computed `animation-name` is `none` (no
-   *    pulse) and its `border-top-width` is `2px` (the static ring's width).
-   * 4. Assert the ::after `border-top-color` is not transparent (the static
-   *    full-yellow ring actually paints).
+   *    (`agent — waiting 3m`) and assert it renders the `status-matrix`
+   *    waiting badge without `rk-waiting-halo`.
+   * 3. Assert its `.rk-dm-wait-hi` circles have computed `animation-name` of
+   *    `none` and static `opacity` of `0.9` (the `!` glyph stays visible).
    */
-  test("waiting halo is a static ring under prefers-reduced-motion", async ({ page }) => {
+  test("waiting dot-matrix freezes to a static lit glyph under prefers-reduced-motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mockBackend(page, true);
     await page.goto(`/${SERVER}/1`);
 
-    // The waiting window's dot (agentState "waiting" → waiting pip
-    // + the additive halo). Located by its composed aria-label.
-    const halo = page.getByRole("img", { name: "agent — waiting 3m" });
-    await expect(halo).toBeVisible({ timeout: 5_000 });
-    await expect(halo).toHaveClass(/rk-waiting-halo/);
+    const dot = page.getByRole("img", { name: "agent — waiting 3m" });
+    await expect(dot).toBeVisible({ timeout: 5_000 });
+    await expect(dot).not.toHaveClass(/rk-waiting-halo/);
 
-    // The static form is carried by the dot's ::after ring: no animation, a
-    // 2px border, and a non-transparent (full-yellow) border color.
-    const ring = await halo.evaluate((el) => {
-      const cs = getComputedStyle(el, "::after");
-      return { animationName: cs.animationName, borderTopWidth: cs.borderTopWidth, borderTopColor: cs.borderTopColor };
+    const matrix = dot.getByTestId("status-matrix");
+    await expect(matrix).toHaveAttribute("data-execution", "waiting");
+
+    const hi = await matrix.locator(".rk-dm-wait-hi").first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { animationName: cs.animationName, opacity: cs.opacity };
     });
-    expect(ring.animationName).toBe("none");
-    expect(ring.borderTopWidth).toBe("2px");
-    expect(ring.borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(hi.animationName).toBe("none");
+    expect(hi.opacity).toBe("0.9");
   });
 });

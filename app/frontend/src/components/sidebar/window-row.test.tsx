@@ -11,6 +11,7 @@ import { computeRowTints, computeRowBorders, deriveUIColors, DEFAULT_DARK_THEME 
 import type { WindowInfo } from "@/types";
 import type { MergedWindow } from "@/store/window-store";
 import { makeWindow } from "@/test-utils/fixtures";
+import { resetUnreadStoreForTests } from "@/lib/tab-unread";
 import { getRiffPresets } from "@/api/client";
 import { loadMachineAgentPresetInfo, loadMachineAgentPresets, resetAgentPresetCache } from "@/lib/agent-presets";
 
@@ -34,6 +35,7 @@ vi.mock("@/lib/agent-presets", async (importOriginal) => {
 afterEach(() => {
   cleanup();
   resetMarkerPadRegistry();
+  resetUnreadStoreForTests();
 });
 
 /** The Label picker (SwatchPopover) uses `useTheme()`, which throws without a
@@ -362,7 +364,7 @@ describe("WindowRow", () => {
   // halo=waiting) — compositional vocabulary (aqo6): PR state never owns the
   // dot; the rest-state glyph is the row's only PR channel.
   describe("dot status signals", () => {
-    it("renders an additive yellow halo and yellow pip on a waiting window", () => {
+    it("renders the yellow Y4 pulsing `!` matrix badge on a waiting window with no .rk-waiting-halo", () => {
       const win = makeWindow({
         windowId: "@0",
         index: 0,
@@ -371,8 +373,10 @@ describe("WindowRow", () => {
       });
       renderRow(win);
       const dot = screen.getByLabelText("claude — waiting");
-      expect(dot.className).toContain("rk-waiting-halo");
-      expect(screen.getByTestId("status-pip").className).toContain("bg-signal-yellow");
+      expect(dot.className).not.toContain("rk-waiting-halo");
+      const badge = screen.getByTestId("status-matrix");
+      expect(badge).toHaveAttribute("data-execution", "waiting");
+      expect(badge.className).toContain("text-signal-yellow");
     });
 
     it("PR eviction: a merged PR never turns the dot purple — the glyph carries merged", () => {
@@ -390,7 +394,7 @@ describe("WindowRow", () => {
       expect(screen.queryByLabelText("PR — merged")).toBeNull();
       const dot = screen.getByLabelText("terminal — idle");
       expect(dot.className).not.toContain("text-signal-purple");
-      expect(screen.queryByTestId("status-pip")).toBeNull();
+      expect(screen.queryByTestId("status-matrix")).toBeNull();
     });
   });
 
@@ -506,15 +510,19 @@ describe("WindowRow", () => {
       const win = makeWindow({ windowId: "@0", index: 0, name: "my-shell", prNumber: 386, prState: "open" });
       const { container } = renderRowWithIcons(win);
       const glyph = screen.getByTestId("row-pr-glyph");
-      // Inside the named action cluster, absolutely anchored at its right edge
-      // with the buttons' 24px box — so its right edge == the hover ✕'s.
+      // Inside the named action cluster, shifted 12px left (`right-3`) of the
+      // fixed rightmost unread rail (`right-0 w-3`) so PRs never displace green
+      // unread dots.
       const cluster = container.querySelector("div.absolute.right-2")!;
       expect(cluster.className).toContain("group/icons");
       expect(cluster.contains(glyph)).toBe(true);
       expect(glyph.className).toContain("absolute");
-      expect(glyph.className).toContain("right-0");
+      expect(glyph.className).toContain("right-3");
       expect(glyph.className).toContain("min-w-[24px]");
       expect(glyph.className).toContain("min-h-[24px]");
+      const unreadSlot = screen.getByTestId("row-unread-slot");
+      expect(unreadSlot.className).toContain("right-0");
+      expect(unreadSlot.className).toContain("w-3");
       // Display swap (not an opacity fade) on fine-pointer hover and while
       // keyboard focus is inside the cluster; never a pointer target. COARSE
       // pointers keep the glyph at rest (the action cluster is fine-pointer-
@@ -528,6 +536,75 @@ describe("WindowRow", () => {
       // last slot swaps): both buttons still render in the cluster.
       expect(screen.getByLabelText("Pin my-shell to a board")).toBeInTheDocument();
       expect(screen.getByLabelText("Kill tab my-shell")).toBeInTheDocument();
+    });
+
+    it("R1 aligned unread rail: keeps green dot in fixed right-0 w-3 slot across 0-PR and +2 multi-PR rows, bolds title, and clears unread without touching execution on select", () => {
+      const paneBase = {
+        paneId: "%1",
+        paneIndex: 0,
+        cwd: "/tmp",
+        command: "claude",
+        isActive: true,
+        agentProvider: "claude",
+        agentSessionRef: "sess-r1",
+      };
+      const initial = makeWindow({
+        windowId: "@51",
+        index: 0,
+        name: "multi-pr-stack",
+        agentProvider: "claude",
+        agentState: "idle",
+        prNumber: 100,
+        prUrl: "https://github.com/o/r/pull/100",
+        prState: "open",
+        prChecks: "pass",
+        prs: [
+          { url: "https://github.com/o/r/pull/100", number: 100, state: "open", checks: "pass" },
+          { url: "https://github.com/o/r/pull/101", number: 101, state: "open", checks: "pass" },
+          { url: "https://github.com/o/r/pull/102", number: 102, state: "open", checks: "pass" },
+        ],
+        panes: [{ ...paneBase, agentResultId: "r1" }],
+      });
+      const baseProps = {
+        session: "alpha",
+        server: "srv",
+        isDragOver: false,
+        editingWindow: null,
+        editingName: "",
+        inputRef: { current: null },
+        onSelectWindow: vi.fn(),
+        onStartEditing: vi.fn(),
+        onWindowNameChange: vi.fn(),
+        onRenameKeyDown: vi.fn(),
+        onRenameBlur: vi.fn(),
+        onKillClick: vi.fn(),
+      };
+      const { rerender } = render(<WindowRow {...baseProps} win={initial} isSelected={false} />);
+      expect(screen.queryByTestId("row-unread-dot")).toBeNull();
+
+      // Background delivery + new working turn: BOTH working matrix AND aligned green dot render.
+      const workingUnread = {
+        ...initial,
+        agentState: "active",
+        panes: [{ ...paneBase, agentResultId: "r2" }],
+      };
+      rerender(<WindowRow {...baseProps} win={workingUnread} isSelected={false} />);
+      const unreadSlot = screen.getByTestId("row-unread-slot");
+      const unreadDot = screen.getByTestId("row-unread-dot");
+      expect(unreadSlot.className).toContain("right-0");
+      expect(unreadSlot.contains(unreadDot)).toBe(true);
+      expect(unreadDot.className).toContain("bg-accent-green");
+      expect(screen.getByTestId("row-pr-glyph").className).toContain("right-3");
+      expect(screen.getByTestId("row-pr-more")).toHaveTextContent("+2");
+      expect(screen.getByTestId("row-pr-more").className).toContain("right-3");
+      expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "working");
+      expect(screen.getByText("multi-pr-stack").className).toContain("font-bold");
+
+      // Selecting the tab clears ONLY the green unread dot + bold weight; working matrix stays!
+      rerender(<WindowRow {...baseProps} win={workingUnread} isSelected={true} />);
+      expect(screen.queryByTestId("row-unread-dot")).toBeNull();
+      expect(screen.getByText("multi-pr-stack").className).not.toContain("font-bold");
+      expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "working");
     });
 
     it("pinned rest state `[pin][PR]`: the persistent pin glyph coexists with the rest PR glyph", () => {
@@ -1445,12 +1522,71 @@ describe("coarse pointer: rest glyph, rail target, and plain status dot", () => 
       expect(chevron.className).toContain("w-3");
       expect(chevron.className).toContain("opacity-55");
       expect(chevron.getAttribute("aria-hidden")).toBe("true");
-      // The 16px glyph slot holds an empty span when the row owns no PR, so
-      // the chevron column never shifts sideways.
-      const glyphSlot = chevron.previousElementSibling as HTMLElement;
+      // Fixed 8px unread slot sits immediately before the chevron, and the 16px
+      // PR glyph slot sits to its left — both hold empty spans when absent so
+      // neither the unread column nor the chevron ever shifts sideways.
+      const unreadSlot = chevron.previousElementSibling as HTMLElement;
+      expect(unreadSlot.getAttribute("data-testid")).toBe("rail-unread-slot");
+      expect(unreadSlot.className).toContain("w-2");
+      expect(unreadSlot.children).toHaveLength(0);
+      const glyphSlot = unreadSlot.previousElementSibling as HTMLElement;
       expect(glyphSlot.className).toContain("w-4");
       expect(glyphSlot.children).toHaveLength(0);
       expect(screen.queryByTestId("row-pr-glyph")).toBeNull();
+    });
+
+    it("renders the green unread dot in the coarse rail slot alongside failed execution and bold title", () => {
+      const base = makeWindow({
+        windowId: "@99",
+        index: 0,
+        name: "codex-err",
+        agentProvider: "codex",
+        agentState: "idle",
+        panes: [
+          {
+            paneId: "%1",
+            paneIndex: 0,
+            cwd: "/tmp",
+            command: "codex",
+            isActive: true,
+            agentProvider: "codex",
+            agentSessionRef: "thread-99",
+            agentResultId: "r1",
+          },
+        ],
+      });
+      const { rerender } = renderCoarseRow(base, { isSelected: false });
+      expect(screen.queryByTestId("row-unread-dot")).toBeNull();
+
+      const failedUnread = {
+        ...base,
+        agentFailed: true,
+        panes: [{ ...base.panes![0]!, agentResultId: "r2" }],
+      };
+      rerender(
+        <WindowRow
+          win={failedUnread}
+          session="alpha"
+          server="srv"
+          isSelected={false}
+          isDragOver={false}
+          editingWindow={null}
+          editingName=""
+          inputRef={{ current: null }}
+          onSelectWindow={vi.fn()}
+          onStartEditing={vi.fn()}
+          onRenameKeyDown={vi.fn()}
+          onRenameBlur={vi.fn()}
+          onWindowNameChange={vi.fn()}
+          onKillClick={vi.fn()}
+        />,
+      );
+      const rail = screen.getByTestId("status-rail");
+      const unreadDot = screen.getByTestId("row-unread-dot");
+      expect(rail.contains(unreadDot)).toBe(true);
+      expect(unreadDot.className).toContain("bg-accent-green");
+      expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "failed");
+      expect(screen.getByText("codex-err").className).toContain("font-bold");
     });
 
     it("does not render on fine pointers or on ghost rows", () => {

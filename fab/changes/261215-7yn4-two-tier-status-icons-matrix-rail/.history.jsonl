@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T10:18:50Z"}
+{"args":"Two-tier status icons: 4x4 circular LED dot-matrix execution badges and R1 aligned green unread rail","cmd":"fab-proceed","event":"command","ts":"2026-12-15T10:18:50Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T10:19:56Z"}
+{"action":"exit","duration_s":66,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T10:19:56Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T10:20:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T10:20:09Z"}
+{"action":"exit","driver":"fab-fff","duration_s":950,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T10:35:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T10:35:59Z"}
+{"action":"exit","driver":"fab-fff","duration_s":0,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-15T10:35:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-15T10:35:59Z"}
+{"event":"review","result":"passed","ts":"2026-12-15T10:35:59Z"}
+{"action":"exit","driver":"fab-fff","duration_s":60,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-15T10:36:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-15T10:36:59Z"}
+{"action":"exit","driver":"fab-fff","duration_s":88,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-15T10:38:27Z"}
