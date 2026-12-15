@@ -30,6 +30,13 @@ import { Tip } from "@/components/tip";
 import { displayVersion } from "@/lib/palette/version";
 import { deriveEffectiveSessionOrder } from "@/lib/palette/move";
 import { readLastWindow, resolveServerLandingWindow } from "@/lib/last-window-per-server";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import {
+  DEFAULT_HOME_SERVER,
+  consumeInitialHomeRedirect,
+  isInitialHomeRedirectConsumed,
+  isSoleHomeWorkspace,
+} from "@/lib/initial-landing";
 
 /** Well-known / system ports (< 1024, the reserved range) — sshd:22, smtp:25,
  *  etc. With the SERVICES zone now showing ALL listening ports (no HTTP probe
@@ -128,6 +135,48 @@ export function HostOverviewPage() {
   // Recovery offers + flows (the RECOVERY zone below and its palette verbs
   // share this one hook instance — one fetch, one mutation flow).
   const recovery = useRecoveryOffers();
+  const { isOpen: settingsOpen } = useSettingsDialog();
+  // One-shot per-page-load landing redirect: when opening `/` on a fresh box
+  // whose sole non-infra workspace is `home` (with no ?settings= overlay and
+  // no recovery offers), jump straight into `/home/<window>`. Subsequent
+  // explicit visits to `/` stay on Host Overview.
+  useEffect(() => {
+    if (isInitialHomeRedirectConsumed()) return;
+    if (!serversLoaded || !recovery.loaded) return;
+    if (settingsOpen || recovery.offers.length > 0 || !isSoleHomeWorkspace(servers)) {
+      consumeInitialHomeRedirect();
+      return;
+    }
+    attachServer(DEFAULT_HOME_SERVER);
+    const homeSessions = sessionsByServer.get(DEFAULT_HOME_SERVER) ?? [];
+    if (homeSessions.length === 0) return;
+    const windowId = resolveServerLandingWindow({
+      sessions: homeSessions,
+      sessionOrder: deriveEffectiveSessionOrder(
+        homeSessions.map((s) => s.name),
+        sessionOrderByServer.get(DEFAULT_HOME_SERVER) ?? [],
+      ),
+      remembered: readLastWindow(DEFAULT_HOME_SERVER),
+    });
+    if (!windowId) return;
+    consumeInitialHomeRedirect();
+    navigate({
+      to: "/$server/$window",
+      params: { server: DEFAULT_HOME_SERVER, window: windowId },
+      search: {},
+      replace: true,
+    });
+  }, [
+    attachServer,
+    navigate,
+    recovery.loaded,
+    recovery.offers.length,
+    servers,
+    serversLoaded,
+    sessionOrderByServer,
+    sessionsByServer,
+    settingsOpen,
+  ]);
   // Recovery palette verbs (Constitution V): `Server: Restore <name>` /
   // `Restore all previous servers` / `Server: Dismiss recovery <name>` /
   // `Dismiss all previous servers` — one entry per offer (the bulk verbs gated

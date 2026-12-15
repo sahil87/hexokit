@@ -192,6 +192,16 @@ func (s *Supervisor) scanSockets() {
 	}
 }
 
+// ObserveSocket synchronously refreshes and attaches a single tmux socket name
+// (used after startup seeding so the new socket is live before HTTP listen
+// without waiting for fsnotify).
+func (s *Supervisor) ObserveSocket(name string) {
+	if s.ctx == nil {
+		return
+	}
+	s.observeSocket(name)
+}
+
 func (s *Supervisor) observeSocket(name string) {
 	s.socketMu.Lock()
 	present := s.refreshSocketLocked(name)

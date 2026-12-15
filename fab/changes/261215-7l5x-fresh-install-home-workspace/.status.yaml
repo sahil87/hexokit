@@ -1,0 +1,54 @@
+id: 7l5x
+name: 261215-7l5x-fresh-install-home-workspace
+created: 2026-12-15T19:15:51Z
+created_by: sahil87
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 13
+    acceptance_completed: 0
+confidence:
+    certain: 6
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 81.1
+        reversibility: 90.6
+        competence: 88.9
+        disambiguation: 84.4
+stage_metrics:
+    intake: {started_at: "2026-12-15T19:15:51Z", driver: fab-new, iterations: 1, completed_at: "2026-12-15T19:23:32Z", first_started_at: "2026-12-15T19:15:51Z", active_s: 129}
+    apply: {started_at: "2026-12-15T19:23:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:45:12Z", first_started_at: "2026-12-15T19:23:32Z", active_s: 1300}
+    review: {started_at: "2026-12-15T19:45:12Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T19:45:12Z"}
+prs: []
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-15T19:45:12Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:45:12Z

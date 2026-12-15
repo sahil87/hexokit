@@ -1,0 +1,13 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-15T19:15:51Z"}
+{"args":"Execute step W2 (fresh-install-home-workspace) of the plan at /Users/sahil/code/sahil87/hexokit/fab/plans/sahil/26-12-15-tailscale-onboarding-home-autorestore.md.","cmd":"fab-new","event":"command","ts":"2026-12-15T19:15:51Z"}
+{"delta":"+0.0","event":"confidence","score":4.9,"trigger":"calc-score","ts":"2026-12-15T19:17:50Z"}
+{"action":"exit","duration_s":129,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T19:18:00Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T19:22:40Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T19:23:32Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-15T19:28:52Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-15T19:31:23Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-15T19:32:13Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-15T19:35:32Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-15T19:44:58Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1300,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T19:45:12Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T19:45:12Z"}

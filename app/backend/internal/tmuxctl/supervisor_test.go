@@ -966,3 +966,28 @@ func TestIsUnixSocket(t *testing.T) {
 		}
 	}
 }
+
+func TestSupervisor_ObserveSocket(t *testing.T) {
+	dir := newSocketDir(t)
+	reg := newTestOpenRegistry()
+	s := NewSupervisor(nil)
+	s.watchDir = dir
+	s.open = reg.openFn()
+
+	// Unstarted supervisor (nil ctx) is a safe no-op.
+	makeSocket(t, dir, "home")
+	s.ObserveSocket("home")
+	if got := reg.opened(); len(got) != 0 {
+		t.Fatalf("ObserveSocket before Start opened %v, want none", got)
+	}
+
+	// Started supervisor synchronously registers and opens the socket.
+	s.ctx = context.Background()
+	s.ObserveSocket("home")
+	if s.Get("home") == nil {
+		t.Fatal("ObserveSocket did not synchronously register home client")
+	}
+	if got := s.Sockets(); !slices.Equal(got, []string{"home"}) {
+		t.Errorf("Sockets() = %v, want [home]", got)
+	}
+}
