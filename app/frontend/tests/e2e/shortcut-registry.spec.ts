@@ -1447,4 +1447,104 @@ test.describe("docked compose strip shortcut carve-out", () => {
     await page.waitForTimeout(150);
     expect(operatorRequests).toHaveLength(1);
   });
+
+  /**
+   * Proves: on macOS, plain `Ctrl` and `Shift+Ctrl` chords inside the docked
+   * Compose strip (`Ctrl+E`, `Ctrl+K`, `Shift+Ctrl+E`) do not match `⌘` /
+   * `⇧⌘` bindings (`window-fix-name-operator`, `command-palette`,
+   * `rename-window`), leaving Cocoa Emacs/readline chords untouched while
+   * genuine `⌘E` still dispatches Fix tab name.
+   *
+   * Steps:
+   * 1. Spoof macOS platform, enable the docked compose strip, and mock an
+   *    operator-capable session plus `POST /api/windows/*\/operator-request`.
+   * 2. Open `/default/1`, focus `compose-strip-input`, and type draft text.
+   * 3. Press `Control+KeyE` (`Ctrl+E`) → verify no operator request fires and
+   *    no toast appears.
+   * 4. Press `Control+KeyK` (`Ctrl+K`) → verify the Command Palette stays closed.
+   * 5. Press `Shift+Control+KeyE` (`⇧⌃E`) → verify inline `Tab name` rename
+   *    does not open.
+   * 6. Press `Meta+KeyE` (`⌘E`) → verify one `fix-tab-name` operator request
+   *    fires and the confirmation toast appears.
+   */
+  test("on macOS, Ctrl+E / Ctrl+K / Shift+Ctrl+E pass through compose strip without triggering ⌘/⇧⌘ shortcuts", async ({ page }) => {
+    await spoofMacPlatform(page);
+    await page.addInitScript(() => {
+      localStorage.setItem("hexokit-compose-strip", "true");
+    });
+
+    const payload = JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "win-one",
+            worktreePath: "/tmp/win-one",
+            activity: "active",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            agentState: "idle",
+            agentProvider: "claude",
+            agentPaneAvailable: true,
+            conversationAvailable: true,
+          },
+          {
+            windowId: "@9",
+            index: 1,
+            name: "operator",
+            worktreePath: "/tmp/op",
+            activity: "idle",
+            isActiveWindow: false,
+            activityTimestamp: 0,
+            agentState: "idle",
+            role: "operator",
+          },
+        ],
+      },
+    ]);
+    await mockBackend(page, payload);
+
+    const operatorRequests: { url: string; template?: string }[] = [];
+    await page.route("**/api/windows/*/operator-request*", async (route) => {
+      const body = route.request().postDataJSON() as { template?: string } | null;
+      operatorRequests.push({ url: route.request().url(), template: body?.template });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true }),
+      });
+    });
+
+    await gotoWindowOne(page);
+
+    const composeInput = page.getByTestId("compose-strip-input");
+    await expect(composeInput).toBeVisible();
+    await composeInput.click();
+    await composeInput.fill("emacs line editing");
+    await expect(composeInput).toBeFocused();
+
+    // Ctrl+E must not trigger ⌘E (Fix tab name).
+    await page.keyboard.press("Control+KeyE");
+    await page.waitForTimeout(150);
+    expect(operatorRequests).toHaveLength(0);
+    await expect(page.getByText("Sent to operator — tab will rename shortly")).toHaveCount(0);
+
+    // Ctrl+K must not open the Command Palette (⌘K).
+    await page.keyboard.press("Control+KeyK");
+    await page.waitForTimeout(150);
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+
+    // Shift+Ctrl+E must not trigger ⇧⌘E (Rename tab).
+    await page.keyboard.press("Shift+Control+KeyE");
+    await page.waitForTimeout(150);
+    await expect(page.getByLabel("Tab name")).toHaveCount(0);
+
+    // Genuine ⌘E still triggers Fix tab name.
+    await page.keyboard.press("Meta+KeyE");
+    await expect.poll(() => operatorRequests.length).toBe(1);
+    expect(operatorRequests[0].template).toBe("fix-tab-name");
+    await expect(page.getByText("Sent to operator — tab will rename shortly")).toBeVisible();
+  });
 });
