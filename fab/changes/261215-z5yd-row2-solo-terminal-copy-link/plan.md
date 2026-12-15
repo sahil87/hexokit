@@ -53,24 +53,28 @@ Unit tests in `app/frontend/src/components/top-bar.test.tsx` and Playwright e2e 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `CopyLinkButton` is exported from `app/frontend/src/components/top-bar.tsx` with `variant?: "icon" | "verb"` using `VERB_BUTTON_CLASS` when `"verb"` and retaining existing `icon` variant styling when `"icon"` or omitted
-- [ ] A-002 R2: On solo desktop terminal tabs (`singleTerminal`), `app/frontend/src/app.tsx` renders `CopyLinkButton` (`variant="verb"`, `data-testid="top-bar-copy-link"`) in Row 2 `paneActions` between `PaneSegment` and `PopOutButton`
-- [ ] A-003 R2: `Copy tab link` remains available in Row 1's `More controls` (`⋮`) overflow menu under **Tab**, and split views (`arity >= 2`) render no Row 2 copy-link button (per-tile `tile-header-copy-link` handles split tiles)
+- [x] A-001 R1: `CopyLinkButton` is exported from `app/frontend/src/components/top-bar.tsx` with `variant?: "icon" | "verb"` using `VERB_BUTTON_CLASS` when `"verb"` and retaining existing `icon` variant styling when `"icon"` or omitted — verified at `app/frontend/src/components/top-bar.tsx:3099-3156`
+- [x] A-002 R2: On solo desktop terminal tabs (`singleTerminal`), `app/frontend/src/app.tsx` renders `CopyLinkButton` (`variant="verb"`, `data-testid="top-bar-copy-link"`) in Row 2 `paneActions` between `PaneSegment` and `PopOutButton` — verified at `app/frontend/src/app.tsx:6705-6716`
+- [x] A-003 R2: `Copy tab link` remains available in Row 1's `More controls` (`⋮`) overflow menu under **Tab**, and split views (`arity >= 2`) render no Row 2 copy-link button (per-tile `tile-header-copy-link` handles split tiles) — verified at `top-bar.tsx:1324-1336`, `app.tsx:6696-6716`, and `canonical-tab-links.spec.ts:190-217,454-496`
 
 ### Scenario Coverage
 
-- [ ] A-004 R3: Unit tests in `app/frontend/src/components/top-bar.test.tsx` verify `CopyLinkButton` `variant="verb"` geometry, canonical URL copy, checkmark confirmation, and `window.location.origin` fallback
-- [ ] A-005 R3: Playwright e2e tests in `app/frontend/tests/e2e/canonical-tab-links.spec.ts` verify solo desktop Row 2 `top-bar-copy-link` visibility, live canonical copy + fallback, overflow menu item, and split-view absence of Row 2 duplicate
+- [x] A-004 R3: Unit tests in `app/frontend/src/components/top-bar.test.tsx` verify `CopyLinkButton` `variant="verb"` geometry, canonical URL copy, checkmark confirmation, and `window.location.origin` fallback — verified at `app/frontend/src/components/top-bar.test.tsx:3211-3279`
+- [x] A-005 R3: Playwright e2e tests in `app/frontend/tests/e2e/canonical-tab-links.spec.ts` verify solo desktop Row 2 `top-bar-copy-link` visibility, live canonical copy + fallback, overflow menu item, and split-view absence of Row 2 duplicate — verified at `app/frontend/tests/e2e/canonical-tab-links.spec.ts:140-217,454-496`
 
 ### Code Quality
 
-- [ ] A-006 Pattern consistency: Reuses `CopyLinkButton` and `VERB_BUTTON_CLASS` without duplicating clipboard/toast/canonical-URL logic; Playwright `test()` blocks carry Constitution-compliant JSDoc intent comments
-- [ ] A-007 Verification gates: `npx tsc --noEmit`, `just test-frontend`, `just test-e2e "canonical-tab-links"`, `just test-e2e "minimal-ui"`, and `just build` pass cleanly
+- [x] A-006 Pattern consistency: Reuses `CopyLinkButton` and `VERB_BUTTON_CLASS` without duplicating clipboard/toast/canonical-URL logic; Playwright `test()` blocks carry Constitution-compliant JSDoc intent comments — verified across all touched files
+- [x] A-007 Verification gates: `npx tsc --noEmit`, `just test-frontend`, `just test-e2e "canonical-tab-links"`, `just test-e2e "minimal-ui"`, and `just build` pass cleanly — verified (`tsc` clean; 338/338 vitest files / 7340 tests passed; `canonical-tab-links` 7/7 passed; `minimal-ui` 7/7 passed with 1 unrelated tmux-status-off retry; `tty-header-telemetry` 4/4 passed; `just build` succeeded)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
