@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveOpenAIMCPKey, restartOpenAIMCP } from "@/api/client";
 import { useOpenAIMCP, type OpenAIMCPSignal } from "@/contexts/session-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import type { SettingsRegistry } from "@/components/settings-registry-seam";
 import { BoolToggle } from "@/components/settings-all-panel";
+import { ScopeRow } from "@/components/settings-scope-mark";
 import { controlClass } from "@/components/control";
 import {
   useTextSettingDraft,
@@ -20,11 +22,83 @@ export type OpenAIMCPRegistry = Pick<SettingsRegistry, "entries" | "settingValue
 
 const chipClass = controlClass({ variant: "chip" });
 
+const COMPACT_STATE_LABEL: Record<OpenAIMCPSignal["state"], string> = {
+  off: "Off",
+  unconfigured: "Needs setup",
+  installing: "Installing…",
+  stopped: "Not running",
+  starting: "Starting…",
+  ready: "Ready",
+  degraded: "Degraded",
+};
+
 /**
- * The ChatGPT connector rows in Settings → General (docs/specs/openai-mcp.md
- * § The curated row): the switch and tunnel ID ride the settings registry;
- * the API key is write-only through its own route and is never prefilled or
- * read back; the status line and Restart come from the `openai-mcp` stream.
+ * Collapsible wrapper for the ChatGPT connector rows in Settings → Remote →
+ * Connections. Collapsed by default while off so the niche opt-in tunnel
+ * doesn't clutter Settings; auto-expands when the connector is enabled (so an
+ * active outbound tunnel is never hidden) or when deep-linked directly to
+ * `SETTINGS_PLACES.openaiMcp` (e.g. from the command palette).
+ */
+export function OpenAIMCPDisclosure({ registry }: { registry: OpenAIMCPRegistry }) {
+  const signal = useOpenAIMCP();
+  const { address, arrival } = useSettingsDialog();
+  const enabled = registry.settingValue("openai_mcp.enabled") === true || signal?.enabled === true;
+  const isDeepLinked =
+    address.tab === SETTINGS_PLACES.openaiMcp.tab &&
+    address.section === SETTINGS_PLACES.openaiMcp.section;
+
+  const [open, setOpen] = useState(() => enabled || isDeepLinked);
+  const prevEnabledRef = useRef(enabled);
+
+  useEffect(() => {
+    if (enabled && !prevEnabledRef.current) {
+      setOpen(true);
+    }
+    prevEnabledRef.current = enabled;
+  }, [enabled]);
+
+  useEffect(() => {
+    if (isDeepLinked) {
+      setOpen(true);
+    }
+  }, [isDeepLinked, arrival]);
+
+  const summaryState: OpenAIMCPSignal["state"] = signal?.state ?? (enabled ? "starting" : "off");
+  const summaryLabel = COMPACT_STATE_LABEL[summaryState];
+
+  return (
+    <>
+      <ScopeRow scope="host" className="py-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          data-testid="settings-openai-mcp-disclosure"
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex items-center gap-2 text-xs text-text-secondary hover:text-text-primary transition-colors"
+        >
+          <span>{open ? "▾ ChatGPT connector" : "▸ ChatGPT connector"}</span>
+          {!open && (
+            <span
+              data-testid="settings-openai-mcp-summary"
+              data-state={summaryState}
+              className="text-[10px] text-text-secondary"
+            >
+              {summaryLabel}
+            </span>
+          )}
+        </button>
+      </ScopeRow>
+      {open && <OpenAIMCPSettingsRows registry={registry} />}
+    </>
+  );
+}
+
+/**
+ * The ChatGPT connector rows in Settings → Remote → Connections
+ * (docs/specs/openai-mcp.md § The curated row): the switch and tunnel ID ride
+ * the settings registry; the API key is write-only through its own route and is
+ * never prefilled or read back; the status line and Restart come from the
+ * `openai-mcp` stream.
  */
 export function OpenAIMCPSettingsRows({ registry }: { registry: OpenAIMCPRegistry }) {
   const signal = useOpenAIMCP();

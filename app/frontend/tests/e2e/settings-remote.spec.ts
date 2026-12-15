@@ -8,7 +8,8 @@ import { emitTailscale, mockStateSocket } from "./_state-socket-mock";
 
 /**
  * Settings → Remote tab: covers tab registration (`?settings=remote`),
- * preservation of Settings → General's MCP endpoint row, live `event: tailscale`
+ * the Connections topic (MCP endpoint + collapsed ChatGPT connector disclosure),
+ * live `event: tailscale`
  * state transitions (cert-gated canonical URLs, Tailnet Lock copyable command,
  * palette `Remote: Copy canonical URL` gating), end-to-end `+ Add host` live
  * `/api/health` probe + save + reachability + remove against the rig backend,
@@ -106,12 +107,12 @@ test.describe("Settings → Remote tab", () => {
    * 1. Navigate to `/?settings=remote` at desktop viewport.
    * 2. Verify the Settings dialog is open and the tab rail lists Remote
    *    immediately after Agents with `aria-selected="true"`.
-   * 3. Verify both `This host` and `Other hosts` sections render inside the
-   *    Remote panel.
-   * 4. Switch to the General tab and assert `settings-mcp-endpoint` remains
-   *    visible.
+   * 3. Verify `This host`, `Other hosts`, and `Connections` (with MCP endpoint
+   *    and collapsed ChatGPT connector disclosure) render inside the Remote panel.
+   * 4. Switch to the General tab and assert `settings-mcp-endpoint` is no longer
+   *    on General.
    */
-  test("?settings=remote opens the Remote tab after Agents and preserves General MCP endpoint", async ({ page }) => {
+  test("?settings=remote opens the Remote tab after Agents and renders Connections", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/?settings=remote");
 
@@ -125,9 +126,12 @@ test.describe("Settings → Remote tab", () => {
     const panel = dialog.getByTestId("settings-remote-panel");
     await expect(panel.getByRole("region", { name: /^This host/ })).toBeVisible();
     await expect(panel.getByRole("region", { name: "Other hosts" })).toBeVisible();
+    const connections = panel.getByRole("region", { name: "Connections" });
+    await expect(connections.getByTestId("settings-mcp-endpoint")).toBeVisible();
+    await expect(connections.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "false");
 
     await dialog.getByRole("tab", { name: "General" }).click();
-    await expect(dialog.getByTestId("settings-mcp-endpoint")).toBeVisible();
+    await expect(dialog.getByTestId("settings-mcp-endpoint")).toHaveCount(0);
   });
 
   /**
@@ -377,5 +381,42 @@ test.describe("Settings → Remote tab", () => {
       return { docOverflow, panelOverflow };
     });
     expect(overflow).toEqual({ docOverflow: false, panelOverflow: false });
+  });
+
+  /**
+   * Proves: the ChatGPT connector disclosure under Settings → Remote →
+   * Connections toggles open/closed when off and auto-expands when arriving via
+   * the `/?settings=remote/openai-mcp` deep link.
+   *
+   * Steps:
+   * 1. Navigate to `/?settings=remote`; assert the ChatGPT connector disclosure
+   *    starts collapsed (`aria-expanded="false"`) and the switch is hidden.
+   * 2. Click the disclosure; assert `aria-expanded="true"` and the switch
+   *    renders. Click again to collapse.
+   * 3. Navigate to `/?settings=remote/openai-mcp`; assert the Remote tab is
+   *    selected and the disclosure auto-expands with the switch visible.
+   */
+  test("ChatGPT connector disclosure toggles and auto-expands on ?settings=remote/openai-mcp", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?settings=remote");
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const disclosure = dialog.getByTestId("settings-openai-mcp-disclosure");
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toHaveCount(0);
+
+    await disclosure.click();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
+
+    await disclosure.click();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toHaveCount(0);
+
+    await page.goto("/?settings=remote/openai-mcp");
+    await expect(dialog.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
   });
 });

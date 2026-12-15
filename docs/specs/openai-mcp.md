@@ -39,7 +39,7 @@ the relay.
    associates it with their ChatGPT workspace, and mints a runtime API key whose
    principal has **Tunnels Read + Use**. Both steps are OpenAI's; HexoKit links to
    the page and does nothing else here (§ Out of scope).
-2. Opens Settings → General → **ChatGPT connector**, pastes the tunnel ID and the
+2. Opens Settings → Remote → Connections → **ChatGPT connector**, pastes the tunnel ID and the
    API key, and turns the switch on.
 3. The daemon downloads `tunnel-client` if it is not installed, starts it, and the
    row's status line moves `installing` → `starting` → `ready`.
@@ -87,8 +87,10 @@ The API key is **not** a registry entry. `config.yaml` is often dotfiles-managed
 
 ## The curated row
 
-Settings → General gains a **ChatGPT connector** section under the existing MCP
-endpoint row, because the connector is that endpoint's off-box door:
+Settings → Remote → **Connections** hosts the MCP endpoint row and a collapsible
+**ChatGPT connector** disclosure below it (collapsed by default while off,
+showing a compact status summary; auto-expanded when enabled or deep-linked to
+`remote/openai-mcp`), because the connector is that endpoint's off-box door:
 
 - The `openai_mcp.enabled` switch.
 - A Tunnel ID text field bound to `openai_mcp.tunnel_id`.

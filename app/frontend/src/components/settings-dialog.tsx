@@ -41,8 +41,7 @@ import { SHELL_NOTIFICATIONS_KEY } from "@/lib/shell-notifications";
 import { TERMINAL_FONT_STORAGE_KEY } from "@/lib/viewer-prefs-cache";
 import { scopeAccentStyle, SettingsScopeProvider, SettingsScopeStrip, useSettingsScope } from "@/components/settings-scope-mark";
 import { useSettingsRegistry, type SettingsRegistry } from "@/components/settings-registry-seam";
-import { SettingsAllPanel, BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
-import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
+import { SettingsAllPanel, BoolToggle } from "@/components/settings-all-panel";
 import { controlClass } from "@/components/control";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import { useAppZoom } from "@/hooks/use-app-zoom";
@@ -56,7 +55,6 @@ import {
 } from "@/components/text-setting-core";
 import { SettingsAgentsPanel } from "@/components/settings-agents-panel";
 import { SettingsRemotePanel } from "@/components/settings-remote-panel";
-import { OpenAIMCPSettingsRows } from "@/components/settings-openai-mcp";
 
 /**
  * A labeled text setting committed on Enter/blur (the window-rename
@@ -599,26 +597,6 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Read-only: the MCP streamable-HTTP endpoint as this browser reaches the
- *  daemon (display-only — no registry key behind it). */
-function McpEndpointRow() {
-  const url = mcpEndpointUrl();
-  return (
-    <PreferenceRow
-      label="MCP endpoint"
-      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> xk mcp instead."
-      anchor={SETTINGS_PLACES.mcp}
-    >
-      <div className="flex items-start gap-2 min-[480px]:pt-0.5">
-        <code data-testid="settings-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
-          {url}
-        </code>
-        <CopyValueButton value={url} label="Copy MCP endpoint" />
-      </div>
-    </PreferenceRow>
-  );
-}
-
 function GeneralPanel({
   hostname,
   instanceName,
@@ -657,10 +635,6 @@ function GeneralPanel({
           anchor={SETTINGS_PLACES.sshHost}
           commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
         />
-      </SettingsTopic>
-      <SettingsTopic label="Connections">
-        <McpEndpointRow />
-        <OpenAIMCPSettingsRows registry={registry} />
       </SettingsTopic>
       <DaemonAutostartRow />
       <SettingsTopic label="Behaviour">
