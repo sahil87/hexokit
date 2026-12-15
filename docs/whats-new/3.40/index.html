@@ -3,111 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your sidebar learned to tell Claude from Codex — and how full their heads are.</title>
-  <meta name="description" content="Tabs now wear their agent's CLI icon with a 4-state presence pip. The PANE panel shows live model, effort, context-window %, and tokens/sec.">
+  <title>HexoKit brought its own Tailscale. Put the SSH tunnels down.</title>
+  <meta name="description" content="Flip one switch in Settings → Remote to give any host a *.ts.net HTTPS URL with automatic Tailscale auth. No more port forwarding or SSH tunnels.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: three agents with distinct hats and presence pips beside a PANE card showing run/mdl/ctx. */
+    /* Resting state: stick figure tangled in SSH pipes on the left; hexagon-headed HexoKit strolling across the green ts.net bridge on the right. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
-    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .badge { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .bar-bg { fill: color-mix(in srgb, var(--bn-fg) 10%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .bar-fill { fill: color-mix(in srgb, var(--bn-accent) 45%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.6; }
-    .pip-blue { fill: #5aa7ff; stroke: var(--bn-bg); stroke-width: 1.6; }
-    .pip-wait { fill: var(--bn-warning); stroke: var(--bn-bg); stroke-width: 1.6; transform-box: fill-box; transform-origin: 50% 50%; animation: waitpulse 1.5s ease-in-out infinite; }
-    .pip-green { fill: var(--bn-accent); stroke: var(--bn-bg); stroke-width: 1.6; }
-    .halo { fill: none; stroke: var(--bn-warning); stroke-width: 1.8; transform-box: fill-box; transform-origin: 50% 50%; animation: halo 1.5s ease-out infinite; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .pipe { fill: none; stroke: var(--bn-warning); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .bridge { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .switch-on { fill: color-mix(in srgb, var(--bn-accent) 26%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; }
+    .knob { fill: var(--bn-accent); }
     .dot { fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .cli { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
-    .state { font: 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .regk { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); }
-    .regv { font: 11px ui-monospace, monospace; fill: var(--bn-fg); }
-    .regacc { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); }
-    .regwarn { font: 700 11px ui-monospace, monospace; fill: var(--bn-warning); }
+    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .tag-warn { font: 700 10px ui-monospace, monospace; fill: var(--bn-warning); text-anchor: middle; }
+    .label { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .stroll { animation: stroll 3.6s ease-in-out infinite; }
+    .pulse { animation: pulse 2.6s ease-in-out infinite; }
 
-    @keyframes waitpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
-    @keyframes halo { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
+    @keyframes stroll { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(12px); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, four sidebar tab badges labelled claude, codex, pi, and terminal, wearing presence pips for working (blue), waiting (pulsing yellow), unread (green), and quiet (none). On the right, a PANE register card showing run, mdl with model and effort, and ctx with a context-window fill bar and tokens per second.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure is tangled in knotted orange ssh -L pipes saying port 3104 again. On the right, hexagon-headed HexoKit flips a green Tailscale toggle and strolls across a clean *.ts.net HTTPS bridge between two machines, saying one switch.">
         <defs>
-          <filter id="rough-icons"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="40"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+          <filter id="rough-tsnet"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="39"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-icons)">
-          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
+        <g filter="url(#rough-tsnet)">
+          <path class="ink-soft" d="M12 180 Q160 177 310 180 T608 179"></path>
 
-          <!-- four tab icon chips in a lineup -->
-          <rect class="badge" x="26" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="pip-blue" cx="74" cy="124" r="8"></circle>
+          <!-- left: stick figure tangled in knotted SSH tunnels -->
+          <circle class="ink" cx="102" cy="82" r="14"></circle>
+          <circle class="dot" cx="97" cy="80" r="2.2"></circle><circle class="dot" cx="107" cy="80" r="2.2"></circle>
+          <path class="ink" d="M97 90 Q102 86 108 90"></path>
+          <path class="ink" d="M102 96 L102 140 M102 140 L90 178 M102 140 L114 178 M102 108 L78 100 M102 108 L126 116"></path>
+          <path class="pipe" d="M26 164 C22 120 68 158 76 118 C82 90 134 102 132 130 C130 156 76 154 74 134 C72 114 148 112 162 146 C170 166 138 176 124 164"></path>
+          <path class="pipe" d="M44 106 C56 96 74 116 64 132 C54 148 138 148 154 126" style="stroke-width: 1.9"></path>
 
-          <rect class="badge" x="98" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="halo" cx="146" cy="124" r="8"></circle>
-          <circle class="pip-wait" cx="146" cy="124" r="8"></circle>
+          <!-- divider -->
+          <path class="ink-soft" d="M214 36 V174" stroke-dasharray="5 6"></path>
 
-          <rect class="badge" x="170" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="pip-green" cx="218" cy="124" r="8"></circle>
+          <!-- right: two machines connected by a clean green ts.net bridge -->
+          <rect class="box" x="242" y="122" width="66" height="54" rx="5"></rect>
+          <path class="ink-soft" d="M252 136 H298 M252 146 H286"></path>
+          <rect class="box" x="512" y="122" width="72" height="54" rx="5"></rect>
+          <path class="ink-soft" d="M524 136 H572 M524 146 H558"></path>
 
-          <rect class="badge" x="242" y="76" width="52" height="52" rx="10"></rect>
+          <!-- green arched bridge -->
+          <path class="bridge" d="M308 144 Q410 116 512 144 V156 Q410 130 308 156 Z"></path>
 
-          <!-- little stick legs under the first three so they feel alive -->
-          <path class="ink" d="M44 128 L40 154 M60 128 L64 154"></path>
-          <path class="ink" d="M116 128 L112 154 M132 128 L136 154"></path>
-          <path class="ink" d="M188 128 L184 154 M204 128 L208 154"></path>
-          <path class="ink-soft" d="M260 128 L258 154 M276 128 L278 154"></path>
+          <!-- toggle switch hovering above bridge -->
+          <rect class="switch-on" x="382" y="56" width="56" height="26" rx="13"></rect>
+          <circle class="knob pulse" cx="424" cy="69" r="9"></circle>
 
-          <!-- right: hand-drawn PANE register card -->
-          <rect class="card" x="330" y="34" width="268" height="132" rx="8"></rect>
-          <path class="ink-soft" d="M330 62 H598"></path>
-          <!-- context bar -->
-          <rect class="bar-bg" x="382" y="138" width="196" height="14" rx="4"></rect>
-          <rect class="bar-fill" x="382" y="138" width="128" height="14" rx="4"></rect>
+          <!-- HexoKit strolling casually across -->
+          <g class="stroll">
+            <path class="hex" d="M342 84 L358 84 L366 98 L358 112 L342 112 L334 98 Z"></path>
+            <circle class="dot" cx="352" cy="96" r="2"></circle><circle class="dot" cx="359" cy="96" r="2"></circle>
+            <path class="ink" d="M348 104 Q355 108 361 103"></path>
+            <path class="ink" d="M350 112 L348 134 M348 134 L340 148 M348 134 L358 146 M349 120 L364 124 M349 120 L336 126"></path>
+          </g>
         </g>
 
-        <text class="cli" x="52" y="106">claude</text>
-        <text class="state" x="52" y="172">working</text>
+        <text class="tag-warn" x="96" y="193">ssh -L 3104:...</text>
+        <text class="label" x="275" y="168">laptop</text>
+        <text class="label" x="548" y="168">build-1</text>
+        <text class="tag" x="410" y="168">https://hk-build-1.ts.net</text>
+        <text class="tag" x="410" y="96">tsnet ON</text>
 
-        <text class="cli" x="124" y="106">codex</text>
-        <text class="state" x="124" y="172">waiting</text>
+        <path class="bubble" d="M18 10 H188 Q196 10 196 18 V38 Q196 46 188 46 H112 L104 58 L100 46 H18 Q10 46 10 38 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="103" y="32" text-anchor="middle">which port was that?!</text>
 
-        <text class="cli" x="196" y="106">pi</text>
-        <text class="state" x="196" y="172">unread</text>
-
-        <text class="cli" x="268" y="106">&gt;_</text>
-        <text class="state" x="268" y="172">quiet</text>
-
-        <text class="regk" x="346" y="53">PANE</text>
-        <text class="regacc" x="582" y="53" text-anchor="end">live</text>
-
-        <text class="regk" x="346" y="84">run</text>
-        <text class="regv" x="382" y="84">claude · active</text>
-
-        <text class="regk" x="346" y="106">mdl</text>
-        <text class="regv" x="382" y="106">opus-4-6 · high</text>
-
-        <text class="regk" x="346" y="128">ctx</text>
-        <text class="regwarn" x="382" y="128">65%</text>
-        <text class="regv" x="412" y="128">· 130k/200k · 52t/s</text>
-
-        <path class="bubble" d="M24 10 H282 Q290 10 290 18 V40 Q290 48 282 48 H134 L124 62 L120 48 H24 Q16 48 16 40 V18 Q16 10 24 10 Z"></path>
-        <text class="say" x="153" y="33" text-anchor="middle">blue = busy, yellow = needs you</text>
+        <path class="bubble" d="M446 10 H598 Q606 10 606 18 V38 Q606 46 598 46 H472 L450 56 L458 46 H446 Q438 46 438 38 V18 Q438 10 446 10 Z"></path>
+        <text class="say" x="522" y="32" text-anchor="middle">one switch. https.</text>
       </svg>
     </div>
-    <h1>Your sidebar learned to tell Claude from Codex — and how full their heads are.</h1>
-    <p>Every tab now shows its agent's real CLI icon paired with a 4-state presence pip, and the sidebar <code>PANE</code> section tracks live model, effort, context usage, and token speed.</p>
+    <h1>HexoKit brought its own Tailscale. Put the SSH tunnels down.</h1>
+    <p>HexoKit now embeds Tailscale directly. Flip one switch on any host and reach it — and its <code>/mcp</code> endpoint — over a single HTTPS <code>*.ts.net</code> URL, with SSH tunnels retired.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Four pips, zero guesswork:</strong> quiet (none), blue (working), pulsing yellow (waiting on you), green (unread reply — clears when viewed).</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>13 CLI icons + <code>&gt;_</code>:</strong> Claude, Codex, Pi, Gemini, Copilot, Kimi, OpenCode, Cursor, Amp, Goose, Kilo Code, Qwen, and Agy.</span></li>
-      <li><span class="tooltag">gig</span><span><strong><code>run</code> / <code>mdl</code> / <code>ctx</code> rows:</strong> live shortened model, effort, context % (amber at 70%, red at 85%), and tok/s via <code>gig chat stats</code> (gig 0.5.15+).</span></li>
+      <li><span class="tooltag">hexokit</span><span>Toggle it live in <strong>Settings → Remote</strong> (or <code>xk tailscale on</code>) without dropping tmux sessions or restarting the daemon.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Automatic Tailscale WhoIs auth locks the URL to your account by default; no passwords or reverse-proxy config to babysit.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Bring up a fresh box in one shot with <code>xk hosts bootstrap &lt;ssh-target&gt;</code>, or check your host's address with <code>xk whoami</code>.</span></li>
     </ul>
   </main>
 </body>

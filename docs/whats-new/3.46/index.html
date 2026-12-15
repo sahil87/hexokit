@@ -3,99 +3,94 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Click a link in your terminal. It actually goes where you meant.</title>
-  <meta name="description" content="Plain click opens terminal links in a web tile beside your terminal, Cmd/Ctrl+Click opens your browser, and hovering shows a quick action card.">
+  <title>Tired of babysitting five plans? Hire a Conductor.</title>
+  <meta name="description" content="Run xk conductor to give each plan its own workspace and operator, wake on plan-done, and watch the fleet on the Conductors and Operators boards.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: terminal with hovered link, complete pointer cursor, and hover card on the left, branching to web tile (Click) and browser (⌘+Click) on the right. */
+    /* Resting state: hexagon-headed Conductor on a podium waving a baton while three operators hold up plan-done flags. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .card { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
-    .tile { fill: color-mix(in srgb, var(--bn-accent) 15%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
-    .ext { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .cursor { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .arrow-ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 18%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .podium { fill: color-mix(in srgb, var(--bn-fg) 8%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .flag { fill: color-mix(in srgb, var(--bn-accent) 22%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2; stroke-linejoin: round; }
+    .baton { fill: none; stroke: var(--bn-accent); stroke-width: 2.6; stroke-linecap: round; transform-box: fill-box; transform-origin: 0% 100%; animation: conduct 2.2s ease-in-out infinite; }
+    .wave { transform-box: fill-box; transform-origin: 0% 100%; animation: wave 2.8s ease-in-out infinite; }
     .dot { fill: var(--bn-fg); }
-    .url { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-decoration: underline; }
-    .act { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
-    .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .lbl { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
-    .muted { font: 9.5px ui-monospace, monospace; fill: var(--bn-muted); }
-    .hoverpop { animation: hoverpop 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .muted { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
 
-    @keyframes hoverpop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+    @keyframes conduct { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-22deg); } }
+    @keyframes wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(10deg); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a terminal pane contains an underlined link with a pointer hovering over it and a hover card above offering Web tile, Open with Cmd/Ctrl, and Copy. Two arrows fork right: plain Click opens an internal Web tile beside the terminal, and Cmd/Ctrl+Click opens an external browser window.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, hexagon-headed HexoKit stands on a podium conducting with a baton, saying: one workspace per plan. On the right, three workspace operators (auth, billing, search) sit on the Conductors and Operators fleet board, with auth raising a green plan-done flag.">
         <defs>
-          <filter id="rough-links"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="46"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+          <filter id="rough-conductor"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="45"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-links)">
-          <path class="ink-soft" d="M12 186 Q160 183 310 186 T608 185"></path>
+        <g filter="url(#rough-conductor)">
+          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
 
-          <!-- terminal pane on the left -->
-          <rect class="box" x="18" y="80" width="246" height="98" rx="6"></rect>
-          <path class="ink-soft" d="M18 100 H264"></path>
-          <path class="ink-soft" d="M32 118 H132 M32 162 H118"></path>
+          <!-- podium + Conductor -->
+          <rect class="podium" x="48" y="148" width="96" height="32" rx="3"></rect>
+          <path class="hex" d="M86 58 L106 58 L116 75 L106 92 L86 92 L76 75 Z"></path>
+          <circle class="dot" cx="95" cy="73" r="2.2"></circle><circle class="dot" cx="104" cy="73" r="2.2"></circle>
+          <path class="ink" d="M92 82 Q99 87 106 82"></path>
+          <path class="ink" d="M96 92 L96 128 M96 128 L84 148 M96 128 L108 148"></path>
+          <path class="ink" d="M96 104 L74 114 L64 102"></path>
+          <path class="ink" d="M96 104 L126 98"></path>
+          <path class="baton" d="M126 98 L164 76"></path>
 
-          <!-- floating hover card above the link -->
-          <g class="hoverpop">
-            <rect class="card" x="30" y="26" width="222" height="40" rx="6"></rect>
-            <path class="ink-soft" d="M104 34 V58 M192 34 V58" style="stroke-width: 1.3"></path>
+          <!-- musical/event arcs -->
+          <path class="ink-soft" d="M174 86 Q204 74 230 88" stroke-dasharray="4 4"></path>
+          <path class="ink-soft" d="M174 106 Q204 102 230 108" stroke-dasharray="4 4"></path>
+
+          <!-- three workspace operators in the fleet -->
+          <rect class="box" x="242" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="272" cy="136" r="10"></circle>
+          <path class="ink" d="M272 146 V170 M272 154 L292 144"></path>
+          <g class="wave">
+            <path class="ink" d="M292 144 V82"></path>
+            <path class="flag" d="M292 82 H356 L348 93 L356 104 H292 Z"></path>
           </g>
 
-          <!-- complete arrow pointer cursor hovering cleanly on the link -->
-          <path class="cursor" d="M168 142 L168 164 L174 159 L179 169 L184 167 L179 157 L186 156 Z"></path>
+          <rect class="box" x="366" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="419" cy="136" r="10"></circle>
+          <path class="ink" d="M419 146 V170 M419 154 L404 162 M419 154 L434 162"></path>
 
-          <!-- two clean forked arrows -->
-          <path class="arrow" d="M270 112 Q328 74 392 66 M382 60 L394 66 L383 74"></path>
-          <path class="arrow-ink" d="M270 144 Q328 156 392 150 M382 143 L394 150 L383 157"></path>
-
-          <!-- top target: internal web tile beside terminal -->
-          <rect class="box" x="402" y="24" width="94" height="74" rx="6"></rect>
-          <rect class="tile" x="500" y="24" width="102" height="74" rx="6"></rect>
-          <path class="ink-soft" d="M414 46 H476 M414 60 H464 M414 74 H454"></path>
-
-          <!-- bottom target: external browser window -->
-          <rect class="ext" x="424" y="116" width="178" height="62" rx="6"></rect>
-          <path class="ink-soft" d="M424 134 H602"></path>
-          <circle class="dot" cx="436" cy="125" r="2"></circle>
-          <circle class="dot" cx="445" cy="125" r="2"></circle>
-          <circle class="dot" cx="454" cy="125" r="2"></circle>
+          <rect class="box" x="490" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="543" cy="136" r="10"></circle>
+          <path class="ink" d="M543 146 V170 M543 154 L528 162 M543 154 L558 162"></path>
         </g>
 
-        <text class="muted" x="30" y="94">tty</text>
-        <text class="url" x="32" y="140">https://docs.example.com</text>
+        <text class="muted" x="96" y="168">CONDUCTOR</text>
+        <text class="tag" x="322" y="96">plan-done</text>
+        <text class="muted" x="295" y="122">ws: auth</text>
+        <text class="muted" x="419" y="122">ws: billing</text>
+        <text class="muted" x="543" y="122">ws: search</text>
 
-        <g class="hoverpop">
-          <text class="act" x="67" y="50" text-anchor="middle" style="fill: var(--bn-accent)">Web tile</text>
-          <text class="act" x="148" y="50" text-anchor="middle">Open ↗ ⌘</text>
-          <text class="act" x="222" y="50" text-anchor="middle">Copy</text>
-        </g>
+        <path class="bubble" d="M18 10 H248 Q256 10 256 18 V36 Q256 44 248 44 H110 L98 56 L98 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="133" y="31" text-anchor="middle">one workspace per plan. no polling.</text>
 
-        <text class="tag" x="332" y="70">Click</text>
-        <text class="lbl" x="332" y="170">⌘ / Ctrl+Click</text>
-
-        <text class="muted" x="449" y="90" text-anchor="middle">terminal</text>
-        <text class="tag" x="551" y="65">web tile</text>
-        <text class="lbl" x="513" y="160">browser window ↗</text>
+        <path class="bubble" d="M398 20 H598 Q606 20 606 28 V48 Q606 56 598 56 H414 L396 68 L404 56 H398 Q390 56 390 48 V28 Q390 20 398 20 Z"></path>
+        <text class="say" x="498" y="42" text-anchor="middle">⌘O / ⇧⌘O for live fleet boards</text>
       </svg>
     </div>
-    <h1>Click a link in your terminal. It actually goes where you meant.</h1>
-    <p>Plain click opens terminal links right beside your terminal in a web tile; hold <code>⌘</code> (or <code>Ctrl</code>) when you click to send them to your external browser instead.</p>
+    <h1>Tired of babysitting five plans? Hire a Conductor.</h1>
+    <p>Start one machine-wide Conductor to spin up a dedicated workspace and operator for each plan, wake automatically on <code>plan-done</code>, and ping you when PRs are ready.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Click = open internally:</strong> opens URLs in a web tile beside your terminal — and jumps straight to the tab for HexoKit tab links.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong><code>⌘+Click</code> / <code>Ctrl+Click</code> = open externally:</strong> opens the link in your browser when you want a full window.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Hover card &amp; mobile bar:</strong> hover any link on desktop for <strong>Web tile · Open ↗ · Copy</strong> (showing the real URL on masked links); tap on mobile for the bottom bar.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Event-driven, never polling:</strong> <code>xk conductor</code> launches the Conductor on <code>rk-daemon</code> and subscribes to each workspace's <code>plan-done</code> event instead of burning tokens on a loop.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Built-in fleet boards:</strong> toggle the live <strong>Conductors</strong> (<code>⌘O</code> / <code>⇧Ctrl+O</code>) and <strong>Operators</strong> (<code>⇧⌘O</code>) boards from the sidebar's top fleet strip.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Shorter CLI too:</strong> every <code>rk</code> command now answers to <code>xk</code> — try <code>xk conductor</code> to start yours.</span></li>
     </ul>
   </main>
 </body>

@@ -3,98 +3,99 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HexoKit brought its own Tailscale. Put the SSH tunnels down.</title>
-  <meta name="description" content="Flip one switch in Settings → Remote to give any host a *.ts.net HTTPS URL with automatic Tailscale auth. No more port forwarding or SSH tunnels.">
+  <title>Click a link in your terminal. It actually goes where you meant.</title>
+  <meta name="description" content="Plain click opens terminal links in a web tile beside your terminal, Cmd/Ctrl+Click opens your browser, and hovering shows a quick action card.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: stick figure tangled in SSH pipes on the left; hexagon-headed HexoKit strolling across the green ts.net bridge on the right. */
+    /* Resting state: terminal with hovered link, complete pointer cursor, and hover card on the left, branching to web tile (Click) and browser (⌘+Click) on the right. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
-    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .pipe { fill: none; stroke: var(--bn-warning); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
-    .bridge { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
     .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .switch-on { fill: color-mix(in srgb, var(--bn-accent) 26%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; }
-    .knob { fill: var(--bn-accent); }
+    .card { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .tile { fill: color-mix(in srgb, var(--bn-accent) 15%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .ext { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .cursor { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .dot { fill: var(--bn-fg); }
-    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .say { font: 13px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .tag { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .tag-warn { font: 700 10px ui-monospace, monospace; fill: var(--bn-warning); text-anchor: middle; }
-    .label { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .stroll { animation: stroll 3.6s ease-in-out infinite; }
-    .pulse { animation: pulse 2.6s ease-in-out infinite; }
+    .url { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-decoration: underline; }
+    .act { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .lbl { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .muted { font: 9.5px ui-monospace, monospace; fill: var(--bn-muted); }
+    .hoverpop { animation: hoverpop 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
 
-    @keyframes stroll { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(12px); } }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+    @keyframes hoverpop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure is tangled in knotted orange ssh -L pipes saying port 3104 again. On the right, hexagon-headed HexoKit flips a green Tailscale toggle and strolls across a clean *.ts.net HTTPS bridge between two machines, saying one switch.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a terminal pane contains an underlined link with a pointer hovering over it and a hover card above offering Web tile, Open with Cmd/Ctrl, and Copy. Two arrows fork right: plain Click opens an internal Web tile beside the terminal, and Cmd/Ctrl+Click opens an external browser window.">
         <defs>
-          <filter id="rough-tsnet"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="39"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.4"></feDisplacementMap></filter>
+          <filter id="rough-links"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="46"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-tsnet)">
-          <path class="ink-soft" d="M12 180 Q160 177 310 180 T608 179"></path>
+        <g filter="url(#rough-links)">
+          <path class="ink-soft" d="M12 186 Q160 183 310 186 T608 185"></path>
 
-          <!-- left: stick figure tangled in knotted SSH tunnels -->
-          <circle class="ink" cx="102" cy="82" r="14"></circle>
-          <circle class="dot" cx="97" cy="80" r="2.2"></circle><circle class="dot" cx="107" cy="80" r="2.2"></circle>
-          <path class="ink" d="M97 90 Q102 86 108 90"></path>
-          <path class="ink" d="M102 96 L102 140 M102 140 L90 178 M102 140 L114 178 M102 108 L78 100 M102 108 L126 116"></path>
-          <path class="pipe" d="M26 164 C22 120 68 158 76 118 C82 90 134 102 132 130 C130 156 76 154 74 134 C72 114 148 112 162 146 C170 166 138 176 124 164"></path>
-          <path class="pipe" d="M44 106 C56 96 74 116 64 132 C54 148 138 148 154 126" style="stroke-width: 1.9"></path>
+          <!-- terminal pane on the left -->
+          <rect class="box" x="18" y="80" width="246" height="98" rx="6"></rect>
+          <path class="ink-soft" d="M18 100 H264"></path>
+          <path class="ink-soft" d="M32 118 H132 M32 162 H118"></path>
 
-          <!-- divider -->
-          <path class="ink-soft" d="M214 36 V174" stroke-dasharray="5 6"></path>
-
-          <!-- right: two machines connected by a clean green ts.net bridge -->
-          <rect class="box" x="242" y="122" width="66" height="54" rx="5"></rect>
-          <path class="ink-soft" d="M252 136 H298 M252 146 H286"></path>
-          <rect class="box" x="512" y="122" width="72" height="54" rx="5"></rect>
-          <path class="ink-soft" d="M524 136 H572 M524 146 H558"></path>
-
-          <!-- green arched bridge -->
-          <path class="bridge" d="M308 144 Q410 116 512 144 V156 Q410 130 308 156 Z"></path>
-
-          <!-- toggle switch hovering above bridge -->
-          <rect class="switch-on" x="382" y="56" width="56" height="26" rx="13"></rect>
-          <circle class="knob pulse" cx="424" cy="69" r="9"></circle>
-
-          <!-- HexoKit strolling casually across -->
-          <g class="stroll">
-            <path class="hex" d="M342 84 L358 84 L366 98 L358 112 L342 112 L334 98 Z"></path>
-            <circle class="dot" cx="352" cy="96" r="2"></circle><circle class="dot" cx="359" cy="96" r="2"></circle>
-            <path class="ink" d="M348 104 Q355 108 361 103"></path>
-            <path class="ink" d="M350 112 L348 134 M348 134 L340 148 M348 134 L358 146 M349 120 L364 124 M349 120 L336 126"></path>
+          <!-- floating hover card above the link -->
+          <g class="hoverpop">
+            <rect class="card" x="30" y="26" width="222" height="40" rx="6"></rect>
+            <path class="ink-soft" d="M104 34 V58 M192 34 V58" style="stroke-width: 1.3"></path>
           </g>
+
+          <!-- complete arrow pointer cursor hovering cleanly on the link -->
+          <path class="cursor" d="M168 142 L168 164 L174 159 L179 169 L184 167 L179 157 L186 156 Z"></path>
+
+          <!-- two clean forked arrows -->
+          <path class="arrow" d="M270 112 Q328 74 392 66 M382 60 L394 66 L383 74"></path>
+          <path class="arrow-ink" d="M270 144 Q328 156 392 150 M382 143 L394 150 L383 157"></path>
+
+          <!-- top target: internal web tile beside terminal -->
+          <rect class="box" x="402" y="24" width="94" height="74" rx="6"></rect>
+          <rect class="tile" x="500" y="24" width="102" height="74" rx="6"></rect>
+          <path class="ink-soft" d="M414 46 H476 M414 60 H464 M414 74 H454"></path>
+
+          <!-- bottom target: external browser window -->
+          <rect class="ext" x="424" y="116" width="178" height="62" rx="6"></rect>
+          <path class="ink-soft" d="M424 134 H602"></path>
+          <circle class="dot" cx="436" cy="125" r="2"></circle>
+          <circle class="dot" cx="445" cy="125" r="2"></circle>
+          <circle class="dot" cx="454" cy="125" r="2"></circle>
         </g>
 
-        <text class="tag-warn" x="96" y="193">ssh -L 3104:...</text>
-        <text class="label" x="275" y="168">laptop</text>
-        <text class="label" x="548" y="168">build-1</text>
-        <text class="tag" x="410" y="168">https://hk-build-1.ts.net</text>
-        <text class="tag" x="410" y="96">tsnet ON</text>
+        <text class="muted" x="30" y="94">tty</text>
+        <text class="url" x="32" y="140">https://docs.example.com</text>
 
-        <path class="bubble" d="M18 10 H188 Q196 10 196 18 V38 Q196 46 188 46 H112 L104 58 L100 46 H18 Q10 46 10 38 V18 Q10 10 18 10 Z"></path>
-        <text class="say" x="103" y="32" text-anchor="middle">which port was that?!</text>
+        <g class="hoverpop">
+          <text class="act" x="67" y="50" text-anchor="middle" style="fill: var(--bn-accent)">Web tile</text>
+          <text class="act" x="148" y="50" text-anchor="middle">Open ↗ ⌘</text>
+          <text class="act" x="222" y="50" text-anchor="middle">Copy</text>
+        </g>
 
-        <path class="bubble" d="M446 10 H598 Q606 10 606 18 V38 Q606 46 598 46 H472 L450 56 L458 46 H446 Q438 46 438 38 V18 Q438 10 446 10 Z"></path>
-        <text class="say" x="522" y="32" text-anchor="middle">one switch. https.</text>
+        <text class="tag" x="332" y="70">Click</text>
+        <text class="lbl" x="332" y="170">⌘ / Ctrl+Click</text>
+
+        <text class="muted" x="449" y="90" text-anchor="middle">terminal</text>
+        <text class="tag" x="551" y="65">web tile</text>
+        <text class="lbl" x="513" y="160">browser window ↗</text>
       </svg>
     </div>
-    <h1>HexoKit brought its own Tailscale. Put the SSH tunnels down.</h1>
-    <p>HexoKit now embeds Tailscale directly. Flip one switch on any host and reach it — and its <code>/mcp</code> endpoint — over a single HTTPS <code>*.ts.net</code> URL, with SSH tunnels retired.</p>
+    <h1>Click a link in your terminal. It actually goes where you meant.</h1>
+    <p>Plain click opens terminal links right beside your terminal in a web tile; hold <code>⌘</code> (or <code>Ctrl</code>) when you click to send them to your external browser instead.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span>Toggle it live in <strong>Settings → Remote</strong> (or <code>xk tailscale on</code>) without dropping tmux sessions or restarting the daemon.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Automatic Tailscale WhoIs auth locks the URL to your account by default; no passwords or reverse-proxy config to babysit.</span></li>
-      <li><span class="tooltag">hexokit</span><span>Bring up a fresh box in one shot with <code>xk hosts bootstrap &lt;ssh-target&gt;</code>, or check your host's address with <code>xk whoami</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Click = open internally:</strong> opens URLs in a web tile beside your terminal — and jumps straight to the tab for HexoKit tab links.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong><code>⌘+Click</code> / <code>Ctrl+Click</code> = open externally:</strong> opens the link in your browser when you want a full window.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Hover card &amp; mobile bar:</strong> hover any link on desktop for <strong>Web tile · Open ↗ · Copy</strong> (showing the real URL on masked links); tap on mobile for the bottom bar.</span></li>
     </ul>
   </main>
 </body>
