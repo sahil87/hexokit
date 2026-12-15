@@ -59,7 +59,7 @@ Supervisor health check. No authentication.
 
 #### `GET /api/daemon/autostart`
 
-Read-only report of the daemon's autostart registration (`xk daemon autostart`) — whether the daemon comes back at boot or login. GET only; enabling or disabling stays a CLI act, and this handler never calls the backend's `On` or `Off`. The probe runs under a 10-second timeout.
+Report of the daemon's OS-level autostart registration (`xk daemon autostart`) — whether the daemon comes back at boot (Linux systemd) or login (macOS LaunchAgent). The probe runs under a 10-second timeout.
 
 **Response** `200` — backend resolved and its status read:
 ```json
@@ -72,7 +72,7 @@ Read-only report of the daemon's autostart registration (`xk daemon autostart`) 
 
 **Response** `200` — no backend for this platform, or the service manager is unreachable:
 ```json
-{ "supported": false, "summary": "unavailable", "error": "daemon autostart is not supported on darwin (supported: linux)" }
+{ "supported": false, "summary": "unavailable", "error": "daemon autostart is not supported on windows (supported: darwin, linux)" }
 ```
 
 | Field | Type | Description |
@@ -82,7 +82,20 @@ Read-only report of the daemon's autostart registration (`xk daemon autostart`) 
 | `status` | `object` | The backend's full `autostart.Status` (snake_case keys: `platform`, `manager`, `name`, `path`, `registered`, `enabled`, `starts_at`, `linger`, `last_exit_code`, `last_result`, `rk_path`, `shell`, `stale`, `hints`). Present only when `supported` |
 | `error` | `string` | The failure text. Present only when not `supported` |
 
-Older daemons 404 the route; clients treat that as "no autostart information" and omit the surface. The Host page's HexoKit system card reads it once on mount.
+Older daemons 404 the route; clients treat that as "no autostart information" and omit the surface. The Host page's HexoKit system card reads it once on mount (read-only); **Settings → General → Daemon** reads and toggles it.
+
+#### `POST /api/daemon/autostart`
+
+Enables or disables OS-level daemon autostart through the host's service manager (systemd on Linux, LaunchAgent on macOS), serialized per server under a 45-second timeout. Always runs non-interactively (`OnOptions{NonInteractive: true}`), so Linux uses unprivileged `loginctl enable-linger` → `sudo -n` and never blocks on a TTY password prompt. Turning off removes the registration without stopping the running daemon or disabling Linux lingering.
+
+**Request body**:
+```json
+{ "enabled": true }
+```
+
+- **Response** `200`: The refreshed `GET /api/daemon/autostart` payload (`{ "supported": true, "summary": "...", "status": { ... } }`).
+- **Response** `400`: Malformed JSON or missing/non-boolean `"enabled"`.
+- **Response** `500`: Service-manager error (e.g., Linux lingering requires interactive `sudo loginctl enable-linger <user>`, login shell cannot find `tmux`, or foreign unit/plist); `{ "error": "..." }` carries the remediation text.
 
 ---
 

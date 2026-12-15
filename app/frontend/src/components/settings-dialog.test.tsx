@@ -55,8 +55,13 @@ vi.mock("@/api/client", () => ({
     summary: "off",
     status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
   }),
+  setDaemonAutostart: vi.fn().mockResolvedValue({
+    supported: true,
+    summary: "on (boot)",
+    status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+  }),
 }));
-import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
+import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setDaemonAutostart, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
 
 // The escape-hatch footer's copy button — assert the write, never the OS.
 vi.mock("@/lib/clipboard", () => ({
@@ -737,14 +742,18 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(button).toHaveTextContent("Copied"));
   });
 
-  it("General → Daemon shows the read-only daemon autostart row with the on/off commands", async () => {
+  it("General → Daemon shows the daemon autostart toggle and updates state on click", async () => {
     renderDialog();
     const hostSection = await screen.findByRole("region", { name: "Daemon" });
     expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
-    const button = within(hostSection).getByRole("button", { name: "Copy xk daemon autostart on" });
-    fireEvent.click(button);
-    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("xk daemon autostart on"));
-    expect(within(hostSection).getByRole("button", { name: "Copy xk daemon autostart off" })).toBeInTheDocument();
+    const toggle = within(hostSection).getByRole("switch", { name: "Daemon autostart" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setDaemonAutostart).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(within(hostSection).getByTestId("settings-daemon-autostart-state")).toHaveTextContent("on (boot)"),
+    );
+    expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 
   it("commits the instance name through the context (empty clears)", async () => {

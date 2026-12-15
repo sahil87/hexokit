@@ -105,9 +105,9 @@ export interface DaemonAutostartStatus {
   hints?: string[];
 }
 
-/** GET /api/daemon/autostart. `summary` is the daemon's one-line state string
- *  (the same text `rk doctor` prints); `supported: false` carries `error`
- *  instead of `status`. Read-only — autostart is changed only through the CLI. */
+/** GET/POST /api/daemon/autostart. `summary` is the daemon's one-line state
+ *  string (the same text `xk doctor` prints); `supported: false` carries
+ *  `error` instead of `status`. */
 export interface DaemonAutostartResponse {
   supported: boolean;
   summary: string;
@@ -117,6 +117,16 @@ export interface DaemonAutostartResponse {
 
 export async function getDaemonAutostart(): Promise<DaemonAutostartResponse> {
   const res = await deduplicatedFetch("/api/daemon/autostart");
+  if (!res.ok) await throwOnError(res);
+  return res.json();
+}
+
+export async function setDaemonAutostart(enabled: boolean): Promise<DaemonAutostartResponse> {
+  const res = await fetch("/api/daemon/autostart", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
   if (!res.ok) await throwOnError(res);
   return res.json();
 }

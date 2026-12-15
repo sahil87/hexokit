@@ -411,11 +411,14 @@ type Server struct {
 	guiLaunchFn         func(argv, env []string) (int, error)
 	guiXrandrRunFn      gui.DisplayRunner
 
-	// autostartStatusFn is the seam behind GET /api/daemon/autostart (see
-	// api/autostart.go). Nil falls back to the production autostart backend
-	// for runtime.GOOS; tests inject a fake so no request reaches a real
-	// service manager.
+	// autostartStatusFn and autostartSetFn are the seams behind GET/POST
+	// /api/daemon/autostart (see api/autostart.go). Nil falls back to the
+	// production autostart backend for runtime.GOOS; tests inject fakes so no
+	// request reaches a real service manager. autostartMu serializes
+	// concurrent On/Off mutations.
+	autostartMu       sync.Mutex
 	autostartStatusFn func(ctx context.Context) (autostart.Status, error)
+	autostartSetFn    func(ctx context.Context, enabled bool) (autostart.Status, error)
 
 	// tintCacheMu guards tintCache.
 	tintCacheMu sync.Mutex
@@ -1218,6 +1221,7 @@ func (s *Server) buildRouter() chi.Router {
 	// API routes
 	r.Get("/api/health", s.handleHealth)
 	r.Get("/api/daemon/autostart", s.handleDaemonAutostart)
+	r.Post("/api/daemon/autostart", s.handleDaemonAutostartPost)
 	r.Get("/api/sessions", s.handleSessionsList)
 	r.Post("/api/sessions", s.handleSessionCreate)
 	r.Get("/api/sessions/order", s.handleSessionOrderGet)

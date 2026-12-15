@@ -237,7 +237,7 @@ func (s *systemd) On(ctx context.Context, opts OnOptions) (Result, error) {
 		}
 	}
 	res.Changed = written || !wasEnabled
-	linger, lingerChanged, err := s.ensureLingering(ctx, username, path)
+	linger, lingerChanged, err := s.ensureLingering(ctx, username, path, opts.NonInteractive)
 	if err != nil {
 		return res, err
 	}
@@ -447,7 +447,7 @@ func (s *systemd) probeTmux(ctx context.Context, username, shell string) error {
 	return nil
 }
 
-func (s *systemd) ensureLingering(ctx context.Context, username, unitPath string) (*bool, bool, error) {
+func (s *systemd) ensureLingering(ctx context.Context, username, unitPath string, nonInteractive bool) (*bool, bool, error) {
 	linger := s.linger(ctx, username)
 	if linger != nil && *linger {
 		return linger, false, nil
@@ -460,7 +460,7 @@ func (s *systemd) ensureLingering(ctx context.Context, username, unitPath string
 		tty     bool
 	}
 	attempts := []attempt{{name: "loginctl", args: []string{"enable-linger", username}, timeout: systemdLookupTimeout}}
-	if s.hasTTY() {
+	if !nonInteractive && s.hasTTY() {
 		attempts = append(attempts, attempt{name: "sudo", args: []string{"loginctl", "enable-linger", username}, timeout: systemdSudoTimeout, tty: true})
 	} else {
 		attempts = append(attempts, attempt{name: "sudo", args: []string{"-n", "loginctl", "enable-linger", username}, timeout: systemdLookupTimeout})
