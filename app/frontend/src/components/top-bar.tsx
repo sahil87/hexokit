@@ -42,6 +42,7 @@ import {
   type MenuGroup,
 } from "@/components/top-bar-overflow-menu";
 import { controlClass } from "@/components/control";
+import { VERB_BUTTON_CLASS } from "@/components/pane-segment";
 import { RestartDialog } from "@/components/restart-dialog";
 import {
   MENU_ROW_CHECK_MARK,
@@ -3094,14 +3095,16 @@ export function forceReload() {
  * pre-existing, out-of-scope limitation (mounting one to add this entry would
  * grow UI surface against constitution IV, Minimal Surface Area).
  */
-function CopyLinkButton({
+export function CopyLinkButton({
   server,
   windowId,
   probe = false,
+  variant = "icon",
 }: {
   server: string;
   windowId: string;
   probe?: boolean;
+  variant?: "icon" | "verb";
 }) {
   const { canonicalUrl, windowOrigin } = useTabLinkContext();
   const { addToast } = useToast();
@@ -3134,6 +3137,10 @@ function CopyLinkButton({
   };
 
   const tipLabel = copied && url ? `Copied ${url}` : url ? `Copy tab link (${url})` : "Copy tab link";
+  const buttonClass =
+    variant === "verb"
+      ? `${VERB_BUTTON_CLASS} ${copied ? "text-accent-green" : "hover:text-text-primary"}`
+      : controlClass({ variant: "icon", pressed: copied });
   return (
     <Tip label={tipLabel}>
       <button
@@ -3142,7 +3149,7 @@ function CopyLinkButton({
         disabled={!url}
         aria-label="Copy tab link"
         data-testid={probe ? undefined : "top-bar-copy-link"}
-        className={controlClass({ variant: "icon", pressed: copied })}
+        className={buttonClass}
       >
         {copied ? <CheckGlyph /> : <LinkGlyph />}
       </button>

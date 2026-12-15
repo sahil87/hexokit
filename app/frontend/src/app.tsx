@@ -222,7 +222,7 @@ import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
-import { TopBar, type TopBarMode } from "@/components/top-bar";
+import { CopyLinkButton, TopBar, type TopBarMode } from "@/components/top-bar";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
@@ -6709,6 +6709,7 @@ function AppShell() {
               onSplit={(horizontal) => executeSplit(server, currentWindow.windowId, horizontal, currentWindow.worktreePath)}
               onClose={() => executeClosePane(server, currentWindow.windowId)}
             />
+            <CopyLinkButton server={server} windowId={currentWindow.windowId} variant="verb" />
             {!coarsePointer && (!isShell() || canShellPopout()) && (
               <PopOutButton label="Terminal" onClick={() => popOut("tty", layoutRectsRef.current?.().get("tty"))} />
             )}

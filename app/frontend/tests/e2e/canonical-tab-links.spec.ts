@@ -126,14 +126,66 @@ function mockCoarsePointer(page: Page) {
 }
 
 /**
- * Proves: clicking the terminal-mode top-bar Copy-Link button copies the live
- * canonical tab URL with checkmark + toast feedback, and clearing canonicalUrl
+ * Proves: on a solo desktop terminal tab, Row 2 renders a directly visible
+ * `Copy tab link` verb button (`top-bar-copy-link`) between `pane-segment` and
+ * `Pop out Terminal` that copies the live canonical tab URL with checkmark +
+ * toast feedback and falls back to `window.location.origin` when Tailscale clears.
+ *
+ * Steps:
+ * 1. Grant clipboard permissions, mock the backend with live Tailscale canonicalUrl, and open `/default/1`.
+ * 2. Assert `[data-testid="top-bar-copy-link"]` is directly visible in Row 2 positioned between `[data-testid="pane-segment"]` and `Pop out Terminal`.
+ * 3. Click `top-bar-copy-link` and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1`, checkmark icon appears, and toast confirms.
+ * 4. Emit a `tailscale` signal clearing `canonicalUrl`, click `top-bar-copy-link` again, and assert clipboard holds `${window.location.origin}/default/1`.
+ */
+test("solo desktop terminal tab renders Copy tab link button in Row 2 with live copy and origin fallback", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mockBackend(page);
+  await page.goto(`/${SERVER}/1`);
+  await expect(page.getByRole("group", { name: "Tab: alpha-tab" })).toBeVisible({ timeout: 10_000 });
+
+  const paneSegment = page.getByTestId("pane-segment");
+  const copyBtn = page.getByTestId("top-bar-copy-link");
+  const popOutBtn = page.getByRole("button", { name: "Pop out Terminal" });
+  await expect(paneSegment).toBeVisible();
+  await expect(copyBtn).toBeVisible();
+  await expect(popOutBtn).toBeVisible();
+
+  const [segBox, copyBox, popBox] = await Promise.all([
+    paneSegment.boundingBox(),
+    copyBtn.boundingBox(),
+    popOutBtn.boundingBox(),
+  ]);
+  expect(segBox).not.toBeNull();
+  expect(copyBox).not.toBeNull();
+  expect(popBox).not.toBeNull();
+  expect(segBox!.x + segBox!.width).toBeLessThanOrEqual(copyBox!.x + 1);
+  expect(copyBox!.x + copyBox!.width).toBeLessThanOrEqual(popBox!.x + 1);
+
+  await copyBtn.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1`,
+  );
+  await expect(copyBtn.locator('[data-icon="copy-link-check"]')).toBeVisible();
+  await expect(page.getByText(`Copied ${CANONICAL_SELF}/${SERVER}/1`)).toBeVisible();
+
+  emitTailscale({ state: "off", enabled: false, canonicalUrl: "" });
+  await copyBtn.click();
+  const expectedFallback = await page.evaluate(() => `${window.location.origin}/default/1`);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedFallback);
+});
+
+/**
+ * Proves: clicking the terminal-mode top-bar Copy-Link menu row in More controls
+ * copies the live canonical tab URL with toast feedback, and clearing canonicalUrl
  * via `event: tailscale` falls back immediately to `window.location.origin`.
  *
  * Steps:
  * 1. Grant clipboard permissions, mock the backend with live Tailscale canonicalUrl, and open `/default/1`.
  * 2. Choose Copy tab link in More controls and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1`, menu closes, and toast confirms.
- * 3. Emit a `tailscale` signal clearing `canonicalUrl`, click the Copy-Link button again, and assert clipboard holds `${window.location.origin}/default/1`.
+ * 3. Emit a `tailscale` signal clearing `canonicalUrl`, click the Copy-Link menu row again, and assert clipboard holds `${window.location.origin}/default/1`.
  */
 test("Copy tab link in More controls copies live canonical URL and falls back to origin when tailscale clears", async ({
   page,
@@ -389,14 +441,15 @@ test("status bar link chip, PANE panel link row, Compose @tab picker, and overvi
 });
 
 /**
- * Proves: Split-view foreign tile headers render a per-tile `Copy tab link`
- * button copying the foreign tab's canonical URL (distinct from the home tab),
- * and multi-select `SelectionIndicator` copies all selected canonical URLs.
+ * Proves: Split-view tile headers render per-tile `Copy tab link` buttons
+ * copying each tile's canonical URL without duplicating a Row 2 `top-bar-copy-link`
+ * button, and multi-select `SelectionIndicator` copies all selected canonical URLs.
  *
  * Steps:
  * 1. Mock a split layout `h(tty,@2/tty)` on `@1` and open `/default/1`.
- * 2. Click `tile-header-copy-link` on the foreign `@2` tile and assert clipboard carries `@2`'s canonical URL.
- * 3. Shift-select `@1` and `@2` in the sidebar, click `selection-copy-links-btn`, and assert both canonical URLs are copied newline-separated.
+ * 2. Assert `top-bar-copy-link` is absent from Row 2 while 2 `tile-header-copy-link` buttons render.
+ * 3. Click `tile-header-copy-link` on the foreign `@2` tile and assert clipboard carries `@2`'s canonical URL.
+ * 4. Shift-select `@1` and `@2` in the sidebar, click `selection-copy-links-btn`, and assert both canonical URLs are copied newline-separated.
  */
 test("split-view tile header copy and multi-select copy links", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -436,6 +489,7 @@ test("split-view tile header copy and multi-select copy links", async ({ page, c
   await page.goto(`/${SERVER}/1`);
   const copyButtons = page.getByTestId("tile-header-copy-link");
   await expect(copyButtons).toHaveCount(2, { timeout: 10_000 });
+  await expect(page.getByTestId("top-bar-copy-link")).toHaveCount(0);
   await copyButtons.nth(1).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${CANONICAL_SELF}/${SERVER}/2`,

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act, waitFor, within } from "@testing-library/react";
-import { TopBar } from "./top-bar";
+import { CopyLinkButton, TopBar } from "./top-bar";
 import { STAGE_COLUMN_GAP_PX, STAGE_PADDING_PX } from "@/components/shell/shell";
 import { TopBarOverflowMenu } from "./top-bar-overflow-menu";
 import { TIP_OPEN_DELAY_MS } from "@/components/tip";
@@ -3206,6 +3206,76 @@ describe("TopBar copy-link control", () => {
       fireEvent.click(row);
     });
     expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
+  });
+
+  it("supports verb variant for Row 2 solo-terminal action cluster with live copy and origin fallback", async () => {
+    const copySpy = vi.spyOn(clipboard, "copyToClipboard").mockResolvedValue(true);
+    const tailscaleSignal = narrowTailscaleSignal({
+      state: "ready",
+      enabled: true,
+      canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <StandaloneSessionContextProvider value={{}} tailscale={tailscaleSignal}>
+          <InstanceNameValueProvider
+            value={{
+              hostname: "loom2",
+              instanceName: "loom2",
+              displayName: "loom2",
+              canonicalUrl: "",
+              setInstanceName: vi.fn(),
+            }}
+          >
+            <CopyLinkButton server="runkit" windowId="@0" variant="verb" />
+          </InstanceNameValueProvider>
+        </StandaloneSessionContextProvider>
+      </ToastProvider>,
+    );
+
+    const btn = screen.getByTestId("top-bar-copy-link");
+    expect(btn.className).toContain("h-[24px]");
+    expect(btn.className).toContain("w-[24px]");
+    expect(btn.querySelector('[data-icon="copy-link"]')).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.click(btn);
+    });
+
+    expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
+    await waitFor(() => {
+      expect(btn.className).toContain("text-accent-green");
+      expect(btn.querySelector('[data-icon="copy-link-check"]')).not.toBeNull();
+      expect(screen.getByText("Copied https://hk-loom2.tail1234.ts.net/runkit/0")).toBeInTheDocument();
+    });
+
+    rerender(
+      <ToastProvider>
+        <StandaloneSessionContextProvider
+          value={{}}
+          tailscale={narrowTailscaleSignal({ state: "off", enabled: false, canonicalUrl: "" })}
+        >
+          <InstanceNameValueProvider
+            value={{
+              hostname: "loom2",
+              instanceName: "loom2",
+              displayName: "loom2",
+              canonicalUrl: "",
+              setInstanceName: vi.fn(),
+            }}
+          >
+            <CopyLinkButton server="runkit" windowId="@0" variant="verb" />
+          </InstanceNameValueProvider>
+        </StandaloneSessionContextProvider>
+      </ToastProvider>,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("top-bar-copy-link"));
+    });
+
+    expect(copySpy).toHaveBeenCalledWith(`${window.location.origin}/runkit/0`);
   });
 });
 
