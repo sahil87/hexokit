@@ -76,7 +76,7 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	entries := getSettingsList(t, router)
 	wantKeys := []string{
 		"theme", "theme_dark", "theme_light", "instance_color", "ssh_host", "port",
-		"instance_name", "auto_name", settings.PRNudgeKey, "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "announcements.whats_new", "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
+		"instance_name", "auto_name", settings.PRNudgeKey, "cron_ticker", "easter_eggs", settings.TelemetryEnabledKey, "announcements.whats_new", settings.DaemonAutorestoreKey, "gui.enabled", "gui.wm", "gui.geometry", "openai_mcp.enabled", "openai_mcp.tunnel_id",
 		"tailscale.enabled", "tailscale.hostname", "tailscale.allow_tailnet_members", "tailscale.control_url",
 		"operator.merge_mode", "tmux_conf",
 		"log_level", "server_colors", "server_flairs", "board_order", "riff_presets", "operator.pr_hooks",
@@ -134,6 +134,9 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	}
 	if e := byKey[settings.TelemetryEnabledKey]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.Category != "behavior" || !e.UI || !e.Live {
 		t.Errorf("telemetry setting = %+v, want a default-on live Behavior toggle", e)
+	}
+	if e := byKey[settings.DaemonAutorestoreKey]; e.Kind != "bool" || e.Default != "false" || e.Value != false || e.Category != "behavior" || !e.UI || !e.Live {
+		t.Errorf("daemon.autorestore setting = %+v, want an opt-in live Behavior toggle", e)
 	}
 	if got := byKey["gui.enabled"].Value; got != false {
 		t.Errorf("gui.enabled.value = %v, want false", got)

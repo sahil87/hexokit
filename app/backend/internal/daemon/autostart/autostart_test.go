@@ -122,3 +122,46 @@ func TestStatusSummary(t *testing.T) {
 		})
 	}
 }
+
+func TestIsActiveSummaryAndStatusIsActive(t *testing.T) {
+	summaryCases := []struct {
+		summary string
+		want    bool
+	}{
+		{SummaryOnBoot, true},
+		{SummaryLoginNotBoot, true},
+		{SummaryOff, false},
+		{SummaryDisabled, false},
+		{SummaryLingerOff, false},
+		{SummaryLingerUnknown, false},
+		{"", false},
+	}
+	for _, tc := range summaryCases {
+		t.Run("summary/"+tc.summary, func(t *testing.T) {
+			if got := IsActiveSummary(tc.summary); got != tc.want {
+				t.Errorf("IsActiveSummary(%q) = %v, want %v", tc.summary, got, tc.want)
+			}
+		})
+	}
+
+	yes, no := true, false
+	statusCases := []struct {
+		name string
+		s    Status
+		want bool
+	}{
+		{"linux on boot", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtBoot, Linger: &yes}, true},
+		{"darwin login", Status{Platform: "darwin", Registered: true, Enabled: true, StartsAt: StartsAtLogin}, true},
+		{"unregistered off", Status{}, false},
+		{"registered disabled", Status{Registered: true, StartsAt: StartsAtBoot}, false},
+		{"linux linger off", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtLogin, Linger: &no}, false},
+		{"linux linger unknown", Status{Platform: "linux", Registered: true, Enabled: true, StartsAt: StartsAtLogin}, false},
+	}
+	for _, tc := range statusCases {
+		t.Run("status/"+tc.name, func(t *testing.T) {
+			if got := tc.s.IsActive(); got != tc.want {
+				t.Errorf("Status.IsActive() = %v (summary=%q), want %v", got, tc.s.Summary(), tc.want)
+			}
+		})
+	}
+}

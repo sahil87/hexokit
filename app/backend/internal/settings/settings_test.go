@@ -541,6 +541,7 @@ func TestOptionalSettingRoundTrips(t *testing.T) {
 		"easter_eggs":             registryValueFixture(`false`, false, `true`, true, true),
 		TelemetryEnabledKey:       registryValueFixture(`false`, false, `true`, true, true),
 		"announcements.whats_new": registryValueFixture(`false`, false, `true`, true, true),
+		DaemonAutorestoreKey:      registryValueFixture(`true`, true, `false`, false, false),
 		"gui.enabled":             registryValueFixture(`true`, true, `false`, false, false),
 		"gui.wm":                  registryValueFixture(`"openbox"`, "openbox", `"xfwm4"`, "xfwm4", ""),
 		"gui.geometry":            registryValueFixture(`"auto"`, "auto", `"1600x900"`, "1600x900", "1920x1080"),
@@ -703,6 +704,41 @@ func TestAutoName(t *testing.T) {
 		s.AutoName = false
 		if out := serialize(s); strings.Contains(out, "auto_name") {
 			t.Errorf("auto_name emitted for the off default — legacy files must serialize byte-identically:\n%s", out)
+		}
+	})
+}
+
+func TestDaemonAutorestore(t *testing.T) {
+	t.Run("defaults off", func(t *testing.T) {
+		if Default().DaemonAutorestore {
+			t.Error("Default().DaemonAutorestore = true, want false")
+		}
+		if parse("theme: dark\n").DaemonAutorestore {
+			t.Error("DaemonAutorestore = true for a file without the key, want false")
+		}
+	})
+
+	t.Run("parses ParseBool values, tolerates garbage", func(t *testing.T) {
+		for value, want := range map[string]bool{"true": true, "1": true, "TRUE": true, "false": false, "0": false, "yes-please": false, "\"true\"": true} {
+			if got := parse("daemon.autorestore: " + value + "\n").DaemonAutorestore; got != want {
+				t.Errorf("parse daemon.autorestore: %s → %v, want %v", value, got, want)
+			}
+		}
+	})
+
+	t.Run("round-trips and is omitted when off", func(t *testing.T) {
+		s := Default()
+		s.DaemonAutorestore = true
+		out := serialize(s)
+		if !strings.Contains(out, "daemon.autorestore: true\n") {
+			t.Errorf("serialize(DaemonAutorestore=true) missing line:\n%s", out)
+		}
+		if got := parse(out); !got.DaemonAutorestore {
+			t.Error("DaemonAutorestore lost in serialize/parse round-trip")
+		}
+		s.DaemonAutorestore = false
+		if out := serialize(s); strings.Contains(out, "daemon.autorestore") {
+			t.Errorf("daemon.autorestore emitted for the off default:\n%s", out)
 		}
 	})
 }
