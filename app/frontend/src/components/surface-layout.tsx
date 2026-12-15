@@ -14,7 +14,8 @@ import { useOptionalToast } from "@/components/toast";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useTabLinkContext } from "@/hooks/use-tab-link-context";
 import { buildCanonicalTabUrl } from "@/lib/tab-ref";
-import { TtyHeaderCwd, TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
+import { TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
+import { TtyOverflowMenu, TtyUsagePopover } from "@/components/minimal-terminal";
 import { DEFAULT_DARK_THEME, type ThemePalette } from "@/themes";
 import {
   TERMINAL_FIND_OPEN_EVENT,
@@ -74,7 +75,6 @@ import { clampSiblingFraction } from "@/lib/right-panel";
 import { TileDragContext } from "@/lib/tile-drag-context";
 import { codeRootFollowTarget, codeRootFor } from "@/lib/code-folder-latch";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
-import { useOccludes } from "@/hooks/use-occludes";
 import type { CodeFollowSrc } from "@/hooks/use-code-workspace";
 import type { GuiSignal } from "@/contexts/session-context";
 import type { GuiPointerMode, GuiQuality, GuiZoom } from "@/lib/gui-posture";
@@ -93,8 +93,6 @@ import {
   recordFocus,
 } from "@/lib/focus-memory";
 import {
-  ExportGlyph,
-  FindGlyph,
   FollowTerminalGlyph,
   FullscreenGlyph,
   KeyboardGlyph,
@@ -1336,12 +1334,6 @@ export function SurfaceLayout({
   const serializeAddonRef = useRef<SerializeAddon | null>(null);
   const ttyTerminalRef = useRef<Terminal | null>(null);
   const { addToast } = useToast();
-  const [exportMenuPos, setExportMenuPos] = useState<{ top: number; right: number } | null>(null);
-  const exportButtonRef = useRef<HTMLButtonElement | null>(null);
-  const exportMenuRef = useRef<HTMLDivElement | null>(null);
-  // Menus register `transient` (overlay-presence): while open, a native guest
-  // composited above the DOM hides so the menu never paints underneath it.
-  useOccludes("transient", exportMenuPos !== null);
 
   const runExport = useCallback(
     async (action: ExportAction) => {
@@ -1419,53 +1411,6 @@ export function SurfaceLayout({
     document.addEventListener(EXPORT_EVENT, onExport);
     return () => document.removeEventListener(EXPORT_EVENT, onExport);
   }, [runExport]);
-
-  // Export menu dismissal (the top-bar-overflow-menu contract): outside
-  // mousedown closes; Escape closes and refocuses the trigger.
-  useEffect(() => {
-    if (!exportMenuPos) return;
-    function handleClick(e: MouseEvent) {
-      if (!(e.target instanceof Node)) return;
-      if (exportMenuRef.current?.contains(e.target)) return;
-      if (exportButtonRef.current?.contains(e.target)) return;
-      setExportMenuPos(null);
-    }
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setExportMenuPos(null);
-        exportButtonRef.current?.focus();
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    document.addEventListener("keydown", handleKey, { capture: true });
-    return () => {
-      document.removeEventListener("mousedown", handleClick);
-      document.removeEventListener("keydown", handleKey, { capture: true });
-    };
-  }, [exportMenuPos]);
-
-  useEffect(() => {
-    if (terminalToolbar) setExportMenuPos(null);
-  }, [terminalToolbar]);
-
-  const toggleExportMenu = () => {
-    if (exportMenuPos) {
-      setExportMenuPos(null);
-      return;
-    }
-    const rect = exportButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    // position:fixed anchored to the trigger rect — an in-flow popup would be
-    // clipped by the tile wrapper's overflow-hidden (the overflow-menu
-    // precedent).
-    setExportMenuPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
-  };
-
-  const pickExport = (action: ExportAction) => () => {
-    setExportMenuPos(null);
-    void runExport(action);
-  };
 
 
   // Hide-never-unmount (P3): leaf ids opened earlier this route visit stay
@@ -2933,7 +2878,6 @@ export function SurfaceLayout({
     setDraggingDivider(null);
     intersectionDragRef.current = null;
     setDraggingIntersection(null);
-    setExportMenuPos(null);
     // An armed or in-flight tile drag belongs to the window it started on —
     // the normal end path (capture release included), never a commit.
     tileDragEndRef.current(false);
@@ -3354,6 +3298,38 @@ export function SurfaceLayout({
       kind === "tty" && tileStatusWindow
         ? resolveWindowCliDisplayName(tileStatusWindow)
         : label;
+    const tileCopyLinkNode =
+      showVerbs && !popoutTile && (arity > 1 || (leafHome !== undefined && leafHome !== windowId))
+        ? (() => {
+            const tileTabUrl = buildCanonicalTabUrl({
+              canonicalUrl: tabLinkCtx.canonicalUrl,
+              windowOrigin: tabLinkCtx.windowOrigin,
+              server,
+              windowId: tileWinId,
+            });
+            if (!tileTabUrl) return null;
+            const copied = copiedTileLinkLeaf === leafId;
+            return (
+              <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
+                <button
+                  type="button"
+                  data-testid="tile-header-copy-link"
+                  data-no-tile-drag
+                  aria-label={`Copy tab link for ${homeName ?? label}`}
+                  onClick={() => {
+                    copyTileLink(leafId, tileTabUrl);
+                    optionalToast?.addToast(`Copied ${tileTabUrl}`);
+                  }}
+                  className={`${VERB_BUTTON_CLASS} ${
+                    copied ? "text-accent-green" : "hover:text-text-primary"
+                  }`}
+                >
+                  {copied ? <CheckGlyph /> : <LinkGlyph />}
+                </button>
+              </Tip>
+            );
+          })()
+        : null;
     const positionStyle: React.CSSProperties | undefined =
       hidden || mobile
         ? undefined
@@ -3552,8 +3528,15 @@ export function SurfaceLayout({
             ) : (
               <span className="flex-1 min-w-[12px]" />
             )}
+            {/* Context usage sits on the right beside PaneSegment so split TTY
+                tile headers mirror Unified Row 2's right-side anatomy. */}
             {kind === "tty" && tileStatusWindow && (
-              <TtyHeaderCwd win={tileStatusWindow} tileWidth={tileWidth} />
+              <TtyUsagePopover
+                win={tileStatusWindow}
+                tileWidth={tileWidth}
+                compact
+                hasRightActions={Boolean(tile.visible && onSplitPane && onClosePane)}
+              />
             )}
             {/* The gui fullscreen verb (⤢) rides the header rail like the tty
                 find button — any arity, latched green while the tile is
@@ -3583,127 +3566,17 @@ export function SurfaceLayout({
                 </Tip>
               </>
             )}
-            {/* rk-slot: find-button — ⌕ opens the tty find bar (the web ⌕
-                vocabulary: aria-pressed + accent-green while open). Primary
-                tty leaf only — duplicate tty tiles and other kinds render no
-                find affordance (the wsRef/focusRef primary-only precedent). */}
-            {!terminalToolbar && kind === "tty" && leafId === firstBareTtyLeafId && (
-              <Tip label="Find in terminal">
-                <button
-                  type="button"
-                  aria-label="Find in terminal"
-                  aria-pressed={findOpen}
-                  onClick={() => (findOpen ? closeFind() : setFindOpen(true))}
-                  className={controlClass({
-                    variant: "toggle",
-                    base: VERB_BUTTON_BASE,
-                    rest: "hover:bg-bg-card hover:text-text-primary",
-                    ringed: true,
-                    pressed: findOpen,
-                  })}
-                >
-                  <FindGlyph />
-                </button>
-              </Tip>
-            )}
-            {!terminalToolbar && kind === "tty" && tile.visible && leafId === firstBareTtyLeafId && (
-              <>
-                <Tip label="Export terminal output">
-                  <button
-                    type="button"
-                    ref={exportButtonRef}
-                    aria-label="Export terminal output"
-                    aria-haspopup="menu"
-                    aria-expanded={exportMenuPos !== null}
-                    onClick={toggleExportMenu}
-                    className={controlClass({
-                      variant: "toggle",
-                      base: VERB_BUTTON_BASE,
-                      rest: "hover:bg-bg-card hover:text-text-primary",
-                      ringed: true,
-                      pressed: exportMenuPos !== null,
-                    })}
-                  >
-                    <ExportGlyph />
-                  </button>
-                </Tip>
-                {exportMenuPos && (
-                  <div
-                    ref={exportMenuRef}
-                    role="menu"
-                    aria-label="Export terminal output"
-                    data-testid="export-menu"
-                    className="fixed z-50 flex flex-col w-max bg-bg-card border border-border rounded-md rk-popup-elev px-2 py-1.5 text-[11px] font-mono select-none"
-                    style={{ top: exportMenuPos.top, right: exportMenuPos.right }}
-                  >
-                    <div className="px-1.5 pb-1 text-[10px] uppercase tracking-wide text-text-secondary">
-                      This view — client buffer
-                    </div>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={pickExport("snapshot")}
-                      className="flex items-center justify-between gap-6 rounded px-1.5 py-1 text-left text-text-primary hover:bg-bg-inset"
-                    >
-                      <span>Download snapshot</span>
-                      <span className="text-text-secondary">.html · colors kept</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={pickExport("transcript")}
-                      className="flex items-center justify-between gap-6 rounded px-1.5 py-1 text-left text-text-primary hover:bg-bg-inset"
-                    >
-                      <span>Download transcript</span>
-                      <span className="text-text-secondary">.txt · buffer text</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={pickExport("copy-visible")}
-                      className="flex items-center justify-between gap-6 rounded px-1.5 py-1 text-left text-text-primary hover:bg-bg-inset"
-                    >
-                      <span>Copy visible screen</span>
-                    </button>
-                    <div aria-hidden="true" className="my-1 h-px bg-border" />
-                    <div className="px-1.5 pb-1 text-[10px] uppercase tracking-wide text-text-secondary">
-                      Full history — server capture
-                    </div>
-                    {/* Honest row (260820-4le0): an alt-screen active pane holds
-                        no tmux scrollback, so the capture would return a
-                        near-empty artifact — disable with the reason instead of
-                        silently shipping it. */}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={statusWindow?.altScreen === true}
-                      aria-disabled={statusWindow?.altScreen === true}
-                      onClick={pickExport("history")}
-                      className="flex items-center justify-between gap-6 rounded px-1.5 py-1 text-left text-text-primary hover:bg-bg-inset disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                    >
-                      <span>Download pane history</span>
-                      <span className="text-text-secondary">
-                        {statusWindow?.altScreen === true
-                          ? "agent TUI on alternate screen — tmux holds no scrollback"
-                          : ".txt · capture-pane -S -"}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-            {/* Pane segment (260813-w1lf content verbs): tty tiles carry a
-                bordered group of PANE verbs — Split H · Split V · Close Pane —
-                at ANY arity (including the bare `tty` leaf, which renders no
-                layout verbs), visible while zoomed. A hairline separates it
-                from the layout-verb cluster when that renders (arity > 1). */}
+            {/* Pane segment + Copy tab link on tty tiles: ordered identically
+                to Unified Row 2 (`usage | [Split H|V|✕] [🔗] [↗]`) before the
+                split layout-verb cluster. */}
             {!mobile && kind === "tty" && tile.visible && onSplitPane && onClosePane && (
               <>
                 <PaneSegment
                   onSplit={(horizontal) => onSplitPane(horizontal, tileWinId)}
                   onClose={() => onClosePane(tileWinId)}
                 />
-                {showVerbs && (
+                {tileCopyLinkNode}
+                {showVerbs && !canPopOutTile && (
                   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
               </>
@@ -3798,38 +3671,9 @@ export function SurfaceLayout({
             )}
             {showVerbs && !popoutTile && (
               <>
-                {/* Copy tab link (split / foreign tiles only — at arity 1 on the
-                    home tab, the top-bar button owns it so there is zero
-                    duplication). Copies the owning window's canonical URL. */}
-                {(arity > 1 || (leafHome !== undefined && leafHome !== windowId)) && (() => {
-                  const tileTabUrl = buildCanonicalTabUrl({
-                    canonicalUrl: tabLinkCtx.canonicalUrl,
-                    windowOrigin: tabLinkCtx.windowOrigin,
-                    server,
-                    windowId: tileWinId,
-                  });
-                  if (!tileTabUrl) return null;
-                  const copied = copiedTileLinkLeaf === leafId;
-                  return (
-                    <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
-                      <button
-                        type="button"
-                        data-testid="tile-header-copy-link"
-                        data-no-tile-drag
-                        aria-label={`Copy tab link for ${homeName ?? label}`}
-                        onClick={() => {
-                          copyTileLink(leafId, tileTabUrl);
-                          optionalToast?.addToast(`Copied ${tileTabUrl}`);
-                        }}
-                        className={`${VERB_BUTTON_CLASS} ${
-                          copied ? "text-accent-green" : "hover:text-text-primary"
-                        }`}
-                      >
-                        {copied ? <CheckGlyph /> : <LinkGlyph />}
-                      </button>
-                    </Tip>
-                  );
-                })()}
+                {/* Copy tab link for non-tty split/foreign tiles (tty tiles render
+                    it directly between PaneSegment and PopOut to match Row 2). */}
+                {(kind !== "tty" || !(tile.visible && onSplitPane && onClosePane)) && tileCopyLinkNode}
                 {/* ↩ send home (R14): FOREIGN leaves only, whose home ≠ the
                     route window (a self-address is grammar-invalid, guarded
                     anyway); disabled while the home window is dead — the
@@ -3895,6 +3739,20 @@ export function SurfaceLayout({
                   <SendHomeGlyph />
                 </button>
               </Tip>
+            )}
+            {/* Shared TTY overflow chevron (`▾`) at the very right end of every
+                visible desktop TTY tile header (Find, Export ▸, Copy pane ID). */}
+            {!mobile && kind === "tty" && tile.visible && (
+              <TtyOverflowMenu
+                altScreen={tileStatusWindow?.altScreen === true}
+                paneId={
+                  tileStatusWindow?.panes?.find((p) => p.isActive)?.paneId ??
+                  tileStatusWindow?.panes?.[0]?.paneId
+                }
+                canFindAndExport={leafId === firstBareTtyLeafId}
+                onFind={() => (findOpen ? closeFind() : setFindOpen(true))}
+                onExport={(action) => void runExport(action)}
+              />
             )}
           </div>
         )}

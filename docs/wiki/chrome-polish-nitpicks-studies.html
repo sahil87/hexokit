@@ -1,0 +1,1852 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HexoKit Chrome Polish Nitpicks — Design Study</title>
+<style>
+  :root {
+    --page-bg: #0b0d12;
+    --panel: #131620;
+    --panel-elev: #191d2a;
+    --border: #262c3b;
+    --border-hi: #3b445b;
+    --text: #e6ebf5;
+    --dim: #96a0b8;
+    --faint: #67718a;
+    --green: #3dd68c;
+    --green-soft: rgba(61, 214, 140, 0.14);
+    --red: #f16d70;
+    --red-soft: rgba(241, 109, 112, 0.14);
+    --amber: #f2b84b;
+    --amber-soft: rgba(242, 184, 75, 0.14);
+    --blue: #5ca8ff;
+    --blue-soft: rgba(92, 168, 255, 0.14);
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    /* Live HexoKit app tokens (Dark default) */
+    --hk-chrome: #1c1e24;
+    --hk-bg: #111318;
+    --hk-card: #242730;
+    --hk-border: #2f333e;
+    --hk-card-border: rgba(255, 255, 255, 0.11);
+    --hk-text: #e5e8f0;
+    --hk-dim: #8c93a6;
+    --hk-faint: #62697c;
+    --hk-accent: #3dd68c;
+    --hk-accent-wash: rgba(61, 214, 140, 0.15);
+
+    /* Strip active accent (purple ws-03 default) */
+    --rk-acc: #9d68db;
+    --rk-strip-bg: var(--hk-chrome);
+    --rk-ax: 132px;
+  }
+
+  html[data-mode="light"] {
+    --hk-chrome: #e7e9ee;
+    --hk-bg: #f8f9fb;
+    --hk-card: #ffffff;
+    --hk-border: #cfd4df;
+    --hk-card-border: rgba(15, 23, 42, 0.14);
+    --hk-text: #181c26;
+    --hk-dim: #5a6275;
+    --hk-faint: #7b8499;
+    --hk-accent: #148a53;
+    --hk-accent-wash: rgba(20, 138, 83, 0.14);
+    --rk-strip-bg: var(--hk-chrome);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; background: var(--page-bg); color: var(--text);
+    font-family: var(--sans); font-size: 13.5px; line-height: 1.5;
+  }
+  code {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--panel-elev); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 4px; color: #d3dcf5;
+  }
+  .page { max-width: 1440px; margin: 0 auto; padding: 20px 22px 96px; }
+
+  /* Header */
+  .top-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 14px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .top-head h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; }
+  .top-head p { margin: 0; color: var(--dim); font-size: 13px; max-width: 860px; }
+  .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .pill-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .pill-nav a {
+    text-decoration: none; font-family: var(--mono); font-size: 11px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--dim);
+  }
+  .pill-nav a:hover { color: var(--green); border-color: rgba(61,214,140,0.45); }
+
+  .section { margin-top: 36px; }
+  .section-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .section-head h2 {
+    margin: 0; font-size: 16px; letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .section-sub { color: var(--dim); font-size: 12.5px; margin: 0 0 14px; max-width: 960px; }
+
+  .badge {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+    padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--dim);
+    white-space: nowrap;
+  }
+  .badge.rec { background: var(--green-soft); border-color: rgba(61,214,140,0.4); color: var(--green); }
+  .badge.bug { background: var(--red-soft); border-color: rgba(241,109,112,0.4); color: var(--red); }
+  .badge.alt { background: var(--amber-soft); border-color: rgba(242,184,75,0.4); color: var(--amber); }
+  .badge.info { background: var(--blue-soft); border-color: rgba(92,168,255,0.4); color: var(--blue); }
+
+  /* Controls */
+  .deck {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px;
+    display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end;
+  }
+  .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+  .ctrl-lbl {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--faint);
+  }
+  .seg {
+    display: inline-flex; flex-wrap: wrap; background: var(--page-bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--dim);
+    font-family: var(--mono); font-size: 11px; padding: 4px 8px; border-radius: 4px;
+    cursor: pointer; white-space: nowrap; transition: color 0.1s, background 0.1s;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--panel-elev); color: var(--green);
+    box-shadow: inset 0 0 0 1px rgba(61,214,140,0.4);
+  }
+  .seg button.active.is-today {
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px rgba(241,109,112,0.45);
+  }
+  .swatch-btn {
+    width: 22px; height: 22px; border-radius: 5px; border: 2px solid transparent;
+    cursor: pointer; padding: 0;
+  }
+  .swatch-btn.active { border-color: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.4); }
+  .action-btn {
+    border: 1px solid var(--border-hi); background: var(--panel-elev); color: var(--text);
+    font-family: var(--mono); font-size: 11.5px; padding: 5px 11px; border-radius: 6px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .action-btn:hover { border-color: var(--green); color: var(--green); }
+  .action-btn.primary {
+    background: var(--green-soft); border-color: rgba(61,214,140,0.5); color: var(--green);
+  }
+
+  /* Grid of cards */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .grid-1 { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (max-width: 1100px) { .grid-3 { grid-template-columns: 1fr; } }
+  @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .card.rec { border-color: rgba(61, 214, 140, 0.38); }
+  .card.bug { border-color: rgba(241, 109, 112, 0.35); }
+  .card-head {
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--panel-elev);
+  }
+  .card-title { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card-body { padding: 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .card-note { font-size: 12px; color: var(--dim); margin: 0; }
+  .card-note strong { color: var(--text); font-weight: 600; }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     REAL HEXOKIT STRIP EFFECTS (verbatim from app/frontend/src/globals.css)
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .rk-strip {
+    position: relative;
+    height: 32px;
+    background: var(--rk-strip-bg);
+    color: var(--hk-text);
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--hk-border);
+    user-select: none;
+  }
+  .rk-strip.flush { border-radius: 0; border-left: 0; border-right: 0; border-top: 0; }
+  .rk-strip-layer,
+  .rk-strip-layer::before,
+  .rk-strip-layer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .rk-strip-row {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Effects */
+  .rk-strip-fx-flat .rk-strip-layer { background: transparent; }
+  .rk-strip-fx-glow .rk-strip-layer {
+    background: radial-gradient(
+      farthest-side at var(--rk-ax) 50%,
+      color-mix(in srgb, var(--rk-acc) 34%, transparent) 0%,
+      color-mix(in srgb, var(--rk-acc) 14%, transparent) 55%,
+      transparent 100%
+    ) 0 50% / calc(var(--rk-ax) + max(320px, 75%)) 120px no-repeat;
+  }
+  .rk-strip-fx-hex .rk-strip-layer {
+    background: radial-gradient(
+      farthest-side at var(--rk-ax) 50%,
+      color-mix(in srgb, var(--rk-acc) 24%, transparent) 0%,
+      color-mix(in srgb, var(--rk-acc) 10%, transparent) 55%,
+      transparent 100%
+    ) 0 50% / calc(var(--rk-ax) + max(240px, 75%)) 120px no-repeat;
+  }
+  .rk-strip-fx-hex .rk-strip-layer::before {
+    background: var(--rk-acc);
+    mask:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 13.86' width='16' height='9.24' preserveAspectRatio='none'%3E%3Cpath d='M0 6.93 4 0h8l4 6.93-4 6.93H4zM16 6.93h8' fill='none' stroke='%23000' stroke-width='1.35'/%3E%3C/svg%3E")
+        0 0 / 16px 9.24px repeat,
+      radial-gradient(
+        farthest-side at var(--rk-ax) 50%,
+        #000 0,
+        rgba(0, 0, 0, 0.55) 40%,
+        rgba(0, 0, 0, 0.2) 75%,
+        transparent 100%
+      ) 0 50% / calc(var(--rk-ax) + max(460px, 75%)) 160px no-repeat;
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+  }
+  .rk-strip-fx-halftone .rk-strip-layer {
+    background: radial-gradient(
+      farthest-side at var(--rk-ax) 50%,
+      color-mix(in srgb, var(--rk-acc) 22%, transparent) 0%,
+      transparent 100%
+    ) 0 50% / calc(var(--rk-ax) + max(300px, 75%)) 120px no-repeat;
+  }
+  .rk-strip-fx-halftone .rk-strip-layer::before {
+    background: radial-gradient(circle, var(--rk-acc) 1.3px, transparent 1.6px) 0 0 / 6px 6px repeat;
+    mask: radial-gradient(farthest-side at var(--rk-ax) 50%, #000 0, rgba(0, 0, 0, 0.7) 40%, transparent 100%)
+      0 50% / calc(var(--rk-ax) + max(520px, 75%)) 160px no-repeat;
+  }
+  .rk-strip-fx-scan .rk-strip-layer {
+    background: repeating-linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--rk-acc) 60%, transparent) 0 1px,
+      transparent 1px 3px
+    );
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--rk-ax) + 30px), transparent max(calc(var(--rk-ax) + 500px), 75%));
+  }
+  .rk-strip-fx-harlequin .rk-strip-layer {
+    background: var(--rk-acc);
+    mask:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect width='20' height='20' fill='%23fff' opacity='0.2'/%3E%3Cpath d='M10 0.5 19.5 10 10 19.5 0.5 10z' fill='%23fff' opacity='0.78'/%3E%3Cpath d='M10 0.5 19.5 10 10 19.5 0.5 10z' fill='none' stroke='%23fff' stroke-width='0.8'/%3E%3C/svg%3E")
+        0 0 / 12px 12px repeat,
+      radial-gradient(farthest-side at var(--rk-ax) 50%, #000 0, #000 24%, rgba(0, 0, 0, 0.5) 58%, transparent 92%)
+        0 50% / calc(var(--rk-ax) + max(420px, 75%)) 150px no-repeat;
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+  }
+  .rk-strip-fx-rays .rk-strip-layer {
+    background: repeating-conic-gradient(
+      from -14deg at var(--rk-ax) 50%,
+      color-mix(in srgb, var(--rk-acc) 78%, transparent) 0deg 1.2deg,
+      transparent 1.2deg 7.6deg
+    );
+    mask: radial-gradient(farthest-side at var(--rk-ax) 50%, #000 0, rgba(0, 0, 0, 0.55) 38%, transparent 88%)
+      0 50% / calc(var(--rk-ax) + max(470px, 78%)) 190px no-repeat;
+  }
+
+  /* Strip controls */
+  .strip-btn {
+    width: 24px; height: 24px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid color-mix(in srgb, var(--hk-dim) 40%, var(--hk-border));
+    background: color-mix(in srgb, var(--rk-strip-bg) 78%, transparent);
+    color: var(--hk-text); cursor: pointer; padding: 0; flex-shrink: 0;
+  }
+  .strip-btn:hover {
+    background: color-mix(in srgb, var(--rk-strip-bg) 92%, var(--hk-text) 8%);
+    border-color: var(--hk-dim);
+  }
+  .strip-btn.right-ctrl {
+    background: transparent;
+    border-color: var(--hk-border);
+    color: var(--hk-dim);
+  }
+  .strip-btn.right-ctrl:hover,
+  .strip-btn.right-ctrl.open {
+    border-color: var(--hk-accent);
+    color: var(--hk-accent);
+    background: var(--hk-accent-wash);
+  }
+  .strip-btn.highlight-new {
+    border-color: rgba(61,214,140,0.65);
+    color: var(--hk-accent);
+    background: var(--hk-accent-wash);
+    box-shadow: 0 0 0 1px rgba(61,214,140,0.22);
+  }
+
+  /* Segmented strip controls */
+  .strip-group {
+    display: inline-flex; align-items: stretch; height: 24px;
+    border: 1px solid var(--hk-border); border-radius: 4px;
+    overflow: hidden; background: color-mix(in srgb, var(--hk-chrome) 85%, transparent);
+    font-family: var(--mono); font-size: 11px; color: var(--hk-dim); flex-shrink: 0;
+  }
+  .strip-group span {
+    display: inline-flex; align-items: center; gap: 4px; padding: 0 7px;
+    border-right: 1px solid var(--hk-border);
+  }
+  .strip-group span:last-child { border-right: 0; }
+  .strip-group span.on {
+    background: var(--hk-card); color: var(--hk-accent);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.35);
+  }
+
+  /* Host swatch + green dot */
+  .host-swatch {
+    width: 9px; height: 9px; border-radius: 2.5px; flex-shrink: 0;
+    border: 1px solid rgba(255,255,255,0.38);
+    background: var(--rk-acc);
+    display: inline-block;
+  }
+  .host-dot {
+    width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0;
+    background: #3dd68c; display: inline-block;
+  }
+
+  /* Nameplate variants */
+  .np-today {
+    position: relative;
+    display: flex; flex-direction: column; align-items: flex-start;
+    padding-left: 22px; min-width: 0;
+    text-shadow:
+      0 0 2px var(--rk-strip-bg),
+      0 0 5px var(--rk-strip-bg),
+      0 0 9px var(--rk-strip-bg),
+      0 0 14px var(--rk-strip-bg);
+  }
+  .np-today .np-rack {
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    color: color-mix(in srgb, var(--hk-text) 72%, transparent);
+  }
+  .np-today .np-line1 {
+    display: flex; align-items: center; gap: 5px;
+    font: 700 11px/12px var(--mono); letter-spacing: 0.01em; color: var(--hk-text);
+  }
+  .np-today .np-line2 {
+    font: 500 10px/11px var(--sans); letter-spacing: 0.015em;
+    color: color-mix(in srgb, var(--hk-text) 72%, transparent);
+  }
+
+  .np-pill {
+    height: 24px;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--hk-dim) 40%, var(--hk-border));
+    background: color-mix(in srgb, var(--rk-strip-bg) 82%, transparent);
+    color: var(--hk-text);
+    font: 700 11.5px/1 var(--mono);
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .np-pill:hover {
+    background: color-mix(in srgb, var(--rk-strip-bg) 93%, var(--hk-text) 7%);
+    border-color: var(--hk-dim);
+  }
+  .np-pill .np-meta {
+    font: 500 10.5px/1 var(--mono);
+    color: var(--hk-dim);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .np-pill .np-sep { color: var(--hk-faint); }
+
+  .np-scrim {
+    height: 24px;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 9px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: color-mix(in srgb, var(--rk-strip-bg) 74%, transparent);
+    backdrop-filter: blur(3px);
+    color: var(--hk-text);
+    font: 700 11.5px/1 var(--mono);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .np-scrim:hover {
+    background: color-mix(in srgb, var(--rk-strip-bg) 90%, transparent);
+    border-color: color-mix(in srgb, var(--hk-dim) 35%, transparent);
+  }
+
+  /* 1.75x zoomed inspection */
+  .zoom-box {
+    background: var(--page-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    overflow: hidden;
+  }
+  .zoom-2x {
+    transform: scale(1.75);
+    transform-origin: left center;
+    width: 57%;
+  }
+  .zoom-label {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--faint); margin-bottom: 6px;
+    display: flex; justify-content: space-between; gap: 8px;
+  }
+
+  /* Popovers & Menus */
+  .popover-mock {
+    width: 268px;
+    border-radius: 6px;
+    border: 1px solid var(--hk-border);
+    background: var(--hk-bg);
+    color: var(--hk-text);
+    padding: 11px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+  }
+  .popover-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .popover-dim { color: var(--hk-dim); }
+  .popover-bar { height: 4px; background: var(--hk-border); border-radius: 2px; overflow: hidden; margin-top: 3px; }
+  .popover-bar > i { display: block; height: 100%; background: var(--hk-accent); }
+
+  /* Realistic HexoKit Dropdown Menu */
+  .hk-menu {
+    width: 274px;
+    border-radius: 6px;
+    border: 1px solid var(--hk-border);
+    background: var(--hk-bg);
+    color: var(--hk-text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 6px 0;
+    box-shadow: 0 14px 32px rgba(0,0,0,0.52);
+    user-select: none;
+  }
+  .hk-menu.compact { width: 256px; }
+  .hk-menu-sec {
+    padding: 5px 12px 3px;
+    font-size: 9.5px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--hk-faint);
+  }
+  .hk-menu-div {
+    height: 1px; background: var(--hk-border); margin: 5px 0;
+  }
+  .hk-menu-row {
+    display: flex; align-items: center; gap: 9px;
+    padding: 5px 12px;
+    color: var(--hk-text);
+    position: relative;
+    cursor: default;
+  }
+  .hk-menu-row.clickable { cursor: pointer; }
+  .hk-menu-row.clickable:hover { background: var(--hk-card); }
+  .hk-menu-row.muted { color: var(--hk-faint); }
+  .hk-menu-row .ic {
+    width: 14px; text-align: center; flex-shrink: 0; color: var(--hk-dim);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .hk-menu-row .lbl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hk-menu-row .kbd {
+    font-size: 10px; color: var(--hk-dim);
+    border: 1px solid var(--hk-border); border-radius: 4px;
+    padding: 1px 5px; background: var(--hk-card);
+  }
+  .hk-menu-row .step {
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .hk-menu-row .step b {
+    width: 20px; height: 20px; border: 1px solid var(--hk-border); border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 400; color: var(--hk-dim);
+  }
+  .hk-menu-row.tag-move { background: rgba(241, 109, 112, 0.09); border-left: 2px solid var(--red); padding-left: 10px; }
+  .hk-menu-row.tag-dup { background: rgba(242, 184, 75, 0.09); border-left: 2px solid var(--amber); padding-left: 10px; }
+  .hk-menu-row.tag-promo { background: rgba(92, 168, 255, 0.10); border-left: 2px solid var(--blue); padding-left: 10px; }
+  .hk-menu-row.tag-keep { border-left: 2px solid transparent; padding-left: 10px; }
+
+  .row-pill {
+    font-size: 8.5px; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 1px 5px; border-radius: 3px; flex-shrink: 0;
+  }
+  .row-pill.move { background: var(--red-soft); color: var(--red); border: 1px solid rgba(241,109,112,0.35); }
+  .row-pill.dup { background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(242,184,75,0.35); }
+  .row-pill.promo { background: var(--blue-soft); color: var(--blue); border: 1px solid rgba(92,168,255,0.35); }
+
+  .hk-sub-rows {
+    background: color-mix(in srgb, var(--hk-card) 45%, var(--hk-bg));
+    border-top: 1px solid var(--hk-border);
+    border-bottom: 1px solid var(--hk-border);
+    padding: 3px 0;
+  }
+  .hk-sub-rows .hk-menu-row { padding-left: 34px; font-size: 11px; color: var(--hk-dim); }
+
+  /* TTY Surface Bars (Unified Row 2 & Split Tile Header) */
+  .tty-verb-btn {
+    width: 22px; height: 22px; border-radius: 4px;
+    border: 1px solid transparent; background: transparent; color: var(--hk-dim);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; flex-shrink: 0; font-family: var(--mono); font-size: 11px;
+  }
+  .tty-verb-btn:hover { background: var(--hk-card); color: var(--hk-text); }
+  .tty-verb-btn.danger:hover { color: var(--red); }
+  .tty-verb-btn.chevron {
+    border-color: rgba(61,214,140,0.45);
+    background: var(--hk-accent-wash);
+    color: var(--hk-accent);
+  }
+  .tty-verb-btn.chevron:hover,
+  .tty-verb-btn.chevron.open {
+    border-color: var(--hk-accent);
+    box-shadow: 0 0 0 1px rgba(61,214,140,0.28);
+  }
+  .pane-seg {
+    display: inline-flex; align-items: center; height: 22px;
+    border: 1px solid var(--hk-border); border-radius: 4px; overflow: hidden;
+    flex-shrink: 0;
+  }
+  .pane-seg button {
+    border: 0; border-right: 1px solid var(--hk-border); background: transparent;
+    color: var(--hk-dim); width: 22px; height: 20px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .pane-seg button:last-child { border-right: 0; }
+  .pane-seg button:hover { background: var(--hk-card); color: var(--hk-text); }
+  .pane-seg button:last-child:hover { color: var(--red); }
+  .v-sep { width: 1px; height: 14px; background: var(--hk-border); margin: 0 2px; flex-shrink: 0; }
+
+  .tile-card {
+    flex: 1; min-width: 0; min-height: 0;
+    background: var(--hk-bg);
+    border: 1px solid var(--hk-card-border);
+    border-radius: 6px;
+    display: flex; flex-direction: column; overflow: visible;
+    position: relative;
+  }
+  .tile-head {
+    height: 33px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 6px; padding: 0 7px;
+    border-bottom: 2px solid var(--hk-border);
+    background: var(--hk-bg);
+    border-radius: 6px 6px 0 0;
+    font-family: var(--mono); font-size: 11px; color: var(--hk-dim);
+  }
+  .tile-body {
+    flex: 1; min-height: 0; padding: 9px 11px;
+    font-family: var(--mono); font-size: 11px; color: var(--hk-dim);
+    display: flex; flex-direction: column; gap: 4px;
+    overflow: hidden;
+  }
+  .chip-model {
+    display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+    border-radius: 4px; border: 1px solid var(--hk-border);
+    background: color-mix(in srgb, var(--hk-bg) 60%, transparent);
+    font-size: 10.5px; color: var(--hk-dim); white-space: nowrap;
+  }
+  .floating-anchor { position: relative; display: inline-flex; align-items: center; }
+  .floating-drop {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     SECTION 1 & FULL SIMULATOR: MINI HEXOKIT SHELL
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .shell-frame {
+    position: relative;
+    background: var(--hk-chrome);
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    color: var(--hk-text);
+    font-family: var(--mono);
+  }
+  .shell-frame.clipped { overflow: hidden; }
+  .shell-outer {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+    height: 245px;
+    position: relative;
+  }
+
+  .shell-stage {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    column-gap: 6px;
+    padding: 2px 6px 6px 6px;
+    min-height: 0;
+    background: var(--hk-chrome);
+    border-radius: 0 0 8px 8px;
+  }
+  .shell-stage.collapsed-sb {
+    grid-template-columns: 0px 1fr;
+    column-gap: 0px;
+  }
+  .shell-stage.fixed {
+    padding: 2px 6px 0px 6px;
+  }
+  .shell-stage.fixed .shell-content-wrap {
+    padding-bottom: 6px;
+  }
+  .shell-sidebar {
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    background: var(--hk-chrome);
+  }
+  .sb-tree {
+    flex: 1; min-height: 0; padding: 6px 4px; display: flex; flex-direction: column; gap: 3px;
+    overflow: hidden;
+  }
+  .sb-row {
+    display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px;
+    font-size: 11px; color: var(--hk-dim);
+  }
+  .sb-row.active { background: var(--hk-card); color: var(--hk-text); }
+  .sb-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--hk-accent); flex-shrink: 0; }
+  .sb-dot.blue { background: var(--blue); }
+  .sb-panel {
+    border-top: 1px solid var(--hk-border);
+    padding: 5px 6px; font-size: 10px; color: var(--hk-dim);
+    background: color-mix(in srgb, var(--hk-bg) 35%, var(--hk-chrome));
+  }
+  .sb-panel-head {
+    display: flex; justify-content: space-between; font-size: 9.5px; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--hk-faint); margin-bottom: 3px;
+  }
+  .sb-rail-wrap {
+    height: 28px; flex-shrink: 0; display: flex; align-items: center;
+    border-top: 1px solid var(--hk-border); padding-left: 4px; padding-right: 6px;
+  }
+  .shell-content-wrap {
+    display: flex; gap: 6px; min-width: 0; min-height: 0;
+  }
+  .shell-content {
+    flex: 1; min-height: 0;
+    background: var(--hk-bg);
+    border: 1px solid var(--hk-card-border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 11px;
+    color: var(--hk-dim);
+    display: flex; flex-direction: column; gap: 4px;
+    overflow: hidden;
+  }
+  .term-prompt { color: var(--hk-accent); }
+
+  /* StatusBar */
+  .shell-statusbar {
+    height: 28px;
+    border-top: 1px solid var(--hk-border);
+    background: var(--hk-chrome);
+    border-radius: 0 0 8px 8px;
+    display: flex;
+    align-items: center;
+    font-size: 10.5px;
+    color: var(--hk-dim);
+    padding: 0 8px;
+  }
+  .shell-statusbar.fixed { padding: 0 8px 0 6px; }
+  .statusbar-rail-slot {
+    width: 224px; padding-left: 4px; padding-right: 6px; margin-right: 8px;
+    display: flex; align-items: center; flex-shrink: 0;
+  }
+  .shell-statusbar.fixed .statusbar-rail-slot {
+    width: 220px; padding-left: 4px; padding-right: 6px; margin-right: 12px;
+  }
+
+  /* SectionRail */
+  .rail { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px; }
+  .rail-settings {
+    height: 22px; padding: 0 6px; border-radius: 4px;
+    border: 1px solid var(--hk-border); background: transparent; color: var(--hk-dim);
+    font-family: var(--mono); font-size: 11px; display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer;
+  }
+  .rail-seg {
+    display: inline-flex; height: 22px; border: 1px solid var(--hk-border); border-radius: 4px; overflow: hidden;
+  }
+  .rail-seg button {
+    border: 0; border-right: 1px solid var(--hk-border); background: transparent;
+    color: var(--hk-dim); width: 24px; height: 20px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-family: var(--mono); font-size: 11px;
+  }
+  .rail-seg button:last-child { border-right: 0; width: 22px; color: var(--hk-accent); font-size: 13px; }
+  .rail-seg button.on { background: var(--hk-card); color: var(--hk-accent); }
+  .rail-seg button:last-child:hover { background: var(--hk-accent-wash); }
+
+  /* Rulers */
+  .ruler-line {
+    position: absolute; left: 0; right: 0; height: 1px;
+    border-top: 1px dashed rgba(242, 184, 75, 0.75);
+    pointer-events: none; z-index: 5; display: none;
+  }
+  .show-rulers .ruler-line { display: block; }
+  .ruler-tag {
+    position: absolute; left: 234px; top: -14px;
+    font-family: var(--mono); font-size: 9.5px; padding: 0 4px; border-radius: 3px;
+    background: rgba(242, 184, 75, 0.2); color: var(--amber); border: 1px solid rgba(242, 184, 75, 0.45);
+  }
+  .gap-highlight {
+    position: absolute; left: 6px; width: 220px; height: 6px;
+    background: repeating-linear-gradient(-45deg, rgba(241,109,112,0.35) 0 3px, rgba(241,109,112,0.12) 3px 6px);
+    border-top: 1px solid rgba(241,109,112,0.7);
+    border-bottom: 1px solid rgba(241,109,112,0.7);
+    pointer-events: none; z-index: 4; display: none;
+  }
+  .show-rulers .gap-highlight { display: block; }
+
+  .metrics-bar {
+    display: flex; flex-wrap: wrap; gap: 10px; font-family: var(--mono); font-size: 11px;
+    padding: 8px 10px; border-radius: 6px; background: var(--page-bg); border: 1px solid var(--border);
+  }
+  .m-ok { color: var(--green); }
+  .m-bad { color: var(--red); }
+  .m-dim { color: var(--dim); }
+
+  /* Row 2 mock */
+  .row2-bar {
+    height: 36px; background: var(--hk-chrome);
+    display: flex; align-items: center; padding: 0 10px; gap: 10px;
+    font-size: 11.5px; position: relative;
+  }
+  .row2-brand {
+    width: 216px; display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0; padding-right: 6px;
+  }
+  .row2-squares { display: flex; gap: 6px; align-items: center; }
+  .mini-sq { width: 15px; height: 15px; border-radius: 3px; flex-shrink: 0; }
+  .mini-sq.active { box-shadow: 0 0 0 1.5px var(--hk-chrome), 0 0 0 3px var(--rk-acc); }
+
+  /* Decision Table */
+  table {
+    width: 100%; border-collapse: collapse; font-size: 12.5px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  th, td {
+    text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--faint); background: var(--panel-elev);
+  }
+  tr:last-child td { border-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="top-head">
+    <div>
+      <h1>Chrome Polish Nitpicks — Design Study</h1>
+      <p>
+        Interactive options for all four UI nitpicks: (1) locking left-panel bottom height when toggling StatusBar,
+        (2) promoting <strong>Refresh page</strong> out of <code>⋮</code> into Row 1, (3) making the Row 1 host nameplate single-line and readable over textured strips,
+        and (4) cleaning up the global <code>⋮</code> menu + adding a shared <code>▾</code> chevron menu on both TTY headers (Unified Solo &amp; Split Tile).
+      </p>
+    </div>
+    <div class="head-actions">
+      <div class="seg" id="theme-seg">
+        <button data-theme="dark" class="active">Dark</button>
+        <button data-theme="light">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pill-nav">
+    <a href="#live-sim">0 · Full App Preview</a>
+    <a href="#nit-1">1 · StatusBar Height Shift</a>
+    <a href="#nit-2">2 · Refresh in Title Bar</a>
+    <a href="#nit-3">3 · Host Nameplate</a>
+    <a href="#nit-4">4 · Menus: Global ⋮ vs TTY ▾ (Solo &amp; Split)</a>
+    <a href="#decisions">Summary Matrix</a>
+  </div>
+
+  <!-- Global interactive controls -->
+  <div class="deck">
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Strip Effect</div>
+      <div class="seg" id="fx-seg">
+        <button data-fx="hex" class="active">hex</button>
+        <button data-fx="glow">glow</button>
+        <button data-fx="halftone">halftone</button>
+        <button data-fx="scan">scan</button>
+        <button data-fx="harlequin">harlequin</button>
+        <button data-fx="rays">rays</button>
+        <button data-fx="flat">flat</button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Host Accent</div>
+      <div style="display:flex; gap:6px; align-items:center; padding:3px 0;" id="acc-swatches">
+        <button class="swatch-btn active" data-acc="#9d68db" style="background:#9d68db" title="Purple (ws-03)"></button>
+        <button class="swatch-btn" data-acc="#3dd68c" style="background:#3dd68c" title="Emerald"></button>
+        <button class="swatch-btn" data-acc="#4fa3ff" style="background:#4fa3ff" title="Sky"></button>
+        <button class="swatch-btn" data-acc="#f2b84b" style="background:#f2b84b" title="Amber"></button>
+        <button class="swatch-btn" data-acc="#ef6c78" style="background:#ef6c78" title="Rose"></button>
+      </div>
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">StatusBar &amp; Study Overlay</div>
+      <div style="display:flex; gap:6px;">
+        <button class="action-btn primary" id="global-sb-toggle">StatusBar: Collapsed → Expand</button>
+        <button class="action-btn" id="ruler-toggle" title="Study-only dashed measurement lines for §1">Debug Rulers: On</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       0. COMBINED LIVE PREVIEW
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="live-sim" style="margin-top: 16px;">
+    <div class="section-head">
+      <h2>0 · Combined Interactive Preview <span class="badge rec">Click ⋮ or TTY ▾ Live</span></h2>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <div class="seg" id="sim-layout-seg">
+          <button data-layout="solo" class="active">Surface: Solo TTY (Unified Row 2)</button>
+          <button data-layout="split">Surface: Split (TTY + Web Tile)</button>
+        </div>
+        <div class="seg" id="sim-np-seg">
+          <button data-np="today" class="is-today">NP: Today</button>
+          <button data-np="3a" class="active">NP: 3A</button>
+          <button data-np="3b">NP: 3B</button>
+          <button data-np="3c">NP: 3C</button>
+          <button data-np="3d">NP: 3D</button>
+        </div>
+        <div class="seg" id="sim-sb-seg">
+          <button data-sidebar="open" class="active">Sidebar: Open</button>
+          <button data-sidebar="closed">Sidebar: Closed</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="shell-frame show-rulers" id="combined-frame">
+      <!-- Row 1 -->
+      <div class="rk-strip flush rk-strip-fx-hex" id="combined-strip" style="border-radius: 7px 7px 0 0; overflow: visible;">
+        <div class="rk-strip-layer" style="border-radius: 7px 7px 0 0; overflow: hidden;"></div>
+        <div class="rk-strip-row">
+          <div style="display:flex; gap:5px; align-items:center;">
+            <button class="strip-btn" title="Toggle sidebar" id="sim-toggle-sb">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </button>
+            <button class="strip-btn" title="Back">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button class="strip-btn" title="Forward">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <div id="combined-np-slot"></div>
+          <div style="flex:1; min-width:10px;"></div>
+          <div style="display:flex; align-items:center; gap:8px;" id="combined-right-slot"></div>
+        </div>
+      </div>
+      <!-- Row 2 -->
+      <div class="row2-bar" id="combined-row2"></div>
+      <!-- Stage + StatusBar -->
+      <div class="shell-outer" id="combined-outer">
+        <div class="shell-stage fixed" id="combined-stage">
+          <div class="shell-sidebar" id="combined-sidebar">
+            <div class="sb-tree">
+              <div class="sb-row active"><span class="sb-dot"></span> gilded-anole</div>
+              <div class="sb-row"><span class="sb-dot blue"></span> operator</div>
+              <div class="sb-row"><span class="sb-dot" style="opacity:0.35"></span> sandbox</div>
+            </div>
+            <div class="sb-panel">
+              <div class="sb-panel-head"><span>PANE</span><span>%8</span></div>
+              <div>hexokit · gilded-anole</div>
+            </div>
+            <div class="sb-rail-wrap" id="combined-sb-rail"></div>
+          </div>
+          <div class="shell-content-wrap" id="combined-content-wrap"></div>
+        </div>
+        <div class="shell-statusbar fixed" id="combined-statusbar" style="display:none;">
+          <div class="statusbar-rail-slot" id="combined-bar-rail"></div>
+          <span style="color:var(--hk-text);">gilded-anole</span>
+          <span style="margin:0 8px; color:var(--hk-faint);">·</span>
+          <span>main</span>
+          <span style="margin-left:auto; display:inline-flex; align-items:center; gap:6px;">
+            <span class="host-dot"></span> ws-03 · v3.26.0
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       4. MENUS: GLOBAL ⋮ DIET & SHARED TTY ▾ CHEVRON MENU (MOVED UP FOR FOCUS)
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="nit-4">
+    <div class="section-head">
+      <h2>4 · Menu Ownership: Global <code>⋮</code> Diet &amp; Shared TTY <code>▾</code> Menu <span class="badge rec">Solo &amp; Split Parity</span></h2>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <div class="seg" id="menu-scope-seg">
+          <button data-scope="4a" class="active">4A: Pane-Only in TTY ▾ (Font/Width in ⋮)</button>
+          <button data-scope="4b">4B: All Terminal Prefs in TTY ▾</button>
+        </div>
+        <div class="seg" id="split-chev-seg">
+          <button data-chev="very-end" class="active">Split ▾: At Very End (after ⤢ ✕)</button>
+          <button data-chev="after-verbs">Split ▾: After TTY Verbs (before ⤢ ✕)</button>
+        </div>
+      </div>
+    </div>
+    <p class="section-sub">
+      <strong>Two rules:</strong> (1) Anything belonging to the <code>tty</code> surface leaves the global Row 1 <code>⋮</code> menu and lives behind a <code>▾</code> chevron menu on the TTY bar itself.
+      (2) Actions already visible as buttons on the TTY bar (<strong>Split H/V, Close pane, Copy tab link, Pop out, inline Rename tab</strong>) are never duplicated in either <code>⋮</code> or <code>▾</code> on desktop terminal mode
+      (mobile and board routes still keep their fallback rows in <code>⋮</code> since they have no desktop TTY bar).
+    </p>
+
+    <!-- Part A: Both TTY Bars compared side-by-side -->
+    <div class="grid-1" style="margin-bottom: 16px;">
+      <!-- 1. Unified Row 2 (Solo TTY) -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">TTY Surface A — Unified Row 2 (Solo TTY, 1 Surface) <span class="badge rec">Click ▾ to Inspect</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--dim);">[Split H | Split V | Close Pane] · [🔗] · [↗] · [▾]</span>
+        </div>
+        <div class="card-body" style="overflow: visible;">
+          <div style="background:var(--hk-chrome); border:1px solid var(--hk-border); border-radius:6px; padding:0 10px; height:36px; display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:12px;">
+            <span class="sb-dot"></span>
+            <span style="font-weight:700; color:var(--hk-text);" title="Click to rename inline">gilded-anole</span>
+            <span class="chip-model">pi · claude-opus-4.7</span>
+            <span style="color:var(--hk-dim); font-size:11px;">⑂ main</span>
+            <span style="color:var(--hk-dim); font-size:11px;">📁 hexokit</span>
+            <span style="margin-left:auto; color:var(--hk-dim); font-size:11px; padding-right:10px; border-right:1px solid var(--hk-border);">24% · 61 t/s</span>
+            <div id="demo-solo-tty-actions" style="display:flex; align-items:center; gap:6px;"></div>
+          </div>
+          <p class="card-note">
+            <strong>Zero duplication:</strong> Tab name is inline-clickable to rename; splits, close pane, copy link, and pop-out are direct buttons; <code>▾</code> at the right end holds <em>only</em> the extra TTY tools (<code>Find</code>, <code>Export ▸</code>, <code>Copy pane ID</code><span id="note-4b-solo"></span>).
+          </p>
+        </div>
+      </div>
+
+      <!-- 2. Split View (TTY + Inbuilt Browser Web Tile) -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">TTY Surface B — Split View (TTY Tile beside Inbuilt Browser) <span class="badge rec">Same Shared TTY ▾</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--dim);" id="split-order-caption"></span>
+        </div>
+        <div class="card-body" style="overflow: visible;">
+          <!-- Row 2 when split -->
+          <div class="zoom-label"><span>Row 2 (Split Mode — delegates telemetry &amp; actions to tile headers, surfaces ▦ LayoutChip)</span></div>
+          <div style="background:var(--hk-chrome); border:1px solid var(--hk-border); border-radius:6px; padding:0 10px; height:32px; display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:12px;">
+            <span class="sb-dot"></span>
+            <span style="font-weight:700; color:var(--hk-text);">gilded-anole</span>
+            <span style="color:var(--hk-dim); font-size:11px;">⑂ main</span>
+            <span style="color:var(--hk-dim); font-size:11px;">📁 hexokit</span>
+            <span style="margin-left:auto;" class="strip-group"><span>▦ 2-col</span><span>▾</span></span>
+          </div>
+          <!-- Split tiles -->
+          <div class="zoom-label" style="margin-top:4px;"><span>Split Stage — TTY Tile Header (same right cluster: usage | splits · link · popout | ⤢ | ✕ · ▾; no folder path) + Web Tile Header</span></div>
+          <div style="display:grid; grid-template-columns: 1.35fr 0.85fr; gap:8px; min-height: 112px;">
+            <div class="tile-card">
+              <div class="tile-head">
+                <span class="sb-dot"></span>
+                <span style="color:var(--hk-accent); font-weight:600;">gilded-anole</span>
+                <span class="chip-model">pi · opus-4.7</span>
+                <span style="flex:1;"></span>
+                <span style="color:var(--hk-dim); font-size:10.5px; padding-right:8px; border-right:1px solid var(--hk-border); white-space:nowrap;">24% · 61 t/s</span>
+                <div id="demo-split-tty-actions" style="display:flex; align-items:center; gap:4px;"></div>
+              </div>
+              <div class="tile-body">
+                <div><span class="term-prompt">sahil@ws-03</span>:~/code/hexokit$ <span style="color:var(--hk-text);">just test-frontend</span></div>
+                <div style="color:var(--hk-faint);">Same right-side cluster as Unified Row 2: <code>24% · 61 t/s | [Split H|V|✕] [🔗] [↗]</code> + tile verbs + <code>▾</code> at the very end.</div>
+              </div>
+            </div>
+            <div class="tile-card">
+              <div class="tile-head">
+                <span style="color:var(--hk-dim);">://</span>
+                <span style="color:var(--hk-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Chrome Polish Study</span>
+                <span style="flex:1;"></span>
+                <button class="tty-verb-btn" title="Pop out">↗</button>
+                <span class="v-sep"></span>
+                <button class="tty-verb-btn" title="Copy tab link">🔗</button>
+                <button class="tty-verb-btn" title="Expand">⤢</button>
+                <span class="v-sep"></span>
+                <button class="tty-verb-btn danger" title="Close">✕</button>
+              </div>
+              <div class="tile-body" style="background:color-mix(in srgb, var(--hk-card) 45%, var(--hk-bg));">
+                <div style="font-size:10px; color:var(--hk-faint);">Inbuilt Web Tile (beside TTY)</div>
+                <div style="font-size:10.5px; color:var(--hk-dim);">localhost:6123/present/study.html</div>
+              </div>
+            </div>
+          </div>
+          <p class="card-note">
+            <strong>Symmetric mental model:</strong> Whether solo (Row 2) or split (TTY tile header), the TTY surface renders the <em>exact same</em> verb group + <code>▾</code> menu component (<code>&lt;TtyOverflowMenu&gt;</code>).
+            In split mode, a foreign TTY tile's <code>▾</code> targets that tile's pane ID and export/find scope cleanly.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Part B: Three-column Menu Anatomy (Today ⋮ vs Proposed ⋮ vs Proposed TTY ▾) -->
+    <div class="grid-3">
+      <!-- TODAY ⋮ -->
+      <div class="card bug">
+        <div class="card-head">
+          <div class="card-title">Today — Row 1 <code>⋮</code> Menu <span class="badge bug">15+ Rows · Cluttered</span></div>
+        </div>
+        <div class="card-body" style="align-items:center;">
+          <div class="hk-menu">
+            <div class="hk-menu-sec">VIEW</div>
+            <div class="hk-menu-row tag-move"><span class="ic">⌕</span><span class="lbl">Find in terminal</span><span class="row-pill move">→ TTY ▾</span></div>
+            <div class="hk-menu-row tag-move"><span class="ic">↓</span><span class="lbl">Export terminal output</span><span class="row-pill move">→ TTY ▾</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">›</span><span class="lbl">Expand status bar</span><span class="row-pill dup">Drop</span></div>
+            <div class="hk-menu-row tag-dup muted"><span class="ic">☐</span><span class="lbl">Layout: Single</span><span class="row-pill dup">Drop</span></div>
+            <div class="hk-menu-row" id="today-row-fixed"><span class="ic">┤├</span><span class="lbl">Fixed width</span><span class="row-pill move" id="today-pill-fixed" style="display:none;">→ TTY ▾</span></div>
+            <div class="hk-menu-row" id="today-row-font"><span class="ic">Aa</span><span class="lbl">Terminal 12px</span><span class="row-pill move" id="today-pill-font" style="display:none;">→ TTY ▾</span></div>
+            <div class="hk-menu-row tag-keep"><span class="ic">⊕</span><span class="lbl">App zoom</span><span class="step"><b>−</b>110%<b>+</b></span></div>
+            <div class="hk-menu-div"></div>
+            <div class="hk-menu-sec">TAB <span style="color:var(--amber);">(entire section redundant!)</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">◫</span><span class="lbl">Split horizontal</span><span class="row-pill dup">On bar</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">⬒</span><span class="lbl">Split vertical</span><span class="row-pill dup">On bar</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">✎</span><span class="lbl">Rename tab</span><span class="row-pill dup">Click name</span></div>
+            <div class="hk-menu-row tag-move"><span class="ic">❐</span><span class="lbl">Copy pane ID %8</span><span class="row-pill move">→ TTY ▾</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">🔗</span><span class="lbl">Copy tab link</span><span class="row-pill dup">On bar</span></div>
+            <div class="hk-menu-row tag-dup"><span class="ic">✕</span><span class="lbl">Close pane</span><span class="row-pill dup">On bar</span></div>
+            <div class="hk-menu-div"></div>
+            <div class="hk-menu-sec">APP</div>
+            <div class="hk-menu-row tag-keep"><span class="ic">●</span><span class="lbl">Operator</span><span class="kbd">⌘J</span></div>
+            <div class="hk-menu-row tag-promo"><span class="ic">⟳</span><span class="lbl">Refresh page</span><span class="row-pill promo">→ Row 1</span></div>
+            <div class="hk-menu-row tag-keep muted"><span class="ic">…</span><span class="lbl">Help · Shortcuts · Theme · Restart</span></div>
+          </div>
+          <p class="card-note">Exact audit of your screenshot: <strong>5 rows duplicate</strong> controls already on the TTY bar, <strong>3–5 belong</strong> to the TTY surface, and <strong>1 promotes</strong> to Row 1.</p>
+        </div>
+      </div>
+
+      <!-- PROPOSED ROW 1 ⋮ -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">Proposed — Row 1 <code>⋮</code> Menu <span class="badge rec" id="prop-global-badge">App + Shell Only</span></div>
+        </div>
+        <div class="card-body" style="align-items:center;">
+          <div class="hk-menu" id="proposed-global-menu"></div>
+          <p class="card-note" id="proposed-global-note"></p>
+        </div>
+      </div>
+
+      <!-- PROPOSED TTY ▾ -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">Proposed — Shared TTY <code>▾</code> Menu <span class="badge rec">Solo + Split</span></div>
+        </div>
+        <div class="card-body" style="align-items:center;">
+          <div class="hk-menu compact" id="proposed-tty-menu"></div>
+          <p class="card-note" id="proposed-tty-note"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       1. STATUSBAR HEIGHT SHIFT
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="nit-1">
+    <div class="section-head">
+      <h2>1 · StatusBar Expand/Collapse Height Shift <span class="badge bug">6px Vertical + 2px/6px Horizontal Jump</span></h2>
+    </div>
+    <p class="section-sub">
+      <code>Shell</code> applies <code>paddingBottom: 6px</code> (<code>STAGE_PADDING_PX</code>) to the entire stage (both sidebar and content).
+      When collapsed, <code>SectionRail</code> (28px) sits <em>above</em> that 6px bottom padding (border at <strong>34px</strong> from bottom).
+      When expanded, <code>SectionRail</code> moves into <code>StatusBar</code> (outside the stage, border at <strong>28px</strong> from bottom),
+      dropping the rail down <strong>6px</strong> and opening a 6px empty gap under <code>BottomPanels</code>. Click <code>›</code> / <code>‹</code> on either frame below (synced).
+    </p>
+
+    <div class="grid-2">
+      <!-- TODAY -->
+      <div class="card bug">
+        <div class="card-head">
+          <div class="card-title">Today <span class="badge bug">Shifts 6px Down + 6px Gap</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--red);" id="nit1-today-readout"></span>
+        </div>
+        <div class="card-body">
+          <div class="shell-frame clipped show-rulers" id="nit1-today-frame">
+            <div class="shell-outer">
+              <div class="ruler-line" style="bottom: 34px;"><span class="ruler-tag">y = 34px (collapsed border)</span></div>
+              <div class="ruler-line" style="bottom: 28px; border-color: rgba(241,109,112,0.8);"><span class="ruler-tag" style="top: 3px; background:rgba(241,109,112,0.18); color:var(--red); border-color:rgba(241,109,112,0.45);">y = 28px (expanded border)</span></div>
+              <div class="gap-highlight" id="nit1-today-gap" style="bottom: 0px;"></div>
+              <div class="shell-stage" id="nit1-today-stage">
+                <div class="shell-sidebar">
+                  <div class="sb-tree">
+                    <div class="sb-row active"><span class="sb-dot"></span> gilded-anole</div>
+                    <div class="sb-row"><span class="sb-dot blue"></span> operator</div>
+                  </div>
+                  <div class="sb-panel">
+                    <div class="sb-panel-head"><span>PANE</span><span>%8</span></div>
+                    <div>hexokit · main</div>
+                  </div>
+                  <div class="sb-rail-wrap" id="nit1-today-sb-rail"></div>
+                </div>
+                <div class="shell-content-wrap">
+                  <div class="shell-content">
+                    <div><span class="term-prompt">$</span> Watch the red hatched 6px stage padding:</div>
+                    <div>Collapsed: sits <em>below</em> Settings rail.</div>
+                    <div>Expanded: jumps <em>above</em> StatusBar!</div>
+                  </div>
+                </div>
+              </div>
+              <div class="shell-statusbar" id="nit1-today-bar" style="display:none;">
+                <div class="statusbar-rail-slot" id="nit1-today-bar-rail"></div>
+                <span>gilded-anole</span>
+                <span style="margin-left:auto;"><span class="host-dot"></span> ws-03</span>
+              </div>
+            </div>
+          </div>
+          <div class="metrics-bar" id="nit1-today-metrics"></div>
+        </div>
+      </div>
+
+      <!-- PROPOSED 1A -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">Proposed Fix (1A) <span class="badge rec">Recommended · 0px Shift</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--green);" id="nit1-fix-readout"></span>
+        </div>
+        <div class="card-body">
+          <div class="shell-frame clipped show-rulers" id="nit1-fix-frame">
+            <div class="shell-outer">
+              <div class="ruler-line" style="bottom: 28px; border-color: rgba(61,214,140,0.8);"><span class="ruler-tag" style="background:rgba(61,214,140,0.16); color:var(--green); border-color:rgba(61,214,140,0.45);">y = 28px (locked in both states)</span></div>
+              <div class="shell-stage fixed" id="nit1-fix-stage">
+                <div class="shell-sidebar">
+                  <div class="sb-tree">
+                    <div class="sb-row active"><span class="sb-dot"></span> gilded-anole</div>
+                    <div class="sb-row"><span class="sb-dot blue"></span> operator</div>
+                  </div>
+                  <div class="sb-panel">
+                    <div class="sb-panel-head"><span>PANE</span><span>%8</span></div>
+                    <div>hexokit · main</div>
+                  </div>
+                  <div class="sb-rail-wrap" id="nit1-fix-sb-rail"></div>
+                </div>
+                <div class="shell-content-wrap">
+                  <div class="shell-content">
+                    <div><span class="term-prompt">$</span> Sidebar runs flush to 0px bottom in stage.</div>
+                    <div>Only the floating content card keeps the 6px bottom inset.</div>
+                    <div>Settings + <code>⊞⬒〽‹›</code> stay pixel-locked!</div>
+                  </div>
+                </div>
+              </div>
+              <div class="shell-statusbar fixed" id="nit1-fix-bar" style="display:none;">
+                <div class="statusbar-rail-slot" id="nit1-fix-bar-rail"></div>
+                <span>gilded-anole</span>
+                <span style="margin-left:auto;"><span class="host-dot"></span> ws-03</span>
+              </div>
+            </div>
+          </div>
+          <div class="metrics-bar" id="nit1-fix-metrics"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       2. REFRESH BUTTON IN ROW 1 TITLE BAR
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="nit-2">
+    <div class="section-head">
+      <h2>2 · Refresh Page Button in Row 1 Title Bar <span class="badge rec">Promote Out of ⋮ Menu</span></h2>
+    </div>
+    <p class="section-sub">
+      Removing <code>menuOnly: showAgentTab</code> on the <code>refresh</code> entry in <code>top-bar.tsx</code> restores <code>RefreshButton</code>
+      to Row 1's right cluster at <code>24×24px</code>. With the sidebar open, it sits immediately left of <code>⋮</code>.
+      When the sidebar is collapsed (or on <code>/</code>) and the Settings gear promotes in-bar, pick <strong>2A</strong> or <strong>2B</strong>.
+    </p>
+
+    <div class="grid-1">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Option 2A — Standard L3 Order <span class="badge alt">Alternative</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--dim);">Open: [⟳] [⋮] · Collapsed: [⟳] [⚙] [⋮]</span>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <span style="font-family:var(--mono); font-size:11px; color:var(--hk-dim);">Sidebar Open →</span>
+              <div style="flex:1;"></div>
+              <div class="strip-group"><span>+ Tab</span><span>▾</span></div>
+              <div class="strip-group"><span class="on">&gt;_</span><span>{}</span><span>://</span></div>
+              <div class="strip-group"><span>Open</span><span>▾</span></div>
+              <button class="strip-btn highlight-new" title="Refresh page (⇧click: force)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
+              <button class="strip-btn right-ctrl" title="More controls">⋮</button>
+            </div>
+          </div>
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <span style="font-family:var(--mono); font-size:11px; color:var(--hk-dim);">Sidebar Collapsed →</span>
+              <div style="flex:1;"></div>
+              <div class="strip-group"><span>+ Tab</span><span>▾</span></div>
+              <div class="strip-group"><span class="on">&gt;_</span><span>{}</span><span>://</span></div>
+              <div class="strip-group"><span>Open</span><span>▾</span></div>
+              <button class="strip-btn highlight-new" title="Refresh page (⇧click: force)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
+              <button class="strip-btn right-ctrl" title="Settings">⚙</button>
+              <button class="strip-btn right-ctrl" title="More controls">⋮</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">Option 2B — Always Left of <code>⋮</code> <span class="badge rec">Locked Choice</span></div>
+          <span style="font-family:var(--mono); font-size:11px; color:var(--dim);">Open: [⟳] [⋮] · Collapsed: [⚙] [⟳] [⋮]</span>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <span style="font-family:var(--mono); font-size:11px; color:var(--hk-dim);">Sidebar Collapsed →</span>
+              <div style="flex:1;"></div>
+              <div class="strip-group"><span>+ Tab</span><span>▾</span></div>
+              <div class="strip-group"><span class="on">&gt;_</span><span>{}</span><span>://</span></div>
+              <div class="strip-group"><span>Open</span><span>▾</span></div>
+              <button class="strip-btn right-ctrl" title="Settings">⚙</button>
+              <button class="strip-btn highlight-new" title="Refresh page (⇧click: force)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
+              <button class="strip-btn right-ctrl" title="More controls">⋮</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       3. HOST NAMEPLATE READABILITY & SINGLE-LINE OPTIONS
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="nit-3">
+    <div class="section-head">
+      <h2>3 · Row 1 Host Nameplate Readability &amp; Layout <span class="badge rec">Single-Line + Chrome Backing</span></h2>
+    </div>
+    <p class="section-sub">
+      In the 32px Row 1 titlebar, <code>.rk-terminal-host</code> stacks two lines (<code>ws-03</code> over <code>Linux</code>) with an unbacked server rack SVG
+      and relies on <code>text-shadow</code> over the hex grid. Giving it the same <code>24px</code> frosted chrome backing as <code>&lt;</code> <code>&gt;</code> makes it crisp across every strip effect.
+    </p>
+
+    <div class="grid-2">
+      <!-- TODAY -->
+      <div class="card bug">
+        <div class="card-head">
+          <div class="card-title">Today — Two-Line Stack + Text-Shadow Only <span class="badge bug">Current Bug</span></div>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+              <div class="np-today">
+                <svg class="np-rack" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg>
+                <div class="np-line1"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></div>
+                <div class="np-line2">Linux</div>
+              </div>
+            </div>
+          </div>
+          <div class="zoom-box">
+            <div class="zoom-label"><span>1.75× Close-Up</span><span>Matches screenshot</span></div>
+            <div class="zoom-2x">
+              <div class="rk-strip rk-strip-fx-hex sync-fx">
+                <div class="rk-strip-layer"></div>
+                <div class="rk-strip-row">
+                  <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+                  <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+                  <div class="np-today">
+                    <svg class="np-rack" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg>
+                    <div class="np-line1"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></div>
+                    <div class="np-line2">Linux</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPTION 3A -->
+      <div class="card rec">
+        <div class="card-head">
+          <div class="card-title">Option 3A — Compact Host Pill, Metadata in Popover <span class="badge rec">Recommended</span></div>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+              <button class="np-pill"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></button>
+            </div>
+          </div>
+          <div class="zoom-box">
+            <div class="zoom-label"><span>1.75× Close-Up</span><span>Crisp over hex, matches &lt; &gt; height</span></div>
+            <div class="zoom-2x">
+              <div class="rk-strip rk-strip-fx-hex sync-fx">
+                <div class="rk-strip-layer"></div>
+                <div class="rk-strip-row">
+                  <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+                  <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+                  <button class="np-pill"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPTION 3B -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Option 3B — Compact Pill + Inline Kind Glyph <span class="badge alt">Keeps Local/Net Cue</span></div>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+              <button class="np-pill">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--hk-dim);"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg>
+                <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPTION 3C / 3D -->
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Option 3C (1-Line Metadata) &amp; 3D (Borderless Scrim) <span class="badge alt">Alternatives</span></div>
+        </div>
+        <div class="card-body">
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+              <button class="np-pill">
+                <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+                <span class="np-meta"><span class="np-sep">·</span><span>Linux</span><span class="np-sep">·</span><span>Tailscale</span><span class="np-sep">·</span><span>3 agents</span></span>
+              </button>
+            </div>
+          </div>
+          <div class="rk-strip rk-strip-fx-hex sync-fx">
+            <div class="rk-strip-layer"></div>
+            <div class="rk-strip-row">
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <button class="strip-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+              <button class="np-scrim"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       SUMMARY DECISION TABLE
+       ═══════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="decisions">
+    <div class="section-head">
+      <h2>Summary &amp; Locked Decisions</h2>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:185px;">Nitpick</th>
+          <th style="width:310px;">Locked Decision</th>
+          <th>Notes / Rejected Alternatives</th>
+          <th style="width:270px;">Files Touched</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1 · StatusBar Shift</strong></td>
+          <td><span class="badge rec">1A · Locked</span> Flush sidebar (0px bottom pad on sidebar, 6px bottom pad on content/bottombar only) + pixel-locked StatusBar rail</td>
+          <td>Eliminates both the 6px vertical drop and the 2px/6px horizontal nudge.</td>
+          <td><code>shell.tsx</code>, <code>status-bar.tsx</code></td>
+        </tr>
+        <tr>
+          <td><strong>2 · Refresh Button</strong></td>
+          <td><span class="badge rec">2B · Locked</span> Promote out of <code>⋮</code> into Row 1 (24×24px), always immediately left of <code>⋮</code> (<code>[⟳] [⋮]</code> open; <code>[⚙] [⟳] [⋮]</code> collapsed)</td>
+          <td>2A (<code>[⟳] [⚙] [⋮]</code> when collapsed) rejected so Refresh never shifts relative to <code>⋮</code>.</td>
+          <td><code>top-bar.tsx</code>, <code>globals.css</code></td>
+        </tr>
+        <tr>
+          <td><strong>3 · Host Nameplate</strong></td>
+          <td><span class="badge rec">3A · Locked</span> Single-line <code>24px</code> chrome pill <code>[■] ws-03 ●</code> + OS/Link/Agents inside <code>HostDetails</code> popover</td>
+          <td>3B (+kind icon), 3C (1-line meta), 3D (borderless scrim) rejected.</td>
+          <td><code>nameplate.tsx</code>, <code>host-details.tsx</code>, <code>globals.css</code></td>
+        </tr>
+        <tr>
+          <td><strong>4 · Global ⋮ &amp; TTY ▾</strong></td>
+          <td><span class="badge rec">4A · Locked</span> Shared <code>&lt;TtyOverflowMenu&gt;</code> (<code>▾</code> at very end) on both Unified Row 2 &amp; Split TTY tile header: <code>Find</code>, <code>Export ▸</code>, <code>Copy pane ID</code>. Identical right cluster (<code>usage | splits · link · popout</code>), no folder path in split header. Drop duplicates &amp; <code>Expand status bar</code> from desktop terminal <code>⋮</code>.</td>
+          <td>4B (moving font/fixed-width to TTY <code>▾</code>) rejected; <code>Expand status bar</code> removed from <code>⋮</code> (rail <code>›</code>/<code>‹</code> + palette cover it).</td>
+          <td><code>top-bar.tsx</code>, <code>minimal-terminal.tsx</code>, <code>surface-layout.tsx</code>, <code>tty-header-telemetry.tsx</code>, <code>app.tsx</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+</div>
+
+<script>
+  const state = {
+    theme: "dark",
+    fx: "hex",
+    acc: "#9d68db",
+    sbExpanded: false,
+    rulers: true,
+    simNp: "3a",
+    simSidebar: "open",
+    simLayout: "solo",       // "solo" | "split"
+    menuScope: "4a",         // "4a" | "4b"
+    splitChev: "very-end",   // "very-end" | "after-verbs"
+    openMenu: null,          // null | "sim-global" | "sim-tty" | "demo-solo-tty" | "demo-split-tty"
+    exportExpanded: false,
+  };
+
+  function railHtml(expanded) {
+    return `
+      <div class="rail">
+        <button class="rail-settings">⚙ <span>Settings</span></button>
+        <div class="rail-seg">
+          <button title="Boards">⊞</button>
+          <button class="on" title="Pane">⬒</button>
+          <button title="Host">∿</button>
+          <button data-toggle-sb title="${expanded ? "Collapse" : "Expand"} status bar">${expanded ? "‹" : "›"}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function nameplateHtml(variant) {
+    if (variant === "today") {
+      return `
+        <div class="np-today">
+          <svg class="np-rack" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg>
+          <div class="np-line1"><span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span></div>
+          <div class="np-line2">Linux</div>
+        </div>
+      `;
+    }
+    if (variant === "3b") {
+      return `
+        <button class="np-pill">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--hk-dim);"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg>
+          <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+        </button>
+      `;
+    }
+    if (variant === "3c") {
+      return `
+        <button class="np-pill">
+          <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+          <span class="np-meta"><span class="np-sep">·</span><span>Linux</span><span class="np-sep">·</span><span>Tailscale</span><span class="np-sep">·</span><span>3 agents</span></span>
+        </button>
+      `;
+    }
+    if (variant === "3d") {
+      return `
+        <button class="np-scrim">
+          <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+        </button>
+      `;
+    }
+    return `
+      <button class="np-pill">
+        <span class="host-swatch"></span><span>ws-03</span><span class="host-dot"></span>
+      </button>
+    `;
+  }
+
+  function proposedGlobalMenuHtml() {
+    const keepTermPrefs = state.menuScope === "4a";
+    return `
+      <div class="hk-menu-sec">VIEW</div>
+      ${keepTermPrefs ? `
+        <div class="hk-menu-row clickable"><span class="ic">┤├</span><span class="lbl">Fixed width</span></div>
+        <div class="hk-menu-row"><span class="ic">Aa</span><span class="lbl">Terminal</span><span class="step"><b>−</b>12px<b>+</b></span></div>
+      ` : ""}
+      <div class="hk-menu-row"><span class="ic">⊕</span><span class="lbl">App zoom</span><span class="step"><b>−</b>110%<b>+</b></span></div>
+      <div class="hk-menu-div"></div>
+      <div class="hk-menu-sec">APP</div>
+      <div class="hk-menu-row clickable"><span class="ic">●</span><span class="lbl">Operator</span><span class="kbd">⌘J</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">✦</span><span class="lbl">What's new</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">⚙</span><span class="lbl">Settings</span><span class="kbd">⌘,</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">?</span><span class="lbl">Help</span><span style="color:var(--hk-faint);">▸</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">⌨</span><span class="lbl">Shortcuts</span><span class="kbd">?</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">◐</span><span class="lbl">Theme…</span></div>
+      <div class="hk-menu-row clickable"><span class="ic">↻</span><span class="lbl">Restart HexoKit…</span></div>
+      <div class="hk-menu-div"></div>
+      <div class="hk-menu-row muted"><span class="ic"></span><span class="lbl">v3.26.0</span></div>
+    `;
+  }
+
+  function proposedTtyMenuHtml() {
+    const includePrefs = state.menuScope === "4b";
+    return `
+      <div class="hk-menu-row clickable"><span class="ic">⌕</span><span class="lbl">Find in terminal</span><span class="kbd">⌘F</span></div>
+      <div class="hk-menu-row clickable" data-toggle-export>
+        <span class="ic">↓</span><span class="lbl">Export terminal output</span>
+        <span style="color:var(--hk-dim);">${state.exportExpanded ? "▾" : "▸"}</span>
+      </div>
+      ${state.exportExpanded ? `
+        <div class="hk-sub-rows">
+          <div class="hk-menu-row clickable"><span class="lbl">Download snapshot (.html)</span></div>
+          <div class="hk-menu-row clickable"><span class="lbl">Download transcript (.txt)</span></div>
+          <div class="hk-menu-row clickable"><span class="lbl">Copy visible screen</span></div>
+          <div class="hk-menu-row clickable"><span class="lbl">Download pane history</span></div>
+        </div>
+      ` : ""}
+      <div class="hk-menu-row clickable"><span class="ic">❐</span><span class="lbl">Copy pane ID</span><span style="color:var(--hk-dim);">%8</span></div>
+      ${includePrefs ? `
+        <div class="hk-menu-div"></div>
+        <div class="hk-menu-row clickable"><span class="ic">┤├</span><span class="lbl">Fixed width</span></div>
+        <div class="hk-menu-row"><span class="ic">Aa</span><span class="lbl">Terminal</span><span class="step"><b>−</b>12px<b>+</b></span></div>
+      ` : ""}
+    `;
+  }
+
+  function ttyActionsHtml({ split, menuId }) {
+    const isOpen = state.openMenu === menuId;
+    const chevronBtn = `
+      <span class="floating-anchor">
+        <button class="tty-verb-btn chevron ${isOpen ? "open" : ""}" data-open-menu="${menuId}" title="More terminal actions (Find, Export, Copy pane ID)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        ${isOpen ? `<div class="floating-drop"><div class="hk-menu compact">${proposedTtyMenuHtml()}</div></div>` : ""}
+      </span>
+    `;
+    const paneSeg = `
+      <div class="pane-seg">
+        <button title="Split horizontal (⌘\\)">◫</button>
+        <button title="Split vertical (⇧⌘\\)">⬒</button>
+        <button title="Close pane">✕</button>
+      </div>
+    `;
+    const copyLink = `<button class="tty-verb-btn" title="Copy tab link">🔗</button>`;
+    const popOut = `<button class="tty-verb-btn" title="Pop out terminal">↗</button>`;
+
+    if (!split) {
+      return `${paneSeg}${copyLink}${popOut}${chevronBtn}`;
+    }
+
+    const tileVerbs = `
+      <button class="tty-verb-btn" title="Expand tile">⤢</button>
+      <span class="v-sep"></span>
+      <button class="tty-verb-btn danger" title="Close tile">✕</button>
+    `;
+    if (state.splitChev === "very-end") {
+      return `${paneSeg}${copyLink}${popOut}<span class="v-sep"></span>${tileVerbs}${chevronBtn}`;
+    }
+    return `${paneSeg}${copyLink}${popOut}${chevronBtn}<span class="v-sep"></span>${tileVerbs}`;
+  }
+
+  function render() {
+    document.documentElement.dataset.mode = state.theme;
+    document.documentElement.style.setProperty("--rk-acc", state.acc);
+
+    // Strip effects
+    document.querySelectorAll(".sync-fx, #combined-strip").forEach((el) => {
+      el.className = el.className.replace(/\brk-strip-fx-\w+/g, "");
+      el.classList.add(`rk-strip-fx-${state.fx}`);
+    });
+
+    // Rulers
+    document.querySelectorAll("#combined-frame, #nit1-today-frame, #nit1-fix-frame").forEach((el) => {
+      el.classList.toggle("show-rulers", state.rulers);
+    });
+    document.getElementById("ruler-toggle").textContent = `Debug Rulers: ${state.rulers ? "On" : "Off"}`;
+    document.getElementById("global-sb-toggle").textContent = state.sbExpanded
+      ? "StatusBar: Expanded → Collapse"
+      : "StatusBar: Collapsed → Expand";
+
+    // ── Combined Preview (§0) ──
+    document.getElementById("combined-np-slot").innerHTML = nameplateHtml(state.simNp);
+    const sbClosed = state.simSidebar === "closed";
+    const isSplit = state.simLayout === "split";
+    document.getElementById("combined-stage").classList.toggle("collapsed-sb", sbClosed);
+
+    const globalOpen = state.openMenu === "sim-global";
+    document.getElementById("combined-right-slot").innerHTML = `
+      <div class="strip-group"><span>+ Tab</span><span>▾</span></div>
+      <div class="strip-group"><span class="on">&gt;_</span><span>{}</span><span class="${isSplit ? "on" : ""}">://</span></div>
+      <div class="strip-group"><span>Open</span><span>▾</span></div>
+      ${sbClosed ? `<button class="strip-btn right-ctrl" title="Settings">⚙</button>` : ""}
+      <button class="strip-btn highlight-new" title="Refresh page (⇧click: force)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+      </button>
+      <span class="floating-anchor">
+        <button class="strip-btn right-ctrl ${globalOpen ? "open" : ""}" data-open-menu="sim-global" title="More controls">⋮</button>
+        ${globalOpen ? `<div class="floating-drop"><div class="hk-menu">${proposedGlobalMenuHtml()}</div></div>` : ""}
+      </span>
+    `;
+
+    // Row 2 in combined preview
+    document.getElementById("combined-row2").innerHTML = `
+      ${!sbClosed ? `
+        <div class="row2-brand">
+          <span style="font-weight:700; color:var(--hk-text); display:inline-flex; align-items:center; gap:5px;">
+            <span style="color:var(--hk-accent);">⬡</span> HexoKit
+          </span>
+          <div class="row2-squares">
+            <span class="mini-sq" style="background:#3dd68c"></span>
+            <span class="mini-sq active" style="background:var(--rk-acc)"></span>
+            <span class="mini-sq" style="background:#4fa3ff"></span>
+          </div>
+        </div>
+      ` : ""}
+      <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+        <span class="sb-dot"></span>
+        <span style="font-weight:700; color:var(--hk-text);">gilded-anole</span>
+        ${!isSplit ? `<span class="chip-model">pi · claude-opus-4.7</span>` : ""}
+        <span style="color:var(--hk-dim); font-size:11px;">⑂ main</span>
+        <span style="color:var(--hk-dim); font-size:11px;">📁 hexokit</span>
+        <span style="margin-left:auto;"></span>
+        ${!isSplit ? `
+          <span style="color:var(--hk-dim); font-size:11px; padding-right:10px; border-right:1px solid var(--hk-border);">24% · 61 t/s</span>
+          <div style="display:flex; align-items:center; gap:6px;">${ttyActionsHtml({ split: false, menuId: "sim-tty" })}</div>
+        ` : `
+          <span class="strip-group"><span>▦ 2-col</span><span>▾</span></span>
+        `}
+      </div>
+    `;
+
+    // Content area in combined preview (Solo vs Split)
+    document.getElementById("combined-content-wrap").innerHTML = !isSplit
+      ? `
+        <div class="shell-content">
+          <div><span class="term-prompt">sahil@ws-03</span>:~/code/hexokit$ Click <code>⋮</code> (Row 1) or <code>▾</code> (Row 2) above to compare both menus live.</div>
+          <div style="color:var(--hk-faint);">Switch to "Split (TTY + Web Tile)" above to see the same <code>▾</code> menu on the TTY tile header.</div>
+          <div style="color:var(--hk-faint);">Click <code>›</code> / <code>‹</code> in the bottom-left rail to verify 0px shift.</div>
+        </div>
+      `
+      : `
+        <div class="tile-card" style="flex:1.35;">
+          <div class="tile-head">
+            <span class="sb-dot"></span>
+            <span style="color:var(--hk-accent); font-weight:600;">gilded-anole</span>
+            <span class="chip-model">pi · opus-4.7</span>
+            <span style="flex:1;"></span>
+            <span style="color:var(--hk-dim); font-size:10.5px; padding-right:8px; border-right:1px solid var(--hk-border); white-space:nowrap;">24% · 61 t/s</span>
+            <div style="display:flex; align-items:center; gap:4px;">${ttyActionsHtml({ split: true, menuId: "sim-tty" })}</div>
+          </div>
+          <div class="tile-body">
+            <div><span class="term-prompt">sahil@ws-03</span>:~/code/hexokit$ Click the green <code>▾</code> at the very end of this tile header!</div>
+            <div style="color:var(--hk-faint);">Same right cluster as Unified Row 2 (usage | splits · link · popout), no folder path.</div>
+          </div>
+        </div>
+        <div class="tile-card" style="flex:0.85;">
+          <div class="tile-head">
+            <span>://</span>
+            <span style="color:var(--hk-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Inbuilt Browser</span>
+            <span style="flex:1;"></span>
+            <button class="tty-verb-btn">↗</button>
+            <span class="v-sep"></span>
+            <button class="tty-verb-btn">⤢</button>
+            <button class="tty-verb-btn danger">✕</button>
+          </div>
+          <div class="tile-body" style="background:color-mix(in srgb, var(--hk-card) 40%, var(--hk-bg));">
+            <div style="color:var(--hk-faint);">http://localhost:3000/preview</div>
+          </div>
+        </div>
+      `;
+
+    // Combined StatusBar
+    const cSbRail = document.getElementById("combined-sb-rail");
+    const cBar = document.getElementById("combined-statusbar");
+    const cBarRail = document.getElementById("combined-bar-rail");
+    if (state.sbExpanded) {
+      cSbRail.style.display = "none";
+      cBar.style.display = "flex";
+      cBarRail.style.display = sbClosed ? "none" : "flex";
+      cBarRail.innerHTML = sbClosed ? "" : railHtml(true);
+    } else {
+      cSbRail.style.display = "flex";
+      cSbRail.innerHTML = railHtml(false);
+      cBar.style.display = "none";
+    }
+
+    // ── Section 4 Interactive Menus & Both TTY Headers ──
+    document.getElementById("demo-solo-tty-actions").innerHTML = ttyActionsHtml({ split: false, menuId: "demo-solo-tty" });
+    document.getElementById("demo-split-tty-actions").innerHTML = ttyActionsHtml({ split: true, menuId: "demo-split-tty" });
+    document.getElementById("split-order-caption").textContent = state.splitChev === "very-end"
+      ? "24% · 61 t/s | [Split H|V|✕] · [🔗] · [↗] | [⤢] | [✕] · [▾]"
+      : "24% · 61 t/s | [Split H|V|✕] · [🔗] · [↗] · [▾] | [⤢] | [✕]";
+
+    document.getElementById("note-4b-solo").textContent = state.menuScope === "4b"
+      ? ", Fixed width, Terminal font"
+      : "";
+
+    const is4b = state.menuScope === "4b";
+    document.getElementById("today-row-fixed").className = `hk-menu-row ${is4b ? "tag-move" : "tag-keep"}`;
+    document.getElementById("today-row-font").className = `hk-menu-row ${is4b ? "tag-move" : "tag-keep"}`;
+    document.getElementById("today-pill-fixed").style.display = is4b ? "inline-block" : "none";
+    document.getElementById("today-pill-font").style.display = is4b ? "inline-block" : "none";
+
+    document.getElementById("proposed-global-menu").innerHTML = proposedGlobalMenuHtml();
+    document.getElementById("proposed-tty-menu").innerHTML = proposedTtyMenuHtml();
+    document.getElementById("prop-global-badge").textContent = is4b ? "Ultra-Lean · 2 View Rows" : "Clean · Zero Duplicates";
+    document.getElementById("proposed-global-note").innerHTML = is4b
+      ? "<strong>4B:</strong> Row 1 <code>⋮</code> holds only true shell/app chrome (<code>Status bar</code>, <code>App zoom</code>, and <code>APP</code>). No TAB section, no terminal controls."
+      : "<strong>4A:</strong> No TAB section, no per-pane TTY tools, no duplicates. <code>Terminal font</code> &amp; <code>Fixed width</code> stay here as global viewer prefs (font also governs Boards).";
+    document.getElementById("proposed-tty-note").innerHTML = is4b
+      ? "<strong>4B:</strong> Shared by both Unified Row 2 and Split TTY tile header. Holds <code>Find</code>, <code>Export ▸</code>, <code>Copy pane ID</code>, plus <code>Fixed width</code> &amp; <code>Terminal font</code>. Click <code>Export ▸</code> to expand!"
+      : "<strong>4A:</strong> Shared by both Unified Row 2 and Split TTY tile header. Strictly the 3 extra pane tools (<code>Find</code>, <code>Export ▸</code>, <code>Copy pane ID</code>) with zero repeats of bar icons. Click <code>Export ▸</code> to expand!";
+
+    // ── Section 1: Today vs Fix ──
+    const tSbRail = document.getElementById("nit1-today-sb-rail");
+    const tBar = document.getElementById("nit1-today-bar");
+    const tBarRail = document.getElementById("nit1-today-bar-rail");
+    const tGap = document.getElementById("nit1-today-gap");
+    if (state.sbExpanded) {
+      tSbRail.style.display = "none";
+      tBar.style.display = "flex";
+      tBarRail.innerHTML = railHtml(true);
+      tGap.style.bottom = "28px";
+    } else {
+      tSbRail.style.display = "flex";
+      tSbRail.innerHTML = railHtml(false);
+      tBar.style.display = "none";
+      tGap.style.bottom = "0px";
+    }
+    document.getElementById("nit1-today-readout").textContent = state.sbExpanded
+      ? "Rail border: 28px from bottom (dropped -6px!)"
+      : "Rail border: 34px from bottom (+6px pad under)";
+    document.getElementById("nit1-today-metrics").innerHTML = state.sbExpanded
+      ? `<span class="m-bad">ΔY = −6px drop</span> <span class="m-dim">·</span> <span class="m-bad">ΔX = +2px left / +6px width</span> <span class="m-dim">·</span> <span class="m-bad">6px gap opened above border</span>`
+      : `<span class="m-dim">Rail bottom = 6px</span> <span class="m-dim">·</span> <span class="m-dim">Rail top = 34px</span> <span class="m-dim">·</span> <span class="m-bad">Click › to see the jump</span>`;
+
+    const fSbRail = document.getElementById("nit1-fix-sb-rail");
+    const fBar = document.getElementById("nit1-fix-bar");
+    const fBarRail = document.getElementById("nit1-fix-bar-rail");
+    if (state.sbExpanded) {
+      fSbRail.style.display = "none";
+      fBar.style.display = "flex";
+      fBarRail.innerHTML = railHtml(true);
+    } else {
+      fSbRail.style.display = "flex";
+      fSbRail.innerHTML = railHtml(false);
+      fBar.style.display = "none";
+    }
+    document.getElementById("nit1-fix-readout").textContent = "Rail border: 28px from bottom (locked)";
+    document.getElementById("nit1-fix-metrics").innerHTML =
+      `<span class="m-ok">ΔY = 0px</span> <span class="m-dim">·</span> <span class="m-ok">ΔX = 0px</span> <span class="m-dim">·</span> <span class="m-ok">PANE panel bottom = 28px in both states</span>`;
+
+    // Wire dynamic buttons
+    document.querySelectorAll("[data-toggle-sb]").forEach((btn) => {
+      btn.onclick = (e) => { e.stopPropagation(); state.sbExpanded = !state.sbExpanded; render(); };
+    });
+    document.querySelectorAll("[data-open-menu]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.openMenu;
+        state.openMenu = state.openMenu === id ? null : id;
+        render();
+      };
+    });
+    document.querySelectorAll("[data-toggle-export]").forEach((row) => {
+      row.onclick = (e) => {
+        e.stopPropagation();
+        state.exportExpanded = !state.exportExpanded;
+        render();
+      };
+    });
+  }
+
+  // Dismiss open dropdown on outside click
+  document.addEventListener("click", (e) => {
+    if (state.openMenu && !e.target.closest(".floating-anchor")) {
+      state.openMenu = null;
+      render();
+    }
+  });
+
+  // Static control listeners
+  function bindSeg(id, key, attr) {
+    document.getElementById(id).addEventListener("click", (e) => {
+      const b = e.target.closest(`button[data-${attr}]`);
+      if (!b) return;
+      state[key] = b.dataset[attr];
+      e.currentTarget.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+      render();
+    });
+  }
+  bindSeg("theme-seg", "theme", "theme");
+  bindSeg("fx-seg", "fx", "fx");
+  bindSeg("sim-np-seg", "simNp", "np");
+  bindSeg("sim-sb-seg", "simSidebar", "sidebar");
+  bindSeg("sim-layout-seg", "simLayout", "layout");
+  bindSeg("menu-scope-seg", "menuScope", "scope");
+  bindSeg("split-chev-seg", "splitChev", "chev");
+
+  document.getElementById("acc-swatches").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-acc]");
+    if (!b) return;
+    state.acc = b.dataset.acc;
+    e.currentTarget.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+    render();
+  });
+  document.getElementById("global-sb-toggle").addEventListener("click", () => {
+    state.sbExpanded = !state.sbExpanded;
+    render();
+  });
+  document.getElementById("ruler-toggle").addEventListener("click", () => {
+    state.rulers = !state.rulers;
+    render();
+  });
+  document.getElementById("sim-toggle-sb").addEventListener("click", () => {
+    state.simSidebar = state.simSidebar === "open" ? "closed" : "open";
+    document.querySelectorAll("#sim-sb-seg button").forEach((x) =>
+      x.classList.toggle("active", x.dataset.sidebar === state.simSidebar)
+    );
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>

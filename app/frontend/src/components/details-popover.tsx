@@ -11,6 +11,8 @@ export function DetailsPopover({
   trigger,
   triggerClassName,
   triggerAriaLabel,
+  triggerTestId,
+  noTileDrag,
   children,
 }: {
   label: string;
@@ -18,6 +20,8 @@ export function DetailsPopover({
   trigger: React.ReactNode;
   triggerClassName?: string;
   triggerAriaLabel?: string;
+  triggerTestId?: string;
+  noTileDrag?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -38,6 +42,8 @@ export function DetailsPopover({
       <button
         ref={refs.setReference}
         type="button"
+        data-testid={triggerTestId}
+        data-no-tile-drag={noTileDrag ? "" : undefined}
         className={
           triggerClassName ??
           "rk-shell-no-drag inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded hover:bg-bg-card"

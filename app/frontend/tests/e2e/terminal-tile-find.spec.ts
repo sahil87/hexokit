@@ -78,8 +78,8 @@ const findInput = (page: Page) => findBar(page).getByLabel("Find query");
 const findCounter = (page: Page) => findBar(page).getByLabel("Match count");
 async function openFind(page: Page) {
   await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
-  await page.getByRole("button", { name: "More controls" }).click();
-  await page.getByRole("menu", { name: "More controls" }).getByRole("menuitem", { name: "Find in terminal" }).click();
+  await page.getByRole("button", { name: "More terminal actions" }).click();
+  await page.getByRole("menu", { name: "More terminal actions" }).getByRole("menuitem", { name: "Find in terminal" }).click();
 }
 /** The addon's buffer-highlight decoration elements (DOM decoration layer,
  *  rendered regardless of the WebGL/canvas renderer choice). */
@@ -215,13 +215,14 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
   });
 
   /**
-   * Proves: More controls opens Find and hands focus to its input.
+   * Proves: the TTY `▾` menu (`More terminal actions`) opens Find and hands
+   * focus to its input.
    * Steps:
    * 1. Open a terminal and wait for pane output.
-   * 2. Choose Find in terminal and check that More controls closes.
+   * 2. Choose Find in terminal from `More terminal actions` and check that the menu closes.
    * 3. Press Escape to dismiss the search bar.
    */
-  test("(b) More controls opens Find and Escape closes it", async ({
+  test("(b) TTY overflow menu opens Find and Escape closes it", async ({
     page,
   }) => {
     const windowId = await resolveWindowId(page);
@@ -230,7 +231,7 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
 
     await openFind(page);
     await expect(findInput(page)).toBeFocused();
-    await expect(page.getByRole("menu", { name: "More controls" })).toBeHidden();
+    await expect(page.getByRole("menu", { name: "More terminal actions" })).toBeHidden();
     await findInput(page).press("Escape");
     await expect(findBar(page)).toHaveCount(0);
   });

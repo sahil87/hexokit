@@ -3,7 +3,7 @@ import { createRef } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { makeWindowWithPanes } from "@/test-utils/fixtures";
-import { RenameTabMenuRow, TerminalHeading } from "./minimal-terminal";
+import { TerminalHeading, TtyOverflowMenu, TtyUsagePopover } from "./minimal-terminal";
 
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }));
 
@@ -153,11 +153,61 @@ it("delegates agent telemetry to tiles when showTelemetry is false and never ren
   expect(screen.getByRole("button", { name: /Agent usage details/ }).parentElement?.className).toContain("border-r");
 });
 
-it("RenameTabMenuRow dispatches window-heading:rename", () => {
-  const spy = vi.fn();
-  document.addEventListener("window-heading:rename", spy);
-  render(<RenameTabMenuRow />);
-  fireEvent.click(screen.getByRole("menuitem", { name: /Rename tab/ }));
-  expect(spy).toHaveBeenCalledTimes(1);
-  document.removeEventListener("window-heading:rename", spy);
+it("TtyOverflowMenu opens Find, Export disclosure (with alt-screen guard), and Copy pane ID", async () => {
+  const onFind = vi.fn();
+  const onExport = vi.fn();
+  render(<TtyOverflowMenu altScreen paneId="%8" onFind={onFind} onExport={onExport} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+  const menu = await screen.findByRole("menu", { name: "More terminal actions" });
+  expect(menu).toBeVisible();
+
+  // Copy pane ID copies the active pane id
+  fireEvent.click(screen.getByRole("menuitem", { name: /Copy pane ID/ }));
+  expect(copyToClipboard).toHaveBeenCalledWith("%8");
+
+  // Reopen and trigger Find
+  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Find in terminal/ }));
+  expect(onFind).toHaveBeenCalledTimes(1);
+
+  // Reopen, expand Export disclosure, verify alt-screen disables history, click snapshot
+  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
+  expect(screen.getByRole("menuitem", { name: /Download pane history/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("menuitem", { name: /Download snapshot/ }));
+  expect(onExport).toHaveBeenCalledWith("snapshot");
+});
+
+it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensText when capacity is absent", () => {
+  const win = makeWindowWithPanes({
+    agentProvider: "pi",
+    contextUsage: {
+      usedTokens: 86_000,
+      capacityTokens: 200_000,
+      percent: 43,
+      tps: 68,
+      model: "google/gemini-2.5-pro",
+      observedAt: "2026-12-12T12:00:00Z",
+      agentSession: "pi:abc",
+    },
+  });
+  const { rerender } = render(<TtyUsagePopover win={win} tileWidth={600} compact hasRightActions />);
+  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("43%");
+  expect(screen.getByTestId("tty-hdr-ctx-tps")).toHaveTextContent("68 t/s");
+
+  rerender(<TtyUsagePopover win={win} tileWidth={500} compact hasRightActions />);
+  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("43%");
+  expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
+
+  const noCap = makeWindowWithPanes({
+    agentProvider: "pi",
+    contextUsage: {
+      usedTokens: 45_000,
+      observedAt: "2026-12-12T12:00:00Z",
+      agentSession: "pi:nocap",
+    },
+  });
+  rerender(<TtyUsagePopover win={noCap} tileWidth={340} compact />);
+  expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("45k tok");
 });

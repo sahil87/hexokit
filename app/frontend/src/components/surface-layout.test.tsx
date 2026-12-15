@@ -817,8 +817,9 @@ describe("SurfaceLayout per-window reset (server-keyed grid, windowId prop chang
     // The primary tty's search addon seam is filled by the mock TerminalClient.
     expect(searchAddonMock.onDidChangeResults).toHaveBeenCalled();
 
-    // Open the bar and run a search (decorations now live on the buffer).
-    fireEvent.click(screen.getByRole("button", { name: "Find in terminal" }));
+    // Open the find bar via the TTY ▾ overflow menu and run a search.
+    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Find in terminal/ }));
     const bar = screen.getByTestId("terminal-find-bar");
     fireEvent.change(within(bar).getByRole("textbox"), { target: { value: "needle" } });
     expect(searchAddonMock.findNext).toHaveBeenCalled();
@@ -1713,19 +1714,23 @@ describe("SurfaceLayout tty header status dot & telemetry (260812-wfic R6)", () 
     expect(telemetry.className).toContain("overflow-hidden");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-state").textContent).toBe("active");
     expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-model").textContent).toContain("opus-4-6");
-    expect(within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx").textContent).toContain("43%");
-    // Right-aligned cwd renders after the flex-1 spacer and before the right-side verbs.
-    const cwd = within(ttyHeader as HTMLElement).getByTestId("tty-hdr-cwd");
-    expect(cwd.textContent).toContain("repo");
+    // Context usage sits on the right after the flex-1 spacer and before PaneSegment
+    // (mirroring Unified Row 2), and no folder path (tty-hdr-cwd) renders in split headers.
+    const ctx = within(ttyHeader as HTMLElement).getByTestId("tty-hdr-ctx");
+    expect(ctx.textContent).toContain("43%");
+    expect(within(ttyHeader as HTMLElement).queryByTestId("tty-hdr-cwd")).toBeNull();
     const spacer = ttyHeader.querySelector("span.flex-1");
     expect(spacer).not.toBeNull();
     expect(
-      spacer!.compareDocumentPosition(cwd) & Node.DOCUMENT_POSITION_FOLLOWING,
+      spacer!.compareDocumentPosition(ctx) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const paneSegment = within(ttyHeader as HTMLElement).getByTestId("pane-segment");
     expect(
-      cwd.compareDocumentPosition(paneSegment) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ctx.compareDocumentPosition(paneSegment) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // Copy tab link sits between PaneSegment and PopOut/layout verbs; ▾ sits at the very end.
+    const moreBtn = within(ttyHeader as HTMLElement).getByRole("button", { name: "More terminal actions" });
+    expect(ttyHeader.lastElementChild).toBe(moreBtn);
     // Right-side verb buttons and pane segment stay shrink-0 so telemetry never crushes them.
     expect(paneSegment.className).toContain("shrink-0");
     for (const btn of within(ttyHeader as HTMLElement).getAllByRole("button")) {
@@ -2548,69 +2553,64 @@ describe("SurfaceLayout tty progress (260819-1vxq)", () => {
   });
 });
 
-describe("SurfaceLayout export menu (260819-shqo)", () => {
-  it("renders the ⇩ button on the tty header, opening the two-section menu", () => {
-    renderLayout({ layout: layoutOf("tty"), statusWindow: STATUS_WINDOW });
+describe("SurfaceLayout TTY overflow menu (▾)", () => {
+  it("renders the ▾ button on the tty header, opening Find, Export disclosure, and Copy pane ID", () => {
+    renderLayout({
+      layout: layoutOf("tty"),
+      statusWindow: {
+        ...STATUS_WINDOW,
+        panes: [{ paneId: "%8", paneIndex: 0, cwd: "/repo", command: "claude", isActive: true }],
+      },
+    });
 
-    const button = screen.getByRole("button", { name: "Export terminal output" });
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+    const menu = screen.getByTestId("tty-overflow-menu");
+    expect(within(menu).getByRole("menuitem", { name: /Find in terminal/ })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: /Copy pane ID.*%8/ })).toBeTruthy();
 
-    const menu = screen.getByTestId("export-menu");
-    expect(within(menu).getByText("This view — client buffer")).toBeTruthy();
-    expect(within(menu).getByText("Full history — server capture")).toBeTruthy();
-    const rows = within(menu).getAllByRole("menuitem");
-    expect(rows.map((r) => r.textContent)).toEqual([
-      "Download snapshot.html · colors kept",
-      "Download transcript.txt · buffer text",
-      "Copy visible screen",
-      "Download pane history.txt · capture-pane -S -",
-    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
+    expect(within(menu).getByRole("menuitem", { name: "Download snapshot (.html)" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Download transcript (.txt)" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Copy visible screen" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Download pane history" })).toBeTruthy();
   });
 
-  it("closes on Escape and on outside click", () => {
+  it("closes on Escape and on outside pointerdown", () => {
     renderLayout({ layout: layoutOf("tty"), statusWindow: STATUS_WINDOW });
-    fireEvent.click(screen.getByRole("button", { name: "Export terminal output" }));
-    expect(screen.getByTestId("export-menu")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+    expect(screen.getByTestId("tty-overflow-menu")).toBeTruthy();
 
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByTestId("export-menu")).toBeNull();
+    expect(screen.queryByTestId("tty-overflow-menu")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Export terminal output" }));
-    expect(screen.getByTestId("export-menu")).toBeTruthy();
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByTestId("export-menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+    expect(screen.getByTestId("tty-overflow-menu")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId("tty-overflow-menu")).toBeNull();
   });
 
-  it("disables the history row with the alt-screen hint when the window is altScreen (260820-4le0)", () => {
+  it("disables the history row with the alt-screen hint when the window is altScreen", () => {
     renderLayout({
       layout: layoutOf("tty"),
       statusWindow: { ...STATUS_WINDOW, altScreen: true },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Export terminal output" }));
+    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+    const menu = screen.getByTestId("tty-overflow-menu");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
 
-    const menu = screen.getByTestId("export-menu");
-    // Section header and client rows stay; only the server row changes state.
-    expect(within(menu).getByText("Full history — server capture")).toBeTruthy();
-    const historyRow = within(menu)
-      .getAllByRole("menuitem")
-      .find((r) => r.textContent?.includes("Download pane history"));
-    expect(historyRow).toBeTruthy();
+    const historyRow = within(menu).getByRole("menuitem", { name: /Download pane history/ });
     expect(historyRow).toHaveProperty("disabled", true);
-    expect(historyRow?.getAttribute("aria-disabled")).toBe("true");
-    expect(historyRow?.textContent).toContain(
-      "agent TUI on alternate screen — tmux holds no scrollback",
-    );
-    expect(historyRow?.textContent).not.toContain(".txt · capture-pane -S -");
+    expect(historyRow.textContent).toContain("no scrollback on alternate screen");
 
-    // A click fires nothing — no fetch, and the menu stays open.
-    fireEvent.click(historyRow!);
-    expect(screen.getByTestId("export-menu")).toBeTruthy();
+    // Clicking a disabled row fires nothing and keeps the menu open.
+    fireEvent.click(historyRow);
+    expect(screen.getByTestId("tty-overflow-menu")).toBeTruthy();
   });
 
   it("does not render on non-tty tiles", () => {
     renderLayout({ layout: layoutOf("web") });
-    expect(screen.queryByRole("button", { name: "Export terminal output" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More terminal actions" })).toBeNull();
   });
 });
 
@@ -3409,9 +3409,11 @@ describe("SurfaceLayout cross-tab tiles (foreign leaves)", () => {
     renderLayout({ layout: layoutOf("h(@3/tty,tty)"), ttyDockContent: dock, ...foreignMaps });
     const bareTile = screen.getByTestId("surface-tile-tty");
     const foreignTile = screen.getByTestId("surface-tile-tty-@3");
-    // Find/export affordances and the dock live on the bare primary.
-    expect(within(bareTile).getByRole("button", { name: "Find in terminal" })).toBeTruthy();
-    expect(within(foreignTile).queryByRole("button", { name: "Find in terminal" })).toBeNull();
+    // Find/export affordances live in the bare primary tile's ▾ menu and the dock lives on the bare primary.
+    fireEvent.click(within(bareTile).getByRole("button", { name: "More terminal actions" }));
+    expect(screen.getByRole("menuitem", { name: /Find in terminal/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(within(foreignTile).queryByRole("button", { name: "More terminal actions" })).toBeNull();
     expect(within(bareTile).getByTestId("tty-dock")).toBeTruthy();
     expect(within(foreignTile).queryByTestId("tty-dock")).toBeNull();
     // The foreign tile's header names its home window's status dot record.

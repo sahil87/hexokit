@@ -791,15 +791,7 @@ describe("TopBar", () => {
     noFixedWidthAnywhere();
   });
 
-  it("keeps the L3 pyramid order (Refresh → Gear → chevron, right-most) with the bell still gone from the bar (260812-d1at)", () => {
-    // The right cluster is registry-driven (260715-h1ck). As of 260812-d1at the
-    // L3 tier is UpdateChip (context-gated) + Refresh + the Settings gear
-    // (relocated from the sidebar footer) — Help/Keyboard/Theme moved with it
-    // but as menuOnly App-section menu rows, and the bell stays folded into the
-    // settings dialog. The always-present overflow chevron terminates the
-    // cluster (the trailing exempt block). Order is asserted via document position (robust to
-    // whether each control is currently in-bar or in the hidden measurement
-    // probe).
+  it("keeps the L3 pyramid order (Refresh → Gear → chevron on mobile so Gear survives at 375px) with the bell still gone from the bar", () => {
     renderTopBar();
     const cluster = screen.getByTestId("top-bar-right");
     const refresh = screen.getByLabelText("Refresh page");
@@ -3010,13 +3002,13 @@ describe("TopBar operator launcher", () => {
     expect(liveByLabel("Refresh page")).toHaveLength(1);
   });
 
-  it("overflows after Refresh and the gear: the launcher outlasts them, then its row lands in the App menu section", () => {
-    // Compact launcher (30) + Gear (30) + 1 gap + reserved 42 → Refresh is out.
+  it("overflows after the gear and Refresh: the launcher outlasts them, then its row lands in the App menu section", () => {
+    // Compact launcher (30) + Refresh (30) + 1 gap + reserved 42 → Settings gear is out.
     stubWidths(30 + 12 + 30 + 42);
     renderTopBar(serverBar);
     expect(screen.getByTestId("quake-launcher")).toBeInTheDocument();
-    expect(liveByLabel("Open settings")).toHaveLength(1);
-    expect(liveByLabel("Refresh page")).toHaveLength(0);
+    expect(liveByLabel("Refresh page")).toHaveLength(1);
+    expect(liveByLabel("Open settings")).toHaveLength(0);
     cleanup();
 
     // Too narrow for even the compact launcher: it overflows into the menu.
@@ -3405,7 +3397,7 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
     closed.cleanupPortals();
   });
 
-  it("exposes Expand/Collapse status bar in the ⋮ menu and zero-shift inline rename on TerminalHeading", () => {
+  it("promotes Refresh into Row 1, slims the desktop-terminal ⋮ menu, and preserves zero-shift inline rename on TerminalHeading", () => {
     const res = renderTwoRow({ mode: "terminal", sidebarOpen: true, withTerminalToolbar: true });
     const dotBefore = screen.getByTestId("minimal-terminal-status-dot");
     fireEvent.click(screen.getByRole("button", { name: "Rename tab main" }));
@@ -3415,11 +3407,26 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.getByRole("button", { name: "Rename tab main" })).toBeInTheDocument();
 
-    fireEvent.click(within(res.toolDiv).getByRole("button", { name: "More controls" }));
+    // Refresh renders in-bar (probe or live) inside Row 1 toolDiv, immediately before More controls.
+    const refreshBtn = within(res.toolDiv).getByLabelText("Refresh page");
+    const moreBtn = within(res.toolDiv).getByRole("button", { name: "More controls" });
+    expect(Boolean(refreshBtn.compareDocumentPosition(moreBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    // Desktop-terminal ⋮ menu omits Expand status bar, TAB duplicates, and per-pane TTY tools.
+    fireEvent.click(moreBtn);
     const menu = screen.getByRole("menu", { name: "More controls" });
-    const toggleRow = within(menu).getByRole("menuitem", { name: /Expand status bar/ });
-    fireEvent.click(toggleRow);
-    expect(localStorage.getItem("hexokit-status-bar-expanded")).toBe("true");
+    expect(within(menu).queryByRole("menuitem", { name: /Expand status bar/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Find in terminal/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Export terminal output/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Copy pane ID/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Split horizontal/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Rename tab/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Copy tab link/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Close pane/ })).toBeNull();
+    expect(within(menu).queryByText("Tab", { exact: true })).toBeNull();
+    // Keeps VIEW prefs + APP rows.
+    expect(within(menu).getByRole("menuitemcheckbox", { name: /Fixed width/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /Operator/ })).toBeInTheDocument();
     res.cleanupPortals();
   });
 

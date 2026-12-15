@@ -291,11 +291,12 @@ test("desktop terminal layout survives relaunch and host switches", async ({ pro
     await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
     await expect(page.getByTestId("shell-titlebar-strip").getByRole("button", { name: /^Go (back|forward)$/ })).toHaveCount(2);
     await expect(page.locator('[data-np-shown="userMachine"]')).toHaveCount(0);
-    await expect(page.locator('[data-np-shown="os"]')).toBeVisible();
+    await expect(page.locator('[data-np-shown="os"]')).toHaveCount(0);
     const host = page.getByRole("button", { name: /Host details/ });
     await host.click();
     const details = page.getByRole("dialog", { name: "Host details" });
     await expect(details).toBeVisible();
+    await expect(details.getByTestId("host-details-meta")).toBeVisible();
     const bottom = await host.evaluate(el => el.getBoundingClientRect().bottom);
     await expect.poll(() => details.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
     await page.keyboard.press("Escape");

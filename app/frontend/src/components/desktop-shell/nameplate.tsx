@@ -24,7 +24,7 @@ const KIND_GLYPHS: Record<HostKind, string[]> = {
 };
 
 /** Monochrome kind glyph (`currentColor`), labelled for assistive tech. */
-function KindGlyph({ kind }: { kind: HostKind }) {
+export function KindGlyph({ kind }: { kind: HostKind }) {
   return (
     <svg
       role="img"
@@ -78,13 +78,15 @@ export function Nameplate({
   connected,
   onLayout,
 }: NameplateProps) {
-  const fields = nameplateFields(connected === undefined ? data : { ...data, userMachine: undefined });
+  const isTerminalHost = connected !== undefined;
+  const fields = isTerminalHost ? [] : nameplateFields(data);
   const rootRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(fields.length);
   const fieldCount = fields.length;
 
   useLayoutEffect(() => {
+    if (isTerminalHost) return;
     const root = rootRef.current;
     const measure = measureRef.current;
     if (!root || !measure) return;
@@ -95,9 +97,7 @@ export function Nameplate({
       const widths = [...measure.querySelectorAll<HTMLElement>("[data-np-field]")].map(
         (el) => el.offsetWidth,
       );
-      // In the two-line host, only the 16px glyph and 8px gap share the
-      // metadata row. A long host name truncates independently above it.
-      const reserved = connected === undefined ? name?.offsetWidth ?? 0 : 24;
+      const reserved = name?.offsetWidth ?? 0;
       // No layout (jsdom, a hidden strip): nothing to fold against — show all.
       const count =
         available <= 0 ? widths.length : visibleFieldCount(reserved, widths, available);
@@ -108,7 +108,7 @@ export function Nameplate({
     observer.observe(root);
     return () => observer.disconnect();
     // `data` identity changes every render; its content is what the clone lays out.
-  }, [fieldCount, connected, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
+  }, [isTerminalHost, fieldCount, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
 
   useLayoutEffect(() => {
     onLayout?.();
@@ -117,7 +117,7 @@ export function Nameplate({
   const shown = fields.slice(0, Math.min(visible, fieldCount));
   const name = (
     <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
-      {connected === undefined ? (
+      {!isTerminalHost ? (
         <>
           {color && (
             <span
@@ -135,6 +135,10 @@ export function Nameplate({
           name={activeName ?? data.name}
           peekName={peek ? data.name : undefined}
           machine={data.userMachine}
+          os={data.os}
+          kind={data.kind}
+          link={data.link}
+          agents={data.agents}
           color={color}
           showQuickHostSwitcher={showQuickHostSwitcher}
         />
@@ -151,27 +155,29 @@ export function Nameplate({
       ref={rootRef}
       data-testid="shell-nameplate"
       data-peek={peek ? "true" : "false"}
-      className={`rk-strip-nameplate rk-shell-drag relative${connected !== undefined ? " rk-terminal-host" : ""}`}
+      className={`rk-strip-nameplate rk-shell-drag relative${isTerminalHost ? " rk-terminal-host" : ""}`}
     >
       {name}
-      {connected !== undefined ? <span className="flex">{metadata}</span> : metadata}
+      {!isTerminalHost && metadata}
       {/* Hidden clone at natural widths — the fold measurement source. Absolutely
           positioned so it never takes part in layout. */}
-      <div
-        ref={measureRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap"
-      >
-        <span data-np-name className="rk-strip-np-name">
-          {peek ? "→ " : ""}
-          {data.name}
-        </span>
-        {fields.map((field) => (
-          <span key={field.key} data-np-field className="rk-strip-np-field">
-            <FieldContent field={field} />
+      {!isTerminalHost && (
+        <div
+          ref={measureRef}
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap"
+        >
+          <span data-np-name className="rk-strip-np-name">
+            {peek ? "→ " : ""}
+            {data.name}
           </span>
-        ))}
-      </div>
+          {fields.map((field) => (
+            <span key={field.key} data-np-field className="rk-strip-np-field">
+              <FieldContent field={field} />
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

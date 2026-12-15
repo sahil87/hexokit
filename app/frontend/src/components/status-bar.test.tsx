@@ -859,8 +859,12 @@ describe("StatusBar (260814-ldbs)", () => {
       cleanup();
 
       renderBar({ showSidebarRail: true, onCollapseStatusBar: vi.fn() });
+      const bar = screen.getByTestId("status-bar");
+      expect(bar.className).toContain("pl-[6px]");
       const railSlot = screen.getByTestId("status-bar-sidebar-rail");
       expect(railSlot).toBeInTheDocument();
+      expect(railSlot.style.width).toBe("220px");
+      expect(railSlot.style.marginRight).toBe("6px");
       expect(within(railSlot).getByTestId("section-rail")).toBeInTheDocument();
       expect(within(railSlot).getByRole("button", { name: "Open settings" })).toBeInTheDocument();
       expect(within(railSlot).getByRole("button", { name: "Collapse status bar" })).toBeInTheDocument();

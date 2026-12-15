@@ -297,10 +297,10 @@ export function Shell({
     gridArea: "stage",
     display: "grid",
     gridTemplateColumns: sidebarVisible ? `${sidebarWidth}px 1fr` : "0 1fr",
-    gridTemplateRows: "1fr auto",
-    gridTemplateAreas: '"sidebar content" "sidebar bottombar"',
+    gridTemplateRows: `1fr auto ${STAGE_PADDING_PX}px`,
+    gridTemplateAreas: '"sidebar content" "sidebar bottombar" "sidebar ."',
     columnGap: sidebarVisible ? `${STAGE_COLUMN_GAP_PX}px` : "0",
-    padding: `${STAGE_TOP_PADDING_PX}px ${STAGE_PADDING_PX}px ${STAGE_PADDING_PX}px ${STAGE_PADDING_PX}px`,
+    padding: `${STAGE_TOP_PADDING_PX}px ${STAGE_PADDING_PX}px 0px ${STAGE_PADDING_PX}px`,
     minWidth: 0,
     minHeight: 0,
     transition: sidebarResizing

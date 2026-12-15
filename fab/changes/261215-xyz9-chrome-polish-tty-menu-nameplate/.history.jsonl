@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T17:08:17Z"}
+{"args":"Chrome polish: lock StatusBar/sidebar height (1A), promote Refresh left of ⋮ (2B), single-line readable host nameplate pill (3A), unify TTY surface right cluster + shared ▾ chevron menu and slim Row 1 ⋮ menu (4A)","cmd":"fab-proceed","event":"command","ts":"2026-12-15T17:08:17Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T17:09:35Z"}
+{"action":"exit","duration_s":78,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T17:09:35Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T17:10:00Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T17:10:08Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1685,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T17:38:13Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T17:38:13Z"}
+{"action":"exit","driver":"fab-fff","duration_s":227,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-15T17:42:00Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-15T17:42:00Z"}
+{"event":"review","result":"passed","ts":"2026-12-15T17:42:00Z"}
+{"action":"exit","driver":"fab-fff","duration_s":167,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-15T17:44:47Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-15T17:44:47Z"}
+{"action":"exit","driver":"git-pr","duration_s":105,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-15T17:46:32Z"}

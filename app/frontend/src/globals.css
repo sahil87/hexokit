@@ -3739,37 +3739,40 @@ html.kb-open {
 }
 .rk-terminal-tools [data-testid=surface-toggles] > span,
 .rk-terminal-tools [data-testid=new-split],
+.rk-terminal-tools button[aria-label="Refresh page"],
+.rk-terminal-tools button[aria-label="Open settings"],
 .rk-terminal-tools button[aria-label="More controls"] { height: 24px; }
+.rk-terminal-tools button[aria-label="Refresh page"],
+.rk-terminal-tools button[aria-label="Open settings"],
+.rk-terminal-tools button[aria-label="More controls"] { width: 24px; }
 .rk-terminal-tools [data-testid=surface-toggles] button,
 .rk-terminal-tools [data-testid=new-split] button,
 .rk-terminal-tools button[aria-label^="Open in"] { height: 22px; }
+/* Single-line 24px frosted chrome pill matching the adjacent Row 1 left buttons
+   so host identity stays legible across textured strip effects (hex, halftone,
+   scan, harlequin, rays). */
 .rk-terminal-host {
   flex: 0 1 auto;
-  min-width: 100px;
-  max-width: 300px;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-left: 24px;
-  font: 500 10px/11px var(--font-sans);
-  letter-spacing: .015em;
+  min-width: 0;
+  max-width: 260px;
 }
 .rk-terminal-host .rk-strip-np-name {
   max-width: 100%;
-  font: 700 11px/12px var(--font-mono);
+  font: 700 11.5px/1 var(--font-mono);
   letter-spacing: .01em;
 }
-.rk-terminal-host .rk-strip-np-name button { display: flex; }
-.rk-terminal-host .rk-strip-np-field { gap: 3px; }
-.rk-terminal-host .rk-strip-np-field::before { margin: 0 4px; }
-.rk-terminal-host .rk-strip-np-field[data-np-shown=os]::before { display: none; }
-.rk-terminal-host :is([data-np-shown=os], [data-np-shown=link]) { text-transform: capitalize; }
-.rk-terminal-host .rk-strip-np-field svg {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
+.rk-terminal-host .rk-strip-np-name button {
+  display: inline-flex;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--color-text-secondary) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--rk-strip-bg, var(--color-bg-chrome)) 82%, transparent);
+  color: var(--color-text-primary);
+}
+.rk-terminal-host .rk-strip-np-name button:hover {
+  background: color-mix(in srgb, var(--rk-strip-bg, var(--color-bg-chrome)) 93%, var(--color-text-primary) 7%);
+  border-color: var(--color-text-secondary);
 }
 .rk-terminal-heading { container-type: inline-size; }
 /* Reserve the agent identity and live usage. The copy buttons can elide

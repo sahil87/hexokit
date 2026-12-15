@@ -533,9 +533,8 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
    *    toggle button's box is LEFT of the Layout chip's (registry order —
    *    the group is the L1 head).
    * 2. Assert the in-bar count of the `MENU_ONLY` set (split included) and
-   *    of the Help / Keyboard shortcuts rows is 0; assert the
-   *    `Open settings` gear is visible in-bar with a bounding box between
-   *    Refresh's and the chevron's.
+   *    of the Help / Keyboard shortcuts rows is 0; assert `What's new` sits
+   *    left of `Refresh page`, which stays immediately left of `More controls`.
    * 3. Open the menu; assert the Fixed width checkbox row, the Terminal
    *    font stepper group, the Close pane row, and the two chrome rows are
    *    present; assert the Split horizontal / Split vertical rows ARE
@@ -572,15 +571,14 @@ test.describe("Top-bar overflow chevron menu (260715-h1ck)", () => {
     expect(await inBarCount(page, MENU_ONLY)).toBe(0);
     expect(await inBarCount(page, ["Help", "HexoKit docs", "Keyboard shortcuts"])).toBe(0);
     // At 1440px with the sidebar open (`headShown === true`), `What's new`
-    // occupies the L3 slot between Refresh and the chevron while `Settings`
-    // lives in the bottom-left `SectionRail` (and `Settings` row in the menu).
+    // sits left of `Refresh page`, which stays immediately left of `⋮` (`2B`).
     const whatsNew = byRoleName(page, "What's new");
     await expect(whatsNew).toBeVisible();
     const whatsNewBox = (await whatsNew.boundingBox())!;
     const refreshBox = (await byRoleName(page, "Refresh page").boundingBox())!;
     const chevronBox = (await page.getByRole("button", { name: "More controls" }).boundingBox())!;
-    expect(whatsNewBox.x).toBeGreaterThan(refreshBox.x);
-    expect(whatsNewBox.x).toBeLessThan(chevronBox.x);
+    expect(whatsNewBox.x).toBeLessThan(refreshBox.x);
+    expect(refreshBox.x).toBeLessThan(chevronBox.x);
 
     await page.getByRole("button", { name: "More controls" }).click();
     const menu = page.getByRole("menu", { name: "More controls" });

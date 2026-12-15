@@ -1202,13 +1202,13 @@ export function StatusBar({
       role="region"
       aria-label="Status bar"
       data-testid="status-bar"
-      className={`rk-status-bar h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome px-2 font-mono text-[10.5px] leading-none`}
+      className={`rk-status-bar h-[var(--rk-status-bar-height)] relative flex items-center overflow-hidden border-t border-border bg-bg-chrome ${showSidebarRail ? "pl-[6px] pr-2" : "px-2"} font-mono text-[10.5px] leading-none`}
     >
       {showSidebarRail && (
         <div
           data-testid="status-bar-sidebar-rail"
-          style={{ width: Math.max(0, sidebarRailWidth - 8) }}
-          className="shrink-0 flex items-center pl-1 pr-1.5 mr-2"
+          style={{ width: sidebarWidth, marginRight: STAGE_COLUMN_GAP_PX }}
+          className="shrink-0 flex items-center pl-1 pr-1.5"
         >
           <SectionRail
             statusBarToggle={onCollapseStatusBar ? "collapse" : undefined}
