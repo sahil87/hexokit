@@ -598,7 +598,13 @@ const LINK_CRUMB_CLASS =
  */
 function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
   const router = useRouter();
-  const arrowClass = controlClass({ variant: "icon" });
+  // In Row 1 (`alwaysShow`, two-row desktop), Back/Forward sit directly over
+  // the lit host-accent strip beside SidebarToggle — match its primary ink so
+  // the chevrons stay crisp against bright hex/glow/halftone bands.
+  const arrowClass = controlClass({
+    variant: "icon",
+    rest: alwaysShow ? "border-border hover:border-text-secondary text-text-primary" : undefined,
+  });
   return (
     <span className={`${alwaysShow ? "hidden sm:flex" : "hidden lg:flex"} items-center gap-1 shrink-0`}>
       <Tip label="Back">
@@ -608,7 +614,7 @@ function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
           aria-label="Go back"
           className={arrowClass}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             {/* chevron-left */}
             <polyline points="15 18 9 12 15 6" />
           </svg>
@@ -621,7 +627,7 @@ function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
           aria-label="Go forward"
           className={arrowClass}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             {/* chevron-right */}
             <polyline points="9 18 15 12 9 6" />
           </svg>

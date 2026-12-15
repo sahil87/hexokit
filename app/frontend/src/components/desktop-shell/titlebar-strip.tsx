@@ -49,7 +49,7 @@ type StripSlotProps = {
 
 function LeftSlot({ leftRef }: { leftRef?: Ref<HTMLDivElement> }) {
   if (!leftRef) return null;
-  return <div ref={leftRef} className="rk-shell-no-drag flex items-center gap-1.5 shrink-0 empty:hidden" />;
+  return <div ref={leftRef} className="rk-shell-no-drag rk-strip-left-tools flex items-center gap-1.5 shrink-0 empty:hidden" />;
 }
 
 function ToolSlot({ toolRef }: { toolRef?: Ref<HTMLDivElement> }) {
