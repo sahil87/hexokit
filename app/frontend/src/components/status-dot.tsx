@@ -74,11 +74,11 @@ function ExecutionMatrixBadge({
       aria-hidden="true"
       data-testid={decorative ? undefined : "status-matrix"}
       data-execution={execution}
-      className={`absolute -right-[3.5px] -bottom-[3px] w-[12.5px] h-[12.5px] rounded-full inline-flex items-center justify-center pointer-events-none ${EXECUTION_COLOR[execution]}`}
+      className={`absolute -right-[3px] -bottom-[3px] w-[9.5px] h-[9.5px] rounded-full inline-flex items-center justify-center pointer-events-none ${EXECUTION_COLOR[execution]}`}
     >
       <svg
-        width="10.5"
-        height="10.5"
+        width="8.5"
+        height="8.5"
         viewBox="0 0 24 24"
         fill="currentColor"
         className="block"
@@ -89,7 +89,7 @@ function ExecutionMatrixBadge({
               key={`${d.gx}-${d.gy}`}
               cx={d.cx}
               cy={d.cy}
-              r={1.75}
+              r={1.9}
               className="rk-dm-work"
               style={{ animationDelay: `${d.workDelayMs}ms` }}
             />
@@ -100,7 +100,7 @@ function ExecutionMatrixBadge({
               key={`${d.gx}-${d.gy}`}
               cx={d.cx}
               cy={d.cy}
-              r={1.75}
+              r={1.9}
               className={d.waitGlyph ? "rk-dm-wait-hi" : undefined}
               opacity={d.waitGlyph ? undefined : 0.15}
             />
@@ -108,10 +108,10 @@ function ExecutionMatrixBadge({
         {execution === "failed" && (
           <>
             {FAIL_RIM_DOTS.map(([cx, cy]) => (
-              <circle key={`rim-${cx}-${cy}`} cx={cx} cy={cy} r={1.55} opacity={0.14} />
+              <circle key={`rim-${cx}-${cy}`} cx={cx} cy={cy} r={1.6} opacity={0.14} />
             ))}
             {FAIL_CROSS_DOTS.map(([cx, cy]) => (
-              <circle key={`x-${cx}-${cy}`} cx={cx} cy={cy} r={2} />
+              <circle key={`x-${cx}-${cy}`} cx={cx} cy={cy} r={2.15} />
             ))}
           </>
         )}
