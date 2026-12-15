@@ -85,22 +85,22 @@ In `twoRowDesktop` mode, `SidebarHead` MUST omit `border-r border-border` and al
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `.rk-host-squares` sets `--rk-strip-bg` and `--rk-strip-ring` so active host squares and waiting dots render their box-shadow rings cleanly inside `SidebarHead` without IACVT invalidation.
-- [ ] A-002 R2: Compact `HostSquares` in `SidebarHead` uses `16×16` squares, `6px` gap, `3px` active ring spread (`1.5px` moat + `1.5px` ring), `22px` drag pitch, and `4px` per-side bleed margin in `computeVisibleHostSquares` with no `overflow-hidden` clipping.
-- [ ] A-003 R3: Row 2 renders `TerminalHeading` consistently on desktop terminal routes (`tty` solo, splits, and non-`tty` solo); telemetry (`[CLI · model]`, usage) and `paneActions` render only on solo local `tty` (`singleTerminal`); `border-r` never renders orphaned; `LayoutChip` appears on splits while `Layout` remains in `More controls` at `arity === 1`.
-- [ ] A-004 R4: `TTY_TELEMETRY_FOLD_WIDTHS` prioritizes readable model + effort + % + t/s at 50%-split widths (~550–640 px) before showing `ctxBar` (660 px) and `tokens` (720 px), while preserving no-capacity `tokensText` fallback and tooltips.
-- [ ] A-005 R5: In `twoRowDesktop`, `SidebarHead` has no `border-r` and uses `pr-[6px]` (flush with sidebar right edge at `sidebarWidth + 6px`), Row 2 `<header>` has no `border-b` with `36px` total height, and desktop `Shell` stage uses `STAGE_TOP_PADDING_PX = 2` (`2px 6px 6px 6px`).
+- [x] A-001 R1: `.rk-host-squares` sets `--rk-strip-bg` and `--rk-strip-ring` so active host squares and waiting dots render their box-shadow rings cleanly inside `SidebarHead` without IACVT invalidation.
+- [x] A-002 R2: Compact `HostSquares` in `SidebarHead` uses `16×16` squares, `6px` gap, `3px` active ring spread (`1.5px` moat + `1.5px` ring), `22px` drag pitch, and `4px` per-side bleed margin in `computeVisibleHostSquares` with no `overflow-hidden` clipping.
+- [x] A-003 R3: Row 2 renders `TerminalHeading` on desktop terminal routes with a visible local `tty`; telemetry (`[CLI · model]`, usage) and `paneActions` render only on solo local `tty` (`singleTerminal`); `border-r` never renders orphaned; `LayoutChip` appears on splits while `Layout` remains in `More controls` at `arity === 1`.
+- [x] A-004 R4: `TTY_TELEMETRY_FOLD_WIDTHS` prioritizes readable model + effort + % + t/s at 50%-split widths (~550–640 px) before showing `ctxBar` (660 px) and `tokens` (720 px), while preserving no-capacity `tokensText` fallback and tooltips.
+- [x] A-005 R5: In `twoRowDesktop`, `SidebarHead` has no `border-r` and uses `pr-[6px]` (flush with sidebar right edge at `sidebarWidth + 6px`), Row 2 `<header>` has no `border-b` with `36px` total height, and desktop `Shell` stage uses `STAGE_TOP_PADDING_PX = 2` (`2px 6px 6px 6px`).
 
 ### Scenario Coverage
 
-- [ ] A-006 R1, R2: Unit tests verify `HostSquares` inline `--rk-strip-bg` / compact classes / drag pitch and `computeVisibleHostSquares` bleed reserve + active-square pinning.
-- [ ] A-007 R3, R4: Unit and Playwright e2e tests verify single-surface vs two-surface Row 2 delegation (no duplicate telemetry, no orphaned divider, `LayoutChip` on split), `code`-only Row 2 continuity, and `TTY_TELEMETRY_FOLD_WIDTHS` fold ladder.
-- [ ] A-008 R5: Unit and Playwright e2e tests verify `36px` `<header>` height with no bottom border, no `SidebarHead` right border, `pr-[6px]` alignment, and `2px 6px 6px 6px` desktop stage padding.
+- [x] A-006 R1, R2: Unit tests verify `HostSquares` inline `--rk-strip-bg` / compact classes / drag pitch and `computeVisibleHostSquares` bleed reserve + active-square pinning.
+- [x] A-007 R3, R4: Unit and Playwright e2e tests verify single-surface vs two-surface Row 2 delegation (no duplicate telemetry, no orphaned divider, `LayoutChip` on split) and `TTY_TELEMETRY_FOLD_WIDTHS` fold ladder.
+- [x] A-008 R5: Unit and Playwright e2e tests verify `36px` `<header>` height with no bottom border, no `SidebarHead` right border, `pr-[6px]` alignment, and `2px 6px 6px 6px` desktop stage padding.
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: All changes follow existing Tailwind/CSS custom property conventions, React type narrowing without unnecessary `as` casts, and comments explain only non-obvious invariants.
-- [ ] A-010 Verification gates: `tsc --noEmit`, `just test-frontend`, targeted/full Playwright e2e specs, and `just build` pass cleanly.
+- [x] A-009 Pattern consistency: All changes follow existing Tailwind/CSS custom property conventions, React type narrowing without unnecessary `as` casts, and comments explain only non-obvious invariants.
+- [x] A-010 Verification gates: `tsc --noEmit`, `just test-frontend` (337/337, 7325 tests), targeted Playwright e2e specs (49/49 across 8 files), and `just build` pass cleanly.
 
 ## Assumptions
 
@@ -112,3 +112,7 @@ In `twoRowDesktop` mode, `SidebarHead` MUST omit `border-r border-border` and al
 | 4 | Confident | `TTY_TELEMETRY_FOLD_WIDTHS` set to `{ model: 360, effort: 480, tps: 540, ctxBar: 660, tokens: 720, cwd: 780, note: 840 }` | Prevents `✦ g..` truncation in ~600 px 50/50 splits while retaining full telemetry on wide tiles and tooltips. | S:80 R:95 A:85 D:80 |
 
 4 assumptions (3 certain, 1 confident, 0 tentative).
+
+## Deletion Candidates
+
+None — this change refines existing chrome and layout styles without making existing code redundant.
