@@ -123,7 +123,7 @@ func TestGetSettings_registryOrderAndDefaults(t *testing.T) {
 	if got := byKey["auto_name"].Value; got != false {
 		t.Errorf("auto_name.value = %v, want false", got)
 	}
-	if e := byKey[settings.PRNudgeKey]; e.Kind != "bool" || e.Default != "true" || e.Value != true || e.UI || !e.Live || e.Category != "behavior" {
+	if e := byKey[settings.PRNudgeKey]; e.Kind != "bool" || e.Default != "true" || e.Value != true || !e.UI || !e.Live || e.Category != "behavior" {
 		t.Errorf("unexpected pr_nudge metadata: %+v", e)
 	}
 	if got := byKey["cron_ticker"].Value; got != true {

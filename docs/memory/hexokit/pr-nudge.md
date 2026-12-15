@@ -55,7 +55,7 @@ The third delivered round persists the cap marker before notifying and stops fur
 
 ### Requirement: Settings and build gate
 
-`pr_nudge` defaults to true and is configurable in YAML or through the settings API. It has no Settings dialog row. API writes reapply it to the running hub. A dev build requires `RK_DEV_ALWAYS_ON=1` at startup to allow actuation, including when the setting is enabled through the API. Disabling the tracker cancels its context and drops its in-memory state. The durable window stamp supplies delivered history when the tracker is enabled again. [Configuration](/hexokit/configuration.md)
+`pr_nudge` defaults to true and is configurable in YAML, through the settings API, or with the General → Behaviour "PR watch" toggle in the Settings dialog. API writes reapply it to the running hub. A dev build requires `RK_DEV_ALWAYS_ON=1` at startup to allow actuation, including when the setting is enabled through the API. Disabling the tracker cancels its context and drops its in-memory state. The durable window stamp supplies delivered history when the tracker is enabled again. [Configuration](/hexokit/configuration.md)
 
 ## Design Decisions
 

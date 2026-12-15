@@ -609,6 +609,7 @@ function GeneralPanel({
   const sshHostValue = registry.settingValue("ssh_host");
   const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
+  const prWatchEntry = registry.entries.find((e) => e.key === "pr_nudge");
   const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
   const telemetryEntry = registry.entries.find((e) => e.key === TELEMETRY_ENABLED_KEY);
   const whatsNewEntry = registry.entries.find((e) => e.key === "announcements.whats_new");
@@ -651,6 +652,21 @@ function GeneralPanel({
             label="Auto-name tabs"
             on={registry.settingValue("auto_name") === true}
             commit={(on) => registry.commitSetting("auto_name", on)}
+          />
+        </PreferenceRow>
+        <PreferenceRow
+          label="PR watch"
+          sublabel={prWatchEntry?.description}
+          meta="pr_nudge"
+          scope="host"
+          htmlFor="settings-pr-watch"
+          anchor={SETTINGS_PLACES.prWatch}
+        >
+          <BoolToggle
+            id="settings-pr-watch"
+            label="PR watch"
+            on={registry.settingValue("pr_nudge") !== false}
+            commit={(on) => registry.commitSetting("pr_nudge", on)}
           />
         </PreferenceRow>
         <PreferenceRow
