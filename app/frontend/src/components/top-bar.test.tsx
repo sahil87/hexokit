@@ -791,7 +791,7 @@ describe("TopBar", () => {
     noFixedWidthAnywhere();
   });
 
-  it("keeps the L3 pyramid order (Gear → Refresh → chevron, right-most) with the bell still gone from the bar", () => {
+  it("keeps the L3 pyramid order (Refresh → Gear → chevron on mobile so Gear survives at 375px) with the bell still gone from the bar", () => {
     renderTopBar();
     const cluster = screen.getByTestId("top-bar-right");
     const refresh = screen.getByLabelText("Refresh page");
@@ -800,8 +800,8 @@ describe("TopBar", () => {
     // DOCUMENT_POSITION_FOLLOWING (4) means the arg comes AFTER the node.
     const follows = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(gear, refresh)).toBe(true);
-    expect(follows(refresh, chevron)).toBe(true);
+    expect(follows(refresh, gear)).toBe(true);
+    expect(follows(gear, chevron)).toBe(true);
     // The chevron is the deepest-last element of the trailing exempt block.
     expect(cluster.lastElementChild!.contains(chevron)).toBe(true);
     // The gear is the standard chip idiom (rk-glint + fixed-size border token).
@@ -1620,9 +1620,9 @@ describe("TopBar", () => {
       expect(follows(fixedWidthRow, windowLabel)).toBe(true);
       expect(follows(windowLabel, splitRow)).toBe(true);
       expect(follows(splitRow, appLabel)).toBe(true);
-      expect(follows(appLabel, settingsRow)).toBe(true);
-      expect(follows(settingsRow, refreshRow)).toBe(true);
-      expect(follows(refreshRow, helpRow)).toBe(true);
+      expect(follows(appLabel, refreshRow)).toBe(true);
+      expect(follows(refreshRow, settingsRow)).toBe(true);
+      expect(follows(settingsRow, helpRow)).toBe(true);
       expect(follows(helpRow, keyboardRow)).toBe(true);
       // The fixed version row rides the App section's tail.
       expect(follows(keyboardRow, within(menu).getByText("HexoKit"))).toBe(true);

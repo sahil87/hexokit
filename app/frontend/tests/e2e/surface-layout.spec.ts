@@ -578,16 +578,16 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
    *    three content-verb buttons; assert the Close pane button carries the
    *    `close-pane-boxed` glyph and NO `Expand Terminal` layout verb
    *    renders.
-   * 3. Assert the top bar (banner) has NO `Split horizontally` button; open
-   *    the `More controls` chevron menu and assert the Split horizontal /
-   *    Split vertical / Close pane rows are visible; Escape-close it.
+   * 3. Assert the top bar (banner) has NO `Split horizontally` button and
+   *    desktop `More controls` omits the duplicated Split horizontal /
+   *    Split vertical / Close pane rows (owned by `pane-segment`); Escape-close it.
    * 4. Open the web tile via the top-bar toggle; assert the option reads
    *    `h(tty,web)`, the segment still visible on the tty
    *    tile, and NO `pane-segment` on the web tile.
    * 5. Click the tty tile's `Expand Terminal` verb; assert the segment
    *    stays visible while zoomed and `Close Terminal` stays.
    */
-  test("the tty header carries the pane segment at any arity (visible while zoomed); the terminal bar dropped its split chip (260813-w1lf)", async ({
+  test("the tty header carries the pane segment at any arity (visible while zoomed); desktop More controls omits duplicates", async ({
     page,
   }) => {
     test.setTimeout(40_000);
@@ -608,15 +608,14 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
     await expect(closePane.locator('[data-icon="close-pane-boxed"]')).toBeVisible();
     await expect(tile(page, "tty").getByRole("button", { name: "Expand Terminal" })).toHaveCount(0);
 
-    // The terminal-mode bar carries NO in-bar split chip (menuOnly, 260813-w1lf);
-    // the chevron menu keeps the Split horizontal / Split vertical / Close pane
-    // rows (mobile path + muscle-memory fallback).
+    // Desktop terminal More controls omits duplicated split/close rows since
+    // PaneSegment owns them directly on both Unified Row 2 and Split TTY headers.
     await expect(bar.getByRole("button", { name: "Split horizontally" })).toHaveCount(0);
     await bar.getByRole("button", { name: "More controls" }).click();
     const menu = page.getByRole("menu", { name: "More controls" });
-    await expect(menu.getByRole("menuitem", { name: "Split horizontal" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Split vertical" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Close pane" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Split horizontal" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Split vertical" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Close pane" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
 
@@ -641,31 +640,27 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
   });
 
   /**
-   * Proves: a split hands keyboard focus back to the terminal — from the tty
-   * tile header's Split pane horizontally button and from the top-bar
-   * chevron menu's Split vertical row — so typing right after a split lands
-   * in the new (tmux-active) pane without clicking into the terminal first.
+   * Proves: horizontal and vertical splits from `pane-segment` hand keyboard
+   * focus back to the terminal so typing right after a split lands in the new
+   * (tmux-active) pane without clicking into the terminal first.
    *
    * Steps:
    * 1. Create a window; navigate; assert the terminal.
-   * 2. Click the tty tile header's `Split pane horizontally`; assert the
-   *    pane count grows to 2 and `document.activeElement` is inside `.xterm`.
+   * 2. Click `Split pane horizontally`; assert the pane count grows to 2 and
+   *    `document.activeElement` is inside `.xterm`.
    * 3. Type `echo rkok$((6*7))` + Enter; assert the active pane's capture
    *    carries the evaluated `rkok42` output line.
-   * 4. Open the `More controls` chevron menu, click `Split vertical`; assert
-   *    the pane count grows to 3 and `document.activeElement` is inside
-   *    `.xterm` again.
+   * 4. Click `Split pane vertically`; assert the pane count grows to 3 and
+   *    `document.activeElement` is inside `.xterm` again.
    */
-  test("a split focuses the terminal: tile-header button and chevron-menu row", async ({ page }) => {
+  test("a split focuses the terminal: horizontal and vertical pane-segment buttons", async ({ page }) => {
     test.setTimeout(40_000);
     const id = await makeWindow(page, `sl-splitfocus-${Date.now()}`);
     await gotoWindow(page, id);
     await expect(terminal(page)).toBeVisible({ timeout: 10_000 });
 
-    await page.getByRole("banner")
-      .getByTestId("pane-segment")
-      .getByRole("button", { name: "Split pane horizontally" })
-      .click();
+    const paneSeg = page.getByRole("banner").getByTestId("pane-segment");
+    await paneSeg.getByRole("button", { name: "Split pane horizontally" }).click();
     await expect.poll(() => paneCount(id), { timeout: 10_000 }).toBe(2);
     await expectActiveElement(page, "xterm");
 
@@ -682,11 +677,7 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
       )
       .toMatch(/^rkok42$/m);
 
-    await page.getByRole("banner").getByRole("button", { name: "More controls" }).click();
-    await page
-      .getByRole("menu", { name: "More controls" })
-      .getByRole("menuitem", { name: "Split vertical" })
-      .click();
+    await paneSeg.getByRole("button", { name: "Split pane vertically" }).click();
     await expect.poll(() => paneCount(id), { timeout: 10_000 }).toBe(3);
     await expectActiveElement(page, "xterm");
   });
@@ -1135,22 +1126,16 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
    * Steps:
    * 1. Create a fresh window; navigate to its terminal route; wait for the
    *    Connected gate and the terminal tile.
-   * 2. Measure bounding boxes of the sidebar `<aside>`, the `status-bar`
-   *    testid, and the tty tile.
-   * 3. Assert sidebar bottom == tile bottom (±1px) and status-bar top −
-   *    sidebar bottom == 6px (±1px).
+   * 2. Measure bounding boxes of the flush sidebar `<aside>` and the floating
+   *    tty tile with `StatusBar` collapsed.
+   * 3. Assert the flush sidebar reaches the viewport bottom (`0px`, locking
+   *    `SectionRail` across StatusBar toggle) while the floating content tile
+   *    ends `6px` above the viewport bottom.
    */
-  test("stage bottom-edge parity: sidebar card and content column both end 6px above the status bar", async ({
+  test("stage bottom-edge geometry: flush sidebar reaches viewport bottom while floating content tile keeps 6px inset", async ({
     page,
   }) => {
     test.setTimeout(30_000);
-    // Resting desktop state (fine pointer, compose strip closed): the
-    // bottombar row is empty, so the content column's bottom edge must land
-    // flush with the row-spanning sidebar card's — both exactly 6px (the
-    // stage padding) above the bottom of the viewport. A stage row-gap would charge the
-    // content column an extra 6px even at zero row height (grid gaps apply
-    // between tracks regardless of track size), which is the regression this
-    // guards against.
     const id = await makeWindow(page, `sl-parity-${Date.now()}`);
     await gotoWindow(page, id);
     await expect(terminal(page)).toBeVisible({ timeout: 10_000 });
@@ -1163,8 +1148,10 @@ test.describe("Surface layout — ladder, verbs, history, sizes, mobile", () => 
 
     const sidebarBottom = sidebar!.y + sidebar!.height;
     const tileBottom = ttyTile!.y + ttyTile!.height;
-    expect(Math.abs(sidebarBottom - tileBottom)).toBeLessThanOrEqual(1);
-    expect(Math.abs(page.viewportSize()!.height - sidebarBottom - 6)).toBeLessThanOrEqual(1);
+    const viewportHeight = page.viewportSize()!.height;
+    expect(Math.abs(viewportHeight - sidebarBottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(viewportHeight - tileBottom - 6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(sidebarBottom - tileBottom - 6)).toBeLessThanOrEqual(1);
   });
 
   /**

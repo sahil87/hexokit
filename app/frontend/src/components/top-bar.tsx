@@ -1310,7 +1310,10 @@ export function TopBar({
         ) : null,
     },
     // L3 — always (all four modes): update chip · what's new / settings gear ·
-    // refresh (immediately left of the trailing `⋮` overflow trigger in all states).
+    // refresh. On desktop (`!isMobile`), refresh sits last (immediately left of
+    // `⋮` in all states: `[⟳] [⋮]` open, `[⚙] [⟳] [⋮]` collapsed). On mobile
+    // (`isMobile`), settings stays last so `Open settings` survives in-bar at
+    // 375px where no desktop SectionRail exists.
     {
       id: "update-chip",
       modes: ["terminal", "board", "server", "host"],
@@ -1319,6 +1322,17 @@ export function TopBar({
       barRender: () => <UpdateChip />,
       menuRender: () => null,
     },
+    ...(isMobile
+      ? [
+          {
+            id: "refresh",
+            modes: ["terminal", "board", "server", "host"] as TopBarMode[],
+            menuGroup: "app" as const,
+            barRender: () => <RefreshButton />,
+            menuRender: () => <RefreshMenuRow />,
+          },
+        ]
+      : []),
     // What's new — replaces the Settings gear's in-bar L3 slot while the
     // desktop sidebar head is shown (`headShown`: the Settings button is
     // visible in the bottom-left `SectionRail` then); when the head is not
@@ -1345,13 +1359,17 @@ export function TopBar({
       barRender: () => <SettingsGearButton />,
       menuRender: () => <SettingsMenuRow />,
     },
-    {
-      id: "refresh",
-      modes: ["terminal", "board", "server", "host"],
-      menuGroup: "app",
-      barRender: () => <RefreshButton />,
-      menuRender: () => <RefreshMenuRow />,
-    },
+    ...(!isMobile
+      ? [
+          {
+            id: "refresh",
+            modes: ["terminal", "board", "server", "host"] as TopBarMode[],
+            menuGroup: "app" as const,
+            barRender: () => <RefreshButton />,
+            menuRender: () => <RefreshMenuRow />,
+          },
+        ]
+      : []),
     // Help / Keyboard / Theme (260812-d1at) — the sidebar footer's other three
     // actions, relocated to the chevron menu's App section. MENU-ONLY: they
     // never render in-bar (not in the visible row, not in the probe, zero fit

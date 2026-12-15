@@ -178,16 +178,16 @@ test("solo desktop terminal tab renders Copy tab link button in Row 2 with live 
 });
 
 /**
- * Proves: clicking the terminal-mode top-bar Copy-Link menu row in More controls
- * copies the live canonical tab URL with toast feedback, and clearing canonicalUrl
- * via `event: tailscale` falls back immediately to `window.location.origin`.
+ * Proves: clicking the terminal-mode Row 2 Copy-Link button copies the live
+ * canonical tab URL with toast feedback, and clearing canonicalUrl via
+ * `event: tailscale` falls back immediately to `window.location.origin`.
  *
  * Steps:
  * 1. Grant clipboard permissions, mock the backend with live Tailscale canonicalUrl, and open `/default/1`.
- * 2. Choose Copy tab link in More controls and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1`, menu closes, and toast confirms.
- * 3. Emit a `tailscale` signal clearing `canonicalUrl`, click the Copy-Link menu row again, and assert clipboard holds `${window.location.origin}/default/1`.
+ * 2. Click `top-bar-copy-link` on Row 2 and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1` and toast confirms.
+ * 3. Emit a `tailscale` signal clearing `canonicalUrl`, click `top-bar-copy-link` again, and assert clipboard holds `${window.location.origin}/default/1`.
  */
-test("Copy tab link in More controls copies live canonical URL and falls back to origin when tailscale clears", async ({
+test("Copy tab link on Row 2 copies live canonical URL and falls back to origin when tailscale clears", async ({
   page,
   context,
 }) => {
@@ -196,20 +196,16 @@ test("Copy tab link in More controls copies live canonical URL and falls back to
   await page.goto(`/${SERVER}/1`);
   await expect(page.getByRole("group", { name: "Tab: alpha-tab" })).toBeVisible({ timeout: 10_000 });
 
-  const more = page.getByRole("button", { name: "More controls" });
-  await more.click();
-  const copyBtn = page.getByRole("menuitem", { name: "Copy tab link" });
+  const copyBtn = page.getByTestId("top-bar-copy-link");
   await expect(copyBtn).toBeVisible();
   await copyBtn.click();
 
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${CANONICAL_SELF}/${SERVER}/1`,
   );
-  await expect(copyBtn).toBeHidden();
   await expect(page.getByText(`Copied ${CANONICAL_SELF}/${SERVER}/1`)).toBeVisible();
 
   emitTailscale({ state: "off", enabled: false, canonicalUrl: "" });
-  await more.click();
   await copyBtn.click();
 
   const expectedFallback = await page.evaluate(() => `${window.location.origin}/default/1`);
