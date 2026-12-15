@@ -270,7 +270,12 @@ import type { ProjectSession, WindowInfo } from "@/types";
 
 import { selectWindow, createWindow, forkWindow, closePane, killWindow, moveWindow, moveWindowToSession, reloadTmuxConfig, initTmuxConf, setWindowColor as setWindowColorApi, setWindowMarker as setWindowMarkerApi, setWindowRole, setWindowNote, setWindowOptions, borrowLayout, returnLayout, setSessionColor as setSessionColorApi, setSessionOrder, setServerOrder, setServerColor as setServerColorApi, setServerProtected, setSessionAgentPreset as setSessionAgentPresetApi, setServerAgentPreset as setServerAgentPresetApi, setWindowAgentPreset as setWindowAgentPresetApi, sendToWindow, sendOperatorRequest, sendServerOperatorRequest, refreshStatus, isInfraServer, spawnRiff, sortSessionWindows, addWebTab, selectWebTab, removeWebTab, moveWebTab, reopenClosedWindow, dismissClosedWindow, resumeClosedWindow, muteCron, pinCron, deleteCron, postSettings, restartGui, launchGuiApp, getSettingsEntries, fetchGuiStatus, resizeGui, fetchCodeBridge, restartCodeServer, getHosts, DAEMON_SERVER, ApiError, HttpError, type SortWindowsBy, type CronEntry } from "@/api/client";
 import { useCronData } from "@/hooks/use-cron";
-import { buildTabLinkActions, resolvePasteJumpAction, type PasteJumpHost } from "@/lib/palette/tab-link";
+import {
+  buildCanonicalTabLinksForKeys,
+  buildTabLinkActions,
+  resolvePasteJumpAction,
+  type PasteJumpHost,
+} from "@/lib/palette/tab-link";
 import { useTabLinkContext } from "@/hooks/use-tab-link-context";
 import { buildCronActions, type CronActionHandlers } from "@/lib/palette/cron";
 import { buildDataTableActions } from "@/lib/palette/data-table";
@@ -5031,6 +5036,26 @@ function AppShell() {
     );
     if (sendPrompt) actions.push(sendPrompt);
 
+    if (selectedWindows.size > 0) {
+      const urls = buildCanonicalTabLinksForKeys(selectedWindows, tabLinkCtx);
+      if (urls.length > 0) {
+        actions.push({
+          id: "selection-copy-tab-links",
+          label:
+            urls.length === 1
+              ? "Selection: Copy Tab Link"
+              : `Selection: Copy Tab Links (${urls.length})`,
+          description: urls.length === 1 ? urls[0] : `${urls.length} canonical tab links`,
+          onSelect: () => {
+            void copyToClipboard(urls.join("\n"));
+            addToast(
+              urls.length === 1 ? `Copied ${urls[0]}` : `Copied ${urls.length} tab links`,
+            );
+          },
+        });
+      }
+    }
+
     // `Selection: Move N window(s) to <session>` — one entry per eligible
     // session on the SELECTION's server, which is NOT necessarily the route
     // server: with sessions scope "all" the sidebar paints every server's
@@ -5076,6 +5101,8 @@ function AppShell() {
     isMobile,
     composeStripEnabled,
     toggleComposeStrip,
+    tabLinkCtx,
+    addToast,
   ]);
 
   // Compose-strip dock selection (260813-j3jb): exactly ONE dock renders the

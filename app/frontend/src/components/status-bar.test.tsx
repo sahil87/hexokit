@@ -17,10 +17,12 @@ let mockMetrics: MetricsSnapshot | null = null;
 let mockHostMetrics: MetricsSnapshot | null = null;
 let mockDaemonVersion: string | null = null;
 let mockSessionsByServer: Map<string, { operatorStale?: boolean; operatorLastTickAt?: number }[]> = new Map();
+let mockTailscale: { canonicalUrl?: string } | null = null;
 vi.mock("@/contexts/session-context", () => ({
   useMetrics: () => mockMetrics,
   useHostMetrics: () => mockHostMetrics,
   useUpdateNotification: () => ({ daemonVersion: mockDaemonVersion }),
+  useTailscale: () => mockTailscale,
   useSessionContext: () => ({ sessionsByServer: mockSessionsByServer }),
 }));
 
@@ -120,7 +122,7 @@ const PROBE = {
   pr: 90,
   fab: 200,
   agt: 90,
-  tmx: 50,
+  link: 50,
   cwd: 80,
   zen: 50,
   metrics: 110,
@@ -505,7 +507,7 @@ describe("StatusBar (260814-ldbs)", () => {
         "Open command palette",
         "Compose",
         "Copy git branch",
-        "Copy tmux pane id",
+        "Copy tab link",
         "Copy working directory path",
         "Copy fab change id",
         "Copy workspace name",
@@ -523,7 +525,7 @@ describe("StatusBar (260814-ldbs)", () => {
       // All probe widths read 0, so the fold keeps the fully-expanded cold
       // default (the safe cold answer) and no … button exists.
       renderBar(fullProps());
-      expect(within(windowCluster()).getByText("%5")).toBeInTheDocument();
+      expect(within(windowCluster()).getByText("alpha/@0")).toBeInTheDocument();
       expect(within(hostCluster()).getByText("41%")).toBeInTheDocument();
       expect(screen.queryByTestId("status-bar-overflow")).toBeNull();
     });
@@ -531,7 +533,7 @@ describe("StatusBar (260814-ldbs)", () => {
     it("a wide budget renders every segment in the strip and no chevron", () => {
       mockWidths(1170, PROBE);
       renderBar(fullProps());
-      expect(within(windowCluster()).getByText("%5")).toBeInTheDocument();
+      expect(within(windowCluster()).getByText("alpha/@0")).toBeInTheDocument();
       expect(within(windowCluster()).getByText("run-kit")).toBeInTheDocument();
       expect(within(hostCluster()).getByText("ld")).toBeInTheDocument();
       expect(screen.getByTestId("status-bar-compose")).toBeInTheDocument();
@@ -550,11 +552,12 @@ describe("StatusBar (260814-ldbs)", () => {
       expect(rows[0].tagName).toBe("SPAN");
     });
 
-    it("a narrow budget folds tmx/cwd/ld/hints in strip order — copy segments stay copy buttons", () => {
+    it("a narrow budget folds link/cwd/ld/hints in strip order — copy segments stay copy buttons", () => {
+      mockTailscale = { canonicalUrl: "https://hk-loom2.tail1234.ts.net" };
       mockWidths(920, PROBE);
       renderBar(fullProps());
       // Folded out of the strip…
-      expect(within(windowCluster()).queryByText("%5")).toBeNull();
+      expect(within(windowCluster()).queryByText("alpha/@0")).toBeNull();
       expect(within(windowCluster()).queryByText("run-kit")).toBeNull();
       expect(within(windowCluster()).getByText("main")).toBeInTheDocument();
       expect(within(hostCluster()).queryByText("ld")).toBeNull();
@@ -562,16 +565,17 @@ describe("StatusBar (260814-ldbs)", () => {
       // …and into the menu, in strip order (left cluster first).
       const menu = openMenu();
       expect(menuRowTexts(menu)).toEqual([
-        "tmx %5",
+        "link alpha/@0",
         "cwd run-kit",
         "ld 14%",
         "⌘K Command palette",
         "a▏ Compose",
       ]);
-      const tmxRow = within(menu).getByRole("menuitem", { name: "Copy tmux pane id" });
-      expect(tmxRow.tagName).toBe("BUTTON");
-      fireEvent.click(tmxRow);
-      expect(mockCopyToClipboard).toHaveBeenCalledWith("%5");
+      const linkRow = within(menu).getByRole("menuitem", { name: "Copy tab link" });
+      expect(linkRow.tagName).toBe("BUTTON");
+      fireEvent.click(linkRow);
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/alpha/0");
+      mockTailscale = null;
       const cwdRow = within(menu).getByRole("menuitem", { name: "Copy working directory path" });
       fireEvent.click(cwdRow);
       expect(mockCopyToClipboard).toHaveBeenCalledWith("/home/user/code/run-kit");
@@ -592,7 +596,7 @@ describe("StatusBar (260814-ldbs)", () => {
       expect(menuRowTexts(menu)).toEqual([
         "⑂ main",
         "agt waiting 3m",
-        "tmx %5",
+        "link alpha/@0",
         "cwd run-kit",
         "cpu 17% · mem 41%",
         "ld 14%",

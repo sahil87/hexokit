@@ -14,6 +14,9 @@ import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useSplitPane } from "@/hooks/use-split-pane";
 import { usePaneWidths, BOARD_PANE_DEFAULT_WIDTH } from "@/hooks/use-pane-widths";
 import { useBoardAutofit } from "@/hooks/use-board-autofit";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
+import { copyToClipboard } from "@/lib/clipboard";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useCreateGroup } from "@/hooks/use-create-group";
@@ -518,6 +521,7 @@ function BoardPageContent({ name }: { name: string }) {
   // pre-existing top-bar-chip-vs-palette divergence left out of scope. Close
   // schedules a self-heal refetch (`onSettled`) like the top-bar ✕.
   const { split: executeSplit } = useSplitPane();
+  const tabLinkCtx = useTabLinkContext();
 
   // The focused tile's kill/split target — the SINGLE source of truth for the
   // focused window shared by the top-bar SplitControl + Kill-row slot AND the three
@@ -741,6 +745,27 @@ function BoardPageContent({ name }: { name: string }) {
         label: "Board: Cycle Pane Focus ←",
         onSelect: () => cyclePane(-1),
       });
+      // Keyboard parity for the tile-header Copy tab link button (Constitution V).
+      if (focusedPane) {
+        const focusedTabUrl = buildCanonicalTabUrl({
+          canonicalUrl: tabLinkCtx.canonicalUrl,
+          windowOrigin: tabLinkCtx.windowOrigin,
+          server: focusedPane.server,
+          windowId: focusedPane.windowId,
+        });
+        if (focusedTabUrl) {
+          conditional.push({
+            id: "board-copy-focused-tab-link",
+            label: "Board: Copy Focused Tab Link",
+            description: focusedTabUrl,
+            onSelect: () => {
+              void copyToClipboard(focusedTabUrl);
+              addToast(`Copied ${focusedTabUrl}`);
+            },
+          });
+        }
+      }
+
       // Keyboard parity for the tile-header unpin (Constitution V; 260704-9o7k).
       // Unpins the focused pane (non-destructive) via the shared `unpinFocused`
       // handler — the single unpin derivation (R6). The top-bar ✕ became a kill
@@ -852,7 +877,7 @@ function BoardPageContent({ name }: { name: string }) {
       bindingByAction,
       bindingHost.platform,
     );
-  }, [boards, name, definition, entries, focusedIndex, cyclePane, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
+  }, [boards, name, definition, entries, focusedIndex, cyclePane, autofit, toggleAutofit, unpinFocused, requestKillFocused, focusedPane, tabLinkCtx, reorderWithFollow, executeSplit, navigate, addToast, bindingByAction, bindingHost, createTab, openNewSheet, handleCreateSession]);
   // Publish this route's (already shortcut-decorated) list into the
   // palette-actions slot — the single layout-mounted CommandPalette renders
   // `[...routeActions, ...globalActions]`; cleared on unmount so the next

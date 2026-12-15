@@ -1492,6 +1492,10 @@ export function useSessionContext(): SessionContextType {
   return ctx;
 }
 
+export function useOptionalSessionContext(): SessionContextType | null {
+  return useContext(SessionContext);
+}
+
 /** The roster names of this app's own row — `hexokit` (shll >= v0.1.34) plus the
  *  legacy `rk`/`run-kit` older shll reports. The self row is the single tool
  *  that keeps today's `⬆ v{latest}` chip form (any other single tool, or

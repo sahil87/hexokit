@@ -26,9 +26,12 @@ import type { OperatorLoopFacts, PrSegment } from "./registers";
 import { FAB_STATE_COLORS } from "@/components/pr-status-model";
 import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
+import { useOptionalToast } from "@/components/toast";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl, buildShortTabAddr } from "@/lib/tab-ref";
 import type { PrRef, WindowInfo } from "@/types";
 
-type CopyableRowKey = "tmx" | "cwd" | "git" | "mdl" | "ctx" | "fab" | "pr";
+type CopyableRowKey = "link" | "tmx" | "cwd" | "git" | "mdl" | "ctx" | "fab" | "pr";
 
 /** localStorage key + default of the PANE panel's collapsed/expanded state
  *  (CollapsiblePanel's `storageKey`). Exported because the status bar's yield
@@ -55,6 +58,9 @@ type RefreshButtonState = "idle" | "spinning" | "check";
 
 type WindowPanelProps = {
   window: WindowInfo | null;
+  /** Owning workspace (tmux server) for the selected window — feeds the `link`
+   *  register row's canonical tab URL and short address. */
+  server?: string | null;
   /** The owning session's operator-watchdog facts (stale flag verbatim + last
    *  tick) — feeds the `opr` register; undefined for windows whose session
    *  facts are unavailable (the thin pin-only fallback window). */
@@ -239,7 +245,7 @@ function PaneRefreshButton() {
   );
 }
 
-export function WindowPanel({ window: win, operator }: WindowPanelProps) {
+export function WindowPanel({ window: win, server, operator }: WindowPanelProps) {
   const headerRight = win ? (
     <span className="flex min-w-0 items-center gap-1.5 text-text-secondary font-mono">
       <StatusDot win={win} />
@@ -262,7 +268,7 @@ export function WindowPanel({ window: win, operator }: WindowPanelProps) {
       {!win ? (
         <span className="text-[10.5px] leading-[14px] text-text-secondary">No tab selected</span>
       ) : (
-        <WindowContent win={win} operator={operator} />
+        <WindowContent win={win} server={server} operator={operator} />
       )}
     </CollapsiblePanel>
   );
@@ -456,7 +462,15 @@ function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continu
   );
 }
 
-function WindowContent({ win, operator }: { win: WindowInfo; operator?: OperatorLoopFacts }) {
+function WindowContent({
+  win,
+  server,
+  operator,
+}: {
+  win: WindowInfo;
+  server?: string | null;
+  operator?: OperatorLoopFacts;
+}) {
   // The `run` line's idle duration ticks once per second. Reading the clock
   // here (the leaf that composes the line) keeps the tick off the sidebar tree
   // — the bottom panel is a single instance, so its per-second re-render is
@@ -465,6 +479,16 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
   // Copy interaction (selection guard, clipboard call, 1s `copied ✓` slot) is
   // the shared hook — one contract with the status bar's segments.
   const { copiedKey: copiedRow, copy: handleCopy } = useCopyFeedback<CopyableRowKey>();
+  const { canonicalUrl, windowOrigin, shortHostName } = useTabLinkContext();
+  const optionalToast = useOptionalToast();
+  const canonicalTabUrl =
+    server && win.windowId
+      ? buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId: win.windowId })
+      : null;
+  const shortTabAddr =
+    server && win.windowId
+      ? buildShortTabAddr({ hostName: shortHostName, server, windowId: win.windowId })
+      : null;
 
   const activePane = win.panes?.find((p) => p.isActive);
   const activePaneCwd = activePane?.cwd ?? win.worktreePath;
@@ -575,6 +599,26 @@ function WindowContent({ win, operator }: { win: WindowInfo; operator?: Operator
 
   return (
     <div className="flex flex-col gap-0 text-[10.5px] leading-[14px]">
+      {/* link (Opt A: dedicated register row above tmx, matching RowFlyoutCard) */}
+      {canonicalTabUrl && shortTabAddr && (
+        <CopyableRow
+          prefix="link"
+          tipLabel="Tab link"
+          copied={copiedRow === "link"}
+          title={`Copy tab link (${canonicalTabUrl})`}
+          onCopy={() => {
+            handleCopy("link", canonicalTabUrl);
+            optionalToast?.addToast(`Copied ${canonicalTabUrl}`);
+          }}
+        >
+          <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF0C1"}</span>
+          {" "}
+          <span data-testid="pane-link-value" className="text-text-secondary group-hover:text-accent">
+            {shortTabAddr}
+          </span>
+        </CopyableRow>
+      )}
+
       {/* tmx */}
       {paneId ? (
         <CopyableRow prefix="tmx" tipLabel="tmux pane" copied={copiedRow === "tmx"} onCopy={() => handleCopy("tmx", paneId)}>

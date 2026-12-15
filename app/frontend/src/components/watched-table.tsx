@@ -35,6 +35,11 @@ import { OperatorNoteComposer, useTransientStatus } from "@/components/operator-
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { StatusDot } from "@/components/status-dot";
 import { Tip } from "@/components/tip";
+import { useOptionalToast } from "@/components/toast";
+import { CheckGlyph, LinkGlyph } from "@/components/top-bar-icons";
+import { useCopyFeedback } from "@/hooks/use-copy-feedback";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
 import { NOTE_STALE_SECONDS } from "@/components/sidebar/row-flyout-card";
 import { formatDuration } from "@/lib/format";
 import type { TrackedRow } from "@/components/server-watched-zone/model";
@@ -46,6 +51,7 @@ export function WatchedTable({
   nowSeconds,
   onNavigate,
   server,
+  linkServer,
   dense = false,
 }: {
   rows: TrackedRow[];
@@ -55,9 +61,17 @@ export function WatchedTable({
   /** Scope of the on-demand note fetch. Omitted by mounts whose rows carry no
    *  item notes (the WATCHED zone); an expanded note then shows the latest only. */
   server?: string;
+  /** Workspace name for building canonical tab links when `server` is omitted
+   *  (e.g. the Server page's WATCHED zone). */
+  linkServer?: string;
   /** Quake terminal variant: tighter cell/header padding only — no column drop. */
   dense?: boolean;
 }) {
+  const tabLinkCtx = useTabLinkContext();
+  const optionalToast = useOptionalToast();
+  const { copiedKey: copiedWorkerId, copy: copyWorkerLink } = useCopyFeedback<string>();
+  const effectiveLinkServer = server ?? linkServer;
+
   const columns = useMemo<DataTableColumn<TrackedRow>[]>(
     () => [
       {
@@ -66,25 +80,59 @@ export function WatchedTable({
         sortValue: (row) => (row.kind === "worker" ? row.win.name : row.item.id),
         size: 160,
         minSize: 80,
-        cell: (row) =>
-          row.kind === "worker" ? (
-            <button
-              type="button"
-              data-testid="watched-row-navigate"
-              onClick={() => onNavigate(row.win.windowId)}
-              className="flex items-center gap-1.5 min-w-0 max-w-full text-left text-text-primary hover:text-accent-green"
-            >
-              <StatusDot win={row.win} />
-              <span className="truncate">{row.win.name}</span>
-            </button>
-          ) : (
-            <span className="flex items-center gap-1.5 min-w-0 max-w-full">
-              <span className="px-1.5 py-0.5 rounded bg-accent/10 text-accent">
-                {row.item.kind || "item"}
+        cell: (row) => {
+          if (row.kind !== "worker") {
+            return (
+              <span className="flex items-center gap-1.5 min-w-0 max-w-full">
+                <span className="px-1.5 py-0.5 rounded bg-accent/10 text-accent">
+                  {row.item.kind || "item"}
+                </span>
+                <span className="truncate text-text-primary">{row.item.id}</span>
               </span>
-              <span className="truncate text-text-primary">{row.item.id}</span>
-            </span>
-          ),
+            );
+          }
+          const workerUrl = effectiveLinkServer
+            ? buildCanonicalTabUrl({
+                canonicalUrl: tabLinkCtx.canonicalUrl,
+                windowOrigin: tabLinkCtx.windowOrigin,
+                server: effectiveLinkServer,
+                windowId: row.win.windowId,
+              })
+            : null;
+          const copied = copiedWorkerId === row.win.windowId;
+          return (
+            <div className="group/wrow flex items-center gap-1 min-w-0 max-w-full">
+              <button
+                type="button"
+                data-testid="watched-row-navigate"
+                onClick={() => onNavigate(row.win.windowId)}
+                className="flex items-center gap-1.5 min-w-0 flex-1 text-left text-text-primary hover:text-accent-green"
+              >
+                <StatusDot win={row.win} />
+                <span className="truncate">{row.win.name}</span>
+              </button>
+              {workerUrl && (
+                <Tip label={copied ? `Copied ${workerUrl}` : `Copy tab link (${workerUrl})`}>
+                  <button
+                    type="button"
+                    data-testid="watched-row-copy-link"
+                    aria-label={`Copy tab link for ${row.win.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      copyWorkerLink(row.win.windowId, workerUrl);
+                      optionalToast?.addToast(`Copied ${workerUrl}`);
+                    }}
+                    className={`shrink-0 flex h-[20px] w-[20px] coarse:h-[28px] coarse:w-[28px] items-center justify-center rounded transition-opacity opacity-0 group-hover/wrow:opacity-100 focus-visible:opacity-100 coarse:opacity-100 ${
+                      copied ? "opacity-100 text-accent-green" : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    {copied ? <CheckGlyph /> : <LinkGlyph />}
+                  </button>
+                </Tip>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "session",
@@ -165,7 +213,7 @@ export function WatchedTable({
           ),
       },
     ],
-    [stale, nowSeconds, onNavigate, server, dense],
+    [stale, nowSeconds, onNavigate, server, effectiveLinkServer, tabLinkCtx, copiedWorkerId, copyWorkerLink, optionalToast, dense],
   );
 
   return (

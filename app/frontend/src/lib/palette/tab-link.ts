@@ -22,7 +22,7 @@ export interface TabLinkPaletteInput {
 }
 
 /**
- * Register `Tab: Copy Canonical Link` and `Tab: Copy Short Address` when on
+ * Register `Tab: Copy Tab Link` and `Tab: Copy Short Address` when on
  * an active terminal route. Neither action carries a default keyboard chord so
  * terminal copy bindings never collide.
  */
@@ -37,7 +37,7 @@ export function buildTabLinkActions(input: TabLinkPaletteInput): PaletteAction[]
   if (canonical) {
     actions.push({
       id: "tab-copy-canonical-link",
-      label: "Tab: Copy Canonical Link",
+      label: "Tab: Copy Tab Link",
       description: canonical,
       onSelect: () => input.onCopy(canonical, "canonical"),
     });
@@ -56,6 +56,36 @@ export function buildTabLinkActions(input: TabLinkPaletteInput): PaletteAction[]
     });
   }
   return actions;
+}
+
+/**
+ * Resolve an ordered list of composite `"<server>:<@N>"` tab keys into unique
+ * canonical tab URLs. Shared by sidebar multi-select Copy links, Selection
+ * palette copy, and multi-tab Drag-to-Compose so URL formatting never drifts.
+ */
+export function buildCanonicalTabLinksForKeys(
+  keys: Iterable<string>,
+  opts: { canonicalUrl: string | null; windowOrigin: string },
+): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const colon = key.indexOf(":");
+    if (colon <= 0) continue;
+    const server = key.slice(0, colon);
+    const windowId = key.slice(colon + 1);
+    const url = buildCanonicalTabUrl({
+      canonicalUrl: opts.canonicalUrl,
+      windowOrigin: opts.windowOrigin,
+      server,
+      windowId,
+    });
+    if (url && !seen.has(url)) {
+      seen.add(url);
+      urls.push(url);
+    }
+  }
+  return urls;
 }
 
 export interface PasteJumpHost {

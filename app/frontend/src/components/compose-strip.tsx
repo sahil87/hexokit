@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useFocusedTerminal, type FocusedTerminal } from "@/contexts/focused-terminal-context";
 import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
@@ -33,6 +24,21 @@ import { handleReadlineKey, insertTextAtCaret } from "@/lib/readline-keys";
 import { useWindowStore, entryKey } from "@/store/window-store";
 import { Tip, TipGroup } from "@/components/tip";
 import { ComposeHistoryFlyout } from "@/components/compose-history-flyout";
+import {
+  ComposeTabPicker,
+  collectComposeTabItems,
+  detectTabMentionTrigger,
+  filterComposeTabItems,
+  padInsertedTabLinks,
+  type ComposeTabItem,
+  type TabMentionTrigger,
+} from "@/components/compose-tab-picker";
+import { LinkGlyph } from "@/components/top-bar-icons";
+import { WINDOW_DRAG_MIME } from "@/components/sidebar/boards-section";
+import { useOptionalSessionContext } from "@/contexts/session-context";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
+import { buildCanonicalTabLinksForKeys } from "@/lib/palette/tab-link";
 import {
   COMPOSE_STRIP_ATTACH_EVENT,
   consumeComposeStripFocusOnOpen,
@@ -400,6 +406,15 @@ function ComposeStripExpanded({
   // in the module store — so no confirmation is needed.
   const { toggleComposeStrip } = useChromeDispatch();
   const { addToast } = useToast();
+  const sessionCtx = useOptionalSessionContext();
+  const tabLinkCtx = useTabLinkContext();
+
+  const [tabPickerMode, setTabPickerMode] = useState<"closed" | "button" | "mention">("closed");
+  const [tabPickerQuery, setTabPickerQuery] = useState("");
+  const [tabPickerIndex, setTabPickerIndex] = useState(0);
+  const [tabMentionTrigger, setTabMentionTrigger] = useState<TabMentionTrigger | null>(null);
+  const [tabPickerAnchor, setTabPickerAnchor] = useState<HTMLElement | null>(null);
+  const [tabDragOver, setTabDragOver] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -854,7 +869,159 @@ function ComposeStripExpanded({
     return true;
   }
 
+  const allTabItems = useMemo(() => {
+    if (!sessionCtx) return [];
+    return collectComposeTabItems(sessionCtx.sessionsByServer, {
+      canonicalUrl: tabLinkCtx.canonicalUrl,
+      windowOrigin: tabLinkCtx.windowOrigin,
+      shortHostName: tabLinkCtx.shortHostName,
+      currentServer: focused?.server ?? null,
+    });
+  }, [sessionCtx, tabLinkCtx, focused?.server]);
+
+  const activeTabQuery = tabPickerMode === "mention" ? (tabMentionTrigger?.query ?? "") : tabPickerQuery;
+  const filteredTabItems = useMemo(
+    () => (tabPickerMode === "closed" ? [] : filterComposeTabItems(allTabItems, activeTabQuery)),
+    [tabPickerMode, allTabItems, activeTabQuery],
+  );
+
+  const closeTabPicker = useCallback(() => {
+    setTabPickerMode("closed");
+    setTabMentionTrigger(null);
+    setTabPickerQuery("");
+    setTabPickerIndex(0);
+  }, []);
+
+  const syncMentionTrigger = useCallback(
+    (nextText: string, caret: number) => {
+      if (tabPickerMode === "button") return;
+      const trigger = detectTabMentionTrigger(nextText, caret);
+      if (trigger) {
+        setTabMentionTrigger(trigger);
+        setTabPickerMode("mention");
+        setTabPickerIndex(0);
+      } else if (tabPickerMode === "mention") {
+        closeTabPicker();
+      }
+    },
+    [tabPickerMode, closeTabPicker],
+  );
+
+  const insertUrlTextAtRange = useCallback(
+    (urlText: string, replaceRange?: { start: number; end: number }) => {
+      endRecall();
+      const el = textareaRef.current;
+      const current = getComposeDraft(draftKey).text;
+      const start = replaceRange ? replaceRange.start : (el?.selectionStart ?? current.length);
+      const end = replaceRange ? replaceRange.end : (el?.selectionEnd ?? start);
+      const before = current.slice(0, start);
+      const after = current.slice(end);
+      const padded = padInsertedTabLinks(before, after, urlText);
+      const next = `${before}${padded}${after}`;
+      setText(next);
+      const nextCaret = before.length + padded.length;
+      requestAnimationFrame(() => {
+        const targetEl = textareaRef.current;
+        if (!targetEl) return;
+        targetEl.focus();
+        targetEl.setSelectionRange(nextCaret, nextCaret);
+      });
+    },
+    [draftKey, endRecall, setText],
+  );
+
+  const selectTabItem = useCallback(
+    (item: ComposeTabItem) => {
+      const range =
+        tabPickerMode === "mention" && tabMentionTrigger
+          ? { start: tabMentionTrigger.start, end: tabMentionTrigger.end }
+          : undefined;
+      insertUrlTextAtRange(item.canonicalUrl, range);
+      closeTabPicker();
+    },
+    [tabPickerMode, tabMentionTrigger, insertUrlTextAtRange, closeTabPicker],
+  );
+
+  const handleTabDragOver = useCallback((e: ReactDragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(WINDOW_DRAG_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setTabDragOver(true);
+  }, []);
+
+  const handleTabDragLeave = useCallback((e: ReactDragEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setTabDragOver(false);
+  }, []);
+
+  const handleTabDrop = useCallback(
+    (e: ReactDragEvent<HTMLDivElement>) => {
+      if (!e.dataTransfer.types.includes(WINDOW_DRAG_MIME)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setTabDragOver(false);
+      let raw: unknown;
+      try {
+        raw = JSON.parse(e.dataTransfer.getData("application/json"));
+      } catch {
+        return;
+      }
+      if (!raw || typeof raw !== "object") return;
+      const payload = raw as { server?: unknown; windowId?: unknown; keys?: unknown };
+      let inserted = "";
+      if (Array.isArray(payload.keys)) {
+        const validKeys = payload.keys.filter((k): k is string => typeof k === "string");
+        const urls = buildCanonicalTabLinksForKeys(validKeys, tabLinkCtx);
+        if (urls.length > 0) inserted = urls.join(urls.length >= 2 ? "\n" : " ");
+      }
+      if (!inserted && typeof payload.server === "string" && typeof payload.windowId === "string") {
+        inserted =
+          buildCanonicalTabUrl({
+            canonicalUrl: tabLinkCtx.canonicalUrl,
+            windowOrigin: tabLinkCtx.windowOrigin,
+            server: payload.server,
+            windowId: payload.windowId,
+          }) ?? "";
+      }
+      if (!inserted) return;
+      insertUrlTextAtRange(inserted);
+    },
+    [tabLinkCtx, insertUrlTextAtRange],
+  );
+
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // While the `@tab` caret-mention picker is open, arrows/Enter/Tab/Escape
+    // drive the picker only — Escape closes the picker without blurring Compose.
+    if (tabPickerMode === "mention") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTabPicker();
+        return;
+      }
+      const noMods = !e.nativeEvent.isComposing && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+      if (noMods && filteredTabItems.length > 0) {
+        const clamped = Math.min(Math.max(tabPickerIndex, 0), filteredTabItems.length - 1);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          setTabPickerIndex((clamped + 1) % filteredTabItems.length);
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          setTabPickerIndex((clamped - 1 + filteredTabItems.length) % filteredTabItems.length);
+          return;
+        }
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          e.stopPropagation();
+          selectTabItem(filteredTabItems[clamped]);
+          return;
+        }
+      }
+    }
     // Escape dismisses transient recall, blurs the textarea, and hands focus
     // to the terminal through the mount's seam (never closes the strip).
     if (e.key === "Escape") {
@@ -1123,7 +1290,13 @@ function ComposeStripExpanded({
       // this handler), so a recalled entry does not end its own walk.
       onChange={(e) => {
         endRecall();
-        setText(e.target.value);
+        const nextVal = e.target.value;
+        setText(nextVal);
+        syncMentionTrigger(nextVal, e.target.selectionStart ?? nextVal.length);
+      }}
+      onClick={(e) => {
+        const el = e.currentTarget;
+        syncMentionTrigger(el.value, el.selectionStart ?? el.value.length);
       }}
       onKeyDown={onKeyDown}
       // Publish focus for the bottom bar's coarse-pointer hide (the
@@ -1219,6 +1392,39 @@ function ComposeStripExpanded({
         </span>
       )}
     </button>
+  );
+  const insertTabChip = (
+    <Tip label="Insert tab link (@tab)" placement="top">
+      <button
+        key="insert-tab"
+        ref={setTabPickerAnchor}
+        type="button"
+        aria-label="Insert tab link"
+        aria-expanded={tabPickerMode === "button"}
+        disabled={!hasTarget}
+        onMouseDown={preventFocusSteal}
+        onClick={() => {
+          if (tabPickerMode === "button") {
+            closeTabPicker();
+          } else {
+            setTabMentionTrigger(null);
+            setTabPickerQuery("");
+            setTabPickerIndex(0);
+            setTabPickerMode("button");
+          }
+        }}
+        data-testid="compose-strip-insert-tab"
+        className={controlClass({
+          variant: "toggle",
+          base: `rk-glint inline-flex shrink-0 items-center justify-center rounded px-2 py-1.5 text-xs transition-colors disabled:opacity-50 coarse:min-h-[36px] coarse:min-w-[36px] ${isCard ? "" : "order-1"}`,
+          rest: `text-text-secondary ${chipTone}`,
+          onBorder: true,
+          pressed: tabPickerMode !== "closed",
+        })}
+      >
+        <LinkGlyph />
+      </button>
+    </Tip>
   );
   const historyChip = (
     <button
@@ -1458,16 +1664,25 @@ function ComposeStripExpanded({
       <div
         key="body"
         data-testid={isCard ? "compose-strip-card" : undefined}
+        data-tab-drag-over={tabDragOver ? "true" : undefined}
+        onDragOver={handleTabDragOver}
+        onDragLeave={handleTabDragLeave}
+        onDrop={handleTabDrop}
         className={
           isCard
-            ? "flex flex-wrap items-center gap-1.5 rounded border border-border bg-bg-card px-1.5 py-1 focus-within:border-accent-green"
-            : "flex items-center gap-1.5"
+            ? `flex flex-wrap items-center gap-1.5 rounded border bg-bg-card px-1.5 py-1 focus-within:border-accent-green ${
+                tabDragOver ? "border-accent-green ring-1 ring-accent-green/40" : "border-border"
+              }`
+            : `flex items-center gap-1.5 rounded ${
+                tabDragOver ? "ring-1 ring-accent-green bg-accent-green/5" : ""
+              }`
         }
       >
         {isCard && files.length > 0 && previewsEl}
         {fileInput}
         {textareaEl}
         {attachChip}
+        {insertTabChip}
         {!coarsePointer && closeChip}
         {coarsePointer && isCard && !composerEmpty && newlineChip}
         {isCard && sentHistory.length > 0 && historyChip}
@@ -1476,6 +1691,25 @@ function ComposeStripExpanded({
       </div>
       </TipGroup>
       </div>
+      {tabPickerMode !== "closed" && (tabPickerAnchor !== null || stripRef.current !== null) && (
+        <ComposeTabPicker
+          anchor={tabPickerMode === "button" ? tabPickerAnchor : (stripRef.current ?? tabPickerAnchor)}
+          items={filteredTabItems}
+          activeIndex={tabPickerIndex}
+          onActiveIndexChange={setTabPickerIndex}
+          showFilterInput={tabPickerMode === "button"}
+          filterQuery={tabPickerQuery}
+          onFilterQueryChange={(q) => {
+            setTabPickerQuery(q);
+            setTabPickerIndex(0);
+          }}
+          onSelect={selectTabItem}
+          onClose={() => {
+            closeTabPicker();
+            textareaRef.current?.focus();
+          }}
+        />
+      )}
       {historyOpen && historyAnchor !== null && sentHistory.length > 0 && (
         <ComposeHistoryFlyout
           anchor={historyAnchor}

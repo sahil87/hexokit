@@ -1,7 +1,12 @@
 import type { BoardEntry } from "@/api/boards";
 import type { BoardPaneDragProps } from "@/hooks/use-board-pane-reorder";
+import { useCopyFeedback } from "@/hooks/use-copy-feedback";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
 import { PinIcon } from "@/components/pin-icon";
 import { Tip } from "@/components/tip";
+import { useOptionalToast } from "@/components/toast";
+import { CheckGlyph, LinkGlyph } from "@/components/top-bar-icons";
 
 interface BoardHeaderProps {
   entry: BoardEntry;
@@ -46,6 +51,16 @@ interface BoardHeaderProps {
  */
 export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps, className = "" }: BoardHeaderProps) {
   const windowLabel = entry.windowName || `@${entry.windowIndex}`;
+  const { canonicalUrl, windowOrigin } = useTabLinkContext();
+  const optionalToast = useOptionalToast();
+  const { copiedKey, copy } = useCopyFeedback<"link">();
+  const tabUrl = buildCanonicalTabUrl({
+    canonicalUrl,
+    windowOrigin,
+    server: entry.server,
+    windowId: entry.windowId,
+  });
+  const copied = copiedKey === "link";
   return (
     <div
       {...dragHandleProps}
@@ -75,25 +90,49 @@ export function BoardHeader({ entry, onUnpin, homeSession, dragHandleProps, clas
           <span className="text-text-secondary truncate">{entry.server}</span>
         </div>
       )}
-      {onUnpin && <Tip label="Unpin from board">
-        <button
-          type="button"
-          draggable={false}
-          onClick={(e) => {
-            // Stop the click from bubbling to the pane (which would refocus) and
-            // unpin. The button is non-draggable so a grab here never starts a
-            // header drag.
-            e.stopPropagation();
-            onUnpin();
-          }}
-          aria-label={`Unpin ${entry.windowName || entry.windowId} from board`}
-          className="text-text-secondary hover:text-text-primary px-1 min-w-[24px] min-h-[24px] coarse:min-w-[40px] coarse:min-h-[40px] flex items-center justify-center"
-        >
-          {/* Slashed thumbtack = "remove the pin" — the shared PinIcon in its
-              unpin variant, matching the sidebar's pin glyph. */}
-          <PinIcon slashed />
-        </button>
-      </Tip>}
+      {(tabUrl || onUnpin) && (
+        <div className="flex items-center gap-0.5 shrink-0">
+          {tabUrl && (
+            <Tip label={copied ? `Copied ${tabUrl}` : `Copy tab link (${tabUrl})`}>
+              <button
+                type="button"
+                draggable={false}
+                data-testid="board-header-copy-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copy("link", tabUrl);
+                  optionalToast?.addToast(`Copied ${tabUrl}`);
+                }}
+                aria-label={`Copy tab link for ${entry.windowName || entry.windowId}`}
+                className={`px-1 min-w-[24px] min-h-[24px] coarse:min-w-[40px] coarse:min-h-[40px] flex items-center justify-center transition-colors ${
+                  copied ? "text-accent-green" : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                {copied ? <CheckGlyph /> : <LinkGlyph />}
+              </button>
+            </Tip>
+          )}
+          {onUnpin && <Tip label="Unpin from board">
+            <button
+              type="button"
+              draggable={false}
+              onClick={(e) => {
+                // Stop the click from bubbling to the pane (which would refocus) and
+                // unpin. The button is non-draggable so a grab here never starts a
+                // header drag.
+                e.stopPropagation();
+                onUnpin();
+              }}
+              aria-label={`Unpin ${entry.windowName || entry.windowId} from board`}
+              className="text-text-secondary hover:text-text-primary px-1 min-w-[24px] min-h-[24px] coarse:min-w-[40px] coarse:min-h-[40px] flex items-center justify-center"
+            >
+              {/* Slashed thumbtack = "remove the pin" — the shared PinIcon in its
+                  unpin variant, matching the sidebar's pin glyph. */}
+              <PinIcon slashed />
+            </button>
+          </Tip>}
+        </div>
+      )}
     </div>
   );
 }

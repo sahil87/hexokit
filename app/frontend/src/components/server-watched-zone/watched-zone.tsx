@@ -26,9 +26,11 @@ import type { ProjectSession } from "@/types";
  * to the zone).
  */
 export function WatchedZone({
+  server,
   sessions,
   onNavigate,
 }: {
+  server?: string;
   sessions: ProjectSession[];
   onNavigate: (windowId: string) => void;
 }) {
@@ -58,6 +60,7 @@ export function WatchedZone({
           stale={stale}
           nowSeconds={nowSeconds}
           onNavigate={onNavigate}
+          linkServer={server}
         />
       )}
     </div>

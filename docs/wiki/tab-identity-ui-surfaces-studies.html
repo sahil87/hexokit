@@ -1,0 +1,1467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tab Identity on the UI — Complete Surface Audit &amp; Design Study</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --card-2: #1c212d;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8d97ab;
+    --tm: #5c6578;
+    --border: #333b50;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --accent: #5b8af0;
+    --green: #22c55e;
+    --yellow: #facc15;
+    --purple: #c084fc;
+    --blue: #60a5fa;
+    --cyan: #22d3ee;
+    --red: #f87171;
+    --amber: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7fb;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --card-2: #f3f5fa;
+    --inset: #e6eaf2;
+    --tp: #151923;
+    --ts: #4d566b;
+    --tm: #788296;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --accent: #2563eb;
+    --green: #15803d;
+    --yellow: #a16207;
+    --purple: #7e22ce;
+    --blue: #1d4ed8;
+    --cyan: #0e7490;
+    --red: #dc2626;
+    --amber: #b45309;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 14px/1.55 var(--sans);
+    padding: 0 28px 96px;
+  }
+  @media (max-width: 720px) { body { padding: 0 14px 72px; } }
+
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  /* Sticky toolbar */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border-dim);
+    margin: 0 -28px 24px;
+    padding: 10px 28px;
+  }
+  @media (max-width: 720px) { .toolbar { margin: 0 -14px 18px; padding: 10px 14px; } }
+  .toolbar-inner {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    justify-content: space-between;
+  }
+  .nav-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .nav-links a {
+    color: var(--ts);
+    text-decoration: none;
+    font: 500 11.5px/1 var(--mono);
+    padding: 5px 8px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+  }
+  .nav-links a:hover { color: var(--tp); border-color: var(--border); background: var(--card); }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg {
+    display: inline-flex;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .seg button {
+    background: transparent;
+    border: 0;
+    color: var(--ts);
+    font: 500 11px/1 var(--mono);
+    padding: 6px 9px;
+    cursor: pointer;
+  }
+  .seg button:hover { color: var(--tp); }
+  .seg button.active {
+    background: var(--card-2);
+    color: var(--green);
+    box-shadow: inset 0 -2px 0 var(--green);
+  }
+  .btn {
+    background: var(--card);
+    color: var(--tp);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font: 500 11.5px/1 var(--mono);
+    padding: 6px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn:hover { border-color: var(--green); color: var(--green); }
+  .btn.sm { padding: 3.5px 7px; font-size: 10.5px; }
+  .btn.icon-only { padding: 4px 6px; font-size: 11px; }
+
+  /* Headings & text */
+  h1 { font-size: 23px; margin: 0 0 6px; letter-spacing: -0.015em; }
+  h2 {
+    font-size: 15.5px;
+    margin: 44px 0 14px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    scroll-margin-top: 66px;
+  }
+  h3 {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ts);
+    margin: 20px 0 8px;
+    font-weight: 600;
+  }
+  p, li { color: var(--ts); font-size: 13.5px; }
+  p b, li b { color: var(--tp); font-weight: 600; }
+  .sub { margin: 0 0 18px; max-width: 90ch; }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--inset);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--tp);
+    border: 1px solid var(--border-dim);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--tp);
+    white-space: nowrap;
+  }
+
+  .tag {
+    display: inline-block;
+    font: 600 9.5px/1 var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 3px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    vertical-align: middle;
+  }
+  .tag.shipped { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent); }
+  .tag.t1 { border-color: var(--blue); color: var(--blue); background: color-mix(in srgb, var(--blue) 11%, transparent); }
+  .tag.t2 { border-color: var(--amber); color: var(--amber); background: color-mix(in srgb, var(--amber) 11%, transparent); }
+  .tag.no { border-color: var(--tm); color: var(--tm); background: color-mix(in srgb, var(--tm) 10%, transparent); }
+  .tag.rec { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 11%, transparent); }
+
+  /* Grids & Cards */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 15px 17px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 960px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+
+  .stat-pill {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .stat-pill .num { font: 700 22px/1.1 var(--mono); }
+  .stat-pill .lbl { font: 500 11px/1.3 var(--mono); color: var(--ts); text-transform: uppercase; letter-spacing: 0.04em; }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 10px 0 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-dim);
+    vertical-align: top;
+  }
+  th {
+    background: var(--chrome);
+    color: var(--ts);
+    font: 600 10.5px/1.2 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  tr:last-child td { border-bottom: 0; }
+  td { color: var(--ts); }
+  td b { color: var(--tp); }
+
+  /* HexoKit Authentic UI Mocks */
+  .hk-shell {
+    background: var(--chrome);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    font-family: var(--mono);
+  }
+  .hk-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .hk-panel {
+    background: var(--chrome);
+    padding: 9px 11px;
+    font: 10.5px/1.6 var(--mono);
+  }
+  .hk-sec-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font: 600 10px/1 var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ts);
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border-dim);
+  }
+  .reg-row {
+    display: grid;
+    grid-template-columns: 32px 14px 1fr;
+    gap: 4px;
+    align-items: center;
+    padding: 1.5px 4px;
+    border-radius: 3px;
+    cursor: default;
+  }
+  .reg-row.copyable { cursor: pointer; }
+  .reg-row.copyable:hover { background: var(--card-2); }
+  .reg-row.copyable:hover .rv { color: var(--green); }
+  .reg-row.hl {
+    background: color-mix(in srgb, var(--blue) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
+    margin: 2px -2px;
+    padding: 2px 5px;
+  }
+  .reg-row .rk { color: var(--tm); }
+  .reg-row .ri { color: var(--ts); font-size: 10px; text-align: center; }
+  .reg-row .rv { color: var(--tp); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Board mock */
+  .board-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+    background: var(--inset);
+  }
+  @media (max-width: 820px) { .board-row { grid-template-columns: 1fr; } }
+  .board-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .board-card.focused { border-color: var(--green); box-shadow: 0 0 0 1px color-mix(in srgb, var(--green) 40%, transparent); }
+  .board-card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font: 11px/1.2 var(--mono);
+  }
+  .board-card-body {
+    padding: 9px 10px;
+    font: 10.5px/1.45 var(--mono);
+    color: var(--ts);
+    min-height: 66px;
+  }
+  .icon-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--ts);
+    border-radius: 4px;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: 11px/1 var(--mono);
+    padding: 0;
+  }
+  .icon-btn:hover { color: var(--green); border-color: color-mix(in srgb, var(--green) 50%, transparent); background: color-mix(in srgb, var(--green) 10%, transparent); }
+  .icon-btn.new-spot {
+    color: var(--blue);
+    border-color: color-mix(in srgb, var(--blue) 50%, transparent);
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+  }
+  .icon-btn.new-spot:hover { color: var(--green); border-color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+
+  /* Split mock */
+  .split-canvas {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 8px;
+    background: var(--inset);
+  }
+  @media (max-width: 760px) { .split-canvas { grid-template-columns: 1fr; } }
+  .tile-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .tile-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    height: 31px;
+    padding: 0 8px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font: 11px/1 var(--mono);
+  }
+  .tile-hdr .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tile-hdr .right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .pill-badge {
+    font: 600 9.5px/1 var(--mono);
+    padding: 2px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    background: var(--inset);
+  }
+  .pill-badge.foreign { border-color: color-mix(in srgb, var(--purple) 60%, transparent); color: var(--purple); }
+
+  /* Status bar mock */
+  .statusbar-frame {
+    background: var(--chrome);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 10px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font: 10.5px/1 var(--mono);
+    overflow: hidden;
+    transition: max-width .15s;
+  }
+  .sb-cluster { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+  .sb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .sb-chip:hover { background: var(--card-2); color: var(--green); }
+  .sb-chip.new-chip {
+    color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--blue) 45%, transparent);
+  }
+  .sb-chip.new-chip:hover { color: var(--green); border-color: var(--green); }
+  .sb-sep { width: 1px; height: 12px; background: var(--border-dim); }
+
+  /* Compose interactive sandbox */
+  .compose-lab {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    gap: 12px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  @media (max-width: 820px) { .compose-lab { grid-template-columns: 1fr; } }
+
+  .sb-mock {
+    background: var(--chrome);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-family: var(--mono);
+  }
+  .drag-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    background: var(--card);
+    border: 1px solid var(--border-dim);
+    border-radius: 5px;
+    font-size: 11px;
+    cursor: grab;
+    user-select: none;
+  }
+  .drag-row:active { cursor: grabbing; }
+  .drag-row:hover { border-color: var(--blue); }
+  .drag-row.selected { border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--card)); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot.idle { background: var(--green); }
+  .dot.work { background: var(--blue); }
+  .dot.wait { background: var(--yellow); }
+
+  .compose-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+  }
+  .compose-box.drop-over {
+    border-color: var(--green);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 35%, transparent);
+  }
+  .compose-ta {
+    width: 100%;
+    min-height: 92px;
+    background: var(--inset);
+    color: var(--tp);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 10px;
+    font: 12px/1.5 var(--mono);
+    resize: vertical;
+    outline: none;
+  }
+  .compose-ta:focus { border-color: var(--green); }
+  .mention-pop {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 118px;
+    background: var(--card);
+    border: 1px solid var(--blue);
+    border-radius: 6px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    overflow: hidden;
+    display: none;
+    z-index: 20;
+  }
+  .mention-pop.open { display: block; }
+  .mention-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    font: 11.5px/1.2 var(--mono);
+    border-bottom: 1px solid var(--border-dim);
+    cursor: pointer;
+  }
+  .mention-item:last-child { border-bottom: 0; }
+  .mention-item:hover { background: color-mix(in srgb, var(--green) 11%, var(--card)); }
+
+  /* Tier 2 mocks */
+  .preview-tile {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    font-family: var(--mono);
+  }
+  .preview-tile .pt-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+  }
+  .preview-tile .hover-copy { opacity: 0.55; transition: opacity .12s; }
+  .preview-tile:hover .hover-copy { opacity: 1; }
+
+  .watched-row-mock {
+    display: grid;
+    grid-template-columns: 1.2fr 0.9fr 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-dim);
+    font: 11px/1.3 var(--mono);
+  }
+  .watched-row-mock:last-child { border-bottom: 0; }
+  .watched-row-mock:hover { background: var(--card-2); }
+
+  .link-card-mock {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font: 11px/1 var(--mono);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  }
+
+  .callout {
+    border-left: 3px solid var(--blue);
+    background: color-mix(in srgb, var(--blue) 7%, var(--card));
+    padding: 10px 13px;
+    border-radius: 0 6px 6px 0;
+    font-size: 12.5px;
+    color: var(--ts);
+    margin: 12px 0;
+  }
+
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    right: 22px;
+    background: var(--card);
+    border: 1px solid var(--green);
+    color: var(--tp);
+    font: 12px/1.3 var(--mono);
+    padding: 9px 13px;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity .15s, transform .15s;
+    pointer-events: none;
+    z-index: 100;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-inner">
+    <nav class="nav-links">
+      <a href="#inventory">1. Full Audit</a>
+      <a href="#tier1">2. Tier-1 Gaps</a>
+      <a href="#compose">3. Compose Lab</a>
+      <a href="#tier2">4. Tier-2 Surfaces</a>
+      <a href="#non-surfaces">5. Where NOT</a>
+      <a href="#matrix">6. Rollout Matrix</a>
+    </nav>
+    <div class="controls">
+      <div class="seg" id="hostModeSeg">
+        <button data-mode="tsnet" class="active">tsnet ready</button>
+        <button data-mode="local">local-only</button>
+      </div>
+      <button class="btn" id="themeBtn">☀ Light</button>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <h1>Exposing Tab Identity Across the UI <span class="tag t1">Surface Audit</span> <span class="tag shipped">main @ 425a3f9a5</span></h1>
+  <p class="sub">
+    Now that Canonical Tab Identity (<b>T1–T4</b>) and Single-Address Remote Hosts (<b>R1–R9</b>) are all shipped on
+    <code>main</code>, every tab has a real canonical URL (<code class="ex-url">https://hk-loom2.tail1234.ts.net/hexokit/12</code>)
+    and short address (<code class="ex-short">loom2/hexokit/@12</code>). This study audits <b>every UI surface in
+    HexoKit</b> — what's already wired, where glaring gaps remain, how referencing agents inside the Compose Strip can
+    become effortless, and where we should deliberately keep chrome clean.
+  </p>
+
+  <div class="grid-4" style="margin:14px 0 22px;">
+    <div class="stat-pill">
+      <span class="num" style="color:var(--green)">5</span>
+      <span class="lbl">Already Shipped (T3 + #1396)</span>
+    </div>
+    <div class="stat-pill">
+      <span class="num" style="color:var(--blue)">5</span>
+      <span class="lbl">Tier-1 High-Impact Gaps</span>
+    </div>
+    <div class="stat-pill">
+      <span class="num" style="color:var(--amber)">4</span>
+      <span class="lbl">Tier-2 Contextual Wins</span>
+    </div>
+    <div class="stat-pill">
+      <span class="num" style="color:var(--tm)">4</span>
+      <span class="lbl">Explicit Non-Surfaces</span>
+    </div>
+  </div>
+
+  <!-- SECTION 1: COMPLETE AUDIT -->
+  <h2 id="inventory">1. Complete UI Surface Inventory</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Surface</th>
+        <th>Component</th>
+        <th>Status</th>
+        <th>Today</th>
+        <th>Gap / Opportunity</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Top Bar (Terminal route)</b></td>
+        <td><code>top-bar.tsx</code></td>
+        <td><span class="tag shipped">Shipped</span></td>
+        <td><code>Link2</code> Copy-Link button + overflow menu row</td>
+        <td>Works for route home tab. Doesn't cover split foreign tiles or Board route.</td>
+      </tr>
+      <tr>
+        <td><b>Sidebar Row Flyout &amp; Mobile Card</b></td>
+        <td><code>row-flyout-card.tsx</code></td>
+        <td><span class="tag shipped">Shipped</span></td>
+        <td><code>link</code> register row (<code>loom2/hexokit/@12</code>) + <code>Copy tab link</code> action</td>
+        <td>Complete — sets the pattern that <code>PANE</code> panel should match.</td>
+      </tr>
+      <tr>
+        <td><b>Command Palette (<code>⌘K</code>)</b></td>
+        <td><code>lib/palette/tab-link.ts</code></td>
+        <td><span class="tag shipped">Shipped</span></td>
+        <td>Copy Canonical Link, Copy Short Address, Paste-to-Jump</td>
+        <td>Missing <code>Board: Copy Focused Pane Link</code> on <code>/board/$name</code>.</td>
+      </tr>
+      <tr>
+        <td><b>Terminal Link Hover Card</b></td>
+        <td><code>terminal-link-card.tsx</code></td>
+        <td><span class="tag shipped">Shipped</span></td>
+        <td>Green <code>tab</code> chip · <code>Jump to tab</code> + Copy (#1396)</td>
+        <td>Already closes the loop when agents print canonical URLs!</td>
+      </tr>
+      <tr>
+        <td><b>Desktop Shell Deep-Link</b></td>
+        <td><code>window-open.ts</code>, <code>main.ts</code></td>
+        <td><span class="tag shipped">Shipped</span></td>
+        <td>Clicks on registered canonical URLs switch host view + route</td>
+        <td>Complete.</td>
+      </tr>
+      <tr>
+        <td><b>Sidebar <code>PANE</code> Panel</b></td>
+        <td><code>sidebar/status-panel.tsx</code></td>
+        <td><span class="tag t1">Tier 1</span></td>
+        <td>Has <code>tmx</code> (copies bare <code>%7</code>), <code>cwd</code>, <code>git</code>, <code>fab</code>, <code>pr</code> — <b>no <code>link</code> row</b></td>
+        <td>Inconsistent with Row Flyout! Add <code>link</code> row (or upgrade <code>tmx</code>) so canonical URL is 1 click away.</td>
+      </tr>
+      <tr>
+        <td><b>Board Pane Headers</b></td>
+        <td><code>board/board-header.tsx</code></td>
+        <td><span class="tag t1">Tier 1</span></td>
+        <td><code>{session} › {window}</code> + Unpin thumbtack only</td>
+        <td>Conductors / Operators / Pinned boards show cross-workspace agents side-by-side — zero way to copy a card's link!</td>
+      </tr>
+      <tr>
+        <td><b>Split-View Tile Headers</b></td>
+        <td><code>surface-layout.tsx</code></td>
+        <td><span class="tag t1">Tier 1</span></td>
+        <td>Shows <code>tty</code> telemetry + <code>↩</code> return / close — no Copy Link</td>
+        <td>In 2–4 tab split view (#1362), top bar only copies the <i>home</i> tab; foreign tiles need their own Copy-Link icon.</td>
+      </tr>
+      <tr>
+        <td><b>Compose Strip (Referencing Agents)</b></td>
+        <td><code>compose-strip.tsx</code></td>
+        <td><span class="tag t1">Tier 1</span></td>
+        <td>Plain textarea — manual copy, navigate, paste round-trip</td>
+        <td><b>Drag sidebar row → drop in Compose</b> inserts canonical URL at caret + optional <code>Insert tab link</code> picker!</td>
+      </tr>
+      <tr>
+        <td><b>Desktop Status Bar</b></td>
+        <td><code>status-bar.tsx</code></td>
+        <td><span class="tag t1">Tier 1</span></td>
+        <td>Mirrors <code>tmx %7</code> when <code>PANE</code> is collapsed (copies bare <code>%7</code>)</td>
+        <td>Expose short address (<code>hexokit/@12</code>) chip that copies canonical URL on click (folds via measured ladder).</td>
+      </tr>
+      <tr>
+        <td><b>Sidebar Multi-Select Actions</b></td>
+        <td><code>sidebar/index.tsx</code></td>
+        <td><span class="tag t2">Tier 2</span></td>
+        <td>Multi-select offers Split view, Broadcast, Pin, Kill</td>
+        <td>Add <b>Copy N links</b> (one canonical URL per line) to hand a cohort of tabs to a Conductor or PR.</td>
+      </tr>
+      <tr>
+        <td><b>Workspace Overview Tiles (<code>/$server</code>)</b></td>
+        <td><code>session-tiles.tsx</code></td>
+        <td><span class="tag t2">Tier 2</span></td>
+        <td>Preview cards navigate on click; no copy affordance</td>
+        <td>Hover-reveal <code>Link2</code> button in preview card header (stopPropagation so it copies without navigating).</td>
+      </tr>
+      <tr>
+        <td><b>Watched Workers Table</b></td>
+        <td><code>watched-table.tsx</code></td>
+        <td><span class="tag t2">Tier 2</span></td>
+        <td>Quake drawer Tasks + Server WATCHED zone navigate only</td>
+        <td>Hover-reveal copy-link icon on live <code>worker</code> rows so you can quote stalled workers in chat/notes.</td>
+      </tr>
+      <tr>
+        <td><b>Popout Window Title / Bar</b></td>
+        <td><code>popout-states.tsx</code></td>
+        <td><span class="tag t2">Tier 2</span></td>
+        <td>Chrome-less by design; document title names tab/server</td>
+        <td><code>⌘K</code> / context menu copy works if needed; keep chrome-less posture intact.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- SECTION 2: TIER 1 GAPS -->
+  <h2 id="tier1">2. Tier-1 High-Impact Gaps — Interactive Mocks</h2>
+
+  <div class="grid-2">
+    <!-- Mock 1: Sidebar PANE panel -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+        <h3 style="margin:0;">A. Sidebar <code>PANE</code> Panel (<code>status-panel.tsx</code>)</h3>
+        <div class="seg" id="paneVariantSeg">
+          <button data-v="today">Today</button>
+          <button data-v="optA" class="active">Opt A: + link row</button>
+          <button data-v="optB">Opt B: unified id row</button>
+        </div>
+      </div>
+      <p style="font-size:12px; margin:0 0 10px;">
+        The flyout card already has a <code>link</code> row; the persistent <code>PANE</code> panel still only has
+        <code>tmx %7</code>. Click any highlighted row below to test copy feedback.
+      </p>
+
+      <div class="hk-shell" style="max-width:290px;">
+        <div class="hk-panel" id="panePanelMock"></div>
+      </div>
+
+      <p id="paneCaption" style="font-size:11.5px; margin:9px 0 0; color:var(--tm);"></p>
+    </div>
+
+    <!-- Mock 2: Split-View Tile Headers -->
+    <div class="card">
+      <h3 style="margin-top:0;">B. Split-View Tile Headers (<code>surface-layout.tsx</code>)</h3>
+      <p style="font-size:12px; margin:0 0 10px;">
+        In a 2–4 tab split view, the top bar's <code>Link2</code> button only knows the <b>route's home tab</b>
+        (<code>@12</code>). Adding a compact non-draggable <code>⧉</code> button in each split tile header lets you
+        copy <b>that specific tile's</b> canonical URL (<code>@12</code> vs <code>@19</code>).
+      </p>
+      <div class="hk-shell">
+        <div class="hk-hdr">
+          <span style="color:var(--ts);">Top Bar: <b style="color:var(--tp)">Tab: proud-puffin</b></span>
+          <button class="btn sm" data-copy-tab="hexokit/12">⧉ Copies @12 only</button>
+        </div>
+        <div class="split-canvas">
+          <div class="tile-box">
+            <div class="tile-hdr">
+              <div class="left">
+                <span style="color:var(--green)">●</span>
+                <span style="color:var(--tp)">tty</span>
+                <span style="color:var(--ts)">idle 2m</span>
+              </div>
+              <div class="right">
+                <button class="icon-btn new-spot" data-copy-tab="hexokit/12" title="Copy canonical URL for proud-puffin (@12)">⧉</button>
+                <button class="icon-btn" title="Zoom">⤢</button>
+                <button class="icon-btn" title="Close">✕</button>
+              </div>
+            </div>
+            <div class="board-card-body">
+              <div style="color:var(--tp)">$ pi</div>
+              <div>Home tab · <code>@12</code></div>
+              <div style="color:var(--tm)">hexokit.worktrees/proud-puffin</div>
+            </div>
+          </div>
+
+          <div class="tile-box">
+            <div class="tile-hdr">
+              <div class="left">
+                <span class="pill-badge foreign">backend-api</span>
+                <span style="color:var(--blue)">●</span>
+                <span style="color:var(--ts)">working</span>
+              </div>
+              <div class="right">
+                <button class="icon-btn new-spot" data-copy-tab="hexokit/19" title="Copy canonical URL for backend-api (@19)">⧉</button>
+                <button class="icon-btn" title="Return to home tab">↩</button>
+                <button class="icon-btn" title="Close">✕</button>
+              </div>
+            </div>
+            <div class="board-card-body">
+              <div style="color:var(--tp)">$ claude</div>
+              <div>Foreign tile · <code>@19/tty</code></div>
+              <div style="color:var(--tm)">hexokit.worktrees/api-v2</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p style="font-size:11.5px; margin:9px 0 0; color:var(--tm);">
+        <b>Clean rule:</b> Show tile-header <code>⧉</code> only when <code>leafCount &gt; 1</code> (or on foreign
+        leaves) — zero duplication with the top bar in single-pane mode!
+      </p>
+    </div>
+  </div>
+
+  <!-- Mock 3: Board Pane Headers -->
+  <div class="card" style="margin-top:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+      <h3 style="margin:0;">C. Board Pane Headers (<code>board/board-header.tsx</code>) — Conductors, Operators &amp; Pinned Boards</h3>
+      <span class="tag t1">Biggest Cross-Workspace Win</span>
+    </div>
+    <p style="font-size:12.5px; margin:0 0 10px;">
+      On <code>/board/conductors</code>, <code>/board/operators</code>, and pinned boards, every card belongs to a
+      <b>different workspace</b> and there is no top-bar Copy-Link button. Adding a non-draggable <code>⧉</code> button
+      beside the Unpin thumbtack (plus <code>Board: Copy Focused Pane Link</code> in <code>⌘K</code>) makes grabbing any
+      card's canonical URL effortless.
+    </p>
+
+    <div class="hk-shell">
+      <div class="hk-hdr">
+        <span style="color:var(--ts);">Board: <b style="color:var(--tp)">Operators</b> · 3 panes · 3 workspaces</span>
+        <span style="color:var(--tm);">⌘K → <code>Board: Copy Focused Pane Link</code></span>
+      </div>
+      <div class="board-row">
+        <div class="board-card focused">
+          <div class="board-card-hdr">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span style="color:var(--ts)">hexokit</span> <span style="color:var(--tm)">›</span> <b style="color:var(--tp)">operator</b>
+            </span>
+            <div style="display:flex; gap:3px;">
+              <button class="icon-btn new-spot" data-copy-tab="hexokit/0" title="Copy canonical URL (hexokit/@0)">⧉</button>
+              <button class="icon-btn" title="Unpin">📌</button>
+            </div>
+          </div>
+          <div class="board-card-body">
+            <div><span style="color:var(--green)">●</span> idle · watching 4 workers</div>
+            <div style="color:var(--tm); margin-top:4px;">hexokit/@0</div>
+          </div>
+        </div>
+
+        <div class="board-card">
+          <div class="board-card-hdr">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span style="color:var(--ts)">fab-kit</span> <span style="color:var(--tm)">›</span> <b style="color:var(--tp)">operator</b>
+            </span>
+            <div style="display:flex; gap:3px;">
+              <button class="icon-btn new-spot" data-copy-tab="fab-kit/2" title="Copy canonical URL (fab-kit/@2)">⧉</button>
+              <button class="icon-btn" title="Unpin">📌</button>
+            </div>
+          </div>
+          <div class="board-card-body">
+            <div><span style="color:var(--blue)">●</span> working · checking PR #412</div>
+            <div style="color:var(--tm); margin-top:4px;">fab-kit/@2</div>
+          </div>
+        </div>
+
+        <div class="board-card">
+          <div class="board-card-hdr">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span style="color:var(--ts)">rk-daemon</span> <span style="color:var(--tm)">›</span> <b style="color:var(--tp)">conductor</b>
+            </span>
+            <div style="display:flex; gap:3px;">
+              <button class="icon-btn new-spot" data-copy-tab="rk-daemon/5" title="Copy canonical URL (rk-daemon/@5)">⧉</button>
+              <button class="icon-btn" title="Unpin">📌</button>
+            </div>
+          </div>
+          <div class="board-card-body">
+            <div><span style="color:var(--yellow)">●</span> waiting · plan-done ready</div>
+            <div style="color:var(--tm); margin-top:4px;">rk-daemon/@5</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mock 4: Desktop Status Bar -->
+  <div class="card" style="margin-top:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h3 style="margin:0;">D. Desktop Status Bar (<code>status-bar.tsx</code>) — Measured Fold Demo</h3>
+      <div style="display:flex; align-items:center; gap:10px; font:11px/1 var(--mono); color:var(--ts);">
+        <label>Width: <b id="sbWidthLbl" style="color:var(--tp)">1080px</b></label>
+        <input id="sbSlider" type="range" min="520" max="1140" value="1080" style="width:160px;">
+        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input id="sbPaneOpen" type="checkbox"> PANE panel expanded (yields window cluster)
+        </label>
+      </div>
+    </div>
+
+    <div class="statusbar-frame" id="sbMock"></div>
+
+    <p style="font-size:12px; margin:9px 0 0;">
+      When the sidebar <code>PANE</code> panel is collapsed, the status bar mirrors the active window's registers.
+      Replacing bare <code>tmx %7</code> with a clickable <code class="ex-short">loom2/hexokit/@12</code> chip
+      (tooltip shows full URL + <code>%7</code>; click copies canonical URL) fits naturally into
+      <code>lib/status-bar-fold.ts</code> with zero extra vertical height.
+    </p>
+  </div>
+
+  <!-- SECTION 3: COMPOSE LAB -->
+  <h2 id="compose">3. Interactive Prototype: Referencing Agents in the Compose Strip</h2>
+  <p>
+    Your original use case was <b>"manually referencing different agents to each other."</b> Today that takes 5+ clicks
+    (switch/hover → copy → refocus → paste). Try all three zero-friction mechanisms live below:
+  </p>
+
+  <div class="compose-lab">
+    <div class="sb-mock">
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:2px 4px 4px;">
+        <span style="font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color:var(--ts);">Sidebar Tabs (drag or select)</span>
+        <button class="btn sm" id="copyMultiBtn" style="display:none;">Copy 2 links</button>
+      </div>
+
+      <div class="drag-row" draggable="true" data-tab="hexokit/12" data-name="proud-puffin" data-host="loom2" data-ws="hexokit" data-wid="@12">
+        <input type="checkbox" class="row-chk" title="Multi-select">
+        <span class="dot idle"></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis;">proud-puffin</span>
+        <span style="color:var(--tm)">@12</span>
+      </div>
+
+      <div class="drag-row" draggable="true" data-tab="hexokit/19" data-name="backend-api" data-host="loom2" data-ws="hexokit" data-wid="@19">
+        <input type="checkbox" class="row-chk" title="Multi-select">
+        <span class="dot work"></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis;">backend-api</span>
+        <span style="color:var(--tm)">@19</span>
+      </div>
+
+      <div class="drag-row" draggable="true" data-tab="fab-kit/4" data-name="pr-review" data-host="loom2" data-ws="fab-kit" data-wid="@4">
+        <input type="checkbox" class="row-chk" title="Multi-select">
+        <span class="dot wait"></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis;">pr-review</span>
+        <span style="color:var(--tm)">@4</span>
+      </div>
+
+      <div class="drag-row" draggable="true" data-tab="rk-daemon/5" data-name="conductor" data-host="loom2" data-ws="rk-daemon" data-wid="@5">
+        <input type="checkbox" class="row-chk" title="Multi-select">
+        <span class="dot idle"></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis;">conductor</span>
+        <span style="color:var(--tm)">@5</span>
+      </div>
+
+      <div style="font-size:10.5px; color:var(--tm); padding:4px; line-height:1.45; font-family:var(--sans);">
+        <b>1. Drag</b> any row above and <b>drop</b> onto the Compose box.<br>
+        <b>2. Check 2+ rows</b> to test multi-select <b>Copy N links</b>.
+      </div>
+    </div>
+
+    <div class="compose-box" id="composeBox">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font:11px/1 var(--mono);">
+        <span style="color:var(--ts);">Compose → <b style="color:var(--green)">proud-puffin (@12)</b></span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="btn sm" id="insertTabBtn" title="Insert a tab's canonical URL at caret">⧉ Insert tab…</button>
+          <span style="color:var(--tm); font-size:10.5px;">or type <code>@tab</code> / drop a row</span>
+        </div>
+      </div>
+
+      <div class="mention-pop" id="mentionPop"></div>
+
+      <textarea id="composeTa" class="compose-ta" placeholder="Ask this agent to check another tab — drag a sidebar row here, click '⧉ Insert tab…', or type @tab...">Check the API changes in </textarea>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; font:11px/1 var(--mono); color:var(--tm);">
+        <span>Inserts canonical URL directly at caret — works with any agent CLI (Claude, Codex, Pi, Gemini)</span>
+        <button class="btn sm" id="sendMockBtn">Send ↵</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>Why Drag-to-Compose is unusually clean in HexoKit:</b> Sidebar <code>WindowRow</code> elements are <i>already</i>
+    HTML5-draggable (with structured JSON payloads carrying <code>{server, windowId}</code> for Tab Split View #1362).
+    Letting <code>ComposeStrip</code> accept that exact drag MIME type adds <b>zero pixels of new chrome</b> and turns
+    referencing Agent B into a single 0.5-second drag!
+  </div>
+
+  <!-- SECTION 4: TIER 2 SURFACES -->
+  <h2 id="tier2">4. Tier-2 Contextual &amp; Closing-the-Loop Surfaces</h2>
+
+  <div class="grid-3">
+    <div class="card">
+      <h3 style="margin-top:0;">A. Workspace Overview Tile (<code>/$server</code>)</h3>
+      <p style="font-size:12px; margin:0 0 10px;">
+        Hovering a preview tile in <code>session-tiles.tsx</code> reveals a subtle <code>⧉</code> button in the card
+        header — copies the canonical URL without navigating away from the overview grid.
+      </p>
+      <div class="preview-tile">
+        <div class="pt-hdr">
+          <span><span style="color:var(--green)">●</span> <b style="color:var(--tp)">backend-api</b> <span style="color:var(--tm)">@19</span></span>
+          <button class="icon-btn new-spot hover-copy" data-copy-tab="hexokit/19" title="Copy canonical URL (doesn't navigate)">⧉</button>
+        </div>
+        <div style="padding:8px 9px; font-size:10.5px; color:var(--ts); line-height:1.4;">
+          <div>PASS  internal/tabaddr (0.04s)</div>
+          <div>PASS  cmd/rk (1.82s)</div>
+          <div style="color:var(--green)">Ready for review.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">B. Watched Workers Table (<code>watched-table.tsx</code>)</h3>
+      <p style="font-size:12px; margin:0 0 10px;">
+        Both the Quake Drawer <b>Tasks</b> tab and Server page <b>WATCHED</b> zone render live operator workers. Adding a
+        subtle copy-link icon per row lets you cite stalled workers in one click.
+      </p>
+      <div style="border:1px solid var(--border); border-radius:6px; overflow:hidden;">
+        <div class="watched-row-mock">
+          <span style="color:var(--tp)"><span style="color:var(--yellow)">●</span> backend-api</span>
+          <span style="color:var(--ts)">review</span>
+          <span style="color:var(--tm)">CI red</span>
+          <button class="icon-btn new-spot" data-copy-tab="hexokit/19" title="Copy worker canonical URL">⧉</button>
+        </div>
+        <div class="watched-row-mock">
+          <span style="color:var(--tp)"><span style="color:var(--green)">●</span> proud-puffin</span>
+          <span style="color:var(--ts)">apply</span>
+          <span style="color:var(--tm)">idle 4m</span>
+          <button class="icon-btn new-spot" data-copy-tab="hexokit/12" title="Copy worker canonical URL">⧉</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0;">C. Terminal Link Hover Card <span class="tag shipped">Shipped #1396</span></h3>
+      <p style="font-size:12px; margin:0 0 10px;">
+        When Agent B replies mentioning a canonical URL, xterm.js already classifies it as <code>kind: "tab"</code> and
+        shows the green adaptive hover card:
+      </p>
+      <div style="background:var(--inset); border:1px solid var(--border-dim); border-radius:6px; padding:10px; font:11px/1.5 var(--mono);">
+        <div style="color:var(--ts); margin-bottom:8px;">
+          Updated PR from <span style="color:var(--blue); text-decoration:underline;" class="ex-url">https://hk-loom2.tail1234.ts.net/hexokit/12</span>
+        </div>
+        <div class="link-card-mock">
+          <span class="tag shipped">tab</span>
+          <span style="color:var(--tp); font-weight:600; cursor:pointer;" id="jumpMockBtn">Jump to tab</span>
+          <span style="color:var(--tm)">·</span>
+          <button class="icon-btn" data-copy-tab="hexokit/12" title="Copy URL">⧉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 5: WHERE NOT TO EXPOSE IT -->
+  <h2 id="non-surfaces">5. Explicit Non-Surfaces (Where NOT to Put It — Constitution IV)</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3 style="margin-top:0;"><span class="tag no">No</span> Inline URL / ID text on Sidebar Window Rows</h3>
+      <p style="font-size:12.5px; margin:0;">
+        At <code>220px</code> default width, sidebar rows already pack the CLI icon, 4-state presence pip, tab name, PR
+        chip, and monitored chevron. Printing <code>@12</code> or URLs inline degrades scannability — the hover flyout,
+        <code>PANE</code> panel, and drag-to-compose give instant access with zero visual noise.
+      </p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;"><span class="tag no">No</span> Browser-Style Address Bar Below Top Bar</h3>
+      <p style="font-size:12.5px; margin:0;">
+        Costs ~32px of permanent terminal height on every tab (2+ lost rows) for an address users copy occasionally.
+        The shipped top-bar <code>Link2</code> button + <code>⌘K</code> Paste-to-Jump deliver 100% of address-bar utility
+        at 0px vertical cost.
+      </p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;"><span class="tag no">No</span> Raw URL Text in TTY Tile Telemetry Strip</h3>
+      <p style="font-size:12.5px; margin:0;">
+        <code>tty-header-telemetry.tsx</code> already folds 7 segments between 360px and 720px. Keep split-tile identity
+        to a single compact <code>22×22</code> <code>Link2</code> icon in the verb cluster — never a text URL.
+      </p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;"><span class="tag no">No</span> Host Overview (<code>/</code>) or Settings</h3>
+      <p style="font-size:12.5px; margin:0;">
+        Host canonical identity already lives in <code>Settings → Remote</code> (<code>This host</code> + <code>Other
+        hosts</code>). Tab identity belongs strictly on tab/pane-bearing surfaces.
+      </p>
+    </div>
+  </div>
+
+  <!-- SECTION 6: ROLLOUT MATRIX -->
+  <h2 id="matrix">6. Recommended Rollout &amp; Priority Matrix</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Batch</th>
+        <th>Surface</th>
+        <th>File(s)</th>
+        <th>Chrome Cost</th>
+        <th>Mobile?</th>
+        <th>Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>U1</b> <span class="tag rec">Do first</span></td>
+        <td><b>Sidebar <code>PANE</code> panel <code>link</code> row</b> (parity with Flyout)</td>
+        <td><code>sidebar/status-panel.tsx</code></td>
+        <td>1 compact row (10.5px)</td>
+        <td>Yes (drawer)</td>
+        <td>Fixes glaring flyout↔panel inconsistency</td>
+      </tr>
+      <tr>
+        <td><b>U1</b> <span class="tag rec">Do first</span></td>
+        <td><b>Board pane header <code>Link2</code> + <code>⌘K</code> focused copy</b></td>
+        <td><code>board/board-header.tsx</code>, <code>board-page.tsx</code></td>
+        <td>1 icon beside Unpin</td>
+        <td>Yes (carousel)</td>
+        <td>Unlocks Conductors / Operators / Pinned boards</td>
+      </tr>
+      <tr>
+        <td><b>U1</b> <span class="tag rec">Do first</span></td>
+        <td><b>Split-view tile header <code>Link2</code></b> (when <code>leafCount &gt; 1</code>)</td>
+        <td><code>surface-layout.tsx</code></td>
+        <td>1 icon in split tiles only</td>
+        <td>N/A (desktop split)</td>
+        <td>Copies foreign/side-by-side tabs accurately</td>
+      </tr>
+      <tr>
+        <td><b>U1</b> <span class="tag rec">Do first</span></td>
+        <td><b>Desktop Status Bar short-address chip</b> (click → canonical URL)</td>
+        <td><code>status-bar.tsx</code>, <code>lib/status-bar-fold.ts</code></td>
+        <td>Replaces bare <code>tmx %7</code></td>
+        <td>No (desktop bar)</td>
+        <td>Zero net width; copies useful URL instead of <code>%7</code></td>
+      </tr>
+      <tr>
+        <td><b>U2</b> <span class="tag t1">High craft</span></td>
+        <td><b>Drag sidebar row → Compose Strip</b> + <b><code>⧉ Insert tab…</code> / <code>@tab</code> picker</b></td>
+        <td><code>compose-strip.tsx</code>, <code>sidebar/window-row.tsx</code></td>
+        <td>0px (drag) + 1 tiny button</td>
+        <td>Picker works on mobile!</td>
+        <td>1-gesture agent-to-agent referencing without leaving terminal</td>
+      </tr>
+      <tr>
+        <td><b>U2</b> <span class="tag t2">Nice polish</span></td>
+        <td><b>Multi-select "Copy N links"</b> + <b>Overview / Watched hover copy</b></td>
+        <td><code>sidebar/index.tsx</code>, <code>session-tiles.tsx</code>, <code>watched-table.tsx</code></td>
+        <td>Hover-only / contextual</td>
+        <td>Multi-select action</td>
+        <td>Batch-copy cohorts &amp; grab links while triaging</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  let hostMode = "tsnet";
+  let paneVariant = "optA";
+
+  const ORIGIN = {
+    tsnet: "https://hk-loom2.tail1234.ts.net",
+    local: "http://127.0.0.1:6123"
+  };
+
+  function urlFor(wsAndN) {
+    return ORIGIN[hostMode] + "/" + wsAndN;
+  }
+  function shortFor(wsAndN) {
+    const [ws, n] = wsAndN.split("/");
+    return hostMode === "tsnet" ? `loom2/${ws}/@${n}` : `${ws}/@${n}`;
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._t);
+    t._t = setTimeout(() => t.classList.remove("show"), 2000);
+  }
+
+  function copyTab(wsAndN) {
+    const u = urlFor(wsAndN);
+    navigator.clipboard?.writeText(u).catch(() => {});
+    showToast("Copied " + u);
+  }
+
+  function refreshHostMode() {
+    document.querySelectorAll(".ex-url").forEach(el => { el.textContent = urlFor("hexokit/12"); });
+    document.querySelectorAll(".ex-short").forEach(el => { el.textContent = shortFor("hexokit/12"); });
+    renderPanePanel();
+    renderStatusBar();
+  }
+
+  function renderPanePanel() {
+    const el = document.getElementById("panePanelMock");
+    const cap = document.getElementById("paneCaption");
+    const shortAddr = shortFor("hexokit/12");
+    const fullUrl = urlFor("hexokit/12");
+
+    let topRows = "";
+    if (paneVariant === "today") {
+      topRows = `
+        <div class="reg-row copyable" data-copy-raw="%7"><span class="rk">tmx</span><span class="ri">›</span><span class="rv">%7</span></div>`;
+      cap.innerHTML = `<b>Today:</b> clicking <code>tmx</code> copies bare <code>%7</code> — useless outside this workspace, while the hover flyout shows <code>link</code>.`;
+    } else if (paneVariant === "optA") {
+      topRows = `
+        <div class="reg-row copyable hl" data-copy-tab-inline="hexokit/12" title="Copy ${fullUrl}"><span class="rk" style="color:var(--blue)">link</span><span class="ri" style="color:var(--blue)">⧉</span><span class="rv">${shortAddr}</span></div>
+        <div class="reg-row copyable" data-copy-raw="%7"><span class="rk">tmx</span><span class="ri">›</span><span class="rv">%7</span></div>`;
+      cap.innerHTML = `<b>Option A (Recommended):</b> exact 1:1 parity with Row Flyout's <code>link</code> register row — click copies <code>${fullUrl}</code>; <code>tmx</code> stays bare <code>%7</code> for local tmux muscle memory.`;
+    } else {
+      topRows = `
+        <div class="reg-row copyable hl" data-copy-tab-inline="hexokit/12" title="Click: copy ${fullUrl} · Shift-click: copy %7"><span class="rk" style="color:var(--blue)">tmx</span><span class="ri" style="color:var(--blue)">⧉</span><span class="rv">${shortAddr} · %7</span></div>`;
+      cap.innerHTML = `<b>Option B (Zero extra height):</b> replaces <code>tmx %7</code> with <code>${shortAddr} · %7</code>; click copies canonical URL (Shift-click copies <code>%7</code>). Saves 1 row, slightly busier at 220px.`;
+    }
+
+    el.innerHTML = `
+      <div class="hk-sec-hdr"><span>▾ PANE</span><span style="color:var(--tm)">↻</span></div>
+      ${topRows}
+      <div class="reg-row copyable" data-copy-raw="~/code/hexokit.worktrees/proud-puffin"><span class="rk">cwd</span><span class="ri">📁</span><span class="rv">proud-puffin</span></div>
+      <div class="reg-row copyable" data-copy-raw="proud-puffin"><span class="rk">git</span><span class="ri">⎇</span><span class="rv">proud-puffin</span></div>
+      <div class="reg-row"><span class="rk">run</span><span class="ri">●</span><span class="rv" style="color:var(--green)">pi · idle 2m</span></div>
+      <div class="reg-row"><span class="rk">mdl</span><span class="ri">◈</span><span class="rv">opus-4-6 · med</span></div>
+      <div class="reg-row copyable" data-copy-raw="#1381"><span class="rk">pr</span><span class="ri">↗</span><span class="rv" style="color:var(--green)">#1381 · merged</span></div>
+    `;
+
+    el.querySelectorAll("[data-copy-tab-inline]").forEach(r => {
+      r.addEventListener("click", (e) => {
+        if (paneVariant === "optB" && e.shiftKey) {
+          navigator.clipboard?.writeText("%7").catch(() => {});
+          showToast("Copied %7 (Shift-click)");
+        } else {
+          copyTab(r.dataset.copyTabInline);
+        }
+      });
+    });
+    el.querySelectorAll("[data-copy-raw]").forEach(r => {
+      r.addEventListener("click", () => {
+        navigator.clipboard?.writeText(r.dataset.copyRaw).catch(() => {});
+        showToast("Copied " + r.dataset.copyRaw);
+      });
+    });
+  }
+
+  function renderStatusBar() {
+    const w = Number(document.getElementById("sbSlider").value);
+    const paneOpen = document.getElementById("sbPaneOpen").checked;
+    document.getElementById("sbWidthLbl").textContent = w + "px";
+    const bar = document.getElementById("sbMock");
+    bar.style.maxWidth = w + "px";
+
+    const shortAddr = shortFor("hexokit/12");
+    const fullUrl = urlFor("hexokit/12");
+
+    let left = "";
+    if (paneOpen) {
+      left = `<span style="color:var(--tm)">(PANE panel expanded — window cluster yielded)</span>`;
+    } else {
+      const items = [];
+      items.push(`<span class="sb-chip" style="color:var(--green)">● idle 2m</span>`);
+      if (w >= 620) items.push(`<span class="sb-sep"></span><span class="sb-chip new-chip" id="sbLinkChip" title="Copy ${fullUrl} (pane %7)">⧉ ${shortAddr}</span>`);
+      if (w >= 780) items.push(`<span class="sb-sep"></span><span class="sb-chip" style="color:var(--green)">#1381 merged</span>`);
+      if (w >= 960) items.push(`<span class="sb-sep"></span><span class="sb-chip">proud-puffin</span>`);
+      left = items.join("");
+    }
+
+    const right = `
+      <span class="sb-chip">◷ 3m</span>
+      <span class="sb-sep"></span>
+      ${w >= 700 ? `<span class="sb-chip">CPU 14% · MEM 42%</span><span class="sb-sep"></span>` : ""}
+      <span class="sb-chip"><kbd>⌘K</kbd></span>
+      <span class="sb-chip" style="color:var(--tm)">v3.34</span>
+    `;
+
+    bar.innerHTML = `<div class="sb-cluster">${left}</div><div class="sb-cluster">${right}</div>`;
+    const chip = document.getElementById("sbLinkChip");
+    if (chip) chip.addEventListener("click", () => copyTab("hexokit/12"));
+  }
+
+  // Compose Strip interactive sandbox
+  const TABS = [
+    { tab: "hexokit/12", name: "proud-puffin", ws: "hexokit", wid: "@12", state: "idle" },
+    { tab: "hexokit/19", name: "backend-api", ws: "hexokit", wid: "@19", state: "working" },
+    { tab: "fab-kit/4", name: "pr-review", ws: "fab-kit", wid: "@4", state: "waiting" },
+    { tab: "rk-daemon/5", name: "conductor", ws: "rk-daemon", wid: "@5", state: "idle" }
+  ];
+
+  const ta = document.getElementById("composeTa");
+  const cBox = document.getElementById("composeBox");
+  const mPop = document.getElementById("mentionPop");
+
+  function insertAtCaret(text, replaceTrigger) {
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    let before = ta.value.slice(0, start);
+    if (replaceTrigger && before.endsWith("@tab")) {
+      before = before.slice(0, -4);
+    }
+    const after = ta.value.slice(end);
+    const padBefore = before.length && !/\s$/.test(before) ? " " : "";
+    const padAfter = after.length && !/^\s/.test(after) ? " " : " ";
+    const ins = padBefore + text + padAfter;
+    ta.value = before + ins + after;
+    const pos = before.length + ins.length;
+    ta.focus();
+    ta.setSelectionRange(pos, pos);
+  }
+
+  function openMentionPop(fromTrigger) {
+    mPop.innerHTML = TABS.map(t => `
+      <div class="mention-item" data-tab="${t.tab}">
+        <span><b style="color:var(--tp)">${t.name}</b> <span style="color:var(--ts)">${t.ws}/${t.wid}</span></span>
+        <span style="color:var(--blue); font-size:10.5px;">${urlFor(t.tab)}</span>
+      </div>`).join("");
+    mPop.classList.add("open");
+    mPop.querySelectorAll(".mention-item").forEach(item => {
+      item.addEventListener("click", () => {
+        const u = urlFor(item.dataset.tab);
+        insertAtCaret(u, fromTrigger);
+        mPop.classList.remove("open");
+        showToast("Inserted " + u);
+      });
+    });
+  }
+
+  document.getElementById("insertTabBtn").addEventListener("click", () => {
+    if (mPop.classList.contains("open")) mPop.classList.remove("open");
+    else openMentionPop(false);
+  });
+
+  ta.addEventListener("input", () => {
+    const before = ta.value.slice(0, ta.selectionStart);
+    if (before.endsWith("@tab")) openMentionPop(true);
+    else if (!before.includes("@tab")) mPop.classList.remove("open");
+  });
+
+  document.getElementById("sendMockBtn").addEventListener("click", () => {
+    showToast("Sent to proud-puffin (@12): " + ta.value.trim().slice(0, 48) + "…");
+  });
+
+  // Drag & drop sidebar rows into compose
+  document.querySelectorAll(".drag-row").forEach(row => {
+    row.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/plain", row.dataset.tab);
+    });
+  });
+
+  cBox.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    cBox.classList.add("drop-over");
+  });
+  cBox.addEventListener("dragleave", () => cBox.classList.remove("drop-over"));
+  cBox.addEventListener("drop", (e) => {
+    e.preventDefault();
+    cBox.classList.remove("drop-over");
+    const tab = e.dataTransfer.getData("text/plain");
+    if (tab && tab.includes("/")) {
+      const u = urlFor(tab);
+      insertAtCaret(u, false);
+      showToast("Dropped canonical URL: " + u);
+    }
+  });
+
+  // Multi-select copy N links
+  const multiBtn = document.getElementById("copyMultiBtn");
+  function updateMulti() {
+    const checked = [...document.querySelectorAll(".row-chk:checked")];
+    document.querySelectorAll(".drag-row").forEach(r => {
+      r.classList.toggle("selected", r.querySelector(".row-chk").checked);
+    });
+    if (checked.length >= 2) {
+      multiBtn.style.display = "inline-flex";
+      multiBtn.textContent = `⧉ Copy ${checked.length} links`;
+    } else {
+      multiBtn.style.display = "none";
+    }
+  }
+  document.querySelectorAll(".row-chk").forEach(c => c.addEventListener("change", updateMulti));
+  multiBtn.addEventListener("click", () => {
+    const urls = [...document.querySelectorAll(".row-chk:checked")].map(c => urlFor(c.closest(".drag-row").dataset.tab));
+    navigator.clipboard?.writeText(urls.join("\n")).catch(() => {});
+    showToast(`Copied ${urls.length} canonical URLs (1 per line)`);
+  });
+
+  // Global wiring
+  document.getElementById("themeBtn").addEventListener("click", function () {
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    if (isLight) {
+      document.documentElement.removeAttribute("data-theme");
+      this.textContent = "☀ Light";
+    } else {
+      document.documentElement.setAttribute("data-theme", "light");
+      this.textContent = "☾ Dark";
+    }
+  });
+
+  document.querySelectorAll("#hostModeSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#hostModeSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      hostMode = btn.dataset.mode;
+      refreshHostMode();
+    });
+  });
+
+  document.querySelectorAll("#paneVariantSeg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#paneVariantSeg button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      paneVariant = btn.dataset.v;
+      renderPanePanel();
+    });
+  });
+
+  document.getElementById("sbSlider").addEventListener("input", renderStatusBar);
+  document.getElementById("sbPaneOpen").addEventListener("change", renderStatusBar);
+
+  document.querySelectorAll("[data-copy-tab]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      copyTab(btn.dataset.copyTab);
+    });
+  });
+
+  document.getElementById("jumpMockBtn").addEventListener("click", () => {
+    showToast("Jumped to " + shortFor("hexokit/12"));
+  });
+
+  refreshHostMode();
+})();
+</script>
+</body>
+</html>
