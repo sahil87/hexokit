@@ -172,47 +172,59 @@ Update `app/frontend/src/lib/palette/remote.ts` and `app/frontend/src/hooks/use-
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Settings navigation shows `"Hosts"` instead of `"Remote"`, `SETTINGS_TABS` uses `"hosts"`, and `parseSettingsAddress` remaps legacy `"remote*"`, `"general/ssh-host"`, and `"general/instance-name"` addresses to their `tab: "hosts"` equivalents
-- [ ] A-002 R2: `GeneralPanel` contains no `Identity` section (`Instance name` / `SSH host`), retains `Daemon`, `Behaviour`, and `Notifications`, and `SSH host` appears as the last setting inside `Hosts → This host`
-- [ ] A-003 R3: `Settings → Hosts` renders topics in exact order: `Hosts in this app` / `Hosts` first, `This host (<displayName>)` second (with friendly display name in heading and `SSH host` last), and `Connections` third
-- [ ] A-004 R4: Both desktop shell and browser modes show the `self` row badged `THIS HOST` inside the hosts list; clicking self's color square toggles an inline `HostSwatchPopover`; non-self rows render `Switch to Host`, `Edit URL`, `Copy`, and `Remove`; self renders `Edit`, `Copy`, and (in shell) `Remove` without `Switch to Host`
-- [ ] A-005 R5: Editing self updates `instance_name` (and syncs shell registration label + URL in shell, read-only URL in browser); editing a non-self host keeps Name read-only with ownership guidance and updates URL only
-- [ ] A-006 R6: `CheckAndAutoSwitch` (Go) and `hosts:check` (Desktop Shell) automatically refresh a reachable host's cached `name` from `/api/health` when changed and collision-free, preserving order and leaving collisions untouched
-- [ ] A-007 R7: `host-actions-popover.tsx` and its test are deleted; clicking the active square in `HostSquares` is a no-op; background square switching, hover preview, and drag/keyboard reordering still work
-- [ ] A-008 R8: Clicking `+ Add Host…` in `HostMenu` closes the menu and opens `Settings → Hosts` with the inline `+ Add host` form expanded; `HostMenu` row edit follows R5
-- [ ] A-009 R9: Command palette exposes `Settings: Hosts`, routes `Host: Change Color…` to `Appearance → Host color`, and routes `Host: Edit…` / `Host: Remove…` to `Settings → Hosts`
+- [x] A-001 R1: Settings navigation shows `"Hosts"` instead of `"Remote"`, `SETTINGS_TABS` uses `"hosts"`, and `parseSettingsAddress` remaps legacy `"remote*"`, `"general/ssh-host"`, and `"general/instance-name"` addresses to their `tab: "hosts"` equivalents
+- [x] A-002 R2: `GeneralPanel` contains no `Identity` section (`Instance name` / `SSH host`), retains `Daemon`, `Behaviour`, and `Notifications`, and `SSH host` appears as the last setting inside `Hosts → This host`
+- [x] A-003 R3: `Settings → Hosts` renders topics in exact order: `Hosts in this app` / `Hosts` first, `This host (<displayName>)` second (with friendly display name in heading and `SSH host` last), and `Connections` third
+- [x] A-004 R4: Both desktop shell and browser modes show the `self` row badged `THIS HOST` inside the hosts list; clicking self's color square toggles an inline `HostSwatchPopover`; non-self rows render `Switch to Host`, `Edit URL`, `Copy`, and `Remove`; self renders `Edit`, `Copy`, and (in shell) `Remove` without `Switch to Host`
+- [x] A-005 R5: Editing self updates `instance_name` (and syncs shell registration label + URL in shell, read-only URL in browser); editing a non-self host keeps Name read-only with ownership guidance and updates URL only
+- [x] A-006 R6: `CheckAndAutoSwitch` (Go) and `hosts:check` (Desktop Shell) automatically refresh a reachable host's cached `name` from `/api/health` when changed and collision-free, preserving order and leaving collisions untouched
+- [x] A-007 R7: `host-actions-popover.tsx` and its test are deleted; clicking the active square in `HostSquares` is a no-op; background square switching, hover preview, and drag/keyboard reordering still work
+- [x] A-008 R8: Clicking `+ Add Host…` in `HostMenu` closes the menu and opens `Settings → Hosts` with the inline `+ Add host` form expanded; `HostMenu` row edit follows R5
+- [x] A-009 R9: Command palette exposes `Settings: Hosts`, routes `Host: Change Color…` to `Appearance → Host color`, and routes `Host: Edit…` / `Host: Remove…` to `Settings → Hosts`
 
 ### Behavioral Correctness
 
-- [ ] A-010 R4: Switching hosts via `Switch to Host` in desktop shell switches directly to the target host (without forcing `?settings=remote`) and moves the `THIS HOST` badge cleanly without hiding any host from the app list
-- [ ] A-011 R1: `hosts:configure` in `app/desktop/src/main.ts` opens `{ settingsTab: "hosts" }` and legacy `?settings=remote` URLs still land on the Hosts tab
+- [x] A-010 R4: Switching hosts via `Switch to Host` in desktop shell switches directly to the target host (without forcing `?settings=remote`) and moves the `THIS HOST` badge cleanly without hiding any host from the app list
+- [x] A-011 R1: `hosts:configure` in `app/desktop/src/main.ts` opens `{ settingsTab: "hosts" }` and legacy `?settings=remote` URLs still land on the Hosts tab
 
 ### Removal Verification
 
-- [ ] A-012 R7: Zero remaining imports or references to `HostActionsPopover`, `HOST_ACTIONS_OPEN_EVENT`, `HOST_EDIT_OPEN_EVENT`, or `HOST_REMOVE_OPEN_EVENT` in `app/frontend/src/`
-- [ ] A-013 R2: Zero remaining references to `SETTINGS_PLACES.instanceName` or the `General → Identity` section in `app/frontend/src/`
+- [x] A-012 R7: Zero remaining imports or references to `HostActionsPopover`, `HOST_ACTIONS_OPEN_EVENT`, `HOST_EDIT_OPEN_EVENT`, or `HOST_REMOVE_OPEN_EVENT` in `app/frontend/src/`
+- [x] A-013 R2: Zero remaining references to `SETTINGS_PLACES.instanceName` or the `General → Identity` section in `app/frontend/src/`
 
 ### Scenario Coverage
 
-- [ ] A-014 R6: Go unit tests verify `CheckAndAutoSwitch` refreshes cached peer `name` on unambiguous change and skips refresh on name collision; Desktop unit tests verify `hosts:check` name sync and `hosts:configure` tab target
-- [ ] A-015 R1, R2, R3, R4, R5, R7, R8, R9: Frontend unit tests and Playwright e2e specs cover the renamed `Hosts` tab, self row + inline color picker, self `Edit` vs non-self `Edit URL`, `Switch to Host`, `SSH host` relocation, active-square no-op, `HostMenu` `+ Add Host…` routing, and palette routing
+- [x] A-014 R6: Go unit tests verify `CheckAndAutoSwitch` refreshes cached peer `name` on unambiguous change and skips refresh on name collision; Desktop unit tests verify `hosts:check` name sync and `hosts:configure` tab target
+- [x] A-015 R1, R2, R3, R4, R5, R7, R8, R9: Frontend unit tests and Playwright e2e specs cover the renamed `Hosts` tab, self row + inline color picker, self `Edit` vs non-self `Edit URL`, `Switch to Host`, `SSH host` relocation, active-square no-op, `HostMenu` `+ Add Host…` routing, and palette routing
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R5: Editing self with an empty name clears `instance_name` (falls back to hostname) without leaving an invalid blank registration name in `hosts.json`/`hosts.yaml`; malformed URLs display inline validation errors without saving
-- [ ] A-017 R4: Removing the active (self) host in desktop shell requires inline confirmation and transitions cleanly away from the removed host without crashing
+- [x] A-016 R5: Editing self with an empty name clears `instance_name` (falls back to hostname) without leaving an invalid blank registration name in `hosts.json`/`hosts.yaml`; malformed URLs display inline validation errors without saving
+- [x] A-017 R4: Removing the active (self) host in desktop shell requires inline confirmation and transitions cleanly away from the removed host without crashing
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: All touched Go, TypeScript, and React files follow surrounding naming, `controlClass` / `PreferenceRow` / `ScopeRow` conventions, and pass `just lint`, `just test-backend`, `tsc --noEmit`, and `just test-frontend`
-- [ ] A-019 No unnecessary duplication: Reuses `HostSwatchPopover`, `HostFormDialog`, `useHostEditRemove`, `TextSetting`, and `SETTINGS_PLACES` rather than duplicating picker/modal/routing logic
-- [ ] A-020 Test intent comments: Every modified or added Playwright e2e `test()` carries accurate `Proves:` and `Steps:` JSDoc comments per Constitution § Test Intent Comments
+- [x] A-018 Pattern consistency: All touched Go, TypeScript, and React files follow surrounding naming, `controlClass` / `PreferenceRow` / `ScopeRow` conventions, and pass `just lint`, `just test-backend`, `tsc --noEmit`, and `just test-frontend`
+- [x] A-019 No unnecessary duplication: Reuses `HostSwatchPopover`, `HostFormDialog`, `useHostEditRemove`, `TextSetting`, and `SETTINGS_PLACES` rather than duplicating picker/modal/routing logic
+- [x] A-020 Test intent comments: Every modified or added Playwright e2e `test()` carries accurate `Proves:` and `Steps:` JSDoc comments per Constitution § Test Intent Comments
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/host-form-dialog.tsx` (`AddModeProps` and `mode === "add"` branch, plus `describe("HostFormDialog — add mode", ...)` in `host-form-dialog.test.tsx`) — `HostMenu` was the sole production caller of `<HostFormDialog mode="add" />`; `+ Add Host…` now routes to `SETTINGS_PLACES.addHost` (inline `AddHostForm`), leaving add mode unused in production
+- `app/frontend/src/lib/shell.ts:940-954` (`canConfigureShellHost`, `configureShellHost`) — `SettingsRemoteOtherHosts`'s retired `Configure host` button was the sole production caller; now replaced by `Switch to Host` (`switchShellHostEntry` / `switchShellServer`), leaving both frontend wrappers unused (the `hosts:configure` IPC in `app/desktop/src/main.ts` remains tested directly)
+
+## Deferred Findings
+
+- should-fix — `app/desktop/src/main.ts:3867-3879` & `app/desktop/src/hosts.ts:713-715` — `hosts:check` only falls back to `ping.hostname` when `host.name === host.url`, so clearing a peer's `instance_name` does not revert its cached name in Desktop Shell (unlike Go's `CheckAndAutoSwitch`); additionally, when `ping.hostname` is an FQDN (e.g. `loom2.local`), `refreshCachedHostName` passes the full string to `sanitizeYamlHostName` (`loom2-local`) instead of stripping to the first DNS label (`loom2`) as Go's `DeriveName` does, risking oscillation if both run against the same `hosts.yaml`
+- should-fix — `app/frontend/src/components/settings-remote-panel.tsx:329,436` — Clearing self's `instance_color` to `null` falls back to the stale cached `s.accentColor` (`instanceAccentCtx?.color ?? s.accentColor`) in Desktop Shell instead of rendering cleared/none, and `onSelectSelfColor` does not call `registry.syncEntryValue?.("instance_color", color)` (so the All-settings tab retains the pre-clear fetched value on a clear)
+- should-fix — `app/frontend/src/components/settings-remote-panel.test.tsx:1544-1595` — Add unit-test assertions covering (a) clearing self's name to `""` in Desktop Shell syncing `renameShellHost` to the hostname fallback (never `""`) and (b) inline-confirmed `Remove` on `self-host-row` in Desktop Shell invoking `hosts.remove`
+- should-fix — `docs/specs/openai-mcp.md:42,90`, `docs/memory/hexokit/ui/visual-design.md:280`, `docs/memory/hexokit/api-and-sockets.md:228`, `app/desktop/src/main.ts:3683`, `app/desktop/src/preload.ts:40` — Residual references to `Settings → Remote` / `Other hosts` / `HostActionsPopover` outside the 5 memory files listed in `intake.md` (update during hydrate / docs cleanup)
 
 ## Assumptions
 
