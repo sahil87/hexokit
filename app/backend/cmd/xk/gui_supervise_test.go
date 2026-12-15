@@ -46,17 +46,37 @@ func captureGuiSuperviseLog(t *testing.T) *guiSupLogBuf {
 	return buf
 }
 
+// guiStampsRec is a thread-safe recorder for guiSuperviseTmuxRun calls.
+type guiStampsRec struct {
+	mu     sync.Mutex
+	stamps [][]string
+}
+
+func (r *guiStampsRec) record(args []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stamps = append(r.stamps, append([]string(nil), args...))
+}
+
+func (r *guiStampsRec) snapshot() [][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([][]string, len(r.stamps))
+	copy(out, r.stamps)
+	return out
+}
+
 // captureGuiStamps swaps the tmux stamp seam for an argv recorder.
-func captureGuiStamps(t *testing.T) *[][]string {
+func captureGuiStamps(t *testing.T) *guiStampsRec {
 	t.Helper()
-	stamps := &[][]string{}
+	rec := &guiStampsRec{}
 	orig := guiSuperviseTmuxRun
 	t.Cleanup(func() { guiSuperviseTmuxRun = orig })
 	guiSuperviseTmuxRun = func(_ context.Context, args ...string) error {
-		*stamps = append(*stamps, append([]string(nil), args...))
+		rec.record(args)
 		return nil
 	}
-	return stamps
+	return rec
 }
 
 // withGuiSuperviseGOOS forks the OS dispatch for one test.
@@ -240,8 +260,9 @@ func TestGuiSuperviseDarwinProbesAndSpawnsNothing(t *testing.T) {
 		t.Errorf("log =\n%s\nwant the reachable line", buf.String())
 	}
 	want := []string{"set-option", "-t", "=rk-gui:", "@rk_gui_backend", "screen-sharing"}
-	if len(*stamps) != 1 || strings.Join((*stamps)[0], " ") != strings.Join(want, " ") {
-		t.Errorf("stamps = %v, want exactly [%v]", *stamps, want)
+	gotStamps := stamps.snapshot()
+	if len(gotStamps) != 1 || strings.Join(gotStamps[0], " ") != strings.Join(want, " ") {
+		t.Errorf("stamps = %v, want exactly [%v]", gotStamps, want)
 	}
 	if backendStarts != 0 {
 		t.Errorf("backend starts = %d, want 0 — darwin spawns nothing", backendStarts)
@@ -327,18 +348,19 @@ func TestGuiSuperviseLinuxSignalTeardown(t *testing.T) {
 	go func() { done <- runGuiSuperviseCtx(ctx, "host", ":11") }()
 
 	waitForGuiLog(t, buf, guiBackendUpLine("Xtigervnc", ":11", sock))
+	// guiNoWMLine is logged immediately after the display/backend/wm stamps, so
+	// waiting on it synchronizes both the log check and the stamp snapshot.
+	waitForGuiLog(t, buf, guiNoWMLine("install icewm with your package manager"))
 	wantStamp := []string{"set-option", "-t", "=rk-gui:", "@rk_gui_display", ":11"}
+	gotStamps := stamps.snapshot()
 	found := false
-	for _, s := range *stamps {
+	for _, s := range gotStamps {
 		if strings.Join(s, " ") == strings.Join(wantStamp, " ") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("stamps = %v, want one %v", *stamps, wantStamp)
-	}
-	if !strings.Contains(buf.String(), guiNoWMLine("install icewm with your package manager")) {
-		t.Errorf("log =\n%s\nwant the bare-WM line", buf.String())
+		t.Errorf("stamps = %v, want one %v", gotStamps, wantStamp)
 	}
 	// The socket must be 0600 in a 0700 dir.
 	info, err := os.Stat(sock)
@@ -786,7 +808,7 @@ func TestGuiSuperviseLinuxIcewmSeedsStampsAndStarts(t *testing.T) {
 		t.Errorf("seed calls = %+v, want one (%s, x-terminal-emulator, \"\")", seeds, profileDir)
 	}
 
-	got := *stamps
+	got := stamps.snapshot()
 	di, bi, wi := stampIndex(got, "@rk_gui_display", ":15"), stampIndex(got, "@rk_gui_backend", "Xtigervnc"), stampIndex(got, "@rk_gui_wm", "icewm-session")
 	if di < 0 || bi < 0 || wi < 0 {
 		t.Fatalf("stamps = %v, want display/backend/wm stamps", got)
@@ -875,7 +897,7 @@ func TestGuiSuperviseLinuxNoWMStampsEmptyAndLogsHint(t *testing.T) {
 		t.Errorf("no-WM line = %q, want the six-rung ladder and the restart suffix", line)
 	}
 
-	got := *stamps
+	got := stamps.snapshot()
 	if i := stampIndex(got, "@rk_gui_wm", ""); i < 0 {
 		t.Errorf("stamps = %v, want an @rk_gui_wm \"\" stamp (bare is stamped deliberately)", got)
 	} else if joined := strings.Join(got[i], " "); !strings.HasSuffix(joined, "@rk_gui_wm ") && !strings.HasSuffix(joined, "@rk_gui_wm") {
@@ -928,8 +950,9 @@ func TestGuiSuperviseLinuxPinMissFallsBackToLadder(t *testing.T) {
 	if wmRec.ownGroup {
 		t.Error("WM ownGroup = true, want false for a bare WM (direct-child teardown)")
 	}
-	if i := stampIndex(*stamps, "@rk_gui_wm", "openbox"); i < 0 {
-		t.Errorf("stamps = %v, want @rk_gui_wm openbox", *stamps)
+	gotStamps := stamps.snapshot()
+	if i := stampIndex(gotStamps, "@rk_gui_wm", "openbox"); i < 0 {
+		t.Errorf("stamps = %v, want @rk_gui_wm openbox", gotStamps)
 	}
 
 	cancel()
@@ -1008,8 +1031,9 @@ func TestGuiSuperviseLinuxSessionStarterResolvesUnderDBus(t *testing.T) {
 	if !wmRec.ownGroup {
 		t.Error("WM ownGroup = false, want true for a session starter (process-group teardown)")
 	}
-	if i := stampIndex(*stamps, "@rk_gui_wm", "startxfce4"); i < 0 {
-		t.Errorf("stamps = %v, want @rk_gui_wm startxfce4", *stamps)
+	gotStamps := stamps.snapshot()
+	if i := stampIndex(gotStamps, "@rk_gui_wm", "startxfce4"); i < 0 {
+		t.Errorf("stamps = %v, want @rk_gui_wm startxfce4", gotStamps)
 	}
 
 	cancel()
