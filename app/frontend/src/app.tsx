@@ -3642,6 +3642,7 @@ function AppShell() {
   const { createGroup, isCreatingGroup } = useCreateGroup();
   const executeCreateWindow = useCallback(
     (srv: string, session: string) => {
+      if (srv === DAEMON_SERVER) return;
       const activeWin = sessionsRef.current.find((s) => s.name === session)?.windows.find((w) => w.isActiveWindow);
       createTab(srv, session, activeWin?.worktreePath);
     },
@@ -3649,6 +3650,7 @@ function AppShell() {
   );
 
   const handleCreateSessionInstant = useCallback(() => {
+    if (server === DAEMON_SERVER) return;
     // Skip while a create is in flight (`createGroup` refuses it too; this also
     // avoids computing a name for nothing).
     if (isCreatingGroup()) return;
@@ -3664,15 +3666,17 @@ function AppShell() {
   // freshest-value refs at open time — Enter on the untouched default
   // reproduces today's outcome. Sidebar/tiles/board `+` stay instant.
   const handleOpenSessionNamePrompt = useCallback(() => {
+    if (server === DAEMON_SERVER) return;
     if (isCreatingGroup()) return;
     const cwd = currentWindowRef.current?.worktreePath;
     const existingNames = sessionsRef.current.map((s) => s.name);
     setSessionNamePrompt({ defaultName: deriveInstantSessionName(cwd, existingNames) });
-  }, [isCreatingGroup]);
+  }, [server, isCreatingGroup]);
 
   const handleSessionNamePromptSubmit = useCallback(
     (name: string) => {
       setSessionNamePrompt(null);
+      if (server === DAEMON_SERVER) return;
       const cwd = currentWindowRef.current?.worktreePath;
       createGroup(server, name, cwd || undefined);
     },
@@ -3681,6 +3685,7 @@ function AppShell() {
 
   const handleCreateWindow = useCallback(
     (session: string) => {
+      if (server === DAEMON_SERVER) return;
       executeCreateWindow(server, session);
     },
     [server, executeCreateWindow],
@@ -3778,9 +3783,11 @@ function AppShell() {
   // dispatcher's fromPalette lookup gates the reopen chord for free (absent
   // entry → no handler → untouched fall-through). Offered on every AppShell
   // route for the server, not only the killed window's session.
+  const isDaemonServer = server === DAEMON_SERVER;
+
   const reopenActions: PaletteAction[] = useMemo(
-    () => buildReopenWindowAction(recentlyClosedStack, () => void reopenClosed()),
-    [recentlyClosedStack, reopenClosed],
+    () => (isDaemonServer ? [] : buildReopenWindowAction(recentlyClosedStack, () => void reopenClosed())),
+    [isDaemonServer, recentlyClosedStack, reopenClosed],
   );
 
   // Fork a window's agent conversation (260806-s4av) — lifecycle, placeholder
@@ -3830,6 +3837,7 @@ function AppShell() {
 
   const executeTabLauncherAction = useCallback(
     (actionId: TabLauncherActionId, destination: TabLauncherDestination) => {
+      if (server === DAEMON_SERVER) return;
       const targetSession = sessionNameRef.current;
       const curWin = currentWindowRef.current;
       if (!targetSession) return;
@@ -4175,27 +4183,31 @@ function AppShell() {
 
   const sessionActions: PaletteAction[] = useMemo(
     () => [
-      {
-        id: "create-session",
-        label: "Group: Create",
-        description: "holds related tabs",
-        onSelect: handleOpenSessionNamePrompt,
-      },
-      {
-        // The instant create the New split button's `+ Group` runs on the
-        // server route: unnamed, no prompt (the name-prompted `create-session`
-        // above stays the chord's body).
-        id: "create-session-instant",
-        label: "Group: Create Instantly",
-        description: "unnamed, no prompt",
-        onSelect: handleCreateSessionInstant,
-      },
-      {
-        id: "create-session-at-folder",
-        label: "Group: Create at Folder",
-        description: "pick the folder first",
-        onSelect: () => openNewSheet({ level: "group", server }),
-      },
+      ...(!isDaemonServer
+        ? [
+            {
+              id: "create-session",
+              label: "Group: Create",
+              description: "holds related tabs",
+              onSelect: handleOpenSessionNamePrompt,
+            },
+            {
+              // The instant create the New split button's `+ Group` runs on the
+              // server route: unnamed, no prompt (the name-prompted `create-session`
+              // above stays the chord's body).
+              id: "create-session-instant",
+              label: "Group: Create Instantly",
+              description: "unnamed, no prompt",
+              onSelect: handleCreateSessionInstant,
+            },
+            {
+              id: "create-session-at-folder",
+              label: "Group: Create at Folder",
+              description: "pick the folder first",
+              onSelect: () => openNewSheet({ level: "group", server }),
+            },
+          ]
+        : []),
       ...(sessionName
         ? [
             {
@@ -4251,7 +4263,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [sessionName, dialogs, handleOpenSessionNamePrompt, handleCreateSessionInstant, currentSessionOrderIdx, effectiveSessionOrder, moveCurrentSession, server, addToast, openNewSheet],
+    [isDaemonServer, sessionName, dialogs, handleOpenSessionNamePrompt, handleCreateSessionInstant, currentSessionOrderIdx, effectiveSessionOrder, moveCurrentSession, server, addToast, openNewSheet],
   );
 
   // Compute min/max window indices for current session (for move boundary checks)
@@ -4282,7 +4294,7 @@ function AppShell() {
 
   const windowActions: PaletteAction[] = useMemo(
     () => [
-      ...(sessionName
+      ...(sessionName && !isDaemonServer
         ? [
             {
               id: "create-window",
@@ -4491,9 +4503,11 @@ function AppShell() {
               : []),
             // Fork pair — palette arm of the flyout's fork rows and the
             // `+ Tab` caret menu's Fork rows (lib/palette/fork.ts).
-            ...buildForkWindowActions(currentWindow, (where) => {
-              void handleForkWindow(server, currentWindow.windowId, where);
-            }),
+            ...(!isDaemonServer
+              ? buildForkWindowActions(currentWindow, (where) => {
+                  void handleForkWindow(server, currentWindow.windowId, where);
+                })
+              : []),
             {
               id: "kill-window",
               label: "Tab: Kill",
@@ -4574,7 +4588,7 @@ function AppShell() {
           ]
         : []),
     ],
-    [sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName],
+    [isDaemonServer, sessionName, currentWindow, sessions, hasOperatorWindow, handleCreateWindow, handleFixTabName, handleAnnotateTab, handleForkWindow, dialogs, executeSplit, executeClosePane, minWindowIndex, maxWindowIndex, navigate, server, addToast, openNewSheet, copyPaletteEntry, inGitRepo, isMobile, popoutPosture, executeTabLauncherAction, tabLinkCtx.canonicalUrl, tabLinkCtx.windowOrigin, tabLinkCtx.shortHostName],
   );
 
   // Boards palette block (server-route variant). AppShell only mounts under
@@ -6023,7 +6037,7 @@ function AppShell() {
         getAllActions().find((a) => a.id === targetId)?.onSelect();
         return;
       }
-      if (!sessionName) return;
+      if (!sessionName || server === DAEMON_SERVER) return;
       spawnRiff(server, sessionName, { riffPreset: macro.target.riff_preset })
         .then((res) => {
           addToast(`Spawned ${res.window}`, "info");
@@ -6043,13 +6057,15 @@ function AppShell() {
   const macroPaletteActions: PaletteAction[] = useMemo(
     () =>
       macros
-        .filter((m) => m.target.type === "palette" || sessionName != null)
+        .filter((m) =>
+          m.target.type === "palette" ? true : sessionName != null && !isDaemonServer,
+        )
         .map((m) => ({
           id: m.actionId,
           label: `Macro: ${m.label}`,
           onSelect: () => executeMacro(m),
         })),
-    [macros, sessionName, executeMacro],
+    [macros, sessionName, isDaemonServer, executeMacro],
   );
 
   // Agent: Spawn — Cmd+K parity for the web-UI spawn flow (260713-sbk1;
@@ -6059,10 +6075,10 @@ function AppShell() {
   // Window: Create), since the spawn target IS the current window's session.
   const agentSpawnActions: PaletteAction[] = useMemo(
     () =>
-      sessionName
+      sessionName && !isDaemonServer
         ? [{ id: "agent-spawn", label: "Agent: Spawn", onSelect: () => handleOpenSpawnAgent(server, sessionName) }]
         : [],
-    [server, sessionName, handleOpenSpawnAgent],
+    [server, sessionName, isDaemonServer, handleOpenSpawnAgent],
   );
 
   // Operator compose palette verbs (260822-wyn3) — the PRIMARY entry to the
@@ -6277,7 +6293,7 @@ function AppShell() {
           ? undefined
           : fromPalette(m.target.paletteActionId);
       } else {
-        macroHandlers[m.actionId] = sessionName ? () => executeMacro(m) : undefined;
+        macroHandlers[m.actionId] = sessionName && !isDaemonServer ? () => executeMacro(m) : undefined;
       }
     }
     // Stateful tile chords (R4): ⌘1/⌘2/⌘3 (⇧Ctrl+digit on Win/Linux) apply
@@ -6480,21 +6496,21 @@ function AppShell() {
   const holdKeybindingHandlers = useMemo<KeybindingHoldHandlers>(
     () => ({
       "create-window":
-        windowParam && !isMobile && !popoutPosture && !externalModalOpen
+        !isDaemonServer && windowParam && !isMobile && !popoutPosture && !externalModalOpen
           ? {
               onHoldStart: () => tabLauncherRef.current?.startHold("tab"),
               onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
             }
           : undefined,
       "split-new-tab":
-        windowParam && !isMobile && !popoutPosture && !externalModalOpen
+        !isDaemonServer && windowParam && !isMobile && !popoutPosture && !externalModalOpen
           ? {
               onHoldStart: () => tabLauncherRef.current?.startHold("split"),
               onHoldRelease: () => tabLauncherRef.current?.releaseHold(),
             }
           : undefined,
     }),
-    [windowParam, isMobile, popoutPosture, externalModalOpen],
+    [isDaemonServer, windowParam, isMobile, popoutPosture, externalModalOpen],
   );
   useKeybindingDispatch(keybindingHandlers, holdKeybindingHandlers);
 
@@ -6538,6 +6554,7 @@ function AppShell() {
   );
   const handleSidebarCreateWindow = useCallback(
     (srv: string, sess: string) => {
+      if (srv === DAEMON_SERVER) return;
       if (srv === server) {
         handleCreateWindow(sess);
       } else {
@@ -6548,6 +6565,7 @@ function AppShell() {
   );
   const handleSidebarCreateSession = useCallback(
     (srv: string) => {
+      if (srv === DAEMON_SERVER) return;
       if (srv === server) {
         handleCreateSessionInstant();
       } else {
@@ -7210,7 +7228,7 @@ function AppShell() {
               focusLeafRef={layoutFocusLeafRef}
               enteringSplitLeaf={enteringSplitLeaf}
               overlayContent={
-                !isMobile && !popoutPosture ? (
+                !isDaemonServer && !isMobile && !popoutPosture ? (
                   <TabLauncherOverlay
                     controllerRef={tabLauncherRef}
                     sessionName={displaySession}
@@ -7306,8 +7324,8 @@ function AppShell() {
               server={server}
               sessions={sessions}
               onNavigate={navigateToWindow}
-              onCreateSession={handleCreateSessionInstant}
-              onCreateWindow={handleCreateWindow}
+              onCreateSession={isDaemonServer ? undefined : handleCreateSessionInstant}
+              onCreateWindow={isDaemonServer ? undefined : handleCreateWindow}
               footer={
                 <ServerWatchedZone
                   server={server}

@@ -2231,3 +2231,71 @@ func TestLayoutOptionAcceptsEveryShippedSurface(t *testing.T) {
 		t.Error("an unknown surface was accepted; the registry is meant to be closed")
 	}
 }
+
+func TestHandleWindowCreate_DaemonRefusedWith403(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"terminal tab", `{"name":"shell"}`},
+		{"iframe web tab", `{"name":"web","rkType":"iframe","rkUrl":"http://localhost:3000"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := &mockTmuxOps{listWindowsErr: errors.New("ListWindows must not be called")}
+			router := newTestRouter(&mockSessionFetcher{}, ops)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/sessions/main/windows?server=rk-daemon", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403; body=%s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "system workspace") {
+				t.Errorf("body = %s, want system workspace message", rec.Body.String())
+			}
+			if ops.createWindowCalled {
+				t.Error("CreateWindow was called for rk-daemon")
+			}
+		})
+	}
+}
+
+func TestHandleWindowCreate_ProtectedNonDaemonAllowedAndDaemonSplitAllowed(t *testing.T) {
+	t.Run("protected regular workspace allows window create", func(t *testing.T) {
+		ops := &mockTmuxOps{
+			createWindowResult: "@9",
+			readServerMarksByServer: map[string]tmux.ServerMarks{
+				"work": {Protected: true},
+			},
+		}
+		router := newTestRouter(&mockSessionFetcher{}, ops)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/sessions/main/windows?server=work", strings.NewReader(`{"name":"tab"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+		}
+		if !ops.createWindowCalled {
+			t.Error("CreateWindow was not called for protected non-daemon server")
+		}
+	})
+
+	t.Run("pane split inside rk-daemon window remains allowed", func(t *testing.T) {
+		ops := &mockTmuxOps{}
+		router := newTestRouter(&mockSessionFetcher{}, ops)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/windows/%405/split?server=rk-daemon", strings.NewReader(`{"horizontal":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+	})
+}

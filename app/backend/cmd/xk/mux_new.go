@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"hexokit/internal/daemon"
 	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
 
@@ -96,6 +97,9 @@ func runMuxNew(cmd *cobra.Command, name string) error {
 	}
 	if msg := validate.ValidateServerName(name); msg != "" {
 		return usageError(fmt.Errorf("invalid server name: %s", msg))
+	}
+	if name == daemon.ServerSocket {
+		return fmt.Errorf("%s is the system workspace — choose a regular workspace name", daemon.ServerSocket)
 	}
 
 	parent := cmd.Context()

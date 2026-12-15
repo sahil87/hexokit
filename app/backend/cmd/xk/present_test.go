@@ -643,3 +643,39 @@ func tmuxShowOptions(t *testing.T, server, windowID string) map[string]string {
 	}
 	return opts
 }
+
+func TestPresentDaemonWindowRefused_AttachAllowed(t *testing.T) {
+	t.Run("present --window inside rk-daemon refuses before window creation", func(t *testing.T) {
+		f := installPresentFakes(t)
+		ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
+		t.Setenv("TMUX_PANE", "%3")
+
+		_, _, err := runPresentCmd(t, "--window", ":5173")
+		if err == nil {
+			t.Fatal("expected error for present --window inside rk-daemon, got nil")
+		}
+		if !strings.Contains(err.Error(), "system workspace") {
+			t.Errorf("err = %v, want system workspace message", err)
+		}
+		if len(f.createdID) != 0 {
+			t.Errorf("CreateWindowWithOptionsID called: %+v", f.createdID)
+		}
+	})
+
+	t.Run("present without --window inside rk-daemon remains allowed", func(t *testing.T) {
+		f := installPresentFakes(t)
+		ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
+		t.Setenv("TMUX_PANE", "%3")
+
+		stdout, _, err := runPresentCmd(t, ":5173")
+		if err != nil {
+			t.Fatalf("present attach on rk-daemon failed: %v", err)
+		}
+		if stdout != "/proxy/5173/\n" {
+			t.Errorf("stdout = %q, want /proxy/5173/", stdout)
+		}
+		if len(f.webAdds) != 1 {
+			t.Errorf("WebAdd calls = %d, want 1", len(f.webAdds))
+		}
+	})
+}

@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, type ReactNode } from "react";
+import { DAEMON_SERVER } from "@/api/client";
 import { parseFabChange, formatDuration } from "@/lib/format";
 import { StatusDot } from "@/components/status-dot";
 import { markWindowRead, resolveUnreadState, useWindowUnread } from "@/lib/tab-unread";
@@ -164,8 +165,8 @@ type SessionTilesProps = {
   server: string;
   sessions: (ProjectSession | MergedSession)[];
   onNavigate: (windowId: string) => void;
-  onCreateSession: () => void;
-  onCreateWindow: (session: string) => void;
+  onCreateSession?: () => void;
+  onCreateWindow?: (session: string) => void;
   /** Optional content rendered after the grid, inside the SAME scrolling tile
    *  area — the one-scroll-container rule for page zones below the Sessions
    *  grid (the WATCHED zone's mount seam). */
@@ -195,6 +196,7 @@ export function SessionTiles({
 }: SessionTilesProps) {
   const { previewsByServer, setPreviewScope } = useSessionContext();
   const previews = previewsByServer.get(server) ?? {};
+  const isDaemon = server === DAEMON_SERVER;
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -322,15 +324,17 @@ export function SessionTiles({
                     })}
 
                     {/* New Window button */}
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onCreateWindow(session.name);
-                      }}
-                      className="text-sm text-text-secondary hover:text-text-primary transition-colors py-1.5 border border-dashed border-border rounded hover:border-text-secondary min-h-[36px] coarse:min-h-[44px] flex items-center justify-center"
-                    >
-                      + New Tab
-                    </button>
+                    {!isDaemon && onCreateWindow && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCreateWindow(session.name);
+                        }}
+                        className="text-sm text-text-secondary hover:text-text-primary transition-colors py-1.5 border border-dashed border-border rounded hover:border-text-secondary min-h-[36px] coarse:min-h-[44px] flex items-center justify-center"
+                      >
+                        + New Tab
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -338,13 +342,20 @@ export function SessionTiles({
           })}
 
           {/* New Session tile */}
-          <button
-            onClick={onCreateSession}
-            className="border border-dashed border-border rounded p-3 text-sm text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors min-h-[36px] coarse:min-h-[44px] flex items-center justify-center"
-          >
-            + New group
-          </button>
+          {!isDaemon && onCreateSession && (
+            <button
+              onClick={onCreateSession}
+              className="border border-dashed border-border rounded p-3 text-sm text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors min-h-[36px] coarse:min-h-[44px] flex items-center justify-center"
+            >
+              + New group
+            </button>
+          )}
         </div>
+        {isDaemon && (
+          <p data-testid="daemon-workspace-note" className="mt-3 text-xs text-text-secondary">
+            {DAEMON_SERVER} is the system workspace — create or switch to a regular workspace to add groups or tabs.
+          </p>
+        )}
         {/* Footer slot — page zones below the grid (the WATCHED zone),
             inside this same scroll container so only the tile area scrolls. */}
         {footer}

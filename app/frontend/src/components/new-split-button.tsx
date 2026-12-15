@@ -22,6 +22,16 @@ function useChordFor(): (actionId: string) => string | undefined {
   };
 }
 
+/** Lightweight server resolver for NewSplitButton / SidebarHead — reads
+ *  route/slot/focused-pane without subscribing to SSE sessionsByServer. */
+export function useNewSplitServer(mode: TopBarMode): string {
+  const slot = useTopBarSlot();
+  const focused = useFocusedPane();
+  const routeServer = useCurrentServerFromRoute();
+  if (mode === "board") return focused?.server ?? "";
+  return routeServer ?? slot?.server ?? "";
+}
+
 /** Where the menu's results land: the route's workspace and group. The board
  *  has no group of its own — it is the focused pane's. Read only while the
  *  menu is open (the session list changes on every SSE tick). */
@@ -90,7 +100,8 @@ export function NewSplitButton({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { getAllActions } = usePaletteActionsApi();
   const chordFor = useChordFor();
-  const primary = newSplitPrimary(mode);
+  const targetServer = useNewSplitServer(mode);
+  const primary = newSplitPrimary(mode, targetServer);
 
   useEffect(() => {
     if (!open) return;

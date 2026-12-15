@@ -23,6 +23,21 @@ import (
 // endpoint rejects it.
 const daemonServerName = "rk-daemon"
 
+// daemonCreateForbiddenMsg is the 403 error message returned when a user-facing
+// creation mutation targets the rk-daemon system workspace.
+const daemonCreateForbiddenMsg = daemonServerName + " is the system workspace — create or switch to a regular workspace to add groups or tabs"
+
+// rejectDaemonWorkspaceCreate refuses user-facing group/tab/workspace creation
+// targeting the rk-daemon system server with 403 Forbidden. Returns true when
+// rejected so callers can return immediately before any tmux or state mutation.
+func rejectDaemonWorkspaceCreate(w http.ResponseWriter, server string) bool {
+	if server != daemonServerName {
+		return false
+	}
+	writeError(w, http.StatusForbidden, daemonCreateForbiddenMsg)
+	return true
+}
+
 // serverInfo is the per-server response entry from GET /api/servers.
 type serverInfo struct {
 	Name         string `json:"name"`
@@ -156,6 +171,9 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
 
 	if errMsg := validate.ValidateServerName(body.Name); errMsg != "" {
 		writeError(w, http.StatusBadRequest, errMsg)
+		return
+	}
+	if rejectDaemonWorkspaceCreate(w, body.Name) {
 		return
 	}
 

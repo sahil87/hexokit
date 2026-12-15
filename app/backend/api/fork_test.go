@@ -605,3 +605,26 @@ func TestForkDetachedQueryParam(t *testing.T) {
 		}
 	})
 }
+
+func TestHandleWindowFork_DaemonRefusedWith403(t *testing.T) {
+	sf := &mockSessionFetcher{}
+	engine := &mockRiffEngine{}
+	router := newTestRouterWithRiff(t, sf, &mockTmuxOps{}, engine)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/windows/%407/fork?server=rk-daemon", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "system workspace") {
+		t.Errorf("body = %s, want system workspace message", rec.Body.String())
+	}
+	if sf.calls != 0 {
+		t.Errorf("FetchSessions called %d times, want 0", sf.calls)
+	}
+	if engine.called {
+		t.Error("engine.Spawn called for rk-daemon")
+	}
+}

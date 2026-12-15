@@ -498,6 +498,30 @@ describe("HostOverviewPage — Services zone", () => {
     expect(windowName).not.toContain(":");
     expect(windowName).not.toContain(".");
   });
+
+  it("disables 'Open in tab' when only rk-daemon exists and skips rk-daemon when a regular workspace exists", async () => {
+    mockServices = [{ port: 5173 }];
+    mockServers = [{ name: "rk-daemon", sessionCount: 2, protected: true }];
+    const view = renderPage();
+
+    const disabledBtn = screen.getByRole("button", { name: "Open in tab" }) as HTMLButtonElement;
+    expect(disabledBtn.disabled).toBe(true);
+    fireEvent.focus(disabledBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Create a workspace first");
+
+    view.unmount();
+    mockServers = [
+      { name: "rk-daemon", sessionCount: 2, protected: true },
+      { name: "work", sessionCount: 1 },
+    ];
+    mockSessionsByServer = new Map([["work", [{ name: "main", windows: [] }]]]);
+    renderPage();
+
+    const enabledBtn = screen.getByRole("button", { name: "Open in tab" }) as HTMLButtonElement;
+    expect(enabledBtn.disabled).toBe(false);
+    fireEvent.click(enabledBtn);
+    await waitFor(() => expect(vi.mocked(createWindow)).toHaveBeenCalledWith("work", "main", "port-5173", undefined, "/proxy/5173/"));
+  });
 });
 
 describe("HostOverviewPage — TopBar mount moved to root (260707-4vq2)", () => {

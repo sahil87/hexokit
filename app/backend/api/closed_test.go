@@ -701,3 +701,51 @@ func TestClosedResumeOneSnapshotDecidesGateAndMode(t *testing.T) {
 		t.Errorf("engine.Spawn = called %v mode %q, want a ChatFork spawn", engine.called, engine.gotOpts.ChatMode)
 	}
 }
+
+func TestClosedReopenAndResume_DaemonRefusedWith403_DismissAllowed(t *testing.T) {
+	repo := gitRepoDir(t)
+	store := snapshot.NewStore(t.TempDir())
+	rec := pushClosed(t, store, resumeRecord("rk-daemon", repo))
+	reopenCalled := false
+	prev := reopenWindowFn
+	reopenWindowFn = func(context.Context, string, snapshot.ClosedWindow) (string, error) {
+		reopenCalled = true
+		return "@9", nil
+	}
+	t.Cleanup(func() { reopenWindowFn = prev })
+
+	engine := &mockRiffEngine{}
+	router := newClosedRouter(t, &mockSessionFetcher{}, &mockTmuxOps{}, engine, store)
+
+	t.Run("reopen refused 403", func(t *testing.T) {
+		r := httptest.NewRecorder()
+		router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/reopen?server=rk-daemon", nil))
+		if r.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403; body=%s", r.Code, r.Body.String())
+		}
+		if reopenCalled {
+			t.Error("reopenWindowFn called for rk-daemon")
+		}
+	})
+
+	t.Run("resume refused 403", func(t *testing.T) {
+		r := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/resume?server=rk-daemon", strings.NewReader(`{"replaceWindowId":"@41"}`))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(r, req)
+		if r.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403; body=%s", r.Code, r.Body.String())
+		}
+		if engine.called {
+			t.Error("engine.Spawn called for rk-daemon")
+		}
+	})
+
+	t.Run("dismiss remains allowed on rk-daemon", func(t *testing.T) {
+		r := httptest.NewRecorder()
+		router.ServeHTTP(r, httptest.NewRequest(http.MethodPost, "/api/windows/closed/"+rec.ID+"/dismiss?server=rk-daemon", nil))
+		if r.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body=%s", r.Code, r.Body.String())
+		}
+	})
+}

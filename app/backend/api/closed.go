@@ -144,6 +144,9 @@ func (s *Server) loadClosedRecord(w http.ResponseWriter, r *http.Request, server
 // the record (a transient fault must not lose it).
 func (s *Server) handleClosedReopen(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
+	if rejectDaemonWorkspaceCreate(w, server) {
+		return
+	}
 	rec, ok := s.loadClosedRecord(w, r, server)
 	if !ok {
 		return
@@ -226,6 +229,9 @@ type closedResumeBody struct {
 // one), a resume-only CLI gets ChatResume on the same chat id.
 func (s *Server) handleClosedResume(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
+	if rejectDaemonWorkspaceCreate(w, server) {
+		return
+	}
 	// The record lookup precedes body validation: an absent id is a 404
 	// whatever the body holds.
 	rec, ok := s.loadClosedRecord(w, r, server)

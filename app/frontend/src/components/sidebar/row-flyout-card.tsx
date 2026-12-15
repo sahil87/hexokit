@@ -21,7 +21,7 @@ import { LogoSpinner } from "@/components/logo-spinner";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import { useOptionalToast } from "@/components/toast";
 import { LinkGlyph } from "@/components/top-bar-icons";
-import type { ForkWhere } from "@/api/client";
+import { DAEMON_SERVER, type ForkWhere } from "@/api/client";
 import { BringBackIcon, CloseIcon, PaletteIcon, PopOutIcon, SplitViewIcon } from "./icons";
 import {
   formatPrIdent,
@@ -1007,8 +1007,9 @@ export function WindowFlyoutContent({
   // Derived as a narrowed handler (not a boolean) so the ForkActionRow call
   // site type-checks structurally instead of leaning on aliased-condition
   // narrowing, which a refactor could silently break.
-  const forkHandler = canForkWindow(win) ? onFork : undefined;
-  const forkWorktreeHandler = canForkWindow(win) ? onForkWorktree : undefined;
+  const isDaemonServer = server === DAEMON_SERVER;
+  const forkHandler = !isDaemonServer && canForkWindow(win) ? onFork : undefined;
+  const forkWorktreeHandler = !isDaemonServer && canForkWindow(win) ? onForkWorktree : undefined;
   const fixNameHandler = canFixTabName(win, hasOperator) ? onFixTabName : undefined;
   const { bindings: keybindings, host: keybindingHost } = useKeybindings();
   const forkShortcut = chordHintFor("fork-window", keybindings, keybindingHost.platform);

@@ -269,7 +269,7 @@ function WorkspaceChip({
               }
             : undefined
         }
-        onCreateSession={onCreateSession}
+        onCreateSession={name === DAEMON_SERVER ? undefined : onCreateSession}
         onKillServer={onKillServer}
       />
     ),

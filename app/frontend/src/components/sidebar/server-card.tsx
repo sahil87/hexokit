@@ -86,7 +86,7 @@ export function ServerCardContent({
         {agentPreset && onClearAgentPreset && (
           <AgentPresetClearRow name={agentPreset} onClear={onClearAgentPreset} />
         )}
-        {onCreateSession && (
+        {onCreateSession && server !== DAEMON_SERVER && (
           <CardActionRow
             icon={<PlusIcon />}
             label="New group"

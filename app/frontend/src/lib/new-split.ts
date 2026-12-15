@@ -9,6 +9,7 @@
  * toolbar-only functionality): the component resolves the id against the live
  * palette list at click time, so the control can never drift from the palette.
  */
+import { DAEMON_SERVER } from "@/api/client";
 import type { TopBarMode } from "@/components/top-bar";
 
 /** Primary segment spec per route. `caret: false` is the host page's plain
@@ -22,7 +23,10 @@ export type NewSplitPrimary = {
   caret: boolean;
 };
 
-export function newSplitPrimary(mode: TopBarMode): NewSplitPrimary {
+export function newSplitPrimary(mode: TopBarMode, server?: string | null): NewSplitPrimary {
+  if (server === DAEMON_SERVER) {
+    return { label: "+ Workspace", tip: "New workspace", actionId: "create-server", caret: false };
+  }
   switch (mode) {
     case "terminal":
     case "board":
@@ -60,6 +64,9 @@ export function newSplitSections(mode: TopBarMode, target: NewSplitTarget): NewS
   if (mode === "host") return [];
   const sections: NewSplitSection[] = [];
   const { server, group } = target;
+  if (server === DAEMON_SERVER) {
+    return [{ rows: [WORKSPACE_ROW] }];
+  }
   if ((mode === "terminal" || mode === "board") && server && group) {
     sections.push({
       header: `IN ${server} › ${group}`,

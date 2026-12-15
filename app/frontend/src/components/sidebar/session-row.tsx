@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useRef, memo } from "react";
+import { DAEMON_SERVER } from "@/api/client";
 import type { ProjectSession } from "@/types";
 import type { MergedSession } from "@/contexts/optimistic-context";
 import type { RowTint } from "@/themes";
@@ -152,6 +153,7 @@ function SessionRowInner({
   indented = false,
 }: SessionRowProps) {
   const name = session.name;
+  const isDaemonServer = server === DAEMON_SERVER;
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showPresetChooser, setShowPresetChooser] = useState(false);
   const rowAnchorRef = useRef<HTMLElement | null>(null);
@@ -259,7 +261,7 @@ function SessionRowInner({
               setShowPresetChooser(true);
             } : undefined}
           />
-          {onSpawnAgent && (
+          {onSpawnAgent && !isDaemonServer && (
             <CardActionRow
               icon={<BotIcon />}
               label="Spawn agent…"
@@ -284,12 +286,14 @@ function SessionRowInner({
               onClick={() => onUpdateAnnotations(server, name)}
             />
           )}
-          <CardActionRow
-            icon={<PlusIcon />}
-            label="New tab"
-            testid="row-flyout-create-action"
-            onClick={() => onCreateWindow(server, name)}
-          />
+          {!isDaemonServer && (
+            <CardActionRow
+              icon={<PlusIcon />}
+              label="New tab"
+              testid="row-flyout-create-action"
+              onClick={() => onCreateWindow(server, name)}
+            />
+          )}
           <CardActionRow
             icon={<CloseIcon />}
             label="Kill group"
@@ -516,7 +520,7 @@ function SessionRowInner({
             ink on fine pointers, full ink on coarse. The 22/36px box is the
             chevron's, the shared row-icon geometry. Instant create-tab into
             THIS group; ghost rows have no group to create into yet. */}
-        {!ghost && (
+        {!ghost && !isDaemonServer && (
           <button
             type="button"
             data-testid="session-row-create"

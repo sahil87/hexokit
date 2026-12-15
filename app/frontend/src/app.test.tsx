@@ -1407,9 +1407,29 @@ describe("desktop operator route and role boards", () => {
                                   <StandaloneSessionContextProvider
                                 value={{
                                   currentServer: null,
-                                  servers: [{ name: "srv", sessionCount: 1 }] as ServerInfo[],
+                                  servers: [
+                                    { name: "srv", sessionCount: 1 },
+                                    { name: "rk-daemon", sessionCount: 1, protected: true },
+                                  ] as ServerInfo[],
                                   serversLoaded: true,
                                   sessionsByServer: new Map([
+                                    [
+                                      "rk-daemon",
+                                      [
+                                        makeSession({
+                                          name: "rk-daemon",
+                                          windows: [
+                                            makeWindow({
+                                              windowId: "@0",
+                                              index: 0,
+                                              name: "serve",
+                                              isActiveWindow: true,
+                                              agentCanFork: true,
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    ],
                                     [
                                       "srv",
                                       [
@@ -1439,8 +1459,14 @@ describe("desktop operator route and role boards", () => {
                                       ],
                                     ],
                                   ]),
-                                  sessionsReceivedByServer: new Map([["srv", sessionsReceived]]),
-                                  isConnectedByServer: new Map([["srv", true]]),
+                                  sessionsReceivedByServer: new Map([
+                                    ["srv", sessionsReceived],
+                                    ["rk-daemon", sessionsReceived],
+                                  ]),
+                                  isConnectedByServer: new Map([
+                                    ["srv", true],
+                                    ["rk-daemon", true],
+                                  ]),
                                 }}
                               >
                                 <BoardPaletteProbe />
@@ -1617,6 +1643,43 @@ describe("desktop operator route and role boards", () => {
     await waitFor(() => screen.getByTestId("mock-surface-layout"));
     expect(screen.queryByTestId("terminal-activity-tabs")).toBeNull();
     expect(screen.queryByTestId("compose-strip-input")).toBeNull();
+  });
+
+  it("omits group/tab/agent/fork/reopen creation palette actions and blocks create-window chord on rk-daemon", async () => {
+    localStorage.setItem(
+      "hexokit-keybindings",
+      JSON.stringify({ "create-window": { code: "KeyY", tier: "shifted" } }),
+    );
+    apiSpies.createWindow.mockClear();
+    renderAt(["/rk-daemon/0"]);
+    await screen.findByTestId("mock-surface-layout");
+
+    await waitFor(() => {
+      const ids = readRouteActions?.().map((a) => a.id) ?? [];
+      expect(ids).toContain("rename-window");
+      expect(ids).toContain("kill-window");
+      expect(ids).toContain("split-horizontal");
+      for (const blocked of [
+        "create-session",
+        "create-session-instant",
+        "create-session-at-folder",
+        "create-window",
+        "create-window-at-folder",
+        "create-window-worktree",
+        "split-new-tab",
+        "create-iframe-window",
+        "agent-spawn",
+        "fork-window",
+        "fork-window-worktree",
+        "reopen-window",
+      ]) {
+        expect(ids).not.toContain(blocked);
+      }
+    });
+
+    fireEvent.keyDown(window, { code: "KeyY", key: "Y", ctrlKey: true, shiftKey: true });
+    fireEvent.keyUp(window, { code: "KeyY", key: "Y" });
+    expect(apiSpies.createWindow).not.toHaveBeenCalled();
   });
 });
 

@@ -368,6 +368,7 @@ function SidebarHead({
   brandSweep,
   toggleRef,
   twoRowDesktop = false,
+  targetServer,
 }: {
   width: number;
   mode: TopBarMode;
@@ -376,8 +377,9 @@ function SidebarHead({
   brandSweep: ReturnType<typeof useBrandLogoSweep>;
   toggleRef: RefObject<HTMLButtonElement | null>;
   twoRowDesktop?: boolean;
+  targetServer?: string;
 }) {
-  const label = newSplitPrimary(mode).label;
+  const label = newSplitPrimary(mode, targetServer).label;
   const sidebarChord = useActionChord("sidebar-toggle");
   const shellHosts = useOptionalShellHosts();
   const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
@@ -1626,6 +1628,7 @@ export function TopBar({
             brandSweep={brandSweep}
             toggleRef={headToggleRef}
             twoRowDesktop={twoRowDesktop}
+            targetServer={mode === "board" ? focusedPane?.server : server}
           />
         )}
         <div className={showAgentTab

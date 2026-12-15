@@ -35,7 +35,7 @@ import { Shell } from "@/components/shell/shell";
 import { Sidebar } from "@/components/sidebar";
 import { useRegisterTopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useRegisterFocusedPane } from "@/contexts/focused-pane-context";
-import { createWindow as createWindowApi, killWindow } from "@/api/client";
+import { createWindow as createWindowApi, killWindow, DAEMON_SERVER } from "@/api/client";
 import { setBoardOrder } from "@/api/boards";
 import { computeMoveOrder } from "@/lib/palette/move";
 import { Dialog } from "@/components/dialog";
@@ -170,6 +170,7 @@ function BoardPageContent({ name }: { name: string }) {
   sessionsByServerRef.current = ctx.sessionsByServer;
   const handleCreateSession = useCallback(
     (srv: string) => {
+      if (srv === DAEMON_SERVER) return;
       const existingNames = (sessionsByServerRef.current.get(srv) ?? []).map((s) => s.name);
       const base = "session";
       let candidate = base;
@@ -185,7 +186,10 @@ function BoardPageContent({ name }: { name: string }) {
   );
 
   const handleCreateWindow = useCallback(
-    (srv: string, session: string) => executeCreateWindow(srv, session),
+    (srv: string, session: string) => {
+      if (srv === DAEMON_SERVER) return;
+      executeCreateWindow(srv, session);
+    },
     [executeCreateWindow],
   );
 
@@ -667,7 +671,7 @@ function BoardPageContent({ name }: { name: string }) {
     // read at call time so the SSE tick never churns this list. Only the
     // instant group create is registered: the name-prompt `create-session`
     // dialog mounts in AppShell, not here.
-    if (focusedPane) {
+    if (focusedPane && focusedPane.server !== DAEMON_SERVER) {
       const groupOfFocused = () =>
         (sessionsByServerRef.current.get(focusedPane.server) ?? []).find((s) =>
           s.windows.some((w) => w.windowId === focusedPane.windowId),
