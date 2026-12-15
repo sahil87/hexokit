@@ -870,3 +870,199 @@ describe("RelayMux hidden-page suspension", () => {
     mux.close();
   });
 });
+
+describe("RelayMux noSelect on reconnect/resume and system power suspension", () => {
+  let windowTarget: EventTarget;
+  let windowStub: Record<string, unknown>;
+
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  beforeEach(() => {
+    MockWebSocket.instances = [];
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    windowTarget = new EventTarget();
+    windowStub = {
+      location: { protocol: "http:", host: "localhost:3000" },
+      addEventListener: windowTarget.addEventListener.bind(windowTarget),
+      removeEventListener: windowTarget.removeEventListener.bind(windowTarget),
+    };
+    vi.stubGlobal("window", windowStub);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("initial opens omit noSelect (queued before onopen and on an open socket), while socket reconnect sends noSelect: true", async () => {
+    const mux = new RelayMux();
+    mux.openStream({ server: "hexokit", windowId: "@60", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    // Queued initial open (sent from ws.onopen) omits noSelect.
+    expect(controlsOfOp(ws1, "open")[0]).not.toHaveProperty("noSelect");
+
+    // Second stream opened on an already-OPEN socket also omits noSelect.
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    expect(controlsOfOp(ws1, "open")[1]).not.toHaveProperty("noSelect");
+
+    // Socket drop + reconnect sends noSelect: true for both already-opened streams.
+    ws1.drop();
+    vi.advanceTimersByTime(1000);
+    await vi.runAllTicks();
+    const ws2 = MockWebSocket.instances[1];
+    const reconnectOpens = controlsOfOp(ws2, "open");
+    expect(reconnectOpens).toHaveLength(2);
+    expect(reconnectOpens[0]).toMatchObject({ op: "open", id: 1, windowId: "@60", noSelect: true });
+    expect(reconnectOpens[1]).toMatchObject({ op: "open", id: 2, windowId: "@61", noSelect: true });
+    mux.close();
+  });
+
+  it("hidden-page resume sends noSelect: true both on an open socket and after socket death", async () => {
+    const mux = new RelayMux();
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+    expect(controlsOfOp(ws1, "open")[0]).not.toHaveProperty("noSelect");
+
+    // Resume on a still-open socket.
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_GRACE_MS);
+    setVisibility("visible");
+    const opensOnWs1 = controlsOfOp(ws1, "open");
+    expect(opensOnWs1).toHaveLength(2);
+    expect(opensOnWs1[1]).toMatchObject({ op: "open", id: 1, windowId: "@61", noSelect: true });
+    // Server acknowledges the re-open (also cancels the wake-probe timer).
+    ws1.emitControl({ op: "opened", id: 1 });
+
+    // Resume after the socket died while suspended.
+    setVisibility("hidden");
+    vi.advanceTimersByTime(HIDDEN_RELEASE_GRACE_MS);
+    ws1.drop();
+    setVisibility("visible");
+    await vi.runAllTicks();
+    const ws2 = MockWebSocket.instances[1];
+    expect(controlsOfOp(ws2, "open")).toHaveLength(1);
+    expect(controlsOfOp(ws2, "open")[0]).toMatchObject({ op: "open", id: 1, windowId: "@61", noSelect: true });
+    mux.close();
+  });
+
+  it("setSystemSuspended(true) suspends immediately, blocks Dark Wake events, and resumes with noSelect: true when visible", async () => {
+    const mux = new RelayMux();
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    mux.setSystemSuspended(true);
+    expect(controlsOfOp(ws1, "close")).toEqual([{ op: "close", id: 1 }]);
+
+    // Socket drops while sleeping — no reconnect scheduled.
+    ws1.drop();
+    vi.advanceTimersByTime(30000);
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // Dark Wake fires online / pageshow / visibility / probeLiveness — all blocked.
+    windowTarget.dispatchEvent(new Event("online"));
+    windowTarget.dispatchEvent(new Event("pageshow"));
+    setVisibility("visible");
+    mux.probeLiveness();
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // Real wake while visible reconnects and re-opens with noSelect: true.
+    mux.setSystemSuspended(false);
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    const ws2 = MockWebSocket.instances[1];
+    expect(controlsOfOp(ws2, "open")).toHaveLength(1);
+    expect(controlsOfOp(ws2, "open")[0]).toMatchObject({ op: "open", id: 1, windowId: "@61", noSelect: true });
+    mux.close();
+  });
+
+  it("setSystemSuspended(false) while page is hidden keeps streams suspended until visible", async () => {
+    const mux = new RelayMux();
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws1 = MockWebSocket.instances[0];
+
+    mux.setSystemSuspended(true);
+    ws1.drop();
+    setVisibility("hidden");
+
+    mux.setSystemSuspended(false);
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    setVisibility("visible");
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(controlsOfOp(MockWebSocket.instances[1], "open")[0]).toMatchObject({
+      op: "open",
+      id: 1,
+      windowId: "@61",
+      noSelect: true,
+    });
+    mux.close();
+  });
+
+  it("openStream while systemSuspended registers suspended without connecting until resume", async () => {
+    const mux = new RelayMux();
+    mux.setSystemSuspended(true);
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(0);
+
+    mux.setSystemSuspended(false);
+    await vi.runAllTicks();
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(controlsOfOp(MockWebSocket.instances[0], "open")[0]).toMatchObject({
+      op: "open",
+      id: 1,
+      windowId: "@61",
+      noSelect: true,
+    });
+    mux.close();
+  });
+
+  it("subscribes to runkitShell.power.onChange and disposes on close()", async () => {
+    let powerCb: ((payload: unknown) => void) | undefined;
+    const dispose = vi.fn();
+    windowStub.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      power: {
+        onChange: (cb: (payload: unknown) => void) => {
+          powerCb = cb;
+          return dispose;
+        },
+      },
+    };
+
+    const mux = new RelayMux();
+    mux.openStream({ server: "hexokit", windowId: "@61", cols: 80, rows: 24 });
+    await vi.runAllTicks();
+    const ws = MockWebSocket.instances[0];
+    expect(powerCb).toBeDefined();
+
+    powerCb?.({ suspended: true });
+    expect(controlsOfOp(ws, "close")).toEqual([{ op: "close", id: 1 }]);
+
+    powerCb?.({ suspended: false });
+    const opens = controlsOfOp(ws, "open");
+    expect(opens).toHaveLength(2);
+    expect(opens[1]).toMatchObject({ op: "open", id: 1, windowId: "@61", noSelect: true });
+
+    mux.close();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+});

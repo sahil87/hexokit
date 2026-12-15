@@ -12,9 +12,11 @@ const whoIsTimeout = 5 * time.Second
 
 // CallerIdentity describes the tailnet peer authenticated by LocalClient.WhoIs.
 type CallerIdentity struct {
-	UserID    int64
-	LoginName string
-	Tagged    bool
+	UserID       int64
+	LoginName    string
+	Tagged       bool
+	ComputedName string
+	NodeName     string
 }
 
 // SelfIdentity describes this enrolled tsnet node's own identity.
@@ -29,6 +31,17 @@ type SelfIdentity struct {
 type WhoIsLookup func(ctx context.Context, remoteAddr string) (*CallerIdentity, error)
 
 type tsnetRequestKey struct{}
+type callerIdentityKey struct{}
+
+// CallerIdentityFromContext returns the tailnet peer identity attached by
+// WhoIsMiddleware, or (nil, false) for requests outside the tsnet listener.
+func CallerIdentityFromContext(ctx context.Context) (*CallerIdentity, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	id, ok := ctx.Value(callerIdentityKey{}).(*CallerIdentity)
+	return id, ok && id != nil
+}
 
 // tsnetRequestDone reports whether ctx originated from WhoIsMiddleware on the
 // tsnet TLS listener and returns a channel closed once the HTTP handler finishes
@@ -89,6 +102,7 @@ func WhoIsMiddleware(
 			done := make(chan struct{})
 			defer close(done)
 			reqCtx := context.WithValue(r.Context(), tsnetRequestKey{}, done)
+			reqCtx = context.WithValue(reqCtx, callerIdentityKey{}, caller)
 			next.ServeHTTP(w, r.WithContext(reqCtx))
 		}
 

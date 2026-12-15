@@ -1837,3 +1837,52 @@ export function onShellWebEvent(handler: (event: ShellWebEvent) => void): () => 
     if (event) handler(event);
   });
 }
+
+/** System sleep / lock-screen transition broadcast by the desktop shell. */
+export interface ShellPowerState {
+  suspended: boolean;
+}
+
+interface ShellPowerBridge {
+  onChange: (handler: (payload: unknown) => void) => () => void;
+}
+
+function isPowerBridge(value: unknown): value is ShellPowerBridge {
+  if (typeof value !== "object" || value === null) return false;
+  return "onChange" in value && typeof value.onChange === "function";
+}
+
+function powerBridge(): ShellPowerBridge | null {
+  const candidate = typeof window === "undefined" ? undefined : window.runkitShell;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  if (!("power" in candidate)) return null;
+  return isPowerBridge(candidate.power) ? candidate.power : null;
+}
+
+function parseShellPowerState(payload: unknown): ShellPowerState | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  if (!("suspended" in payload) || typeof payload.suspended !== "boolean") return null;
+  return { suspended: payload.suspended };
+}
+
+/** True when the desktop shell exposes `runkitShell.power.onChange`. */
+export function canSubscribeShellPower(): boolean {
+  return powerBridge() !== null;
+}
+
+/** Subscribe to desktop-shell OS sleep / lock-screen transitions (`power:changed`).
+ *  Non-throwing: degrades to a no-op disposer outside the shell or on older
+ *  shells lacking the `power` group, and drops malformed payloads. */
+export function onShellPowerChanged(handler: (state: ShellPowerState) => void): () => void {
+  const bridge = powerBridge();
+  if (!bridge) return () => {};
+  try {
+    const disposer = bridge.onChange((payload: unknown) => {
+      const parsed = parseShellPowerState(payload);
+      if (parsed) handler(parsed);
+    });
+    return typeof disposer === "function" ? disposer : () => {};
+  } catch {
+    return () => {};
+  }
+}

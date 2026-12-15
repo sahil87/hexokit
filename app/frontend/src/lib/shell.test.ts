@@ -20,6 +20,7 @@ import {
   canReorderShellHosts,
   canShellPopout,
   canShellWeb,
+  canSubscribeShellPower,
   canSubscribeShellServers,
   canUseShellHosts,
   canUseShellPrefs,
@@ -39,6 +40,7 @@ import {
   onShellAttached,
   onShellHostsChanged,
   onShellNavigate,
+  onShellPowerChanged,
   onShellPrefsChange,
   onShellSshProgress,
   onShellViewerPrefsChange,
@@ -1550,6 +1552,38 @@ describe("canonicalUrl and hosts bridges", () => {
     navCb?.(null);
     navCb?.({ path: 123 });
     expect(navigated).toEqual(["/hexokit/12"]);
+
+    off();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it("canSubscribeShellPower / onShellPowerChanged narrow power:changed and degrade safely", () => {
+    expect(canSubscribeShellPower()).toBe(false);
+    const noop = onShellPowerChanged(() => {});
+    expect(() => noop()).not.toThrow();
+
+    let powerCb: ((payload: unknown) => void) | undefined;
+    const dispose = vi.fn();
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      power: {
+        onChange: (cb: (payload: unknown) => void) => {
+          powerCb = cb;
+          return dispose;
+        },
+      },
+    };
+
+    expect(canSubscribeShellPower()).toBe(true);
+    const events: boolean[] = [];
+    const off = onShellPowerChanged(({ suspended }) => events.push(suspended));
+    powerCb?.({ suspended: true });
+    powerCb?.({ suspended: "yes" });
+    powerCb?.(null);
+    powerCb?.({});
+    powerCb?.({ suspended: false });
+    expect(events).toEqual([true, false]);
 
     off();
     expect(dispose).toHaveBeenCalledOnce();

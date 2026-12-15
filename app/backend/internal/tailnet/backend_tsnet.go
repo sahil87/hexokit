@@ -181,9 +181,11 @@ func (b *tsnetBackend) WhoIs(ctx context.Context, remoteAddr string) (*CallerIde
 		return nil, errors.New("whois returned incomplete identity")
 	}
 	return &CallerIdentity{
-		UserID:    int64(res.UserProfile.ID),
-		LoginName: res.UserProfile.LoginName,
-		Tagged:    res.Node.IsTagged(),
+		UserID:       int64(res.UserProfile.ID),
+		LoginName:    res.UserProfile.LoginName,
+		Tagged:       res.Node.IsTagged(),
+		ComputedName: strings.TrimSpace(res.Node.ComputedName),
+		NodeName:     strings.TrimSuffix(strings.TrimSpace(res.Node.Name), "."),
 	}, nil
 }
 

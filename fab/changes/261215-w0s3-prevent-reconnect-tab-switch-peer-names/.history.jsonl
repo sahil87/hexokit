@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T06:17:07Z"}
+{"args":"Prevent stale /ws/terminals reconnects from switching tmux active window (noSelect on reconnect/resume), suspend desktop-shell streams on powerMonitor suspend/lock-screen to block Dark Wake reconnects, and display canonical machine names instead of raw IPv6 addresses for connected viewers","cmd":"fab-proceed","event":"command","ts":"2026-12-15T06:17:07Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T06:18:19Z"}
+{"action":"exit","duration_s":72,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T06:18:19Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-15T06:18:31Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T06:19:22Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T06:19:30Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1047,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T06:36:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T06:36:57Z"}

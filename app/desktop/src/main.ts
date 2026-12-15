@@ -62,6 +62,7 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -75,6 +76,12 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import {
+  applyPowerEvent,
+  INITIAL_POWER_STATE,
+  type PowerEvent,
+  type PowerState,
+} from "./power-state";
 import {
   augmentPath,
   daemonActionArgs,
@@ -4550,6 +4557,21 @@ void app.whenReady().then(() => {
   registerIpcHandlers();
   rebuildMenu();
   restoreOrOpenInitial();
+
+  // Suspend renderer terminal streams across OS sleep and screen lock so
+  // closed-lid macOS Dark Wake / Power Nap never re-opens attach clients.
+  let powerState: PowerState = INITIAL_POWER_STATE;
+  const handlePowerEvent = (event: PowerEvent): void => {
+    const next = applyPowerEvent(powerState, event);
+    powerState = next.state;
+    if (next.changed) {
+      broadcastToHostViews("power:changed", { suspended: next.suspended });
+    }
+  };
+  powerMonitor.on("suspend", () => handlePowerEvent("suspend"));
+  powerMonitor.on("resume", () => handlePowerEvent("resume"));
+  powerMonitor.on("lock-screen", () => handlePowerEvent("lock-screen"));
+  powerMonitor.on("unlock-screen", () => handlePowerEvent("unlock-screen"));
 
   // Seed the Daemon menu state (read-only detection — never a start),
   // and keep it fresh on focus; the welcome page's polls also feed the cache.
