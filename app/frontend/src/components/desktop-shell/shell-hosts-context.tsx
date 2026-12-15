@@ -6,10 +6,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactNode,
   type RefObject,
-  type SetStateAction,
 } from "react";
 import { useToast } from "@/components/toast";
 import { useKeybindings } from "@/hooks/use-keybindings";
@@ -56,8 +54,6 @@ interface ActionsState {
 
 export interface ShellHostsContextValue {
   servers: ShellServer[] | null;
-  setServers: Dispatch<SetStateAction<ShellServer[] | null>>;
-  fetchServers: () => void;
   interactive: boolean;
   platform: string;
   canReorder: boolean;
@@ -71,11 +67,8 @@ export interface ShellHostsContextValue {
   selectHost: (id: string) => void;
   reorderHost: (id: string, from: number, to: number) => void;
   openMenu: (focus: HostMenuFocus, anchor: HTMLElement) => void;
-  closeMenu: (restoreFocus: boolean) => void;
   openActions: (anchor: HTMLElement, initialAction?: HostInitialAction, toggle?: boolean) => void;
-  closeActions: () => void;
   squaresRef: RefObject<HostSquaresHandle | null>;
-  focusSquares: () => void;
   releaseSquares: () => void;
 }
 
@@ -328,8 +321,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ShellHostsContextValue>(
     () => ({
       servers,
-      setServers,
-      fetchServers,
       interactive,
       platform,
       canReorder,
@@ -343,16 +334,12 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       selectHost,
       reorderHost,
       openMenu,
-      closeMenu,
       openActions,
-      closeActions,
       squaresRef,
-      focusSquares,
       releaseSquares,
     }),
     [
       servers,
-      fetchServers,
       interactive,
       platform,
       canReorder,
@@ -364,10 +351,7 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       selectHost,
       reorderHost,
       openMenu,
-      closeMenu,
       openActions,
-      closeActions,
-      focusSquares,
       releaseSquares,
     ],
   );

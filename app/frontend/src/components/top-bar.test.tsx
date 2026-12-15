@@ -6,9 +6,11 @@ import { TopBarOverflowMenu } from "./top-bar-overflow-menu";
 import { TIP_OPEN_DELAY_MS } from "@/components/tip";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
-import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { InstanceAccentValueProvider } from "@/contexts/instance-accent-context";
+import { HostMetricsProvider, MetricsProvider, StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ShellHostsProvider } from "@/components/desktop-shell/shell-hosts-context";
+import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
@@ -3345,5 +3347,134 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
     fireEvent.click(toggleRow);
     expect(localStorage.getItem("hexokit-status-bar-expanded")).toBe("true");
     res.cleanupPortals();
+  });
+
+  it("re-folds SidebarHead host squares when sidebar width changes and peeks hovered square in Row 1 Nameplate", async () => {
+    const sixHosts = [
+      { id: "h1", name: "alpha", url: "http://h1:3000", active: false },
+      { id: "h2", name: "bravo", url: "http://h2:3000", active: false },
+      { id: "h3", name: "charlie", url: "http://h3:3000", active: false },
+      { id: "h4", name: "delta", url: "http://h4:3000", active: true },
+      { id: "h5", name: "echo", url: "http://h5:3000", active: false },
+      { id: "h6", name: "foxtrot", url: "http://h6:3000", active: false },
+    ];
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({ ok: true, servers: sixHosts }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+
+    const observerCbs = new Set<ResizeObserverCallback>();
+    const roStub = class {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        observerCbs.add(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        observerCbs.delete(this.cb);
+      }
+    };
+    vi.stubGlobal("ResizeObserver", roStub);
+
+    let headWidth = 170;
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        if (this.getAttribute("data-testid") === "sidebar-head") return headWidth;
+        return origClientWidth?.get ? origClientWidth.get.call(this) : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get() {
+        if (this.getAttribute("aria-label") === "HexoKit home") return 76;
+        return origOffsetWidth?.get ? origOffsetWidth.get.call(this) : 0;
+      },
+    });
+
+    const leftDiv = document.createElement("div");
+    const toolDiv = document.createElement("div");
+    document.body.append(leftDiv, toolDiv);
+
+    try {
+      render(
+        <ToastProvider>
+          <FocusedTerminalProvider>
+            <ThemeProvider>
+              <TestSettingsDialogProvider>
+                <ChromeProvider>
+                  <StandaloneSessionContextProvider value={{}}>
+                    <MetricsProvider value={null}>
+                      <HostMetricsProvider value={null}>
+                        <InstanceAccentValueProvider value={{ color: null, isExplicit: false, stripeHex: null, washHex: null, titlebarHex: null, setColor: vi.fn() }}>
+                          <ShellHostsProvider>
+                            <ShellTitlebarStrip connected leftRef={() => {}} toolRef={() => {}} />
+                            <TopBar
+                              mode="terminal"
+                              leftSlot={leftDiv}
+                              toolSlot={toolDiv}
+                              terminalToolbar={{ connected: true }}
+                              sessions={sessions}
+                              currentSession={sessions[0]}
+                              currentWindow={fabWindow}
+                              sessionName="run-kit"
+                              windowName="main"
+                              sidebarOpen
+                              server="runkit"
+                              onNavigate={vi.fn()}
+                              onToggleSidebar={vi.fn()}
+                            />
+                          </ShellHostsProvider>
+                        </InstanceAccentValueProvider>
+                      </HostMetricsProvider>
+                    </MetricsProvider>
+                  </StandaloneSessionContextProvider>
+                </ChromeProvider>
+              </TestSettingsDialogProvider>
+            </ThemeProvider>
+          </FocusedTerminalProvider>
+        </ToastProvider>,
+      );
+
+      const head = screen.getByTestId("sidebar-head");
+      // Trigger ResizeObserver measure with narrow 170px width:
+      // avail = 170 - 24 - 76 - 8 = 62px -> fits fewer than 6 squares, active h4 pinned.
+      await waitFor(() => {
+        expect(within(head).getByTestId("shell-host-more")).toBeInTheDocument();
+      });
+      const narrowSquares = within(head).getAllByTestId("shell-host-square");
+      expect(narrowSquares.length).toBeLessThan(6);
+      expect(narrowSquares.some((el) => el.getAttribute("data-host-id") === "h4" && el.getAttribute("aria-current") === "true")).toBe(true);
+
+      // Widen sidebar-head to 340px (avail = 232px) -> all 6 squares fit, ●+N disappears.
+      headWidth = 340;
+      act(() => {
+        for (const cb of observerCbs) cb([], {} as ResizeObserver);
+      });
+      await waitFor(() => {
+        expect(within(head).getAllByTestId("shell-host-square")).toHaveLength(6);
+      });
+      expect(within(head).queryByTestId("shell-host-more")).toBeNull();
+
+      // Hover an inactive square in SidebarHead -> peeks in Row 1 Nameplate.
+      const inactive = within(head)
+        .getAllByTestId("shell-host-square")
+        .find((el) => el.getAttribute("data-host-id") === "h1")!;
+      fireEvent.pointerEnter(inactive);
+      expect(screen.getByTestId("shell-nameplate-name")).toHaveTextContent("→ alpha");
+    } finally {
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origClientWidth);
+      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, "offsetWidth", origOffsetWidth);
+      leftDiv.remove();
+      toolDiv.remove();
+    }
   });
 });

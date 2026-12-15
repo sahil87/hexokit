@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useHostMetrics, useMetrics } from "@/contexts/session-context";
 import { useOptionalInstanceAccent } from "@/contexts/instance-accent-context";
 import { DetailsPopover } from "./details-popover";
@@ -10,26 +9,23 @@ import { useOptionalShellHosts } from "./desktop-shell/shell-hosts-context";
 export function HostDetails({
   connected,
   name,
-  peek = false,
+  peekName,
   machine,
   color,
   showQuickHostSwitcher = false,
-  quickHostSwitcher,
 }: {
   connected: boolean;
   name: string;
-  peek?: boolean;
+  peekName?: string;
   machine?: string;
   color?: string | null;
   showQuickHostSwitcher?: boolean;
-  quickHostSwitcher?: ReactNode;
 }) {
   const status = connected ? "Connected" : "Disconnected";
   const shellHosts = useOptionalShellHosts();
   const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
   const switcher =
-    quickHostSwitcher ??
-    (showQuickHostSwitcher &&
+    showQuickHostSwitcher &&
     shellHosts?.interactive &&
     shellHosts.servers &&
     shellHosts.servers.length > 1 ? (
@@ -58,7 +54,7 @@ export function HostDetails({
           />
         </div>
       </div>
-    ) : null);
+    ) : null;
 
   return (
     <DetailsPopover
@@ -74,7 +70,7 @@ export function HostDetails({
               style={{ backgroundColor: color }}
             />
           )}
-          <span className="truncate">{peek ? `→ ${name}` : name}</span>
+          <span className="truncate">{peekName ? `→ ${peekName}` : name}</span>
           <span
             role="img"
             aria-label={status}

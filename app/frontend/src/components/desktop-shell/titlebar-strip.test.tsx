@@ -9,6 +9,7 @@ import {
   type InstanceAccent,
 } from "@/contexts/instance-accent-context";
 import { ThemeProvider } from "@/contexts/theme-context";
+import { HostMetricsProvider, MetricsProvider } from "@/contexts/session-context";
 import { ToastProvider } from "@/components/toast";
 import { deriveUIColors, DEFAULT_DARK_THEME } from "@/themes";
 import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT, SHELL_STRIP_MARKER_CLASS } from "@/lib/shell-strip";
@@ -2233,5 +2234,108 @@ describe("ShellTitlebarStrip degraded branches", () => {
     expect(screen.queryByTestId("shell-host-square")).not.toBeInTheDocument();
     expect(screen.queryByTestId("shell-key-hint-pill")).not.toBeInTheDocument();
     expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-shell-drag");
+  });
+});
+
+describe("ShellTitlebarStrip folded HostSquares + HostDetails peek", () => {
+  const fiveHosts = [
+    { id: "h1", name: "alpha", url: "http://h1:3000", active: false },
+    { id: "h2", name: "bravo", url: "http://h2:3000", active: false },
+    { id: "h3", name: "charlie", url: "http://h3:3000", active: true },
+    { id: "h4", name: "delta", url: "http://h4:3000", active: false },
+    { id: "h5", name: "echo", url: "http://h5:3000", active: false },
+  ];
+
+  function FoldedHostSquaresHarness() {
+    const h = useShellHosts();
+    const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
+    if (!h.interactive || !h.servers) return null;
+    return (
+      <HostSquares
+        servers={h.servers}
+        platform={h.platform}
+        selfColor={stripeHex}
+        canReorder={h.canReorder}
+        visibleIndices={[2]}
+        hiddenCount={4}
+        compactGap
+        hintsOn={h.holdHints}
+        onSwitch={h.selectHost}
+        onHover={h.setHoverId}
+        onReorder={h.reorderHost}
+        onOpenMenu={h.openMenu}
+        onOpenActions={h.openActions}
+        onDraggingChange={h.setDragging}
+        onRelease={h.releaseSquares}
+      />
+    );
+  }
+
+  it("pins the active square, renders ●+N, and opens HostMenu showing all hosts when ●+N is clicked", async () => {
+    shellBridge(fiveHosts, "darwin", true);
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <InstanceAccentValueProvider value={accentValue()}>
+            <ShellHostsProvider>
+              <ShellTitlebarStrip connected />
+              <FoldedHostSquaresHarness />
+            </ShellHostsProvider>
+          </InstanceAccentValueProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const more = await screen.findByTestId("shell-host-more");
+    expect(more).toHaveTextContent("+4");
+    const squares = screen.getAllByTestId("shell-host-square");
+    expect(squares).toHaveLength(1);
+    expect(squares[0]).toHaveAttribute("aria-current", "true");
+    expect(squares[0]).toHaveAttribute("data-host-id", "h3");
+
+    fireEvent.click(more);
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitemradio");
+    expect(items.map((el) => el.textContent)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("alpha"),
+        expect.stringContaining("bravo"),
+        expect.stringContaining("charlie"),
+        expect.stringContaining("delta"),
+        expect.stringContaining("echo"),
+      ]),
+    );
+  });
+
+  it("keeps HostDetails popover header on the active host while hovering a quick-switcher square peeks Row 1", async () => {
+    shellBridge(hosts, "darwin", true);
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <MetricsProvider value={null}>
+            <HostMetricsProvider value={null}>
+              <InstanceAccentValueProvider value={accentValue()}>
+                <ShellHostsProvider>
+                  <ShellTitlebarStrip connected showQuickHostSwitcher />
+                </ShellHostsProvider>
+              </InstanceAccentValueProvider>
+            </HostMetricsProvider>
+          </MetricsProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const trigger = await screen.findByRole("button", { name: "Host details: studio-mac" });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Host details" });
+    expect(dialog).toHaveTextContent("studio-mac · Connected");
+
+    const switcher = within(dialog).getByTestId("host-details-quick-switcher");
+    const inactiveSquare = within(switcher)
+      .getAllByTestId("shell-host-square")
+      .find((el) => el.getAttribute("aria-current") !== "true")!;
+    fireEvent.pointerEnter(inactiveSquare);
+
+    expect(screen.getByTestId("shell-nameplate-name")).toHaveTextContent("→ lab");
+    expect(dialog).toHaveTextContent("studio-mac · Connected");
+    expect(dialog).not.toHaveTextContent("lab · Connected");
   });
 });

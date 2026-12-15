@@ -81,6 +81,14 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
    * sidebar head (`HexoKit home` brand anchor) sized over the sidebar track
    * plus the stage gap so its right edge lands on the content column's left
    * edge, while `Toggle navigation` lives in Row 1 (`browser-host-strip`).
+   *
+   * Steps:
+   * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
+   * 2. Locate the head (`header > div.absolute`) and assert it holds the
+   *    `HexoKit home` link while `browser-host-strip` holds `Toggle navigation`.
+   * 3. Read the head's and the aside's bounding boxes; assert the head hugs
+   *    the left edge (x ≤ 1) and its right edge lands on the content
+   *    column's left edge (the aside's right edge + the 6px stage gap, ±1px).
    */
   test("the head overlays the sidebar track: brand + toggle inside, right edge on the content column", async ({
     page,
@@ -107,10 +115,17 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
 
   /**
    * Proves: the 1px bottom border is ONE continuous line — it lives on the
-   * single full-width `<header>` (Row 2), while the head carries no border of
-   * its own.
+   * single full-width `<header>` (Row 2), which spans the entire viewport
+   * width; the head carries no border of its own.
+   *
+   * Steps:
+   * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
+   * 2. Assert exactly one `header` element exists and its box spans the full
+   *    1440px viewport width.
+   * 3. Read the header's computed `border-bottom-width`; assert `1px`.
+   * 4. Assert the head's computed `border-bottom-width` is `0px`.
    */
-  test("the 3px seam stays on the single full-width header", async ({ page }) => {
+  test("the 1px seam stays on the single full-width header", async ({ page }) => {
     await gotoTerminal(page);
 
     const header = page.locator("header");
@@ -155,18 +170,21 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
   });
 
   /**
-   * Proves: the head's controls are keyboard-reachable in order — the brand
-   * link, the New split's primary and caret, then the toggle button are
-   * consecutive Tab stops from the window start (Constitution V).
+   * Proves: Row 1 chrome controls and Row 2's sidebar-head brand link are
+   * keyboard-reachable in visual reading order — Row 1's `Toggle navigation`
+   * and New-split primary/caret precede Row 2's `HexoKit home` brand anchor
+   * (Constitution V).
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
    * 2. Press Tab (bounded loop, ≤20 presses, keyboard modality from a fresh
-   *    page) until the `HexoKit home` link is `document.activeElement`.
-   * 3. Press Tab; assert the New split's primary has focus, then Tab again for
-   *    its caret, then Tab once more for the `Toggle navigation` button.
+   *    page) until Row 1's `Toggle navigation` button is focused.
+   * 3. Continue Tabbing through Row 1 to `new-split-primary`, then one Tab
+   *    to `new-split-caret`.
+   * 4. Continue Tabbing past Row 1 overflow into Row 2 and assert the head's
+   *    `HexoKit home` link receives focus.
    */
-  test("Tab reaches the head's brand link, the New split, then its toggle, in order", async ({ page }) => {
+  test("Tab reaches Row 1 controls, then the head's brand link, in order", async ({ page }) => {
     await gotoTerminal(page);
 
     const toggle = page.getByRole("button", { name: "Toggle navigation" });

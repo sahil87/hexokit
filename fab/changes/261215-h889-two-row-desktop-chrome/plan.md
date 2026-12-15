@@ -168,6 +168,14 @@ Mobile (`< sm` / coarse pointer), Zen mode, Chrome-less pop-outs (`?pop=`), and 
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - Blueprint study `docs/wiki/two-row-desktop-chrome-studies.html` and its index row in `docs/specs/index.md` are part of this change.
 
+## Deletion Candidates
+
+- `app/frontend/src/components/desktop-shell/key-hint-pill.tsx` (`KeyHintPill`) — removed from `ShellTitlebarStrip`; zero runtime call sites remain.
+- `app/frontend/src/lib/shell-strip.ts:308-315` (`keyHintLabel`, `keyHintTip`) — only imported by the now-unused `KeyHintPill`.
+- `app/frontend/src/globals.css:664-688` (`.rk-strip-pill` rules) — styling for the removed `KeyHintPill`.
+- `app/frontend/src/components/top-bar.tsx:2410,2420,2627` (`WindowHeading` `display` prop) — superseded by `renderDisplay`; zero call sites remain.
+- `app/frontend/src/components/top-bar.tsx:488-581` (`SidebarHead` non-`twoRowDesktop` branch) — production desktop routes always pass `leftSlot`/`toolSlot` (`twoRowDesktop=true`) and mobile never mounts `SidebarHead`; only legacy standalone unit tests still exercise it.
+
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |

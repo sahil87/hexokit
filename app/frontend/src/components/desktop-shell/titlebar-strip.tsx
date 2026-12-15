@@ -330,6 +330,7 @@ function ShellTitlebarStripInner({
         <LeftSlot leftRef={leftRef} />
         <Nameplate
           data={preview && hovered ? previewNameplate(hovered) : activeData}
+          activeName={activeData.name}
           peek={preview}
           color={displayColor}
           showQuickHostSwitcher={showQuickHostSwitcher}

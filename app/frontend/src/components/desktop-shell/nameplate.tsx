@@ -54,6 +54,9 @@ function FieldContent({ field }: { field: NameplateField }) {
 
 export interface NameplateProps {
   data: NameplateData;
+  /** Active host name when `data` holds a hover-peeked host, keeping the
+   *  HostDetails popover bound to the active host's metrics. */
+  activeName?: string;
   peek?: boolean;
   /** Host accent color swatch shown beside the host name in the desktop shell. */
   color?: string | null;
@@ -68,6 +71,7 @@ export interface NameplateProps {
 
 export function Nameplate({
   data,
+  activeName,
   peek = false,
   color,
   showQuickHostSwitcher = false,
@@ -128,8 +132,8 @@ export function Nameplate({
       ) : (
         <HostDetails
           connected={connected}
-          name={data.name}
-          peek={peek}
+          name={activeName ?? data.name}
+          peekName={peek ? data.name : undefined}
           machine={data.userMachine}
           color={color}
           showQuickHostSwitcher={showQuickHostSwitcher}

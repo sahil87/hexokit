@@ -135,7 +135,7 @@ test.describe("New split button (desktop)", () => {
    * 3. Click the toggle again; assert `sidebar-head` returns and `+ Group` stays in Row 1.
    */
   test("sidebar closed: an icon-only split follows the hamburger", async ({ page }) => {
-    await gotoServerReady(page, SEED_SESSION ? TMUX_SERVER : TMUX_SERVER, SEED_SESSION);
+    await gotoServerReady(page, TMUX_SERVER, SEED_SESSION);
     const row1 = page.getByTestId("browser-host-strip");
     const toggle = row1.getByRole("button", { name: "Toggle navigation" });
     await toggle.click();

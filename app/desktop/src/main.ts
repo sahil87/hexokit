@@ -756,7 +756,7 @@ function captureLastPathForView(hostId: string, contents: WebContents): void {
 // no-drag blank underlay while a view covers it — BLANK_UNDERLAY_URL, see
 // blankWelcomeUnderlay); host content lives in per-(window, host)
 // WebContentsViews attached over the FULL window content bounds — the SPA
-// draws the 28px titlebar strip itself, so full-bounds views reproduce
+// draws the 32px titlebar strip itself, so full-bounds views reproduce
 // today's rendering exactly. Views are created lazily on first visit in
 // THAT window and stay alive until their host is removed or the window is
 // torn down; a switch is a detach/attach flip, never a reload. The same
@@ -4296,7 +4296,7 @@ function createWindow(bounds: WindowBounds | null): BrowserWindow {
       : {}),
     backgroundColor: "#0f1117",
     // Hidden native titlebar: the page's top edge is the visible "titlebar"
-    // (the SPA draws a 28px accent strip; ./strip's fallback CSS covers older
+    // (the SPA draws a 32px accent strip; ./strip's fallback CSS covers older
     // SPAs). macOS composites the traffic lights over the strip; win/linux
     // draw native window controls over its right end via the overlay. The
     // overlay always renders ABOVE attached views.
