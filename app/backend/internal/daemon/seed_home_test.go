@@ -289,3 +289,30 @@ func TestSeedHomeWorkspaceIfFresh_CreateFailureLeavesMarkerUnwritten(t *testing.
 	}
 	assertFileExists(t, marker, false)
 }
+
+func TestSeedHomeWorkspaceIfFresh_MarkerStatErrorFailsClosed(t *testing.T) {
+	t.Setenv(tmux.ServerAllowlistEnv, "")
+	// Place a regular file where the marker's parent directory would be so
+	// os.Stat(marker) returns ENOTDIR (non-NotExist error).
+	blockingFile := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blockingFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(blockingFile, "home-seeded")
+	called := false
+
+	seeded, err := SeedHomeWorkspaceIfFresh(context.Background(), SeedHomeOptions{
+		MarkerPath: marker,
+		SnapStore:  snapshot.NewStore(t.TempDir()),
+		CreateSession: func(string, string, string, string) error {
+			called = true
+			return nil
+		},
+	})
+	if err == nil || seeded {
+		t.Fatalf("got (%v, %v), want (false, non-nil error)", seeded, err)
+	}
+	if called {
+		t.Error("CreateSession should not be called when marker stat fails")
+	}
+}

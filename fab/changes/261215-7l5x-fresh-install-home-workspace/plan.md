@@ -122,37 +122,41 @@ On initial page load of `/` (`HostOverviewPage`), when **all** of the following 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `apphome.HomeSeededPath()` returns `<state>/home-seeded` and `daemon.SeedHomeWorkspaceIfFresh` creates tmux server `home` / session `home` / window `home` at `$HOME` (`tmux.ServerBirthDir()`) and writes `<state>/home-seeded` atomically after creation succeeds
-- [ ] A-002 R2: `daemon.SeedHomeWorkspaceIfFresh` enforces all 4 guards (allowlist skips without writing marker; existing marker skips; non-infra live workspace writes marker and skips; existing snapshot/tombstone/cohort writes marker and skips) and fails closed on store/stat read errors
-- [ ] A-003 R3: `app/backend/cmd/xk/serve.go` invokes `daemon.SeedHomeWorkspaceIfFresh` strictly after `snapStore.ReconcileOnStartup` and before `snapshotter.Start(ctx)`, calling `supervisor.ObserveSocket(daemon.DefaultHomeServer)` on success without aborting startup on error
-- [ ] A-004 R4: `HostOverviewPage` redirects `/` to `/home/<window>` with `replace: true` once per page load when `serversLoaded`, `recovery.loaded && offers.length === 0`, `!settingsOpen`, and `home` is the sole non-infra workspace
-- [ ] A-005 R5: `RecoveryState` exposes `loaded: boolean`, and `HostOverviewPage` waits until `serversLoaded && recovery.loaded`, consuming the redirect without navigating when `?settings=` is open, recovery offers exist, or workspaces are not solely `home`
+- [x] A-001 R1: `apphome.HomeSeededPath()` returns `<state>/home-seeded` and `daemon.SeedHomeWorkspaceIfFresh` creates tmux server `home` / session `home` / window `home` at `$HOME` (`tmux.ServerBirthDir()`) and writes `<state>/home-seeded` atomically after creation succeeds
+- [x] A-002 R2: `daemon.SeedHomeWorkspaceIfFresh` enforces all 4 guards (allowlist skips without writing marker; existing marker skips; non-infra live workspace writes marker and skips; existing snapshot/tombstone/cohort writes marker and skips) and fails closed on store/stat read errors
+- [x] A-003 R3: `app/backend/cmd/xk/serve.go` invokes `daemon.SeedHomeWorkspaceIfFresh` strictly after `snapStore.ReconcileOnStartup` and before `snapshotter.Start(ctx)`, calling `supervisor.ObserveSocket(daemon.DefaultHomeServer)` on success without aborting startup on error
+- [x] A-004 R4: `HostOverviewPage` redirects `/` to `/home/<window>` with `replace: true` once per page load when `serversLoaded`, `recovery.loaded && offers.length === 0`, `!settingsOpen`, and `home` is the sole non-infra workspace
+- [x] A-005 R5: `RecoveryState` exposes `loaded: boolean`, and `HostOverviewPage` waits until `serversLoaded && recovery.loaded`, consuming the redirect without navigating when `?settings=` is open, recovery offers exist, or workspaces are not solely `home`
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: Unit tests in `app/backend/internal/apphome/apphome_test.go` and `app/backend/internal/daemon/seed_home_test.go` exercise fresh seeding, infra-only live servers (`rk-daemon`, `rk-test-*`), and session-creation failure leaving marker unwritten
-- [ ] A-007 R2: Unit tests in `app/backend/internal/daemon/seed_home_test.go` exercise allowlist active (no marker written), pre-existing marker, non-infra live workspace, active cohort, shutdown cohort, live snapshot, died tombstone, and corrupt shutdown cohort
-- [ ] A-008 R4: Unit tests in `app/frontend/src/components/host-overview-page.test.tsx` and Playwright spec `app/frontend/tests/e2e/fresh-home-landing.spec.ts` exercise sole-`home` redirect, no re-redirect on subsequent `/` visit, `/?settings=hosts` stay, recovery-offers stay (including pending-fetch hold), and multi-/non-`home` workspace stay
+- [x] A-006 R1: Unit tests in `app/backend/internal/apphome/apphome_test.go` and `app/backend/internal/daemon/seed_home_test.go` exercise fresh seeding, infra-only live servers (`rk-daemon`, `rk-test-*`), and session-creation failure leaving marker unwritten
+- [x] A-007 R2: Unit tests in `app/backend/internal/daemon/seed_home_test.go` exercise allowlist active (no marker written), pre-existing marker, non-infra live workspace, active cohort, shutdown cohort, live snapshot, died tombstone, and corrupt shutdown cohort
+- [x] A-008 R4: Unit tests in `app/frontend/src/components/host-overview-page.test.tsx` and Playwright spec `app/frontend/tests/e2e/fresh-home-landing.spec.ts` exercise sole-`home` redirect, no re-redirect on subsequent `/` visit, `/?settings=hosts` stay, recovery-offers stay (including pending-fetch hold), and multi-/non-`home` workspace stay
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R1: `SeedHomeWorkspaceIfFresh` creates the marker parent directory (`os.MkdirAll`) before `fsatomic.WriteFile` so a brand-new machine with no `<state>` directory yet succeeds cleanly
+- [x] A-009 R1: `SeedHomeWorkspaceIfFresh` creates the marker parent directory (`os.MkdirAll`) before `fsatomic.WriteFile` so a brand-new machine with no `<state>` directory yet succeeds cleanly
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named constants, injectable test seams, explicit argv execution via `internal/tmux/`, `useSettingsDialog()` for `?settings=` state, Constitution Test Intent Comments on Playwright `test()` blocks)
-- [ ] A-011 No unnecessary duplication: Reuses `tmux.CreateSessionForRestore`, `tmux.ServerBirthDir`, `fsatomic.WriteFile`, `isInfraServer`, and `resolveServerLandingWindow` without duplicating argv builders or landing-window resolution
-- [ ] A-012 Verification gates pass: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "fresh-home-landing"`, and `just build` all succeed cleanly
+- [x] A-010 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named constants, injectable test seams, explicit argv execution via `internal/tmux/`, `useSettingsDialog()` for `?settings=` state, Constitution Test Intent Comments on Playwright `test()` blocks)
+- [x] A-011 No unnecessary duplication: Reuses `tmux.CreateSessionForRestore`, `tmux.ServerBirthDir`, `fsatomic.WriteFile`, `isInfraServer`, and `resolveServerLandingWindow` without duplicating argv builders or landing-window resolution
+- [x] A-012 Verification gates pass: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "fresh-home-landing"`, and `just build` all succeed cleanly *(verified: `just lint` 0 issues; affected Go packages/tests pass under `-race`; `just check` & `just test-frontend` 337/337 files pass; `just test-e2e "fresh-home-landing"` 3/3 pass; `just build` passes; pre-existing macOS-only failures in untouched `hexokit/api` and `internal/daemon/gui_test.go` are unrelated)*
 
 ### Security
 
-- [ ] A-013 R1: All tmux subprocess execution uses `internal/tmux` with `exec.CommandContext` timeout and explicit argv slices (Constitution I — zero shell strings)
+- [x] A-013 R1: All tmux subprocess execution uses `internal/tmux` with `exec.CommandContext` timeout and explicit argv slices (Constitution I — zero shell strings)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

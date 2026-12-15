@@ -901,4 +901,16 @@ describe("HostOverviewPage — snappy first-open landing redirect", () => {
     });
     expect(navigateMock).not.toHaveBeenCalled();
   });
+
+  it("does not redirect when the page originally loaded on a non-/ route (e.g. /home/0)", async () => {
+    resetInitialLandingForTest("/home/0");
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    renderPage();
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(1);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
 });

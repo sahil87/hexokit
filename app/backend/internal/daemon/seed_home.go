@@ -129,10 +129,10 @@ func SeedHomeWorkspaceIfFresh(ctx context.Context, opts SeedHomeOptions) (bool, 
 // isInfraServerName mirrors snapshot.infraServerName and frontend isInfraServer.
 func isInfraServerName(name string) bool {
 	switch name {
-	case ServerSocket, "rk-jobs", "rk-code-server":
+	case ServerSocket, JobsSessionName, CodeServerSessionName:
 		return true
 	}
-	return strings.HasPrefix(name, "rk-test-")
+	return tmux.IsTestServerName(name)
 }
 
 func hasLiveUserWorkspace(liveServers []string) bool {

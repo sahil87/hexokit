@@ -92,18 +92,18 @@ test.describe("fresh-home-landing demo", () => {
     await beat(page, 1_800);
 
     // Explicit visit to Host Overview stays put instead of re-redirecting.
-    await page.keyboard.press("Meta+k");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const paletteInput = page.getByPlaceholder(/Type a command/i);
-    if (!(await paletteInput.isVisible({ timeout: 1_500 }).catch(() => false))) {
-      await page.keyboard.press("Control+k");
+    for (const chord of ["Meta+k", "Shift+Control+k", "Control+k"]) {
+      await page.keyboard.press(chord);
+      if (await paletteInput.isVisible({ timeout: 800 }).catch(() => false)) break;
     }
-    if (await paletteInput.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await paletteInput.fill("Go: Host");
-      await beat(page, 600);
-      await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
-      await expect(page.getByText("Host Overview")).toBeVisible({ timeout: 5_000 });
-      await beat(page, 1_500);
-    }
+    await expect(paletteInput).toBeVisible({ timeout: 5_000 });
+    await paletteInput.fill("Go: Host");
+    await beat(page, 600);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
+    await expect(page.getByText("Host Overview")).toBeVisible({ timeout: 5_000 });
+    await beat(page, 1_500);
   });
 });

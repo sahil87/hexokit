@@ -8,8 +8,24 @@
  * `rk-test-e2e-<token>-*` and must never touch a real `home` tmux socket on the
  * host. No host-global state is mutated.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mockStateSocket } from "./_state-socket-mock";
+
+async function openCommandPalette(page: Page): Promise<Locator> {
+  const input = page.getByPlaceholder(/Type a command/i);
+  const chords = ["Meta+k", "Shift+Control+k", "Control+k"];
+  for (let round = 0; round < 2; round++) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    for (const chord of chords) {
+      await page.keyboard.press(chord);
+      if (await input.isVisible({ timeout: 800 }).catch(() => false)) {
+        return input;
+      }
+    }
+  }
+  await expect(input).toBeVisible({ timeout: 5_000 });
+  return input;
+}
 
 const HOME_SESSIONS = JSON.stringify([
   {
@@ -76,8 +92,9 @@ test.describe("fresh-install home workspace landing", () => {
    * 1. Stub `/api/servers` with `home` + `rk-daemon`, empty `/api/recovery`,
    *    and `/ws/state` delivering `home:home` (`@0`).
    * 2. Navigate to `/`.
-   * 3. Assert the browser lands on `/home/0` showing the `home` tab.
-   * 4. Navigate back to `/` via the top-bar host nameplate link.
+   * 3. Assert the browser lands on `/home/0`.
+   * 4. Open the command palette (`Cmd/Ctrl+K`) and run `Go: Host` to navigate
+   *    back to `/`.
    * 5. Assert the URL stays on `/` and Host Overview remains visible.
    */
   test("redirects / to /home/0 on initial load and stays on / when revisited", async ({
@@ -90,12 +107,7 @@ test.describe("fresh-install home workspace landing", () => {
 
     // Open Host Overview via the command palette so both desktop and mobile
     // layouts exercise explicit navigation back to `/` without a full reload.
-    await page.keyboard.press("Meta+k");
-    const paletteInput = page.getByPlaceholder(/Type a command/i);
-    if (!(await paletteInput.isVisible({ timeout: 1_500 }).catch(() => false))) {
-      await page.keyboard.press("Control+k");
-    }
-    await expect(paletteInput).toBeVisible({ timeout: 5_000 });
+    const paletteInput = await openCommandPalette(page);
     await paletteInput.fill("Go: Host");
     await page.keyboard.press("Enter");
 
@@ -154,6 +166,39 @@ test.describe("fresh-install home workspace landing", () => {
 
     await expect(page.getByText("Host Overview")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("prior-box", { exact: true })).toBeVisible({ timeout: 5_000 });
+    await page.waitForTimeout(400);
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  /**
+   * Proves: reloading or deep-linking directly to `/home/0` on a sole-`home`
+   * host initializes the landing flag as consumed, so navigating to `/` via
+   * `Go: Host` stays on Host Overview instead of bouncing back to `/home/0`.
+   *
+   * Steps:
+   * 1. Stub `/api/servers` with `home` + `rk-daemon`, empty `/api/recovery`,
+   *    and `/ws/state` delivering `home:home` (`@0`).
+   * 2. Load `/home/0` directly (simulating a reload or deep link).
+   * 3. Open the command palette (`Cmd/Ctrl+K`) and run `Go: Host`.
+   * 4. Assert the URL lands on `/` and Host Overview stays visible without
+   *    bouncing back to `/home/0`.
+   */
+  test("stays on / after navigating from an initial /home/0 page load", async ({
+    page,
+  }) => {
+    await stubFreshHomeHost(page);
+    await page.goto("/home/0");
+    await expect(page).toHaveURL(/\/home\/0$/, { timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Rename tab home" })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    const paletteInput = await openCommandPalette(page);
+    await paletteInput.fill("Go: Host");
+    await page.keyboard.press("Enter");
+
+    await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
+    await expect(page.getByText("Host Overview")).toBeVisible({ timeout: 5_000 });
     await page.waitForTimeout(400);
     await expect(page).toHaveURL(/\/$/);
   });
