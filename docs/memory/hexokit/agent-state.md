@@ -1324,21 +1324,29 @@ TTY or an agent passing `--yes` — sees the error and can act.
 ### The hook line execs one executable: the launcher when rk owns it
 **Decision**: the installed line names a single absolute executable — the
 rk-owned launcher (Cellar-targeted) when the launcher-pointer step reports it in
-place, else the brew stable symlink from `resolveRkPath()`.
-**Why**: gig's installed argv runs as ONE command, so the old `launcher || stable`
-shell fallback cannot be expressed. The launcher is the smaller upgrade hole:
+place, else the brew stable symlink from `resolveRkPath()`. During `xk update`,
+`brew upgrade` runs with `HOMEBREW_NO_INSTALL_CLEANUP=1`, `xk update` atomically
+re-points the rk-owned launcher symlink (`repointLauncherTarget`) to the newly
+linked Cellar binary (`filepath.EvalSymlinks(brewBinPath)`) before running
+best-effort `brew cleanup` (skipping cleanup if re-pointing an old-keg symlink
+fails), and `xk serve` retains its start-time `repointLauncher(true)` as
+recovery for manual `brew upgrade`.
+**Why**: gig's installed argv runs as ONE command without a shell `||` fallback.
 Homebrew unlinks the stable symlink before the network-bound install phase and
-relinks in `finish`, while the Cellar target survives until post-link cleanup —
-after which the restarted daemon has re-pointed the launcher. code-server's
-`RK_BIN` uses the same launcher for the same window. A foreign or declined
-pointer falls back to the stable path, which covers the cleanup-to-re-point gap.
-Exposing `active`'s age on the machine surfaces is the defense in depth against
-any lost write that still slips through.
+relinks in `finish`, while the old Cellar target stays on disk under
+`HOMEBREW_NO_INSTALL_CLEANUP=1` until `xk update` atomically swaps the launcher
+symlink onto the new Cellar binary and then cleans up the superseded keg —
+eliminating the cleanup-to-restart dangling window. code-server's `RK_BIN` uses
+the same launcher for the same window. A foreign or declined pointer falls back
+to the stable path. Exposing `active`'s age on the machine surfaces is the
+defense in depth against any lost write that still slips through.
 **Rejected**: a second path in the argv (gig's argv is a single command; a shell
-chain would re-freeze logic in settings); inline `tmux set-option` fallback
+chain would re-freeze logic in settings); converting the launcher symlink into a
+`/bin/sh` wrapper script (breaks symlink-only ownership guards across versions
+and adds a hop to `agentHookAncestorHops`); inline `tmux set-option` fallback
 (re-freezes option name/format); Cellar path pinned as the only path at install
 (re-freezes the hook).
-*Introduced by*: 260916-la8z-hook-launcher-upgrade-window; 261207-nwno-hooks-through-gig-events
+*Introduced by*: 260916-la8z-hook-launcher-upgrade-window; 261207-nwno-hooks-through-gig-events; 261215-plox-fix-upgrade-hook-launcher-window
 
 ### The launcher's install-time target resolves the PATH-found stable symlink
 **Decision**: the launcher's target at install time is
