@@ -147,7 +147,13 @@ test("uniform button heights across Row 1, Row 2, and Settings", async ({ page }
   await beat(page, 1400);
 
   // 2. Open Settings -> Appearance (Theme mode, Status badge, Zoom steppers + Reset)
-  await page.getByRole("button", { name: "Open settings" }).click();
+  const settingsBtn = page.getByRole("button", { name: "Open settings" });
+  if (await settingsBtn.count()) {
+    await settingsBtn.click();
+  } else {
+    await page.getByRole("button", { name: "More controls" }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+  }
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("tab", { name: "Appearance" }).click();
