@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Every tab has a real address now. Paste it into ⌘K from anywhere.</title>
+  <meta name="description" content="Copy a tab's canonical URL from its hover card or ⌘K, paste it into ⌘K to jump across hosts, or hand it straight to any xk CLI command.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: postcard with a canonical tab URL flying from one host into a ⌘K search box that teleports to the tab. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.5; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .palette { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .hit { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: none; }
+    .stamp { fill: color-mix(in srgb, var(--bn-accent) 20%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.6; }
+    .arc { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 6 5; }
+    .dot { fill: var(--bn-fg); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .url { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
+    .mono { font: 10.5px ui-monospace, monospace; fill: var(--bn-fg); }
+    .muted { font: 10px ui-monospace, monospace; fill: var(--bn-muted); }
+    .glide { animation: glide 3.4s ease-in-out infinite; }
+
+    @keyframes glide { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure holds up a postcard stamped with a canonical tab URL (https://hk-box.ts.net/work/12). A dashed green arc carries it into a Cmd+K command palette box showing Jump to hk-box > work > @12, while hexagon-headed HexoKit lands right beside it.">
+        <defs>
+          <filter id="rough-url"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="42"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-url)">
+          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
+
+          <!-- sender on the left -->
+          <circle class="ink" cx="56" cy="86" r="13"></circle>
+          <circle class="dot" cx="59" cy="84" r="2"></circle><circle class="dot" cx="65" cy="84" r="2"></circle>
+          <path class="ink" d="M56 99 L56 142 M56 142 L44 178 M56 142 L68 178 M56 112 L88 106 M56 112 L38 128"></path>
+
+          <!-- postcard with tab URL -->
+          <g class="glide">
+            <rect class="card" x="92" y="70" width="186" height="62" rx="5"></rect>
+            <rect class="stamp" x="246" y="78" width="24" height="20" rx="2"></rect>
+            <path class="ink-soft" d="M104 114 H210 M104 122 H176"></path>
+          </g>
+
+          <!-- dashed teleport arc -->
+          <path class="arc" d="M284 96 Q314 64 342 86"></path>
+          <path class="ink" d="M336 78 L345 87 L334 91" style="stroke: var(--bn-accent)"></path>
+
+          <!-- ⌘K palette receiving the pasted URL -->
+          <rect class="palette" x="352" y="48" width="244" height="106" rx="8"></rect>
+          <path class="ink-soft" d="M352 78 H596"></path>
+          <rect class="hit" x="360" y="86" width="228" height="28" rx="4"></rect>
+
+          <!-- tiny HexoKit popping out below-right -->
+          <path class="hex" d="M538 142 L552 142 L559 154 L552 166 L538 166 L531 154 Z"></path>
+          <circle class="dot" cx="542" cy="153" r="1.8"></circle><circle class="dot" cx="549" cy="153" r="1.8"></circle>
+          <path class="ink" d="M545 166 L545 180 M545 172 L534 178 M545 172 L556 178"></path>
+        </g>
+
+        <g class="glide">
+          <text class="muted" x="104" y="88">TAB ADDRESS</text>
+          <text class="url" x="104" y="104">hk-box.ts.net/work/12</text>
+          <text class="muted" x="258" y="92" text-anchor="middle">@12</text>
+        </g>
+
+        <text class="muted" x="364" y="67">⌘K</text>
+        <text class="mono" x="386" y="67">hk-box/work/@12</text>
+        <text class="url" x="368" y="104">› Jump to hk-box › work › @12</text>
+        <text class="muted" x="368" y="132">works in browser, app &amp; xk CLI</text>
+
+        <path class="bubble" d="M18 10 H246 Q254 10 254 18 V36 Q254 44 246 44 H76 L62 56 L62 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="132" y="31" text-anchor="middle">look at this tab on build-1</text>
+      </svg>
+    </div>
+    <h1>Every tab has a real address now. Paste it into ⌘K from anywhere.</h1>
+    <p>Every tab carries a canonical URL (<code>https://…/workspace/12</code>) and short address (<code>host/workspace/@12</code>) that work identically across the UI, push pings, and the CLI.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span><strong>Copy &amp; Paste-to-Jump:</strong> copy a tab's link from its hover card or <code>⌘K</code> → <em>Tab: Copy Canonical Link</em>, then paste it into <code>⌘K</code> on any host to jump straight there.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Universal CLI targets:</strong> pass a tab URL or <code>host/work/@12</code> straight to <code>xk mux</code>, <code>xk tab</code>, or <code>xk board</code> — local runs directly, remote routes through MCP.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Already in your receipts:</strong> <code>xk tab url</code> prints it, and <code>xk context save</code>, push notifications, and operator briefs include it automatically.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

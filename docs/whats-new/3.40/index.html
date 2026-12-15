@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Three Enter keys walk into the compose box.</title>
+  <meta name="description" content="In the compose box: Enter sends, Shift+Enter adds a new line, and Alt/⌥+Enter pastes into the terminal without hitting Enter.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: three clean keycap panels — Enter (send), Shift+Enter (new line), Alt+Enter (stage without sending). */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .lane { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .lane-acc { fill: color-mix(in srgb, var(--bn-accent) 10%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .keycap { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.3; stroke-linejoin: round; }
+    .keycap-acc { fill: color-mix(in srgb, var(--bn-accent) 18%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .caret { fill: var(--bn-accent); animation: blink 1.1s steps(1) infinite; }
+    .ktxt { font: 700 13px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .ktxt-acc { font: 700 13px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .head { font: 700 12px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .head-acc { font: 700 12px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .sub { font: 10.5px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .code { font: 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .nudge { animation: nudge 3.2s ease-in-out infinite; }
+
+    @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    @keyframes nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: three side-by-side keycap panels for the compose box. First: Enter sends immediately. Second: Shift+Enter adds a new line inside the compose box. Third: Alt/Option+Enter pastes the draft into the terminal prompt without sending.">
+        <defs>
+          <filter id="rough-compose"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="47"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.1"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-compose)">
+          <path class="ink-soft" d="M12 184 Q160 181 310 184 T608 183"></path>
+
+          <!-- Lane 1: Enter = Send -->
+          <rect class="lane-acc" x="18" y="24" width="184" height="148" rx="8"></rect>
+          <rect class="keycap-acc" x="60" y="40" width="100" height="34" rx="6"></rect>
+          <g class="nudge">
+            <path class="arrow" d="M148 124 H180 M172 118 L181 124 L172 130"></path>
+          </g>
+          <path class="ink-soft" d="M36 118 H134 M36 132 H116"></path>
+
+          <!-- Lane 2: Shift+Enter = New line -->
+          <rect class="lane" x="218" y="24" width="184" height="148" rx="8"></rect>
+          <rect class="keycap" x="240" y="40" width="140" height="34" rx="6"></rect>
+          <path class="ink-soft" d="M238 118 H342"></path>
+          <path class="arrow" d="M348 118 V136 H244 M252 130 L242 136 L252 142"></path>
+          <rect class="caret" x="258" y="144" width="6" height="12" rx="1"></rect>
+
+          <!-- Lane 3: Alt+Enter = Paste without sending -->
+          <rect class="lane" x="418" y="24" width="184" height="148" rx="8"></rect>
+          <rect class="keycap" x="440" y="40" width="140" height="34" rx="6"></rect>
+          <rect class="ink-soft" x="434" y="112" width="152" height="30" rx="4" style="fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg))"></rect>
+          <rect class="caret" x="556" y="121" width="6" height="12" rx="1"></rect>
+        </g>
+
+        <!-- Lane 1 text -->
+        <text class="ktxt-acc" x="110" y="62">Enter ⏎</text>
+        <text class="head-acc" x="110" y="98">send now</text>
+        <text class="sub" x="110" y="158">appends &amp; runs</text>
+
+        <!-- Lane 2 text -->
+        <text class="ktxt" x="310" y="62">Shift + Enter</text>
+        <text class="head" x="310" y="98">new line</text>
+        <text class="sub" x="310" y="164">stay in compose box</text>
+
+        <!-- Lane 3 text -->
+        <text class="ktxt" x="510" y="62">⌥ / Alt + Enter</text>
+        <text class="head" x="510" y="98">paste, don't send</text>
+        <text class="code" x="442" y="131">&gt; fix tests --watch</text>
+        <text class="sub" x="510" y="158">review before running</text>
+      </svg>
+    </div>
+    <h1>Three Enter keys walk into the compose box.</h1>
+    <p>The compose box has three simple Enter actions — send right away, add a new line, or stage text in the terminal without hitting run.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span><strong><code>Enter</code> sends:</strong> appends your text onto the terminal prompt and submits (an empty <code>Enter</code> sends a bare newline).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong><code>Shift+Enter</code> adds a new line:</strong> write multi-line prompts inside the compose box (on phones, tap the <code>⏎</code> chip).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong><code>⌥+Enter</code> / <code>Alt+Enter</code> stages without sending:</strong> pastes your draft into the terminal prompt and holds Enter so you can tweak it first. Toggle compose anytime with <code>⌘I</code>.</span></li>
+    </ul>
+  </main>
+</body>
+</html>
