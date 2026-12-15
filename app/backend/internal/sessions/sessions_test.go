@@ -1058,10 +1058,25 @@ func TestDeriveAgentCanFork(t *testing.T) {
 	SetAgentFacts(func() gigfacts.Facts { return facts })
 	t.Cleanup(func() { SetAgentFacts(nil) })
 
-	ref := "5d80479e-8f25-46cd-a0d4-e51435508a37"
-	for provider, want := range map[string]bool{"claude": true, "codex": true, "kimi": false, "gemini": false, "": false, "nope": false} {
-		if got := deriveAgentCanFork(provider, ref); got != want {
-			t.Errorf("deriveAgentCanFork(%q) = %v, want %v", provider, got, want)
+	uuid := "5d80479e-8f25-46cd-a0d4-e51435508a37"
+	for _, tc := range []struct {
+		provider string
+		ref      string
+		want     bool
+	}{
+		{"claude", uuid, true},
+		{"codex", uuid, true},
+		{"pi", uuid, true},
+		{"agy", uuid, false},
+		{"copilot", uuid, false},
+		{"gemini", uuid, false},
+		{"kimi", "session_" + uuid, false},
+		{"opencode", "ses_0123456789abABCDEFGHIJKLMN", false},
+		{"", uuid, false},
+		{"nope", uuid, false},
+	} {
+		if got := deriveAgentCanFork(tc.provider, tc.ref); got != tc.want {
+			t.Errorf("deriveAgentCanFork(%q, %q) = %v, want %v", tc.provider, tc.ref, got, tc.want)
 		}
 	}
 	// The floor: refs the endpoint would 404 must not advertise fork.

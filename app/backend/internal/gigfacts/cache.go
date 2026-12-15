@@ -25,7 +25,9 @@ import (
 // Version 3 added the events payload rows (chat field, mid-turn sources,
 // idle field) the hook writer reads for a flagless hook line; a version-2
 // cache lacks them, so it is refused and re-read.
-const cacheVersion = 3
+// Version 4 added the chat.resume and chat.fork argv templates used for
+// direct-resume session recovery; a version-3 cache lacks them.
+const cacheVersion = 4
 
 // cacheReadLimit bounds a seed-cache read. The facts for every shipped CLI
 // are a few tens of KiB; anything near this size is not a cache gig wrote.

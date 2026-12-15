@@ -3787,13 +3787,30 @@ function AppShell() {
   // row and in-flight contract live in useForkWindow.
   const handleForkWindow = useForkWindow(navigateToSpawnedWindow);
 
-  const inGitRepo = Boolean(currentWindow && windowBranch(currentWindow));
-  const canForkCurrent = Boolean(currentWindow && canForkWindow(currentWindow));
+  // Resolve the launcher's target window & session from the focused split tile
+  // (falling back to the route window on single-tile views) so ⌘T / ⌘D fork &
+  // git-repo context match whichever terminal tile currently holds focus.
+  const launcherTarget = useMemo(() => {
+    if (focusedTileWindowId && focusedTileWindowId !== windowParam) {
+      for (const s of sessions) {
+        const match = s.windows.find((w) => w.windowId === focusedTileWindowId);
+        if (match) return { sessionName: s.name, window: match };
+      }
+    }
+    return { sessionName, window: currentWindow };
+  }, [focusedTileWindowId, windowParam, sessions, sessionName, currentWindow]);
+
+  const launcherWindow = launcherTarget.window;
+  const launcherSessionName = launcherTarget.sessionName;
+  const inGitRepo = Boolean(launcherWindow && windowBranch(launcherWindow));
+  const canForkCurrent = Boolean(launcherWindow && canForkWindow(launcherWindow));
 
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  const sessionNameRef = useRef(sessionName);
-  sessionNameRef.current = sessionName;
+  const sessionNameRef = useRef(launcherSessionName);
+  sessionNameRef.current = launcherSessionName;
+  const launcherWindowRef = useRef(launcherWindow);
+  launcherWindowRef.current = launcherWindow;
   const focusedLeafIdRef = useRef(focusedLeafId);
   focusedLeafIdRef.current = focusedLeafId;
 
@@ -3831,7 +3848,7 @@ function AppShell() {
   const executeTabLauncherAction = useCallback(
     (actionId: TabLauncherActionId, destination: TabLauncherDestination) => {
       const targetSession = sessionNameRef.current;
-      const curWin = currentWindowRef.current;
+      const curWin = launcherWindowRef.current;
       if (!targetSession) return;
       const originWindowId = windowParamRef.current;
 
@@ -7213,9 +7230,11 @@ function AppShell() {
                 !isMobile && !popoutPosture ? (
                   <TabLauncherOverlay
                     controllerRef={tabLauncherRef}
-                    sessionName={displaySession}
+                    sessionName={launcherSessionName ?? displaySession}
                     inGitRepo={inGitRepo}
                     canFork={canForkCurrent}
+                    agentProvider={launcherWindow?.agentProvider}
+                    agentPaneAvailable={launcherWindow?.agentPaneAvailable}
                     getLayoutSnapshot={() => {
                       const m = layoutMetricsRef.current?.();
                       return {

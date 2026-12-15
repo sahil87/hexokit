@@ -205,6 +205,11 @@ func TestCodexExplicitResumeOnly(t *testing.T) {
 	}{
 		{[]string{"/bin/codex", "resume", codexStatusSession}, codexStatusSession},
 		{[]string{"codex", "--no-daemon", "resume", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "resume", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "--model", "gpt-6.3-astra", "--cd", "/tmp/repo", "resume", "--all", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "resume", "-m", "gpt-6.3-astra", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "fork", codexStatusSession}, ""},
+		{[]string{"codex", "-m", "gpt-6.3-astra", "resume", "--last"}, ""},
 		{[]string{"codex", "resume", "--last"}, ""},
 		{[]string{"codex", "exec", "resume", codexStatusSession}, ""},
 		{[]string{"codex", "explain", "resume", codexStatusSession}, ""},
@@ -213,6 +218,23 @@ func TestCodexExplicitResumeOnly(t *testing.T) {
 		if got := resumedThread(tc.argv); got != tc.want {
 			t.Errorf("resume(%q)=%q, want %q", tc.argv, got, tc.want)
 		}
+	}
+}
+
+func TestSetResumeArgvResolver(t *testing.T) {
+	SetResumeArgvResolver(func(argv []string) (string, string) {
+		if len(argv) == 3 && argv[0] == "pi" && argv[1] == "--session" {
+			return "pi", argv[2]
+		}
+		return "", ""
+	})
+	t.Cleanup(func() { SetResumeArgvResolver(nil) })
+
+	if provider, ref := resolveResumedArgv([]string{"pi", "--session", codexStatusSession}); provider != "pi" || ref != codexStatusSession {
+		t.Fatalf("resolveResumedArgv(pi) = (%q, %q), want (pi, %s)", provider, ref, codexStatusSession)
+	}
+	if provider, ref := resolveResumedArgv([]string{"zsh"}); provider != "" || ref != "" {
+		t.Fatalf("resolveResumedArgv(zsh) = (%q, %q), want empty", provider, ref)
 	}
 }
 

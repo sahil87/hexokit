@@ -31,6 +31,10 @@ export type TabLauncherContext = {
   inGitRepo: boolean;
   canFork: boolean;
   splitAvailable: boolean;
+  /** Reconciled agent CLI name on the target window (e.g. "claude", "codex", "agy", "pi"). */
+  agentProvider?: string;
+  /** True when a live agent pane is detected even without a verified session identity. */
+  agentPaneAvailable?: boolean;
 };
 
 export type TabLauncherOption = {
@@ -132,8 +136,24 @@ export function disabledReasonForOption(
   ctx: TabLauncherContext,
 ): string | null {
   if (option.requiresGit && !ctx.inGitRepo) return "not a git repo";
-  if (option.requiresFork && !ctx.canFork) return "no active agent";
+  if (option.requiresFork && !ctx.canFork) {
+    if (ctx.agentProvider) return `${ctx.agentProvider} cannot fork`;
+    if (ctx.agentPaneAvailable) return "session not tracked";
+    return "no active agent";
+  }
   return null;
+}
+
+export function subtitleForOption(
+  option: TabLauncherOption,
+  ctx: TabLauncherContext,
+): string {
+  if (option.requiresFork && ctx.canFork && ctx.agentProvider) {
+    return option.id === "fork-wt"
+      ? `Fresh worktree + ${ctx.agentProvider} fork`
+      : `Branch ${ctx.agentProvider} chat here`;
+  }
+  return option.subtitle;
 }
 
 export function initialMatrixSelection(): { col: 0 | 1; row: 0 | 1 | 2 } {

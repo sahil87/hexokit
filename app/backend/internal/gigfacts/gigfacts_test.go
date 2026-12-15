@@ -914,3 +914,48 @@ func TestReloadReportsAFailedWrite(t *testing.T) {
 		t.Fatal("Reload succeeded although the seed could not be written")
 	}
 }
+
+func TestRecoverResumedChatAllSupportedAgents(t *testing.T) {
+	facts := fixtureFacts(t)
+	uuid := "5d80479e-8f25-46cd-a0d4-e51435508a37"
+	kimiID := "session_" + uuid
+	opencodeID := "ses_0123456789abABCDEFGHIJKLMN"
+
+	cases := []struct {
+		name     string
+		argv     []string
+		wantCLI  string
+		wantChat string
+	}{
+		{"claude resume", []string{"/usr/bin/claude", "--permission-mode", "bypassPermissions", "--resume", uuid}, "claude", uuid},
+		{"claude resume equals", []string{"claude", "--resume=" + uuid}, "claude", uuid},
+		{"claude fork excluded", []string{"claude", "--resume", uuid, "--fork-session"}, "", ""},
+		{"codex gig resume", []string{"/bin/codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "resume", uuid}, "codex", uuid},
+		{"codex resume with subcommand flags", []string{"codex", "--no-daemon", "resume", "--all", uuid}, "codex", uuid},
+		{"codex resume with prompt mentioning fork", []string{"codex", "resume", uuid, "help me fork this repo"}, "codex", uuid},
+		{"codex fork excluded", []string{"codex", "-m", "gpt-6.3-astra", "fork", uuid}, "", ""},
+		{"codex exec resume excluded", []string{"codex", "exec", "resume", uuid}, "", ""},
+		{"codex resume last excluded", []string{"codex", "resume", "--last"}, "", ""},
+		{"codex resume non-uuid excluded", []string{"codex", "resume", "project-name"}, "", ""},
+		{"pi resume", []string{"pi", "--model", "opus", "--session", uuid}, "pi", uuid},
+		{"pi fork excluded", []string{"pi", "--fork", uuid}, "", ""},
+		{"pi invalid id rejected", []string{"pi", "--session", "not-a-uuid"}, "", ""},
+		{"agy resume", []string{"agy", "--dangerously-skip-permissions", "--conversation", uuid}, "agy", uuid},
+		{"copilot resume", []string{"copilot", "--yolo", "--resume=" + uuid}, "copilot", uuid},
+		{"kimi resume", []string{"kimi-code", "--auto", "--session", kimiID}, "kimi", kimiID},
+		{"kimi invalid id rejected", []string{"kimi", "--session", uuid}, "", ""},
+		{"opencode resume", []string{"opencode", "--auto", "--session", opencodeID}, "opencode", opencodeID},
+		{"opencode invalid id rejected", []string{"opencode", "--session", uuid}, "", ""},
+		{"gemini has no resume template", []string{"node", "/usr/local/bin/gemini", "--yolo"}, "", ""},
+		{"unknown binary", []string{"zsh", "--session", uuid}, "", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCLI, gotChat := facts.RecoverResumedChat(tc.argv)
+			if gotCLI != tc.wantCLI || gotChat != tc.wantChat {
+				t.Errorf("RecoverResumedChat(%q) = (%q, %q), want (%q, %q)", tc.argv, gotCLI, gotChat, tc.wantCLI, tc.wantChat)
+			}
+		})
+	}
+}
