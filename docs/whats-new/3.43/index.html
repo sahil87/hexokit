@@ -3,95 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tap ⌘D to split. Hold ⌘D to pick who moves in.</title>
-  <meta name="description" content="Hold ⌘T or ⌘D for the spawn launcher, Alt+click tabs to split them side by side, or drop up to four into a 2×2 grid.">
+  <title>Less chrome, more terminal. Meet the two-row desktop bar.</title>
+  <meta name="description" content="Desktop chrome now packs host controls, folded host squares, inline tab rename, and live agent telemetry into two borderless rows — plus Settings → Hosts.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: giant ⌘D keycap on the left with a fanned launcher menu, and a 2x2 split grid on the right. */
+    /* Resting state: crisp hand-drawn two-row desktop chrome showing Row 1 (nav + nameplate + +Tab) and Row 2 (HexoKit + compact host squares + tab heading + live usage pill) flowing seamlessly into the stage. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
-    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .keycap { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
-    .keyside { fill: color-mix(in srgb, var(--bn-fg) 14%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .menu { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
-    .tile { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .tile-new { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; animation: pop 3.8s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
-    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .dot { fill: var(--bn-fg); }
-    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .ktxt { font: 700 18px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
-    .mtxt { font: 10px ui-monospace, monospace; fill: var(--bn-fg); }
-    .mhead { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
-    .tlbl { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .tlbl-new { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .press { animation: press 3.8s ease-in-out infinite; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .frame { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .row1 { fill: color-mix(in srgb, var(--bn-accent) 11%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2; stroke-linejoin: round; }
+    .pill { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.8; }
+    .sq1 { fill: var(--bn-accent); stroke: var(--bn-fg); stroke-width: 1.8; }
+    .sq2 { fill: #5aa7ff; stroke: none; }
+    .sq3 { fill: var(--bn-warning); stroke: none; }
+    .sqmore { fill: color-mix(in srgb, var(--bn-fg) 10%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.4; }
+    .callout { fill: none; stroke: var(--bn-accent); stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 3 3; }
+    .lbl { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .acc { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
+    .muted { font: 9.5px ui-monospace, monospace; fill: var(--bn-muted); }
+    .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .glint { animation: glint 3.8s ease-in-out infinite; }
 
-    @keyframes press { 0%, 100% { transform: translateY(0); } 20%, 55% { transform: translateY(4px); } }
-    @keyframes pop { 0%, 24% { transform: scale(.86); opacity: .5; } 40%, 100% { transform: scale(1); opacity: 1; } }
+    @keyframes glint { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure holds down a giant Cmd+D keycap, popping up a menu offering Shell, Agent, Worktree, and Fork. An arrow points to a 2 by 2 grid of four split tabs on the right, with the newest tile highlighted in green.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch of HexoKit's two-row desktop chrome: Row 1 holds the sidebar toggle, back and forward arrows, active host nameplate, and + Tab button; Row 2 flows borderlessly into the sidebar with HexoKit, compact host color squares with a +N overflow, and the active tab heading showing model chip, branch, folder, and live context usage.">
         <defs>
-          <filter id="rough-split"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="41"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
+          <filter id="rough-chrome"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="43"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="1.9"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-split)">
-          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
+        <g filter="url(#rough-chrome)">
+          <!-- outer app window -->
+          <rect class="frame" x="20" y="28" width="580" height="148" rx="8"></rect>
 
-          <!-- stick figure leaning on giant ⌘D keycap -->
-          <circle class="ink" cx="56" cy="84" r="13"></circle>
-          <circle class="dot" cx="59" cy="82" r="2"></circle><circle class="dot" cx="65" cy="82" r="2"></circle>
-          <path class="ink" d="M56 97 L52 138 M52 138 L40 178 M52 138 L66 178 M55 108 L92 122 M55 108 L78 130"></path>
+          <!-- Row 1 (32px host strip) -->
+          <path class="row1" d="M28 28 H592 Q600 28 600 36 V58 H20 V36 Q20 28 28 28 Z"></path>
 
-          <!-- giant keycap -->
-          <path class="keyside" d="M88 164 L88 152 L162 152 L162 164 Q162 174 152 174 H98 Q88 174 88 164 Z"></path>
-          <g class="press">
-            <rect class="keycap" x="88" y="108" width="74" height="50" rx="8"></rect>
-          </g>
+          <!-- Row 2 borderless seamless chrome into sidebar + floating terminal card -->
+          <rect class="card" x="184" y="88" width="406" height="80" rx="6"></rect>
 
-          <!-- popped launcher menu -->
-          <rect class="menu" x="178" y="56" width="128" height="104" rx="6"></rect>
-          <path class="ink-soft" d="M178 78 H306"></path>
-          <path class="arrow" d="M164 120 Q171 114 176 112"></path>
+          <!-- Sidebar items -->
+          <path class="ink-soft" d="M34 102 H136 M34 118 H152 M34 134 H122"></path>
+          <rect class="pill" x="32" y="148" width="76" height="18" rx="4"></rect>
 
-          <!-- arrow to 2x2 grid -->
-          <path class="arrow" d="M316 110 H352 M344 103 L354 110 L344 117"></path>
+          <!-- Compact host squares in Row 2 SidebarHead -->
+          <rect class="sq1 glint" x="108" y="66" width="14" height="14" rx="3"></rect>
+          <rect class="sq2" x="128" y="66" width="14" height="14" rx="3"></rect>
+          <rect class="sq3" x="148" y="66" width="14" height="14" rx="3"></rect>
+          <rect class="sqmore" x="166" y="66" width="16" height="14" rx="3"></rect>
 
-          <!-- 2x2 tab split grid -->
-          <rect class="tile" x="368" y="42" width="110" height="62" rx="5"></rect>
-          <rect class="tile" x="486" y="42" width="110" height="62" rx="5"></rect>
-          <rect class="tile" x="368" y="112" width="110" height="62" rx="5"></rect>
-          <rect class="tile-new" x="486" y="112" width="110" height="62" rx="5"></rect>
+          <!-- Row 1 + Tab button & Row 2 model chip -->
+          <rect class="pill" x="488" y="34" width="66" height="18" rx="4"></rect>
+          <rect class="sqmore" x="292" y="64" width="96" height="18" rx="4"></rect>
+
+          <!-- Terminal lines inside floating card -->
+          <path class="ink-soft" d="M202 108 H420 M202 124 H370 M202 140 H454"></path>
+
+          <!-- Callout pointers -->
+          <path class="callout" d="M138 62 V14"></path>
+          <path class="callout" d="M518 62 V14"></path>
         </g>
 
-        <g class="press"><text class="ktxt" x="125" y="139">⌘D</text></g>
-        <text class="mhead" x="188" y="71">HOLD ⌘T / ⌘D</text>
-        <text class="mtxt" x="188" y="96">› Agent (worktree)</text>
-        <text class="mtxt" x="188" y="114">› Shell here</text>
-        <text class="mtxt" x="188" y="132">› Fork chat</text>
-        <text class="mtxt" x="188" y="150">› Pick tab…</text>
+        <!-- Row 1 labels -->
+        <text class="lbl" x="34" y="47">≡  ‹ ›</text>
+        <text class="acc" x="92" y="47">■ loom2 ●</text>
+        <text class="muted" x="158" y="47">Linux · tsnet · 4 agents</text>
+        <text class="acc" x="521" y="47" text-anchor="middle">+ Tab ▾</text>
+        <text class="lbl" x="576" y="47" text-anchor="middle">⋮</text>
 
-        <text class="tlbl" x="423" y="77">api</text>
-        <text class="tlbl" x="541" y="77">frontend</text>
-        <text class="tlbl" x="423" y="147">tests</text>
-        <text class="tlbl-new" x="541" y="147">+ split tab</text>
+        <!-- Row 2 labels -->
+        <text class="lbl" x="34" y="77">⬡ HexoKit</text>
+        <text class="muted" x="174" y="76" text-anchor="middle">+</text>
+        <text class="lbl" x="196" y="77">auth-fix</text>
+        <text class="muted" x="340" y="76" text-anchor="middle">claude · opus</text>
+        <text class="muted" x="404" y="77">⑂ main  📁 app</text>
+        <text class="acc" x="582" y="77" text-anchor="end">43% · 62t/s</text>
 
-        <path class="bubble" d="M18 10 H248 Q256 10 256 18 V36 Q256 44 248 44 H74 L62 56 L62 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
-        <text class="say" x="133" y="31" text-anchor="middle">tap for quick, hold for options</text>
+        <!-- Sidebar footer + terminal hint -->
+        <text class="acc" x="70" y="160" text-anchor="middle">⚙ Settings</text>
+        <text class="muted" x="387" y="160" text-anchor="middle">collapsible bottom status bar → more terminal rows</text>
+
+        <!-- Top callouts -->
+        <text class="tag" x="138" y="12">compact host squares</text>
+        <text class="tag" x="518" y="12">inline telemetry &amp; actions</text>
       </svg>
     </div>
-    <h1>Tap ⌘D to split. Hold ⌘D to pick who moves in.</h1>
-    <p><code>⌘T</code> and <code>⌘D</code> now tell a quick tap from a hold, and splitting tabs together scales all the way up to a 2×2 grid.</p>
+    <h1>Less chrome, more terminal. Meet the two-row desktop bar.</h1>
+    <p>Desktop chrome now folds navigation, host switching, inline tab rename, and live agent stats into two borderless rows — reclaiming vertical space while keeping everything one click away.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Tap vs. hold:</strong> tap <code>⌘T</code> (new tab) or <code>⌘D</code> (split new tab); hold either key to spawn an agent, worktree, shell, or forked chat in place.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>One-click split:</strong> <code>⌥+click</code> / <code>Alt+click</code> any tab in the same workspace to toggle it beside your active tab — or multi-select and drag onto the canvas.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Sidebar cues:</strong> host tabs wear <code>◫N</code> and on-screen split partners get a dashed green rail, while every tab stays in its real group.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Two clean rows:</strong> Row 1 holds sidebar toggle, Back/Forward, your active host nameplate, and <code>+ Tab ▾</code>; Row 2 flows seamlessly into the sidebar with compact host squares (folding extras into <code>●+N</code>).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Smart terminal header:</strong> solo terminal tabs promote live model, <code>% · t/s</code> (click either for Agent details), branch, and folder right into Row 2 — and slim down cleanly when split.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>New <code>Settings → Hosts</code> tab:</strong> host identity, built-in Tailscale, and SSH host linking now live together in one place — open <strong>⚙ Settings</strong> from the sidebar footer or press <code>⌘,</code>.</span></li>
     </ul>
   </main>
 </body>

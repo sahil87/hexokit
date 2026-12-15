@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HexoKit brought its own Tailscale. Put the SSH tunnels down.</title>
-  <meta name="description" content="Flip one switch in Settings → Remote to give any host a *.ts.net HTTPS URL with automatic Tailscale auth. No more port forwarding or SSH tunnels.">
+  <meta name="description" content="Flip one switch in Settings → Hosts to give any host a *.ts.net HTTPS URL with automatic Tailscale auth. No more port forwarding or SSH tunnels.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
@@ -92,7 +92,7 @@
     <h1>HexoKit brought its own Tailscale. Put the SSH tunnels down.</h1>
     <p>HexoKit now embeds Tailscale directly. Flip one switch on any host and reach it — and its <code>/mcp</code> endpoint — over a single HTTPS <code>*.ts.net</code> URL, with SSH tunnels retired.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span>Toggle it live in <strong>Settings → Remote</strong> (or <code>xk tailscale on</code>) without dropping tmux sessions or restarting the daemon.</span></li>
+      <li><span class="tooltag">hexokit</span><span>Toggle it live in <strong>Settings → Hosts</strong> (or <code>xk tailscale on</code>) without dropping tmux sessions or restarting the daemon.</span></li>
       <li><span class="tooltag">hexokit</span><span>Automatic Tailscale WhoIs auth locks the URL to your account by default; no passwords or reverse-proxy config to babysit.</span></li>
       <li><span class="tooltag">hexokit</span><span>Bring up a fresh box in one shot with <code>xk hosts bootstrap &lt;ssh-target&gt;</code>, or check your host's address with <code>xk whoami</code>.</span></li>
     </ul>
