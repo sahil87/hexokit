@@ -136,13 +136,48 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
     await gotoTtyWindow(page, windowId);
     await awaitPaneOutput(page, windowId);
 
-    // ⇧Ctrl+F is the chord the Linux rig resolves (the binding's shifted base
-    // tier; ⌘F on mac hosts). Pressed with terminal focus, it rides the
-    // terminal seam's shifted-tier refusal up to the dispatcher.
+    // Wait for the desktop Agent Bar + initial hideTmuxStatus fit to settle
+    // before reading rowsBeforeFind so FindBar's 35px shrink is observable.
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect
+      .poll(
+        () =>
+          page.evaluate((wid) => {
+            const term = window.__rkTerminals?.[wid];
+            if (!term) return false;
+            const bottom = term.buffer.active.getLine(term.rows - 1)?.translateToString(true) ?? "";
+            return bottom.includes(":find");
+          }, windowId),
+        { timeout: 5_000 },
+      )
+      .toBe(true);
+    const rowsBeforeFind = await page.evaluate(
+      (wid) => window.__rkTerminals?.[wid]?.rows ?? 0,
+      windowId,
+    );
     await focusTerminal(page);
     await page.keyboard.press("Shift+Control+f");
     await expect(findBar(page)).toBeVisible({ timeout: 5_000 });
     await expect(findInput(page)).toBeFocused();
+
+    // Wait for FindBar's 35px layout reflow (fitAndSync → ws.resize → tmux
+    // repaint of the bottom status row) to complete before searching, so
+    // tmux's SIGWINCH redraw does not clear the active match selection mid-test.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            ({ wid, prevRows }) => {
+              const term = window.__rkTerminals?.[wid];
+              if (!term || term.rows >= prevRows) return false;
+              const bottom = term.buffer.active.getLine(term.rows - 1)?.translateToString(true) ?? "";
+              return bottom.includes(":find");
+            },
+            { wid: windowId, prevRows: rowsBeforeFind },
+          ),
+        { timeout: 5_000 },
+      )
+      .toBe(true);
 
     // Three occurrences in the pane payload.
     await findInput(page).fill("FAIL");

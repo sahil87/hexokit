@@ -121,20 +121,29 @@ test("square and nameplate positions are identical at rest, on hover, and with t
 });
 
 /**
- * Proves: the squares are fixed 18×18 and the active host is marked with a ring.
+ * Proves: compact SidebarHead host squares are fixed 16×16 and the active host
+ * renders its box-shadow ring cleanly without shifting geometry.
  *
  * Steps:
- * 1. Read each square's size and aria-current; assert every square is 18×18
- *    and exactly one is current.
+ * 1. Read each square's size, aria-current, and computed boxShadow; assert
+ *    every square is 16×16, exactly one is current, and the active square
+ *    paints a non-empty box-shadow ring.
  */
-test("squares are fixed 18px and the active one is a ring", async () => {
+test("squares are fixed 16px and the active one renders a ring", async () => {
   const squares = page.getByTestId("shell-host-square");
   const sizes = await squares.evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect();
-      return { w: r.width, h: r.height, current: el.getAttribute("aria-current") === "true" };
+      return {
+        w: r.width,
+        h: r.height,
+        current: el.getAttribute("aria-current") === "true",
+        boxShadow: getComputedStyle(el).boxShadow,
+      };
     }),
   );
-  expect(sizes.every((s) => Math.abs(s.w - 18) <= EPSILON_PX && Math.abs(s.h - 18) <= EPSILON_PX)).toBe(true);
-  expect(sizes.filter((s) => s.current)).toHaveLength(1);
+  expect(sizes.every((s) => Math.abs(s.w - 16) <= EPSILON_PX && Math.abs(s.h - 16) <= EPSILON_PX)).toBe(true);
+  const active = sizes.filter((s) => s.current);
+  expect(active).toHaveLength(1);
+  expect(active[0].boxShadow).not.toBe("none");
 });
