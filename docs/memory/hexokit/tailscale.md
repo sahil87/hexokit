@@ -35,7 +35,7 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 2. Tagged self nodes (`self.Tagged`) and `allow_tailnet_members: true` admit any tailnet-identified caller (`caller.UserID != 0 || caller.Tagged`).
 3. Owner-only default admits ONLY when `self.UserID != 0 && caller.UserID == self.UserID`; otherwise returns `403 {"error":"forbidden: tailscale access restricted to node owner"}`.
 
-`WhoIsMiddleware` tags each admitted request context with a per-request completion channel (`tsnetRequestKey{}`) closed when `ServeHTTP` returns, allowing `tsnet`-originated mutations (`ApplyConfig`, `Logout`, `Login`, `Rename`, `Retry`) to flush their `200 OK` response before tearing down or restarting the `tsnet` TLS server.
+`WhoIsMiddleware` tags each admitted request context with both a per-request completion channel (`tsnetRequestKey{}`) closed when `ServeHTTP` returns — allowing `tsnet`-originated mutations (`ApplyConfig`, `Logout`, `Login`, `Rename`, `Retry`) to flush their `200 OK` response before tearing down or restarting the `tsnet` TLS server — and the authenticated `*CallerIdentity` (carrying `UserID`, `LoginName`, `Tagged`, `ComputedName`, and dot-trimmed `NodeName` populated from `res.Node` in `tsnetBackend.WhoIs`), readable by downstream handlers via `tailnet.CallerIdentityFromContext(ctx)` (consumed by `/ws/terminals` peer-name resolution in `api/peer_resolver.go`).
 
 #### Scenario: Owner-only default vs tailnet members
 - **GIVEN** a non-tagged node owned by `UserID: 100` with `tailscale.allow_tailnet_members: false`
