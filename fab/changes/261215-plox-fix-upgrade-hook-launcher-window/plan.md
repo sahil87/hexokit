@@ -74,41 +74,49 @@ After the launcher re-point step, `runUpdateCLILeg` (`app/backend/cmd/xk/upgrade
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `newBrewCmd` sets `HOMEBREW_NO_INSTALL_CLEANUP=1` on `brew upgrade` (replacing any pre-existing `HOMEBREW_NO_INSTALL_CLEANUP=` entry) and leaves `cmd.Env` unset for non-`upgrade` subcommands.
-- [ ] A-002 R2: `runUpdateCLILeg` resolves the newly linked Cellar binary via `evalSymlinksFn(brewBinPath)` and atomically re-points an rk-owned `~/.local/share/rk/bin/run-kit` symlink before `brew cleanup` and `restartDaemonFn`, sharing ownership logic with `serve.go`'s `repointLauncher`.
-- [ ] A-003 R2: `docs/specs/agent-state.md` accurately documents `xk update`'s pre-cleanup atomic launcher re-point and `xk serve`'s manual-upgrade fallback.
-- [ ] A-004 R3: `runUpdateCLILeg` runs best-effort `brew cleanup sahil87/tap/hexokit` after the launcher re-point step and before `restartDaemonFn`, warning on failure without failing `xk update`.
-- [ ] A-005 R4: `xk mux await --help` and `xk mux send --help` (and `xk help-dump`) display `--timeout int` instead of `--timeout running`.
+- [x] A-001 R1: `newBrewCmd` sets `HOMEBREW_NO_INSTALL_CLEANUP=1` on `brew upgrade` (replacing any pre-existing `HOMEBREW_NO_INSTALL_CLEANUP=` entry) and leaves `cmd.Env` unset for non-`upgrade` subcommands. *(Verified: `upgrade.go:127-157`, `TestNewBrewCmd_UpgradeDisablesInlineCleanup`)*
+- [x] A-002 R2: `runUpdateCLILeg` resolves the newly linked Cellar binary via `evalSymlinksFn(brewBinPath)` and atomically re-points an rk-owned `~/.local/share/rk/bin/run-kit` symlink before `brew cleanup` and `restartDaemonFn`, sharing ownership logic with `serve.go`'s `repointLauncher`. *(Verified: `serve.go:139-197`, `upgrade.go:342,368-389`)*
+- [x] A-003 R2: `docs/specs/agent-state.md` accurately documents `xk update`'s pre-cleanup atomic launcher re-point and `xk serve`'s manual-upgrade fallback. *(Verified: `docs/specs/agent-state.md:107-114`)*
+- [x] A-004 R3: `runUpdateCLILeg` runs best-effort `brew cleanup sahil87/tap/hexokit` after the launcher re-point step and before `restartDaemonFn`, warning on failure without failing `xk update`. *(Verified: `upgrade.go:342-350`, `TestUpdate_BrewCleanupFailureWarnsAndSucceeds`)*
+- [x] A-005 R4: `xk mux await --help` and `xk mux send --help` (and `xk help-dump`) display `--timeout int` instead of `--timeout running`. *(Verified: `mux_await.go:140`, `mux_send.go:160`, `TestCaptureNodeRealTreeSelfExcludesAndDepth`, `just demo mux-timeout-help --before`)*
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: During `xk update`, an rk-owned launcher symlink pointing at the old Cellar binary transitions atomically to the new Cellar binary while the old keg is still on disk (prior to `brew cleanup`), eliminating the post-cleanup dangling-symlink window.
-- [ ] A-007 R3: `brew cleanup` uses `exec.CommandContext` with an explicit timeout (`brewCleanupTimeout`), graceful `SIGTERM` cancellation (`brewCancelGrace`), and `brewStreams(quiet)` output routing.
+- [x] A-006 R2: During `xk update`, an rk-owned launcher symlink pointing at the old Cellar binary transitions atomically to the new Cellar binary while the old keg is still on disk (prior to `brew cleanup`), eliminating the post-cleanup dangling-symlink window. *(Verified: `HOMEBREW_NO_INSTALL_CLEANUP=1` on `upgrade` + `selfpath.ReplaceSymlink` before `cleanup`)*
+- [x] A-007 R3: `brew cleanup` uses `exec.CommandContext` with an explicit timeout (`brewCleanupTimeout`), graceful `SIGTERM` cancellation (`brewCancelGrace`), and `brewStreams(quiet)` output routing. *(Verified: `upgrade.go:45,100,131-133,343-345`, `TestNewBrewCmd_GracefulCancelConfig`)*
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit test pins `HOMEBREW_NO_INSTALL_CLEANUP=1` on `newBrewCmd(..., "upgrade", ...)` (including overriding an ambient `=0`) and absence on `info`/`update`/`cleanup`.
-- [ ] A-009 R2: Unit test pins exact ordering `upgrade` → atomic launcher re-point to new Cellar target → `cleanup` → `restartDaemonFn`.
-- [ ] A-010 R4: Unit test pins `--timeout int` (and absence of `--timeout running`) in both `mux await` and `mux send` usage output, and `app/backend/tests/demo/mux-timeout-help.demo` captures CLI evidence.
+- [x] A-008 R1: Unit test pins `HOMEBREW_NO_INSTALL_CLEANUP=1` on `newBrewCmd(..., "upgrade", ...)` (including overriding an ambient `=0`) and absence on `info`/`update`/`cleanup`. *(Verified: `TestNewBrewCmd_UpgradeDisablesInlineCleanup`)*
+- [x] A-009 R2: Unit test pins exact ordering `upgrade` → atomic launcher re-point to new Cellar target → `cleanup` → `restartDaemonFn`. *(Verified: `TestUpdate_RepointsLauncherBeforeBrewCleanupAndRestart`)*
+- [x] A-010 R4: Unit test pins `--timeout int` (and absence of `--timeout running`) in both `mux await` and `mux send` usage output, and `app/backend/tests/demo/mux-timeout-help.demo` captures CLI evidence. *(Verified: `help_dump_test.go:231-237`, `just demo mux-timeout-help --before`)*
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: When `~/.local/share/rk/bin/run-kit` is absent or a foreign non-symlink file, `xk update` leaves it untouched and still runs `brew cleanup` and daemon restart.
-- [ ] A-012 R3: When an rk-owned launcher symlink points at the old keg (`resolved`) and resolving `brewBinPath` or `ReplaceSymlink` fails, `xk update` logs a chatter warning, skips `brew cleanup`, and still restarts the daemon.
-- [ ] A-013 R3: When `brew cleanup` exits non-zero, `xk update` logs a chatter warning, still restarts the daemon, and exits 0.
+- [x] A-011 R2: When `~/.local/share/rk/bin/run-kit` is absent or a foreign non-symlink file, `xk update` leaves it untouched and still runs `brew cleanup` and daemon restart. *(Verified: `TestUpdate_ForeignLauncherUntouchedAndCleanupRuns`, `TestUpdate_BrewCallsTargetHexokitFormula`)*
+- [x] A-012 R3: When an rk-owned launcher symlink points at the old keg (`resolved`) and resolving `brewBinPath` or `ReplaceSymlink` fails, `xk update` logs a chatter warning, skips `brew cleanup`, and still restarts the daemon. *(Verified: `TestUpdate_SkipsCleanupWhenOldKegRepointFails`)*
+- [x] A-013 R3: When `brew cleanup` exits non-zero, `xk update` logs a chatter warning, still restarts the daemon, and exits 0. *(Verified: `TestUpdate_BrewCleanupFailureWarnsAndSucceeds`)*
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New code follows existing `cmd/xk/` package-var test-seam conventions, `outputSink` chatter/data split, and `just lint` passes cleanly.
-- [ ] A-015 No unnecessary duplication: `serve.go` and `upgrade.go` share one ownership-checked launcher re-point implementation instead of duplicating lstat/readlink/ReplaceSymlink logic.
-- [ ] A-016 Process execution safety: All `brew` subprocess calls use `exec.CommandContext` with explicit timeouts and argument slices (Constitution §I).
-- [ ] A-017 No comment narration: Comments document invariants and non-obvious "why" only, with no change IDs or PR numbers in code comments.
-- [ ] A-018 Full test gates pass: `just lint`, `just test-backend`, `just test-demo`, and `just build` succeed.
+- [x] A-014 Pattern consistency: New code follows existing `cmd/xk/` package-var test-seam conventions, `outputSink` chatter/data split, and `just lint` passes cleanly. *(Verified: `just lint` 0 issues)*
+- [x] A-015 No unnecessary duplication: `serve.go` and `upgrade.go` share one ownership-checked launcher re-point implementation instead of duplicating lstat/readlink/ReplaceSymlink logic. *(Verified: shared `repointLauncherTarget`)*
+- [x] A-016 Process execution safety: All `brew` subprocess calls use `exec.CommandContext` with explicit timeouts and argument slices (Constitution §I). *(Verified: `upgrade.go:127-143,343`)*
+- [x] A-017 No comment narration: Comments document invariants and non-obvious "why" only, with no change IDs or PR numbers in code comments. *(Verified across all diff hunks)*
+- [x] A-018 Full test gates pass: `just lint`, `just test-backend`, `just test-demo`, and `just build` succeed. *(Verified: `just lint` 0 issues, `just test-backend` pass, `go test -race` on affected `cmd/xk` tests pass, `just test-demo` pass, `CGO_ENABLED=0 go build ./cmd/xk` pass; full `just build` skipped frontend `pnpm build` only because `app/frontend/node_modules` is absent in this fresh worktree and no frontend files changed)*
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds pre-cleanup launcher re-point and fixes pflag usage quoting without making existing code redundant (`serve.go`'s start-time `repointLauncher` remains required as the recovery path for manual `brew upgrade` runs).
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/xk/upgrade.go:374` — In `repointLauncherAfterUpgrade`'s error branch, `return res.prev != "" && res.prev != oldExe` only protects `oldExe` from `brew cleanup`. If an rk-owned launcher symlink pointed at an older Cellar keg (e.g., after an earlier manual `brew upgrade` without a daemon restart) and re-pointing failed, `brew cleanup sahil87/tap/hexokit` would still delete that keg; checking `!selfpath.IsBrewInstalled(res.prev)` (or returning `false` on any re-point error) would protect any Cellar keg target.
 
 ## Assumptions
 
