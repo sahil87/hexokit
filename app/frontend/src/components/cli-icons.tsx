@@ -93,6 +93,8 @@ function hasFreshAgentState(win: WindowInfo): boolean {
 
 /** Resolve the first non-empty normalized provider token across window/pane/watchlist sources. */
 function resolveRawProvider(win: WindowInfo): string {
+  const owner = win.panes?.find((pane) => pane.paneId === win.statusPaneId);
+  if (owner) return normalizeToken(owner.agentProvider || owner.command) || "agent";
   const winProvider = normalizeToken(win.agentProvider);
   if (winProvider) return winProvider;
 

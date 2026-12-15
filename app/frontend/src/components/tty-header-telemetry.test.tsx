@@ -115,7 +115,7 @@ describe("TtyHeaderTelemetry", () => {
 
     const state = screen.getByTestId("tty-hdr-state");
     expect(state.textContent).toBe("zsh · flowing");
-    expect(state.className).toContain("text-signal-blue");
+    expect(state.className).toContain("text-text-secondary");
     expect(screen.queryByTestId("tty-hdr-model")).toBeNull();
     expect(screen.queryByTestId("tty-hdr-ctx")).toBeNull();
     expect(screen.queryByTestId("tty-hdr-panes")).toBeNull();

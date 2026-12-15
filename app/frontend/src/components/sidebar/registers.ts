@@ -1,3 +1,4 @@
+import { resolveWindowCli } from "@/components/cli-icons";
 import { formatDuration, parseFabChange } from "@/lib/format";
 import { PR_STATE_COLORS, PR_CHECKS_COLORS, PR_REVIEW_COLORS } from "@/components/pr-status-model";
 import type { PrRef, WindowInfo } from "@/types";
@@ -75,7 +76,8 @@ export function getOutputLine(win: WindowInfo, nowSeconds: number): string {
  *  `agentIdleDuration` is populated for `active` too, but rendered only for
  *  the two rest states. */
 export function getAgentLine(win: WindowInfo): string | null {
-  if (!win.agentState) return null;
+  if (win.agentFailed) return "failed";
+  if (!win.agentState) return resolveWindowCli(win) === "terminal" ? null : "unknown";
   if (win.agentIdleDuration && (win.agentState === "waiting" || win.agentState === "idle"))
     return `${win.agentState} ${win.agentIdleDuration}`;
   return win.agentState;
@@ -88,16 +90,23 @@ export function getAgentLine(win: WindowInfo): string | null {
 export function getRunLine(win: WindowInfo, nowSeconds: number): string {
   const stateText = getAgentLine(win);
   if (stateText) {
-    const activePane = win.panes?.find((p) => p.isActive);
+    const activePane = win.panes?.find((p) =>
+      win.statusPaneId ? p.paneId === win.statusPaneId : p.isActive,
+    );
     const cli =
       activePane?.agentProvider ||
-      win.agentProvider ||
+      (!win.statusPaneId && win.agentProvider) ||
       activePane?.command ||
       win.paneCommand ||
       "";
     return cli ? `${cli} · ${stateText}` : stateText;
   }
   return getOutputLine(win, nowSeconds);
+}
+
+function statusUsage(win: WindowInfo) {
+  if (win.statusPaneId) return win.panes?.find((p) => p.paneId === win.statusPaneId)?.contextUsage;
+  return win.panes?.find((p) => p.isActive && p.contextUsage)?.contextUsage ?? win.contextUsage;
 }
 
 /** Shorten a model identifier for compact display on the `mdl` register:
@@ -125,22 +134,24 @@ export type ModelParts = {
 };
 
 /** Resolve the `mdl` register into its shortened display parts and full
- *  copy/title strings. Reads the active pane's `contextUsage` first, falling
- *  back to `win.contextUsage`. Returns `null` when `usage?.model` is empty. */
+ *  copy/title strings. A known status owner can supply its last recorded
+ *  model when live usage is unavailable. */
 export function getModelParts(win: WindowInfo): ModelParts | null {
-  const usage = win.panes?.find((p) => p.isActive && p.contextUsage)?.contextUsage ?? win.contextUsage;
-  const fullModel = usage?.model?.trim();
+  const usage = statusUsage(win);
+  const owner = win.panes?.find((p) => p.paneId === win.statusPaneId);
+  const fromTurn = !usage?.model && !!owner?.lastTurnModel;
+  const fullModel = (fromTurn ? owner.lastTurnModel : usage?.model)?.trim();
   if (!fullModel) return null;
   const modelText = shortenModelName(fullModel);
   if (!modelText) return null;
-  const effortText = usage?.effort?.trim() || undefined;
+  const effortText = (fromTurn ? owner.lastTurnEffort : usage?.effort)?.trim() || undefined;
   const displayText = effortText ? `${modelText} · ${effortText}` : modelText;
   const fullText = effortText ? `${fullModel} · ${effortText}` : fullModel;
   const parts: ModelParts = {
     modelText,
     displayText,
     copyValue: fullText,
-    titleText: fullText,
+    titleText: fromTurn ? `Last recorded turn · ${fullText}` : fullText,
   };
   if (effortText) parts.effortText = effortText;
   return parts;
@@ -173,11 +184,11 @@ export function formatCompactTokens(tokens: number): string {
 }
 
 /** Resolve the `ctx` context-usage register into its structured parts for the
- *  PANE panel and row-hover flyout card. Reads the active pane's
- *  `contextUsage` first, falling back to `win.contextUsage`. Returns `null`
+ *  PANE panel and row-hover flyout card. Prefer the status owner. Older
+ *  payloads use the active pane or window-level usage. Returns `null`
  *  when no positive `usedTokens` measurement exists. */
 export function getContextParts(win: WindowInfo): ContextParts | null {
-  const usage = win.panes?.find((p) => p.isActive && p.contextUsage)?.contextUsage ?? win.contextUsage;
+  const usage = statusUsage(win);
   if (!usage || !(usage.usedTokens > 0)) return null;
 
   const cap = usage.capacityTokens && usage.capacityTokens > 0 ? usage.capacityTokens : undefined;

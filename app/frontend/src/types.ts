@@ -54,6 +54,14 @@ export type PaneContextUsage = {
 
 /** A single tmux pane within a window. */
 export type PaneInfo = {
+  /** Terminal command execution from tmux OSC 133 markers. */
+  commandRunning?: boolean;
+  agentState?: string;
+  agentSessionRef?: string;
+  agentResultId?: string;
+  lastTurnModel?: string;
+  lastTurnEffort?: string;
+  agentFailed?: boolean;
   paneId: string;
   paneIndex: number;
   cwd: string;
@@ -243,6 +251,9 @@ export type WindowInfo = {
    *  epoch for any known state (`active` included); consumers render it only
    *  for the `idle` and `waiting` rest states. Empty for unknown states. */
   agentIdleDuration?: string;
+  /** The split that contributed this status. Actions still target the active pane. */
+  statusPaneId?: string;
+  agentFailed?: boolean;
   /** Window-level rollup of the panes' reconciled context usage (active pane
    *  first, else first set). */
   contextUsage?: PaneContextUsage;

@@ -199,16 +199,14 @@ re-exports `$TMUX`.
 
 ## Reader Rules
 
-1. **Absent option → unknown** — render `—` (no agent, or an agent whose harness
-   has no hooks installed).
+1. **Absent option** — state is unknown unless a verified runtime supplies it.
 2. **Duration from epoch** — readers compute the state's age from the epoch
    suffix for ANY known state, `active` included (an aged `active` is the only
    staleness signal when an `idle` write was lost on a live agent); they MAY
    apply staleness heuristics on top. Display surfaces MAY still render the
    duration only for `waiting`/`idle`.
 3. **Reconciler** — clears stranded state from dead agents, in two forms:
-   - **PID liveness (primary — pid-carrying values)**: the state is trusted iff
-     the agent process is alive (`kill(pid, 0)`; `ESRCH` = dead → treat as no
+   - **PID liveness (primary — pid-carrying values)**: the agent process must be alive (`kill(pid, 0)`; `ESRCH` = dead → treat as no
      agent; `EPERM` counts as alive). The pane's command name is IRRELEVANT for
      these values — a wrapped launch (`#{pane_current_command}` = `bash` while
      the agent runs inside a non-exec'ing wrapper) reports correctly, and a
@@ -218,13 +216,40 @@ re-exports `$TMUX`.
      `sh` \| `dash`) is treated as having **no agent**, regardless of a leftover
      option value (the guppi lesson). Known false negative: wrapped launches —
      which is why the pid form is preferred.
-   An Esc-interrupted agent (alive, at rest) is corrected by the hooks
-   themselves (`Notification: idle_prompt` rewrites to `idle` after ~60s) — the
-   reconciler's job is only the dead-process case.
-4. **Window rollup** — a window with multiple panes rolls up to a single state
-   with precedence `waiting > active > idle` (a split window with one waiting
-   pane is a waiting window). A per-pane truth is preserved for future pane/board
-   surfaces.
+   The runtime checks below can correct stale hook state while the agent
+   is still alive.
+4. **Window rollup** — the displayed precedence is `waiting > failed > active > idle`.
+   A runtime failure is a separate display flag. The hook wire tokens stay
+   unchanged. `statusPaneId` selects the provider, model and usage for this
+   status. Sending and forking still use the active agent pane.
+
+### Runtime checks and attention
+
+- A nested hook cannot replace its parent when the recorded owner PID is an
+  ancestor of the new agent. A shared Codex app-server can retain the pane
+  environment of its first launcher. HexoKit ignores its inherited hook route
+  and discards older stamps from that process, including telemetry.
+- An explicit `codex resume <thread-uuid>` in the terminal foreground can
+  supply a missing binding. A directory or title alone cannot establish it.
+  For identified threads, HexoKit reads the local app-server summary and
+  checks the matching transcript for pending questions and completed turns.
+  When runtime data is unavailable, a valid hook remains the fallback.
+  The last recorded model and effort can be shown without live token metrics.
+- Claude Code's interactive registry under `$CLAUDE_CONFIG_DIR/sessions`
+  (default `~/.claude/sessions`) can correct a hook when the foreground PID,
+  pane ID and session ID match. Missing or unfamiliar data leaves the hook intact.
+- Plain terminal execution comes from tmux's `pane_command_running`. Interactive
+  Bash 4.4+ and Zsh sessions using `xk shell-init` emit OSC 133 command boundaries.
+  With no markers, output still drives the activity text but cannot light the
+  working dot.
+- A `Stop` hook with a nonempty `last_assistant_message` records
+  `@rk_pane_agent_result` as `<unix-nanoseconds>|<provider>:<session>`.
+  Codex can also supply a completed turn ID from its transcript. The browser
+  compares result IDs by pane and conversation, treating the first snapshot as
+  a baseline. New work can temporarily hide unread status. Viewing the tab
+  clears it. Other integrations without result events retain the observed
+  transition fallback. Read history remains local to the browser.
+
 
 ---
 
@@ -462,7 +487,7 @@ Beyond that:
    reader reconciles `@rk_pane_agent_session` in `parsePanes`, colocated with the agent-state
    reconciler, using the **same pane's `@rk_pane_agent_state`** for liveness (the session option
    carries no pid of its own):
-   - agent-state carried a pid (3-segment): the session identity is trusted iff that pid is alive
+   - agent-state carried a pid (3-segment): the session identity requires a live owner PID and the runtime checks above
      (the existing `agentProcessAlive` check) — a dead pid zeroes **both** the
      agent-state **and** the agent-session fields.
    - otherwise (no agent-state yet, or a legacy 2-segment value): the

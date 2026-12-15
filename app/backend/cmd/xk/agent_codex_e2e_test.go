@@ -91,6 +91,7 @@ func writeCodexHooks(t *testing.T, codexHome, shim string) {
 // TestCodexHookEndToEnd runs the isolated fire→resolve chain.
 func TestCodexHookEndToEnd(t *testing.T) {
 	if os.Getenv("RK_HOOK_SUBPROC") == "1" {
+		installFakeProcTree(t, nil) // This fixture simulates a direct CLI hook, regardless of the test runner.
 		// Child: run the installed argv through the real CLI dispatch. The shim
 		// appends the hook argv after `--`, so flag.Args() carries it.
 		rootCmd.SetArgs(flag.Args())

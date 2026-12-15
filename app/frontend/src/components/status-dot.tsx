@@ -7,8 +7,8 @@ import type { WindowInfo } from "@/types";
 export { dotLabel };
 
 /**
- * Unified CLI icon + 4-state bottom-right presence pip (`none` · `working` ·
- * `waiting` · `unread`), reused across the sidebar window row, workspace
+ * Unified CLI icon + 5-state bottom-right presence pip (`none` · `working` ·
+ * `waiting` · `failed` · `unread`), reused across the sidebar window row, workspace
  * session tiles, PANE panel header, desktop status bar, tty tile header, and
  * watched table.
  *
@@ -17,11 +17,12 @@ export { dotLabel };
  *     `codex`, `pi`, `gemini`, `copilot`, `kimi`, `opencode`, `agy`, `amp`,
  *     `goose`, `kilocode`, `qwen`, `cursor`), generic `agent` fallback, or
  *     `terminal` (`>_`) when no agent is running.
- *   - 4-State Bottom-Right Presence Pip (`6px` with `1.5px` chrome cutout ring):
+ *   - 5-State Bottom-Right Presence Pip (`6px` with `1.5px` chrome cutout ring):
  *       `none`    → no pip rendered (icon only; zero dot clutter at rest)
  *       `working` → solid blue pip (`bg-signal-blue`)
  *       `waiting` → solid yellow pip (`bg-signal-yellow`) + `.rk-waiting-halo`
  *                   pulsing ring (static 2px yellow ring under reduced motion)
+ *       `failed`  → explicit runtime failure (red)
  *       `unread`  → solid green pip (`bg-accent-green`) when an agent turn
  *                   completed in the background; clears to `none` once read
  */

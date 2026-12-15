@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package proctree
 
 import (
 	"context"
@@ -8,11 +8,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// processArgsImpl reads a pid's arguments from sysctl kern.procargs2, the only
+// Args reads a pid's arguments from sysctl kern.procargs2, the only
 // macOS source that keeps argument boundaries — a script path with spaces
 // stays one argument, which the host rule's basename match depends on. A read
 // failure is nil: the host rule simply does not match.
-func processArgsImpl(_ context.Context, pid int) []string {
+func Args(_ context.Context, pid int) []string {
 	if pid <= 0 {
 		return nil
 	}
@@ -21,4 +21,16 @@ func processArgsImpl(_ context.Context, pid int) []string {
 		return nil
 	}
 	return parseKernProcArgs2(raw)
+}
+
+// ForegroundPID returns the terminal's foreground process group leader.
+func ForegroundPID(panePID int) int {
+	if panePID <= 0 {
+		return 0
+	}
+	p, err := unix.SysctlKinfoProc("kern.proc.pid", panePID)
+	if err != nil || p == nil {
+		return 0
+	}
+	return max(0, int(p.Eproc.Tpgid))
 }

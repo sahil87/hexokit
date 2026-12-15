@@ -219,7 +219,7 @@ func TestRollupAgentState(t *testing.T) {
 			{AgentState: tmux.AgentStateActive, AgentStateEpoch: now - 10},
 			{AgentState: tmux.AgentStateWaiting, AgentStateEpoch: now - 130},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateWaiting {
 			t.Errorf("state = %q, want waiting", state)
 		}
@@ -233,7 +233,7 @@ func TestRollupAgentState(t *testing.T) {
 			{AgentState: tmux.AgentStateIdle, AgentStateEpoch: now - 300},
 			{AgentState: tmux.AgentStateActive, AgentStateEpoch: now - 5},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateActive {
 			t.Errorf("state = %q, want active", state)
 		}
@@ -246,7 +246,7 @@ func TestRollupAgentState(t *testing.T) {
 		panes := []tmux.PaneInfo{
 			{AgentState: tmux.AgentStateActive, AgentStateEpoch: now - 720},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateActive || dur != "12m" {
 			t.Errorf("got (%q, %q), want (active, 12m)", state, dur)
 		}
@@ -256,7 +256,7 @@ func TestRollupAgentState(t *testing.T) {
 		panes := []tmux.PaneInfo{
 			{AgentState: tmux.AgentStateIdle, AgentStateEpoch: now - 130},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateIdle || dur != "2m" {
 			t.Errorf("got (%q, %q), want (idle, 2m)", state, dur)
 		}
@@ -267,7 +267,7 @@ func TestRollupAgentState(t *testing.T) {
 			{AgentState: "", AgentStateEpoch: 0},
 			{Command: "zsh"},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != "" || dur != "" {
 			t.Errorf("got (%q, %q), want empty", state, dur)
 		}
@@ -277,7 +277,7 @@ func TestRollupAgentState(t *testing.T) {
 		panes := []tmux.PaneInfo{
 			{AgentState: tmux.AgentStateIdle, AgentStateEpoch: 0},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateIdle || dur != "" {
 			t.Errorf("got (%q, %q), want (idle, empty)", state, dur)
 		}
@@ -291,7 +291,7 @@ func TestRollupAgentState(t *testing.T) {
 			{AgentState: tmux.AgentStateWaiting, AgentStateEpoch: now - 600},
 			{AgentState: tmux.AgentStateWaiting, AgentStateEpoch: now - 60},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateWaiting {
 			t.Errorf("state = %q, want waiting", state)
 		}
@@ -306,7 +306,7 @@ func TestRollupAgentState(t *testing.T) {
 			{AgentState: tmux.AgentStateWaiting, AgentStateEpoch: now - 60},
 			{AgentState: tmux.AgentStateWaiting, AgentStateEpoch: now - 600},
 		}
-		state, dur := rollupAgentState(panes, now)
+		state, dur := rollupAgentState(statusPane(panes), now)
 		if state != tmux.AgentStateWaiting || dur != "1m" {
 			t.Errorf("got (%q, %q), want (waiting, 1m)", state, dur)
 		}
@@ -1669,3 +1669,20 @@ func TestRollupContextUsage(t *testing.T) {
 	}
 }
 
+func TestSplitStatusOwnerPreservesActionTarget(t *testing.T) {
+	panes := []tmux.PaneInfo{
+		{PaneID: "%1", IsActive: true, AgentProvider: "claude", AgentSessionRef: "one", AgentState: tmux.AgentStateActive},
+		{PaneID: "%2", AgentProvider: "codex", AgentSessionRef: "two", AgentState: tmux.AgentStateWaiting},
+	}
+	if got := statusPane(panes); got != &panes[1] {
+		t.Fatalf("status = %+v", got)
+	}
+	if _, _, target := ResolveAgentPane(panes); target != "%1" {
+		t.Fatalf("action target = %q", target)
+	}
+	panes[1].AgentState = tmux.AgentStateUnknown
+	panes[1].AgentFailed = true
+	if got := statusPane(panes); got != &panes[1] {
+		t.Fatalf("failure lost: %+v", got)
+	}
+}

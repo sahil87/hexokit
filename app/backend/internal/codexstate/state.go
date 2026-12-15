@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -48,6 +49,12 @@ type Input struct {
 // Context is a point-in-time projection. An unknown projection can preserve a
 // known pending question but cannot prove the absence of questions.
 type Context struct {
+	// The model and effort recorded on the latest matching turn.
+	Model  string
+	Effort string
+	// ResultID is the latest completed turn with a delivered response.
+	// A later interruption cannot erase an earlier unseen result.
+	ResultID          string
 	known             bool
 	reject            bool
 	reviewer          string
@@ -244,6 +251,8 @@ func (c *Context) consume(line []byte, turnID string) {
 		var turn struct {
 			TurnID   string `json:"turn_id"`
 			Reviewer string `json:"approvals_reviewer"`
+			Model    string `json:"model"`
+			Effort   string `json:"effort"`
 			Mode     struct {
 				Mode string `json:"mode"`
 			} `json:"collaboration_mode"`
@@ -253,6 +262,7 @@ func (c *Context) consume(line []byte, turnID string) {
 			c.projectBlocking = matches && turn.Mode.Mode == "plan"
 			if matches {
 				c.reviewer, c.mode = turn.Reviewer, turn.Mode.Mode
+				c.Model, c.Effort = turn.Model, turn.Effort
 			}
 		} else {
 			c.known = false
@@ -303,8 +313,10 @@ func (c *Context) consumeResponse(raw json.RawMessage) {
 
 func (c *Context) consumeEvent(raw json.RawMessage) {
 	var event struct {
-		Type string `json:"type"`
-		Item struct {
+		TurnID      string `json:"turn_id"`
+		LastMessage string `json:"last_agent_message"`
+		Type        string `json:"type"`
+		Item        struct {
 			Type      string            `json:"type"`
 			ID        string            `json:"id"`
 			Delivery  string            `json:"delivery"`
@@ -320,6 +332,9 @@ func (c *Context) consumeEvent(raw json.RawMessage) {
 		clear(c.blockingQuestions)
 	}
 	if event.Type == "task_complete" {
+		if event.TurnID != "" && strings.TrimSpace(event.LastMessage) != "" {
+			c.ResultID = event.TurnID
+		}
 		clear(c.blockingQuestions)
 	}
 	if event.Type == "item_completed" && event.Item.Type == "AgentMessage" && event.Item.Delivery == "async" {
@@ -356,4 +371,10 @@ func (c *Context) answer(text string) {
 			delete(c.questions, string(canonical))
 		}
 	}
+}
+
+// AppServer identifies the shared hook host, including releases launched
+// without --managed-daemon. Never search a prompt for a subcommand.
+func AppServer(argv []string) bool {
+	return len(argv) > 1 && filepath.Base(argv[0]) == CLIName && argv[1] == "app-server"
 }

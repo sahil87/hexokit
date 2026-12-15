@@ -4,7 +4,7 @@ import { StatusDot, dotLabel } from "./status-dot";
 import { CLI_DISPLAY_NAME, resolveWindowCliDisplayName } from "./cli-icons";
 import { statusDotState } from "./pr-status-model";
 import { markWindowRead, resetUnreadStoreForTests } from "@/lib/tab-unread";
-import { makeWindow } from "@/test-utils/fixtures";
+import { makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
 
 afterEach(() => {
   cleanup();
@@ -137,7 +137,8 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
     expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("terminal");
     expect(screen.queryByTestId("status-pip")).toBeNull();
 
-    rerender(<StatusDot win={makeWindow({ activity: "active", paneCommand: "cargo" })} />);
+    rerender(<StatusDot win={makeWindow({ activity: "active", paneCommand: "cargo",
+      panes: [{ ...makeWindowWithPanes().panes![0]!, commandRunning: true }] })} />);
     expect(screen.getByLabelText("terminal — working")).toBeInTheDocument();
     expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
   });
@@ -209,5 +210,43 @@ describe("resolveWindowCliDisplayName — Proper Case CLI labels", () => {
 
   it("returns Terminal for plain shell windows", () => {
     expect(resolveWindowCliDisplayName(makeWindow({ paneCommand: "zsh" }))).toBe("Terminal");
+  });
+});
+
+describe("result-based attention", () => {
+  function turn(state: string, result?: string) {
+    return makeWindow({
+      windowId: "@23", agentProvider: "codex", agentState: state,
+      panes: [{ ...makeWindowWithPanes().panes![0]!, agentProvider: "codex",
+        agentSessionRef: "thread", agentResultId: result }],
+    });
+  }
+
+  it("keeps unread through new work and cancellation, and clears it on viewing", () => {
+    const dot = (state: string, result?: string, selected = false) => (
+      <StatusDot win={turn(state, result)} isSelected={selected} />
+    );
+    const { rerender } = render(dot("idle", "previous"));
+    expect(screen.queryByTestId("status-pip")).toBeNull();
+    rerender(dot("active", "previous"));
+    rerender(dot("idle", "previous"));
+    expect(screen.queryByTestId("status-pip")).toBeNull();
+    // A complete response arrived between polls.
+    rerender(dot("idle", "next"));
+    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "unread");
+    rerender(dot("active", "next"));
+    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "working");
+    rerender(dot("idle", "next"));
+    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "unread");
+    rerender(dot("idle", "next", true));
+    expect(screen.queryByTestId("status-pip")).toBeNull();
+  });
+
+  it("distinguishes runtime failure and missing execution evidence", () => {
+    const { rerender } = render(<StatusDot win={{ ...turn(""), agentFailed: true }} />);
+    expect(screen.getByLabelText("codex — failed")).toBeInTheDocument();
+    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "failed");
+    rerender(<StatusDot win={turn("")} />);
+    expect(screen.getByLabelText("codex — unknown")).toBeInTheDocument();
   });
 });

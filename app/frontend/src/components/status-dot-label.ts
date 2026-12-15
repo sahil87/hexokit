@@ -24,12 +24,14 @@ function statusWord(win: WindowInfo, state: StatusDotState): string {
     return `waiting${dur}`;
   }
   switch (state.status) {
+    case "failed":
+      return "failed";
     case "working":
       return "working";
     case "unread":
       return "completed (unread)";
     case "none":
-      return "idle";
+      return state.cli !== "terminal" && !win.agentState ? "unknown" : "idle";
   }
 }
 

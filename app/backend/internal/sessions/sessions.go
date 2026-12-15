@@ -433,7 +433,7 @@ func agentStatePrecedence(state tmux.AgentState) int {
 	//exhaustive:enforce
 	switch state {
 	case tmux.AgentStateWaiting:
-		return 3
+		return 4
 	case tmux.AgentStateActive:
 		return 2
 	case tmux.AgentStateIdle:
@@ -452,35 +452,32 @@ func agentStatePrecedence(state tmux.AgentState) int {
 // indefinitely — the age is the only downstream staleness signal.
 // Pure function (no I/O) so the rollup is unit-testable, mirroring the
 // parseWindows/parsePanes/applyActiveWindow split.
-func rollupAgentState(panes []tmux.PaneInfo, nowUnix int64) (state tmux.AgentState, duration string) {
-	best := -1
-	var bestEpoch int64
-	for _, p := range panes {
-		if p.AgentState == tmux.AgentStateUnknown {
-			continue
-		}
-		rank := agentStatePrecedence(p.AgentState)
-		// Deterministic tie-break: at the same precedence (e.g. two waiting
-		// panes), prefer the pane with the newest AgentStateEpoch so the
-		// window duration reflects the most-recently-updated pane rather than
-		// an arbitrary older one (which would inflate the shown waiting/idle
-		// duration). A strictly-higher rank always wins outright.
-		if rank > best || (rank == best && p.AgentStateEpoch > bestEpoch) {
-			best = rank
-			state = p.AgentState
-			bestEpoch = p.AgentStateEpoch
-		}
-	}
-	if state == tmux.AgentStateUnknown {
+func rollupAgentState(p *tmux.PaneInfo, nowUnix int64) (tmux.AgentState, string) {
+	if p == nil {
 		return tmux.AgentStateUnknown, ""
 	}
-	// Duration is emitted for any known state with epoch > 0 — active carries
-	// its age too, so a lost write on a live agent is not stale forever
-	// without a signal.
-	if bestEpoch > 0 {
-		duration = tmux.FormatAgentDuration(nowUnix - bestEpoch)
+	if p.AgentStateEpoch > 0 {
+		return p.AgentState, tmux.FormatAgentDuration(nowUnix - p.AgentStateEpoch)
 	}
-	return state, duration
+	return p.AgentState, ""
+}
+
+// statusPane selects only the displayed status. Send, fork and navigation
+// continue to target ResolveAgentPane. Waiting takes precedence over failure.
+func statusPane(panes []tmux.PaneInfo) *tmux.PaneInfo {
+	var best *tmux.PaneInfo
+	bestRank := 0
+	for i := range panes {
+		p := &panes[i]
+		rank := agentStatePrecedence(p.AgentState)
+		if p.AgentFailed {
+			rank = 3
+		}
+		if rank > bestRank || (rank == bestRank && best != nil && p.AgentStateEpoch > best.AgentStateEpoch) {
+			best, bestRank = p, rank
+		}
+	}
+	return best
 }
 
 // ResolveAgentPane derives the window-level agent session identity AND the
@@ -1254,7 +1251,12 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			// Generic agent-state tier (260705-dmex): window-level rollup over
 			// the panes' @rk_agent_state (waiting > active > idle), with the
 			// idle/waiting duration computed rk-side from the epoch.
-			sd.windows[j].AgentState, sd.windows[j].AgentIdleDuration = rollupAgentState(sd.windows[j].Panes, nowUnix)
+			p := statusPane(sd.windows[j].Panes)
+			sd.windows[j].AgentState, sd.windows[j].AgentIdleDuration = rollupAgentState(p, nowUnix)
+			if p != nil {
+				sd.windows[j].StatusPaneID = p.PaneID
+				sd.windows[j].AgentFailed = p.AgentFailed
+			}
 			// Agent session identity tier (260713-nh86): window-level rollup
 			// over the panes' reconciled @rk_pane_agent_session (active pane
 			// first, else first set). Per-pane truth is preserved on the Panes

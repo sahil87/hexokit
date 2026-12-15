@@ -757,6 +757,10 @@ const (
 // LegacyAgentSessionOption until the follow-up removal change.
 const AgentSessionOption = "@rk_pane_agent_session"
 
+// AgentResultOption holds the last delivered answer's timestamp and owning
+// session. Never store message content in tmux.
+const AgentResultOption = "@rk_pane_agent_result"
+
 // LegacyAgentSessionOption is the retired previous name of AgentSessionOption,
 // dual-read for the deprecation window and removed by the follow-up change.
 const LegacyAgentSessionOption = "@rk_pane_chat"
@@ -889,6 +893,12 @@ func agentStateStale(pid int, command string) bool {
 		return !agentProcessAlive(pid)
 	}
 	return IsShellCommand(command)
+}
+
+// AgentStatePID returns the owning PID of a well-formed hook stamp, if present.
+func AgentStatePID(raw string) int {
+	_, _, pid := parseAgentState(raw)
+	return pid
 }
 
 // parseAgentState parses a raw @rk_agent_state value of the form
@@ -1212,6 +1222,11 @@ type PaneInfo struct {
 	// epoch-seconds segment (0 = unknown), from which idle/waiting duration is
 	// computed rk-side.
 	AgentState      AgentState `json:"agentState,omitempty"`
+	AgentResultID   string     `json:"agentResultId,omitempty"`
+	LastTurnModel   string     `json:"lastTurnModel,omitempty"`
+	LastTurnEffort  string     `json:"lastTurnEffort,omitempty"`
+	AgentFailed     bool       `json:"agentFailed,omitempty"`
+	CommandRunning  bool       `json:"commandRunning,omitempty"`
 	AgentStateEpoch int64      `json:"agentStateEpoch,omitempty"`
 	// AgentProvider / AgentSessionRef are the pre-parsed halves of the pane's
 	// agent-session option (provider = the agent setup registry name, ref = the
@@ -1266,7 +1281,11 @@ type WindowInfo struct {
 	ActivityTimestamp int64      `json:"activityTimestamp"`
 	Color             *string    `json:"color,omitempty"`
 	AgentState        AgentState `json:"agentState,omitempty"`
-	AgentIdleDuration string     `json:"agentIdleDuration,omitempty"`
+	// The status may be contributed by another split. Keep the target for
+	// send/fork actions independent of the status displayed on the tab.
+	StatusPaneID      string `json:"statusPaneId,omitempty"`
+	AgentFailed       bool   `json:"agentFailed,omitempty"`
+	AgentIdleDuration string `json:"agentIdleDuration,omitempty"`
 	// AgentProvider / AgentSessionRef are the window-level rollup of the panes'
 	// reconciled agent-session identity (the active pane's session if set, else
 	// the first pane carrying one), computed rk-side in FetchSessions by
@@ -2024,6 +2043,13 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			ContextUsage:    contextUsage,
 			AltScreen:       altScreen,
 		}
+		p.CommandRunning = len(parts) > 13 && parts[13] == "1"
+		if len(parts) > 14 && p.AgentProvider != "" {
+			stamp, owner, ok := strings.Cut(parts[14], "|")
+			if n, err := strconv.ParseInt(stamp, 10, 64); ok && err == nil && n > 0 && owner == p.AgentProvider+":"+p.AgentSessionRef {
+				p.AgentResultID = stamp
+			}
+		}
 		byWindow[windowID] = append(byWindow[windowID], p)
 	}
 	if len(byWindow) == 0 {
@@ -2361,7 +2387,7 @@ func parseNoteValue(raw string) (string, int64) {
 // paneFormat is the list-panes format string: window_id, pane_id, pane_index,
 // pane_current_path, pane_current_command, pane_active, @rk_agent_state,
 // alternate_on, @rk_pane_agent_state, @rk_pane_chat, @rk_pane_agent_session,
-// pane_pid (12 fields). Each pair dual-reads a retired name under its
+// pane_pid, context usage, OSC 133 command flag and last result. Each pair dual-reads a retired name under its
 // scope-named successor — agent-state: field 6 (unscoped, retired) under field
 // 8; agent-session: field 9 (@rk_pane_chat) under field 10 — new wins during
 // the deprecation window (the @rk_win_note dual-read precedent); the follow-up
@@ -2384,6 +2410,8 @@ var paneFormat = strings.Join([]string{
 	"#{" + AgentSessionOption + "}",
 	"#{pane_pid}",
 	"#{" + PaneContextUsageOption + "}",
+	"#{pane_command_running}",
+	"#{" + AgentResultOption + "}",
 }, listDelim)
 
 // ListWindows returns windows for a given session on the specified server.
@@ -2479,7 +2507,7 @@ func listWindows(ctx context.Context, session string, server string, strict bool
 				windows[i].Panes = byWindow[windows[i].WindowID]
 				paneGroups = append(paneGroups, windows[i].Panes)
 			}
-			reconcileCodexWaiting(ctx, paneGroups...)
+			reconcileAgentStatus(ctx, paneGroups...)
 		}
 	}
 

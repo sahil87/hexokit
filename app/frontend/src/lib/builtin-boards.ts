@@ -1,3 +1,4 @@
+import { statusDotState } from "@/components/pr-status-model";
 import type { BoardEntry } from "@/api/boards";
 import type { ProjectSession } from "@/types";
 
@@ -52,9 +53,10 @@ export function deriveRoleBoardStats(
         if (win.role !== role || !win.windowId || seen.has(win.windowId)) continue;
         seen.add(win.windowId);
         memberCount++;
-        if (win.agentState === "waiting") {
+        const { status } = statusDotState(win);
+        if (status === "waiting") {
           waitingCount++;
-        } else if (win.agentState === "active" || (!win.agentState && win.activity === "active")) {
+        } else if (status === "working") {
           activeCount++;
         }
       }

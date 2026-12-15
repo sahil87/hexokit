@@ -19,6 +19,7 @@ import (
 	"hexokit/internal/codexstate"
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/ports"
+	"hexokit/internal/proctree"
 	"hexokit/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -376,6 +377,12 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	in, payloadOK := readHookInput(hookStdin())
 	sessionID := in.stringField(facts.chatField)
 	if agent == codexstate.CLIName {
+		// A managed app-server runs hooks for many TUIs in the environment
+		// of the first launcher. Its TMUX_PANE is never routing evidence.
+		// Check even stamp-only fires and cold-cache installs.
+		if fromCodexServer(ctx, os.Getppid()) {
+			return
+		}
 		var accept bool
 		token, accept = codexHookState(in, token)
 		if !accept {
@@ -400,7 +407,10 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// unparseable payload withholds it — fail-safe against clobbering a live
 	// active state.
 	bootStamp := token == agentHookStampToken && payloadOK && !isMidTurnSource(in.Source, facts)
-	pid := 0
+	pid := resolveAgentPID(ctx, os.Getppid(), cli.Process)
+	if pid > 0 && nestedPaneAgent(ctx, pane, pid) {
+		return
+	}
 	if writeState || bootStamp {
 		// Resolve the agent pid via the bounded, comm-validated ancestor walk. 0
 		// means "could not validate an ancestor" → the pid segment is omitted (a
@@ -410,7 +420,6 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 		if bootStamp {
 			state = agentStateIdle
 		}
-		pid = resolveAgentPID(ctx, os.Getppid(), cli.Process)
 		writeAgentState(ctx, pane, state, pid)
 	}
 
@@ -421,6 +430,11 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	validSession := payloadOK && isValidSessionID(sessionID)
 	if validSession {
 		writeAgentSession(ctx, pane, agent, sessionID)
+		// Stop with actual output is evidence of a result. Neither session
+		// teardown nor an interrupt is a delivery. Keep prior unread results.
+		if writeState && token == agentStateIdle && in.Event == "Stop" && strings.TrimSpace(in.stringField("last_assistant_message")) != "" {
+			hookPaneOptionSetFn(ctx, pane, tmux.AgentResultOption, fmt.Sprintf("%d|%s:%s", hookNowFn().UnixNano(), agent, sessionID))
+		}
 	}
 
 	// Context-usage & step-TPS bookkeeping (best-effort, after the primary
@@ -594,6 +608,23 @@ func isAgentState(s string) bool {
 	return s == agentStateActive || s == agentStateWaiting || s == agentStateIdle
 }
 
+// An agent launched as a tool inherits the parent's TMUX_PANE. Ignore all
+// its writes (including stamp-only events) while the parent owns the pane.
+// A previous unrelated PID must not prevent a new foreground launch.
+func nestedPaneAgent(ctx context.Context, pane string, pid int) bool {
+	owner := tmux.AgentStatePID(hookPaneOptionGetFn(ctx, pane, tmux.AgentStateOption))
+	if owner == 0 || owner == pid {
+		return false
+	}
+	for i := 0; i < agentHookAncestorHops && pid > 1; i++ {
+		pid = processPPID(ctx, pid)
+		if pid == owner {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveAgentPID walks up the process ancestry from startPPID, comparing each
 // ancestor against the CLI's gig process facts, bounded to
 // agentHookAncestorHops. An ancestor matches when its comm is one of the CLI's
@@ -660,10 +691,10 @@ func processScriptArg(ctx context.Context, pid int) string {
 }
 
 // processArgsFn is a package-level seam so the host rule is unit testable from
-// a scripted command line. The platform readers live in the agent_procargs_*
+// a scripted command line. The platform readers live in the internal/proctree/procargs_*
 // files; every one of them keeps argument boundaries intact, because gig's host
 // rule matches the basename of a script path that may contain spaces.
-var processArgsFn = processArgsImpl
+var processArgsFn = proctree.Args
 
 // processCommFn / processPPIDFn are package-level seams so the walk is unit
 // testable without spawning a real ancestor chain (mirrors agentProcessAlive /
@@ -1032,4 +1063,3 @@ func preservedSameObservationTPS(existingRaw string, observedUnix int64, pid int
 	}
 	return prevTPS
 }
-

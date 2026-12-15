@@ -1,6 +1,21 @@
 package main
 
-import "hexokit/internal/codexstate"
+import (
+	"context"
+
+	"hexokit/internal/codexstate"
+)
+
+func fromCodexServer(ctx context.Context, pid int) bool {
+	for i := 0; i < agentHookAncestorHops && pid > 1; i++ {
+		if processComm(ctx, pid) == codexstate.CLIName {
+			args := processArgsFn(ctx, pid)
+			return len(args) == 0 || codexstate.AppServer(args)
+		}
+		pid = processPPID(ctx, pid)
+	}
+	return false
+}
 
 // The same transcript projection is used by the hook and by tmux's live Codex
 // reconciliation, so a pending question cannot be mistaken for an approval.
