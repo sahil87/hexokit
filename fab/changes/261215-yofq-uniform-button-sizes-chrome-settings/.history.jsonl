@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T18:27:03Z"}
+{"args":"Unify button heights: 24px universal Row 1 \u0026 Row 2/split PaneSegment chrome, and canonical 28px fine / 40px coarse Settings button/toggle/stepper/input scale retiring variant chip misuses","cmd":"fab-proceed","event":"command","ts":"2026-12-15T18:27:03Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T18:28:54Z"}
+{"action":"exit","duration_s":111,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T18:28:54Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T18:28:54Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T18:28:54Z"}
+{"action":"exit","driver":"fab-fff","duration_s":848,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T18:43:02Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T18:43:02Z"}

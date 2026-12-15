@@ -17,6 +17,7 @@ import {
   SWITCH_TRACK_OFF,
   SWITCH_TRACK_ON,
 } from "@/components/controls";
+import { SETTINGS_CONTROL_H, settingsButtonClass } from "@/components/settings-controls";
 import { Tip } from "@/components/tip";
 import { copyToClipboard } from "@/lib/clipboard";
 import { THEMES, getThemeById } from "@/themes";
@@ -145,7 +146,7 @@ function ValueSelect({
             setError(err instanceof Error && err.message ? err.message : "Failed to save"),
           );
         }}
-        className={`w-full max-w-[420px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS}`}
+        className={`w-full max-w-[420px] ${SETTINGS_CONTROL_H} bg-transparent text-text-primary px-2 border border-border rounded text-xs ${INPUT_FOCUS}`}
       >
         {options.map((o) => (
           <option key={o.id} value={o.id}>
@@ -211,7 +212,7 @@ function ColorEntryControl({
           onClick={() => setShowPicker((v) => !v)}
           aria-label={`Set ${entry.key}`}
           aria-expanded={showPicker}
-          className="px-2 py-1 border border-border rounded text-xs text-text-primary hover:border-text-secondary transition-colors"
+          className={`${settingsButtonClass} text-text-primary`}
         >
           {value ? value : "None — choose…"}
         </button>
@@ -377,7 +378,7 @@ export function CopyValueButton({ value, label }: { value: string; label: string
             timer.current = setTimeout(() => setCopied(false), 1500);
           });
         }}
-        className="shrink-0 px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors"
+        className={settingsButtonClass}
       >
         {copied ? "Copied" : "Copy"}
       </button>

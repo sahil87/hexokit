@@ -6707,7 +6707,6 @@ function AppShell() {
         paneActions: singleTerminal ? (
           <>
             <PaneSegment
-              inToolbar
               onSplit={(horizontal) => executeSplit(server, currentWindow.windowId, horizontal, currentWindow.worktreePath)}
               onClose={() => executeClosePane(server, currentWindow.windowId)}
             />

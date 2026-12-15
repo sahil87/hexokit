@@ -7,6 +7,7 @@ import {
   type OperatorCheckNotice,
 } from "@/api/client";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE, settingsButtonClass } from "@/components/settings-controls";
 import { useOperatorActivity } from "@/hooks/use-operator-activity";
 import { formatDuration } from "@/lib/format";
 
@@ -337,7 +338,7 @@ export function OperatorActivity({ server }: { server: string }) {
             data-testid={`operator-activity-filter-${name}`}
             className={controlClass({
               variant: "toggle",
-              base: "rounded border px-2 py-0.5 text-[11px] font-mono coarse:min-h-[36px]",
+              base: `${SETTINGS_TOGGLE_BASE} font-mono`,
               pressed: filter === name,
             })}
           >
@@ -350,7 +351,7 @@ export function OperatorActivity({ server }: { server: string }) {
           onClick={checkNow}
           data-testid="operator-activity-check-now"
           data-state={inFlight ? "running" : wake.kind}
-          className={`${controlClass({ variant: "chip", disabled: inFlight || wake.kind === "sending" })} ml-auto`}
+          className={`rk-glint ${settingsButtonClass} ml-auto`}
         >
           {checkLabel}
         </button>

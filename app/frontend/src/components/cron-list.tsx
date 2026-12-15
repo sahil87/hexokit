@@ -9,7 +9,7 @@ import {
   targetChip,
 } from "@/lib/cron-list-model";
 import { formatDuration } from "@/lib/format";
-import { controlClass } from "@/components/control";
+import { settingsButtonClass } from "@/components/settings-controls";
 import { DataTable, type DataTableColumn, type DataTableRowProps } from "@/components/data-table";
 import { CronEntryDetailSheet } from "@/components/cron-entry-detail-sheet";
 import { CronCreateDialog } from "@/components/cron-create-dialog";
@@ -187,7 +187,7 @@ export function CronListView({
           type="button"
           onClick={() => setCreating(true)}
           data-testid="cron-list-new"
-          className={controlClass({ variant: "chip" })}
+          className={`rk-glint ${settingsButtonClass}`}
         >
           + New entry
         </button>

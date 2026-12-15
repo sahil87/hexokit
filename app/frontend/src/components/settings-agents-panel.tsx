@@ -15,6 +15,7 @@ import type { OpenSettings } from "@/contexts/settings-dialog-context";
 import { abbreviateHomePath } from "@/lib/format";
 import { invalidateMachineAgentPresets } from "@/lib/agent-presets";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE } from "@/components/settings-controls";
 import { INPUT_FOCUS } from "@/components/controls";
 import { BoolToggle } from "@/components/settings-all-panel";
 import { PresetsSection, type RunOp } from "@/components/settings-agent-presets";
@@ -117,7 +118,7 @@ function ChipGroup({
           onClick={() => onPick(o)}
           className={controlClass({
             variant: "toggle",
-            base: "px-2 py-1 border rounded text-xs transition-colors",
+            base: SETTINGS_TOGGLE_BASE,
             pressed: value === o,
             disabled,
           })}

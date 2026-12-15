@@ -12,6 +12,7 @@ import {
   type HostTransport,
 } from "@/api/client";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE, settingsButtonClass } from "@/components/settings-controls";
 import { HostFormDialog, INVALID_HOST_URL_MESSAGE, reduceOrigin } from "@/components/host-form-dialog";
 import { HostSwatchPopover } from "@/components/host-swatch-popover";
 import { CopyValueButton } from "@/components/settings-all-panel";
@@ -87,11 +88,11 @@ export interface SettingsRemoteOtherHostsProps {
   onShellHostsRefresh: () => Promise<void>;
 }
 
-const chipClass = controlClass({ variant: "chip" });
+const chipClass = settingsButtonClass;
 const toggleClass = (pressed: boolean) =>
   controlClass({
     variant: "toggle",
-    base: "px-2.5 py-1 border rounded text-xs transition-colors",
+    base: SETTINGS_TOGGLE_BASE,
     pressed,
   });
 const PROBE_DEBOUNCE_MS = 300;

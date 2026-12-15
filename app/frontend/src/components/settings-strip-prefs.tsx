@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE } from "@/components/settings-controls";
 import { PreferenceRow } from "@/components/text-setting-core";
 import { useInstanceAccent } from "@/contexts/instance-accent-context";
 import { useTheme } from "@/contexts/theme-context";
@@ -188,7 +189,7 @@ export function SettingsAppPrefs({ prefs }: { prefs: StripPrefsState }) {
               aria-label={MOTION_LABEL[motion]}
               className={controlClass({
                 variant: "toggle",
-                base: "px-2 py-1 border rounded text-xs transition-colors",
+                base: SETTINGS_TOGGLE_BASE,
                 pressed: prefs.motion === motion,
               })}
             >

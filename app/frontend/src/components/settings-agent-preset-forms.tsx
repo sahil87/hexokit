@@ -104,7 +104,7 @@ export function NameForm({
     }
   };
 
-  const inputClass = `${textSettingInputClass} flex-1 basis-[180px] min-w-0 max-w-none p-1.5 text-xs`;
+  const inputClass = `${textSettingInputClass} flex-1 basis-[180px] min-w-0 max-w-none`;
   return (
     <div
       ref={formRef}

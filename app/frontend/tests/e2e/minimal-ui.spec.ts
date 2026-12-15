@@ -238,7 +238,9 @@ test("Open in and per-tile controls survive layout changes", async ({ page }) =>
   const strip = page.getByTestId("browser-host-strip");
   const chooseApp = strip.getByRole("button", { name: "Open in… (choose app)" });
   const paneActions = bar.getByTestId("pane-segment");
-  await expect(paneActions).toHaveCSS("height", "28px");
+  await expect(paneActions).toHaveCSS("height", "24px");
+  await expect(bar.getByTestId("top-bar-copy-link")).toHaveCSS("height", "24px");
+  await expect(bar.getByRole("button", { name: "More terminal actions" })).toHaveCSS("height", "24px");
   await expect(chooseApp).toBeVisible();
   const bounds = (button: Locator) => button.evaluate(el => el.getBoundingClientRect().toJSON());
   const webBounds = await bounds(strip.getByRole("button", { name: "Web tile" }));
@@ -433,4 +435,103 @@ test("Agent Bar keeps StatusDot pinned during inline rename and opens Agent deta
 
   await heading(page).getByRole("button", { name: "Agent usage details: Pi" }).click();
   await expect(page.getByRole("dialog", { name: "Agent details" })).toContainText("11%");
+});
+
+/**
+ * Proves: Row 1 right-cluster controls (including UpdateChip + dismiss `×`)
+ * and Row 2 right-side controls (PaneSegment + CopyLink + PopOut + TTY `▾`)
+ * all sit on a uniform 24px height axis, while Settings buttons, toggles, and
+ * zoom steppers sit on a uniform 28px height axis (with `⋮` menu steppers
+ * unaffected at 28px).
+ * Steps:
+ * 1. Mock a live `updateAvailable` payload so `UpdateChip` mounts in Row 1 alongside
+ *    `+ Tab`, surface toggles, `Open`, `Refresh`, and `More controls`.
+ * 2. Assert every Row 1 right-cluster control (including `UpdateChip` and its dismiss `×`)
+ *    and every Row 2 right-side control (`PaneSegment`, `CopyLink`, `PopOut`, `▾`)
+ *    renders at 24px height (±1px).
+ * 3. Open `More controls` (`⋮`) and assert its `Terminal font` stepper button stays 28px.
+ * 4. Open Settings → Appearance and Settings → Hosts and assert Theme mode toggles,
+ *    Status badge toggles, Zoom steppers + Reset, and `+ Add host` all render at 28px (±1px).
+ */
+test("Row 1 & Row 2 controls render uniformly at 24px and Settings controls render uniformly at 28px", async ({ page }) => {
+  test.setTimeout(35_000);
+  await page.routeWebSocket(/\/ws\/terminals/, () => {});
+  await page.route("**/api/servers", (route) =>
+    route.fulfill({ json: [{ name: "default", sessionCount: 1 }] }),
+  );
+  await page.route("**/api/open-apps", (route) =>
+    route.fulfill({ json: [{ id: "code", label: "VS Code", default: true }] }),
+  );
+  await mockStateSocket(page, {
+    version: { version: "3.41.4", boot: "e2e", brew: true },
+    updateAvailable: {
+      tools: [{ tool: "run-kit", current: "3.41.4", latest: "3.42.0" }],
+      key: "run-kit:3.42.0",
+      current: "3.41.4",
+      latest: "3.42.0",
+    },
+    sessions: JSON.stringify([
+      {
+        name: "work",
+        windows: [
+          {
+            windowId: "@9",
+            index: 0,
+            name: "uniform-height",
+            worktreePath: "/tmp/hexokit",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            webTabs: ["https://example.com"],
+            webActive: 0,
+            panes: [{ paneId: "%9", paneIndex: 0, cwd: "/tmp/hexokit", command: "zsh", isActive: true }],
+          },
+        ],
+      },
+    ]),
+  });
+
+  await page.goto("/default/%409");
+  const strip = page.getByTestId("browser-host-strip");
+  const bar = page.getByRole("banner");
+  const updateBtn = strip.getByRole("button", { name: /^Update HexoKit:/ });
+  await expect(updateBtn).toBeVisible({ timeout: READY_TIMEOUT });
+
+  const expectHeight = async (loc: Locator, target: number) => {
+    const box = (await loc.boundingBox())!;
+    expect(box).not.toBeNull();
+    expect(Math.abs(box.height - target)).toBeLessThanOrEqual(1);
+  };
+
+  // Row 1 controls — all 24px (including UpdateChip and its dismiss ×)
+  await expectHeight(strip.getByTestId("new-split"), 24);
+  await expectHeight(strip.getByTestId("surface-toggles").locator("> span").first(), 24);
+  await expectHeight(strip.getByRole("button", { name: /Open in/ }).first().locator(".."), 24);
+  await expectHeight(updateBtn, 24);
+  await expectHeight(strip.getByRole("button", { name: "Dismiss update notice" }), 24);
+  await expectHeight(strip.getByRole("button", { name: "Refresh page" }), 24);
+  await expectHeight(strip.getByRole("button", { name: "More controls" }), 24);
+
+  // Row 2 right controls — all 24px
+  await expectHeight(bar.getByTestId("pane-segment"), 24);
+  await expectHeight(bar.getByTestId("top-bar-copy-link"), 24);
+  await expectHeight(bar.getByRole("button", { name: "Pop out Terminal" }), 24);
+  await expectHeight(bar.getByRole("button", { name: "More terminal actions" }), 24);
+
+  // Overflow menu steppers remain 28px (unaffected by Row 1's 24px rule)
+  await strip.getByRole("button", { name: "More controls" }).click();
+  await expectHeight(page.getByRole("menu", { name: "More controls" }).getByRole("button", { name: "Increase terminal font" }), 28);
+  await page.keyboard.press("Escape");
+
+  // Settings — Appearance toggles, Zoom steppers + Reset, and Hosts buttons all 28px
+  await page.getByRole("button", { name: "Open settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "Appearance" }).click();
+  await expectHeight(dialog.getByRole("button", { name: "Dark", exact: true }), 28);
+  await expectHeight(dialog.getByRole("button", { name: "Increase terminal font" }), 28);
+  await expectHeight(dialog.getByRole("button", { name: "Reset terminal font" }), 28);
+
+  await dialog.getByRole("tab", { name: "Hosts" }).click();
+  await expectHeight(dialog.getByRole("button", { name: /\+ Add host/ }), 28);
 });

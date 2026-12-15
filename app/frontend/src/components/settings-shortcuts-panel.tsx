@@ -2,6 +2,11 @@ import { settingsAnchorPath, shortcutAddress } from "@/lib/settings-address";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScopeRow } from "@/components/settings-scope-mark";
 import { INPUT_FOCUS } from "@/components/controls";
+import {
+  SETTINGS_CONTROL_H,
+  settingsButtonClass,
+  settingsDangerButtonClass,
+} from "@/components/settings-controls";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useMacros } from "@/hooks/use-macros";
 import { useSessionContext } from "@/contexts/session-context";
@@ -703,13 +708,13 @@ export function SettingsShortcutsPanel({
           The toggle is a VIEW control (capture reads the physical host); the
           chord hint reads the host-effective `shortcuts-overlay` binding. */}
       <div className="flex items-center gap-3 pb-3 border-b border-border flex-wrap">
-        <div className="flex flex-none border border-border rounded overflow-hidden" role="group" aria-label="Keycap platform">
+        <div className={`flex flex-none ${SETTINGS_CONTROL_H} border border-border rounded overflow-hidden`} role="group" aria-label="Keycap platform">
           {(["mac", "other"] as const).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setDisplayPlatform(p)}
-              className={`text-[11px] px-2.5 py-1 ${displayPlatform === p ? SELECTED_FILL : "text-text-secondary hover:text-accent-green"}`}
+              className={`h-full text-xs px-2.5 inline-flex items-center justify-center ${displayPlatform === p ? SELECTED_FILL : "text-text-secondary hover:text-accent-green"}`}
             >
               {p === "mac" ? "macOS" : "Win · Linux"}
             </button>
@@ -720,7 +725,7 @@ export function SettingsShortcutsPanel({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="filter all shortcuts — app, custom & tmux…"
           aria-label="Filter shortcuts"
-          className={`flex-1 min-w-[120px] text-xs bg-bg-inset border border-border rounded px-2.5 py-1 ${INPUT_FOCUS} text-text-primary placeholder:text-text-secondary`}
+          className={`flex-1 min-w-[120px] ${SETTINGS_CONTROL_H} text-xs bg-bg-inset border border-border rounded px-2.5 ${INPUT_FOCUS} text-text-primary placeholder:text-text-secondary`}
         />
         {sheetChord && (
           <span className="hidden md:inline text-[11px] text-text-secondary whitespace-nowrap">
@@ -1020,13 +1025,13 @@ export function SettingsShortcutsPanel({
                     onChange={(e) => setAddName(e.target.value)}
                     placeholder="macro name"
                     aria-label="Macro name"
-                    className={`flex-1 min-w-0 text-xs bg-bg-inset border border-border rounded px-2.5 py-1 ${INPUT_FOCUS} text-text-primary placeholder:text-text-secondary`}
+                    className={`flex-1 min-w-0 ${SETTINGS_CONTROL_H} text-xs bg-bg-inset border border-border rounded px-2.5 ${INPUT_FOCUS} text-text-primary placeholder:text-text-secondary`}
                   />
                   <button
                     type="button"
                     onClick={handleAddMacro}
                     disabled={!addTarget || !addName.trim()}
-                    className="rk-glint flex-none text-[11px] px-3 py-1 rounded border border-border text-text-primary disabled:opacity-40 hover:border-accent-green hover:text-accent-green"
+                    className={`rk-glint ${settingsButtonClass} text-text-primary hover:border-accent-green hover:text-accent-green`}
                   >
                     add + capture key
                   </button>
@@ -1038,7 +1043,7 @@ export function SettingsShortcutsPanel({
                       setAddTarget(null);
                       setAddName("");
                     }}
-                    className="flex-none text-[11px] px-2 py-1 text-text-secondary hover:text-text-primary"
+                    className={settingsButtonClass}
                   >
                     cancel
                   </button>
@@ -1131,7 +1136,7 @@ export function SettingsShortcutsPanel({
             resetAll();
             setNotice(null);
           }}
-          className="rk-glint text-[11px] px-3 py-1 rounded border border-border text-text-primary hover:border-red-500 hover:text-red-500"
+          className={`rk-glint ${settingsDangerButtonClass}`}
         >
           reset all
         </button>

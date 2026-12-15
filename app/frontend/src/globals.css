@@ -3737,17 +3737,20 @@ html.kb-open {
   min-width: 0;
   max-width: 65%;
 }
-.rk-terminal-tools [data-testid=surface-toggles] > span,
-.rk-terminal-tools [data-testid=new-split],
-.rk-terminal-tools button[aria-label="Refresh page"],
-.rk-terminal-tools button[aria-label="Open settings"],
-.rk-terminal-tools button[aria-label="More controls"] { height: 24px; }
-.rk-terminal-tools button[aria-label="Refresh page"],
-.rk-terminal-tools button[aria-label="Open settings"],
-.rk-terminal-tools button[aria-label="More controls"] { width: 24px; }
-.rk-terminal-tools [data-testid=surface-toggles] button,
-.rk-terminal-tools [data-testid=new-split] button,
-.rk-terminal-tools button[aria-label^="Open in"] { height: 22px; }
+/* Compact 24px Row 1 height axis: scales every TopBar right-cluster control
+   (NewSplitButton, SurfaceToggleGroup, OpenButton, SplitControl, LayoutChip,
+   UpdateChip + dismiss ×, WhatsNewButton, BoardAutofitToggle, RefreshButton,
+   SettingsGearButton, More controls) uniformly to 24px outer / 22px inner
+   segment while leaving nested [role="menu"] rows and steppers at 28px. */
+.rk-terminal-tools :is([class*="h-[28px]"], [data-testid="surface-toggles"] > span, [data-testid="new-split"]):not([role="menu"] *) {
+  height: 24px;
+}
+.rk-terminal-tools [class*="w-[28px]"]:not([role="menu"] *) {
+  width: 24px;
+}
+.rk-terminal-tools :is([class*="h-[26px]"], [data-testid="surface-toggles"] button, [data-testid="new-split"] button, button[aria-label^="Open in"]):not([role="menu"] *) {
+  height: 22px;
+}
 /* Single-line 24px frosted chrome pill matching the adjacent Row 1 left buttons
    so host identity stays legible across textured strip effects (hex, halftone,
    scan, harlequin, rays). */

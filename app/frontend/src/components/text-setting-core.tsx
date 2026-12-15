@@ -3,6 +3,7 @@ import type { SettingScope } from "@/lib/settings-scope";
 import { settingsAnchorPath, type SettingsAddress } from "@/lib/settings-address";
 import { useEffect, useRef, useState } from "react";
 import { INPUT_FOCUS } from "@/components/controls";
+import { SETTINGS_CONTROL_H } from "@/components/settings-controls";
 
 /**
  * The shared text-setting core: the draft/commit/Escape state machine behind
@@ -75,7 +76,7 @@ export function useTextSettingDraft(
 }
 
 export const textSettingInputClass =
-  `w-full max-w-[420px] bg-transparent text-text-primary p-2 border border-border rounded ${INPUT_FOCUS} placeholder:text-text-secondary`;
+  `w-full max-w-[420px] ${SETTINGS_CONTROL_H} bg-transparent text-text-primary px-2 border border-border rounded text-xs ${INPUT_FOCUS} placeholder:text-text-secondary`;
 
 export function TextSettingError({ error }: { error: string }) {
   if (!error) return null;
