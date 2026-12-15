@@ -169,6 +169,13 @@ func (b *tsnetBackend) ListenTLS(network, addr string) (net.Listener, error) {
 	return b.srv.ListenTLS(network, addr)
 }
 
+func (b *tsnetBackend) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if b.srv == nil {
+		return nil, errors.New("tsnet server unavailable")
+	}
+	return b.srv.Dial(ctx, network, addr)
+}
+
 func (b *tsnetBackend) WhoIs(ctx context.Context, remoteAddr string) (*CallerIdentity, error) {
 	if b.lc == nil {
 		return nil, errors.New("tsnet local client unavailable")

@@ -33,6 +33,8 @@ type fakeBackend struct {
 	loginCalls   int
 	setHostCalls []string
 	listeners    []*fakeListener
+	dialFn       func(ctx context.Context, network, addr string) (net.Conn, error)
+	dialCalls    []string
 }
 
 func newFakeBackend(opts BackendOptions) *fakeBackend {
@@ -107,6 +109,17 @@ func (f *fakeBackend) ListenTLS(network, addr string) (net.Listener, error) {
 	ln := newFakeListener()
 	f.listeners = append(f.listeners, ln)
 	return ln, nil
+}
+
+func (f *fakeBackend) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	f.mu.Lock()
+	f.dialCalls = append(f.dialCalls, network+":"+addr)
+	fn := f.dialFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, network, addr)
+	}
+	return nil, errors.New("dial not stubbed")
 }
 
 func (f *fakeBackend) WhoIs(ctx context.Context, remoteAddr string) (*CallerIdentity, error) {
@@ -983,6 +996,109 @@ func TestManagerInstanceNameDefaultAndLiveSafety(t *testing.T) {
 		m.SetInstanceName("other-name")
 		if got := m.Status().DesiredHostname; got != "hk-ws-03" {
 			t.Fatalf("DesiredHostname changed with enrolled state to %q, want hk-ws-03", got)
+		}
+	})
+}
+
+func TestManagerDialContextAndCanDial(t *testing.T) {
+	t.Run("nil manager returns false and error", func(t *testing.T) {
+		var m *Manager
+		if m.CanDial() {
+			t.Fatal("nil Manager.CanDial() = true, want false")
+		}
+		if _, err := m.DialContext(context.Background(), "tcp", "hk-peer.tail1234.ts.net:443"); !errors.Is(err, ErrDisabled) {
+			t.Fatalf("nil Manager.DialContext err = %v, want ErrDisabled", err)
+		}
+	})
+
+	t.Run("StateOff and StateWaitingCert refuse dialing, StateReady dials without holding m.mu", func(t *testing.T) {
+		certGate := make(chan struct{})
+		var fb *fakeBackend
+		var m *Manager
+
+		m = NewManager(ManagerOptions{
+			StateDir:   filepath.Join(t.TempDir(), "tsnet"),
+			OSHostname: "box",
+			Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+			NewBackend: func(opts BackendOptions) Backend {
+				fb = newFakeBackend(opts)
+				fb.certGate = certGate
+				fb.snap = BackendSnapshot{
+					BackendState: "Running",
+					FQDN:         "hk-box.tail1234.ts.net.",
+					CertDomains:  []string{"hk-box.tail1234.ts.net"},
+				}
+				fb.dialFn = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					// Calling m.Status() acquires m.mu.RLock(); calling m.mu.Lock() proves
+					// m.mu is not read-locked while backend.Dial executes.
+					if !m.mu.TryLock() {
+						t.Error("Manager.mu is still held during backend.Dial")
+					} else {
+						m.mu.Unlock()
+					}
+					c1, c2 := net.Pipe()
+					_ = c2.Close()
+					return c1, nil
+				}
+				return fb
+			},
+			DetectHostServe: func(context.Context, int) string { return "" },
+		})
+		defer func() { _ = m.Close(context.Background()) }()
+
+		// StateOff: CanDial false, DialContext errors without calling backend.Dial.
+		m.Start(context.Background(), Config{Enabled: false})
+		if m.CanDial() {
+			t.Fatal("CanDial() in StateOff = true, want false")
+		}
+		if _, err := m.DialContext(context.Background(), "tcp", "hk-peer.tail1234.ts.net:443"); !errors.Is(err, ErrDisabled) {
+			t.Fatalf("DialContext in StateOff err = %v, want ErrDisabled", err)
+		}
+
+		// Enable -> StateWaitingCert: CanDial false, DialContext returns ErrNotReady.
+		m.ApplyConfig(context.Background(), Config{Enabled: true})
+		waitForState(t, m, StateWaitingCert)
+		if m.CanDial() {
+			t.Fatal("CanDial() in StateWaitingCert = true, want false")
+		}
+		if _, err := m.DialContext(context.Background(), "tcp", "hk-peer.tail1234.ts.net:443"); !errors.Is(err, ErrNotReady) {
+			t.Fatalf("DialContext in StateWaitingCert err = %v, want ErrNotReady", err)
+		}
+		fb.mu.Lock()
+		callsBeforeReady := len(fb.dialCalls)
+		fb.mu.Unlock()
+		if callsBeforeReady != 0 {
+			t.Fatalf("backend.Dial called %d times before StateReady, want 0", callsBeforeReady)
+		}
+
+		// Unblock cert -> StateReady: CanDial true, DialContext invokes backend.Dial.
+		close(certGate)
+		waitForState(t, m, StateReady)
+		if !m.CanDial() {
+			t.Fatal("CanDial() in StateReady = false, want true")
+		}
+		conn, err := m.DialContext(context.Background(), "tcp", "hk-peer.tail1234.ts.net:443")
+		if err != nil {
+			t.Fatalf("DialContext in StateReady err = %v", err)
+		}
+		_ = conn.Close()
+
+		fb.mu.Lock()
+		callsAfterReady := append([]string(nil), fb.dialCalls...)
+		fb.mu.Unlock()
+		if !reflect.DeepEqual(callsAfterReady, []string{"tcp:hk-peer.tail1234.ts.net:443"}) {
+			t.Fatalf("dialCalls = %v, want [tcp:hk-peer.tail1234.ts.net:443]", callsAfterReady)
+		}
+
+		// Close -> CanDial false, DialContext returns ErrDisabled.
+		if err := m.Close(context.Background()); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if m.CanDial() {
+			t.Fatal("CanDial() after Close = true, want false")
+		}
+		if _, err := m.DialContext(context.Background(), "tcp", "hk-peer.tail1234.ts.net:443"); !errors.Is(err, ErrDisabled) {
+			t.Fatalf("DialContext after Close err = %v, want ErrDisabled", err)
 		}
 	})
 }

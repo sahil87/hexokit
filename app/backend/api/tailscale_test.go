@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,8 @@ type mockTailnetController struct {
 	logoutErr         error
 	renameErr         error
 	retryErr          error
+	canDial           bool
+	dialFn            func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 func (m *mockTailnetController) Status() tailnet.Status {
@@ -88,6 +91,17 @@ func (m *mockTailnetController) Retry(_ context.Context) (tailnet.Status, error)
 		return m.status, m.retryErr
 	}
 	return m.status, nil
+}
+
+func (m *mockTailnetController) CanDial() bool {
+	return m.canDial || m.dialFn != nil
+}
+
+func (m *mockTailnetController) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if m.dialFn != nil {
+		return m.dialFn(ctx, network, addr)
+	}
+	return nil, tailnet.ErrNotReady
 }
 
 func newTailscaleTestServer(t *testing.T, tc *mockTailnetController) (*Server, http.Handler) {

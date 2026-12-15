@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addHost,
   checkHosts,
@@ -22,7 +22,7 @@ import {
   type RemoteRegistrySlice,
 } from "@/components/settings-remote-this-host";
 import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
-import { useTailscale } from "@/contexts/session-context";
+import { useHostsGen, useTailscale } from "@/contexts/session-context";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
 import { SETTINGS_PLACES } from "@/lib/settings-address";
 import {
@@ -172,6 +172,19 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
     surface === "shell" &&
     currentShellServer !== null &&
     hostReach(currentShellServer.url).kind !== "local";
+  const localShellServer = useMemo(
+    () =>
+      surface === "shell"
+        ? shellServers.find((s) => hostReach(s.url).kind === "local") ?? null
+        : null,
+    [surface, shellServers],
+  );
+  const linkTargetCanonicalUrl =
+    surface === "shell" && isRemoteShellHost
+      ? localShellServer?.canonicalUrl ?? ""
+      : status.canonicalUrl;
+  const canEnableTailscaleOnTarget = surface === "browser" || !isRemoteShellHost;
+  const tailscaleEnabled = status.enabled || registry.settingValue("tailscale.enabled") === true;
 
   const [hostEntries, setHostEntries] = useState<HostListEntry[]>([]);
   const [selfOs, setSelfOs] = useState("");
@@ -220,6 +233,21 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
       void runReachabilityCheck();
     }
   }, [needsDaemonHosts, surface, loadHostEntries, runReachabilityCheck]);
+
+  const hostsGen = useHostsGen();
+  const lastHandledHostsGenRef = useRef(hostsGen);
+  useEffect(() => {
+    if (hostsGen <= lastHandledHostsGenRef.current) return;
+    lastHandledHostsGenRef.current = hostsGen;
+    if (surface === "shell" && !isRemoteShellHost) {
+      void refreshShellServers();
+      return;
+    }
+    void loadHostEntries();
+    if (surface === "browser") {
+      void runReachabilityCheck();
+    }
+  }, [hostsGen, surface, isRemoteShellHost, refreshShellServers, loadHostEntries, runReachabilityCheck]);
 
   const shareCandidates = useMemo(() => {
     if (!isRemoteShellHost || !currentShellServer) return [];
@@ -341,6 +369,12 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
         checking={checking}
         canCheckReachability={surface === "browser" || useShellHostsBridge}
         canAddViaSsh={canAddViaSsh}
+        linkTargetCanonicalUrl={linkTargetCanonicalUrl}
+        canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
+        tailscaleEnabled={tailscaleEnabled}
+        onEnableTailscale={async () => {
+          await registry.commitSetting("tailscale.enabled", true);
+        }}
         onCheckAll={() => void runReachabilityCheck()}
         onAddedBrowserHost={async () => {
           await loadHostEntries();

@@ -11,9 +11,12 @@ import { emitTailscale, mockStateSocket } from "./_state-socket-mock";
  * the Connections topic (MCP endpoint + collapsed ChatGPT connector disclosure),
  * live `event: tailscale`
  * state transitions (cert-gated canonical URLs, Tailnet Lock copyable command,
- * palette `Remote: Copy canonical URL` gating), end-to-end `+ Add host` live
- * `/api/health` probe + save + reachability + remove against the rig backend,
- * and mobile (`375×812`) responsive layout without horizontal overflow.
+ * palette `Remote: Copy canonical URL` gating), unified `Link new host` panel
+ * (strict gating, 1-click `Enable Built-in Tailscale`, `New machine`/`Already
+ * installed` command variants, and collapsed `Run over SSH` tab), end-to-end
+ * `+ Add host` CLI hint + live `/api/health` probe + save + reachability +
+ * live `event: hosts` arrival + remove against the rig backend, and mobile
+ * (`375×812`) responsive layout without horizontal overflow.
  *
  * Shared setup: `beforeAll` snapshots `config.yaml` and `hosts.yaml` under
  * `CONFIG_DIR` and restores them in `afterAll`; an ephemeral loopback HTTP
@@ -203,24 +206,29 @@ test.describe("Settings → Remote tab", () => {
   });
 
   /**
-   * Proves: `+ Add host` runs a live `/api/health` probe against the entered
-   * origin, shows the resolved name and color square before saving, saves via
-   * the live daemon (`POST /api/hosts/add`), checks reachability, and removes
-   * the host cleanly via inline confirmation (`POST /api/hosts/remove`).
+   * Proves: `+ Add host` displays the CLI helper hint (`xk tailscale on` or
+   * `xk whoami`), runs a live `/api/health` probe against the entered origin,
+   * shows the resolved name and color square before saving, saves via the
+   * live daemon (`POST /api/hosts/add`), checks reachability, and removes the
+   * host cleanly via inline confirmation (`POST /api/hosts/remove`).
    *
    * Steps:
    * 1. Open `/?settings=remote` at desktop viewport against the live rig backend.
-   * 2. Click `+ Add host`, enter the ephemeral peer server origin, and wait
-   *    for the live probe preview showing `Loom 2`.
-   * 3. Click Save; assert the `Loom 2` row appears with a green `Reachable` dot.
-   * 4. Click Remove → Confirm remove; assert the `Loom 2` row is removed.
+   * 2. Verify no standalone `Add via SSH` header button exists alongside `+ Add host` and `Link new host`.
+   * 3. Click `+ Add host`, verify the `xk tailscale on` / `xk whoami` helper hint, enter the ephemeral peer server origin, and wait for the live probe preview showing `Loom 2`.
+   * 4. Click Save; assert the `Loom 2` row appears with a green `Reachable` dot.
+   * 5. Click Remove → Confirm remove; assert the `Loom 2` row is removed.
    */
-  test("add host live probe preview, save, reachability check, and remove end-to-end", async ({ page }) => {
+  test("add host CLI hint, live probe preview, save, reachability check, and remove end-to-end", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/?settings=remote");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog.getByRole("button", { name: "Add via SSH" })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Link new host" })).toBeVisible();
+
     await dialog.getByRole("button", { name: "+ Add host" }).click();
+    await expect(dialog.getByTestId("add-host-form")).toContainText(/xk tailscale on or xk whoami/);
     await dialog.getByLabel("Host URL").fill(peerOrigin);
 
     const preview = dialog.getByTestId("add-host-probe-preview");
@@ -241,6 +249,121 @@ test.describe("Settings → Remote tab", () => {
       `${peerOrigin}/?settings=remote`,
     );
 
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Confirm remove" }).click();
+    await expect(row).toHaveCount(0);
+  });
+
+  /**
+   * Proves: `Link new host` strictly gates `Run on remote machine` behind a
+   * ready `canonicalUrl` (defaulting to `Run over SSH` when gated on localhost),
+   * supports 1-click `Enable Built-in Tailscale`, and unlocks the `New machine`
+   * and `Already installed` `xk hosts link` command variants once ready.
+   *
+   * Steps:
+   * 1. Mock `/ws/state` in `off` state (`canonicalUrl: ""`) and stub `POST /api/settings` so Tailscale is not started on the rig.
+   * 2. Open `/?settings=remote` and click `Link new host`; verify `Run over SSH` is selected by default with `add-ssh-host-form` visible.
+   * 3. Switch to `Run on remote machine`; verify `link-host-tailscale-gate` renders with no setup-only command and click `Enable Built-in Tailscale`.
+   * 4. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
+   * 5. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the `New machine` command renders, switch to `Already installed`, and assert `xk hosts link https://hk-loom2.tail1234.ts.net`.
+   */
+  test("Link new host strict gating, 1-click Enable Built-in Tailscale, SSH tab, and command variants", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockStateSocket(page, {
+      tailscale: {
+        state: "off",
+        enabled: false,
+        desiredHostname: "hk-loom2",
+        canonicalUrl: "",
+      },
+    });
+
+    let postedEnable = false;
+    await page.route("**/api/settings", async (route) => {
+      if (route.request().method() === "POST") {
+        const payload = route.request().postDataJSON() as Record<string, unknown>;
+        if (payload["tailscale.enabled"] === true) {
+          postedEnable = true;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto("/?settings=remote");
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+
+    await dialog.getByRole("button", { name: "Link new host" }).click();
+    const panel = dialog.getByTestId("link-host-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByTestId("link-host-tab-ssh")).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByTestId("add-ssh-host-form")).toBeVisible();
+
+    await panel.getByTestId("link-host-tab-command").click();
+    const gate = panel.getByTestId("link-host-tailscale-gate");
+    await expect(gate).toBeVisible();
+    await expect(panel.getByTestId("link-host-command")).toHaveCount(0);
+
+    await gate.getByRole("button", { name: "Enable Built-in Tailscale" }).click();
+    await expect.poll(() => postedEnable).toBe(true);
+
+    emitTailscale({
+      state: "waiting_cert",
+      enabled: true,
+      desiredHostname: "hk-loom2",
+      fqdn: "hk-loom2.tail1234.ts.net",
+      canonicalUrl: "",
+    });
+    await expect(gate).toContainText("Finish setting up Built-in Tailscale above");
+
+    emitTailscale({
+      state: "ready",
+      enabled: true,
+      desiredHostname: "hk-loom2",
+      fqdn: "hk-loom2.tail1234.ts.net",
+      canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+    });
+    await expect(panel.getByTestId("link-host-tailscale-gate")).toHaveCount(0);
+
+    const cmd = panel.getByTestId("link-host-command");
+    await expect(cmd).toContainText("curl -fsSL https://hexokit.com/install");
+    await expect(cmd).toContainText("xk hosts link https://hk-loom2.tail1234.ts.net");
+
+    await panel.getByRole("button", { name: "Already installed" }).click();
+    await expect(cmd).toHaveText("xk hosts link https://hk-loom2.tail1234.ts.net");
+  });
+
+  /**
+   * Proves: a peer host added out-of-band via `POST /api/hosts/add` triggers
+   * the daemon's `event: hosts` `/ws/state` broadcast and appears live in
+   * `Settings → Remote → Other hosts` without reloading the page.
+   *
+   * Steps:
+   * 1. Open `/?settings=remote` against the live rig backend and confirm `loom-2` is absent.
+   * 2. Issue an out-of-band `POST /api/hosts/add` for `peerOrigin` via `page.request`.
+   * 3. Assert `other-host-row-loom-2` appears automatically in the open dialog without reloading.
+   * 4. Remove `loom-2` via the UI and verify it disappears.
+   */
+  test("live event: hosts refreshes Other hosts without page reload", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.request.post("/api/hosts/remove", { data: { name: "loom-2" } }).catch(() => undefined);
+    await page.goto("/?settings=remote");
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const row = dialog.getByTestId("other-host-row-loom-2");
+    await expect(row).toHaveCount(0);
+
+    const addRes = await page.request.post("/api/hosts/add", { data: { url: peerOrigin } });
+    expect(addRes.ok()).toBe(true);
+
+    await expect(row).toBeVisible({ timeout: 10_000 });
     await row.getByRole("button", { name: "Remove" }).click();
     await row.getByRole("button", { name: "Confirm remove" }).click();
     await expect(row).toHaveCount(0);
@@ -342,18 +465,21 @@ test.describe("Settings → Remote tab", () => {
 
   /**
    * Proves: at mobile (`375×812`) viewport, the Remote tab is reachable in the
-   * horizontal tab strip, canonical/MCP URLs wrap cleanly, and `+ Add host` and
-   * host rows fit inside the viewport without horizontal overflow.
+   * horizontal tab strip, canonical/MCP URLs wrap cleanly, and `+ Add host`,
+   * `Link new host` (`link-host-command`), and host rows fit inside the
+   * viewport without horizontal overflow.
    *
    * Steps:
    * 1. Mock `/ws/state` with `tailscale` in `ready` state and set viewport to
    *    `375×812`.
    * 2. Navigate to `/?settings=remote`; assert the Remote tab is visible and
    *    selected and both canonical and MCP URLs are visible.
-   * 3. Open `+ Add host`; assert neither the document nor the Remote tabpanel
-   *    overflows horizontally (`scrollWidth <= clientWidth`).
+   * 3. Open `+ Add host`, assert `add-host-form` is visible, and close it.
+   * 4. Open `Link new host`, assert `link-host-command` is visible, and assert
+   *    neither the document nor the Remote tabpanel overflows horizontally
+   *    (`scrollWidth <= clientWidth`).
    */
-  test("mobile 375x812 viewport renders Remote tab and + Add host without horizontal overflow", async ({ page }) => {
+  test("mobile 375x812 viewport renders Remote tab, + Add host, and Link new host without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await mockStateSocket(page, {
       tailscale: {
@@ -373,6 +499,10 @@ test.describe("Settings → Remote tab", () => {
 
     await dialog.getByRole("button", { name: "+ Add host" }).click();
     await expect(dialog.getByTestId("add-host-form")).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await dialog.getByRole("button", { name: "Link new host" }).click();
+    await expect(dialog.getByTestId("link-host-command")).toBeVisible();
 
     const overflow = await page.evaluate(() => {
       const panel = document.querySelector("#settings-panel-remote");

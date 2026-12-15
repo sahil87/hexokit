@@ -14,6 +14,10 @@ import (
 // is turned off. Callers map it to HTTP 409 Conflict.
 var ErrDisabled = errors.New("tailscale is disabled")
 
+// ErrNotReady is returned by outbound dialing when embedded tsnet is enabled
+// but has not reached StateReady yet.
+var ErrNotReady = errors.New("tailscale is not ready")
+
 // State is the closed set of embedded tsnet lifecycle states.
 type State string
 

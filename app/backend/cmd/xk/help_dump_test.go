@@ -449,3 +449,32 @@ func TestTailscaleAndWhoamiHelpDump(t *testing.T) {
 		}
 	}
 }
+
+func TestHostsHelpDump(t *testing.T) {
+	root := buildDump(rootCmd, displayVersion()).Root
+	if _, hasTsnet := childByName(root, "tsnet"); hasTsnet {
+		t.Fatal("help-dump must not expose a tsnet alias")
+	}
+	hostsNode, ok := childByName(root, "hosts")
+	if !ok {
+		t.Fatal("help-dump omits hosts")
+	}
+	wantSubcommands := []string{"add", "bootstrap", "link", "list", "remove", "check"}
+	if len(hostsNode.Commands) != len(wantSubcommands) {
+		t.Errorf("hosts has %d subcommands, want %d", len(hostsNode.Commands), len(wantSubcommands))
+	}
+	for _, name := range wantSubcommands {
+		if _, ok := childByName(hostsNode, name); !ok {
+			t.Errorf("hosts help-dump missing %q", name)
+		}
+	}
+	linkNode, ok := childByName(hostsNode, "link")
+	if !ok {
+		t.Fatal("hosts help-dump omits link")
+	}
+	for _, flag := range []string{"--name", "--one-way", "--timeout", "--json"} {
+		if !strings.Contains(linkNode.Text, flag) {
+			t.Errorf("hosts link help missing %q:\n%s", flag, linkNode.Text)
+		}
+	}
+}

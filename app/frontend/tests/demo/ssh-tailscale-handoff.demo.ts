@@ -79,9 +79,19 @@ test.describe("ssh-tailscale-handoff web demo", () => {
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_000);
 
-    const addSshBtn = dialog.getByRole("button", { name: "Add via SSH" });
-    await addSshBtn.scrollIntoViewIfNeeded();
-    await addSshBtn.click();
+    const linkBtn = dialog.getByRole("button", { name: "Link new host" });
+    if ((await linkBtn.count()) > 0) {
+      await linkBtn.scrollIntoViewIfNeeded();
+      await linkBtn.click();
+      const sshTab = dialog.getByTestId("link-host-tab-ssh");
+      if ((await sshTab.count()) > 0) {
+        await sshTab.click();
+      }
+    } else {
+      const addSshBtn = dialog.getByRole("button", { name: "Add via SSH" });
+      await addSshBtn.scrollIntoViewIfNeeded();
+      await addSshBtn.click();
+    }
     await beat(page, 1_000);
 
     const form = dialog.getByTestId("add-ssh-host-form");

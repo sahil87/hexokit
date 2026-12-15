@@ -363,6 +363,9 @@ const OpenAIMCPContext = createContext<OpenAIMCPSignal | null | undefined>(undef
 // status updates do not cascade re-renders to unrelated consumers.
 const TailscaleContext = createContext<TailscaleSignal | null | undefined>(undefined);
 
+// Hosts generation counter from the host-global `event: hosts` signal.
+const HostsGenContext = createContext<number | undefined>(undefined);
+
 /** One entry of the host-global `event: gui` payload (the backend's
  *  gui.StreamEntry). The payload is a LIST (forward-compat for per-session
  *  displays); consumers select the `id === "host"` entry. Reachability and
@@ -511,6 +514,8 @@ export function SessionProvider({ children }: SessionProviderProps) {
   // Latest embedded Tailscale status (the `tailscale` event). `null` until
   // the first event.
   const [tailscale, setTailscale] = useState<TailscaleSignal | null>(null);
+  // Monotonic hosts.yaml generation counter from the `hosts` global event.
+  const [hostsGen, setHostsGen] = useState(0);
   // Latest host-global gui signal (the `gui` event) — the `id:"host"` entry of
   // the payload list, narrowed field-by-field. `null` until the first event.
   const [gui, setGui] = useState<GuiSignal | null>(null);
@@ -1064,6 +1069,12 @@ export function SessionProvider({ children }: SessionProviderProps) {
           applyTailscale(JSON.stringify(data), narrowTailscaleSignal(data));
           break;
         }
+        case "hosts": {
+          const d = isRecord(data) ? data : {};
+          const gen = typeof d.gen === "number" && Number.isFinite(d.gen) && d.gen > 0 ? d.gen : null;
+          setHostsGen((prev) => (gen !== null && gen > prev ? gen : prev + 1));
+          break;
+        }
         case "server-order": {
           const d = data as { order?: string[] };
           if (Array.isArray(d.order)) applyServerOrder(d.order);
@@ -1459,9 +1470,11 @@ export function SessionProvider({ children }: SessionProviderProps) {
               <GuiContext.Provider value={gui}>
                 <OpenAIMCPContext.Provider value={openAIMCP}>
                   <TailscaleContext.Provider value={tailscale}>
-                    <AnnouncementSlotContext.Provider value={announcementSlot}>
-                      {children}
-                    </AnnouncementSlotContext.Provider>
+                    <HostsGenContext.Provider value={hostsGen}>
+                      <AnnouncementSlotContext.Provider value={announcementSlot}>
+                        {children}
+                      </AnnouncementSlotContext.Provider>
+                    </HostsGenContext.Provider>
                   </TailscaleContext.Provider>
                 </OpenAIMCPContext.Provider>
               </GuiContext.Provider>
@@ -1708,6 +1721,12 @@ export function useTailscale(): TailscaleSignal | null {
   return useContext(TailscaleContext) ?? null;
 }
 
+/** Monotonic hosts generation counter from the state socket's `hosts` global
+ *  event. Returns `0` before the first event or outside SessionProvider. */
+export function useHostsGen(): number {
+  return useContext(HostsGenContext) ?? 0;
+}
+
 /** Host-global gui signal from the state socket's `gui` global event — the
  *  narrowed `id:"host"` entry. Available on EVERY route. Returns `null` before
  *  the first event, which consumers MUST read as disabled (never-on-by-default;
@@ -1752,6 +1771,7 @@ export function StandaloneSessionContextProvider({
   value,
   openAIMCP = null,
   tailscale = null,
+  hostsGen = 0,
   children,
 }: {
   value: Partial<SessionContextType>;
@@ -1761,6 +1781,8 @@ export function StandaloneSessionContextProvider({
   /** The Tailscale status the standalone tree's `useTailscale` reads
    *  (`null` = no status yet). */
   tailscale?: TailscaleSignal | null;
+  /** The hosts generation counter read by `useHostsGen` (default `0`). */
+  hostsGen?: number;
   children: React.ReactNode;
 }) {
   const fullValue: SessionContextType = {
@@ -1803,7 +1825,9 @@ export function StandaloneSessionContextProvider({
   return (
     <SessionContext.Provider value={fullValue}>
       <OpenAIMCPContext.Provider value={openAIMCP}>
-        <TailscaleContext.Provider value={tailscale}>{children}</TailscaleContext.Provider>
+        <TailscaleContext.Provider value={tailscale}>
+          <HostsGenContext.Provider value={hostsGen}>{children}</HostsGenContext.Provider>
+        </TailscaleContext.Provider>
       </OpenAIMCPContext.Provider>
     </SessionContext.Provider>
   );

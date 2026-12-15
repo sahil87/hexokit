@@ -342,6 +342,24 @@ func readTailscaleAuthKey(path string, stdin io.Reader) (string, error) {
 }
 
 func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Duration, asJSON bool, sink outputSink) error {
+	st, err := pollTailscaleReady(ctx, origin, timeout, sink)
+	if err != nil {
+		if asJSON && st.State != "" {
+			return sink.Envelope(st, err)
+		}
+		return err
+	}
+	if asJSON {
+		return sink.Envelope(st, nil)
+	}
+	sink.Dataf("%s\n", st.URL)
+	return nil
+}
+
+// pollTailscaleReady polls GET /api/tailscale/status until StateReady,
+// streaming deduplicated progress, login URLs, Tailnet Lock, and cert status
+// notes to sink.Notef.
+func pollTailscaleReady(ctx context.Context, origin string, timeout time.Duration, sink outputSink) (tailnet.Status, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -356,9 +374,9 @@ func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Dura
 		st, err := tailscaleFetchStatus(waitCtx, origin)
 		if err != nil {
 			if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
-				return tailscaleTimeoutError(lastStatus, timeout, asJSON, sink)
+				return derefStatus(lastStatus), tailscaleTimeoutError(lastStatus, timeout)
 			}
-			return err
+			return derefStatus(lastStatus), err
 		}
 		stCopy := st
 		lastStatus = &stCopy
@@ -367,11 +385,7 @@ func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Dura
 		switch st.State {
 		case tailnet.StateOff:
 			if !st.Enabled {
-				err := errors.New("tailscale was disabled while waiting for readiness")
-				if asJSON {
-					return sink.Envelope(st, err)
-				}
-				return err
+				return st, errors.New("tailscale was disabled while waiting for readiness")
 			}
 		case tailnet.StateStarting:
 			if lastState != tailnet.StateStarting {
@@ -409,17 +423,9 @@ func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Dura
 			if st.HostnameSuffixed {
 				sink.Notef("Note: desired hostname %q was taken; assigned %q.\n", st.DesiredHostname, st.AssignedHostname)
 			}
-			if asJSON {
-				return sink.Envelope(st, nil)
-			}
-			sink.Dataf("%s\n", st.URL)
-			return nil
+			return st, nil
 		case tailnet.StateError:
-			err := formatTailscaleStatusError(st)
-			if asJSON {
-				return sink.Envelope(st, err)
-			}
-			return err
+			return st, formatTailscaleStatusError(st)
 		}
 		lastState = st.State
 
@@ -428,12 +434,19 @@ func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Dura
 		case <-waitCtx.Done():
 			timer.Stop()
 			if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
-				return tailscaleTimeoutError(lastStatus, timeout, asJSON, sink)
+				return derefStatus(lastStatus), tailscaleTimeoutError(lastStatus, timeout)
 			}
-			return waitCtx.Err()
+			return derefStatus(lastStatus), waitCtx.Err()
 		case <-timer.C:
 		}
 	}
+}
+
+func derefStatus(st *tailnet.Status) tailnet.Status {
+	if st == nil {
+		return tailnet.Status{}
+	}
+	return *st
 }
 
 func formatTailscaleStatusError(st tailnet.Status) error {
@@ -452,22 +465,17 @@ func formatTailscaleStatusError(st tailnet.Status) error {
 	return errors.New(strings.Join(parts, " — "))
 }
 
-func tailscaleTimeoutError(last *tailnet.Status, timeout time.Duration, asJSON bool, sink outputSink) error {
-	var err error
+func tailscaleTimeoutError(last *tailnet.Status, timeout time.Duration) error {
 	switch {
 	case last == nil:
-		err = fmt.Errorf("timed out after %s waiting for Tailscale status", timeout)
+		return fmt.Errorf("timed out after %s waiting for Tailscale status", timeout)
 	case last.AuthURL != "":
-		err = fmt.Errorf("timed out after %s waiting for Tailscale login (%s)", timeout, last.AuthURL)
+		return fmt.Errorf("timed out after %s waiting for Tailscale login (%s)", timeout, last.AuthURL)
 	case last.LockCommand != "":
-		err = fmt.Errorf("timed out after %s waiting for Tailnet Lock signing (%s)", timeout, last.LockCommand)
+		return fmt.Errorf("timed out after %s waiting for Tailnet Lock signing (%s)", timeout, last.LockCommand)
 	default:
-		err = fmt.Errorf("timed out after %s waiting for Tailscale readiness (last state: %s)", timeout, last.State)
+		return fmt.Errorf("timed out after %s waiting for Tailscale readiness (last state: %s)", timeout, last.State)
 	}
-	if asJSON && last != nil {
-		return sink.Envelope(*last, err)
-	}
-	return err
 }
 
 func runTailscaleOff(cmd *cobra.Command, asJSON bool) error {

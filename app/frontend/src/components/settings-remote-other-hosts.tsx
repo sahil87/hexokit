@@ -67,6 +67,10 @@ export interface SettingsRemoteOtherHostsProps {
   checking: boolean;
   canCheckReachability?: boolean;
   canAddViaSsh?: boolean;
+  linkTargetCanonicalUrl?: string;
+  canEnableTailscaleOnTarget?: boolean;
+  tailscaleEnabled?: boolean;
+  onEnableTailscale?: () => Promise<void>;
   onCheckAll: () => void;
   onAddedBrowserHost: (warning: string) => Promise<void>;
   onUpdatedBrowserHost: () => Promise<void>;
@@ -75,7 +79,15 @@ export interface SettingsRemoteOtherHostsProps {
 }
 
 const chipClass = controlClass({ variant: "chip" });
+const toggleClass = (pressed: boolean) =>
+  controlClass({
+    variant: "toggle",
+    base: "px-2.5 py-1 border rounded text-xs transition-colors",
+    pressed,
+  });
 const PROBE_DEBOUNCE_MS = 300;
+const INSTALL_PREFIX =
+  '(command -v xk >/dev/null || curl -fsSL https://hexokit.com/install | sh -s -- hexokit) && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"';
 
 export function deriveShellTransport(url: string): OtherHostTransport {
   const reach = hostReach(url);
@@ -267,6 +279,10 @@ function AddHostForm({
           autoComplete="off"
           className={textSettingInputClass}
         />
+        <p className="text-[10px] text-text-secondary">
+          On the other machine, run <code className="text-text-primary">xk tailscale on</code> or{" "}
+          <code className="text-text-primary">xk whoami</code> to get its URL.
+        </p>
       </div>
       <div className="space-y-1">
         <label htmlFor="add-host-name" className="block text-xs text-text-primary">
@@ -482,7 +498,7 @@ function AddSshHostForm({
           handleCancel();
         }
       }}
-      className="rounded border border-border bg-bg-card p-3 space-y-2.5"
+      className="space-y-2.5"
     >
       <div className="space-y-1">
         <label htmlFor="add-ssh-target" className="block text-xs text-text-primary">
@@ -532,6 +548,186 @@ function AddSshHostForm({
         </button>
       </div>
     </form>
+  );
+}
+
+function LinkHostPanel({
+  surface,
+  canAddViaSsh,
+  linkTargetCanonicalUrl,
+  canEnableTailscaleOnTarget,
+  tailscaleEnabled,
+  onEnableTailscale,
+  onCancel,
+  onSavedBrowser,
+  onSavedShell,
+}: {
+  surface: "shell" | "browser";
+  canAddViaSsh: boolean;
+  linkTargetCanonicalUrl: string;
+  canEnableTailscaleOnTarget: boolean;
+  tailscaleEnabled: boolean;
+  onEnableTailscale?: () => Promise<void>;
+  onCancel: () => void;
+  onSavedBrowser: (warning: string) => Promise<void>;
+  onSavedShell: (warning: string) => Promise<void>;
+}) {
+  const [activeTab, setActiveTab] = useState<"command" | "ssh">(() =>
+    linkTargetCanonicalUrl !== "" || !canAddViaSsh ? "command" : "ssh",
+  );
+  const [variant, setVariant] = useState<"new" | "installed">("new");
+  const [enablingTailscale, setEnablingTailscale] = useState(false);
+  const [enableError, setEnableError] = useState("");
+
+  const effectiveTab = canAddViaSsh ? activeTab : "command";
+  const command =
+    variant === "new"
+      ? `${INSTALL_PREFIX} xk hosts link ${linkTargetCanonicalUrl}`
+      : `xk hosts link ${linkTargetCanonicalUrl}`;
+
+  const handleEnable = async () => {
+    if (!onEnableTailscale || enablingTailscale) return;
+    setEnableError("");
+    setEnablingTailscale(true);
+    try {
+      await onEnableTailscale();
+    } catch (err: unknown) {
+      setEnableError(
+        err instanceof Error && err.message ? err.message : "Failed to enable Built-in Tailscale",
+      );
+    } finally {
+      setEnablingTailscale(false);
+    }
+  };
+
+  return (
+    <div
+      data-testid="link-host-panel"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+      className="rounded border border-border bg-bg-card p-3 space-y-3"
+    >
+      {canAddViaSsh && (
+        <div role="tablist" aria-label="Link method" className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            role="tab"
+            data-testid="link-host-tab-command"
+            aria-selected={effectiveTab === "command"}
+            onClick={() => setActiveTab("command")}
+            className={toggleClass(effectiveTab === "command")}
+          >
+            Run on remote machine
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="link-host-tab-ssh"
+            aria-selected={effectiveTab === "ssh"}
+            onClick={() => setActiveTab("ssh")}
+            className={toggleClass(effectiveTab === "ssh")}
+          >
+            Run over SSH
+          </button>
+        </div>
+      )}
+
+      {effectiveTab === "command" ? (
+        linkTargetCanonicalUrl !== "" ? (
+          <div className="space-y-2.5">
+            <p className="text-[11px] text-text-secondary">
+              Installs HexoKit if needed, enables Built-in Tailscale, and links the new machine back to this host.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Machine setup variant">
+              <button
+                type="button"
+                aria-pressed={variant === "new"}
+                onClick={() => setVariant("new")}
+                className={toggleClass(variant === "new")}
+              >
+                New machine
+              </button>
+              <button
+                type="button"
+                aria-pressed={variant === "installed"}
+                onClick={() => setVariant("installed")}
+                className={toggleClass(variant === "installed")}
+              >
+                Already installed
+              </button>
+            </div>
+            <code
+              data-testid="link-host-command"
+              className="block select-all break-all rounded border border-border/70 bg-bg-primary px-2.5 py-2 font-mono text-[11px] text-text-primary"
+            >
+              {command}
+            </code>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CopyValueButton value={command} label="Copy command" />
+                <button type="button" onClick={onCancel} className={chipClass}>
+                  Done
+                </button>
+              </div>
+              <p className="text-[10px] text-text-secondary">
+                New hosts appear in the list automatically once linked.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div
+            data-testid="link-host-tailscale-gate"
+            className="rounded border border-border/70 bg-bg-primary p-3 space-y-2"
+          >
+            {canEnableTailscaleOnTarget ? (
+              tailscaleEnabled ? (
+                <p className="text-xs text-text-secondary">
+                  Finish setting up Built-in Tailscale above to generate an auto-link command.
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-text-secondary">
+                    Enable Built-in Tailscale on this host to generate an auto-link command.
+                  </p>
+                  {onEnableTailscale && (
+                    <button
+                      type="button"
+                      disabled={enablingTailscale}
+                      onClick={() => void handleEnable()}
+                      className={chipClass}
+                    >
+                      {enablingTailscale ? "Enabling…" : "Enable Built-in Tailscale"}
+                    </button>
+                  )}
+                </>
+              )
+            ) : (
+              <p className="text-xs text-text-secondary">
+                Auto-link requires Built-in Tailscale on this computer. Switch to your local host to enable it,{" "}
+                {canAddViaSsh ? "use Run over SSH, or " : ""}add a host URL with + Add host.
+              </p>
+            )}
+            <TextSettingError error={enableError} />
+            <div>
+              <button type="button" onClick={onCancel} className={chipClass}>
+                Close
+              </button>
+            </div>
+          </div>
+        )
+      ) : (
+        <AddSshHostForm
+          surface={surface}
+          onCancel={onCancel}
+          onSavedBrowser={onSavedBrowser}
+          onSavedShell={onSavedShell}
+        />
+      )}
+    </div>
   );
 }
 
@@ -793,13 +989,17 @@ export function SettingsRemoteOtherHosts({
   checking,
   canCheckReachability,
   canAddViaSsh = false,
+  linkTargetCanonicalUrl = "",
+  canEnableTailscaleOnTarget = true,
+  tailscaleEnabled = false,
+  onEnableTailscale,
   onCheckAll,
   onAddedBrowserHost,
   onUpdatedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: SettingsRemoteOtherHostsProps) {
-  const [openForm, setOpenForm] = useState<"none" | "url" | "ssh">("none");
+  const [openForm, setOpenForm] = useState<"none" | "url" | "link">("none");
   const [addWarning, setAddWarning] = useState("");
   const showReachability = canCheckReachability ?? surface === "browser";
 
@@ -835,18 +1035,16 @@ export function SettingsRemoteOtherHosts({
                 >
                   + Add host
                 </button>
-                {canAddViaSsh && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenForm("ssh");
-                      setAddWarning("");
-                    }}
-                    className={chipClass}
-                  >
-                    Add via SSH
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenForm("link");
+                    setAddWarning("");
+                  }}
+                  className={chipClass}
+                >
+                  Link new host
+                </button>
               </>
             )}
           </div>
@@ -867,9 +1065,14 @@ export function SettingsRemoteOtherHosts({
           />
         )}
 
-        {openForm === "ssh" && (
-          <AddSshHostForm
+        {openForm === "link" && (
+          <LinkHostPanel
             surface={surface}
+            canAddViaSsh={canAddViaSsh}
+            linkTargetCanonicalUrl={linkTargetCanonicalUrl}
+            canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
+            tailscaleEnabled={tailscaleEnabled}
+            onEnableTailscale={onEnableTailscale}
             onCancel={() => setOpenForm("none")}
             onSavedBrowser={async (warning) => {
               setAddWarning(warning);

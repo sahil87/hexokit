@@ -30,20 +30,21 @@ const test = base.extend<{ configHome: string }>({
 });
 
 /**
- * Proves: Settings → Remote → Other hosts in Desktop Shell renders `Add via SSH`
- * without a Tailscale checkbox, streams progress lines including a clickable
- * Tailscale sign-in link, reconciles `hosts.yaml` with NO `remote` tag, and
- * stays in Settings (`switchToHost: false`).
+ * Proves: Settings → Remote → Other hosts in Desktop Shell opens `Link new host`
+ * → `Run over SSH` without a Tailscale checkbox, streams progress lines
+ * including a clickable Tailscale sign-in link, reconciles `hosts.yaml` with NO
+ * `remote` tag, and stays in Settings (`switchToHost: false`).
  *
  * Steps:
  * 1. Seed `hosts.json` with local `e2e-a` and launch the shell with the SSH stub
  *    preload and `peer-a.test` resolver mapping.
- * 2. Open Settings → Remote, click `Add via SSH`, verify no checkbox is rendered,
- *    enter `user@freshbox`, and click `Connect`.
+ * 2. Open Settings → Remote, click `Link new host`, select `Run over SSH`
+ *    (`link-host-tab-ssh`), verify no checkbox is rendered, enter
+ *    `user@freshbox`, and click `Connect`.
  * 3. Verify `freshbox` appears in Other hosts, Settings stays open on `e2e-a`,
  *    and `hosts.json` carries NO `remote` field on `freshbox`.
  */
-test("Settings → Remote Add via SSH hands off direct URL without switching or remote tag", async ({
+test("Settings → Remote Link new host (Run over SSH) hands off direct URL without switching or remote tag", async ({
   configHome,
 }) => {
   const { a } = hostOrigins();
@@ -67,7 +68,8 @@ test("Settings → Remote Add via SSH hands off direct URL without switching or 
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("tab", { name: "Remote" }).click();
 
-    await settings.getByRole("button", { name: "Add via SSH" }).click();
+    await settings.getByRole("button", { name: "Link new host" }).click();
+    await settings.getByTestId("link-host-tab-ssh").click();
     const form = settings.getByTestId("add-ssh-host-form");
     await expect(form).toBeVisible();
     await expect(form.getByRole("checkbox")).toHaveCount(0);

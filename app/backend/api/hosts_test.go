@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -504,6 +505,12 @@ func TestHostsConnectSSHEndpoint_SecurityAndValidationGates(t *testing.T) {
 
 func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 	_, s, _ := newTestHostsServer(t)
+	s.initSSEHub()
+	conn := newTestStateConn(s.sseHub, "ssh-hosts-c", 16)
+	s.sseHub.replayGlobalSlots(conn)
+	t.Cleanup(func() { s.sseHub.dropStateConn(conn) })
+	_ = drainFrames(conn.ch)
+
 	s.hostsConnectSSHFn = func(_ context.Context, target string, emit func(string)) (hostsConnectSSHDone, error) {
 		if target != "user@box" {
 			return hostsConnectSSHDone{}, fmt.Errorf("unexpected target %q", target)
@@ -555,6 +562,16 @@ func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 	}
 	if frames[3].Type != "done" || frames[3].Origin != "https://hk-box.tail1234.ts.net" || frames[3].Name != "box" || frames[3].Transport != hosts.TransportTailnet {
 		t.Errorf("frames[3] = %+v", frames[3])
+	}
+
+	sawHosts := false
+	for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+		if rawStr(f, "type") == "hosts" {
+			sawHosts = true
+		}
+	}
+	if !sawHosts {
+		t.Error("expected event: hosts after SSH bootstrap completion")
 	}
 }
 
@@ -625,4 +642,384 @@ exit 2
 	if _, err := s.runHostsConnectSSH(context.Background(), "user@fail", nil); err == nil || !strings.Contains(err.Error(), "tailscale failed cleanly") {
 		t.Errorf("error = %v, want JSON error message", err)
 	}
+}
+
+func TestHostsClient_RoutesTsnetAndRespectsTestSeam(t *testing.T) {
+	t.Run("returns s.hostsHTTPClient directly when injected", func(t *testing.T) {
+		_, s, _ := newTestHostsServer(t)
+		custom := &http.Client{}
+		s.hostsHTTPClient = custom
+		if got := s.hostsClient(); got != custom {
+			t.Fatal("hostsClient() did not return injected s.hostsHTTPClient")
+		}
+	})
+
+	t.Run("routes *.ts.net via tailnet.DialContext when ready and falls back otherwise", func(t *testing.T) {
+		tsTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("via-tsnet"))
+		}))
+		defer tsTarget.Close()
+		tsAddr := strings.TrimPrefix(tsTarget.URL, "http://")
+
+		directTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("direct"))
+		}))
+		defer directTarget.Close()
+
+		var dialed []string
+		tc := &mockTailnetController{
+			canDial: true,
+			dialFn: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				dialed = append(dialed, addr)
+				return (&net.Dialer{}).DialContext(ctx, network, tsAddr)
+			},
+		}
+		_, s, _ := newTestHostsServer(t)
+		s.SetTailnet(tc)
+
+		client := s.hostsClient()
+
+		// 1. *.ts.net routes through tailnet.DialContext.
+		resp, err := client.Get("http://hk-peer.tail1234.ts.net/test")
+		if err != nil {
+			t.Fatalf("*.ts.net GET err = %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if string(body) != "via-tsnet" {
+			t.Errorf("*.ts.net body = %q, want via-tsnet", string(body))
+		}
+		if len(dialed) != 1 || dialed[0] != "hk-peer.tail1234.ts.net:80" {
+			t.Errorf("dialed = %v, want [hk-peer.tail1234.ts.net:80]", dialed)
+		}
+
+		// 2. Non-.ts.net (127.0.0.1) uses standard net.Dialer.
+		resp2, err := client.Get(directTarget.URL)
+		if err != nil {
+			t.Fatalf("direct GET err = %v", err)
+		}
+		body2, _ := io.ReadAll(resp2.Body)
+		_ = resp2.Body.Close()
+		if string(body2) != "direct" || len(dialed) != 1 {
+			t.Errorf("direct body=%q dialed=%v", string(body2), dialed)
+		}
+
+		// 3. Bare ts.net is excluded from tsnet routing.
+		if isTsnetDialHost("ts.net:443") {
+			t.Error("bare ts.net:443 must not match isTsnetDialHost")
+		}
+		if !isTsnetDialHost("HK-Peer.Tail1234.TS.NET:443") {
+			t.Error("case-insensitive *.ts.net:443 must match isTsnetDialHost")
+		}
+
+		// 4. Redirects are refused.
+		redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, directTarget.URL, http.StatusFound)
+		}))
+		defer redir.Close()
+		respRedir, err := client.Get(redir.URL)
+		if err != nil {
+			t.Fatalf("redirect GET err = %v", err)
+		}
+		_ = respRedir.Body.Close()
+		if respRedir.StatusCode != http.StatusFound {
+			t.Errorf("redirect status = %d, want 302 (no follow)", respRedir.StatusCode)
+		}
+
+		// 5. When CanDial() becomes false, *.ts.net does not call DialContext.
+		tc.canDial = false
+		tc.dialFn = nil
+		if _, err := client.Get("http://nonexistent.invalid.ts.net/"); err == nil {
+			t.Error("expected dial error for non-dialable host when CanDial is false")
+		}
+	})
+}
+
+func TestHostsMutationsEmitHostsEvent(t *testing.T) {
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "loom2",
+			"canonicalUrl": "https://hk-loom2.tail1234.ts.net",
+		})
+	}))
+	defer peer.Close()
+
+	_, s, _ := newTestHostsServer(t)
+	s.initSSEHub()
+	conn := newTestStateConn(s.sseHub, "hosts-mut-c", 16)
+	s.sseHub.replayGlobalSlots(conn)
+	t.Cleanup(func() { s.sseHub.dropStateConn(conn) })
+	_ = drainFrames(conn.ch)
+	router := s.buildRouter()
+
+	countHostsEvents := func() []uint64 {
+		var gens []uint64
+		for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+			if rawStr(f, "op") == "event" && rawStr(f, "kind") == kindGlobal && rawStr(f, "type") == "hosts" {
+				var p struct {
+					Gen uint64 `json:"gen"`
+				}
+				if err := json.Unmarshal(f["data"], &p); err == nil {
+					gens = append(gens, p.Gen)
+				}
+			}
+		}
+		return gens
+	}
+
+	// Add -> emits gen 1.
+	if rec := doJSONPost(router, "/api/hosts/add", `{"url":"`+peer.URL+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("add -> %d %s", rec.Code, rec.Body.String())
+	}
+	if gens := countHostsEvents(); len(gens) != 1 || gens[0] != 1 {
+		t.Fatalf("after add gens = %v, want [1]", gens)
+	}
+
+	// No-op idempotent re-add -> emits nothing.
+	if rec := doJSONPost(router, "/api/hosts/add", `{"url":"`+peer.URL+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-add -> %d", rec.Code)
+	}
+	if gens := countHostsEvents(); len(gens) != 0 {
+		t.Fatalf("no-op re-add emitted %v, want none", gens)
+	}
+
+	// Update URL -> emits gen 2.
+	peer2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":       "ok",
+			"hostname":     "loom2",
+			"canonicalUrl": "https://hk-loom2-v2.tail1234.ts.net",
+		})
+	}))
+	defer peer2.Close()
+	if rec := doJSONPost(router, "/api/hosts/update-url", `{"name":"loom2","url":"`+peer2.URL+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("update-url -> %d %s", rec.Code, rec.Body.String())
+	}
+	if gens := countHostsEvents(); len(gens) != 1 || gens[0] != 2 {
+		t.Fatalf("after update-url gens = %v, want [2]", gens)
+	}
+
+	// Remove -> emits gen 3.
+	if rec := doJSONPost(router, "/api/hosts/remove", `{"name":"loom2"}`); rec.Code != http.StatusOK {
+		t.Fatalf("remove -> %d", rec.Code)
+	}
+	if gens := countHostsEvents(); len(gens) != 1 || gens[0] != 3 {
+		t.Fatalf("after remove gens = %v, want [3]", gens)
+	}
+}
+
+func TestHostsLinkEndpoint(t *testing.T) {
+	doLinkReq := func(router http.Handler, remoteAddr, xff, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/hosts/link", strings.NewReader(body))
+		req.RemoteAddr = remoteAddr
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("security, validation, missing canonical, and self-link gates", func(t *testing.T) {
+		_, s, _ := newTestHostsServer(t)
+		outboundCalls := 0
+		s.hostsHTTPClient = &http.Client{
+			Transport: apiRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				outboundCalls++
+				return nil, errors.New("should not dial")
+			}),
+		}
+		router := s.buildRouter()
+
+		// Non-loopback and X-Forwarded-For -> 403 before any outbound call.
+		for _, tc := range []struct {
+			name, addr, xff string
+		}{
+			{"remote tsnet addr", "100.64.0.9:51234", ""},
+			{"forwarded header", "127.0.0.1:51234", "100.64.0.9"},
+		} {
+			rec := doLinkReq(router, tc.addr, tc.xff, `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+			if rec.Code != http.StatusForbidden || outboundCalls != 0 {
+				t.Errorf("%s: status=%d outbound=%d, want 403 and 0", tc.name, rec.Code, outboundCalls)
+			}
+		}
+
+		// Validation gates -> 400.
+		for _, body := range []string{"{", `{"peerUrl":"ssh://bad"}`, `{"peerUrl":"https://hk-a.tail1234.ts.net","name":"-bad"}`} {
+			if rec := doLinkReq(router, "127.0.0.1:51234", "", body); rec.Code != http.StatusBadRequest {
+				t.Errorf("invalid body %s -> %d, want 400", body, rec.Code)
+			}
+		}
+
+		// Missing local canonicalUrl -> 409 with xk tailscale on hint.
+		recNoCanon := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if recNoCanon.Code != http.StatusConflict || !strings.Contains(recNoCanon.Body.String(), "xk tailscale on") {
+			t.Errorf("missing canonical -> %d %s", recNoCanon.Code, recNoCanon.Body.String())
+		}
+
+		// Self-link -> 409.
+		s.SetTailnet(&mockTailnetController{
+			status: tailnet.Status{State: tailnet.StateReady, Enabled: true, CanonicalURL: "https://hk-self.tail1234.ts.net"},
+		})
+		s.listenPort = 6123
+		router = s.buildRouter()
+		if rec := doLinkReq(router, "[::1]:51234", "", `{"peerUrl":"https://hk-self.tail1234.ts.net"}`); rec.Code != http.StatusConflict {
+			t.Errorf("self canonical -> %d, want 409", rec.Code)
+		}
+		if rec := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"http://127.0.0.1:6123"}`); rec.Code != http.StatusConflict {
+			t.Errorf("self loopback -> %d, want 409", rec.Code)
+		}
+		if outboundCalls != 0 {
+			t.Errorf("outboundCalls = %d, want 0", outboundCalls)
+		}
+	})
+
+	t.Run("bidirectional link, idempotency, one-way, and error mappings", func(t *testing.T) {
+		_, s, hostsPath := newTestHostsServer(t)
+		s.initSSEHub()
+		conn := newTestStateConn(s.sseHub, "link-c", 16)
+		s.sseHub.replayGlobalSlots(conn)
+		t.Cleanup(func() { s.sseHub.dropStateConn(conn) })
+		_ = drainFrames(conn.ch)
+
+		s.SetTailnet(&mockTailnetController{
+			status: tailnet.Status{State: tailnet.StateReady, Enabled: true, CanonicalURL: "https://hk-b.tail1234.ts.net"},
+		})
+
+		var peerCalls []string
+		peerExisting := false
+		peerStatus := http.StatusOK
+		peerErrMsg := ""
+		s.hostsHTTPClient = &http.Client{
+			Transport: apiRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				peerCalls = append(peerCalls, r.Method+" "+r.URL.String())
+				if r.URL.Host == "unreachable.tail1234.ts.net" {
+					return nil, errors.New("dial timeout")
+				}
+				if r.URL.Path == "/api/hosts/add" {
+					if peerStatus != http.StatusOK {
+						return &http.Response{
+							StatusCode: peerStatus,
+							Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"error":%q}`, peerErrMsg))),
+						}, nil
+					}
+					var reqBody hostsAddRequest
+					_ = json.NewDecoder(r.Body).Decode(&reqBody)
+					if reqBody.URL != "https://hk-b.tail1234.ts.net" {
+						t.Errorf("peer /api/hosts/add URL = %q, want https://hk-b.tail1234.ts.net", reqBody.URL)
+					}
+					selfName := reqBody.Name
+					if selfName == "" {
+						selfName = "b"
+					}
+					respBody, _ := json.Marshal(hostsAddResponse{
+						Host:     hostListEntry{Name: selfName, URL: reqBody.URL, CanonicalURL: reqBody.URL, Transport: hosts.TransportTailnet},
+						Probed:   true,
+						Existing: peerExisting,
+					})
+					peerExisting = true
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(bytes.NewReader(respBody)),
+					}, nil
+				}
+				if r.URL.Path == "/api/health" {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(`{"status":"ok","hostname":"hk-a.tail1234.ts.net","instanceName":"Loom A","canonicalUrl":"https://hk-a.tail1234.ts.net"}`)),
+					}, nil
+				}
+				return nil, fmt.Errorf("unexpected URL %s", r.URL.String())
+			}),
+		}
+		router := s.buildRouter()
+
+		// 1. Bidirectional link -> 200, writes hosts.yaml, emits event: hosts.
+		rec := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("link -> %d %s", rec.Code, rec.Body.String())
+		}
+		var res hostsLinkResponse
+		if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+			t.Fatal(err)
+		}
+		if res.SelfURL != "https://hk-b.tail1234.ts.net" || res.SelfName != "b" ||
+			res.PeerURL != "https://hk-a.tail1234.ts.net" || res.PeerName != "loom-a" ||
+			!res.Mutual || res.ExistingOnPeer || res.ExistingLocally {
+			t.Errorf("link res = %+v", res)
+		}
+		loaded, err := hosts.Load(hostsPath)
+		if err != nil || len(loaded.Hosts) != 1 || loaded.Hosts[0].Name != "loom-a" {
+			t.Errorf("hosts.yaml = %+v, err=%v", loaded.Hosts, err)
+		}
+		sawHostsEvent := false
+		for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+			if rawStr(f, "type") == "hosts" {
+				sawHostsEvent = true
+			}
+		}
+		if !sawHostsEvent {
+			t.Error("expected event: hosts after bidirectional link")
+		}
+
+		// 2. Idempotent re-link.
+		rec2 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if rec2.Code != http.StatusOK {
+			t.Fatalf("re-link -> %d %s", rec2.Code, rec2.Body.String())
+		}
+		var res2 hostsLinkResponse
+		_ = json.NewDecoder(rec2.Body).Decode(&res2)
+		if !res2.ExistingOnPeer || !res2.ExistingLocally || !res2.Mutual {
+			t.Errorf("re-link res = %+v, want existingOnPeer & existingLocally & mutual", res2)
+		}
+
+		// 3. --one-way skips local hosts.yaml mutation.
+		if err := hosts.Save(hostsPath, hosts.File{}); err != nil {
+			t.Fatal(err)
+		}
+		recOneWay := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net","name":"custom-b","oneWay":true}`)
+		if recOneWay.Code != http.StatusOK {
+			t.Fatalf("one-way -> %d %s", recOneWay.Code, recOneWay.Body.String())
+		}
+		var resOW hostsLinkResponse
+		_ = json.NewDecoder(recOneWay.Body).Decode(&resOW)
+		if resOW.Mutual || resOW.SelfName != "custom-b" || resOW.PeerName != "" {
+			t.Errorf("one-way res = %+v", resOW)
+		}
+		loadedOW, _ := hosts.Load(hostsPath)
+		if len(loadedOW.Hosts) != 0 {
+			t.Errorf("one-way mutated local hosts.yaml: %+v", loadedOW.Hosts)
+		}
+
+		// 4. Non-fatal local registration failure (name collision) returns 200 with warning.
+		if err := hosts.Save(hostsPath, hosts.File{
+			Hosts: []hosts.Host{{Name: "loom-a", URL: "https://other.tail1234.ts.net"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		recWarn := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`)
+		if recWarn.Code != http.StatusOK {
+			t.Fatalf("local collision -> %d %s, want 200 with warning", recWarn.Code, recWarn.Body.String())
+		}
+		var resWarn hostsLinkResponse
+		_ = json.NewDecoder(recWarn.Body).Decode(&resWarn)
+		if resWarn.Mutual || resWarn.Warning == "" || !strings.Contains(resWarn.Warning, "local registration failed") {
+			t.Errorf("local collision res = %+v", resWarn)
+		}
+
+		// 5. Peer 409 conflict and unreachable 502.
+		peerStatus = http.StatusConflict
+		peerErrMsg = `a host named "b" already exists`
+		if rec409 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://hk-a.tail1234.ts.net"}`); rec409.Code != http.StatusConflict {
+			t.Errorf("peer 409 -> %d, want 409", rec409.Code)
+		}
+		peerStatus = http.StatusOK
+		if rec502 := doLinkReq(router, "127.0.0.1:51234", "", `{"peerUrl":"https://unreachable.tail1234.ts.net"}`); rec502.Code != http.StatusBadGateway {
+			t.Errorf("unreachable peer -> %d, want 502", rec502.Code)
+		}
+	})
 }

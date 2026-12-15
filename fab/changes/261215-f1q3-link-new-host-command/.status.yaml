@@ -1,0 +1,57 @@
+id: f1q3
+name: 261215-f1q3-link-new-host-command
+created: 2026-12-15T07:40:43Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 22
+    acceptance_completed: 22
+confidence:
+    certain: 9
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.8
+        reversibility: 90.0
+        competence: 91.7
+        disambiguation: 89.4
+stage_metrics:
+    intake: {started_at: "2026-12-15T07:40:43Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T07:42:41Z", first_started_at: "2026-12-15T07:40:43Z", active_s: 83}
+    apply: {started_at: "2026-12-15T08:28:05Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T08:38:01Z", first_started_at: "2026-12-15T07:42:41Z", active_s: 2282}
+    review: {started_at: "2026-12-15T08:38:01Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T08:44:46Z", first_started_at: "2026-12-15T08:10:47Z", active_s: 1443}
+    hydrate: {started_at: "2026-12-15T08:44:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T08:47:18Z", first_started_at: "2026-12-15T08:44:46Z", active_s: 152}
+    ship: {started_at: "2026-12-15T08:47:18Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T08:51:31Z", first_started_at: "2026-12-15T08:47:18Z", active_s: 253}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1401
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 3039
+    deleted: 212
+    net: 2827
+    excluding:
+        added: 2491
+        deleted: 192
+        net: 2299
+    tests:
+        added: 1165
+        deleted: 45
+        net: 1120
+    computed_at: "2026-12-15T08:51:31Z"
+    computed_at_stage: ship
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T08:51:31Z
