@@ -1113,6 +1113,15 @@ nav[aria-label="Groups"] .overflow-y-auto::-webkit-scrollbar {
 .rk-dm-wait-hi {
   animation: rk-dm-wait-hi 1100ms ease-in-out infinite;
 }
+/* Transparent circular cutout punched out of the 14px CliIcon under the
+   9.5px bottom-right ExecutionMatrixBadge (8.5px SVG at right:-3px,
+   bottom:-3px → center at 12.75px, 12.75px in icon coordinates). Lets any row
+   highlight, hover shade, or family tint show through natively instead of
+   painting an opaque backing disc. */
+.rk-cli-badge-cutout {
+  -webkit-mask-image: radial-gradient(circle at 12.75px 12.75px, transparent 4.75px, black 5.25px);
+  mask-image: radial-gradient(circle at 12.75px 12.75px, transparent 4.75px, black 5.25px);
+}
 
 /* Waiting seam = the board-pane form of the attention overlay. The pane's own
    3px border (board-pane.tsx switches to border-[3px] and adds this class) is

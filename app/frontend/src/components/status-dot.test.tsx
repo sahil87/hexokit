@@ -38,10 +38,13 @@ describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution 
     render(<StatusDot win={makeWindow({ agentProvider: "pi", agentState: "active" })} />);
     const dot = screen.getByLabelText("pi — working");
     expect(dot).toBeInTheDocument();
-    expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("pi");
+    const icon = screen.getByTestId("status-cli-icon");
+    expect(icon.getAttribute("data-cli")).toBe("pi");
+    expect(icon.getAttribute("class")).toContain("rk-cli-badge-cutout");
     const badge = screen.getByTestId("status-matrix");
     expect(badge.getAttribute("data-execution")).toBe("working");
     expect(badge.className).toContain("text-signal-blue");
+    expect(badge.className).not.toContain("bg-[");
     expect(badge.querySelectorAll("circle.rk-dm-work")).toHaveLength(12);
     expect(dot.className).not.toContain("rk-waiting-halo");
   });

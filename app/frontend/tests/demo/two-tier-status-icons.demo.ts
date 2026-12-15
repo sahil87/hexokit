@@ -222,5 +222,14 @@ test("two-tier execution matrix and aligned unread rail", async ({ page }, info)
     await page.getByRole("button", { name: "Toggle navigation" }).click();
     await expect(nav.getByText("auth-refactor")).toBeVisible({ timeout: 5_000 });
   }
-  await beat(page, 2_200);
+  await beat(page, 1_500);
+
+  // Click @3 ("multi-pr-stack", working) -> verifies transparent dot-matrix cutout over selected row highlight!
+  await nav.getByText("multi-pr-stack").click();
+  if (mobile) {
+    await beat(page, 800);
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await expect(nav.getByText("multi-pr-stack")).toBeVisible({ timeout: 5_000 });
+  }
+  await beat(page, 2_000);
 });
