@@ -6,6 +6,13 @@ import { useSettingsAnchor } from "@/hooks/use-settings-anchor";
 import { useOccludes } from "@/hooks/use-occludes";
 import { count as overlayCount, subscribe as subscribeOverlayPresence } from "@/lib/overlay-presence";
 import { Tip, TipGroup } from "@/components/tip";
+import { ExecutionBadgeSvg } from "@/components/status-dot";
+import { EXECUTION_COLOR } from "@/components/pr-status-model";
+import {
+  STATUS_BADGE_STYLE_KEY,
+  useStatusBadgeStyle,
+  type StatusBadgeStyle,
+} from "@/lib/status-badge-style";
 import { HostColorControl } from "@/components/settings-host-color";
 import { SettingsAppPrefs } from "@/components/settings-strip-prefs";
 import { useViewerPrefs } from "@/lib/viewer-prefs-store";
@@ -639,6 +646,59 @@ function GeneralPanel({ registry }: { registry: SettingsRegistry }) {
   );
 }
 
+const STATUS_BADGE_OPTIONS: readonly {
+  id: StatusBadgeStyle;
+  label: string;
+}[] = [
+  { id: "hex", label: "Hexagon" },
+  { id: "matrix4", label: "4×4 matrix" },
+  { id: "matrix3", label: "3×3 matrix" },
+];
+
+function StatusBadgeStyleControl() {
+  const [style, setStyle] = useStatusBadgeStyle();
+  return (
+    <PreferenceRow
+      label="Status badge"
+      sublabel="Execution indicator on tab icons"
+      meta={STATUS_BADGE_STYLE_KEY}
+      scope="local"
+    >
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status badge style">
+        {STATUS_BADGE_OPTIONS.map((opt) => {
+          const pressed = style === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setStyle(opt.id)}
+              aria-pressed={pressed}
+              className={controlClass({
+                variant: "toggle",
+                base: "px-2.5 py-1.5 border rounded text-xs transition-colors inline-flex items-center gap-2",
+                pressed,
+              })}
+            >
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                <span className={EXECUTION_COLOR.working}>
+                  <ExecutionBadgeSvg execution="working" style={opt.id} size={11} />
+                </span>
+                <span className={EXECUTION_COLOR.waiting}>
+                  <ExecutionBadgeSvg execution="waiting" style={opt.id} size={11} />
+                </span>
+                <span className={EXECUTION_COLOR.failed}>
+                  <ExecutionBadgeSvg execution="failed" style={opt.id} size={11} />
+                </span>
+              </span>
+              <span>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </PreferenceRow>
+  );
+}
+
 function AppearancePanel() {
   const { confirmed, sharesNotificationsAndOpacity } = useViewerPrefs();
   const { surface } = useSettingsScope();
@@ -648,6 +708,7 @@ function AppearancePanel() {
       <SettingsTopic label="Theme and colour">
         <ThemePairControl />
         <HostColorControl />
+        <StatusBadgeStyleControl />
       </SettingsTopic>
       {surface === "shell" && stripPrefs.canSet && (
         <SettingsTopic label="Titlebar">

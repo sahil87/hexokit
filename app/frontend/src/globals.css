@@ -1125,27 +1125,33 @@ nav[aria-label="Groups"] .overflow-y-auto::-webkit-scrollbar {
   animation: rk-waiting-halo 1.4s ease-in-out infinite;
 }
 
-/* Circular 4×4 LED dot-matrix Execution badges on StatusDot (status-dot.tsx):
-   blue clockwise radar sweep for working, yellow pulsing `!` stem for waiting
-   (matrix-only; StatusDot no longer mounts .rk-waiting-halo). Reduced motion
-   freezes both to static 0.9 opacity in the prefers-reduced-motion block below. */
-@keyframes rk-dm-work {
-  0% { opacity: 1; }
-  30% { opacity: 0.55; }
-  60%, 100% { opacity: 0.16; }
+/* HexoKit logo-inspired hexagon Execution badges on StatusDot (status-dot.tsx):
+   all three badged states share the exact 9-polygon H1 mini HexoKit cube —
+   blue clockwise logo-chase around the 3 inner faces (working), yellow
+   breathing pulse (waiting — no .rk-waiting-halo), and static red cube with
+   cutout `×` (failed), each with a subtle currentColor glow. Reduced motion
+   freezes animations to static 0.9 opacity in the prefers-reduced-motion block
+   below. */
+@keyframes rk-hex-work {
+  0%, 15% { opacity: 0.20; }
+  30%, 88% { opacity: 1; }
+  100% { opacity: 0.20; }
 }
-.rk-dm-work {
-  animation: rk-dm-work 1000ms linear infinite;
+.rk-hex-work {
+  animation: rk-hex-work 1000ms linear infinite;
 }
-@keyframes rk-dm-wait-hi {
+@keyframes rk-hex-wait {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.42; }
 }
-.rk-dm-wait-hi {
-  animation: rk-dm-wait-hi 1100ms ease-in-out infinite;
+.rk-hex-wait {
+  animation: rk-hex-wait 1150ms ease-in-out infinite;
+}
+.rk-hex-glow {
+  filter: drop-shadow(0 0 1.6px color-mix(in srgb, currentColor 75%, transparent));
 }
 /* Transparent circular cutout punched out of the 14px CliIcon under the
-   9.5px bottom-right ExecutionMatrixBadge (8.5px SVG at right:-3px,
+   9.5px bottom-right ExecutionHexBadge (8.5px SVG at right:-3px,
    bottom:-3px → center at 12.75px, 12.75px in icon coordinates). Lets any row
    highlight, hover shade, or family tint show through natively instead of
    painting an opaque backing disc. */
@@ -3429,9 +3435,9 @@ html[data-theme="light"] .rk-sb-shards polygon {
   }
   .rk-waiting-seam { border-color: var(--color-signal-yellow); }
   .rk-waiting-seam::after { display: none; }
-  /* Circular LED dot-matrix execution badges → static lit form (shape + color stay). */
-  .rk-dm-work,
-  .rk-dm-wait-hi {
+  /* HexoKit hexagon execution badges → static lit form (shape + color stay). */
+  .rk-hex-work,
+  .rk-hex-wait {
     animation: none;
     opacity: 0.9;
   }

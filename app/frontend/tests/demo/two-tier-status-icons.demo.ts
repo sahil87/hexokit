@@ -224,12 +224,30 @@ test("two-tier execution matrix and aligned unread rail", async ({ page }, info)
   }
   await beat(page, 1_500);
 
-  // Click @3 ("multi-pr-stack", working) -> verifies transparent dot-matrix cutout over selected row highlight!
+  // Click @3 ("multi-pr-stack", working) -> verifies transparent badge cutout over selected row highlight!
   await nav.getByText("multi-pr-stack").click();
   if (mobile) {
     await beat(page, 800);
     await page.getByRole("button", { name: "Toggle navigation" }).click();
     await expect(nav.getByText("multi-pr-stack")).toBeVisible({ timeout: 5_000 });
   }
-  await beat(page, 2_000);
+  await beat(page, 1_500);
+
+  // On After, open Settings → Appearance and cycle Status badge styles (Hexagon → 4×4 matrix → 3×3 matrix → Hexagon).
+  if (process.env.DEMO_VARIANT !== "before") {
+    const settingsBtn = page.getByRole("button", { name: "Open settings" });
+    if (await settingsBtn.isVisible()) {
+      await settingsBtn.click();
+      await page.getByRole("tab", { name: "Appearance" }).click();
+      const group = page.getByRole("group", { name: "Status badge style" });
+      await expect(group).toBeVisible({ timeout: 5_000 });
+      await beat(page, 1_000);
+      await group.getByRole("button", { name: "4×4 matrix" }).click();
+      await beat(page, 1_000);
+      await group.getByRole("button", { name: "3×3 matrix" }).click();
+      await beat(page, 1_000);
+      await group.getByRole("button", { name: "Hexagon" }).click();
+      await beat(page, 1_000);
+    }
+  }
 });

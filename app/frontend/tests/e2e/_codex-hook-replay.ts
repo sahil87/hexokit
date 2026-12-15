@@ -282,15 +282,15 @@ export async function expectReplayState(dot: Locator, state: State): Promise<voi
   }), { timeout: READY_TIMEOUT }).toBe(expectedExecution);
   await expect.poll(() => dot.evaluate((element, expectedState) => {
     if (expectedState === "waiting") {
-      const hi = element.querySelector(".rk-dm-wait-hi");
+      const hi = element.querySelector(".rk-hex-wait");
       return hi ? getComputedStyle(hi).animationName : "none";
     }
     if (expectedState === "active") {
-      const work = element.querySelector(".rk-dm-work");
+      const work = element.querySelector(".rk-hex-work");
       return work ? getComputedStyle(work).animationName : "none";
     }
     return "none";
   }, state), { timeout: READY_TIMEOUT }).toBe(
-    state === "waiting" ? "rk-dm-wait-hi" : state === "active" ? "rk-dm-work" : "none",
+    state === "waiting" ? "rk-hex-wait" : state === "active" ? "rk-hex-work" : "none",
   );
 }
