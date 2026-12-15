@@ -3,6 +3,12 @@ import { useCallback, useState } from "react";
 import type { FabConfigDocument, FabOrigin, GigPresetsDocument } from "@/api/client";
 import { ScopeRow } from "@/components/settings-scope-mark";
 import { INPUT_FOCUS } from "@/components/controls";
+import {
+  SETTINGS_CONTROL_H,
+  settingsButtonClass,
+  settingsDangerButtonClass,
+  settingsPrimaryButtonClass,
+} from "@/components/settings-controls";
 
 /** Pieces the Agents tab's modules share: the fab and gig document types, the
  *  row-scoped write state, and the provenance chip. */
@@ -14,7 +20,7 @@ export type Write = (patch: Patch) => Promise<void>;
 
 export const GIG_CONFIG_PATH = "~/.config/gig/";
 
-export const roleSelectBase = `bg-transparent text-text-primary py-1 pl-2 pr-6 border border-border rounded text-xs ${INPUT_FOCUS}`;
+export const roleSelectBase = `bg-transparent text-text-primary ${SETTINGS_CONTROL_H} pl-2 pr-6 border border-border rounded text-xs ${INPUT_FOCUS}`;
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error && err.message ? err.message : "Failed to save";
@@ -112,7 +118,7 @@ export function SettingsSection({
   );
 }
 
-/** The small bordered button the preset controls share. */
-export const smallButtonClass = `px-2 py-1 border border-border rounded text-xs text-text-primary hover:border-accent disabled:opacity-40 disabled:hover:border-border ${INPUT_FOCUS}`;
-export const primaryButtonClass = `px-2 py-1 border border-accent rounded text-xs text-accent hover:bg-accent/10 disabled:opacity-40 ${INPUT_FOCUS}`;
-export const dangerButtonClass = `px-2 py-1 border border-signal-red rounded text-xs text-signal-red hover:bg-signal-red/10 disabled:opacity-40 ${INPUT_FOCUS}`;
+/** Shared 28px/40px bordered buttons for preset controls. */
+export const smallButtonClass = settingsButtonClass;
+export const primaryButtonClass = settingsPrimaryButtonClass;
+export const dangerButtonClass = settingsDangerButtonClass;

@@ -50,6 +50,7 @@ import { scopeAccentStyle, SettingsScopeProvider, SettingsScopeStrip, useSetting
 import { useSettingsRegistry, type SettingsRegistry } from "@/components/settings-registry-seam";
 import { SettingsAllPanel, BoolToggle } from "@/components/settings-all-panel";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE, settingsButtonClass } from "@/components/settings-controls";
 import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import { useAppZoom } from "@/hooks/use-app-zoom";
 import { useActionChords } from "@/hooks/use-action-chord";
@@ -76,7 +77,7 @@ function ThemePairControl() {
       aria-pressed={mode === m}
       className={controlClass({
         variant: "toggle",
-        base: "px-2 py-1 border rounded text-xs transition-colors",
+        base: SETTINGS_TOGGLE_BASE,
         pressed: mode === m,
       })}
     >
@@ -146,10 +147,8 @@ function QuakeOpacityControl({ appWide }: { appWide: boolean }) {
   );
 }
 
-const ZOOM_STEP_BUTTON_CLASS =
-  "min-w-[24px] min-h-[24px] coarse:min-w-[30px] coarse:min-h-[30px] border border-border rounded text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-border disabled:hover:text-text-secondary";
-const ZOOM_RESET_BUTTON_CLASS =
-  "ml-2 px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors";
+const ZOOM_STEP_BUTTON_CLASS = controlClass({ variant: "icon", glint: false, disabled: false });
+const ZOOM_RESET_BUTTON_CLASS = `ml-2 ${settingsButtonClass}`;
 
 /** `−` / value / `+` / Reset — the stepper both Zoom rows share. Button names
  *  are per-row because both rows render in the same dialog. */
@@ -291,8 +290,7 @@ function NotificationsControl() {
   const subscribed = state === "subscribed";
   const denied = state === "denied";
 
-  const actionBtn =
-    "px-2 py-1 border border-border rounded text-xs text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-border disabled:hover:text-text-secondary";
+  const actionBtn = settingsButtonClass;
 
   return (
     <PreferenceRow
@@ -675,7 +673,7 @@ function StatusBadgeStyleControl() {
               aria-pressed={pressed}
               className={controlClass({
                 variant: "toggle",
-                base: "px-2.5 py-1.5 border rounded text-xs transition-colors inline-flex items-center gap-2",
+                base: SETTINGS_TOGGLE_BASE,
                 pressed,
               })}
             >

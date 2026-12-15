@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
 import { CopyValueButton } from "@/components/settings-all-panel";
+import { settingsButtonClass } from "@/components/settings-controls";
 import {
   SWITCH_KNOB_OFF,
   SWITCH_KNOB_ON,
@@ -140,7 +141,7 @@ export function DaemonAutostartRow() {
                   type="button"
                   disabled={busy}
                   onClick={() => apply(true)}
-                  className="px-2 py-0.5 border border-border rounded text-[10px] text-text-secondary hover:border-text-secondary hover:text-text-primary transition-colors disabled:opacity-50"
+                  className={settingsButtonClass}
                 >
                   Refresh
                 </button>

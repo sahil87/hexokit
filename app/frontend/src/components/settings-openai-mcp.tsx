@@ -5,7 +5,7 @@ import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import type { SettingsRegistry } from "@/components/settings-registry-seam";
 import { BoolToggle } from "@/components/settings-all-panel";
 import { ScopeRow } from "@/components/settings-scope-mark";
-import { controlClass } from "@/components/control";
+import { settingsButtonClass } from "@/components/settings-controls";
 import {
   useTextSettingDraft,
   textSettingInputClass,
@@ -20,7 +20,7 @@ export const OPENAI_TUNNELS_URL = "https://platform.openai.com/settings/organiza
 /** The slice of the settings registry the connector rows read and write. */
 export type OpenAIMCPRegistry = Pick<SettingsRegistry, "entries" | "settingValue" | "commitSetting">;
 
-const chipClass = controlClass({ variant: "chip" });
+const chipClass = settingsButtonClass;
 
 const COMPACT_STATE_LABEL: Record<OpenAIMCPSignal["state"], string> = {
   off: "Off",

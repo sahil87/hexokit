@@ -7,6 +7,7 @@ import {
   type HostListEntry,
 } from "@/api/client";
 import { controlClass } from "@/components/control";
+import { SETTINGS_TOGGLE_BASE, settingsButtonClass } from "@/components/settings-controls";
 import { BoolToggle, CopyValueButton } from "@/components/settings-all-panel";
 import type { SettingsRegistry } from "@/components/settings-registry-seam";
 import { ScopeRow } from "@/components/settings-scope-mark";
@@ -24,7 +25,7 @@ import { hostReach } from "@/lib/shell-strip";
 import type { TailscaleSignal } from "@/lib/tailscale-signal";
 
 const ADMIN_MACHINES_URL = "https://login.tailscale.com/admin/machines";
-const chipClass = controlClass({ variant: "chip" });
+const chipClass = settingsButtonClass;
 
 export type RemoteRegistrySlice = Pick<SettingsRegistry, "entries" | "settingValue" | "commitSetting"> & {
   syncEntryValue?: (key: string, value: unknown) => void;
@@ -294,7 +295,7 @@ function TailscaleAccessRow({
   const btnClass = (pressed: boolean) =>
     controlClass({
       variant: "toggle",
-      base: "px-2.5 py-1 border rounded text-xs transition-colors",
+      base: SETTINGS_TOGGLE_BASE,
       pressed,
     });
 
