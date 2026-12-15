@@ -4,11 +4,13 @@ import { StatusDot, dotLabel } from "./status-dot";
 import { CLI_DISPLAY_NAME, resolveWindowCliDisplayName } from "./cli-icons";
 import { statusDotState } from "./pr-status-model";
 import { markWindowRead, resetUnreadStoreForTests } from "@/lib/tab-unread";
+import { STATUS_BADGE_STYLE_KEY, writeStatusBadgeStyle } from "@/lib/status-badge-style";
 import { makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
 
 afterEach(() => {
   cleanup();
   resetUnreadStoreForTests();
+  localStorage.removeItem(STATUS_BADGE_STYLE_KEY);
 });
 
 describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution badges", () => {
@@ -79,6 +81,21 @@ describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution 
     expect(badge.className).toContain("text-signal-red");
     expect(badge.querySelectorAll("polygon")).toHaveLength(9);
     expect(badge.querySelector("mask path")).not.toBeNull();
+  });
+
+  it("switches live between Hexagon (H1 default), 4×4 matrix (V1), and 3×3 matrix (V4)", () => {
+    render(<StatusDot win={makeWindow({ agentProvider: "claude", agentState: "active" })} />);
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-badge-style", "hex");
+    expect(screen.getByTestId("status-matrix").querySelectorAll("polygon.rk-hex-work")).toHaveLength(6);
+
+    act(() => writeStatusBadgeStyle("matrix4"));
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-badge-style", "matrix4");
+    expect(screen.getByTestId("status-matrix").querySelectorAll("circle.rk-hex-work")).toHaveLength(12);
+
+    act(() => writeStatusBadgeStyle("matrix3"));
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-badge-style", "matrix3");
+    expect(screen.getByTestId("status-matrix").querySelectorAll("circle.rk-hex-work")).toHaveLength(8);
+    expect(screen.getByTestId("status-matrix").querySelectorAll("circle")).toHaveLength(9);
   });
 
   it("does not render a green pip on the icon for [Unread] — unread is reflected in aria-label only (row owns the green rail)", () => {

@@ -444,6 +444,18 @@ describe("SettingsDialog", () => {
     expect(within(zoom).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(1);
     expect(within(terminal).getAllByRole("img", { name: "Stored in this browser, for mac-mini" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /HexoKit Desktop/ })).not.toBeInTheDocument();
+
+    const badgeGroup = screen.getByRole("group", { name: "Status badge style" });
+    expect(within(badgeGroup).getByRole("button", { name: "Hexagon" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(badgeGroup).getByRole("button", { name: "4×4 matrix" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(badgeGroup).getByRole("button", { name: "3×3 matrix" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(badgeGroup).getByRole("button", { name: "4×4 matrix" }));
+    expect(within(badgeGroup).getByRole("button", { name: "4×4 matrix" })).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("hexokit-status-badge-style")).toBe("matrix4");
+    fireEvent.click(within(badgeGroup).getByRole("button", { name: "3×3 matrix" }));
+    expect(within(badgeGroup).getByRole("button", { name: "3×3 matrix" })).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("hexokit-status-badge-style")).toBe("matrix3");
+    localStorage.removeItem("hexokit-status-badge-style");
   });
 
   it("marks the terminal font as app storage after the shell reports viewer support", async () => {
