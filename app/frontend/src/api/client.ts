@@ -657,6 +657,38 @@ export async function fetchWindowHistory(
   return res.text();
 }
 
+export type ChatExportFormat = "md" | "tar.gz";
+
+export interface WindowChatExportResult {
+  blob: Blob;
+  exportId: string | null;
+}
+
+/**
+ * Snapshot and download the window's agent chat conversation via
+ * POST /api/windows/{windowId}/chat-export as Markdown or a portable .tar.gz
+ * bundle, returning the downloaded Blob and minted X-Gig-Export-Id header.
+ */
+export async function exportWindowChat(
+  server: string,
+  windowId: string,
+  format: ChatExportFormat,
+): Promise<WindowChatExportResult> {
+  const res = await fetch(
+    withServer(`/api/windows/${encodeURIComponent(windowId)}/chat-export`, server),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format }),
+    },
+  );
+  if (!res.ok) await throwOnError(res);
+  return {
+    blob: await res.blob(),
+    exportId: res.headers.get("X-Gig-Export-Id"),
+  };
+}
+
 /** The typed result of the code-workspace derivation GET. `no-root` is the
  *  409 shape (the window's `@rk_win_code_root` read empty at request time) —
  *  a resolved status the caller re-drives on the next payload change, never a

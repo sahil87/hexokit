@@ -99,6 +99,7 @@ vi.mock("@/components/gui-surface", () => ({
 // tests assert the call shape and control the resolution timing.
 const apiSpy = vi.hoisted(() => ({
   addWebTab: vi.fn(),
+  exportWindowChat: vi.fn(),
   moveWebTab: vi.fn(),
   removeWebTab: vi.fn(),
   selectWebTab: vi.fn(),
@@ -2611,6 +2612,63 @@ describe("SurfaceLayout TTY overflow menu (▾)", () => {
   it("does not render on non-tty tiles", () => {
     renderLayout({ layout: layoutOf("web") });
     expect(screen.queryByRole("button", { name: "More terminal actions" })).toBeNull();
+  });
+
+  it("renders agent chat export rows in TtyOverflowMenu when agentCanExport is true and downloads with toast", async () => {
+    const createUrl = vi.fn().mockReturnValue("blob:chat");
+    const revokeUrl = vi.fn();
+    vi.stubGlobal("URL", { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl });
+    const downloads: string[] = [];
+    const originalCreate = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      const el = originalCreate(tag);
+      if (tag === "a") {
+        el.click = () => downloads.push((el as HTMLAnchorElement).download);
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    try {
+      apiSpy.exportWindowChat.mockResolvedValueOnce({
+        blob: new Blob(["# Chat\n\nHi"], { type: "text/markdown" }),
+        exportId: "261215-k8m2p4",
+      });
+      renderLayout({
+        layout: layoutOf("tty"),
+        statusWindow: { ...STATUS_WINDOW, agentCanExport: true },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+      const menu = screen.getByTestId("tty-overflow-menu");
+      fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
+      const chatMd = within(menu).getByRole("menuitem", { name: "Download chat transcript (.md)" });
+      const chatBundle = within(menu).getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" });
+      expect(chatMd).toBeTruthy();
+      expect(chatBundle).toBeTruthy();
+
+      await act(async () => {
+        fireEvent.click(chatMd);
+      });
+      expect(apiSpy.exportWindowChat).toHaveBeenCalledWith("srv", "@1", "md");
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(downloads[0]).toMatch(/\.md$/);
+      expect(screen.getByText("Exported chat 261215-k8m2p4")).toBeTruthy();
+
+      // Palette EXPORT_EVENT triggers chat-bundle and surfaces errors via toast.
+      apiSpy.exportWindowChat.mockRejectedValueOnce(new Error("gig unavailable"));
+      await act(async () => {
+        document.dispatchEvent(
+          new CustomEvent("terminal-export", { detail: { action: "chat-bundle" } }),
+        );
+      });
+      expect(apiSpy.exportWindowChat).toHaveBeenLastCalledWith("srv", "@1", "tar.gz");
+      await waitFor(() =>
+        expect(screen.getByText("Chat export failed: gig unavailable")).toBeTruthy(),
+      );
+    } finally {
+      createSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
 

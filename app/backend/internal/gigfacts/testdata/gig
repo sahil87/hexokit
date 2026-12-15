@@ -116,6 +116,30 @@ case "$1" in
             echo "gig: unknown CLI $cli" >&2
             exit 2 ;;
         esac ;;
+      export)
+        if [ "$3" = "render" ]; then
+          eid="$4"
+          case "$eid" in
+            [0-9][0-9][0-9][0-9][0-9][0-9]-[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z])
+              printf '%s\n' '{"schema":1,"result":{"id":"'"$eid"'","format":"md","markdown":"# Chat Export '"$eid"'\n\n- **Origin**: `claude:stub`\n\n## User\n\nHello agent\n\n## Assistant\n\nHi there!\n"},"warnings":[]}'
+              exit 0 ;;
+            *)
+              printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"invalid export id"}}'
+              echo "gig: invalid export id" >&2
+              exit 2 ;;
+          esac
+        fi
+        ref="$3"
+        out_path=''; prev=''
+        for a in "$@"; do
+          if [ "$prev" = '--out' ]; then out_path="$a"; break; fi
+          prev="$a"
+        done
+        eid="261215-stub01"
+        if [ -n "$out_path" ]; then
+          printf '\037\213\010\000\000\000\000\000\000\003\003\000\000\000\000\000\000\000\000\000' > "$out_path"
+        fi
+        printf '%s\n' '{"schema":1,"result":{"id":"'"$eid"'","path":"'"${XDG_STATE_HOME:-$HOME/.local/state}"'/gig/exports/'"$eid"'","archive":"'"$out_path"'","turn_count":2,"digest":"sha256:stub","redacted":false,"has_native":true,"has_summary":false,"exported_at":"2026-12-15T10:00:00Z"},"warnings":[]}' ;;
       *)
         printf '%s\n' '{"schema":1,"error":{"code":"usage","message":"unknown chat subcommand"}}'
         echo "gig: unknown chat subcommand $2" >&2

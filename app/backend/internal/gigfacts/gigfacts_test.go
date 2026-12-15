@@ -225,19 +225,22 @@ type chatFactsRow struct {
 	name        string
 	canResume   bool
 	canFork     bool
+	canExport   bool
+	canImport   bool
 	reader      string // chat.locate.reader, "" when none
 	export      bool   // chat.locate.export set
 	startPrompt string // raw start_prompt, "" when unset
 }
 
 var chatFactsTable = []chatFactsRow{
-	{name: "agy", canResume: true, reader: "agy", startPrompt: "flag:--prompt-interactive"},
-	{name: "claude", canResume: true, canFork: true, reader: "claude", startPrompt: "argument"},
-	{name: "codex", canResume: true, canFork: true, reader: "codex", startPrompt: "argument"},
-	{name: "copilot", canResume: true, startPrompt: "flag:--interactive"},
+	{name: "agy", canResume: true, canExport: true, reader: "agy", startPrompt: "flag:--prompt-interactive"},
+	{name: "claude", canResume: true, canFork: true, canExport: true, canImport: true, reader: "claude", startPrompt: "argument"},
+	{name: "codex", canResume: true, canFork: true, canExport: true, canImport: true, reader: "codex", startPrompt: "argument"},
+	{name: "copilot", canResume: true, canExport: true, canImport: true, startPrompt: "flag:--interactive"},
 	{name: "gemini", reader: "gemini"},
-	{name: "kimi", canResume: true, reader: "kimi"},
-	{name: "opencode", canResume: true, export: true, startPrompt: "flag:--prompt"},
+	{name: "kimi", canResume: true, canExport: true, reader: "kimi"},
+	{name: "opencode", canResume: true, canExport: true, export: true, startPrompt: "flag:--prompt"},
+	{name: "pi", canResume: true, canFork: true, canExport: true, canImport: true, reader: "pi", startPrompt: "argument"},
 }
 
 // TestChatFactsFromFixture pins the decoded chat facts and their derived views
@@ -254,6 +257,12 @@ func TestChatFactsFromFixture(t *testing.T) {
 		}
 		if got := facts.CanFork(row.name); got != row.canFork {
 			t.Errorf("CanFork(%q) = %v, want %v", row.name, got, row.canFork)
+		}
+		if got := facts.CanExport(row.name); got != row.canExport {
+			t.Errorf("CanExport(%q) = %v, want %v", row.name, got, row.canExport)
+		}
+		if cli.Can.Import != row.canImport {
+			t.Errorf("%s can.import = %v, want %v", row.name, cli.Can.Import, row.canImport)
 		}
 		reader, export := facts.Locates(row.name)
 		if reader != (row.reader != "") || export != row.export {
@@ -284,8 +293,8 @@ func TestChatFactsFromFixture(t *testing.T) {
 	if _, ok := facts.CLI("nope"); ok {
 		t.Error("CLI(nope) reported found")
 	}
-	if facts.CanResume("nope") || facts.CanFork("nope") || facts.CanResume("") || facts.CanFork("") {
-		t.Error("unknown or empty CLI must not be resumable or forkable")
+	if facts.CanResume("nope") || facts.CanFork("nope") || facts.CanExport("nope") || facts.CanResume("") || facts.CanFork("") || facts.CanExport("") {
+		t.Error("unknown or empty CLI must not be resumable, forkable, or exportable")
 	}
 	if r, e := facts.Locates("nope"); r || e {
 		t.Errorf("Locates(nope) = (%v, %v), want (false, false)", r, e)
@@ -515,6 +524,41 @@ func TestLoadCacheRefusesVersion1(t *testing.T) {
 	}
 	if calls := testutil.ReadGigCalls(t, log); len(calls) != 2 {
 		t.Errorf("gig calls = %d, want 2 (the first Load and the version-1 re-read)", len(calls))
+	}
+}
+
+func TestLoadCacheRefusesVersion4(t *testing.T) {
+	isolateState(t)
+	_, log := testutil.GigOnPath(t, testutil.GigStub{})
+
+	if _, err := Load(context.Background()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	path, _ := CachePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read cache: %v", err)
+	}
+	stale := strings.Replace(string(data), `"cache":`+strconv.Itoa(cacheVersion), `"cache":4`, 1)
+	if stale == string(data) {
+		t.Fatalf("cache doc does not carry the current version marker: %s", data)
+	}
+	if err := os.WriteFile(path, []byte(stale), 0o644); err != nil {
+		t.Fatalf("rewrite cache as version 4: %v", err)
+	}
+
+	if _, err := ReadCache(); !errors.Is(err, ErrCacheUnusable) {
+		t.Fatalf("ReadCache version-4 error = %v, want ErrCacheUnusable", err)
+	}
+	if _, err := LoadCache(); !errors.Is(err, ErrCacheUnusable) {
+		t.Fatalf("LoadCache version-4 error = %v, want ErrCacheUnusable", err)
+	}
+	facts, err := Load(context.Background())
+	if err != nil || !facts.CanExport("claude") || facts.CanExport("gemini") {
+		t.Fatalf("Load over version-4 cache = CanExport(claude)=%v CanExport(gemini)=%v, %v", facts.CanExport("claude"), facts.CanExport("gemini"), err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 2 {
+		t.Errorf("gig calls = %d, want 2", len(calls))
 	}
 }
 

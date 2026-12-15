@@ -119,6 +119,7 @@ import type { SerializeAddon } from "@xterm/addon-serialize";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   addWebTab,
+  exportWindowChat,
   fetchWindowHistory,
   moveWebTab,
   removeWebTab,
@@ -138,6 +139,7 @@ import {
 import {
   EXPORT_EVENT,
   buildExportFilename,
+  downloadBlobFile,
   downloadTextFile,
   transcriptFromBuffer,
   visibleScreenText,
@@ -1334,6 +1336,7 @@ export function SurfaceLayout({
   const serializeAddonRef = useRef<SerializeAddon | null>(null);
   const ttyTerminalRef = useRef<Terminal | null>(null);
   const { addToast } = useToast();
+  const chatExportInFlightRef = useRef(false);
 
   const runExport = useCallback(
     async (action: ExportAction) => {
@@ -1386,6 +1389,29 @@ export function SurfaceLayout({
           }
           return;
         }
+        case "chat-md":
+        case "chat-bundle": {
+          if (chatExportInFlightRef.current) return;
+          chatExportInFlightRef.current = true;
+          const format = action === "chat-md" ? "md" : "tar.gz";
+          try {
+            const result = await exportWindowChat(server, windowId, format);
+            downloadBlobFile(
+              buildExportFilename(sessionName, windowName, now, format),
+              result.blob,
+            );
+            addToast(
+              result.exportId ? `Exported chat ${result.exportId}` : "Exported chat",
+            );
+          } catch (err) {
+            addToast(
+              `Chat export failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          } finally {
+            chatExportInFlightRef.current = false;
+          }
+          return;
+        }
       }
     },
     [sessionName, statusWindow?.name, windowId, server, addToast],
@@ -1403,7 +1429,9 @@ export function SurfaceLayout({
         action === "snapshot" ||
         action === "transcript" ||
         action === "copy-visible" ||
-        action === "history"
+        action === "history" ||
+        action === "chat-md" ||
+        action === "chat-bundle"
       ) {
         void runExport(action);
       }
@@ -3745,6 +3773,7 @@ export function SurfaceLayout({
             {!mobile && kind === "tty" && tile.visible && (
               <TtyOverflowMenu
                 altScreen={tileStatusWindow?.altScreen === true}
+                canExportChat={tileStatusWindow?.agentCanExport === true}
                 paneId={
                   tileStatusWindow?.panes?.find((p) => p.isActive)?.paneId ??
                   tileStatusWindow?.panes?.[0]?.paneId

@@ -613,6 +613,17 @@ func deriveAgentCanFork(provider, ref string) bool {
 	return agentFacts().CanFork(provider) && gigfacts.ValidChatRef(provider+":"+ref)
 }
 
+// deriveAgentCanExport reports whether the window's rolled-up agent identity
+// has a locatable conversation AND its CLI has gig's can.export fact AND the
+// reference passes the provider-agnostic floor. Unwired facts, missing
+// conversation, or an absent identity are false.
+func deriveAgentCanExport(provider, ref string, conversationAvailable bool) bool {
+	if !conversationAvailable || provider == "" || ref == "" || agentFacts == nil {
+		return false
+	}
+	return agentFacts().CanExport(provider) && gigfacts.ValidChatRef(provider+":"+ref)
+}
+
 // rollupAltScreen derives the window-level alt-screen flag from the ACTIVE
 // pane — the same active-pane rule CaptureWindowHistoryCtx targets: an
 // alt-screen active pane means tmux holds no scrollback for the window's
@@ -1275,6 +1286,7 @@ func FetchLiveSessions(ctx context.Context, server string, provider ActiveWindow
 			// the fork affordance shows exactly when the fork endpoint would
 			// accept the request (Constitution X — derived, never pushed).
 			sd.windows[j].AgentCanFork = deriveAgentCanFork(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef)
+			sd.windows[j].AgentCanExport = deriveAgentCanExport(sd.windows[j].AgentProvider, sd.windows[j].AgentSessionRef, sd.windows[j].ConversationAvailable)
 			// Alt-screen tier (260820-4le0): the ACTIVE pane's alternate_on,
 			// rolled up to the window so the export menu's server-capture row
 			// can be honest about panes where tmux holds no scrollback.

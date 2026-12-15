@@ -1087,6 +1087,44 @@ func TestDeriveAgentCanFork(t *testing.T) {
 	}
 }
 
+func TestDeriveAgentCanExport(t *testing.T) {
+	ref := "5d80479e-8f25-46cd-a0d4-e51435508a37"
+	if deriveAgentCanExport("claude", ref, true) {
+		t.Error("an unwired facts seam must be false")
+	}
+	facts, err := gigfacts.Parse(gigfactstest.ClisFullT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetAgentFacts(func() gigfacts.Facts { return facts })
+	t.Cleanup(func() { SetAgentFacts(nil) })
+
+	if deriveAgentCanExport("claude", ref, false) {
+		t.Error("conversationAvailable=false must make deriveAgentCanExport false")
+	}
+	for provider, want := range map[string]bool{
+		"claude":   true,
+		"codex":    true,
+		"pi":       true,
+		"copilot":  true,
+		"opencode": true,
+		"kimi":     true,
+		"agy":      true,
+		"gemini":   false,
+		"":         false,
+		"nope":     false,
+	} {
+		if got := deriveAgentCanExport(provider, ref, true); got != want {
+			t.Errorf("deriveAgentCanExport(%q, ref, true) = %v, want %v", provider, got, want)
+		}
+	}
+	for _, bad := range []string{"", "not a ref", "../etc", strings.Repeat("a", 129)} {
+		if deriveAgentCanExport("claude", bad, true) {
+			t.Errorf("deriveAgentCanExport(claude, %q, true) = true, want false", bad)
+		}
+	}
+}
+
 // TestFetchSessionsDerivesAgentFlags pins the derive-loop wiring: the window
 // rollup feeds both conversationAvailable (locator) and agentCanFork (facts)
 // from the SAME rolled-up provider.
@@ -1139,6 +1177,9 @@ func TestFetchSessionsDerivesAgentFlags(t *testing.T) {
 	}
 	if !w.AgentCanFork {
 		t.Error("AgentCanFork = false, want true for claude")
+	}
+	if !w.AgentCanExport {
+		t.Error("AgentCanExport = false, want true for resolved claude chat")
 	}
 	if w.AgentProvider != "claude" {
 		t.Errorf("AgentProvider = %q, want claude", w.AgentProvider)

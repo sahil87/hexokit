@@ -1,0 +1,58 @@
+id: rkud
+name: 261215-rkud-gig-chat-export-transcript
+created: 2026-12-15T18:18:01Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 7
+    acceptance_count: 16
+    acceptance_completed: 16
+confidence:
+    certain: 5
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 88.0
+        reversibility: 93.0
+        competence: 93.0
+        disambiguation: 92.0
+stage_metrics:
+    intake: {started_at: "2026-12-15T18:18:01Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T18:19:23Z", first_started_at: "2026-12-15T18:18:01Z", active_s: 82}
+    apply: {started_at: "2026-12-15T18:19:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T18:55:45Z", first_started_at: "2026-12-15T18:19:23Z", active_s: 2182}
+    review: {started_at: "2026-12-15T18:55:45Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:14:27Z", first_started_at: "2026-12-15T18:55:45Z", active_s: 1122}
+    hydrate: {started_at: "2026-12-15T19:14:27Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:19:49Z", first_started_at: "2026-12-15T19:14:27Z", active_s: 322}
+    ship: {started_at: "2026-12-15T19:19:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:22:39Z", first_started_at: "2026-12-15T19:19:49Z", active_s: 170}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1425
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2511
+    deleted: 29
+    net: 2482
+    excluding:
+        added: 2045
+        deleted: 20
+        net: 2025
+    tests:
+        added: 1039
+        deleted: 8
+        net: 1031
+    computed_at: "2026-12-15T19:22:39Z"
+    computed_at_stage: ship
+summary: Add agent chat transcript (.md) and portable bundle (.tar.gz) export via gig across gigfacts, sessions, POST /api/windows/{windowId}/chat-export, TtyOverflowMenu, and command palette
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:22:39Z

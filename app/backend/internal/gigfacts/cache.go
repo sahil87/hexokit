@@ -27,7 +27,10 @@ import (
 // cache lacks them, so it is refused and re-read.
 // Version 4 added the chat.resume and chat.fork argv templates used for
 // direct-resume session recovery; a version-3 cache lacks them.
-const cacheVersion = 4
+// Version 5 added the can.export and can.import capability flags; a version-4
+// cache lacks them and would answer CanExport as false, so it is refused and
+// re-read.
+const cacheVersion = 5
 
 // cacheReadLimit bounds a seed-cache read. The facts for every shipped CLI
 // are a few tens of KiB; anything near this size is not a cache gig wrote.

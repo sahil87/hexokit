@@ -332,3 +332,154 @@ func TestChatStatsRejectsIncompleteOrWrongIdentity(t *testing.T) {
 	}
 }
 
+func TestValidExportID(t *testing.T) {
+	for _, id := range []string{"261215-k8m2p4", "000000-0a1b2c", "991231-zzzzzz"} {
+		if !ValidExportID(id) {
+			t.Errorf("ValidExportID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{
+		"",
+		"261215-k8m2p",
+		"261215-k8m2p45",
+		"26121-k8m2p4",
+		"261215-K8M2P4",
+		"261215_k8m2p4",
+		"../etc/passwd",
+		"261215-k8m2p4;rm",
+		"261215-k8m2p4 ",
+	} {
+		if ValidExportID(id) {
+			t.Errorf("ValidExportID(%q) = true, want false", id)
+		}
+	}
+}
+
+func TestChatExportSuccessAndOutArchive(t *testing.T) {
+	outPath := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatExports: map[string]testutil.GigChatExport{
+			claudeRef: {
+				ID:             "261215-k8m2p4",
+				Path:           "/state/gig/exports/261215-k8m2p4",
+				Archive:        outPath,
+				TurnCount:      4,
+				Digest:         "sha256:abc",
+				HasNative:      true,
+				ExportedAt:     "2026-12-15T10:00:00Z",
+				ArchiveContent: "\x1f\x8b\x08\x00fake-tar-gz",
+			},
+		},
+	})
+
+	res, err := ChatExport(context.Background(), claudeRef, "")
+	if err != nil {
+		t.Fatalf("ChatExport: %v", err)
+	}
+	if res.ID != "261215-k8m2p4" || res.TurnCount != 4 || !res.HasNative {
+		t.Errorf("ChatExport result = %+v", res)
+	}
+
+	res2, err := ChatExport(context.Background(), claudeRef, outPath)
+	if err != nil {
+		t.Fatalf("ChatExport with outArchive: %v", err)
+	}
+	if res2.Archive != outPath {
+		t.Errorf("Archive = %q, want %q", res2.Archive, outPath)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read archive: %v", err)
+	}
+	if string(data) != "\x1f\x8b\x08\x00fake-tar-gz" {
+		t.Errorf("archive bytes = %q", data)
+	}
+
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want 2", len(calls))
+	}
+	if got := strings.Join(calls[0].Argv, " "); got != "chat export "+claudeRef+" --json" {
+		t.Errorf("call 0 argv = %q", got)
+	}
+	if got := strings.Join(calls[1].Argv, " "); got != "chat export "+claudeRef+" --out "+outPath+" --json" {
+		t.Errorf("call 1 argv = %q", got)
+	}
+}
+
+func TestChatExportFloorAndExitClasses(t *testing.T) {
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatExports: map[string]testutil.GigChatExport{
+			"claude:bad-id": {Exit: 2, Message: "invalid chat id"},
+		},
+	})
+	if _, err := ChatExport(context.Background(), "claude:../etc", ""); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("floor error = %v, want ErrInvalidChat", err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 0 {
+		t.Errorf("gig ran for floor-failing ref: %+v", calls)
+	}
+	if _, err := ChatExport(context.Background(), "claude:bad-id", ""); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("exit 2 error = %v, want ErrInvalidChat", err)
+	}
+	if _, err := ChatExport(context.Background(), claudeRef, ""); !errors.Is(err, ErrChatNotFound) {
+		t.Errorf("exit 1 error = %v, want ErrChatNotFound", err)
+	}
+
+	t.Setenv("PATH", t.TempDir())
+	if _, err := ChatExport(context.Background(), claudeRef, ""); !errors.Is(err, gigsettings.ErrNotInstalled) {
+		t.Errorf("missing gig error = %v, want ErrNotInstalled", err)
+	}
+}
+
+func TestChatExportRejectsInvalidExportID(t *testing.T) {
+	testutil.GigOnPath(t, testutil.GigStub{
+		ChatExports: map[string]testutil.GigChatExport{
+			claudeRef: {ID: "../bad"},
+		},
+	})
+	if _, err := ChatExport(context.Background(), claudeRef, ""); err == nil {
+		t.Fatal("ChatExport accepted invalid export id")
+	}
+}
+
+func TestChatExportRenderSuccessAndErrors(t *testing.T) {
+	const exportID = "261215-k8m2p4"
+	_, log := testutil.GigOnPath(t, testutil.GigStub{
+		ChatExportRenders: map[string]testutil.GigChatExportRender{
+			exportID:        {Markdown: "# Transcript\n\nHello"},
+			"261215-bad000": {Exit: 2, Message: "invalid export id"},
+			"261215-wrong0": {ID: "261215-other0", Markdown: "# Other"},
+		},
+	})
+
+	if _, err := ChatExportRender(context.Background(), "../bad"); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("floor error = %v, want ErrInvalidChat", err)
+	}
+	if calls := testutil.ReadGigCalls(t, log); len(calls) != 0 {
+		t.Errorf("gig ran for invalid export ID: %+v", calls)
+	}
+
+	got, err := ChatExportRender(context.Background(), exportID)
+	if err != nil {
+		t.Fatalf("ChatExportRender: %v", err)
+	}
+	if got.ID != exportID || got.Markdown != "# Transcript\n\nHello" {
+		t.Errorf("render result = %+v", got)
+	}
+	calls := testutil.ReadGigCalls(t, log)
+	if len(calls) != 1 || strings.Join(calls[0].Argv, " ") != "chat export render "+exportID+" --format md --json" {
+		t.Errorf("render argv = %+v", calls)
+	}
+
+	if _, err := ChatExportRender(context.Background(), "261215-bad000"); !errors.Is(err, ErrInvalidChat) {
+		t.Errorf("exit 2 error = %v, want ErrInvalidChat", err)
+	}
+	if _, err := ChatExportRender(context.Background(), "261215-zzzzzz"); !errors.Is(err, ErrChatNotFound) {
+		t.Errorf("exit 1 error = %v, want ErrChatNotFound", err)
+	}
+	if _, err := ChatExportRender(context.Background(), "261215-wrong0"); err == nil {
+		t.Error("ChatExportRender accepted mismatched export ID")
+	}
+}
+

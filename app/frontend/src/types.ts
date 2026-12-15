@@ -332,6 +332,11 @@ export type WindowInfo = {
    *  exactly when the fork endpoint would accept the request. Absent = false
    *  (the frontend never infers it from the provider name). */
   agentCanFork?: boolean;
+  /** Server-derived export capability (deriveAgentCanExport, internal/sessions):
+   *  true when the window's rolled-up agent identity has a locatable
+   *  conversation and its CLI supports gig chat export (gig's can.export fact).
+   *  Absent = false. */
+  agentCanExport?: boolean;
   /** A recognized agent pane can supply visible output for Fix tab name. */
   agentPaneAvailable?: boolean;
   /** Server-derived conversation-access capability (deriveConversationAvailable,

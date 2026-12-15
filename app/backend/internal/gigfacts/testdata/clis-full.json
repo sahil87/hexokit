@@ -41,6 +41,8 @@
         "run": true,
         "resume": true,
         "fork": false,
+        "export": true,
+        "import": false,
         "native": false
       },
       "env": {},
@@ -187,6 +189,8 @@
         ],
         "resume": true,
         "fork": true,
+        "export": true,
+        "import": true,
         "native": true
       },
       "env": {},
@@ -379,6 +383,8 @@
         ],
         "resume": true,
         "fork": true,
+        "export": true,
+        "import": true,
         "native": false
       },
       "env": {},
@@ -540,6 +546,8 @@
         ],
         "resume": true,
         "fork": false,
+        "export": true,
+        "import": true,
         "native": false
       },
       "env": {},
@@ -675,6 +683,8 @@
         "run": true,
         "resume": false,
         "fork": false,
+        "export": false,
+        "import": false,
         "native": false
       },
       "env": {},
@@ -802,6 +812,8 @@
         "run": true,
         "resume": true,
         "fork": false,
+        "export": true,
+        "import": false,
         "native": false
       },
       "env": {},
@@ -934,6 +946,8 @@
         "run": true,
         "resume": true,
         "fork": false,
+        "export": true,
+        "import": false,
         "native": false
       },
       "env": {},
@@ -1065,6 +1079,8 @@
         ],
         "resume": true,
         "fork": true,
+        "export": true,
+        "import": true,
         "native": false
       },
       "env": {},
