@@ -3293,8 +3293,12 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
       } else {
         expect(within(leftDiv).getByRole("button", { name: "Toggle navigation" })).toBeInTheDocument();
       }
-      expect(within(leftDiv).getByRole("button", { name: "Go back" })).toBeInTheDocument();
-      expect(within(leftDiv).getByRole("button", { name: "Go forward" })).toBeInTheDocument();
+      const backBtn = within(leftDiv).getByRole("button", { name: "Go back" });
+      const forwardBtn = within(leftDiv).getByRole("button", { name: "Go forward" });
+      expect(backBtn).toBeInTheDocument();
+      expect(forwardBtn).toBeInTheDocument();
+      expect(backBtn.className).toContain("text-text-primary");
+      expect(forwardBtn.className).toContain("text-text-primary");
 
       expect(within(toolDiv).getByTestId("new-split")).toHaveAttribute("data-mode", mode);
       const moreBtn = within(toolDiv).getByRole("button", { name: "More controls" });

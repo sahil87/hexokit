@@ -3711,6 +3711,21 @@ html.kb-open {
 
 /* Terminal and desktop Row 1 share the 32px machine strip with the action controls. */
 .rk-strip:has(.rk-terminal-tools) { z-index: 10; }
+.rk-strip-left-tools button {
+  width: 24px;
+  height: 24px;
+}
+/* Left Row 1 controls (sidebar toggle, Back/Forward) sit directly over the
+   brightest part of the lit host-accent band; a chrome backing plate keeps
+   chevrons and borders legible across hex, glow, halftone, and livery effects. */
+.rk-strip .rk-strip-left-tools button {
+  background: color-mix(in srgb, var(--rk-strip-bg, var(--color-bg-chrome)) 78%, transparent);
+  border-color: color-mix(in srgb, var(--color-text-secondary) 40%, var(--color-border));
+}
+.rk-strip .rk-strip-left-tools button:hover {
+  background: color-mix(in srgb, var(--rk-strip-bg, var(--color-bg-chrome)) 92%, var(--color-text-primary) 8%);
+  border-color: var(--color-text-secondary);
+}
 .rk-terminal-tools {
   flex: 0 1 580px;
   min-width: 0;
