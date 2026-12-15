@@ -322,6 +322,7 @@ test.describe("PANE-on yields the status bar's window cluster (desktop)", () => 
   // and the PANE section starts OFF (nothing seeded) — the bar is the register
   // view until the user opts the panel in.
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     await mockBackend(page);
   });
 

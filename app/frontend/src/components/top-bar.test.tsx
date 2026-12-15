@@ -8,6 +8,7 @@ import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
+import { ShellHostsProvider } from "@/components/desktop-shell/shell-hosts-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
@@ -3203,5 +3204,146 @@ describe("TopBar copy-link control", () => {
       fireEvent.click(row);
     });
     expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
+  });
+});
+
+describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
+  beforeEach(() => {
+    stubMatchMedia((q) => q.includes("min-width"));
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete window.runkitShell;
+    localStorage.clear();
+  });
+
+  function renderTwoRow(opts: {
+    mode?: "terminal" | "board" | "server" | "host";
+    sidebarOpen?: boolean;
+    withTerminalToolbar?: boolean;
+  } = {}) {
+    const mode = opts.mode ?? "terminal";
+    const sidebarOpen = opts.sidebarOpen ?? true;
+    const leftDiv = document.createElement("div");
+    leftDiv.setAttribute("data-testid", "test-row1-left");
+    const toolDiv = document.createElement("div");
+    toolDiv.setAttribute("data-testid", "test-row1-right");
+    document.body.appendChild(leftDiv);
+    document.body.appendChild(toolDiv);
+
+    const utils = render(
+      <ToastProvider>
+        <FocusedTerminalProvider>
+          <ThemeProvider>
+            <TestSettingsDialogProvider>
+              <ChromeProvider>
+                <StandaloneSessionContextProvider value={{}}>
+                  <ShellHostsProvider>
+                    <TopBar
+                      mode={mode}
+                      leftSlot={leftDiv}
+                      toolSlot={toolDiv}
+                      terminalToolbar={
+                        opts.withTerminalToolbar && mode === "terminal"
+                          ? { connected: true }
+                          : undefined
+                      }
+                      sessions={mode === "host" ? [] : sessions}
+                      currentSession={mode === "terminal" ? sessions[0] : null}
+                      currentWindow={mode === "terminal" ? fabWindow : null}
+                      sessionName={mode === "terminal" ? "run-kit" : ""}
+                      windowName={mode === "terminal" ? "main" : ""}
+                      sidebarOpen={sidebarOpen}
+                      server={mode === "board" || mode === "host" ? "" : "runkit"}
+                      boardName={mode === "board" ? "b" : undefined}
+                      paneCount={mode === "board" ? 1 : undefined}
+                      serverCount={mode === "board" ? 1 : undefined}
+                      boards={mode === "board" ? [{ name: "b" }] : undefined}
+                      onNavigate={vi.fn()}
+                      onToggleSidebar={vi.fn()}
+                    />
+                  </ShellHostsProvider>
+                </StandaloneSessionContextProvider>
+              </ChromeProvider>
+            </TestSettingsDialogProvider>
+          </ThemeProvider>
+        </FocusedTerminalProvider>
+      </ToastProvider>,
+    );
+    return {
+      ...utils,
+      leftDiv,
+      toolDiv,
+      cleanupPortals: () => {
+        utils.unmount();
+        leftDiv.remove();
+        toolDiv.remove();
+      },
+    };
+  }
+
+  it("portals SidebarToggle + HistoryNav to leftSlot and NewSplitButton + vertical ⋮ to toolSlot across all desktop modes", () => {
+    for (const mode of ["terminal", "board", "server", "host"] as const) {
+      const { leftDiv, toolDiv, cleanupPortals } = renderTwoRow({ mode, sidebarOpen: mode !== "host" });
+      if (mode === "host") {
+        expect(within(leftDiv).queryByRole("button", { name: "Toggle navigation" })).toBeNull();
+      } else {
+        expect(within(leftDiv).getByRole("button", { name: "Toggle navigation" })).toBeInTheDocument();
+      }
+      expect(within(leftDiv).getByRole("button", { name: "Go back" })).toBeInTheDocument();
+      expect(within(leftDiv).getByRole("button", { name: "Go forward" })).toBeInTheDocument();
+
+      expect(within(toolDiv).getByTestId("new-split")).toHaveAttribute("data-mode", mode);
+      const moreBtn = within(toolDiv).getByRole("button", { name: "More controls" });
+      expect(moreBtn.querySelector('[data-icon="more-vertical"]')).not.toBeNull();
+      cleanupPortals();
+    }
+  });
+
+  it("renders folded HostSquares in SidebarHead when inside Electron shell and [⬡] fallback when sidebar closed", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            { id: "a", name: "ws-01", url: "http://a:3000", active: true, accentColor: "#27b364" },
+            { id: "b", name: "ws-02", url: "http://b:3000", active: false, accentColor: "#b78bfa" },
+          ],
+        }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+
+    const open = renderTwoRow({ mode: "terminal", sidebarOpen: true, withTerminalToolbar: true });
+    await waitFor(() => {
+      expect(within(open.getByTestId("sidebar-head")).getAllByTestId("shell-host-square")).toHaveLength(2);
+    });
+    open.cleanupPortals();
+
+    const closed = renderTwoRow({ mode: "terminal", sidebarOpen: false, withTerminalToolbar: true });
+    expect(closed.queryByTestId("sidebar-head")).toBeNull();
+    expect(closed.getByRole("link", { name: "HexoKit home" })).toBeInTheDocument();
+    closed.cleanupPortals();
+  });
+
+  it("exposes Expand/Collapse status bar in the ⋮ menu and zero-shift inline rename on TerminalHeading", () => {
+    const res = renderTwoRow({ mode: "terminal", sidebarOpen: true, withTerminalToolbar: true });
+    const dotBefore = screen.getByTestId("minimal-terminal-status-dot");
+    fireEvent.click(screen.getByRole("button", { name: "Rename tab main" }));
+    const input = screen.getByRole("textbox", { name: "Tab name" });
+    expect(input).toHaveValue("main");
+    expect(screen.getByTestId("minimal-terminal-status-dot")).toBe(dotBefore);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Rename tab main" })).toBeInTheDocument();
+
+    fireEvent.click(within(res.toolDiv).getByRole("button", { name: "More controls" }));
+    const menu = screen.getByRole("menu", { name: "More controls" });
+    const toggleRow = within(menu).getByRole("menuitem", { name: /Expand status bar/ });
+    fireEvent.click(toggleRow);
+    expect(localStorage.getItem("hexokit-status-bar-expanded")).toBe("true");
+    res.cleanupPortals();
   });
 });

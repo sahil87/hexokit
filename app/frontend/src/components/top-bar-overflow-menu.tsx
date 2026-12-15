@@ -19,10 +19,11 @@ import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateCheck } from "@/hooks/use-update-check";
 import { Tip } from "@/components/tip";
 import { HELP_URL, HelpIcon } from "@/components/global-chrome";
-import { RestartGlyph, SparklesGlyph } from "@/components/top-bar-icons";
+import { MoreVerticalGlyph, RestartGlyph, SparklesGlyph } from "@/components/top-bar-icons";
 import { HeadsetIcon, KeyboardIcon } from "@/components/sidebar/icons";
 import { requestQuakeTerminal } from "@/lib/quake-terminal";
 import { useQuakeLauncher, type LauncherProps } from "@/components/quake-launcher";
+import { OperatorStateGlyph } from "@/components/operator-state-glyph";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
@@ -276,16 +277,17 @@ export function KeyboardMenuRow() {
  *  disabled. */
 export function QuakeTerminalMenuRow({ routeServer, routeWindow }: LauncherProps) {
   const isMobile = useIsMobile();
-  const { chord, activate } = useQuakeLauncher({ routeServer, routeWindow });
+  const { agentState, noOperator, chord, activate } = useQuakeLauncher({ routeServer, routeWindow });
   return (
     <button
       type="button"
       role="menuitem"
       tabIndex={-1}
+      data-quake-terminal=""
       onClick={isMobile ? () => requestQuakeTerminal({ action: "open" }) : activate}
       className={controlClass({ variant: "menu-row" })}
     >
-      <HeadsetIcon size={14} />
+      {noOperator ? <HeadsetIcon size={14} /> : <OperatorStateGlyph agentState={agentState} />}
       <span className="flex-1">Operator</span>
       {chord && (
         <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>
@@ -308,6 +310,8 @@ type Props = {
    *  menu is deliberate discovery (same posture as the palette's `qualifies`
    *  gate). */
   updateOverflowed: boolean;
+  /** Render Chrome-style vertical three-dots (`⋮`) glyph instead of `⌄`. */
+  verticalTrigger?: boolean;
 };
 
 /**
@@ -332,7 +336,7 @@ type Props = {
  * between this row and the in-bar chip is always DERIVED from the verdict
  * state, never imperatively moved.
  */
-export function TopBarOverflowMenu({ rows, updateOverflowed }: Props) {
+export function TopBarOverflowMenu({ rows, updateOverflowed, verticalTrigger = false }: Props) {
   const { daemonVersion, tools, singleRunKit, latest, current, qualifies, showChip } =
     useUpdateNotification();
   const { addToast } = useToast();
@@ -648,20 +652,24 @@ export function TopBarOverflowMenu({ rows, updateOverflowed }: Props) {
         aria-label="More controls"
         className={controlClass({ variant: "icon", open, className: "relative" })}
       >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          {/* chevron-down */}
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        {verticalTrigger ? (
+          <MoreVerticalGlyph />
+        ) : (
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {/* chevron-down */}
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        )}
         {/* Attention badge: a small green dot when an overflowed
             attention-bearing item (the pending update chip) is in the menu.
             Deliberately NOT keyed on the dismissed-pending update surface —

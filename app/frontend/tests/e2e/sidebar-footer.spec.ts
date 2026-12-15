@@ -63,6 +63,7 @@ test.describe("Sidebar footer — mobile-only (260815-19me)", () => {
   test("desktop: the sidebar has NO footer — the status bar owns the connection dot + version readout", async ({
     page,
   }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     await page.goto(`/${TMUX_SERVER}`);
     // Readiness gate: the desktop sidebar carries no Connected dot anymore, so
     // gate on the status bar's copy (which also proves the dot's new home).

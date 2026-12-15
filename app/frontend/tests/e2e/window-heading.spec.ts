@@ -112,12 +112,11 @@ test.describe("Window heading (centered, editable) + hover vocabulary", () => {
     await page.keyboard.press("Escape");
     await expect(heading).toBeVisible();
 
-    // ≥ lg rung: the compact heading — the prefix span hides and the
-    // `Operator` launcher renders in the right cluster; the rename click is
-    // untouched.
+    // ≥ lg rung: the compact heading — the prefix span hides and `Operator`
+    // stays inside the `More controls` menu; the rename click is untouched.
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(prefix).toBeHidden();
-    await expect(page.getByTestId("quake-launcher")).toBeVisible();
+    await expect(page.getByTestId("quake-launcher")).toHaveCount(0);
     await expect(heading).toBeVisible();
     await expect(heading).toHaveText(name);
     await heading.click();
@@ -169,7 +168,6 @@ test.describe("Window heading (centered, editable) + hover vocabulary", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press("Shift+Control+j");
     await expect(page.getByTestId("quake-terminal")).toBeVisible();
-    await expect(page.getByTestId("quake-launcher")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
     await expect(heading).toBeVisible();
   });
@@ -738,11 +736,10 @@ test.describe("Top-bar heading — anchor + history arrows (260714-uco1)", () =>
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // ≥ lg rung: the compact heading hides the prefix and the `Operator`
-    // launcher renders in the right cluster — the ▾ switcher is untouched.
+    // ≥ lg rung: the compact heading hides the prefix — the ▾ switcher is untouched.
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
-    await expect(page.getByTestId("quake-launcher")).toBeVisible();
+    await expect(page.getByTestId("quake-launcher")).toHaveCount(0);
     await page.getByLabel("Switch tab").click();
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
     await page.keyboard.press("Escape");

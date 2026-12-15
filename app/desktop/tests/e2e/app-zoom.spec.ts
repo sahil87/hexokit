@@ -52,7 +52,11 @@ function expectZoom(app: ElectronApplication, page: Page, level: number) {
 }
 
 async function switchHost(app: ElectronApplication, page: Page, origin: string): Promise<Page> {
-  await page.locator('[data-testid="shell-host-square"]:not([aria-current="true"])').click();
+  const inactive = page.locator('[data-testid="shell-host-square"]:not([aria-current="true"])');
+  if ((await inactive.count()) === 0) {
+    await page.getByRole("button", { name: /Host details/ }).click();
+  }
+  await inactive.first().click();
   await expect.poll(() => attachedOrigin(app), { timeout: READY_TIMEOUT }).toBe(origin);
   return pageByOrigin(app, origin, READY_TIMEOUT);
 }

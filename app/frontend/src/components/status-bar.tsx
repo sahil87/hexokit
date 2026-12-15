@@ -20,6 +20,7 @@ import {
 } from "@/contexts/session-context";
 import { useInstanceName } from "@/contexts/instance-name-context";
 import { useChromeState } from "@/contexts/chrome-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useCronData } from "@/hooks/use-cron";
 import { chordHintFor } from "@/lib/keybindings";
@@ -29,6 +30,7 @@ import { HostMetrics, normalizeLoadPercent } from "@/components/host-metrics";
 import { displayVersion } from "@/lib/palette/version";
 import { gaugeColor } from "@/lib/gauge";
 import { getAgentLine, getFabParts, getPrSegments, getTmxLabel, splitDatePrefix } from "./sidebar/registers";
+import { GearIcon } from "./sidebar/icons";
 import { SectionRail } from "./sidebar/section-rail";
 import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
 import { FAB_STATE_COLORS, otherOpenPrSummary } from "@/components/pr-status-model";
@@ -681,9 +683,21 @@ export type StatusBarProps = {
    *  `sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX` slot of the
    *  continuous status bar, subtracting that slot from the fold budget. */
   showSidebarRail?: boolean;
+  /** Collapse handler for the expandable StatusBar (`‹` in the rail when the
+   *  sidebar is open, or left-aligned on the StatusBar when sidebar is closed). */
+  onCollapseStatusBar?: () => void;
 };
 
-export function StatusBar({ window: win, server, isConnected, onOpenCompose, zenActive, onExitZen, showSidebarRail = false }: StatusBarProps) {
+export function StatusBar({
+  window: win,
+  server,
+  isConnected,
+  onOpenCompose,
+  zenActive,
+  onExitZen,
+  showSidebarRail = false,
+  onCollapseStatusBar,
+}: StatusBarProps) {
   // Leaf subscriptions (the HostPanel precedent): BOTH hooks are called
   // unconditionally and coalesced AFTER (`??` directly between hook calls
   // would short-circuit the second hook once server metrics arrive — a
@@ -784,12 +798,12 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
     pairGap: s.id === "host" ? { withId: "version", px: HOST_VERSION_PAIR_GAP_PX } : undefined,
   }));
 
-  // Collapse-first: null until the pre-paint measure lands — the strip renders
-  // only the never-fold set, so no wide-then-snap frame is ever painted (the
-  // gui toolbar's rule).
+  const { isOpen: settingsOpen, openSettings, closeSettings } = useSettingsDialog();
   const [fold, setFold] = useState<StatusBarFold | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
+  const collapsedControlsRef = useRef<HTMLDivElement>(null);
+  const showCollapsedControls = !showSidebarRail && Boolean(onCollapseStatusBar);
 
   // Serialize the probed SET so the measure effect re-runs when it changes
   // (a segment appearing/vanishing, the clock chip's kind flipping its prio),
@@ -809,8 +823,12 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
       }
       const measured = items.map((item) => ({ ...item, widthPx: widths.get(item.id) ?? 0 }));
       const chevronPx = widths.get("chevron") ?? 0;
-      const availableWidth = showSidebarRail && root.clientWidth > sidebarRailWidth
-        ? root.clientWidth - sidebarRailWidth
+      const collapsedReserve = showCollapsedControls && collapsedControlsRef.current
+        ? collapsedControlsRef.current.offsetWidth + 8
+        : 0;
+      const leftReserve = showSidebarRail ? sidebarRailWidth : collapsedReserve;
+      const availableWidth = leftReserve > 0 && root.clientWidth > leftReserve
+        ? root.clientWidth - leftReserve
         : root.clientWidth;
       setFold((prev) => computeStatusBarFold(measured, availableWidth, chevronPx, prev));
     };
@@ -820,9 +838,10 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
     const ro = new ResizeObserver(measure);
     ro.observe(root);
     ro.observe(probe);
+    if (collapsedControlsRef.current) ro.observe(collapsedControlsRef.current);
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidateKey, showSidebarRail, sidebarRailWidth]);
+  }, [candidateKey, showSidebarRail, sidebarRailWidth, showCollapsedControls]);
 
   const neverFoldIds = new Set(items.filter((i) => i.prio === null).map((i) => i.id));
   const foldedIds = new Set(fold?.folded ?? []);
@@ -1142,7 +1161,49 @@ export function StatusBar({ window: win, server, isConnected, onOpenCompose, zen
           style={{ width: Math.max(0, sidebarRailWidth - 8) }}
           className="shrink-0 flex items-center pl-1 pr-1.5 mr-2"
         >
-          <SectionRail />
+          <SectionRail
+            statusBarToggle={onCollapseStatusBar ? "collapse" : undefined}
+            onToggleStatusBar={onCollapseStatusBar}
+          />
+        </div>
+      )}
+      {showCollapsedControls && (
+        <div
+          ref={collapsedControlsRef}
+          data-testid="status-bar-collapsed-controls"
+          className="shrink-0 flex items-center gap-1.5 mr-2"
+        >
+          <Tip label="Collapse status bar" placement="top">
+            <button
+              type="button"
+              onClick={onCollapseStatusBar}
+              aria-label="Collapse status bar"
+              className={controlClass({
+                variant: "toggle",
+                base: "flex items-center justify-center w-[22px] h-[20px] rounded border text-[13px] leading-none transition-colors shrink-0",
+                rest: "border-border text-accent-green hover:border-text-secondary hover:bg-bg-card",
+              })}
+            >
+              <span aria-hidden="true">‹</span>
+            </button>
+          </Tip>
+          <Tip label="Settings" kbd={chordFor("settings-open")} placement="top">
+            <button
+              type="button"
+              onClick={() => (settingsOpen ? closeSettings() : openSettings())}
+              aria-label="Open settings"
+              aria-pressed={settingsOpen}
+              className={controlClass({
+                variant: "toggle",
+                base: "inline-flex items-center gap-1 rounded border px-1.5 h-[20px] text-[11px] font-mono transition-colors shrink-0",
+                rest: "border-border text-text-secondary hover:border-text-secondary hover:text-text-primary",
+                pressed: settingsOpen,
+              })}
+            >
+              <GearIcon size={12} />
+              <span>Settings</span>
+            </button>
+          </Tip>
         </div>
       )}
       {/* LEFT — the current-window mirror (terminal route only). No gap on

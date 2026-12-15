@@ -80,7 +80,7 @@ test.describe("Sidebar section-visibility rail", () => {
     await expect(rail).toBeVisible();
     await expect(rail.getByRole("button", { name: "Open settings" })).toBeVisible();
 
-    // Exactly three section toggles in the group, in fixed order — Work has none.
+    // Three section toggles in fixed order followed by the status-bar expand `›` button.
     const group = rail.getByRole("group", { name: "Sidebar sections" });
     const labels = await group.getByRole("button").evaluateAll((buttons) =>
       buttons.map((b) => b.getAttribute("aria-label")),
@@ -89,6 +89,7 @@ test.describe("Sidebar section-visibility rail", () => {
       "Toggle Boards section",
       "Toggle Pane section",
       "Toggle Host section",
+      "Expand status bar",
     ]);
     await expect(page.getByRole("button", { name: /Workspaces section/ })).toHaveCount(0);
 

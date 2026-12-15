@@ -164,6 +164,10 @@ export function InstanceAccentValueProvider({
   return <InstanceAccentContext.Provider value={value}>{children}</InstanceAccentContext.Provider>;
 }
 
+export function useOptionalInstanceAccent(): InstanceAccent | null {
+  return useContext(InstanceAccentContext);
+}
+
 export function useInstanceAccent(): InstanceAccent {
   const ctx = useContext(InstanceAccentContext);
   if (!ctx) throw new Error("useInstanceAccent must be used within InstanceAccentProvider");

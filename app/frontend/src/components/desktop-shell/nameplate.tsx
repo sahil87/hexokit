@@ -55,6 +55,10 @@ function FieldContent({ field }: { field: NameplateField }) {
 export interface NameplateProps {
   data: NameplateData;
   peek?: boolean;
+  /** Host accent color swatch shown beside the host name in the desktop shell. */
+  color?: string | null;
+  /** Show the quick host-switcher strip inside `HostDetails` (when sidebar is closed or on `/`). */
+  showQuickHostSwitcher?: boolean;
   /** The terminal toolbar moves the login behind the active host name. */
   connected?: boolean;
   /** Called after each layout pass (fold changes included) so the strip can
@@ -62,7 +66,14 @@ export interface NameplateProps {
   onLayout?: () => void;
 }
 
-export function Nameplate({ data, peek = false, connected, onLayout }: NameplateProps) {
+export function Nameplate({
+  data,
+  peek = false,
+  color,
+  showQuickHostSwitcher = false,
+  connected,
+  onLayout,
+}: NameplateProps) {
   const fields = nameplateFields(connected === undefined ? data : { ...data, userMachine: undefined });
   const rootRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -102,9 +113,28 @@ export function Nameplate({ data, peek = false, connected, onLayout }: Nameplate
   const shown = fields.slice(0, Math.min(visible, fieldCount));
   const name = (
     <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
-      {connected === undefined
-        ? (peek ? "→ " : "") + data.name
-        : <HostDetails connected={connected} name={data.name} machine={data.userMachine} />}
+      {connected === undefined ? (
+        <>
+          {color && (
+            <span
+              aria-hidden="true"
+              data-testid="shell-nameplate-swatch"
+              className="mr-1.5 inline-block size-[9px] shrink-0 rounded-[2.5px] border border-white/35 align-middle"
+              style={{ backgroundColor: color }}
+            />
+          )}
+          {(peek ? "→ " : "") + data.name}
+        </>
+      ) : (
+        <HostDetails
+          connected={connected}
+          name={data.name}
+          peek={peek}
+          machine={data.userMachine}
+          color={color}
+          showQuickHostSwitcher={showQuickHostSwitcher}
+        />
+      )}
     </span>
   );
   const metadata = shown.map((field) => (

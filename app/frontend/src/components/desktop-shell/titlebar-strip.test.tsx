@@ -1,8 +1,11 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { act, render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { ShellTitlebarStrip } from "./titlebar-strip";
+import { HostSquares } from "./host-squares";
+import { ShellHostsProvider, useShellHosts } from "./shell-hosts-context";
 import {
   InstanceAccentValueProvider,
+  useOptionalInstanceAccent,
   type InstanceAccent,
 } from "@/contexts/instance-accent-context";
 import { ThemeProvider } from "@/contexts/theme-context";
@@ -97,12 +100,38 @@ function shellBridge(
   return { list, switch: switchFn, add, addDirect, reorder, remove, removeConfirmed, rename, setUrl };
 }
 
+function TestSidebarHostSquares() {
+  const hosts = useShellHosts();
+  const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
+  if (!hosts.interactive || !hosts.servers) return null;
+  return (
+    <HostSquares
+      ref={hosts.squaresRef}
+      servers={hosts.servers}
+      platform={hosts.platform}
+      selfColor={stripeHex}
+      canReorder={hosts.canReorder}
+      hintsOn={hosts.holdHints}
+      onSwitch={hosts.selectHost}
+      onHover={hosts.setHoverId}
+      onReorder={hosts.reorderHost}
+      onOpenMenu={hosts.openMenu}
+      onOpenActions={hosts.openActions}
+      onDraggingChange={hosts.setDragging}
+      onRelease={hosts.releaseSquares}
+    />
+  );
+}
+
 function renderStrip(accent: InstanceAccent = accentValue(), title?: string) {
   return render(
     <ThemeProvider>
       <ToastProvider>
         <InstanceAccentValueProvider value={accent}>
-          <ShellTitlebarStrip title={title} />
+          <ShellHostsProvider>
+            <ShellTitlebarStrip title={title} />
+            {title === undefined && <TestSidebarHostSquares />}
+          </ShellHostsProvider>
         </InstanceAccentValueProvider>
       </ToastProvider>
     </ThemeProvider>,
@@ -1487,7 +1516,6 @@ describe("ShellTitlebarStrip host squares", () => {
     expect(screen.getByTestId("shell-host-squares").className).toContain("rk-shell-no-drag");
     expect(screen.getByTestId("shell-titlebar-strip").className).toContain("rk-shell-drag");
     expect(screen.getByTestId("shell-nameplate").className).toContain("rk-shell-drag");
-    expect(screen.getByTestId("shell-key-hint-pill").className).toContain("rk-shell-no-drag");
   });
 
   it("resolves the ringed square from the per-view `current` flag, not the cosmetic `active` record", async () => {
@@ -1557,25 +1585,21 @@ describe("ShellTitlebarStrip host squares", () => {
 });
 
 describe("ShellTitlebarStrip key hints", () => {
-  it("always renders the pill (space reserved) with the platform's chord label", async () => {
-    await renderSquares();
-    expect(screen.getByTestId("shell-key-hint-pill")).toHaveTextContent("⌥⌘");
-    expect(screen.getByTestId("shell-titlebar-strip")).toHaveAttribute("data-hints", "off");
-    cleanup();
-    await renderSquares({ platform: "win32" });
-    expect(screen.getByTestId("shell-key-hint-pill")).toHaveTextContent("Alt");
-  });
-
   it("holding ⌥⌘ on darwin turns the hints on; keyup and window blur turn them off", async () => {
     await renderSquares();
     const strip = screen.getByTestId("shell-titlebar-strip");
+    const squares = screen.getByTestId("shell-host-squares");
+    expect(strip).toHaveAttribute("data-hints", "off");
+    expect(squares).toHaveAttribute("data-hints", "off");
     fireEvent.keyDown(window, { key: "Alt", altKey: true });
     expect(strip).toHaveAttribute("data-hints", "off"); // Option alone is not the chord
     fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
     expect(strip).toHaveAttribute("data-hints", "on");
     expect(strip).toHaveAttribute("data-hold", "true");
+    expect(squares).toHaveAttribute("data-hints", "on");
     fireEvent.keyUp(window, { key: "Meta", altKey: true, metaKey: false });
     expect(strip).toHaveAttribute("data-hints", "off");
+    expect(squares).toHaveAttribute("data-hints", "off");
     fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
     expect(strip).toHaveAttribute("data-hints", "on");
     fireEvent.blur(window);
@@ -1591,20 +1615,10 @@ describe("ShellTitlebarStrip key hints", () => {
     expect(strip).toHaveAttribute("data-hints", "off");
   });
 
-  it("hovering the pill shows the digits too", async () => {
-    await renderSquares();
-    const strip = screen.getByTestId("shell-titlebar-strip");
-    fireEvent.pointerEnter(screen.getByTestId("shell-key-hint-pill"));
-    expect(strip).toHaveAttribute("data-hints", "on");
-    fireEvent.pointerLeave(screen.getByTestId("shell-key-hint-pill"));
-    expect(strip).toHaveAttribute("data-hints", "off");
-  });
-
   it("revealing the hints re-renders no square and no nameplate — the same elements stay in place", async () => {
     await renderSquares();
     const before = [...squareEls(), screen.getByTestId("shell-nameplate")];
     fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
-    fireEvent.pointerEnter(screen.getByTestId("shell-key-hint-pill"));
     const after = [...squareEls(), screen.getByTestId("shell-nameplate")];
     expect(after).toEqual(before);
     after.forEach((el, i) => expect(el).toBe(before[i]));

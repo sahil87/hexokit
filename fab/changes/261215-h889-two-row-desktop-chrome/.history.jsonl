@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-15T06:18:27Z"}
+{"args":"Two-row desktop chrome stacked on feat/minimal-ui","cmd":"fab-new","event":"command","ts":"2026-12-15T06:18:27Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T06:20:38Z"}
+{"action":"exit","duration_s":131,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T06:20:38Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T06:21:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T06:21:04Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"5be9a3ab","rung":"pane","stage":"apply","ts":"2026-12-15T06:22:50Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-15T06:32:39Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-15T06:32:39Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-15T06:32:39Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-15T06:34:31Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-15T06:35:33Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-15T06:49:42Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-15T06:49:42Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-15T06:49:42Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-15T06:49:42Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-15T09:07:49Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-15T09:07:49Z"}
+{"action":"end","cli":"pi","duration_s":9906,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"5be9a3ab","rung":"pane","stage":"apply","state":"done","ts":"2026-12-15T09:07:56Z"}
+{"action":"exit","driver":"fab-fff","duration_s":10032,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T09:08:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T09:08:16Z"}

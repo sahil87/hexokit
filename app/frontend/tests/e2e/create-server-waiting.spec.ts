@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoServerReady, openPalette } from "./_ready";
+import { connectedIndicator, gotoServerReady, openPalette } from "./_ready";
 import { TMUX_SERVER, TMUX_FAMILY, killServer } from "./_tmux";
 
 /**
@@ -105,9 +105,7 @@ test.describe("Create server → waiting → view (no 'Workspace not found' flas
     // Each side swallows its own timeout rejection so the loser (which never
     // appears on the happy path and times out after the winner resolves) can't
     // surface as an unhandled rejection.
-    const connected = page
-      .getByTestId("status-bar")
-      .locator("[aria-label='Connected']")
+    const connected = connectedIndicator(page)
       .waitFor({ state: "visible", timeout: 15_000 })
       .then(() => "connected" as const)
       .catch(() => "timeout" as const);

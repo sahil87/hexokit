@@ -95,12 +95,12 @@ test.describe("Sidebar Host & Window Panels (visibility-gated, iha5)", () => {
     page,
   }) => {
     // Desktop (fine pointer, wide), nothing seeded: both sections default off,
-    // so the panels are gone and the session region owns the freed height; the
-    // window/host values live in the status bar instead. (A desktop user can
-    // opt back in via the rail — covered by sidebar-section-rail.spec.ts.)
-    await gotoServerReady(page, TMUX_SERVER);
-    await expect(page.getByRole("button", { name: /^Pane/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Host/ })).toHaveCount(0);
+    // so the panels are gone and the session region owns the freed height; with
+    // the status bar expanded, the window/host values live in the status bar.
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
+    const sidebar = await gotoServerReady(page, TMUX_SERVER);
+    await expect(sidebar.getByRole("button", { name: /^Pane/ })).toHaveCount(0);
+    await expect(sidebar.getByRole("button", { name: /^Host/ })).toHaveCount(0);
     await expect(page.getByTestId("status-bar")).toBeVisible();
   });
 

@@ -9,7 +9,7 @@
  * BrowserWindow options, the `did-change-theme-color` listener, the
  * `insertCSS` call — lives in `main.ts`.
  *
- * The SPA draws the real strip (a 28px accent band above its top bar) and
+ * The SPA draws the real strip (a 32px accent band above its top bar) and
  * marks `<html>` with the `rk-shell-strip` class. An OLDER SPA under the new
  * hidden-titlebar shell has no strip and therefore no drag surface, so the
  * shell injects `fallbackStripCss(...)` on every registered-host load; its
@@ -21,7 +21,7 @@
 /** Height of the page-drawn titlebar strip AND the Windows/Linux
  *  window-controls overlay — one value so native controls composite over the
  *  strip's right end exactly. */
-export const STRIP_HEIGHT_PX = 28;
+export const STRIP_HEIGHT_PX = 32;
 
 /** The SPA-set marker class on <html> that disables the injected fallback. */
 export const STRIP_MARKER_CLASS = "rk-shell-strip";

@@ -59,8 +59,10 @@ export interface HostMenuProps {
   setServers: Dispatch<SetStateAction<ShellServer[] | null>>;
   fetchServers: () => void;
   platform: string;
-  /** Left edge of the menu, in px from the strip's left edge. */
+  /** Left edge of the menu, in px (viewport left when `anchorTop` is set). */
   anchorLeft: number;
+  /** Viewport top edge when positioned fixed above portals/overflow containers. */
+  anchorTop?: number;
   /** Close the menu; `restoreFocus` returns focus to the element that opened it. */
   onClose: (restoreFocus: boolean) => void;
 }
@@ -71,6 +73,7 @@ export function HostMenu({
   fetchServers,
   platform,
   anchorLeft,
+  anchorTop,
   onClose,
 }: HostMenuProps) {
   const { addToast } = useToast();
@@ -414,8 +417,12 @@ export function HostMenu({
     <div
       ref={containerRef}
       data-testid="shell-host-menu"
-      className="rk-shell-no-drag absolute top-full z-50 mt-1"
-      style={{ left: anchorLeft }}
+      className={anchorTop !== undefined ? "rk-shell-no-drag fixed z-50" : "rk-shell-no-drag absolute top-full z-50 mt-1"}
+      style={
+        anchorTop !== undefined
+          ? { top: anchorTop, left: Math.max(8, Math.min(anchorLeft, window.innerWidth - 240)) }
+          : { left: anchorLeft }
+      }
     >
             <div
               role="menu"

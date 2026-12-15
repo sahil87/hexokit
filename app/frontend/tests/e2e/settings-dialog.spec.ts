@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
-import { gotoServerReady, openPalette, resolveWindow } from "./_ready";
+import { gotoServerReady, openPalette, resolveWindow, seedStatusBarExpanded } from "./_ready";
 import { SETTINGS_PATH } from "./_settings";
 import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
 import { serializeSettingsAddress, SETTINGS_PLACES, SETTINGS_SEARCH_KEY } from "../../src/lib/settings-address";
@@ -500,6 +500,7 @@ test.describe("Settings dialog", () => {
    *    pressed, the URL has no `settings` key, and the gear holds focus.
    */
   test("clicking the top-bar gear again closes Settings", async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await gotoServerReady(page, TMUX_SERVER);
     const gear = page.getByRole("button", { name: "Open settings" });
     await expect(gear).toBeVisible({ timeout: 10_000 });
@@ -536,6 +537,7 @@ test.describe("Settings dialog", () => {
    *    `null`.
    */
   test("editing the instance name persists a host-scoped value (and clears)", async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await gotoServerReady(page, TMUX_SERVER);
 
     await page.getByRole("button", { name: "Open settings" }).click();
@@ -919,7 +921,7 @@ test.describe("Settings dialog", () => {
         },
       };
     });
-    await page.goto("/");
+    await page.goto(`/${TMUX_SERVER}`);
     const activeHost = page.locator("[data-host-actions-anchor]");
     const popover = page.getByRole("group", { name: "Current host actions" });
     const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -974,6 +976,7 @@ test.describe("Settings dialog", () => {
    */
   test("desktop Settings stops at the status bar and returns palette focus to xterm", async ({ page }) => {
     const win = await resolveWindow(page, TMUX_SERVER, TEST_SESSION, "win-a");
+    await seedStatusBarExpanded(page);
     await page.addInitScript(() => localStorage.setItem("hexokit-compose-strip", "false"));
     await page.goto(`/${TMUX_SERVER}/${win.windowId.slice(1)}`);
     const terminal = page.locator(".xterm-helper-textarea");

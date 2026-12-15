@@ -186,12 +186,12 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
       await expect(header.getByText("43%")).toBeVisible();
       await expect(header.getByText("68 t/s")).toBeVisible();
       await expect(bar.getByTestId("pane-segment")).toBeVisible();
-      await expect(page.locator("header")).toHaveCSS("height", "40px");
+      await expect(page.locator("header")).toHaveCSS("height", "36px");
       await expect.poll(() => bar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     }
     await expect(model).toBeHidden();
-    await expect(button.getByText("Pi", { exact: true })).toBeVisible();
-    expect(await button.getByText("Pi", { exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(header.getByRole("button", { name: "Agent usage details: Pi" })).toBeVisible();
+    expect(await header.getByRole("button", { name: /^Rename tab / }).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   /**

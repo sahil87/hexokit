@@ -35,7 +35,7 @@ let configHome: string;
 async function pageFor(origin: string): Promise<Page> {
   const page = await pageByOrigin(app, origin, READY_TIMEOUT);
   await page.waitForLoadState("load");
-  await expect(page.getByTestId("shell-host-square")).toHaveCount(3, { timeout: READY_TIMEOUT });
+  await expect(page.getByTestId("shell-nameplate")).toBeVisible({ timeout: READY_TIMEOUT });
   return page;
 }
 

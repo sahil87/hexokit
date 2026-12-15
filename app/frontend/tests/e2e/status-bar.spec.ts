@@ -30,10 +30,6 @@ const sessionsPayload = JSON.stringify([
     windows: [
       {
         // @1: all signal layers present — agent waiting, fab change, open PR.
-        // Web-only tabs retain the full workspace toolbar and status bar.
-        layout: "single:web",
-        webTabs: ["about:blank"],
-        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "full-stack",
@@ -110,6 +106,7 @@ test.describe("Status bar (260814-ldbs)", () => {
   test.use({ viewport: { width: 1600, height: 800 } });
 
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     await mockBackend(page);
   });
 

@@ -5,10 +5,19 @@ import {
 } from "@floating-ui/react";
 import { useOccludes } from "@/hooks/use-occludes";
 
-export function DetailsPopover({ label, name, trigger, children }: {
+export function DetailsPopover({
+  label,
+  name,
+  trigger,
+  triggerClassName,
+  triggerAriaLabel,
+  children,
+}: {
   label: string;
   name: string;
   trigger: React.ReactNode;
+  triggerClassName?: string;
+  triggerAriaLabel?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -29,8 +38,11 @@ export function DetailsPopover({ label, name, trigger, children }: {
       <button
         ref={refs.setReference}
         type="button"
-        className="rk-shell-no-drag inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded hover:bg-bg-card"
-        aria-label={`${label}: ${name}`}
+        className={
+          triggerClassName ??
+          "rk-shell-no-drag inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded hover:bg-bg-card"
+        }
+        aria-label={triggerAriaLabel ?? `${label}: ${name}`}
         {...getReferenceProps()}
       >
         {trigger}

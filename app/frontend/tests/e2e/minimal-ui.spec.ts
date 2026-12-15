@@ -5,6 +5,7 @@
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openPalette, READY_TIMEOUT, resolveWindow } from "./_ready";
+import { mockStateSocket } from "./_state-socket-mock";
 import { TMUX_SERVER, createSession, killSession, paneIdForWindow, sendKeysToPane, sessionOption, setSessionOption, windowOption } from "./_tmux";
 
 const session = `e2e-minimal-${Date.now()}`;
@@ -26,10 +27,10 @@ async function openTerminal(page: Page, target = session) {
 }
 
 /**
- * Proves: desktop terminals always use the agent tab, including after a
- * reload with the former preference disabled. Zen and mobile keep their UI.
+ * Proves: desktop terminals always use the two-row chrome (32px Row 1 + 36px Row 2)
+ * including after a reload with the former preference disabled. Zen and mobile keep their UI.
  * Steps:
- * 1. Load a live terminal and inspect both rows and the terminal controls.
+ * 1. Load a live terminal and inspect Row 1 (32px, history arrows, + Tab, Open, ⋮) and Row 2 (36px).
  * 2. Open Appearance and the command palette, then reload.
  * 3. Enter and exit Zen, resize to mobile and back, and check tmux options.
  */
@@ -42,13 +43,13 @@ test("desktop terminal layout needs no setting or palette command", async ({ pag
   const tty = page.getByTestId("surface-tile-tty");
   const options = () => [sessionOption(session, "status"), windowOption(id, "pane-border-status")];
   const before = options();
-  await expect(page.getByTestId("browser-host-strip")).toHaveCSS("height", "28px");
+  await expect(page.getByTestId("browser-host-strip")).toHaveCSS("height", "32px");
   await expect(heading(page)).toBeVisible();
   await expect(status).toBeHidden();
-  await expect(history).toHaveCount(0);
-  await expect(page.locator("header")).toHaveCSS("height", "40px");
+  await expect(history).toHaveCount(2);
+  await expect(page.locator("header")).toHaveCSS("height", "36px");
   await expect(heading(page)).toHaveCSS("font-size", "13px");
-  await expect(heading(page)).toHaveCSS("column-gap", "22px");
+  await expect(heading(page)).toHaveCSS("column-gap", "14px");
   await expect(heading(page).getByRole("button", { name: "Copy working directory path" }).locator("svg")).toHaveCSS("width", "16px");
   await expect(page.getByRole("banner").getByTestId("pane-segment")).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch tab" })).toBeHidden();
@@ -219,4 +220,158 @@ test("Open in and per-tile controls survive layout changes", async ({ page }) =>
   await web.click();
   await expect(bar.getByTestId("pane-segment")).toBeVisible();
   await expect(pane).toHaveCount(1);
+});
+
+/**
+ * Proves: Row 1 remains anchored across terminal, workspace, board, and host
+ * routes with identical left-to-right control order, `[⬡]` appears when the
+ * sidebar closes, and the expandable StatusBar transitions through `›`/`‹`,
+ * including left-aligned `‹` when the sidebar is collapsed.
+ * Steps:
+ * 1. Load a terminal route; verify Row 1 controls and vertical three-dots `⋮` trigger.
+ * 2. Click `›` in the sidebar footer to expand StatusBar, verify persistence across reload,
+ *    collapse the sidebar to verify left-aligned `‹` on StatusBar, then collapse StatusBar.
+ * 3. Reopen sidebar, collapse via `More controls` / verify Workspace, Board, and Host `/`
+ *    Row 1 portals (`[+ Group]` / `[+ Workspace]` and no sidebar toggle on `/`).
+ */
+test("Row 1 stays persistent across routes and StatusBar expands/collapses via › and ‹", async ({ page }) => {
+  test.setTimeout(45_000);
+  await openTerminal(page);
+  const strip = page.getByTestId("browser-host-strip");
+  await expect(strip.getByRole("button", { name: "Toggle navigation" })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Go back" })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Go forward" })).toBeVisible();
+  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Tab");
+  await expect(strip.getByRole("button", { name: "More controls" }).locator('[data-icon="more-vertical"]')).toBeVisible();
+
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  await page.getByRole("button", { name: "Expand status bar" }).click();
+  await expect(page.getByTestId("status-bar")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("status-bar")).toBeVisible({ timeout: READY_TIMEOUT });
+
+  // Collapse sidebar while StatusBar is expanded -> left-aligned ‹ on StatusBar.
+  await strip.getByRole("button", { name: "Toggle navigation" }).click();
+  await expect(page.locator("header").getByRole("link", { name: "HexoKit home" })).toBeVisible();
+  const collapsedControls = page.getByTestId("status-bar-collapsed-controls");
+  await expect(collapsedControls).toBeVisible();
+  await collapsedControls.getByRole("button", { name: "Collapse status bar" }).click();
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+
+  // Re-expand via More controls menu, then collapse back via rail ‹.
+  await strip.getByRole("button", { name: "Toggle navigation" }).click();
+  await strip.getByRole("button", { name: "More controls" }).click();
+  await page.getByRole("menuitem", { name: /Expand status bar/ }).click();
+  await expect(page.getByTestId("status-bar")).toBeVisible();
+  await page.getByRole("button", { name: "Collapse status bar" }).click();
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+
+  // Workspace, Board, and Host / routes all keep Row 1 at 32px.
+  await page.goto(`/${TMUX_SERVER}`);
+  await expect(strip).toHaveCSS("height", "32px");
+  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Group");
+  await expect(page.locator("header")).toHaveCSS("height", "36px");
+
+  await page.goto("/board/operators");
+  await expect(strip).toHaveCSS("height", "32px");
+  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Tab");
+  await expect(page.locator("header")).toHaveCSS("height", "36px");
+
+  await page.goto("/");
+  await expect(strip).toHaveCSS("height", "32px");
+  await expect(strip.getByRole("button", { name: "Toggle navigation" })).toHaveCount(0);
+  await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Workspace");
+  await expect(page.locator("header")).toHaveCSS("height", "36px");
+});
+
+/**
+ * Proves: clicking the tab name enters inline rename without shifting the
+ * pinned StatusDot or tab name text horizontally, and clicking both the
+ * `[CLI · model]` chip and the live usage pill opens Agent details.
+ * Steps:
+ * 1. Mock `/api/sessions` with an active pane carrying provider, model, and usage.
+ * 2. Open the terminal and record bounding boxes of `minimal-terminal-status-dot`
+ *    and the `Rename tab` button.
+ * 3. Click `Rename tab`, assert the status dot and input x-positions match within 1px,
+ *    then press Escape.
+ * 4. Click `[CLI · model]` chip and `Agent usage details`, asserting the Agent details
+ *    dialog opens from both triggers.
+ */
+test("Agent Bar keeps StatusDot pinned during inline rename and opens Agent details from chip and usage", async ({ page }) => {
+  await page.routeWebSocket(/\/ws\/terminals/, () => {});
+  await page.route("**/api/windows/*/select*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }),
+  );
+  await page.route("**/api/servers", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([{ name: "default", sessionCount: 1 }]),
+    }),
+  );
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "work",
+        windows: [
+          {
+            windowId: "@9",
+            index: 0,
+            name: "review-ashish-ui-pr",
+            worktreePath: "/tmp/hexokit",
+            activity: "active",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            agentProvider: "pi",
+            agentState: "active",
+            contextUsage: {
+              usedTokens: 110_000,
+              capacityTokens: 1_000_000,
+              percent: 11,
+              tps: 68,
+              model: "claude-opus-4-6",
+              effort: "high",
+              observedAt: "2026-12-15T00:00:00Z",
+            },
+            panes: [
+              {
+                paneId: "%9",
+                paneIndex: 0,
+                cwd: "/tmp/hexokit",
+                command: "pi",
+                agentProvider: "pi",
+                isActive: true,
+              },
+            ],
+          },
+        ],
+      },
+    ]),
+  });
+
+  await page.goto("/default/%409");
+  await expect(heading(page)).toBeVisible({ timeout: READY_TIMEOUT });
+  const dot = heading(page).getByTestId("minimal-terminal-status-dot");
+  const renameBtn = heading(page).getByRole("button", { name: "Rename tab review-ashish-ui-pr" });
+  await expect(renameBtn).toBeVisible();
+  const dotBefore = (await dot.boundingBox())!;
+  const btnBefore = (await renameBtn.boundingBox())!;
+
+  await renameBtn.click();
+  const input = heading(page).getByRole("textbox", { name: "Tab name" });
+  await expect(input).toBeVisible();
+  const dotAfter = (await dot.boundingBox())!;
+  const inputBox = (await input.boundingBox())!;
+  expect(Math.abs(dotAfter.x - dotBefore.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(inputBox.x - btnBefore.x)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+
+  await heading(page).getByRole("button", { name: "Agent details: Pi" }).click();
+  const dialog = page.getByRole("dialog", { name: "Agent details" });
+  await expect(dialog).toContainText("opus-4-6");
+  await expect(dialog).toContainText("68 tok/s");
+  await page.keyboard.press("Escape");
+
+  await heading(page).getByRole("button", { name: "Agent usage details: Pi" }).click();
+  await expect(page.getByRole("dialog", { name: "Agent details" })).toContainText("11%");
 });

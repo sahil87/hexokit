@@ -127,6 +127,7 @@ test.describe("Docked compose strip", () => {
   // Every test below starts from the explicit opt-out (the strip is on by
   // default); the "on by default" describe further down states its own seed.
   test.beforeEach(async ({ page }, testInfo) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     if (testInfo.titlePath.includes("on by default")) return;
     await seedComposeStrip(page, false);
   });

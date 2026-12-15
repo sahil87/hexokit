@@ -1,5 +1,5 @@
 import type { TerminalToolbar } from "@/contexts/top-bar-slot-context";
-import { CopyPaneRow, TerminalHeading, TerminalMenuRows } from "./minimal-terminal";
+import { CopyPaneRow, RenameTabMenuRow, TerminalHeading, TerminalMenuRows, type TerminalHeadingRename } from "./minimal-terminal";
 import { createPortal } from "react-dom";
 import { boardLabel, builtinBoard } from "@/lib/builtin-boards";
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
@@ -7,9 +7,11 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { BreadcrumbDropdown } from "@/components/breadcrumb-dropdown";
 import { LogoSpinner, useBrandLogoSweep } from "@/components/logo-spinner";
 import { useChromeState, useChromeDispatch, TERMINAL_FONT_BOUNDS } from "@/contexts/chrome-context";
+import { useOptionalInstanceAccent } from "@/contexts/instance-accent-context";
 import { STAGE_COLUMN_GAP_PX, STAGE_PADDING_PX } from "@/components/shell/shell";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useSplitPane } from "@/hooks/use-split-pane";
+import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { useToast } from "@/components/toast";
 import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateNotification } from "@/contexts/session-context";
@@ -19,6 +21,9 @@ import { useWindowRename } from "@/hooks/use-window-rename";
 import { finalizeSafeName, toSafeWindowName } from "@/lib/names";
 import { prefersReducedMotion } from "@/lib/motion";
 import { isShell } from "@/lib/shell";
+import { computeVisibleHostSquares, isSelfHost } from "@/lib/shell-strip";
+import { HostSquares } from "@/components/desktop-shell/host-squares";
+import { useOptionalShellHosts } from "@/components/desktop-shell/shell-hosts-context";
 import { WaitingBadge } from "@/components/waiting-badge";
 import { Tip, TipGroup } from "@/components/tip";
 import { OpenButton, OpenMenuRows } from "@/components/open-button";
@@ -148,6 +153,7 @@ type RegistryEntry = {
 
 type TopBarProps = {
   terminalToolbar?: TerminalToolbar;
+  leftSlot?: HTMLDivElement | null;
   toolSlot?: HTMLDivElement | null;
   /**
    * Mode controls the breadcrumb / informational region and the center page
@@ -348,9 +354,9 @@ function HamburgerIcon({ isOpen }: { isOpen: boolean }) {
  *  yields and the classic bar returns, so the breadcrumb never spills into the
  *  centered heading. */
 const HEAD_MIN_BAR_PX = 600;
+const TWO_ROW_HEAD_MIN_BAR_PX = 320;
 
-/** Flex gap between the head's three items (brand, split, toggle) and the
- *  head's horizontal padding — the fold measures against these. */
+/** Flex gap between the head's items and horizontal padding — the fold measures against these. */
 const HEAD_GAP_PX = 8;
 const HEAD_PAD_X_PX = 12;
 
@@ -361,6 +367,7 @@ function SidebarHead({
   hamburgerOpen,
   brandSweep,
   toggleRef,
+  twoRowDesktop = false,
 }: {
   width: number;
   mode: TopBarMode;
@@ -368,14 +375,14 @@ function SidebarHead({
   hamburgerOpen: boolean;
   brandSweep: ReturnType<typeof useBrandLogoSweep>;
   toggleRef: RefObject<HTMLButtonElement | null>;
+  twoRowDesktop?: boolean;
 }) {
-  // The measured fold (lib/new-split.ts `nextHeadRung`): the rungs are
-  // measured by rendering them — R1 full, R2 wordmark hidden, R3 icon-only
-  // split. The recorded widths are per primary label, so a route whose label
-  // is longer (`+ Group`) re-measures from R1.
   const label = newSplitPrimary(mode).label;
   const sidebarChord = useActionChord("sidebar-toggle");
+  const shellHosts = useOptionalShellHosts();
+  const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
   const [rung, setRung] = useState<HeadRung>(1);
+  const [squaresAvailPx, setSquaresAvailPx] = useState(0);
   const headRef = useRef<HTMLDivElement>(null);
   const brandRef = useRef<HTMLAnchorElement>(null);
   const splitRef = useRef<HTMLSpanElement>(null);
@@ -383,12 +390,28 @@ function SidebarHead({
     label,
     needed: {},
   });
+
   useLayoutEffect(() => {
     const head = headRef.current;
     const brand = brandRef.current;
+    if (!head || !brand) return;
+
+    if (twoRowDesktop) {
+      const measureSquares = () => {
+        const avail = head.clientWidth - 2 * HEAD_PAD_X_PX - brand.offsetWidth - HEAD_GAP_PX;
+        setSquaresAvailPx(Math.max(0, avail));
+      };
+      measureSquares();
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver(measureSquares);
+      ro.observe(head);
+      ro.observe(brand);
+      return () => ro.disconnect();
+    }
+
     const split = splitRef.current;
     const toggle = toggleRef.current;
-    if (!head || !brand || !split || !toggle) return;
+    if (!split || !toggle) return;
     const rec = widthsRef.current;
     if (rec.label !== label) {
       rec.label = label;
@@ -409,7 +432,59 @@ function SidebarHead({
     const ro = new ResizeObserver(measure);
     ro.observe(head);
     return () => ro.disconnect();
-  }, [rung, label, width, toggleRef]);
+  }, [twoRowDesktop, rung, label, width, toggleRef]);
+
+  if (twoRowDesktop) {
+    const servers = shellHosts?.interactive ? shellHosts.servers : null;
+    const activeIndex = servers ? Math.max(0, servers.findIndex(isSelfHost)) : 0;
+    const fold = servers
+      ? computeVisibleHostSquares(servers.length, activeIndex, squaresAvailPx)
+      : null;
+
+    return (
+      <div
+        ref={headRef}
+        data-testid="sidebar-head"
+        className="absolute inset-y-0 left-0 flex items-center gap-2 border-r border-border pl-3 pr-3 overflow-hidden"
+        style={{ width }}
+      >
+        <Tip label="Host">
+          <a
+            ref={brandRef}
+            href="/"
+            aria-label="HexoKit home"
+            className="rk-brand-glitch flex shrink-0 items-center gap-2 text-text-secondary hover:text-text-primary transition-colors"
+            onMouseEnter={brandSweep.onMouseEnter}
+          >
+            <LogoSpinner size={18} loading={false} svgRef={brandSweep.svgRef} />
+            <span className="text-xs font-bold tracking-wide">HexoKit</span>
+          </a>
+        </Tip>
+        {shellHosts && servers && fold && (
+          <div className="ml-auto flex items-center min-w-0">
+            <HostSquares
+              ref={shellHosts.squaresRef}
+              servers={servers}
+              platform={shellHosts.platform}
+              selfColor={stripeHex}
+              canReorder={shellHosts.canReorder}
+              visibleIndices={fold.visibleIndices}
+              hiddenCount={fold.hiddenCount}
+              compactGap
+              hintsOn={shellHosts.holdHints}
+              onSwitch={shellHosts.selectHost}
+              onHover={shellHosts.setHoverId}
+              onReorder={shellHosts.reorderHost}
+              onOpenMenu={shellHosts.openMenu}
+              onOpenActions={shellHosts.openActions}
+              onDraggingChange={shellHosts.setDragging}
+              onRelease={shellHosts.releaseSquares}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -518,11 +593,11 @@ const LINK_CRUMB_CLASS =
  * back gestures and the palette's `Go: Back` / `Go: Forward` cover narrow
  * viewports.
  */
-function HistoryNav() {
+function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
   const router = useRouter();
   const arrowClass = controlClass({ variant: "icon" });
   return (
-    <span className="hidden lg:flex items-center gap-1 shrink-0">
+    <span className={`${alwaysShow ? "hidden sm:flex" : "hidden lg:flex"} items-center gap-1 shrink-0`}>
       <Tip label="Back">
         <button
           type="button"
@@ -765,7 +840,8 @@ function SurfaceToggleMenuRows({ toggles }: { toggles: SurfaceTogglesToggle }) {
 
 export function TopBar({
   terminalToolbar,
-  toolSlot = null,
+  leftSlot,
+  toolSlot,
   mode = "terminal",
   currentSession,
   currentWindow,
@@ -844,6 +920,7 @@ export function TopBar({
 
   // Hamburger animation is driven by `sidebarOpen` alone — both desktop
   // (grid column) and mobile (overlay) collapse to the same boolean state.
+  const twoRowDesktop = !isMobile && (leftSlot !== undefined || toolSlot !== undefined);
   const showAgentTab = mode === "terminal" && !!terminalToolbar && !!currentWindow && !isMobile;
   const paneActions = showAgentTab ? terminalToolbar.paneActions : undefined;
   const activePaneId = currentWindow?.panes?.find((p) => p.isActive)?.paneId;
@@ -854,32 +931,16 @@ export function TopBar({
   // (terminal / server / board) has a Shell sidebar and shows the toggle.
   const hasSidebar = mode !== "host";
   const { sidebarWidth } = useChromeState();
-  // The sidebar head covers the stage's sidebar track plus the stage padding
-  // and column gap, so its right edge lands on the content column's left edge.
-  // The numbers come from Shell's exported stage constants — the head and the
-  // stage cannot drift apart. Zen mode hides the whole bar upstream, so a
-  // zen-hidden sidebar with the preference still `open` never draws a head.
-  // The head is a layout decision, not just a color one: it takes its width
-  // out of the bar, and the bar's breakpoint-gated content (history arrows,
-  // crumb floors, the heading anchor) is sized for the VIEWPORT, not for what
-  // is left of the bar. So the head shows only while the bar keeps at least
-  // HEAD_MIN_BAR_PX beside it; narrower, the bar reclaims its full width and
-  // the toggle and brand return to the left cluster.
   const headTrack = sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX;
-  const barKeepsRoom = useMediaQuery(`(min-width: ${headTrack + HEAD_MIN_BAR_PX}px)`);
+  const minBarPx = twoRowDesktop ? TWO_ROW_HEAD_MIN_BAR_PX : HEAD_MIN_BAR_PX;
+  const barKeepsRoom = useMediaQuery(`(min-width: ${headTrack + minBarPx}px)`);
   const sidebarHeadWidth = !isMobile && hasSidebar && sidebarOpen && barKeepsRoom ? headTrack : 0;
   const headShown = sidebarHeadWidth > 0;
-  // The head-less New fallback (icon-only `+▾` after the hamburger). Its ~46px
-  // comes out of the nav's floor below, so the rigid left cluster never
-  // outgrows its `1fr` track against the centered heading.
-  const fallbackSplitShown = hasSidebar && !headShown && !isMobile;
+  // In twoRowDesktop mode, NewSplitButton always lives in Row 1 right (`toolSlot`).
+  // In legacy standalone mode, it falls back into the cluster after the hamburger.
+  const fallbackSplitShown = !twoRowDesktop && hasSidebar && !headShown && !isMobile;
 
-  // Focus handoff across the toggle's node swap: the head's toggle and the
-  // cluster's toggle are different buttons, and clicking either one unmounts
-  // it (the head appears/disappears with the sidebar), so focus would fall
-  // to the document body. The click records the replacement node; the effect
-  // focuses it once the swap commits. On mobile the head never shows and the
-  // cluster toggle stays mounted — no swap, no handoff.
+  // Focus handoff across the toggle's node swap (legacy standalone mode only).
   const headToggleRef = useRef<HTMLButtonElement>(null);
   const clusterToggleRef = useRef<HTMLButtonElement>(null);
   const toggleFocusTargetRef = useRef<"head" | "cluster" | null>(null);
@@ -888,15 +949,16 @@ export function TopBar({
     onToggleSidebar();
   };
   const handleClusterToggle = () => {
-    if (!isMobile) toggleFocusTargetRef.current = "head";
+    if (!isMobile && !twoRowDesktop) toggleFocusTargetRef.current = "head";
     onToggleSidebar();
   };
   useLayoutEffect(() => {
+    if (twoRowDesktop) return;
     const target = toggleFocusTargetRef.current;
     toggleFocusTargetRef.current = null;
     if (!target) return;
     (target === "head" ? headToggleRef : clusterToggleRef).current?.focus();
-  }, [headShown]);
+  }, [headShown, twoRowDesktop]);
 
   // Move-don't-copy (260704-pr0p): the left breadcrumb always ends at the
   // PARENT; the current-page leaf is the centered heading. So the server crumb
@@ -1031,22 +1093,20 @@ export function TopBar({
   // + the `Board: Unpin Focused Pane` palette action. The split is absent when
   // the board is empty (no `focusedPane`); the Kill row is disabled then.
   const rightItems: RegistryEntry[] = [
-    // Operator launcher — the quake terminal's button, at the registry head
-    // (leftmost in the bar, before the tile toggles) on every mode. `dropLast`
-    // with the toggle group after it, so the fit tail is
-    // `[…, operator, surface-toggles]`: it overflows only after everything
-    // else, then the toggles. Under width pressure it first folds to the
-    // keycap-less label form, then to the glyph-only form (`compactBarRenders`,
-    // widest first). A hairline divider keeps it from reading
-    // as a fifth tile toggle (the drawer is a viewer-level overlay, not a
-    // tile). Overflowed, its row is the "Operator" menu row. On mobile the
-    // entry is `menuOnly`: the row always shows and navigates to the operator
-    // window's terminal route (no bar form there).
+    {
+      id: "new-split",
+      modes: ["terminal", "board", "server", "host"],
+      menuGroup: "window",
+      hidden: !twoRowDesktop,
+      pinned: twoRowDesktop,
+      barRender: () => <NewSplitButton mode={mode} />,
+      menuRender: () => null,
+    },
     {
       id: "quake-terminal",
       modes: ["terminal", "board", "server", "host"],
       menuGroup: "app",
-      menuOnly: isMobile || showAgentTab,
+      menuOnly: isMobile || twoRowDesktop || showAgentTab,
       dropLast: true,
       dividerAfter: true,
       barRender: (probe) => (
@@ -1151,6 +1211,24 @@ export function TopBar({
       hidden: !showAgentTab,
       barRender: () => null,
       menuRender: () => <TerminalMenuRows altScreen={currentWindow?.altScreen === true} />,
+    },
+    {
+      id: "status-bar-toggle",
+      modes: ["terminal", "board", "server"],
+      menuGroup: "view",
+      menuOnly: true,
+      hidden: isMobile,
+      barRender: () => null,
+      menuRender: () => <StatusBarToggleMenuRow />,
+    },
+    {
+      id: "rename-tab",
+      modes: ["terminal"],
+      menuGroup: "window",
+      menuOnly: true,
+      hidden: !showAgentTab,
+      barRender: () => null,
+      menuRender: () => <RenameTabMenuRow />,
     },
     {
       id: "copy-pane-id",
@@ -1549,8 +1627,8 @@ export function TopBar({
     // page's lifetime.
     <>
       <header
-        role={showAgentTab && !isShell() ? "presentation" : undefined}
-        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${showAgentTab ? "border-b" : "border-b-[3px]"} border-border`}
+        role={twoRowDesktop && !isShell() ? "presentation" : undefined}
+        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${showAgentTab || twoRowDesktop ? "border-b" : "border-b-[3px]"} border-border`}
         // While the head shows, shift the bar's own grid right of the content
         // column's left edge; the +12 restores the `px-3` offset relative to that
         // edge (the grid otherwise starts 12px in from the window edge). Hidden:
@@ -1558,6 +1636,27 @@ export function TopBar({
         style={headShown ? { paddingLeft: sidebarHeadWidth + 12 } : undefined}
       >
         <QuakeLauncherFocusCapture />
+        {twoRowDesktop && (
+          <BarControls slot={leftSlot}>
+            <TipGroup>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {hasSidebar && (
+                  <Tip label="Toggle sidebar" kbd={sidebarChord}>
+                    <button
+                      ref={clusterToggleRef}
+                      onClick={handleClusterToggle}
+                      aria-label="Toggle navigation"
+                      className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+                    >
+                      <HamburgerIcon isOpen={hamburgerOpen} />
+                    </button>
+                  </Tip>
+                )}
+                <HistoryNav alwaysShow />
+              </div>
+            </TipGroup>
+          </BarControls>
+        )}
         {headShown && (
           <SidebarHead
             width={sidebarHeadWidth}
@@ -1566,50 +1665,17 @@ export function TopBar({
             hamburgerOpen={hamburgerOpen}
             brandSweep={brandSweep}
             toggleRef={headToggleRef}
+            twoRowDesktop={twoRowDesktop}
           />
         )}
-        {/* 3-column grid. At ≥ sm it is `1fr auto 1fr`: the center cell is truly
-            centered regardless of asymmetric left/right widths. Left = left
-            cluster (hamburger + breadcrumb nav, 260720-ap63), center = the
-            universal `PageType: name` page heading (all four modes,
-            260704-pr0p), right = controls. BELOW `sm` the columns are
-            `auto auto minmax(0,1fr)` and the heading left-aligns beside the
-            hamburger instead: every crumb is breakpoint-hidden there, so a
-            centered heading wastes the left cell as dead space while the
-            button-heavy right cluster overflows its equal-share `1fr` track and
-            paints over the heading's ▾ switcher. Content-sizing the first two
-            columns hands ALL leftover width to the right cluster, whose
-            `minmax(0,1fr)` track keeps tracking the viewport — the overflow fit
-            machinery needs a track-filling cell to measure (see the right-cell
-            comment below). */}
         <div className={showAgentTab
-          ? "flex h-[39px] min-w-0 items-center gap-[18px] [&>div:empty]:hidden"
-          : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
-          {/* Left cluster (260720-ap63): a flex wrapper so the hamburger — a
-              drawer toggle, NOT a breadcrumb item — sits outside the breadcrumb
-              nav landmark, with the nav beside it inside the `1fr` left cell
-              (the center heading's true centering is untouched). The hamburger
-              leads the cluster only while the sidebar head is not shown; with
-              the head up (desktop, sidebar open) the toggle and brand live in
-              the head and the history arrows lead. `min-w-0` lets the nav
-              shrink below its content inside `1fr`. */}
-          {/* One warm-tip cluster per chrome region (260722-73al): the left
-              breadcrumb cluster shares a TipGroup so sweeping across crumbs
-              opens sibling tips instantly (macOS-menu behavior). */}
+          ? "flex h-[35px] min-w-0 items-center gap-[18px] [&>div:empty]:hidden"
+          : twoRowDesktop
+            ? "grid h-[35px] grid-cols-[1fr_auto_1fr] items-center gap-2"
+            : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
           <TipGroup>
           <div className="flex items-center gap-1.5 min-w-0">
-            {/* Hamburger icon — toggles sidebarOpen (one boolean covers both
-                desktop grid column and mobile overlay). Renders as the left
-                cluster's first element (standard drawer-toggle position) EXCEPT
-                while the sidebar head is shown — the toggle lives in the head
-                then and the history arrows lead the cluster. Not rendered on the
-                Host page, which has no sidebar — the history arrows lead there
-                (no ghost slot reserved). Uses the shared fixed-size button token
-                (260731-oiho — 28px fine / 30px coarse) so it renders the SAME box
-                as its siblings (HistoryNav arrows / the right cluster); rk-glint
-                flips the border green on hover. Keeps its primary text color
-                (the toggle carries page-level chrome weight). */}
-            {hasSidebar && !headShown && (
+            {!twoRowDesktop && hasSidebar && !headShown && (
               <Tip label="Toggle sidebar" kbd={sidebarChord}>
                 <button
                   ref={clusterToggleRef}
@@ -1622,61 +1688,30 @@ export function TopBar({
               </Tip>
             )}
 
-            {/* Head-less fallback for the New control: the sidebar head carries
-                it while shown; with the head gone (sidebar closed, or a bar too
-                narrow to leave room beside it) an icon-only `+▾` follows the
-                hamburger. Below `sm` it lives in the drawer's brand row, and the
-                Host page's `+ Workspace` follows its brand crumb instead (from `lg` up —
-                the Host body carries its own `+ New workspace` door below that). */}
+            {twoRowDesktop && !headShown && (
+              <Tip label="Host">
+                <a
+                  href="/"
+                  aria-label="HexoKit home"
+                  className="rk-brand-glitch inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-text-secondary hover:bg-bg-card hover:text-text-primary transition-colors"
+                  onMouseEnter={brandSweep.onMouseEnter}
+                >
+                  <LogoSpinner size={18} loading={false} svgRef={brandSweep.svgRef} />
+                  {mode === "host" && <span className="text-xs font-bold tracking-wide">HexoKit</span>}
+                </a>
+              </Tip>
+            )}
+
+            {/* Head-less fallback for the New control (legacy single-row desktop mode only). */}
             {fallbackSplitShown && <NewSplitButton mode={mode} iconOnly />}
 
-            {/* Browser-history ◀ ▶ arrows — LEFT cluster as of 260731-oiho
-                (macOS convention: sidebar toggle → back → forward → brand
-                crumb; the pair leads the cluster on the Host page and while the
-                sidebar head shows). Terminal routes keep history navigation in
-                the command palette and browser shortcuts. */}
-            {!showAgentTab && <HistoryNav />}
+            {!twoRowDesktop && !showAgentTab && <HistoryNav />}
 
-            {/* Breadcrumb nav (260715-q8ey overlap fixes): `overflow-hidden`
-                is the clip backstop — any crumb content past the floor clips at
-                the nav edge instead of painting over the center heading. The
-                `sm:min-w-[150px]` floor guarantees a usable session crumb
-                sliver at `sm+`; below `sm` there is NO floor — every crumb is
-                breakpoint-hidden there (brand, server, session, the collapse
-                rung), so the nav renders empty and a floor would only push the
-                left-aligned heading right (the mobile grid content-sizes this
-                column). While the sidebar head shows the floor is OFF too
-                (`min-w-0`): the head takes its width out of the bar, and a
-                rigid floor in the `1fr` left track would spill the nav into
-                the centered heading — the crumb collapse (`… ▾`) absorbs the
-                squeeze instead. `flex-1` makes the nav claim the left cell's leftover
-                width at `sm+` regardless of content size, so the crumb section's
-                clientWidth stays the available-space signal even while collapsed
-                (a content-sized nav would shrink to the `… ▾` trigger and the
-                collapse measurement would go blind; below `sm` the probe
-                measures 0 and the collapse derivation holds its previous state,
-                as before). Degradation ladder: crumbs truncate (floored at 6ch
-                of content + chrome, so the ellipsis reserve can never be
-                squeezed away) → BOTH crumbs collapse into a single `… ▾` crumb
-                (measurement-driven, below) → server crumb hides below `md` →
-                nav clips at its floor. */}
             {!showAgentTab && <nav
               aria-label="Breadcrumb"
               className={`flex items-center gap-1.5 text-sm overflow-hidden flex-1 ${headShown ? "min-w-0" : fallbackSplitShown ? "sm:min-w-[96px]" : "sm:min-w-[150px]"}`}
             >
-              {/* Brand root crumb — logo + wordmark, links to `/`. The nav's
-                  first child (the breadcrumb's root — the `›` separator starts
-                  after it); IS the home affordance ON ≥sm (no separate "Host"
-                  crumb). Not rendered while the sidebar head is shown — the head
-                  carries the brand anchor then, and `HexoKit home` must stay
-                  unique in the document. Below `sm` the whole crumb is gone (the
-                  `hidden sm:contents` wrapper — a wrapper, not classes on the
-                  anchor, because `hidden` and CRUMB_BOX's `inline-flex` are
-                  conflicting display utilities whose winner would depend on
-                  stylesheet order): on phones the brand + home affordance live
-                  in the sidebar's brand row instead (SidebarBrand), so the left
-                  cluster spends its scarce 375px width on crumbs that navigate. */}
-              {!headShown && (
+              {!headShown && !twoRowDesktop && (
               <span className="hidden sm:contents">
               <Tip label="Host">
               <a
@@ -1685,23 +1720,14 @@ export function TopBar({
                 className={`gap-2 shrink-0 rk-brand-glitch ${LINK_CRUMB_CLASS}`}
                 onMouseEnter={brandSweep.onMouseEnter}
               >
-                {/* Inline SVG (LogoSpinner at rest), not the /icon.svg img — the
-                    hover sweep drives the border segments' fills from JS
-                    (useBrandLogoSweep), which can't reach inside an img. */}
                 <LogoSpinner size={20} loading={false} svgRef={brandSweep.svgRef} />
-                {/* [text-decoration:inherit] — the anchor is a flex container and
-                    text-decoration does not propagate into flex items, so an
-                    underline-based LINK_CRUMB_CLASS would silently skip the
-                    wordmark without it. No-op for non-underline variants. */}
                 <span className="text-xs [text-decoration:inherit]">HexoKit</span>
               </a>
               </Tip>
               </span>
               )}
 
-              {/* Host page: no sidebar and no hamburger, so the New control is a
-                  plain `+ Workspace` button right after the brand crumb. */}
-              {mode === "host" && !isMobile && (
+              {!twoRowDesktop && mode === "host" && !isMobile && (
                 <span className="hidden lg:flex shrink-0">
                   <NewSplitButton mode="host" />
                 </span>
@@ -1904,7 +1930,9 @@ export function TopBar({
               name={windowName}
               prefix={WINDOW_PREFIX}
               operator={currentWindow.role === "operator"}
-              display={<TerminalHeading win={currentWindow} server={server} />}
+              renderDisplay={(rename) => (
+                <TerminalHeading win={currentWindow} server={server} rename={rename} />
+              )}
             />
           ) : (
           <div className="flex items-center justify-start sm:justify-center">
@@ -1991,12 +2019,12 @@ export function TopBar({
           )}
 
           {paneActions && <div className="flex shrink-0 items-center gap-2.5">{paneActions}</div>}
-          <BarControls slot={showAgentTab ? toolSlot : undefined}>
+          <BarControls slot={twoRowDesktop || showAgentTab ? toolSlot : undefined}>
           <TipGroup>
           <div
             ref={rightCellRef}
             data-testid="top-bar-right"
-            className="flex items-center justify-end gap-3 text-xs text-text-secondary min-w-0"
+            className="flex w-full items-center justify-end gap-3 text-xs text-text-secondary min-w-0"
           >
             {/* The window-view lens switcher never renders here (260722-n2n4):
                 its registry entry is `menuOnly`, so its ONLY rendering is the
@@ -2079,7 +2107,7 @@ export function TopBar({
                 the sidebar footer, 260724-6j1v). Its measured width is reserved
                 before fitting. */}
             <div ref={trailingRef} className="flex items-center gap-3 shrink-0">
-              <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} />
+              <TopBarOverflowMenu rows={overflowRows} updateOverflowed={updateOverflowed} verticalTrigger={!isMobile} />
             </div>
           </div>
           </TipGroup>
@@ -2380,6 +2408,7 @@ function HeadingPrefix({
  */
 function WindowHeading({
   display,
+  renderDisplay,
   server,
   windowId,
   sessionName,
@@ -2389,6 +2418,7 @@ function WindowHeading({
 }: {
   /** Keep palette rename available when the agent tab replaces the heading. */
   display?: ReactNode;
+  renderDisplay?: (rename: TerminalHeadingRename) => ReactNode;
   server: string;
   windowId: string;
   sessionName: string;
@@ -2522,6 +2552,42 @@ function WindowHeading({
     setDraft(name);
   }, [name, sweep]);
 
+  const handleInputBlur = useCallback(() => {
+    if (keyHandledRef.current) {
+      keyHandledRef.current = false;
+      return;
+    }
+    commit();
+  }, [commit]);
+
+  const handleInputKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      keyHandledRef.current = true;
+      commit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      keyHandledRef.current = true;
+      cancel();
+    }
+  }, [commit, cancel]);
+
+  if (renderDisplay) {
+    return (
+      <>
+        {renderDisplay({
+          editing,
+          draft,
+          inputRef,
+          startEdit,
+          onChange: (e) => setDraft(toSafeWindowName(e.target.value)),
+          onBlur: handleInputBlur,
+          onKeyDown: handleInputKeyDown,
+        })}
+      </>
+    );
+  }
+
   const operatorIcon = operator ? (
     // mr-1 only (no left margin): HeadingPrefix's -mr-1 deliberately tightens
     // the sweep's `sp` cell against whatever follows — a left margin here would
@@ -2543,28 +2609,8 @@ function WindowHeading({
           // Live safe-name conversion (window kind — hyphens kept): a typed
           // space appears as "_" so the committed name is the displayed name.
           onChange={(e) => setDraft(toSafeWindowName(e.target.value))}
-          onBlur={() => {
-            // A key (Enter/Escape) already committed/cancelled and is tearing
-            // the input down — swallow the trailing blur so it doesn't re-commit
-            // (Enter) or override a cancel (Escape). Genuine focus-loss (no
-            // preceding key) still commits.
-            if (keyHandledRef.current) {
-              keyHandledRef.current = false;
-              return;
-            }
-            commit();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              keyHandledRef.current = true;
-              commit();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              keyHandledRef.current = true;
-              cancel();
-            }
-          }}
+          onBlur={handleInputBlur}
+          onKeyDown={handleInputKeyDown}
           aria-label="Tab name"
           // Identically-styled to the display heading: monospace, LEFT-aligned
           // (260714-uco1 — dropped `text-center` so the name doesn't jump
@@ -3572,6 +3618,26 @@ function SettingsMenuRow() {
           {chord}
         </kbd>
       )}
+    </button>
+  );
+}
+
+function StatusBarToggleMenuRow() {
+  const [expanded, setExpanded] = useStatusBarExpanded();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      onClick={() => setExpanded(!expanded)}
+      className={controlClass({ variant: "menu-row" })}
+    >
+      <span className="w-[14px] shrink-0 text-center text-[13px] leading-none" aria-hidden="true">
+        {expanded ? "‹" : "›"}
+      </span>
+      <span className="flex-1 whitespace-nowrap">
+        {expanded ? "Collapse status bar" : "Expand status bar"}
+      </span>
     </button>
   );
 }

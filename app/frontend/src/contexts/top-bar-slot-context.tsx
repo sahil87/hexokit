@@ -39,6 +39,7 @@ export type TerminalToolbar = {
 
 export type TopBarSlot = {
   terminalToolbar?: TerminalToolbar;
+  connected?: boolean;
   sessions: ProjectSession[];
   currentSession: ProjectSession | null;
   currentWindow: WindowInfo | null;

@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { createRef } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { copyToClipboard } from "@/lib/clipboard";
 import { makeWindowWithPanes } from "@/test-utils/fixtures";
-import { TerminalHeading } from "./minimal-terminal";
+import { RenameTabMenuRow, TerminalHeading } from "./minimal-terminal";
 
 vi.mock("@/lib/clipboard", () => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }));
 
@@ -58,4 +59,75 @@ it("uses active pane usage, keeps warnings, and omits unavailable speed", async 
   expect(details).toHaveTextContent("high");
   expect(details).toHaveTextContent("180k / 200k");
   expect(details).not.toHaveTextContent("Speed");
+});
+
+it("leads with the tab name, keeps StatusDot pinned during inline rename, and opens Agent details from both chip and usage pill", async () => {
+  const contextUsage = {
+    usedTokens: 110_000, capacityTokens: 1_000_000, model: "claude-opus-4-6",
+    tps: 68, observedAt: "2026-12-12T12:00:00Z", agentSession: "pi:test",
+  };
+  const win = makeWindowWithPanes({
+    name: "review-ashish-ui-pr",
+    agentProvider: "pi",
+    panes: [{ paneId: "%1", paneIndex: 0, cwd: "/work/repo", command: "pi", isActive: true, contextUsage }],
+  });
+  const inputRef = createRef<HTMLInputElement>();
+  const startEdit = vi.fn();
+  const { rerender } = render(
+    <TerminalHeading
+      win={win}
+      server="local"
+      rename={{
+        editing: false,
+        draft: win.name,
+        inputRef,
+        startEdit,
+        onChange: vi.fn(),
+        onBlur: vi.fn(),
+        onKeyDown: vi.fn(),
+      }}
+    />,
+  );
+
+  const dotBefore = screen.getByTestId("minimal-terminal-status-dot");
+  const renameBtn = screen.getByRole("button", { name: "Rename tab review-ashish-ui-pr" });
+  expect(renameBtn).toHaveTextContent("review-ashish-ui-pr");
+  fireEvent.click(renameBtn);
+  expect(startEdit).toHaveBeenCalledTimes(1);
+
+  rerender(
+    <TerminalHeading
+      win={win}
+      server="local"
+      rename={{
+        editing: true,
+        draft: "review-ashish-ui-pr",
+        inputRef,
+        startEdit,
+        onChange: vi.fn(),
+        onBlur: vi.fn(),
+        onKeyDown: vi.fn(),
+      }}
+    />,
+  );
+  // StatusDot remains the exact same DOM node outside the button/input swap.
+  expect(screen.getByTestId("minimal-terminal-status-dot")).toBe(dotBefore);
+  expect(screen.getByRole("textbox", { name: "Tab name" })).toHaveValue("review-ashish-ui-pr");
+
+  // Both [CLI · model] chip and live usage pill open Agent details.
+  fireEvent.click(screen.getByRole("button", { name: "Agent details: Pi" }));
+  expect(await screen.findByRole("dialog", { name: "Agent details" })).toHaveTextContent("68 tok/s");
+  fireEvent.click(screen.getByRole("button", { name: "Agent details: Pi" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Agent usage details: Pi" }));
+  expect(await screen.findByRole("dialog", { name: "Agent details" })).toHaveTextContent("11%");
+});
+
+it("RenameTabMenuRow dispatches window-heading:rename", () => {
+  const spy = vi.fn();
+  document.addEventListener("window-heading:rename", spy);
+  render(<RenameTabMenuRow />);
+  fireEvent.click(screen.getByRole("menuitem", { name: /Rename tab/ }));
+  expect(spy).toHaveBeenCalledTimes(1);
+  document.removeEventListener("window-heading:rename", spy);
 });

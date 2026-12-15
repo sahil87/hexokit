@@ -50,6 +50,7 @@ import { useKeybindings } from "@/hooks/use-keybindings";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { pushRecentlyClosed } from "@/hooks/use-recently-closed";
 import { useKeybindingDispatch } from "@/hooks/use-keybinding-dispatch";
+import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { NotFoundPage } from "@/router";
 
 interface BoardPageRouteProps {
@@ -968,6 +969,7 @@ function BoardPageContent({ name }: { name: string }) {
   useRegisterTopBarSlot(
     useMemo(
       () => ({
+        connected: boardConnected,
         sessions: [],
         currentSession: null,
         currentWindow: null,
@@ -993,6 +995,7 @@ function BoardPageContent({ name }: { name: string }) {
         onToggleAutofit: toggleAutofit,
       }),
       [
+        boardConnected,
         sidebarOpen,
         onToggleSidebar,
         entries.length,
@@ -1053,6 +1056,7 @@ function BoardPageContent({ name }: { name: string }) {
   // referentially stable by construction — it passes straight through at the
   // Sidebar call site.
 
+  const [statusBarExpanded, setStatusBarExpanded] = useStatusBarExpanded();
   const { isDragging, handleCornerResizeStart, sidebarResizeHandle } = useSidebarResize();
 
   // Sidebar element shared between desktop grid placement and mobile overlay.
@@ -1060,6 +1064,9 @@ function BoardPageContent({ name }: { name: string }) {
   // no group is marked current and all server groups follow persisted toggles.
   const sidebarElement = (
     <Sidebar
+      showSectionRail={!statusBarExpanded}
+      statusBarExpanded={statusBarExpanded}
+      onToggleStatusBar={() => setStatusBarExpanded(!statusBarExpanded)}
       currentServer={null}
       currentSession={null}
       currentWindowId={null}
@@ -1094,13 +1101,16 @@ function BoardPageContent({ name }: { name: string }) {
         // `toggleComposeStrip` wiring so the strip stays reachable on
         // fine-pointer desktops now that the bottom bar is pointer-gated away.
         statusBarChildren={
-          <StatusBar
-            window={null}
-            server={null}
-            isConnected={boardConnected}
-            onOpenCompose={toggleComposeStrip}
-            showSidebarRail={sidebarOpen}
-          />
+          statusBarExpanded ? (
+            <StatusBar
+              window={null}
+              server={null}
+              isConnected={boardConnected}
+              onOpenCompose={toggleComposeStrip}
+              showSidebarRail={sidebarOpen}
+              onCollapseStatusBar={() => setStatusBarExpanded(false)}
+            />
+          ) : null
         }
         bottomBarChildren={
           <>

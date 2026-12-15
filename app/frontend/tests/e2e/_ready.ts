@@ -33,7 +33,7 @@ export async function gotoServerReady(
 ): Promise<ReturnType<Page["locator"]>> {
   await page.goto(`/${server}`);
   await expect(
-    page.getByTestId("status-bar").locator("[aria-label='Connected']"),
+    connectedIndicator(page),
   ).toBeVisible({ timeout: READY_TIMEOUT });
   const sidebar = page.locator("nav[aria-label='Groups']");
   if (expectSession) {
@@ -145,7 +145,7 @@ export async function resolveWindow(
 /** Desktop terminals put connection status on the machine name. Tabs
  * without a terminal tile keep the status bar. */
 export function connectedIndicator(page: Page): Locator {
-  return page.locator(":is([data-testid=status-bar], [data-testid=shell-nameplate]) [aria-label='Connected']");
+  return page.locator(":is([data-testid=status-bar], [data-testid=shell-nameplate]) [aria-label='Connected']").first();
 }
 
 /** Navigate to a specific window and wait for the live desktop connection. */
@@ -225,4 +225,12 @@ export async function seedComposeStrip(page: Page, on: boolean): Promise<void> {
       localStorage.setItem("hexokit-compose-strip", value);
     }
   }, on ? "true" : "false");
+}
+
+export async function seedStatusBarExpanded(page: Page, expanded = true): Promise<void> {
+  await page.addInitScript((value) => {
+    if (localStorage.getItem("hexokit-status-bar-expanded") === null) {
+      localStorage.setItem("hexokit-status-bar-expanded", value);
+    }
+  }, expanded ? "true" : "false");
 }

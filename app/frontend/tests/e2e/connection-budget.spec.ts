@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { isTerminalsSocket, pinWindow } from "./_boards";
-import { READY_TIMEOUT, gotoServerReady, gotoWindow } from "./_ready";
+import { READY_TIMEOUT, connectedIndicator, gotoServerReady, gotoWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
 
 // Connection-budget guard for the socket-unification effort.
@@ -180,7 +180,7 @@ test.describe("Connection budget — 2 muxed WS (state + terminals), zero SSE", 
     try {
       const c = installCounters(page);
       await page.goto(`/board/${board}`, { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']").first()).toBeVisible({ timeout: READY_TIMEOUT });
+      await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
       // The board attaches every contributing server's STATE over the SINGLE
       // state socket AND every live pane's terminal I/O over the SINGLE
       // terminals mux (this is the exact pool-starvation case the effort fixes)

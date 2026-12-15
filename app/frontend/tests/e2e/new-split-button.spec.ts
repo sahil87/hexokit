@@ -28,16 +28,15 @@ test.describe("New split button (desktop)", () => {
   });
 
   /**
-   * Proves: with the sidebar open the split lives in the sidebar head beside
-   * the toggle, the brand link stays unique, and on the terminal route its
-   * primary `+ Tab` creates a tab in the current group with no `name` (tmux
-   * auto-names it).
+   * Proves: with the sidebar open, `+ Tab` lives in Row 1 right and `Toggle navigation`
+   * lives in Row 1 left while `SidebarHead` holds the unique `HexoKit home` anchor,
+   * and on the terminal route clicking `+ Tab` creates an unnamed tab.
    *
    * Steps:
    * 1. Intercept `POST /api/sessions/*\/windows*`, capturing the body.
    * 2. Open the seed group's first window's terminal route.
-   * 3. Assert the split's primary reads `+ Tab`, sits inside the head beside
-   *    the `Toggle navigation` button, and `HexoKit home` appears once.
+   * 3. Assert the split's primary reads `+ Tab` inside Row 1 (`browser-host-strip`),
+   *    `Toggle navigation` is visible in Row 1, and `HexoKit home` appears once.
    * 4. Click the primary; poll for the captured request; assert no `name`.
    */
   test("terminal route: the head's + Tab primary creates an unnamed tab", async ({ page }) => {
@@ -51,11 +50,11 @@ test.describe("New split button (desktop)", () => {
     const win = await resolveWindow(page, TMUX_SERVER, SEED_SESSION);
     await gotoWindow(page, TMUX_SERVER, win.windowId);
 
-    const primary = page.getByTestId("new-split-primary");
+    const row1 = page.getByTestId("browser-host-strip");
+    const primary = row1.getByTestId("new-split-primary");
     await expect(primary).toHaveText("+ Tab");
-    const head = page.locator("header > div.absolute");
-    await expect(head.getByTestId("new-split-primary")).toBeVisible();
-    await expect(head.getByRole("button", { name: "Toggle navigation" })).toBeVisible();
+    await expect(row1.getByRole("button", { name: "Toggle navigation" })).toBeVisible();
+    await expect(page.getByTestId("sidebar-head").getByLabel("HexoKit home")).toBeVisible();
     await expect(page.getByLabel("HexoKit home")).toHaveCount(1);
 
     await primary.click();
@@ -126,28 +125,27 @@ test.describe("New split button (desktop)", () => {
   });
 
   /**
-   * Proves: with the sidebar closed the head is gone and exactly one
-   * icon-only split follows the hamburger; reopening the sidebar moves it
-   * back into the head.
+   * Proves: closing the sidebar hides `sidebar-head` and reveals the compact `[⬡]`
+   * brand anchor in Row 2 while `+ Group` stays stably anchored in Row 1 right.
    *
    * Steps:
-   * 1. Open `/$server`; click `Toggle navigation` to close the sidebar.
-   * 2. Assert one split, its primary has no label text, and it is the
-   *    hamburger's next sibling.
-   * 3. Click the toggle again; assert the split is back inside the head with
-   *    its label.
+   * 1. Open `/$server`; click `Toggle navigation` in Row 1 to close the sidebar.
+   * 2. Assert `sidebar-head` disappears, `[⬡]` (`HexoKit home`) moves into `<header>`,
+   *    and `+ Group` remains in Row 1 (`browser-host-strip`).
+   * 3. Click the toggle again; assert `sidebar-head` returns and `+ Group` stays in Row 1.
    */
   test("sidebar closed: an icon-only split follows the hamburger", async ({ page }) => {
-    await gotoServerReady(page, TMUX_SERVER, SEED_SESSION);
-    await page.getByRole("button", { name: "Toggle navigation" }).click();
-    await expect(page.locator("header > div.absolute")).toHaveCount(0);
-    await expect(page.getByTestId("new-split")).toHaveCount(1);
-    await expect(page.getByTestId("new-split-primary")).toHaveText("");
-    const toggle = page.getByRole("button", { name: "Toggle navigation" });
-    await expect(toggle.locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-testid", "new-split");
+    await gotoServerReady(page, SEED_SESSION ? TMUX_SERVER : TMUX_SERVER, SEED_SESSION);
+    const row1 = page.getByTestId("browser-host-strip");
+    const toggle = row1.getByRole("button", { name: "Toggle navigation" });
+    await toggle.click();
+    await expect(page.getByTestId("sidebar-head")).toHaveCount(0);
+    await expect(page.locator("header").getByLabel("HexoKit home")).toBeVisible();
+    await expect(row1.getByTestId("new-split-primary")).toHaveText("+ Group");
 
     await toggle.click();
-    await expect(page.locator("header > div.absolute").getByTestId("new-split-primary")).toHaveText("+ Group");
+    await expect(page.getByTestId("sidebar-head")).toBeVisible();
+    await expect(row1.getByTestId("new-split-primary")).toHaveText("+ Group");
   });
 
   /**

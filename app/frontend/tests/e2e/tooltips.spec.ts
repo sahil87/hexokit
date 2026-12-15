@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedStatusBarExpanded } from "./_ready";
 import { mockStateSocket } from "./_state-socket-mock";
 import { TMUX_SERVER } from "./_tmux";
 
@@ -211,6 +212,7 @@ async function mockBackend(page: Page) {
 
 test.describe("Status-bar label and hint tips (260723-fm08, retargeted 260814-ldbs)", () => {
   test.beforeEach(async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await mockBackend(page);
   });
 

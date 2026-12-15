@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { openPalette } from "./_ready";
+import { openPalette, seedStatusBarExpanded } from "./_ready";
 import { mockStateSocket } from "./_state-socket-mock";
 
 // Quake terminal — the pull-down operator chat overlay: the ⌘J two-state
@@ -338,7 +338,7 @@ function mockWebTab(page: Page, withOperator: boolean, state = "idle") {
 
 async function openOperatorFromMenu(page: Page) {
   await page.getByRole("button", { name: "More controls" }).click();
-  await page.getByRole("menuitem", { name: "Operator", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Operator/ }).click();
 }
 
 /** Stub the file-upload endpoint (multipart body — only the URL/session is
@@ -381,10 +381,6 @@ async function gotoWindow(page: Page) {
 
 const drawer = (page: Page) => page.getByTestId("quake-terminal");
 const composeInput = (page: Page) => page.getByTestId("quake-terminal-compose-input");
-// The top-bar launcher: ONE button, the same element at rest and while the
-// drawer is open (`aria-expanded` follows the machine). The top bar's inert
-// measurement copy carries no test ids, so this is the only match.
-const launcher = (page: Page) => page.getByTestId("quake-launcher");
 
 /** The operator window's route (what every mobile quake terminal entry point
  *  navigates to) — `/default/9` with the origin window carried in `?from=`. */
@@ -463,18 +459,14 @@ test.describe("Quake terminal", () => {
     await expect(drawer(page).getByTestId("quake-terminal-header")).toBeVisible();
     await expect(drawer(page).getByText("default", { exact: true })).toBeVisible();
     await expect(drawer(page).locator(".xterm")).toBeAttached({ timeout: 10_000 });
-    // The docked compose carries Insert and Send controls with keycap pills
-    // while the launcher stays latched in the top bar.
+    // The docked compose carries Insert and Send controls with keycap pills.
     await expect(drawer(page).getByTestId("quake-terminal-compose")).toBeVisible();
     await expect(drawer(page).getByTestId("quake-terminal-compose-insert").locator("kbd")).toHaveText("Alt+⏎");
     await expect(drawer(page).getByTestId("quake-terminal-compose-send").locator("kbd")).toHaveText("⏎");
     await expect(drawer(page).getByText("◉ OPERATOR")).toHaveCount(0);
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "true");
 
     await page.keyboard.press("Shift+Control+j");
     await expect(drawer(page)).toHaveCount(0);
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(launcher(page)).not.toBeFocused();
 
     await openDrawerViaChord(page);
     // The Esc ladder: the first Esc in the docked compose yields focus to the
@@ -494,7 +486,6 @@ test.describe("Quake terminal", () => {
       .toBe(true);
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toHaveCount(0);
-    await expect(launcher(page)).not.toBeFocused();
     expect(page.url()).toContain(WINDOW_URL);
   });
 
@@ -525,13 +516,10 @@ test.describe("Quake terminal", () => {
     const { sendBodies, requestCalls } = await mockWebTab(page, true);
     await gotoWindow(page);
 
-    await expect(launcher(page)).toBeVisible();
-    await expect(launcher(page)).toHaveAccessibleName("Operator");
-    await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
     await expect(page.getByRole("button", { name: "Rename tab feature-work" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Switch tab" })).toBeVisible();
 
-    await launcher(page).click();
+    await openOperatorFromMenu(page);
     await expect(drawer(page)).toBeVisible();
     await expect(composeInput(page)).toBeFocused();
 
@@ -638,23 +626,17 @@ test.describe("Quake terminal", () => {
     await mockWebTab(page, true);
     await gotoWindow(page);
 
-    await expect(launcher(page)).toBeVisible();
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByText("Tab:", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Rename tab feature-work" })).toBeVisible();
 
-    await launcher(page).click();
+    await openOperatorFromMenu(page);
     await expect(drawer(page)).toBeVisible();
     await expect(composeInput(page)).toBeFocused();
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "true");
-    // The heading never yields: prefix and rename button stay put at open.
-    await expect(page.getByText("Tab:", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Rename tab feature-work" })).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toHaveCount(0);
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("button", { name: "Rename tab feature-work" })).toBeVisible();
   });
 
@@ -754,6 +736,7 @@ test.describe("Quake terminal", () => {
    *    registry rendering its entry row.
    */
   test("the ◷ chip opens the drawer on Cron", async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await mockWebTab(page, true);
     await gotoWindow(page);
 
@@ -788,6 +771,7 @@ test.describe("Quake terminal", () => {
    * 4. Select Terminal; assert the Start operator body appears.
    */
   test("the ◷ chip opens Cron on an operator-less server", async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await mockWebTab(page, false);
     await gotoWindow(page);
 
@@ -1327,9 +1311,9 @@ test.describe("Quake terminal", () => {
     const { sendBodies, requestCalls } = await mockWebTab(page, false);
     await gotoWindow(page);
 
-    await expect(launcher(page)).toHaveAccessibleName("Operator");
+    await page.getByRole("button", { name: "More controls" }).click();
     await expect(page.getByTestId("quake-launcher-state")).toHaveCount(0);
-    await launcher(page).click();
+    await page.getByRole("menuitem", { name: /^Operator/ }).click();
     await expect(drawer(page)).toBeVisible();
     const empty = page.getByTestId("quake-terminal-empty");
     await expect(empty.getByTestId("quake-terminal-start-operator")).toBeVisible();
@@ -1739,10 +1723,8 @@ test.describe("Quake terminal", () => {
     await gotoWindow(page);
 
     await openDrawerViaChord(page);
-    await expect(launcher(page)).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("button", { name: "Rename tab feature-work" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Switch tab" })).toBeVisible();
-    await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
   });
 
   /**
@@ -1774,7 +1756,9 @@ test.describe("Quake terminal", () => {
     await expect(composeInput(page)).not.toBeFocused();
     await expect(drawer(page)).toBeVisible();
 
-    await launcher(page).click();
+    await page.keyboard.press("Shift+Control+j");
+    await expect(drawer(page)).toHaveCount(0);
+    await openOperatorFromMenu(page);
     await expect(composeInput(page)).toBeFocused();
     await expect(drawer(page)).toBeVisible();
 
@@ -2043,13 +2027,14 @@ test.describe("Quake terminal", () => {
 
     const banner = page.getByRole("banner");
     await expect(banner.getByRole("button", { name: /^Quake terminal/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "More controls" }).click();
+    const row = page.getByRole("menuitem", { name: /^Operator/ });
     const dot = page.getByTestId("quake-launcher-state");
-    await expect(launcher(page)).toContainText("◉");
-    await expect(launcher(page)).toHaveAccessibleName("Operator");
+    await expect(row).toContainText("◉");
     await expect(dot).toHaveAttribute("data-state", "waiting");
     await expect(dot).toHaveClass(/bg-signal-yellow/);
 
-    await launcher(page).click();
+    await row.click();
     await expect(drawer(page)).toBeVisible();
   });
 

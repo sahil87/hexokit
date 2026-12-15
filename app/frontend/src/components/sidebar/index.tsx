@@ -162,6 +162,10 @@ export type SidebarProps = {
   isConnected: boolean;
   /** House the settings rail here when the desktop status bar is hidden. */
   showSectionRail?: boolean;
+  /** Whether the full-width bottom status bar is currently expanded. */
+  statusBarExpanded?: boolean;
+  /** Toggle callback for the `›`/`‹` status-bar expand/collapse button. */
+  onToggleStatusBar?: () => void;
   /** Session/window navigation. The `server` argument carries the source
    *  server so callers can route across servers. The window is addressed by
    *  its stable tmux window ID (@N). */
@@ -242,6 +246,8 @@ export function Sidebar({
   currentWindowId,
   isConnected,
   showSectionRail,
+  statusBarExpanded = false,
+  onToggleStatusBar,
   onSelectWindow,
   onCreateWindow,
   onCreateSession,
@@ -2222,7 +2228,11 @@ export function Sidebar({
         <div className={isMobile
           ? "shrink-0 border-t border-border px-2 py-1"
           : "flex h-7 coarse:h-9 shrink-0 items-center border-t border-border pl-1 pr-1.5 text-[11px]"}>
-          <SectionRail showSettings={!isMobile} />
+          <SectionRail
+            showSettings={!isMobile}
+            statusBarToggle={!isMobile && onToggleStatusBar ? (statusBarExpanded ? "collapse" : "expand") : undefined}
+            onToggleStatusBar={onToggleStatusBar}
+          />
         </div>
       )}
       {isMobile && <SidebarFooter isConnected={isConnected} />}

@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HexoKit Two-Row Chrome — Iteration 3 (Final State Blueprint)</title>
+<style>
+  :root {
+    --page-bg: #0b0d12;
+    --panel: #131620;
+    --panel-elev: #1a1e2b;
+    --border: #272d3d;
+    --border-hi: #3a4359;
+    --text: #e6ebf5;
+    --dim: #97a1b8;
+    --faint: #677089;
+    --green: #3dd68c;
+    --green-soft: rgba(61, 214, 140, 0.14);
+    --amber: #f2b84b;
+    --blue: #5ca8ff;
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    --hk-chrome: #1b1d23;
+    --hk-bg: #111318;
+    --hk-card: #20232b;
+    --hk-border: #2d313c;
+    --hk-border-hi: #424858;
+    --hk-text: #e4e7ef;
+    --hk-dim: #8f96a8;
+    --hk-accent: #3dd68c;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; background: var(--page-bg); color: var(--text);
+    font-family: var(--sans); font-size: 13.5px; line-height: 1.5;
+  }
+  code {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--panel-elev); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 4px; color: #cfd9f2;
+  }
+  .page { max-width: 1460px; margin: 0 auto; padding: 18px 20px 64px; }
+
+  .top-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 12px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+  .top-head h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: -0.015em; }
+  .top-head p { margin: 0; color: var(--dim); font-size: 13px; }
+  .locked-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .lock-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--mono); font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--green-soft); border: 1px solid rgba(61,214,140,0.32); color: var(--green);
+  }
+
+  .deck {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px;
+  }
+  .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+  .ctrl-lbl {
+    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--faint);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .ctrl-lbl span { color: var(--green); }
+  .seg {
+    display: flex; flex-wrap: wrap; background: var(--page-bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    flex: 1 1 auto; border: 0; background: transparent; color: var(--dim);
+    font-family: var(--mono); font-size: 11px; padding: 4px 7px; border-radius: 4px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--panel-elev); color: var(--green);
+    box-shadow: inset 0 0 0 1px rgba(61,214,140,0.38);
+  }
+  .width-row { display: flex; align-items: center; gap: 6px; }
+  .width-row input[type=range] { flex: 1; accent-color: var(--green); }
+  .w-btn {
+    border: 1px solid var(--border); background: var(--page-bg); color: var(--dim);
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 6px; border-radius: 4px; cursor: pointer;
+  }
+  .w-btn:hover { color: var(--green); border-color: rgba(61,214,140,0.4); }
+
+  /* Simulator */
+  .sim-stage {
+    background: radial-gradient(circle at 50% 0%, rgba(183,139,250,0.08), transparent 60%), #090b0f;
+    border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    overflow-x: auto; margin-bottom: 22px;
+  }
+  .sim-meta {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 10px; margin-bottom: 10px; font-family: var(--mono); font-size: 11.5px; color: var(--dim);
+  }
+  .sim-meta strong { color: var(--green); }
+  .sim-window {
+    margin: 0 auto; border-radius: 10px; overflow: hidden;
+    border: 1px solid #393f4f; box-shadow: 0 22px 60px rgba(0,0,0,0.65);
+    background: var(--hk-chrome); color: var(--hk-text);
+    font-family: var(--mono); position: relative; transition: width 0.12s ease;
+  }
+
+  /* ROW 1: 32px */
+  .hk-row1 {
+    position: relative; height: 32px; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; background: var(--hk-chrome); border-bottom: 1px solid var(--hk-border);
+    user-select: none; overflow: hidden;
+  }
+  .hk-row1::before {
+    content: ""; position: absolute; inset: 0; width: 72%;
+    background:
+      radial-gradient(ellipse at 25% 50%, var(--lit-color, rgba(183,139,250,0.3)), rgba(183,139,250,0.05) 55%, transparent 85%),
+      repeating-linear-gradient(30deg, rgba(183,139,250,0.08) 0 1px, transparent 1px 10px),
+      repeating-linear-gradient(-30deg, rgba(183,139,250,0.08) 0 1px, transparent 1px 10px);
+    mask-image: linear-gradient(90deg, #000 0%, #000 58%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 58%, transparent 100%);
+    pointer-events: none;
+  }
+  .hk-row1 > * { position: relative; z-index: 1; }
+  .drag-spacer {
+    flex: 1 1 20px; min-width: 12px; height: 100%;
+    display: flex; align-items: center; justify-content: center; font-size: 9.5px; color: transparent; border-radius: 3px;
+  }
+  .show-drag .drag-spacer {
+    background: repeating-linear-gradient(-45deg, rgba(61,214,140,0.14) 0 5px, rgba(61,214,140,0.04) 5px 10px);
+    border: 1px dashed rgba(61,214,140,0.45); color: var(--green); height: calc(100% - 6px);
+  }
+  .mac-lights { display: flex; align-items: center; gap: 7px; margin-right: 4px; flex-shrink: 0; }
+  .mac-dot { width: 12px; height: 12px; border-radius: 999px; }
+  .mac-dot.r { background: #ff5f57; } .mac-dot.y { background: #febc2e; } .mac-dot.g { background: #28c840; }
+  .win-ctrls {
+    display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 8px;
+    border-left: 1px solid var(--hk-border); flex-shrink: 0;
+  }
+  .win-btn {
+    width: 20px; height: 20px; border-radius: 999px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+    color: var(--hk-dim); display: flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+
+  .hk-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 22px; min-width: 22px; padding: 0 5px; border-radius: 5px;
+    border: 1px solid var(--hk-border); background: rgba(24,27,35,0.78); color: var(--hk-dim);
+    font-family: var(--mono); font-size: 11px; cursor: pointer; flex-shrink: 0;
+  }
+  .hk-btn:hover { border-color: var(--hk-accent); color: var(--hk-text); background: var(--hk-card); }
+  .hk-btn.active { border-color: rgba(61,214,140,0.65); color: var(--hk-accent); background: rgba(61,214,140,0.12); }
+  .hk-btn.ghost { background: transparent; border-color: transparent; }
+  .hk-btn.ghost:hover { background: rgba(255,255,255,0.08); border-color: var(--hk-border); color: var(--hk-text); }
+  .hk-btn.r2 { height: 26px; min-width: 26px; }
+  .hk-btn.kebab { font-size: 15px; font-weight: 700; padding: 0 6px; }
+
+  .hk-group {
+    display: inline-flex; align-items: center; border: 1px solid var(--hk-border);
+    border-radius: 5px; background: rgba(20,23,30,0.85); overflow: hidden; flex-shrink: 0;
+  }
+  .hk-group button {
+    border: 0; border-right: 1px solid var(--hk-border); background: transparent; color: var(--hk-dim);
+    font-family: var(--mono); font-size: 11px; height: 20px; padding: 0 7px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .hk-group.r2 button { height: 24px; padding: 0 7px; }
+  .hk-group button:last-child { border-right: 0; }
+  .hk-group button:hover { background: var(--hk-card); color: var(--hk-text); }
+  .hk-group button.on { background: rgba(61,214,140,0.16); color: var(--hk-accent); }
+
+  .new-tab-split {
+    display: inline-flex; align-items: center; border: 1px solid rgba(61,214,140,0.6);
+    background: rgba(61,214,140,0.12); border-radius: 5px; overflow: hidden; flex-shrink: 0;
+  }
+  .new-tab-split button {
+    border: 0; background: transparent; color: var(--hk-accent); font-family: var(--mono);
+    font-size: 11px; font-weight: 600; height: 20px; padding: 0 7px; cursor: pointer;
+  }
+  .new-tab-split button:last-child { border-left: 1px solid rgba(61,214,140,0.4); padding: 0 5px; }
+  .new-tab-split button:hover { background: rgba(61,214,140,0.18); }
+
+  /* Host squares */
+  .host-squares { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .hsq {
+    width: 14px; height: 14px; border-radius: 3.5px;
+    border: 1px solid rgba(255,255,255,0.2); cursor: pointer; flex-shrink: 0; transition: transform 0.1s;
+  }
+  .hsq:hover { transform: scale(1.15); }
+  .hsq.sel { width: 17px; height: 17px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.65); }
+  .hsq-more {
+    height: 16px; padding: 0 5px; border-radius: 3.5px;
+    background: rgba(255,255,255,0.08); border: 1px solid var(--hk-border-hi);
+    font-size: 10px; color: var(--hk-text); display: inline-flex; align-items: center; cursor: pointer;
+  }
+  .hsq-more:hover { border-color: var(--hk-accent); color: var(--hk-accent); }
+  .hsq-add {
+    width: 15px; height: 15px; border-radius: 3.5px;
+    border: 1px dashed var(--hk-border-hi); color: var(--hk-dim);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; cursor: pointer;
+  }
+  .hsq-add:hover { border-color: var(--hk-accent); color: var(--hk-accent); }
+
+  /* Nameplate */
+  .nameplate {
+    display: flex; flex-direction: column; justify-content: center;
+    min-width: 0; flex-shrink: 1; cursor: pointer; padding: 1px 6px; border-radius: 4px; line-height: 1.05;
+  }
+  .nameplate:hover { background: rgba(255,255,255,0.08); }
+  .np-top { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--hk-text); white-space: nowrap; }
+  .np-sw { width: 9px; height: 9px; border-radius: 2.5px; border: 1px solid rgba(255,255,255,0.35); flex-shrink: 0; }
+  .np-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--hk-accent); flex-shrink: 0; }
+  .np-sub { font-family: var(--sans); font-size: 9.5px; color: var(--hk-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ROW 2: 36px */
+  .hk-row2 {
+    height: 36px; display: flex; align-items: stretch;
+    background: var(--hk-chrome); border-bottom: 1px solid var(--hk-border); min-width: 0;
+  }
+  .hk-sidebar-head {
+    flex-shrink: 0; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border-right: 1px solid var(--hk-border); overflow: hidden;
+  }
+  .brand {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-weight: 700; font-size: 12px; color: var(--hk-text);
+    cursor: pointer; flex-shrink: 0; padding: 3px 4px; border-radius: 4px;
+  }
+  .brand:hover { background: var(--hk-card); color: var(--hk-accent); }
+  .brand-hex { width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; color: var(--hk-accent); font-size: 15px; }
+
+  .hk-agent-bar {
+    flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px;
+    padding: 0 12px; overflow: hidden;
+  }
+  .tab-name-btn {
+    display: inline-flex; align-items: center; gap: 7px; min-width: 0;
+    background: transparent; border: 1px solid transparent; color: var(--hk-text);
+    font-family: var(--mono); font-size: 12.5px; font-weight: 700;
+    padding: 3px 6px; margin-left: -6px; border-radius: 5px; cursor: pointer;
+  }
+  .tab-name-btn:hover { background: var(--hk-card); border-color: var(--hk-border); }
+  .tab-name-input {
+    font-family: var(--mono); font-size: 12.5px; font-weight: 700;
+    background: var(--hk-bg); color: var(--hk-text);
+    border: 1px solid var(--hk-accent); border-radius: 4px; padding: 2px 6px; width: 21ch; outline: none;
+  }
+  .agent-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(255,255,255,0.03); border: 1px solid var(--hk-border);
+    color: var(--hk-dim); font-family: var(--mono); font-size: 11px;
+    height: 22px; padding: 0 7px; border-radius: 5px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .agent-chip:hover { border-color: var(--hk-accent); color: var(--hk-text); background: var(--hk-card); }
+  .cli-badge {
+    width: 16px; height: 16px; border-radius: 3px;
+    background: #233c2e; border: 1px solid var(--hk-accent); color: var(--hk-accent);
+    font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+    position: relative; flex-shrink: 0;
+  }
+  .cli-pip {
+    position: absolute; right: -2px; bottom: -2px; width: 6px; height: 6px; border-radius: 999px;
+    background: var(--hk-accent); border: 1px solid var(--hk-chrome);
+  }
+  .copy-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; color: var(--hk-text); background: transparent; border: 0;
+    padding: 3px 5px; border-radius: 4px; cursor: pointer; min-width: 0; font-family: var(--mono);
+  }
+  .copy-chip:hover { background: var(--hk-card); color: var(--hk-accent); }
+  .copy-chip .ico { color: var(--hk-dim); flex-shrink: 0; }
+  .copy-chip .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18ch; }
+  .bar-right { margin-left: auto; display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+  .usage-pill {
+    font-size: 11.5px; color: var(--hk-dim); white-space: nowrap;
+    padding: 2px 9px 2px 6px; border-right: 1px solid var(--hk-border);
+    font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px 0 0 4px;
+  }
+  .usage-pill:hover { background: var(--hk-card); color: var(--hk-text); }
+  .usage-pill .pct { color: var(--hk-accent); font-weight: 600; }
+
+  /* Body */
+  .hk-body { display: flex; height: 326px; background: var(--hk-chrome); }
+  .hk-sidebar {
+    flex-shrink: 0; border-right: 1px solid var(--hk-border);
+    display: flex; flex-direction: column; padding: 8px; gap: 6px; font-size: 11px;
+  }
+  .sb-pills { display: flex; gap: 5px; }
+  .sb-pill {
+    flex: 1; border: 1px solid var(--hk-border); border-radius: 5px; padding: 4px 7px;
+    display: flex; justify-content: space-between; color: var(--hk-dim); background: rgba(255,255,255,0.02);
+  }
+  .sb-sec { font-size: 10px; letter-spacing: 0.08em; color: var(--faint); margin-top: 4px; }
+  .sb-row {
+    display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px;
+    color: var(--hk-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sb-row.sel { background: #2c313f; color: var(--hk-text); }
+  .sb-footer {
+    margin-top: auto; padding-top: 7px; border-top: 1px solid var(--hk-border);
+    display: flex; align-items: center; justify-content: space-between; color: var(--hk-dim); font-size: 10.5px;
+  }
+
+  .hk-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 6px; gap: 6px; }
+  .tiles { flex: 1 1 0; min-height: 0; display: flex; gap: 6px; }
+  .tile {
+    flex: 1 1 0; min-width: 0; background: var(--hk-bg);
+    border: 1px solid var(--hk-border); border-radius: 6px; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .tile-hdr {
+    height: 32px; padding: 0 8px; border-bottom: 1px solid var(--hk-border);
+    display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--hk-dim); background: #14171e;
+  }
+  .term-body { flex: 1 1 0; padding: 10px 12px; font-size: 11.5px; line-height: 1.5; color: #c9d1e3; overflow: hidden; }
+  .term-line-diff-add { color: #57d18c; }
+  .term-tmux-bar {
+    height: 17px; background: #182338; color: #8ab4f8; font-size: 10px;
+    padding: 0 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .compose-bar {
+    height: 30px; margin: 0 8px 8px; border: 1px solid rgba(61,214,140,0.45);
+    border-radius: 5px; padding: 0 8px; display: flex; align-items: center;
+    justify-content: space-between; font-size: 10.5px; color: var(--faint); background: #14171f;
+  }
+  .hk-statusbar {
+    height: 26px; border-top: 1px solid var(--hk-border); padding: 0 10px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--hk-dim); background: var(--hk-chrome);
+  }
+
+  /* Popovers */
+  .popover {
+    position: absolute; z-index: 20; width: 248px; background: #141720;
+    border: 1px solid var(--hk-border-hi); border-radius: 7px; padding: 10px 12px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.75); font-size: 11.5px; color: var(--hk-text);
+  }
+  .pop-title { font-weight: 700; padding-bottom: 6px; margin-bottom: 7px; border-bottom: 1px solid var(--hk-border); display: flex; justify-content: space-between; }
+  .pop-dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; margin: 0; }
+  .pop-dl dt { color: var(--hk-dim); } .pop-dl dd { margin: 0; text-align: right; }
+  .menu-sec { font-size: 9.5px; letter-spacing: 0.08em; color: var(--faint); margin: 7px 0 3px; text-transform: uppercase; }
+  .menu-sec:first-child { margin-top: 0; }
+  .menu-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 4px 6px; border-radius: 4px; color: var(--hk-text); font-size: 11.5px; cursor: pointer;
+  }
+  .menu-item:hover { background: var(--hk-card); }
+  .menu-item kbd { font-size: 10px; color: var(--hk-dim); border: 1px solid var(--hk-border); padding: 0 4px; border-radius: 3px; }
+
+  /* Blueprint Cards */
+  .sec-h { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin: 0 0 12px; }
+  .q-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; }
+  .q-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .q-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .q-tag {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+    color: var(--amber); background: rgba(242,184,75,0.12);
+    border: 1px solid rgba(242,184,75,0.3); padding: 1px 7px; border-radius: 4px;
+  }
+  .q-tag.pro { color: var(--green); background: var(--green-soft); border-color: rgba(61,214,140,0.35); }
+  .q-card h3 { margin: 0; font-size: 14px; }
+  .q-card p, .q-card ul { margin: 0; color: var(--dim); font-size: 12.5px; }
+  .q-card ul { padding-left: 17px; }
+  .q-card li { margin-bottom: 4px; }
+  .q-card li strong { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top-head">
+    <div>
+      <h1>Two-Row Desktop Chrome — Locked Final Blueprint</h1>
+      <p>All design decisions settled. Stacked on top of <strong>PR #1380 (<code>feat/minimal-ui</code>)</strong> — ready for <code>/fab-new</code> whenever you want to build.</p>
+    </div>
+  </div>
+
+  <div class="locked-bar">
+    <span class="lock-pill">✓ 2 top rows: 32 + 36 = 68 px</span>
+    <span class="lock-pill">✓ Row 1 left: [Toggle] [‹ ›] [■ Host nameplate ●]</span>
+    <span class="lock-pill">✓ Row 1 right: [+ Tab ▾] [&gt;_ {} ://] [Open ▾] [⋮]</span>
+    <span class="lock-pill">✓ OS window controls = outer corner inset only</span>
+    <span class="lock-pill">✓ Sidebar Top: [⬡ HexoKit] + width-adaptive folded host squares</span>
+    <span class="lock-pill">✓ Agent Bar: [Icon] Tab name (inline rename, icon stays put) · [CLI · model] &amp; [usage] → Details</span>
+    <span class="lock-pill">✓ Consistent Row 1 across all routes · Operator in ⋮</span>
+    <span class="lock-pill">✓ Snug bottom StatusBar + ›/‹ expand-collapse</span>
+    <span class="lock-pill">✓ Stacked on PR #1380</span>
+  </div>
+
+  <!-- Interactive test knobs -->
+  <div class="deck">
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">OS / Platform</div>
+      <div class="seg" data-key="os">
+        <button data-val="mac" class="active">macOS</button>
+        <button data-val="linux">Linux/Win</button>
+        <button data-val="web">Browser</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Route / Posture</div>
+      <div class="seg" data-key="route">
+        <button data-val="single" class="active">1 TTY</button>
+        <button data-val="split">Split</button>
+        <button data-val="workspace">Workspace</button>
+        <button data-val="board">Board</button>
+        <button data-val="host">Host /</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Sidebar · StatusBar · Hosts</div>
+      <div style="display:flex;gap:4px;">
+        <div class="seg" data-key="sidebar" style="flex:1">
+          <button data-val="open" class="active">SB On</button>
+          <button data-val="closed">Off</button>
+        </div>
+        <div class="seg" data-key="bottom" style="flex:1">
+          <button data-val="minimal" class="active">Snug</button>
+          <button data-val="statusbar">Full</button>
+        </div>
+        <div class="seg" data-key="hosts" style="flex:1">
+          <button data-val="7" class="active">7h</button>
+          <button data-val="12">12h</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Sidebar Width <span id="sbWidthReadout">250 px</span></div>
+      <div class="width-row">
+        <input type="range" id="sbSlider" min="200" max="360" step="10" value="250" />
+        <button class="w-btn" data-sb="210">210</button>
+        <button class="w-btn" data-sb="250">250</button>
+        <button class="w-btn" data-sb="320">320</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-lbl">Window Width <span id="widthReadout">1280 px</span></div>
+      <div class="width-row">
+        <input type="range" id="widthSlider" min="760" max="1400" step="10" value="1280" />
+        <button class="w-btn" data-w="860">860</button>
+        <button class="w-btn" data-w="1024">1024</button>
+        <button class="w-btn" data-w="1280">1280</button>
+        <button class="w-btn" id="toggleDrag">Drag</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Simulator -->
+  <div class="sim-stage">
+    <div class="sim-meta">
+      <div>Try: <strong>drag Sidebar Width</strong> to see host squares adapt · <strong>click tab name</strong> to inline-rename · <strong>click <code>Pi · opus</code> or <code>11% · 68 t/s</code></strong> for Agent details · <strong>click <code>●+N</code></strong> for all hosts</div>
+      <div id="budgetSummary"></div>
+    </div>
+    <div id="simWindow" class="sim-window" style="width:1280px"></div>
+  </div>
+
+  <!-- Locked Delta Map on top of PR #1380 -->
+  <h2 class="sec-h">[ Implementation Delta — Stacked on PR #1380 (feat/minimal-ui) ]</h2>
+  <div class="q-grid">
+    <div class="q-card">
+      <div class="q-head"><h3>Inherited directly from PR #1380</h3><span class="q-tag pro">KEEP</span></div>
+      <ul>
+        <li>Backend <code>bottomStatus</code> (<code>#{status-position}:#{status}</code>) + frontend <code>ViewerFitAddon</code> + viewer-local <code>clip-path</code> hiding of tmux bottom status (restores on sidebar close or tmux prompt).</li>
+        <li><code>DetailsPopover</code> (with <code>useOccludes("transient")</code>), <code>HostDetails</code>, <code>PaneSegment</code>, <code>PopOutButton</code>, and <code>BrowserHostStrip</code>.</li>
+        <li>More Controls overflow menu grouping (<code>VIEW</code> / <code>TAB</code> / <code>APP</code>) with Operator, Find, Export disclosure, Layout, Zoom, Copy pane ID &amp; tab link.</li>
+        <li>Always-on desktop compact layout (no Minimal UI toggle), preserving Mobile, Zen, Pop-out, and Split tile headers.</li>
+      </ul>
+    </div>
+
+    <div class="q-card">
+      <div class="q-head"><h3>Row 1 &amp; Sidebar Top changes (our stack)</h3><span class="q-tag">DELTA</span></div>
+      <ul>
+        <li><strong>Row heights</strong>: <code>32 px</code> Row 1 + <code>36 px</code> Row 2 (68 px total).</li>
+        <li><strong>Chrome OS symmetry on all desktop routes</strong>: Row 1 always owns <code>[SidebarToggle]</code> (top-left) + <code>[‹ ›]</code> Back/Forward + active host nameplate on the left, and <code>[+ Tab ▾]</code> + <code>[&gt;_ {} ://]</code> + <code>[Open ▾]</code> + <code>[⋮]</code> (three-dots replacing <code>⌄</code>) on the right. OS window controls remain pure outer corner insets.</li>
+        <li><strong>Host squares move to Sidebar Top</strong>: <code>[⬡ HexoKit]</code> + width-adaptive folded host squares (active pinned, overflow into <code>●+N</code> popover + <code>+</code>). When sidebar is closed or on <code>/</code>, Row 1’s <code>HostDetails</code> popover carries the quick host switcher strip at the top.</li>
+      </ul>
+    </div>
+
+    <div class="q-card">
+      <div class="q-head"><h3>Agent Bar &amp; Expandable StatusBar (our stack)</h3><span class="q-tag">DELTA</span></div>
+      <ul>
+        <li><strong>Tab-name-first Agent Bar with split targets</strong>: <code>StatusDot</code> stays pinned in place during inline rename so text never shifts; clicking the tab name renames inline (Enter/blur commits, Esc cancels); clicking <code>[CLI · model]</code> or <code>[11% · 68 t/s]</code> opens Agent Details popover.</li>
+        <li><strong>Expandable bottom StatusBar</strong>: snug sidebar footer default (<code>[⚙ Settings] [⊞][◫][∿][›]</code>); clicking <code>›</code> expands the full-width StatusBar with <code>‹</code> collapse; when sidebar is closed while StatusBar is expanded, <code>‹</code> sits left-aligned on the StatusBar.</li>
+        <li><strong>Future-ready <code>+ Tab ▾</code></strong>: cleanly isolated in Row 1 right ahead of the upcoming <code>⌘T</code>/<code>⌘N</code> unified launcher overhaul.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+const HOSTS = [
+  { id: 0, name: "mac-studio", color: "#27b364", os: "macOS", link: "Local", agents: 2, login: "sahil@studio" },
+  { id: 1, name: "build-01",   color: "#dfb032", os: "Linux", link: "Tailscale", agents: 6, login: "sahil@build-01" },
+  { id: 2, name: "loom-prod",  color: "#1f7a44", os: "Linux", link: "Tailscale", agents: 3, login: "sahil@loom-prod" },
+  { id: 3, name: "ws-01",      color: "#e6d4ff", os: "Linux", link: "Tailscale", agents: 1, login: "sahil@dev-ws-01" },
+  { id: 4, name: "ws-02",      color: "#b78bfa", os: "Linux", link: "Tailscale", agents: 4, login: "sahil@dev-ws-sahil-02.asia-south1-a" },
+  { id: 5, name: "ws-03",      color: "#8a5cf5", os: "Linux", link: "Tailscale", agents: 5, login: "sahil@dev-ws-03" },
+  { id: 6, name: "gpu-box",    color: "#4c9aff", os: "Linux", link: "Tailscale", agents: 2, login: "sahil@gpu-box" },
+  { id: 7, name: "staging",    color: "#f06595", os: "Linux", link: "Tailscale", agents: 1, login: "sahil@staging" },
+  { id: 8, name: "edge-eu",    color: "#ff922b", os: "Linux", link: "Tailscale", agents: 0, login: "sahil@edge-eu" },
+  { id: 9, name: "edge-us",    color: "#20c997", os: "Linux", link: "Tailscale", agents: 3, login: "sahil@edge-us" },
+  { id: 10, name: "lab-arm",   color: "#74c0fc", os: "Linux", link: "Tailscale", agents: 1, login: "sahil@lab-arm" },
+  { id: 11, name: "mini-m4",   color: "#adb5bd", os: "macOS", link: "Tailscale", agents: 2, login: "sahil@mini-m4" },
+];
+
+const state = {
+  os: "mac",
+  newTabPos: "right",
+  clickMode: "split",
+  hosts: "7",
+  activeHostIdx: 4,
+  route: "single",
+  sidebar: "open",
+  bottom: "minimal",
+  sbWidth: 250,
+  width: 1280,
+  showDrag: false,
+  openPop: null,
+  tabName: "review-ashish-ui-pr",
+  renaming: false,
+};
+
+function hexToRgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+
+// Dynamically compute how many host squares fit next to `⬡ HexoKit` inside `sbWidth`
+function calcMaxSquares(sbWidth) {
+  // 20px padding + ~88px `⬡ HexoKit` + 8px gap + 19px `+` = ~135px fixed
+  const avail = sbWidth - 135;
+  // Each square ~18px (14 + 4 gap); `●+N` badge ~34px when folded
+  return Math.max(1, Math.floor((avail - 34) / 18) + 1);
+}
+
+function renderHostSquares(count, maxVisible) {
+  const activeIdx = Math.min(state.activeHostIdx, count - 1);
+  const needFold = count > maxVisible;
+  let indices = [];
+  if (!needFold) {
+    for (let i = 0; i < count; i++) indices.push(i);
+  } else {
+    const keep = Math.max(1, maxVisible - 1);
+    indices.push(activeIdx);
+    for (let i = 0; i < count && indices.length < keep; i++) {
+      if (i !== activeIdx) indices.push(i);
+    }
+    indices.sort((a, b) => a - b);
+  }
+  const hidden = count - indices.length;
+  let html = `<div class="host-squares">`;
+  for (const idx of indices) {
+    const h = HOSTS[idx];
+    html += `<span class="hsq ${idx === activeIdx ? "sel" : ""}" data-host-idx="${idx}" style="background:${h.color}" title="${h.name} (${h.os} · ${h.agents} agents)"></span>`;
+  }
+  if (hidden > 0) {
+    html += `<span class="hsq-more" data-pop="hosts-list" title="${hidden} more hosts">●+${hidden}</span>`;
+  }
+  html += `<span class="hsq-add" title="Add host">+</span></div>`;
+  return html;
+}
+
+function render() {
+  document.querySelectorAll(".seg[data-key]").forEach(seg => {
+    const k = seg.dataset.key;
+    seg.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.val === String(state[k])));
+  });
+  document.getElementById("widthSlider").value = state.width;
+  document.getElementById("widthReadout").textContent = state.width + " px";
+  document.getElementById("sbSlider").value = state.sbWidth;
+  document.getElementById("sbWidthReadout").textContent = state.sbWidth + " px";
+  document.getElementById("toggleDrag").style.borderColor = state.showDrag ? "var(--green)" : "";
+  document.getElementById("toggleDrag").style.color = state.showDrag ? "var(--green)" : "";
+
+  const hostCount = Number(state.hosts);
+  const activeIdx = Math.min(state.activeHostIdx, hostCount - 1);
+  const h = HOSTS[activeIdx];
+  const hasSidebar = state.route !== "host";
+  const sbOpen = hasSidebar && state.sidebar === "open";
+  const isTerminal = state.route === "single" || state.route === "split";
+  const narrow = state.width < 980;
+  const veryNarrow = state.width < 860;
+  const maxSq = calcMaxSquares(state.sbWidth);
+
+  const topPx = 32 + 36 + (state.route === "split" ? 32 : 0);
+  const botPx = state.bottom === "statusbar" ? 26 + 17 : (!sbOpen && isTerminal ? 17 : 0);
+  const saved = 152 - (topPx + botPx);
+  document.getElementById("budgetSummary").innerHTML =
+    `Top: <strong>${topPx} px</strong> (32+36) · Sidebar fit: <strong>${Math.min(hostCount, maxSq)}/${hostCount} hosts</strong> · Reclaimed vs main: <strong>+${saved} px</strong>`;
+
+  const win = document.getElementById("simWindow");
+  win.style.width = state.width + "px";
+  win.classList.toggle("show-drag", state.showDrag);
+
+  const sidebarToggleBtn = hasSidebar ? `
+    <button class="hk-btn ${sbOpen ? "" : "active"}" data-act="toggle-sb" title="Toggle sidebar (⌘S)">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="1.5" y="2.5" width="13" height="11" rx="2"/>
+        <line x1="5.5" y1="2.5" x2="5.5" y2="13.5"/>
+        ${sbOpen ? '<rect x="2.3" y="3.3" width="2.5" height="9.4" fill="currentColor" stroke="none"/>' : ''}
+      </svg>
+    </button>` : "";
+
+  const historyBtns = `
+    <div class="hk-group" title="History Back / Forward">
+      <button title="Back (Alt+←)">‹</button>
+      <button title="Forward (Alt+→)">›</button>
+    </div>`;
+
+  const newBtn = state.route === "host"
+    ? `<div class="new-tab-split"><button>+ Workspace</button></div>`
+    : `<div class="new-tab-split"><button title="New Tab (⌘T)">+ Tab</button><button title="New Group / Workspace">▾</button></div>`;
+
+  const surfaceAndOpen = !isTerminal ? "" : `
+    <div class="hk-group" title="Surface toggles">
+      <button class="on" title="Terminal">&gt;_</button>
+      <button title="Code">{}</button>
+      <button class="${state.route==="split"?"on":""}" title="Web">://</button>
+    </div>
+    <div class="hk-group" title="Open in external app">
+      <button><span>❖</span>${veryNarrow ? "" : " Open"}</button>
+      <button style="padding:0 5px">▾</button>
+    </div>`;
+
+  const kebabBtn = `<button class="hk-btn ghost kebab ${state.openPop==="menu"?"active":""}" data-pop="menu" title="More controls">⋮</button>`;
+  const npSub = veryNarrow ? `${h.os} · ${h.agents} agt` : `${h.os} · ${h.link} · ${h.agents} agents`;
+
+  // ROW 1 (32px)
+  const row1 = `
+    <div class="hk-row1" style="--lit-color:${hexToRgba(h.color, 0.32)}">
+      ${state.os === "mac" ? `<div class="mac-lights"><span class="mac-dot r"></span><span class="mac-dot y"></span><span class="mac-dot g"></span></div>` : ""}
+      ${sidebarToggleBtn}
+      ${historyBtns}
+      ${state.newTabPos === "left" ? newBtn : ""}
+      <div class="nameplate" data-pop="host" title="Click for Host Details${!sbOpen && state.os !== "web" ? " & host switcher" : ""}">
+        <div class="np-top">
+          ${state.os !== "web" ? `<span class="np-sw" style="background:${h.color}"></span>` : ""}
+          <span>${h.name}</span>
+          <span class="np-dot"></span>
+        </div>
+        <div class="np-sub">${npSub}</div>
+      </div>
+      <div class="drag-spacer">DRAG REGION</div>
+      ${state.newTabPos === "right" ? newBtn : ""}
+      ${surfaceAndOpen}
+      ${state.route === "board" ? `<button class="hk-btn" title="Board autofit">⊞ Fit</button>` : ""}
+      ${kebabBtn}
+      ${state.os === "linux" ? `<div class="win-ctrls"><span class="win-btn">–</span><span class="win-btn">□</span><span class="win-btn">×</span></div>` : ""}
+    </div>`;
+
+  // ROW 2 LEFT (Sidebar Head: ⬡ HexoKit + width-adaptive folded squares)
+  const sidebarHead = sbOpen ? `
+    <div class="hk-sidebar-head" style="width:${state.sbWidth}px">
+      <span class="brand" title="HexoKit — Host Overview (/)"><span class="brand-hex">⬡</span>HexoKit</span>
+      ${state.os !== "web" ? `<span style="margin-left:auto">${renderHostSquares(hostCount, maxSq)}</span>` : ""}
+    </div>` : "";
+
+  const collapsedLeft = !sbOpen ? `<span class="brand" title="HexoKit — Host Overview (/)"><span class="brand-hex">⬡</span>${state.route==="host"?"HexoKit":""}</span>` : "";
+
+  // ROW 2 MAIN
+  let row2Main = "";
+  if (isTerminal) {
+    const paneVerbs = state.route === "single" ? `
+      <div class="hk-group r2">
+        <button title="Split horizontally">◫</button>
+        <button title="Split vertically">⬓</button>
+        <button title="Close pane">⊠</button>
+      </div>
+      <button class="hk-btn r2" title="Pop out terminal">↗</button>` : "";
+
+    const tabPart = `
+      <div style="display:inline-flex;align-items:center;gap:7px;min-width:0;padding:3px 6px;margin-left:-6px">
+        <span class="cli-badge">P<span class="cli-pip"></span></span>
+        ${state.renaming
+          ? `<input id="renameInput" class="tab-name-input" style="margin:-3px -6px" value="${state.tabName}" />`
+          : `<button class="tab-name-btn" style="padding:0;margin:0;border:0" data-act="start-rename" title="Click to rename tab">
+               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22ch">${state.tabName}</span>
+             </button>`}
+      </div>
+      ${state.width >= 940 ? `<button class="agent-chip" data-pop="agent" title="Click for Agent Details">Pi · opus</button>` : ""}`;
+
+    row2Main = `
+      ${collapsedLeft}
+      ${tabPart}
+      <button class="copy-chip" title="Copy git branch: kind-salamander">
+        <span class="ico">⑂</span><span class="txt">${veryNarrow ? "kind-sal…" : "kind-salamander"}</span>
+      </button>
+      <button class="copy-chip" title="Copy full path: ~/code/sahil87/hexokit.worktrees/kind-salamander">
+        <span class="ico">📁</span><span class="txt">${veryNarrow ? "kind-sal…" : "kind-salamander"}</span>
+      </button>
+      <div class="bar-right">
+        <div class="usage-pill" data-pop="agent" title="Click for Agent Details (context % · speed)">
+          <span class="pct">11%</span>${veryNarrow ? "" : " · 68 t/s"}
+        </div>
+        ${paneVerbs}
+      </div>`;
+  } else if (state.route === "workspace") {
+    row2Main = `${collapsedLeft}<span style="color:var(--hk-dim);font-size:12px">Workspace:</span><strong style="font-size:13px">hexokit</strong><span style="color:var(--hk-dim);font-size:11px">· 2 groups · 7 tabs</span><div class="bar-right"><button class="hk-btn r2">+ Group</button></div>`;
+  } else if (state.route === "board") {
+    row2Main = `${collapsedLeft}<span style="color:var(--hk-dim);font-size:12px">Board:</span><strong style="font-size:13px">Operators ▾</strong><span style="color:var(--hk-dim);font-size:11px">· 5 panes · 4 workspaces</span><div class="bar-right"><div class="hk-group r2"><button>◫ Split</button><button>▾</button></div></div>`;
+  } else {
+    row2Main = `${collapsedLeft}<span style="color:var(--hk-dim);font-size:12px;margin-left:8px">Host Overview</span><span style="color:var(--hk-dim);font-size:11px">· ${h.name} · 4 workspaces</span>`;
+  }
+
+  const row2 = `<div class="hk-row2">${sidebarHead}<div class="hk-agent-bar">${row2Main}</div></div>`;
+
+  // BODY
+  const sidebarHtml = sbOpen ? `
+    <aside class="hk-sidebar" style="width:${state.sbWidth}px">
+      <div class="sb-pills">
+        <div class="sb-pill"><span>✦ Conductors</span><span>0</span></div>
+        <div class="sb-pill"><span>● Operators</span><span>5</span></div>
+      </div>
+      <div class="sb-sec">WORK</div>
+      <div class="sb-row" style="color:var(--hk-text);font-weight:700">▾ hexokit <span style="margin-left:auto;color:var(--hk-dim);font-weight:400">4</span></div>
+      <div class="sb-row">P · 🎧 operator</div>
+      <div class="sb-row">P · rk-to-xk-audit</div>
+      <div class="sb-row sel">P · ${state.tabName}</div>
+      <div class="sb-row">P · compose-cmd-e-shortcut</div>
+      <div class="sb-sec" style="margin-top:8px">▾ fab_kit</div>
+      <div class="sb-row">P · opus-codex-eval</div>
+      ${state.bottom === "minimal" ? `
+      <div class="sb-footer">
+        <span style="border:1px solid var(--hk-border);padding:2px 7px;border-radius:4px">⚙ Settings</span>
+        <span style="display:inline-flex;align-items:center;gap:3px">
+          <button class="hk-btn active" style="height:20px;min-width:20px;padding:0;font-size:10px" title="Boards">⊞</button>
+          <button class="hk-btn" style="height:20px;min-width:20px;padding:0;font-size:10px" title="Pane">◫</button>
+          <button class="hk-btn" style="height:20px;min-width:20px;padding:0;font-size:10px" title="Host">∿</button>
+          <button class="hk-btn" data-act="toggle-sb-bar" style="height:20px;min-width:20px;padding:0;font-size:12px;color:var(--hk-accent);border-color:rgba(61,214,140,0.45)" title="Expand full status bar">›</button>
+        </span>
+      </div>` : ""}
+    </aside>` : "";
+
+  const showTmuxRow = state.bottom === "statusbar" || !sbOpen;
+  const termTile = (withHeader) => `
+    <div class="tile">
+      ${withHeader ? `<div class="tile-hdr"><span class="cli-badge" style="width:14px;height:14px;font-size:9px">P</span><strong style="color:var(--hk-text)">Pi</strong><span>· idle 4m</span><span style="margin-left:auto">📁 kind-salamander</span><div class="hk-group"><button>◫</button><button>⬓</button><button>⊠</button></div></div>` : ""}
+      <div class="term-body">
+        <div style="color:#6c758c">$ git status -sb</div>
+        <div style="color:var(--hk-accent)">## kind-salamander</div>
+        <div style="margin-top:8px;color:#6c758c"># Locked Two-Row Blueprint (32 + 36 = 68 px)</div>
+        <div class="term-line-diff-add">Row 1 (32px): [Toggle] [‹ ›] ${state.newTabPos==="left"?"[+ Tab ▾] ":""}[■ ${h.name} ●] ──drag── ${state.newTabPos==="right"?"[+ Tab ▾] ":""}[&gt;_ {} ://] [Open ▾] [⋮]</div>
+        <div class="term-line-diff-add">Row 2 (36px): [⬡ HexoKit · folded host squares] | [Pi] ${state.tabName} · [Pi · opus] · ⑂ branch · 📁 folder · 11% · 68 t/s · [Split/Close/Popout]</div>
+        <div class="term-line-diff-add">Bottom: Snug sidebar footer [⚙ Settings] [⊞][◫][∿][›] — click › to expand full StatusBar</div>
+      </div>
+      ${showTmuxRow ? `<div class="term-tmux-bar"><span>hexokit  0:${state.tabName}*</span><span>02:44</span></div>` : ""}
+      <div class="compose-bar">
+        <span>Compose — Enter sends · ⇧Enter newline · Alt+Enter inserts · Esc → terminal</span>
+        <span style="border:1px solid var(--hk-border);padding:2px 8px;border-radius:4px;color:var(--hk-text)">Send</span>
+      </div>
+    </div>`;
+
+  let mainContent = "";
+  if (state.route === "single") {
+    mainContent = `<div class="tiles">${termTile(false)}</div>`;
+  } else if (state.route === "split") {
+    mainContent = `<div class="tiles">${termTile(true)}<div class="tile"><div class="tile-hdr"><span>🌐</span><strong style="color:var(--hk-text)">Web</strong><span>/present/hexokit/workbench/</span><span style="margin-left:auto">✕</span></div><div class="term-body" style="display:flex;align-items:center;justify-content:center;color:var(--hk-dim)">[ Web Tile ]</div></div></div>`;
+  } else {
+    mainContent = `<div class="tile" style="padding:14px"><div style="color:var(--hk-accent);font-size:11px;margin-bottom:10px">[ ${state.route.toUpperCase()} VIEW ]</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;color:var(--hk-dim);font-size:11px"><div style="border:1px solid var(--hk-border);border-radius:6px;padding:10px;background:var(--hk-card)">● ${state.tabName}<br/><span style="color:var(--faint)">Pi · 11% ctx</span></div><div style="border:1px solid var(--hk-border);border-radius:6px;padding:10px;background:var(--hk-card)">● rk-to-xk-audit<br/><span style="color:var(--faint)">Pi · PR #1394</span></div><div style="border:1px solid var(--hk-border);border-radius:6px;padding:10px;background:var(--hk-card)">● operator<br/><span style="color:var(--faint)">idle · 5 watched</span></div></div></div>`;
+  }
+
+  const statusBarHtml = state.bottom === "statusbar" ? `
+    <div class="hk-statusbar">
+      ${sbOpen ? `
+        <span style="display:inline-flex;align-items:center;gap:6px;width:${state.sbWidth - 10}px;justify-content:space-between;padding-right:8px;border-right:1px solid var(--hk-border)">
+          <span style="border:1px solid var(--hk-border);padding:1px 6px;border-radius:4px">⚙ Settings</span>
+          <span style="display:inline-flex;align-items:center;gap:3px">
+            <button class="hk-btn active" style="height:18px;min-width:18px;padding:0;font-size:10px">⊞</button>
+            <button class="hk-btn" style="height:18px;min-width:18px;padding:0;font-size:10px">◫</button>
+            <button class="hk-btn" style="height:18px;min-width:18px;padding:0;font-size:10px">∿</button>
+            <button class="hk-btn" data-act="toggle-sb-bar" style="height:18px;min-width:18px;padding:0;font-size:12px;color:var(--hk-accent);border-color:rgba(61,214,140,0.45)" title="Collapse status bar">‹</button>
+          </span>
+        </span>` : `
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <button class="hk-btn" data-act="toggle-sb-bar" style="height:18px;min-width:18px;padding:0 5px;font-size:12px;color:var(--hk-accent);border-color:rgba(61,214,140,0.45)" title="Collapse status bar">‹</button>
+          <span style="border:1px solid var(--hk-border);padding:1px 6px;border-radius:4px">⚙ Settings</span>
+        </span>`}
+      <span>⑂ kind-salamander · agt idle 4m · tmx %69 · cwd kind-salamander</span>
+      <span>cpu 23% · mem 18% · ◷ 3 · ${h.name} · ⌘K <span style="color:var(--hk-accent)">●</span></span>
+    </div>` : "";
+
+  let popHtml = "";
+  if (state.openPop === "host") {
+    popHtml = `
+      <div class="popover" style="top:36px;left:${state.os==="mac"?220:150}px">
+        ${!sbOpen && state.os !== "web" ? `
+          <div class="menu-sec">Switch Host</div>
+          <div style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--hk-border)">${renderHostSquares(hostCount, 12)}</div>` : ""}
+        <div class="pop-title"><span>${h.name} · Connected</span><span style="color:var(--hk-accent)">●</span></div>
+        <div style="color:var(--hk-dim);margin-bottom:8px;font-size:11px">${h.login}</div>
+        <dl class="pop-dl">
+          <dt>CPU</dt><dd>23%</dd>
+          <dt>Memory</dt><dd style="color:var(--hk-accent)">11G / 63G</dd>
+          <dt>Disk</dt><dd>42G / 200G · up 4d</dd>
+          <dt>Load</dt><dd>0.84 · 1.15 · 0.98</dd>
+        </dl>
+      </div>`;
+  } else if (state.openPop === "hosts-list") {
+    const items = HOSTS.slice(0, hostCount).map((item, i) => `
+      <div class="menu-item" data-host-idx="${i}">
+        <span style="display:inline-flex;align-items:center;gap:7px">
+          <span style="width:10px;height:10px;border-radius:2.5px;background:${item.color};display:inline-block"></span>
+          <strong style="font-weight:${i===activeIdx?700:400}">${item.name}</strong>
+        </span>
+        <span style="color:var(--hk-dim);font-size:10.5px">${item.agents} agt ${i===activeIdx?"✓":""}</span>
+      </div>`).join("");
+    popHtml = `
+      <div class="popover" style="top:72px;left:12px;width:236px">
+        <div class="menu-sec">Hosts (${hostCount})</div>
+        ${items}
+        <div style="border-top:1px solid var(--hk-border);margin-top:6px;padding-top:6px">
+          <div class="menu-item"><span style="color:var(--hk-accent)">+ Add host…</span><kbd>⌥⌘←/→</kbd></div>
+        </div>
+      </div>`;
+  } else if (state.openPop === "agent") {
+    popHtml = `
+      <div class="popover" style="top:72px;left:${sbOpen ? state.sbWidth + 14 : 44}px">
+        <div class="pop-title"><span>${state.tabName}</span><span style="color:var(--hk-dim);font-weight:400">Pi</span></div>
+        <dl class="pop-dl">
+          <dt>Model</dt><dd>claude-opus-4-6</dd>
+          <dt>Reasoning</dt><dd>High</dd>
+          <dt>Context used</dt><dd style="color:var(--hk-accent)">11%</dd>
+          <dt>Tokens</dt><dd>110k / 1M</dd>
+          <dt>Speed</dt><dd style="color:var(--blue)">68 tok/s</dd>
+        </dl>
+      </div>`;
+  } else if (state.openPop === "menu") {
+    popHtml = `
+      <div class="popover" style="top:36px;right:${state.os==="linux"?92:10}px;width:240px">
+        <div class="menu-sec">View</div>
+        <div class="menu-item"><span>Find in terminal</span><kbd>⇧⌘F</kbd></div>
+        <div class="menu-item"><span>Export terminal output</span><span>▸</span></div>
+        <div class="menu-item"><span>Layout: Single</span><span>✓</span></div>
+        <div class="menu-item" data-act="toggle-sb-bar"><span>${state.bottom==="statusbar"?"Collapse":"Expand"} status bar</span><span>${state.bottom==="statusbar"?"‹":"›"}</span></div>
+        <div class="menu-sec">Tab</div>
+        <div class="menu-item" data-act="start-rename"><span>Rename tab</span><kbd>⌘K</kbd></div>
+        <div class="menu-item"><span>Copy pane ID</span><span style="color:var(--hk-dim)">%69</span></div>
+        <div class="menu-item"><span>Copy tab link</span><span>🔗</span></div>
+        <div class="menu-sec">App</div>
+        <div class="menu-item"><span>🎧 Operator</span><kbd>⌘J</kbd></div>
+        <div class="menu-item"><span>↻ Refresh page</span><span></span></div>
+        <div class="menu-item"><span>✦ What’s new</span><span></span></div>
+        <div class="menu-item"><span>⚙ Settings</span><kbd>⌘,</kbd></div>
+      </div>`;
+  }
+
+  win.innerHTML = `${row1}${row2}<div class="hk-body">${sidebarHtml}<div class="hk-main">${mainContent}</div></div>${statusBarHtml}${popHtml}`;
+
+  // Wire triggers
+  win.querySelectorAll("[data-pop]").forEach(el => {
+    el.addEventListener("click", e => {
+      e.stopPropagation();
+      state.openPop = state.openPop === el.dataset.pop ? null : el.dataset.pop;
+      render();
+    });
+  });
+  win.querySelectorAll("[data-act='toggle-sb']").forEach(el => {
+    el.addEventListener("click", e => { e.stopPropagation(); state.sidebar = state.sidebar === "open" ? "closed" : "open"; render(); });
+  });
+  win.querySelectorAll("[data-act='toggle-sb-bar']").forEach(el => {
+    el.addEventListener("click", e => { e.stopPropagation(); state.bottom = state.bottom === "minimal" ? "statusbar" : "minimal"; state.openPop = null; render(); });
+  });
+  win.querySelectorAll("[data-act='start-rename']").forEach(el => {
+    el.addEventListener("click", e => {
+      e.stopPropagation();
+      state.renaming = true; state.openPop = null; render();
+      const inp = document.getElementById("renameInput");
+      if (inp) {
+        inp.focus(); inp.select();
+        const commit = () => { if (inp.value.trim()) state.tabName = inp.value.trim(); state.renaming = false; render(); };
+        inp.addEventListener("keydown", ev => {
+          if (ev.key === "Enter") commit();
+          if (ev.key === "Escape") { state.renaming = false; render(); }
+        });
+        inp.addEventListener("blur", commit);
+      }
+    });
+  });
+  win.querySelectorAll("[data-host-idx]").forEach(el => {
+    el.addEventListener("click", e => {
+      e.stopPropagation();
+      state.activeHostIdx = Number(el.dataset.hostIdx);
+      state.openPop = null; render();
+    });
+    el.addEventListener("mouseenter", () => {
+      const idx = Number(el.dataset.hostIdx);
+      const item = HOSTS[idx];
+      const np = win.querySelector(".nameplate");
+      if (np) {
+        const top = np.querySelector(".np-top");
+        const sub = np.querySelector(".np-sub");
+        if (top) top.innerHTML = `<span class="np-sw" style="background:${item.color}"></span><span>${idx!==activeIdx?"→ ":""}${item.name}</span><span class="np-dot"></span>`;
+        if (sub) sub.textContent = `${item.os} · ${item.link} · ${item.agents} agents`;
+      }
+    });
+    el.addEventListener("mouseleave", () => {
+      const np = win.querySelector(".nameplate");
+      if (np) {
+        const top = np.querySelector(".np-top");
+        const sub = np.querySelector(".np-sub");
+        if (top) top.innerHTML = `<span class="np-sw" style="background:${h.color}"></span><span>${h.name}</span><span class="np-dot"></span>`;
+        if (sub) sub.textContent = npSub;
+      }
+    });
+  });
+}
+
+document.querySelectorAll(".seg[data-key]").forEach(seg => {
+  const k = seg.dataset.key;
+  seg.querySelectorAll("button").forEach(b => {
+    b.addEventListener("click", () => { state[k] = b.dataset.val; state.openPop = null; render(); });
+  });
+});
+document.getElementById("widthSlider").addEventListener("input", e => { state.width = Number(e.target.value); render(); });
+document.getElementById("sbSlider").addEventListener("input", e => { state.sbWidth = Number(e.target.value); render(); });
+document.querySelectorAll(".w-btn[data-w]").forEach(b => b.addEventListener("click", () => { state.width = Number(b.dataset.w); render(); }));
+document.querySelectorAll(".w-btn[data-sb]").forEach(b => b.addEventListener("click", () => { state.sbWidth = Number(b.dataset.sb); render(); }));
+document.getElementById("toggleDrag").addEventListener("click", () => { state.showDrag = !state.showDrag; render(); });
+document.addEventListener("click", () => { if (state.openPop) { state.openPop = null; render(); } });
+
+render();
+</script>
+</body>
+</html>
