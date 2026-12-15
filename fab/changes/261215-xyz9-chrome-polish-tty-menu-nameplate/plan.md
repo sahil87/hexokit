@@ -135,35 +135,35 @@ A shared `<TtyOverflowMenu>` (`▾` chevron button, `aria-label="More terminal a
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Toggling `StatusBar` expand/collapse on desktop produces zero vertical or horizontal shift (`ΔY = 0px`, `ΔX = 0px`) on `SectionRail` and zero gap change beneath `BottomPanels`/sidebar tree, while the floating content column retains a 6 px bottom inset.
-- [ ] A-002 R2: `Refresh page` renders in-bar in Row 1 at `24px` height immediately left of `More controls` (`⋮`) on desktop terminal mode, and stays immediately left of `⋮` (`[⚙] [⟳] [⋮]`) when the sidebar is collapsed or on `/`.
-- [ ] A-003 R3: Row 1 host nameplate renders as a single-line `24px` frosted chrome pill (`[■] <name> ●`) with no second metadata line or unbacked rack icon, readable over `hex` and all other strip effects in dark and light themes.
-- [ ] A-004 R4: Clicking the Row 1 host pill opens `HostDetails` displaying `OS · Link · N agents` (with kind glyph) below `user@machine` and above live host metrics.
-- [ ] A-005 R5: Desktop-terminal Row 1 `⋮` menu omits `Expand/Collapse status bar`, `TAB` section duplicates (`Split H/V`, `Rename tab`, `Copy tab link`, `Close pane`, `Layout`), and TTY tools (`Find`, `Export`, `Copy pane ID`), while keeping `Fixed width`, `Terminal` font, `App zoom`, and `APP` rows.
-- [ ] A-006 R6: Unified Row 2 (solo) and Split TTY tile header render the identical right-side TTY cluster (`usage | [Split H | Split V | Close Pane] [🔗] [↗]`), mount `<TtyOverflowMenu>` (`▾`) at the very right end containing `Find in terminal`, `Export terminal output ▸`, and `Copy pane ID (%N)`, and omit `TtyHeaderCwd` from Split TTY tile headers.
+- [x] A-001 R1: Toggling `StatusBar` expand/collapse on desktop produces zero vertical or horizontal shift (`ΔY = 0px`, `ΔX = 0px`) on `SectionRail` and zero gap change beneath `BottomPanels`/sidebar tree, while the floating content column retains a 6 px bottom inset.
+- [x] A-002 R2: `Refresh page` renders in-bar in Row 1 at `24px` height immediately left of `More controls` (`⋮`) on desktop terminal mode, and stays immediately left of `⋮` (`[⚙] [⟳] [⋮]`) when the sidebar is collapsed or on `/`.
+- [x] A-003 R3: Row 1 host nameplate renders as a single-line `24px` frosted chrome pill (`[■] <name> ●`) with no second metadata line or unbacked rack icon, readable over `hex` and all other strip effects in dark and light themes.
+- [x] A-004 R4: Clicking the Row 1 host pill opens `HostDetails` displaying `OS · Link · N agents` (with kind glyph) below `user@machine` and above live host metrics.
+- [x] A-005 R5: Desktop-terminal Row 1 `⋮` menu omits `Expand/Collapse status bar`, `TAB` section duplicates (`Split H/V`, `Rename tab`, `Copy tab link`, `Close pane`, `Layout`), and TTY tools (`Find`, `Export`, `Copy pane ID`), while keeping `Fixed width`, `Terminal` font, `App zoom`, and `APP` rows.
+- [x] A-006 R6: Unified Row 2 (solo) and Split TTY tile header render the identical right-side TTY cluster (`usage | [Split H | Split V | Close Pane] [🔗] [↗]`), mount `<TtyOverflowMenu>` (`▾`) at the very right end containing `Find in terminal`, `Export terminal output ▸`, and `Copy pane ID (%N)`, and omit `TtyHeaderCwd` from Split TTY tile headers.
 
 ### Behavioral Correctness
 
-- [ ] A-007 R5: Mobile terminal (`isMobile`) and Board (`mode === "board"`) overflow menus still retain their fallback `Split`, `Close pane`/`Kill`, `Copy tab link`, and `Layout` rows.
-- [ ] A-008 R6: Clicking `▾` (`More terminal actions`) registers transient occlusion (`useOccludes("transient", open)`), closes on Escape and outside click, expands `Export terminal output ▸` inline with alt-screen disable handling on pane history, and copies the owning tile's active pane ID with a toast.
+- [x] A-007 R5: Mobile terminal (`isMobile`) and Board (`mode === "board"`) overflow menus still retain their fallback `Split`, `Close pane`/`Kill`, `Copy tab link`, and `Layout` rows.
+- [x] A-008 R6: Clicking `▾` (`More terminal actions`) registers transient occlusion (`useOccludes("transient", open)`), closes on Escape and outside click, expands `Export terminal output ▸` inline with alt-screen disable handling on pane history, and copies the owning tile's active pane ID with a toast.
 
 ### Removal Verification
 
-- [ ] A-009 R5: `StatusBarToggleMenuRow` and the `status-bar-toggle` registry entry are removed with no dead symbols left behind.
-- [ ] A-010 R3: Two-line `.rk-terminal-host` stacking rules (`flex-direction: column`, `padding-left: 24px`, absolute `KindGlyph` offset) are retired from `globals.css`.
-- [ ] A-011 R6: `TtyHeaderCwd` is no longer rendered in `SurfaceLayout` split TTY tile headers (and unused code cleaned up if no call sites remain).
+- [x] A-009 R5: `StatusBarToggleMenuRow` and the `status-bar-toggle` registry entry are removed with no dead symbols left behind.
+- [x] A-010 R3: Two-line `.rk-terminal-host` stacking rules (`flex-direction: column`, `padding-left: 24px`, absolute `KindGlyph` offset) are retired from `globals.css`.
+- [x] A-011 R6: `TtyHeaderCwd` is no longer rendered in `SurfaceLayout` split TTY tile headers (and unused code cleaned up if no call sites remain).
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests in `shell.test.tsx` and `status-bar.test.tsx` verify zero bottom padding on `stage`, 6 px bottom inset on content, and aligned `status-bar-sidebar-rail` geometry.
-- [ ] A-013 R2: Unit tests in `top-bar.test.tsx` verify `Refresh page` is in-bar in desktop terminal mode and ordered `Gear → Refresh → chevron` when collapsed.
-- [ ] A-014 R3: Unit tests in `nameplate.test.tsx` and `titlebar-strip.test.tsx` verify single-line pill rendering and `HostDetails` popover metadata.
-- [ ] A-015 R5: Unit tests in `top-bar.test.tsx`, `minimal-terminal.test.tsx`, `tty-header-telemetry.test.tsx`, and `surface-layout*.test.tsx` verify slimmed `⋮`, `<TtyOverflowMenu>` rows, right-side usage placement, and absence of `TtyHeaderCwd` in split headers.
+- [x] A-012 R1: Unit tests in `shell.test.tsx` and `status-bar.test.tsx` verify zero bottom padding on `stage`, 6 px bottom inset on content, and aligned `status-bar-sidebar-rail` geometry.
+- [x] A-013 R2: Unit tests in `top-bar.test.tsx` verify `Refresh page` is in-bar in desktop terminal mode and ordered `Gear → Refresh → chevron` when collapsed.
+- [x] A-014 R3: Unit tests in `nameplate.test.tsx` and `titlebar-strip.test.tsx` verify single-line pill rendering and `HostDetails` popover metadata.
+- [x] A-015 R5: Unit tests in `top-bar.test.tsx`, `minimal-terminal.test.tsx`, `tty-header-telemetry.test.tsx`, and `surface-layout*.test.tsx` verify slimmed `⋮`, `<TtyOverflowMenu>` rows, right-side usage placement, and absence of `TtyHeaderCwd` in split headers.
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: Changes follow HexoKit's `controlClass`, `DetailsPopover`/`@floating-ui/react`, `Tip`, `useOccludes`, and TypeScript type-narrowing conventions without adding redundant helpers or narrated comments.
-- [ ] A-017 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and affected `just test-e2e` specs pass cleanly; `just build` succeeds.
+- [x] A-016 Pattern consistency: Changes follow HexoKit's `controlClass`, `DetailsPopover`/`@floating-ui/react`, `Tip`, `useOccludes`, and TypeScript type-narrowing conventions without adding redundant helpers or narrated comments.
+- [x] A-017 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and affected `just test-e2e` specs pass cleanly; `just build` succeeds.
 
 ## Assumptions
 
@@ -178,3 +178,8 @@ A shared `<TtyOverflowMenu>` (`▾` chevron button, `aria-label="More terminal a
 | 7 | Confident | In split TTY headers, show `Find` and `Export` in `<TtyOverflowMenu>` on the primary bare tty leaf (`firstBareTtyLeafId`), and `Copy pane ID` on every visible tty tile for that tile's active pane | Matches existing primary-only find/export wiring in `SurfaceLayout` | S:75 R:85 A:85 D:80 |
 
 7 assumptions (5 certain, 2 confident, 0 tentative).
+
+## Deletion Candidates
+
+- `app/frontend/src/components/desktop-shell/nameplate.tsx` (`connected === undefined` multi-field fold branch) — `Nameplate` is only mounted in production with `connected` defined (single-line pill); the legacy non-terminal multi-field fold branch is exercised only by `nameplate.test.tsx` and could be retired in a dedicated cleanup if no standalone consumer returns.
+

@@ -3298,6 +3298,38 @@ export function SurfaceLayout({
       kind === "tty" && tileStatusWindow
         ? resolveWindowCliDisplayName(tileStatusWindow)
         : label;
+    const tileCopyLinkNode =
+      showVerbs && !popoutTile && (arity > 1 || (leafHome !== undefined && leafHome !== windowId))
+        ? (() => {
+            const tileTabUrl = buildCanonicalTabUrl({
+              canonicalUrl: tabLinkCtx.canonicalUrl,
+              windowOrigin: tabLinkCtx.windowOrigin,
+              server,
+              windowId: tileWinId,
+            });
+            if (!tileTabUrl) return null;
+            const copied = copiedTileLinkLeaf === leafId;
+            return (
+              <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
+                <button
+                  type="button"
+                  data-testid="tile-header-copy-link"
+                  data-no-tile-drag
+                  aria-label={`Copy tab link for ${homeName ?? label}`}
+                  onClick={() => {
+                    copyTileLink(leafId, tileTabUrl);
+                    optionalToast?.addToast(`Copied ${tileTabUrl}`);
+                  }}
+                  className={`${VERB_BUTTON_CLASS} ${
+                    copied ? "text-accent-green" : "hover:text-text-primary"
+                  }`}
+                >
+                  {copied ? <CheckGlyph /> : <LinkGlyph />}
+                </button>
+              </Tip>
+            );
+          })()
+        : null;
     const positionStyle: React.CSSProperties | undefined =
       hidden || mobile
         ? undefined
@@ -3543,35 +3575,7 @@ export function SurfaceLayout({
                   onSplit={(horizontal) => onSplitPane(horizontal, tileWinId)}
                   onClose={() => onClosePane(tileWinId)}
                 />
-                {showVerbs && !popoutTile && (arity > 1 || (leafHome !== undefined && leafHome !== windowId)) && (() => {
-                  const tileTabUrl = buildCanonicalTabUrl({
-                    canonicalUrl: tabLinkCtx.canonicalUrl,
-                    windowOrigin: tabLinkCtx.windowOrigin,
-                    server,
-                    windowId: tileWinId,
-                  });
-                  if (!tileTabUrl) return null;
-                  const copied = copiedTileLinkLeaf === leafId;
-                  return (
-                    <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
-                      <button
-                        type="button"
-                        data-testid="tile-header-copy-link"
-                        data-no-tile-drag
-                        aria-label={`Copy tab link for ${homeName ?? label}`}
-                        onClick={() => {
-                          copyTileLink(leafId, tileTabUrl);
-                          optionalToast?.addToast(`Copied ${tileTabUrl}`);
-                        }}
-                        className={`${VERB_BUTTON_CLASS} ${
-                          copied ? "text-accent-green" : "hover:text-text-primary"
-                        }`}
-                      >
-                        {copied ? <CheckGlyph /> : <LinkGlyph />}
-                      </button>
-                    </Tip>
-                  );
-                })()}
+                {tileCopyLinkNode}
                 {showVerbs && !canPopOutTile && (
                   <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
                 )}
@@ -3669,35 +3673,7 @@ export function SurfaceLayout({
               <>
                 {/* Copy tab link for non-tty split/foreign tiles (tty tiles render
                     it directly between PaneSegment and PopOut to match Row 2). */}
-                {(kind !== "tty" || !(tile.visible && onSplitPane && onClosePane)) && (arity > 1 || (leafHome !== undefined && leafHome !== windowId)) && (() => {
-                  const tileTabUrl = buildCanonicalTabUrl({
-                    canonicalUrl: tabLinkCtx.canonicalUrl,
-                    windowOrigin: tabLinkCtx.windowOrigin,
-                    server,
-                    windowId: tileWinId,
-                  });
-                  if (!tileTabUrl) return null;
-                  const copied = copiedTileLinkLeaf === leafId;
-                  return (
-                    <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
-                      <button
-                        type="button"
-                        data-testid="tile-header-copy-link"
-                        data-no-tile-drag
-                        aria-label={`Copy tab link for ${homeName ?? label}`}
-                        onClick={() => {
-                          copyTileLink(leafId, tileTabUrl);
-                          optionalToast?.addToast(`Copied ${tileTabUrl}`);
-                        }}
-                        className={`${VERB_BUTTON_CLASS} ${
-                          copied ? "text-accent-green" : "hover:text-text-primary"
-                        }`}
-                      >
-                        {copied ? <CheckGlyph /> : <LinkGlyph />}
-                      </button>
-                    </Tip>
-                  );
-                })()}
+                {(kind !== "tty" || !(tile.visible && onSplitPane && onClosePane)) && tileCopyLinkNode}
                 {/* ↩ send home (R14): FOREIGN leaves only, whose home ≠ the
                     route window (a self-address is grammar-invalid, guarded
                     anyway); disabled while the home window is dead — the
