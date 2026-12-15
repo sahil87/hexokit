@@ -57,6 +57,12 @@ func TestPostSiteGolden(t *testing.T) {
 	if !strings.Contains(archive, `<small>3.26-b</small>`) {
 		t.Errorf("release entries must keep their ID label: %s", archive)
 	}
+	if strings.Contains(archive, `class="preview-bar`) || strings.Contains(archive, `data-upcoming="true"`) {
+		t.Errorf("public archive must omit preview-only controls: %s", archive)
+	}
+	if !strings.Contains(archive, `through v10.1.0`) {
+		t.Errorf("public archive must display the released version chip: %s", archive)
+	}
 	for _, name := range []string{"12.0", "_templates", "_internal"} {
 		if _, err := os.Stat(filepath.Join(output, name)); !os.IsNotExist(err) {
 			t.Errorf("%s should not be published: %v", name, err)
@@ -159,6 +165,25 @@ func TestPostSitePreview(t *testing.T) {
 	}
 	if err := WritePostSite(source, output, PostSiteOptions{Released: "10.1.0"}, fixtureTime); err == nil {
 		t.Error("expected a nonempty destination to be rejected")
+	}
+
+	// Passing Released alongside Upcoming flags posts newer than Released as upcoming
+	// while keeping the preview toolbar and template source folder labels.
+	tagged := filepath.Join(t.TempDir(), "_site")
+	if err := WritePostSite(source, tagged, PostSiteOptions{Released: "10.1.0", Upcoming: true}, fixtureTime); err != nil {
+		t.Fatal(err)
+	}
+	taggedArchive := siteFile(t, tagged, "index.html")
+	for _, want := range []string{
+		`data-upcoming="true"`,
+		`class="preview-bar`,
+		`_templates/map`,
+		`id="post-12.0"`,
+		`<span class="chip warn">upcoming</span>`,
+	} {
+		if !strings.Contains(taggedArchive, want) {
+			t.Errorf("preview archive missing %q", want)
+		}
 	}
 }
 

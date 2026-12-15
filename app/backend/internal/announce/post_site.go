@@ -2,6 +2,7 @@ package announce
 
 import (
 	"cmp"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type postListing struct {
@@ -39,37 +41,31 @@ type postFeed struct {
 	Posts       []postListing `json:"posts"`
 }
 
-var postArchive = template.Must(template.New("archive").Parse(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>What's new in HexoKit</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; background: Canvas; color: CanvasText; font: 16px/1.5 system-ui, sans-serif; }
-    main { max-width: 44rem; margin: 3rem auto; padding-inline: 1.25rem; }
-    ul { list-style: none; padding: 0; }
-    li { border-block-start: 1px solid color-mix(in srgb, CanvasText 25%, Canvas); padding-block: 1rem; }
-    li p { margin: .25rem 0 0; }
-    h2 { font-size: 1.125rem; margin: 0; }
-    small { font-family: ui-monospace, monospace; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>What's new in HexoKit</h1>
-    {{if .}}<ul>
-      {{range .}}<li>
-        <small>{{.Label}}</small>
-        <h2><a href="{{.ID}}/">{{.Title}}</a></h2>
-        <p>{{.Teaser}}</p>
-      </li>{{end}}
-    </ul>{{else}}<p>No posts have been published yet.</p>{{end}}
-  </main>
-</body>
-</html>
-`))
+//go:embed archive.html
+var postArchiveSource string
+
+var postArchive = template.Must(template.New("archive").Parse(postArchiveSource))
+
+type archiveEntry struct {
+	ID          string
+	Label       string
+	Title       string
+	Teaser      string
+	Folder      string
+	IsTemplate  bool
+	IsWelcome   bool
+	IsUpcoming  bool
+	TitleRunes  int
+	TeaserRunes int
+}
+
+type archivePageData struct {
+	Upcoming      bool
+	Released      string
+	Posts         []archiveEntry
+	ReleaseCount  int
+	TemplateCount int
+}
 
 // PostSiteOptions selects what a post-site build publishes.
 type PostSiteOptions struct {
@@ -81,7 +77,7 @@ type PostSiteOptions struct {
 
 // WritePostSite builds a complete site before replacing the empty destination.
 func WritePostSite(source fs.FS, destination string, options PostSiteOptions, generatedAt time.Time) error {
-	released, err := releasedVersion(options)
+	released, hasReleased, err := releasedVersion(options)
 	if err != nil {
 		return err
 	}
@@ -104,7 +100,7 @@ func WritePostSite(source fs.FS, destination string, options PostSiteOptions, ge
 	}
 	defer os.RemoveAll(stage)
 
-	if err := buildPostSite(tree, source, stage, options.Upcoming, released, generatedAt); err != nil {
+	if err := buildPostSite(tree, source, stage, options.Upcoming, released, hasReleased, generatedAt); err != nil {
 		return err
 	}
 	if exists {
@@ -118,20 +114,21 @@ func WritePostSite(source fs.FS, destination string, options PostSiteOptions, ge
 }
 
 // releasedVersion parses the version a public build publishes through. An
-// upcoming preview has no bound.
-func releasedVersion(options PostSiteOptions) ([3]int, error) {
-	if options.Upcoming {
-		return [3]int{}, nil
-	}
+// upcoming preview has no bound, though an optional Released value may still
+// be supplied to flag unreleased posts in the preview archive.
+func releasedVersion(options PostSiteOptions) ([3]int, bool, error) {
 	released := strings.TrimSpace(options.Released)
 	if released == "" {
-		return [3]int{}, errors.New("released version is required for a public build")
+		if options.Upcoming {
+			return [3]int{}, false, nil
+		}
+		return [3]int{}, false, errors.New("released version is required for a public build")
 	}
 	parts, ok := releaseParts(released)
 	if !ok {
-		return [3]int{}, fmt.Errorf("released version %q must be MAJOR.MINOR.PATCH", released)
+		return [3]int{}, false, fmt.Errorf("released version %q must be MAJOR.MINOR.PATCH", released)
 	}
-	return parts, nil
+	return parts, true, nil
 }
 
 // live reports whether a post belongs in a public build for the released version.
@@ -153,19 +150,45 @@ func minorAtOrBelow(minor string, released [3]int) bool {
 	return parts[1] <= released[1]
 }
 
-func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool, released [3]int, generatedAt time.Time) error {
+func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool, released [3]int, hasReleased bool, generatedAt time.Time) error {
 	if len(tree.shared) > 0 {
 		if err := copyPostFolder(source, sharedDir, filepath.Join(directory, sharedDir)); err != nil {
 			return err
 		}
 	}
 	feed := postFeed{Schema: 1, GeneratedAt: generatedAt.UTC(), Posts: make([]postListing, 0)}
-	copyPost := func(post postSource) error {
+	page := archivePageData{
+		Upcoming: upcoming,
+		Posts:    make([]archiveEntry, 0),
+	}
+	if hasReleased {
+		page.Released = fmt.Sprintf("v%d.%d.%d", released[0], released[1], released[2])
+	}
+	copyPost := func(post postSource, isTemplate bool) error {
 		if err := copyPostFolder(source, post.folder, filepath.Join(directory, post.id)); err != nil {
 			return err
 		}
 		_, hasThumb := post.files["thumb.webp"]
-		feed.Posts = append(feed.Posts, postListing{ID: post.id, Title: post.meta.title, Teaser: post.meta.teaser, Thumb: hasThumb})
+		listing := postListing{ID: post.id, Title: post.meta.title, Teaser: post.meta.teaser, Thumb: hasThumb}
+		feed.Posts = append(feed.Posts, listing)
+		entry := archiveEntry{
+			ID:          listing.ID,
+			Label:       listing.Label(),
+			Title:       listing.Title,
+			Teaser:      listing.Teaser,
+			IsTemplate:  isTemplate,
+			IsWelcome:   post.id == WelcomePostID,
+			IsUpcoming:  upcoming && !isTemplate && hasReleased && post.minor != "" && !minorAtOrBelow(post.minor, released),
+			TitleRunes:  utf8.RuneCountInString(listing.Title),
+			TeaserRunes: utf8.RuneCountInString(listing.Teaser),
+		}
+		if isTemplate {
+			entry.Folder = post.folder
+			page.TemplateCount++
+		} else {
+			page.ReleaseCount++
+		}
+		page.Posts = append(page.Posts, entry)
 		return nil
 	}
 
@@ -183,11 +206,20 @@ func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool,
 		listed = append(listed, post)
 	}
 	slices.SortFunc(listed, comparePosts)
-	if upcoming {
-		listed = append(listed, tree.templates...)
+	for _, post := range listed {
+		if err := copyPost(post, false); err != nil {
+			return err
+		}
 	}
-	for _, post := range append(listed, welcome...) {
-		if err := copyPost(post); err != nil {
+	if upcoming {
+		for _, post := range tree.templates {
+			if err := copyPost(post, true); err != nil {
+				return err
+			}
+		}
+	}
+	for _, post := range welcome {
+		if err := copyPost(post, false); err != nil {
 			return err
 		}
 	}
@@ -199,7 +231,7 @@ func buildPostSite(tree postTree, source fs.FS, directory string, upcoming bool,
 	if err != nil {
 		return err
 	}
-	return errors.Join(postArchive.Execute(archive, feed.Posts), archive.Close())
+	return errors.Join(postArchive.Execute(archive, page), archive.Close())
 }
 
 // comparePosts orders release posts newest first, with the bare ID before

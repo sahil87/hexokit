@@ -1,0 +1,1136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What's new in HexoKit</title>
+  <meta name="description" content="Release highlights for HexoKit and the shll toolkit.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='7 10 50 44'%3E%3Cpolygon points='44,11.2 56,32 47.5,32 39.5,17.2' fill='%23b4b4b4'/%3E%3Cpolygon points='56,32 44,52.8 39.5,46.8 47.5,32' fill='%23b4b4b4'/%3E%3Cpolygon points='44,52.8 20,52.8 24.5,46.8 39.5,46.8' fill='%232a2a2a'/%3E%3Cpolygon points='20,52.8 8,32 16.5,32 24.5,46.8' fill='%232a2a2a'/%3E%3Cpolygon points='8,32 20,11.2 24.5,17.2 16.5,32' fill='%232a2a2a'/%3E%3Cpolygon points='20,11.2 44,11.2 39.5,17.2 24.5,17.2' fill='%23b4b4b4'/%3E%3Cpolygon points='24.5,17.2 39.5,17.2 47.5,32 32,32' fill='%23888888'/%3E%3Cpolygon points='47.5,32 39.5,46.8 24.5,46.8 32,32' fill='%23737373'/%3E%3Cpolygon points='24.5,46.8 16.5,32 24.5,17.2 32,32' fill='%23545454'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("hexokit-releases-theme"); } catch (e) {}
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.dataset.theme = saved;
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f4f1;
+      --chrome: #eaeae5;
+      --card: #ffffff;
+      --fg: #1d222a;
+      --muted: #586372;
+      --line: #d2d6dc;
+      --accent: #176d44;
+      --accent-wash: color-mix(in srgb, #176d44 10%, transparent);
+      --warn: #945614;
+      --warn-wash: color-mix(in srgb, #945614 11%, transparent);
+      --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px rgb(0 0 0 / .06);
+      --frame-bg: ffffff;
+      --frame-fg: 1d222a;
+      --frame-muted: 586372;
+      --frame-line: d2d6dc;
+      --frame-accent: 176d44;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0c0e12;
+        --chrome: #12151c;
+        --card: #151922;
+        --fg: #d9dde4;
+        --muted: #8b94a3;
+        --line: #252b36;
+        --accent: #5fd38d;
+        --accent-wash: color-mix(in srgb, #5fd38d 12%, transparent);
+        --warn: #e6b566;
+        --warn-wash: color-mix(in srgb, #e6b566 12%, transparent);
+        --shadow: 0 1px 2px rgb(0 0 0 / .35), 0 12px 32px rgb(0 0 0 / .3);
+        --frame-bg: 151922;
+        --frame-fg: d9dde4;
+        --frame-muted: 8b94a3;
+        --frame-line: 252b36;
+        --frame-accent: 5fd38d;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0c0e12;
+      --chrome: #12151c;
+      --card: #151922;
+      --fg: #d9dde4;
+      --muted: #8b94a3;
+      --line: #252b36;
+      --accent: #5fd38d;
+      --accent-wash: color-mix(in srgb, #5fd38d 12%, transparent);
+      --warn: #e6b566;
+      --warn-wash: color-mix(in srgb, #e6b566 12%, transparent);
+      --shadow: 0 1px 2px rgb(0 0 0 / .35), 0 12px 32px rgb(0 0 0 / .3);
+      --frame-bg: 151922;
+      --frame-fg: d9dde4;
+      --frame-muted: 8b94a3;
+      --frame-line: 252b36;
+      --frame-accent: 5fd38d;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--fg);
+      font: 13px / 1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    button { font: inherit; color: inherit; }
+
+    /* ── Top bar ────────────────────────────────────────────────────────── */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: color-mix(in srgb, var(--chrome) 92%, transparent);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 8px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand:hover .brand-name { color: var(--accent); }
+    .brand svg { width: 20px; height: 18px; flex: none; display: block; }
+    .crumb-sep { color: var(--line); user-select: none; }
+    .crumb-leaf { color: var(--muted); font-weight: 500; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .chip.accent {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+      background: var(--accent-wash);
+    }
+    .chip.warn {
+      color: var(--warn);
+      border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+      background: var(--warn-wash);
+    }
+
+    .controls {
+      margin-left: auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .seg button {
+      background: none;
+      border: 0;
+      border-right: 1px solid var(--line);
+      padding: 4px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color .12s ease, background .12s ease;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button:hover:not([aria-pressed="true"]) { color: var(--fg); }
+    .seg button[aria-pressed="true"] {
+      background: var(--accent-wash);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .seg button:focus-visible, .act:focus-visible, .jump:focus-visible, .pip:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    .nav-link {
+      font-size: 12px;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 4px 8px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .nav-link:hover {
+      color: var(--accent);
+      border-color: var(--line);
+    }
+
+    /* ── Preview author bar (--upcoming only) ───────────────────────────── */
+    .preview-bar {
+      background: color-mix(in srgb, var(--warn) 6%, var(--chrome));
+      border-bottom: 1px solid var(--line);
+    }
+    .preview-bar-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 7px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .preview-bar-inner .sp { flex: 1; }
+
+    /* ── Page shell & hero ──────────────────────────────────────────────── */
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 24px 16px 64px;
+      transition: max-width .15s ease;
+    }
+    main.wide { max-width: 1440px; }
+
+    .hero {
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px 16px;
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    .hero h1::before {
+      content: "## ";
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .hero-sub {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    .jump-rail {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+    .jump-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .jump {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 11px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .jump:hover, .jump.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-wash);
+    }
+    .jump.is-upcoming {
+      border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+      color: var(--warn);
+    }
+
+    /* ── Feed / Grid list ───────────────────────────────────────────────── */
+    .posts {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+    main.wide .posts {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 660px), 1fr));
+    }
+    main.mobile-vp .posts {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 356px), 1fr));
+    }
+
+    .post-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 68px;
+    }
+    .post-card[hidden] { display: none; }
+
+    .post-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--chrome);
+      border-bottom: 1px solid var(--line);
+      min-height: 36px;
+    }
+    .post-head small {
+      flex: none;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line));
+      color: var(--accent);
+      background: var(--accent-wash);
+      white-space: nowrap;
+    }
+    .post-card[data-kind="template"] .post-head small {
+      border-color: color-mix(in srgb, var(--warn) 60%, var(--line));
+      color: var(--warn);
+      background: var(--warn-wash);
+    }
+    .post-card[data-kind="welcome"] .post-head small {
+      border-color: var(--line);
+      color: var(--fg);
+      background: color-mix(in srgb, var(--fg) 7%, transparent);
+    }
+    .post-head h2 {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .post-head h2 a {
+      text-decoration: none;
+    }
+    .post-head h2 a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+    .post-actions {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .act {
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      color: var(--muted);
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .act:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .frame-wrap {
+      display: flex;
+      justify-content: center;
+      background: var(--card);
+      padding: 4px 6px 2px;
+    }
+    iframe.post-frame {
+      display: block;
+      width: 100%;
+      max-width: 660px;
+      height: 410px;
+      border: 0;
+      background: var(--card);
+    }
+    main.mobile-vp iframe.post-frame {
+      width: 320px;
+      max-width: 100%;
+      height: 520px;
+      margin: 8px 0;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+
+    .post-foot {
+      padding: 8px 12px;
+      border-top: 1px solid var(--line);
+      background: color-mix(in srgb, var(--chrome) 55%, var(--card));
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px 12px;
+    }
+    .post-foot p {
+      margin: 0;
+      flex: 1 1 280px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .budget {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .budget.tight { color: var(--warn); }
+
+    /* ── Reader view ────────────────────────────────────────────────────── */
+    .reader-shell {
+      max-width: 700px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .reader-dialog {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+    .reader-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--chrome);
+      border-bottom: 1px solid var(--line);
+    }
+    .reader-top .sp { flex: 1; }
+    .reader-body {
+      display: flex;
+      justify-content: center;
+      background: var(--card);
+      padding: 6px 8px;
+    }
+    .reader-body iframe {
+      display: block;
+      width: 100%;
+      max-width: 660px;
+      height: 430px;
+      border: 0;
+      background: var(--card);
+    }
+    .reader-body.mobile iframe {
+      width: 320px;
+      max-width: 100%;
+      height: 540px;
+      margin: 8px 0;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+    }
+    .reader-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--chrome);
+      border-top: 1px solid var(--line);
+    }
+    .reader-foot button {
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .reader-foot button:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .reader-foot button:disabled {
+      opacity: .35;
+      cursor: default;
+    }
+    .reader-nav-mid {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .pips {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .pip {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1px solid var(--muted);
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
+    }
+    .pip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .reader-count {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Corner card preview (--upcoming Reader) */
+    .corner-wrap {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .corner-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      max-width: 38ch;
+      margin: 0;
+    }
+    .corner-card {
+      width: 288px;
+      max-width: 100%;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+    }
+    .corner-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .corner-card h4 {
+      margin: 0 0 4px;
+      font-size: 12.5px;
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .corner-card p {
+      margin: 0 0 8px;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .corner-acts {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .corner-btn {
+      font-size: 11px;
+      padding: 2px 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      color: var(--muted);
+    }
+    .corner-btn.primary {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .empty {
+      padding: 36px 20px;
+      text-align: center;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      color: var(--muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--line);
+      background: var(--chrome);
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+    .footer-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .footer-links a {
+      text-decoration: none;
+      color: var(--muted);
+    }
+    .footer-links a:hover { color: var(--accent); }
+
+    .hidden { display: none !important; }
+    .js-only { display: none; }
+    html.has-js .js-only { display: revert; }
+    html.has-js .js-only.seg, html.has-js .js-only.post-actions { display: inline-flex; }
+    html.has-js .js-only.frame-wrap { display: flex; }
+
+    @media (max-width: 640px) {
+      .topbar-inner { padding: 8px 12px; }
+      main { padding: 16px 12px 48px; }
+      .hero h1 { font-size: 17px; }
+      .hide-narrow { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body data-upcoming="{{if .Upcoming}}true{{else}}false{{end}}">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="https://hexokit.com" target="_blank" rel="noopener">
+        <svg viewBox="7 10 50 44" aria-hidden="true">
+          <polygon points="44,11.2 56,32 47.5,32 39.5,17.2" fill="#b4b4b4"/>
+          <polygon points="56,32 44,52.8 39.5,46.8 47.5,32" fill="#b4b4b4"/>
+          <polygon points="44,52.8 20,52.8 24.5,46.8 39.5,46.8" fill="#2a2a2a"/>
+          <polygon points="20,52.8 8,32 16.5,32 24.5,46.8" fill="#2a2a2a"/>
+          <polygon points="8,32 20,11.2 24.5,17.2 16.5,32" fill="#2a2a2a"/>
+          <polygon points="20,11.2 44,11.2 39.5,17.2 24.5,17.2" fill="#b4b4b4"/>
+          <polygon points="24.5,17.2 39.5,17.2 47.5,32 32,32" fill="#888888"/>
+          <polygon points="47.5,32 39.5,46.8 24.5,46.8 32,32" fill="#737373"/>
+          <polygon points="24.5,46.8 16.5,32 24.5,17.2 32,32" fill="#545454"/>
+        </svg>
+        <span class="brand-name">HexoKit</span>
+      </a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <span class="crumb-leaf">What's new</span>
+      {{if .Upcoming}}<span class="chip warn">preview</span>{{else if .Released}}<span class="chip accent">through {{.Released}}</span>{{end}}
+
+      <div class="controls">
+        {{if .Posts}}
+        <div class="seg js-only" role="group" aria-label="View mode">
+          <button id="view-feed" type="button" aria-pressed="true">Feed</button>
+          <button id="view-grid" class="hide-narrow" type="button" aria-pressed="false">Grid</button>
+          <button id="view-reader" type="button" aria-pressed="false">Reader</button>
+        </div>
+        {{end}}
+        <div class="seg js-only" role="group" aria-label="Color theme">
+          <button id="theme-dark" type="button" aria-pressed="false">Dark</button>
+          <button id="theme-light" type="button" aria-pressed="false">Light</button>
+        </div>
+        <a class="nav-link hide-narrow" href="https://hexokit.com" target="_blank" rel="noopener">hexokit.com ↗</a>
+      </div>
+    </div>
+  </header>
+
+  {{if .Upcoming}}
+  <div class="preview-bar js-only">
+    <div class="preview-bar-inner">
+      <div class="seg" role="group" aria-label="Preview section">
+        <button id="sec-posts" type="button" aria-pressed="true">Release posts ({{.ReleaseCount}})</button>
+        <button id="sec-templates" type="button" aria-pressed="false">Templates ({{.TemplateCount}})</button>
+      </div>
+      <div class="seg" role="group" aria-label="Preview width">
+        <button id="vp-desktop" type="button" aria-pressed="true">660px</button>
+        <button id="vp-mobile" type="button" aria-pressed="false">320px</button>
+      </div>
+      <span class="sp"></span>
+      <span>Author preview · <code>docs/whats-new/</code>{{if .Released}} · latest tag <code>{{.Released}}</code>{{end}}</span>
+    </div>
+  </div>
+  {{end}}
+
+  <main id="page-main">
+    <section class="hero">
+      <div class="hero-top">
+        <h1>What's new in HexoKit</h1>
+        {{if .Posts}}<span class="chip">{{.ReleaseCount}} {{if eq .ReleaseCount 1}}post{{else}}posts{{end}}</span>{{end}}
+      </div>
+      <p class="hero-sub">Short, visual highlights for each minor release — also inside HexoKit under Help → What's new.</p>
+      {{if .Posts}}
+      <nav class="jump-rail js-only" aria-label="Jump to release" id="jump-rail">
+        <span class="jump-label">Jump:</span>
+        {{range .Posts}}{{if not .IsTemplate}}<a class="jump{{if .IsUpcoming}} is-upcoming{{end}}" href="#post-{{.ID}}" data-jump-id="{{.ID}}">{{.Label}}</a>{{end}}{{end}}
+      </nav>
+      {{end}}
+    </section>
+
+    {{if .Posts}}
+    <section id="reader-view" class="reader-shell hidden" aria-label="What's new reader"></section>
+
+    <ul class="posts" id="post-list">
+      {{range .Posts}}<li class="post-card"
+          id="post-{{.ID}}"
+          data-id="{{.ID}}"
+          data-label="{{.Label}}"
+          data-title="{{.Title}}"
+          data-teaser="{{.Teaser}}"
+          data-kind="{{if .IsTemplate}}template{{else if .IsWelcome}}welcome{{else}}release{{end}}"
+          data-upcoming="{{if .IsUpcoming}}true{{else}}false{{end}}"
+          data-folder="{{.Folder}}"
+          data-title-len="{{.TitleRunes}}"
+          data-teaser-len="{{.TeaserRunes}}"
+          {{if .IsTemplate}}hidden{{end}}>
+        <div class="post-head">
+          <small>{{.Label}}</small>
+          {{if .IsUpcoming}}<span class="chip warn">upcoming</span>{{end}}
+          {{if .Folder}}<span class="chip">{{.Folder}}</span>{{end}}
+          <h2><a href="{{.ID}}/">{{.Title}}</a></h2>
+          <div class="post-actions js-only">
+            <button class="act" type="button" data-open-reader="{{.ID}}">Reader</button>
+            <a class="act" href="{{.ID}}/" target="_blank" rel="noopener" title="Open standalone page">↗</a>
+          </div>
+        </div>
+        <div class="frame-wrap js-only">
+          <iframe class="post-frame" data-post-id="{{.ID}}" title="{{.Title}}" loading="lazy"></iframe>
+        </div>
+        <div class="post-foot">
+          <p>{{.Teaser}}</p>
+          {{if $.Upcoming}}<span class="budget{{if or (ge .TitleRunes 72) (ge .TeaserRunes 145)}} tight{{end}}">title {{.TitleRunes}}/80 · teaser {{.TeaserRunes}}/160</span>{{end}}
+        </div>
+      </li>{{end}}
+    </ul>
+    {{else}}
+    <p class="empty">No posts have been published yet.</p>
+    {{end}}
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>HexoKit release archive · <a href="index.json" style="color:var(--accent);text-decoration:none;">index.json</a></span>
+      <span class="footer-links">
+        <a href="https://hexokit.com" target="_blank" rel="noopener">hexokit.com</a>
+        <a href="https://github.com/sahil87/hexokit" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://shll.ai" target="_blank" rel="noopener">shll toolkit</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      document.documentElement.classList.add("has-js");
+
+      var upcoming = document.body.dataset.upcoming === "true";
+      var mainEl = document.getElementById("page-main");
+      var listEl = document.getElementById("post-list");
+      var readerEl = document.getElementById("reader-view");
+      var cards = listEl ? Array.from(listEl.querySelectorAll(".post-card")) : [];
+
+      var posts = cards.map(function (el) {
+        return {
+          el: el,
+          frame: el.querySelector("iframe.post-frame"),
+          id: el.dataset.id,
+          label: el.dataset.label,
+          title: el.dataset.title,
+          teaser: el.dataset.teaser,
+          kind: el.dataset.kind,
+          isUpcoming: el.dataset.upcoming === "true",
+          folder: el.dataset.folder || "",
+          titleLen: Number(el.dataset.titleLen || 0),
+          teaserLen: Number(el.dataset.teaserLen || 0),
+        };
+      });
+
+      var state = {
+        view: "feed",        // feed | grid | reader
+        section: "posts",    // posts | templates (upcoming only)
+        viewport: "desktop", // desktop | mobile (upcoming only)
+        theme: resolveInitialTheme(),
+        readerId: null,
+      };
+
+      function resolveInitialTheme() {
+        var explicit = document.documentElement.dataset.theme;
+        if (explicit === "dark" || explicit === "light") return explicit;
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+
+      function themeFragment() {
+        var cs = getComputedStyle(document.documentElement);
+        var parts = ["mode=" + state.theme];
+        var map = [
+          ["bg", "--frame-bg"],
+          ["fg", "--frame-fg"],
+          ["muted", "--frame-muted"],
+          ["line", "--frame-line"],
+          ["accent", "--frame-accent"],
+        ];
+        for (var i = 0; i < map.length; i++) {
+          var val = cs.getPropertyValue(map[i][1]).trim();
+          if (/^[0-9a-f]{6}$/i.test(val)) {
+            parts.push(map[i][0] + "=" + val.toLowerCase());
+          }
+        }
+        return "#" + parts.join("&");
+      }
+
+      function frameURL(id) {
+        return id + "/index.html" + themeFragment();
+      }
+
+      function fitIframe(iframe) {
+        try {
+          var doc = iframe.contentDocument;
+          if (!doc || !doc.body) return;
+          var main = doc.querySelector("main") || doc.body;
+          var h = Math.ceil(Math.max(main.scrollHeight, doc.body.scrollHeight));
+          if (h > 120) iframe.style.height = (h + 4) + "px";
+        } catch (e) {}
+      }
+
+      function attachAutoResize(iframe) {
+        if (iframe.dataset.boundResize) return;
+        iframe.dataset.boundResize = "1";
+        iframe.addEventListener("load", function () {
+          fitIframe(iframe);
+          setTimeout(function () { fitIframe(iframe); }, 120);
+        });
+      }
+
+      function visiblePosts() {
+        if (upcoming && state.section === "templates") {
+          return posts.filter(function (p) { return p.kind === "template"; });
+        }
+        return posts.filter(function (p) { return p.kind !== "template"; });
+      }
+
+      function readerOrder() {
+        var list = visiblePosts();
+        // Match Help -> What's new: oldest -> newest (Welcome first, then 3.28 -> newest).
+        return state.section === "templates" ? list : list.slice().reverse();
+      }
+
+      function setPressed(map) {
+        for (var id in map) {
+          var el = document.getElementById(id);
+          if (el) el.setAttribute("aria-pressed", String(Boolean(map[id])));
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+
+      var observer = ("IntersectionObserver" in window)
+        ? new IntersectionObserver(function (entries) {
+            for (var i = 0; i < entries.length; i++) {
+              if (!entries[i].isIntersecting) continue;
+              var iframe = entries[i].target;
+              if (!iframe.getAttribute("src")) {
+                iframe.src = frameURL(iframe.dataset.postId);
+              }
+              observer.unobserve(iframe);
+            }
+          }, { rootMargin: "480px 0px" })
+        : null;
+
+      function syncCardFrames(forceReload) {
+        var list = visiblePosts();
+        for (var i = 0; i < posts.length; i++) {
+          var p = posts[i];
+          var show = list.indexOf(p) !== -1;
+          p.el.hidden = !show;
+          if (!show || !p.frame) continue;
+          attachAutoResize(p.frame);
+          var url = frameURL(p.id);
+          if (p.frame.getAttribute("src")) {
+            if (forceReload || p.frame.dataset.loadedUrl !== url) {
+              p.frame.dataset.loadedUrl = url;
+              p.frame.src = url;
+            }
+          } else if (observer) {
+            observer.observe(p.frame);
+          } else {
+            p.frame.dataset.loadedUrl = url;
+            p.frame.src = url;
+          }
+        }
+      }
+
+      function renderReader() {
+        if (!readerEl) return;
+        var ordered = readerOrder();
+        if (ordered.length === 0) {
+          readerEl.innerHTML = '<p class="empty">No posts in this section.</p>';
+          return;
+        }
+        var idx = ordered.findIndex(function (p) { return p.id === state.readerId; });
+        if (idx < 0) idx = state.section === "templates" ? 0 : ordered.length - 1;
+        var post = ordered[idx];
+        state.readerId = post.id;
+
+        var pips = ordered.map(function (p, i) {
+          return '<button class="pip' + (i === idx ? " active" : "") + '" type="button" data-pip-id="' + escapeHtml(p.id) + '" title="' + escapeHtml(p.label + ": " + p.title) + '" aria-label="Show ' + escapeHtml(p.label) + '"></button>';
+        }).join("");
+
+        var badgeClass = post.kind === "template" ? "warn" : (post.kind === "welcome" ? "" : "accent");
+        var folderChip = post.folder ? '<span class="chip">' + escapeHtml(post.folder) + "</span>" : "";
+        var upcomingChip = post.isUpcoming ? '<span class="chip warn">upcoming</span>' : "";
+        var cornerHtml = "";
+        if (upcoming) {
+          var tight = (post.titleLen >= 72 || post.teaserLen >= 145) ? " tight" : "";
+          cornerHtml =
+            '<div class="corner-wrap">' +
+              '<p class="corner-note">Corner card preview (288px) — checks 2-line title &amp; 2-line teaser clamping.<br>' +
+              '<span class="budget' + tight + '">title ' + post.titleLen + '/80 · teaser ' + post.teaserLen + '/160</span></p>' +
+              '<div class="corner-card" aria-label="Corner card preview">' +
+                '<div class="corner-head"><span class="chip ' + badgeClass + '">' + escapeHtml(post.label) + '</span><span>What\'s new</span></div>' +
+                '<h4>' + escapeHtml(post.title) + '</h4>' +
+                '<p>' + escapeHtml(post.teaser) + '</p>' +
+                '<div class="corner-acts"><span class="corner-btn">Dismiss</span><span class="corner-btn primary">Read</span></div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        readerEl.innerHTML =
+          '<div class="reader-dialog">' +
+            '<div class="reader-top">' +
+              '<span class="chip ' + badgeClass + '">' + escapeHtml(post.label) + '</span>' +
+              upcomingChip +
+              folderChip +
+              '<strong>What\'s new</strong>' +
+              '<span class="sp"></span>' +
+              '<a class="act" href="' + escapeHtml(frameURL(post.id)) + '" target="_blank" rel="noopener">open ↗</a>' +
+            '</div>' +
+            '<div class="reader-body' + (state.viewport === "mobile" ? " mobile" : "") + '">' +
+              '<iframe id="reader-frame" src="' + escapeHtml(frameURL(post.id)) + '" title="' + escapeHtml(post.title) + '"></iframe>' +
+            '</div>' +
+            '<div class="reader-foot">' +
+              '<button id="reader-prev" type="button"' + (idx === 0 ? " disabled" : "") + '>← Older</button>' +
+              '<div class="reader-nav-mid">' +
+                '<div class="pips">' + pips + '</div>' +
+                '<span class="reader-count">' + (idx + 1) + ' / ' + ordered.length + ' · ← / → keys</span>' +
+              '</div>' +
+              '<button id="reader-next" type="button"' + (idx === ordered.length - 1 ? " disabled" : "") + '>Newer →</button>' +
+            '</div>' +
+          '</div>' +
+          cornerHtml;
+
+        var rf = document.getElementById("reader-frame");
+        if (rf) attachAutoResize(rf);
+        var prev = document.getElementById("reader-prev");
+        var next = document.getElementById("reader-next");
+        if (prev) prev.onclick = function () { stepReader(-1); };
+        if (next) next.onclick = function () { stepReader(1); };
+        readerEl.querySelectorAll("[data-pip-id]").forEach(function (btn) {
+          btn.onclick = function () {
+            state.readerId = btn.dataset.pipId;
+            render(false);
+          };
+        });
+      }
+
+      function stepReader(delta) {
+        if (state.view !== "reader") return;
+        var ordered = readerOrder();
+        var idx = ordered.findIndex(function (p) { return p.id === state.readerId; });
+        var next = idx + delta;
+        if (next >= 0 && next < ordered.length) {
+          state.readerId = ordered[next].id;
+          render(false);
+        }
+      }
+
+      function syncJumpActive() {
+        document.querySelectorAll("[data-jump-id]").forEach(function (a) {
+          a.classList.toggle("active", state.view === "reader" && a.dataset.jumpId === state.readerId);
+        });
+      }
+
+      function render(themeChanged) {
+        document.documentElement.dataset.theme = state.theme;
+        setPressed({
+          "view-feed": state.view === "feed",
+          "view-grid": state.view === "grid",
+          "view-reader": state.view === "reader",
+          "theme-dark": state.theme === "dark",
+          "theme-light": state.theme === "light",
+          "sec-posts": state.section === "posts",
+          "sec-templates": state.section === "templates",
+          "vp-desktop": state.viewport === "desktop",
+          "vp-mobile": state.viewport === "mobile",
+        });
+
+        var jumpRail = document.getElementById("jump-rail");
+        if (jumpRail) jumpRail.classList.toggle("hidden", state.section === "templates");
+
+        if (mainEl) {
+          mainEl.classList.toggle("wide", state.view === "grid");
+          mainEl.classList.toggle("mobile-vp", state.viewport === "mobile" && state.view !== "reader");
+        }
+
+        if (!listEl || !readerEl) return;
+
+        if (state.view === "reader") {
+          listEl.classList.add("hidden");
+          readerEl.classList.remove("hidden");
+          renderReader();
+        } else {
+          readerEl.classList.add("hidden");
+          listEl.classList.remove("hidden");
+          syncCardFrames(Boolean(themeChanged));
+          if (state.viewport === "mobile" || state.viewport === "desktop") {
+            posts.forEach(function (p) {
+              if (!p.el.hidden && p.frame && p.frame.getAttribute("src")) {
+                setTimeout(function () { fitIframe(p.frame); }, 60);
+              }
+            });
+          }
+        }
+        syncJumpActive();
+      }
+
+      function bind(id, fn) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener("click", fn);
+      }
+
+      bind("view-feed", function () { state.view = "feed"; render(false); });
+      bind("view-grid", function () { state.view = "grid"; render(false); });
+      bind("view-reader", function () { state.view = "reader"; render(false); });
+      bind("theme-dark", function () {
+        state.theme = "dark";
+        try { localStorage.setItem("hexokit-releases-theme", "dark"); } catch (e) {}
+        render(true);
+      });
+      bind("theme-light", function () {
+        state.theme = "light";
+        try { localStorage.setItem("hexokit-releases-theme", "light"); } catch (e) {}
+        render(true);
+      });
+      bind("sec-posts", function () { state.section = "posts"; state.readerId = null; render(false); });
+      bind("sec-templates", function () { state.section = "templates"; state.readerId = null; render(false); });
+      bind("vp-desktop", function () { state.viewport = "desktop"; render(false); });
+      bind("vp-mobile", function () { state.viewport = "mobile"; render(false); });
+
+      document.querySelectorAll("[data-open-reader]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state.readerId = btn.dataset.openReader;
+          state.view = "reader";
+          render(false);
+          window.scrollTo({ top: 0 });
+        });
+      });
+
+      document.querySelectorAll("[data-jump-id]").forEach(function (link) {
+        link.addEventListener("click", function (e) {
+          if (state.view === "reader") {
+            e.preventDefault();
+            state.readerId = link.dataset.jumpId;
+            render(false);
+          }
+        });
+      });
+
+      window.addEventListener("keydown", function (e) {
+        if (state.view !== "reader" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.key === "ArrowLeft") { e.preventDefault(); stepReader(-1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); stepReader(1); }
+        else if (e.key === "Escape") { e.preventDefault(); state.view = "feed"; render(false); }
+      });
+
+      window.addEventListener("message", function (e) {
+        if (!e.data || e.data.source !== "hexokit-whats-new" || e.data.type !== "key") return;
+        if (e.data.key === "ArrowLeft") stepReader(-1);
+        else if (e.data.key === "ArrowRight") stepReader(1);
+        else if (e.data.key === "Escape" && state.view === "reader") { state.view = "feed"; render(false); }
+      });
+
+      window.addEventListener("resize", function () {
+        if (state.view === "reader") {
+          var rf = document.getElementById("reader-frame");
+          if (rf) fitIframe(rf);
+        } else {
+          posts.forEach(function (p) {
+            if (!p.el.hidden && p.frame && p.frame.getAttribute("src")) fitIframe(p.frame);
+          });
+        }
+      });
+
+      // Deep link support: #reader=3.38
+      var hashMatch = /^#reader=([a-z0-9.-]+)$/.exec(window.location.hash);
+      if (hashMatch) {
+        state.view = "reader";
+        state.readerId = hashMatch[1];
+      }
+
+      render(false);
+    })();
+  </script>
+</body>
+</html>
