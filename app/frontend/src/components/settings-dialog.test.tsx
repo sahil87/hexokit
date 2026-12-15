@@ -812,6 +812,32 @@ describe("SettingsDialog", () => {
     });
   });
 
+  describe("PR watch row (General → Behaviour)", () => {
+    const PR_WATCH_DESC = "Sends automatic CI failure and merge conflict nudges to idle agents.";
+
+    it("renders checked with the registry description; clicking it commits pr_nudge: false", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([
+        { ...registryEntry("pr_nudge", "bool", true), description: PR_WATCH_DESC },
+      ]);
+      renderDialog();
+      expect(await screen.findByText(PR_WATCH_DESC)).toBeInTheDocument();
+      const toggle = screen.getByRole("switch", { name: "PR watch" });
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ pr_nudge: false }));
+    });
+
+    it("renders unchecked when the setting is off", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([
+        { ...registryEntry("pr_nudge", "bool", false), description: PR_WATCH_DESC },
+      ]);
+      renderDialog();
+      expect(await screen.findByText(PR_WATCH_DESC)).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "PR watch" })).toHaveAttribute("aria-checked", "false");
+    });
+  });
+
   it("shows the registry telemetry preference and persists the toggle", async () => {
     const description = "Off turns telemetry off for HexoKit only: it sends nothing, and the other tools stay on. To turn telemetry off for every shll tool, run shll telemetry disable or set DO_NOT_TRACK=1.";
     vi.mocked(getSettingsEntries).mockResolvedValue([

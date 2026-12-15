@@ -592,7 +592,7 @@ var registry = []registryEntry{
 	{
 		key: PRNudgeKey, kind: "bool", def: "true",
 		desc:     "Sends automatic CI failure and merge conflict nudges to idle agents working on your pull requests.",
-		category: "behavior", ui: false, live: true,
+		category: "behavior", ui: true, live: true,
 		parse: func(s *Settings, value string) {
 			if b, err := strconv.ParseBool(strings.Trim(value, "\"")); err == nil {
 				s.PRNudge = b

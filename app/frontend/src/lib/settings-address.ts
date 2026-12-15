@@ -33,6 +33,7 @@ export const SETTINGS_PLACES = {
   autostart: { tab: "general", section: "autostart" },
   notifications: { tab: "general", section: "notifications" },
   autoName: { tab: "general", section: "auto-name" },
+  prWatch: { tab: "general", section: "pr-watch" },
   easterEggs: { tab: "general", section: "easter-eggs" },
   theme: { tab: "appearance", section: "theme" },
   hostColor: { tab: "appearance", section: "host-color" },

@@ -44,7 +44,7 @@ func TestRegistry_orderAndMetadata(t *testing.T) {
 		{"theme", "enum", "system", "appearance", true, true, []string{"system", "dark", "light"}},
 		{"instance_color", "color", "", "appearance", true, true, nil},
 		{"auto_name", "bool", "false", "behavior", true, true, nil},
-		{PRNudgeKey, "bool", "true", "behavior", false, true, nil},
+		{PRNudgeKey, "bool", "true", "behavior", true, true, nil},
 		{"cron_ticker", "bool", "true", "behavior", true, true, nil},
 		{"easter_eggs", "bool", "true", "behavior", true, true, nil},
 		{TelemetryEnabledKey, "bool", "true", "behavior", true, true, nil},
