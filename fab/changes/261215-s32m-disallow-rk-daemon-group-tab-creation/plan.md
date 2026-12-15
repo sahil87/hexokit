@@ -120,40 +120,49 @@ Command palette actions, keyboard shortcuts, riff macros, board inline creation,
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `POST /api/sessions`, `POST /api/sessions/{session}/windows`, `POST /api/riff`, `POST /api/windows/{windowId}/fork`, `POST /api/windows/closed/{id}/reopen`, `POST /api/windows/closed/{id}/resume`, and `POST /api/servers` return `403 Forbidden` with an actionable error message when targeting `rk-daemon`, without mutating tmux or worktrees
-- [ ] A-002 R2: `xk tab new`, `xk present --window`, `xk riff`, `xk operator`, and `xk mux new` refuse `rk-daemon` (explicit flag/arg or implicit `$TMUX`) with non-zero exit and clear stderr message before any mutation
-- [ ] A-003 R3: Sidebar omits `New group`, `+` New tab, session-card `New tab` / `Spawn agent…`, `Fork` / `Fork in worktree`, and empty-state create-group CTA for `rk-daemon`
-- [ ] A-004 R4: `+ New` split button falls back to plain `+ Workspace` on `rk-daemon` routes/focused board pane, `NewSheetHost` restricts `rk-daemon` to `["workspace"]`, and `/rk-daemon` `SessionTiles` hides `+ New group` with a brief system-workspace note
-- [ ] A-005 R5: Command palette and keybindings omit/block group/tab/agent/fork/reopen creation when targeting `rk-daemon` (keeping `create-server`), board creation callbacks guard against `rk-daemon`, and Host Overview "Open in tab" skips `rk-daemon` and disables when no regular workspace exists
+- [x] A-001 R1: `POST /api/sessions`, `POST /api/sessions/{session}/windows`, `POST /api/riff`, `POST /api/windows/{windowId}/fork`, `POST /api/windows/closed/{id}/reopen`, `POST /api/windows/closed/{id}/resume`, and `POST /api/servers` return `403 Forbidden` with an actionable error message when targeting `rk-daemon`, without mutating tmux or worktrees
+- [x] A-002 R2: `xk tab new`, `xk present --window`, `xk riff`, `xk operator`, and `xk mux new` refuse `rk-daemon` (explicit flag/arg or implicit `$TMUX`) with non-zero exit and clear stderr message before any mutation
+- [x] A-003 R3: Sidebar omits `New group`, `+` New tab, session-card `New tab` / `Spawn agent…`, `Fork` / `Fork in worktree`, and empty-state create-group CTA for `rk-daemon`
+- [x] A-004 R4: `+ New` split button falls back to plain `+ Workspace` on `rk-daemon` routes/focused board pane, `NewSheetHost` restricts `rk-daemon` to `["workspace"]`, and `/rk-daemon` `SessionTiles` hides `+ New group` with a brief system-workspace note
+- [x] A-005 R5: Command palette and keybindings omit/block group/tab/agent/fork/reopen creation when targeting `rk-daemon` (keeping `create-server`), board creation callbacks guard against `rk-daemon`, and Host Overview "Open in tab" skips `rk-daemon` and disables when no regular workspace exists
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: User workspaces marked `@rk_srv_protected 1` continue to allow creating groups, tabs, riffs, and forks through API, CLI, and UI
-- [ ] A-007 R2: `xk present <target>` without `--window` and internal/system daemon creation paths (`internal/daemon/*`, `xk conductor`, etc.) remain unaffected
-- [ ] A-008 R3: Existing `rk-daemon` groups and tabs remain viewable, selectable, attachable, and closable/killable, and splitting panes inside existing `rk-daemon` windows is not blocked
+- [x] A-006 R1: User workspaces marked `@rk_srv_protected 1` continue to allow creating groups, tabs, riffs, and forks through API, CLI, and UI
+- [x] A-007 R2: `xk present <target>` without `--window` and internal/system daemon creation paths (`internal/daemon/*`, `xk conductor`, etc.) remain unaffected
+- [x] A-008 R3: Existing `rk-daemon` groups and tabs remain viewable, selectable, attachable, and closable/killable, and splitting panes inside existing `rk-daemon` windows is not blocked
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: Go unit tests exercise all 7 HTTP endpoints against `rk-daemon` and a regular protected server
-- [ ] A-010 R2: Go unit tests exercise `xk tab new`, `xk present --window` (and without `--window`), `xk riff`, `xk operator`, and `xk mux new` against `rk-daemon`
-- [ ] A-011 R3: Vitest and Playwright e2e tests verify `rk-daemon` UI surfaces hide creation affordances while regular workspaces retain them, and e2e specs include Constitution-required JSDoc Proves/Steps comments
+- [x] A-009 R1: Go unit tests exercise all 7 HTTP endpoints against `rk-daemon` and a regular protected server
+- [x] A-010 R2: Go unit tests exercise `xk tab new`, `xk present --window` (and without `--window`), `xk riff`, `xk operator`, and `xk mux new` against `rk-daemon`
+- [x] A-011 R3: Vitest and Playwright e2e tests verify `rk-daemon` UI surfaces hide creation affordances while regular workspaces retain them, and e2e specs include Constitution-required JSDoc Proves/Steps comments
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R2: Implicit `$TMUX` pointing at the `rk-daemon` socket is refused in `xk tab new`, `xk present --window`, `xk riff`, and `xk operator` even when `-L` is omitted
-- [ ] A-013 R5: Host Overview with only `rk-daemon` running disables "Open in tab" and never calls `createSession`/`createWindow` on `rk-daemon`
+- [x] A-012 R2: Implicit `$TMUX` pointing at the `rk-daemon` socket is refused in `xk tab new`, `xk present --window`, `xk riff`, and `xk operator` even when `-L` is omitted
+- [x] A-013 R5: Host Overview with only `rk-daemon` running disables "Open in tab" and never calls `createSession`/`createWindow` on `rk-daemon`
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New code follows surrounding Go and TypeScript/React patterns, reuses existing constants (`daemonServerName` / `daemon.ServerSocket` / `DAEMON_SERVER`), and passes `just lint`, `just test`, and `just build`
-- [ ] A-015 No unnecessary duplication: API refusal uses one shared helper (`rejectDaemonWorkspaceCreate`) and CLI tab/present/autopilot refusal shares `resolveLandingSession`
-- [ ] A-016 Verification & PR Evidence: `app/backend/tests/demo/rk-daemon-no-create.demo` and `app/frontend/tests/demo/rk-daemon-no-create.demo.ts` exist and produce clean evidence on the throwaway rig
+- [x] A-014 Pattern consistency: New code follows surrounding Go and TypeScript/React patterns, reuses existing constants (`daemonServerName` / `daemon.ServerSocket` / `DAEMON_SERVER`), and passes `just lint`, `just test`, and `just build`
+- [x] A-015 No unnecessary duplication: API refusal uses one shared helper (`rejectDaemonWorkspaceCreate`) and CLI tab/present/autopilot refusal shares `resolveLandingSession`
+- [x] A-016 Verification & PR Evidence: `app/backend/tests/demo/rk-daemon-no-create.demo` and `app/frontend/tests/demo/rk-daemon-no-create.demo.ts` exist and produce clean evidence on the throwaway rig
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- scope — `app/backend/api/operator_start.go:157` — `POST /api/operator/start?server=rk-daemon` currently runs `FetchSessions` and spawns `xk operator -L rk-daemon --json` (which fails with `ExitPrecondition` and returns `502 Bad Gateway`); gating `handleOperatorStart` with `rejectDaemonWorkspaceCreate` would return `403 Forbidden` directly without spawning a subprocess.
+- scope — `app/frontend/src/components/quake-terminal.tsx:1166` and `app/frontend/src/hooks/use-global-palette-actions.ts:512` — `Start operator` in the quake terminal drawer and `Operator: Start operator` in the global command palette remain visible when `quakeCtx.server === "rk-daemon"` and no operator exists, surfacing the CLI refusal error on click; hiding/omitting them for `DAEMON_SERVER` (or steering to `xk conductor`) would match the rest of the `rk-daemon` UI gating.
 
 ## Assumptions
 
