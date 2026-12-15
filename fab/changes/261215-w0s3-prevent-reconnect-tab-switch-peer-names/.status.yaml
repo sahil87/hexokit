@@ -1,0 +1,58 @@
+id: w0s3
+name: 261215-w0s3-prevent-reconnect-tab-switch-peer-names
+created: 2026-12-15T06:17:07Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 17
+    acceptance_completed: 17
+confidence:
+    certain: 6
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.2
+        reversibility: 91.7
+        competence: 93.3
+        disambiguation: 90.0
+stage_metrics:
+    intake: {started_at: "2026-12-15T06:17:07Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T06:19:30Z", first_started_at: "2026-12-15T06:17:07Z", active_s: 72}
+    apply: {started_at: "2026-12-15T06:19:30Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T06:36:57Z", first_started_at: "2026-12-15T06:19:30Z", active_s: 1047}
+    review: {started_at: "2026-12-15T06:36:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T06:54:05Z", first_started_at: "2026-12-15T06:36:57Z", active_s: 1028}
+    hydrate: {started_at: "2026-12-15T06:54:05Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T06:55:55Z", first_started_at: "2026-12-15T06:54:05Z", active_s: 110}
+    ship: {started_at: "2026-12-15T06:55:55Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T07:13:34Z", first_started_at: "2026-12-15T06:55:55Z", active_s: 1059}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1398
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1934
+    deleted: 67
+    net: 1867
+    excluding:
+        added: 1516
+        deleted: 60
+        net: 1456
+    tests:
+        added: 758
+        deleted: 6
+        net: 752
+    computed_at: "2026-12-15T07:13:34Z"
+    computed_at_stage: ship
+summary: Prevent /ws/terminals reconnects from switching tmux active window (noSelect), suspend desktop-shell streams on powerMonitor sleep/lock, and resolve canonical viewer peer names
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T07:13:34Z

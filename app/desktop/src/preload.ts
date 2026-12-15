@@ -51,6 +51,10 @@
  *     gated and validated main-side; main keeps the step size and clamping).
  *     Additive: an older shell lacks `change`, and the SPA narrows its presence
  *     before rendering zoom buttons.
+ *   - `power`: subscribes to OS sleep / lock-screen transitions (`onChange` on
+ *     `power:changed`, carrying `{ suspended: boolean }`) so `RelayMux`
+ *     immediately suspends terminal streams before sleep/lock and suppresses
+ *     macOS Dark Wake reconnects. Additive: older shells lack the group.
  *   - `web`: the web tile's native engine — create/destroy/park/bounds/
  *     visible/load/reload plus the parity invokers back/forward/find/
  *     stopFind/zoom/chords/devtools for the `web:*` channels, the per-host
@@ -291,6 +295,13 @@ contextBridge.exposeInMainWorld("runkitShell", {
       const listener = (_event: unknown, payload: unknown): void => handler(payload);
       ipcRenderer.on("web:event", listener);
       return () => ipcRenderer.removeListener("web:event", listener);
+    },
+  },
+  power: {
+    onChange: (handler: (payload: unknown) => void): (() => void) => {
+      const listener = (_event: unknown, payload: unknown): void => handler(payload);
+      ipcRenderer.on("power:changed", listener);
+      return () => ipcRenderer.removeListener("power:changed", listener);
     },
   },
   __welcome: {

@@ -444,6 +444,11 @@ type Server struct {
 	hostsPathFn       func() (string, error)
 	hostsHTTPClient   *http.Client
 	hostsConnectSSHFn func(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error)
+
+	// peerResolver caches Tailscale IP → canonical peer name lookups for
+	// /ws/terminals viewer display (lazily initialized on first upgrade).
+	peerResolverOnce sync.Once
+	peerResolver     *peerResolver
 }
 
 type tailnetController interface {

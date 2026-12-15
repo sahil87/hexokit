@@ -173,4 +173,47 @@ func TestWhoIsMiddleware(t *testing.T) {
 			t.Fatalf("status = %d, want 403", rec.Code)
 		}
 	})
+
+	t.Run("attaches CallerIdentity with ComputedName and NodeName to request context", func(t *testing.T) {
+		var got *CallerIdentity
+		var ok bool
+		mw := WhoIsMiddleware(
+			func(context.Context, string) (*CallerIdentity, error) {
+				return &CallerIdentity{
+					UserID:       100,
+					LoginName:    "alice@example.com",
+					ComputedName: "macbook-pro",
+					NodeName:     "macbook-pro.bat-ordinal.ts.net",
+				}, nil
+			},
+			func() SelfIdentity { return SelfIdentity{UserID: 100} },
+			func() bool { return false },
+			discardLogger,
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got, ok = CallerIdentityFromContext(r.Context())
+				w.WriteHeader(http.StatusOK)
+			}),
+		)
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ws/terminals", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		if !ok || got == nil {
+			t.Fatal("CallerIdentityFromContext returned absent")
+		}
+		if got.ComputedName != "macbook-pro" || got.NodeName != "macbook-pro.bat-ordinal.ts.net" {
+			t.Errorf("caller = %+v, want ComputedName=macbook-pro NodeName=macbook-pro.bat-ordinal.ts.net", got)
+		}
+	})
+
+	t.Run("CallerIdentityFromContext returns false when absent", func(t *testing.T) {
+		var nilCtx context.Context
+		if id, ok := CallerIdentityFromContext(nilCtx); ok || id != nil {
+			t.Errorf("nil ctx: got (%v, %v), want (nil, false)", id, ok)
+		}
+		if id, ok := CallerIdentityFromContext(context.Background()); ok || id != nil {
+			t.Errorf("empty ctx: got (%v, %v), want (nil, false)", id, ok)
+		}
+	})
 }
