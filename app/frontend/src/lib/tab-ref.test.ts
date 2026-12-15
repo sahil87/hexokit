@@ -268,6 +268,7 @@ describe("parseTabRef", () => {
       "https://box.ts.net/hexokit/@",
       "https://box.ts.net/hexokit/%254012",
       "https://box.ts.net/hexokit/12#",
+      "https://box.ts.net/hexokit/12##code",
       "https://box.ts.net/hexokit/12#foo",
       "https://box.ts.net/hexokit/12#@12",
       "https://box.ts.net/hexokit/12#%foo",

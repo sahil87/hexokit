@@ -138,6 +138,12 @@ test("parseCanonicalTabUrl parses canonical, @N, %40N, #%N, #<surface>, and #web
     windowId: "@12",
     path: "/hexokit/12#web/2",
   });
+  assert.deepEqual(parseCanonicalTabUrl("https://hk-loom2.tail1234.ts.net/hexokit/12#web/02"), {
+    origin: "https://hk-loom2.tail1234.ts.net",
+    server: "hexokit",
+    windowId: "@12",
+    path: "/hexokit/12#web/2",
+  });
   assert.deepEqual(parseCanonicalTabUrl("http://127.0.0.1:6123/hexokit/@12#web/16"), {
     origin: "http://127.0.0.1:6123",
     server: "hexokit",

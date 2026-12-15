@@ -303,6 +303,15 @@ Clear the window-local tmux `window-size` option so the window inherits its sizi
 - `400` `{"error":"Invalid window ID"}` for a malformed ID.
 - `500` `{"error":"<message>"}` for a tmux error, including a window that no longer exists.
 
+#### `POST /api/windows/{windowId}/select-pane?server=<server>`
+
+Select a specific tmux pane (`%N`) inside `{windowId}` (used by SPA `#%P` arrival navigation). Validates `{windowId}` (`@<digits>`), optional `server` query parameter (defaults to `default`; invalid non-empty names return `400`), and JSON body `{"paneId": "%N"}` (`^%[0-9]+$`), then verifies `{windowId}` exists on `server` and owns `paneId` before calling `tmux select-pane -t <paneId>` and waking the SSE hub.
+
+- `200` `{"ok":true,"paneId":"%N"}`
+- `400` — malformed `windowId`, invalid `server`, invalid JSON, or malformed `paneId`
+- `404` — window not found or `paneId` does not belong to `{windowId}`
+- `500` — session fetch or `tmux select-pane` failure
+
 #### `POST /api/windows/move-block?server=<server>`
 
 Move a set of windows into the target window's session as one contiguous block immediately before that target. Members retain request order; all other windows retain their relative order.
@@ -1043,6 +1052,7 @@ omit `Origin`.
 | `WS` | `/ws/terminals` | `terminals_ws.go` | Terminals mux (all pane relays, one socket/tab) |
 | `WS` | `/ws/tunnel` | `tunnel_ws.go` | Byte tunnel to `host:port` for the desktop web tile (§ Tunnel) |
 | `POST` | `/api/windows/{windowId}/fit` | `windows.go` | Clear the window-local tmux size option |
+| `POST` | `/api/windows/{windowId}/select-pane` | `windows.go` | Select a pane (`%N`) owned by `{windowId}` (`{paneId}`) |
 | `POST` | `/api/windows/move-block` | `moveblock.go` | Move windows as a contiguous block before a target (`{windowIds, beforeWindowId}`) |
 | `POST` | `/api/windows/:windowId/send` | `send.go` | Compose-strip send into a window's pane (the injection engine's HTTP door) |
 | `POST` | `/api/layout/borrow` | `layout_borrow.go` | Move a surface leaf into a tab (`{to, leaf, tree}`); the current holder's tree-minus-leaf and the target's tree write in one chained tmux invocation |

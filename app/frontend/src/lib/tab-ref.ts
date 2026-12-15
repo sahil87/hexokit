@@ -127,13 +127,12 @@ function parseUrlRef(trimmed: string): TabRef | null {
   if (hash >= 0) {
     baseRaw = trimmed.slice(0, hash);
     const frag = trimmed.slice(hash + 1);
-    if (frag === "") return null;
-    if (frag.startsWith("%")) {
-      if (!PANE_ID_PATTERN.test(frag)) return null;
-      paneId = frag;
+    if (frag === "" || frag.startsWith("#")) return null;
+    const parsedFrag = parseTabTargetFragment(frag);
+    if (!parsedFrag) return null;
+    if (parsedFrag.kind === "pane") {
+      paneId = parsedFrag.paneId;
     } else {
-      const parsedFrag = parseSurfaceFragment(frag);
-      if (!parsedFrag) return null;
       surface = parsedFrag.surface;
       index = parsedFrag.index;
     }

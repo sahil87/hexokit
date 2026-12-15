@@ -51,7 +51,7 @@ function parseTabFragment(frag: string): string | null {
     if (!/^[0-9]+$/.test(segs[1])) return null;
     const n = Number(segs[1]);
     if (n < 1 || n > MAX_WEB_TABS) return null;
-    return frag;
+    return `web/${n}`;
   }
   return null;
 }

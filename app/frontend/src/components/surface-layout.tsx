@@ -1061,6 +1061,78 @@ function WebTileContent({
   ) : null;
 }
 
+/**
+ * Narrow per-tile copy-surface-link button. Isolated as a subcomponent so only
+ * `web` tiles subscribe to their own `webOverride` slice in `useWindowStore`,
+ * leaving `SurfaceLayout` unsubscribed from the store's global `entries` map.
+ */
+function TileCopyLinkButton({
+  server,
+  tileWinId,
+  kind,
+  tileWin,
+  leafId,
+  homeName,
+  label,
+  copied,
+  canonicalUrl,
+  windowOrigin,
+  onCopy,
+}: {
+  server: string;
+  tileWinId: string;
+  kind: SurfaceKind;
+  tileWin: TileWindow | null;
+  leafId: string;
+  homeName: string;
+  label: string;
+  copied: boolean;
+  canonicalUrl: string | null;
+  windowOrigin: string;
+  onCopy: (leafId: string, url: string) => void;
+}) {
+  const tileWebOverride = useWindowStore((s) =>
+    kind === "web" ? s.entries.get(entryKey(server, tileWinId))?.webOverride : undefined,
+  );
+  const tileWebTabs = tileWebOverride?.webTabs ?? tileWin?.webTabs ?? [];
+  const rawActive = tileWebOverride?.webActive ?? tileWin?.webActive ?? 1;
+  const tileWebIndex =
+    kind === "web" && tileWebTabs.length > 0
+      ? Math.max(1, Math.min(rawActive >= 1 ? rawActive : 1, tileWebTabs.length))
+      : undefined;
+  const tileSurfaceUrl = buildCanonicalTabUrl({
+    canonicalUrl,
+    windowOrigin,
+    server,
+    windowId: tileWinId,
+    surface: kind,
+    index: tileWebIndex,
+  });
+  if (!tileSurfaceUrl) return null;
+  return (
+    <Tip
+      label={
+        copied
+          ? `Copied ${tileSurfaceUrl}`
+          : `Copy surface link (${tileSurfaceUrl})`
+      }
+    >
+      <button
+        type="button"
+        data-testid="tile-header-copy-link"
+        data-no-tile-drag
+        aria-label={`Copy surface link for ${homeName || label}`}
+        onClick={() => onCopy(leafId, tileSurfaceUrl)}
+        className={`${VERB_BUTTON_CLASS} ${
+          copied ? "text-accent-green" : "hover:text-text-primary"
+        }`}
+      >
+        {copied ? <CheckGlyph /> : <LinkGlyph />}
+      </button>
+    </Tip>
+  );
+}
+
 export function SurfaceLayout({
   layout,
   server,
@@ -1200,7 +1272,6 @@ export function SurfaceLayout({
   // Coarse pointer — the gui tile's resize/quality policy key (a coarse
   // viewer never drives SetDesktopSize).
   const coarsePointer = useCoarsePointer();
-  const windowStoreEntries = useWindowStore((s) => s.entries);
 
   // The payload record a tile reads: the route window for a bare leaf, the
   // home window's map entry for a foreign leaf. A foreign home absent from
@@ -3332,55 +3403,24 @@ export function SurfaceLayout({
       tile.visible &&
       !popoutTile &&
       !(kind === "gui" && guiTileFullscreen) &&
-      (arity > 1 || (leafHome !== undefined && leafHome !== windowId) || kind !== "tty")
-        ? (() => {
-            const tileWebOverride =
-              kind === "web"
-                ? windowStoreEntries.get(entryKey(server, tileWinId))?.webOverride
-                : undefined;
-            const tileWebTabs = tileWebOverride?.webTabs ?? tileWin?.webTabs ?? [];
-            const rawActive = tileWebOverride?.webActive ?? tileWin?.webActive ?? 1;
-            const tileWebIndex =
-              kind === "web" && tileWebTabs.length > 0
-                ? Math.max(1, Math.min(rawActive >= 1 ? rawActive : 1, tileWebTabs.length))
-                : undefined;
-            const tileSurfaceUrl = buildCanonicalTabUrl({
-              canonicalUrl: tabLinkCtx.canonicalUrl,
-              windowOrigin: tabLinkCtx.windowOrigin,
-              server,
-              windowId: tileWinId,
-              surface: kind,
-              index: tileWebIndex,
-            });
-            if (!tileSurfaceUrl) return null;
-            const copied = copiedTileLinkLeaf === leafId;
-            return (
-              <Tip
-                label={
-                  copied
-                    ? `Copied ${tileSurfaceUrl}`
-                    : `Copy surface link (${tileSurfaceUrl})`
-                }
-              >
-                <button
-                  type="button"
-                  data-testid="tile-header-copy-link"
-                  data-no-tile-drag
-                  aria-label={`Copy surface link for ${homeName || label}`}
-                  onClick={() => {
-                    copyTileLink(leafId, tileSurfaceUrl);
-                    optionalToast?.addToast(`Copied ${tileSurfaceUrl}`);
-                  }}
-                  className={`${VERB_BUTTON_CLASS} ${
-                    copied ? "text-accent-green" : "hover:text-text-primary"
-                  }`}
-                >
-                  {copied ? <CheckGlyph /> : <LinkGlyph />}
-                </button>
-              </Tip>
-            );
-          })()
-        : null;
+      (arity > 1 || (leafHome !== undefined && leafHome !== windowId) || kind !== "tty") ? (
+        <TileCopyLinkButton
+          server={server}
+          tileWinId={tileWinId}
+          kind={kind}
+          tileWin={tileWin}
+          leafId={leafId}
+          homeName={homeName}
+          label={label}
+          copied={copiedTileLinkLeaf === leafId}
+          canonicalUrl={tabLinkCtx.canonicalUrl}
+          windowOrigin={tabLinkCtx.windowOrigin}
+          onCopy={(targetLeafId, tileSurfaceUrl) => {
+            copyTileLink(targetLeafId, tileSurfaceUrl);
+            optionalToast?.addToast(`Copied ${tileSurfaceUrl}`);
+          }}
+        />
+      ) : null;
     const positionStyle: React.CSSProperties | undefined =
       hidden || mobile
         ? undefined

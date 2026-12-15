@@ -3311,7 +3311,7 @@ function AppShell() {
         }
         if (layoutZoomed) {
           const storedZoom = readStoredZoom(server, windowParam);
-          if (storedZoom && zoomLeafKind(storedZoom) !== targetSurface) {
+          if (storedZoom && storedZoom !== targetSurface) {
             layoutZoomToggleRef.current?.();
           }
         }

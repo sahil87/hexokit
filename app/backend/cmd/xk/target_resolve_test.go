@@ -306,8 +306,23 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			contains: []string{"@rk_win_layout", "tty", "@rk_win_note", "100:ok"},
 		},
 		{
+			name:     "tab show canonical url #code",
+			args:     []string{"tab", "show", remoteURL + "/hexokit/12#code"},
+			contains: []string{"@rk_win_layout", "tty", "@rk_win_note", "100:ok"},
+		},
+		{
+			name:     "tab show canonical url #web/2",
+			args:     []string{"tab", "show", remoteURL + "/hexokit/12#web/2"},
+			contains: []string{"@rk_win_layout", "tty", "@rk_win_note", "100:ok"},
+		},
+		{
 			name:    "tab layout read human",
 			args:    []string{"tab", "layout", "peer/hexokit/@12"},
+			wantOut: "h(tty,web)\n",
+		},
+		{
+			name:    "tab layout read canonical url #code",
+			args:    []string{"tab", "layout", remoteURL + "/hexokit/12#code"},
 			wantOut: "h(tty,web)\n",
 		},
 		{
@@ -316,8 +331,25 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			wantOut: "h(tty,web)\n",
 		},
 		{
+			name:    "tab layout mutate canonical url #web/2",
+			args:    []string{"tab", "layout", remoteURL + "/hexokit/12#web/2", "--cycle"},
+			wantOut: "h(tty,web)\n",
+		},
+		{
 			name:    "tab web add human",
 			args:    []string{"tab", "web", "add", "peer/hexokit/@12", "http://127.0.0.1:3000"},
+			wantOut: "@12/web/2\n",
+			wantErr: "url: http://127.0.0.1:3000\n",
+		},
+		{
+			name:    "tab web add canonical url #web/2",
+			args:    []string{"tab", "web", "add", remoteURL + "/hexokit/12#web/2", "http://127.0.0.1:3000"},
+			wantOut: "@12/web/2\n",
+			wantErr: "url: http://127.0.0.1:3000\n",
+		},
+		{
+			name:    "tab web add canonical url #code",
+			args:    []string{"tab", "web", "add", remoteURL + "/hexokit/12#code", "http://127.0.0.1:3000"},
 			wantOut: "@12/web/2\n",
 			wantErr: "url: http://127.0.0.1:3000\n",
 		},
@@ -367,8 +399,18 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			contains: []string{"1", "https://a.test", "2", "*", "http://127.0.0.1:3000"},
 		},
 		{
+			name:     "tab web ls canonical url #web/2",
+			args:     []string{"tab", "web", "ls", remoteURL + "/hexokit/12#web/2"},
+			contains: []string{"1", "https://a.test", "2", "*", "http://127.0.0.1:3000"},
+		},
+		{
 			name:    "tab code set human",
 			args:    []string{"tab", "code", "set", "peer/hexokit/@12", "/remote/nonexistent"},
+			wantOut: "/remote/work\n",
+		},
+		{
+			name:    "tab code set canonical url #code",
+			args:    []string{"tab", "code", "set", remoteURL + "/hexokit/12#code", "/remote/nonexistent"},
 			wantOut: "/remote/work\n",
 		},
 		{
@@ -377,13 +419,28 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			wantOut: "pinned @12 to main\n",
 		},
 		{
+			name:    "board pin canonical url #code",
+			args:    []string{"board", "pin", "main", remoteURL + "/hexokit/12#code"},
+			wantOut: "pinned @12 to main\n",
+		},
+		{
 			name:    "board unpin human",
 			args:    []string{"board", "unpin", "main", remoteURL + "/hexokit/12"},
 			wantOut: "unpinned @12 from main\n",
 		},
 		{
+			name:    "board unpin canonical url #web/2",
+			args:    []string{"board", "unpin", "main", remoteURL + "/hexokit/12#web/2"},
+			wantOut: "unpinned @12 from main\n",
+		},
+		{
 			name:    "board reorder human",
 			args:    []string{"board", "reorder", "main", "peer/hexokit/@12"},
+			wantOut: "reordered @12 on main → 0005\n",
+		},
+		{
+			name:    "board reorder canonical url #web/2",
+			args:    []string{"board", "reorder", "main", remoteURL + "/hexokit/12#web/2"},
 			wantOut: "reordered @12 on main → 0005\n",
 		},
 		{
@@ -558,6 +615,31 @@ func TestTargetFlagConflictsAndErrorsExit2BeforeIO(t *testing.T) {
 		}
 		if err := json.Unmarshal([]byte(stdout), &doc); err != nil || !doc.OK || doc.Result.Target != "%7" {
 			t.Fatalf("unexpected stdout %q (err=%v)", stdout, err)
+		}
+	}
+
+	// Compatible --host dispatch for window-scoped tab/board verbs (strips #code / #web/2 to @12)
+	// and slot-bearing tab web verbs (preserves @12/web/2).
+	for _, args := range [][]string{
+		{"tab", "show", "--host", "peer", remoteURL + "/hexokit/12#code", "--json"},
+		{"tab", "layout", "--host", "peer", "hexokit/@12/web/2", "--json"},
+		{"tab", "code", "set", "--host", "peer", remoteURL + "/hexokit/12#code", "/remote/work", "--json"},
+		{"tab", "web", "ls", "--host", "peer", remoteURL + "/hexokit/12#web/2", "--json"},
+		{"tab", "web", "add", "--host", "peer", remoteURL + "/hexokit/12#web/2", "http://127.0.0.1:3000", "--json"},
+		{"tab", "web", "select", "--host", "peer", remoteURL + "/hexokit/12#web/2", "--json"},
+		{"tab", "web", "rm", "--host", "peer", "hexokit/@12/web/2", "--json"},
+		{"tab", "web", "mv", "--host", "peer", remoteURL + "/hexokit/12#web/2", "1", "--json"},
+		{"board", "pin", "--host", "peer", "main", remoteURL + "/hexokit/12#code", "--json"},
+		{"board", "unpin", "--host", "peer", "main", "hexokit/@12/web/2", "--json"},
+		{"board", "reorder", "--host", "peer", "main", remoteURL + "/hexokit/12#web/2", "--json"},
+	} {
+		stdout, stderr, err := runTargetCmd(t, "", args...)
+		if err != nil {
+			t.Fatalf("compatible --host %v: err=%v, stderr=%q, stdout=%q", args, err, stderr, stdout)
+		}
+		env := readMCPEnvelope(t, stdout, 0)
+		if !env.OK {
+			t.Fatalf("compatible --host %v returned !ok: %q", args, stdout)
 		}
 	}
 }

@@ -129,14 +129,14 @@ HexoKit MUST ship a static, embedded `address` skill topic (`docs/site/skill/add
 ### Phase 2: Backend CLI & Pane-Select API
 
 - [x] T004 Extend `app/backend/cmd/xk/tab_url.go` and `tab_url_test.go` to accept surface/web-tab refs (including own-tab `code`, `web/2`, `2`), emit `#<surface>[/<n>]` / `--short` `/<surface>[/<n>]`, reject `--pane` + surface with exit `2`, and add `surface`/`index` (`omitempty`) to `--json` <!-- R2 -->
-- [x] T005 Update `app/backend/cmd/xk/target_resolve.go` and `target_resolve_test.go` so `xk mux` accepts `#tty` / `@N/tty` (rewriting to `@N` on remote `/mcp` dispatch) while rejecting `#web`/`#code`/`#gui`, and verify `xk tab` / `xk board` accept `#<surface>[/<n>]` locally and remotely <!-- R3 -->
+- [x] T005 Update `app/backend/cmd/xk/target_resolve.go` and `target_resolve_test.go` so `xk mux` accepts `#tty` / `@N/tty` (rewriting to `@N` on remote `/mcp` dispatch) while rejecting `#web`/`#code`/`#gui`, and verify `xk tab` / `xk board` accept `#<surface>[/<n>]` locally and remotely <!-- R3 --> <!-- rework: preserve /web/<n> only for slot-bearing tab web rm|select|mv; rewrite window-scoped tab and board verbs to @N for remote /mcp dispatch -->
 - [x] T006 [P] Add `POST /api/windows/{windowId}/select-pane` in `app/backend/api/windows.go`, `app/backend/api/router.go`, and `app/backend/api/windows_test.go`, plus `selectPane` client method in `app/frontend/src/api/client.ts` and `client.test.ts` <!-- R5 -->
 
 ### Phase 3: SPA Fragment Navigation, Auto-Show & Tile Copy Link
 
 - [x] T007 Preserve canonical URL fragments across `app/frontend/src/lib/palette/tab-link.ts` (`tab-link.test.ts`), `app/frontend/src/lib/terminal-links.ts` (`terminal-links.test.ts`), and `app/frontend/src/app.tsx` (`rk:terminal-link` + `LayoutCommandPalette` handlers) <!-- R4 -->
 - [x] T008 Implement one-shot SPA arrival auto-show in `app/frontend/src/app.tsx` (consuming `#<surface>`, `#web/<n>`, `#%P` once per `(server, windowId, rawHash)` and clearing via `history.replaceState`: `addSurface` + `@rk_win_layout` when absent, desktop focus + zoom reconciliation, mobile `rk-layout-zoom`, `selectWebTab`, and `selectPane`), with unit tests in `app/frontend/src/app.test.tsx` <!-- R5 -->
-- [x] T009 Update tile-header Copy Link in `app/frontend/src/components/surface-layout.tsx` (and unit tests) to copy `#tty` / `#code` / `#gui` / `#web/<active>` (`#web` when empty) and render on `arity > 1 || isForeign || kind !== "tty"` while top bar keeps bare tab URL <!-- R6 -->
+- [x] T009 Update tile-header Copy Link in `app/frontend/src/components/surface-layout.tsx` (and unit tests) to copy `#tty` / `#code` / `#gui` / `#web/<active>` (`#web` when empty) and render on `arity > 1 || isForeign || kind !== "tty"` while top bar keeps bare tab URL <!-- R6 --> <!-- rework: avoid broad useWindowStore((s) => s.entries) subscription in SurfaceLayout -->
 
 ### Phase 4: Skills, Spec, Demos & Verification
 
@@ -155,47 +155,51 @@ HexoKit MUST ship a static, embedded `address` skill topic (`docs/site/skill/add
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `tabaddr.ParseRef`, `parseTabRef`, and `parseCanonicalTabUrl` all parse `#%P`, `#tty`, `#code`, `#gui`, `#web`, and `#web/1`..`#web/16` identically and format them back canonically
-- [ ] A-002 R2: `xk tab url` accepts surface/web-tab refs (with or without `@N`), emits `#<surface>[/<n>]` (and `--short` `/<surface>[/<n>]`), and includes `surface`/`index` in `--json`
-- [ ] A-003 R3: `xk mux` verbs accept `#tty` and `@N/tty` (locally and over remote `/mcp`), and `xk tab` / `xk board` verbs accept `#<surface>[/<n>]`
-- [ ] A-004 R4: `⌘K` Paste-to-Jump, terminal link clicks, and Desktop Shell deep-link interception preserve `#%P`, `#<surface>`, and `#web/<n>` fragments
-- [ ] A-005 R5: Navigating to `/$server/$window#<surface>`, `#web/<n>`, or `#%P` auto-shows absent surfaces, selects web tab `<n>` or tmux pane `%P`, focuses/zooms appropriately on desktop and mobile, and clears the hash once applied
-- [ ] A-006 R6: Tile-header Copy Link copies `#tty` / `#code` / `#gui` / `#web/<active>` (`#web` when empty) and renders on split, foreign, and solo non-`tty` tiles while top-bar Copy Link stays bare tab URL
-- [ ] A-007 R7: `xk skill address` prints canonical `docs/site/skill/address.md` byte-identically, `xk skill topics` lists `address`, and `skill.md` / `messaging.md` / `mux.md` / `display.md` / `code.md` / `docs/specs/ui-state.md` are updated and synced
-- [ ] A-008 R8: `TestSkillTopicsWithinLineBudget` enforces 200 lines for core and 250 lines for non-exempt topics and passes
+- [x] A-001 R1: `tabaddr.ParseRef`, `parseTabRef`, and `parseCanonicalTabUrl` all parse `#%P`, `#tty`, `#code`, `#gui`, `#web`, and `#web/1`..`#web/16` identically and format them back canonically
+- [x] A-002 R2: `xk tab url` accepts surface/web-tab refs (with or without `@N`), emits `#<surface>[/<n>]` (and `--short` `/<surface>[/<n>]`), and includes `surface`/`index` in `--json`
+- [x] A-003 R3: `xk mux` verbs accept `#tty` and `@N/tty` (locally and over remote `/mcp`), and `xk tab` / `xk board` verbs accept `#<surface>[/<n>]`
+- [x] A-004 R4: `⌘K` Paste-to-Jump, terminal link clicks, and Desktop Shell deep-link interception preserve `#%P`, `#<surface>`, and `#web/<n>` fragments
+- [x] A-005 R5: Navigating to `/$server/$window#<surface>`, `#web/<n>`, or `#%P` auto-shows absent surfaces, selects web tab `<n>` or tmux pane `%P`, focuses/zooms appropriately on desktop and mobile, and clears the hash once applied
+- [x] A-006 R6: Tile-header Copy Link copies `#tty` / `#code` / `#gui` / `#web/<active>` (`#web` when empty) and renders on split, foreign, and solo non-`tty` tiles while top-bar Copy Link stays bare tab URL
+- [x] A-007 R7: `xk skill address` prints canonical `docs/site/skill/address.md` byte-identically, `xk skill topics` lists `address`, and `skill.md` / `messaging.md` / `mux.md` / `display.md` / `code.md` / `docs/specs/ui-state.md` are updated and synced
+- [x] A-008 R8: `TestSkillTopicsWithinLineBudget` enforces 200 lines for core and 250 lines for non-exempt topics and passes
 
 ### Behavioral Correctness
 
-- [ ] A-009 R3: `xk mux` still rejects `#web`, `#code`, and `#gui` surfaces with exit code `2`
-- [ ] A-010 R5: Consuming a hash fragment clears it via `history.replaceState` so subsequent SSE ticks or user surface/tab switches are never overridden
-- [ ] A-011 R6: Solo home `tty` tabs (`arity === 1`, `kind === "tty"`) do not render a duplicate tile-header Copy Link button
+- [x] A-009 R3: `xk mux` still rejects `#web`, `#code`, and `#gui` surfaces with exit code `2`
+- [x] A-010 R5: Consuming a hash fragment clears it via `history.replaceState` so subsequent SSE ticks or user surface/tab switches are never overridden
+- [x] A-011 R6: Solo home `tty` tabs (`arity === 1`, `kind === "tty"`) do not render a duplicate tile-header Copy Link button
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests in `ref_test.go`, `tab-ref.test.ts`, and `window-open.test.ts` cover valid fragments (`#%7`, `#tty`, `#code`, `#gui`, `#web`, `#web/2`, `#web/16`) and format round-trips
-- [ ] A-013 R2: Unit tests in `tab_url_test.go` cover own-tab surface refs, remote surface refs, `--short`, `--json`, and `--pane` conflict
-- [ ] A-014 R5: Frontend unit and Playwright e2e tests exercise `#web/<n>` and `#code` auto-show arrival and tile-header surface Copy Link
+- [x] A-012 R1: Unit tests in `ref_test.go`, `tab-ref.test.ts`, and `window-open.test.ts` cover valid fragments (`#%7`, `#tty`, `#code`, `#gui`, `#web`, `#web/2`, `#web/16`) and format round-trips
+- [x] A-013 R2: Unit tests in `tab_url_test.go` cover own-tab surface refs, remote surface refs, `--short`, `--json`, and `--pane` conflict
+- [x] A-014 R5: Frontend unit and Playwright e2e tests exercise `#web/<n>` and `#code` auto-show arrival and tile-header surface Copy Link
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R1: Empty `#`, bare `#2`, `#web/0`, `#web/17`, `#code/1`, `#tty/1`, `#%7/web`, and `#tty/%7` are rejected by all three parsers
-- [ ] A-016 R5: Out-of-range `#web/9` (when only 2 web tabs exist) lands on the `web` surface without erroring; unavailable surfaces (e.g. `#gui` when `guiEnabled` is false) do not corrupt `@rk_win_layout`
-- [ ] A-017 R5: `POST /api/windows/{windowId}/select-pane` validates `windowId`, `paneId`, and `server` and returns HTTP 400 on malformed input
+- [x] A-015 R1: Empty `#`, bare `#2`, `#web/0`, `#web/17`, `#code/1`, `#tty/1`, `#%7/web`, and `#tty/%7` are rejected by all three parsers
+- [x] A-016 R5: Out-of-range `#web/9` (when only 2 web tabs exist) lands on the `web` surface without erroring; unavailable surfaces (e.g. `#gui` when `guiEnabled` is false) do not corrupt `@rk_win_layout`
+- [x] A-017 R5: `POST /api/windows/{windowId}/select-pane` validates `windowId`, `paneId`, and `server` and returns HTTP 400 on malformed input
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Go code passes `just lint` (including `exhaustive`), uses `exec.CommandContext` with timeouts, and follows existing `tabaddr` / `api` / `surface-layout` patterns
-- [ ] A-019 No unnecessary duplication: Reuses existing `tabaddr.Parse`, `tmux.SelectPane`, `addSurface`, `selectWebTab`, `focusOnLandingRef`, and `buildCanonicalTabUrl`
-- [ ] A-020 Test intent comments: Every added or modified Playwright e2e `test()` carries `Proves:` and `Steps:` JSDoc comments per Constitution § Test Intent Comments
-- [ ] A-021 Uniform HTTP verb: New pane-select route uses `POST` per Constitution IX
+- [x] A-018 Pattern consistency: Go code passes `just lint` (including `exhaustive`), uses `exec.CommandContext` with timeouts, and follows existing `tabaddr` / `api` / `surface-layout` patterns
+- [x] A-019 No unnecessary duplication: Reuses existing `tabaddr.Parse`, `tmux.SelectPane`, `addSurface`, `selectWebTab`, `focusOnLandingRef`, and `buildCanonicalTabUrl`
+- [x] A-020 Test intent comments: Every added or modified Playwright e2e `test()` carries `Proves:` and `Steps:` JSDoc comments per Constitution § Test Intent Comments
+- [x] A-021 Uniform HTTP verb: New pane-select route uses `POST` per Constitution IX
 
 ### Security
 
-- [ ] A-022 R1, R5: URL parsers continue rejecting userinfo, whitespace/control chars, non-http(s) schemes, and query strings; `select-pane` validates `paneId` (`^%[0-9]+$`), `windowId` (`^@[0-9]+$`), and `server` before any tmux call (Constitution I)
+- [x] A-022 R1, R5: URL parsers continue rejecting userinfo, whitespace/control chars, non-http(s) schemes, and query strings; `select-pane` validates `paneId` (`^%[0-9]+$`), `windowId` (`^@[0-9]+$`), and `server` before any tmux call (Constitution I)
 
 ## Notes
 
 - Touching `app/desktop/src/window-open.ts` means ship-time PR evidence must include CLI transcript, web recording (desktop + mobile), and shell recording per Constitution § PR Evidence.
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant (thin delegates `FormatCanonicalURL` and `FormatShort` remain actively used by non-surface callers).
 
 ## Assumptions
 
