@@ -74,6 +74,27 @@ if [ -d "$HOME/.local/share/rk/shims" ]; then
 fi
 `
 
+// tmux tracks OSC 133 command boundaries even during silent commands.
+// Never replace prompt hooks, run a foreground probe or wrap a user's command.
+// PS0 runs after bash reads a complete command (4.4+). The PS1 marker is
+// nonprinting so readline still computes the prompt width correctly.
+const bashCommandMarkers = `
+if [[ $- == *i* && -n ${TMUX_PANE-} ]] && (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+  case ${PS0-} in *'133;C'*) ;; *) PS0='\e]133;C\a'"${PS0-}" ;; esac
+  case ${PS1-} in *'133;D'*) ;; *) PS1='\[\e]133;D\a\]'"${PS1-}" ;; esac
+fi
+`
+
+const zshCommandMarkers = `
+if [[ -o interactive && -n ${TMUX_PANE-} ]]; then
+  autoload -Uz add-zsh-hook
+  _xk_command_start() { printf '\033]133;C\007' }
+  _xk_command_end() { printf '\033]133;D\007' }
+  add-zsh-hook preexec _xk_command_start
+  add-zsh-hook precmd _xk_command_end
+fi
+`
+
 // emitsShimPathReassert reports whether shell-init output for shell carries
 // shimPathReassert. Only zsh and bash: those are the shells whose startup files
 // `rk agent setup` wires the shim into.
@@ -221,7 +242,7 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 		if err := rootCmd.GenZshCompletion(out); err != nil {
 			return fmt.Errorf("xk shell-init: zsh completion: %w", err)
 		}
-		if _, err := io.WriteString(out, zshAliasCompdef); err != nil {
+		if _, err := io.WriteString(out, zshAliasCompdef+zshCommandMarkers); err != nil {
 			return fmt.Errorf("xk shell-init: zsh alias compdef: %w", err)
 		}
 	case "bash":
@@ -230,7 +251,7 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 		if err := rootCmd.GenBashCompletionV2(out, true); err != nil {
 			return fmt.Errorf("xk shell-init: bash completion: %w", err)
 		}
-		if _, err := io.WriteString(out, bashAliasComplete); err != nil {
+		if _, err := io.WriteString(out, bashAliasComplete+bashCommandMarkers); err != nil {
 			return fmt.Errorf("xk shell-init: bash alias complete: %w", err)
 		}
 	case "fish":

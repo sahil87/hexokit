@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useEffect, type ReactNode } from "react
 import { parseFabChange, formatDuration } from "@/lib/format";
 import { StatusDot } from "@/components/status-dot";
 import { markWindowRead } from "@/lib/tab-unread";
-import { prOwnsGlyph, prGlyphColor } from "@/components/pr-status-model";
+import { prOwnsGlyph, prGlyphColor, statusDotState } from "@/components/pr-status-model";
 import { prGlyphIcon } from "@/components/sidebar/icons";
 import { NOTE_STALE_SECONDS } from "@/components/sidebar/row-flyout-card";
 import { AnsiText } from "@/components/session-tiles/ansi-text";
@@ -106,10 +106,16 @@ export function SessionTiles({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {sessions.map((session) => {
             const isExpanded = expanded[session.name] ?? false;
-            const activeCount = session.windows.filter(
-              (w) => w.activity === "active",
-            ).length;
-            const idleCount = session.windows.length - activeCount;
+            const counts = { working: 0, waiting: 0, failed: 0 };
+            for (const win of session.windows) {
+              const { status } = statusDotState(win);
+              if (status === "working" || status === "waiting" || status === "failed") counts[status]++;
+            }
+            const summary = [
+              `${counts.working} active`,
+              counts.waiting && `${counts.waiting} waiting`,
+              counts.failed && `${counts.failed} failed`,
+            ].filter(Boolean).join(", ");
             const isGhostSession =
               "optimistic" in session && session.optimistic;
 
@@ -135,7 +141,7 @@ export function SessionTiles({
                       {session.windows.length !== 1 ? "s" : ""}
                       {session.windows.length > 0 && (
                         <span className="ml-1.5">
-                          &middot; {activeCount} active, {idleCount} idle
+                          &middot; {summary}
                         </span>
                       )}
                     </div>

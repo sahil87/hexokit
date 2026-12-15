@@ -3,7 +3,7 @@ import { resolveWindowCli, type CliIconId } from "@/components/cli-icons";
 
 // This module is the single source of truth for the shared PR color vocabulary
 // (PR_STATE_COLORS/PR_CHECKS_COLORS/PR_REVIEW_COLORS/FAB_STATE_COLORS) AND the
-// 4-state presence pip model (statusDotState/PIP_COLOR) — imported by
+// presence pip model (statusDotState/PIP_COLOR) — imported by
 // status-dot.tsx, status-dot-label.ts, the register module
 // (sidebar/registers.ts), the sidebar row (window-row.tsx — rest PR glyph
 // gate/color), the session tiles (session-tiles.tsx — same glyph), and the row
@@ -93,16 +93,17 @@ export const FAB_STATE_COLORS: Record<string, string> = {
 };
 
 /**
- * 4-state presence pip model (Option C — Lobe CLI Icon + bottom-right pip):
+ * Presence pip model (Option C — Lobe CLI Icon + bottom-right pip):
  *   - `none`: idle & read — render the CLI/Terminal icon only (no pip).
  *   - `working`: agent mid-turn (`agentState === "active"`) or plain terminal
- *     output flowing (`activity === "active"`) — solid blue pip.
+ *     running a shell command (`commandRunning`) — solid blue pip.
  *   - `waiting`: agent blocked on user input (`agentState === "waiting"`) —
  *     pulsating yellow pip (`rk-waiting-halo`).
+ *   - `failed`: explicit runtime failure — red pip.
  *   - `unread`: agent completed a turn in the background and the tab has not
  *     been viewed since — solid green pip; clears to `none` once read.
  */
-export type DotStatus = "none" | "working" | "waiting" | "unread";
+export type DotStatus = "failed" | "none" | "working" | "waiting" | "unread";
 
 export type StatusDotState = {
   status: DotStatus;
@@ -117,6 +118,7 @@ export type StatusDotState = {
  */
 export const PIP_COLOR: Record<Exclude<DotStatus, "none">, string> = {
   working: "bg-signal-blue",
+  failed: "bg-signal-red",
   waiting: "bg-signal-yellow",
   unread: "bg-accent-green",
 };
@@ -150,17 +152,18 @@ export function prGlyphColor(win: WindowInfo): string {
 }
 
 /**
- * Derive the window's CLI icon identity and 4-state presence pip status.
+ * Derive the window's CLI icon identity and presence pip status.
  *
  * Precedence:
  *   1. `waiting` (`win.agentState === "waiting"`) → yellow pulsating pip.
- *   2. `working` (`win.agentState === "active"` on an agent window;
- *      `win.activity === "active"` on a plain terminal window) → blue pip.
+ *   2. `failed` (explicit runtime error) → red pip.
+ *   3. `working` (`win.agentState === "active"` on an agent window;
+ *      `pane.commandRunning` on a plain terminal window) → blue pip.
  *      Agent windows read `agentState` only (never L0 `activity`) so background
  *      log output in an agent worktree never manufactures a working state.
- *   3. `unread` (`opts?.unread === true`) → green pip (completed in background
+ *   4. `unread` (`opts?.unread === true`) → green pip (completed in background
  *      and not yet viewed).
- *   4. `none` → CLI/Terminal icon only, no pip.
+ *   5. `none` → CLI/Terminal icon only, no pip.
  *
  * Neither PR fields nor Fab stage fields (`fabChange`, `fabStage`,
  * `fabDisplayState`) affect the dot — PR health and failure live on the
@@ -177,7 +180,11 @@ export function statusDotState(
     return { status: "waiting", cli, waiting: true };
   }
 
-  const isWorking = hasAgent ? win.agentState === "active" : win.activity === "active";
+  if (win.agentFailed) return { status: "failed", cli, waiting: false };
+
+  const isWorking = hasAgent
+    ? win.agentState === "active"
+    : win.panes?.some((pane) => pane.commandRunning);
   if (isWorking) {
     return { status: "working", cli, waiting: false };
   }

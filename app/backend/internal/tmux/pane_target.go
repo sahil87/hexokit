@@ -101,6 +101,7 @@ func PaneAgentState(ctx context.Context, paneID, server string) (AgentState, err
 // command (#{pane_current_command}), populated regardless of the agent-state
 // outcome so unknown-state callers can name what is actually running.
 type PaneFacts struct {
+	PanePID         int
 	CWD             string
 	Command         string
 	AgentState      AgentState
@@ -123,9 +124,11 @@ func PaneFactsCtx(ctx context.Context, paneID, server string) (PaneFacts, error)
 	if err != nil {
 		return PaneFacts{}, err
 	}
-	panes := []PaneInfo{{AgentState: facts.AgentState, AgentStateEpoch: facts.AgentStateEpoch, AgentProvider: facts.AgentProvider, AgentSessionRef: facts.AgentSessionRef}}
-	reconcileCodexWaiting(ctx, panes)
+	panes := []PaneInfo{facts.paneInfo()}
+	panes[0].PaneID = paneID
+	reconcileAgentStatus(ctx, panes)
 	facts.AgentState = panes[0].AgentState
+	facts.AgentPID, facts.AgentProvider, facts.AgentSessionRef = panes[0].AgentPID, panes[0].AgentProvider, panes[0].AgentSessionRef
 	facts.AgentStateEpoch = panes[0].AgentStateEpoch
 	return facts, nil
 }
@@ -138,12 +141,18 @@ func PaneIdentityAtSocketCtx(ctx context.Context, paneID, socket string) (provid
 		return "", "", fmt.Errorf("expected a pane id and absolute tmux socket path")
 	}
 	facts, err := readPaneFacts(ctx, paneID, []string{"-S", socket})
-	return facts.AgentProvider, facts.AgentSessionRef, err
+	pane := facts.paneInfo()
+	reconcileCodexOwner(ctx, &pane)
+	return pane.AgentProvider, pane.AgentSessionRef, err
+}
+
+func (facts PaneFacts) paneInfo() PaneInfo {
+	return PaneInfo{PanePID: facts.PanePID, Command: facts.Command, AgentPID: facts.AgentPID, AgentState: facts.AgentState, AgentStateEpoch: facts.AgentStateEpoch, AgentProvider: facts.AgentProvider, AgentSessionRef: facts.AgentSessionRef}
 }
 
 func readPaneFacts(ctx context.Context, paneID string, prefix []string) (PaneFacts, error) {
 	args := append(prefix, "display-message", "-pt", paneID,
-		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}")
+		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}\t#{pane_pid}")
 	raw, err := RunOutput(ctx, args, RunOpts{})
 	if err != nil {
 		return PaneFacts{}, err
@@ -160,8 +169,11 @@ func readPaneFacts(ctx context.Context, paneID string, prefix []string) (PaneFac
 // split.
 func parsePaneFacts(raw string) PaneFacts {
 	var facts PaneFacts
-	parts := strings.SplitN(strings.TrimRight(raw, "\r\n"), "\t", 6)
+	parts := strings.SplitN(strings.TrimRight(raw, "\r\n"), "\t", 7)
 	facts.CWD = parts[0]
+	if len(parts) > 6 {
+		facts.PanePID, _ = strconv.Atoi(parts[6])
+	}
 	command, stateRaw := "", ""
 	if len(parts) >= 2 {
 		command = parts[1]
@@ -184,7 +196,7 @@ func parsePaneFacts(raw string) PaneFacts {
 	}
 	facts.AgentState, facts.AgentStateEpoch, facts.AgentPID = state, epoch, pid
 	sessionRaw := ""
-	if len(parts) == 6 {
+	if len(parts) >= 6 {
 		sessionRaw = strings.TrimSpace(parts[5])
 	}
 	if sessionRaw == "" && len(parts) >= 5 {

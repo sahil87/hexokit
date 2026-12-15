@@ -61,7 +61,7 @@ describe("built-in boards", () => {
     });
     expect(deriveRoleBoardStats([{ name: "alpha" }, { name: "beta" }], payload, "conductor")).toEqual({
       memberCount: 1,
-      activeCount: 1,
+      activeCount: 0,
       waitingCount: 0,
     });
   });

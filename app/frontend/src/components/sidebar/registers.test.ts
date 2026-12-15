@@ -653,3 +653,32 @@ describe("getContextParts & getContextLine (ctx register)", () => {
   });
 });
 
+
+it("keeps the split's status, model and context together", () => {
+  const pane = makeWindowWithPanes().panes![0]!;
+  const usage = { usedTokens: 100, model: "unrelated", observedAt: "", agentSession: "claude:a" };
+  const win = makeWindow({
+    statusPaneId: "%2",
+    agentState: "waiting",
+    agentProvider: "claude",
+    contextUsage: usage,
+    panes: [
+      { ...pane, paneId: "%1", agentProvider: "claude", contextUsage: usage },
+      { ...pane, paneId: "%2", agentProvider: "codex", isActive: false },
+    ],
+  });
+  expect(getRunLine(win, 0)).toBe("codex · waiting");
+  expect(getModelParts(win)).toBeNull();
+  expect(getContextParts(win)).toBeNull();
+});
+
+it("labels a resumed thread’s recorded model separately from live usage", () => {
+  const pane = makeWindowWithPanes().panes![0]!;
+  const win = makeWindow({
+    statusPaneId: pane.paneId,
+    agentState: "idle",
+    panes: [{ ...pane, lastTurnModel: "model-a", lastTurnEffort: "high" }],
+  });
+  expect(getModelParts(win)?.titleText).toBe("Last recorded turn · model-a · high");
+  expect(getContextParts(win)).toBeNull();
+});

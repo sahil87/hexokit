@@ -303,3 +303,59 @@ func TestClaudeHookLifecycleUnaffectedByCodexContext(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexServerCannotStampInheritedPane(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%5")
+	installFakeProcTree(t, map[int]fakeProc{os.Getppid(): {comm: "sh", ppid: 777}, 777: {comm: "codex", args: []string{"/opt/bin/codex", "app-server", "--managed-daemon"}}})
+	state, identity := captureWrite(t), captureAgentSession(t)
+	setHookStdin(t, `{"session_id":"other","hook_event_name":"SessionStart","source":"startup"}`)
+	flags := hookFlagSet{chatField: "session_id", chatFieldSet: true, midTurnSourcesSet: true}
+	for _, moment := range []string{"stamp", "waiting", "active", "idle", "tool_start"} {
+		runAgentHook(context.Background(), "codex", moment, flags)
+		if state.called || identity.called {
+			t.Fatalf("%s inherited server pane: %+v %+v", moment, state, identity)
+		}
+	}
+}
+
+func TestNestedAgentCannotReplaceParent(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%5")
+	installFakeProcTree(t, map[int]fakeProc{os.Getppid(): {comm: "codex", args: []string{"codex", "exec"}, ppid: 777}, 777: {comm: "bash", ppid: 888}, 888: {comm: "claude"}})
+	oldGet := hookPaneOptionGetFn
+	t.Cleanup(func() { hookPaneOptionGetFn = oldGet })
+	hookPaneOptionGetFn = func(_ context.Context, pane, option string) string { return "active:1700000000:888" }
+	state, identity := captureWrite(t), captureAgentSession(t)
+	setHookStdin(t, `{"session_id":"child","hook_event_name":"SessionStart","source":"startup"}`)
+	runAgentHook(context.Background(), "codex", "stamp", hookFlagSet{chatField: "session_id", chatFieldSet: true, midTurnSourcesSet: true})
+	if state.called || identity.called {
+		t.Fatal("nested session overwrote parent")
+	}
+}
+
+func TestOnlyDeliveredStopStampsResult(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%5")
+	installFakeProcTree(t, nil)
+	captureWrite(t)
+	captureAgentSession(t)
+	var got string
+	oldSet := hookPaneOptionSetFn
+	t.Cleanup(func() { hookPaneOptionSetFn = oldSet })
+	hookPaneOptionSetFn = func(_ context.Context, pane, option, value string) {
+		if option == "@rk_pane_agent_result" {
+			got = value
+		}
+	}
+	flags := hookFlagSet{chatField: "session_id", chatFieldSet: true}
+	for _, event := range []string{"Interrupt", "SessionEnd", "Stop"} {
+		setHookStdin(t, fmt.Sprintf(`{"session_id":"session","hook_event_name":%q}`, event))
+		runAgentHook(context.Background(), "claude", "idle", flags)
+		if got != "" {
+			t.Fatalf("unexpected result from %s", event)
+		}
+	}
+	setHookStdin(t, `{"session_id":"session","hook_event_name":"Stop","last_assistant_message":"private text"}`)
+	runAgentHook(context.Background(), "claude", "idle", flags)
+	if !strings.HasSuffix(got, "|claude:session") || strings.Contains(got, "private text") {
+		t.Fatalf("bad result %q", got)
+	}
+}

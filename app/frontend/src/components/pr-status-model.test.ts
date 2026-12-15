@@ -10,7 +10,7 @@ import {
   statusDotState,
 } from "./pr-status-model";
 import { resolveWindowCli } from "./cli-icons";
-import { makeWindow } from "@/test-utils/fixtures";
+import { makeWindow, makeWindowWithPanes } from "@/test-utils/fixtures";
 
 afterEach(() => {
   cleanup();
@@ -116,8 +116,11 @@ describe("statusDotState — 4-state presence pip model (none · working · wait
     expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
   });
 
-  it("plain terminal window uses L0 activity: active → 'working', idle → 'none'", () => {
-    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "cargo" }))).toEqual({
+  it("terminal follows OSC 133 boundaries even when output activity disagrees", () => {
+    const pane = makeWindowWithPanes().panes![0]!;
+    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "zsh" })).status).toBe("none");
+    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "cargo" })).status).toBe("none");
+    expect(statusDotState(makeWindow({ activity: "idle", paneCommand: "sleep", panes: [{ ...pane, commandRunning: true }] }))).toEqual({
       status: "working",
       cli: "terminal",
       waiting: false,
@@ -148,6 +151,7 @@ describe("statusDotState — 4-state presence pip model (none · working · wait
     expect(PIP_COLOR).toEqual({
       working: "bg-signal-blue",
       waiting: "bg-signal-yellow",
+      failed: "bg-signal-red",
       unread: "bg-accent-green",
     });
   });

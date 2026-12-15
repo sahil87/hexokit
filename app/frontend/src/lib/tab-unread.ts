@@ -5,6 +5,46 @@ export const UNREAD_STORAGE_KEY = "hexokit-unread-tabs";
 
 const listeners = new Set<() => void>();
 const prevAgentState = new Map<string, string>();
+const resultKey = "hexokit-observed-results";
+const observed = new Map<string, string>();
+let restored = false;
+
+// Keep a bounded cursor per pane and conversation. A cancelled or missed turn
+// cannot create a new cursor. Persist across reloads without storing messages.
+function observeResults(key: string, win: WindowInfo): boolean {
+  if (!restored) {
+    restored = true;
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(resultKey) ?? "[]");
+      if (Array.isArray(saved)) {
+        for (const item of saved.slice(-256)) {
+          if (Array.isArray(item) && typeof item[0] === "string" && typeof item[1] === "string")
+            observed.set(item[0], item[1]);
+        }
+      }
+    } catch { /* storage unavailable */ }
+  }
+  let changed = false;
+  let delivered = false;
+  for (const pane of win.panes ?? []) {
+    if (!pane.agentSessionRef || !pane.agentProvider) continue;
+    const id = JSON.stringify([key, pane.paneId, pane.agentProvider, pane.agentSessionRef]);
+    const previous = observed.get(id);
+    const result = pane.agentResultId;
+    // On first observation establish a baseline without replaying old history.
+    if (previous !== undefined && (!result || result === previous)) continue;
+    if (previous !== undefined && result) delivered = true;
+    observed.delete(id);
+    observed.set(id, result ?? "");
+    if (observed.size > 256) observed.delete(observed.keys().next().value!);
+    changed = true;
+  }
+  if (changed) {
+    try { localStorage.setItem(resultKey, JSON.stringify([...observed])); }
+    catch { /* retain the in-memory cursor */ }
+  }
+  return delivered;
+}
 let unreadSet: Set<string> | null = null;
 
 function ensureLoaded(): Set<string> {
@@ -78,11 +118,9 @@ export function markWindowRead(server: string | undefined, windowId: string): vo
  *   selection), read `isWindowUnread` without mutating `prevAgentState` or
  *   `unreadSet`.
  * - While `isSelected` is true, clear any unread mark and record `agentState`.
- * - When `isSelected` is false:
- *   - If `agentState` is `"active"` or `"waiting"`, clear any prior unread mark
- *     so completion of the new turn will mark unread fresh.
- *   - If `agentState` is `"idle"` and the previous observed state for this
- *     window was `"active"` or `"waiting"`, mark the window unread (`true`).
+ * - A new result from an identified session marks unread. Starting work
+ *   leaves it intact. Older servers without pane identities use the legacy
+ *   observed-transition fallback.
  */
 export function resolveUnreadState(
   server: string | undefined,
@@ -101,6 +139,7 @@ export function resolveUnreadState(
   const current = win.agentState ?? "";
   const prev = prevAgentState.get(key);
   prevAgentState.set(key, current);
+  const delivered = observeResults(key, win);
 
   if (isSelected) {
     const removedKey = set.delete(key);
@@ -109,14 +148,12 @@ export function resolveUnreadState(
     return false;
   }
 
-  if (current === "active" || current === "waiting") {
-    const removedKey = set.delete(key);
-    const removedBare = server ? set.delete(win.windowId) : false;
-    if (removedKey || removedBare) persistStorage();
-    return false;
-  }
-
-  if (current === "idle" && (prev === "active" || prev === "waiting")) {
+  // Providers without delivery events retain the transition fallback.
+  const legacy = !win.panes?.some((pane) =>
+    pane.agentSessionRef &&
+    (pane.agentResultId || pane.agentProvider === "codex" || pane.agentProvider === "claude"),
+  );
+  if (delivered || (legacy && current === "idle" && (prev === "active" || prev === "waiting"))) {
     if (!set.has(key)) {
       set.add(key);
       persistStorage();
@@ -145,10 +182,13 @@ export function useWindowUnread(server: string | undefined, windowId: string): b
 /** Reset in-memory and persisted state between unit tests. */
 export function resetUnreadStoreForTests(): void {
   prevAgentState.clear();
+  observed.clear();
+  restored = false;
   unreadSet = new Set<string>();
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.removeItem(UNREAD_STORAGE_KEY);
+      localStorage.removeItem(resultKey);
     }
   } catch {
     // Ignore storage errors.

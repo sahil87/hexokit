@@ -35,33 +35,33 @@ func codexThread(t *testing.T, path, status string) codexstatus.Thread {
 	return thread
 }
 
-func TestReconcileCodexWaiting(t *testing.T) {
+func TestReconcileCodexStatus(t *testing.T) {
 	const stateEpoch int64 = 1700000000
 	for _, tc := range []struct {
-		name, status string
-		want         AgentState
-		records      []string
+		name, status     string
+		want, wantActive AgentState
+		records          []string
 	}{
-		{"approved tool still running", `{"type":"active","activeFlags":[]}`, AgentStateActive, nil},
-		{"completed", `{"type":"idle"}`, AgentStateIdle, nil},
-		{"approval pending", `{"type":"active","activeFlags":["waitingOnApproval"]}`, AgentStateWaiting, nil},
-		{"runtime unknown", `{"type":"notLoaded"}`, AgentStateWaiting, nil},
-		{"async question during tool", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, []string{
+		{"approved tool still running", `{"type":"active","activeFlags":[]}`, AgentStateActive, AgentStateActive, nil},
+		{"completed", `{"type":"idle"}`, AgentStateIdle, AgentStateIdle, nil},
+		{"approval pending", `{"type":"active","activeFlags":["waitingOnApproval"]}`, AgentStateWaiting, AgentStateWaiting, nil},
+		{"runtime unknown", `{"type":"notLoaded"}`, AgentStateWaiting, AgentStateActive, nil},
+		{"async question during tool", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, AgentStateWaiting, []string{
 			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"question","delivery":"async","questions":[{}]}}}`,
 		}},
-		{"async question after steering", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, []string{
+		{"async question after steering", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, AgentStateWaiting, []string{
 			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"question","delivery":"async","questions":[{}]}}}`,
 			`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Also check the mobile layout."}]}}`,
 		}},
-		{"async question after turn", `{"type":"idle"}`, AgentStateWaiting, []string{
+		{"async question after turn", `{"type":"idle"}`, AgentStateWaiting, AgentStateWaiting, []string{
 			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"question","delivery":"async","questions":[{}]}}}`,
 			`{"type":"event_msg","payload":{"type":"task_complete"}}`,
 		}},
-		{"blocking Plan question", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, []string{
+		{"blocking Plan question", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, AgentStateWaiting, []string{
 			`{"type":"turn_context","payload":{"turn_id":"turn","collaboration_mode":{"mode":"plan"}}}`,
 			`{"type":"response_item","payload":{"type":"function_call","name":"request_user_input","call_id":"call","arguments":"{\"questions\":[{}]}"}}`,
 		}},
-		{"malformed transcript", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, []string{"{"}},
+		{"malformed transcript", `{"type":"active","activeFlags":[]}`, AgentStateWaiting, AgentStateActive, []string{"{"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			thread := codexThread(t, codexStatusTranscript(t, tc.records...), tc.status)
@@ -80,16 +80,21 @@ func TestReconcileCodexWaiting(t *testing.T) {
 				{AgentState: AgentStateWaiting, AgentStateEpoch: stateEpoch, AgentProvider: "claude", AgentSessionRef: codexStatusSession},
 				{AgentState: AgentStateActive, AgentStateEpoch: stateEpoch, AgentProvider: "codex", AgentSessionRef: codexStatusSession},
 			}
-			reconcileCodexWaiting(context.Background(), panes)
-			if called != 1 || panes[0].AgentState != tc.want || panes[1].AgentState != AgentStateWaiting || panes[2].AgentState != AgentStateActive {
+			reconcileAgentStatus(context.Background(), panes)
+			// A second view of the same thread must receive its live status too.
+			if called != 1 || panes[0].AgentState != tc.want || panes[1].AgentState != AgentStateWaiting || panes[2].AgentState != tc.wantActive {
 				t.Errorf("reconciled=%+v,calls=%d,want=%s", panes, called, tc.want)
 			}
 			wantEpoch := stateEpoch
 			if tc.want != AgentStateWaiting {
 				wantEpoch = 0
 			}
-			if panes[0].AgentStateEpoch != wantEpoch || panes[1].AgentStateEpoch != stateEpoch || panes[2].AgentStateEpoch != stateEpoch {
-				t.Errorf("reconciled epochs=%d,%d,%d,want=%d,%d,%d", panes[0].AgentStateEpoch, panes[1].AgentStateEpoch, panes[2].AgentStateEpoch, wantEpoch, stateEpoch, stateEpoch)
+			wantActiveEpoch := stateEpoch
+			if tc.wantActive != AgentStateActive {
+				wantActiveEpoch = 0
+			}
+			if panes[0].AgentStateEpoch != wantEpoch || panes[1].AgentStateEpoch != stateEpoch || panes[2].AgentStateEpoch != wantActiveEpoch {
+				t.Errorf("reconciled epochs=%d,%d,%d,want=%d,%d,%d", panes[0].AgentStateEpoch, panes[1].AgentStateEpoch, panes[2].AgentStateEpoch, wantEpoch, stateEpoch, wantActiveEpoch)
 			}
 		})
 	}
@@ -120,7 +125,7 @@ func TestReconcileCodexWaitingRequiresTranscriptOwnership(t *testing.T) {
 				return map[string]codexstatus.Thread{codexStatusSession: codexThread(t, path, `{"type":"active","activeFlags":[]}`)}
 			}
 			panes := []PaneInfo{{AgentState: AgentStateWaiting, AgentProvider: "codex", AgentSessionRef: codexStatusSession}}
-			reconcileCodexWaiting(context.Background(), panes)
+			reconcileAgentStatus(context.Background(), panes)
 			if panes[0].AgentState != AgentStateWaiting {
 				t.Fatalf("%s cleared waiting", kind)
 			}
@@ -190,5 +195,80 @@ func TestCodexWaitingReadPathsAgree(t *testing.T) {
 				t.Fatalf("read changed durable hook state: %q,%v", raw, err)
 			}
 		})
+	}
+}
+
+func TestCodexExplicitResumeOnly(t *testing.T) {
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"/bin/codex", "resume", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "--no-daemon", "resume", codexStatusSession}, codexStatusSession},
+		{[]string{"codex", "resume", "--last"}, ""},
+		{[]string{"codex", "exec", "resume", codexStatusSession}, ""},
+		{[]string{"codex", "explain", "resume", codexStatusSession}, ""},
+		{[]string{"codex", "resume", "project-name"}, ""},
+	} {
+		if got := resumedThread(tc.argv); got != tc.want {
+			t.Errorf("resume(%q)=%q, want %q", tc.argv, got, tc.want)
+		}
+	}
+}
+
+func TestCodexRuntimeRecoversLostEvents(t *testing.T) {
+	original := readCodexStatus
+	t.Cleanup(func() { readCodexStatus = original })
+	path := codexStatusTranscript(t,
+		`{"type":"turn_context","payload":{"model":"model-a","effort":"high"}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","turn_id":"delivered","last_agent_message":"done"}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"cancelled"}}`)
+	for _, tc := range []struct {
+		status string
+		want   AgentState
+		failed bool
+	}{
+		{`{"type":"active","activeFlags":["waitingOnUserInput"]}`, AgentStateWaiting, false},
+		{`{"type":"active","activeFlags":[]}`, AgentStateActive, false},
+		{`{"type":"idle"}`, AgentStateIdle, false},
+		{`{"type":"systemError"}`, AgentStateUnknown, true},
+	} {
+		readCodexStatus = func(context.Context, []string) map[string]codexstatus.Thread {
+			return map[string]codexstatus.Thread{codexStatusSession: codexThread(t, path, tc.status)}
+		}
+		panes := []PaneInfo{{AgentProvider: "codex", AgentSessionRef: codexStatusSession}}
+		reconcileAgentStatus(context.Background(), panes)
+		p := panes[0]
+		if p.AgentState != tc.want || p.AgentFailed != tc.failed || p.AgentResultID != "delivered" || p.LastTurnModel != "model-a" || p.LastTurnEffort != "high" {
+			t.Errorf("%s: %+v", tc.status, p)
+		}
+	}
+}
+
+func TestCodexServerStampCannotLeakTelemetry(t *testing.T) {
+	p := PaneInfo{AgentProvider: "codex", AgentSessionRef: "other", AgentPID: 123, AgentState: AgentStateWaiting, AgentStateEpoch: 17, AgentResultID: "other-turn", ContextUsage: &PaneContextUsage{Model: "other-model"}}
+	rejectServerStamp(&p, []string{"codex", "app-server", "--managed-daemon"})
+	if p.AgentState != "" || p.AgentPID != 0 || p.AgentStateEpoch != 0 || p.AgentProvider != "" || p.AgentSessionRef != "" || p.ContextUsage != nil || p.AgentResultID != "" {
+		t.Fatalf("retained server fields: %+v", p)
+	}
+}
+
+func TestCodexProjectionRechecksChangedTranscript(t *testing.T) {
+	path := codexStatusTranscript(t)
+	ctx := context.Background()
+	first := codexProjection(ctx, path, codexStatusSession)
+	if !first.QuestionStateKnown() || first.ResultID != "" {
+		t.Fatal("bad initial snapshot")
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintln(f, `{"type":"event_msg","payload":{"type":"task_complete","turn_id":"answer","last_agent_message":"done"}}`)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		t.Fatalf("append: %v, %v", err, closeErr)
+	}
+	if got := codexProjection(ctx, path, codexStatusSession); got.ResultID != "answer" {
+		t.Fatal("completion lost after cached read")
 	}
 }

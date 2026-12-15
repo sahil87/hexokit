@@ -30,7 +30,7 @@ export const TTY_TELEMETRY_FOLD_WIDTHS = {
 function ShellOutputState({ win }: { win: WindowInfo }) {
   const nowSeconds = useNow();
   const outputLine = getOutputLine(win, nowSeconds);
-  const colorClass = win.activity === "active" ? "text-signal-blue" : "text-text-secondary";
+  const colorClass = win.panes?.some((p) => p.commandRunning) ? "text-signal-blue" : "text-text-secondary";
   return (
     <span data-testid="tty-hdr-state" className={`shrink-0 tabular-nums ${colorClass}`}>
       {outputLine}
@@ -104,8 +104,9 @@ export function TtyHeaderTelemetry({ win, tileWidth }: TtyHeaderTelemetryProps) 
     Boolean(contextParts.tpsText) &&
     width >= TTY_TELEMETRY_FOLD_WIDTHS.tps;
 
-  const agentColorClass =
-    win.agentState === "active"
+  const agentColorClass = win.agentFailed
+    ? "text-signal-red"
+    : win.agentState === "active"
       ? "text-signal-blue"
       : win.agentState === "waiting"
         ? "text-signal-yellow"

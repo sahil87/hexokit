@@ -120,11 +120,14 @@ func Read(ctx context.Context, sessionIDs []string) map[string]Thread {
 	return result
 }
 
+// ValidSessionID accepts a complete Codex thread UUID.
+func ValidSessionID(id string) bool { return sessionIDPattern.MatchString(id) }
+
 func uniqueSessionIDs(sessionIDs []string) []string {
 	var ids []string
 	seen := make(map[string]bool)
 	for _, id := range sessionIDs {
-		if !sessionIDPattern.MatchString(id) || seen[strings.ToLower(id)] {
+		if !ValidSessionID(id) || seen[strings.ToLower(id)] {
 			continue
 		}
 		seen[strings.ToLower(id)] = true
