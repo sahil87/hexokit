@@ -1,0 +1,8 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T13:33:57Z"}
+{"args":"Show Copy tab link icon button in Row 2 right-side action cluster on solo desktop terminal tabs between PaneSegment and PopOutButton","cmd":"fab-proceed","event":"command","ts":"2026-12-15T13:33:57Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T13:34:34Z"}
+{"action":"exit","duration_s":37,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T13:34:34Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T13:34:34Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T13:34:34Z"}
+{"action":"exit","driver":"fab-fff","duration_s":337,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T13:40:11Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T13:40:11Z"}
