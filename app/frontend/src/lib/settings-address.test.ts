@@ -21,6 +21,8 @@ describe("settings address grammar", () => {
     ["remote", SETTINGS_PLACES.remote],
     ["remote/this-host", SETTINGS_PLACES.remoteThisHost],
     ["remote/other-hosts", SETTINGS_PLACES.remoteOtherHosts],
+    ["remote/mcp", SETTINGS_PLACES.mcp],
+    ["remote/openai-mcp", SETTINGS_PLACES.openaiMcp],
     ["shortcuts/quake-terminal", { tab: "shortcuts", section: "quake-terminal" }],
     ["all/gui.enabled", SETTINGS_PLACES.gui],
   ] as const)("round-trips %s", (value, expected) => {

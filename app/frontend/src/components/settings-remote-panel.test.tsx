@@ -1189,4 +1189,20 @@ describe("SettingsRemotePanel — Add via SSH", () => {
     expect(await screen.findByTestId("other-host-row-buildbox")).toBeInTheDocument();
     expect(screen.queryByTestId("add-ssh-host-form")).not.toBeInTheDocument();
   });
+
+  it("renders the Connections topic with the MCP endpoint and collapsed ChatGPT connector disclosure", () => {
+    renderPanel();
+    const connections = screen.getByRole("region", { name: "Connections" });
+    expect(within(connections).getByTestId("settings-mcp-endpoint")).toHaveTextContent(
+      `${window.location.origin}/mcp`,
+    );
+
+    const disclosure = within(connections).getByTestId("settings-openai-mcp-disclosure");
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(within(connections).queryByRole("switch", { name: "ChatGPT connector" })).not.toBeInTheDocument();
+
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(within(connections).getByRole("switch", { name: "ChatGPT connector" })).toBeInTheDocument();
+  });
 });

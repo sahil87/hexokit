@@ -9,6 +9,8 @@ import {
   type HostCheckResult,
   type HostListEntry,
 } from "@/api/client";
+import { CopyValueButton } from "@/components/settings-all-panel";
+import { OpenAIMCPDisclosure } from "@/components/settings-openai-mcp";
 import { useSettingsScope } from "@/components/settings-scope-mark";
 import {
   deriveShellTransport,
@@ -19,7 +21,10 @@ import {
   SettingsRemoteThisHost,
   type RemoteRegistrySlice,
 } from "@/components/settings-remote-this-host";
+import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
 import { useTailscale } from "@/contexts/session-context";
+import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 import {
   canConnectShellSsh,
   canUseShellHosts,
@@ -34,6 +39,26 @@ import {
 } from "@/lib/shell";
 import { hostReach, isSelfHost } from "@/lib/shell-strip";
 import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
+
+/** Read-only: the MCP streamable-HTTP endpoint as this browser reaches the
+ *  daemon (display-only — no registry key behind it). */
+function McpEndpointRow() {
+  const url = mcpEndpointUrl();
+  return (
+    <PreferenceRow
+      label="MCP endpoint"
+      sublabel="For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh <host> xk mcp instead."
+      anchor={SETTINGS_PLACES.mcp}
+    >
+      <div className="flex items-start gap-2 min-[480px]:pt-0.5">
+        <code data-testid="settings-mcp-endpoint" className="min-w-0 break-all text-xs text-text-primary pt-1">
+          {url}
+        </code>
+        <CopyValueButton value={url} label="Copy MCP endpoint" />
+      </div>
+    </PreferenceRow>
+  );
+}
 
 function tryNormalizeOrigin(url: string): string | null {
   try {
@@ -328,6 +353,10 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
         onRemovedBrowserHost={loadHostEntries}
         onShellHostsRefresh={refreshShellServers}
       />
+      <SettingsTopic label="Connections">
+        <McpEndpointRow />
+        <OpenAIMCPDisclosure registry={registry} />
+      </SettingsTopic>
     </div>
   );
 }

@@ -105,6 +105,10 @@ test.describe("settings-remote demo", () => {
 
     const remoteTab = dialog.getByRole("tab", { name: "Remote" });
     if (BEFORE || (await remoteTab.count()) === 0) {
+      const legacyMcp = dialog.getByTestId("settings-mcp-endpoint");
+      if ((await legacyMcp.count()) > 0) {
+        await legacyMcp.scrollIntoViewIfNeeded();
+      }
       await beat(page, 2_500);
       return;
     }
@@ -137,6 +141,17 @@ test.describe("settings-remote demo", () => {
     await expect(hostRow).toBeVisible({ timeout: 10_000 });
     await expect(hostRow.getByLabel("Reachable")).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_500);
+
+    const disclosure = dialog.getByTestId("settings-openai-mcp-disclosure");
+    await disclosure.scrollIntoViewIfNeeded();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await beat(page, 1_200);
+    await disclosure.click();
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
+    await dialog.getByTestId("settings-openai-mcp-status").scrollIntoViewIfNeeded();
+    await beat(page, 1_500);
+    await disclosure.click();
+    await beat(page, 800);
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Remote");
