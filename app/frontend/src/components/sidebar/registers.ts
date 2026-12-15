@@ -314,11 +314,16 @@ export function getOperatorParts(
   return parts;
 }
 
-/** The L3 `PR` register as two groups so a surface can compose it across
- *  lines: `identity` (`#<n>` + the state segment) leads; `health` (`checks
- *  <c>`, `review: <r>`) is the expendable tail — the PANE panel moves it to a
- *  continuation line, while `getPrSegments` joins both for the one-line
- *  surfaces (the flyout card, the status bar). */
+/** Compact review-decision labels shared across all PR register surfaces. */
+const PR_REVIEW_LABELS: Record<string, string> = {
+  approved: "approved",
+  changes_requested: "changes",
+  review_required: "review",
+};
+
+/** The L3 `PR` register factored into `identity` (`#<n>` + state) and `health`
+ *  (checks, review). `getPrSegments` / `getPrRefSegments` join both into the
+ *  one-line segment list rendered by the PANE panel, flyout card, and status bar. */
 export type PrParts = { identity: PrSegment[]; health: PrSegment[] };
 
 /** Format a PR's identifier: `#1340` for same-repo (`repo` empty/absent),
@@ -332,18 +337,18 @@ export function getPrRefParts(pr: PrRef): PrParts {
   const identity: PrSegment[] = [{ text: formatPrIdent(pr), color: "text-text-primary" }];
   if (pr.state) {
     identity.push({
-      text: `${pr.state}${pr.isDraft ? " (draft)" : ""}`,
+      text: pr.state === "open" && pr.isDraft ? "draft" : pr.state,
       color: PR_STATE_COLORS[pr.state],
     });
   }
   const health: PrSegment[] = [];
   const isOpen = !pr.state || pr.state === "open";
   if (isOpen && pr.checks && pr.checks !== "none") {
-    health.push({ text: `checks ${pr.checks}`, color: PR_CHECKS_COLORS[pr.checks] });
+    health.push({ text: pr.checks, color: PR_CHECKS_COLORS[pr.checks] });
   }
   if (isOpen && pr.review && pr.review !== "none") {
     health.push({
-      text: `review: ${pr.review.replace(/_/g, " ")}`,
+      text: PR_REVIEW_LABELS[pr.review] ?? pr.review.replace(/_/g, " "),
       color: PR_REVIEW_COLORS[pr.review],
     });
   }
@@ -378,7 +383,7 @@ export function getPrListEntries(win: WindowInfo): PrRef[] {
 
 /**
  * Resolve the L3 `PR` register into identity + health parts, e.g.
- * identity `#241 · open`, health `checks pass · review: approved` for an open
+ * identity `#241 · open`, health `pass · approved` for an open
  * PR; identity `#241 · merged` with EMPTY health once it lands. Returns null
  * unless the window carries a `prNumber`. Gated ONLY on `prNumber` — NOT on
  * `fabChange` — because the L3 register shows the PR for ANY pane on a branch
@@ -411,9 +416,9 @@ export function getPrParts(win: WindowInfo): PrParts | null {
 }
 
 /** Build the L3 `PR` register as ONE flat list of colored segments —
- *  `[...identity, ...health]` from getPrParts — e.g. "#241 · open · checks
- *  pass" for an open PR, or "#241 · merged" once it lands. The one-line form
- *  for the flyout card and the status bar; null without `prNumber`. */
+ *  `[...identity, ...health]` from getPrParts — e.g. "#241 · open · pass"
+ *  for an open PR, or "#241 · merged" once it lands. Shared by the PANE panel,
+ *  flyout card, and status bar; null without `prNumber`. */
 export function getPrSegments(win: WindowInfo): PrSegment[] | null {
   const parts = getPrParts(win);
   if (!parts) return null;

@@ -182,8 +182,8 @@ test.describe("PANE panel four-register view", () => {
    * 5. Assert the fab register (L2) reads `y1ar · review · failed` and does
    *    NOT contain the slug (the branch carries it), and that no
    *    `fab-line-cont` continuation line exists.
-   * 6. Assert the PR register (L3) key line `pr-line` reads `#386 · open`
-   *    and the continuation line `pr-line-cont` carries `checks fail`.
+   * 6. Assert the PR register (L3) renders inline on one line (`pr-line`
+   *    reads `#386 · open · fail`) with no `pr-line-cont` continuation line.
    * 7. Assert the cwd basename element's box lies fully inside its row and
    *    the dim parent span is present (the basename lookup is scoped to the
    *    cwd row — the git row's branch rest renders the same text).
@@ -209,10 +209,9 @@ test.describe("PANE panel four-register view", () => {
     await expect(fabRow).toContainText("y1ar · review · failed");
     await expect(fabRow).not.toContainText("status-pyramid-ui-surfacing");
     await expect(page.getByTestId("fab-line-cont")).toHaveCount(0);
-    // L3 PR register — identity on the key line, the health facts on the
-    // dim continuation line (two lines, never a truncated one-liner).
-    await expect(page.getByTestId("pr-line")).toHaveText("#386 · open");
-    await expect(page.getByTestId("pr-line-cont")).toContainText("checks fail");
+    // L3 PR register — single line with compact segments, no continuation row.
+    await expect(page.getByTestId("pr-line")).toHaveText("#386 · open · fail");
+    await expect(page.getByTestId("pr-line-cont")).toHaveCount(0);
     // cwd basename-first: the basename never clips (the parent head-truncates).
     // Scoped to the cwd row's button (its title is the full path) — the bare
     // text also appears as the git row's branch rest, so an unscoped lookup

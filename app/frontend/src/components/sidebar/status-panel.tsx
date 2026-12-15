@@ -17,8 +17,8 @@ import {
   getFabParts,
   getOperatorParts,
   getPrListEntries,
-  getPrParts,
   getPrRefSegments,
+  getPrSegments,
   getTmxLabel,
   splitDatePrefix,
 } from "./registers";
@@ -68,20 +68,16 @@ type WindowPanelProps = {
 };
 
 // The register-line resolvers — getOutputLine (L0) / getAgentLine (L1) /
-// getFabParts (L2) / getPrParts (L3) — live in ./registers.ts: the single
+// getFabParts (L2) / getPrSegments (L3) — live in ./registers.ts: the single
 // source shared with the sidebar row-hover flyout card and the status bar, so
 // the three register surfaces cannot drift. The fab display-state hue
 // vocabulary comes from pr-status-model.ts (FAB_STATE_COLORS).
 //
-// Continuation lines: the `pr` and `fab` rows split into a KEY line of the
-// decisive tokens (`#n · state`, `id · stage · state`) and a dim continuation
-// line for the expendable tail (the PR health facts; the slug when the branch
-// does not carry it) — the row-flyout card's rule. Truncation is unavoidable
-// at the 220px default, so the layout chooses what gets cut: the tail, on its
-// own line. A row never exceeds two lines; a continuation line renders only
-// with content. The indent is the panel's VALUE column — the 4-advance key
-// plus the 2-advance icon cell (`pl-[6ch]`); the card's `pl-[4ch]` is the same
-// rule on a surface with no icon column.
+// Continuation line: the `fab` row splits into a KEY line (`id · stage · state`)
+// and a dim continuation line for the slug when the branch does not carry it,
+// indented to the panel's VALUE column — the 4-advance key plus the 2-advance
+// icon cell (`pl-[6ch]`). Each PR row renders single-line (`#n · state · checks
+// · review`), with secondary PR rows indented to the same `pl-[6ch]` column.
 
 /**
  * PANE-header refresh button (260715-jykd; feedback state machine 260715-nwla).
@@ -359,20 +355,15 @@ function ContinuationLine({ testid, children }: { testid: string; children: Reac
  *  row-body vs hover-icon split the sidebar window row uses. Takes `prUrl` as a
  *  typed `string` so neither the anchor nor the copy handler needs a non-null
  *  assertion (type narrowing over `!`). */
-function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continuation }: {
+function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel }: {
   prUrl: string;
   prIdent: string;
   copied: boolean;
   onCopy: (url: string) => void;
   children: ReactNode;
-  /** Tier-1 register-name tip on the prefix span only (260723-fm08) — the
-   *  same seam as CopyableRow's `tipLabel`; the anchor's `title={prUrl}`
-   *  state-reveal stays native per the 73al promotion rule. */
+  /** Tier-1 register-name tip on the prefix span only — the same seam as
+   *  CopyableRow's `tipLabel`; the anchor's `title={prUrl}` stays native. */
   tipLabel?: string;
-  /** The health continuation line. It renders INSIDE the anchor, under the
-   *  key line, so open-first (click, middle/Ctrl+click, right-click → copy
-   *  link) and the hover tint cover the whole two-line block. */
-  continuation?: ReactNode;
 }) {
   return (
     <div className="group/pr relative">
@@ -382,9 +373,8 @@ function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continu
         rel="noopener noreferrer"
         title={prUrl}
         aria-label={`Open PR ${prIdent} in a new tab`}
-        className="group flex flex-col w-full hover:bg-bg-inset"
+        className="group flex items-center w-full min-w-0 pr-6 hover:bg-bg-inset"
       >
-        <span className="flex items-center w-full min-w-0 pr-6">
         {/* Non-collapsing spacing: the anchor is a flex container, so a
             whitespace-only {" "} text node between flex items is dropped and a
             trailing collapsible space trimmed. The gap before the icon
@@ -416,8 +406,6 @@ function PrLinkRow({ prUrl, prIdent, copied, onCopy, children, tipLabel, continu
         >
           {"\u2197"}
         </span>
-        </span>
-        {continuation}
       </a>
       {/* THE canonical hover-reveal contract (every hover-revealed icon
           cluster in the sidebar spells it this way): the CONTAINER gates
@@ -521,7 +509,7 @@ function WindowContent({
   const runLine = getRunLine(win, nowSeconds);
   const modelParts = getModelParts(win);
   const contextParts = getContextParts(win);
-  const prParts = getPrParts(win);
+  const prSegments = getPrSegments(win);
   const prEntries = getPrListEntries(win);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const isDonePr = (pr: PrRef) => pr.state === "merged" || pr.state === "closed";
@@ -545,7 +533,7 @@ function WindowContent({
           title={pr.url}
           aria-label={`Open PR ${ident} in a new tab`}
           data-testid="pr-sub-link"
-          className="group flex items-center w-full min-w-0 pl-[4ch] hover:bg-bg-inset"
+          className="group flex items-center w-full min-w-0 pl-[6ch] hover:bg-bg-inset"
         >
           <span data-testid="pr-sub-line" className={`min-w-0 truncate${dimmed ? " opacity-60" : ""}`}>
             {spans}
@@ -563,7 +551,7 @@ function WindowContent({
       <div
         key={key}
         data-testid="pr-sub-line"
-        className={`w-full min-w-0 truncate pl-[4ch]${dimmed ? " opacity-60" : ""}`}
+        className={`w-full min-w-0 truncate pl-[6ch]${dimmed ? " opacity-60" : ""}`}
       >
         {spans}
       </div>
@@ -573,25 +561,19 @@ function WindowContent({
   // Stale describes the live watch loop, so it applies only to the watched
   // head — the done head (owner, unmonitored) never dims.
   const oprStale = win.monitored === true && operator?.stale === true;
-  // The no-URL copy value is the joined one-line form (identity then health).
-  const prText = prParts ? [...prParts.identity, ...prParts.health].map((s) => s.text).join(" · ") : "";
+  // The no-URL copy value is the joined one-line form.
+  const prText = prSegments ? prSegments.map((s) => s.text).join(" · ") : "";
   // The colored PR segment spans (separator + segment) are identical in the
-  // anchor (URL-present) and CopyableRow (no-URL) branches — one builder for
-  // both lines of both branches so the segment styling can't drift.
+  // anchor (URL-present), CopyableRow (no-URL), and secondary PR rows so the
+  // segment styling can't drift.
   const toSegmentSpans = (segs: PrSegment[]) =>
     segs.map((seg, i) => (
-      <span key={seg.text}>
+      <span key={`${seg.text}-${i}`}>
         {i > 0 && <span className="text-text-secondary group-hover:text-accent">{" · "}</span>}
         <span className={`${seg.color} group-hover:text-accent`}>{seg.text}</span>
       </span>
     ));
-  const prIdentitySpans = prParts ? toSegmentSpans(prParts.identity) : null;
-  // Health facts ride the continuation line; a merged/closed PR has none
-  // (getPrParts suppresses them), so it renders one line.
-  const prContinuation =
-    prParts && prParts.health.length > 0 ? (
-      <ContinuationLine testid="pr-line-cont">{toSegmentSpans(prParts.health)}</ContinuationLine>
-    ) : undefined;
+  const prSpans = prSegments ? toSegmentSpans(prSegments) : null;
   // The slug continues only when the branch does not carry it (getFabParts).
   const fabContinuation = fabParts?.slug ? (
     <ContinuationLine testid="fab-line-cont">{fabParts.slug}</ContinuationLine>
@@ -689,18 +671,12 @@ function WindowContent({
       )}
 
       {/* PR (L3 register) — live PR status for ANY pane with a derived PR
-          (ungated from fabChange; universal derivation, Principle X). Open-first
-          (260703-41ks): when a PR URL is present, the row BODY is a real anchor
-          that opens the PR in a new tab (native middle/Ctrl+click, right-click
-          -> "Copy link address"), with an always-visible inline arrow (↗)
-          right after the (possibly truncated) segment text signalling "this row
-          opens", and the copy affordance role-swapped to a hover-revealed icon
-          on the right — the same row-body vs hover-icon split the sidebar window
-          row uses for its icon cluster. When there is no URL there is nothing to
-          open, so the row stays a plain copy row. Both branches split the
-          register the same way: identity (`#n · state`) on the key line, the
-          health facts on the continuation line. Gated via getPrParts. */}
-      {prParts && (
+          (ungated from fabChange; universal derivation, Principle X). Open-first:
+          when a PR URL is present, the row BODY is a real anchor opening the PR
+          in a new tab with an inline ↗ and a hover-revealed copy button; without
+          a URL it stays a plain copy row. Every PR renders on one line using the
+          shared compact segments; secondary PR rows align to the 6ch value column. */}
+      {prSegments && (
         <>
           {primaryPrUrl ? (
             <PrLinkRow
@@ -709,9 +685,8 @@ function WindowContent({
               tipLabel="Pull request"
               copied={copiedRow === "pr"}
               onCopy={(url) => handleCopy("pr", url)}
-              continuation={prContinuation}
             >
-              {prIdentitySpans}
+              {prSpans}
             </PrLinkRow>
           ) : (
             <CopyableRow
@@ -719,12 +694,11 @@ function WindowContent({
               tipLabel="Pull request"
               copied={copiedRow === "pr"}
               onCopy={() => handleCopy("pr", prText)}
-              continuation={prContinuation}
             >
               <span className={ICON_CLASS_COMPACT} aria-hidden="true">{"\uF407"}</span>
               {" "}
               <span data-testid="pr-line">
-                {prIdentitySpans}
+                {prSpans}
               </span>
             </CopyableRow>
           )}
@@ -738,7 +712,7 @@ function WindowContent({
                     type="button"
                     data-testid="pr-more-done"
                     onClick={() => setDoneExpanded(false)}
-                    className="w-full text-left pl-[4ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                    className="w-full text-left pl-[6ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
                   >
                     show less ▴
                   </button>
@@ -748,7 +722,7 @@ function WindowContent({
                   type="button"
                   data-testid="pr-more-done"
                   onClick={() => setDoneExpanded(true)}
-                  className="w-full text-left pl-[4ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
+                  className="w-full text-left pl-[6ch] text-text-secondary hover:text-text-primary cursor-pointer bg-transparent border-0"
                 >
                   {`+${otherDonePrs.length} done ▸`}
                 </button>

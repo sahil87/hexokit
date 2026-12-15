@@ -308,8 +308,8 @@ describe("getPrSegments (L3)", () => {
     expect(segs).toEqual([
       { text: "#241", color: "text-text-primary" },
       { text: "open", color: "text-accent-green" },
-      { text: "checks pass", color: "text-accent-green" },
-      { text: "review: approved", color: "text-accent-green" },
+      { text: "pass", color: "text-accent-green" },
+      { text: "approved", color: "text-accent-green" },
     ]);
   });
 
@@ -323,17 +323,29 @@ describe("getPrSegments (L3)", () => {
     ]);
   });
 
-  it("draft suffix rides the state segment and keeps the state color", () => {
-    const segs = getPrSegments(makeWindow({ prNumber: 7, prState: "open", prIsDraft: true }));
-    expect(segs?.[1]).toEqual({ text: "open (draft)", color: "text-accent-green" });
+  it("open draft renders as `draft` and keeps the open state color; closed draft stays `closed`", () => {
+    const openDraft = getPrSegments(makeWindow({ prNumber: 7, prState: "open", prIsDraft: true }));
+    expect(openDraft?.[1]).toEqual({ text: "draft", color: "text-accent-green" });
+    const closedDraft = getPrSegments(makeWindow({ prNumber: 8, prState: "closed", prIsDraft: true }));
+    expect(closedDraft?.[1]).toEqual({ text: "closed", color: "text-signal-red" });
   });
 
-  it("failing signals color red; review underscores become spaces", () => {
+  it("failing signals color red; review uses compact short-word labels with underscore fallback", () => {
     const segs = getPrSegments(
       makeWindow({ prNumber: 7, prState: "open", prChecks: "fail", prReview: "changes_requested" }),
     );
-    expect(segs?.[2]).toEqual({ text: "checks fail", color: "text-signal-red" });
-    expect(segs?.[3]).toEqual({ text: "review: changes requested", color: "text-signal-red" });
+    expect(segs?.[2]).toEqual({ text: "fail", color: "text-signal-red" });
+    expect(segs?.[3]).toEqual({ text: "changes", color: "text-signal-red" });
+
+    const req = getPrSegments(
+      makeWindow({ prNumber: 8, prState: "open", prChecks: "none", prReview: "review_required" }),
+    );
+    expect(req?.[2]).toEqual({ text: "review", color: "text-signal-yellow" });
+
+    const unknown = getPrSegments(
+      makeWindow(JSON.parse('{"prNumber":9,"prState":"open","prReview":"custom_gate"}')),
+    );
+    expect(unknown?.[2]?.text).toBe("custom gate");
   });
 });
 
@@ -383,8 +395,8 @@ describe("getPrSegments", () => {
     ).toEqual([
       { text: "#241", color: "text-text-primary" },
       { text: "open", color: "text-accent-green" },
-      { text: "checks pass", color: "text-accent-green" },
-      { text: "review: approved", color: "text-accent-green" },
+      { text: "pass", color: "text-accent-green" },
+      { text: "approved", color: "text-accent-green" },
     ]);
   });
 
@@ -410,7 +422,7 @@ describe("getPrSegments", () => {
           prReview: "changes_requested",
         }),
       )!.map((s) => s.text),
-    ).toEqual(["#540", "open (draft)", "checks pending", "review: changes requested"]);
+    ).toEqual(["#540", "draft", "pending", "changes"]);
   });
 });
 
@@ -428,25 +440,25 @@ describe("getPrParts (L3 identity/health split)", () => {
         { text: "open", color: "text-accent-green" },
       ],
       health: [
-        { text: "checks pass", color: "text-accent-green" },
-        { text: "review: approved", color: "text-accent-green" },
+        { text: "pass", color: "text-accent-green" },
+        { text: "approved", color: "text-accent-green" },
       ],
     });
   });
 
   it("checks-only and review-only leave the other half out; `none` counts as absent", () => {
     expect(getPrParts(makeWindow({ prNumber: 7, prState: "open", prChecks: "fail" }))?.health).toEqual([
-      { text: "checks fail", color: "text-signal-red" },
+      { text: "fail", color: "text-signal-red" },
     ]);
     expect(
       getPrParts(makeWindow({ prNumber: 7, prState: "open", prChecks: "none", prReview: "approved" }))?.health,
-    ).toEqual([{ text: "review: approved", color: "text-accent-green" }]);
+    ).toEqual([{ text: "approved", color: "text-accent-green" }]);
     expect(getPrParts(makeWindow({ prNumber: 7, prState: "open", prChecks: "none", prReview: "none" }))?.health).toEqual([]);
   });
 
-  it("a draft's suffix rides the identity state segment", () => {
+  it("a draft renders `draft` as its identity state segment with the open color", () => {
     expect(getPrParts(makeWindow({ prNumber: 7, prState: "open", prIsDraft: true }))?.identity[1]).toEqual({
-      text: "open (draft)",
+      text: "draft",
       color: "text-accent-green",
     });
   });
@@ -463,7 +475,7 @@ describe("getPrParts (L3 identity/health split)", () => {
   it("no state yet: identity is the bare number and health still renders (the PR is treated as open)", () => {
     const parts = getPrParts(makeWindow({ prNumber: 9, prChecks: "pending" }));
     expect(parts?.identity.map((s) => s.text)).toEqual(["#9"]);
-    expect(parts?.health.map((s) => s.text)).toEqual(["checks pending"]);
+    expect(parts?.health.map((s) => s.text)).toEqual(["pending"]);
   });
 
   it("getPrSegments is exactly identity followed by health", () => {

@@ -746,7 +746,7 @@ test.describe("Row flyout card (fine pointer)", () => {
     await expect(page.getByTestId("row-flyout-pr")).toContainText("#386");
     const subRows = page.getByTestId("row-flyout-pr-sub");
     await expect(subRows).toHaveCount(1);
-    await expect(subRows.first()).toContainText("fab-kit#512 · open · checks fail");
+    await expect(subRows.first()).toContainText("fab-kit#512 · open · fail");
 
     const moreToggle = page.getByTestId("row-flyout-pr-more-done");
     await expect(moreToggle).toHaveText("+3 done ▸");

@@ -474,18 +474,13 @@ describe("StatusPanel copy behavior", () => {
         prReview: "approved",
       });
       render(<StatusPanel window={win} />);
-      // Identity on the key line; the health facts continue on the dim second
-      // line, each segment keeping its own hue.
-      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
-      expect(screen.getByTestId("pr-line")).not.toHaveTextContent("checks");
-      const cont = screen.getByTestId("pr-line-cont");
-      expect(cont).toHaveTextContent("checks pass · review: approved");
-      for (const cls of ["pl-[6ch]", "text-text-secondary", "truncate", "w-full"]) {
-        expect(cont.className).toContain(cls);
-      }
+      // Single-line primary PR: identity and compact health segments inline in
+      // pr-line, with no continuation line.
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open · pass · approved");
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
     });
 
-    it("the anchor spans both lines (open-first covers the block); the copy icon is anchored to the key line", () => {
+    it("renders the open-first anchor on a single line with inline ↗ and a sibling hover copy icon", () => {
       const win = makeWindow({
         fabChange: "260610-596o-pr-status-sidebar",
         prNumber: 241,
@@ -497,14 +492,11 @@ describe("StatusPanel copy behavior", () => {
       render(<StatusPanel window={win} />);
       const link = screen.getByRole("link", { name: "Open PR #241 in a new tab" });
       expect(link).toContainElement(screen.getByTestId("pr-line"));
-      expect(link).toContainElement(screen.getByTestId("pr-line-cont"));
-      expect(link.className).toContain("flex-col");
-      // The ↗ stays on the key line, after the identity span.
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
+      expect(link.className).toContain("items-center");
+      expect(link.className).not.toContain("flex-col");
       const arrow = screen.getByText("↗");
-      expect(arrow.parentElement).toBe(screen.getByTestId("pr-line").parentElement);
-      // The hover copy icon is a SIBLING of the anchor whose container is
-      // one text line tall from the top — centred on the key line, never on
-      // the two-line block.
+      expect(arrow.parentElement).toBe(link);
       const copyButton = screen.getByRole("button", { name: "Copy PR URL" });
       expect(link).not.toContainElement(copyButton);
       const container = copyButton.parentElement!;
@@ -513,7 +505,7 @@ describe("StatusPanel copy behavior", () => {
       expect(container.className).not.toContain("top-1/2");
     });
 
-    it("renders no continuation line when the PR has no health facts (`none` checks/review)", () => {
+    it("renders only identity segments when the PR has no health facts (`none` checks/review)", () => {
       const win = makeWindow({
         prNumber: 241,
         prUrl: "https://github.com/sahil87/run-kit/pull/241",
@@ -536,8 +528,8 @@ describe("StatusPanel copy behavior", () => {
       });
       render(<StatusPanel window={win} />);
       expect(screen.getByText("open").className).toContain("text-accent-green");
-      expect(screen.getByText("checks pass").className).toContain("text-accent-green");
-      expect(screen.getByText("review: approved").className).toContain("text-accent-green");
+      expect(screen.getByText("pass").className).toContain("text-accent-green");
+      expect(screen.getByText("approved").className).toContain("text-accent-green");
       expect(screen.getByText("#241").className).toContain("text-text-primary");
     });
 
@@ -549,7 +541,7 @@ describe("StatusPanel copy behavior", () => {
         prChecks: "pending",
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByText("checks pending").className).toContain("text-signal-yellow");
+      expect(screen.getByText("pending").className).toContain("text-signal-yellow");
     });
 
     it("colors a draft's open state green (green = health, not readiness)", () => {
@@ -563,7 +555,7 @@ describe("StatusPanel copy behavior", () => {
         prChecks: "pending",
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByText("open (draft)").className).toContain("text-accent-green");
+      expect(screen.getByText("draft").className).toContain("text-accent-green");
     });
 
     it("SHOWS the PR register even when NOT change-bound (L3 universal derivation, Principle X)", () => {
@@ -746,16 +738,13 @@ describe("StatusPanel copy behavior", () => {
       expect(screen.queryByText("↗")).toBeNull();
       expect(screen.queryByRole("button", { name: "Copy PR URL" })).toBeNull();
 
-      // The no-URL row splits the same way as the anchor: identity on the key
-      // line, health on the continuation — both inside the copy button.
-      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
-      expect(screen.getByTestId("pr-line-cont")).toHaveTextContent("checks pass");
+      // Single-line copy button carrying all joined compact segments.
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open · pass");
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
       const prRow = screen.getByTestId("pr-line").closest("button") as HTMLButtonElement;
       expect(prRow).not.toBeNull();
-      expect(prRow).toContainElement(screen.getByTestId("pr-line-cont"));
-      // The row body itself is the copy action, copying the joined full text.
       fireEvent.click(prRow);
-      expect(copyToClipboard).toHaveBeenCalledWith("#241 · open · checks pass");
+      expect(copyToClipboard).toHaveBeenCalledWith("#241 · open · pass");
     });
 
     it("applies the red token to the failing checks segment", () => {
@@ -766,14 +755,14 @@ describe("StatusPanel copy behavior", () => {
         prChecks: "fail",
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open");
-      expect(screen.getByTestId("pr-line-cont")).toHaveTextContent("checks fail");
-      expect(screen.getByText("checks fail").className).toContain("text-signal-red");
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#241 · open · fail");
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
+      expect(screen.getByText("fail").className).toContain("text-signal-red");
       // The failure is scoped to its segment — the still-open state stays green.
       expect(screen.getByText("open").className).toContain("text-accent-green");
     });
 
-    it("renders multi-PR list with indented secondary open PRs and +N done collapse when > 2 done PRs", () => {
+    it("renders multi-PR list with 6ch-aligned secondary open PRs and +N done collapse when > 2 done PRs", () => {
       const win = makeWindow({
         prNumber: 1340,
         prUrl: "https://github.com/sahil87/hexokit/pull/1340",
@@ -788,14 +777,35 @@ describe("StatusPanel copy behavior", () => {
         ],
       });
       render(<StatusPanel window={win} />);
-      expect(screen.getByTestId("pr-line")).toHaveTextContent("#1340 · open");
+      expect(screen.getByTestId("pr-line")).toHaveTextContent("#1340 · open · pending");
+      expect(screen.queryByTestId("pr-line-cont")).toBeNull();
       expect(screen.getAllByTestId("pr-sub-line")).toHaveLength(1);
-      expect(screen.getByTestId("pr-sub-line")).toHaveTextContent("fab-kit#512 · open · checks pass");
+      expect(screen.getByTestId("pr-sub-line")).toHaveTextContent("fab-kit#512 · open · pass");
+      expect(screen.getByTestId("pr-sub-link").className).toContain("pl-[6ch]");
       const toggle = screen.getByTestId("pr-more-done");
       expect(toggle).toHaveTextContent("+3 done ▸");
+      expect(toggle.className).toContain("pl-[6ch]");
       fireEvent.click(toggle);
       expect(screen.getAllByTestId("pr-sub-line")).toHaveLength(4);
-      expect(screen.getByTestId("pr-more-done")).toHaveTextContent("show less ▴");
+      const showLess = screen.getByTestId("pr-more-done");
+      expect(showLess).toHaveTextContent("show less ▴");
+      expect(showLess.className).toContain("pl-[6ch]");
+    });
+
+    it("aligns no-URL secondary PR rows to the 6ch value column", () => {
+      const win = makeWindow({
+        prNumber: 1340,
+        prState: "open",
+        prChecks: "pass",
+        prs: [
+          { url: "", number: 1340, state: "open", checks: "pass" },
+          { url: "", number: 1331, state: "merged" },
+        ],
+      });
+      render(<StatusPanel window={win} />);
+      const subLine = screen.getByTestId("pr-sub-line");
+      expect(subLine).toHaveTextContent("#1331 · merged");
+      expect(subLine.className).toContain("pl-[6ch]");
     });
   });
 });
