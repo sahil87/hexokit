@@ -395,7 +395,11 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// gates its idle write on the payload's idle field (agy's fullyIdle).
 	// Anything less stays unknown rather than manufacturing an at-rest signal;
 	// the identity stamp below still proceeds.
-	if writeState && token == agentStateIdle && facts.idleField != "" {
+	// A cancelled foreground invocation is over even when agy has
+	// asynchronous jobs. Ordinary Stop still requires fullyIdle.
+	cancelSource := tmux.CancellationSourceFor(agent)
+	cancelled := cancelSource == tmux.CancellationHook && moment == momentIdle && in.stringField("terminationReason") == "USER_CANCELED"
+	if writeState && token == agentStateIdle && facts.idleField != "" && !cancelled {
 		fullyIdle, ok := in.boolField(facts.idleField)
 		if !payloadOK || !ok || !fullyIdle {
 			writeState = false
@@ -410,6 +414,23 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	pid := resolveAgentPID(ctx, os.Getppid(), cli.Process)
 	if pid > 0 && nestedPaneAgent(ctx, pane, pid) {
 		return
+	}
+	validSession := payloadOK && isValidSessionID(sessionID)
+	if validSession {
+		// Publish evidence before idle, so a cancellation can never be
+		// mistaken for an answer by a poll between hook writes.
+		switch {
+		case cancelled:
+			hookPaneOptionSetFn(ctx, pane, tmux.AgentTurnOption, "cancelled|"+agent+":"+sessionID)
+		case cancelSource == tmux.CancellationHook && (moment == momentTurnStart || moment == momentIdle):
+			hookPaneOptionUnsetFn(ctx, pane, tmux.AgentTurnOption)
+		case cancelSource != tmux.CancellationNone && moment == momentTurnStart:
+			if evidence := tmux.TurnEvidence(agent, sessionID, in.TranscriptPath, hookNowFn()); evidence != "" {
+				hookPaneOptionSetFn(ctx, pane, tmux.AgentTurnOption, evidence)
+			} else {
+				hookPaneOptionUnsetFn(ctx, pane, tmux.AgentTurnOption)
+			}
+		}
 	}
 	if writeState || bootStamp {
 		// Resolve the agent pid via the bounded, comm-validated ancestor walk. 0
@@ -427,7 +448,6 @@ func runAgentHook(parent context.Context, agent, token string, flags hookFlagSet
 	// that yields one. Absent/malformed/oversized stdin → no stamp; the
 	// agent-state write above still proceeded. The prefix is the canonical CLI
 	// name (never the process name — kimi's comm is kimi-code).
-	validSession := payloadOK && isValidSessionID(sessionID)
 	if validSession {
 		writeAgentSession(ctx, pane, agent, sessionID)
 		// Stop with actual output is evidence of a result. Neither session

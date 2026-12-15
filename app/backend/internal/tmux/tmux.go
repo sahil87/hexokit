@@ -1221,13 +1221,17 @@ type PaneInfo struct {
 	// for legacy two-segment values). AgentStateEpoch is the option's
 	// epoch-seconds segment (0 = unknown), from which idle/waiting duration is
 	// computed rk-side.
-	AgentState      AgentState `json:"agentState,omitempty"`
-	AgentResultID   string     `json:"agentResultId,omitempty"`
-	LastTurnModel   string     `json:"lastTurnModel,omitempty"`
-	LastTurnEffort  string     `json:"lastTurnEffort,omitempty"`
-	AgentFailed     bool       `json:"agentFailed,omitempty"`
-	CommandRunning  bool       `json:"commandRunning,omitempty"`
-	AgentStateEpoch int64      `json:"agentStateEpoch,omitempty"`
+	AgentState       AgentState `json:"agentState,omitempty"`
+	AgentResultID    string     `json:"agentResultId,omitempty"`
+	AgentInterrupted bool       `json:"agentInterrupted,omitempty"`
+	LastTurnModel    string     `json:"lastTurnModel,omitempty"`
+	LastTurnEffort   string     `json:"lastTurnEffort,omitempty"`
+	AgentFailed      bool       `json:"agentFailed,omitempty"`
+	CommandRunning   bool       `json:"commandRunning,omitempty"`
+	AgentStateEpoch  int64      `json:"agentStateEpoch,omitempty"`
+	// Inputs to reconciliation only. Do not expose the session file path.
+	turnEvidence   string
+	codexIndicator string
 	// AgentProvider / AgentSessionRef are the pre-parsed halves of the pane's
 	// agent-session option (provider = the agent setup registry name, ref = the
 	// provider-defined session reference; both empty = no agent session), after
@@ -2043,6 +2047,12 @@ func parsePanes(lines []string) map[string][]PaneInfo {
 			ContextUsage:    contextUsage,
 			AltScreen:       altScreen,
 		}
+		if len(parts) > 15 {
+			p.turnEvidence = parts[15]
+		}
+		if len(parts) > 16 {
+			p.codexIndicator = parts[16]
+		}
 		p.CommandRunning = len(parts) > 13 && parts[13] == "1"
 		if len(parts) > 14 && p.AgentProvider != "" {
 			stamp, owner, ok := strings.Cut(parts[14], "|")
@@ -2412,6 +2422,8 @@ var paneFormat = strings.Join([]string{
 	"#{" + PaneContextUsageOption + "}",
 	"#{pane_command_running}",
 	"#{" + AgentResultOption + "}",
+	"#{" + AgentTurnOption + "}",
+	codexIndicatorFormat,
 }, listDelim)
 
 // ListWindows returns windows for a given session on the specified server.

@@ -101,6 +101,8 @@ func PaneAgentState(ctx context.Context, paneID, server string) (AgentState, err
 // command (#{pane_current_command}), populated regardless of the agent-state
 // outcome so unknown-state callers can name what is actually running.
 type PaneFacts struct {
+	turnEvidence    string
+	codexIndicator  string
 	PanePID         int
 	CWD             string
 	Command         string
@@ -147,12 +149,17 @@ func PaneIdentityAtSocketCtx(ctx context.Context, paneID, socket string) (provid
 }
 
 func (facts PaneFacts) paneInfo() PaneInfo {
-	return PaneInfo{PanePID: facts.PanePID, Command: facts.Command, AgentPID: facts.AgentPID, AgentState: facts.AgentState, AgentStateEpoch: facts.AgentStateEpoch, AgentProvider: facts.AgentProvider, AgentSessionRef: facts.AgentSessionRef}
+	return PaneInfo{
+		turnEvidence: facts.turnEvidence, codexIndicator: facts.codexIndicator,
+		PanePID: facts.PanePID, Command: facts.Command, AgentPID: facts.AgentPID,
+		AgentState: facts.AgentState, AgentStateEpoch: facts.AgentStateEpoch,
+		AgentProvider: facts.AgentProvider, AgentSessionRef: facts.AgentSessionRef,
+	}
 }
 
 func readPaneFacts(ctx context.Context, paneID string, prefix []string) (PaneFacts, error) {
 	args := append(prefix, "display-message", "-pt", paneID,
-		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}\t#{pane_pid}")
+		"#{pane_current_path}\t#{pane_current_command}\t#{"+LegacyAgentStateOption+"}\t#{"+AgentStateOption+"}\t#{"+LegacyAgentSessionOption+"}\t#{"+AgentSessionOption+"}\t#{pane_pid}\t#{"+AgentTurnOption+"}\t"+codexIndicatorFormat)
 	raw, err := RunOutput(ctx, args, RunOpts{})
 	if err != nil {
 		return PaneFacts{}, err
@@ -169,7 +176,13 @@ func readPaneFacts(ctx context.Context, paneID string, prefix []string) (PaneFac
 // split.
 func parsePaneFacts(raw string) PaneFacts {
 	var facts PaneFacts
-	parts := strings.SplitN(strings.TrimRight(raw, "\r\n"), "\t", 7)
+	parts := strings.SplitN(strings.TrimRight(raw, "\r\n"), "\t", 9)
+	if len(parts) > 7 {
+		facts.turnEvidence = parts[7]
+	}
+	if len(parts) > 8 {
+		facts.codexIndicator = parts[8]
+	}
 	facts.CWD = parts[0]
 	if len(parts) > 6 {
 		facts.PanePID, _ = strconv.Atoi(parts[6])

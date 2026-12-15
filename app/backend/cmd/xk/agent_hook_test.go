@@ -1207,3 +1207,25 @@ func TestAgentHookTmuxRunDefaultPanicsInUnitTests(t *testing.T) {
 	}()
 	writeAgentSessionImpl(context.Background(), "%9", "claude", "abc")
 }
+
+func TestAgyCancelEndsForegroundTurn(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%23")
+	old := hookPaneOptionSetFn
+	t.Cleanup(func() { hookPaneOptionSetFn = old })
+	var marker string
+	hookPaneOptionSetFn = func(_ context.Context, _, option, value string) {
+		if option == tmux.AgentTurnOption {
+			marker = value
+		}
+	}
+	for _, extra := range []string{"", `,"fullyIdle":false`, `,"fullyIdle":true`} {
+		marker = ""
+		setHookStdin(t, `{"conversationId":"session","terminationReason":"USER_CANCELED"`+extra+"}")
+		rec := captureWrite(t)
+		captureAgentSession(t)
+		runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
+		if !rec.called || rec.state != agentStateIdle || marker != "cancelled|agy:session" {
+			t.Errorf("%q: state %+v marker %q", extra, rec, marker)
+		}
+	}
+}

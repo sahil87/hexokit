@@ -61,7 +61,7 @@ func readInteractiveStatus(p *PaneInfo, pid int) {
 	}
 	var state AgentState
 	switch record.Status {
-	case "working", "running":
+	case "busy", "working", "running":
 		state = AgentStateActive
 	case "waiting":
 		state = AgentStateWaiting

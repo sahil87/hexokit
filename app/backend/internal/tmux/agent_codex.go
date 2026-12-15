@@ -13,6 +13,15 @@ import (
 	"hexokit/internal/proctree"
 )
 
+// Codex can change conversations with /new or /resume while argv still
+// names the launch thread. Ask tmux only for matched flags, never the actual
+// title or screen contents. A current spinner or interrupt hint wins over
+// an older interruption still visible above the prompt.
+const codexIndicatorFormat = "#{?#{==:#{pane_current_command},codex}," +
+	"#{?#{m/r:^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ,#{pane_title}},working," +
+	"#{?#{C/r:^• .*esc to interrupt},working," +
+	"#{?#{C/r:^■ Conversation interrupted},interrupted,}}},}"
+
 var (
 	readCodexStatus = codexstatus.Read
 
@@ -128,6 +137,22 @@ func resumedThread(args []string) string {
 	return ""
 }
 
+// CancellationSourceFor shares the native chat-state dispatch between the
+// submit hook and the pane reader until gig supplies chat state. Each source
+// needs its own evidence format, independent of process and resume detection.
+func CancellationSourceFor(provider string) CancellationSource {
+	switch provider {
+	case "agy":
+		return CancellationHook
+	case "gemini":
+		return cancellationGeminiLog
+	case "copilot":
+		return cancellationCopilotLog
+	default:
+		return CancellationNone
+	}
+}
+
 // Batch runtime lookups across all known threads. Missing data never clears
 // a human wait. Async questions can coexist with a running or idle thread.
 func reconcileAgentStatus(ctx context.Context, groups ...[]PaneInfo) {
@@ -137,8 +162,14 @@ func reconcileAgentStatus(ctx context.Context, groups ...[]PaneInfo) {
 		for i := range panes {
 			p := &panes[i]
 			reconcileCodexOwner(ctx, p)
-			if p.AgentProvider != "codex" {
+			switch p.AgentProvider {
+			case "claude":
 				reconcileInteractiveStatus(p)
+				continue
+			case "codex":
+				// Batch all known threads below.
+			default:
+				reconcileCancellation(p)
 				continue
 			}
 			if p.AgentSessionRef == "" {
@@ -151,9 +182,21 @@ func reconcileAgentStatus(ctx context.Context, groups ...[]PaneInfo) {
 			targets[id] = append(targets[id], p)
 		}
 	}
-	if len(ids) == 0 {
-		return
+	if len(ids) > 0 {
+		reconcileCodexThreads(ctx, ids, targets)
 	}
+	// A missing runtime or a partial batch must still allow a fresh TUI
+	// to report its own execution state.
+	for _, panes := range groups {
+		for i := range panes {
+			if panes[i].Command == "codex" {
+				reconcileCodexIndicator(&panes[i])
+			}
+		}
+	}
+}
+
+func reconcileCodexThreads(ctx context.Context, ids []string, targets map[string][]*PaneInfo) {
 	ctx, cancel := context.WithTimeout(ctx, codexstatus.Timeout)
 	defer cancel()
 	for id, thread := range readCodexStatus(ctx, ids) {
@@ -233,4 +276,29 @@ func codexProjection(ctx context.Context, path, id string) codexstate.Context {
 		codexSnapshots.Unlock()
 	}
 	return projection
+}
+
+// The indicator is execution evidence only. It must never select a thread
+// for send/fork or assign another conversation's result to this pane.
+func reconcileCodexIndicator(p *PaneInfo) {
+	if (p.AgentProvider != "" && p.AgentProvider != "codex") || p.AgentState == AgentStateWaiting || p.AgentFailed {
+		return
+	}
+	switch p.codexIndicator {
+	case "working":
+		if p.AgentState == AgentStateActive {
+			return
+		}
+		p.AgentState = AgentStateActive
+	case "interrupted":
+		if p.AgentState == AgentStateIdle {
+			return
+		}
+		p.AgentInterrupted = true
+		p.AgentState = AgentStateIdle
+	default:
+		return
+	}
+	p.AgentStateEpoch = 0
+	p.AgentResultID, p.LastTurnModel, p.LastTurnEffort, p.ContextUsage = "", "", "", nil
 }

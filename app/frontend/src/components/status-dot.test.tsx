@@ -274,6 +274,31 @@ describe("resolveWindowCliDisplayName — Proper Case CLI labels", () => {
 });
 
 describe("result-based attention", () => {
+  it("keeps a cancelled turn read and still marks the next completed turn unread", () => {
+    const dot = (state: string, interrupted = false) => (
+      <StatusDot
+        win={makeWindow({
+          windowId: "@24",
+          agentProvider: "gemini",
+          agentState: state,
+          panes: [{
+            ...makeWindowWithPanes().panes![0]!,
+            agentProvider: "gemini",
+            agentSessionRef: "session",
+            agentInterrupted: interrupted,
+          }],
+        })}
+        isSelected={false}
+      />
+    );
+    const { rerender } = render(dot("active"));
+    rerender(dot("idle", true));
+    expect(screen.getByLabelText("gemini — idle")).toBeInTheDocument();
+    rerender(dot("active"));
+    rerender(dot("idle"));
+    expect(screen.getByLabelText("gemini — idle, unread")).toBeInTheDocument();
+  });
+
   function turn(state: string, result?: string) {
     return makeWindow({
       windowId: "@23",
