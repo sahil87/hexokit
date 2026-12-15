@@ -336,6 +336,9 @@ type sseHub struct {
 	cachedTailscaleJSON string
 	cachedCanonicalURL  string
 	canonicalURLFn      func() string
+	// hostsGen is a monotonically increasing generation counter broadcast as
+	// `event: hosts` (`{"gen": N}`) whenever hosts.yaml mutates. Guarded by h.mu.
+	hostsGen uint64
 	// The guiEnabled/guiProbeAt/guiInfo/guiBackend/guiDisplay/guiWM/guiViewers/
 	// cachedGuiJSON group implements the host-global `event: gui` slot
 	// (mirroring the code-server slot). guiEnabled and guiGeometry are re-read
@@ -1761,6 +1764,24 @@ func (h *sseHub) broadcastStatusRefresh(completedAt time.Time) {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.broadcastGlobalLocked(ev)
+}
+
+// notifyHostsChanged increments hostsGen under h.mu and broadcasts a global
+// `event: hosts` frame (`{"gen": N}`) to every connected state-socket
+// connection. Broadcast-only (no cached replay slot).
+func (h *sseHub) notifyHostsChanged() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.hostsGen++
+	jsonBytes, err := json.Marshal(struct {
+		Gen uint64 `json:"gen"`
+	}{Gen: h.hostsGen})
+	if err != nil {
+		slog.Warn("hosts broadcast marshal failed", "err", err)
+		return
+	}
+	ev := preRendered(hubEvent{kind: kindGlobal, typ: "hosts", data: string(jsonBytes)})
 	h.broadcastGlobalLocked(ev)
 }
 

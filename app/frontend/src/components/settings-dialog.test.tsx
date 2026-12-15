@@ -85,6 +85,7 @@ vi.mock("@/contexts/session-context", () => ({
   useCurrentServerFromRoute: () => null,
   useOpenAIMCP: () => null,
   useTailscale: () => null,
+  useHostsGen: () => 0,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],

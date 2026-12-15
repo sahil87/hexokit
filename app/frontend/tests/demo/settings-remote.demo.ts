@@ -132,6 +132,7 @@ test.describe("settings-remote demo", () => {
     const addButton = dialog.getByRole("button", { name: "+ Add host" });
     await addButton.scrollIntoViewIfNeeded();
     await addButton.click();
+    await expect(dialog.getByTestId("add-host-form")).toContainText(/xk tailscale on/);
     await dialog.getByLabel("Host URL").fill(peerOrigin);
     await expect(dialog.getByTestId("add-host-probe-preview")).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_000);
@@ -140,7 +141,26 @@ test.describe("settings-remote demo", () => {
     const hostRow = dialog.getByTestId("other-host-row-loom-2");
     await expect(hostRow).toBeVisible({ timeout: 10_000 });
     await expect(hostRow.getByLabel("Reachable")).toBeVisible({ timeout: 10_000 });
-    await beat(page, 1_500);
+    await beat(page, 1_200);
+
+    const linkBtn = dialog.getByRole("button", { name: "Link new host" });
+    if ((await linkBtn.count()) > 0) {
+      await linkBtn.scrollIntoViewIfNeeded();
+      await linkBtn.click();
+      const linkPanel = dialog.getByTestId("link-host-panel");
+      await expect(linkPanel).toBeVisible();
+      await beat(page, 1_000);
+      await linkPanel.getByRole("button", { name: "Already installed" }).click();
+      await beat(page, 800);
+      const sshTab = linkPanel.getByTestId("link-host-tab-ssh");
+      if ((await sshTab.count()) > 0) {
+        await sshTab.click();
+        await beat(page, 1_000);
+      }
+      const doneBtn = linkPanel.getByRole("button", { name: /Done|Cancel/ }).first();
+      await doneBtn.click();
+      await beat(page, 600);
+    }
 
     const disclosure = dialog.getByTestId("settings-openai-mcp-disclosure");
     await disclosure.scrollIntoViewIfNeeded();

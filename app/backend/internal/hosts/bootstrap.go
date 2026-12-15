@@ -2,9 +2,11 @@ package hosts
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"regexp"
@@ -441,8 +443,75 @@ func Bootstrap(ctx context.Context, target, localVersion string, opts BootstrapO
 		progress("%s", res.Warning)
 	} else {
 		progress("direct access verified at %s — saved to hosts.yaml as %s", canonicalURL, savedName)
+		if selfCanon, normErr := NormalizeOrigin(opts.SelfCanonicalURL); normErr == nil && selfCanon != "" {
+			if peerBackErr := registerSelfOnPeer(ctx, opts.HTTPClient, canonicalURL, selfCanon); peerBackErr != nil {
+				note := fmt.Sprintf("could not register this host on %s (%v)", canonicalURL, peerBackErr)
+				if res.Warning != "" {
+					res.Warning += "; " + note
+				} else {
+					res.Warning = note
+				}
+				progress("%s", note)
+			} else {
+				progress("registered this host on %s", canonicalURL)
+			}
+		}
 	}
 	return res, nil
+}
+
+func registerSelfOnPeer(ctx context.Context, client *http.Client, remoteOrigin, selfCanonical string) error {
+	reqCtx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	defer cancel()
+
+	var hc http.Client
+	if client != nil {
+		hc = *client
+	}
+	if hc.Timeout == 0 || hc.Timeout > ProbeTimeout {
+		hc.Timeout = ProbeTimeout
+	}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	payload, err := json.Marshal(struct {
+		URL string `json:"url"`
+	}{URL: selfCanonical})
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, remoteOrigin+"/api/hosts/add", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProbeBodyBytes+1))
+	if err != nil {
+		return fmt.Errorf("reading response: %w", err)
+	}
+	if len(raw) > maxProbeBodyBytes {
+		return fmt.Errorf("response exceeded %d bytes", maxProbeBodyBytes)
+	}
+	if resp.StatusCode != http.StatusOK {
+		var errDoc struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &errDoc) == nil && errDoc.Error != "" {
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, errDoc.Error)
+		}
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func deriveBootstrapHostName(explicitName string, healthInfo *HealthInfo, whoami *remoteWhoami, target string) (string, error) {

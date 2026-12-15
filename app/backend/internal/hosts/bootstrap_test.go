@@ -655,3 +655,96 @@ func TestBootstrap_TailscaleFailureOrMissingURLDoesNotFallbackOrMutateHosts(t *t
 		}
 	})
 }
+
+func TestBootstrap_BidirectionalPeerBack(t *testing.T) {
+	canonical := "https://hk-loom2.tail1234.ts.net"
+	selfCanonical := "https://hk-loom1.tail1234.ts.net"
+
+	t.Run("posts SelfCanonicalURL to remote /api/hosts/add after probe succeeds", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		var postedURL string
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/health":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"status":       "ok",
+					"hostname":     "loom2",
+					"canonicalUrl": canonical,
+				})
+			case "/api/hosts/add":
+				var body struct {
+					URL string `json:"url"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				postedURL = body.URL
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		ssh := &sshScript{responses: map[string]execResult{
+			remoteVersionCmd:     okVersion("3.25.0"),
+			remoteDaemonStartCmd: {},
+			remoteWhoamiJSONCmd:  {stdout: fmt.Sprintf(`{"ok":true,"result":{"canonicalUrl":%q,"hostname":"loom2","transport":"tsnet"}}`, canonical)},
+		}}
+		stubSSH(t, ssh)
+
+		res, err := Bootstrap(t.Context(), "sahil@loom2", "3.25.0", BootstrapOptions{
+			HostsPath:        hostsPath,
+			HTTPClient:       tailnetStubClient(t, srv, "hk-loom2.tail1234.ts.net"),
+			SelfCanonicalURL: selfCanonical + "/extra",
+		}, nil)
+		if err != nil {
+			t.Fatalf("Bootstrap error = %v", err)
+		}
+		if postedURL != selfCanonical {
+			t.Errorf("postedURL = %q, want %q", postedURL, selfCanonical)
+		}
+		if res.Warning != "" {
+			t.Errorf("unexpected Warning = %q", res.Warning)
+		}
+	})
+
+	t.Run("peer-back failure records non-fatal warning and keeps local entry", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/health":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"status":       "ok",
+					"hostname":     "loom2",
+					"canonicalUrl": canonical,
+				})
+			case "/api/hosts/add":
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "forbidden: owner only"})
+			}
+		}))
+		defer srv.Close()
+
+		ssh := &sshScript{responses: map[string]execResult{
+			remoteVersionCmd:     okVersion("3.25.0"),
+			remoteDaemonStartCmd: {},
+			remoteWhoamiJSONCmd:  {stdout: fmt.Sprintf(`{"ok":true,"result":{"canonicalUrl":%q,"hostname":"loom2","transport":"tsnet"}}`, canonical)},
+		}}
+		stubSSH(t, ssh)
+
+		res, err := Bootstrap(t.Context(), "sahil@loom2", "3.25.0", BootstrapOptions{
+			HostsPath:        hostsPath,
+			HTTPClient:       tailnetStubClient(t, srv, "hk-loom2.tail1234.ts.net"),
+			SelfCanonicalURL: selfCanonical,
+		}, nil)
+		if err != nil {
+			t.Fatalf("Bootstrap error = %v, want non-fatal warning", err)
+		}
+		if res.Warning == "" || !strings.Contains(res.Warning, "could not register this host on") || !strings.Contains(res.Warning, "forbidden: owner only") {
+			t.Errorf("Warning = %q, want peer-back warning", res.Warning)
+		}
+		hf, err := Load(hostsPath)
+		if err != nil || len(hf.Hosts) != 1 || hf.Hosts[0].URL != canonical {
+			t.Errorf("local hosts.yaml = %+v, err=%v", hf.Hosts, err)
+		}
+	})
+}

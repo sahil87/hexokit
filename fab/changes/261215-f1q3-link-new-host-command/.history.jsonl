@@ -1,0 +1,10 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T07:40:43Z"}
+{"args":"Add Link new host flow in Settings -\u003e Remote with xk hosts link, outbound tsnet dialing, SSE hosts events, and unified remote-command + SSH onboarding","cmd":"fab-proceed","event":"command","ts":"2026-12-15T07:40:43Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T07:42:06Z"}
+{"action":"exit","duration_s":83,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T07:42:06Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T07:42:35Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T07:42:41Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"bcc24d15","rung":"pane","stage":"apply","ts":"2026-12-15T07:45:00Z"}
+{"action":"end","cli":"pi","duration_s":1528,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"bcc24d15","rung":"pane","stage":"apply","state":"done","ts":"2026-12-15T08:10:28Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1686,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T08:10:47Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T08:10:47Z"}

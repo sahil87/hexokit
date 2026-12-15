@@ -97,18 +97,20 @@ function renderPanel({
   surface = "browser",
   hostName = "loom",
   tailscale = null,
+  hostsGen = 0,
   registry = makeRegistry(),
 }: {
   surface?: "browser" | "shell";
   hostName?: string;
   tailscale?: TailscaleSignal | null;
+  hostsGen?: number;
   registry?: RemoteRegistrySlice;
 } = {}) {
   return render(
     <ThemeProvider>
       <ToastProvider>
         <TipGroup>
-          <StandaloneSessionContextProvider value={{}} tailscale={tailscale}>
+          <StandaloneSessionContextProvider value={{}} tailscale={tailscale} hostsGen={hostsGen}>
             <SettingsScopeProvider surface={surface} hostName={hostName} appAvailable={surface === "shell"}>
               <SettingsRemotePanel registry={registry} />
             </SettingsScopeProvider>
@@ -417,6 +419,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     expect(within(otherHostsSection).getByRole("img", { name: /Stored on loom/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
+    expect(screen.getByTestId("add-host-form")).toHaveTextContent(/xk tailscale on or xk whoami/);
     fireEvent.change(screen.getByLabelText("Host URL"), {
       target: { value: "https://hk-box2.tail1234.ts.net" },
     });
@@ -736,7 +739,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     renderPanel({ surface: "shell", hostName: "Loom 2", tailscale: makeStatus() });
     const peersSection = await screen.findByTestId("remote-host-peers");
     expect(peersSection).toHaveTextContent("Peers on Loom 2");
-    expect(peersSection).toHaveTextContent("Existing");
+    await within(peersSection).findByText("Existing");
 
     fireEvent.click(within(peersSection).getByRole("button", { name: "+ Share from this computer" }));
     // Excludes self (Loom 2), loopback local-only (MacBook), and already-present (Existing); keeps Box 3.
@@ -996,32 +999,46 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
   });
 });
 
-describe("SettingsRemotePanel — Add via SSH", () => {
-  it("gates Add via SSH button by surface, bridge capability, local origin, and OS", async () => {
-    // 1. Browser on local host + linux -> shown.
+describe("SettingsRemotePanel — Link new host & Run over SSH", () => {
+  it("replaces top-level Add via SSH with Link new host and gates Run over SSH tab by surface, bridge, origin, and OS", async () => {
+    // 1. Browser on local host + linux -> Link new host shows Run over SSH tab.
     renderPanel({ surface: "browser", tailscale: makeStatus() });
     await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("button", { name: "Add via SSH" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add via SSH" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    expect(screen.getByTestId("link-host-tab-ssh")).toBeInTheDocument();
+    expect(screen.getByTestId("link-host-tab-command")).toBeInTheDocument();
     cleanup();
 
-    // 2. Browser on local host + windows -> hidden.
+    // 2. Browser on local host + windows -> Run over SSH tab hidden, no tab strip.
     vi.mocked(getHosts).mockResolvedValueOnce({ self: { hostname: "winbox", os: "windows" }, hosts: [] });
     renderPanel({ surface: "browser", tailscale: makeStatus() });
     await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("button", { name: "Add via SSH" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    expect(screen.queryByTestId("link-host-tab-ssh")).not.toBeInTheDocument();
+    expect(screen.getByTestId("link-host-tailscale-gate")).toBeInTheDocument();
     cleanup();
 
-    // 3. Browser on remote Tailscale origin -> hidden.
+    // 3. Browser on remote Tailscale origin -> Run over SSH tab hidden.
     const origLocation = window.location;
     vi.stubGlobal("location", { ...origLocation, origin: "https://hk-loom.tail1234.ts.net", hostname: "hk-loom.tail1234.ts.net" });
-    renderPanel({ surface: "browser", tailscale: makeStatus() });
+    renderPanel({
+      surface: "browser",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        canonicalUrl: "https://hk-loom.tail1234.ts.net",
+      }),
+    });
     await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(3));
-    expect(screen.queryByRole("button", { name: "Add via SSH" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    expect(screen.queryByTestId("link-host-tab-ssh")).not.toBeInTheDocument();
+    expect(screen.getByTestId("link-host-command")).toBeInTheDocument();
     vi.unstubAllGlobals();
     stubMatchMedia();
     cleanup();
 
-    // 4. Desktop Shell on win32 -> hidden even when bridge exists.
+    // 4. Desktop Shell on win32 -> Run over SSH tab hidden even when bridge exists.
     window.runkitShell = {
       version: "1.0.0",
       platform: "win32",
@@ -1037,10 +1054,11 @@ describe("SettingsRemotePanel — Add via SSH", () => {
       },
     };
     renderPanel({ surface: "shell", tailscale: makeStatus() });
-    expect(screen.queryByRole("button", { name: "Add via SSH" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    expect(screen.queryByTestId("link-host-tab-ssh")).not.toBeInTheDocument();
     cleanup();
 
-    // 5. Older Desktop Shell without connectSsh -> hidden.
+    // 5. Older Desktop Shell without connectSsh -> Run over SSH tab hidden.
     window.runkitShell = {
       version: "1.0.0",
       platform: "linux",
@@ -1054,7 +1072,242 @@ describe("SettingsRemotePanel — Add via SSH", () => {
       },
     };
     renderPanel({ surface: "shell", tailscale: makeStatus() });
-    expect(screen.queryByRole("button", { name: "Add via SSH" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    expect(screen.queryByTestId("link-host-tab-ssh")).not.toBeInTheDocument();
+  });
+
+  it("shows copyable Run on remote machine command variants when canonicalUrl is ready", async () => {
+    renderPanel({
+      surface: "browser",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      }),
+    });
+    await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    const panel = screen.getByTestId("link-host-panel");
+    expect(within(panel).getByTestId("link-host-tab-command")).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
+
+    const newMachineCmd =
+      '(command -v xk >/dev/null || curl -fsSL https://hexokit.com/install | sh -s -- hexokit) && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin" xk hosts link https://hk-loom2.tail1234.ts.net';
+    const cmdEl = within(panel).getByTestId("link-host-command");
+    expect(cmdEl).toHaveTextContent(newMachineCmd);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Copy command" }));
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(newMachineCmd));
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Already installed" }));
+    expect(within(panel).getByTestId("link-host-command")).toHaveTextContent(
+      "xk hosts link https://hk-loom2.tail1234.ts.net",
+    );
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(screen.queryByTestId("link-host-panel")).not.toBeInTheDocument();
+  });
+
+  it("strictly gates Run on remote machine when canonicalUrl is empty and supports 1-click Enable Built-in Tailscale", async () => {
+    const registry = makeRegistry({ "tailscale.enabled": false });
+    const { rerender } = renderPanel({
+      surface: "browser",
+      tailscale: makeStatus({ state: "off", enabled: false, canonicalUrl: "" }),
+      registry,
+    });
+    await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
+
+    // When gated and SSH is available, defaults to Run over SSH tab.
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    const panel = screen.getByTestId("link-host-panel");
+    expect(within(panel).getByTestId("link-host-tab-ssh")).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).getByTestId("add-ssh-host-form")).toBeInTheDocument();
+
+    // Switching to Run on remote machine renders the strict gate with no copyable command.
+    fireEvent.click(within(panel).getByTestId("link-host-tab-command"));
+    const gate = within(panel).getByTestId("link-host-tailscale-gate");
+    expect(within(panel).queryByTestId("link-host-command")).not.toBeInTheDocument();
+    expect(gate).toHaveTextContent("Enable Built-in Tailscale on this host to generate an auto-link command.");
+
+    fireEvent.click(within(gate).getByRole("button", { name: "Enable Built-in Tailscale" }));
+    await waitFor(() => expect(registry.commitSetting).toHaveBeenCalledWith("tailscale.enabled", true));
+
+    // Once tailscale.enabled is true (still waiting for cert), shows finish-setup copy without Enable button.
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <TipGroup>
+            <StandaloneSessionContextProvider
+              value={{}}
+              tailscale={makeStatus({ state: "waiting_cert", enabled: true, canonicalUrl: "" })}
+            >
+              <SettingsScopeProvider surface="browser" hostName="loom" appAvailable={false}>
+                <SettingsRemotePanel registry={registry} />
+              </SettingsScopeProvider>
+            </StandaloneSessionContextProvider>
+          </TipGroup>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    const gateWaiting = screen.getByTestId("link-host-tailscale-gate");
+    expect(gateWaiting).toHaveTextContent("Finish setting up Built-in Tailscale above to generate an auto-link command.");
+    expect(within(gateWaiting).queryByRole("button", { name: "Enable Built-in Tailscale" })).not.toBeInTheDocument();
+
+    // Once canonicalUrl arrives, unlocks the copyable command automatically.
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <TipGroup>
+            <StandaloneSessionContextProvider
+              value={{}}
+              tailscale={makeStatus({
+                state: "ready",
+                enabled: true,
+                canonicalUrl: "https://hk-loom.tail1234.ts.net",
+              })}
+            >
+              <SettingsScopeProvider surface="browser" hostName="loom" appAvailable={false}>
+                <SettingsRemotePanel registry={registry} />
+              </SettingsScopeProvider>
+            </StandaloneSessionContextProvider>
+          </TipGroup>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
+    expect(screen.getByTestId("link-host-command")).toHaveTextContent(
+      "xk hosts link https://hk-loom.tail1234.ts.net",
+    );
+  });
+
+  it("derives linkTargetCanonicalUrl from local shell entry when Desktop Shell views a remote host", async () => {
+    const hostList: ShellServer[] = [
+      {
+        id: "remote-self",
+        name: "loom2",
+        url: "https://hk-loom2.tail1234.ts.net",
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        active: true,
+        current: true,
+      },
+      {
+        id: "local-mac",
+        name: "macbook",
+        url: "http://127.0.0.1:6123",
+        canonicalUrl: "",
+        active: false,
+        current: false,
+      },
+    ];
+    const listFn = vi.fn().mockImplementation(async () => ({ ok: true, hosts: [...hostList] }));
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list: listFn,
+        add: vi.fn(),
+        remove: vi.fn(),
+        switch: vi.fn(),
+        probe: vi.fn(),
+        check: vi.fn().mockResolvedValue({ ok: true, results: [] }),
+        connectSsh: vi.fn(),
+        onSshProgress: () => () => {},
+      },
+    };
+
+    // Even when the viewed remote host has a ready canonicalUrl, local macbook has none -> gated without Enable button.
+    renderPanel({
+      surface: "shell",
+      hostName: "loom2",
+      tailscale: makeStatus({
+        state: "ready",
+        enabled: true,
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+      }),
+    });
+
+    await waitFor(() => expect(listFn).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
+    const panel = screen.getByTestId("link-host-panel");
+    expect(within(panel).getByTestId("link-host-tab-ssh")).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(within(panel).getByTestId("link-host-tab-command"));
+    const gate = within(panel).getByTestId("link-host-tailscale-gate");
+    expect(gate).toHaveTextContent("Auto-link requires Built-in Tailscale on this computer.");
+    expect(within(gate).queryByRole("button", { name: "Enable Built-in Tailscale" })).not.toBeInTheDocument();
+  });
+
+  it("refreshes browser and local Desktop Shell host lists automatically when hostsGen increments", async () => {
+    vi.mocked(getHosts)
+      .mockResolvedValueOnce({ self: { hostname: "loom", os: "linux" }, hosts: [] })
+      .mockResolvedValueOnce({
+        self: { hostname: "loom", os: "linux" },
+        hosts: [{ name: "newbox", url: "https://hk-newbox.tail1234.ts.net", transport: "tailnet" }],
+      });
+    const registry = makeRegistry();
+    const { rerender } = renderPanel({ surface: "browser", hostsGen: 0, registry });
+    await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("other-host-row-newbox")).not.toBeInTheDocument();
+
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <TipGroup>
+            <StandaloneSessionContextProvider value={{}} tailscale={null} hostsGen={1}>
+              <SettingsScopeProvider surface="browser" hostName="loom" appAvailable={false}>
+                <SettingsRemotePanel registry={registry} />
+              </SettingsScopeProvider>
+            </StandaloneSessionContextProvider>
+          </TipGroup>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByTestId("other-host-row-newbox")).toBeInTheDocument();
+    expect(checkHosts).toHaveBeenCalledTimes(2);
+    cleanup();
+
+    // Local Desktop Shell calls listShellHosts() when hostsGen increments.
+    const shellList: ShellServer[] = [
+      { id: "local", name: "macbook", url: "http://127.0.0.1:6123", active: true, current: true },
+    ];
+    const listFn = vi.fn().mockImplementation(async () => ({ ok: true, hosts: [...shellList] }));
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list: listFn,
+        add: vi.fn(),
+        remove: vi.fn(),
+        switch: vi.fn(),
+        probe: vi.fn(),
+        check: vi.fn().mockResolvedValue({ ok: true, results: [] }),
+      },
+    };
+    const shellView = renderPanel({ surface: "shell", hostName: "macbook", hostsGen: 0, registry });
+    await waitFor(() => expect(listFn).toHaveBeenCalledTimes(1));
+
+    shellList.push({
+      id: "newbox",
+      name: "newbox",
+      url: "https://hk-newbox.tail1234.ts.net",
+      active: false,
+      current: false,
+    });
+    shellView.rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <TipGroup>
+            <StandaloneSessionContextProvider value={{}} tailscale={null} hostsGen={1}>
+              <SettingsScopeProvider surface="shell" hostName="macbook" appAvailable>
+                <SettingsRemotePanel registry={registry} />
+              </SettingsScopeProvider>
+            </StandaloneSessionContextProvider>
+          </TipGroup>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByTestId("other-host-row-newbox")).toBeInTheDocument();
   });
 
   it("streams shell SSH progress with clickable auth URLs & lock commands, handles error, and refreshes on success", async () => {
@@ -1110,7 +1363,7 @@ describe("SettingsRemotePanel — Add via SSH", () => {
     };
 
     renderPanel({ surface: "shell", hostName: "macbook", tailscale: makeStatus() });
-    fireEvent.click(screen.getByRole("button", { name: "Add via SSH" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
 
     const form = screen.getByTestId("add-ssh-host-form");
     const targetInput = within(form).getByLabelText("SSH target");
@@ -1156,14 +1409,14 @@ describe("SettingsRemotePanel — Add via SSH", () => {
     renderPanel({ surface: "browser", tailscale: makeStatus() });
     await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole("button", { name: "Add via SSH" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
     fireEvent.change(screen.getByLabelText("SSH target"), { target: { value: "user@buildbox" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     expect(await screen.findByTestId("add-ssh-progress")).toHaveTextContent("connecting to buildbox…");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(capturedSignal?.aborted).toBe(true);
-    expect(screen.queryByTestId("add-ssh-host-form")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("link-host-panel")).not.toBeInTheDocument();
 
     // Reopen and succeed.
     vi.mocked(connectSshHost).mockResolvedValueOnce({
@@ -1182,12 +1435,12 @@ describe("SettingsRemotePanel — Add via SSH", () => {
       ],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Add via SSH" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link new host" }));
     fireEvent.change(screen.getByLabelText("SSH target"), { target: { value: "user@buildbox" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     expect(await screen.findByTestId("other-host-row-buildbox")).toBeInTheDocument();
-    expect(screen.queryByTestId("add-ssh-host-form")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("link-host-panel")).not.toBeInTheDocument();
   });
 
   it("renders the Connections topic with the MCP endpoint and collapsed ChatGPT connector disclosure", () => {

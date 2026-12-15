@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -58,6 +59,9 @@ func (f *fakeServeBackend) ListenTLS(string, string) (net.Listener, error) {
 	f.listeners = append(f.listeners, ln)
 	f.mu.Unlock()
 	return ln, nil
+}
+func (f *fakeServeBackend) Dial(context.Context, string, string) (net.Conn, error) {
+	return nil, errors.New("dial not implemented in test stub")
 }
 func (f *fakeServeBackend) WhoIs(context.Context, string) (*tailnet.CallerIdentity, error) {
 	return &tailnet.CallerIdentity{UserID: 1, LoginName: "owner@example.com"}, nil

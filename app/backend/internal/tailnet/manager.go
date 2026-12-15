@@ -66,6 +66,7 @@ type Backend interface {
 	SetHostname(ctx context.Context, hostname string) error
 	EnsureCert(ctx context.Context, fqdn string) error
 	ListenTLS(network, addr string) (net.Listener, error)
+	Dial(ctx context.Context, network, addr string) (net.Conn, error)
 	WhoIs(ctx context.Context, remoteAddr string) (*CallerIdentity, error)
 	Logout(ctx context.Context) error
 	Close() error
@@ -214,6 +215,48 @@ func (m *Manager) MCPAllowedOrigins() []string {
 		return nil
 	}
 	return []string{"https://" + net.JoinHostPort(st.FQDN, "443")}
+}
+
+func (m *Manager) dialBackend() (Backend, error) {
+	m.mu.RLock()
+	closed := m.closed
+	enabled := m.cfg.Enabled
+	state := m.status.State
+	backend := m.backend
+	m.mu.RUnlock()
+
+	if closed || !enabled {
+		return nil, ErrDisabled
+	}
+	if state != StateReady || backend == nil {
+		return nil, ErrNotReady
+	}
+	return backend, nil
+}
+
+// CanDial reports whether embedded tsnet is ready for outbound dialing.
+func (m *Manager) CanDial() bool {
+	if m == nil {
+		return false
+	}
+	_, err := m.dialBackend()
+	return err == nil
+}
+
+// DialContext dials network/addr through the embedded tsnet backend without
+// holding Manager's mutex during the dial.
+func (m *Manager) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if m == nil {
+		return nil, ErrDisabled
+	}
+	backend, err := m.dialBackend()
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return backend.Dial(ctx, network, addr)
 }
 
 // SetInstanceName updates the derived default hostname while tsnet is off
