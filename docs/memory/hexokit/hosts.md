@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-yaml.ts), xk hosts CLI (add, bootstrap, list, remove, check), one-shot SSH bootstrap to built-in Tailscale, origin normalization and strict read/write validation, sidecar-locked atomic writes, bounded /api/health probing with canonicalUrl drift detection, and self-dedupe."
+description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-yaml.ts), xk hosts CLI (add, bootstrap, link, list, remove, check), one-shot SSH bootstrap to built-in Tailscale, loopback-only POST /api/hosts/link with tsnet outbound dialing, origin normalization and strict read/write validation, sidecar-locked atomic writes, bounded /api/health probing with canonicalUrl drift detection, and self-dedupe."
 ---
 # Shared Hosts Store (`internal/hosts` & `xk hosts`)
 
@@ -8,7 +8,7 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 
 ## Overview
 
-`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the single machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts` (including `xk hosts bootstrap`), `--host <name>`, Conductors, the daemon HTTP API (`/api/hosts*`, including loopback-only `POST /api/hosts/connect-ssh`), and the Electron Desktop Shell (`app/desktop/src/hosts-yaml.ts`, reading and writing the file directly on disk without requiring a running local daemon). (261213-sniw-desktop-hosts-yaml-canonical-url, 261213-y5i5-ssh-bootstrap-tailscale-handoff, 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap)
+`internal/hosts` owns `~/.config/hexokit/hosts.yaml` (`version: 1`), the single machine-wide registry of direct HTTP(S) and Tailscale peer hosts shared by `xk hosts` (including `xk hosts bootstrap` and `xk hosts link`), `--host <name>`, Conductors, the daemon HTTP API (`/api/hosts*`, including loopback-only `POST /api/hosts/link` and `POST /api/hosts/connect-ssh`), and the Electron Desktop Shell (`app/desktop/src/hosts-yaml.ts`, reading and writing the file directly on disk without requiring a running local daemon). (261213-sniw-desktop-hosts-yaml-canonical-url, 261213-y5i5-ssh-bootstrap-tailscale-handoff, 261214-v4qs-retire-ssh-tunnels-hosts-bootstrap, 261215-f1q3-link-new-host-command)
 
 ## Requirements
 
@@ -54,7 +54,7 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 3. Start the remote daemon (`xk daemon start`; `daemon already running` and `already serving on` succeed).
 4. Probe `xk whoami --json` (`parseRemoteWhoami`); if it reports a ready HTTPS `canonicalUrl` (normalized via `NormalizeOrigin`), reuse it directly.
 5. Otherwise stream `xk tailscale on` over SSH (relaying each trimmed stderr line to `progress`) and extract the normalized HTTPS `canonicalUrl` from stdout (falling back once to `xk whoami --json`). Any failure or missing HTTPS URL returns an actionable error without modifying `hosts.yaml` and without an SSH tunnel fallback.
-6. Probe `GET <canonicalUrl>/api/health` best-effort (5 s), check `IsSelf` to refuse self-registration, and atomically save or idempotently update `hosts.yaml` via `Update` (name precedence: `opts.Name` → `DeriveName(health)` → `DeriveName(whoami)` → `DefaultNameFromTarget(target)`), returning a non-fatal `Warning` if the local reachability probe failed.
+6. Probe `GET <canonicalUrl>/api/health` best-effort (5 s), check `IsSelf` to refuse self-registration, and atomically save or idempotently update `hosts.yaml` via `Update` (name precedence: `opts.Name` → `DeriveName(health)` → `DeriveName(whoami)` → `DefaultNameFromTarget(target)`), returning a non-fatal `Warning` if the local reachability probe failed. When the `/api/health` probe succeeded and `opts.SelfCanonicalURL` normalizes non-empty, send a best-effort `POST <remoteCanonical>/api/hosts/add` with `{"url": selfCanonical}` (5 s timeout, redirects refused, 64 KiB body cap), appending any peer-back error as a non-fatal `Warning`.
 
 ### Requirement: Bounded health probing, concurrent drift checks, and `*.ts.net` auto-switch
 `Probe(ctx, client, origin)` queries `GET <origin>/api/health` under `ProbeTimeout` (5 s), refuses redirects (`http.ErrUseLastResponse`), caps body reads at 64 KiB, requires HTTP `200` with JSON `status == "ok"`, and normalizes `CanonicalURL` (dropping invalid values). `CheckAll(ctx, client, targets, maxConcurrency)` probes targets concurrently (default concurrency `8`), preserves input order, captures `Version` and latency, and sets `Drift: true` when a reachable host reports a normalized `CanonicalURL` differing from its normalized `URL` (for non-loopback targets) or stored `CanonicalURL` (for loopback targets, falling back to `URL` when unset).
@@ -62,10 +62,11 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 `CheckAndAutoSwitch(ctx, client, hostsPath, targets, maxConcurrency)` runs `CheckAll` and, for every reachable result satisfying `CanAutoSwitchURL(res.URL, res.CanonicalURL)`, probes `GET <canonicalUrl>/api/health` first. Only when that probe returns `200 OK` (`status == "ok"`) and `UpdateURL` succeeds without a collision does it update `hosts.yaml` atomically in place (`url` and `canonical_url` set to `canonicalUrl`) and update the `CheckResult` with `URL`, `StoredCanonicalURL`, refreshed `Transport`, `Drift: false`, `AutoSwitched: true`, and `PreviousURL`. Failed probes or collisions leave `hosts.yaml` untouched with `Drift: true` and `AutoSwitched: false`. Non-`.ts.net` custom domains and loopback origins never auto-switch.
 
 ### Requirement: `xk hosts` CLI surface
-`cmd/xk/hosts.go` registers `hostsCmd` (`add`, `bootstrap`, `list`, `remove`, `check`) on `rootCmd` with `usageArgs` on all child arg validators, `--json` envelopes via `outputSink`, `--quiet` data-vs-chatter split, and package seams (`hostsPathFn`, `hostsHTTPClientFn`, `selfHealthFn`, `hostsBootstrapFn`):
+`cmd/xk/hosts.go` registers `hostsCmd` (`add`, `bootstrap`, `link`, `list`, `remove`, `check`) on `rootCmd` with `usageArgs` on all child arg validators, `--json` envelopes via `outputSink`, `--quiet` data-vs-chatter split, and package seams (`hostsPathFn`, `hostsHTTPClientFn`, `selfHealthFn`, `hostsBootstrapFn`, `hostsLinkDaemonStartFn`):
 
 - `hosts add <url> [--name NAME] [--no-probe] [--json]`: normalizes URL and validates `--name` (exit 2 on invalid input or `--no-probe` without `--name`); probes `/api/health` unless `--no-probe`; allows offline registration with a stderr warning when `--name` is explicit and fails exit 1 with a `--name` hint when offline without `--name`; refuses self (comparing against local `canonicalUrl` and `127.0.0.1`/`localhost`/`[::1]` loopback equivalents); re-adds matching URLs idempotently (updating newly learned `canonical_url`); rejects name or conflicting-rename collisions (exit 1).
 - `hosts bootstrap <ssh-target> [--name NAME] [--json]`: drives `hosts.Bootstrap`; emits progress lines to stderr (`sink.Notef`, suppressed under `--quiet`), prints the bare canonical HTTPS URL on stdout (`sink.Dataf`) or the standard `--json` envelope (`{name, url, canonicalUrl, transport, remoteVersion?, installed, updated, probed, existing, warning?}`).
+- `hosts link <peer-url> [--name NAME] [--one-way] [--timeout DURATION] [--json]`: normalizes `<peer-url>`, validates optional `--name`, and ensures `--timeout > 0` (exit 2 on usage error); probes local `/api/health` and starts `<self-exe> daemon start --if-not-running` via `exec.CommandContext` (60 s timeout) when unreachable; queries `GET /api/tailscale/status` and, when `canonicalUrl` is empty, enables `tailscale.enabled: true` (if not already enabled) and polls via `tailscale.go`'s `pollTailscaleReady` until `StateReady`; calls local `POST /api/hosts/link` (25 s timeout) for tokenless bidirectional registration (`--one-way` skips adding `<peer-url>` locally); writes progress to stderr (suppressed under `-q`/`--quiet`) and only the bare local canonical HTTPS URL to stdout (or the standard `--json` envelope). `xk tailscale` remains the sole Tailscale command tree (no `tsnet` alias).
 - `hosts list [--json]`: read-only table (`NAME`, `TRANSPORT`, `URL`, `CANONICAL`) and JSON listing of `hosts.yaml` entries (`tailnet`/`https`/`http`).
 - `hosts remove <name> [--json]`: removes `<name>` from `hosts.yaml`; exits 1 with hint `xk hosts list` when unknown.
 - `hosts check [name...] [--json]`: without positional args probes all `hosts.yaml` entries; with `[name...]` resolves each name against `hosts.yaml` (usage exit 2 on unknown names). Runs `CheckAndAutoSwitch` by default so reachable `*.ts.net → *.ts.net` hosts update `hosts.yaml` in place after probing `canonicalUrl`, printing `updated` in the `DRIFT` column, emitting `<name>: updated url -> <new> (was <old>)` to stderr (suppressed under `-q`/`--quiet`), and including additive `autoSwitched` / `previousUrl` fields in the verdict-bearing `--json` envelope (`{results, reachable, unreachable}`). Exits 1 when any checked host is unreachable.
@@ -90,8 +91,14 @@ description: "Shared hosts.yaml store (internal/hosts, Desktop Shell src/hosts-y
 **Rejected**: Bare `Load` + `Save` without a lock (lost updates under concurrent CLI + UI writes).
 *Introduced by*: 261212-8wb6-shared-hosts-store-cli-api
 
-### Deferring outbound `tsnet` dialing to R3b
-**Decision**: Defer dialing `*.ts.net` peers through a local daemon's embedded `tsnet` listener (for boxes without system `tailscaled`) into an optional follow-on step rather than bundling a loopback proxy seam here.
-**Why**: `internal/tailnet` does not expose `tsnet.Server.Dial`, and exposing a loopback proxy seam requires strict loopback-only enforcement to prevent remote `tsnet` callers from pivoting through the daemon. `mcpclient.Client.HTTPClient` already accepts a custom transport so outbound `tsnet` dialing can layer in without changing `hosts.yaml`, CLI verbs, or `/api/hosts/*`.
-**Rejected**: Bundling an outbound CONNECT/proxy server into the host-store change (inflates scope and security surface).
-*Introduced by*: 261212-8wb6-shared-hosts-store-cli-api
+### Loopback-only `POST /api/hosts/link` and outbound `tsnet` dialing in `hostsClient()`
+**Decision**: Route `*.ts.net` dials in `api.Server.hostsClient()` through `tailnet.Manager.DialContext` when `CanDial()` is true, and execute `xk hosts link`'s peer callback through loopback-only `POST /api/hosts/link` (`isLoopbackRemoteAddr` + empty `X-Forwarded-For`).
+**Why**: Hosts running embedded `tsnet` without system `tailscaled` cannot reach `*.ts.net` peers over standard OS `net/http`. Running the outbound callback inside the local daemon reuses embedded `tsnet.Server.Dial`, while strict loopback enforcement prevents remote callers from pivoting outbound HTTP requests through the daemon (Constitution I).
+**Rejected**: Exposing a general-purpose loopback proxy for `tsnet` (unnecessary attack surface) or requiring system `tailscaled` for `xk hosts link` (breaks container/VM onboarding).
+*Introduced by*: 261215-f1q3-link-new-host-command
+
+### Tokenless bidirectional link over `tsnet` `WhoIs`
+**Decision**: Authenticate `POST <peer>/api/hosts/add` from `xk hosts link` solely via the peer's existing `tsnet` `WhoIsMiddleware` (owner-only by default), registering both directions by default (`--one-way` opt-out).
+**Why**: Keeps the copyable onboarding command short, bookmarkable, and secret-free with zero ephemeral pairing state on the peer (Constitution II), while ensuring symmetric host registries on both machines.
+**Rejected**: Short-lived in-memory pairing tokens (adds expiry friction, clipboard secrets, and daemon state without narrowing the `tsnet` threat model).
+*Introduced by*: 261215-f1q3-link-new-host-command
