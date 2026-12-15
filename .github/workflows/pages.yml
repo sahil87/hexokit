@@ -34,7 +34,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: app/backend/go.mod
-          cache-dependency-path: app/backend/go.sum
+          # cmd/whats-new compiles only stdlib + yaml.v3; disable setup-go's
+          # shared cache so this job cannot write a tiny non-race cache under
+          # the go.sum key before CI's backend jobs run.
+          cache: false
       - name: Generate archive and feed
         working-directory: app/backend
         run: |

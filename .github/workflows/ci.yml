@@ -15,16 +15,30 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Backend (go test)
+  backend-test:
+    name: Backend (go test -race)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Dedicated -race Go build cache: setup-go's default go.sum-only key is
+      # shared across workflows and non-race jobs, which previously let a small
+      # non-race build poison the key and force a ~2m cold -race stdlib+deps
+      # compile on every backend run.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: app/backend/go.mod
-          cache-dependency-path: app/backend/go.sum
+          cache: false
+
+      - name: Cache Go modules and -race build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-race-v1-${{ runner.os }}-${{ hashFiles('app/backend/go.mod', 'app/backend/go.sum') }}
+          restore-keys: |
+            go-race-v1-${{ runner.os }}-
 
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
@@ -42,6 +56,44 @@ jobs:
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y tmux
 
+      # The whole backend suite runs once, under the race detector — there is no
+      # separate plain run.
+      - name: Run backend tests under -race
+        run: just test-backend-race
+
+  backend-lint:
+    name: Backend (lint + release checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/backend/go.mod
+          cache: false
+
+      # scripts/lint.sh installs the pinned golangci-lint binary into
+      # .cache/bin; cache it by scripts/lint.sh so version/toolchain bumps
+      # automatically rebuild while normal runs skip the ~2m source build.
+      - name: Cache golangci-lint binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/bin
+          key: golangci-lint-bin-v1-${{ runner.os }}-${{ hashFiles('scripts/lint.sh') }}
+
+      - name: Cache Go modules and golangci-lint analysis cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: golangci-lint-cache-v1-${{ runner.os }}-${{ hashFiles('app/backend/go.mod', 'app/backend/go.sum', 'app/backend/.golangci.yml', 'scripts/lint.sh') }}
+          restore-keys: |
+            golangci-lint-cache-v1-${{ runner.os }}-
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+
       # golangci-lint at the version pinned in scripts/lint.sh; config lives in
       # app/backend/.golangci.yml.
       - name: Lint
@@ -50,13 +102,38 @@ jobs:
       - name: Test release reminders
         run: just test-release
 
+  backend-demo:
+    name: Backend (CLI demos)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: app/backend/go.mod
+          cache: false
+
+      - name: Cache Go modules and build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-demo-v1-${{ runner.os }}-${{ hashFiles('app/backend/go.mod', 'app/backend/go.sum') }}
+          restore-keys: |
+            go-demo-v1-${{ runner.os }}-
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+
+      - name: Install tmux
+        timeout-minutes: 5
+        run: |
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+          sudo apt-get $APT_OPTS update
+          sudo apt-get $APT_OPTS install -y tmux
+
       - name: Test CLI demos
         run: just test-demo
-
-      # The whole backend suite runs once, under the race detector — there is no
-      # separate plain run.
-      - name: Run backend tests under -race
-        run: just test-backend-race
 
   frontend:
     name: Frontend (vitest + tsc)
@@ -64,13 +141,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: app/frontend/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/frontend/pnpm-lock.yaml
 
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
@@ -89,15 +168,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
       # app/code-bridge has no packageManager field — pin pnpm via the
       # frontend manifest like the other pnpm jobs.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: app/frontend/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/code-bridge/pnpm-lock.yaml
 
       - name: Install code bridge dependencies
         run: cd app/code-bridge && pnpm install --frozen-lockfile
@@ -109,12 +190,11 @@ jobs:
         run: cd app/code-bridge && pnpm test
 
   e2e:
-    name: E2E (shard ${{ matrix.shard }}/4)
+    name: E2E (shard ${{ matrix.shard }}/8)
     # Pinned below ubuntu-latest: that label now resolves to Ubuntu 26.04, where
     # the Playwright in app/frontend (1.59.1) refuses to install chromium and its
-    # system deps (`Playwright does not support chromium on ubuntu26.04-x64`),
-    # failing `just setup` before any test runs. Move back to ubuntu-latest
-    # when the Playwright pin supports the newer image.
+    # system deps (`Playwright does not support chromium on ubuntu26.04-x64`).
+    # Move back to ubuntu-latest when the Playwright pin supports the newer image.
     runs-on: ubuntu-24.04
     # Blocking gate (since 260602-a1wo). The e2e suite is SSE-driven and shares
     # two rigs per shard; under a 4-vCPU runner's contention a
@@ -127,7 +207,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -151,20 +231,22 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
       # The e2e harness runs against live dev servers: tmux backs the sessions,
-      # the Go backend and Vite serve the app. Each shard is its own runner
-      # with its own /tmp/tmux-* socket dir, so every shard derives the same
-      # per-worktree e2e identity (rk-test-e2e-<token>-*, scripts/e2e-env.sh)
-      # in an isolated VM. Inside a shard, RK_E2E_WORKERS (below) has the
-      # harness start that many complete rigs — one tmux sub-family + backend
-      # + Vite per Playwright worker — so a shard runs two spec files at once
-      # without the SSE cross-talk a shared rig would cause.
+      # the Go backend (built directly — no air needed) and Vite serve the app.
+      # Each shard is its own runner with its own /tmp/tmux-* socket dir, so
+      # every shard derives the same per-worktree e2e identity
+      # (rk-test-e2e-<token>-*, scripts/e2e-env.sh) in an isolated VM. Inside a
+      # shard, RK_E2E_WORKERS (below) has the harness start that many complete
+      # rigs — one tmux sub-family + backend + Vite per Playwright worker — so a
+      # shard runs two spec files at once without the SSE cross-talk a shared
+      # rig would cause.
       - name: Runner shape
         # RK_E2E_WORKERS below is sized to the runner's vCPU count (4 on the
-        # public-repo ubuntu-latest); this keeps the real shape visible in the
+        # public-repo ubuntu-24.04); this keeps the real shape visible in the
         # log so a runner change is noticed rather than felt as flakes.
         run: |
           echo "vCPUs: $(nproc)"
           free -g
+
       - name: Install tmux
         # apt has no network timeout by default — a stalled mirror connection
         # (the recurring azure.archive.ubuntu.com flake) hangs this step until
@@ -177,34 +259,10 @@ jobs:
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y tmux
 
-      # The air binary only changes when its pinned version does — cache it to
-      # skip the ~17s source build. Bump the key together with the version in
-      # the install step below.
-      - name: Cache air binary
-        id: cache-air
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/air
-          key: air-v1.61.7-${{ runner.os }}
-
-      - name: Install air (backend live-reload used by `just dev`)
-        if: steps.cache-air.outputs.cache-hit != 'true'
-        run: |
-          # Pin to the last air release that targets go 1.23 (the repo's
-          # toolchain). @latest pulls a build requiring go >= 1.25, which
-          # silently triggers a toolchain download and drifts from go.mod.
-          go install github.com/air-verse/air@v1.61.7
-
-      - name: Add go bin dir to PATH
-        # Ensure the go install bin dir is on PATH for `just dev` (dev.sh
-        # hard-fails if `air` is missing). setup-go usually adds this, but
-        # make it explicit so the e2e job never silently can't find air.
-        # Unconditional — the cache-hit path needs it too.
-        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      # Cache the Playwright chromium download. `playwright install` inside
-      # `just setup` skips the download when the browser is already present.
-      # restore-keys lets an unrelated dep bump reuse the previous browsers.
+      # Cache the Playwright chromium download. `playwright install chromium`
+      # skips the download when the browser is already present; ubuntu-24.04
+      # already ships every shared library Chromium links against, so skipping
+      # `--with-deps` avoids a redundant apt-get update/upgrade per shard.
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -213,17 +271,22 @@ jobs:
           restore-keys: |
             playwright-${{ runner.os }}-
 
-      - name: Set up project (deps, playwright chromium, .env.local)
-        run: just setup
+      - name: Set up web e2e (deps, playwright chromium, .env.local)
+        run: |
+          cp configs/tmux/default.conf app/backend/build/tmux.conf
+          [ -f .env.local ] || cp .env .env.local
+          cd app/frontend
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium
 
-      - name: Run e2e tests (shard ${{ matrix.shard }}/4)
+      - name: Run e2e tests (shard ${{ matrix.shard }}/8)
         # Two rigs per shard (scripts/test-e2e.sh multi-rig lane). Two, not
         # more: each rig is a Chromium + Vite + Go trio and the suite's timing
         # gates already feel runner contention; more workers than that on a
         # 4-vCPU runner would trade wall-clock for flakes.
         env:
           RK_E2E_WORKERS: 2
-        run: just test-e2e --shard=${{ matrix.shard }}/4
+        run: just test-e2e --shard=${{ matrix.shard }}/8
 
       - name: Upload Playwright report on failure
         if: failure()
@@ -237,17 +300,18 @@ jobs:
 
   # The desktop shell's own gates: its node --test suite (not covered by any
   # other job) and the Electron e2e lane (just test-desktop-e2e — one rig,
-  # xvfb). The launcher passes --no-sandbox because ubuntu-latest restricts
-  # unprivileged user namespaces, which breaks Chromium's SUID-less sandbox;
-  # that flag is test-only and never reaches dev-desktop or packaging.
+  # xvfb). Electron ships its own Chromium, so this job installs neither
+  # Playwright Chromium nor air. The launcher passes --no-sandbox because
+  # ubuntu runners restrict unprivileged user namespaces, which breaks
+  # Chromium's SUID-less sandbox; that flag is test-only and never reaches
+  # dev-desktop or packaging.
   desktop:
-    name: Desktop (node --test + electron e2e)
-    # Pinned below ubuntu-latest: that label now resolves to Ubuntu 26.04, where
-    # the Playwright in app/frontend (1.59.1) refuses to install chromium and its
-    # system deps (`Playwright does not support chromium on ubuntu26.04-x64`),
-    # failing `just setup` before any test runs. Move back to ubuntu-latest
-    # when the Playwright pin supports the newer image.
+    name: Desktop (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -269,77 +333,38 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: app/desktop/pnpm-lock.yaml
+          cache-dependency-path: |
+            app/frontend/pnpm-lock.yaml
+            app/desktop/pnpm-lock.yaml
 
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
       - name: Install tmux
-        # apt has no network timeout by default — a stalled mirror connection
-        # (the recurring azure.archive.ubuntu.com flake) hangs this step until
-        # the 360-minute job timeout. Bound the step and give apt explicit
-        # fetch timeouts + retries so a mirror stall fails in minutes and a
-        # re-run recovers.
         timeout-minutes: 5
         run: |
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
           sudo apt-get $APT_OPTS update
           sudo apt-get $APT_OPTS install -y tmux
 
-      # The air binary only changes when its pinned version does — cache it to
-      # skip the ~17s source build. Bump the key together with the version in
-      # the install step below.
-      - name: Cache air binary
-        id: cache-air
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/bin/air
-          key: air-v1.61.7-${{ runner.os }}
-
-      - name: Install air (backend live-reload used by `just dev`)
-        if: steps.cache-air.outputs.cache-hit != 'true'
+      - name: Set up desktop e2e (frontend + desktop deps, .env.local)
         run: |
-          # Pin to the last air release that targets go 1.23 (the repo's
-          # toolchain). @latest pulls a build requiring go >= 1.25, which
-          # silently triggers a toolchain download and drifts from go.mod.
-          go install github.com/air-verse/air@v1.61.7
-
-      - name: Add go bin dir to PATH
-        # Ensure the go install bin dir is on PATH for `just dev` (dev.sh
-        # hard-fails if `air` is missing). setup-go usually adds this, but
-        # make it explicit so the e2e job never silently can't find air.
-        # Unconditional — the cache-hit path needs it too.
-        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      # Cache the Playwright chromium download. `playwright install` inside
-      # `just setup` skips the download when the browser is already present.
-      # restore-keys lets an unrelated dep bump reuse the previous browsers.
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('app/frontend/pnpm-lock.yaml') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
-      # The rig the desktop lane drives is the web harness's: Vite + the Go
-      # backend + Chromium come from the same `just setup` the e2e job runs.
-      - name: Set up project (deps, playwright chromium, .env.local)
-        run: just setup
-
-      - name: Install desktop dependencies
-        run: cd app/desktop && pnpm install --frozen-lockfile
+          cp configs/tmux/default.conf app/backend/build/tmux.conf
+          [ -f .env.local ] || cp .env .env.local
+          (cd app/frontend && pnpm install --frozen-lockfile)
+          (cd app/desktop && pnpm install --frozen-lockfile)
 
       - name: Compile + run desktop unit tests
+        if: matrix.shard == 1
         run: cd app/desktop && pnpm run compile && pnpm test
 
-      - name: Run desktop e2e lane
-        run: xvfb-run -a just test-desktop-e2e
+      - name: Run desktop e2e lane (shard ${{ matrix.shard }}/3)
+        run: xvfb-run -a just test-desktop-e2e --shard=${{ matrix.shard }}/3
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-desktop
+          name: playwright-report-desktop-shard-${{ matrix.shard }}
           path: |
             app/desktop/playwright-report/
             app/desktop/test-results/
@@ -347,38 +372,35 @@ jobs:
 
   # Single stable-named aggregate gate for branch-protection / rulesets to
   # require. The individual jobs above have names that are fine to require
-  # directly EXCEPT the e2e matrix, whose names (`E2E (shard N/4)`) are coupled
-  # to the shard count — requiring those by name would silently break the gate
-  # if the matrix ever changes. Requiring this one job instead decouples the
-  # ruleset from the job topology: changing the shard count needs no ruleset
-  # edit, because the matrix's aggregate result still surfaces as `needs.e2e`.
-  #
-  # Hard gates = backend + frontend + e2e + code-bridge + desktop (all five required). The e2e job had
-  # its `continue-on-error: true` removed so a failing shard actually fails the
-  # job (and thus this gate) — given e2e's known CI flakiness, admin bypass on
-  # the main ruleset is the intended escape hatch for overriding a known-flake.
+  # directly EXCEPT the sharded matrices, whose names are coupled to the shard
+  # count — requiring those by name would silently break the gate if the matrix
+  # ever changes. Requiring this one job instead decouples the ruleset from the
+  # job topology: changing shard counts or splitting backend jobs needs no
+  # ruleset edit, because each matrix's aggregate result still surfaces as
+  # `needs.<job>`.
   #
   # `if: always()` is REQUIRED: without it this job is *skipped* when a
   # dependency fails, and GitHub treats a skipped required check as passing —
   # which would defeat the gate. With `always()` the job runs regardless, and
   # the explicit result checks below fail it unless every dependency succeeded.
-  # For the e2e matrix, `needs.e2e.result` is the AGGREGATE: it is 'success'
-  # only when every shard succeeded, 'failure' if any shard failed — so one
-  # check covers all shards.
   ci-gate:
     name: CI gate
     runs-on: ubuntu-latest
-    needs: [backend, frontend, e2e, code-bridge, desktop]
+    needs: [backend-test, backend-lint, backend-demo, frontend, e2e, code-bridge, desktop]
     if: ${{ always() }}
     steps:
       - name: Verify required jobs succeeded
         run: |
-          echo "backend     = ${{ needs.backend.result }}"
-          echo "frontend    = ${{ needs.frontend.result }}"
-          echo "e2e         = ${{ needs.e2e.result }}"
-          echo "code-bridge = ${{ needs.code-bridge.result }}"
-          echo "desktop     = ${{ needs.desktop.result }}"
-          if [ "${{ needs.backend.result }}" != "success" ] || \
+          echo "backend-test = ${{ needs.backend-test.result }}"
+          echo "backend-lint = ${{ needs.backend-lint.result }}"
+          echo "backend-demo = ${{ needs.backend-demo.result }}"
+          echo "frontend     = ${{ needs.frontend.result }}"
+          echo "e2e          = ${{ needs.e2e.result }}"
+          echo "code-bridge  = ${{ needs.code-bridge.result }}"
+          echo "desktop      = ${{ needs.desktop.result }}"
+          if [ "${{ needs.backend-test.result }}" != "success" ] || \
+             [ "${{ needs.backend-lint.result }}" != "success" ] || \
+             [ "${{ needs.backend-demo.result }}" != "success" ] || \
              [ "${{ needs.frontend.result }}" != "success" ] || \
              [ "${{ needs.e2e.result }}" != "success" ] || \
              [ "${{ needs.code-bridge.result }}" != "success" ] || \

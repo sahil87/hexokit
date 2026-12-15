@@ -46,12 +46,7 @@ func TestSkillRestoreProcedureE2E(t *testing.T) {
 	}
 	bash, _ := exec.LookPath("bash")
 
-	bin := filepath.Join(t.TempDir(), "rk")
-	buildCtx, buildCancel := context.WithTimeout(context.Background(), 180*time.Second)
-	defer buildCancel()
-	if out, err := exec.CommandContext(buildCtx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, string(out))
-	}
+	bin := sharedTestBinary(t)
 
 	root := t.TempDir()
 	home := filepath.Join(root, "home")

@@ -339,7 +339,11 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 		"  list-panes) printf '%s\n' '%20' '%21' ;;\n"+
 		"  *) exit 0 ;;\n"+
 		"esac\n")
-	testutil.WriteGig(t, dir, testutil.GigStub{})
+	// Match real claude's gig fact (start_prompt: "argument") so tests that
+	// exercise targeting/receipts rather than typed post-boot delivery do not
+	// block waiting on inject.DeliverWhenReady's readiness timeout against the
+	// fake tmux stub.
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{StartPrompt: "argument"}})
 	t.Setenv("PATH", dir)
 
 	origServer, origSession, origRepo, origJSON := riffServerFlag, riffSessionFlag, riffRepoFlag, riffJSONFlag
@@ -716,7 +720,7 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 		"  list-panes) printf '%s\n' '%20' ;;\n"+
 		"  *) exit 0 ;;\n"+
 		"esac\n")
-	testutil.WriteGig(t, dir, testutil.GigStub{})
+	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{StartPrompt: "argument"}})
 	t.Setenv("PATH", dir)
 
 	// -L waives the $TMUX precondition so the test is independent of whether the
@@ -900,9 +904,15 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []riff.GigPreset, lis
 	repoRoot, tmuxLog, _ := riffTargetFixture(t)
 	gigLog = filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 
-	g := testutil.GigStub{PresetLs: testutil.GigPresets(presetNames(presets)...)}
+	g := testutil.GigStub{
+		Who:      testutil.GigWho{StartPrompt: "argument"},
+		PresetLs: testutil.GigPresets(presetNames(presets)...),
+	}
 	if listErr != nil {
-		g = testutil.GigStub{PresetLsExit: 1}
+		g = testutil.GigStub{
+			Who:          testutil.GigWho{StartPrompt: "argument"},
+			PresetLsExit: 1,
+		}
 	}
 	testutil.WriteGig(t, filepath.Dir(tmuxLog), g)
 	// A fab that fails the test when invoked: the spawn path never calls it.
