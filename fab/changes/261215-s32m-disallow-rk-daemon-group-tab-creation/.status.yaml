@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-15T17:50:22Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T17:51:40Z", first_started_at: "2026-12-15T17:50:22Z", active_s: 53}
     apply: {started_at: "2026-12-15T17:51:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T18:58:01Z", first_started_at: "2026-12-15T17:51:40Z", active_s: 3981}
     review: {started_at: "2026-12-15T18:58:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:10:40Z", first_started_at: "2026-12-15T18:58:01Z", active_s: 759}
-    hydrate: {started_at: "2026-12-15T19:10:40Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T19:10:40Z"}
+    hydrate: {started_at: "2026-12-15T19:10:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:13:48Z", first_started_at: "2026-12-15T19:10:40Z", active_s: 188}
+    ship: {started_at: "2026-12-15T19:13:48Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T19:13:48Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1707
+    deleted: 99
+    net: 1608
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1337
+        deleted: 99
+        net: 1238
     tests:
-        added: 0
+        added: 670
         deleted: 0
-        net: 0
-    computed_at: "2026-12-15T18:58:01Z"
-    computed_at_stage: apply
+        net: 670
+    computed_at: "2026-12-15T19:13:48Z"
+    computed_at_stage: hydrate
+summary: Disallow user-facing group, tab, riff, fork, and operator creation targeting rk-daemon across API, CLI, MCP, and UI
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-15T19:10:40Z
+last_updated: 2026-12-15T19:13:48Z

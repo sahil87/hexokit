@@ -253,14 +253,16 @@ There is NO in-bar ✕ chip — the close-pane/Kill control renders only as `Clo
 
 **One persistent, labelled create control — `+ New` — rendered in Row 1's `toolSlot` on two-row desktop (or in `SidebarHead` in standalone mode).** `NewSplitButton` is a two-segment accent-green outline (`border-accent-green text-accent-green bg-accent-green/10`) on `open-button.tsx`'s split geometry: flush segment corners, the Control primitive's fixed 28px fine / 40px coarse height, the shared popover shell for the menu. Testids: `new-split` (container), `new-split-primary`, `new-split-caret`, `new-split-menu`. The pure model (primary spec, menu sections, fold decision) lives in `lib/new-split.ts` so it is unit-testable without a layout engine; the component owns rendering and DOM measurement.
 
-**Primary segment — an instant create at the deepest level the route has**, labelled by route (`newSplitPrimary(mode)`):
+**Primary segment — an instant create at the deepest level the route has**, labelled by route (`newSplitPrimary(mode, server)`):
 
 | Route (`TopBarMode`) | Label | Palette id the primary invokes |
 |---|---|---|
 | terminal `/$server/$window` | `+ Tab` | `create-window` (instant, unnamed, the active tab's folder) |
 | server `/$server` | `+ Group` | `create-session-instant` (instant, unnamed — the palette's "Group: Create Instantly") |
 | board `/board/$name` | `+ Tab` | `create-window`, keyed to the focused pane's workspace › group |
-| host `/` | `+ Workspace` | `create-server` (opens the New sheet at Workspace level); a plain button with no caret |
+| host `/` (or target `rk-daemon`) | `+ Workspace` | `create-server` (opens the New sheet at Workspace level); a plain button with no caret |
+
+When the target server (`useNewSplitServer` in `new-split-button.tsx`, or `targetServer` passed to `SidebarHead`) equals `DAEMON_SERVER` (`"rk-daemon"` — on `/rk-daemon`, `/rk-daemon/$window`, or a board focused on an `rk-daemon` pane), `newSplitPrimary` returns the plain `+ Workspace` button (`caret: false`, `actionId: "create-server"`) and `newSplitSections` omits `IN rk-daemon` / `IN rk-daemon › <group>` sections (returning only the `Workspace…` row). (261215-s32m)
 
 The tooltip reads `New tab` / `New group` / `New workspace`, with the effective chord appended (`New tab (⌘T)`) only when the action's binding is enabled — a tip never advertises a dead or browser-reserved chord. **Every primary and menu row invokes a palette action by stable id** (Constitution V — no toolbar-only functionality), resolved against the live palette list at click time; a row whose id the route has not registered is omitted (omit-not-disable), and a primary with no registered target is a no-op.
 
