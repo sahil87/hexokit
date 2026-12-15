@@ -341,11 +341,9 @@ export function HostMenu({
             return;
           }
         }
-        // The roving set spans the host rows PLUS the Add-Host footer when
-        // the bridge carries it — the footer is the last stop in the arrow
-        // cycle. The modulus derives from the same live read, so a
-        // shrunk-but-non-empty list also cycles over the live count.
-        const count = hostCount + (canAdd ? 1 : 0);
+        // The roving set spans the host rows PLUS the footer actions
+        // (`+ Add Host…` when available, plus `Edit Hosts` always).
+        const count = hostCount + (canAdd ? 2 : 1);
         setFocusedIndex((prev) => {
           const next = (prev + delta + count) % count;
           itemRefs.current[next]?.focus();
@@ -375,16 +373,23 @@ export function HostMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-clamp the roving-tabindex seat when a refetch SHRINKS the row set below
-  // it — otherwise no row would carry tabIndex=0 and focus falls to <body>. An
-  // in-bounds seat is left alone, so a refetch that leaves the list unchanged
-  // never yanks focus mid-arrowing.
+  // Re-clamp the roving-tabindex seat when a refetch SHRINKS the host list:
+  // a seat that was on a removed host row clamps to the last surviving host
+  // row rather than spilling onto the footer; a footer seat clamps within bounds.
+  const prevHostCountRef = useRef(rows.length);
   useEffect(() => {
+    const prevHostCount = prevHostCountRef.current;
+    prevHostCountRef.current = rows.length;
     if (rows.length === 0) return;
-    const itemCount = rows.length + (canAdd ? 1 : 0);
+    const itemCount = rows.length + (canAdd ? 2 : 1);
     setFocusedIndex((prev) => {
-      if (prev < itemCount) return prev;
-      const clamped = itemCount - 1;
+      let clamped = prev;
+      if (rows.length < prevHostCount && prev >= 0 && prev < prevHostCount && prev >= rows.length) {
+        clamped = rows.length - 1;
+      } else if (prev >= itemCount) {
+        clamped = itemCount - 1;
+      }
+      if (clamped === prev) return prev;
       itemRefs.current[clamped]?.focus();
       return clamped;
     });
@@ -396,6 +401,14 @@ export function HostMenu({
     onClose(false);
     openSettings(SETTINGS_PLACES.addHost);
   }, [onClose, openSettings]);
+
+  // Edit Hosts footer: close the menu and open Settings → Hosts.
+  const openEditHosts = useCallback(() => {
+    onClose(false);
+    openSettings(SETTINGS_PLACES.hosts);
+  }, [onClose, openSettings]);
+
+  const editHostsIndex = rows.length + (canAdd ? 1 : 0);
   return (
     // Anchored under the opener inside the strip (which clips nothing below
     // it); both dialogs render inside the container so their backdrop
@@ -406,7 +419,7 @@ export function HostMenu({
       className={anchorTop !== undefined ? "rk-shell-no-drag fixed z-50" : "rk-shell-no-drag absolute top-full z-50 mt-1"}
       style={
         anchorTop !== undefined
-          ? { top: anchorTop, left: Math.max(8, Math.min(anchorLeft, window.innerWidth - 240)) }
+          ? { top: anchorTop, left: Math.max(8, Math.min(anchorLeft, window.innerWidth - 288)) }
           : { left: anchorLeft }
       }
     >
@@ -415,7 +428,7 @@ export function HostMenu({
               aria-label="Switch host"
               // The menu paints over SPA content below the band, so it uses
               // theme surface colors, not the strip's light.
-              className="max-h-72 min-w-[220px] max-w-[320px] overflow-y-auto rounded-lg border border-border bg-bg-primary py-1 shadow-2xl"
+              className="max-h-72 min-w-[200px] max-w-[280px] overflow-y-auto rounded-md border border-border bg-bg-primary py-1 font-mono shadow-xl"
             >
               {rows.map((row, i) => (
                 // Row wrapper owns the hover/focus group and drag handlers;
@@ -442,7 +455,7 @@ export function HostMenu({
                     tabIndex={focusedIndex === i ? 0 : -1}
                     onClick={() => selectHost(row.id)}
                     draggable={canReorder}
-                    className={`relative flex w-full items-baseline gap-2 py-2 pl-3 pr-12 text-left text-sm transition-colors ${
+                    className={`relative flex w-full items-center gap-1.5 min-h-[28px] coarse:min-h-[40px] py-1.5 pl-2.5 pr-11 text-left text-xs transition-colors ${
                       row.active
                         ? "text-accent-green"
                         : "text-text-secondary hover:bg-bg-card hover:text-text-primary"
@@ -459,18 +472,18 @@ export function HostMenu({
                       />
                     )}
                     {/* Active marker column — fixed width so names align. */}
-                    <span aria-hidden="true" className="w-3 shrink-0">
+                    <span aria-hidden="true" className="w-3 shrink-0 text-[11px]">
                       {row.active ? "✓" : ""}
                     </span>
                     <span className="min-w-0 shrink-0 truncate">{row.name}</span>
                     {/* Dimmed origin — display names are not unique, the
                         origin disambiguates. */}
-                    <span className="min-w-0 truncate text-xs opacity-60">{row.origin}</span>
+                    <span className="min-w-0 truncate text-[10.5px] opacity-60">{row.origin}</span>
                     {/* Waiting count — background rows only; yields the
                         trailing zone while the cluster shows. */}
                     {row.waiting !== null && (
                       <span
-                        className={`ml-auto shrink-0 pl-2 text-xs text-amber-600${
+                        className={`ml-auto shrink-0 pl-1.5 text-[10.5px] text-amber-600${
                           affordanceCount > 0
                             ? " group-hover:invisible group-has-[:focus-visible]:invisible"
                             : ""
@@ -484,7 +497,7 @@ export function HostMenu({
                         takes over the zone. */}
                     {row.hint && (
                       <span
-                        className={`absolute right-2 top-1/2 -translate-y-1/2 text-xs text-text-secondary${
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] text-text-secondary${
                           affordanceCount > 0
                             ? " group-hover:invisible group-has-[:focus-visible]:invisible"
                             : ""
@@ -577,26 +590,52 @@ export function HostMenu({
                   )}
                 </div>
               ))}
-              {canAdd && (
+              <div className="mt-1 border-t border-border pt-1">
+                {canAdd && (
+                  <button
+                    ref={(el) => {
+                      itemRefs.current[rows.length] = el;
+                    }}
+                    type="button"
+                    role="menuitem"
+                    tabIndex={focusedIndex === rows.length ? 0 : -1}
+                    onClick={openAddHost}
+                    className="flex w-full items-center gap-1.5 min-h-[28px] coarse:min-h-[40px] px-2.5 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+                  >
+                    <span aria-hidden="true" className="w-3 shrink-0 text-center">
+                      +
+                    </span>
+                    <span className="min-w-0 truncate">Add Host…</span>
+                  </button>
+                )}
                 <button
                   ref={(el) => {
-                    itemRefs.current[rows.length] = el;
+                    itemRefs.current[editHostsIndex] = el;
                   }}
                   type="button"
-                  // Plain menuitem — an action, not a member of the host
-                  // radio group. Last roving-tabindex stop (index rows.length).
                   role="menuitem"
-                  tabIndex={focusedIndex === rows.length ? 0 : -1}
-                  onClick={openAddHost}
-                  className="mt-1 flex w-full items-baseline gap-2 border-t border-border px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+                  tabIndex={focusedIndex === editHostsIndex ? 0 : -1}
+                  onClick={openEditHosts}
+                  className="flex w-full items-center gap-1.5 min-h-[28px] coarse:min-h-[40px] px-2.5 py-1.5 text-left text-xs text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
                 >
-                  {/* Aligned with the rows' fixed marker column. */}
-                  <span aria-hidden="true" className="w-3 shrink-0">
-                    +
+                  <span aria-hidden="true" className="w-3 shrink-0 inline-flex items-center justify-center">
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+                      <path d="m15 5 4 4" />
+                    </svg>
                   </span>
-                  <span className="min-w-0 truncate">Add Host…</span>
+                  <span className="min-w-0 truncate">Edit Hosts</span>
                 </button>
-              )}
+              </div>
             </div>
           {/* Dialogs stay inside the container so their backdrop mousedown
               never trips the menu's outside-click close. */}
