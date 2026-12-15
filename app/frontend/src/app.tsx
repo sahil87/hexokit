@@ -6657,18 +6657,24 @@ function AppShell() {
     );
   }, [layout, panelSurfaces, isMobile, server, windowParam]);
   // Only take over the chrome of a visible, local tty. Zen owns its exit
-  // button in the status bar, and popouts and mobile have their own chrome.
+  // button in the status bar, popouts and mobile have their own chrome, and
+  // non-tty solo layouts keep the standard breadcrumb bar. Only solo local tty
+  // promotes agent telemetry and pane actions into Row 2; multi-surface splits
+  // delegate telemetry to each tile header and surface LayoutChip in Row 2.
   const [statusBarExpanded, setStatusBarExpanded] = useStatusBarExpanded();
   const showStatusBar = !popoutPosture && (zenOn || statusBarExpanded);
   const showAgentTab = !isMobile && !zenOn && !popoutPosture &&
     hasVisibleTty && !popped.includes("tty") && !!currentWindow &&
     hasSwitchReceiptSource(renderLayout, currentWindow, liveWindowIds);
   const singleTerminal = showAgentTab && leaves(renderLayout).length === 1;
+  const splitActive = showAgentTab && leaves(renderLayout).length >= 2;
   const topBarSlot = useMemo(
     () => ({
       connected: dotConnected,
       terminalToolbar: showAgentTab && currentWindow ? {
         connected: dotConnected,
+        showTelemetry: singleTerminal,
+        splitActive,
         paneActions: singleTerminal ? (
           <>
             <PaneSegment
@@ -6745,6 +6751,7 @@ function AppShell() {
     [
       showAgentTab,
       singleTerminal,
+      splitActive,
       dotConnected,
       executeSplit,
       executeClosePane,

@@ -3445,11 +3445,25 @@ describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
       );
 
       const head = screen.getByTestId("sidebar-head");
+      // 3A seamless chrome: SidebarHead has no border-r, no overflow-hidden,
+      // and aligns `+` flush with the sidebar right edge via pr-[6px].
+      expect(head.className).not.toContain("border-r");
+      expect(head.className).not.toContain("overflow-hidden");
+      expect(head.className).toContain("pr-[6px]");
+      // Row 2 header has no border-b in twoRowDesktop mode.
+      const header = head.closest("header")!;
+      expect(header.className).not.toContain("border-b");
+
       // Trigger ResizeObserver measure with narrow 170px width:
-      // avail = 170 - 24 - 76 - 8 = 62px -> fits fewer than 6 squares, active h4 pinned.
+      // avail = 170 - 12 - 6 - 76 - 8 = 68px -> fits fewer than 6 squares, active h4 pinned.
       await waitFor(() => {
         expect(within(head).getByTestId("shell-host-more")).toBeInTheDocument();
       });
+      // 1A host squares carry inline --rk-strip-bg and compact 16px/6px classes.
+      const squaresRow = within(head).getByTestId("shell-host-squares");
+      expect(squaresRow.style.getPropertyValue("--rk-strip-bg")).toMatch(/^#/);
+      expect(squaresRow.className).toContain("rk-host-squares-compact");
+      expect(squaresRow.className).toContain("gap-[6px]");
       const narrowSquares = within(head).getAllByTestId("shell-host-square");
       expect(narrowSquares.length).toBeLessThan(6);
       expect(narrowSquares.some((el) => el.getAttribute("data-host-id") === "h4" && el.getAttribute("aria-current") === "true")).toBe(true);

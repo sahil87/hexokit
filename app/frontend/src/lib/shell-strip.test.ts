@@ -453,13 +453,24 @@ describe("SHELL_STRIP_HEIGHT_PX and computeVisibleHostSquares", () => {
   });
 
   it("folds overflowing hosts while always pinning the active host visible", () => {
-    // 7 hosts, active at index 5; available 115px -> 34 + 18 + 5 = 57px overhead,
-    // 58px left -> floor(58 / 23) = 2 squares (indices 0 and 5).
+    // 7 hosts, active at index 5; available 115px -> 8px ring bleed + 34 + 16 + 6 = 64px overhead,
+    // 51px left -> floor(51 / 22) = 2 squares (indices 0 and 5).
     const folded = computeVisibleHostSquares(7, 5, 115);
     expect(folded.visibleIndices).toContain(5);
     expect(folded.visibleIndices).toHaveLength(2);
     expect(folded.hiddenCount).toBe(5);
     expect(folded.visibleIndices).toEqual([0, 5]);
+  });
+
+  it("reserves 4px horizontal ring bleed per side so 6 compact hosts unfold at 156px and fold at 155px", () => {
+    // 6 * (16 + 6) + 16 + 8 = 156px exact unfolded width.
+    expect(computeVisibleHostSquares(6, 5, 156)).toEqual({
+      visibleIndices: [0, 1, 2, 3, 4, 5],
+      hiddenCount: 0,
+    });
+    const tight = computeVisibleHostSquares(6, 5, 155);
+    expect(tight.hiddenCount).toBeGreaterThan(0);
+    expect(tight.visibleIndices).toContain(5);
   });
 
   it("always keeps at least the active host square even at ultra-narrow widths", () => {

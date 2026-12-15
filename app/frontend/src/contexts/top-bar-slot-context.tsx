@@ -30,9 +30,14 @@ import type { GuiQuality } from "@/lib/gui-posture";
  * tolerant-empty prop shape every TopBar mode already supports.
  */
 
-/** Present only on a desktop terminal route with a live primary tty. */
+/** Present on desktop non-zen, non-popout terminal routes. */
 export type TerminalToolbar = {
   connected: boolean;
+  /** Promote solo-tty agent telemetry ([CLI · model], usage) into Row 2.
+   *  Multi-tile layouts and non-tty solo views delegate telemetry to tile headers. */
+  showTelemetry?: boolean;
+  /** True when the layout has >= 2 leaves so Row 2 surfaces LayoutChip. */
+  splitActive?: boolean;
   /** Multi-tile layouts keep their pane actions on the individual headers. */
   paneActions?: React.ReactNode;
 };

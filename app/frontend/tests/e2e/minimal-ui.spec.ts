@@ -48,6 +48,8 @@ test("desktop terminal layout needs no setting or palette command", async ({ pag
   await expect(status).toBeHidden();
   await expect(history).toHaveCount(2);
   await expect(page.locator("header")).toHaveCSS("height", "36px");
+  await expect(page.locator("header")).toHaveCSS("border-bottom-width", "0px");
+  await expect(page.getByTestId("sidebar-head")).toHaveCSS("border-right-width", "0px");
   await expect(heading(page)).toHaveCSS("font-size", "13px");
   await expect(heading(page)).toHaveCSS("column-gap", "14px");
   await expect(heading(page).getByRole("button", { name: "Copy working directory path" }).locator("svg")).toHaveCSS("width", "16px");
@@ -219,8 +221,12 @@ test("Open in and per-tile controls survive layout changes", async ({ page }) =>
   await expect(page.getByTestId("surface-tile-tty").getByTestId("pane-segment")).toBeVisible();
   await expect(bar.getByTestId("pane-segment")).toHaveCount(0);
   await expect(heading(page)).toBeVisible();
+  // 2A multi-surface delegation: Row 2 drops model/usage telemetry and surfaces LayoutChip.
+  await expect(heading(page).locator(".rk-terminal-model")).toHaveCount(0);
+  await expect(page.getByTestId("row2-split-layout-chip")).toBeVisible();
   await web.click();
   await expect(bar.getByTestId("pane-segment")).toBeVisible();
+  await expect(page.getByTestId("row2-split-layout-chip")).toHaveCount(0);
   await expect(pane).toHaveCount(1);
 });
 

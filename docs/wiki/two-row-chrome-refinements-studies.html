@@ -1,0 +1,1481 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HexoKit Two-Row Chrome Refinements — Design Study</title>
+<style>
+  :root {
+    --page-bg: #0b0d12;
+    --panel: #131620;
+    --panel-elev: #191d2a;
+    --border: #262c3b;
+    --border-hi: #3b445b;
+    --text: #e6ebf5;
+    --dim: #96a0b8;
+    --faint: #67718a;
+    --green: #3dd68c;
+    --green-soft: rgba(61, 214, 140, 0.14);
+    --red: #f16d70;
+    --red-soft: rgba(241, 109, 112, 0.14);
+    --amber: #f2b84b;
+    --amber-soft: rgba(242, 184, 75, 0.14);
+    --blue: #5ca8ff;
+    --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    /* Live HexoKit app tokens (Dark default) */
+    --hk-chrome: #1c1e24;
+    --hk-bg: #111318;
+    --hk-card: #242730;
+    --hk-border: #2f333e;
+    --hk-card-border: rgba(255, 255, 255, 0.11);
+    --hk-text: #e5e8f0;
+    --hk-dim: #8c93a6;
+    --hk-faint: #62697c;
+    --hk-accent: #3dd68c;
+    --hk-accent-wash: rgba(61, 214, 140, 0.15);
+    --hk-code-bg: #ffffff;
+    --hk-code-side: #f3f4f6;
+    --hk-code-border: #e5e7eb;
+    --hk-code-text: #1f2937;
+    --hk-code-dim: #6b7280;
+  }
+
+  html[data-mode="light"] {
+    --hk-chrome: #e7e9ee;
+    --hk-bg: #f8f9fb;
+    --hk-card: #ffffff;
+    --hk-border: #cfd4df;
+    --hk-card-border: rgba(15, 23, 42, 0.14);
+    --hk-text: #181c26;
+    --hk-dim: #5a6275;
+    --hk-faint: #7b8499;
+    --hk-accent: #148a53;
+    --hk-accent-wash: rgba(20, 138, 83, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; background: var(--page-bg); color: var(--text);
+    font-family: var(--sans); font-size: 13.5px; line-height: 1.5;
+  }
+  code {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--panel-elev); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 4px; color: #d3dcf5;
+  }
+  .page { max-width: 1480px; margin: 0 auto; padding: 20px 22px 80px; }
+
+  /* Study Header */
+  .top-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 14px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .top-head h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.02em; }
+  .top-head p { margin: 0; color: var(--dim); font-size: 13px; max-width: 820px; }
+  .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .pill-nav {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px;
+  }
+  .pill-nav a {
+    text-decoration: none; font-family: var(--mono); font-size: 11px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--dim);
+  }
+  .pill-nav a:hover { color: var(--green); border-color: rgba(61,214,140,0.45); }
+
+  .section { margin-top: 34px; }
+  .section-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: 10px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .section-head h2 { margin: 0; font-size: 16px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .badge {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+    padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--dim);
+  }
+  .badge.rec { background: var(--green-soft); border-color: rgba(61,214,140,0.4); color: var(--green); }
+  .badge.bug { background: var(--red-soft); border-color: rgba(241,109,112,0.4); color: var(--red); }
+  .badge.warn { background: var(--amber-soft); border-color: rgba(242,184,75,0.4); color: var(--amber); }
+
+  /* Controls Deck */
+  .deck {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 14px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 14px;
+  }
+  .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+  .ctrl-lbl {
+    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--faint);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .ctrl-lbl span { color: var(--green); }
+  .seg {
+    display: flex; flex-wrap: wrap; background: var(--page-bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .seg button {
+    flex: 1 1 auto; border: 0; background: transparent; color: var(--dim);
+    font-family: var(--mono); font-size: 11px; padding: 4px 7px; border-radius: 4px;
+    cursor: pointer; white-space: nowrap; transition: color 0.1s, background 0.1s;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--panel-elev); color: var(--green);
+    box-shadow: inset 0 0 0 1px rgba(61,214,140,0.4);
+  }
+  .seg button.active.is-today {
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px rgba(241,109,112,0.45);
+  }
+  .preset-bar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
+  }
+  .preset-btn {
+    border: 1px solid var(--border-hi); background: var(--panel); color: var(--text);
+    font-family: var(--mono); font-size: 11.5px; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  }
+  .preset-btn:hover { border-color: var(--green); color: var(--green); }
+  .preset-btn.primary {
+    background: var(--green-soft); border-color: rgba(61,214,140,0.5); color: var(--green);
+  }
+  .preset-btn.danger {
+    background: var(--red-soft); border-color: rgba(241,109,112,0.45); color: var(--red);
+  }
+
+  /* Simulator Stage */
+  .sim-stage {
+    background: radial-gradient(circle at 35% 0%, rgba(167,139,250,0.08), transparent 55%), #080a0e;
+    border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    overflow-x: auto;
+  }
+  .sim-meta {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 10px; margin-bottom: 10px; font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .sim-meta strong { color: var(--text); }
+  .diag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .diag-chip {
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 8px; border-radius: 4px;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .diag-chip.ok { border-color: rgba(61,214,140,0.38); color: var(--green); }
+  .diag-chip.bad { border-color: rgba(241,109,112,0.42); color: var(--red); }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     LIVE HEXOKIT WINDOW MOCK (1:1 geometry matching app/frontend/src/)
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .hk-win {
+    margin: 0 auto; border-radius: 10px; overflow: hidden;
+    border: 1px solid #3c4252; box-shadow: 0 24px 64px rgba(0,0,0,0.65);
+    background: var(--hk-chrome); color: var(--hk-text);
+    font-family: var(--mono); position: relative;
+  }
+
+  /* ROW 1: 32px Machine Strip with hex mesh */
+  .hk-row1 {
+    position: relative; height: 32px; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; background: var(--hk-chrome); border-bottom: 1px solid var(--hk-border);
+    user-select: none; overflow: hidden;
+  }
+  .hk-row1-lit {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(
+      farthest-side at 180px 50%,
+      color-mix(in srgb, var(--host-acc, #a855f7) 26%, transparent) 0%,
+      color-mix(in srgb, var(--host-acc, #a855f7) 10%, transparent) 55%,
+      transparent 100%
+    ) 0 50% / 78% 120px no-repeat;
+  }
+  .hk-row1-lit::before {
+    content: ""; position: absolute; inset: 0;
+    background: var(--host-acc, #a855f7);
+    mask:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 13.86' width='16' height='9.24' preserveAspectRatio='none'%3E%3Cpath d='M0 6.93 4 0h8l4 6.93-4 6.93H4zM16 6.93h8' fill='none' stroke='%23000' stroke-width='1.35'/%3E%3C/svg%3E")
+        0 0 / 16px 9.24px repeat,
+      radial-gradient(
+        farthest-side at 180px 50%,
+        #000 0, rgba(0,0,0,0.6) 45%, rgba(0,0,0,0.22) 78%, transparent 100%
+      ) 0 50% / 82% 160px no-repeat;
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .hk-row1 > :not(.hk-row1-lit) { position: relative; z-index: 1; }
+
+  .mac-lights { display: flex; align-items: center; gap: 7px; margin-right: 4px; flex-shrink: 0; }
+  .mac-dot { width: 12px; height: 12px; border-radius: 50%; }
+  .mac-dot.r { background: #ff5f57; } .mac-dot.y { background: #febc2e; } .mac-dot.g { background: #28c840; }
+
+  .r1-btn {
+    height: 24px; min-width: 24px; padding: 0 6px; border-radius: 4px;
+    border: 1px solid var(--hk-border); background: color-mix(in srgb, var(--hk-chrome) 78%, transparent);
+    color: var(--hk-dim); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; gap: 4px; cursor: pointer;
+  }
+  .r1-btn:hover { border-color: var(--hk-dim); color: var(--hk-text); }
+  .r1-btn.icon { width: 24px; padding: 0; }
+  .r1-btn.dimmed { opacity: 0.55; }
+
+  .nameplate {
+    display: flex; align-items: center; gap: 7px; padding: 0 4px; min-width: 0;
+  }
+  .np-icon { color: var(--hk-dim); display: inline-flex; }
+  .np-col { display: flex; flex-direction: column; line-height: 1.05; }
+  .np-top { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--hk-text); }
+  .np-swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+  .np-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--hk-accent); display: inline-block; }
+  .np-sub { font-family: var(--sans); font-size: 10px; color: var(--hk-dim); }
+
+  .r1-spacer { flex: 1; }
+  .r1-tools { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+
+  .new-split {
+    display: inline-flex; height: 24px; border-radius: 4px; overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--hk-accent) 65%, var(--hk-border));
+    background: color-mix(in srgb, var(--hk-accent) 10%, var(--hk-chrome));
+    color: var(--hk-accent); font-size: 11px;
+  }
+  .new-split span { display: inline-flex; align-items: center; padding: 0 7px; }
+  .new-split span + span { padding: 0 5px; border-left: 1px solid color-mix(in srgb, var(--hk-accent) 40%, var(--hk-border)); }
+
+  .surf-grp {
+    display: inline-flex; height: 24px; border-radius: 4px; overflow: hidden;
+    border: 1px solid var(--hk-border); background: var(--hk-bg);
+  }
+  .surf-seg {
+    width: 26px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; color: var(--hk-dim); position: relative; cursor: pointer;
+    border: 0; background: transparent; font-family: var(--mono);
+  }
+  .surf-seg + .surf-seg { border-left: 1px solid var(--hk-border); }
+  .surf-seg.on { background: var(--hk-accent-wash); color: var(--hk-accent); }
+  .surf-seg.dot::after {
+    content: ""; position: absolute; top: 3px; right: 3px; width: 4px; height: 4px;
+    border-radius: 50%; background: var(--hk-accent);
+  }
+
+  .open-split {
+    display: inline-flex; height: 24px; border-radius: 4px; overflow: hidden;
+    border: 1px solid var(--hk-border); background: var(--hk-bg); color: var(--hk-dim); font-size: 11px;
+  }
+  .open-split span { display: inline-flex; align-items: center; padding: 0 8px; }
+  .open-split span + span { padding: 0 5px; border-left: 1px solid var(--hk-border); }
+
+  /* ROW 2: 36px Header (SidebarHead + Tab Bar) */
+  .hk-row2 {
+    position: relative; height: 36px; display: flex; align-items: stretch;
+    background: var(--hk-chrome);
+  }
+  .hk-row2.has-bottom-border { border-bottom: 1px solid var(--hk-border); }
+
+  .hk-sb-head {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 0 12px; position: relative;
+  }
+  .hk-sb-head.has-right-border { border-right: 1px solid var(--hk-border); }
+  .hk-sb-head.align-sb { padding-right: 6px; }
+  .hk-sb-head.has-short-sep::after {
+    content: ""; position: absolute; right: 2.5px; top: 50%; transform: translateY(-50%);
+    width: 1px; height: 16px; background: color-mix(in srgb, var(--hk-border) 85%, transparent);
+    border-radius: 1px;
+  }
+
+  .hk-brand {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700;
+    color: var(--hk-dim); letter-spacing: 0.02em; flex-shrink: 0;
+  }
+
+  /* Host squares (supports all 4 modes: today, 1A, 1B, 1C) */
+  .sq-row {
+    margin-left: auto; display: inline-flex; align-items: center;
+  }
+  .sq-row.gap-5 { gap: 5px; }
+  .sq-row.gap-6 { gap: 6px; }
+  .sq-btn {
+    position: relative; width: 18px; height: 18px; border-radius: 4px; border: 0;
+    padding: 0; cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+  }
+  .sq-btn.size-16 { width: 16px; height: 16px; border-radius: 3.5px; }
+  .sq-btn .sq-wait {
+    position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%;
+    background: #d97706; pointer-events: none;
+  }
+  .sq-btn.wait-halo .sq-wait { box-shadow: 0 0 0 1.5px var(--hk-chrome); }
+
+  /* Mode: Today (broken IACVT — ring completely absent!) */
+  .sq-mode-today .sq-btn.active { box-shadow: none; }
+
+  /* Mode: 1A — Restored crisp moat + outer ring (1.5px moat + 1.5px ring = 3px spread) */
+  .sq-mode-1a .sq-btn.active {
+    box-shadow:
+      var(--sq-outline, inset 0 0 0 0 transparent),
+      0 0 0 1.5px var(--hk-chrome),
+      0 0 0 3px var(--hk-text);
+  }
+
+  /* Mode: 1B — Ring + crisp bottom underline pip (high legibility on light purples) */
+  .sq-mode-1b .sq-btn.active {
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.25),
+      0 0 0 1.5px var(--hk-chrome),
+      0 0 0 3px var(--hk-text);
+  }
+  .sq-mode-1b .sq-btn.active::after {
+    content: ""; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+    width: 10px; height: 2px; border-radius: 2px; background: var(--hk-text);
+  }
+
+  /* Mode: 1C — Subtle scale-down on inactive (15px visual inside 18px hit slot) + full active ring */
+  .sq-mode-1c .sq-btn:not(.active):not(.sq-add) {
+    transform: scale(0.84);
+    opacity: 0.78;
+  }
+  .sq-mode-1c .sq-btn:not(.active):not(.sq-add):hover {
+    transform: scale(0.95);
+    opacity: 1;
+  }
+  .sq-mode-1c .sq-btn.active {
+    box-shadow:
+      var(--sq-outline, inset 0 0 0 0 transparent),
+      0 0 0 1.5px var(--hk-chrome),
+      0 0 0 3px var(--hk-text);
+  }
+
+  .sq-add {
+    background: transparent !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hk-dim) 65%, transparent);
+    color: var(--hk-dim); font-size: 12px; font-weight: 400;
+  }
+  .sq-more {
+    height: 18px; padding: 0 5px; border-radius: 4px;
+    border: 1px solid var(--hk-border); background: color-mix(in srgb, var(--hk-dim) 14%, transparent);
+    color: var(--hk-text); font-size: 10px; display: inline-flex; align-items: center;
+  }
+
+  /* Row 2 Main (Tab Bar) */
+  .hk-tabbar {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px;
+    padding: 0 12px; font-size: 13px; color: var(--hk-text);
+  }
+  .hk-tabbar.pad-aligned { padding-left: 6px; }
+  .tab-name-grp { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; min-width: 0; }
+  .model-chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 7px;
+    border-radius: 4px; border: 1px solid var(--hk-border);
+    background: color-mix(in srgb, var(--hk-bg) 50%, transparent);
+    font-size: 11px; color: var(--hk-dim); white-space: nowrap;
+  }
+  .tab-meta {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--hk-dim);
+    white-space: nowrap;
+  }
+  .tab-right {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0;
+  }
+  .tab-usage {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--hk-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .tab-usage.with-divider {
+    border-right: 1px solid var(--hk-border); padding-right: 14px;
+  }
+  .pane-seg {
+    display: inline-flex; align-items: center; height: 24px; border-radius: 4px;
+    border: 1px solid var(--hk-border); background: var(--hk-bg); overflow: hidden;
+  }
+  .pane-seg button, .tile-btn {
+    border: 0; background: transparent; color: var(--hk-dim);
+    width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; cursor: pointer;
+  }
+  .pane-seg button + button { border-left: 1px solid var(--hk-border); }
+  .tile-btn {
+    height: 24px; border-radius: 4px; border: 1px solid var(--hk-border); background: var(--hk-bg);
+  }
+  .tile-btn:hover, .pane-seg button:hover { color: var(--hk-text); border-color: var(--hk-dim); }
+  .layout-chip {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px;
+    border-radius: 4px; border: 1px solid var(--hk-border); background: var(--hk-bg);
+    color: var(--hk-dim); font-size: 11px; cursor: pointer;
+  }
+  .layout-chip:hover { color: var(--hk-accent); border-color: var(--hk-accent); }
+
+  /* STAGE: Sidebar + Content Tiles */
+  .hk-stage {
+    display: grid; gap: 6px; padding: 6px; background: var(--hk-chrome);
+    min-height: 270px; position: relative;
+  }
+  .hk-stage.top-pad-2 { padding-top: 2px; }
+  .hk-stage.top-pad-0 { padding-top: 0px; }
+
+  .hk-sidebar {
+    display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  }
+  .sb-boards {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  }
+  .sb-board-btn {
+    height: 28px; border-radius: 5px; border: 1px solid var(--hk-border);
+    background: var(--hk-bg); color: var(--hk-dim); font-size: 11px;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 7px;
+  }
+  .sb-work-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; letter-spacing: 0.08em; color: var(--hk-dim); padding-top: 4px;
+    border-top: 1px solid var(--hk-border);
+  }
+  .sb-filter-btn {
+    width: 24px; height: 24px; border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--hk-accent) 60%, var(--hk-border));
+    background: var(--hk-accent-wash); color: var(--hk-accent);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .sb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sb-chip {
+    font-size: 10.5px; padding: 2px 6px; border-radius: 4px;
+    border: 1px solid var(--hk-border); background: var(--hk-bg); color: var(--hk-dim);
+  }
+  .sb-chip.on {
+    border-color: #4db8c4; background: rgba(77, 184, 196, 0.22); color: #b8f1f7;
+  }
+  .sb-rows {
+    display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--hk-border); padding-top: 6px;
+  }
+  .sb-row {
+    display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px;
+    font-size: 11.5px; color: var(--hk-dim);
+  }
+  .sb-row.sel { background: color-mix(in srgb, var(--hk-accent) 12%, transparent); color: var(--hk-text); }
+
+  /* Tiles */
+  .hk-tiles {
+    display: flex; gap: 6px; min-width: 0; min-height: 258px;
+  }
+  .hk-tile {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+    border-radius: 6px; overflow: hidden;
+    border: 1px solid var(--hk-card-border); background: var(--hk-bg);
+    cursor: pointer; transition: border-color 0.12s;
+  }
+  .hk-tile.focused { border-color: var(--hk-accent); }
+
+  .tile-hdr {
+    height: 35px; flex-shrink: 0; display: flex; align-items: center; gap: 6px;
+    padding: 0 7px; background: var(--hk-bg); border-bottom: 3px solid var(--hk-border);
+    font-size: 11px; color: var(--hk-dim); user-select: none; overflow: hidden;
+  }
+  .tile-hdr .t-title { color: var(--hk-text); font-weight: 500; white-space: nowrap; }
+  .hk-tile.focused .tile-hdr .t-title.accent-on-focus,
+  .hk-tile.focused .tile-hdr .t-glyph { color: var(--hk-accent); }
+  .tile-hdr .t-sep { width: 1px; height: 13px; background: var(--hk-border); flex-shrink: 0; margin: 0 1px; }
+  .tile-hdr .t-chip {
+    background: var(--hk-card); color: var(--hk-dim); padding: 1px 5px; border-radius: 3px;
+    font-size: 10px; white-space: nowrap;
+  }
+  .tile-hdr .t-chip.foreign {
+    border: 1px solid rgba(92,168,255,0.35); color: var(--blue); background: rgba(92,168,255,0.1);
+  }
+  .tile-hdr .t-ctx-bar {
+    width: 24px; height: 5px; border-radius: 99px; background: var(--hk-card); overflow: hidden; flex-shrink: 0;
+  }
+  .tile-hdr .t-ctx-bar i { display: block; height: 100%; width: 18%; background: var(--hk-dim); }
+  .tile-hdr .t-verbs { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .tile-hdr .t-vbtn {
+    width: 22px; height: 22px; border-radius: 4px; border: 1px solid transparent;
+    background: transparent; color: var(--hk-dim);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .tile-hdr .t-vbtn:hover { background: var(--hk-card); color: var(--hk-text); }
+  .tile-hdr .pane-seg { height: 22px; }
+  .tile-hdr .pane-seg button { width: 20px; height: 20px; font-size: 10.5px; }
+
+  /* Terminal & Code bodies */
+  .tty-body {
+    flex: 1; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; overflow: hidden;
+    background: var(--hk-bg); color: var(--hk-text);
+  }
+  .tmux-prompt {
+    display: inline-flex; align-items: center; font-size: 11px; margin-bottom: 6px;
+  }
+  .tmux-prompt .p1 { background: #3b6fe8; color: #fff; padding: 1px 7px; }
+  .tmux-prompt .p2 { background: #4a5568; color: #fff; padding: 1px 7px; }
+  .tmux-prompt .p3 { background: #2da44e; color: #fff; padding: 1px 6px; }
+  .tty-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tty-line.dim { color: var(--hk-dim); }
+  .tty-line.tool {
+    background: rgba(61, 214, 140, 0.08); border-left: 2px solid rgba(61,214,140,0.4);
+    padding: 3px 8px; margin: 4px 0; color: #9ec5ff;
+  }
+
+  .code-body {
+    flex: 1; display: grid; grid-template-columns: 165px 1fr; background: var(--hk-code-bg);
+    color: var(--hk-code-text); font-family: var(--sans); font-size: 11.5px; overflow: hidden;
+  }
+  .code-side {
+    background: var(--hk-code-side); border-right: 1px solid var(--hk-code-border); padding: 8px 10px;
+  }
+  .code-side .cs-title { font-weight: 700; font-size: 11px; margin-bottom: 6px; color: var(--hk-code-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+  .code-tree { list-style: none; padding: 0; margin: 0; line-height: 1.65; color: #374151; }
+  .code-main { padding: 16px; display: flex; flex-direction: column; gap: 6px; color: var(--hk-code-dim); }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     SECTION 2–4: COMPARISON GRIDS & ZOOMED LOUPES
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 13px 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .card.rec { border-color: rgba(61,214,140,0.42); }
+  .card.bug { border-color: rgba(241,109,112,0.42); }
+  .card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card-hdr h3 { margin: 0; font-size: 13.5px; }
+  .card p { margin: 0; font-size: 12.5px; color: var(--dim); }
+
+  .demo-well {
+    background: var(--hk-chrome); border: 1px solid var(--hk-border); border-radius: 7px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .loupe-wrap {
+    overflow: hidden; border-radius: 6px; border: 1px solid var(--hk-border);
+    background: var(--hk-chrome); position: relative;
+  }
+  .loupe-2x {
+    transform: scale(1.75); transform-origin: right center;
+    padding: 10px 14px; display: flex; justify-content: flex-end;
+  }
+
+  /* 4-way corner junction zoomed loupes (reproducing Screenshot 3 crop!) */
+  .corner-frame {
+    position: relative; height: 228px; overflow: hidden; border-radius: 8px;
+    border: 1px solid #394052; background: var(--hk-chrome);
+  }
+  .corner-zoom {
+    position: absolute; top: 0; left: 0; width: 420px;
+    transform: scale(1.42); transform-origin: top left;
+  }
+  /* Alignment plumb lines toggled in Section 4 */
+  .show-guides .corner-zoom::before,
+  .show-guides .corner-zoom::after {
+    content: ""; position: absolute; top: 32px; bottom: 0; width: 0; z-index: 20; pointer-events: none;
+  }
+  .show-guides .corner-zoom::before {
+    left: 166px; /* sidebarWidth (160) + STAGE_PADDING_PX (6) */
+    border-left: 1px dashed rgba(92, 168, 255, 0.85);
+  }
+  .show-guides .corner-zoom::after {
+    left: 172px; /* sidebarWidth (160) + 6 + 6 */
+    border-left: 1px dashed rgba(61, 214, 140, 0.85);
+  }
+
+  .callout-list {
+    margin: 0; padding-left: 18px; color: var(--dim); font-size: 12.5px;
+  }
+  .callout-list li { margin-bottom: 4px; }
+  .callout-list strong { color: var(--text); }
+
+  /* Annotation ring for "Today" bugs */
+  .bug-ring {
+    outline: 1.5px dashed var(--red); outline-offset: 2px; border-radius: 3px;
+  }
+
+  /* Decision table */
+  table.spec-tbl {
+    width: 100%; border-collapse: collapse; font-size: 12.5px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  table.spec-tbl th, table.spec-tbl td {
+    text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top;
+  }
+  table.spec-tbl th {
+    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--faint); background: var(--panel-elev);
+  }
+  table.spec-tbl tr:last-child td { border-bottom: 0; }
+  .mono { font-family: var(--mono); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="top-head">
+    <div>
+      <h1>Two-Row Desktop Chrome — Visual Refinements Study</h1>
+      <p>Post-ship polish pass on <code>261215-h889</code> diagnosing three visual defects spotted in live use: the invisible active host square, two-surface header duplication + orphaned divider, and the misaligned 4-way corner junction.</p>
+    </div>
+    <div class="head-actions">
+      <div class="seg" id="themeSeg">
+        <button data-theme="dark" class="active">Dark theme</button>
+        <button data-theme="light">Light theme</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="pill-nav">
+    <a href="#sec-live">1. Live Full-Frame Simulator</a>
+    <a href="#sec-hosts">2. Active Host Square (1A / 1B / 1C)</a>
+    <a href="#sec-multi">3. Two-Surface Ownership (2A / 2B)</a>
+    <a href="#sec-corner">4. Corner Junction Loupe (3A / 3B / 3C)</a>
+    <a href="#sec-summary">5. Recommendation &amp; Implementation Map</a>
+  </nav>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       SECTION 1: INTERACTIVE FULL-FRAME SIMULATOR
+       ════════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="sec-live" style="margin-top: 8px;">
+    <div class="section-head">
+      <h2>1. Live Full-Frame Simulator <span class="badge rec">Interactive 1:1</span></h2>
+      <span class="mono" style="color: var(--dim);">Click any host square to test active visibility · Click a tile to move focus</span>
+    </div>
+
+    <div class="preset-bar">
+      <button class="preset-btn danger" id="btnPresetToday">Load: Today (all 3 issues)</button>
+      <button class="preset-btn primary" id="btnPresetRec">Load: Recommended (1A + 2A + 3A)</button>
+      <button class="preset-btn" id="btnPresetCons">Load: Conservative (1A + 2A + 3B)</button>
+      <span style="margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--dim);">
+        Window width: <strong id="winWidthVal" style="color:var(--green);">1280px</strong>
+        <input id="winWidthRange" type="range" min="920" max="1400" step="20" value="1280" style="vertical-align:middle; margin-left:6px; accent-color:var(--green);" />
+      </span>
+    </div>
+
+    <div class="deck">
+      <div class="ctrl-group">
+        <div class="ctrl-lbl">Surface Layout <span id="lblSurface">2 surfaces (tty + code)</span></div>
+        <div class="seg" id="segSurface">
+          <button data-v="tty">1: tty</button>
+          <button data-v="tty+code" class="active">2: tty + code</button>
+          <button data-v="tty+foreign">2: tty + @12/tty</button>
+          <button data-v="code">1: code only</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-lbl">Issue 1 — Host Active Square <span id="lblHost">1A Tight Ring</span></div>
+        <div class="seg" id="segHost">
+          <button data-v="today" class="is-today">Today</button>
+          <button data-v="1a" class="active">1A Ring</button>
+          <button data-v="1b">1B +Bar</button>
+          <button data-v="1c">1C Inset</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-lbl">Issue 2 — Multi-Surface Row 2 <span id="lblMulti">2A Delegate</span></div>
+        <div class="seg" id="segMulti">
+          <button data-v="today" class="is-today">Today</button>
+          <button data-v="2a" class="active">2A Delegate</button>
+          <button data-v="2b">2B Slim Tile</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-lbl">Issue 3 — Corner Junction <span id="lblCorner">3A Seamless</span></div>
+        <div class="seg" id="segCorner">
+          <button data-v="today" class="is-today">Today</button>
+          <button data-v="3a" class="active">3A Seamless</button>
+          <button data-v="3b">3B Drop |</button>
+          <button data-v="3c">3C Short |</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sim-stage">
+      <div class="sim-meta">
+        <div>Active host: <strong id="metaActiveHost">ws-03 (#a855f7)</strong> · Focused tile: <strong id="metaFocus">code</strong></div>
+        <div class="diag-chips" id="diagChips"></div>
+      </div>
+      <div id="liveWindowMount"></div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       SECTION 2: ISSUE 1 — HOST ACTIVE INDICATOR
+       ════════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="sec-hosts">
+    <div class="section-head">
+      <h2>2. Issue 1 — Host Active Indicator <span class="badge bug">CSS IACVT Bug</span></h2>
+      <span class="mono" style="color: var(--dim);">Click any square in any card to sync active host across all 4 variants</span>
+    </div>
+
+    <p style="color: var(--dim); margin: 0 0 12px;">
+      <strong>Root cause:</strong> <code>.rk-strip-sq-on</code> references <code>var(--rk-strip-bg)</code> and <code>var(--rk-strip-ring)</code>, which are scoped exclusively to Row 1's <code>.rk-strip</code>. When <code>HostSquares</code> moved into Row 2's <code>SidebarHead</code>, both variables became undefined, causing CSS to invalidate the entire <code>box-shadow</code> (including the active square's low-contrast outline and waiting-dot halo). Even after restoring the variables, <code>compactGap</code> (<code>5px</code>) crowds the <code>3.5px</code> ring spread and <code>SidebarHead</code>'s <code>overflow-hidden</code> clips ring bleed at fold boundaries.
+    </p>
+
+    <div class="grid-4" id="hostCompareGrid"></div>
+  </section>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       SECTION 3: ISSUE 2 — TWO-SURFACE ACTIVE STATE
+       ════════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="sec-multi">
+    <div class="section-head">
+      <h2>3. Issue 2 — Two Surfaces Active (Tab vs Tile Ownership) <span class="badge warn">Duplication + Orphaned |</span></h2>
+      <div class="seg" id="segMultiScenario" style="max-width: 440px;">
+        <button data-v="tty+code" class="active">tty + code</button>
+        <button data-v="tty+foreign">tty + @12/tty</button>
+        <button data-v="code">code only</button>
+      </div>
+    </div>
+
+    <p style="color: var(--dim); margin: 0 0 12px;">
+      At <code>arity === 1</code> (solo <code>tty</code>), Row 2 cleanly absorbs the hidden tile header. The moment a second tile opens, <code>SurfaceLayout</code> un-hides the full <code>tty</code> tile header while Row 2 <em>also</em> keeps <code>TerminalHeading</code>—doubling every datum (<code>Pi</code>, model, <code>4%</code>, <code>95 t/s</code>, folder), leaving an orphaned <code>border-r</code> divider after <code>4% · 95 t/s |</code>, floating terminal usage directly over the Code tile, and starving the split tile's model name down to <code>✦ g..</code>.
+    </p>
+
+    <div class="grid-3" id="multiCompareGrid"></div>
+  </section>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       SECTION 4: ISSUE 3 — 4-WAY CORNER JUNCTION ("SQUARE SEPARATION")
+       ════════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="sec-corner">
+    <div class="section-head">
+      <h2>4. Issue 3 — The 4-Way Corner Junction <span class="badge warn">6px Seam Mismatch</span></h2>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <label class="mono" style="font-size:11px; color:var(--dim); display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" id="chkGuides" checked style="accent-color:var(--green);" />
+          Show plumb lines (<span style="color:var(--blue);">sidebar+6</span> · <span style="color:var(--green);">tile+12</span>)
+        </label>
+        <div class="seg" id="segTopPad">
+          <button data-v="6">3A stage pad: 6px</button>
+          <button data-v="2" class="active">3A stage pad: 2px</button>
+          <button data-v="0">3A stage pad: 0px</button>
+        </div>
+      </div>
+    </div>
+
+    <p style="color: var(--dim); margin: 0 0 12px;">
+      Zoomed 1.42× crop matching Screenshot 3. Today, <code>SidebarHead</code> adds a full-height <code>border-r</code> at <code>sidebarWidth + 12px</code>—<strong>6px right</strong> of the sidebar controls (<code>Operators 8</code>, filter button end at <code>sidebarWidth + 6px</code>) and terminating abruptly at Row 2's <code>border-b</code> right above a 6px empty chrome void and a <code>rounded-md</code> card corner curving away to <code>+18px</code>. Removing <code>border-r</code> and aligning <code>+</code> to <code>sidebarWidth + 6px</code> eliminates the crosshair immediately; dropping Row 2's <code>border-b</code> as well (<strong>3A</strong>) lets the chrome ground flow continuously around the floating cards.
+    </p>
+
+    <div class="grid-4" id="cornerCompareGrid"></div>
+  </section>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       SECTION 5: SUMMARY & IMPLEMENTATION MAP
+       ════════════════════════════════════════════════════════════════════════ -->
+  <section class="section" id="sec-summary">
+    <div class="section-head">
+      <h2>5. Recommendation Matrix &amp; File Map <span class="badge rec">Proposed: 1A + 2A + 3A</span></h2>
+    </div>
+
+    <table class="spec-tbl">
+      <thead>
+        <tr>
+          <th style="width:18%;">Area</th>
+          <th style="width:24%;">Recommended Choice</th>
+          <th style="width:34%;">Why It Wins</th>
+          <th style="width:24%;">Files Touched</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Active Host Square</strong></td>
+          <td><strong>1A</strong> — Define <code>--rk-strip-bg</code> / <code>--rk-strip-ring</code> on <code>.rk-host-squares</code>; tighten ring to <code>1.5px</code> moat + <code>1.5px</code> stroke in a <code>6px</code> gap; budget <code>4px</code> bleed in <code>computeVisibleHostSquares</code>.</td>
+          <td>Fixes the CSS IACVT root cause cleanly, keeps host colors unmodified (honoring Host Color Studies), fixes waiting-dot halos, and prevents ring clipping or neighbor crowding across adjacent purple hues. <em>(1B adds an extra underbar if you want even stronger glanceability on pale hues.)</em></td>
+          <td class="mono">globals.css<br/>host-squares.tsx<br/>top-bar.tsx<br/>lib/shell-strip.ts</td>
+        </tr>
+        <tr>
+          <td><strong>2. Two-Surface Row 2</strong></td>
+          <td><strong>2A</strong> — Promote-on-solo, delegate-on-split. Solo <code>tty</code> keeps full telemetry + pane actions in Row 2. At <code>arity &ge; 2</code> (or non-<code>tty</code> solo), Row 2 slims to tab identity (<code>[dot] name · branch · folder</code> + <code>[▦]</code> on right) and each tile header owns its own telemetry.</td>
+          <td>Zero duplicated fields, no orphaned <code>border-r</code>, no terminal stats hovering over Code, works identically for borrowed <code>@12/tty</code> splits and <code>code</code>-only tabs without mode whiplash. Pairing with a fold-threshold tune fixes <code>✦ g..</code> truncation.</td>
+          <td class="mono">app.tsx<br/>top-bar.tsx<br/>minimal-terminal.tsx<br/>tty-header-telemetry.tsx</td>
+        </tr>
+        <tr>
+          <td><strong>3. Corner Junction</strong></td>
+          <td><strong>3A</strong> — Seamless Chrome Ground: remove <code>SidebarHead</code>'s <code>border-r</code> and Row 2's <code>border-b</code>; align <code>+</code> right edge to <code>sidebarWidth + 6px</code>; trim stage top padding to <code>2px</code>. <em>(Fallback: <strong>3B</strong> keeps Row 2's <code>border-b</code> if you prefer a ruled top header.)</em></td>
+          <td>Eliminates the broken <code>┴</code> crosshair, removes the 6px horizontal edge step between <code>+</code> and <code>Operators 8</code>, removes the double-border stack above floating tiles, and restores the Sidebar Material Study's continuous <code>bg-bg-chrome</code> surround.</td>
+          <td class="mono">top-bar.tsx<br/>shell/shell.tsx</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+</div>
+
+<script>
+(() => {
+  // Real 6 host colors matching the user's screenshots (green, gold, forest, pale lavender, mid lavender, purple ws-03)
+  const HOSTS = [
+    { id: "h1", name: "mac-mini",  os: "macOS", color: "#34c759", waiting: false },
+    { id: "h2", name: "build-01",  os: "Linux", color: "#d4a72c", waiting: true  },
+    { id: "h3", name: "gpu-box",   os: "Linux", color: "#2d8a4e", waiting: false },
+    { id: "h4", name: "ws-01",     os: "Linux", color: "#e9d5ff", waiting: false },
+    { id: "h5", name: "ws-02",     os: "Linux", color: "#c084fc", waiting: false },
+    { id: "h6", name: "ws-03",     os: "Linux", color: "#9b5de5", waiting: false },
+  ];
+
+  const state = {
+    theme: "dark",
+    width: 1280,
+    activeHostId: "h6", // ws-03 purple, matching screenshots
+    surface: "tty+code",
+    focusedTile: "code",
+    hostMode: "1a",
+    multiMode: "2a",
+    cornerMode: "3a",
+    multiScenario: "tty+code",
+    showGuides: true,
+    stagePad3A: 2,
+  };
+
+  // Inline SVG icons matching HexoKit's crisp stroke vocabulary
+  const ICON = {
+    hex: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="1.6"/><polygon points="12,7 16.5,9.6 16.5,14.8 12,17.4 7.5,14.8 7.5,9.6" fill="currentColor" opacity="0.55"/></svg>`,
+    sidebar: `<svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="14" height="12" rx="2"/><rect x="2.75" y="3.75" width="4.25" height="10.5" rx="1" fill="currentColor" opacity="0.45" stroke="none"/><line x1="7" y1="3.5" x2="7" y2="14.5"/></svg>`,
+    pi: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="4" height="12" rx="0.5"/><rect x="6" y="2" width="4" height="4" rx="0.5"/><rect x="10" y="6" width="4" height="8" rx="0.5"/><rect x="6" y="8" width="4" height="2" rx="0.5"/></svg>`,
+    claude: `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="5.5" opacity="0.25"/><path d="M8 2.5v11M2.5 8h11M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    server: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/><circle cx="5" cy="4.75" r="0.7" fill="currentColor"/><circle cx="5" cy="11.25" r="0.7" fill="currentColor"/></svg>`,
+    folder: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z"/></svg>`,
+    popout: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3h4v4M13 3 7.5 8.5M12 9.5V13H3V4h3.5"/></svg>`,
+    splitH: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.5"/><line x1="8" y1="3" x2="8" y2="13"/></svg>`,
+    splitV: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.5"/><line x1="2" y1="8" x2="14" y2="8"/></svg>`,
+    closePane: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 6l4 4m0-4-4 4"/></svg>`,
+    zoom: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3"/></svg>`,
+    reload: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 3v2.5h-2.5"/></svg>`,
+    layout: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><line x1="8" y1="2.5" x2="8" y2="13.5"/><line x1="8" y1="8" x2="14" y2="8"/></svg>`,
+    filter: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11l-4.2 5v4l-2.6-1.3V8.5l-4.2-5Z"/></svg>`,
+  };
+
+  function getActiveHost() {
+    return HOSTS.find(h => h.id === state.activeHostId) || HOSTS[5];
+  }
+
+  function renderHostSquaresHTML(mode, { compact = true, showFolded = false } = {}) {
+    const gapCls = (mode === "today") ? "gap-5" : "gap-6";
+    const sqSizeCls = (mode === "1a" && compact) ? "size-16" : "";
+    const list = showFolded ? [HOSTS[0], HOSTS[1], HOSTS[5]] : HOSTS;
+    const waitHalo = mode !== "today" ? "wait-halo" : "";
+    return `
+      <div class="sq-row ${gapCls} sq-mode-${mode}">
+        ${list.map(h => {
+          const on = h.id === state.activeHostId;
+          const outline = h.id === "h4" && state.theme === "light" ? "inset 0 0 0 1px rgba(0,0,0,0.22)" : "inset 0 0 0 0 transparent";
+          return `
+            <button type="button" class="sq-btn ${sqSizeCls} ${on ? "active" : ""} ${waitHalo}"
+              data-pick-host="${h.id}" title="${h.name} (${h.os})${on ? " — current host" : ""}"
+              style="background:${h.color}; --sq-outline:${outline};">
+              ${h.waiting ? `<i class="sq-wait"></i>` : ""}
+            </button>`;
+        }).join("")}
+        ${showFolded ? `<span class="sq-more">●+3</span>` : ""}
+        <button type="button" class="sq-btn ${sqSizeCls} sq-add" title="Add / switch host">+</button>
+      </div>
+    `;
+  }
+
+  function renderRow2TabbarHTML({ surface, multiMode, cornerMode }) {
+    const isSoloTty = surface === "tty";
+    const isSplit = surface === "tty+code" || surface === "tty+foreign";
+    const isCodeSolo = surface === "code";
+
+    // Today's code-only mode actually drops showAgentTab and switches to legacy centered Tab: heading!
+    if (isCodeSolo && multiMode === "today") {
+      return `
+        <div class="hk-tabbar" style="justify-content:space-between;">
+          <span class="tab-meta" style="font-size:11.5px;">hexokit-2 › hexokit</span>
+          <span style="font-weight:600; font-size:12.5px;"><span style="color:var(--hk-dim); font-weight:400;">Tab:</span> riff-dusky-wolf <span style="color:var(--hk-dim);">▾</span></span>
+          <span style="width:110px;"></span>
+        </div>`;
+    }
+
+    const showModelInRow2 =
+      isSoloTty ||
+      (multiMode === "today" && !isCodeSolo) ||
+      (multiMode === "2b" && !isCodeSolo);
+
+    const showUsageInRow2 =
+      isSoloTty ||
+      (multiMode === "today" && !isCodeSolo) ||
+      (multiMode === "2b" && !isCodeSolo);
+
+    const showPaneActionsInRow2 = isSoloTty;
+    const orphanDivider = multiMode === "today" && isSplit; // exact bug in minimal-terminal.tsx:161!
+    const showLayoutChip = isSplit && (multiMode === "2a" || multiMode === "2b");
+    const padAligned = cornerMode !== "today" ? "pad-aligned" : "";
+
+    return `
+      <div class="hk-tabbar ${padAligned}">
+        <span class="tab-name-grp">
+          <span style="color:var(--hk-dim); display:inline-flex;">${ICON.pi}</span>
+          <span>riff-dusky-wolf</span>
+        </span>
+        ${showModelInRow2 ? `<span class="model-chip">Pi · gemini-4-neon</span>` : ""}
+        <span class="tab-meta"><span style="font-size:14px;">⑂</span> dusky-wolf</span>
+        <span class="tab-meta">${ICON.folder} dusky-wolf</span>
+        <span class="tab-right">
+          ${showUsageInRow2 ? `
+            <span class="tab-usage ${showPaneActionsInRow2 || orphanDivider ? "with-divider" : ""} ${orphanDivider ? "bug-ring" : ""}"
+              title="${orphanDivider ? "Bug: orphaned border-r + telemetry hovering over Code tile" : "Agent usage"}">
+              <span>4%</span><span>·</span><span>95 t/s</span>
+            </span>` : ""}
+          ${showPaneActionsInRow2 ? `
+            <span class="pane-seg">
+              <button title="Split horizontally">${ICON.splitH}</button>
+              <button title="Split vertically">${ICON.splitV}</button>
+              <button title="Close pane">${ICON.closePane}</button>
+            </span>
+            <button class="tile-btn" title="Pop out terminal">${ICON.popout}</button>
+          ` : ""}
+          ${showLayoutChip ? `
+            <button class="layout-chip" title="Layout templates">${ICON.layout} <span>Split</span> ▾</button>
+          ` : ""}
+        </span>
+      </div>`;
+  }
+
+  function renderTtyTileHeaderHTML({ multiMode, isForeign = false, focused = false }) {
+    // 2B slims down the LOCAL tty tile header (keeps full telemetry on foreign @12/tty)
+    if (multiMode === "2b" && !isForeign) {
+      return `
+        <div class="tile-hdr">
+          <span class="t-glyph" style="display:inline-flex;">&gt;_</span>
+          <span class="t-title accent-on-focus">Terminal</span>
+          <span>· idle 42s</span>
+          <span class="t-verbs">
+            <span class="pane-seg">
+              <button>${ICON.splitH}</button><button>${ICON.splitV}</button><button>${ICON.closePane}</button>
+            </span>
+            <span class="t-sep"></span>
+            <span class="t-vbtn">${ICON.popout}</span>
+            <span class="t-sep"></span>
+            <span class="t-vbtn">${ICON.zoom}</span>
+            <span class="t-vbtn">×</span>
+          </span>
+        </div>`;
+    }
+
+    // Today crushes model to "✦ g.." because tokens + ctxBar + effort + tps all stay shown at 600px
+    const isToday = multiMode === "today";
+    const modelStr = isForeign
+      ? "claude-opus-4"
+      : (isToday ? "✦ g.." : "✦ gemini-4-neon");
+    const agentName = isForeign ? "Claude" : "Pi";
+    const agentIcon = isForeign ? ICON.claude : ICON.pi;
+
+    return `
+      <div class="tile-hdr">
+        <span class="t-glyph" style="display:inline-flex;">${agentIcon}</span>
+        <span class="t-title accent-on-focus">${agentName}</span>
+        ${isForeign ? `<span class="t-chip foreign">@12 · api-refactor</span>` : ""}
+        <span>· ${isForeign ? "working 18s" : "idle 42s"}</span>
+        <span class="t-sep"></span>
+        <span class="${isToday ? "bug-ring" : ""}" style="white-space:nowrap;">${modelStr}${isForeign ? "" : " · high"}</span>
+        <span class="t-sep"></span>
+        ${isToday ? `<span class="t-ctx-bar"><i></i></span>` : ""}
+        <span style="white-space:nowrap; font-variant-numeric:tabular-nums;">${isForeign ? "31% · 62t/s" : (isToday ? "4% · 39k/1M · 95t/s" : "4% · 95t/s")}</span>
+        <span class="t-verbs">
+          <span class="pane-seg">
+            <button>${ICON.splitH}</button><button>${ICON.splitV}</button><button>${ICON.closePane}</button>
+          </span>
+          <span class="t-sep"></span>
+          <span class="t-vbtn">${ICON.popout}</span>
+          <span class="t-sep"></span>
+          <span class="t-vbtn">${ICON.zoom}</span>
+          <span class="t-vbtn">×</span>
+        </span>
+      </div>`;
+  }
+
+  function renderTilesHTML({ surface, multiMode, focusedTile }) {
+    const ttyBody = (label) => `
+      <div class="tty-body">
+        <div class="tmux-prompt"><span class="p1">hexokit.worktrees/${label}</span><span class="p2">⑂ ${label}</span><span class="p3">${label === "api-refactor" ? "claude" : "pi"}</span></div>
+        <div class="tty-line tool">read docs/memory/hexokit/ui/top-bar.md</div>
+        <div class="tty-line dim">Auditing row chrome, host square ring scope, and multi-surface headers…</div>
+        <div class="tty-line">Project: hexokit — Web based agent orchestration framework</div>
+        <div class="tty-line dim">Memory domains: _shared (1), hexokit (61)</div>
+      </div>`;
+
+    const codeBody = `
+      <div class="code-body">
+        <div class="code-side">
+          <div class="cs-title">Explorer</div>
+          <ul class="code-tree">
+            <li>▾ dusky-wolf</li>
+            <li style="padding-left:10px;">▸ .agents</li>
+            <li style="padding-left:10px;">▸ app</li>
+            <li style="padding-left:10px;">▾ docs/wiki</li>
+            <li style="padding-left:20px; color:#2563eb; font-weight:600;">refinements.html</li>
+          </ul>
+        </div>
+        <div class="code-main">
+          <div style="font-weight:600; color:#111827;">@51-dff157 (Workspace)</div>
+          <div style="font-size:11px;">code-server live tile · git root: dusky-wolf</div>
+        </div>
+      </div>`;
+
+    if (surface === "tty") {
+      return `
+        <div class="hk-tiles">
+          <div class="hk-tile" data-focus-tile="tty">${ttyBody("dusky-wolf")}</div>
+        </div>`;
+    }
+    if (surface === "code") {
+      return `
+        <div class="hk-tiles">
+          <div class="hk-tile">
+            <div class="tile-hdr">
+              <span class="t-glyph">{}</span>
+              <span class="t-title">Code</span>
+              <span class="t-chip">dusky-wolf</span>
+              <span class="t-verbs">
+                <span class="t-vbtn">${ICON.reload}</span>
+                <span class="t-vbtn">${ICON.popout}</span>
+              </span>
+            </div>
+            ${codeBody}
+          </div>
+        </div>`;
+    }
+    if (surface === "tty+foreign") {
+      return `
+        <div class="hk-tiles">
+          <div class="hk-tile ${focusedTile === "tty" ? "focused" : ""}" data-focus-tile="tty">
+            ${renderTtyTileHeaderHTML({ multiMode, isForeign: false, focused: focusedTile === "tty" })}
+            ${ttyBody("dusky-wolf")}
+          </div>
+          <div class="hk-tile ${focusedTile === "foreign" ? "focused" : ""}" data-focus-tile="foreign">
+            ${renderTtyTileHeaderHTML({ multiMode, isForeign: true, focused: focusedTile === "foreign" })}
+            ${ttyBody("api-refactor")}
+          </div>
+        </div>`;
+    }
+    // tty + code
+    return `
+      <div class="hk-tiles">
+        <div class="hk-tile ${focusedTile === "tty" ? "focused" : ""}" data-focus-tile="tty">
+          ${renderTtyTileHeaderHTML({ multiMode, isForeign: false, focused: focusedTile === "tty" })}
+          ${ttyBody("dusky-wolf")}
+        </div>
+        <div class="hk-tile ${focusedTile === "code" ? "focused" : ""}" data-focus-tile="code">
+          <div class="tile-hdr">
+            <span class="t-glyph">{}</span>
+            <span class="t-title">Code</span>
+            <span class="t-chip">dusky-wolf</span>
+            <span class="t-verbs">
+              <span class="t-vbtn">${ICON.reload}</span>
+              <span class="t-vbtn">${ICON.popout}</span>
+              <span class="t-sep"></span>
+              <span class="t-vbtn">${ICON.zoom}</span>
+              <span class="t-vbtn">×</span>
+            </span>
+          </div>
+          ${codeBody}
+        </div>
+      </div>`;
+  }
+
+  function renderLiveWindow() {
+    const host = getActiveHost();
+    const sbWidth = 236;
+    const headTrack = sbWidth + 12; // STAGE_PADDING (6) + STAGE_COLUMN_GAP (6)
+    const row2HasBottom = state.cornerMode !== "3a";
+    const headHasRight = state.cornerMode === "today";
+    const headAlignSb = state.cornerMode !== "today";
+    const headShortSep = state.cornerMode === "3c";
+    const stageTopPadCls = state.cornerMode === "3a" ? `top-pad-${state.stagePad3A}` : "";
+
+    const ttyOn = state.surface !== "code";
+    const codeOn = state.surface === "tty+code" || state.surface === "code";
+
+    const html = `
+      <div class="hk-win" style="width:${state.width}px; --host-acc:${host.color};">
+        <!-- ROW 1: 32px Machine Strip -->
+        <div class="hk-row1">
+          <div class="hk-row1-lit"></div>
+          <div class="mac-lights"><span class="mac-dot r"></span><span class="mac-dot y"></span><span class="mac-dot g"></span></div>
+          <button class="r1-btn icon" title="Toggle sidebar">${ICON.sidebar}</button>
+          <button class="r1-btn icon dimmed" title="Back">‹</button>
+          <button class="r1-btn icon dimmed" title="Forward">›</button>
+          <div class="nameplate">
+            <span class="np-icon">${ICON.server}</span>
+            <div class="np-col">
+              <div class="np-top">
+                <span class="np-swatch" style="background:${host.color};"></span>
+                <span>${host.name}</span>
+                <span class="np-dot"></span>
+              </div>
+              <span class="np-sub">${host.os}</span>
+            </div>
+          </div>
+          <div class="r1-spacer"></div>
+          <div class="r1-tools">
+            <div class="new-split"><span>+ Tab</span><span>▾</span></div>
+            <div class="surf-grp">
+              <button class="surf-seg ${ttyOn ? "on" : ""}" data-toggle-surf="tty" title="Terminal tile">&gt;_</button>
+              <button class="surf-seg ${codeOn ? "on dot" : ""}" data-toggle-surf="code" title="Code tile">{}</button>
+              <button class="surf-seg" title="Web tile">://</button>
+            </div>
+            <div class="open-split"><span>Open</span><span>▾</span></div>
+            <button class="r1-btn icon" title="More controls">⋮</button>
+          </div>
+        </div>
+
+        <!-- ROW 2: 36px SidebarHead + Tab Bar -->
+        <div class="hk-row2 ${row2HasBottom ? "has-bottom-border" : ""}">
+          <div class="hk-sb-head ${headHasRight ? "has-right-border" : ""} ${headAlignSb ? "align-sb" : ""} ${headShortSep ? "has-short-sep" : ""}"
+               style="width:${headTrack}px;">
+            <span class="hk-brand">${ICON.hex}<span>HexoKit</span></span>
+            ${renderHostSquaresHTML(state.hostMode)}
+          </div>
+          ${renderRow2TabbarHTML({ surface: state.surface, multiMode: state.multiMode, cornerMode: state.cornerMode })}
+        </div>
+
+        <!-- STAGE -->
+        <div class="hk-stage ${stageTopPadCls}" style="grid-template-columns:${sbWidth}px 1fr;">
+          <aside class="hk-sidebar">
+            <div class="sb-boards">
+              <div class="sb-board-btn"><span>✦ Conductors</span><span>0</span></div>
+              <div class="sb-board-btn"><span>• 🎧 Operators</span><span>8</span></div>
+            </div>
+            <div class="sb-work-hdr">
+              <span>WORK</span>
+              <span class="sb-filter-btn">${ICON.filter}</span>
+            </div>
+            <div class="sb-chips">
+              <span class="sb-chip">All 56</span>
+              <span class="sb-chip on">hexokit-2 · 15</span>
+              <span class="sb-chip">hexokit-3 6</span>
+              <span class="sb-chip">loom 3</span>
+              <span class="sb-chip">lifetracker · 9</span>
+            </div>
+            <div class="sb-rows">
+              <div class="sb-row">${ICON.pi} <span>🎧 operator</span></div>
+              <div class="sb-row sel">${ICON.pi} <span>riff-dusky-wolf</span></div>
+              <div class="sb-row">${ICON.claude} <span>api-refactor</span></div>
+            </div>
+          </aside>
+          ${renderTilesHTML({ surface: state.surface, multiMode: state.multiMode, focusedTile: state.focusedTile })}
+        </div>
+      </div>`;
+
+    document.getElementById("liveWindowMount").innerHTML = html;
+    document.getElementById("metaActiveHost").textContent = `${host.name} (${host.color})`;
+    document.getElementById("metaFocus").textContent = state.surface === "tty" ? "tty (solo)" : state.focusedTile;
+
+    // Diagnostics summary chips
+    const chips = [];
+    chips.push(state.hostMode === "today"
+      ? `<span class="diag-chip bad">Active ring: IACVT (none)</span>`
+      : `<span class="diag-chip ok">Active ring: visible (${state.hostMode.toUpperCase()})</span>`);
+    const isSplit = state.surface === "tty+code" || state.surface === "tty+foreign";
+    if (isSplit) {
+      chips.push(state.multiMode === "today"
+        ? `<span class="diag-chip bad">Duplicated fields: 5 · Orphaned |</span>`
+        : state.multiMode === "2a"
+          ? `<span class="diag-chip ok">0 duplicates · Clean tab/tile split</span>`
+          : `<span class="diag-chip ok">0 local duplicates · Row 2 retains usage</span>`);
+    } else if (state.surface === "code") {
+      chips.push(state.multiMode === "today"
+        ? `<span class="diag-chip bad">Mode whiplash (legacy centered bar)</span>`
+        : `<span class="diag-chip ok">Consistent tab bar on code solo</span>`);
+    } else {
+      chips.push(`<span class="diag-chip ok">Solo tty promoted into Row 2</span>`);
+    }
+    chips.push(state.cornerMode === "today"
+      ? `<span class="diag-chip bad">Crosshair ┴ · 6px right-edge step</span>`
+      : state.cornerMode === "3a"
+        ? `<span class="diag-chip ok">Seamless chrome · Flush + edge</span>`
+        : `<span class="diag-chip ok">No crosshair · Flush + edge</span>`);
+    document.getElementById("diagChips").innerHTML = chips.join("");
+  }
+
+  function renderHostCompareSection() {
+    const specs = [
+      {
+        mode: "today", title: "Today (Shipped)", tag: `<span class="badge bug">Broken</span>`, cls: "bug",
+        desc: "CSS custom properties --rk-strip-bg and --rk-strip-ring are undefined outside .rk-strip → box-shadow drops to none. Impossible to tell which of the 3 purples is active; waiting-dot halo also breaks.",
+      },
+      {
+        mode: "1a", title: "1A · Tight Moat + Ring (16px + 6px gap)", tag: `<span class="badge rec">Recommended</span>`, cls: "rec",
+        desc: "Defines vars on .rk-host-squares; 1.5px moat + 1.5px stroke = 3px spread inside a 6px gap (balanced 3px air to neighbor). 16px squares keep 6 hosts + ‘+’ unfolded at 220–240px sidebar widths.",
+      },
+      {
+        mode: "1b", title: "1B · Ring + Bottom Underbar Pip", tag: `<span class="badge">High contrast</span>`, cls: "",
+        desc: "Pairs the outer ring with a 10×2px bottom pip and inner dark hairline—gives extra glanceability when the active host is a very light tint like ws-01 (#e9d5ff) in Light theme.",
+      },
+      {
+        mode: "1c", title: "1C · Scale-Inset Inactive + Active Ring", tag: `<span class="badge">Figure-ground</span>`, cls: "",
+        desc: "Inactive squares sit at 84% scale + 78% opacity inside the same 18px slot; active sits full-scale with ring. Strongest pop, though subtly alters perceived brightness of inactive colors.",
+      },
+    ];
+
+    document.getElementById("hostCompareGrid").innerHTML = specs.map(s => `
+      <div class="card ${s.cls}">
+        <div class="card-hdr"><h3>${s.title}</h3>${s.tag}</div>
+        <div class="demo-well">
+          <div style="display:flex; align-items:center; justify-content:space-between; font-size:10.5px; color:var(--hk-dim);">
+            <span>1:1 SidebarHead (6 hosts + waiting dot on #2)</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; background:var(--hk-chrome); border-radius:4px; border:1px solid var(--hk-border);">
+            <span class="hk-brand">${ICON.hex}<span>HexoKit</span></span>
+            ${renderHostSquaresHTML(s.mode)}
+          </div>
+          <div style="font-size:10.5px; color:var(--hk-dim);">1.75× zoomed loupe (note 3 adjacent purples + fold state):</div>
+          <div class="loupe-wrap">
+            <div class="loupe-2x">${renderHostSquaresHTML(s.mode)}</div>
+          </div>
+        </div>
+        <p>${s.desc}</p>
+      </div>
+    `).join("");
+  }
+
+  function renderMultiCompareSection() {
+    const sc = state.multiScenario;
+    const host = getActiveHost();
+    const cards = [
+      {
+        mode: "today", title: "Today (Shipped)", tag: `<span class="badge bug">4 Clashes</span>`, cls: "bug",
+        notes: [
+          "Row 2 keeps <code>[Pi · gemini-4-neon]</code> + <code>4% · 95 t/s |</code> with an orphaned right divider.",
+          "<code>tty</code> tile header repeats Pi, model (crushed to <code>✦ g..</code>), 4%, and 95t/s right underneath.",
+          "On <code>code</code> solo, Row 2 abruptly flips back to the legacy centered <code>Tab:</code> breadcrumb bar.",
+        ],
+      },
+      {
+        mode: "2a", title: "2A · Promote-on-Solo / Delegate-on-Split", tag: `<span class="badge rec">Recommended</span>`, cls: "rec",
+        notes: [
+          "<strong>Row 2 = Tab-scoped</strong> (<code>[dot] riff-dusky-wolf · ⑂ branch · 📁 folder</code> + <code>[▦ Split ▾]</code>).",
+          "<strong>Tile header = Tile-scoped</strong> (each tile owns its own agent, full readable model, usage, and verbs).",
+          "Zero duplicates across <code>tty+code</code>, borrowed <code>@12/tty</code> splits, and <code>code</code> solo.",
+        ],
+      },
+      {
+        mode: "2b", title: "2B · Row 2 Keeps Telemetry / Slim Local Tile", tag: `<span class="badge">Alternative</span>`, cls: "",
+        notes: [
+          "Drops orphaned <code>|</code> in Row 2 and removes telemetry from the local <code>tty</code> tile header.",
+          "Foreign <code>@12/tty</code> tiles still keep their own telemetry header.",
+          "<em>Caveat:</em> <code>4% · 95 t/s</code> still floats above the right-hand Code or borrowed tile.",
+        ],
+      },
+    ];
+
+    document.getElementById("multiCompareGrid").innerHTML = cards.map(c => `
+      <div class="card ${c.cls}">
+        <div class="card-hdr"><h3>${c.title}</h3>${c.tag}</div>
+        <div class="hk-win" style="width:100%; border-radius:7px; box-shadow:none; --host-acc:${host.color};">
+          <div class="hk-row2 has-bottom-border">
+            ${renderRow2TabbarHTML({ surface: sc, multiMode: c.mode, cornerMode: "3b" })}
+          </div>
+          <div class="hk-stage" style="grid-template-columns:1fr; min-height:175px;">
+            ${renderTilesHTML({ surface: sc, multiMode: c.mode, focusedTile: sc === "tty+foreign" ? "foreign" : "code" })}
+          </div>
+        </div>
+        <ul class="callout-list">${c.notes.map(n => `<li>${n}</li>`).join("")}</ul>
+      </div>
+    `).join("");
+  }
+
+  function renderCornerCompareSection() {
+    const host = getActiveHost();
+    const variants = [
+      {
+        mode: "today", title: "Today (Crosshair ┴)", tag: `<span class="badge bug">Misaligned</span>`, cls: "bug",
+        desc: "SidebarHead draws a full-height border-r at sidebarWidth+12px (6px right of Operators 8) meeting Row 2’s border-b right above a 6px void and a rounded corner.",
+      },
+      {
+        mode: "3a", title: "3A · Seamless Chrome Ground", tag: `<span class="badge rec">Recommended</span>`, cls: "rec",
+        desc: "Drops both border-r and Row 2’s border-b; aligns ‘+’ flush with Operators 8 (+6px). SidebarHead flows directly into the sidebar, and the rounded card edge is the sole top boundary.",
+      },
+      {
+        mode: "3b", title: "3B · Continuous Row 2 Rule (No |)", tag: `<span class="badge">Conservative</span>`, cls: "",
+        desc: "Keeps Row 2’s continuous horizontal border-b (restoring the original top-bar.tsx:338 rule) while removing SidebarHead’s vertical border-r and aligning ‘+’ flush with the sidebar.",
+      },
+      {
+        mode: "3c", title: "3C · Short Centered Hairline", tag: `<span class="badge">Subtle Cue</span>`, cls: "",
+        desc: "Keeps Row 2’s border-b and places a 16px vertically-centered hairline at the 6px gutter midpoint (+9px)—separates host squares from the tab heading without forming a closed box.",
+      },
+    ];
+
+    document.getElementById("cornerCompareGrid").innerHTML = variants.map(v => {
+      const sbW = 160;
+      const headW = sbW + 12;
+      const hasBottom = v.mode !== "3a";
+      const hasRight = v.mode === "today";
+      const alignSb = v.mode !== "today";
+      const shortSep = v.mode === "3c";
+      const padCls = v.mode === "3a" ? `top-pad-${state.stagePad3A}` : "";
+      const hostSub = v.mode === "today" ? "today" : "1a";
+
+      return `
+        <div class="card ${v.cls}">
+          <div class="card-hdr"><h3>${v.title}</h3>${v.tag}</div>
+          <div class="corner-frame ${state.showGuides ? "show-guides" : ""}">
+            <div class="corner-zoom" style="--host-acc:${host.color};">
+              <!-- Row 1 cropped -->
+              <div class="hk-row1" style="padding-left:6px;">
+                <div class="hk-row1-lit"></div>
+                <div class="nameplate" style="margin-left:70px;">
+                  <div class="np-col">
+                    <div class="np-top"><span class="np-swatch" style="background:${host.color};"></span><span>${host.name}</span><span class="np-dot"></span></div>
+                    <span class="np-sub">${host.os}</span>
+                  </div>
+                </div>
+              </div>
+              <!-- Row 2 -->
+              <div class="hk-row2 ${hasBottom ? "has-bottom-border" : ""}">
+                <div class="hk-sb-head ${hasRight ? "has-right-border" : ""} ${alignSb ? "align-sb" : ""} ${shortSep ? "has-short-sep" : ""}" style="width:${headW}px; padding-left:6px;">
+                  ${renderHostSquaresHTML(hostSub)}
+                </div>
+                <div class="hk-tabbar ${alignSb ? "pad-aligned" : ""}" style="gap:10px;">
+                  <span class="tab-name-grp"><span style="color:var(--hk-dim); display:inline-flex;">${ICON.pi}</span><span>riff-dusky-wolf</span></span>
+                </div>
+              </div>
+              <!-- Stage -->
+              <div class="hk-stage ${padCls}" style="grid-template-columns:${sbW}px 1fr; min-height:130px;">
+                <aside class="hk-sidebar">
+                  <div class="sb-board-btn" style="width:100%;"><span>Operators</span><span>8</span></div>
+                  <div class="sb-work-hdr"><span>WORK</span><span class="sb-filter-btn">${ICON.filter}</span></div>
+                  <div class="sb-chips"><span class="sb-chip">hexokit-3 6</span></div>
+                </aside>
+                <div class="hk-tiles" style="min-height:110px;">
+                  <div class="hk-tile focused">
+                    <div class="tile-hdr">
+                      <span class="t-glyph" style="display:inline-flex;">${ICON.pi}</span>
+                      <span class="t-title accent-on-focus">Pi</span>
+                      <span>· idle 1m</span>
+                    </div>
+                    <div class="tty-body" style="padding:5px 7px;">
+                      <div class="tmux-prompt"><span class="p1">hexokit.worktrees/dusky</span></div>
+                      <div class="tty-line dim">Code Bridge — xk code</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p>${v.desc}</p>
+        </div>`;
+    }).join("");
+  }
+
+  function syncSegs() {
+    const sync = (id, val) => {
+      document.querySelectorAll(`#${id} button`).forEach(b => {
+        b.classList.toggle("active", b.dataset.v === val);
+      });
+    };
+    sync("segSurface", state.surface);
+    sync("segHost", state.hostMode);
+    sync("segMulti", state.multiMode);
+    sync("segCorner", state.cornerMode);
+    sync("segMultiScenario", state.multiScenario);
+    sync("segTopPad", String(state.stagePad3A));
+
+    const mapSurf = { "tty": "1 surface (tty)", "tty+code": "2 surfaces (tty + code)", "tty+foreign": "2 surfaces (tty + @12/tty)", "code": "1 surface (code only)" };
+    const mapHost = { "today": "Today (broken)", "1a": "1A Tight Ring", "1b": "1B Ring + Bar", "1c": "1C Inset Inactive" };
+    const mapMulti = { "today": "Today (duplicated)", "2a": "2A Delegate", "2b": "2B Slim Local Tile" };
+    const mapCorner = { "today": "Today (Crosshair ┴)", "3a": "3A Seamless Chrome", "3b": "3B Continuous Rule", "3c": "3C Short Hairline" };
+
+    document.getElementById("lblSurface").textContent = mapSurf[state.surface];
+    document.getElementById("lblHost").textContent = mapHost[state.hostMode];
+    document.getElementById("lblMulti").textContent = mapMulti[state.multiMode];
+    document.getElementById("lblCorner").textContent = mapCorner[state.cornerMode];
+  }
+
+  function renderAll() {
+    syncSegs();
+    renderLiveWindow();
+    renderHostCompareSection();
+    renderMultiCompareSection();
+    renderCornerCompareSection();
+  }
+
+  // Event delegation for seg buttons
+  function bindSeg(id, prop) {
+    document.getElementById(id).addEventListener("click", e => {
+      const btn = e.target.closest("button[data-v]");
+      if (!btn) return;
+      state[prop] = prop === "stagePad3A" ? Number(btn.dataset.v) : btn.dataset.v;
+      if (prop === "surface") {
+        state.focusedTile = state.surface === "tty+foreign" ? "foreign" : "code";
+      }
+      renderAll();
+    });
+  }
+  bindSeg("segSurface", "surface");
+  bindSeg("segHost", "hostMode");
+  bindSeg("segMulti", "multiMode");
+  bindSeg("segCorner", "cornerMode");
+  bindSeg("segMultiScenario", "multiScenario");
+  bindSeg("segTopPad", "stagePad3A");
+
+  // Theme switcher
+  document.getElementById("themeSeg").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-theme]");
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    document.documentElement.dataset.mode = state.theme;
+    document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+    renderAll();
+  });
+
+  // Width slider
+  document.getElementById("winWidthRange").addEventListener("input", e => {
+    state.width = Number(e.target.value);
+    document.getElementById("winWidthVal").textContent = `${state.width}px`;
+    renderLiveWindow();
+  });
+
+  // Plumb guides toggle
+  document.getElementById("chkGuides").addEventListener("change", e => {
+    state.showGuides = e.target.checked;
+    renderCornerCompareSection();
+  });
+
+  // Presets
+  document.getElementById("btnPresetToday").addEventListener("click", () => {
+    state.hostMode = "today"; state.multiMode = "today"; state.cornerMode = "today"; state.surface = "tty+code";
+    renderAll();
+  });
+  document.getElementById("btnPresetRec").addEventListener("click", () => {
+    state.hostMode = "1a"; state.multiMode = "2a"; state.cornerMode = "3a"; state.surface = "tty+code";
+    renderAll();
+  });
+  document.getElementById("btnPresetCons").addEventListener("click", () => {
+    state.hostMode = "1a"; state.multiMode = "2a"; state.cornerMode = "3b"; state.surface = "tty+code";
+    renderAll();
+  });
+
+  // Global click handlers for interactive host squares, surface toggles, and tile focus
+  document.body.addEventListener("click", e => {
+    const sq = e.target.closest("[data-pick-host]");
+    if (sq) {
+      state.activeHostId = sq.dataset.pickHost;
+      renderAll();
+      return;
+    }
+    const tog = e.target.closest("[data-toggle-surf]");
+    if (tog) {
+      const k = tog.dataset.toggleSurf;
+      if (k === "code") {
+        state.surface = state.surface === "tty" ? "tty+code" : (state.surface === "tty+code" ? "tty" : "tty+code");
+      } else if (k === "tty") {
+        state.surface = state.surface === "tty+code" ? "code" : "tty+code";
+      }
+      renderAll();
+      return;
+    }
+    const tile = e.target.closest("#liveWindowMount [data-focus-tile]");
+    if (tile) {
+      state.focusedTile = tile.dataset.focusTile;
+      renderLiveWindow();
+    }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

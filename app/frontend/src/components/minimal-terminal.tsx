@@ -36,10 +36,16 @@ export function TerminalHeading({
   win,
   server,
   rename,
+  showTelemetry = true,
+  hasRightActions = false,
 }: {
   win: WindowInfo;
   server: string;
   rename?: TerminalHeadingRename;
+  /** Promote agent telemetry ([CLI · model] + usage) into Row 2 (solo local tty only). */
+  showTelemetry?: boolean;
+  /** True when right-side controls (e.g. paneActions) follow the usage pill so a divider separates them. */
+  hasRightActions?: boolean;
 }) {
   const { copiedKey, copy } = useCopyFeedback<"branch" | "folder">();
   const pane = win.panes?.find((p) => p.isActive) ?? win.panes?.[0];
@@ -119,20 +125,22 @@ export function TerminalHeading({
         )}
       </div>
 
-      {hasDetails ? (
-        <DetailsPopover
-          key={`${popoverKey}-chip`}
-          label="Agent details"
-          name={name}
-          triggerClassName={`${chipClass} cursor-pointer transition-colors hover:border-accent-green hover:bg-bg-card hover:text-text-primary`}
-          trigger={<span className="truncate">{chipLabel}</span>}
-        >
-          {agentDetailsContent}
-        </DetailsPopover>
-      ) : (
-        <span className={chipClass}>
-          <span className="truncate">{chipLabel}</span>
-        </span>
+      {showTelemetry && (
+        hasDetails ? (
+          <DetailsPopover
+            key={`${popoverKey}-chip`}
+            label="Agent details"
+            name={name}
+            triggerClassName={`${chipClass} cursor-pointer transition-colors hover:border-accent-green hover:bg-bg-card hover:text-text-primary`}
+            trigger={<span className="truncate">{chipLabel}</span>}
+          >
+            {agentDetailsContent}
+          </DetailsPopover>
+        ) : (
+          <span className={chipClass}>
+            <span className="truncate">{chipLabel}</span>
+          </span>
+        )
       )}
 
       {branch && (
@@ -159,8 +167,12 @@ export function TerminalHeading({
         </Tip>
       )}
 
-      {(usage?.percentText || speed) && (
-        <div className="ml-auto flex shrink-0 items-center border-r border-border pr-[14px]">
+      {showTelemetry && (usage?.percentText || speed) && (
+        <div
+          className={`ml-auto flex shrink-0 items-center${
+            hasRightActions ? " border-r border-border pr-[14px]" : ""
+          }`}
+        >
           <DetailsPopover
             key={`${popoverKey}-usage`}
             label="Agent details"

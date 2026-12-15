@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { Shell, STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "./shell";
+import { Shell, STAGE_PADDING_PX, STAGE_TOP_PADDING_PX, STAGE_COLUMN_GAP_PX } from "./shell";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { _resetForTests as resetOverlayPresence, count as overlayCount } from "@/lib/overlay-presence";
@@ -83,12 +83,13 @@ describe("Shell", () => {
     expect(outerGrid().style.gridTemplateAreas).toContain('"stage"');
     expect(outerGrid().style.gridTemplateAreas).toContain('"statusbar"');
     expect(outerGrid().style.gridTemplateAreas).not.toContain("topbar");
-    // The stage: inset ground, 6px padding/gap, sidebar + content columns with
-    // the bottombar scoped to the content column.
+    // The stage: inset ground, 2px top / 6px side & bottom padding and 6px
+    // column gap, sidebar + content columns with the bottombar scoped to the
+    // content column.
     expect(stage().style.gridArea).toBe("stage");
     expect(stage().style.gridTemplateAreas).toContain('"sidebar content"');
     expect(stage().style.gridTemplateAreas).toContain('"sidebar bottombar"');
-    expect(stage().style.padding).toBe(`${STAGE_PADDING_PX}px`);
+    expect(stage().style.padding).toBe(`${STAGE_TOP_PADDING_PX}px ${STAGE_PADDING_PX}px ${STAGE_PADDING_PX}px`);
     // No row-gap: grid gaps charge between tracks even at zero track height,
     // so a stage row-gap would sink the content column below the row-spanning
     // sidebar whenever the bottombar row is empty. The footer owns the seam,

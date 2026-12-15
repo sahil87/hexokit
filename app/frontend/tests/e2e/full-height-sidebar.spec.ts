@@ -114,18 +114,20 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
   });
 
   /**
-   * Proves: the 1px bottom border is ONE continuous line — it lives on the
-   * single full-width `<header>` (Row 2), which spans the entire viewport
-   * width; the head carries no border of its own.
+   * Proves: in seamless two-row desktop chrome, Row 1 owns the crisp 1px
+   * bottom rule bounding the host strip while Row 2 (`<header>`) and
+   * `SidebarHead` carry no bottom or right borders so the chrome ground flows
+   * continuously into the sidebar and around the floating content cards.
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
-   * 2. Assert exactly one `header` element exists and its box spans the full
-   *    1440px viewport width.
-   * 3. Read the header's computed `border-bottom-width`; assert `1px`.
-   * 4. Assert the head's computed `border-bottom-width` is `0px`.
+   * 2. Assert exactly one `header` element exists, spans the full 1440px
+   *    viewport width, and has `border-bottom-width` of `0px`.
+   * 3. Assert `SidebarHead` has `border-bottom-width` and `border-right-width`
+   *    of `0px`.
+   * 4. Assert Row 1 (`browser-host-strip`) retains its `1px` bottom border.
    */
-  test("the 1px seam stays on the single full-width header", async ({ page }) => {
+  test("Row 2 flows seamlessly into the chrome stage while Row 1 keeps its 1px bottom rule", async ({ page }) => {
     await gotoTerminal(page);
 
     const header = page.locator("header");
@@ -136,11 +138,16 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
     const borderWidth = await header.evaluate(
       (el) => getComputedStyle(el).borderBottomWidth,
     );
-    expect(borderWidth).toBe("1px");
-    const headBorderWidth = await head(page).evaluate(
+    expect(borderWidth).toBe("0px");
+    const headBorders = await head(page).evaluate((el) => ({
+      bottom: getComputedStyle(el).borderBottomWidth,
+      right: getComputedStyle(el).borderRightWidth,
+    }));
+    expect(headBorders).toEqual({ bottom: "0px", right: "0px" });
+    const row1Border = await page.getByTestId("browser-host-strip").evaluate(
       (el) => getComputedStyle(el).borderBottomWidth,
     );
-    expect(headBorderWidth).toBe("0px");
+    expect(row1Border).toBe("1px");
   });
 
   /**

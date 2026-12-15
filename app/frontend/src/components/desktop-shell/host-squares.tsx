@@ -7,6 +7,7 @@ import { hostColorInk, hostColorOutline } from "@/lib/host-colors";
 import { deriveUIColors } from "@/themes";
 import type { CssVarStyle } from "@/lib/shell-strip";
 import {
+  COMPACT_SQUARE_PITCH_PX,
   DRAG_THRESHOLD_PX,
   dragTarget,
   shellHostMenuRows,
@@ -55,7 +56,7 @@ export interface HostSquaresProps {
   visibleIndices?: number[];
   /** Number of hosts folded behind the `●+N` menu trigger (`> 0` renders it). */
   hiddenCount?: number;
-  /** Tighter square gap for `SidebarHead` (5px instead of 7px). */
+  /** Compact SidebarHead geometry (16px squares, 6px gap, 3px active ring spread). */
   compactGap?: boolean;
   /** Show accelerator digits inside squares (e.g. while ⌥⌘/Alt is held). */
   hintsOn?: boolean;
@@ -181,6 +182,8 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
+  const dragPitch = compactGap ? COMPACT_SQUARE_PITCH_PX : SQUARE_PITCH_PX;
+
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
     const gesture = gestureRef.current;
     if (!gesture) return;
@@ -190,7 +193,7 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       gesture.moved = true;
       onDraggingChange(true);
     }
-    const { to, offset } = dragTarget(gesture.fromSlot, dx, displayEntries.length);
+    const { to, offset } = dragTarget(gesture.fromSlot, dx, displayEntries.length, dragPitch);
     gesture.toSlot = to;
     setDrag({ id: gesture.id, fromSlot: gesture.fromSlot, toSlot: to, offset });
   };
@@ -254,6 +257,8 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
     }
   };
 
+  const containerStyle: CssVarStyle = { "--rk-strip-bg": chrome };
+
   return (
     <div
       ref={containerRef}
@@ -262,7 +267,8 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       data-testid="shell-host-squares"
       data-hints={hintsOn ? "on" : "off"}
       data-dragging={drag !== null ? "true" : "false"}
-      className={`rk-shell-no-drag rk-host-squares flex flex-none items-center ${compactGap ? "gap-[5px]" : "gap-[7px]"}`}
+      style={containerStyle}
+      className={`rk-shell-no-drag rk-host-squares flex flex-none items-center ${compactGap ? "rk-host-squares-compact gap-[6px]" : "gap-[7px]"}`}
       onKeyDown={onKeyDown}
       onPointerLeave={() => onHover(null)}
     >
@@ -280,11 +286,10 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
           if (outline !== null) style["--rk-sq-outline"] = outline;
         }
         if (drag) {
-          const pitch = compactGap ? 23 : SQUARE_PITCH_PX;
           style.transform = dragging
             ? `translateX(${drag.offset}px)`
             : slot !== displaySlot
-              ? `translateX(${(slot - displaySlot) * pitch}px)`
+              ? `translateX(${(slot - displaySlot) * dragPitch}px)`
               : undefined;
         }
         const label = row.active

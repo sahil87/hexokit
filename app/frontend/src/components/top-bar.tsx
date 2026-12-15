@@ -398,7 +398,10 @@ function SidebarHead({
 
     if (twoRowDesktop) {
       const measureSquares = () => {
-        const avail = head.clientWidth - 2 * HEAD_PAD_X_PX - brand.offsetWidth - HEAD_GAP_PX;
+        // Left padding is pl-3 (HEAD_PAD_X_PX = 12); right padding is pr-[6px]
+        // (STAGE_COLUMN_GAP_PX = 6) so the `+` button aligns flush with the
+        // sidebar right edge below (`sidebarWidth + STAGE_PADDING_PX`).
+        const avail = head.clientWidth - HEAD_PAD_X_PX - STAGE_COLUMN_GAP_PX - brand.offsetWidth - HEAD_GAP_PX;
         setSquaresAvailPx(Math.max(0, avail));
       };
       measureSquares();
@@ -445,7 +448,7 @@ function SidebarHead({
       <div
         ref={headRef}
         data-testid="sidebar-head"
-        className="absolute inset-y-0 left-0 flex items-center gap-2 border-r border-border pl-3 pr-3 overflow-hidden"
+        className="absolute inset-y-0 left-0 flex items-center gap-2 pl-3 pr-[6px]"
         style={{ width }}
       >
         <Tip label="Host">
@@ -1628,12 +1631,12 @@ export function TopBar({
     <>
       <header
         role={twoRowDesktop && !isShell() ? "presentation" : undefined}
-        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${showAgentTab || twoRowDesktop ? "border-b" : "border-b-[3px]"} border-border`}
-        // While the head shows, shift the bar's own grid right of the content
-        // column's left edge; the +12 restores the `px-3` offset relative to that
-        // edge (the grid otherwise starts 12px in from the window edge). Hidden:
-        // no inline padding — `px-3` alone.
-        style={headShown ? { paddingLeft: sidebarHeadWidth + 12 } : undefined}
+        className={`relative px-3 ${isShell() ? "" : "pt-[env(safe-area-inset-top)]"} ${showAgentTab || twoRowDesktop ? "" : "border-b-[3px] border-border"}`}
+        // While the head shows, shift Row 2 content right of the content
+        // column's left edge (`sidebarHeadWidth`). Two-row seamless chrome uses
+        // +6px to align with the tile header's px-1.5 icon axis; standalone
+        // single-row mode keeps +12px (`px-3`). Hidden: no inline padding.
+        style={headShown ? { paddingLeft: sidebarHeadWidth + (twoRowDesktop ? 6 : 12) } : undefined}
       >
         <QuakeLauncherFocusCapture />
         {twoRowDesktop && (
@@ -1669,9 +1672,9 @@ export function TopBar({
           />
         )}
         <div className={showAgentTab
-          ? "flex h-[35px] min-w-0 items-center gap-[18px] [&>div:empty]:hidden"
+          ? "flex h-[36px] min-w-0 items-center gap-[18px] [&>div:empty]:hidden"
           : twoRowDesktop
-            ? "grid h-[35px] grid-cols-[1fr_auto_1fr] items-center gap-2"
+            ? "grid h-[36px] grid-cols-[1fr_auto_1fr] items-center gap-2"
             : "grid grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[1fr_auto_1fr] items-center gap-2 py-2"}>
           <TipGroup>
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1931,7 +1934,13 @@ export function TopBar({
               prefix={WINDOW_PREFIX}
               operator={currentWindow.role === "operator"}
               renderDisplay={(rename) => (
-                <TerminalHeading win={currentWindow} server={server} rename={rename} />
+                <TerminalHeading
+                  win={currentWindow}
+                  server={server}
+                  rename={rename}
+                  showTelemetry={terminalToolbar.showTelemetry ?? true}
+                  hasRightActions={Boolean(paneActions)}
+                />
               )}
             />
           ) : (
@@ -2019,6 +2028,11 @@ export function TopBar({
           )}
 
           {paneActions && <div className="flex shrink-0 items-center gap-2.5">{paneActions}</div>}
+          {!paneActions && showAgentTab && terminalToolbar.splitActive && layout && onApplyLayout && (
+            <div className="flex shrink-0 items-center gap-2.5" data-testid="row2-split-layout-chip">
+              <LayoutChip layout={layout} onApply={applyLayoutTemplate} disabled={layoutTemplatesDisabled} />
+            </div>
+          )}
           <BarControls slot={twoRowDesktop || showAgentTab ? toolSlot : undefined}>
           <TipGroup>
           <div
