@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-15T18:55:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:33:31Z", first_started_at: "2026-12-15T18:55:53Z", active_s: 2258}
     review: {started_at: "2026-12-15T19:33:31Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:46:04Z", first_started_at: "2026-12-15T19:33:31Z", active_s: 753}
     hydrate: {started_at: "2026-12-15T19:46:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:49:34Z", first_started_at: "2026-12-15T19:46:04Z", active_s: 210}
-    ship: {started_at: "2026-12-15T19:49:34Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T19:49:34Z"}
-prs: []
+    ship: {started_at: "2026-12-15T19:49:34Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:51:59Z", first_started_at: "2026-12-15T19:49:34Z", active_s: 145}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1428
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 7902
-    deleted: 102
-    net: 7800
+    added: 7972
+    deleted: 120
+    net: 7852
     excluding:
         added: 5141
         deleted: 102
@@ -49,9 +50,9 @@ true_impact:
         added: 1366
         deleted: 24
         net: 1342
-    computed_at: "2026-12-15T19:49:35Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-15T19:51:59Z"
+    computed_at_stage: ship
 summary: Superpowered ⌘N tap-vs-hold workspace launcher and hop repo integration
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-15T19:49:35Z
+last_updated: 2026-12-15T19:51:59Z
