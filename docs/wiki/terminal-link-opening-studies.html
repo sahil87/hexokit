@@ -1,0 +1,1703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal Link Opening Studies — HexoKit</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --chrome: #141720;
+    --card: #171b24;
+    --inset: #0a0c12;
+    --tp: #e8eaf0;
+    --ts: #8690a3;
+    --tm: #5c6578;
+    --border: #384057;
+    --border-dim: rgba(56, 64, 87, 0.55);
+    --accent: #5b8af0;
+    --green: #22c55e;
+    --yellow: #facc15;
+    --purple: #c084fc;
+    --blue: #60a5fa;
+    --red: #f87171;
+    --amber: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7fb;
+    --chrome: #eceff5;
+    --card: #ffffff;
+    --inset: #e4e8f0;
+    --tp: #151923;
+    --ts: #535d72;
+    --tm: #7d8699;
+    --border: #c5ccd9;
+    --border-dim: rgba(160, 170, 188, 0.65);
+    --accent: #2563eb;
+    --green: #15803d;
+    --yellow: #b45309;
+    --purple: #7e22ce;
+    --blue: #1d4ed8;
+    --red: #dc2626;
+    --amber: #d97706;
+    --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tp);
+    font: 14px/1.55 var(--sans);
+    padding: 24px 28px 90px;
+  }
+  @media (max-width: 700px) { body { padding: 16px 14px 60px; } }
+
+  h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 {
+    font-size: 15px;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h3 {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ts);
+    margin: 18px 0 8px;
+    font-weight: 600;
+  }
+  p, li { color: var(--ts); font-size: 13px; max-width: 90ch; }
+  p b, li b { color: var(--tp); font-weight: 600; }
+  .sub { margin: 0 0 16px; color: var(--ts); }
+  code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    background: var(--inset);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--tp);
+    border: 1px solid var(--border-dim);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    color: var(--ts);
+    white-space: nowrap;
+    line-height: 1.3;
+  }
+
+  .tag {
+    display: inline-block;
+    font: 600 10px/1 var(--mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 3px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    vertical-align: middle;
+  }
+  .tag.rec { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+  .tag.bug { border-color: var(--red); color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+  .tag.new { border-color: var(--blue); color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+  .tag.warn { border-color: var(--amber); color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+
+  /* Sticky toolbar */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    padding: 10px 0;
+    margin: 0 0 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+  }
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font: 11px var(--mono);
+    color: var(--ts);
+  }
+  .tb-label {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 10px;
+    color: var(--tm);
+  }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .seg button, .btn {
+    font: 11.5px var(--mono);
+    color: var(--ts);
+    background: transparent;
+    border: 0;
+    padding: 4px 9px;
+    cursor: pointer;
+    transition: background 120ms, color 120ms;
+  }
+  .seg button + button { border-left: 1px solid var(--border-dim); }
+  .seg button:hover, .btn:hover { color: var(--tp); background: color-mix(in srgb, var(--tp) 6%, transparent); }
+  .seg button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--green) 16%, var(--inset));
+    color: var(--green);
+    font-weight: 600;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--card);
+  }
+  .btn.primary {
+    border-color: color-mix(in srgb, var(--green) 55%, var(--border));
+    color: var(--green);
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 10px 0 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-dim);
+    vertical-align: top;
+  }
+  th {
+    font: 600 10.5px var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ts);
+    background: var(--chrome);
+  }
+  tr:last-child td { border-bottom: 0; }
+  td { color: var(--ts); }
+  td b { color: var(--tp); }
+
+  /* Section 1: Dual-fire diagram */
+  .diag-shell {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 12px 0 18px;
+  }
+  .diag-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .flow-grid {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 14px;
+    align-items: center;
+  }
+  @media (max-width: 780px) { .flow-grid { grid-template-columns: 1fr; } }
+  .flow-source {
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    font: 11.5px/1.45 var(--mono);
+    text-align: center;
+  }
+  .flow-source .big { font-size: 12.5px; color: var(--tp); font-weight: 600; margin-bottom: 4px; }
+  .flow-branches { display: flex; flex-direction: column; gap: 10px; }
+  .branch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--inset);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font: 11.5px var(--mono);
+    transition: border-color 180ms, opacity 180ms, background 180ms;
+  }
+  .branch.active-red {
+    border-color: var(--red);
+    background: color-mix(in srgb, var(--red) 7%, var(--inset));
+  }
+  .branch.active-green {
+    border-color: var(--green);
+    background: color-mix(in srgb, var(--green) 7%, var(--inset));
+  }
+  .branch.blocked {
+    opacity: 0.45;
+    border-style: dashed;
+  }
+  .node {
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--tp);
+    white-space: nowrap;
+  }
+  .node.dest-ext { border-color: var(--blue); color: var(--blue); }
+  .node.dest-web { border-color: var(--green); color: var(--green); }
+  .node.cut { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 14%, var(--card)); font-weight: 600; }
+  .arrow { color: var(--tm); }
+  .branch-badge {
+    margin-left: auto;
+    font: 600 10px var(--mono);
+    padding: 2px 6px;
+    border-radius: 3px;
+    text-transform: uppercase;
+  }
+  .branch-badge.fire-red { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); border: 1px solid var(--red); }
+  .branch-badge.fire-green { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); border: 1px solid var(--green); }
+  .branch-badge.stopped { background: var(--card); color: var(--ts); border: 1px solid var(--border); }
+
+  /* Section 2: Live Playground */
+  .play-wrap {
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 12px 0 14px;
+  }
+  .play-topbar {
+    height: 36px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font: 11.5px var(--mono);
+    gap: 10px;
+  }
+  .play-topbar .left { display: flex; align-items: center; gap: 8px; color: var(--ts); }
+  .play-topbar .center { color: var(--tp); font-weight: 600; }
+  .play-topbar .center span { color: var(--ts); font-weight: 400; }
+  .play-topbar .right { display: flex; align-items: center; gap: 6px; }
+  .tile-toggle {
+    font: 11px var(--mono);
+    padding: 3px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--ts);
+    cursor: pointer;
+  }
+  .tile-toggle.on {
+    border-color: color-mix(in srgb, var(--green) 55%, var(--border));
+    background: color-mix(in srgb, var(--green) 12%, var(--inset));
+    color: var(--green);
+  }
+  .play-stage {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 6px;
+    min-height: 340px;
+    background: var(--inset);
+  }
+  .play-stage.single { grid-template-columns: 1fr; }
+  @media (max-width: 860px) { .play-stage { grid-template-columns: 1fr; } }
+
+  .tile {
+    background: var(--bg);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    min-height: 320px;
+  }
+  .tile.focused { border-color: color-mix(in srgb, var(--green) 60%, var(--border)); }
+  .tile-head {
+    height: 26px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 9px;
+    font: 10.5px var(--mono);
+    color: var(--ts);
+    flex-shrink: 0;
+  }
+  .tile-head b { color: var(--tp); font-weight: 600; }
+  .tile-head .close-btn {
+    background: transparent;
+    border: 0;
+    color: var(--ts);
+    cursor: pointer;
+    font: 12px var(--mono);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .tile-head .close-btn:hover { background: var(--inset); color: var(--tp); }
+
+  /* Mock terminal inside tile */
+  .term-body {
+    flex: 1;
+    padding: 10px 12px;
+    font: 12px/1.62 var(--mono);
+    color: var(--tp);
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+    cursor: text;
+  }
+  .term-line { white-space: pre-wrap; word-break: break-word; }
+  .t-dim { color: var(--tm); }
+  .t-sec { color: var(--ts); }
+  .t-green { color: var(--green); }
+  .t-blue { color: var(--blue); }
+  .t-amber { color: var(--amber); }
+  .t-purple { color: var(--purple); }
+  .term-link {
+    color: var(--blue);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+    text-underline-offset: 2px;
+    cursor: pointer;
+    border-radius: 2px;
+    padding: 0 1px;
+    transition: background 90ms, text-decoration-color 90ms;
+  }
+  .term-link:hover, .term-link.is-hovered {
+    background: color-mix(in srgb, var(--blue) 16%, transparent);
+    text-decoration-color: var(--blue);
+  }
+  .term-link.osc8 {
+    color: var(--purple);
+    text-decoration-color: color-mix(in srgb, var(--purple) 55%, transparent);
+    text-decoration-style: dotted;
+  }
+  .term-link.osc8:hover, .term-link.osc8.is-hovered {
+    background: color-mix(in srgb, var(--purple) 15%, transparent);
+    text-decoration-color: var(--purple);
+    text-decoration-style: solid;
+  }
+  .term-link.tab-url {
+    color: var(--green);
+    text-decoration-color: color-mix(in srgb, var(--green) 50%, transparent);
+  }
+  .term-link.tab-url:hover, .term-link.tab-url.is-hovered {
+    background: color-mix(in srgb, var(--green) 14%, transparent);
+    text-decoration-color: var(--green);
+  }
+
+  /* THE HOVER CARD (Tier-2 interactive link card) */
+  .link-card {
+    position: absolute;
+    z-index: 30;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: var(--shadow-card);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--tp);
+    max-width: min(390px, calc(100% - 16px));
+    overflow: hidden;
+    display: none;
+  }
+  .link-card.open { display: block; }
+  .link-card.static-demo {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    z-index: 1;
+  }
+  .lc-uri {
+    padding: 5px 9px;
+    font-size: 10.5px;
+    color: var(--ts);
+    border-bottom: 1px solid var(--border-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: color-mix(in srgb, var(--inset) 45%, var(--card));
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lc-kind {
+    font-size: 9.5px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--ts);
+    flex-shrink: 0;
+  }
+  .lc-kind.proxy { border-color: color-mix(in srgb, var(--amber) 55%, transparent); color: var(--amber); }
+  .lc-kind.tab { border-color: color-mix(in srgb, var(--green) 55%, transparent); color: var(--green); }
+  .lc-kind.ext { border-color: color-mix(in srgb, var(--blue) 50%, transparent); color: var(--blue); }
+  .lc-uri-text { overflow: hidden; text-overflow: ellipsis; }
+
+  .lc-actions {
+    display: flex;
+    align-items: stretch;
+  }
+  .lc-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: transparent;
+    border: 0;
+    color: var(--tp);
+    font: 11px/1 var(--mono);
+    padding: 6px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 90ms, color 90ms;
+  }
+  .lc-btn + .lc-btn { border-left: 1px solid var(--border-dim); }
+  .lc-btn:hover { background: color-mix(in srgb, var(--green) 13%, var(--inset)); color: var(--green); }
+  .lc-btn.primary { color: var(--green); font-weight: 500; }
+  .lc-btn.copied { color: var(--green); }
+  .lc-hint-only {
+    padding: 5px 9px;
+    font-size: 11px;
+    color: var(--ts);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .lc-hint-only b { color: var(--tp); font-weight: 500; }
+
+  /* Mock Web Tile (folder tab strip + URL bar + page) */
+  .web-strip {
+    height: 30px;
+    background: var(--inset);
+    box-shadow: inset 0 -1px 0 var(--border);
+    padding: 4px 6px 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .web-tab {
+    font: 11px var(--mono);
+    padding: 4px 8px;
+    border-radius: 5px 5px 0 0;
+    color: var(--ts);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 175px;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    border-bottom: 0;
+  }
+  .web-tab span.lbl { overflow: hidden; text-overflow: ellipsis; }
+  .web-tab.active {
+    background: var(--card);
+    color: var(--tp);
+    border-color: var(--border-dim);
+    position: relative;
+    z-index: 2;
+  }
+  .web-tab .x { color: var(--tm); font-size: 11px; }
+  .web-tab .x:hover { color: var(--tp); }
+  .web-urlbar {
+    height: 32px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    font: 11px var(--mono);
+    flex-shrink: 0;
+  }
+  .web-addr {
+    flex: 1;
+    height: 22px;
+    background: var(--inset);
+    border-radius: 4px;
+    padding: 0 7px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    color: var(--tp);
+  }
+  .web-addr .addr-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .web-page {
+    flex: 1;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    font: 12px/1.5 var(--sans);
+    color: var(--ts);
+    background: var(--bg);
+  }
+  .web-page .page-title { font: 600 13.5px var(--sans); color: var(--tp); }
+  .web-page .page-url { font: 11px var(--mono); color: var(--blue); word-break: break-all; }
+  .web-page .page-note {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+    font: 11.5px var(--mono);
+    color: var(--ts);
+  }
+
+  /* Event log strip below playground */
+  .event-strip {
+    border-top: 1px solid var(--border);
+    background: var(--chrome);
+    padding: 8px 12px;
+    font: 11px/1.5 var(--mono);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 115px;
+    overflow-y: auto;
+  }
+  .ev-row { display: flex; gap: 8px; align-items: baseline; }
+  .ev-tag {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .ev-tag.web { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+  .ev-tag.ext { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); }
+  .ev-tag.tab { background: color-mix(in srgb, var(--purple) 18%, transparent); color: var(--purple); }
+  .ev-tag.tty { background: var(--inset); color: var(--ts); border: 1px solid var(--border-dim); }
+  .ev-tag.copy { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+
+  /* Section 3: Variant gallery */
+  .variant-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 14px;
+    margin: 12px 0 18px;
+  }
+  .v-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .v-card.recommended { border-color: color-mix(in srgb, var(--green) 60%, var(--border)); }
+  .v-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .v-title { font: 600 13px var(--sans); color: var(--tp); }
+  .specimen {
+    background: var(--bg);
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .spec-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--tm); }
+  .spec-line { font: 11.5px var(--mono); color: var(--ts); }
+
+  /* Section 5: Mobile 375px frames */
+  .mobile-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin: 12px 0 18px;
+    align-items: flex-start;
+  }
+  .phone {
+    width: 340px;
+    max-width: 100%;
+    border: 2px solid var(--border);
+    border-radius: 18px;
+    background: var(--bg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: var(--shadow-card);
+  }
+  .phone-top {
+    height: 36px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    font: 11px var(--mono);
+    color: var(--tp);
+  }
+  .phone-switch {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    font-size: 10px;
+  }
+  .phone-switch span { padding: 2px 6px; color: var(--ts); }
+  .phone-switch span.on { background: color-mix(in srgb, var(--green) 16%, var(--inset)); color: var(--green); }
+  .phone-term {
+    padding: 10px;
+    font: 11px/1.6 var(--mono);
+    min-height: 180px;
+    position: relative;
+  }
+  .phone-bar {
+    background: var(--card);
+    border-top: 1px solid var(--green);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font: 11px var(--mono);
+  }
+  .phone-bar.hidden { display: none; }
+  .phone-bar-uri {
+    color: var(--ts);
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .phone-bar-btns {
+    display: flex;
+    gap: 6px;
+  }
+  .phone-bar-btns button {
+    flex: 1;
+    min-height: 32px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--tp);
+    font: 11px var(--mono);
+    cursor: pointer;
+  }
+  .phone-bar-btns button.primary {
+    border-color: var(--green);
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 12%, var(--inset));
+  }
+  .phone-bottom {
+    height: 40px;
+    background: var(--chrome);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 6px;
+    font: 10.5px var(--mono);
+    color: var(--ts);
+  }
+  .phone-chip {
+    padding: 4px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border-dim);
+    background: var(--card);
+  }
+
+  .callout {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--green);
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 12px 0;
+    font-size: 12.5px;
+    color: var(--ts);
+  }
+  .callout b { color: var(--tp); }
+</style>
+</head>
+<body>
+
+<h1>Terminal Link Opening Studies</h1>
+<p class="sub">
+  Eliminating double-opens (integrated web tile + external browser) and unifying terminal link behavior across all panes, TUIs, and URLs.
+  <span class="tag new">Proposal · Nothing built</span>
+</p>
+
+<div class="toolbar">
+  <div class="tb-group">
+    <span class="tb-label">Theme</span>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
+    </div>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">Platform</span>
+    <div class="seg" role="group" aria-label="Platform">
+      <button type="button" data-plat-btn="mac" aria-pressed="true">macOS (⌘)</button>
+      <button type="button" data-plat-btn="other" aria-pressed="false">Linux/Win (Ctrl)</button>
+    </div>
+  </div>
+  <div class="tb-group">
+    <span class="tb-label">Hover Card</span>
+    <div class="seg" role="group" aria-label="Hover card variant">
+      <button type="button" data-card-btn="adaptive" aria-pressed="true">A: Adaptive</button>
+      <button type="button" data-card-btn="two-line" aria-pressed="false">B: Always 2-line</button>
+      <button type="button" data-card-btn="hint" aria-pressed="false">C: Hint only</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<h2>1. Today Annotated — Why Links Open Twice <span class="tag bug">Current bug</span></h2>
+<p>
+  When a user clicks a link in a terminal pane today, <b>two completely independent paths fire on the same mouse click</b>.
+  <code>TerminalClient</code> calls <code>window.open</code> via xterm's <code>Linkifier2</code> (<code>linkHandler</code> + <code>WebLinksAddon</code>),
+  while xterm's <code>CoreMouseService</code> simultaneously streams SGR <code>mousedown</code> + <code>mouseup</code> to tmux (<code>set -g mouse on</code>) → the TUI (Claude Code, OpenCode, etc.), which invokes <code>xdg-open</code> / <code>$BROWSER=rk-browser</code> → <code>xk browse</code> → <code>POST /api/windows/{id}/open-url</code> → the integrated Web Tile.
+</p>
+
+<div class="diag-shell">
+  <div class="diag-controls">
+    <div class="tb-group">
+      <span class="tb-label">Scenario</span>
+      <div class="seg" id="diag-mode">
+        <button type="button" data-diag="today-tui" aria-pressed="true">Today · Plain click in TUI</button>
+        <button type="button" data-diag="today-bash" aria-pressed="false">Today · Plain click in bash</button>
+        <button type="button" data-diag="prop-plain" aria-pressed="false">Proposed · Plain click (any pane)</button>
+        <button type="button" data-diag="prop-mod" aria-pressed="false">Proposed · <span class="mod-sym">⌘</span>-click (any pane)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-grid">
+    <div class="flow-source">
+      <div class="big" id="diag-src-title">Left-click on URL</div>
+      <div id="diag-src-sub" style="color:var(--ts)">Mouse-tracking TUI (Claude / OpenCode)</div>
+    </div>
+    <div class="flow-branches">
+      <div class="branch active-red" id="diag-b1">
+        <span class="node">xterm Linkifier2</span>
+        <span class="arrow">→</span>
+        <span class="node" id="diag-b1-mid">openLink → window.open()</span>
+        <span class="arrow">→</span>
+        <span class="node dest-ext" id="diag-b1-dest">External Browser</span>
+        <span class="branch-badge fire-red" id="diag-b1-badge">Fires #1</span>
+      </div>
+      <div class="branch active-red" id="diag-b2">
+        <span class="node" id="diag-b2-gate">xterm CoreMouseService</span>
+        <span class="arrow">→</span>
+        <span class="node">tmux → TUI click</span>
+        <span class="arrow">→</span>
+        <span class="node">rk-browser / xdg-open</span>
+        <span class="arrow">→</span>
+        <span class="node dest-web">Integrated Web Tile</span>
+        <span class="branch-badge fire-red" id="diag-b2-badge">Fires #2</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Where the link lives</th>
+      <th>Today (plain click)</th>
+      <th>Proposed (plain click)</th>
+      <th>Proposed (<span class="mod-sym">⌘</span>-click)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Mouse-tracking TUI on Linux</b> (Claude Code, OpenCode)</td>
+      <td><b>Opens twice</b>: external browser + integrated web tile</td>
+      <td><b>Opens once</b>: integrated web tile</td>
+      <td><b>Opens once</b>: external browser</td>
+    </tr>
+    <tr>
+      <td><b>Mouse-tracking TUI on macOS</b> (<code>$BROWSER</code> or <code>/usr/bin/open</code>)</td>
+      <td><b>Opens twice</b> (web tile + external, or 2× external)</td>
+      <td><b>Opens once</b>: integrated web tile</td>
+      <td><b>Opens once</b>: external browser</td>
+    </tr>
+    <tr>
+      <td><b>Plain shell output</b> (<code>bash</code>, <code>git</code>, logs, <code>localhost:5173</code>)</td>
+      <td>Opens once externally (remote <code>localhost</code> fails)</td>
+      <td><b>Opens once</b>: integrated web tile (proxies remote <code>localhost</code>)</td>
+      <td><b>Opens once</b>: external browser</td>
+    </tr>
+    <tr>
+      <td><b>Canonical HexoKit tab URL</b> (<code>https://host/work/@5</code>)</td>
+      <td>Jumps in-shell + opens HexoKit nested in web tile</td>
+      <td><b>Jumps once</b> in-app to tab <code>@5</code></td>
+      <td><b>Opens once</b>: external browser</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ====================================================================== -->
+<h2>2. Live Playground — Unified Click Model &amp; Hover Card <span class="tag rec">Interactive</span></h2>
+<p>
+  Try <b>hovering</b>, <b>plain-clicking</b>, <b><span class="mod-sym">⌘</span>-clicking</b>, <b>dragging &gt;5 px off a link</b>, and <b>clicking non-link text</b> inside the terminal below.
+  Switch the toolbar's <b>Hover Card</b> variant (A / B / C) and <b>Platform</b> to feel every state live.
+</p>
+
+<div class="play-wrap">
+  <div class="play-topbar">
+    <div class="left">
+      <span>work</span> <span class="t-dim">/</span> <span>hexokit</span>
+    </div>
+    <div class="center"><span>Tab:</span> claude-pr-review</div>
+    <div class="right">
+      <button type="button" class="tile-toggle on" id="pg-toggle-web" title="Toggle Web tile visibility">Web tile: Open</button>
+      <button type="button" class="tile-toggle" id="pg-clear-log">Clear log</button>
+    </div>
+  </div>
+
+  <div class="play-stage" id="pg-stage">
+    <!-- Terminal Tile -->
+    <div class="tile focused" id="pg-tty-tile">
+      <div class="tile-head">
+        <span><b>Terminal</b> · claude (mouse tracking on)</span>
+        <span class="t-dim">plain = Web tile · <span class="mod-sym">⌘</span>-click = External</span>
+      </div>
+      <div class="term-body" id="pg-term">
+        <div class="term-line"><span class="t-green">●</span> <span class="t-sec">Claude Code · PR #1394 checks passed</span></div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">1. Bare public URL:</span></div>
+        <div class="term-line">   PR ready at <span class="term-link" data-uri="https://github.com/sahil87/hexokit/pull/1394" data-kind="bare">https://github.com/sahil87/hexokit/pull/1394</span></div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">2. OSC 8 masked link (display text ≠ URI):</span></div>
+        <div class="term-line">   Review diff in <span class="term-link osc8" data-uri="https://github.com/sahil87/hexokit/pull/1394/files" data-kind="osc8">View PR #1394 files</span> or open <span class="term-link osc8" data-uri="https://hexokit.com/docs/surface-layout" data-kind="osc8">Layout docs</span>.</div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">3. Host-local dev server (proxied automatically in Web tile):</span></div>
+        <div class="term-line">   <span class="t-green">➜</span>  Local:   <span class="term-link" data-uri="http://localhost:5173/dashboard" data-kind="bare" data-local="1">http://localhost:5173/dashboard</span></div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">4. Long wrapped URL (2 rows):</span></div>
+        <div class="term-line">   Issue: <span class="term-link" data-uri="https://linear.app/hexokit/issue/HEX-412/fix-double-opening-terminal-links-in-tui-panes" data-kind="wrapped">https://linear.app/hexokit/issue/HEX-412/
+   fix-double-opening-terminal-links-in-tui-panes</span></div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">5. Canonical HexoKit tab URL (in-app tab jump on plain click):</span></div>
+        <div class="term-line">   Worker tab: <span class="term-link tab-url" data-uri="https://loom2.tail.ts.net/work/@5" data-kind="tab">https://loom2.tail.ts.net/work/@5</span></div>
+        <div class="term-line"></div>
+        <div class="term-line"><span class="t-dim">Click this plain text to verify normal tmux / TUI pass-through.</span></div>
+
+        <!-- Live Floating Hover Card (clamped inside terminal tile!) -->
+        <div class="link-card" id="pg-card" role="dialog" aria-label="Link actions"></div>
+      </div>
+    </div>
+
+    <!-- Integrated Web Tile -->
+    <div class="tile" id="pg-web-tile">
+      <div class="tile-head">
+        <span><b>Web</b> · integrated browser</span>
+        <button type="button" class="close-btn" id="pg-close-web" title="Close Web tile">×</button>
+      </div>
+      <div class="web-strip" id="pg-web-strip"></div>
+      <div class="web-urlbar">
+        <span class="t-dim">◀ ▶ ↻</span>
+        <div class="web-addr" id="pg-web-addr">
+          <span class="lc-kind ext" id="pg-web-chip">external</span>
+          <span class="addr-text" id="pg-web-addr-text">No tab open — plain-click a link in the terminal</span>
+        </div>
+        <span class="t-dim" title="Open in browser">↗</span>
+      </div>
+      <div class="web-page" id="pg-web-page">
+        <div class="page-title">Web tile ready</div>
+        <div>Plain-click any link in the terminal on the left (or click <b>Web tile</b> in its hover card) to open it here.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="event-strip" id="pg-log">
+    <div class="ev-row">
+      <span class="ev-tag tty">ready</span>
+      <span>Hover a link for 250 ms to inspect the card · Plain-click → Web tile · <span class="mod-sym">⌘</span>-click → External browser</span>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<h2>3. Hover Card Variants — Side-by-Side Comparison</h2>
+<p>
+  Every variant stays <b>clamped inside the terminal tile's bounds</b> (Floating UI <code>shift</code> + <code>flip</code> constrained to the terminal container),
+  so it never crosses into a neighboring native <code>WebContentsView</code> web tile in the Desktop Shell and never needs <code>useOccludes("transient")</code> (no web-tile flicker on hover).
+</p>
+
+<div class="variant-grid">
+  <!-- Option A -->
+  <div class="v-card recommended">
+    <div class="v-head">
+      <span class="v-title">Option A — Adaptive</span>
+      <span class="tag rec">Recommended</span>
+    </div>
+    <p style="margin:0">
+      1-line compact action bar on bare single-line URLs (no redundant URI repeat); expands to 2 lines automatically for <b>OSC 8 masked links</b> and <b>wrapped multi-line URLs</b> so you always see the full target before clicking.
+    </p>
+
+    <div class="specimen">
+      <div class="spec-label">Bare URL (1-line)</div>
+      <div class="link-card static-demo">
+        <div class="lc-actions">
+          <button type="button" class="lc-btn primary">Web tile</button>
+          <button type="button" class="lc-btn">Open ↗ <kbd class="mod-sym">⌘</kbd></button>
+          <button type="button" class="lc-btn">Copy</button>
+        </div>
+      </div>
+      <div class="spec-line">… <span class="term-link is-hovered">https://github.com/sahil87/hexokit/pull/1394</span> …</div>
+    </div>
+
+    <div class="specimen">
+      <div class="spec-label">OSC 8 masked link (2-line reveals real URI)</div>
+      <div class="link-card static-demo">
+        <div class="lc-uri">
+          <span class="lc-kind ext">external</span>
+          <span class="lc-uri-text">https://github.com/sahil87/hexokit/pull/1394/files</span>
+        </div>
+        <div class="lc-actions">
+          <button type="button" class="lc-btn primary">Web tile</button>
+          <button type="button" class="lc-btn">Open ↗ <kbd class="mod-sym">⌘</kbd></button>
+          <button type="button" class="lc-btn">Copy</button>
+        </div>
+      </div>
+      <div class="spec-line">… Review diff in <span class="term-link osc8 is-hovered">View PR #1394 files</span> …</div>
+    </div>
+  </div>
+
+  <!-- Option B -->
+  <div class="v-card">
+    <div class="v-head">
+      <span class="v-title">Option B — Always 2-Line</span>
+      <span class="tag">Uniform</span>
+    </div>
+    <p style="margin:0">
+      Always renders the normalized destination header (with kind chip: <code>:5173 proxy</code>, <code>tab</code>, <code>external</code>) above the action row. Slightly taller over bare URLs, completely uniform height across all link kinds.
+    </p>
+
+    <div class="specimen">
+      <div class="spec-label">Bare local URL (shows proxy routing upfront)</div>
+      <div class="link-card static-demo">
+        <div class="lc-uri">
+          <span class="lc-kind proxy">:5173 proxy</span>
+          <span class="lc-uri-text">http://localhost:5173/dashboard</span>
+        </div>
+        <div class="lc-actions">
+          <button type="button" class="lc-btn primary">Web tile</button>
+          <button type="button" class="lc-btn">Open ↗ <kbd class="mod-sym">⌘</kbd></button>
+          <button type="button" class="lc-btn">Copy</button>
+        </div>
+      </div>
+      <div class="spec-line">➜ Local: <span class="term-link is-hovered">http://localhost:5173/dashboard</span></div>
+    </div>
+
+    <div class="specimen">
+      <div class="spec-label">Canonical HexoKit tab URL</div>
+      <div class="link-card static-demo">
+        <div class="lc-uri">
+          <span class="lc-kind tab">work / @5</span>
+          <span class="lc-uri-text">https://loom2.tail.ts.net/work/@5</span>
+        </div>
+        <div class="lc-actions">
+          <button type="button" class="lc-btn primary">Jump to tab</button>
+          <button type="button" class="lc-btn">Open ↗ <kbd class="mod-sym">⌘</kbd></button>
+          <button type="button" class="lc-btn">Copy</button>
+        </div>
+      </div>
+      <div class="spec-line">Worker: <span class="term-link tab-url is-hovered">https://loom2.tail.ts.net/work/@5</span></div>
+    </div>
+  </div>
+
+  <!-- Option C -->
+  <div class="v-card">
+    <div class="v-head">
+      <span class="v-title">Option C — Tier-1 Hint Only</span>
+      <span class="tag">Minimal</span>
+    </div>
+    <p style="margin:0">
+      Non-interactive <code>Tip</code>-class bubble (<code>pointer-events: none</code>). Zero hover-bridge machinery, cannot accidentally intercept clicks on the line above — but offers no clickable <b>Copy</b> or mouse-only <b>Open ↗</b> button.
+    </p>
+
+    <div class="specimen">
+      <div class="spec-label">Bare URL</div>
+      <div class="link-card static-demo">
+        <div class="lc-hint-only">
+          <b>Click</b> Web tile <span class="t-dim">·</span> <b><span class="mod-sym">⌘</span>-click</b> Open ↗
+        </div>
+      </div>
+      <div class="spec-line">… <span class="term-link is-hovered">https://github.com/sahil87/hexokit/pull/1394</span> …</div>
+    </div>
+
+    <div class="specimen">
+      <div class="spec-label">OSC 8 masked link</div>
+      <div class="link-card static-demo">
+        <div class="lc-uri">
+          <span class="lc-uri-text">https://github.com/sahil87/hexokit/pull/1394/files</span>
+        </div>
+        <div class="lc-hint-only">
+          <b>Click</b> Web tile <span class="t-dim">·</span> <b><span class="mod-sym">⌘</span>-click</b> Open ↗
+        </div>
+      </div>
+      <div class="spec-line">… Review diff in <span class="term-link osc8 is-hovered">View PR #1394 files</span> …</div>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<h2>4. Event Mechanics &amp; Edge Cases</h2>
+
+<div class="callout">
+  <b>How single-open is guaranteed mechanically:</b>
+  Both <code>Terminal.options.linkHandler</code> and <code>WebLinksAddon</code> register <code>hover</code> / <code>leave</code> callbacks that populate <code>hoveredLinkRef</code> (URI + cell range + link kind).
+  A capture-phase listener on the terminal container (the same proven pattern used for <code>ctrl+wheel</code> zoom and coarse-pointer focus gating in <code>terminal-client.tsx</code>) intercepts left <code>mousedown</code> whenever <code>hoveredLinkRef.current</code> is set and <code>!e.shiftKey</code>:
+  calling <code>e.preventDefault()</code> + <code>e.stopPropagation()</code> stops xterm's <code>CoreMouseService</code> from sending SGR press/release bytes to tmux. On matching <code>mouseup</code> within <code>5 px</code>, HexoKit dispatches <b>exactly one</b> open (Web Tile or External) and focuses the terminal.
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Edge case</th>
+      <th>Proposed handling</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Drag-selecting text starting on a URL</b></td>
+      <td>Pointer movement &gt; 5 px cancels the link click (nothing opens). Users select URL text via <b>Copy</b> in the hover card, <code>Shift+drag</code> (bypasses link capture &amp; tmux mouse), or starting the drag adjacent to the URL — matching browser <code>&lt;a&gt;</code> behavior.</td>
+    </tr>
+    <tr>
+      <td><b>Non-left buttons &amp; <code>Shift+Click</code></b></td>
+      <td>Ignored by link capture (`button !== 0 || shiftKey`) — right-click context menus and `Shift` local selection stay untouched.</td>
+    </tr>
+    <tr>
+      <td><b>Hovering while output scrolls</b></td>
+      <td><code>hoveredLinkRef</code> clears on xterm <code>leave</code>, container <code>mouseleave</code>, <code>wheel</code>, <code>keydown</code>, and window switch — stale URIs never fire.</td>
+    </tr>
+    <tr>
+      <td><b>Canonical HexoKit tab URL</b> (<code>https://host/server/@N</code>)</td>
+      <td>Plain click jumps in-app to that tab (Desktop Shell <code>openHostPath</code> / SPA TanStack Router) instead of nesting HexoKit inside a web tile. <code>⌘/Ctrl-click</code> (or <code>Open ↗</code>) opens externally.</td>
+    </tr>
+    <tr>
+      <td><b>Board panes &amp; Quake drawer</b> (no co-located web tile)</td>
+      <td>Plain click posts to the pane's backing window <code>/open-url</code> and raises the existing <code>useAgentLinkNotice</code> toast (<code>"Opened … in &lt;tab&gt; · Show"</code>), or falls back to external if the pane has no window context. <code>⌘/Ctrl-click</code> opens externally directly.</td>
+    </tr>
+    <tr>
+      <td><b>Web viewer iframe <code>X-Frame-Options: DENY</code></b></td>
+      <td>Plain click still opens in the web tile consistently; the tile's existing refusal card provides a 1-click <b>Open in browser ↗</b> escape hatch, and <code>⌘/Ctrl-click</code> or hover card <b>Open ↗</b> skips framing immediately.</td>
+    </tr>
+    <tr>
+      <td><b>Web strip full (16 tabs)</b></td>
+      <td>Reuses <code>/open-url</code>'s existing <code>shown: false</code> contract — shows a toast with the URL and an <b>Open ↗</b> action so the click is never silently lost.</td>
+    </tr>
+    <tr>
+      <td><b>Agent-initiated <code>xk browse</code> / <code>xdg-open</code></b></td>
+      <td>Unchanged — still routes to the calling tab's Web Tile. Never collides with user clicks because user clicks are swallowed before tmux sees them.</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ====================================================================== -->
+<h2>5. Mobile / Coarse-Pointer Experience (375 px)</h2>
+<p>
+  Phones and tablets have no hover state and no <code>⌘</code> / <code>Ctrl</code> key. Tap a link in either phone frame below to compare the two touch options:
+</p>
+
+<div class="mobile-grid">
+  <!-- M1 -->
+  <div>
+    <h3 style="margin-top:0">M1 — Direct Tap Opens Web Tile</h3>
+    <p style="max-width:340px;margin:0 0 8px">1:1 parity with desktop plain click. Fastest path, but no direct external-open or copy gesture on touch and higher risk of accidental opens when tapping to show the keyboard.</p>
+    <div class="phone" id="phone-m1">
+      <div class="phone-top">
+        <span>☰ claude-review</span>
+        <div class="phone-switch">
+          <span class="on" id="m1-sw-tty">TTY</span>
+          <span id="m1-sw-web">Web</span>
+        </div>
+      </div>
+      <div class="phone-term" id="m1-body">
+        <div class="term-line"><span class="t-green">●</span> PR checks green</div>
+        <div class="term-line"><span class="term-link" data-m1-uri="https://github.com/sahil87/hexokit/pull/1394">https://github.com/sahil87/hexokit/pull/1394</span></div>
+        <div class="term-line" style="margin-top:8px"><span class="t-dim">Tap link above to test M1</span></div>
+      </div>
+      <div class="phone-bottom">
+        <span class="phone-chip">Esc</span>
+        <span class="phone-chip">Tab</span>
+        <span class="phone-chip">Ctrl</span>
+        <span class="phone-chip">↑</span>
+        <span class="phone-chip">↓</span>
+        <span class="phone-chip">🔒</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- M2 -->
+  <div>
+    <h3 style="margin-top:0">M2 — Tap Pops Link Action Bar <span class="tag rec">Recommended</span></h3>
+    <p style="max-width:340px;margin:0 0 8px">Tapping a link docks the same 3 actions above the bottom bar. Prevents accidental focus-tap hijacks and gives phone users <b>Open ↗</b> and <b>Copy</b> without a modifier key.</p>
+    <div class="phone" id="phone-m2">
+      <div class="phone-top">
+        <span>☰ claude-review</span>
+        <div class="phone-switch">
+          <span class="on" id="m2-sw-tty">TTY</span>
+          <span id="m2-sw-web">Web</span>
+        </div>
+      </div>
+      <div class="phone-term" id="m2-body">
+        <div class="term-line"><span class="t-green">●</span> PR checks green</div>
+        <div class="term-line"><span class="term-link" data-m2-uri="https://github.com/sahil87/hexokit/pull/1394">https://github.com/sahil87/hexokit/pull/1394</span></div>
+        <div class="term-line" style="margin-top:6px">Preview: <span class="term-link osc8" data-m2-uri="http://localhost:5173/dashboard">Local dev server</span></div>
+        <div class="term-line" style="margin-top:8px"><span class="t-dim" id="m2-status">Tap a link above to test M2</span></div>
+      </div>
+      <div class="phone-bar hidden" id="m2-bar">
+        <div class="phone-bar-uri" id="m2-bar-uri"></div>
+        <div class="phone-bar-btns">
+          <button type="button" class="primary" id="m2-btn-web">Web tile</button>
+          <button type="button" id="m2-btn-ext">Open ↗</button>
+          <button type="button" id="m2-btn-copy">Copy</button>
+        </div>
+      </div>
+      <div class="phone-bottom">
+        <span class="phone-chip">Esc</span>
+        <span class="phone-chip">Tab</span>
+        <span class="phone-chip">Ctrl</span>
+        <span class="phone-chip">↑</span>
+        <span class="phone-chip">↓</span>
+        <span class="phone-chip">🔒</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<h2>6. Decisions &amp; Open Choices</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Topic</th>
+      <th>Proposed decision</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Click model (desktop)</b></td>
+      <td>Plain click → <b>Integrated Web Tile</b>; <code>⌘-click</code> (macOS) / <code>Ctrl-click</code> (Linux/Win) → <b>External Browser</b>. Same rule for every URL and every pane.</td>
+      <td><span class="tag rec">Aligned</span></td>
+    </tr>
+    <tr>
+      <td><b>Double-open fix</b></td>
+      <td>Capture-phase <code>mousedown</code>/<code>mouseup</code> swallow on hovered link (when <code>!shiftKey</code>) so tmux / TUI never receives the click. Drag &gt; 5 px cancels cleanly.</td>
+      <td><span class="tag rec">Aligned</span></td>
+    </tr>
+    <tr>
+      <td><b>Canonical HexoKit tab URLs</b></td>
+      <td>Plain click jumps in-app to that tab (never nests HexoKit inside a web tile); <code>⌘/Ctrl-click</code> opens externally.</td>
+      <td><span class="tag new">Confirm</span></td>
+    </tr>
+    <tr>
+      <td><b>Hover card density</b></td>
+      <td><b>Option A (Adaptive)</b> — 1-line action bar for bare URLs, 2-line with URI header for OSC 8 masked &amp; wrapped URLs. Clamped inside terminal tile bounds.</td>
+      <td><span class="tag new">Choose A / B / C</span></td>
+    </tr>
+    <tr>
+      <td><b>Mobile / touch tap</b></td>
+      <td><b>M2 (Docked action bar)</b> vs <b>M1 (Direct open in Web Tile)</b>.</td>
+      <td><span class="tag new">Choose M1 / M2</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<script>
+(function () {
+  let platform = "mac";
+  let cardVariant = "adaptive";
+  let webOpen = true;
+  let webTabs = [];
+  let activeWebIdx = -1;
+
+  const modLabel = () => (platform === "mac" ? "⌘" : "Ctrl");
+
+  function syncModLabels() {
+    document.querySelectorAll(".mod-sym").forEach((el) => {
+      el.textContent = modLabel();
+    });
+  }
+
+  // Toolbar: Theme
+  document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = btn.getAttribute("data-theme-btn");
+      document.documentElement.dataset.theme = t === "light" ? "light" : "";
+      document.querySelectorAll("[data-theme-btn]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === btn))
+      );
+    });
+  });
+
+  // Toolbar: Platform
+  document.querySelectorAll("[data-plat-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      platform = btn.getAttribute("data-plat-btn");
+      document.querySelectorAll("[data-plat-btn]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === btn))
+      );
+      syncModLabels();
+      if (hoveredEl) renderCardFor(hoveredEl);
+    });
+  });
+
+  // Toolbar: Hover card variant
+  document.querySelectorAll("[data-card-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      cardVariant = btn.getAttribute("data-card-btn");
+      document.querySelectorAll("[data-card-btn]").forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === btn))
+      );
+      if (hoveredEl) renderCardFor(hoveredEl);
+    });
+  });
+
+  // Section 1: Dual-fire diagram
+  const diagButtons = document.querySelectorAll("[data-diag]");
+  function applyDiag(mode) {
+    const srcTitle = document.getElementById("diag-src-title");
+    const srcSub = document.getElementById("diag-src-sub");
+    const b1 = document.getElementById("diag-b1");
+    const b1Mid = document.getElementById("diag-b1-mid");
+    const b1Dest = document.getElementById("diag-b1-dest");
+    const b1Badge = document.getElementById("diag-b1-badge");
+    const b2 = document.getElementById("diag-b2");
+    const b2Gate = document.getElementById("diag-b2-gate");
+    const b2Badge = document.getElementById("diag-b2-badge");
+
+    b1.className = "branch";
+    b2.className = "branch";
+    b1Dest.className = "node dest-ext";
+    b2Gate.className = "node";
+
+    if (mode === "today-tui") {
+      srcTitle.textContent = "Plain click on URL";
+      srcSub.textContent = "Mouse-tracking TUI (Claude / OpenCode)";
+      b1.classList.add("active-red");
+      b1Mid.textContent = "openLink → window.open()";
+      b1Dest.textContent = "External Browser";
+      b1Badge.className = "branch-badge fire-red";
+      b1Badge.textContent = "Fires #1";
+
+      b2.classList.add("active-red");
+      b2Gate.textContent = "xterm CoreMouseService";
+      b2Badge.className = "branch-badge fire-red";
+      b2Badge.textContent = "Fires #2 (double!)";
+    } else if (mode === "today-bash") {
+      srcTitle.textContent = "Plain click on URL";
+      srcSub.textContent = "Plain shell (bash / git / logs)";
+      b1.classList.add("active-green");
+      b1Mid.textContent = "openLink → window.open()";
+      b1Dest.textContent = "External Browser";
+      b1Badge.className = "branch-badge fire-green";
+      b1Badge.textContent = "Fires (remote localhost fails)";
+
+      b2.classList.add("blocked");
+      b2Gate.textContent = "xterm CoreMouseService";
+      b2Badge.className = "branch-badge stopped";
+      b2Badge.textContent = "No TUI handler";
+    } else if (mode === "prop-plain") {
+      srcTitle.textContent = "Plain click on URL";
+      srcSub.textContent = "Any pane (TUI or bash)";
+      b1.classList.add("active-green");
+      b1Mid.textContent = "capture → POST /open-url";
+      b1Dest.className = "node dest-web";
+      b1Dest.textContent = "Integrated Web Tile";
+      b1Badge.className = "branch-badge fire-green";
+      b1Badge.textContent = "Single open";
+
+      b2.classList.add("blocked");
+      b2Gate.className = "node cut";
+      b2Gate.textContent = "Swallowed (stopPropagation)";
+      b2Badge.className = "branch-badge stopped";
+      b2Badge.textContent = "Blocked";
+    } else {
+      srcTitle.textContent = modLabel() + "-click on URL";
+      srcSub.textContent = "Any pane (TUI or bash)";
+      b1.classList.add("active-green");
+      b1Mid.textContent = "capture → window.open()";
+      b1Dest.textContent = "External Browser";
+      b1Badge.className = "branch-badge fire-green";
+      b1Badge.textContent = "Single open";
+
+      b2.classList.add("blocked");
+      b2Gate.className = "node cut";
+      b2Gate.textContent = "Swallowed (stopPropagation)";
+      b2Badge.className = "branch-badge stopped";
+      b2Badge.textContent = "Blocked";
+    }
+  }
+  diagButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      diagButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      applyDiag(btn.getAttribute("data-diag"));
+    });
+  });
+
+  // Section 2: Interactive Playground
+  const stage = document.getElementById("pg-stage");
+  const webTile = document.getElementById("pg-web-tile");
+  const toggleWebBtn = document.getElementById("pg-toggle-web");
+  const closeWebBtn = document.getElementById("pg-close-web");
+  const webStrip = document.getElementById("pg-web-strip");
+  const webChip = document.getElementById("pg-web-chip");
+  const webAddrText = document.getElementById("pg-web-addr-text");
+  const webPage = document.getElementById("pg-web-page");
+  const logEl = document.getElementById("pg-log");
+  const termEl = document.getElementById("pg-term");
+  const cardEl = document.getElementById("pg-card");
+
+  function logEvent(kind, tagText, msg) {
+    const row = document.createElement("div");
+    row.className = "ev-row";
+    row.innerHTML = `<span class="ev-tag ${kind}">${tagText}</span><span>${msg}</span>`;
+    logEl.prepend(row);
+  }
+
+  document.getElementById("pg-clear-log").addEventListener("click", () => {
+    logEl.innerHTML = "";
+  });
+
+  function setWebVisible(show) {
+    webOpen = show;
+    webTile.style.display = show ? "flex" : "none";
+    stage.classList.toggle("single", !show);
+    toggleWebBtn.classList.toggle("on", show);
+    toggleWebBtn.textContent = show ? "Web tile: Open" : "Web tile: Closed";
+  }
+  toggleWebBtn.addEventListener("click", () => setWebVisible(!webOpen));
+  closeWebBtn.addEventListener("click", () => setWebVisible(false));
+
+  function classifyUri(uri) {
+    if (uri.includes("loom2.tail.ts.net/work/@")) return { kind: "tab", chip: "work / @5", cls: "tab", label: "work/@5" };
+    if (uri.startsWith("http://localhost:")) {
+      const m = uri.match(/:(\d+)/);
+      const port = m ? m[1] : "80";
+      return { kind: "proxy", chip: `:${port} proxy`, cls: "proxy", label: `localhost:${port}` };
+    }
+    try {
+      const u = new URL(uri);
+      return { kind: "ext", chip: "external", cls: "ext", label: u.hostname + (u.pathname.length > 1 ? u.pathname.slice(0, 14) : "") };
+    } catch {
+      return { kind: "ext", chip: "external", cls: "ext", label: uri.slice(0, 20) };
+    }
+  }
+
+  function renderWebTile() {
+    webStrip.innerHTML = "";
+    webTabs.forEach((tab, i) => {
+      const el = document.createElement("div");
+      el.className = "web-tab" + (i === activeWebIdx ? " active" : "");
+      el.innerHTML = `<span class="lbl">${tab.label}</span><span class="x" data-close="${i}">×</span>`;
+      el.addEventListener("click", (e) => {
+        if (e.target.hasAttribute("data-close")) {
+          webTabs.splice(i, 1);
+          if (activeWebIdx >= webTabs.length) activeWebIdx = webTabs.length - 1;
+          renderWebTile();
+          return;
+        }
+        activeWebIdx = i;
+        renderWebTile();
+      });
+      webStrip.appendChild(el);
+    });
+
+    if (activeWebIdx < 0 || !webTabs[activeWebIdx]) {
+      webChip.className = "lc-kind ext";
+      webChip.textContent = "empty";
+      webAddrText.textContent = "No tab open — plain-click a link in the terminal";
+      webPage.innerHTML = `<div class="page-title">Web tile ready</div><div>Plain-click any link in the terminal to open it here.</div>`;
+      return;
+    }
+
+    const cur = webTabs[activeWebIdx];
+    webChip.className = `lc-kind ${cur.cls}`;
+    webChip.textContent = cur.chip;
+    webAddrText.textContent = cur.uri.replace(/^https?:\/\//, "");
+    const note = cur.kind === "proxy"
+      ? `Proxied from remote host via <code>/proxy/5173/dashboard</code> — works from laptop &amp; phone.`
+      : `Opened in the integrated Web Tile (Desktop Shell renders natively via WebContentsView; web browser iframes with <b>Open ↗</b> fallback).`;
+    webPage.innerHTML = `
+      <div class="page-title">${cur.label}</div>
+      <div class="page-url">${cur.uri}</div>
+      <div class="page-note">${note}</div>
+    `;
+  }
+
+  function openInWebTile(uri) {
+    const info = classifyUri(uri);
+    if (info.kind === "tab") {
+      logEvent("tab", "in-app jump", `Routed canonical tab URL directly to <b>${info.chip}</b> (never nested inside a web tile). Tmux/TUI saw 0 clicks.`);
+      return;
+    }
+    if (!webOpen) setWebVisible(true);
+    const existing = webTabs.findIndex((t) => t.uri === uri);
+    if (existing >= 0) {
+      activeWebIdx = existing;
+      logEvent("web", "web tile", `Focused existing tab #${existing + 1} for <code>${uri}</code> · Tmux/TUI saw 0 clicks.`);
+    } else {
+      webTabs.push({ uri, ...info });
+      activeWebIdx = webTabs.length - 1;
+      logEvent("web", "web tile", `Opened in Web Tile tab #${webTabs.length}: <code>${uri}</code> · Tmux/TUI saw 0 clicks.`);
+    }
+    renderWebTile();
+  }
+
+  function openExternal(uri) {
+    logEvent("ext", "external ↗", `Called <code>window.open("${uri}", "_blank", "noopener,noreferrer")</code> · Tmux/TUI saw 0 clicks.`);
+  }
+
+  function copyUri(uri, btn) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(uri).catch(() => {});
+    }
+    if (btn) {
+      btn.textContent = "Copied ✓";
+      btn.classList.add("copied");
+      setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 900);
+    }
+    logEvent("copy", "copied", `Copied <code>${uri}</code> to clipboard.`);
+  }
+
+  // Hover card controller with 250ms open delay + 140ms hover-bridge grace + terminal clamping
+  let hoveredEl = null;
+  let openTimer = null;
+  let closeTimer = null;
+  let warmUntil = 0;
+
+  function hideCard() {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    cardEl.classList.remove("open");
+    if (hoveredEl) hoveredEl.classList.remove("is-hovered");
+    hoveredEl = null;
+  }
+
+  function scheduleClose() {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      warmUntil = Date.now() + 500;
+      hideCard();
+    }, 150);
+  }
+
+  function renderCardFor(el) {
+    const uri = el.dataset.uri;
+    const kind = el.dataset.kind; // bare | osc8 | wrapped | tab
+    const info = classifyUri(uri);
+    const primaryLabel = info.kind === "tab" ? "Jump to tab" : "Web tile";
+    const showUriHeader =
+      cardVariant === "two-line" ||
+      (cardVariant === "adaptive" && (kind === "osc8" || kind === "wrapped" || kind === "tab")) ||
+      (cardVariant === "hint" && (kind === "osc8" || kind === "wrapped"));
+
+    let html = "";
+    if (showUriHeader) {
+      html += `<div class="lc-uri"><span class="lc-kind ${info.cls}">${info.chip}</span><span class="lc-uri-text">${uri}</span></div>`;
+    }
+    if (cardVariant === "hint") {
+      html += `<div class="lc-hint-only"><b>Click</b> ${primaryLabel} <span class="t-dim">·</span> <b>${modLabel()}-click</b> Open ↗</div>`;
+      cardEl.style.pointerEvents = "none";
+    } else {
+      cardEl.style.pointerEvents = "auto";
+      html += `
+        <div class="lc-actions">
+          <button type="button" class="lc-btn primary" data-act="web">${primaryLabel}</button>
+          <button type="button" class="lc-btn" data-act="ext">Open ↗ <kbd>${modLabel()}</kbd></button>
+          <button type="button" class="lc-btn" data-act="copy">Copy</button>
+        </div>
+      `;
+    }
+    cardEl.innerHTML = html;
+
+    // Position clamped inside termEl
+    cardEl.classList.add("open");
+    const termRect = termEl.getBoundingClientRect();
+    const linkRect = el.getBoundingClientRect();
+    const cardW = cardEl.offsetWidth;
+    const cardH = cardEl.offsetHeight;
+
+    let left = linkRect.left - termRect.left;
+    left = Math.max(8, Math.min(left, termRect.width - cardW - 8));
+
+    let top = linkRect.top - termRect.top - cardH - 6;
+    if (top < 6) {
+      top = linkRect.bottom - termRect.top + 6;
+    }
+    top = Math.max(6, Math.min(top, termRect.height - cardH - 6));
+
+    cardEl.style.left = left + "px";
+    cardEl.style.top = top + "px";
+
+    // Wire buttons (prevent mousedown focus steal)
+    cardEl.querySelectorAll("[data-act]").forEach((btn) => {
+      btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = btn.getAttribute("data-act");
+        if (act === "web") { openInWebTile(uri); hideCard(); }
+        else if (act === "ext") { openExternal(uri); hideCard(); }
+        else if (act === "copy") { copyUri(uri, btn); }
+      });
+    });
+  }
+
+  cardEl.addEventListener("mouseenter", () => {
+    clearTimeout(closeTimer);
+  });
+  cardEl.addEventListener("mouseleave", () => {
+    scheduleClose();
+  });
+
+  // Link hover & capture-phase click + drag-cancel simulation
+  let pendingPress = null;
+
+  termEl.querySelectorAll(".term-link").forEach((el) => {
+    el.addEventListener("mouseenter", () => {
+      clearTimeout(closeTimer);
+      clearTimeout(openTimer);
+      if (hoveredEl && hoveredEl !== el) hoveredEl.classList.remove("is-hovered");
+      hoveredEl = el;
+      el.classList.add("is-hovered");
+      const delay = Date.now() < warmUntil ? 0 : 250;
+      openTimer = setTimeout(() => {
+        if (hoveredEl === el) renderCardFor(el);
+      }, delay);
+    });
+    el.addEventListener("mouseleave", () => {
+      scheduleClose();
+    });
+  });
+
+  termEl.addEventListener("mousedown", (e) => {
+    if (cardEl.contains(e.target)) return;
+    if (e.button !== 0) return;
+    const linkEl = e.target.closest(".term-link");
+    if (linkEl && !e.shiftKey) {
+      // Capture-phase swallow simulation
+      e.preventDefault();
+      e.stopPropagation();
+      const mod = platform === "mac" ? e.metaKey : e.ctrlKey;
+      pendingPress = { uri: linkEl.dataset.uri, x: e.clientX, y: e.clientY, external: mod };
+      return;
+    }
+    hideCard();
+    if (linkEl && e.shiftKey) {
+      logEvent("tty", "shift+click", "Shift held — bypassed link capture for local text selection.");
+    } else {
+      logEvent("tty", "tmux / TUI", "Non-link click passed straight through to tmux / TUI (focus / cursor / selection).");
+    }
+  }, true);
+
+  window.addEventListener("mouseup", (e) => {
+    if (!pendingPress) return;
+    const press = pendingPress;
+    pendingPress = null;
+    const dist = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+    if (dist > 5) {
+      logEvent("tty", "drag cancel", `Pointer dragged ${Math.round(dist)} px off link — click cancelled (nothing opened).`);
+      return;
+    }
+    hideCard();
+    if (press.external) openExternal(press.uri);
+    else openInWebTile(press.uri);
+  }, true);
+
+  // Section 5: Mobile M1 & M2 interactions
+  const m1Body = document.getElementById("m1-body");
+  const m1SwTty = document.getElementById("m1-sw-tty");
+  const m1SwWeb = document.getElementById("m1-sw-web");
+  m1Body.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-m1-uri]");
+    if (!link) return;
+    const uri = link.getAttribute("data-m1-uri");
+    m1SwTty.classList.remove("on");
+    m1SwWeb.classList.add("on");
+    m1Body.innerHTML = `
+      <div style="color:var(--green);margin-bottom:6px">Web Tile (opened directly)</div>
+      <div style="color:var(--blue);word-break:break-all;margin-bottom:10px">${uri}</div>
+      <button type="button" class="btn" id="m1-back">← Back to TTY</button>
+    `;
+    document.getElementById("m1-back").addEventListener("click", () => {
+      m1SwWeb.classList.remove("on");
+      m1SwTty.classList.add("on");
+      m1Body.innerHTML = `
+        <div class="term-line"><span class="t-green">●</span> PR checks green</div>
+        <div class="term-line"><span class="term-link" data-m1-uri="https://github.com/sahil87/hexokit/pull/1394">https://github.com/sahil87/hexokit/pull/1394</span></div>
+        <div class="term-line" style="margin-top:8px"><span class="t-dim">Tap link above to test M1</span></div>
+      `;
+    });
+  });
+
+  const m2Body = document.getElementById("m2-body");
+  const m2Bar = document.getElementById("m2-bar");
+  const m2BarUri = document.getElementById("m2-bar-uri");
+  const m2Status = document.getElementById("m2-status");
+  let m2Uri = "";
+  m2Body.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-m2-uri]");
+    if (!link) {
+      m2Bar.classList.add("hidden");
+      return;
+    }
+    m2Uri = link.getAttribute("data-m2-uri");
+    m2BarUri.textContent = m2Uri;
+    m2Bar.classList.remove("hidden");
+  });
+  document.getElementById("m2-btn-web").addEventListener("click", () => {
+    m2Status.textContent = "Opened in Web Tile: " + m2Uri;
+    m2Bar.classList.add("hidden");
+  });
+  document.getElementById("m2-btn-ext").addEventListener("click", () => {
+    m2Status.textContent = "Opened externally: " + m2Uri;
+    m2Bar.classList.add("hidden");
+  });
+  document.getElementById("m2-btn-copy").addEventListener("click", () => {
+    m2Status.textContent = "Copied to clipboard!";
+    m2Bar.classList.add("hidden");
+  });
+
+  renderWebTile();
+})();
+</script>
+</body>
+</html>

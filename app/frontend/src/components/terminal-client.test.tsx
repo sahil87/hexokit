@@ -21,6 +21,13 @@ import { ToastProvider } from "@/components/toast";
 import { COARSE_POINTER_QUERY } from "@/hooks/use-coarse-pointer";
 import type { OpenStreamOpts, RelayStream } from "@/lib/relay-mux";
 import { notifyFirstWrite } from "@/lib/window-transition";
+import {
+  TERMINAL_LINK_EVENT,
+  TERMINAL_LINK_HOVER_CLOSE_GRACE_MS,
+  TERMINAL_LINK_HOVER_OPEN_DELAY_MS,
+  isTerminalLinkOpenDetail,
+  type TerminalLinkOpenDetail,
+} from "@/lib/terminal-links";
 
 // The switch-receipt seam is module-global; spy on it so the receipt-source
 // tests can assert WHICH terminal reports (the real function is a no-op here —
@@ -1624,6 +1631,302 @@ describe("TerminalClient OSC 8 hyperlinks (Terminal linkHandler)", () => {
 
     expect(openSpy).toHaveBeenCalledTimes(2);
     expect(openSpy.mock.calls[0]).toEqual(openSpy.mock.calls[1]);
+  });
+});
+
+describe("TerminalClient single-open link capture, hover card, and mobile bar", () => {
+  let received: TerminalLinkOpenDetail[];
+  let linkListener: (e: Event) => void;
+
+  function stubPointer(coarse: boolean) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === COARSE_POINTER_QUERY ? coarse : false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+  }
+
+  beforeEach(() => {
+    received = [];
+    linkListener = (e: Event) => {
+      if (e instanceof CustomEvent && isTerminalLinkOpenDetail(e.detail)) {
+        received.push(e.detail);
+        e.preventDefault();
+      }
+    };
+    window.addEventListener(TERMINAL_LINK_EVENT, linkListener);
+    stubPointer(false);
+    MockStream.instances = [];
+    mockRelayMux.openStream.mockClear();
+    vi.mocked(Terminal).mockClear();
+    vi.mocked(WebLinksAddon).mockClear();
+  });
+
+  afterEach(() => {
+    window.removeEventListener(TERMINAL_LINK_EVENT, linkListener);
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("swallows plain left-click on hovered links in capture phase and dispatches internal mode once", async () => {
+    const { container } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(WebLinksAddon)).toHaveBeenCalled());
+
+    const addonOpts = vi.mocked(WebLinksAddon).mock.calls[0]?.[1];
+    const addonActivate = vi.mocked(WebLinksAddon).mock.calls[0]?.[0];
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+    const child = document.createElement("div");
+    termHost.appendChild(child);
+
+    const childDown = vi.fn();
+    const childUp = vi.fn();
+    child.addEventListener("mousedown", childDown);
+    child.addEventListener("mouseup", childUp);
+
+    act(() => {
+      addonOpts?.hover?.(new MouseEvent("mousemove"), "https://github.com/sahil87/hexokit/pull/1394", {
+        start: { x: 1, y: 1 },
+        end: { x: 44, y: 1 },
+      });
+    });
+
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 50, clientY: 60 });
+    const up = new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 51, clientY: 61 });
+    act(() => {
+      child.dispatchEvent(down);
+      child.dispatchEvent(up);
+      // Even if xterm's activate also runs immediately after, dedupe prevents double dispatch.
+      addonActivate?.(up, "https://github.com/sahil87/hexokit/pull/1394");
+    });
+
+    expect(down.defaultPrevented).toBe(true);
+    expect(up.defaultPrevented).toBe(true);
+    expect(childDown).not.toHaveBeenCalled();
+    expect(childUp).not.toHaveBeenCalled();
+    expect(received).toEqual([
+      {
+        uri: "https://github.com/sahil87/hexokit/pull/1394",
+        mode: "internal",
+        server: "default",
+        windowId: "@0",
+      },
+    ]);
+  });
+
+  it("dispatches external mode on modifier-click (Ctrl on non-mac, Cmd on mac) while swallowing mouse events", async () => {
+    const { container } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(WebLinksAddon)).toHaveBeenCalled());
+
+    const addonOpts = vi.mocked(WebLinksAddon).mock.calls[0]?.[1];
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+    const child = document.createElement("div");
+    termHost.appendChild(child);
+    const childDown = vi.fn();
+    child.addEventListener("mousedown", childDown);
+
+    act(() => {
+      addonOpts?.hover?.(new MouseEvent("mousemove"), "https://example.com", {
+        start: { x: 1, y: 1 },
+        end: { x: 19, y: 1 },
+      });
+    });
+
+    const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
+    // Holding the modifier key before clicking must not clear hoveredLinkRef.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: isMac ? "Meta" : "Control", bubbles: true }));
+      child.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: 20,
+          clientY: 20,
+          metaKey: isMac,
+          ctrlKey: !isMac,
+        }),
+      );
+      child.dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 20, clientY: 20 }),
+      );
+    });
+
+    expect(childDown).not.toHaveBeenCalled();
+    expect(received).toEqual([
+      { uri: "https://example.com", mode: "external", server: "default", windowId: "@0" },
+    ]);
+  });
+
+  it("cancels link open when pointer drags more than 5px, and passes Shift+Click / non-link clicks to tmux", async () => {
+    const { container } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(WebLinksAddon)).toHaveBeenCalled());
+
+    const addonOpts = vi.mocked(WebLinksAddon).mock.calls[0]?.[1];
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+    const child = document.createElement("div");
+    termHost.appendChild(child);
+    const childDown = vi.fn();
+    child.addEventListener("mousedown", childDown);
+
+    act(() => {
+      addonOpts?.hover?.(new MouseEvent("mousemove"), "https://example.com", {
+        start: { x: 1, y: 1 },
+        end: { x: 19, y: 1 },
+      });
+    });
+
+    // Drag > 5px cancels.
+    act(() => {
+      child.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 10 }),
+      );
+      child.dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: 10 }),
+      );
+    });
+    expect(received).toHaveLength(0);
+    expect(childDown).not.toHaveBeenCalled();
+
+    // Shift+Click bypasses capture for local text selection.
+    act(() => {
+      child.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, shiftKey: true }),
+      );
+    });
+    expect(childDown).toHaveBeenCalledTimes(1);
+
+    // Non-link click passes through after leave.
+    act(() => {
+      addonOpts?.leave?.(new MouseEvent("mousemove"), "https://example.com");
+      child.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    expect(childDown).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the adaptive Option-A hover card after delay, bridges hover, and dismisses on wheel/Escape", async () => {
+    const { container, queryByTestId, getByTestId } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(Terminal)).toHaveBeenCalled());
+    vi.useFakeTimers();
+
+    const linkHandler = vi.mocked(Terminal).mock.calls[0]?.[0]?.linkHandler;
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+
+    act(() => {
+      linkHandler?.hover?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
+        start: { x: 1, y: 2 },
+        end: { x: 10, y: 2 },
+      });
+    });
+    expect(queryByTestId("terminal-link-card")).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_OPEN_DELAY_MS);
+    });
+    // OSC 8 shows the 2-line URI header.
+    expect(getByTestId("terminal-link-card")).toBeTruthy();
+    expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://code.claude.com/docs");
+
+    // Hovering into the card cancels the leave-grace timer.
+    act(() => {
+      linkHandler?.leave?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
+        start: { x: 1, y: 2 },
+        end: { x: 10, y: 2 },
+      });
+      fireEvent.mouseEnter(getByTestId("terminal-link-card"));
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_CLOSE_GRACE_MS + 50);
+    });
+    expect(queryByTestId("terminal-link-card")).toBeTruthy();
+
+    // Gliding directly from Link A to Link B while Link A's card is open swaps immediately at 0ms.
+    act(() => {
+      linkHandler?.leave?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
+        start: { x: 1, y: 2 },
+        end: { x: 10, y: 2 },
+      });
+      linkHandler?.hover?.(new MouseEvent("mousemove"), "https://hexokit.com/docs", {
+        start: { x: 1, y: 3 },
+        end: { x: 10, y: 3 },
+      });
+    });
+    expect(getByTestId("terminal-link-card-uri").textContent).toContain("https://hexokit.com/docs");
+
+    // Clicking Open external in the card dispatches external mode and dismisses.
+    act(() => {
+      fireEvent.click(getByTestId("terminal-link-open-external"));
+    });
+    expect(queryByTestId("terminal-link-card")).toBeNull();
+    expect(received).toEqual([
+      { uri: "https://hexokit.com/docs", mode: "external", server: "default", windowId: "@0" },
+    ]);
+
+    // Re-hovering within the warm window opens immediately, and wheel dismisses it.
+    act(() => {
+      linkHandler?.hover?.(new MouseEvent("mousemove"), "https://code.claude.com/docs", {
+        start: { x: 1, y: 2 },
+        end: { x: 10, y: 2 },
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(TERMINAL_LINK_HOVER_OPEN_DELAY_MS);
+    });
+    expect(queryByTestId("terminal-link-card")).toBeTruthy();
+    act(() => {
+      termHost.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 20 }));
+    });
+    expect(queryByTestId("terminal-link-card")).toBeNull();
+  });
+
+  it("opens the M2 docked mobile link bar on coarse-pointer tap instead of desktop hover card or immediate open", async () => {
+    stubPointer(true);
+    const { container, queryByTestId, getByTestId } = renderTerminalClient(false);
+    await waitFor(() => expect(vi.mocked(WebLinksAddon)).toHaveBeenCalled());
+
+    const addonOpts = vi.mocked(WebLinksAddon).mock.calls[0]?.[1];
+    const termHost = container.querySelector('[role="application"]') as HTMLElement;
+    const child = document.createElement("div");
+    termHost.appendChild(child);
+    const childDown = vi.fn();
+    child.addEventListener("mousedown", childDown);
+
+    act(() => {
+      addonOpts?.hover?.(new MouseEvent("mousemove"), "https://github.com/sahil87/hexokit", {
+        start: { x: 1, y: 1 },
+        end: { x: 34, y: 1 },
+      });
+    });
+    expect(queryByTestId("terminal-link-card")).toBeNull();
+
+    act(() => {
+      child.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40 }),
+      );
+      child.dispatchEvent(
+        new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40 }),
+      );
+    });
+
+    expect(childDown).not.toHaveBeenCalled();
+    expect(received).toHaveLength(0);
+    expect(getByTestId("terminal-link-bar")).toBeTruthy();
+    expect(getByTestId("terminal-link-bar-uri").textContent).toBe("https://github.com/sahil87/hexokit");
+
+    act(() => {
+      fireEvent.click(getByTestId("terminal-link-bar-internal"));
+    });
+    expect(queryByTestId("terminal-link-bar")).toBeNull();
+    expect(received).toEqual([
+      { uri: "https://github.com/sahil87/hexokit", mode: "internal", server: "default", windowId: "@0" },
+    ]);
   });
 });
 

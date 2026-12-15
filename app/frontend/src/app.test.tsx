@@ -34,6 +34,7 @@ import {
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
 import { InstanceNameProvider } from "@/contexts/instance-name-context";
+import { InstanceAccentProvider } from "@/contexts/instance-accent-context";
 import { InstanceAccentValueProvider } from "@/contexts/instance-accent-context";
 import type { InstanceAccent } from "@/contexts/instance-accent-context";
 import { ChromeProvider } from "@/contexts/chrome-context";
@@ -46,6 +47,7 @@ import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { ServerDialogsProvider } from "@/contexts/server-dialogs-context";
 import { SettingsDialogProvider, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { SETTINGS_PLACES, validateAppLayoutSearch } from "@/lib/settings-address";
+import { dispatchTerminalLink } from "@/lib/terminal-links";
 import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { PaletteActionsProvider, usePaletteActionsApi } from "@/contexts/palette-actions-context";
 import { GuiOffRequestProvider } from "@/contexts/gui-off-context";
@@ -182,6 +184,10 @@ const apiSpies = vi.hoisted(() => ({
   setWindowOptions: vi.fn(),
   selectWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
   createWindow: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true, windowId: "@9" })),
+  addWebTab: vi.fn((..._args: unknown[]): Promise<{ index: number; existed: boolean; url: string }> =>
+    Promise.resolve({ index: 1, existed: false, url: "https://example.com" }),
+  ),
+  selectWebTab: vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true })),
 }));
 vi.mock("@/api/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/api/client")>();
@@ -197,6 +203,8 @@ vi.mock("@/api/client", async (importOriginal) => {
     createWindow: (...args: unknown[]) => apiSpies.createWindow(...args),
     selectWindow: (...args: unknown[]) => apiSpies.selectWindow(...args),
     setWindowOptions: (...args: unknown[]) => apiSpies.setWindowOptions(...args) ?? ok(),
+    addWebTab: (...args: unknown[]) => apiSpies.addWebTab(...args),
+    selectWebTab: (...args: unknown[]) => apiSpies.selectWebTab(...args),
     postSettings: ok,
   };
 });
@@ -3451,5 +3459,296 @@ describe("⇧Ctrl+G capture chord — gui-capture-toggle / web-capture-toggle fl
     pressToggleChord();
     expect(localStorage.getItem("rk-gui-capture")).toBeNull();
     expect(localStorage.getItem("rk-web-capture")).toBeNull();
+  });
+});
+
+describe("TERMINAL_LINK_EVENT routing (AppLayout + AppShell)", () => {
+  function TerminalLinkHarness({ initialEntry = "/srv/0" }: { initialEntry?: string }) {
+    const rootRoute = createRootRoute({
+      validateSearch: validateAppLayoutSearch,
+      component: () => (
+        <ThemeProvider>
+          <ToastProvider>
+            <InstanceAccentProvider>
+            <InstanceNameProvider>
+              <ChromeProvider>
+                <ZenProvider>
+                  <FocusedTerminalProvider>
+                    <OptimisticProvider>
+                      <TopBarSlotProvider>
+                        <FocusedPaneProvider>
+                          <MetricsProvider value={null}>
+                            <HostMetricsProvider value={null}>
+                              <StandaloneSessionContextProvider
+                                value={{
+                                  currentServer: null,
+                                  servers: [{ name: "srv", sessionCount: 1 }] as ServerInfo[],
+                                  serversLoaded: true,
+                                  sessionsByServer: new Map([
+                                    [
+                                      "srv",
+                                      [
+                                        makeSession({
+                                          name: "alpha",
+                                          windows: [
+                                            makeWindow({
+                                              windowId: "@0",
+                                              name: "claude-review",
+                                              index: 0,
+                                              isActiveWindow: true,
+                                              layout: "tty",
+                                            }),
+                                            makeWindow({
+                                              windowId: "@5",
+                                              name: "worker-five",
+                                              index: 5,
+                                              isActiveWindow: false,
+                                              layout: "tty",
+                                            }),
+                                          ],
+                                        }),
+                                      ],
+                                    ],
+                                  ]),
+                                  isConnectedByServer: new Map([["srv", true]]),
+                                }}
+                              >
+                                <Outlet />
+                              </StandaloneSessionContextProvider>
+                            </HostMetricsProvider>
+                          </MetricsProvider>
+                        </FocusedPaneProvider>
+                      </TopBarSlotProvider>
+                    </OptimisticProvider>
+                  </FocusedTerminalProvider>
+                </ZenProvider>
+              </ChromeProvider>
+            </InstanceNameProvider>
+            </InstanceAccentProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      ),
+    });
+    const appLayoutRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: "app-layout",
+      component: AppLayout,
+    });
+    const boardStubRoute = createRoute({
+      getParentRoute: () => appLayoutRoute,
+      path: "/board/$name",
+      component: () => <div data-testid="board-stub" />,
+    });
+    const serverRoute = createRoute({
+      getParentRoute: () => appLayoutRoute,
+      path: "/$server",
+      component: ServerShell,
+    });
+    const serverIndexRoute = createRoute({
+      getParentRoute: () => serverRoute,
+      path: "/",
+    });
+    const terminalRoute = createRoute({
+      getParentRoute: () => serverRoute,
+      path: "/$window",
+      validateSearch: validateTerminalSearch,
+      params: {
+        parse: (params) => ({ window: urlSegmentToWindowId(params.window) }),
+        stringify: (params) => ({ window: windowIdToUrlSegment(params.window) }),
+      },
+    });
+    const routeTree = rootRoute.addChildren([
+      appLayoutRoute.addChildren([
+        boardStubRoute,
+        serverRoute.addChildren([serverIndexRoute, terminalRoute]),
+      ]),
+    ]);
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [initialEntry] }),
+    });
+    return { router, rendered: render(<RouterProvider router={router} />) };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    apiSpies.addWebTab.mockClear();
+    apiSpies.addWebTab.mockResolvedValue({ index: 2, existed: false, url: "http://localhost:5173/app" });
+    apiSpies.selectWebTab.mockClear();
+    apiSpies.setWindowOptions.mockClear();
+    apiSpies.selectWindow.mockClear();
+  });
+
+  afterEach(() => {
+    delete window.runkitShell;
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("opens internal terminal link in the current window's Web Tile without calling window.open", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "http://localhost:5173/app",
+        mode: "internal",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.addWebTab).toHaveBeenCalledWith("srv", "@0", "http://localhost:5173/app");
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@0", { "@rk_win_layout": "h(tty,web)" });
+      expect(apiSpies.selectWebTab).toHaveBeenCalledWith("srv", "@0", 2);
+    });
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens external terminal link via window.open synchronously without touching Web Tile", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "https://github.com/sahil87/hexokit/pull/1394",
+        mode: "external",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://github.com/sahil87/hexokit/pull/1394",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(apiSpies.addWebTab).not.toHaveBeenCalled();
+  });
+
+  it("jumps in-app for same-host canonical HexoKit tab URLs instead of nesting inside Web Tile", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const { router } = TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: `${window.location.origin}/srv/@5`,
+        mode: "internal",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/srv/5");
+    });
+    expect(apiSpies.addWebTab).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("routes Desktop Shell remote-host canonical tab URLs via openShellHostPath from a terminal route instead of nesting in Web Tile", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const openPath = vi.fn().mockResolvedValue({ ok: true });
+    const list = vi.fn().mockResolvedValue({
+      ok: true,
+      hosts: [
+        {
+          id: "host-remote",
+          name: "loom2",
+          url: "http://127.0.0.1:6123",
+          canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+          active: false,
+        },
+      ],
+    });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      hosts: {
+        list,
+        add: vi.fn(),
+        remove: vi.fn(),
+        switch: vi.fn(),
+        probe: vi.fn(),
+        check: vi.fn(),
+        openPath,
+      },
+    };
+
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await act(async () => {});
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "https://hk-loom2.tail1234.ts.net/work/@9",
+        mode: "internal",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    await waitFor(() => {
+      expect(openPath).toHaveBeenCalledWith("host-remote", "/work/9");
+    });
+    expect(apiSpies.addWebTab).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("surfaces an error toast with Open ↗ fallback when the web strip is full (409)", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    apiSpies.addWebTab.mockRejectedValueOnce(new Error("web tabs full (16)"));
+    TerminalLinkHarness({ initialEntry: "/srv/0" });
+    await waitFor(() => screen.getByTestId("mock-surface-layout"));
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "https://github.com/sahil87/hexokit",
+        mode: "internal",
+        server: "srv",
+        windowId: "@0",
+      });
+    });
+
+    const openBtn = await waitFor(() => screen.getByRole("button", { name: "Open ↗" }));
+    fireEvent.click(openBtn);
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://github.com/sahil87/hexokit",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
+  it("opens internal clicks from non-terminal routes (Boards/Quake) in the backing tab with a Show toast", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const { router } = TerminalLinkHarness({ initialEntry: "/board/ops" });
+    await waitFor(() => screen.getByTestId("board-stub"));
+
+    act(() => {
+      dispatchTerminalLink({
+        uri: "https://github.com/sahil87/hexokit",
+        mode: "internal",
+        server: "srv",
+        windowId: "@5",
+      });
+    });
+
+    await waitFor(() => {
+      expect(apiSpies.addWebTab).toHaveBeenCalledWith("srv", "@5", "https://github.com/sahil87/hexokit");
+      expect(apiSpies.setWindowOptions).toHaveBeenCalledWith("srv", "@5", { "@rk_win_layout": "h(tty,web)" });
+      expect(apiSpies.selectWebTab).toHaveBeenCalledWith("srv", "@5", 2);
+    });
+    const showBtn = await waitFor(() => screen.getByRole("button", { name: "Show" }));
+    fireEvent.click(showBtn);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/srv/5");
+    });
+    expect(openSpy).not.toHaveBeenCalled();
   });
 });

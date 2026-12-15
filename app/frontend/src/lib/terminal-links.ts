@@ -1,0 +1,267 @@
+/**
+ * Pure terminal-link helpers: URL classification, Option-A adaptive hover-card
+ * visibility, platform modifier detection, container-clamped popover geometry,
+ * and the cancelable `rk:terminal-link` dispatch event.
+ *
+ * Pure data + one DOM-event seam (no React import), matching `lib/help-topics.ts`.
+ */
+
+import { normalizeTabOrigin, parseTabRef } from "@/lib/tab-ref";
+
+/** Pointer travel beyond this threshold cancels a link press (drag-cancel). */
+export const TERMINAL_LINK_DRAG_THRESHOLD_PX = 5;
+
+/** Desktop hover open delay outside a warm window (matches Tip's crisp feel). */
+export const TERMINAL_LINK_HOVER_OPEN_DELAY_MS = 250;
+
+/** Warm window after closing a card during which hovering another link opens instantly. */
+export const TERMINAL_LINK_HOVER_WARM_MS = 500;
+
+/** Leave grace bridging pointer travel from link cells up into the hover card. */
+export const TERMINAL_LINK_HOVER_CLOSE_GRACE_MS = 150;
+
+/** Gap between the hovered link row and the floating card. */
+export const TERMINAL_LINK_CARD_GAP_PX = 6;
+
+/** Minimum inset from every edge of the terminal container. */
+export const TERMINAL_LINK_CARD_PAD_PX = 8;
+
+/** Window CustomEvent name carrying a `TerminalLinkOpenDetail`. Cancelable: a
+ *  mounted listener that takes ownership calls `preventDefault()` synchronously;
+ *  otherwise `dispatchTerminalLink` falls back to `window.open`. */
+export const TERMINAL_LINK_EVENT = "rk:terminal-link";
+
+export type TerminalLinkKind = "osc8" | "bare";
+export type TerminalLinkOpenMode = "internal" | "external";
+export type TerminalLinkPlatform = "mac" | "other";
+
+export interface TerminalLinkBufferRange {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+}
+
+export interface HoveredTerminalLink {
+  uri: string;
+  text: string;
+  kind: TerminalLinkKind;
+  /** True when the link spans more than one buffer row. */
+  wrapped: boolean;
+  /** 1-based buffer coordinates reported by xterm. */
+  range: TerminalLinkBufferRange;
+  /** Anchor box in container-local CSS px (relative to the terminal wrapper). */
+  anchor: TerminalLinkRect;
+}
+
+export interface TerminalLinkRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface TerminalLinkHost {
+  id: string;
+  name: string;
+  url: string;
+  canonicalUrl?: string;
+}
+
+export type TerminalLinkClassification =
+  | {
+      kind: "tab";
+      scope: "self" | "remote";
+      server: string;
+      windowId: string;
+      paneId?: string;
+      hostId?: string;
+      chip: string;
+    }
+  | {
+      kind: "proxy";
+      port: string;
+      chip: string;
+    }
+  | {
+      kind: "external";
+      chip: string;
+    };
+
+export interface TerminalLinkOpenDetail {
+  uri: string;
+  mode: TerminalLinkOpenMode;
+  server: string;
+  windowId: string;
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
+
+function hostMatchesOrigin(host: TerminalLinkHost, origin: string): boolean {
+  const hostUrl = normalizeTabOrigin(host.url);
+  if (hostUrl && hostUrl === origin) return true;
+  if (host.canonicalUrl) {
+    const hostCanon = normalizeTabOrigin(host.canonicalUrl);
+    if (hostCanon && hostCanon === origin) return true;
+  }
+  return false;
+}
+
+/**
+ * Classify a terminal link URI into a canonical HexoKit tab URL (matching
+ * `selfOrigins` or a registered `remoteHosts` entry), a loopback proxy URL
+ * (`localhost:PORT`, `127.0.0.1:PORT`, `0.0.0.0:PORT`, `[::1]:PORT`), or an
+ * ordinary external URL.
+ */
+export function classifyTerminalLink(
+  uri: string,
+  selfOrigins: ReadonlyArray<string | null | undefined>,
+  remoteHosts: ReadonlyArray<TerminalLinkHost> = [],
+): TerminalLinkClassification {
+  const ref = parseTabRef(uri);
+  if (ref && ref.kind === "url" && ref.windowId) {
+    const selfSet = new Set<string>();
+    for (const raw of selfOrigins) {
+      if (!raw) continue;
+      const norm = normalizeTabOrigin(raw);
+      if (norm) selfSet.add(norm);
+    }
+    if (selfSet.has(ref.origin)) {
+      return {
+        kind: "tab",
+        scope: "self",
+        server: ref.server,
+        windowId: ref.windowId,
+        paneId: ref.paneId || undefined,
+        chip: `${ref.server} / ${ref.windowId}`,
+      };
+    }
+    const matched = remoteHosts.find((h) => hostMatchesOrigin(h, ref.origin));
+    if (matched) {
+      return {
+        kind: "tab",
+        scope: "remote",
+        server: ref.server,
+        windowId: ref.windowId,
+        paneId: ref.paneId || undefined,
+        hostId: matched.id,
+        chip: `${matched.name} › ${ref.server} / ${ref.windowId}`,
+      };
+    }
+  }
+
+  try {
+    const parsed = new URL(uri);
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      LOOPBACK_HOSTS.has(hostname)
+    ) {
+      const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+      return {
+        kind: "proxy",
+        port,
+        chip: `:${port} proxy`,
+      };
+    }
+  } catch {
+    // Non-URL string falls through to external classification.
+  }
+
+  return { kind: "external", chip: "external" };
+}
+
+/**
+ * Option A (Adaptive) hover-card rule: show the destination URI header row for
+ * OSC 8 masked links, wrapped multi-line URLs, and canonical HexoKit tab URLs;
+ * omit it for single-line bare URLs already legible directly underneath.
+ */
+export function shouldShowLinkCardUriHeader(
+  link: Pick<HoveredTerminalLink, "kind" | "wrapped">,
+  classification: TerminalLinkClassification,
+): boolean {
+  return link.kind === "osc8" || link.wrapped || classification.kind === "tab";
+}
+
+/**
+ * Platform external-link modifier: `Cmd+Click` on macOS, `Ctrl+Click` on
+ * Linux/Windows. Rejects combined Cmd+Ctrl presses to avoid ambiguity.
+ */
+export function isExternalLinkClick(
+  event: Pick<MouseEvent, "metaKey" | "ctrlKey">,
+  platform: TerminalLinkPlatform,
+): boolean {
+  return platform === "mac"
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+}
+
+/** Platform keycap glyph for the hover card's external-open button. */
+export function externalLinkModifierLabel(platform: TerminalLinkPlatform): string {
+  return platform === "mac" ? "⌘" : "Ctrl";
+}
+
+/**
+ * Compute container-local `(left, top)` for the hover card strictly clamped
+ * inside `containerSize` so it never overflows into a sibling tile (crucial for
+ * Desktop Shell native `WebContentsView` web tiles). Prefers `gapPx` above the
+ * link row and flips `gapPx` below when top clearance is insufficient.
+ */
+export function clampLinkCardPosition(
+  anchor: TerminalLinkRect,
+  card: { width: number; height: number },
+  container: { width: number; height: number },
+  gapPx = TERMINAL_LINK_CARD_GAP_PX,
+  padPx = TERMINAL_LINK_CARD_PAD_PX,
+): { left: number; top: number } {
+  const maxLeft = Math.max(padPx, container.width - card.width - padPx);
+  const left = Math.max(padPx, Math.min(anchor.left, maxLeft));
+
+  const aboveTop = anchor.top - card.height - gapPx;
+  const belowTop = anchor.top + anchor.height + gapPx;
+  const maxTop = Math.max(padPx, container.height - card.height - padPx);
+
+  let top = aboveTop >= padPx ? aboveTop : belowTop;
+  top = Math.max(padPx, Math.min(top, maxTop));
+
+  return { left, top };
+}
+
+/** Type guard for `TERMINAL_LINK_EVENT` details. */
+export function isTerminalLinkOpenDetail(detail: unknown): detail is TerminalLinkOpenDetail {
+  if (typeof detail !== "object" || detail === null) return false;
+  if (!("uri" in detail) || !("mode" in detail) || !("server" in detail) || !("windowId" in detail)) {
+    return false;
+  }
+  const { uri, mode, server, windowId } = detail;
+  return (
+    typeof uri === "string" &&
+    (mode === "internal" || mode === "external") &&
+    typeof server === "string" &&
+    typeof windowId === "string"
+  );
+}
+
+/**
+ * Dispatch a terminal link open to the mounted shell listener. When no listener
+ * cancels the event (isolated mounts, tests), fall back to `window.open` with
+ * `noopener,noreferrer`.
+ */
+export function dispatchTerminalLink(detail: TerminalLinkOpenDetail): void {
+  const handled = !window.dispatchEvent(
+    new CustomEvent<TerminalLinkOpenDetail>(TERMINAL_LINK_EVENT, {
+      detail,
+      cancelable: true,
+    }),
+  );
+  if (handled) return;
+  window.open(detail.uri, "_blank", "noopener,noreferrer");
+}
+
+/** Extract a concise display hostname for notices and toasts. */
+export function terminalLinkHostLabel(uri: string): string {
+  try {
+    const parsed = new URL(uri);
+    return parsed.host || uri;
+  } catch {
+    return uri;
+  }
+}
