@@ -74,25 +74,25 @@ Every Settings panel (`settings-dialog.tsx`, `settings-remote-other-hosts.tsx`, 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Every Row 1 `.rk-terminal-tools` control — including `UpdateChip` (resting, `updating…`, and dismiss `×`), `WhatsNewButton`, `BoardAutofitToggle`, `SplitControl`, `LayoutChip`, `OpenButton`, `NewSplitButton`, `SurfaceToggleGroup`, `RefreshButton`, `SettingsGearButton`, and `More controls` — renders at `24px` outer height on fine pointers.
-- [ ] A-002 R2: `PaneSegment` renders at `24px` outer height (with `24px`-wide inner buttons) in both Unified Row 2 and Split TTY tile headers, matching adjacent `CopyLink`, `PopOut`, `TtyOverflowMenu`, `Expand`, and `Close` buttons.
-- [ ] A-003 R3: `settings-controls.ts` exports the shared `28px` fine / `40px` coarse button, toggle, and input height helpers without altering `control.tsx`'s literal outputs.
-- [ ] A-004 R4: Every Settings tab (General, Appearance, Hosts, Agents, Shortcuts, All Settings) renders uniform `28px` fine / `40px` coarse action buttons, toggles, zoom steppers, and inline inputs/selects.
+- [x] A-001 R1: Every Row 1 `.rk-terminal-tools` control — including `UpdateChip` (resting, `updating…`, and dismiss `×`), `WhatsNewButton`, `BoardAutofitToggle`, `SplitControl`, `LayoutChip`, `OpenButton`, `NewSplitButton`, `SurfaceToggleGroup`, `RefreshButton`, `SettingsGearButton`, and `More controls` — renders at `24px` outer height on fine pointers.
+- [x] A-002 R2: `PaneSegment` renders at `24px` outer height (with `24px`-wide inner buttons) in both Unified Row 2 and Split TTY tile headers, matching adjacent `CopyLink`, `PopOut`, `TtyOverflowMenu`, `Expand`, and `Close` buttons.
+- [x] A-003 R3: `settings-controls.ts` exports the shared `28px` fine / `40px` coarse button, toggle, and input height helpers without altering `control.tsx`'s literal outputs.
+- [x] A-004 R4: Every Settings tab (General, Appearance, Hosts, Agents, Shortcuts, All Settings) renders uniform `28px` fine / `40px` coarse action buttons, toggles, zoom steppers, and inline inputs/selects.
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: Controls inside `More controls` (`[role="menu"]`) retain their `28px` fine / `40px` coarse menu-stepper geometry (unaffected by `.rk-terminal-tools`).
-- [ ] A-006 R4: No component outside `bottom-bar.tsx` (and tests/gallery) calls `controlClass({ variant: "chip" })`.
+- [x] A-005 R1: Controls inside `More controls` (`[role="menu"]`) retain their `28px` fine / `40px` coarse menu-stepper geometry (unaffected by `.rk-terminal-tools`).
+- [x] A-006 R4: No component outside `bottom-bar.tsx` (and tests/gallery) calls `controlClass({ variant: "chip" })`.
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Playwright E2E asserts Row 1 button height parity (including `UpdateChip` at `24px`) and Row 2 `PaneSegment` height parity (`24px` matching `CopyLink`/`PopOut`/`▾`).
-- [ ] A-008 R4: Unit/E2E tests verify Settings button/toggle/stepper height uniformity across General, Hosts, and Agents.
+- [x] A-007 R1: Playwright E2E asserts Row 1 button height parity (including `UpdateChip` at `24px`) and Row 2 `PaneSegment` height parity (`24px` matching `CopyLink`/`PopOut`/`▾`).
+- [x] A-008 R4: Unit/E2E tests verify Settings button/toggle/stepper height uniformity across General, Hosts, and Agents.
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: No duplicate hand-typed `px-2 py-1 border border-border rounded text-xs` button recipes remain across Settings panels.
-- [ ] A-010 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, affected `just test-e2e` specs, and `just build` pass cleanly.
+- [x] A-009 Pattern consistency: No duplicate hand-typed `px-2 py-1 border border-border rounded text-xs` button recipes remain across Settings panels.
+- [x] A-010 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, affected `just test-e2e` specs, and `just build` pass cleanly.
 
 ## Assumptions
 
@@ -105,3 +105,8 @@ Every Settings panel (`settings-dialog.tsx`, `settings-remote-other-hosts.tsx`, 
 | 5 | Confident | Keep `control.tsx` literal class compositions unchanged so `/__controls` gallery baselines stay intact | Only consumer compositions and Row 1 CSS scale change | S:85 R:95 A:90 D:90 |
 
 5 assumptions (4 certain, 1 confident, 0 tentative).
+
+## Deletion Candidates
+
+- `app/frontend/src/components/settings-agents-shared.tsx` (`smallButtonClass`, `primaryButtonClass`, `dangerButtonClass`) — thin re-export aliases of `settingsButtonClass` / `settingsPrimaryButtonClass` / `settingsDangerButtonClass` from `settings-controls.ts`; callers in `settings-agent-*.tsx` could import from `settings-controls.ts` directly in a follow-up cleanup.
+
