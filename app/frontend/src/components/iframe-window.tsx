@@ -283,12 +283,12 @@ export function IframeWindow({
   // this document, so the predicate cannot run at event time there). A rebind
   // re-derives the table; the iframe engine ignores the prop — its reclaim
   // runs in-document.
-  const { bindings } = useKeybindings();
+  const { bindings, host } = useKeybindings();
   // The capture latch narrows the native engine's table to the release chord;
   // the engine re-uploads on every table change, so a flip takes effect live.
   const chordTable = useMemo(
-    () => buildWebChordTable(bindings, webCapture),
-    [bindings, webCapture],
+    () => buildWebChordTable(bindings, host.platform, webCapture),
+    [bindings, host.platform, webCapture],
   );
 
   // ── per-frame state (P3: one chrome, N frames) ──────────────────────────

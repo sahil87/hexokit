@@ -81,7 +81,7 @@ export function useShellHosts(): ShellHostsContextValue {
 export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const inShell = isShell();
   const { addToast } = useToast();
-  const { byAction } = useKeybindings();
+  const { byAction, host } = useKeybindings();
   const [servers, setServers] = useState<ShellServer[] | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -212,11 +212,13 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
 
   const chordBindingRef = useRef(byAction.get("host-strip-focus"));
   chordBindingRef.current = byAction.get("host-strip-focus");
+  const platformRef = useRef(host.platform);
+  platformRef.current = host.platform;
   useEffect(() => {
     if (!inShell) return;
     function onKey(e: KeyboardEvent) {
       const binding = chordBindingRef.current;
-      if (!binding?.enabled || !matchesCombo(e, binding)) return;
+      if (!binding?.enabled || !matchesCombo(e, binding, platformRef.current)) return;
       if (shouldSuppressChord(e.target)) return;
       if (!interactiveRef.current || !squaresRef.current) return;
       e.preventDefault();

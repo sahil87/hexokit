@@ -370,4 +370,67 @@ describe("useKeybindingDispatch", () => {
       expect(tapCreate).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("macOS platform separation (⌘ vs ⌃)", () => {
+    it("does not let mac cmd/shifted bindings capture plain Ctrl or Shift+Ctrl chords in the compose strip", () => {
+      const origPlatform = Object.getOwnPropertyDescriptor(navigator, "platform");
+      Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
+      try {
+        const fixName = vi.fn();
+        const rename = vi.fn();
+        const fork = vi.fn();
+        const splitNew = vi.fn();
+        const findTerm = vi.fn();
+        const focusHop = vi.fn();
+        renderHook(() =>
+          useKeybindingDispatch({
+            "window-fix-name-operator": fixName,
+            "rename-window": rename,
+            "fork-window": fork,
+            "split-new-tab": splitNew,
+            "terminal-find": findTerm,
+            "focus-hop": focusHop,
+          }),
+        );
+        const strip = document.createElement("div");
+        strip.setAttribute("data-compose-strip", "");
+        const textarea = document.createElement("textarea");
+        strip.appendChild(textarea);
+        document.body.appendChild(strip);
+        textarea.focus();
+
+        // Cocoa Emacs chords (Ctrl+E/A/B/D/F) pass through untouched.
+        for (const code of ["KeyE", "KeyA", "KeyB", "KeyD", "KeyF"]) {
+          const ev = press({ code, ctrlKey: true }, textarea);
+          expect(ev.defaultPrevented, `Ctrl+${code}`).toBe(false);
+        }
+        expect(fixName).not.toHaveBeenCalled();
+        expect(fork).not.toHaveBeenCalled();
+        expect(splitNew).not.toHaveBeenCalled();
+        expect(findTerm).not.toHaveBeenCalled();
+
+        // Shift+Ctrl+E does not trigger ⇧⌘E (rename-window).
+        const shiftCtrlE = press({ code: "KeyE", shiftKey: true, ctrlKey: true }, textarea);
+        expect(shiftCtrlE.defaultPrevented).toBe(false);
+        expect(rename).not.toHaveBeenCalled();
+
+        // Genuine ⌘E and ⇧⌘E still fire.
+        const cmdE = press({ code: "KeyE", metaKey: true }, textarea);
+        expect(cmdE.defaultPrevented).toBe(true);
+        expect(fixName).toHaveBeenCalledTimes(1);
+
+        const shiftCmdE = press({ code: "KeyE", shiftKey: true, metaKey: true }, textarea);
+        expect(shiftCmdE.defaultPrevented).toBe(true);
+        expect(rename).toHaveBeenCalledTimes(1);
+
+        // Explicit ctrl-tier bindings (⌃` focus-hop) still fire on plain Ctrl.
+        const ctrlBackquote = press({ code: "Backquote", ctrlKey: true }, textarea);
+        expect(ctrlBackquote.defaultPrevented).toBe(true);
+        expect(focusHop).toHaveBeenCalledTimes(1);
+      } finally {
+        if (origPlatform) Object.defineProperty(navigator, "platform", origPlatform);
+        else delete (navigator as unknown as Record<string, unknown>).platform;
+      }
+    });
+  });
 });

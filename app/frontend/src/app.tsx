@@ -2798,9 +2798,10 @@ function AppShell() {
         e,
         keybindings.bindings,
         kind,
+        bindingHost.platform,
         (kind === "gui" && guiCapture) || (kind === "web" && webCapture),
       ),
-    [keybindings.bindings, guiCapture, webCapture],
+    [keybindings.bindings, bindingHost.platform, guiCapture, webCapture],
   );
 
   // The docked compose strip is a single global surface (260718-dhdj) rendered

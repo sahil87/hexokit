@@ -219,7 +219,7 @@ export function CommandPalette({ actions, askOperator, resolveQueryAction, onOpe
   // suppression predicate, so the chords keep firing inside text inputs. A
   // per-device override rebinds either. Held in a ref so the listener effect
   // registers once — override changes swap the ref, not the listener.
-  const { bindings } = useKeybindings();
+  const { bindings, host } = useKeybindings();
   // Every enabled chord that opens the palette: the `command-palette` binding
   // plus any binding aliasing it (Win/Linux ships a shifted-tier alias, the
   // only form that survives terminal focus). This listener — not the window
@@ -230,10 +230,12 @@ export function CommandPalette({ actions, askOperator, resolveQueryAction, onOpe
     (b) =>
       b.enabled && (b.actionId === "command-palette" || b.aliasOf === "command-palette"),
   );
+  const platformRef = useRef(host.platform);
+  platformRef.current = host.platform;
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (toggleBindingsRef.current.some((b) => matchesCombo(e, b))) {
+      if (toggleBindingsRef.current.some((b) => matchesCombo(e, b, platformRef.current))) {
         e.preventDefault();
         subListGenRef.current += 1;
         setConfirming(null);

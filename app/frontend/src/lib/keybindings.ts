@@ -570,15 +570,32 @@ export type ChordEvent = {
 };
 
 /**
- * Whether a keydown matches a combo. Alt is rejected in every tier except
- * `optcmd`, which REQUIRES Alt+Meta. The `cmd` tier accepts Meta OR
- * Ctrl without Shift — byte-identical to the legacy listeners' predicates.
+ * Whether a keydown matches a combo on `platform`. Alt is rejected in every
+ * tier except `optcmd`, which REQUIRES Alt+Meta. On macOS, ⌘ (`metaKey`) and
+ * ⌃ (`ctrlKey`) are distinct modifiers: `cmd` and `shifted` require `metaKey`
+ * without `ctrlKey`, leaving plain `Ctrl` (Cocoa Emacs/readline chords like
+ * `Ctrl+A/E/K` and the dedicated `ctrl` tier) untouched. Off macOS, `cmd` and
+ * `shifted` accept either `ctrlKey` or `metaKey`.
  */
-export function matchesCombo(e: ChordEvent, combo: BindingCombo): boolean {
+export function matchesCombo(
+  e: ChordEvent,
+  combo: BindingCombo,
+  platform: BindingPlatform,
+): boolean {
   if (e.code !== combo.code) return false;
   // `optcmd` is the only tier that requires Alt; every other tier rejects it.
   if (combo.tier === "optcmd") return e.altKey && e.metaKey && !e.ctrlKey && !e.shiftKey;
   if (e.altKey) return false;
+  if (platform === "mac") {
+    switch (combo.tier) {
+      case "shifted":
+        return e.shiftKey && e.metaKey && !e.ctrlKey;
+      case "cmd":
+        return !e.shiftKey && e.metaKey && !e.ctrlKey;
+      case "ctrl":
+        return e.ctrlKey && !e.metaKey && !e.shiftKey;
+    }
+  }
   switch (combo.tier) {
     case "shifted":
       return e.shiftKey && (e.metaKey || e.ctrlKey);
@@ -590,8 +607,8 @@ export function matchesCombo(e: ChordEvent, combo: BindingCombo): boolean {
 }
 
 /**
- * Every enabled binding matching the event, SCOPED-BEATS-GLOBAL ordered
- * (260730-n789): non-global scopes first, registry order within each class.
+ * Every enabled binding matching the event on `platform`, SCOPED-BEATS-GLOBAL
+ * ordered: non-global scopes first, registry order within each class.
  * On macOS the board pane-cycle pair and the global back/forward share the
  * ⌘[/⌘] combos by design — the dispatcher walks this list and fires the
  * first match that has a handler at its mount, so the board route keeps
@@ -601,8 +618,9 @@ export function matchesCombo(e: ChordEvent, combo: BindingCombo): boolean {
 export function findMatches(
   e: ChordEvent,
   bindings: readonly EffectiveBinding[],
+  platform: BindingPlatform,
 ): EffectiveBinding[] {
-  const matches = bindings.filter((b) => b.enabled && matchesCombo(e, b));
+  const matches = bindings.filter((b) => b.enabled && matchesCombo(e, b, platform));
   if (matches.length < 2) return matches;
   return [
     ...matches.filter((b) => b.scope !== "global"),
@@ -611,21 +629,19 @@ export function findMatches(
 }
 
 /**
- * The lens-iframe reclaim predicate (260812-wfic R9, kind-aware since
- * 260819-ie2i): whether a keydown inside a same-origin lens iframe should be
- * reclaimed and re-dispatched to the parent document. `kind` is the kind of
- * the iframe the keydown arrived in — the surface that owns focus. A chord
- * whose only registry matches are `ttyOnly` (the split pair — tmux
- * pane-targeting) is never reclaimed: it belongs to the embedded app's own
- * keybinding service (code-server's ⌘D add-selection-to-next-match). A
- * `webOnly` match (⌘F web find) is reclaimable only inside a WEB iframe — in
- * the code iframe ⌘F stays with code-server's own find. A `guiOnly` match
- * (the Ctrl+=/−/0 zoom chords) is reclaimable only for kind `"gui"` — the
- * gui tile's capture-phase gate then wins over noVNC's canvas handler. A
- * chord matching BOTH
- * a gated and an ungated binding is still reclaimed (`.some` semantics) — the
- * ungated match has a global meaning. For `"code"` the result is
- * byte-identical to the pre-kind-aware predicate on every pre-ie2i binding.
+ * The lens-iframe reclaim predicate (kind-aware): whether a keydown inside a
+ * same-origin lens iframe should be reclaimed and re-dispatched to the parent
+ * document. `kind` is the kind of the iframe the keydown arrived in — the
+ * surface that owns focus. A chord whose only registry matches are `ttyOnly`
+ * (the split pair — tmux pane-targeting) is never reclaimed: it belongs to
+ * the embedded app's own keybinding service (code-server's ⌘D
+ * add-selection-to-next-match). A `webOnly` match (⌘F web find) is
+ * reclaimable only inside a WEB iframe — in the code iframe ⌘F stays with
+ * code-server's own find. A `guiOnly` match (the Ctrl+=/−/0 zoom chords) is
+ * reclaimable only for kind `"gui"` — the gui tile's capture-phase gate then
+ * wins over noVNC's canvas handler. A chord matching BOTH a gated and an
+ * ungated binding is still reclaimed (`.some` semantics) — the ungated match
+ * has a global meaning.
  *
  * `captured` is the focused tile's keyboard-capture latch (gui:
  * `rk-gui-capture`, web: `rk-web-capture`): when set, the predicate narrows to
@@ -634,19 +650,20 @@ export function findMatches(
  * to the guest (the gui canvas's gate → the desktop; the web frame → the
  * page), so the release chord is the only keyboard route back. Callers pass it
  * only for kinds `"gui"` and `"web"`; with it unset (the default) the
- * predicate is byte-identical to the pre-capture behavior on every kind.
+ * predicate matches all reclaimable bindings for `kind`.
  */
 export function hasReclaimableMatch(
   e: ChordEvent,
   bindings: readonly EffectiveBinding[],
   kind: ViewName,
+  platform: BindingPlatform,
   captured = false,
 ): boolean {
   if (captured) {
     const release = kind === "web" ? "web-capture-toggle" : "gui-capture-toggle";
-    return findMatches(e, bindings).some((b) => b.actionId === release);
+    return findMatches(e, bindings, platform).some((b) => b.actionId === release);
   }
-  return findMatches(e, bindings).some((b) => {
+  return findMatches(e, bindings, platform).some((b) => {
     if (b.ttyOnly) return false;
     if (b.webOnly) return kind === "web";
     if (b.guiOnly) return kind === "gui";
@@ -662,35 +679,29 @@ export function hasReclaimableMatch(
  * belong to the pane (e.g. ⇧Ctrl+G, which `web-capture-toggle` would
  * otherwise steal through rule 1). Three rules:
  *
- * 1. Any enabled SHIFTED-tier match, on every platform (260730-g40a): legacy
- *    TTY encoding cannot distinguish Ctrl+Shift+letter from Ctrl+letter, so
- *    xterm would emit the Ctrl-char; refusing costs the pane nothing.
- * 2. On macOS ONLY (260730-n789): an enabled CMD-tier match pressed with
- *    METAKEY — ⌘ chords never reach the pane as control bytes, so refusal is
- *    loss-free and lets the demoted ⌘[/⌘]/⌘/ (and shell-host ⌘T/⌘W/⌘N) fire
- *    while the terminal owns focus. The metaKey gate is load-bearing:
- *    `matchesCombo`'s cmd tier also accepts plain Ctrl, and mac Ctrl+[ is ESC
- *    — plain-Ctrl chords matching no enabled ctrl-tier binding must ALWAYS
- *    pass through to the pane. On Win/Linux this rule never applies (cmd-tier
- *    combos ARE plain-Ctrl chords there), keeping the seam byte-identical to
- *    the pre-n789 behavior.
- * 3. On macOS ONLY: an enabled CTRL-tier match pressed with CTRLKEY (and
- *    without metaKey — a ⌘+Ctrl combined press must not double-match; the
- *    inverse of rule 2's gate) — lets ⌃` (focus-hop) bubble to the
- *    dispatcher under terminal focus. This steals NUL (the byte Ctrl+`
+ * 1. Any enabled SHIFTED-tier match, on every platform: legacy TTY encoding
+ *    cannot distinguish Ctrl+Shift+letter from Ctrl+letter, so xterm would
+ *    emit the Ctrl-char; refusing costs the pane nothing.
+ * 2. On macOS ONLY: an enabled CMD-tier or OPTCMD-tier match — ⌘ chords never
+ *    reach the pane as control bytes, so refusal is loss-free and lets the
+ *    demoted ⌘[/⌘]/⌘/ (and shell-host ⌘T/⌘W/⌘N) fire while the terminal owns
+ *    focus. On Win/Linux this rule never applies (cmd-tier combos ARE
+ *    plain-Ctrl chords there, which belong to the pane).
+ * 3. On macOS ONLY: an enabled CTRL-tier match — lets ⌃` (focus-hop) bubble
+ *    to the dispatcher under terminal focus. This steals NUL (the byte Ctrl+`
  *    encodes to) from the pane: near-zero cost, the same trade VS Code makes
- *    for its own ⌃`. Win/Linux stays byte-identical — no ctrl-tier default
- *    resolves there (focus-hop's base tier is shifted), and the rule is
- *    platform-gated to mac. The `guiOnly` filter above is load-bearing here:
- *    the gui-zoom trio is ctrl-tier on every platform, and without the
- *    filter this rule would steal plain Ctrl+=/−/0 from a focused pane.
+ *    for its own ⌃`. Win/Linux stays untouched — no ctrl-tier default resolves
+ *    there (focus-hop's base tier is shifted), and the rule is platform-gated
+ *    to mac. The `guiOnly` filter above is load-bearing here: the gui-zoom
+ *    trio is ctrl-tier on every platform, and without the filter this rule
+ *    would steal plain Ctrl+=/−/0 from a focused pane.
  */
 export function shouldRefuseTerminalChord(
   e: ChordEvent,
   bindings: readonly EffectiveBinding[],
   platform: BindingPlatform,
 ): boolean {
-  const matches = findMatches(e, bindings).filter((b) => !b.guiOnly && !b.webOnly);
+  const matches = findMatches(e, bindings, platform).filter((b) => !b.guiOnly && !b.webOnly);
   if (matches.some((b) => b.tier === "shifted")) return true;
   if (platform === "mac" && e.metaKey && matches.some((b) => b.tier === "cmd" || b.tier === "optcmd")) {
     return true;
@@ -866,17 +877,22 @@ export type BindingConflict = {
 };
 
 /**
- * Whether two tiers can fire on the same keydown (per `matchesCombo`): `cmd`
+ * Whether two tiers can fire on the same keydown on `platform` (per
+ * `matchesCombo`): on macOS all four tiers are mutually disjoint (`cmd` and
+ * `shifted` require `metaKey` without `ctrlKey`, `ctrl` requires `ctrlKey`
+ * without `metaKey`, `optcmd` requires `altKey + metaKey`). Off macOS, `cmd`
  * accepts Meta OR Ctrl without Shift and `ctrl` accepts Ctrl-only without
- * Shift, so a plain Ctrl chord matches BOTH — same-code `cmd`/`ctrl` bindings
- * mask each other on every platform (and on non-mac hosts capture always
- * reads Ctrl chords as `cmd`, so the pair is routine there). `shifted`
- * requires Shift and is disjoint from both.
+ * Shift, so a plain Ctrl chord matches BOTH.
  */
-export function tiersCollide(a: BindingTier, b: BindingTier): boolean {
+export function tiersCollide(
+  a: BindingTier,
+  b: BindingTier,
+  platform: BindingPlatform,
+): boolean {
   if (a === b) return true;
-  // `shifted` requires Shift and `optcmd` requires Alt: both are disjoint from
-  // every other tier, leaving only the `cmd`/`ctrl` Ctrl overlap.
+  if (platform === "mac") return false;
+  // Off macOS, `shifted` requires Shift and `optcmd` requires Alt; only the
+  // `cmd`/`ctrl` pair overlaps on plain Ctrl.
   const plain = (t: BindingTier) => t === "cmd" || t === "ctrl";
   return plain(a) && plain(b);
 }
@@ -890,17 +906,20 @@ function surfaceGate(b: EffectiveBinding): "tty" | "web" | "gui" | null {
 }
 
 /**
- * Pure conflict detection over an effective map: two ENABLED bindings conflict
- * when their codes are equal, their tiers collide (equal, or the overlapping
- * `cmd`/`ctrl` pair — see `tiersCollide`), and their scopes are EQUAL. A
- * same-combo global↔scoped pair is a SHADOW, not a conflict (260730-n789):
- * dispatch is scoped-beats-global (`findMatches`), so both stay functional —
- * the scoped one wins on its route, the global one everywhere else (the mac
- * default map ships exactly this shape: board ⌘[/⌘] shadowing back/forward).
- * Consumed by tests asserting the defaults are clean (the capture UI's steal
- * warning does its own single-victim overlap check in `applyCapture`).
+ * Pure conflict detection over an effective map for `platform`: two ENABLED
+ * bindings conflict when their codes are equal, their tiers collide (per
+ * `tiersCollide`), and their scopes are EQUAL. A same-combo global↔scoped pair
+ * is a SHADOW, not a conflict: dispatch is scoped-beats-global (`findMatches`),
+ * so both stay functional — the scoped one wins on its route, the global one
+ * everywhere else (the mac default map ships exactly this shape: board ⌘[/⌘]
+ * shadowing back/forward). Consumed by tests asserting the defaults are clean
+ * (the capture UI's steal warning does its own single-victim overlap check in
+ * `applyCapture`).
  */
-export function findConflicts(bindings: readonly EffectiveBinding[]): BindingConflict[] {
+export function findConflicts(
+  bindings: readonly EffectiveBinding[],
+  platform: BindingPlatform,
+): BindingConflict[] {
   const conflicts: BindingConflict[] = [];
   for (let i = 0; i < bindings.length; i++) {
     const a = bindings[i];
@@ -925,7 +944,7 @@ export function findConflicts(bindings: readonly EffectiveBinding[]): BindingCon
         (a.aliasOf ?? a.actionId) === (b.aliasOf ?? b.actionId);
       if (
         a.code === b.code &&
-        tiersCollide(a.tier, b.tier) &&
+        tiersCollide(a.tier, b.tier, platform) &&
         a.scope === b.scope &&
         !gatesDisjoint &&
         !sameAction
@@ -956,10 +975,11 @@ const MODIFIER_CODES = new Set([
 /**
  * Derive a combo from a capture keydown, or `null` while the chord is not yet
  * a valid binding (modifier-only presses keep capturing; bare keys and Alt
- * chords other than mac ⌥⌘ are rejected — no tier models them). Ctrl-without-Meta reads as the
- * `ctrl` tier on macOS (where it is distinct from ⌘) and as the `cmd` tier
- * elsewhere (where Ctrl IS CmdOrCtrl) — overrides are per-device, so the
- * device-local reading is the correct one.
+ * chords other than mac ⌥⌘ are rejected — no tier models them). On macOS ⌘
+ * (`metaKey`) and ⌃ (`ctrlKey`) are distinct modifiers matching `matchesCombo`:
+ * Ctrl-without-Meta reads as `ctrl`, ⌘ reads as `cmd`, ⇧⌘ reads as `shifted`,
+ * and unmatchable combinations (⇧⌃, ⌘⌃) return `null`. Elsewhere Ctrl reads as
+ * `cmd` and Shift+CmdOrCtrl reads as `shifted`.
  */
 export function captureFromEvent(
   e: ChordEvent,
@@ -973,30 +993,33 @@ export function captureFromEvent(
       ? { code: e.code, tier: "optcmd" }
       : null;
   }
+  if (platform === "mac") {
+    if (e.metaKey && e.ctrlKey) return null;
+    if (e.shiftKey) return e.metaKey ? { code: e.code, tier: "shifted" } : null;
+    if (e.metaKey) return { code: e.code, tier: "cmd" };
+    if (e.ctrlKey) return { code: e.code, tier: "ctrl" };
+    return null;
+  }
   if (e.shiftKey && (e.metaKey || e.ctrlKey)) return { code: e.code, tier: "shifted" };
   if (e.metaKey) return { code: e.code, tier: "cmd" };
-  if (e.ctrlKey && !e.shiftKey) {
-    return { code: e.code, tier: platform === "mac" ? "ctrl" : "cmd" };
-  }
+  if (e.ctrlKey && !e.shiftKey) return { code: e.code, tier: "cmd" };
   return null;
 }
 
 /**
  * Apply a captured combo to an action's override diff. Steal-with-warning:
  * when another ENABLED binding with an overlapping scope already owns the
- * combo — same code and a COLLIDING tier (`tiersCollide`: a plain Ctrl chord
- * matches both the `cmd` and `ctrl` tiers, so a cross-tier owner would be
- * silently masked at dispatch) — it becomes unbound (override `null`) and is
- * reported as `stolenFrom` so the overlay can flag it. Re-capturing an
- * action's own HOST default (`defaultComboFor` — e.g. ⌘[ for go-back on a
- * mac) is a NO-OP: it drops the diff entry (the stored blob stays diffs-only)
- * and steals from nobody — the check runs BEFORE the victim search so the mac
- * shadow pairs (global ⌘[/⌘] shared with the board cycle bindings) survive a
- * re-capture of either partner's default. Stealing otherwise
- * deliberately stays `scopesOverlap`-wide even though `findConflicts` treats
- * global↔scoped shadows as precedence: four bindings dispatch through
- * component-local listeners that never see `findMatches` precedence, so a
- * cross-scope capture onto their combos would double-fire if left unstolen.
+ * combo — same code and a COLLIDING tier (`tiersCollide`) — it becomes unbound
+ * (override `null`) and is reported as `stolenFrom` so the overlay can flag
+ * it. Re-capturing an action's own HOST default (`defaultComboFor` — e.g. ⌘[
+ * for go-back on a mac) is a NO-OP: it drops the diff entry (the stored blob
+ * stays diffs-only) and steals from nobody — the check runs BEFORE the victim
+ * search so the mac shadow pairs (global ⌘[/⌘] shared with the board cycle
+ * bindings) survive a re-capture of either partner's default. Stealing
+ * otherwise deliberately stays `scopesOverlap`-wide even though `findConflicts`
+ * treats global↔scoped shadows as precedence: component-local listeners never
+ * see `findMatches` precedence, so a cross-scope capture onto their combos
+ * would double-fire if left unstolen.
  */
 export function applyCapture(
   bindings: readonly EffectiveBinding[],
@@ -1025,7 +1048,7 @@ export function applyCapture(
         b.actionId !== actionId &&
         b.enabled &&
         b.code === combo.code &&
-        tiersCollide(b.tier, combo.tier) &&
+        tiersCollide(b.tier, combo.tier, host.platform) &&
         scopesOverlap(scope, b.scope),
     ) ?? null;
   if (victim) next[victim.actionId] = null;

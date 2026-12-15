@@ -56,10 +56,12 @@ export function useKeybindingDispatch(
   handlers: KeybindingHandlers,
   holdHandlers?: KeybindingHoldHandlers,
 ): void {
-  const { bindings } = useKeybindings();
+  const { bindings, host } = useKeybindings();
 
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
+  const platformRef = useRef(host.platform);
+  platformRef.current = host.platform;
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
   const holdHandlersRef = useRef(holdHandlers);
@@ -77,7 +79,7 @@ export function useKeybindingDispatch(
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
-      for (const binding of findMatches(e, bindingsRef.current)) {
+      for (const binding of findMatches(e, bindingsRef.current, platformRef.current)) {
         const actionId = binding.aliasOf ?? binding.actionId;
         const holdHandler = holdHandlersRef.current?.[actionId];
         if (holdHandler) {

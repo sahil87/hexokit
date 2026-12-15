@@ -50,19 +50,21 @@ function useSidebarKeyboardToggle(
   sidebarRef: RefObject<HTMLElement | null>,
   hasSidebar: boolean,
 ) {
-  const { byAction } = useKeybindings();
+  const { byAction, host } = useKeybindings();
   const { sidebarOpen } = useChromeState();
   const { setSidebarOpen } = useChromeDispatch();
   const isMobile = useIsMobile();
   const bindingRef = useRef(byAction.get("sidebar-toggle"));
   bindingRef.current = byAction.get("sidebar-toggle");
+  const platformRef = useRef(host.platform);
+  platformRef.current = host.platform;
   const stateRef = useRef({ sidebarOpen, isMobile, hasSidebar });
   stateRef.current = { sidebarOpen, isMobile, hasSidebar };
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const binding = bindingRef.current;
-      if (!binding?.enabled || !matchesCombo(e, binding)) return;
+      if (!binding?.enabled || !matchesCombo(e, binding, platformRef.current)) return;
       if (!binding.ignoreInputs && shouldSuppressChord(e.target)) return;
       if (!stateRef.current.hasSidebar) return;
 
