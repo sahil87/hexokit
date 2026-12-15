@@ -151,7 +151,7 @@ In `app/backend/internal/hosts/bootstrap.go`, after `Bootstrap` probes `<remoteC
 
 ### Phase 2: Backend Host Link API, CLI & Bidirectional Bootstrap
 
-- [x] T003 Add `s.hostsClient()` (`*.ts.net` routing via `s.tailnet.DialContext` when ready, seam-preserving when `s.hostsHTTPClient != nil`), wire `s.NotifyHostsChanged()` into `handleHostsAdd`/`Remove`/`UpdateURL`, and implement loopback-only `POST /api/hosts/link` in `app/backend/api/hosts.go` and `app/backend/api/router.go`, with comprehensive unit tests in `app/backend/api/hosts_test.go` <!-- R2 -->
+- [x] T003 Add `s.hostsClient()` (`*.ts.net` routing via `s.tailnet.DialContext` when ready, seam-preserving when `s.hostsHTTPClient != nil`), wire `s.NotifyHostsChanged()` into `handleHostsAdd`/`Remove`/`UpdateURL`, and implement loopback-only `POST /api/hosts/link` in `app/backend/api/hosts.go` and `app/backend/api/router.go`, with comprehensive unit tests in `app/backend/api/hosts_test.go` <!-- R2 --> <!-- rework: also call s.NotifyHostsChanged() on handleHostsConnectSSH success -->
 - [x] T004 Refactor reusable Tailscale readiness polling helper in `app/backend/cmd/xk/tailscale.go` and implement `xk hosts link <peer-url> [--name NAME] [--one-way] [--timeout DURATION] [--json]` in `app/backend/cmd/xk/hosts.go` (auto-starting daemon if down, auto-enabling Tailscale if needed, calling local `POST /api/hosts/link`, honoring `-q` and `--json`), with unit tests in `app/backend/cmd/xk/hosts_test.go` <!-- R5 -->
 - [x] T005 [P] Add best-effort bidirectional peer-back (`POST <remoteCanonical>/api/hosts/add` when `opts.SelfCanonicalURL != ""`) in `app/backend/internal/hosts/bootstrap.go` and unit tests in `app/backend/internal/hosts/bootstrap_test.go` <!-- R6 -->
 
@@ -162,8 +162,8 @@ In `app/backend/internal/hosts/bootstrap.go`, after `Bootstrap` probes `<remoteC
 
 ### Phase 4: Integration Tests, Docs & Demo Specs
 
-- [x] T008 Update Playwright e2e coverage in `app/frontend/tests/e2e/settings-remote.spec.ts` (with Constitution-compliant JSDoc intent comments) covering `+ Add host` CLI hint, strictly gated `Link new host`, 1-click `Enable Built-in Tailscale`, ready command variants & copy, collapsed `Run over SSH` tab, and live `event: hosts` row arrival <!-- R7 -->
-- [x] T009 [P] Update CLI help-dump fixtures/tests in `app/backend/cmd/xk/help_dump_test.go`, embedded skill docs in `app/backend/cmd/xk/skill/`, CLI demo spec `app/backend/tests/demo/hosts-link.demo`, and web demo spec `app/frontend/tests/demo/settings-remote.demo.ts`, then run `just lint`, `just test-backend`, `just test-demo`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` <!-- R9 -->
+- [x] T008 Update Playwright e2e coverage in `app/frontend/tests/e2e/settings-remote.spec.ts` (with Constitution-compliant JSDoc intent comments) covering `+ Add host` CLI hint, strictly gated `Link new host`, 1-click `Enable Built-in Tailscale`, ready command variants & copy, collapsed `Run over SSH` tab, and live `event: hosts` row arrival <!-- R7 --> <!-- rework: update mobile overflow JSDoc intent comment in settings-remote.spec.ts and update app/desktop/tests/e2e/ssh-tailscale-handoff.spec.ts + app/desktop/tests/demo/ssh-tailscale-handoff.demo.ts for Link new host -> Run over SSH -->
+- [x] T009 [P] Update CLI help-dump fixtures/tests in `app/backend/cmd/xk/help_dump_test.go`, embedded skill docs in `app/backend/cmd/xk/skill/`, CLI demo spec `app/backend/tests/demo/hosts-link.demo`, and web demo spec `app/frontend/tests/demo/settings-remote.demo.ts`, then run `just lint`, `just test-backend`, `just test-demo`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` <!-- R9 --> <!-- rework: fix settings-remote.demo.ts --before early return and unguarded xk tailscale on assertion -->
 
 ## Execution Order
 
@@ -176,49 +176,53 @@ In `app/backend/internal/hosts/bootstrap.go`, after `Bootstrap` probes `<remoteC
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `tailnet.Backend` exposes `Dial`, `tsnetBackend.Dial` delegates to `tsnet.Server.Dial`, and `tailnet.Manager` exposes `CanDial()` and lock-free `DialContext()` returning an error when not `StateReady`
-- [ ] A-002 R2: `api.Server.hostsClient()` routes `*.ts.net` dials through `s.tailnet.DialContext` when ready, falls back to standard `net.Dialer` otherwise, refuses redirects, and preserves the `s.hostsHTTPClient` test seam across `handleHostsAdd`, `handleHostsCheck`, `handleHostsUpdateURL`, and `handleHostsLink`
-- [ ] A-003 R3: `POST /api/hosts/link` registers the local canonical URL on `<peerUrl>/api/hosts/add`, registers `<peerUrl>` locally unless `oneWay: true`, emits `event: hosts` when local `hosts.yaml` changes, and returns the documented JSON response
-- [ ] A-004 R4: `sseHub` broadcasts `event: hosts` with monotonic `{"gen": N}` on `hosts.yaml` mutations from `/api/hosts/{add,remove,update-url,link}` and omits broadcasts on no-op idempotent adds
-- [ ] A-005 R5: `xk hosts link <peer-url>` validates args (exit 2), auto-starts the local daemon if stopped, auto-enables Built-in Tailscale and waits for `StateReady` if canonical URL is absent, calls local `POST /api/hosts/link`, and honors `-q` and `--json`
-- [ ] A-006 R6: `hosts.Bootstrap` sends a best-effort `POST <remoteCanonical>/api/hosts/add` with `opts.SelfCanonicalURL` when non-empty, recording any peer-back error as a non-fatal warning
-- [ ] A-007 R7: `SessionContext` exposes `useHostsGen()` updated by `event: hosts`, and `SettingsRemotePanel` automatically refreshes browser hosts, remote Desktop Shell peers, or local Desktop Shell `refreshShellServers()` on increment
-- [ ] A-008 R8: `Settings → Remote → Other hosts` consolidates onboarding into `+ Add host` (with `xk tailscale on` / `xk whoami` hint) and `Link new host` (`Run on remote machine` strictly gated on `linkTargetCanonicalUrl` + `New machine`/`Already installed` toggle, and collapsed `Run over SSH` tab defaulting active when gated and SSH is available)
-- [ ] A-009 R9: CLI help dumps, skill docs, `app/backend/tests/demo/hosts-link.demo`, and `app/frontend/tests/demo/settings-remote.demo.ts` are updated and verified
+- [x] A-001 R1: `tailnet.Backend` exposes `Dial`, `tsnetBackend.Dial` delegates to `tsnet.Server.Dial`, and `tailnet.Manager` exposes `CanDial()` and lock-free `DialContext()` returning an error when not `StateReady`
+- [x] A-002 R2: `api.Server.hostsClient()` routes `*.ts.net` dials through `s.tailnet.DialContext` when ready, falls back to standard `net.Dialer` otherwise, refuses redirects, and preserves the `s.hostsHTTPClient` test seam across `handleHostsAdd`, `handleHostsCheck`, `handleHostsUpdateURL`, and `handleHostsLink`
+- [x] A-003 R3: `POST /api/hosts/link` registers the local canonical URL on `<peerUrl>/api/hosts/add`, registers `<peerUrl>` locally unless `oneWay: true`, emits `event: hosts` when local `hosts.yaml` changes, and returns the documented JSON response
+- [x] A-004 R4: `sseHub` broadcasts `event: hosts` with monotonic `{"gen": N}` on `hosts.yaml` mutations from `/api/hosts/{add,remove,update-url,link}` and omits broadcasts on no-op idempotent adds
+- [x] A-005 R5: `xk hosts link <peer-url>` validates args (exit 2), auto-starts the local daemon if stopped, auto-enables Built-in Tailscale and waits for `StateReady` if canonical URL is absent, calls local `POST /api/hosts/link`, and honors `-q` and `--json`
+- [x] A-006 R6: `hosts.Bootstrap` sends a best-effort `POST <remoteCanonical>/api/hosts/add` with `opts.SelfCanonicalURL` when non-empty, recording any peer-back error as a non-fatal warning
+- [x] A-007 R7: `SessionContext` exposes `useHostsGen()` updated by `event: hosts`, and `SettingsRemotePanel` automatically refreshes browser hosts, remote Desktop Shell peers, or local Desktop Shell `refreshShellServers()` on increment
+- [x] A-008 R8: `Settings → Remote → Other hosts` consolidates onboarding into `+ Add host` (with `xk tailscale on` / `xk whoami` hint) and `Link new host` (`Run on remote machine` strictly gated on `linkTargetCanonicalUrl` + `New machine`/`Already installed` toggle, and collapsed `Run over SSH` tab defaulting active when gated and SSH is available)
+- [x] A-009 R9: CLI help dumps, skill docs, `app/backend/tests/demo/hosts-link.demo`, and `app/frontend/tests/demo/settings-remote.demo.ts` are updated and verified
 
 ### Behavioral Correctness
 
-- [ ] A-010 R8: The separate top-level `Add via SSH` button is removed from `SettingsRemoteOtherHosts` and replaced by the `Run over SSH` tab inside `Link new host`
-- [ ] A-011 R5: No `xk tsnet` CLI alias exists; `xk tailscale` remains the sole Tailscale command tree
+- [x] A-010 R8: The separate top-level `Add via SSH` button is removed from `SettingsRemoteOtherHosts` and replaced by the `Run over SSH` tab inside `Link new host`
+- [x] A-011 R5: No `xk tsnet` CLI alias exists; `xk tailscale` remains the sole Tailscale command tree
 
 ### Scenario Coverage
 
-- [ ] A-012 R1: Unit tests in `internal/tailnet/manager_test.go` verify `CanDial` and `DialContext` across `StateReady`, `StateOff`, `StateWaitingCert`, and closed manager states
-- [ ] A-013 R3: Unit tests in `api/hosts_test.go` cover `POST /api/hosts/link` bidirectional success, `--one-way` (`oneWay: true`), idempotent re-link, missing local `canonicalUrl` (409), self-link refusal (409), peer conflict (409), and unreachable peer (502)
-- [ ] A-014 R5: Unit tests in `cmd/xk/hosts_test.go` cover `xk hosts link` text, `-q`, `--json`, usage exit 2, daemon auto-start, and Tailscale auto-enable polling
-- [ ] A-015 R7: Frontend unit tests and Playwright e2e tests in `settings-remote.spec.ts` exercise live `event: hosts` host arrival, strict gating, 1-click `Enable Built-in Tailscale`, command variants, and `Run over SSH` tab
+- [x] A-012 R1: Unit tests in `internal/tailnet/manager_test.go` verify `CanDial` and `DialContext` across `StateReady`, `StateOff`, `StateWaitingCert`, and closed manager states
+- [x] A-013 R3: Unit tests in `api/hosts_test.go` cover `POST /api/hosts/link` bidirectional success, `--one-way` (`oneWay: true`), idempotent re-link, missing local `canonicalUrl` (409), self-link refusal (409), peer conflict (409), and unreachable peer (502)
+- [x] A-014 R5: Unit tests in `cmd/xk/hosts_test.go` cover `xk hosts link` text, `-q`, `--json`, usage exit 2, daemon auto-start, and Tailscale auto-enable polling
+- [x] A-015 R7: Frontend unit tests and Playwright e2e tests in `settings-remote.spec.ts` exercise live `event: hosts` host arrival, strict gating, 1-click `Enable Built-in Tailscale`, command variants, and `Run over SSH` tab
 
 ### Edge Cases & Error Handling
 
-- [ ] A-016 R3: Non-fatal local `hosts.yaml` registration failure after peer registration succeeds returns `200 OK` with a populated `warning` rather than failing or hiding the completed peer registration
-- [ ] A-017 R8: In Desktop Shell viewing a remote host whose local machine has no `canonicalUrl`, `Link new host` derives `linkTargetCanonicalUrl` from the local host entry in `shellServers`, keeps `Run on remote machine` strictly gated without an Enable button targeting the remote host, and defaults to `Run over SSH` when available
+- [x] A-016 R3: Non-fatal local `hosts.yaml` registration failure after peer registration succeeds returns `200 OK` with a populated `warning` rather than failing or hiding the completed peer registration
+- [x] A-017 R8: In Desktop Shell viewing a remote host whose local machine has no `canonicalUrl`, `Link new host` derives `linkTargetCanonicalUrl` from the local host entry in `shellServers`, keeps `Run on remote machine` strictly gated without an Enable button targeting the remote host, and defaults to `Run over SSH` when available
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named seams, `controlClass`, `CopyValueButton`, `ScopeRow`, `SettingsTopic`, JSDoc test intent comments in Playwright specs)
-- [ ] A-019 No unnecessary duplication: `xk hosts link` reuses `tailscale.go`'s status polling helper and `LinkHostPanel` reuses `AddSshHostForm`
-- [ ] A-020 Process execution & lint: All Go subprocess calls use `exec.CommandContext` with explicit argv slices and timeouts; `just lint`, `just test-backend`, `just test-demo`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` pass cleanly
-- [ ] A-021 No unintended Desktop Shell edits: `app/desktop/src/` remains untouched
+- [x] A-018 Pattern consistency: New Go and TypeScript code follows surrounding conventions (named seams, `controlClass`, `CopyValueButton`, `ScopeRow`, `SettingsTopic`, JSDoc test intent comments in Playwright specs)
+- [x] A-019 No unnecessary duplication: `xk hosts link` reuses `tailscale.go`'s status polling helper and `LinkHostPanel` reuses `AddSshHostForm`
+- [x] A-020 Process execution & lint: All Go subprocess calls use `exec.CommandContext` with explicit argv slices and timeouts; `just lint`, `just test-backend`, `just test-demo`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` pass cleanly
+- [x] A-021 No unintended Desktop Shell edits: `app/desktop/src/` remains untouched
 
 ### Security
 
-- [ ] A-022 R3: `POST /api/hosts/link` rejects non-loopback `RemoteAddr` and non-empty `X-Forwarded-For` with `403 Forbidden` before performing any outbound request, refuses HTTP redirects, and caps request/response bodies
+- [x] A-022 R3: `POST /api/hosts/link` rejects non-loopback `RemoteAddr` and non-empty `X-Forwarded-For` with `403 Forbidden` before performing any outbound request, refuses HTTP redirects, and caps request/response bodies
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

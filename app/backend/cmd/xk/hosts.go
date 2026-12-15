@@ -772,9 +772,11 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 		return failHostsLink(sink, jsonOn, err)
 	}
 	if strings.TrimSpace(st.CanonicalURL) == "" {
-		sink.Notef("Enabling built-in Tailscale on this host...\n")
-		if err := tailscalePostJSON(ctx, localOrigin, "/api/settings", map[string]any{"tailscale.enabled": true}, nil); err != nil {
-			return failHostsLink(sink, jsonOn, err)
+		if !st.Enabled {
+			sink.Notef("Enabling built-in Tailscale on this host...\n")
+			if err := tailscalePostJSON(ctx, localOrigin, "/api/settings", map[string]any{"tailscale.enabled": true}, nil); err != nil {
+				return failHostsLink(sink, jsonOn, err)
+			}
 		}
 		if _, err := pollTailscaleReady(ctx, localOrigin, timeout, sink); err != nil {
 			return failHostsLink(sink, jsonOn, err)

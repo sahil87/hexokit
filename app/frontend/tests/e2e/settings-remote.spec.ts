@@ -465,18 +465,21 @@ test.describe("Settings → Remote tab", () => {
 
   /**
    * Proves: at mobile (`375×812`) viewport, the Remote tab is reachable in the
-   * horizontal tab strip, canonical/MCP URLs wrap cleanly, and `+ Add host` and
-   * host rows fit inside the viewport without horizontal overflow.
+   * horizontal tab strip, canonical/MCP URLs wrap cleanly, and `+ Add host`,
+   * `Link new host` (`link-host-command`), and host rows fit inside the
+   * viewport without horizontal overflow.
    *
    * Steps:
    * 1. Mock `/ws/state` with `tailscale` in `ready` state and set viewport to
    *    `375×812`.
    * 2. Navigate to `/?settings=remote`; assert the Remote tab is visible and
    *    selected and both canonical and MCP URLs are visible.
-   * 3. Open `+ Add host`; assert neither the document nor the Remote tabpanel
-   *    overflows horizontally (`scrollWidth <= clientWidth`).
+   * 3. Open `+ Add host`, assert `add-host-form` is visible, and close it.
+   * 4. Open `Link new host`, assert `link-host-command` is visible, and assert
+   *    neither the document nor the Remote tabpanel overflows horizontally
+   *    (`scrollWidth <= clientWidth`).
    */
-  test("mobile 375x812 viewport renders Remote tab and + Add host without horizontal overflow", async ({ page }) => {
+  test("mobile 375x812 viewport renders Remote tab, + Add host, and Link new host without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await mockStateSocket(page, {
       tailscale: {

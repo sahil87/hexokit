@@ -505,6 +505,12 @@ func TestHostsConnectSSHEndpoint_SecurityAndValidationGates(t *testing.T) {
 
 func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 	_, s, _ := newTestHostsServer(t)
+	s.initSSEHub()
+	conn := newTestStateConn(s.sseHub, "ssh-hosts-c", 16)
+	s.sseHub.replayGlobalSlots(conn)
+	t.Cleanup(func() { s.sseHub.dropStateConn(conn) })
+	_ = drainFrames(conn.ch)
+
 	s.hostsConnectSSHFn = func(_ context.Context, target string, emit func(string)) (hostsConnectSSHDone, error) {
 		if target != "user@box" {
 			return hostsConnectSSHDone{}, fmt.Errorf("unexpected target %q", target)
@@ -556,6 +562,16 @@ func TestHostsConnectSSHEndpoint_StreamsNDJSONProgressAndDone(t *testing.T) {
 	}
 	if frames[3].Type != "done" || frames[3].Origin != "https://hk-box.tail1234.ts.net" || frames[3].Name != "box" || frames[3].Transport != hosts.TransportTailnet {
 		t.Errorf("frames[3] = %+v", frames[3])
+	}
+
+	sawHosts := false
+	for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+		if rawStr(f, "type") == "hosts" {
+			sawHosts = true
+		}
+	}
+	if !sawHosts {
+		t.Error("expected event: hosts after SSH bootstrap completion")
 	}
 }
 

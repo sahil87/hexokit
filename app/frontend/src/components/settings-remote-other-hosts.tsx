@@ -385,13 +385,11 @@ function SshProgressLine({ line }: { line: string }) {
 
 function AddSshHostForm({
   surface,
-  embedded = false,
   onCancel,
   onSavedBrowser,
   onSavedShell,
 }: {
   surface: "shell" | "browser";
-  embedded?: boolean;
   onCancel: () => void;
   onSavedBrowser: (warning: string) => Promise<void>;
   onSavedShell: (warning: string) => Promise<void>;
@@ -500,7 +498,7 @@ function AddSshHostForm({
           handleCancel();
         }
       }}
-      className={embedded ? "space-y-2.5" : "rounded border border-border bg-bg-card p-3 space-y-2.5"}
+      className="space-y-2.5"
     >
       <div className="space-y-1">
         <label htmlFor="add-ssh-target" className="block text-xs text-text-primary">
@@ -724,7 +722,6 @@ function LinkHostPanel({
       ) : (
         <AddSshHostForm
           surface={surface}
-          embedded
           onCancel={onCancel}
           onSavedBrowser={onSavedBrowser}
           onSavedShell={onSavedShell}

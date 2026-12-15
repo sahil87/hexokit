@@ -774,6 +774,7 @@ func (s *Server) handleHostsConnectSSH(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	s.NotifyHostsChanged()
 	writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
 		Type:      "done",
 		Origin:    done.Origin,
