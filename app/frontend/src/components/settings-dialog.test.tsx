@@ -284,7 +284,7 @@ function renderDialog(
 }
 
 /** Switch to a tab by its rail/strip button. */
-function selectTab(label: "General" | "Appearance" | "Agents" | "Remote" | "All settings" | "Shortcuts") {
+function selectTab(label: "General" | "Appearance" | "Agents" | "Hosts" | "All settings" | "Shortcuts") {
   fireEvent.click(screen.getByRole("tab", { name: label }));
 }
 
@@ -306,7 +306,7 @@ function LiveNameProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "all" | "shortcuts") {
+function renderDialogLiveName(tab?: "general" | "appearance" | "agents" | "hosts" | "all" | "shortcuts") {
   return render(
     <ThemeProvider>
       <ToastProvider>
@@ -374,7 +374,7 @@ describe("SettingsDialog", () => {
       "General",
       "Appearance",
       "Agents",
-      "Remote",
+      "Hosts",
       "Shortcuts",
       "All settings",
     ]);
@@ -387,12 +387,11 @@ describe("SettingsDialog", () => {
       .toHaveAccessibleDescription("saved in this browser for mac-mini · not shared");
     const dialog = screen.getByRole("dialog", { name: "Settings" });
     expect(dialog.style.getPropertyValue("--settings-host-color")).toBe("");
-    const identity = screen.getByRole("region", { name: "Identity" });
-    const instance = within(identity).getByLabelText("Instance name").closest("[data-setting-scope]")!;
-    expect(instance).toHaveAttribute("data-setting-scope", "host");
-    expect(within(identity).getAllByRole("img", { name: "Stored on mac-mini (this host)" })).toHaveLength(2);
-    expect(within(identity).getByText("instance_name")).toBeInTheDocument();
-    expect(within(identity).getByLabelText("SSH host")).toBeInTheDocument();
+    const behaviour = screen.getByRole("region", { name: "Behaviour" });
+    const autoName = within(behaviour).getByRole("switch", { name: "Auto-name tabs" }).closest("[data-setting-scope]")!;
+    expect(autoName).toHaveAttribute("data-setting-scope", "host");
+    expect(within(behaviour).getAllByRole("img", { name: "Stored on mac-mini (this host)" }).length).toBeGreaterThanOrEqual(3);
+    expect(within(behaviour).getByText("auto_name")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Notifications" })).getByText("Web Push to this browser for mac-mini")).toBeInTheDocument();
   });
 
@@ -405,8 +404,8 @@ describe("SettingsDialog", () => {
     const local = screen.getByRole("button", { name: "This browser" });
     fireEvent.click(local);
     expect(local).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("Instance name")).toBeEnabled();
-    selectTab("Remote");
+    expect(screen.getByRole("switch", { name: "Auto-name tabs" })).toBeEnabled();
+    selectTab("Hosts");
     const endpoint = screen.getByTestId("settings-mcp-endpoint");
     expect(endpoint.closest("[data-scope-dimmed]")).not.toBeNull();
     expect(endpoint.closest("[data-setting-scope]")).toBeNull();
@@ -674,9 +673,19 @@ describe("SettingsDialog", () => {
     expect(screen.getByTestId("settings-shortcuts-panel")).toBeInTheDocument();
   });
 
-  it("shows the stored SSH host SETTING (empty when unset) and commits on blur", async () => {
-    vi.mocked(getSettingsEntries).mockResolvedValue([registryEntry("ssh_host", "string", "devbox")]);
+  it("General omits Identity (Instance name and SSH host) while retaining Daemon, Behaviour, and Notifications", async () => {
     renderDialog();
+    expect(screen.queryByRole("region", { name: "Identity" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Instance name")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("SSH host")).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Daemon" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Behaviour" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  it("shows the stored SSH host SETTING in Hosts -> This host and commits on blur", async () => {
+    vi.mocked(getSettingsEntries).mockResolvedValue([registryEntry("ssh_host", "string", "devbox")]);
+    renderDialog(undefined, "hosts");
     const input = screen.getByLabelText("SSH host") as HTMLInputElement;
     await waitFor(() => expect(input.value).toBe("devbox"));
 
@@ -687,7 +696,7 @@ describe("SettingsDialog", () => {
 
   it("clearing the SSH host commits null", async () => {
     vi.mocked(getSettingsEntries).mockResolvedValue([registryEntry("ssh_host", "string", "devbox")]);
-    renderDialog();
+    renderDialog(undefined, "hosts");
     const input = screen.getByLabelText("SSH host") as HTMLInputElement;
     await waitFor(() => expect(input.value).toBe("devbox"));
 
@@ -698,7 +707,7 @@ describe("SettingsDialog", () => {
 
   it("a successful SSH host commit invalidates the open context (260723-l317)", async () => {
     vi.mocked(getSettingsEntries).mockResolvedValue([registryEntry("ssh_host", "string", "devbox")]);
-    renderDialog();
+    renderDialog(undefined, "hosts");
     const input = screen.getByLabelText("SSH host") as HTMLInputElement;
     await waitFor(() => expect(input.value).toBe("devbox"));
 
@@ -710,7 +719,7 @@ describe("SettingsDialog", () => {
 
   it("a rejected SSH host commit does NOT invalidate the open context", async () => {
     vi.mocked(postSettings).mockRejectedValue(new Error("bad host"));
-    renderDialog();
+    renderDialog(undefined, "hosts");
     const input = screen.getByLabelText("SSH host") as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: "dev box" } });
@@ -723,7 +732,7 @@ describe("SettingsDialog", () => {
     vi.mocked(postSettings).mockRejectedValue(
       new Error("SSH host cannot contain whitespace or control characters"),
     );
-    renderDialog();
+    renderDialog(undefined, "hosts");
     const input = screen.getByLabelText("SSH host") as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: "dev box" } });
@@ -736,8 +745,8 @@ describe("SettingsDialog", () => {
     expect(input.value).toBe("dev box");
   });
 
-  it("Remote → Connections shows the MCP endpoint from the page origin and copies it", async () => {
-    renderDialog(undefined, "remote");
+  it("Hosts → Connections shows the MCP endpoint from the page origin and copies it", async () => {
+    renderDialog(undefined, "hosts");
     const expected = `${window.location.origin}/mcp`;
     const hostSection = screen.getByRole("region", { name: "Connections" });
     expect(within(hostSection).getByTestId("settings-mcp-endpoint")).toHaveTextContent(expected);
@@ -748,9 +757,9 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(button).toHaveTextContent("Copied"));
   });
 
-  it("deep-linking to remote/openai-mcp opens Remote and auto-expands the ChatGPT connector", () => {
-    renderDialog(undefined, { tab: "remote", section: "openai-mcp" });
-    expect(screen.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+  it("deep-linking to hosts/openai-mcp opens Hosts and auto-expands the ChatGPT connector", () => {
+    renderDialog(undefined, { tab: "hosts", section: "openai-mcp" });
+    expect(screen.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("switch", { name: "ChatGPT connector" })).toBeInTheDocument();
   });
@@ -769,19 +778,25 @@ describe("SettingsDialog", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 
-  it("commits the instance name through the context (empty clears)", async () => {
+  it("commits the instance name through the self row Edit modal (empty clears)", async () => {
     const value = makeInstanceName({ instanceName: "old-name", displayName: "old-name" });
-    renderDialog(value);
-    const input = screen.getByLabelText("Instance name") as HTMLInputElement;
+    renderDialog(value, "hosts");
+    const selfRow = screen.getByTestId("self-host-row");
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const editDialog = screen.getByRole("dialog", { name: "Edit host" });
+    const input = within(editDialog).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
     expect(input.value).toBe("old-name");
 
     fireEvent.change(input, { target: { value: "my-box" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(value.setInstanceName).toHaveBeenCalledWith("my-box");
+    fireEvent.click(within(editDialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(value.setInstanceName).toHaveBeenCalledWith("my-box"));
 
-    fireEvent.change(input, { target: { value: "" } });
-    fireEvent.blur(input);
-    expect(value.setInstanceName).toHaveBeenCalledWith(null);
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const editDialog2 = screen.getByRole("dialog", { name: "Edit host" });
+    const input2 = within(editDialog2).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    fireEvent.change(input2, { target: { value: "" } });
+    fireEvent.click(within(editDialog2).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(value.setInstanceName).toHaveBeenCalledWith(null));
   });
 
   describe("Easter eggs row (General → Behaviour)", () => {
@@ -872,9 +887,12 @@ describe("SettingsDialog", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
-  it("the instance-name placeholder is the real hostname (the unset fallback)", () => {
-    renderDialog();
-    const input = screen.getByLabelText("Instance name") as HTMLInputElement;
+  it("the self Edit modal Name placeholder is the real hostname (the unset fallback)", () => {
+    renderDialog(undefined, "hosts");
+    const selfRow = screen.getByTestId("self-host-row");
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const editDialog = screen.getByRole("dialog", { name: "Edit host" });
+    const input = within(editDialog).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
     expect(input.placeholder).toBe("mac-mini");
   });
 
@@ -1091,8 +1109,8 @@ describe("SettingsDialog", () => {
     expect(panel.className).not.toContain("max-w-sm");
     // Each setting is a preference row — a two-column grid at ≥480px that
     // collapses to one column below (single markup path).
-    const input = screen.getByLabelText("Instance name");
-    const row = input.closest(".grid")!;
+    const toggle = screen.getByRole("switch", { name: "Auto-name tabs" });
+    const row = toggle.closest(".grid")!;
     expect(row.className).toContain("min-[480px]:grid-cols-[190px_1fr]");
     expect(row.className).toContain("grid-cols-1");
   });
@@ -1685,15 +1703,18 @@ describe("SettingsDialog", () => {
       );
     });
 
-    it("a curated instance-name edit is visible to the table row (the R12 drift guard)", async () => {
+    it("a curated instance-name edit in Hosts is visible to the table row (the R12 drift guard)", async () => {
       vi.mocked(getSettingsEntries).mockResolvedValue(allSettingsFixture());
-      renderDialogLiveName("general");
+      renderDialogLiveName("hosts");
       await waitFor(() => expect(getSettingsEntries).toHaveBeenCalled());
 
-      // Edit from the curated General row — the seam's context-routed write.
-      const input = screen.getByLabelText("Instance name");
+      // Edit from the self row Edit modal — the seam's context-routed write.
+      const selfRow = screen.getByTestId("self-host-row");
+      fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+      const editDialog = screen.getByRole("dialog", { name: "Edit host" });
+      const input = within(editDialog).getByRole("textbox", { name: "Name" });
       fireEvent.change(input, { target: { value: "my-box" } });
-      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.click(within(editDialog).getByRole("button", { name: "Save" }));
 
       // The table row shows the edit without a refetch, and the modified dot
       // tracks the same seam state (value ≠ "" default).

@@ -48,7 +48,6 @@ export function HostDetails({
             onHover={shellHosts.setHoverId}
             onReorder={shellHosts.reorderHost}
             onOpenMenu={shellHosts.openMenu}
-            onOpenActions={shellHosts.openActions}
             onDraggingChange={shellHosts.setDragging}
             onRelease={() => {}}
           />

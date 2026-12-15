@@ -132,8 +132,8 @@ test.describe("Settings dialog", () => {
   /**
    * Proves: the "Settings: Open" palette action opens the single
    * AppLayout-mounted dialog on a server route ON THE GENERAL TAB (the
-   * default), the General tab shows its topic-grouped controls (instance name,
-   * SSH host, notifications), clicking the Appearance tab reveals its
+   * default), the General tab shows its topic-grouped controls (Behaviour,
+   * Notifications) without Identity, clicking the Appearance tab reveals its
    * controls (accent color, the inline theme picker — a trigger naming the
    * active theme that opens a search-field popover listing themes with both
    * preferred slots checked — and terminal font), and Escape is layered: with
@@ -145,7 +145,8 @@ test.describe("Settings dialog", () => {
    * 2. `openPalette` → type `Settings: Open` → Enter.
    * 3. Assert the `Settings` dialog is visible with the General tab
    *    `aria-selected`.
-   * 4. Assert the browser scope strip, Identity inputs and Notifications topic render.
+   * 4. Assert the browser scope strip, Behaviour switch, and Notifications topic render,
+   *    while Identity (`Instance name` / `SSH host`) is absent from General.
    * 5. Click the Appearance tab; assert the `Host color` swatch radiogroup
    *    and the theme trigger render while the Themes listbox stays hidden
    *    (collapsed at rest); click the trigger and assert the search combobox
@@ -169,8 +170,10 @@ test.describe("Settings dialog", () => {
     const scopes = dialog.getByRole("group", { name: "Where settings are stored" });
     await expect(scopes.getByRole("button")).toHaveCount(2);
     await expect(scopes.getByRole("button", { name: "This browser" })).toBeVisible();
-    await expect(dialog.getByLabel("Instance name")).toBeVisible();
-    await expect(dialog.getByLabel("SSH host")).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Identity" })).toHaveCount(0);
+    await expect(dialog.getByLabel("Instance name")).toHaveCount(0);
+    await expect(dialog.getByLabel("SSH host")).toHaveCount(0);
+    await expect(dialog.getByRole("switch", { name: "Auto-name tabs" })).toBeVisible();
     await expect(dialog.getByRole("region", { name: "Notifications" })).toBeVisible();
 
     // The Appearance tab has topic groups with their own marks. The theme control is the
@@ -215,8 +218,8 @@ test.describe("Settings dialog", () => {
    * 3. Assert the dialog carries `absolute inset-0 z-30` and not `max-w-sm`.
    * 4. Assert the tablist (`Settings sections`) renders and the General tab
    *    has `tabindex="0"` while Appearance has `tabindex="-1"`.
-   * 5. Resolve the Instance-name input's closest `.grid` ancestor and assert
-   *    its class contains `min-[480px]:grid-cols-[190px_1fr]`.
+   * 5. Resolve a representative preference row's closest `.grid` ancestor (`#settings-auto-name`)
+   *    and assert its class contains `min-[480px]:grid-cols-[190px_1fr]`.
    * 6. Assert the `Notifications` label, the `Send test notification` button,
    *    and the `Setup & troubleshooting guide` link (notifications doc, new
    *    tab) are visible.
@@ -245,9 +248,9 @@ test.describe("Settings dialog", () => {
 
     // Preference-row grid: each setting is a `190px 1fr` two-column grid at
     // desktop width (label column left, control column right — one vertical
-    // rule). Checked on a representative row (Instance name).
+    // rule). Checked on a representative row (Auto-name tabs).
     const rowClass = await dialog
-      .locator("#settings-instance-name")
+      .locator("#settings-auto-name")
       .evaluate((el) => el.closest(".grid")?.className ?? "");
     expect(rowClass).toContain("min-[480px]:grid-cols-[190px_1fr]");
 
@@ -374,12 +377,12 @@ test.describe("Settings dialog", () => {
     await expect(local).toBeFocused();
     await page.keyboard.press("Space");
     await expect(local).toHaveAttribute("aria-pressed", "true");
-    const input = dialog.getByRole("textbox", { name: "Instance name" });
-    const row = dialog.getByRole("region", { name: "Identity" }).locator("[data-setting-scope]").first();
+    const switchControl = dialog.getByRole("switch", { name: "Auto-name tabs" });
+    const row = dialog.getByRole("region", { name: "Behaviour" }).locator("[data-setting-scope]").first();
     await expect(row).toHaveCSS("opacity", "0.28");
     await expect(row).toHaveCSS("padding-left", "22px");
     await expect(row).toHaveCSS("transition-property", "none");
-    await expect(input).toBeEditable();
+    await expect(switchControl).toBeEnabled();
 
     await dialog.getByRole("tab", { name: "Appearance" }).click();
     await expect(dialog.locator("[data-setting-scope=local]").first()).toHaveCSS("opacity", "1");
@@ -433,7 +436,7 @@ test.describe("Settings dialog", () => {
       await expectDialogOpen(page);
       const dialog = page.getByRole("dialog", { name: "Settings" });
       await expect(dialog.getByRole("button", { name: "This browser" })).toBeVisible();
-      await expect(dialog.getByRole("region", { name: "Identity" })).toBeVisible();
+      await expect(dialog.getByRole("region", { name: "Behaviour" })).toBeVisible();
 
       // The board shell's `shortcuts-overlay` chord handler resolves the same
       // global entry: ⇧Ctrl+/ switches the open dialog to the Shortcuts tab
@@ -519,22 +522,18 @@ test.describe("Settings dialog", () => {
 
   /**
    * Proves: a This-host edit round-trips through the live backend: committing
-   * the Instance name input POSTs `/api/settings` (the `instance_name` key),
-   * the stored setting reflects the value, the status bar's host segment
-   * prefers the override live (no reload — the desktop home for the hostname
-   * now that the HOST panel is drawer-only), and clearing the field clears
-   * the setting.
+   * the Name field in the Hosts self-row `Edit` modal POSTs `/api/settings`
+   * (the `instance_name` key), the stored setting reflects the value, the
+   * status bar's host segment prefers the override live (no reload), and
+   * clearing the field clears the setting.
    *
    * Steps:
-   * 1. Navigate to `/rk-test-e2e`; open the dialog via the top-bar gear.
-   * 2. Fill the Instance name input with the unique test name; press Enter.
-   * 3. Poll `GET /api/settings` until its `instance_name` entry carries the
-   *    test name.
-   * 4. Assert the status bar's host segment (`status-bar-host`) shows the
-   *    test name.
-   * 5. Clear the input; press Enter.
-   * 6. Poll `GET /api/settings` until its `instance_name` entry returns
-   *    `null`.
+   * 1. Navigate to `/rk-test-e2e`; open the dialog via the top-bar gear and switch to `Hosts`.
+   * 2. Open `Edit` on `self-host-row`, fill the Name input with the unique test name, and click Save.
+   * 3. Poll `GET /api/settings` until its `instance_name` entry carries the test name.
+   * 4. Assert the status bar's host segment (`status-bar-host`) shows the test name.
+   * 5. Open `Edit` on `self-host-row` again, clear the Name input, and click Save.
+   * 6. Poll `GET /api/settings` until its `instance_name` entry returns `null`.
    */
   test("editing the instance name persists a host-scoped value (and clears)", async ({ page }) => {
     await seedStatusBarExpanded(page);
@@ -542,10 +541,13 @@ test.describe("Settings dialog", () => {
 
     await page.getByRole("button", { name: "Open settings" }).click();
     await expectDialogOpen(page);
+    await page.getByRole("tab", { name: "Hosts" }).click();
 
-    const nameInput = page.getByLabel("Instance name");
-    await nameInput.fill(TEST_INSTANCE_NAME);
-    await nameInput.press("Enter");
+    const selfRow = page.getByTestId("self-host-row");
+    await selfRow.getByRole("button", { name: "Edit" }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit host" });
+    await editDialog.getByRole("textbox", { name: "Name" }).fill(TEST_INSTANCE_NAME);
+    await editDialog.getByRole("button", { name: "Save" }).click();
 
     // The commit POSTs to the host — the stored setting is the contract.
     await expect
@@ -566,8 +568,10 @@ test.describe("Settings dialog", () => {
     ).toBeVisible({ timeout: 5_000 });
 
     // Clearing the field clears the setting.
-    await nameInput.fill("");
-    await nameInput.press("Enter");
+    await selfRow.getByRole("button", { name: "Edit" }).click();
+    const editDialog2 = page.getByRole("dialog", { name: "Edit host" });
+    await editDialog2.getByRole("textbox", { name: "Name" }).fill("");
+    await editDialog2.getByRole("button", { name: "Save" }).click();
     await expect
       .poll(
         async () => {
@@ -838,7 +842,7 @@ test.describe("Settings dialog", () => {
       await page.goto(`/${TMUX_SERVER}?settings=${value}`);
       await expect(dialog).toBeVisible({ timeout: 10_000 });
       await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-      await expect(dialog.getByLabel("Instance name")).toBeVisible();
+      await expect(dialog.getByRole("switch", { name: "Auto-name tabs" })).toBeVisible();
     }
   });
 
@@ -931,14 +935,22 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: the current-host Strip appearance and More in Settings links close the popover and match their palette entries.
+   * Proves: clicking the active square in the titlebar host strip is a no-op
+   * (no popover opens), while the self row's color square in `Settings → Hosts`
+   * opens `HostSwatchPopover` whose `More in Settings` link opens `Appearance →
+   * Host color` matching the palette (`Settings: Host color` / `Host: Change Color…`),
+   * and `Settings: Strip appearance` opens `Appearance → Titlebar`.
    *
    * Steps:
-   * 1. Install the desktop bridge with the host list and writable strip preferences.
-   * 2. Open the current-host popover and follow each of its two Settings links.
-   * 3. Check the popover closed and run the corresponding palette action to verify the same URL.
+   * 1. Install the desktop bridge with the host list, `servers.add`, and writable strip preferences.
+   * 2. Click the active host square in `shell-host-squares`; assert no popover opens.
+   * 3. Open `HostMenu` via the `+` square and click `Add Host…`; assert `HostMenu` closes and `Settings → Hosts` opens with `add-host-form` expanded, then close Settings.
+   * 4. Open `Settings: Hosts` via the palette, click `self-host-color-square`, click
+   *    `More in Settings`, and verify the URL updates to `SETTINGS_PLACES.hostColor`.
+   * 5. Close Settings and verify `Settings: Strip appearance`, `Settings: Host color`,
+   *    `Host: Change Color…`, `Host: Edit…`, and `Host: Remove…` open the matching Settings addresses.
    */
-  test("the current-host Settings links close the popover and match the palette", async ({ page }) => {
+  test("active titlebar square is a no-op; HostMenu Add Host and self-row color popover open canonical Settings", async ({ page }) => {
     await page.addInitScript(() => {
       window.runkitShell = {
         version: "1",
@@ -952,6 +964,7 @@ test.describe("Settings dialog", () => {
             ],
           }),
           switch: async () => ({ ok: true }),
+          add: async () => ({ ok: true }),
         },
         prefs: {
           get: async () => ({ ok: true, prefs: { effect: "glow", motion: "slide" } }),
@@ -960,21 +973,45 @@ test.describe("Settings dialog", () => {
       };
     });
     await page.goto(`/${TMUX_SERVER}`);
-    const activeHost = page.locator("[data-host-actions-anchor]");
-    const popover = page.getByRole("group", { name: "Current host actions" });
+    const activeSquare = page.locator('[data-testid="shell-host-square"][aria-current="true"]');
+    await expect(activeSquare).toBeVisible();
+    await activeSquare.click();
+    await expect(page.getByRole("group", { name: "Current host actions" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Host color picker" })).toHaveCount(0);
+
     const dialog = page.getByRole("dialog", { name: "Settings" });
-    for (const { button, palette, place } of [
-      { button: "Strip appearance…", palette: "Settings: Strip appearance", place: SETTINGS_PLACES.strip },
-      { button: "More in Settings", palette: "Settings: Host color", place: SETTINGS_PLACES.hostColor },
+    await page.getByTestId("shell-host-add").click();
+    const hostMenu = page.getByRole("menu", { name: "Switch host" });
+    await expect(hostMenu).toBeVisible();
+    await hostMenu.getByRole("menuitem", { name: "Add Host…" }).click();
+    await expect(hostMenu).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByTestId("add-host-form")).toBeVisible();
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await selectPaletteEntry(page, "Settings: Hosts");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("self-host-color-square").click();
+    const swatchPopover = dialog.getByRole("group", { name: "Host color picker" });
+    await expect(swatchPopover).toBeVisible();
+    await swatchPopover.getByRole("button", { name: "More in Settings", exact: true }).click();
+    await expect(swatchPopover).toHaveCount(0);
+    await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(
+      serializeSettingsAddress(SETTINGS_PLACES.hostColor),
+    );
+    await dialog.getByRole("button", { name: "Close settings" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    for (const { palette, place } of [
+      { palette: "Settings: Strip appearance", place: SETTINGS_PLACES.strip },
+      { palette: "Settings: Host color", place: SETTINGS_PLACES.hostColor },
+      { palette: "Host: Change Color…", place: SETTINGS_PLACES.hostColor },
+      { palette: "Host: Edit…", place: SETTINGS_PLACES.hostsList },
+      { palette: "Host: Remove…", place: SETTINGS_PLACES.hostsList },
     ]) {
       const address = serializeSettingsAddress(place);
-      await activeHost.click();
-      await popover.getByRole("button", { name: button, exact: true }).click();
-      await expect(popover).toHaveCount(0);
-      await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
-      await dialog.getByRole("button", { name: "Close settings" }).click();
-      await expect(dialog).toHaveCount(0);
-
       await selectPaletteEntry(page, palette);
       await expect.poll(() => new URL(page.url()).searchParams.get(SETTINGS_SEARCH_KEY)).toBe(address);
       await dialog.getByRole("button", { name: "Close settings" }).click();

@@ -479,7 +479,6 @@ function SidebarHead({
               onHover={shellHosts.setHoverId}
               onReorder={shellHosts.reorderHost}
               onOpenMenu={shellHosts.openMenu}
-              onOpenActions={shellHosts.openActions}
               onDraggingChange={shellHosts.setDragging}
               onRelease={shellHosts.releaseSquares}
             />

@@ -32,14 +32,21 @@ type EditModeProps = {
   title: string;
   initialName: string;
   initialUrl: string;
-  /** False on shells without `setUrl`: the URL field is disabled with the
-   *  "newer desktop app" note. */
+  /** False for non-self hosts (only the host itself owns its instance_name). */
+  nameEditable?: boolean;
+  /** Optional placeholder for the Name input (e.g. hostname when editing self). */
+  namePlaceholder?: string;
+  /** Optional guidance shown under the Name input. */
+  nameHint?: string;
+  /** False on shells without `setUrl` or browser self origin: URL field is disabled. */
   urlEnabled: boolean;
+  /** Optional guidance shown when `urlEnabled` is false. */
+  urlDisabledHint?: string;
   submitLabel: string;
   /** Runs the caller-owned save; returns the inline error to show (the
    *  dialog stays open), or null when the save proceeded (the caller
    *  unmounts the dialog). */
-  onSubmit: (values: { name: string; url: string }) => string | null;
+  onSubmit: (values: { name: string; url: string }) => string | null | Promise<string | null>;
   onCancel: () => void;
 };
 
@@ -72,12 +79,35 @@ export function HostFormDialog(props: HostFormDialogProps) {
   const [url, setUrl] = useState(props.mode === "edit" ? props.initialUrl : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nameEditable = props.mode === "edit" ? (props.nameEditable ?? true) : true;
+  const namePlaceholder = props.mode === "edit" ? props.namePlaceholder : undefined;
+  const nameHint = props.mode === "edit" ? props.nameHint : undefined;
   const urlEnabled = props.mode === "edit" ? props.urlEnabled : true;
+  const urlDisabledHint =
+    props.mode === "edit"
+      ? (props.urlDisabledHint ?? "URL editing needs a newer desktop app.")
+      : "URL editing needs a newer desktop app.";
 
   const submit = () => {
     if (busy) return;
     if (props.mode === "edit") {
-      setError(props.onSubmit({ name, url }));
+      const result = props.onSubmit({ name, url });
+      if (result instanceof Promise) {
+        setError(null);
+        setBusy(true);
+        void result
+          .then((err) => {
+            if (err === null) return;
+            setError(err);
+            setBusy(false);
+          })
+          .catch((err: unknown) => {
+            setError(err instanceof Error && err.message ? err.message : "Failed to save");
+            setBusy(false);
+          });
+      } else {
+        setError(result);
+      }
       return;
     }
     const origin = reduceOrigin(url.trim());
@@ -107,7 +137,8 @@ export function HostFormDialog(props: HostFormDialogProps) {
           <input
             type="text"
             value={name}
-            disabled={busy}
+            disabled={!nameEditable || busy}
+            placeholder={namePlaceholder}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();
@@ -115,6 +146,9 @@ export function HostFormDialog(props: HostFormDialogProps) {
             className={`mt-1 w-full rounded border border-border bg-transparent px-2 py-1 text-sm text-text-primary ${INPUT_FOCUS} ${INPUT_COARSE} disabled:opacity-40`}
           />
         </label>
+        {nameHint && (
+          <p className="mb-2 text-xs text-text-secondary opacity-70">{nameHint}</p>
+        )}
         <label className="mb-1 block text-xs text-text-secondary">
           URL
           <input
@@ -129,9 +163,7 @@ export function HostFormDialog(props: HostFormDialogProps) {
           />
         </label>
         {!urlEnabled && (
-          <p className="mb-2 text-xs text-text-secondary opacity-70">
-            URL editing needs a newer desktop app.
-          </p>
+          <p className="mb-2 text-xs text-text-secondary opacity-70">{urlDisabledHint}</p>
         )}
         {error !== null && <p className="mb-2 text-xs text-signal-red">{error}</p>}
         <div className="mt-2 flex gap-2">

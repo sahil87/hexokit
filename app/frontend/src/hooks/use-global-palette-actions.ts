@@ -24,9 +24,9 @@ import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
 import { withShortcutHints } from "@/lib/keybindings";
-import { canChangeShellZoom, canCloseShellWindow, canConfirmedRemoveShellHost, canNewShellWindow, canRemoveShellHost, canRenameShellHost, canUseShellPrefs, changeShellZoom, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
+import { canChangeShellZoom, canCloseShellWindow, canNewShellWindow, canUseShellPrefs, changeShellZoom, closeShellWindow, isShell, listShellServers, newShellWindow, switchShellServer } from "@/lib/shell";
 import { focusSidebarCurrentRow, toggleSidebarServerSection, useSidebarHostAvailable } from "@/lib/sidebar-events";
-import { adjacentShellServer, HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
+import { adjacentShellServer, HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { buildNavActions, type NavMode } from "@/lib/palette/nav";
 import { buildShellHostCycleActions } from "@/lib/palette/shell";
 import { buildOperatorCheckNowAction, buildQuakeTerminalAction, buildQuakeTerminalActivityAction, buildQuakeTerminalCronAction, buildQuakeTerminalOpenOperatorsBoardAction, buildQuakeTerminalPinAction, buildQuakeTerminalResetSizeAction, buildQuakeTerminalTasksAction, buildOperatorStartAction } from "@/lib/palette/quake-terminal";
@@ -312,7 +312,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     () =>
       buildRemoteActions({
         canonicalUrl: remoteCanonicalUrl,
-        onOpenSettings: () => openSettings(SETTINGS_PLACES.remote),
+        onOpenSettings: () => openSettings(SETTINGS_PLACES.hosts),
         onCopyCanonicalUrl: (url) => {
           void copyToClipboard(url).then((ok) => {
             addToast(ok ? "Canonical URL copied" : "Copy failed", ok ? "info" : "error");
@@ -548,8 +548,8 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   // browser and on older shells, so no separate isShell() pre-check.
   const shellServers = useShellServers();
   const hostMenuActions: PaletteAction[] = useMemo(
-    () =>
-      shellServers.length > 0
+    () => [
+      ...(shellServers.length > 0
         ? [
             {
               id: "host-strip-focus",
@@ -561,28 +561,25 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
               label: "Host: Switcher",
               onSelect: () => document.dispatchEvent(new CustomEvent(HOST_MENU_OPEN_EVENT)),
             },
-            {
-              id: "host-change-color",
-              label: "Host: Change Color…",
-              onSelect: () => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)),
-            },
-            ...(canRenameShellHost()
-              ? [{
-                  id: "host-edit",
-                  label: "Host: Edit…",
-                  onSelect: () => document.dispatchEvent(new CustomEvent(HOST_EDIT_OPEN_EVENT)),
-                }]
-              : []),
-            ...(canRemoveShellHost() || canConfirmedRemoveShellHost()
-              ? [{
-                  id: "host-remove",
-                  label: "Host: Remove…",
-                  onSelect: () => document.dispatchEvent(new CustomEvent(HOST_REMOVE_OPEN_EVENT)),
-                }]
-              : []),
           ]
-        : [],
-    [shellServers],
+        : []),
+      {
+        id: "host-change-color",
+        label: "Host: Change Color…",
+        onSelect: () => openSettings(SETTINGS_PLACES.hostColor),
+      },
+      {
+        id: "host-edit",
+        label: "Host: Edit…",
+        onSelect: () => openSettings(SETTINGS_PLACES.hostsList),
+      },
+      {
+        id: "host-remove",
+        label: "Host: Remove…",
+        onSelect: () => openSettings(SETTINGS_PLACES.hostsList),
+      },
+    ],
+    [shellServers, openSettings],
   );
 
   // Host: Previous / Next — palette parity for the shell's cycle accelerators.

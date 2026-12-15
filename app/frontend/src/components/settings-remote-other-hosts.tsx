@@ -12,6 +12,8 @@ import {
   type HostTransport,
 } from "@/api/client";
 import { controlClass } from "@/components/control";
+import { HostFormDialog, INVALID_HOST_URL_MESSAGE, reduceOrigin } from "@/components/host-form-dialog";
+import { HostSwatchPopover } from "@/components/host-swatch-popover";
 import { CopyValueButton } from "@/components/settings-all-panel";
 import { ScopeRow } from "@/components/settings-scope-mark";
 import {
@@ -29,11 +31,10 @@ import {
   addShellHostEntry,
   canAddShellHostDirect,
   canConfirmedRemoveShellHost,
-  canConfigureShellHost,
   canRemoveShellHost,
   canSetShellHostEntryUrl,
+  canSetShellHostUrl,
   canUseShellHosts,
-  configureShellHost,
   confirmedRemoveShellHost,
   connectShellSsh,
   onShellSshProgress,
@@ -41,6 +42,7 @@ import {
   removeShellHost,
   removeShellHostEntry,
   setShellHostEntryUrl,
+  setShellHostUrl,
   switchShellHostEntry,
   switchShellServer,
 } from "@/lib/shell";
@@ -55,6 +57,7 @@ export interface OtherHostItem {
   canonicalUrl?: string;
   transport: OtherHostTransport;
   accentColor?: string;
+  isSelf?: boolean;
   check?: HostCheckResult;
 }
 
@@ -70,7 +73,13 @@ export interface SettingsRemoteOtherHostsProps {
   linkTargetCanonicalUrl?: string;
   canEnableTailscaleOnTarget?: boolean;
   tailscaleEnabled?: boolean;
+  selfInstanceName?: string | null;
+  selfHostname?: string;
+  autoOpenAdd?: boolean;
+  arrival?: number;
   onEnableTailscale?: () => Promise<void>;
+  onSelectSelfColor?: (color: string | null) => void;
+  onRenameSelf?: (id: string, nextInstanceName: string | null) => Promise<void>;
   onCheckAll: () => void;
   onAddedBrowserHost: (warning: string) => Promise<void>;
   onUpdatedBrowserHost: () => Promise<void>;
@@ -773,6 +782,10 @@ function OtherHostRow({
   surface,
   checking,
   showReachability,
+  selfInstanceName,
+  selfHostname,
+  onSelectSelfColor,
+  onRenameSelf,
   onUpdatedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
@@ -781,6 +794,10 @@ function OtherHostRow({
   surface: "shell" | "browser";
   checking: boolean;
   showReachability: boolean;
+  selfInstanceName?: string | null;
+  selfHostname?: string;
+  onSelectSelfColor?: (color: string | null) => void;
+  onRenameSelf?: (id: string, nextInstanceName: string | null) => Promise<void>;
   onUpdatedBrowserHost: () => Promise<void>;
   onRemovedBrowserHost: () => Promise<void>;
   onShellHostsRefresh: () => Promise<void>;
@@ -789,28 +806,23 @@ function OtherHostRow({
   const [busy, setBusy] = useState(false);
   const [updatingUrl, setUpdatingUrl] = useState(false);
   const [rowError, setRowError] = useState("");
+  const [swatchOpen, setSwatchOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const safeOpenUrl = safeHttpUrl(item.url);
-
-  let configureHref: string | null = null;
-  if (safeOpenUrl) {
-    try {
-      configureHref = new URL("/?settings=remote", safeOpenUrl).toString();
-    } catch {
-      configureHref = null;
-    }
-  }
+  const isSelf = item.isSelf === true;
 
   const useShellHosts = surface === "shell" && canUseShellHosts();
   const canDirectShellRemove =
     surface === "shell" && (useShellHosts || canConfirmedRemoveShellHost());
   const canAnyShellRemove = surface === "shell" && (canDirectShellRemove || canRemoveShellHost());
-  const showRemove = surface === "browser" ? true : canAnyShellRemove;
+  const showRemove = surface === "browser" ? !isSelf : canAnyShellRemove;
   const driftCanonicalUrl =
-    item.check?.drift && item.check.canonicalUrl && item.check.canonicalUrl !== item.url
+    !isSelf && item.check?.drift && item.check.canonicalUrl && item.check.canonicalUrl !== item.url
       ? item.check.canonicalUrl
       : null;
   const canUseDriftUrl =
     surface === "browser" ? true : canSetShellHostEntryUrl();
+  const canEditShellUrl = canSetShellHostEntryUrl() || canSetShellHostUrl();
 
   const executeRemove = async () => {
     setBusy(true);
@@ -861,20 +873,119 @@ function OtherHostRow({
     }
   };
 
+  const handleSaveEdit = async ({
+    name,
+    url,
+  }: {
+    name: string;
+    url: string;
+  }): Promise<string | null> => {
+    const trimmedUrl = url.trim();
+    const canEditUrl = isSelf ? surface === "shell" && canEditShellUrl : surface === "browser" || canEditShellUrl;
+    let nextOrigin = item.url;
+    const urlChanged = canEditUrl && trimmedUrl !== "" && trimmedUrl !== item.url;
+    if (urlChanged) {
+      const reduced = reduceOrigin(trimmedUrl);
+      if (reduced === null) return INVALID_HOST_URL_MESSAGE;
+      nextOrigin = reduced;
+    }
+
+    if (isSelf) {
+      const trimmedName = name.trim();
+      const prevName = selfInstanceName ?? "";
+      const nameChanged = trimmedName !== prevName;
+      if (urlChanged && surface === "shell") {
+        if (canSetShellHostEntryUrl()) {
+          const res = await setShellHostEntryUrl(item.id, nextOrigin);
+          if (!res.ok) return res.error;
+        } else {
+          const ok = await setShellHostUrl(item.id, nextOrigin);
+          if (!ok) return "Failed to update URL";
+        }
+      }
+      if (nameChanged && onRenameSelf) {
+        await onRenameSelf(item.id, trimmedName === "" ? null : trimmedName);
+      }
+      if ((urlChanged || nameChanged) && surface === "shell") {
+        await onShellHostsRefresh();
+      }
+      setEditOpen(false);
+      return null;
+    }
+
+    if (!urlChanged) {
+      setEditOpen(false);
+      return null;
+    }
+    try {
+      if (surface === "shell") {
+        if (canSetShellHostEntryUrl()) {
+          const res = await setShellHostEntryUrl(item.id, nextOrigin);
+          if (!res.ok) return res.error;
+        } else {
+          const ok = await setShellHostUrl(item.id, nextOrigin);
+          if (!ok) return "Failed to update URL";
+        }
+        await onShellHostsRefresh();
+      } else {
+        await updateHostUrl({ name: item.name, url: nextOrigin });
+        await onUpdatedBrowserHost();
+      }
+      setEditOpen(false);
+      return null;
+    } catch (err: unknown) {
+      return err instanceof Error && err.message ? err.message : "Failed to update URL";
+    }
+  };
+
   return (
     <div
-      data-testid={`other-host-row-${item.name}`}
-      className="rounded border border-border/70 bg-bg-card px-3 py-2 space-y-1.5"
+      data-testid={isSelf ? "self-host-row" : `other-host-row-${item.name}`}
+      data-host-self={isSelf ? "true" : undefined}
+      className={`rounded border px-3 py-2 space-y-1.5 ${
+        isSelf ? "border-accent-green/45 bg-bg-card" : "border-border/70 bg-bg-card"
+      }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <div className="flex items-center gap-1.5 pt-0.5">
-            <HostColorSquare color={item.accentColor} />
+          <div className="relative flex items-center gap-1.5 pt-0.5">
+            {isSelf ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Change host color"
+                  aria-expanded={swatchOpen}
+                  data-testid="self-host-color-square"
+                  data-host-swatch-trigger="self"
+                  onClick={() => setSwatchOpen((v) => !v)}
+                  className="inline-flex items-center justify-center rounded-[3px] focus-visible:outline-2 focus-visible:outline-accent-green"
+                >
+                  <HostColorSquare color={item.accentColor} />
+                </button>
+                {swatchOpen && (
+                  <div className="absolute left-0 top-full z-50 mt-1.5">
+                    <HostSwatchPopover
+                      selectedColor={item.accentColor}
+                      onSelect={(next) => onSelectSelfColor?.(next)}
+                      onClose={() => setSwatchOpen(false)}
+                      dismissIgnoreSelector='[data-host-swatch-trigger="self"]'
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <HostColorSquare color={item.accentColor} />
+            )}
             {showReachability && <ReachabilityDot check={item.check} checking={checking} />}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-medium text-text-primary break-words">{item.name}</span>
+              {isSelf && (
+                <span className="rounded border border-accent-green/50 bg-accent-green/10 px-1.5 py-px text-[9px] uppercase tracking-wide text-accent-green">
+                  THIS HOST
+                </span>
+              )}
               <span className="rounded border border-border px-1.5 py-px text-[9px] uppercase tracking-wide text-text-secondary">
                 {item.transport}
               </span>
@@ -883,35 +994,53 @@ function OtherHostRow({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {surface === "browser" ? (
-            configureHref && (
-              <a
-                href={configureHref}
-                target="_blank"
-                rel="noopener noreferrer"
+          {!isSelf &&
+            (surface === "browser" ? (
+              safeOpenUrl && (
+                <a
+                  href={safeOpenUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={chipClass}
+                >
+                  Switch to Host
+                </a>
+              )
+            ) : (
+              <button
+                type="button"
                 className={chipClass}
+                onClick={() => {
+                  setRowError("");
+                  const switchPromise = useShellHosts
+                    ? switchShellHostEntry(item.id)
+                    : switchShellServer(item.id);
+                  void switchPromise.then((ok) => {
+                    if (!ok) setRowError("Host switch failed");
+                  });
+                }}
               >
-                Configure host
-              </a>
-            )
-          ) : (
+                Switch to Host
+              </button>
+            ))}
+          {isSelf ? (
             <button
               type="button"
               className={chipClass}
-              onClick={() => {
-                setRowError("");
-                const configurePromise = canConfigureShellHost()
-                  ? configureShellHost(item.id)
-                  : useShellHosts
-                    ? switchShellHostEntry(item.id)
-                    : switchShellServer(item.id);
-                void configurePromise.then((ok) => {
-                  if (!ok) setRowError("Host switch failed");
-                });
-              }}
+              onClick={() => setEditOpen(true)}
             >
-              Configure host
+              Edit
             </button>
+          ) : (
+            (surface === "browser" || canEditShellUrl) && (
+              <button
+                type="button"
+                className={chipClass}
+                onClick={() => setEditOpen(true)}
+              >
+                Edit URL
+              </button>
+            )
           )}
           <CopyValueButton value={item.url} label={`Copy URL for ${item.name}`} />
           {showRemove && !confirmRemove && (
@@ -932,6 +1061,27 @@ function OtherHostRow({
           )}
         </div>
       </div>
+
+      {editOpen && (
+        <HostFormDialog
+          mode="edit"
+          title={isSelf ? "Edit host" : "Edit host URL"}
+          initialName={isSelf ? (selfInstanceName ?? "") : item.name}
+          initialUrl={item.url}
+          nameEditable={isSelf}
+          namePlaceholder={isSelf ? (selfHostname || item.name) : undefined}
+          nameHint={
+            isSelf
+              ? "Empty uses the hostname."
+              : `Owned by ${item.name} — switch to that host to rename it.`
+          }
+          urlEnabled={isSelf ? surface === "shell" && canEditShellUrl : surface === "browser" || canEditShellUrl}
+          urlDisabledHint={isSelf && surface === "browser" ? "Current browser origin" : undefined}
+          submitLabel="Save"
+          onSubmit={handleSaveEdit}
+          onCancel={() => setEditOpen(false)}
+        />
+      )}
 
       {confirmRemove && (
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
@@ -992,28 +1142,48 @@ export function SettingsRemoteOtherHosts({
   linkTargetCanonicalUrl = "",
   canEnableTailscaleOnTarget = true,
   tailscaleEnabled = false,
+  selfInstanceName,
+  selfHostname,
+  autoOpenAdd = false,
+  arrival = 0,
   onEnableTailscale,
+  onSelectSelfColor,
+  onRenameSelf,
   onCheckAll,
   onAddedBrowserHost,
   onUpdatedBrowserHost,
   onRemovedBrowserHost,
   onShellHostsRefresh,
 }: SettingsRemoteOtherHostsProps) {
-  const [openForm, setOpenForm] = useState<"none" | "url" | "link">("none");
+  const [openForm, setOpenForm] = useState<"none" | "url" | "link">(() =>
+    autoOpenAdd ? "url" : "none",
+  );
   const [addWarning, setAddWarning] = useState("");
   const showReachability = canCheckReachability ?? surface === "browser";
+  const hasCheckTargets =
+    surface === "shell" ? hosts.length > 0 : hosts.some((h) => !h.isSelf);
+
+  useEffect(() => {
+    if (autoOpenAdd) {
+      setOpenForm("url");
+      setAddWarning("");
+    }
+  }, [autoOpenAdd, arrival]);
 
   return (
-    <SettingsTopic label="Other hosts" anchor={SETTINGS_PLACES.remoteOtherHosts}>
+    <SettingsTopic
+      label={surface === "shell" ? "Hosts in this app" : "Hosts"}
+      anchor={SETTINGS_PLACES.hostsList}
+    >
       <ScopeRow scope={scope} className="py-2.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] text-text-secondary">
             {surface === "shell"
-              ? "Peer HexoKit hosts registered in this app"
-              : "Peer HexoKit hosts registered on this host"}
+              ? "HexoKit hosts registered in this app"
+              : "This host and peer HexoKit hosts registered here"}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            {showReachability && hosts.length > 0 && (
+            {showReachability && hasCheckTargets && (
               <button
                 type="button"
                 disabled={checking}
@@ -1106,6 +1276,10 @@ export function SettingsRemoteOtherHosts({
                 surface={surface}
                 checking={checking}
                 showReachability={showReachability}
+                selfInstanceName={selfInstanceName}
+                selfHostname={selfHostname}
+                onSelectSelfColor={onSelectSelfColor}
+                onRenameSelf={onRenameSelf}
                 onRemovedBrowserHost={onRemovedBrowserHost}
                 onUpdatedBrowserHost={onUpdatedBrowserHost}
                 onShellHostsRefresh={onShellHostsRefresh}

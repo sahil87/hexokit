@@ -1,5 +1,5 @@
 /**
- * Demo: Settings → Remote → Add via SSH (desktop and mobile). Before:
+ * Demo: Settings → Hosts → Link new host (desktop and mobile). Before:
  * Other hosts renders the `Enable built-in Tailscale (--tailscale)` toggle.
  * After: `Add via SSH` enrolls directly into built-in Tailscale without a
  * checkbox, streams NDJSON progress with clickable Tailscale login links, and
@@ -12,19 +12,18 @@ import { test, expect, beat } from "./_demo";
 
 test.describe("ssh-tailscale-handoff web demo", () => {
   /**
-   * Proves: Settings → Remote → Other hosts supports Add via SSH with live
+   * Proves: Settings → Hosts supports Link new host (Run over SSH) with live
    * streamed Tailscale login links on both desktop and mobile viewports.
    *
    * Steps:
    * 1. Intercept `POST /api/hosts/connect-ssh` and `GET /api/hosts` to drive
    *    an observable NDJSON bootstrap stream adding `freshbox`.
-   * 2. Open `/?settings=remote` and click `Add via SSH`.
-   * 3. Dwell on the form (Before shows the checkbox; After shows checkbox-free
-   *    always-Tailscale bootstrap).
+   * 2. Open `/?settings=hosts` and click `Link new host` → `Run over SSH`.
+   * 3. Dwell on the form.
    * 4. Fill `user@freshbox`, click `Connect`, and dwell on the registered
    *    `freshbox` row.
    */
-  test("Settings Remote Add via SSH flow", async ({ page }) => {
+  test("Settings Hosts Add via SSH flow", async ({ page }) => {
     let added = false;
     await page.route("**/api/hosts", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
@@ -74,7 +73,7 @@ test.describe("ssh-tailscale-handoff web demo", () => {
       });
     });
 
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_000);

@@ -105,18 +105,64 @@ export function ScopeHeading({ label, hint }: { label: string; hint: string }) {
 
 export function SettingsTopic({
   label,
+  hint = "",
   anchor,
   children,
 }: {
   label: string;
+  hint?: string;
   anchor?: SettingsAddress;
   children: React.ReactNode;
 }) {
   return (
     <section aria-label={label} data-settings-anchor={anchor && settingsAnchorPath(anchor)}>
-      <ScopeHeading label={label} hint="" />
+      <ScopeHeading label={label} hint={hint} />
       <div className="divide-y divide-border/40">{children}</div>
     </section>
+  );
+}
+
+/**
+ * A labeled text setting committed on Enter/blur (the window-rename
+ * vocabulary: Enter/blur commit, Escape cancels the edit without closing the
+ * dialog). `commit` receives the trimmed value ("" = clear) and may reject —
+ * the rejection message renders inline and the input keeps the typed value.
+ */
+export function TextSetting({
+  id,
+  label,
+  value,
+  placeholder,
+  hint,
+  meta,
+  anchor,
+  commit,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  hint?: string;
+  meta: string;
+  anchor?: SettingsAddress;
+  commit: (trimmed: string) => Promise<void>;
+}) {
+  const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
+
+  return (
+    <PreferenceRow label={label} sublabel={hint} meta={meta} scope="host" htmlFor={id} anchor={anchor}>
+      <input
+        id={id}
+        type="text"
+        value={draft}
+        onChange={onChange}
+        onBlur={handleCommit}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        className={textSettingInputClass}
+      />
+      <TextSettingError error={error} />
+    </PreferenceRow>
   );
 }
 

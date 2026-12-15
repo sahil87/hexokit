@@ -54,6 +54,7 @@ type CheckResult struct {
 	PreviousURL        string    `json:"previousUrl,omitempty"`
 	LatencyMs          int64     `json:"latencyMs,omitempty"`
 	Error              string    `json:"error,omitempty"`
+	derivedName        string
 }
 
 // Probe queries GET <origin>/api/health under a bounded 5 s timeout, refuses
@@ -165,6 +166,9 @@ func CheckAll(ctx context.Context, client *http.Client, targets []CheckTarget, m
 			results[idx].Version = info.Version
 			results[idx].CanonicalURL = info.CanonicalURL
 			results[idx].LatencyMs = latency.Milliseconds()
+			if derived, err := DeriveName(info); err == nil {
+				results[idx].derivedName = derived
+			}
 
 			if info.CanonicalURL != "" {
 				if !IsLoopbackOrigin(target.URL) {
@@ -192,11 +196,13 @@ func CheckAll(ctx context.Context, client *http.Client, targets []CheckTarget, m
 	return results
 }
 
-// CheckAndAutoSwitch runs CheckAll and, for each reachable non-loopback host
-// whose *.ts.net URL differs from its reported *.ts.net canonicalUrl, probes
-// GET <canonicalUrl>/api/health first. Only when that probe succeeds and no
-// collision occurs in hostsPath does it atomically update hosts.yaml in place
-// and reflect the new URL with Drift=false and AutoSwitched=true.
+// CheckAndAutoSwitch runs CheckAll, refreshes cached peer names in hostsPath
+// from /api/health (DeriveName) when changed and collision-free, and for each
+// reachable non-loopback host whose *.ts.net URL differs from its reported
+// *.ts.net canonicalUrl, probes GET <canonicalUrl>/api/health first. Only when
+// that probe succeeds and no collision occurs in hostsPath does it atomically
+// update hosts.yaml in place and reflect the new URL with Drift=false and
+// AutoSwitched=true.
 func CheckAndAutoSwitch(ctx context.Context, client *http.Client, hostsPath string, targets []CheckTarget, maxConcurrency int) []CheckResult {
 	results := CheckAll(ctx, client, targets, maxConcurrency)
 	if hostsPath == "" || len(results) == 0 {
@@ -209,50 +215,60 @@ func CheckAndAutoSwitch(ctx context.Context, client *http.Client, hostsPath stri
 			eligible = append(eligible, i)
 		}
 	}
-	if len(eligible) == 0 {
-		return results
-	}
+	if len(eligible) > 0 {
+		conc := maxConcurrency
+		if conc <= 0 {
+			conc = DefaultCheckConcurrency
+		}
+		if conc > len(eligible) {
+			conc = len(eligible)
+		}
 
-	conc := maxConcurrency
-	if conc <= 0 {
-		conc = DefaultCheckConcurrency
-	}
-	if conc > len(eligible) {
-		conc = len(eligible)
-	}
+		probeOK := make([]bool, len(results))
+		sem := make(chan struct{}, conc)
+		var wg sync.WaitGroup
+		for _, idx := range eligible {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
 
-	probeOK := make([]bool, len(results))
-	sem := make(chan struct{}, conc)
-	var wg sync.WaitGroup
-	for _, idx := range eligible {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+				if _, _, err := Probe(ctx, client, results[i].CanonicalURL); err == nil {
+					probeOK[i] = true
+				}
+			}(idx)
+		}
+		wg.Wait()
 
-			if _, _, err := Probe(ctx, client, results[i].CanonicalURL); err == nil {
-				probeOK[i] = true
+		for _, idx := range eligible {
+			if !probeOK[idx] {
+				continue
 			}
-		}(idx)
+			res := results[idx]
+			updated, err := UpdateURL(hostsPath, res.Name, res.CanonicalURL, res.CanonicalURL)
+			if err != nil {
+				continue
+			}
+			results[idx].PreviousURL = res.URL
+			results[idx].URL = updated.URL
+			results[idx].StoredCanonicalURL = updated.CanonicalURL
+			results[idx].Transport = ClassifyTransport(updated.URL)
+			results[idx].Drift = false
+			results[idx].AutoSwitched = true
+		}
 	}
-	wg.Wait()
 
-	for _, idx := range eligible {
-		if !probeOK[idx] {
+	// Refresh cached peer names from /api/health when unambiguous (no collision).
+	for i, res := range results {
+		if !res.Reachable || res.derivedName == "" || res.derivedName == res.Name {
 			continue
 		}
-		res := results[idx]
-		updated, err := UpdateURL(hostsPath, res.Name, res.CanonicalURL, res.CanonicalURL)
+		updated, err := UpdateName(hostsPath, res.Name, res.derivedName)
 		if err != nil {
 			continue
 		}
-		results[idx].PreviousURL = res.URL
-		results[idx].URL = updated.URL
-		results[idx].StoredCanonicalURL = updated.CanonicalURL
-		results[idx].Transport = ClassifyTransport(updated.URL)
-		results[idx].Drift = false
-		results[idx].AutoSwitched = true
+		results[i].Name = updated.Name
 	}
 
 	return results

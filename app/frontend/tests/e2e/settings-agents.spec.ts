@@ -131,7 +131,7 @@ test.describe("Settings dialog — Agents tab", () => {
 
   /**
    * Proves: the palette's `Settings: Agents` entry opens the dialog on the
-   * Agents tab, the rail reads General, Appearance, Agents, Remote, Shortcuts,
+   * Agents tab, the rail reads General, Appearance, Agents, Hosts, Shortcuts,
    * All settings, and the tab is gig's Use a preset and Presets sections plus
    * Dispatch — the editor shows gig's four roles and none of fab's agent
    * controls (no Leftover settings box, no Session or Worker CLI knobs).
@@ -151,7 +151,7 @@ test.describe("Settings dialog — Agents tab", () => {
     await openAgentsTab(page);
 
     const tabs = page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab");
-    await expect(tabs).toHaveText(["General", "Appearance", "Agents", "Remote", "Shortcuts", "All settings"]);
+    await expect(tabs).toHaveText(["General", "Appearance", "Agents", "Hosts", "Shortcuts", "All settings"]);
     await expect(page.getByText("~/.config/gig/")).toHaveCount(2);
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Use a preset", "Presets", "Dispatch"]);
     await expect(editor(page).getByTestId(/^role-row-/)).toHaveCount(4);

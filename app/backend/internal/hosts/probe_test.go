@@ -371,4 +371,96 @@ func TestCheckAndAutoSwitch(t *testing.T) {
 			t.Errorf("result on collision = %+v", results[0])
 		}
 	})
+
+	t.Run("refreshes cached peer name when derived name changes without collision", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		if err := Save(hostsPath, File{
+			Hosts: []Host{
+				{Name: "alpha", URL: "https://alpha.tail1234.ts.net", CanonicalURL: "https://alpha.tail1234.ts.net"},
+				{Name: "old-name", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		client := &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "alpha.tail1234.ts.net" {
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "alpha",
+						"canonicalUrl": "https://alpha.tail1234.ts.net",
+					}), nil
+				}
+				return jsonResponse(http.StatusOK, map[string]any{
+					"status":       "ok",
+					"hostname":     "loom2.local",
+					"instanceName": "New Name",
+					"canonicalUrl": "https://loom2.tail1234.ts.net",
+				}), nil
+			}),
+		}
+
+		results := CheckAndAutoSwitch(t.Context(), client, hostsPath, []CheckTarget{
+			{Name: "alpha", URL: "https://alpha.tail1234.ts.net", CanonicalURL: "https://alpha.tail1234.ts.net", Transport: TransportTailnet},
+			{Name: "old-name", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net", Transport: TransportTailnet},
+		}, 2)
+
+		if len(results) != 2 || results[1].Name != "new-name" {
+			t.Fatalf("results = %+v, want results[1].Name == new-name", results)
+		}
+		loaded, err := Load(hostsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loaded.Hosts) != 2 || loaded.Hosts[0].Name != "alpha" || loaded.Hosts[1].Name != "new-name" || loaded.Hosts[1].URL != "https://loom2.tail1234.ts.net" {
+			t.Errorf("hosts.yaml = %+v, want alpha then new-name preserving URL and order", loaded.Hosts)
+		}
+	})
+
+	t.Run("skips cached peer name refresh on collision", func(t *testing.T) {
+		hostsPath := filepath.Join(t.TempDir(), FileName)
+		if err := Save(hostsPath, File{
+			Hosts: []Host{
+				{Name: "new-name", URL: "https://existing.tail1234.ts.net", CanonicalURL: "https://existing.tail1234.ts.net"},
+				{Name: "old-name", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		client := &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "existing.tail1234.ts.net" {
+					return jsonResponse(http.StatusOK, map[string]any{
+						"status":       "ok",
+						"hostname":     "new-name",
+						"canonicalUrl": "https://existing.tail1234.ts.net",
+					}), nil
+				}
+				return jsonResponse(http.StatusOK, map[string]any{
+					"status":       "ok",
+					"hostname":     "loom2",
+					"instanceName": "new-name",
+					"canonicalUrl": "https://loom2.tail1234.ts.net",
+				}), nil
+			}),
+		}
+
+		results := CheckAndAutoSwitch(t.Context(), client, hostsPath, []CheckTarget{
+			{Name: "new-name", URL: "https://existing.tail1234.ts.net", CanonicalURL: "https://existing.tail1234.ts.net", Transport: TransportTailnet},
+			{Name: "old-name", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net", Transport: TransportTailnet},
+		}, 2)
+
+		if len(results) != 2 || results[1].Name != "old-name" {
+			t.Fatalf("results = %+v, want results[1].Name == old-name on collision", results)
+		}
+		loaded, err := Load(hostsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Hosts[0].Name != "new-name" || loaded.Hosts[1].Name != "old-name" {
+			t.Errorf("hosts.yaml mutated on name collision: %+v", loaded.Hosts)
+		}
+	})
 }

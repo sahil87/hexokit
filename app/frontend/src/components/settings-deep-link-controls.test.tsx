@@ -33,6 +33,7 @@ vi.mock("@/api/client", async (importActual) => ({
 }));
 
 import { AgentPresetLine } from "@/components/sidebar/agent-preset-card";
+import { HostSwatchPopover } from "@/components/host-swatch-popover";
 import { SystemCard } from "@/components/system-card";
 import { ThemeSelector } from "@/components/theme-selector";
 import { ThemeProvider } from "@/contexts/theme-context";
@@ -129,5 +130,17 @@ describe("in-context Settings links match their palette twins", () => {
     await waitFor(() => expect(screen.getByTestId("system-card-autostart")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(emitted).toBe(serializeSettingsAddress(SETTINGS_PLACES.autostart));
+  });
+
+  it("HostSwatchPopover's More in Settings link opens the hostColor row", () => {
+    const onClose = vi.fn();
+    renderWithSettings(
+      <ThemeProvider>
+        <HostSwatchPopover onSelect={vi.fn()} onClose={onClose} />
+      </ThemeProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More in Settings" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(emitted).toBe(serializeSettingsAddress(SETTINGS_PLACES.hostColor));
   });
 });

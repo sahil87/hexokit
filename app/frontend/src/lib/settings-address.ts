@@ -3,7 +3,7 @@ import { PRESET_NONE } from "@/lib/agent-presets-editor";
 export const SETTINGS_SEARCH_KEY = "settings";
 export const AGENT_PRESET_SELECT_ID = "agent-preset-select";
 
-export const SETTINGS_TABS = ["general", "appearance", "agents", "remote", "shortcuts", "all"] as const;
+export const SETTINGS_TABS = ["general", "appearance", "agents", "hosts", "shortcuts", "all"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export type SettingsAddress = {
@@ -21,15 +21,15 @@ export const SETTINGS_PLACES = {
   general: { tab: "general" },
   appearance: { tab: "appearance" },
   agents: { tab: "agents" },
-  remote: { tab: "remote" },
-  remoteThisHost: { tab: "remote", section: "this-host" },
-  remoteOtherHosts: { tab: "remote", section: "other-hosts" },
-  mcp: { tab: "remote", section: "mcp" },
-  openaiMcp: { tab: "remote", section: "openai-mcp" },
+  hosts: { tab: "hosts" },
+  hostsList: { tab: "hosts", section: "list" },
+  addHost: { tab: "hosts", section: "list", item: "add" },
+  hostsThisHost: { tab: "hosts", section: "this-host" },
+  mcp: { tab: "hosts", section: "mcp" },
+  openaiMcp: { tab: "hosts", section: "openai-mcp" },
   shortcuts: { tab: "shortcuts" },
   all: { tab: "all" },
-  instanceName: { tab: "general", section: "instance-name" },
-  sshHost: { tab: "general", section: "ssh-host" },
+  sshHost: { tab: "hosts", section: "ssh-host" },
   autostart: { tab: "general", section: "autostart" },
   notifications: { tab: "general", section: "notifications" },
   autoName: { tab: "general", section: "auto-name" },
@@ -75,6 +75,13 @@ export function isSettingsTab(value: string): value is SettingsTab {
   return SETTINGS_TABS.some((tab) => tab === value);
 }
 
+/** Resolve a tab string, normalizing legacy `"remote"` to `"hosts"`. */
+export function parseSettingsTab(value: string): SettingsTab | null {
+  if (isSettingsTab(value)) return value;
+  if (value === "remote") return "hosts";
+  return null;
+}
+
 function decodeSegment(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -85,10 +92,21 @@ function decodeSegment(value: string): string {
 
 export function parseSettingsAddress(value: unknown): SettingsAddress {
   if (typeof value !== "string") return SETTINGS_PLACES.general;
-  const [tab = "", section, item, ...extra] = value.split("/");
-  if (!isSettingsTab(tab)) return SETTINGS_PLACES.general;
-  if (!section || item === "" || extra.length > 0) return { tab };
-  return { tab, section: decodeSegment(section), ...(item ? { item: decodeSegment(item) } : {}) };
+  const [rawTab = "", rawSection, rawItem, ...extra] = value.split("/");
+  const tab = parseSettingsTab(rawTab);
+  if (!tab) return SETTINGS_PLACES.general;
+  if (!rawSection || rawItem === "" || extra.length > 0) return { tab };
+  const section = decodeSegment(rawSection);
+  const item = rawItem ? decodeSegment(rawItem) : undefined;
+  if (rawTab === "remote") {
+    const mappedSection = section === "other-hosts" ? "list" : section;
+    return { tab: "hosts", section: mappedSection, ...(item ? { item } : {}) };
+  }
+  if (tab === "general" && item === undefined) {
+    if (section === "ssh-host") return SETTINGS_PLACES.sshHost;
+    if (section === "instance-name") return SETTINGS_PLACES.hostsList;
+  }
+  return { tab, section, ...(item ? { item } : {}) };
 }
 
 export function serializeSettingsAddress(input: SettingsAddressInput): string {

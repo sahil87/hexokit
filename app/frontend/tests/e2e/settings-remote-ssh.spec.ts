@@ -1,9 +1,9 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * Settings → Remote → Link new host (Run over SSH tab) e2e tests.
+ * Settings → Hosts → Link new host (Run over SSH tab) e2e tests.
  *
- * Shared setup: tests navigate to `/?settings=remote` against the isolated e2e
+ * Shared setup: tests navigate to `/?settings=hosts` against the isolated e2e
  * rig. Browser SSH bootstrap calls (`POST /api/hosts/connect-ssh`) and host
  * listings (`GET /api/hosts`) are intercepted via `page.route` where needed so
  * tests deterministically exercise NDJSON progress streaming, clickable
@@ -11,9 +11,9 @@ import { test, expect } from "@playwright/test";
  * and mobile (`375×812`) layout without real SSH network calls.
  */
 
-test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
+test.describe("Settings → Hosts → Link new host (Run over SSH)", () => {
   /**
-   * Proves: in a local-host browser, Settings → Remote → Other hosts opens
+   * Proves: in a local-host browser, Settings → Hosts opens
    * `Link new host` with the `Run over SSH` tab without a Tailscale checkbox,
    * streams NDJSON progress with clickable Tailscale login links and copyable
    * lock commands, and updates the host list on completion without closing
@@ -23,11 +23,11 @@ test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
    * 1. Stub `POST /api/hosts/connect-ssh` to emit NDJSON progress lines (login
    *    URL + Tailnet Lock command) and a `done` frame, and stub `GET /api/hosts`
    *    to return the newly added host after completion.
-   * 2. Open `/?settings=remote` at `1280×800`, click `Link new host`, and
+   * 2. Open `/?settings=hosts` at `1280×800`, click `Link new host`, and
    *    select `Run over SSH` (`link-host-tab-ssh`).
    * 3. Verify no checkbox is rendered, fill `user@freshbox`, and click `Connect`.
    * 4. Verify the request sends `{ target: "user@freshbox" }`, the form closes
-   *    after completion, and `freshbox` appears in Other hosts while Settings
+   *    after completion, and `freshbox` appears in Hosts while Settings
    *    stays open.
    */
   test("streams NDJSON progress with clickable login links and updates host list", async ({ page }) => {
@@ -84,7 +84,7 @@ test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
       });
     });
 
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -140,7 +140,7 @@ test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("button", { name: "+ Add host" })).toBeVisible({ timeout: 10_000 });
     await dialog.getByRole("button", { name: "Link new host" }).click();
@@ -166,7 +166,7 @@ test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
     await expect(progress.getByRole("button", { name: "Copy lock command" })).toBeVisible();
 
     const overflow = await page.evaluate(() => {
-      const panel = document.querySelector("#settings-panel-remote");
+      const panel = document.querySelector("#settings-panel-hosts");
       const docOverflow = document.documentElement.scrollWidth > window.innerWidth;
       const panelOverflow = panel ? panel.scrollWidth > panel.clientWidth + 1 : false;
       return { docOverflow, panelOverflow };

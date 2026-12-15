@@ -82,6 +82,42 @@ describe("HostFormDialog — edit mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it("disables Name with ownership guidance when nameEditable is false", () => {
+    render(
+      <HostFormDialog
+        {...editProps}
+        nameEditable={false}
+        nameHint="Owned by lab — switch to that host to rename it."
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+    expect(screen.getByText("Owned by lab — switch to that host to rename it.")).toBeInTheDocument();
+  });
+
+  it("supports custom urlDisabledHint and async onSubmit errors", async () => {
+    let rejectPromise!: (err: string) => void;
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          rejectPromise = resolve;
+        }),
+    );
+    render(
+      <HostFormDialog
+        {...editProps}
+        urlEnabled={false}
+        urlDisabledHint="Current browser origin"
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(screen.getByText("Current browser origin")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
+    rejectPromise("Host unreachable");
+    await waitFor(() => expect(screen.getByText("Host unreachable")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
 });
 
 describe("HostFormDialog — add mode", () => {

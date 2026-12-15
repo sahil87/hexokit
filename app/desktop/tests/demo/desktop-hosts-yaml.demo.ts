@@ -1,4 +1,4 @@
-/** Record Settings → Remote hosts.yaml alignment and reachability in the Electron shell. */
+/** Record Settings → Hosts hosts.yaml alignment and reachability in the Electron shell. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { E2E_PORT } from "../e2e/_shell";
@@ -13,7 +13,7 @@ test.use({
   },
 });
 
-test("desktop hosts.yaml sync and Settings → Remote Other hosts", async ({
+test("desktop hosts.yaml sync and Settings → Hosts", async ({
   app,
   configHome,
   hostPage: page,
@@ -21,7 +21,7 @@ test("desktop hosts.yaml sync and Settings → Remote Other hosts", async ({
   await page.getByRole("button", { name: "Open settings" }).click();
   await pace(page);
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("tab", { name: "Remote" }).click();
+  await settings.getByRole("tab", { name: "Hosts" }).click();
   await beat(page, 1_000);
 
   if (!BEFORE) {

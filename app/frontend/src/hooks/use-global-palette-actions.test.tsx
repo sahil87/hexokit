@@ -11,7 +11,7 @@ import { NewSheetProvider, useNewSheet } from "@/contexts/new-sheet-context";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import { ToastProvider } from "@/components/toast";
 import { registerServerSectionToggler, registerSidebarRowFocuser, setSidebarHostAvailable } from "@/lib/sidebar-events";
-import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
+import { HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT } from "@/lib/shell-strip";
 import { HELP_TOPICS, openHelpTopic } from "@/lib/help-topics";
 
 /**
@@ -544,13 +544,13 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     delete window.runkitShell;
   });
 
-  it("registers no host-menu-open entry in a plain browser (bridge absent → empty list)", () => {
+  it("registers no host-menu-open or host-strip-focus entry in a plain browser (bridge absent → empty list)", () => {
     renderHook();
     expect(ids()).not.toContain("host-menu-open");
     expect(ids()).not.toContain("host-strip-focus");
-    expect(ids()).not.toContain("host-change-color");
-    expect(ids()).not.toContain("host-edit");
-    expect(ids()).not.toContain("host-remove");
+    expect(ids()).toContain("host-change-color");
+    expect(ids()).toContain("host-edit");
+    expect(ids()).toContain("host-remove");
   });
 
   it("registers Host: Switcher when the bridge lists hosts, dispatching the open-event seam", async () => {
@@ -573,9 +573,6 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     });
     const entry = captured.find((a) => a.id === "host-menu-open");
     expect(entry?.label).toBe("Host: Switcher");
-    expect(captured.find((a) => a.id === "host-change-color")?.label).toBe("Host: Change Color…");
-    expect(ids()).not.toContain("host-edit");
-    expect(ids()).not.toContain("host-remove");
     const seen = vi.fn();
     document.addEventListener(HOST_MENU_OPEN_EVENT, seen);
     act(() => entry?.onSelect());
@@ -610,35 +607,21 @@ describe("useGlobalPaletteActions — Host strip actions", () => {
     document.removeEventListener(HOST_STRIP_FOCUS_EVENT, seen);
   });
 
-  it("dispatches current-host color, edit, and remove events with capability gating", async () => {
-    window.runkitShell = {
-      version: "1.2.3",
-      platform: "darwin",
-      servers: {
-        list: vi.fn(() => Promise.resolve({
-          ok: true,
-          servers: [{ id: "a", name: "studio", url: "http://a:3000", active: true }],
-        })),
-        switch: vi.fn(() => Promise.resolve({ ok: true })),
-        rename: vi.fn(() => Promise.resolve({ ok: true })),
-        removeConfirmed: vi.fn(() => Promise.resolve({ ok: true })),
-      },
-    };
+  it("routes Host: Change Color… to Appearance → Host color and Host: Edit… / Remove… to Settings → Hosts", () => {
     renderHook();
-    await waitFor(() => expect(ids()).toContain("host-remove"));
-    const cases = [
-      ["host-change-color", "Host: Change Color…", HOST_ACTIONS_OPEN_EVENT],
-      ["host-edit", "Host: Edit…", HOST_EDIT_OPEN_EVENT],
-      ["host-remove", "Host: Remove…", HOST_REMOVE_OPEN_EVENT],
-    ] as const;
-    for (const [id, label, eventName] of cases) {
+    const colorEntry = captured.find((action) => action.id === "host-change-color");
+    expect(colorEntry?.label).toBe("Host: Change Color…");
+    act(() => colorEntry?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "appearance" });
+
+    for (const [id, label] of [
+      ["host-edit", "Host: Edit…"],
+      ["host-remove", "Host: Remove…"],
+    ] as const) {
       const entry = captured.find((action) => action.id === id);
       expect(entry?.label).toBe(label);
-      const seen = vi.fn();
-      document.addEventListener(eventName, seen);
       act(() => entry?.onSelect());
-      expect(seen).toHaveBeenCalledOnce();
-      document.removeEventListener(eventName, seen);
+      expect(dialogState).toEqual({ isOpen: true, activeTab: "hosts" });
     }
   });
 
@@ -1120,18 +1103,18 @@ describe("useGlobalPaletteActions — App zoom actions", () => {
   });
 });
 
-describe("useGlobalPaletteActions — Remote settings & canonical URL copy", () => {
+describe("useGlobalPaletteActions — Hosts settings & canonical URL copy", () => {
   afterEach(cleanup);
 
-  it("always registers Settings: Remote and omits Remote: Copy canonical URL when canonicalUrl is empty", () => {
+  it("always registers Settings: Hosts and omits Remote: Copy canonical URL when canonicalUrl is empty", () => {
     mockMatches = [{ params: {} }];
     renderHook();
-    const remoteSettings = captured.find((a) => a.id === "settings-remote");
-    expect(remoteSettings?.label).toBe("Settings: Remote");
+    const hostsSettings = captured.find((a) => a.id === "settings-hosts");
+    expect(hostsSettings?.label).toBe("Settings: Hosts");
     expect(captured.find((a) => a.id === "remote-copy-canonical-url")).toBeUndefined();
 
-    act(() => remoteSettings?.onSelect());
-    expect(dialogState).toEqual({ isOpen: true, activeTab: "remote" });
+    act(() => hostsSettings?.onSelect());
+    expect(dialogState).toEqual({ isOpen: true, activeTab: "hosts" });
   });
 
   it("registers Remote: Copy canonical URL when useTailscale() provides canonicalUrl and copies it", async () => {

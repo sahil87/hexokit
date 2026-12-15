@@ -436,8 +436,8 @@ func (s *Server) handleHostsCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results := hosts.CheckAndAutoSwitch(r.Context(), s.hostsClient(), hPath, targets, hosts.DefaultCheckConcurrency)
-	for _, res := range results {
-		if res.AutoSwitched {
+	for i, res := range results {
+		if res.AutoSwitched || res.Name != targets[i].Name {
 			s.NotifyHostsChanged()
 			break
 		}

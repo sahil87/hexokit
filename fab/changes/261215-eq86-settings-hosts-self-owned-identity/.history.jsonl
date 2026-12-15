@@ -1,0 +1,21 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T11:25:49Z"}
+{"args":"Rename Settings Remote tab to Hosts, show self in hosts list with unified self-owned instance_name and inline color picker, move SSH host to This host, retire HostActionsPopover on active titlebar square, and route palette host actions to Settings.","cmd":"fab-proceed","event":"command","ts":"2026-12-15T11:25:49Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T11:27:42Z"}
+{"action":"exit","duration_s":113,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T11:27:42Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T11:27:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T11:27:52Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"f08d6f98","rung":"pane","stage":"apply","ts":"2026-12-15T11:29:46Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-15T11:31:30Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-15T11:34:18Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-15T11:37:58Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-15T11:46:35Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-15T12:11:45Z"}
+{"action":"end","cli":"pi","duration_s":2519,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"f08d6f98","rung":"pane","stage":"apply","state":"done","ts":"2026-12-15T12:11:45Z"}
+{"action":"exit","driver":"fab-fff","duration_s":2662,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T12:12:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T12:12:14Z"}

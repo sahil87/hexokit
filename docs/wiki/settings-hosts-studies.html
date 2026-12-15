@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings → Hosts &amp; General Split — Design Study (Rev 2)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body { margin: 0 }
+[hidden] { display: none !important }
+:root {
+  --bg: #0c0e13; --panel: #12151c; --fg: #e3e6ee; --muted: #8d95a8; --line: #2b3141; --accent: #2fca6b; --warn: #e5b53a; --danger: #ef4444;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; --danger: #dc2626; color-scheme: light } }
+:root[data-theme="light"] {
+  --bg: #f2f3f6; --panel: #ffffff; --fg: #1b1e26; --muted: #5d6475; --line: #d2d6de; --accent: #15803d; --warn: #9a6b00; --danger: #dc2626; color-scheme: light }
+
+* { box-sizing: border-box }
+body {
+  background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans);
+  padding-block: 2.25rem 4.5rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 2.75rem }
+h1 { font: 700 clamp(1.45rem, 3.6vw, 2rem)/1.18 var(--mono); margin: 0; letter-spacing: -0.01em; text-wrap: balance }
+.eyebrow { font: 500 .72rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: .5rem }
+.deck { max-width: 74ch; color: var(--muted); margin: .7rem 0 0 }
+.deck b { color: var(--fg); font-weight: 500 }
+section { display: flex; flex-direction: column; gap: 1rem; min-width: 0 }
+h2 { font: 500 .78rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; margin: 0; display: flex; align-items: center; gap: .75rem; color: var(--fg) }
+h2::before { content: "["; color: var(--accent) }
+h2 span::after { content: " ]"; color: var(--accent) }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+p { margin: 0; max-width: 74ch }
+.muted { color: var(--muted) }
+code, kbd { font: .85em var(--mono) }
+.scroll { overflow-x: auto; min-width: 0 }
+table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: .85rem }
+th { text-align: left; font: 500 .68rem var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--line); white-space: nowrap }
+td { padding: .6rem .75rem .6rem 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); vertical-align: top }
+td.k { font-family: var(--mono); font-size: .79rem; white-space: nowrap }
+.pill-yes { color: var(--accent); font-family: var(--mono); font-size: .78rem }
+.pill-no { color: var(--danger); font-family: var(--mono); font-size: .78rem }
+.pill-part { color: var(--warn); font-family: var(--mono); font-size: .78rem }
+
+/* Settled decisions banner */
+.settled {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .6rem;
+}
+.settled-item {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .65rem .8rem;
+  font-size: .82rem; color: var(--muted); line-height: 1.45;
+}
+.settled-item b { display: block; font: 600 .74rem var(--mono); color: var(--accent); margin-bottom: .2rem; letter-spacing: .04em }
+
+/* Page-level study toolbar */
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: .7rem 1.25rem; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem;
+}
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem }
+.ctl > span { font: 500 .66rem var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted) }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 5px; overflow: hidden }
+.seg button {
+  font: 500 .74rem var(--mono); color: var(--muted); background: transparent; border: 0;
+  border-right: 1px solid var(--line); padding: .34rem .62rem; cursor: pointer; transition: background .12s, color .12s;
+}
+.seg button:last-child { border-right: 0 }
+.seg button:hover { color: var(--fg) }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg) }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.callout {
+  font: .8rem/1.55 var(--mono); color: var(--muted);
+  border-left: 2px solid var(--accent); padding: .25rem 0 .25rem .8rem;
+}
+.callout b { color: var(--fg); font-weight: 500 }
+
+/* ── Product Mock Surface ── */
+.mock {
+  --m-bg: #0f1117; --m-card: #171b24; --m-inset: #0a0c12; --m-well: #292d38; --m-chrome: #181a20;
+  --m-fg: #e8eaf0; --m-2: #818a9c; --m-line: #343b4e; --m-green: #22c55e; --m-ink: #22c55e;
+  --m-yellow: #eab308; --m-red: #ef4444; --hc: #9b6cf3;
+  background: var(--m-bg); color: var(--m-fg); font: 11.5px/1.5 var(--mono);
+  border: 1px solid var(--m-line); border-radius: 10px; overflow: visible; position: relative;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .35);
+}
+.mock[data-pal="tokyo"] {
+  --m-bg: #1a1b26; --m-card: #1f2335; --m-inset: #16161e; --m-well: #2f334d; --m-chrome: #1f2335;
+  --m-fg: #c0caf5; --m-2: #8a93bd; --m-line: #3b4261; --m-green: #9ece6a; --m-ink: #9ece6a;
+  --m-yellow: #e0af68; --m-red: #f7768e;
+}
+.mock[data-pal="light"] {
+  --m-bg: #f8f9fb; --m-card: #ffffff; --m-inset: #eceef2; --m-well: #d6dae3; --m-chrome: #e9ebef;
+  --m-fg: #1a1d24; --m-2: #5d6574; --m-line: #cdd2da; --m-green: #16a34a; --m-ink: #0f7a35;
+  --m-yellow: #b45309; --m-red: #dc2626;
+}
+.mock button { font: inherit; color: inherit; cursor: pointer }
+.mock-clip { border-radius: 9px; overflow: hidden }
+
+/* Desktop titlebar strip */
+.strip {
+  display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px; position: relative;
+  background:
+    radial-gradient(circle at 120px 16px, color-mix(in srgb, var(--hc) 42%, transparent), transparent 58%),
+    linear-gradient(90deg, color-mix(in srgb, var(--hc) 22%, var(--m-chrome)), var(--m-chrome) 72%);
+  border-bottom: 1px solid var(--m-line);
+  border-radius: 9px 9px 0 0;
+}
+.traffic { display: flex; gap: 6px; margin-right: 4px }
+.traffic i { width: 10px; height: 10px; border-radius: 50%; background: var(--m-2); opacity: .45 }
+.sqs { display: flex; align-items: center; gap: 6px }
+.sq {
+  width: 17px; height: 17px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--m-fg) 24%, transparent);
+  background: var(--c); padding: 0; position: relative; transition: transform .1s;
+}
+.sq:hover { transform: scale(1.08) }
+.sq[aria-pressed="true"] { outline: 2px solid var(--m-fg); outline-offset: 1px }
+.sq-plus {
+  width: 17px; height: 17px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--m-fg) 28%, transparent);
+  background: transparent; color: var(--m-2); display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; line-height: 1; padding: 0;
+}
+.sq-plus:hover, .sq-plus[aria-expanded="true"] { color: var(--m-fg); border-color: var(--m-fg) }
+.plate { color: var(--m-fg); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px }
+.plate small { color: var(--m-2); font-weight: 400; font-size: 10.5px; margin-left: 6px }
+.strip-hint { margin-left: auto; font-size: 10px; color: var(--m-2); white-space: nowrap }
+
+/* Browser tab bar */
+.bbar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px 0;
+  background: var(--m-chrome); border-bottom: 1px solid var(--m-line); border-radius: 9px 9px 0 0;
+}
+.btab {
+  border: 1px solid var(--m-line); border-bottom: 0; border-radius: 6px 6px 0 0;
+  background: transparent; padding: 4px 10px; color: var(--m-2); font-size: 11px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.btab[aria-pressed="true"] { background: var(--m-bg); color: var(--m-fg) }
+.btab i { width: 8px; height: 8px; border-radius: 2px; background: var(--c) }
+
+/* Popovers */
+.popover {
+  position: absolute; top: 36px; left: 64px; z-index: 40;
+  width: 288px; max-width: calc(100% - 24px);
+  background: var(--m-bg); border: 1px solid var(--m-line); border-radius: 4px;
+  padding: 8px; box-shadow: 4px 6px 0 rgba(0, 0, 0, .4);
+}
+.pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 10px; color: var(--m-2) }
+.pop-x { background: transparent; border: 0; color: var(--m-2); padding: 0 3px; font-size: 11px }
+.pop-x:hover { color: var(--m-fg) }
+.cgrid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-bottom: 6px }
+.ccell {
+  aspect-ratio: 1; border-radius: 2px; border: 0; padding: 0; background: var(--c);
+  font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+}
+.ccell.dark-txt { color: #0b0d12 }
+.ccell.light-txt { color: #f8fafc }
+.ccell[aria-pressed="true"] { outline: 2px solid var(--m-fg); outline-offset: 0; z-index: 1 }
+.pop-menu { margin-top: 6px; border-top: 1px solid var(--m-line); padding-top: 4px; display: flex; flex-direction: column; gap: 1px }
+.pop-row {
+  width: 100%; text-align: left; background: transparent; border: 0; border-radius: 3px;
+  padding: 5px 6px; font-size: 11.5px; color: var(--m-fg); display: flex; align-items: center; justify-content: space-between;
+}
+.pop-row:hover { background: var(--m-card) }
+.pop-row.muted-row { color: var(--m-2); font-size: 11px }
+.pop-row.muted-row:hover { color: var(--m-fg) }
+.pop-row.danger:hover { color: var(--m-red) }
+.pop-foot { margin-top: 4px; border-top: 1px solid var(--m-line); padding-top: 4px }
+.pop-badge { font-size: 9px; color: var(--m-2); border: 1px solid var(--m-line); border-radius: 3px; padding: 0 4px }
+
+.hmenu { width: 320px; left: 146px }
+.hmenu-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 4px; font-size: 11px }
+.hmenu-row:hover { background: var(--m-card) }
+.hmenu-main { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; background: transparent; border: 0; padding: 0; text-align: left }
+.hmenu-ck { width: 11px; text-align: center; color: var(--m-green); flex: none }
+.hmenu-name { font-weight: 500; white-space: nowrap }
+.hmenu-url { color: var(--m-2); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hmenu-acts { display: flex; gap: 3px; flex: none }
+.hmenu-act { background: transparent; border: 1px solid transparent; border-radius: 3px; color: var(--m-2); padding: 1px 4px; font-size: 10px }
+.hmenu-act:hover { border-color: var(--m-line); color: var(--m-fg); background: var(--m-bg) }
+
+/* Settings shell */
+.shead {
+  display: flex; justify-content: space-between; align-items: center; padding: 9px 14px;
+  border-bottom: 1px solid var(--m-line); background: var(--m-chrome); font-size: 12px;
+}
+.shead-title { display: flex; align-items: center; gap: 8px; font-weight: 600 }
+.shead-sub { font-size: 10.5px; color: var(--m-2); font-weight: 400 }
+.sbody { display: flex; min-height: 560px; align-items: stretch }
+.rail {
+  width: 162px; flex: none; border-right: 1px solid var(--m-line); padding: 12px 10px;
+  display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--m-chrome) 55%, var(--m-bg));
+}
+.rail button {
+  text-align: left; background: transparent; border: 0; border-radius: 4px; padding: 6px 10px;
+  font-size: 12px; color: var(--m-2); display: flex; align-items: center; justify-content: space-between;
+}
+.rail button:hover { color: var(--m-fg) }
+.rail button[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 14%, transparent); color: var(--m-fg) }
+.rail-tag { font-size: 9px; color: var(--m-ink); border: 1px solid color-mix(in srgb, var(--m-green) 40%, transparent); border-radius: 3px; padding: 0 4px }
+
+.panel { flex: 1; min-width: 0; padding: 16px 20px 22px; display: flex; flex-direction: column; gap: 20px }
+
+/* Topic headers + scope rails */
+.topic { display: flex; flex-direction: column }
+.topic-h {
+  font-size: 10.5px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--m-2); padding-bottom: 6px; border-bottom: 1px solid var(--m-line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.topic-h strong { color: var(--m-fg); font-weight: 600 }
+.scope-row {
+  position: relative; padding: 11px 0 11px 22px;
+  border-bottom: 1px solid color-mix(in srgb, var(--m-line) 42%, transparent);
+}
+.scope-row:last-child { border-bottom: 0 }
+.scope-row::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 0 }
+.scope-row.s-host::before { border-left: 3px solid var(--hc) }
+.scope-row.s-app::before { border-left: 3px double var(--m-fg) }
+.scope-row > .mk { position: absolute; left: 1px; top: 13px }
+.mk { display: inline-block; width: 11px; height: 11px; flex: none }
+.mk.host { background: var(--hc); border-radius: 3px; border: 1px solid color-mix(in srgb, var(--m-fg) 35%, transparent); box-shadow: 0 0 0 2px var(--m-bg) }
+.mk.app { background: var(--m-fg); clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%) }
+
+.pref { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 6px 20px; align-items: start }
+.pref-lab { font-size: 12px; color: var(--m-fg) }
+.pref-lab small { display: block; color: var(--m-2); font-size: 10px; margin-top: 2px; line-height: 1.45 }
+.pref-lab code { display: block; color: color-mix(in srgb, var(--m-2) 72%, transparent); font-size: 10px; margin-top: 2px }
+.pref-ctl { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+
+.chip {
+  border: 1px solid var(--m-line); border-radius: 4px; background: transparent;
+  padding: 3px 9px; font-size: 11px; color: var(--m-fg); white-space: nowrap; transition: border-color .1s, background .1s;
+}
+.chip:hover { border-color: var(--m-green); color: var(--m-ink) }
+.chip.on, .chip[aria-pressed="true"] {
+  background: var(--m-well); color: var(--m-ink); border-color: color-mix(in srgb, var(--m-green) 55%, var(--m-line));
+}
+.chip.danger:hover { border-color: var(--m-red); color: var(--m-red) }
+.chip.primary { border-color: color-mix(in srgb, var(--m-green) 55%, var(--m-line)); color: var(--m-ink) }
+.inp {
+  font: 11.5px var(--mono); color: var(--m-fg); background: transparent;
+  border: 1px solid var(--m-line); border-radius: 4px; padding: 5px 8px; width: min(100%, 340px);
+}
+.inp:focus { outline: none; border-color: var(--m-green) }
+.sw {
+  width: 34px; height: 18px; border-radius: 999px; border: 1px solid var(--m-line);
+  background: var(--m-inset); position: relative; padding: 0;
+}
+.sw::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--m-2); transition: left .12s, background .12s;
+}
+.sw[aria-pressed="true"] { background: color-mix(in srgb, var(--m-green) 28%, transparent); border-color: var(--m-green) }
+.sw[aria-pressed="true"]::after { left: 18px; background: var(--m-green) }
+
+/* Host list cards */
+.hlist-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px }
+.hlist-sub { font-size: 10.5px; color: var(--m-2) }
+.hlist-acts { display: flex; flex-wrap: wrap; gap: 6px }
+.hlist { display: flex; flex-direction: column; gap: 8px }
+.hrow {
+  border: 1px solid color-mix(in srgb, var(--m-line) 78%, transparent);
+  background: var(--m-card); border-radius: 5px; padding: 9px 11px;
+  display: flex; flex-direction: column; gap: 7px; position: relative;
+}
+.hrow.is-self {
+  border-color: color-mix(in srgb, var(--hc) 65%, var(--m-line));
+  background: color-mix(in srgb, var(--hc) 7%, var(--m-card));
+}
+.hrow-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px }
+.hrow-left { display: flex; align-items: flex-start; gap: 9px; min-width: 0; flex: 1 }
+.hrow-marks { display: flex; align-items: center; gap: 6px; padding-top: 2px; flex: none }
+.hsq {
+  width: 15px; height: 15px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--m-fg) 26%, transparent);
+  background: var(--c); padding: 0; display: inline-block; flex: none;
+}
+button.hsq { cursor: pointer; position: relative }
+button.hsq:hover { outline: 2px solid var(--m-fg); outline-offset: 1px }
+.rdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none }
+.rdot.ok { background: var(--m-green) }
+.rdot.warn { background: var(--m-yellow) }
+.rdot.err { background: var(--m-red) }
+.hrow-meta { min-width: 0; flex: 1 }
+.hrow-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.hrow-name { font-size: 12px; font-weight: 600; color: var(--m-fg) }
+.badge {
+  border: 1px solid var(--m-line); border-radius: 3px; padding: 0 5px;
+  font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--m-2);
+}
+.badge.self {
+  border-color: color-mix(in srgb, var(--hc) 70%, transparent);
+  background: color-mix(in srgb, var(--hc) 18%, transparent);
+  color: var(--m-fg); font-weight: 600;
+}
+.hrow-url { font-size: 11px; color: var(--m-2); word-break: break-all; margin-top: 1px }
+.hrow-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex: none }
+.hrow-drift, .hrow-confirm {
+  font-size: 10.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding-top: 5px; border-top: 1px dashed color-mix(in srgb, var(--m-line) 60%, transparent);
+}
+.hrow-drift { color: var(--m-yellow) }
+.hrow-confirm { color: var(--m-2) }
+
+.inline-card {
+  border: 1px solid var(--m-line); background: var(--m-card); border-radius: 5px;
+  padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px;
+}
+.inline-card label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--m-fg) }
+.inline-card small { color: var(--m-2); font-size: 10px }
+.cmd-box {
+  background: var(--m-bg); border: 1px solid var(--m-line); border-radius: 4px;
+  padding: 7px 9px; font-size: 10.5px; color: var(--m-fg); word-break: break-all;
+}
+.probe-box {
+  display: flex; align-items: center; gap: 8px; background: var(--m-bg);
+  border: 1px solid color-mix(in srgb, var(--m-green) 45%, var(--m-line));
+  border-radius: 4px; padding: 6px 9px; font-size: 11px;
+}
+.ts-strip {
+  border: 1px solid var(--m-line); background: var(--m-card); border-radius: 4px;
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+}
+.ts-steps { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px }
+.ts-step { display: inline-flex; align-items: center; gap: 6px }
+
+.modal-backdrop {
+  position: absolute; inset: 0; background: rgba(0, 0, 0, .55); z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: 16px; border-radius: 9px;
+}
+.modal {
+  width: min(390px, 100%); background: var(--m-bg); border: 1px solid var(--m-line);
+  border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .5);
+}
+.modal-h { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600 }
+.modal label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--m-2) }
+.modal .inp { width: 100% }
+.modal-foot { display: flex; gap: 8px; margin-top: 4px }
+.modal-foot button { flex: 1; padding: 6px 10px }
+
+.toast {
+  position: absolute; bottom: 14px; right: 14px; z-index: 70;
+  background: var(--m-card); border: 1px solid var(--m-green); color: var(--m-fg);
+  border-radius: 5px; padding: 6px 11px; font-size: 11px; box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+
+/* Comparison / Question cards */
+.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem }
+.qcard {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: .6rem;
+}
+.qcard.featured { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)) }
+.qcard-h { display: flex; align-items: baseline; gap: .55rem }
+.qnum { font: 700 .76rem var(--mono); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; padding: .1rem .4rem }
+.qcard h3 { margin: 0; font: 600 .95rem/1.3 var(--sans); color: var(--fg) }
+.qcard p { font-size: .86rem; color: var(--muted); line-height: 1.55 }
+.qcard ul { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: .35rem; font-size: .84rem; color: var(--muted) }
+.qcard li b { color: var(--fg); font-weight: 500 }
+.qcard .qrec {
+  margin-top: auto; padding-top: .55rem; border-top: 1px dashed var(--line);
+  font: .78rem/1.5 var(--mono); color: var(--fg); display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+}
+.qcard .qtry {
+  font: 500 .72rem var(--mono); color: var(--accent); background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px;
+  padding: .22rem .55rem; cursor: pointer;
+}
+.qcard .qtry:hover { background: color-mix(in srgb, var(--accent) 14%, transparent) }
+
+.sbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 12px; border-top: 1px solid var(--m-line); background: var(--m-chrome);
+  font-size: 10px; color: var(--m-2); border-radius: 0 0 9px 9px;
+}
+.sbar-on { color: var(--m-ink) }
+
+@media (max-width: 720px) {
+  .sbody { flex-direction: column }
+  .rail { width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--m-line) }
+  .pref { grid-template-columns: 1fr }
+  .strip-hint { display: none }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="eyebrow">Design Study · Rev 3 · All Core Decisions Locked (Rebased on main 45ce76eb2)</div>
+  <h1>Settings → Hosts &amp; Self-Owned Host Identity</h1>
+  <p class="deck">
+    Final shape of the Direction A split: <b>Hosts</b> (renamed from <code>Remote</code>) leads with <b>Hosts in this app</b> (including self), followed by <b>This host</b> (Tailscale, Peers, and <code>SSH host</code> last) and <b>Connections</b>.
+    Just like <code>instance_color</code>, <b>only a host owns its own <code>instance_name</code></b> — other hosts only store its URL (and refresh its cached name from <code>/api/health</code> for offline display &amp; <code>--host &lt;name&gt;</code>).
+  </p>
+</header>
+
+<section>
+  <h2><span>Settled Decisions</span></h2>
+  <div class="settled">
+    <div class="settled-item"><b>Q1 · Hosts first</b><code>Hosts in this app</code> sits at the top of <code>Hosts</code>, showing every host incl. self.</div>
+    <div class="settled-item"><b>Q2 · Switch to Host + Edit</b>Non-self rows: <code>Switch to Host</code> · <code>Edit URL</code> · <code>Copy</code> · <code>Remove</code>. Self row: <code>Edit</code> · <code>Copy</code> · <code>Remove</code>.</div>
+    <div class="settled-item"><b>Q3 · Inline color picker</b>Clicking the self row's color square opens the compact swatch popover directly.</div>
+    <div class="settled-item"><b>Q4 · Full strip popover</b>Active-square popover keeps Host color, Strip appearance…, Edit host…, Remove host…, plus <code>Manage hosts…</code>.</div>
+    <div class="settled-item"><b>Q5–Q7 · Tab split</b><code>This host</code> (+ <code>SSH host</code> last) &amp; <code>Connections</code> stay in <code>Hosts</code>. <code>General</code> keeps Daemon, Behaviour, Notifications. Browser shows self row; <code>HostMenu +</code> routes here.</div>
+    <div class="settled-item"><b>Q8 · Self-owned name</b>Only self edits <code>instance_name</code> (just like color). Other hosts cache it from <code>/api/health</code> and only let you edit their URL.</div>
+  </div>
+</section>
+
+<section>
+  <h2><span>Interactive Mock — Final Shape</span></h2>
+
+  <div class="toolbar" aria-label="Mock configuration controls">
+    <div class="ctl">
+      <span>Surface</span>
+      <div class="seg" role="group" aria-label="Surface">
+        <button type="button" data-ctl="surface" data-val="shell" aria-pressed="true">Desktop app</button>
+        <button type="button" data-ctl="surface" data-val="browser" aria-pressed="false">Browser</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <span>Theme</span>
+      <div class="seg" role="group" aria-label="Palette">
+        <button type="button" data-ctl="pal" data-val="dark" aria-pressed="true">Default</button>
+        <button type="button" data-ctl="pal" data-val="tokyo" aria-pressed="false">Tokyo</button>
+        <button type="button" data-ctl="pal" data-val="light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <p class="callout" id="layout-callout"></p>
+
+  <div class="mock" id="mock" data-pal="dark">
+    <div id="top-chrome"></div>
+    <div id="popover-layer"></div>
+
+    <div class="mock-clip">
+      <div class="shead">
+        <div class="shead-title">
+          <span>Settings</span>
+          <span class="shead-sub" id="shead-scope-note"></span>
+        </div>
+        <span class="shead-sub">?settings=<span id="shead-param">hosts</span></span>
+      </div>
+
+      <div class="sbody">
+        <nav class="rail" aria-label="Settings tabs" id="settings-rail"></nav>
+        <main class="panel" id="settings-panel"></main>
+      </div>
+
+      <div class="sbar">
+        <span class="sbar-on">⚙ Settings</span>
+        <span id="sbar-right"></span>
+      </div>
+    </div>
+
+    <div id="modal-layer"></div>
+    <div id="toast-layer"></div>
+  </div>
+</section>
+
+<section>
+  <h2><span>Self-Owned Identity Model (Q8)</span></h2>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Property of Host B</th>
+          <th>Authoritative Owner</th>
+          <th>Cached in Host A?</th>
+          <th>Editable on Host B (self)</th>
+          <th>Editable from Host A (non-self)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="k">Color (<code>instance_color</code>)</td>
+          <td>Host B (<code>config.yaml</code>)</td>
+          <td>Yes — <code>accentColor</code> in <code>hosts.json</code></td>
+          <td><span class="pill-yes">Yes</span> (swatch / Appearance)</td>
+          <td><span class="pill-no">No</span></td>
+        </tr>
+        <tr>
+          <td class="k">Name (<code>instance_name</code>)</td>
+          <td>Host B (<code>config.yaml</code>)</td>
+          <td>Yes — <code>name</code> in <code>hosts.yaml</code> + <code>hosts.json</code> (synced from <code>/api/health</code> for offline UI &amp; <code>--host &lt;name&gt;</code>)</td>
+          <td><span class="pill-yes">Yes</span> (<code>Edit</code> on self)</td>
+          <td><span class="pill-no">No</span> — refreshed automatically</td>
+        </tr>
+        <tr>
+          <td class="k">URL / Canonical URL</td>
+          <td>Host B (<code>tsnet</code> / daemon)</td>
+          <td>Yes — <code>url</code> + <code>canonical_url</code></td>
+          <td><span class="pill-yes">Yes</span> (<code>Edit</code> in app / Tailscale)</td>
+          <td><span class="pill-yes">Yes</span> (<code>Edit URL</code> / drift auto-switch)</td>
+        </tr>
+        <tr>
+          <td class="k">SSH host (<code>ssh_host</code>)</td>
+          <td>Host B (<code>config.yaml</code>)</td>
+          <td>No</td>
+          <td><span class="pill-yes">Yes</span> (<code>This host</code> last row)</td>
+          <td><span class="pill-no">No</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<script>
+(() => {
+  const GRID = [
+    ["#fca5a5","#fdba74","#fde047","#86efac","#6ee7b7","#5eead4","#67e8f9","#93c5fd","#a5b4fc","#d8b4fe","#f9a8d4","#cbd5e1"],
+    ["#f87171","#fb923c","#facc15","#4ade80","#34d399","#2dd4bf","#22d3ee","#60a5fa","#818cf8","#c084fc","#f472b6","#94a3b8"],
+    ["#ef4444","#ea580c","#ca8a04","#16a34a","#059669","#0d9488","#0891b2","#2563eb","#4f46e5","#9b6cf3","#db2777","#64748b"],
+    ["#b91c1c","#9a3412","#854d0e","#166534","#065f46","#115e59","#155e75","#1e40af","#3730a3","#6b21a8","#9d174d","#475569"],
+  ];
+
+  const state = {
+    thisHostTab: "hosts",     // "hosts" | "general"
+    surface: "shell",         // "shell" | "browser"
+    pal: "dark",              // "dark" | "tokyo" | "light"
+    tab: "hosts",             // "general" | "appearance" | "agents" | "hosts" | "shortcuts" | "all"
+    activeId: "ws-02",
+    popover: null,            // null | "actions" | "menu" | "self-swatch"
+    openForm: "none",         // "none" | "url" | "link"
+    linkTab: "command",
+    linkVariant: "new",
+    advOpen: false,
+    chatgptOpen: false,
+    shareOpen: false,
+    confirmRemoveId: null,
+    editId: null,
+    checking: false,
+    toast: null,
+    toastTimer: null,
+    // General tab toggles (real main controls)
+    autostart: true,
+    autoName: true,
+    prWatch: true,
+    easterEggs: true,
+    telemetry: true,
+    whatsNew: true,
+    notifications: true,
+    hosts: [
+      {
+        id: "mac", name: "Sahils-MacBook-Pro.local", fqdn: "Sahils-MacBook-Pro.local",
+        url: "http://127.0.0.1:6123", canonicalUrl: "https://hk-macbook.bat-ordinal.ts.net",
+        transport: "local", color: "#16a34a", reachable: true, latency: 2,
+        sshHost: "", tailscaleOn: true, tsHostname: "hk-macbook", allowMembers: false,
+        peers: ["agent1", "mini", "ws-02", "ws-03"],
+      },
+      {
+        id: "agent1", name: "agent1", fqdn: "agent1.internal",
+        url: "https://hexokit-agent1.bat-ordinal.ts.net", canonicalUrl: "https://hexokit-agent1.bat-ordinal.ts.net",
+        transport: "tailnet", color: "#facc15", reachable: true, latency: 34,
+        sshHost: "agent1", tailscaleOn: true, tsHostname: "hexokit-agent1", allowMembers: false,
+        peers: ["mini"],
+      },
+      {
+        id: "mini", name: "mini", fqdn: "mini.local",
+        url: "https://mini.bat-ordinal.ts.net", canonicalUrl: "https://hk-mini.bat-ordinal.ts.net",
+        transport: "tailnet", color: "#166534", reachable: true, latency: 19, drift: true,
+        sshHost: "mini", tailscaleOn: true, tsHostname: "hk-mini", allowMembers: false,
+        peers: ["agent1"],
+      },
+      {
+        id: "ws-02", name: "ws-02", fqdn: "dev-ws-sahil-02.asia-south1-a.c.dev2-k8s.internal",
+        url: "https://hk-dev-ws-sahil-02.bat-ordinal.ts.net", canonicalUrl: "",
+        transport: "tailnet", color: "#c084fc", reachable: true, latency: 41,
+        sshHost: "dev-ws-02", tailscaleOn: false, tsHostname: "hk-dev-ws-sahil-02", allowMembers: false,
+        peers: [],
+      },
+      {
+        id: "ws-03", name: "ws-03", fqdn: "dev-ws-sahil-03.asia-south1-a.c.dev2-k8s.internal",
+        url: "https://hk-dev-ws-sahil-03.bat-ordinal.ts.net", canonicalUrl: "https://hk-dev-ws-sahil-03.bat-ordinal.ts.net",
+        transport: "tailnet", color: "#9b6cf3", reachable: true, latency: 38,
+        sshHost: "dev-ws-03", tailscaleOn: true, tsHostname: "hk-dev-ws-sahil-03", allowMembers: true,
+        peers: ["agent1"],
+      },
+    ],
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (m) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+  const activeHost = () => state.hosts.find((h) => h.id === state.activeId) || state.hosts[0];
+
+  function flashToast(msg) {
+    state.toast = msg;
+    clearTimeout(state.toastTimer);
+    renderToast();
+    state.toastTimer = setTimeout(() => { state.toast = null; renderToast(); }, 2600);
+  }
+
+  function renderToast() {
+    $("toast-layer").innerHTML = state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : "";
+  }
+
+  function isLightColor(hex) {
+    const c = hex.replace("#", "");
+    const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 155;
+  }
+
+  function renderColorGrid(selectedHex, onActionAttr) {
+    const usedByIndex = new Map();
+    state.hosts.forEach((h, i) => {
+      if (h.id !== state.activeId && h.color) usedByIndex.set(h.color.toLowerCase(), i + 1);
+    });
+    return `
+      <div class="cgrid">
+        ${GRID.flat().map((hex) => {
+          const sel = selectedHex && selectedHex.toLowerCase() === hex.toLowerCase();
+          const num = usedByIndex.get(hex.toLowerCase());
+          const txt = isLightColor(hex) ? "dark-txt" : "light-txt";
+          return `<button type="button" class="ccell ${txt}" style="--c:${hex}" aria-pressed="${sel}" ${onActionAttr}="${hex}" title="${hex}">${num ?? ""}</button>`;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderTopChrome() {
+    const self = activeHost();
+    $("mock").style.setProperty("--hc", self.color || "#9b6cf3");
+    $("mock").dataset.pal = state.pal;
+
+    if (state.surface === "shell") {
+      $("top-chrome").innerHTML = `
+        <div class="strip">
+          <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="sqs" role="group" aria-label="Registered hosts">
+            ${state.hosts.map((h) => {
+              const on = h.id === self.id;
+              return `<button type="button" class="sq" style="--c:${h.color}" aria-pressed="${on}"
+                data-act="${on ? "toggle-actions" : "switch-host"}" data-id="${esc(h.id)}"
+                title="${on ? `${esc(h.name)} — click for host actions` : `Switch to ${esc(h.name)}`}"
+              ></button>`;
+            }).join("")}
+            <button type="button" class="sq-plus" aria-expanded="${state.popover === "menu"}" data-act="toggle-menu" title="Host menu">+</button>
+          </div>
+          <div class="plate">${esc(self.name)} <small>· sahil@${esc(self.fqdn)}</small></div>
+          <span class="strip-hint">click active square or +</span>
+        </div>
+      `;
+    } else {
+      $("top-chrome").innerHTML = `
+        <div class="bbar" role="tablist" aria-label="Browser tabs">
+          ${state.hosts.slice(0, 3).map((h) => `
+            <button type="button" class="btab" style="--c:${h.color}" aria-pressed="${h.id === self.id}" data-act="switch-host" data-id="${esc(h.id)}">
+              <i></i>${esc(h.name)}
+            </button>
+          `).join("")}
+          <span style="margin-left:auto;font-size:10px;color:var(--m-2);padding-bottom:4px">Browser mode · ${esc(self.url)}</span>
+        </div>
+      `;
+    }
+  }
+
+  function renderPopovers() {
+    const self = activeHost();
+    if (state.surface !== "shell" && state.popover !== "self-swatch") {
+      $("popover-layer").innerHTML = "";
+      return;
+    }
+
+    if (state.popover === "actions") {
+      $("popover-layer").innerHTML = `
+        <div class="popover" role="dialog" aria-label="Current host actions">
+          <div class="pop-head">
+            <span>Host color · <b style="color:var(--m-fg)">${esc(self.name)}</b></span>
+            <button type="button" class="pop-x" data-act="close-pop" aria-label="Close">✕</button>
+          </div>
+          ${renderColorGrid(self.color, "data-pick-color")}
+          <button type="button" class="chip" data-pick-color="">None</button>
+          <div class="pop-menu">
+            <button type="button" class="pop-row" data-act="go-strip">
+              <span>Strip appearance…</span><span class="pop-badge">Appearance</span>
+            </button>
+            <button type="button" class="pop-row" data-act="open-edit" data-id="${esc(self.id)}">
+              <span>Edit host…</span><span class="pop-badge">unified</span>
+            </button>
+            <button type="button" class="pop-row danger" data-act="popover-remove" data-id="${esc(self.id)}">
+              <span>Remove host…</span>
+            </button>
+          </div>
+          <div class="pop-foot">
+            <button type="button" class="pop-row muted-row" data-act="go-hosts">
+              <span>Manage hosts…</span><span>→</span>
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.popover === "menu") {
+      $("popover-layer").innerHTML = `
+        <div class="popover hmenu" role="menu" aria-label="Hosts menu">
+          <div class="pop-head">
+            <span>Hosts in this app (${state.hosts.length})</span>
+            <button type="button" class="pop-x" data-act="close-pop" aria-label="Close">✕</button>
+          </div>
+          ${state.hosts.map((h) => `
+            <div class="hmenu-row">
+              <button type="button" class="hmenu-main" data-act="switch-host" data-id="${esc(h.id)}">
+                <span class="hmenu-ck">${h.id === self.id ? "✓" : ""}</span>
+                <span class="hsq" style="--c:${h.color};width:11px;height:11px"></span>
+                <span class="hmenu-name">${esc(h.name)}</span>
+                <span class="hmenu-url">${esc(h.url.replace(/^https?:\/\//, ""))}</span>
+              </button>
+              <div class="hmenu-acts">
+                <button type="button" class="hmenu-act" data-act="open-edit" data-id="${esc(h.id)}" title="Edit host">✎</button>
+                <button type="button" class="hmenu-act" data-act="popover-remove" data-id="${esc(h.id)}" title="Remove host">−</button>
+              </div>
+            </div>
+          `).join("")}
+          <div class="pop-foot">
+            <button type="button" class="pop-row muted-row" data-act="menu-add-host">
+              <span>+ Add or link host…</span><span class="pop-badge">Settings → Hosts</span>
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.popover === "self-swatch") {
+      $("popover-layer").innerHTML = `
+        <div class="popover" style="top:196px;left:214px" role="dialog" aria-label="Quick host color picker">
+          <div class="pop-head">
+            <span>Host color · <b style="color:var(--m-fg)">${esc(self.name)}</b></span>
+            <button type="button" class="pop-x" data-act="close-pop" aria-label="Close">✕</button>
+          </div>
+          ${renderColorGrid(self.color, "data-pick-color")}
+          <button type="button" class="chip" data-pick-color="">None</button>
+          <div class="pop-foot">
+            <button type="button" class="pop-row muted-row" data-act="go-host-color">
+              <span>More in Appearance</span><span>→</span>
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    $("popover-layer").innerHTML = "";
+  }
+
+  function renderRail() {
+    const tabs = [
+      { id: "general", label: "General", tag: state.thisHostTab === "general" ? "+This host" : "" },
+      { id: "appearance", label: "Appearance" },
+      { id: "agents", label: "Agents" },
+      { id: "hosts", label: "Hosts", tag: "was Remote" },
+      { id: "shortcuts", label: "Shortcuts" },
+      { id: "all", label: "All settings" },
+    ];
+    $("settings-rail").innerHTML = tabs.map((t) => `
+      <button type="button" aria-pressed="${state.tab === t.id}" data-act="tab" data-id="${t.id}">
+        <span>${t.label}</span>
+        ${t.tag ? `<span class="rail-tag">${t.tag}</span>` : ""}
+      </button>
+    `).join("");
+  }
+
+  function renderHostsDirectoryTopic() {
+    const self = activeHost();
+    const isShell = state.surface === "shell";
+    const scopeCls = isShell ? "s-app" : "s-host";
+    const scopeMk = isShell ? "app" : "host";
+    const topicLabel = isShell ? "Hosts in this app" : "Hosts";
+    const subtitle = isShell
+      ? "All HexoKit hosts registered in this app — click this host's color square to change its color"
+      : "This host plus peer HexoKit hosts registered in hosts.yaml";
+
+    const list = isShell
+      ? state.hosts
+      : [self, ...state.hosts.filter((h) => h.id !== self.id)];
+
+    const formHtml = state.openForm === "url" ? `
+      <form class="inline-card" id="add-host-form">
+        <label>
+          Host URL
+          <input class="inp" type="text" id="new-host-url" placeholder="https://hk-box.tail1234.ts.net" value="https://hk-gpu-01.bat-ordinal.ts.net">
+        </label>
+        <label>
+          Label (optional)
+          <input class="inp" type="text" id="new-host-name" placeholder="gpu-01 (probed from /api/health)">
+        </label>
+        <div class="probe-box">
+          <span class="hsq" style="--c:#22d3ee"></span>
+          <span><b>gpu-01</b></span>
+          <span style="color:var(--m-2);font-size:10px">linux · v3.47.0 · reachable</span>
+        </div>
+        <div class="hlist-acts">
+          <button type="submit" class="chip primary">Save host</button>
+          <button type="button" class="chip" data-act="close-form">Cancel</button>
+        </div>
+      </form>
+    ` : state.openForm === "link" ? `
+      <div class="inline-card">
+        <div class="hlist-acts">
+          <button type="button" class="chip ${state.linkTab === "command" ? "on" : ""}" data-act="link-tab" data-id="command">Run on remote machine</button>
+          <button type="button" class="chip ${state.linkTab === "ssh" ? "on" : ""}" data-act="link-tab" data-id="ssh">Run over SSH</button>
+        </div>
+        ${state.linkTab === "command" ? `
+          <div style="font-size:10.5px;color:var(--m-2)">Installs HexoKit if needed, enables Built-in Tailscale, and links the new machine back to this computer.</div>
+          ${!self.tailscaleOn && state.surface === "browser" ? `
+            <div style="font-size:10.5px;color:var(--m-yellow)">
+              Requires Built-in Tailscale on this host${state.thisHostTab === "general" ? " (in General tab!)" : " (right below)"}.
+            </div>
+          ` : ""}
+          <div class="hlist-acts">
+            <button type="button" class="chip ${state.linkVariant === "new" ? "on" : ""}" data-act="link-var" data-id="new">New machine</button>
+            <button type="button" class="chip ${state.linkVariant === "installed" ? "on" : ""}" data-act="link-var" data-id="installed">Already installed</button>
+          </div>
+          <div class="cmd-box">${state.linkVariant === "new" ? "curl -fsSL https://shll.ai/install | sh -s -- run-kit && " : ""}xk hosts link https://hk-macbook.bat-ordinal.ts.net</div>
+          <div class="hlist-acts">
+            <button type="button" class="chip" data-act="copy-text" data-val="xk hosts link https://hk-macbook.bat-ordinal.ts.net">Copy command</button>
+            <button type="button" class="chip" data-act="close-form">Done</button>
+          </div>
+        ` : `
+          <label>
+            SSH target
+            <input class="inp" type="text" placeholder="user@box or ssh-alias">
+            <small>Installs/updates HexoKit over SSH, enables Built-in Tailscale, and registers its HTTPS URL.</small>
+          </label>
+          <div class="hlist-acts">
+            <button type="button" class="chip primary" data-act="fake-ssh">Connect</button>
+            <button type="button" class="chip" data-act="close-form">Cancel</button>
+          </div>
+        `}
+      </div>
+    ` : "";
+
+    const rowsHtml = list.map((h) => {
+      const isSelf = h.id === self.id;
+      const canRemoveRow = isShell ? state.hosts.length > 1 : !isSelf;
+      const swatchEl = isSelf
+        ? `<button type="button" class="hsq" style="--c:${h.color}" data-act="self-swatch" title="Click to pick host color"></button>`
+        : `<span class="hsq" style="--c:${h.color}" aria-hidden="true"></span>`;
+
+      const dotCls = state.checking ? "warn" : h.reachable ? "ok" : "err";
+      const dotTitle = state.checking ? "Checking…" : h.reachable ? `Reachable (${h.latency} ms)` : "Unreachable";
+
+      return `
+        <div class="hrow ${isSelf ? "is-self" : ""}">
+          <div class="hrow-main">
+            <div class="hrow-left">
+              <div class="hrow-marks">
+                ${swatchEl}
+                <span class="rdot ${dotCls}" title="${dotTitle}"></span>
+              </div>
+              <div class="hrow-meta">
+                <div class="hrow-title">
+                  <span class="hrow-name">${esc(h.name)}</span>
+                  ${isSelf ? `<span class="badge self">This host</span>` : ""}
+                  <span class="badge">${esc(h.transport)}</span>
+                </div>
+                <div class="hrow-url">${esc(h.url)}</div>
+              </div>
+            </div>
+            <div class="hrow-btns">
+              ${!isSelf ? `
+                <button type="button" class="chip" data-act="switch-host" data-id="${esc(h.id)}">Switch to Host</button>
+              ` : ""}
+              <button type="button" class="chip" data-act="open-edit" data-id="${esc(h.id)}">${isSelf ? "Edit" : "Edit URL"}</button>
+              <button type="button" class="chip" data-act="copy-text" data-val="${esc(h.url)}">Copy</button>
+              ${canRemoveRow && state.confirmRemoveId !== h.id ? `
+                <button type="button" class="chip danger" data-act="ask-remove" data-id="${esc(h.id)}">Remove</button>
+              ` : ""}
+            </div>
+          </div>
+
+          ${h.drift ? `
+            <div class="hrow-drift">
+              <span>Canonical URL changed: <code>${esc(h.canonicalUrl)}</code></span>
+              <button type="button" class="chip" data-act="use-drift" data-id="${esc(h.id)}">Use this URL</button>
+            </div>
+          ` : ""}
+
+          ${state.confirmRemoveId === h.id ? `
+            <div class="hrow-confirm">
+              <span>Remove <b>${esc(h.name)}</b>${isSelf ? " (active host — will switch to next host)" : ""}?</span>
+              <button type="button" class="chip" data-act="cancel-remove">Cancel</button>
+              <button type="button" class="chip danger" data-act="confirm-remove" data-id="${esc(h.id)}">Confirm remove</button>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>${topicLabel}</strong> · ${list.length} registered</span>
+          <span>${isShell ? "Stored in this app" : "Stored on this host"}</span>
+        </div>
+        <div class="scope-row ${scopeCls}">
+          <span class="mk ${scopeMk}" aria-hidden="true"></span>
+          <div class="hlist-top">
+            <span class="hlist-sub">${subtitle}</span>
+            <div class="hlist-acts">
+              <button type="button" class="chip" data-act="check-all">${state.checking ? "Checking…" : "Check reachability"}</button>
+              <button type="button" class="chip ${state.openForm === "url" ? "on" : ""}" data-act="open-form" data-id="url">+ Add host</button>
+              <button type="button" class="chip ${state.openForm === "link" ? "on" : ""}" data-act="open-form" data-id="link">Link new host</button>
+            </div>
+          </div>
+          ${formHtml}
+          <div class="hlist">${rowsHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderThisHostTopic() {
+    const self = activeHost();
+    const isRemoteInShell = state.surface === "shell" && self.transport !== "local";
+    const shareable = state.hosts.filter((h) => h.id !== self.id && !self.peers.includes(h.id));
+
+    return `
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>This host (${esc(self.name)})</strong></span>
+          <span>${esc(self.fqdn)}</span>
+        </div>
+
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              Built-in Tailscale
+              <small>Run an embedded Tailscale node inside HexoKit</small>
+              <code>tailscale.enabled</code>
+            </div>
+            <div class="pref-ctl">
+              <button type="button" class="sw" aria-pressed="${self.tailscaleOn}" data-act="toggle-ts" aria-label="Built-in Tailscale"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              Hostname
+              <small>Tailnet node name; empty uses the default</small>
+              <code>tailscale.hostname</code>
+            </div>
+            <div class="pref-ctl">
+              <input class="inp" type="text" value="${esc(self.tsHostname)}" readonly>
+              ${self.tailscaleOn ? `
+                <div class="ts-strip">
+                  <div class="ts-steps">
+                    <span class="ts-step"><span class="rdot ok"></span>1. Signed in</span>
+                    <span class="ts-step"><span class="rdot ok"></span>2. Joined tailnet</span>
+                    <span class="ts-step"><span class="rdot ok"></span>3. HTTPS cert ready</span>
+                  </div>
+                  <span style="font-size:10px;color:var(--m-2)">sahil@github · bat-ordinal.ts.net · <code>https://${esc(self.tsHostname)}.bat-ordinal.ts.net</code></span>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        </div>
+
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              Access control
+              <small>Who on your tailnet can open HexoKit</small>
+              <code>tailscale.allow_tailnet_members</code>
+            </div>
+            <div class="pref-ctl">
+              <div class="hlist-acts">
+                <button type="button" class="chip ${!self.allowMembers ? "on" : ""}" data-act="set-allow" data-id="false">Only my Tailscale account</button>
+                <button type="button" class="chip ${self.allowMembers ? "on" : ""}" data-act="set-allow" data-id="true">Tailnet members</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <button type="button" style="background:transparent;border:0;color:var(--m-2);padding:0;font-size:11.5px" data-act="toggle-adv">
+            ${state.advOpen ? "▾ Advanced" : "▸ Advanced"}
+          </button>
+          ${state.advOpen ? `
+            <div class="pref" style="margin-top:10px">
+              <div class="pref-lab">Control server URL<small>Optional Headscale control plane</small><code>tailscale.control_url</code></div>
+              <div class="pref-ctl"><input class="inp" type="text" placeholder="https://controlplane.tailscale.com"></div>
+            </div>
+          ` : ""}
+        </div>
+
+        ${isRemoteInShell ? `
+          <div class="scope-row s-host">
+            <span class="mk host" aria-hidden="true"></span>
+            <div class="hlist-top" style="margin-bottom:6px">
+              <span style="font-size:12px;font-weight:500">Peers on ${esc(self.name)}</span>
+              <button type="button" class="chip" data-act="toggle-share">+ Share from this computer</button>
+            </div>
+            ${state.shareOpen ? `
+              <div class="inline-card" style="margin-bottom:8px">
+                ${shareable.length === 0 ? `<span style="font-size:10.5px;color:var(--m-2)">All hosts are already shared with ${esc(self.name)}.</span>` : shareable.map((c) => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <span><b>${esc(c.name)}</b> <code style="color:var(--m-2);font-size:10px">${esc(c.canonicalUrl || c.url)}</code></span>
+                    <button type="button" class="chip" data-act="share-peer" data-id="${esc(c.id)}">Share</button>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+            ${self.peers.length === 0
+              ? `<span style="font-size:10.5px;color:var(--m-2)">No peer hosts configured on ${esc(self.name)}.</span>`
+              : `<div style="display:flex;flex-direction:column;gap:5px">
+                  ${self.peers.map((pid) => {
+                    const p = state.hosts.find((x) => x.id === pid);
+                    if (!p) return "";
+                    return `<div style="display:flex;justify-content:space-between;align-items:center;border:1px solid color-mix(in srgb,var(--m-line) 60%,transparent);border-radius:4px;padding:5px 8px">
+                      <span><b>${esc(p.name)}</b> <code style="color:var(--m-2);font-size:10px">${esc(p.canonicalUrl || p.url)}</code></span>
+                      <button type="button" class="chip" data-act="rm-peer" data-id="${esc(p.id)}">Remove</button>
+                    </div>`;
+                  }).join("")}
+                </div>`
+            }
+          </div>
+        ` : ""}
+
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              SSH host
+              <small>Used verbatim in editor deeplinks; empty derives user@hostname</small>
+              <code>ssh_host</code>
+            </div>
+            <div class="pref-ctl">
+              <input class="inp" type="text" id="ssh-host-input" value="${esc(self.sshHost)}" placeholder="alias or user@host">
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderConnectionsTopic() {
+    const self = activeHost();
+    const mcpUrl = `${self.canonicalUrl || self.url}/mcp`;
+    return `
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>Connections</strong></span>
+          <span>Host MCP &amp; ChatGPT connector (#1400)</span>
+        </div>
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              MCP endpoint
+              <small>For MCP clients on your tailnet (Claude Code). Claude Desktop uses ssh &lt;host&gt; xk mcp.</small>
+            </div>
+            <div class="pref-ctl">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <code style="font-size:11px;word-break:break-all">${esc(mcpUrl)}</code>
+                <button type="button" class="chip" data-act="copy-text" data-val="${esc(mcpUrl)}">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <button type="button" style="background:transparent;border:0;color:var(--m-2);padding:0;font-size:11.5px" data-act="toggle-chatgpt">
+            ${state.chatgptOpen ? "▾ ChatGPT connector" : "▸ ChatGPT connector"}
+          </button>
+          ${state.chatgptOpen ? `
+            <div style="margin-top:8px;font-size:10.5px;color:var(--m-2)">
+              OpenAI Secure MCP Tunnel controls (<code>openai_mcp.enabled</code>, runtime key, tunnel status).
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGeneralCoreTopics() {
+    const row = (label, sub, meta, key) => `
+      <div class="scope-row s-host">
+        <span class="mk host" aria-hidden="true"></span>
+        <div class="pref">
+          <div class="pref-lab">${label}<small>${sub}</small>${meta ? `<code>${meta}</code>` : ""}</div>
+          <div class="pref-ctl">
+            <button type="button" class="sw" aria-pressed="${state[key]}" data-act="toggle-bool" data-id="${key}" aria-label="${label}"></button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    return `
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>Daemon</strong></span>
+          <span>#1399 · Real General contents on main</span>
+        </div>
+        ${row("Start daemon automatically", "Start HexoKit once at boot (Linux) or login (macOS)", "autostart", "autostart")}
+      </div>
+
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>Behaviour</strong></span>
+          <span>5 host-scoped toggles</span>
+        </div>
+        ${row("Auto-name tabs", "Automatically name agent tabs from their first prompt", "auto_name", "autoName")}
+        ${row("PR watch", "Nudge idle agents when their PR has failing CI or merge conflicts (#1405)", "pr_nudge", "prWatch")}
+        ${row("Easter eggs", "One-shot screen-break animations on PR merge and updates", "easter_eggs", "easterEggs")}
+        ${row("Anonymous usage telemetry", "Share daily anonymous feature counts via shll", "telemetry.enabled", "telemetry")}
+        ${row("Show What's new announcements", "Display release highlights for new minor versions", "announcements.whats_new", "whatsNew")}
+      </div>
+
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>Notifications</strong></span>
+          <span>${state.surface === "shell" ? "Stored in this app" : "Stored in this browser"}</span>
+        </div>
+        <div class="scope-row ${state.surface === "shell" ? "s-app" : "s-host"}">
+          <span class="mk ${state.surface === "shell" ? "app" : "host"}" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">Desktop / Web Push notifications<small>Notify when an agent is waiting for input</small></div>
+            <div class="pref-ctl">
+              <button type="button" class="sw" aria-pressed="${state.notifications}" data-act="toggle-bool" data-id="notifications" aria-label="Notifications"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAppearanceTab() {
+    const self = activeHost();
+    return `
+      <div class="topic">
+        <div class="topic-h">
+          <span><strong>Theme and colour</strong></span>
+          <span>Stays in Appearance</span>
+        </div>
+        <div class="scope-row s-host">
+          <span class="mk host" aria-hidden="true"></span>
+          <div class="pref">
+            <div class="pref-lab">
+              Host color
+              <small>Fixed hue × lightness cells. Numbers mark cells used by other hosts.</small>
+              <code>instance_color</code>
+            </div>
+            <div class="pref-ctl">
+              <div style="display:flex;gap:7px;align-items:center;padding:6px 8px;background:var(--m-chrome);border-radius:4px;margin-bottom:4px">
+                ${state.hosts.map((h) => `
+                  <span style="width:17px;height:17px;border-radius:4px;background:${h.color};display:inline-block;${h.id === self.id ? "outline:2px solid var(--m-fg);outline-offset:1px" : ""}" title="${esc(h.name)}"></span>
+                `).join("")}
+                <span style="font-size:10px;color:var(--m-2);margin-left:4px">Strip preview (${state.hosts.length} hosts)</span>
+              </div>
+              <div style="max-width:320px">${renderColorGrid(self.color, "data-pick-color")}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${state.surface === "shell" ? `
+        <div class="topic">
+          <div class="topic-h"><span><strong>Titlebar</strong></span><span>App prefs.json</span></div>
+          <div class="scope-row s-app">
+            <span class="mk app" aria-hidden="true"></span>
+            <div class="pref">
+              <div class="pref-lab">Host strip effect &amp; motion<small>Glow, Hex mesh, Livery, Harlequin…</small></div>
+              <div class="pref-ctl"><div class="hlist-acts"><span class="chip on">Hex mesh</span><span class="chip">Glow</span><span class="chip">Livery</span><span class="chip">Flat</span></div></div>
+            </div>
+          </div>
+        </div>
+      ` : ""}
+      <div><button type="button" class="chip" data-act="tab" data-id="hosts">← Back to Hosts</button></div>
+    `;
+  }
+
+  function renderPanel() {
+    const self = activeHost();
+    $("shead-param").textContent = state.tab;
+    $("shead-scope-note").textContent = state.surface === "shell"
+      ? `Active host: ${self.name} · purple = this host · hexagon = this app`
+      : `Browser mode · host: ${self.name}`;
+    $("sbar-right").textContent = `hexokit · ${self.name} (${self.transport})`;
+
+    $("layout-callout").innerHTML = `<b>Final Direction A layout:</b> <b>Hosts in this app</b> is on top (all hosts incl. self). Self owns its own <code>instance_name</code> and <code>instance_color</code>; non-self rows offer <b>Switch to Host</b> + <b>Edit URL</b>. <b>SSH host</b> sits last under <b>This host</b>.`;
+
+    if (state.tab === "hosts") {
+      $("settings-panel").innerHTML = state.thisHostTab === "hosts"
+        ? renderHostsDirectoryTopic() + renderThisHostTopic() + renderConnectionsTopic()
+        : renderHostsDirectoryTopic();
+    } else if (state.tab === "general") {
+      $("settings-panel").innerHTML = state.thisHostTab === "general"
+        ? renderGeneralCoreTopics() + renderThisHostTopic() + renderConnectionsTopic()
+        : renderGeneralCoreTopics();
+    } else if (state.tab === "appearance") {
+      $("settings-panel").innerHTML = renderAppearanceTab();
+    } else {
+      $("settings-panel").innerHTML = `
+        <p style="color:var(--m-2);font-size:12px">Unchanged — switch between <b>General</b>, <b>Hosts</b>, and <b>Appearance</b> to inspect the split.</p>
+        <div class="hlist-acts">
+          <button type="button" class="chip" data-act="tab" data-id="general">General</button>
+          <button type="button" class="chip" data-act="tab" data-id="hosts">Hosts</button>
+        </div>
+      `;
+    }
+  }
+
+  function renderModal() {
+    if (!state.editId) { $("modal-layer").innerHTML = ""; return; }
+    const target = state.hosts.find((h) => h.id === state.editId);
+    if (!target) { $("modal-layer").innerHTML = ""; return; }
+    const isSelf = target.id === state.activeId;
+    const urlEditable = state.surface === "shell" || !isSelf;
+
+    $("modal-layer").innerHTML = `
+      <div class="modal-backdrop" data-act="close-edit-backdrop">
+        <form class="modal" id="edit-host-form">
+          <div class="modal-h">
+            <span>${isSelf ? "Edit this host" : `Edit URL · ${esc(target.name)}`}</span>
+            <button type="button" class="pop-x" data-act="close-edit" aria-label="Close">✕</button>
+          </div>
+          ${isSelf ? `
+            <label>
+              Host name
+              <input class="inp" type="text" id="edit-name" value="${esc(target.name)}" required>
+              <small style="color:var(--m-2);font-size:10px">
+                Owned by this host (<code>instance_name</code> in <code>config.yaml</code>); synced to connected apps automatically.
+              </small>
+            </label>
+          ` : `
+            <label>
+              Host name
+              <input class="inp" type="text" id="edit-name" value="${esc(target.name)}" disabled style="opacity:.55">
+              <small style="color:var(--m-2);font-size:10px">
+                Owned by <b>${esc(target.name)}</b> — switch to that host to rename it. Cached here from <code>/api/health</code>.
+              </small>
+            </label>
+          `}
+          <label>
+            URL
+            <input class="inp" type="text" id="edit-url" value="${esc(target.url)}" ${urlEditable ? "required" : "disabled style='opacity:.55'"}>
+            ${!urlEditable ? `<small style="color:var(--m-2);font-size:10px">Current browser origin (read-only).</small>` : ""}
+          </label>
+          <div class="modal-foot">
+            <button type="button" class="chip" data-act="close-edit">Cancel</button>
+            <button type="submit" class="chip primary">Save</button>
+          </div>
+        </form>
+      </div>
+    `;
+    setTimeout(() => { (isSelf ? $("edit-name") : $("edit-url"))?.focus(); }, 0);
+  }
+
+  function syncToolbar() {
+    document.querySelectorAll("[data-ctl]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(state[btn.dataset.ctl] === btn.dataset.val));
+    });
+  }
+
+  function render() {
+    syncToolbar();
+    renderTopChrome();
+    renderPopovers();
+    renderRail();
+    renderPanel();
+    renderModal();
+    renderToast();
+  }
+
+  document.querySelectorAll("[data-ctl]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state[btn.dataset.ctl] = btn.dataset.val;
+      if (btn.dataset.ctl === "surface" && state.surface === "browser") state.popover = null;
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-try]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.try;
+      if (kind === "togglePlacement") {
+        state.thisHostTab = state.thisHostTab === "hosts" ? "general" : "hosts";
+        state.tab = state.thisHostTab === "general" ? "general" : "hosts";
+      } else if (kind === "surface") {
+        state.surface = state.surface === "shell" ? "browser" : "shell";
+        state.tab = "hosts";
+        state.popover = null;
+      } else if (kind === "editSelf") {
+        state.tab = "hosts";
+        state.editId = state.activeId;
+      }
+      render();
+      $("mock").scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  });
+
+  $("mock").addEventListener("click", (e) => {
+    const colorBtn = e.target.closest("[data-pick-color]");
+    if (colorBtn) {
+      const self = activeHost();
+      self.color = colorBtn.dataset.pickColor || "#64748b";
+      flashToast(`Updated host color for ${self.name}`);
+      render();
+      return;
+    }
+
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const act = btn.dataset.act;
+    const id = btn.dataset.id;
+
+    if (act === "switch-host") {
+      state.activeId = id;
+      state.popover = null;
+      state.confirmRemoveId = null;
+      state.shareOpen = false;
+      flashToast(`Switched to host → ${activeHost().name}`);
+    } else if (act === "toggle-actions") {
+      state.popover = state.popover === "actions" ? null : "actions";
+    } else if (act === "toggle-menu") {
+      state.popover = state.popover === "menu" ? null : "menu";
+    } else if (act === "close-pop") {
+      state.popover = null;
+    } else if (act === "tab") {
+      state.tab = id;
+      state.popover = null;
+    } else if (act === "go-strip" || act === "go-host-color") {
+      state.tab = "appearance";
+      state.popover = null;
+    } else if (act === "go-hosts") {
+      state.tab = "hosts";
+      state.popover = null;
+    } else if (act === "menu-add-host") {
+      state.tab = "hosts";
+      state.openForm = "url";
+      state.popover = null;
+      flashToast("Opened unified Add host flow in Settings → Hosts");
+    } else if (act === "self-swatch") {
+      state.popover = state.popover === "self-swatch" ? null : "self-swatch";
+    } else if (act === "open-form") {
+      state.openForm = state.openForm === id ? "none" : id;
+    } else if (act === "close-form") {
+      state.openForm = "none";
+    } else if (act === "link-tab") {
+      state.linkTab = id;
+    } else if (act === "link-var") {
+      state.linkVariant = id;
+    } else if (act === "fake-ssh") {
+      state.openForm = "none";
+      flashToast("SSH bootstrap started (streams progress inline)");
+    } else if (act === "check-all") {
+      state.checking = true;
+      render();
+      setTimeout(() => {
+        state.checking = false;
+        flashToast(`Checked ${state.hosts.length} hosts — all reachable`);
+        render();
+      }, 600);
+      return;
+    } else if (act === "open-edit") {
+      state.editId = id;
+      state.popover = null;
+    } else if (act === "close-edit") {
+      state.editId = null;
+    } else if (act === "close-edit-backdrop") {
+      if (e.target === btn) state.editId = null;
+    } else if (act === "ask-remove") {
+      state.confirmRemoveId = id;
+    } else if (act === "cancel-remove") {
+      state.confirmRemoveId = null;
+    } else if (act === "popover-remove") {
+      state.popover = null;
+      state.tab = "hosts";
+      state.confirmRemoveId = id;
+    } else if (act === "confirm-remove") {
+      const target = state.hosts.find((h) => h.id === id);
+      if (target && state.hosts.length > 1) {
+        state.hosts = state.hosts.filter((h) => h.id !== id);
+        if (state.activeId === id) state.activeId = state.hosts[0].id;
+        state.confirmRemoveId = null;
+        flashToast(`Removed ${target.name}`);
+      }
+    } else if (act === "use-drift") {
+      const target = state.hosts.find((h) => h.id === id);
+      if (target && target.canonicalUrl) {
+        target.url = target.canonicalUrl;
+        target.drift = false;
+        flashToast(`Updated ${target.name} URL`);
+      }
+    } else if (act === "copy-text") {
+      flashToast(`Copied: ${btn.dataset.val}`);
+    } else if (act === "toggle-ts") {
+      const self = activeHost();
+      self.tailscaleOn = !self.tailscaleOn;
+      if (self.tailscaleOn && !self.canonicalUrl) self.canonicalUrl = `https://${self.tsHostname}.bat-ordinal.ts.net`;
+    } else if (act === "set-allow") {
+      activeHost().allowMembers = id === "true";
+    } else if (act === "toggle-adv") {
+      state.advOpen = !state.advOpen;
+    } else if (act === "toggle-chatgpt") {
+      state.chatgptOpen = !state.chatgptOpen;
+    } else if (act === "toggle-share") {
+      state.shareOpen = !state.shareOpen;
+    } else if (act === "share-peer") {
+      const self = activeHost();
+      if (!self.peers.includes(id)) self.peers.push(id);
+      state.shareOpen = false;
+      flashToast(`Shared peer with ${self.name}`);
+    } else if (act === "rm-peer") {
+      const self = activeHost();
+      self.peers = self.peers.filter((p) => p !== id);
+      flashToast(`Removed peer from ${self.name}`);
+    } else if (act === "toggle-bool") {
+      state[id] = !state[id];
+    }
+    render();
+  });
+
+  $("mock").addEventListener("change", (e) => {
+    if (e.target.id === "ssh-host-input") {
+      activeHost().sshHost = e.target.value;
+      flashToast(`Saved ssh_host for ${activeHost().name}`);
+    }
+  });
+
+  $("mock").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (e.target.id === "edit-host-form") {
+      const target = state.hosts.find((h) => h.id === state.editId);
+      if (target) {
+        const nextName = $("edit-name").value.trim();
+        const nextUrl = $("edit-url").value.trim();
+        if (nextName) target.name = nextName;
+        if (nextUrl && !$("edit-url").disabled) target.url = nextUrl;
+        const isSelf = target.id === state.activeId;
+        flashToast(isSelf ? `Saved ${target.name} (instance_name + app registration)` : `Saved ${target.name}`);
+      }
+      state.editId = null;
+      render();
+    } else if (e.target.id === "add-host-form") {
+      const url = $("new-host-url").value.trim() || "https://hk-gpu-01.bat-ordinal.ts.net";
+      const name = $("new-host-name").value.trim() || "gpu-01";
+      const id = "host-" + Date.now();
+      state.hosts.push({
+        id, name, fqdn: `${name}.internal`, url, canonicalUrl: url,
+        transport: url.includes(".ts.net") ? "tailnet" : "https",
+        color: "#22d3ee", reachable: true, latency: 29,
+        sshHost: "", tailscaleOn: true, tsHostname: `hk-${name}`, allowMembers: false, peers: [],
+      });
+      state.openForm = "none";
+      flashToast(`Added ${name}`);
+      render();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (state.editId) { state.editId = null; render(); }
+      else if (state.popover) { state.popover = null; render(); }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

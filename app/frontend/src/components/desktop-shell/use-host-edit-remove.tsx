@@ -4,6 +4,7 @@ import { Dialog } from "@/components/dialog";
 import { controlClass } from "@/components/control";
 import { HostFormDialog, INVALID_HOST_URL_MESSAGE, reduceOrigin } from "@/components/host-form-dialog";
 import { useToast } from "@/components/toast";
+import { useOptionalInstanceName } from "@/contexts/instance-name-context";
 import {
   canConfirmedRemoveShellHost,
   canRemoveShellHost,
@@ -21,6 +22,7 @@ import type { ShellHostMenuRow } from "@/lib/shell-strip";
 export interface HostEditRemoveFlow {
   canRename: boolean;
   canRemove: boolean;
+  canEditRow: (row: ShellHostMenuRow) => boolean;
   dialogOpen: boolean;
   editTarget: ShellHostMenuRow | null;
   confirmTarget: ShellHostMenuRow | null;
@@ -47,6 +49,7 @@ export function useHostEditRemove({
   refocus: (id: string) => void;
 }): HostEditRemoveFlow {
   const { addToast } = useToast();
+  const instanceNameCtx = useOptionalInstanceName();
   const rows = shellHostMenuRows(servers, platform);
   const rowsRef = useRef<ShellHostMenuRow[]>([]);
   useLayoutEffect(() => {
@@ -101,6 +104,11 @@ export function useHostEditRemove({
     if (target) refocus(target.id);
   }, [editTarget, refocus]);
 
+  const canEditRow = useCallback(
+    (row: ShellHostMenuRow) => (row.active ? canRename || canSetUrl : canSetUrl),
+    [canRename, canSetUrl],
+  );
+
   // Compare against both the dialog prefill and the live row: untouched URLs
   // are never parsed, and a background refetch cannot cause a stale write.
   const saveEdit = useCallback(
@@ -118,22 +126,47 @@ export function useHostEditRemove({
       }
       setEditTarget(null);
       refocus(target.id);
-      const nameChanged = name !== "" && name !== target.name && name !== live.name;
       const urlChanged = canSetUrl && origin !== live.origin;
-      if (!nameChanged && !urlChanged) return null;
-      if (nameChanged) {
-        setServers((prev) =>
-          prev ? prev.map((server) => (server.id === target.id ? { ...server, name } : server)) : prev,
-        );
-      }
       const ops: Promise<unknown>[] = [];
-      if (nameChanged) {
-        ops.push(
-          renameShellHost(target.id, name).then((ok) => {
-            if (!ok) addToast("Shell host rename failed", "error");
-          }),
-        );
+
+      if (target.active) {
+        if (instanceNameCtx) {
+          const prevInstanceName = instanceNameCtx.instanceName ?? "";
+          if (name !== prevInstanceName) {
+            instanceNameCtx.setInstanceName(name === "" ? null : name);
+            const nextLabel = name || instanceNameCtx.hostname || live.name;
+            if (nextLabel !== live.name) {
+              setServers((prev) =>
+                prev
+                  ? prev.map((server) => (server.id === target.id ? { ...server, name: nextLabel } : server))
+                  : prev,
+              );
+              if (canRename) {
+                ops.push(
+                  renameShellHost(target.id, nextLabel).then((ok) => {
+                    if (!ok) addToast("Shell host rename failed", "error");
+                  }),
+                );
+              }
+            }
+          }
+        } else {
+          const nameChanged = name !== "" && name !== target.name && name !== live.name;
+          if (nameChanged) {
+            setServers((prev) =>
+              prev
+                ? prev.map((server) => (server.id === target.id ? { ...server, name } : server))
+                : prev,
+            );
+            ops.push(
+              renameShellHost(target.id, name).then((ok) => {
+                if (!ok) addToast("Shell host rename failed", "error");
+              }),
+            );
+          }
+        }
       }
+
       if (urlChanged) {
         ops.push(
           setShellHostUrl(target.id, origin).then((ok) => {
@@ -141,15 +174,18 @@ export function useHostEditRemove({
           }),
         );
       }
-      void Promise.all(ops).then(() => fetchServers());
+      if (ops.length > 0) {
+        void Promise.all(ops).then(() => fetchServers());
+      }
       return null;
     },
-    [editTarget, canSetUrl, setServers, addToast, fetchServers, refocus],
+    [editTarget, canSetUrl, canRename, instanceNameCtx, setServers, addToast, fetchServers, refocus],
   );
 
   return {
     canRename,
     canRemove,
+    canEditRow,
     dialogOpen: confirmTarget !== null || editTarget !== null,
     editTarget,
     confirmTarget,
@@ -164,6 +200,11 @@ export function useHostEditRemove({
 }
 
 export function HostEditRemoveDialogs({ flow }: { flow: HostEditRemoveFlow }) {
+  const instanceNameCtx = useOptionalInstanceName();
+  const isSelf = flow.editTarget?.active === true;
+  const selfInitialName =
+    isSelf && instanceNameCtx ? (instanceNameCtx.instanceName ?? "") : (flow.editTarget?.name ?? "");
+  const selfPlaceholder = isSelf && instanceNameCtx ? (instanceNameCtx.hostname || flow.editTarget?.name) : undefined;
   return (
     <>
       {flow.confirmTarget !== null && (
@@ -194,9 +235,16 @@ export function HostEditRemoveDialogs({ flow }: { flow: HostEditRemoveFlow }) {
       {flow.editTarget !== null && (
         <HostFormDialog
           mode="edit"
-          title="Edit host"
-          initialName={flow.editTarget.name}
+          title={isSelf ? "Edit host" : "Edit host URL"}
+          initialName={selfInitialName}
           initialUrl={flow.editTarget.origin}
+          nameEditable={isSelf ? flow.canRename || instanceNameCtx !== null : false}
+          namePlaceholder={selfPlaceholder}
+          nameHint={
+            isSelf
+              ? (instanceNameCtx ? "Empty uses the hostname." : undefined)
+              : `Owned by ${flow.editTarget.name} — switch to that host to rename it.`
+          }
           urlEnabled={flow.canSetUrl}
           submitLabel="Save"
           onSubmit={flow.saveEdit}

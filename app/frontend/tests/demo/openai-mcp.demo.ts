@@ -61,7 +61,7 @@ test.describe("openai-mcp demo", () => {
    *    `stopped` state; `beat()`.
    * 6. Reset the connector.
    */
-  test("ChatGPT connector in Settings → Remote", async ({ page }) => {
+  test("ChatGPT connector in Settings → Hosts", async ({ page }) => {
     await resetConnector(page).catch(() => undefined);
     await page.goto("/");
     const input = await openPalette(page);
@@ -69,9 +69,9 @@ test.describe("openai-mcp demo", () => {
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
-    const remoteTab = dialog.getByRole("tab", { name: "Remote" });
-    if (process.env.DEMO_VARIANT !== "before" && (await remoteTab.count()) > 0) {
-      await remoteTab.click();
+    const hostsTab = dialog.getByRole("tab", { name: "Hosts" });
+    if (process.env.DEMO_VARIANT !== "before" && (await hostsTab.count()) > 0) {
+      await hostsTab.click();
     }
     await dialog.getByTestId("settings-mcp-endpoint").scrollIntoViewIfNeeded();
     await beat(page, 2_000);

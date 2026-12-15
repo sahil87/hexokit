@@ -1,4 +1,4 @@
-/** Record Settings → Remote Link new host (Run over SSH) with direct Tailscale handoff in Desktop Shell. */
+/** Record Settings → Hosts Link new host (Run over SSH) with direct Tailscale handoff in Desktop Shell. */
 import { join } from "node:path";
 import { E2E_PORT } from "../e2e/_shell";
 import { beat, expect, pace, READY_TIMEOUT, test } from "./_demo";
@@ -13,13 +13,13 @@ test.use({
   },
 });
 
-test("desktop shell Settings → Remote Link new host (Run over SSH) Tailscale handoff", async ({
+test("desktop shell Settings → Hosts Link new host (Run over SSH) Tailscale handoff", async ({
   hostPage: page,
 }) => {
   await page.getByRole("button", { name: "Open settings" }).click();
   await pace(page);
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("tab", { name: "Remote" }).click();
+  await settings.getByRole("tab", { name: "Hosts" }).click();
   await beat(page, 1_000);
 
   const linkBtn = settings.getByRole("button", { name: "Link new host" });

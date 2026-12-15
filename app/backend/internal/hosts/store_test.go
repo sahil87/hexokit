@@ -295,3 +295,56 @@ func TestUpdateURL_InPlaceOrderAndCollisionGuards(t *testing.T) {
 		t.Errorf("corp URL mutated on collision: %+v", loaded2.Hosts[2])
 	}
 }
+
+func TestUpdateName_InPlaceOrderAndCollisionGuards(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	initial := File{
+		Hosts: []Host{
+			{Name: "alpha", URL: "https://alpha.tail1234.ts.net", CanonicalURL: "https://alpha.tail1234.ts.net"},
+			{Name: "old-name", URL: "https://loom2.tail1234.ts.net", CanonicalURL: "https://loom2.tail1234.ts.net"},
+			{Name: "corp", URL: "https://rk.company.com"},
+		},
+	}
+	if err := Save(path, initial); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := UpdateName(path, "old-name", "new-name")
+	if err != nil {
+		t.Fatalf("UpdateName() error = %v", err)
+	}
+	if updated.Name != "new-name" || updated.URL != "https://loom2.tail1234.ts.net" || updated.CanonicalURL != "https://loom2.tail1234.ts.net" {
+		t.Errorf("updated = %+v", updated)
+	}
+
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Hosts) != 3 || loaded.Hosts[0].Name != "alpha" || loaded.Hosts[1].Name != "new-name" || loaded.Hosts[2].Name != "corp" {
+		t.Errorf("order or names unexpected: %+v", loaded.Hosts)
+	}
+
+	// Same-name update is a no-op.
+	same, err := UpdateName(path, "new-name", "new-name")
+	if err != nil || same.Name != "new-name" {
+		t.Errorf("UpdateName(same) = (%+v, %v)", same, err)
+	}
+
+	// Unknown host returns ErrHostNotFound.
+	if _, err := UpdateName(path, "ghost", "other"); !errors.Is(err, ErrHostNotFound) {
+		t.Errorf("UpdateName(unknown) err = %v, want ErrHostNotFound", err)
+	}
+
+	// Collision with another entry returns ErrNameCollision and does not mutate.
+	if _, err := UpdateName(path, "corp", "alpha"); !errors.Is(err, ErrNameCollision) {
+		t.Errorf("UpdateName(collision) err = %v, want ErrNameCollision", err)
+	}
+	loaded2, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded2.Hosts[2].Name != "corp" {
+		t.Errorf("corp name mutated on collision: %+v", loaded2.Hosts[2])
+	}
+}

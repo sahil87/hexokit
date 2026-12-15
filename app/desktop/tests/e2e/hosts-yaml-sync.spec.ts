@@ -35,16 +35,16 @@ const test = base.extend<{ configHome: string }>({
 });
 
 /**
- * Proves: adding a non-loopback host in Settings → Remote → Other hosts
+ * Proves: adding a non-loopback host in Settings → Hosts
  * persists it to `hosts.yaml` on disk without switching away from the active
  * host view, and removing it deletes it from both `hosts.yaml` and `hosts.json`.
  * Steps:
  * 1. Seed `hosts.json` with the local host and launch the Electron shell with `.test` host resolution.
- * 2. Open Settings → Remote, open `+ Add host`, enter `peer-a.test` with name `peer-a`, and save.
- * 3. Verify Settings → Remote remains open on the active host view, `peer-a` renders in Other hosts, and `hosts.yaml` contains `peer-a`.
+ * 2. Open Settings → Hosts, open `+ Add host`, enter `peer-a.test` with name `peer-a`, and save.
+ * 3. Verify Settings → Hosts remains open on the active host view, `peer-a` renders in Hosts in this app, and `hosts.yaml` contains `peer-a`.
  * 4. Click Remove → Confirm remove on `peer-a` and verify `hosts.yaml` and `hosts.json` no longer contain `peer-a`.
  */
-test("Settings → Remote adds non-loopback host to hosts.yaml without switching and removes it cleanly", async ({
+test("Settings → Hosts adds non-loopback host to hosts.yaml without switching and removes it cleanly", async ({
   configHome,
 }) => {
   const { a } = hostOrigins();
@@ -62,7 +62,7 @@ test("Settings → Remote adds non-loopback host to hosts.yaml without switching
     const page = await pageByOrigin(app, a, READY_TIMEOUT);
     await page.getByRole("button", { name: "Open settings" }).click();
     const settings = page.getByRole("dialog", { name: "Settings" });
-    await settings.getByRole("tab", { name: "Remote" }).click();
+    await settings.getByRole("tab", { name: "Hosts" }).click();
 
     await settings.getByRole("button", { name: "+ Add host" }).click();
     await settings.getByLabel("Host URL").fill(PEER_HOST_A);
@@ -100,10 +100,10 @@ test("Settings → Remote adds non-loopback host to hosts.yaml without switching
  * renamed entries matched by URL.
  * Steps:
  * 1. Seed `hosts.json` (with `peer-a` carrying an `accentColor` and `hostsYamlSeeded: true`) and matching `hosts.yaml`, then launch the shell.
- * 2. Open Settings → Remote and confirm `peer-a` renders.
+ * 2. Open Settings → Hosts and confirm `peer-a` renders.
  * 3. Externally rewrite `hosts.yaml` to rename `peer-a` to `peer-renamed` and add `peer-b`, then trigger window focus.
- * 4. Verify `hosts.json` preserves `peer-a`'s original UUID and `accentColor` under `peer-renamed` and both rows render in Other hosts.
- * 5. Externally remove `peer-b` from `hosts.yaml`, trigger window focus, and verify `peer-b` disappears from Other hosts.
+ * 4. Verify `hosts.json` preserves `peer-a`'s original UUID and `accentColor` under `peer-renamed` and both rows render in Hosts in this app.
+ * 5. Externally remove `peer-b` from `hosts.yaml`, trigger window focus, and verify `peer-b` disappears from Hosts in this app.
  */
 test("external hosts.yaml rename, add, and removal reconcile on window focus preserving host metadata", async ({
   configHome,
@@ -131,7 +131,7 @@ test("external hosts.yaml rename, add, and removal reconcile on window focus pre
     const page = await pageByOrigin(app, a, READY_TIMEOUT);
     await page.getByRole("button", { name: "Open settings" }).click();
     const settings = page.getByRole("dialog", { name: "Settings" });
-    await settings.getByRole("tab", { name: "Remote" }).click();
+    await settings.getByRole("tab", { name: "Hosts" }).click();
     await expect(settings.getByTestId("other-host-row-peer-a")).toBeVisible();
 
     writeFileSync(
@@ -175,7 +175,7 @@ test("external hosts.yaml rename, add, and removal reconcile on window focus pre
  * and one Copy button rendered per row).
  * Steps:
  * 1. Seed `e2e A` (loopback with `canonicalUrl`) and `e2e B` (`localhost`, active) and launch the shell.
- * 2. Open Settings → Remote on `e2e B` and verify `e2e A` renders strictly one URL and one `Copy URL for e2e A` button (no duplicate canonical URL line).
+ * 2. Open Settings → Hosts on `e2e B` and verify `e2e A` renders strictly one URL and one `Copy URL for e2e A` button (no duplicate canonical URL line).
  * 3. Open `+ Add host`, submit `e2e A`'s canonical URL, and verify the inline duplicate error names `e2e A`.
  * 4. Invoke `runkitShell.canonicalUrl.set` on `e2e B` and verify `hosts.json` persists the normalized canonical URL for `e2e B`.
  */
@@ -202,7 +202,7 @@ test("local host canonicalUrl blocks duplicate add while rendering strictly one 
     const pageB = await pageByOrigin(app, b, READY_TIMEOUT);
     await pageB.getByRole("button", { name: "Open settings" }).click();
     const settings = pageB.getByRole("dialog", { name: "Settings" });
-    await settings.getByRole("tab", { name: "Remote" }).click();
+    await settings.getByRole("tab", { name: "Hosts" }).click();
 
     const rowA = settings.getByTestId("other-host-row-e2e A");
     await expect(rowA).toBeVisible({ timeout: READY_TIMEOUT });
@@ -237,18 +237,19 @@ test("local host canonicalUrl blocks duplicate add while rendering strictly one 
 });
 
 /**
- * Proves: clicking `Configure host` in Settings → Remote → Other hosts lands
- * directly on `?settings=remote` for both cold views (merged into `lastPath`)
- * and warm views (pushed via `hosts:open-settings` without reloading), while
- * regular host switches restore the workspace without opening Settings.
+ * Proves: clicking `Switch to Host` in Settings → Hosts switches directly
+ * to the target host's workspace without forcing Settings open (preserving warm
+ * view JS state), while `hosts.configure` IPC still lands on `?settings=hosts`
+ * for both cold views (merged into `lastPath`) and warm views (pushed via
+ * `hosts:open-settings` without reloading).
  * Steps:
  * 1. Seed `e2e A` (active) and `e2e B` (cold with `lastPath: "/default"`) and launch the shell.
- * 2. Open Settings → Remote on `e2e A` and click `Configure host` on `e2e B`.
- * 3. Verify `e2e B`'s cold view loads `/default?settings=remote` with the Remote tab selected.
- * 4. Close Settings on `e2e B`, plant a `window.__warmMarker` JS flag, switch back to `e2e A`, and verify `e2e A` stays on its workspace without opening Settings.
- * 5. Open Settings → Remote on `e2e A` and click `Configure host` on the now-warm `e2e B`; verify `window.__warmMarker` survives (no reload) and Settings → Remote opens in place.
+ * 2. Open Settings → Hosts on `e2e A` and click `Switch to Host` on `e2e B`.
+ * 3. Verify `e2e B`'s cold view loads `/default` without opening Settings, and plant a `window.__warmMarker` JS flag.
+ * 4. Invoke `runkitShell.hosts.configure("e2e-a")` and verify `e2e A` opens Settings → Hosts.
+ * 5. Invoke `runkitShell.hosts.configure("e2e-b")` on the now-warm `e2e B`; verify `window.__warmMarker` survives (no reload) and Settings → Hosts opens in place.
  */
-test("Configure host lands on ?settings=remote for cold and warm views while regular switch keeps workspace", async ({
+test("Switch to Host keeps workspace while hosts.configure lands on ?settings=hosts for cold and warm views", async ({
   configHome,
 }) => {
   const { a, b } = hostOrigins();
@@ -269,36 +270,39 @@ test("Configure host lands on ?settings=remote for cold and warm views while reg
     const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
     await pageA.getByRole("button", { name: "Open settings" }).click();
     const settingsA = pageA.getByRole("dialog", { name: "Settings" });
-    await settingsA.getByRole("tab", { name: "Remote" }).click();
+    await settingsA.getByRole("tab", { name: "Hosts" }).click();
 
     const rowB = settingsA.getByTestId("other-host-row-e2e B");
     await expect(rowB).toBeVisible({ timeout: READY_TIMEOUT });
-    await rowB.getByRole("button", { name: "Configure host" }).click();
+    await rowB.getByRole("button", { name: "Switch to Host" }).click();
 
     const pageB = await pageByOrigin(app, b, READY_TIMEOUT);
+    await expect(pageB.getByRole("button", { name: "Open settings" })).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
     const settingsB = pageB.getByRole("dialog", { name: "Settings" });
-    await expect(settingsB).toBeVisible({ timeout: READY_TIMEOUT });
-    await expect(settingsB.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
     expect(new URL(pageB.url()).pathname).toBe("/default");
-    expect(new URL(pageB.url()).searchParams.get("settings")).toBe("remote");
-
-    await settingsB.getByRole("button", { name: "Close settings" }).click();
+    expect(new URL(pageB.url()).searchParams.has("settings")).toBe(false);
     await expect(settingsB).toHaveCount(0);
     await pageB.evaluate(() => {
       (window as unknown as { __warmMarker?: string }).__warmMarker = "alive";
     });
 
-    // Regular switch back to e2e A does not open Settings.
-    const switchRes = await pageB.evaluate(() =>
-      (window.runkitShell as { hosts: { switch: (id: string) => Promise<unknown> } }).hosts.switch("e2e-a"),
+    // hosts.configure back to e2e A opens Settings → Hosts.
+    const cfgARes = await pageB.evaluate(() =>
+      (window.runkitShell as { hosts: { configure: (id: string) => Promise<unknown> } }).hosts.configure("e2e-a"),
     );
-    expect(switchRes).toEqual({ ok: true });
+    expect(cfgARes).toEqual({ ok: true });
     await expect(settingsA).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(settingsA.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
 
-    // Warm Configure host back to e2e B keeps JS state alive and opens Settings → Remote in place.
-    await settingsA.getByTestId("other-host-row-e2e B").getByRole("button", { name: "Configure host" }).click();
+    // Warm hosts.configure back to e2e B keeps JS state alive and opens Settings → Hosts in place.
+    const cfgBRes = await pageA.evaluate(() =>
+      (window.runkitShell as { hosts: { configure: (id: string) => Promise<unknown> } }).hosts.configure("e2e-b"),
+    );
+    expect(cfgBRes).toEqual({ ok: true });
     await expect(settingsB).toBeVisible({ timeout: READY_TIMEOUT });
-    await expect(settingsB.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    await expect(settingsB.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     const marker = await pageB.evaluate(
       () => (window as unknown as { __warmMarker?: string }).__warmMarker,
     );
@@ -316,7 +320,7 @@ test("Configure host lands on ?settings=remote for cold and warm views while reg
  * Steps:
  * 1. Start three ephemeral HTTP `/api/health` servers: `tsOld` (`old.tail1234.ts.net`), `tsNew` (`hk-loom2.tail1234.ts.net`), and `corp` (`corp.example.test`).
  * 2. Seed `hosts.json` and `hosts.yaml` with `e2e A` (active), `loom2` (`lastPath: "/work/@7"`, `accentColor: "#8b7ff0"`), and `corp`, and launch the shell with `--host-resolver-rules` mapping those hostnames to `127.0.0.1`.
- * 3. Open Settings → Remote on `e2e A` so `hosts:check` runs.
+ * 3. Open Settings → Hosts on `e2e A` so `hosts:check` runs.
  * 4. Verify `loom2` auto-switches in both `hosts.json` and `hosts.yaml` to `tsNew` while preserving `id`, `lastPath`, `accentColor`, and order, with no drift notice.
  * 5. Verify `corp` stays at its original URL with `host-drift-corp` and `Use this URL`; click `Use this URL` and verify both `hosts.json` and `hosts.yaml` update `corp` in place.
  */
@@ -455,7 +459,7 @@ test("*.ts.net auto-switches in place on reachable canonicalUrl while custom dom
     const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
     await pageA.getByRole("button", { name: "Open settings" }).click();
     const settings = pageA.getByRole("dialog", { name: "Settings" });
-    await settings.getByRole("tab", { name: "Remote" }).click();
+    await settings.getByRole("tab", { name: "Hosts" }).click();
 
     const loom2Row = settings.getByTestId("other-host-row-loom2");
     await expect(loom2Row).toContainText(tsNewOrigin, { timeout: READY_TIMEOUT });

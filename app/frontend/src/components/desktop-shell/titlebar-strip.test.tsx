@@ -12,7 +12,12 @@ import { ThemeProvider } from "@/contexts/theme-context";
 import { HostMetricsProvider, MetricsProvider } from "@/contexts/session-context";
 import { ToastProvider } from "@/components/toast";
 import { deriveUIColors, DEFAULT_DARK_THEME } from "@/themes";
-import { HOST_ACTIONS_OPEN_EVENT, HOST_EDIT_OPEN_EVENT, HOST_MENU_OPEN_EVENT, HOST_REMOVE_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT, SHELL_STRIP_MARKER_CLASS } from "@/lib/shell-strip";
+import {
+  SettingsDialogContext,
+  type SettingsDialogState,
+} from "@/contexts/settings-dialog-context";
+import { SETTINGS_PLACES, serializeSettingsAddress } from "@/lib/settings-address";
+import { HOST_MENU_OPEN_EVENT, HOST_STRIP_FOCUS_EVENT, SHELL_STRIP_MARKER_CLASS } from "@/lib/shell-strip";
 
 // ThemeProvider makes no real HTTP calls in tests.
 vi.mock("@/api/client", () => ({
@@ -117,23 +122,40 @@ function TestSidebarHostSquares() {
       onHover={hosts.setHoverId}
       onReorder={hosts.reorderHost}
       onOpenMenu={hosts.openMenu}
-      onOpenActions={hosts.openActions}
       onDraggingChange={hosts.setDragging}
       onRelease={hosts.releaseSquares}
     />
   );
 }
 
+const openSettingsSpy = vi.fn();
+
+const testSettingsDialogValue: SettingsDialogState = {
+  isOpen: false,
+  activeTab: SETTINGS_PLACES.general.tab,
+  address: SETTINGS_PLACES.general,
+  serializedAddress: serializeSettingsAddress(SETTINGS_PLACES.general),
+  arrival: 0,
+  quietAddress: { current: undefined },
+  cancelArrivalRef: { current: null },
+  openSettings: openSettingsSpy,
+  closeSettings: vi.fn(),
+  setActiveTab: vi.fn(),
+};
+
 function renderStrip(accent: InstanceAccent = accentValue(), title?: string) {
+  openSettingsSpy.mockClear();
   return render(
     <ThemeProvider>
       <ToastProvider>
-        <InstanceAccentValueProvider value={accent}>
-          <ShellHostsProvider>
-            <ShellTitlebarStrip title={title} />
-            {title === undefined && <TestSidebarHostSquares />}
-          </ShellHostsProvider>
-        </InstanceAccentValueProvider>
+        <SettingsDialogContext.Provider value={testSettingsDialogValue}>
+          <InstanceAccentValueProvider value={accent}>
+            <ShellHostsProvider>
+              <ShellTitlebarStrip title={title} />
+              {title === undefined && <TestSidebarHostSquares />}
+            </ShellHostsProvider>
+          </InstanceAccentValueProvider>
+        </SettingsDialogContext.Provider>
       </ToastProvider>
     </ThemeProvider>,
   );
@@ -524,13 +546,14 @@ describe("ShellTitlebarStrip host switcher (260731-4bqi)", () => {
     expect(screen.queryByRole("menuitem", { name: "Add Host…" })).not.toBeInTheDocument();
   });
 
-  it("renders the Add Host footer when the bridge carries add; click closes and invokes it", async () => {
+  it("renders the Add Host footer when the bridge carries add; click closes menu and opens Settings → Hosts add form", async () => {
     const bridge = await renderInteractive(hosts, "darwin", true);
     fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
     const footer = screen.getByRole("menuitem", { name: "Add Host…" });
     fireEvent.click(footer);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(bridge.add).toHaveBeenCalledTimes(1);
+    expect(openSettingsSpy).toHaveBeenCalledExactlyOnceWith(SETTINGS_PLACES.addHost);
+    expect(bridge.add).not.toHaveBeenCalled();
     expect(bridge.switch).not.toHaveBeenCalled();
   });
 
@@ -550,89 +573,16 @@ describe("ShellTitlebarStrip host switcher (260731-4bqi)", () => {
     expect(document.activeElement).toBe(footer);
   });
 
-  it("surfaces an error toast when the add call is denied", async () => {
-    const bridge = await renderInteractive(hosts, "darwin", true);
-    bridge.add.mockResolvedValue({ ok: false });
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add Host…" }));
-    await waitFor(() => {
-      expect(screen.getByText("Shell add host failed")).toBeInTheDocument();
-    });
-  });
-
-  it("opens the shared dialog in add mode on an addDirect shell — no page swap, menu stays open", async () => {
+  it("renders the Add Host footer on an addDirect shell and routes into Settings → Hosts add form", async () => {
     const bridge = await renderInteractive(
       hosts, "darwin", false, false, false, false, false, false, true,
     );
     fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    // The union gate renders the footer without the `add` invoker.
     const footer = screen.getByRole("menuitem", { name: "Add Host…" });
     fireEvent.click(footer);
-    const dialog = screen.getByRole("dialog", { name: "Add host" });
-    expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("");
-    expect(within(dialog).getByRole("textbox", { name: "URL" })).toHaveValue("");
-    // In place: the menu never closed and nothing navigated away.
-    expect(screen.getByRole("menu")).toBeInTheDocument();
-    expect(bridge.switch).not.toHaveBeenCalled();
-  });
-
-  it("submits through addDirect and closes the dialog on success", async () => {
-    const bridge = await renderInteractive(
-      hosts, "darwin", false, false, false, false, false, false, true,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add Host…" }));
-    const dialog = screen.getByRole("dialog", { name: "Add host" });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "URL" }), {
-      target: { value: "http://c:3000" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add Host" }));
-    await waitFor(() => {
-      expect(bridge.addDirect).toHaveBeenCalledWith("", "http://c:3000");
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-  });
-
-  it("a main-side add failure renders inline in the dialog — no toast, dialog stays open", async () => {
-    const bridge = await renderInteractive(
-      hosts, "darwin", false, false, false, false, false, false, true,
-    );
-    bridge.addDirect.mockResolvedValue({ ok: false, error: "No response from http://c:3000 within 5s" });
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add Host…" }));
-    const dialog = screen.getByRole("dialog", { name: "Add host" });
-    fireEvent.change(within(dialog).getByRole("textbox", { name: "URL" }), {
-      target: { value: "http://c:3000" },
-    });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add Host" }));
-    await waitFor(() => {
-      expect(screen.getByText("No response from http://c:3000 within 5s")).toBeInTheDocument();
-    });
-    expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
-    expect(screen.getByRole("menu")).toBeInTheDocument();
-  });
-
-  it("prefers the in-place dialog when the shell carries both add paths", async () => {
-    const bridge = await renderInteractive(
-      hosts, "darwin", true, false, false, false, false, false, true,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add Host…" }));
-    expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
-    expect(bridge.add).not.toHaveBeenCalled();
-  });
-
-  it("closing the menu also closes the add dialog", async () => {
-    await renderInteractive(hosts, "darwin", false, false, false, false, false, false, true);
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add Host…" }));
-    expect(screen.getByRole("dialog", { name: "Add host" })).toBeInTheDocument();
-    fireEvent.mouseDown(document.body); // outside close while the dialog is up
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Host menu" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(openSettingsSpy).toHaveBeenCalledExactlyOnceWith(SETTINGS_PLACES.addHost);
+    expect(bridge.switch).not.toHaveBeenCalled();
   });
 });
 
@@ -1006,13 +956,22 @@ describe("ShellTitlebarStrip host menu — Remove + Edit Host dialog", () => {
     expect(bridge.removeConfirmed).toHaveBeenCalledTimes(1);
   });
 
-  it("the Edit icon opens the Edit Host dialog with name and URL prefilled", async () => {
+  it("the Edit icon opens Edit host on self and URL-only Edit host URL on non-self", async () => {
     await renderFull();
     await openMenu();
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    const selfDialog = screen.getByRole("dialog", { name: "Edit host" });
+    expect(within(selfDialog).getByRole("textbox", { name: "Name" })).toBeEnabled();
+    expect(within(selfDialog).getByRole("textbox", { name: "Name" })).toHaveValue("studio-mac");
+    expect(within(selfDialog).getByRole("textbox", { name: "URL" })).toHaveValue("http://a:3000");
+    fireEvent.click(within(selfDialog).getByRole("button", { name: "Cancel" }));
+
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
-    const dialog = screen.getByRole("dialog", { name: "Edit host" });
-    expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("lab");
-    expect(within(dialog).getByRole("textbox", { name: "URL" })).toHaveValue("http://b:3000");
+    const peerDialog = screen.getByRole("dialog", { name: "Edit host URL" });
+    expect(within(peerDialog).getByRole("textbox", { name: "Name" })).toBeDisabled();
+    expect(within(peerDialog).getByRole("textbox", { name: "Name" })).toHaveValue("lab");
+    expect(within(peerDialog).getByRole("textbox", { name: "URL" })).toHaveValue("http://b:3000");
+    expect(peerDialog).toHaveTextContent("Owned by lab — switch to that host to rename it.");
   });
 
   it("F2 on a focused row opens its Edit Host dialog", async () => {
@@ -1250,7 +1209,7 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
     expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
-  it("host-menu and host-actions event seams are inert while the switcher is not interactive", async () => {
+  it("host-menu event seam is inert while the switcher is not interactive", async () => {
     shellBridge([]);
     renderStrip();
     await waitFor(() => {
@@ -1258,10 +1217,8 @@ describe("ShellTitlebarStrip host-menu seams + digit select inside the menu", ()
     });
     act(() => {
       document.dispatchEvent(new CustomEvent(HOST_MENU_OPEN_EVENT));
-      document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT));
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
   it("a plain digit selects the Nth rendered host (accelerator order) and closes the menu", async () => {
@@ -1413,7 +1370,7 @@ async function renderSquares(opts: SquaresBridgeOptions = {}, accent: InstanceAc
 
 const squareEls = () => screen.getAllByTestId("shell-host-square");
 const labels = () => squareEls().map((el) => el.getAttribute("aria-label"));
-const ACTIVE_LABEL = "studio-mac, current host — color and host options";
+const ACTIVE_LABEL = "studio-mac, current host";
 
 /** jsdom's matchMedia with an explicit reduced-motion answer. */
 function stubReducedMotion(reduced: boolean) {
@@ -1702,32 +1659,28 @@ describe("ShellTitlebarStrip focus-the-squares chord and keys", () => {
     expect(bridge.switch).not.toHaveBeenCalled();
   });
 
-  it("native activation opens actions on the selected square and switches on another", async () => {
+  it("clicking the selected square is a no-op while clicking another switches", async () => {
     const bridge = await renderSquares();
     fireEvent.click(squareEls()[0]);
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
     expect(bridge.switch).not.toHaveBeenCalled();
     fireEvent.click(squareEls()[2]);
     expect(bridge.switch).toHaveBeenCalledExactlyOnceWith("c");
-    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 
-  it("Shift+F10 and ContextMenu open actions only on the selected square", async () => {
+  it("Shift+F10 and ContextMenu open no actions popover on any square", async () => {
     await renderSquares();
     fireEvent.keyDown(squareEls()[1], { key: "F10", shiftKey: true });
     expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
     squareEls()[0].focus();
     fireEvent.keyDown(squareEls()[0], { key: "F10", shiftKey: true });
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(squareEls()[0]);
     fireEvent.keyDown(squareEls()[0], { key: "ContextMenu" });
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
+    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
   });
 });
 
-describe("ShellTitlebarStrip host actions and menu anchors", () => {
+describe("ShellTitlebarStrip host squares context menu and `+` anchor", () => {
   it("right-clicking any square prevents the native menu and opens nothing", async () => {
     const bridge = await renderSquares({ add: true });
     for (const square of squareEls()) {
@@ -1738,66 +1691,15 @@ describe("ShellTitlebarStrip host actions and menu anchors", () => {
     expect(bridge.switch).not.toHaveBeenCalled();
   });
 
-  it("a second selected-square click toggles actions closed", async () => {
-    await renderSquares();
-    fireEvent.click(squareEls()[0]);
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
-    fireEvent.mouseDown(squareEls()[0]);
-    fireEvent.click(squareEls()[0]);
-    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
-  });
-
-  it("the palette color event is open-only while square clicks still toggle", async () => {
-    await renderSquares();
-    fireEvent.click(squareEls()[0]);
-    const popover = screen.getByTestId("shell-host-actions");
-    act(() => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)));
-    expect(screen.getByTestId("shell-host-actions")).toBe(popover);
-    fireEvent.mouseDown(squareEls()[0]);
-    fireEvent.click(squareEls()[0]);
-    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
-  });
-
-  it("the selected square advertises its color and host-options action", async () => {
-    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
-      matches: !query.includes("pointer: coarse"),
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      onchange: null,
-      dispatchEvent: vi.fn(),
-    })));
-    await renderSquares();
-    expect(squareEls()[0]).toHaveAttribute("aria-label", ACTIVE_LABEL);
-    fireEvent.focus(squareEls()[0]);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Color & host options");
-  });
-
-  it("the `+` square closes actions and toggles the full host menu", async () => {
+  it("the `+` square toggles the full host menu", async () => {
     await renderSquares();
     const plus = screen.getByRole("button", { name: "Host menu" });
-    fireEvent.click(squareEls()[0]);
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
     fireEvent.mouseDown(plus);
     fireEvent.click(plus);
-    expect(screen.queryByTestId("shell-host-actions")).not.toBeInTheDocument();
     expect(screen.getByRole("menu")).toBeInTheDocument();
     fireEvent.mouseDown(plus);
     fireEvent.click(plus);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-  });
-
-  it("palette events open color, edit, and remove for the current host", async () => {
-    await renderInteractive(hosts, "darwin", false, false, true, true);
-    act(() => document.dispatchEvent(new CustomEvent(HOST_ACTIONS_OPEN_EVENT)));
-    expect(screen.getByTestId("shell-host-actions")).toBeInTheDocument();
-    act(() => document.dispatchEvent(new CustomEvent(HOST_EDIT_OPEN_EVENT)));
-    expect(screen.getByRole("dialog", { name: "Edit host" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    act(() => document.dispatchEvent(new CustomEvent(HOST_REMOVE_OPEN_EVENT)));
-    expect(screen.getByRole("dialog", { name: "Remove host" })).toBeInTheDocument();
   });
 });
 
@@ -2264,7 +2166,6 @@ describe("ShellTitlebarStrip folded HostSquares + HostDetails peek", () => {
         onHover={h.setHoverId}
         onReorder={h.reorderHost}
         onOpenMenu={h.openMenu}
-        onOpenActions={h.openActions}
         onDraggingChange={h.setDragging}
         onRelease={h.releaseSquares}
       />

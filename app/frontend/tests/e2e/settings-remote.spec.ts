@@ -7,16 +7,12 @@ import { CONFIG_DIR, SETTINGS_PATH } from "./_settings";
 import { emitTailscale, mockStateSocket } from "./_state-socket-mock";
 
 /**
- * Settings → Remote tab: covers tab registration (`?settings=remote`),
- * the Connections topic (MCP endpoint + collapsed ChatGPT connector disclosure),
- * live `event: tailscale`
- * state transitions (cert-gated canonical URLs, Tailnet Lock copyable command,
- * palette `Remote: Copy canonical URL` gating), unified `Link new host` panel
- * (strict gating, 1-click `Enable Built-in Tailscale`, `New machine`/`Already
- * installed` command variants, and collapsed `Run over SSH` tab), end-to-end
- * `+ Add host` CLI hint + live `/api/health` probe + save + reachability +
- * live `event: hosts` arrival + remove against the rig backend, and mobile
- * (`375×812`) responsive layout without horizontal overflow.
+ * Settings → Hosts tab: covers tab registration (`?settings=hosts` and legacy
+ * `?settings=remote` alias), section order (Hosts → This host with SSH host
+ * last → Connections), self row with inline color swatch picker and Edit,
+ * non-self Edit URL and Switch to Host, live `event: tailscale` state
+ * transitions, palette routing, unified `Link new host` panel, end-to-end
+ * `+ Add host` + reachability + remove, and mobile (`375×812`) responsive layout.
  *
  * Shared setup: `beforeAll` snapshots `config.yaml` and `hosts.yaml` under
  * `CONFIG_DIR` and restores them in `afterAll`; an ephemeral loopback HTTP
@@ -55,7 +51,7 @@ function restore(path: string, data: Buffer | undefined) {
   }
 }
 
-test.describe("Settings → Remote tab", () => {
+test.describe("Settings → Hosts tab", () => {
   test.beforeAll(async () => {
     settingsSnapshot = snapshot(SETTINGS_PATH);
     hostsSnapshot = snapshot(HOSTS_PATH);
@@ -102,39 +98,59 @@ test.describe("Settings → Remote tab", () => {
   });
 
   /**
-   * Proves: `?settings=remote` opens Settings directly to the Remote tab right
-   * after Agents in the tab rail, while Settings → General keeps its read-only
-   * MCP endpoint row intact.
+   * Proves: `?settings=hosts` (and legacy `?settings=remote`) opens Settings
+   * directly to the Hosts tab right after Agents in the tab rail, renders
+   * `Hosts`, `This host` (with `SSH host` last), and `Connections` in order,
+   * includes the `self-host-row` with clickable color picker, and keeps
+   * `Settings → General` free of Identity inputs.
    *
    * Steps:
-   * 1. Navigate to `/?settings=remote` at desktop viewport.
-   * 2. Verify the Settings dialog is open and the tab rail lists Remote
+   * 1. Navigate to `/?settings=hosts` at desktop viewport.
+   * 2. Verify the Settings dialog is open and the tab rail lists Hosts
    *    immediately after Agents with `aria-selected="true"`.
-   * 3. Verify `This host`, `Other hosts`, and `Connections` (with MCP endpoint
-   *    and collapsed ChatGPT connector disclosure) render inside the Remote panel.
-   * 4. Switch to the General tab and assert `settings-mcp-endpoint` is no longer
-   *    on General.
+   * 3. Verify `Hosts`, `This host` (with `SSH host` last), and `Connections`
+   *    render in order inside the Hosts panel, with `self-host-row` visible.
+   * 4. Switch to the General tab and assert `settings-mcp-endpoint` and
+   *    `Identity` (`Instance name` / `SSH host`) are absent from General.
+   * 5. Navigate to legacy `/?settings=remote` and assert it resolves to the Hosts tab.
    */
-  test("?settings=remote opens the Remote tab after Agents and renders Connections", async ({ page }) => {
+  test("?settings=hosts opens the Hosts tab after Agents, orders sections, and keeps legacy ?settings=remote working", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
     const tabs = await dialog.getByRole("tab").allTextContents();
-    expect(tabs).toEqual(["General", "Appearance", "Agents", "Remote", "Shortcuts", "All settings"]);
-    await expect(dialog.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    expect(tabs).toEqual(["General", "Appearance", "Agents", "Hosts", "Shortcuts", "All settings"]);
+    await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
 
     const panel = dialog.getByTestId("settings-remote-panel");
-    await expect(panel.getByRole("region", { name: /^This host/ })).toBeVisible();
-    await expect(panel.getByRole("region", { name: "Other hosts" })).toBeVisible();
+    const sectionLabels = await panel.locator(":scope > section").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("aria-label")),
+    );
+    expect(sectionLabels[0]).toBe("Hosts");
+    expect(sectionLabels[1]).toMatch(/^This host/);
+    expect(sectionLabels[2]).toBe("Connections");
+
+    const hostsSection = panel.getByRole("region", { name: "Hosts" });
+    await expect(hostsSection.getByTestId("self-host-row")).toBeVisible();
+    await expect(hostsSection.getByTestId("self-host-row")).toContainText("THIS HOST");
+
+    const thisHost = panel.getByRole("region", { name: /^This host/ });
+    await expect(thisHost.getByLabel("SSH host")).toBeVisible();
+
     const connections = panel.getByRole("region", { name: "Connections" });
     await expect(connections.getByTestId("settings-mcp-endpoint")).toBeVisible();
     await expect(connections.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "false");
 
     await dialog.getByRole("tab", { name: "General" }).click();
     await expect(dialog.getByTestId("settings-mcp-endpoint")).toHaveCount(0);
+    await expect(dialog.getByLabel("Instance name")).toHaveCount(0);
+    await expect(dialog.getByLabel("SSH host")).toHaveCount(0);
+
+    await page.goto("/?settings=remote");
+    await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
   });
 
   /**
@@ -145,13 +161,13 @@ test.describe("Settings → Remote tab", () => {
    *
    * Steps:
    * 1. Mock `/ws/state` with `tailscale` in `tailnet_lock` state and open
-   *    `/?settings=remote`.
+   *    `/?settings=hosts`.
    * 2. Assert the lock command card renders and Canonical URL is hidden.
    * 3. Emit `waiting_cert` (with `canonicalUrl: ""`); assert Canonical URL
    *    remains hidden and `Remote: Copy canonical URL` is absent from the
-   *    command palette.
+   *    command palette while `Settings: Hosts` is present.
    * 4. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`.
-   * 5. Assert Canonical URL and `${canonicalUrl}/mcp` appear in Settings → Remote
+   * 5. Assert Canonical URL and `${canonicalUrl}/mcp` appear in Settings → Hosts
    *    and `Remote: Copy canonical URL` appears in the command palette.
    */
   test("live Tailscale states keep URLs cert-gated and gate palette canonical URL copy", async ({ page }) => {
@@ -166,7 +182,7 @@ test.describe("Settings → Remote tab", () => {
         hint: "Sign from a trusted node",
       },
     });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByTestId("tailscale-lock-command")).toHaveText("tailscale lock sign nodekey:e2e123");
@@ -183,8 +199,9 @@ test.describe("Settings → Remote tab", () => {
     await expect(dialog.getByTestId("remote-canonical-url")).toHaveCount(0);
 
     const paletteInputClosedUrl = await openPalette(page);
-    await paletteInputClosedUrl.fill("Remote");
-    await expect(page.getByRole("option", { name: "Settings: Remote" })).toBeVisible();
+    await paletteInputClosedUrl.fill("Settings: Hosts");
+    await expect(page.getByRole("option", { name: "Settings: Hosts" })).toBeVisible();
+    await paletteInputClosedUrl.fill("Remote: Copy");
     await expect(page.getByRole("option", { name: "Remote: Copy canonical URL" })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -209,19 +226,19 @@ test.describe("Settings → Remote tab", () => {
    * Proves: `+ Add host` displays the CLI helper hint (`xk tailscale on` or
    * `xk whoami`), runs a live `/api/health` probe against the entered origin,
    * shows the resolved name and color square before saving, saves via the
-   * live daemon (`POST /api/hosts/add`), checks reachability, and removes the
-   * host cleanly via inline confirmation (`POST /api/hosts/remove`).
+   * live daemon (`POST /api/hosts/add`), checks reachability, renders `Switch to Host`
+   * and read-only-name `Edit URL`, and removes the host cleanly via inline confirmation.
    *
    * Steps:
-   * 1. Open `/?settings=remote` at desktop viewport against the live rig backend.
+   * 1. Open `/?settings=hosts` at desktop viewport against the live rig backend.
    * 2. Verify no standalone `Add via SSH` header button exists alongside `+ Add host` and `Link new host`.
    * 3. Click `+ Add host`, verify the `xk tailscale on` / `xk whoami` helper hint, enter the ephemeral peer server origin, and wait for the live probe preview showing `Loom 2`.
-   * 4. Click Save; assert the `Loom 2` row appears with a green `Reachable` dot.
+   * 4. Click Save; assert the `Loom 2` row appears with a green `Reachable` dot, `Switch to Host`, and `Edit URL` (with Name disabled).
    * 5. Click Remove → Confirm remove; assert the `Loom 2` row is removed.
    */
   test("add host CLI hint, live probe preview, save, reachability check, and remove end-to-end", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("button", { name: "Add via SSH" })).toHaveCount(0);
@@ -240,14 +257,15 @@ test.describe("Settings → Remote tab", () => {
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(row.getByLabel("Reachable")).toBeVisible({ timeout: 10_000 });
 
-    // Single URL + single Copy button + Configure host (?settings=remote).
+    // Single URL + single Copy button + Switch to Host + Edit URL (read-only name).
     await expect(row.getByTestId("other-host-canonical-loom-2")).toHaveCount(0);
     await expect(row.getByRole("button", { name: /^Copy/ })).toHaveCount(1);
     await expect(row.getByRole("button", { name: "Copy URL for loom-2" })).toBeVisible();
-    await expect(row.getByRole("link", { name: "Configure host" })).toHaveAttribute(
-      "href",
-      `${peerOrigin}/?settings=remote`,
-    );
+    await expect(row.getByRole("link", { name: "Switch to Host" })).toHaveAttribute("href", peerOrigin);
+    await row.getByRole("button", { name: "Edit URL" }).click();
+    const editUrlDialog = page.getByRole("dialog", { name: "Edit host URL" });
+    await expect(editUrlDialog.getByRole("textbox", { name: "Name" })).toBeDisabled();
+    await editUrlDialog.getByRole("button", { name: "Cancel" }).click();
 
     await row.getByRole("button", { name: "Remove" }).click();
     await row.getByRole("button", { name: "Confirm remove" }).click();
@@ -262,7 +280,7 @@ test.describe("Settings → Remote tab", () => {
    *
    * Steps:
    * 1. Mock `/ws/state` in `off` state (`canonicalUrl: ""`) and stub `POST /api/settings` so Tailscale is not started on the rig.
-   * 2. Open `/?settings=remote` and click `Link new host`; verify `Run over SSH` is selected by default with `add-ssh-host-form` visible.
+   * 2. Open `/?settings=hosts` and click `Link new host`; verify `Run over SSH` is selected by default with `add-ssh-host-form` visible.
    * 3. Switch to `Run on remote machine`; verify `link-host-tailscale-gate` renders with no setup-only command and click `Enable Built-in Tailscale`.
    * 4. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
    * 5. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the `New machine` command renders, switch to `Already installed`, and assert `xk hosts link https://hk-loom2.tail1234.ts.net`.
@@ -295,7 +313,7 @@ test.describe("Settings → Remote tab", () => {
       await route.continue();
     });
 
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
@@ -342,18 +360,18 @@ test.describe("Settings → Remote tab", () => {
   /**
    * Proves: a peer host added out-of-band via `POST /api/hosts/add` triggers
    * the daemon's `event: hosts` `/ws/state` broadcast and appears live in
-   * `Settings → Remote → Other hosts` without reloading the page.
+   * `Settings → Hosts` without reloading the page.
    *
    * Steps:
-   * 1. Open `/?settings=remote` against the live rig backend and confirm `loom-2` is absent.
+   * 1. Open `/?settings=hosts` against the live rig backend and confirm `loom-2` is absent.
    * 2. Issue an out-of-band `POST /api/hosts/add` for `peerOrigin` via `page.request`.
    * 3. Assert `other-host-row-loom-2` appears automatically in the open dialog without reloading.
    * 4. Remove `loom-2` via the UI and verify it disappears.
    */
-  test("live event: hosts refreshes Other hosts without page reload", async ({ page }) => {
+  test("live event: hosts refreshes Hosts list without page reload", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.request.post("/api/hosts/remove", { data: { name: "loom-2" } }).catch(() => undefined);
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -381,7 +399,7 @@ test.describe("Settings → Remote tab", () => {
    * 2. Seed `hosts.yaml` with `corp` pointing at `driftingOrigin` and
    *    `canonical_url: "https://stale.example.com"` so `check` flags drift
    *    without auto-switching.
-   * 3. Open `/?settings=remote` and verify `corp` displays `host-drift-corp`
+   * 3. Open `/?settings=hosts` and verify `corp` displays `host-drift-corp`
    *    with `Use this URL`.
    * 4. Click `Use this URL` while `targetServer` is closed? Instead verify
    *    success against `targetServer`: `hosts.yaml` updates to `targetOrigin`,
@@ -442,7 +460,7 @@ test.describe("Settings → Remote tab", () => {
         `version: 1\nhosts:\n  - name: corp\n    url: ${driftingOrigin}\n    canonical_url: https://stale.example.com\n`,
       );
 
-      await page.goto("/?settings=remote");
+      await page.goto("/?settings=hosts");
       const dialog = page.getByRole("dialog", { name: "Settings" });
       const row = dialog.getByTestId("other-host-row-corp");
       await expect(row).toBeVisible({ timeout: 10_000 });
@@ -464,7 +482,7 @@ test.describe("Settings → Remote tab", () => {
   });
 
   /**
-   * Proves: at mobile (`375×812`) viewport, the Remote tab is reachable in the
+   * Proves: at mobile (`375×812`) viewport, the Hosts tab is reachable in the
    * horizontal tab strip, canonical/MCP URLs wrap cleanly, and `+ Add host`,
    * `Link new host` (`link-host-command`), and host rows fit inside the
    * viewport without horizontal overflow.
@@ -472,14 +490,14 @@ test.describe("Settings → Remote tab", () => {
    * Steps:
    * 1. Mock `/ws/state` with `tailscale` in `ready` state and set viewport to
    *    `375×812`.
-   * 2. Navigate to `/?settings=remote`; assert the Remote tab is visible and
+   * 2. Navigate to `/?settings=hosts`; assert the Hosts tab is visible and
    *    selected and both canonical and MCP URLs are visible.
    * 3. Open `+ Add host`, assert `add-host-form` is visible, and close it.
    * 4. Open `Link new host`, assert `link-host-command` is visible, and assert
-   *    neither the document nor the Remote tabpanel overflows horizontally
+   *    neither the document nor the Hosts tabpanel overflows horizontally
    *    (`scrollWidth <= clientWidth`).
    */
-  test("mobile 375x812 viewport renders Remote tab, + Add host, and Link new host without horizontal overflow", async ({ page }) => {
+  test("mobile 375x812 viewport renders Hosts tab, + Add host, and Link new host without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await mockStateSocket(page, {
       tailscale: {
@@ -490,10 +508,10 @@ test.describe("Settings → Remote tab", () => {
         canonicalUrl: "https://hk-mobile.tail1234.ts.net",
       },
     });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
-    await expect(dialog.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByTestId("remote-canonical-url")).toBeVisible();
     await expect(dialog.getByTestId("remote-mcp-endpoint")).toBeVisible();
 
@@ -505,7 +523,7 @@ test.describe("Settings → Remote tab", () => {
     await expect(dialog.getByTestId("link-host-command")).toBeVisible();
 
     const overflow = await page.evaluate(() => {
-      const panel = document.querySelector("#settings-panel-remote");
+      const panel = document.querySelector("#settings-panel-hosts");
       const docOverflow = document.documentElement.scrollWidth > window.innerWidth;
       const panelOverflow = panel ? panel.scrollWidth > panel.clientWidth + 1 : false;
       return { docOverflow, panelOverflow };
@@ -514,21 +532,21 @@ test.describe("Settings → Remote tab", () => {
   });
 
   /**
-   * Proves: the ChatGPT connector disclosure under Settings → Remote →
+   * Proves: the ChatGPT connector disclosure under Settings → Hosts →
    * Connections toggles open/closed when off and auto-expands when arriving via
-   * the `/?settings=remote/openai-mcp` deep link.
+   * the `/?settings=hosts/openai-mcp` deep link.
    *
    * Steps:
-   * 1. Navigate to `/?settings=remote`; assert the ChatGPT connector disclosure
+   * 1. Navigate to `/?settings=hosts`; assert the ChatGPT connector disclosure
    *    starts collapsed (`aria-expanded="false"`) and the switch is hidden.
    * 2. Click the disclosure; assert `aria-expanded="true"` and the switch
    *    renders. Click again to collapse.
-   * 3. Navigate to `/?settings=remote/openai-mcp`; assert the Remote tab is
+   * 3. Navigate to `/?settings=hosts/openai-mcp`; assert the Hosts tab is
    *    selected and the disclosure auto-expands with the switch visible.
    */
-  test("ChatGPT connector disclosure toggles and auto-expands on ?settings=remote/openai-mcp", async ({ page }) => {
+  test("ChatGPT connector disclosure toggles and auto-expands on ?settings=hosts/openai-mcp", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?settings=remote");
+    await page.goto("/?settings=hosts");
 
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -544,8 +562,8 @@ test.describe("Settings → Remote tab", () => {
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toHaveCount(0);
 
-    await page.goto("/?settings=remote/openai-mcp");
-    await expect(dialog.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    await page.goto("/?settings=hosts/openai-mcp");
+    await expect(dialog.getByRole("tab", { name: "Hosts" })).toHaveAttribute("aria-selected", "true");
     await expect(dialog.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
     await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
   });

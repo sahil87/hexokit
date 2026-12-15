@@ -33,6 +33,8 @@ var (
 	ErrHostNotFound = errors.New("host not found")
 	// ErrURLCollision indicates another host entry already owns the target URL.
 	ErrURLCollision = errors.New("host URL already registered")
+	// ErrNameCollision indicates another host entry already owns the target name.
+	ErrNameCollision = errors.New("host name already registered")
 )
 
 // Transport is the closed set of host transport classifications.
@@ -310,6 +312,52 @@ func UpdateURL(path, name, newOrigin, canonicalOrigin string) (Host, error) {
 		}
 		f.Hosts[idx].URL = normNew
 		f.Hosts[idx].CanonicalURL = normCanon
+		updated = f.Hosts[idx]
+		return true, nil
+	})
+	if err != nil {
+		return Host{}, err
+	}
+	return updated, nil
+}
+
+// UpdateName atomically renames the host entry from currentName to newName in
+// place under the sidecar flock, preserving URL, CanonicalURL, and entry order.
+// Returns ErrHostNotFound if currentName is absent, or ErrNameCollision if
+// another entry already owns newName.
+func UpdateName(path, currentName, newName string) (Host, error) {
+	if msg := ValidateName(currentName); msg != "" {
+		return Host{}, errors.New(msg)
+	}
+	if msg := ValidateName(newName); msg != "" {
+		return Host{}, errors.New(msg)
+	}
+
+	var updated Host
+	_, err := Update(path, func(f *File) (bool, error) {
+		idx := -1
+		for i := range f.Hosts {
+			if f.Hosts[i].Name == currentName {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return false, fmt.Errorf("%w: %s", ErrHostNotFound, currentName)
+		}
+		if f.Hosts[idx].Name == newName {
+			updated = f.Hosts[idx]
+			return false, nil
+		}
+		for i, other := range f.Hosts {
+			if i == idx {
+				continue
+			}
+			if other.Name == newName {
+				return false, fmt.Errorf("%w: %s", ErrNameCollision, newName)
+			}
+		}
+		f.Hosts[idx].Name = newName
 		updated = f.Hosts[idx]
 		return true, nil
 	})

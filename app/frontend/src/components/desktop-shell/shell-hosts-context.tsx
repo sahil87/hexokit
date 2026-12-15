@@ -25,17 +25,13 @@ import {
 } from "@/lib/shell";
 import {
   activeShellHostName,
-  HOST_ACTIONS_OPEN_EVENT,
-  HOST_EDIT_OPEN_EVENT,
   HOST_MENU_OPEN_EVENT,
-  HOST_REMOVE_OPEN_EVENT,
   HOST_STRIP_FOCUS_EVENT,
   isHintChord,
   isSelfHost,
   moveInList,
   stripSwitcherEnabled,
 } from "@/lib/shell-strip";
-import { HostActionsPopover, type HostInitialAction } from "./host-actions-popover";
 import { HostMenu, type HostMenuFocus } from "./host-menu";
 import type { HostSquaresHandle } from "./host-squares";
 
@@ -43,13 +39,6 @@ interface MenuState {
   anchorLeft: number;
   anchorTop: number;
   focus: HostMenuFocus;
-}
-
-interface ActionsState {
-  anchorLeft: number;
-  anchorTop: number;
-  initialAction?: HostInitialAction;
-  requestId: number;
 }
 
 export interface ShellHostsContextValue {
@@ -67,7 +56,6 @@ export interface ShellHostsContextValue {
   selectHost: (id: string) => void;
   reorderHost: (id: string, from: number, to: number) => void;
   openMenu: (focus: HostMenuFocus, anchor: HTMLElement) => void;
-  openActions: (anchor: HTMLElement, initialAction?: HostInitialAction, toggle?: boolean) => void;
   squaresRef: RefObject<HostSquaresHandle | null>;
   releaseSquares: () => void;
 }
@@ -88,7 +76,7 @@ export function useShellHosts(): ShellHostsContextValue {
  * Shared Electron shell host-switcher state for Row 1 (`ShellTitlebarStrip`
  * nameplate peek + `HostDetails` closed-sidebar quick switcher) and Row 2
  * (`SidebarHead` width-adaptive folded `HostSquares`). Owns the single
- * `servers:list` subscription, `HostMenu`, and `HostActionsPopover`.
+ * `servers:list` subscription and `HostMenu`.
  */
 export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const inShell = isShell();
@@ -96,15 +84,12 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const { byAction } = useKeybindings();
   const [servers, setServers] = useState<ShellServer[] | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [actions, setActions] = useState<ActionsState | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [holdHints, setHoldHints] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const squaresRef = useRef<HostSquaresHandle | null>(null);
   const menuReturnRef = useRef<HTMLElement | null>(null);
-  const actionsReturnRef = useRef<HTMLElement | null>(null);
-  const actionRequestRef = useRef(0);
   const focusReturnRef = useRef<HTMLElement | null>(null);
 
   const platform = shellInfo()?.platform ?? "";
@@ -143,7 +128,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
   const selectHost = useCallback(
     (id: string) => {
       setMenu(null);
-      setActions(null);
       void switchShellServer(id).then((ok) => {
         if (!ok) addToast("Host switch failed", "error");
       });
@@ -164,36 +148,10 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
     [addToast, fetchServers],
   );
 
-  const actionsRef = useRef(actions);
-  actionsRef.current = actions;
-  const openActions = useCallback((anchor: HTMLElement, initialAction?: HostInitialAction, toggle = true) => {
-    if (!interactiveRef.current) return;
-    if (actionsRef.current !== null && initialAction === undefined) {
-      if (!toggle) return;
-      setActions(null);
-      return;
-    }
-    const rect = anchor.getBoundingClientRect();
-    actionsReturnRef.current = anchor;
-    setMenu(null);
-    setActions({
-      anchorLeft: rect.left,
-      anchorTop: rect.bottom + 4,
-      initialAction,
-      requestId: ++actionRequestRef.current,
-    });
-  }, []);
-
-  const closeActions = useCallback(() => {
-    setActions(null);
-    actionsReturnRef.current?.focus();
-  }, []);
-
   const menuRef = useRef(menu);
   menuRef.current = menu;
   const openMenu = useCallback(
     (focus: HostMenuFocus, anchor: HTMLElement) => {
-      setActions(null);
       const prev = menuRef.current;
       if (prev !== null && focus.kind === "add" && prev.focus.kind === "add") {
         setMenu(null);
@@ -219,7 +177,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!interactive) {
       setMenu(null);
-      setActions(null);
     }
   }, [interactive]);
 
@@ -237,35 +194,12 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener(HOST_MENU_OPEN_EVENT, onOpenRequest);
   }, [inShell, openMenu]);
 
-  useEffect(() => {
-    if (!inShell) return;
-    function openSelected(initialAction?: HostInitialAction, toggle = true) {
-      const selected =
-        document.querySelector<HTMLElement>('[data-host-id][aria-current="true"]') ??
-        document.querySelector<HTMLElement>('[data-testid="shell-nameplate"]') ??
-        document.querySelector<HTMLElement>('[data-testid="shell-titlebar-strip"]');
-      if (selected) openActions(selected, initialAction, toggle);
-    }
-    const onOpenRequest = () => openSelected(undefined, false);
-    const onEditRequest = () => openSelected("edit");
-    const onRemoveRequest = () => openSelected("remove");
-    document.addEventListener(HOST_ACTIONS_OPEN_EVENT, onOpenRequest);
-    document.addEventListener(HOST_EDIT_OPEN_EVENT, onEditRequest);
-    document.addEventListener(HOST_REMOVE_OPEN_EVENT, onRemoveRequest);
-    return () => {
-      document.removeEventListener(HOST_ACTIONS_OPEN_EVENT, onOpenRequest);
-      document.removeEventListener(HOST_EDIT_OPEN_EVENT, onEditRequest);
-      document.removeEventListener(HOST_REMOVE_OPEN_EVENT, onRemoveRequest);
-    };
-  }, [inShell, openActions]);
-
   const focusSquares = useCallback(() => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && !squaresRef.current?.hasFocus()) {
       focusReturnRef.current = active;
     }
     setMenu(null);
-    setActions(null);
     squaresRef.current?.focusActive();
   }, []);
 
@@ -334,7 +268,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       selectHost,
       reorderHost,
       openMenu,
-      openActions,
       squaresRef,
       releaseSquares,
     }),
@@ -351,7 +284,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
       selectHost,
       reorderHost,
       openMenu,
-      openActions,
       releaseSquares,
     ],
   );
@@ -368,19 +300,6 @@ export function ShellHostsProvider({ children }: { children: ReactNode }) {
           anchorLeft={menu.anchorLeft}
           anchorTop={menu.anchorTop}
           onClose={closeMenu}
-        />
-      )}
-      {interactive && actions !== null && servers !== null && (
-        <HostActionsPopover
-          key={actions.requestId}
-          servers={servers}
-          setServers={setServers}
-          fetchServers={fetchServers}
-          platform={platform}
-          anchorLeft={actions.anchorLeft}
-          anchorTop={actions.anchorTop}
-          initialAction={actions.initialAction}
-          onClose={closeActions}
         />
       )}
     </ShellHostsContext.Provider>

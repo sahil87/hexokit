@@ -192,7 +192,7 @@ describe("SettingsDialogContext URL adapter", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("closed");
   });
 
-  it("opens Settings -> Remote in place when desktop shell emits hosts:open-settings", async () => {
+  it("opens Settings -> Hosts in place when desktop shell emits hosts:open-settings (including legacy remote)", async () => {
     let listener: ((payload: unknown) => void) | null = null;
     window.runkitShell = {
       version: "1.0.0",
@@ -221,11 +221,11 @@ describe("SettingsDialogContext URL adapter", () => {
     act(() => listener?.({ tab: "nonexistent" }));
     expect(screen.getByTestId("state")).toHaveTextContent("closed");
 
-    // Valid { tab: "remote" } opens Settings -> Remote while keeping pathname and other search params.
+    // Legacy { tab: "remote" } normalizes to Hosts while keeping pathname and other search params.
     act(() => listener?.({ tab: "remote" }));
     await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("open"));
-    expect(screen.getByTestId("tab")).toHaveTextContent("remote");
+    expect(screen.getByTestId("tab")).toHaveTextContent("hosts");
     expect(router.state.location.pathname).toBe("/board/ops");
-    expect(router.state.location.search).toEqual({ keep: "yes", settings: "remote" });
+    expect(router.state.location.search).toEqual({ keep: "yes", settings: "hosts" });
   });
 });

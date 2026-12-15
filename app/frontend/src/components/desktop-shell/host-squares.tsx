@@ -26,9 +26,8 @@ import type { HostMenuFocus } from "./host-menu";
  * ever move a square by its own transform.
  *
  * Every square is a no-drag island (the rest of the band drags the window).
- * Click switches a background host; on the selected host it toggles the color
- * and host-actions popover. Right-click opens nothing. Shift+F10 / ContextMenu
- * opens actions only on the selected square. Hovering previews the host in the
+ * Click switches a background host; clicking the selected host is a no-op.
+ * Right-click opens nothing. Hovering previews the host in the
  * nameplate. With the shell's optional `reorder` invoker a pointer drag (4px threshold, pointer capture)
  * or ⌥←/⌥→ reorders — each gesture reports ONE `onReorder`; without it the
  * squares neither drag nor reorder and click still switches.
@@ -65,7 +64,6 @@ export interface HostSquaresProps {
   /** One committed reorder: move host `id` from `from` to `to`. */
   onReorder: (id: string, from: number, to: number) => void;
   onOpenMenu: (focus: HostMenuFocus, anchor: HTMLElement) => void;
-  onOpenActions: (anchor: HTMLElement) => void;
   onDraggingChange: (dragging: boolean) => void;
   /** Escape on a square: give focus back to where it was. */
   onRelease: () => void;
@@ -92,7 +90,6 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
     onHover,
     onReorder,
     onOpenMenu,
-    onOpenActions,
     onDraggingChange,
     onRelease,
   },
@@ -214,11 +211,6 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       onRelease();
       return;
     }
-    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
-      e.preventDefault();
-      if (displayEntries[displaySlot].row.active) onOpenActions(square);
-      return;
-    }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       // ⌘/Ctrl-modified arrows are not square navigation — ⌥⌘←/→ is the
       // shell's host-cycling accelerator, which only fires if the page leaves
@@ -293,12 +285,12 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
               : undefined;
         }
         const label = row.active
-          ? `${row.name}, current host — color and host options`
+          ? `${row.name}, current host`
           : row.waiting !== null
             ? `${row.name}, ${row.waiting} waiting`
             : row.name;
         return (
-          <Tip key={row.id} label={row.active ? "Color & host options" : undefined}>
+          <Tip key={row.id} label={undefined}>
           <button
             type="button"
             data-testid="shell-host-square"
@@ -321,8 +313,7 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
                 e.preventDefault();
                 return;
               }
-              if (row.active) onOpenActions(e.currentTarget);
-              else onSwitch(row.id);
+              if (!row.active) onSwitch(row.id);
             }}
             onPointerDown={(e) => onPointerDown(e, row.id, displaySlot)}
             onPointerMove={onPointerMove}
@@ -333,7 +324,6 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
             }}
             onFocus={() => setSeatId(row.id)}
             onContextMenu={(e) => e.preventDefault()}
-            data-host-actions-anchor={row.active ? "" : undefined}
           >
             {digit !== null && (
               <span aria-hidden="true" className="rk-strip-digit">
