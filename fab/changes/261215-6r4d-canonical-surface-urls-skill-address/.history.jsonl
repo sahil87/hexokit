@@ -41,3 +41,5 @@
 {"action":"end","cli":"pi","duration_s":148,"effort":"high","event":"dispatch","kind":"reuse","model":"google-vertex/gemini-4-hydrogen","run":"9928b6d0","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-15T19:49:59Z"}
 {"action":"exit","driver":"fab-fff","duration_s":214,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-15T19:50:38Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-15T19:50:38Z"}
+{"action":"start","cli":"pi","effort":"low","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-3.8-flash","run":"3c83b1b2","rung":"pane","stage":"ship","ts":"2026-12-15T19:52:30Z"}
+{"action":"exit","driver":"git-pr","duration_s":295,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-15T19:55:33Z"}
