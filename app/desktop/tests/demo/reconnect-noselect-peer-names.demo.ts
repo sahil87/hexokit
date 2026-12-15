@@ -102,7 +102,7 @@ test.describe("reconnect-noselect-peer-names shell demo", () => {
 
       await expect(badge).toHaveText("2", { timeout: READY_TIMEOUT });
       await expect(page).toHaveURL(
-        new RegExp(`/${TMUX_SERVER}/${activeWin.windowId.replace("@", "")}$`),
+        new RegExp(`/${TMUX_SERVER}/(?:%40|@)?${activeWin.windowId.replace("@", "")}$`),
         { timeout: READY_TIMEOUT },
       );
       await beat(page, 1_500);

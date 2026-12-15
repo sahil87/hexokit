@@ -12,7 +12,7 @@
  * and `stale-tab`) on the rig's isolated tmux server; afterAll kills it.
  */
 import { test, expect, beat } from "./_demo";
-import { gotoWindow, resolveWindow, READY_TIMEOUT } from "../e2e/_ready";
+import { resolveWindow, READY_TIMEOUT } from "../e2e/_ready";
 import { TMUX_SERVER, createSession, killSession } from "../e2e/_tmux";
 
 const DEMO_SESSION = "demo-reconnect-peers";
@@ -61,14 +61,15 @@ test.describe("reconnect-noselect-peer-names demo", () => {
     const activeWin = await resolveWindow(page, TMUX_SERVER, DEMO_SESSION, "active-work");
     const staleWin = await resolveWindow(page, TMUX_SERVER, DEMO_SESSION, "stale-tab");
 
-    await gotoWindow(page, TMUX_SERVER, staleWin.windowId);
+    const staleUrl = `/${TMUX_SERVER}/${encodeURIComponent(staleWin.windowId)}`;
+    await page.goto(staleUrl);
     await expect(page.locator(".xterm").first()).toBeVisible({ timeout: READY_TIMEOUT });
 
     // Second viewer opens stale-tab in its own browser context.
     const ctx2 = await browser.newContext({ viewport: { width: 900, height: 500 } });
     const page2 = await ctx2.newPage();
     try {
-      await gotoWindow(page2, TMUX_SERVER, staleWin.windowId);
+      await page2.goto(staleUrl);
       await expect(page2.locator(".xterm").first()).toBeVisible({ timeout: READY_TIMEOUT });
 
       // Wait for both viewers to show on the session row.
@@ -109,8 +110,11 @@ test.describe("reconnect-noselect-peer-names demo", () => {
       if (isMobile) {
         await page.getByRole("button", { name: /sidebar/i }).first().click();
       }
+      const activeIdPattern = new RegExp(
+        `/${TMUX_SERVER}/(?:%40|@)?${activeWin.windowId.replace("@", "")}$`,
+      );
       await sidebar.getByRole("button", { name: /active-work/ }).first().click();
-      await expect(page).toHaveURL(new RegExp(`/${TMUX_SERVER}/${activeWin.windowId.replace("@", "")}$`), {
+      await expect(page).toHaveURL(activeIdPattern, {
         timeout: READY_TIMEOUT,
       });
       await beat(page, 1_200);
@@ -121,10 +125,7 @@ test.describe("reconnect-noselect-peer-names demo", () => {
 
       if (!BEFORE) {
         // After: noSelect: true keeps Page 1 right on active-work.
-        await expect(page).toHaveURL(
-          new RegExp(`/${TMUX_SERVER}/${activeWin.windowId.replace("@", "")}$`),
-          { timeout: READY_TIMEOUT },
-        );
+        await expect(page).toHaveURL(activeIdPattern, { timeout: READY_TIMEOUT });
       }
       await beat(page, 1_800);
     } finally {
