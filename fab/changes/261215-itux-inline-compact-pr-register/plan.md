@@ -93,41 +93,45 @@ Because `row-flyout-card.tsx` and `status-bar.tsx` consume `getPrRefSegments` / 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `getPrRefParts` / `getPrRefSegments` / `getPrParts` / `getPrSegments` in `registers.ts` emit `"draft"` for draft PRs (keeping `PR_STATE_COLORS[pr.state]`), bare `"pass"`/`"fail"`/`"pending"` for open checks, and `"approved"`/`"changes"`/`"review"` for open review states, suppressing health segments for merged/closed PRs
-- [ ] A-002 R2: `WindowContent` in `status-panel.tsx` renders the primary PR row on one line (`data-testid="pr-line"`) with all joined segments for both URL-present (`PrLinkRow`) and URL-absent (`CopyableRow`) branches, preserving open-first anchor + `↗` + hover copy button and no-URL click-to-copy
-- [ ] A-003 R3: Secondary PR rows (`pr-sub-link` / `pr-sub-line`) and `pr-more-done` toggle buttons in `status-panel.tsx` use `pl-[6ch]` indentation, aligning all PR identifiers under the primary PR value column
+- [x] A-001 R1: `getPrRefParts` / `getPrRefSegments` / `getPrParts` / `getPrSegments` in `registers.ts` emit `"draft"` for draft PRs (keeping `PR_STATE_COLORS[pr.state]`), bare `"pass"`/`"fail"`/`"pending"` for open checks, and `"approved"`/`"changes"`/`"review"` for open review states, suppressing health segments for merged/closed PRs
+- [x] A-002 R2: `WindowContent` in `status-panel.tsx` renders the primary PR row on one line (`data-testid="pr-line"`) with all joined segments for both URL-present (`PrLinkRow`) and URL-absent (`CopyableRow`) branches, preserving open-first anchor + `↗` + hover copy button and no-URL click-to-copy
+- [x] A-003 R3: Secondary PR rows (`pr-sub-link` / `pr-sub-line`) and `pr-more-done` toggle buttons in `status-panel.tsx` use `pl-[6ch]` indentation, aligning all PR identifiers under the primary PR value column
 
 ### Behavioral Correctness
 
-- [ ] A-004 R2: `data-testid="pr-line-cont"` is never rendered in `status-panel.tsx`, while `fab`'s `fab-line-cont` continuation remains intact on `CopyableRow`
-- [ ] A-005 R4: Row flyout card and desktop status bar automatically display the compact Option A PR labels via the shared `registers.ts` helpers without duplicating PR formatting logic
+- [x] A-004 R2: `data-testid="pr-line-cont"` is never rendered in `status-panel.tsx`, while `fab`'s `fab-line-cont` continuation remains intact on `CopyableRow`
+- [x] A-005 R4: Row flyout card and desktop status bar automatically display the compact Option A PR labels via the shared `registers.ts` helpers without duplicating PR formatting logic
 
 ### Removal Verification
 
-- [ ] A-006 R2: `prContinuation`, `prIdentitySpans`, `data-testid="pr-line-cont"`, and `PrLinkRow`'s `continuation` prop are completely removed from `status-panel.tsx` with no dead code left behind
+- [x] A-006 R2: `prContinuation`, `prIdentitySpans`, `data-testid="pr-line-cont"`, and `PrLinkRow`'s `continuation` prop are completely removed from `status-panel.tsx` with no dead code left behind
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: `registers.test.ts` passes and covers open, draft, checks (`pass`/`fail`/`pending`/`none`), review (`approved`/`changes_requested`/`review_required`/`none`), merged, closed, and no-state PRs
-- [ ] A-008 R2: `status-panel.test.tsx` passes and covers URL-present single-line primary PR, no-URL single-line primary PR + compact copy text, `pr-line-cont` absence, multi-PR `pl-[6ch]` alignment, and `pr-more-done` toggle alignment
-- [ ] A-009 R4: `row-flyout-card.test.tsx`, `pane-register-panel.spec.ts`, and `row-flyout.spec.ts` pass with updated compact PR assertions and updated Proves/Steps JSDoc comments
+- [x] A-007 R1: `registers.test.ts` passes and covers open, draft, checks (`pass`/`fail`/`pending`/`none`), review (`approved`/`changes_requested`/`review_required`/`none`), merged, closed, and no-state PRs
+- [x] A-008 R2: `status-panel.test.tsx` passes and covers URL-present single-line primary PR, no-URL single-line primary PR + compact copy text, `pr-line-cont` absence, multi-PR `pl-[6ch]` alignment, and `pr-more-done` toggle alignment
+- [x] A-009 R4: `row-flyout-card.test.tsx`, `pane-register-panel.spec.ts`, and `row-flyout.spec.ts` pass with updated compact PR assertions and updated Proves/Steps JSDoc comments
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R1: Unknown non-`"none"` review values gracefully strip underscores without a `"review: "` prefix, and `pr.state` absent treats the PR as open for health segments
-- [ ] A-011 R2: Long single-line PR rows truncate cleanly via `min-w-0 truncate` without clipping the `shrink-0` `↗` affordance or overlapping the right-edge hover copy button (`pr-6`)
+- [x] A-010 R1: Unknown non-`"none"` review values gracefully strip underscores without a `"review: "` prefix, and `pr.state` absent treats the PR as open for health segments
+- [x] A-011 R2: Long single-line PR rows truncate cleanly via `min-w-0 truncate` without clipping the `shrink-0` `↗` affordance or overlapping the right-edge hover copy button (`pr-6`)
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: Modified TypeScript files follow existing naming, comment-conciseness (constraints/invariants only, no narration or change-ID citations in new comments), and type-narrowing conventions
-- [ ] A-013 No unnecessary duplication: All PR register surfaces share `registers.ts` without duplicating segment formatting
-- [ ] A-014 Verification gates: Frontend typecheck (`tsc --noEmit`), frontend unit tests (`just test-frontend`), and affected E2E tests pass
+- [x] A-012 Pattern consistency: Modified TypeScript files follow existing naming, comment-conciseness (constraints/invariants only, no narration or change-ID citations in new comments), and type-narrowing conventions
+- [x] A-013 No unnecessary duplication: All PR register surfaces share `registers.ts` without duplicating segment formatting
+- [x] A-014 Verification gates: Frontend typecheck (`tsc --noEmit`), frontend unit tests (`just test-frontend`), and affected E2E tests pass
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/sidebar/registers.ts:327` (`PrParts`, `getPrRefParts`, `getPrParts` exports) — with the PANE panel switched to `getPrSegments`, no production surface splits PR segments into `identity`/`health` anymore; only internal `registers.ts` helpers and `registers.test.ts` reference them, so they could be collapsed into `getPrRefSegments` / `getPrSegments` in a follow-up if the split is no longer desired.
 
 ## Assumptions
 
