@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-14T18:41:11Z"}
+{"args":"Carve out docked compose strip from shouldSuppressChord so app shortcuts work while compose is focused","cmd":"fab-proceed","event":"command","ts":"2026-12-14T18:41:11Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-14T18:42:07Z"}
+{"action":"exit","duration_s":56,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-14T18:42:07Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-14T18:42:14Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-14T18:42:53Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-14T18:42:53Z"}
+{"action":"exit","driver":"fab-fff","duration_s":504,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-14T18:51:17Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-14T18:51:17Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"d87fddfb","rung":"pane","stage":"review","ts":"2026-12-14T18:52:36Z"}
+{"action":"end","cli":"pi","duration_s":818,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"d87fddfb","rung":"pane","stage":"review","state":"done","ts":"2026-12-14T19:06:14Z"}
+{"action":"exit","driver":"fab-fff","duration_s":911,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-14T19:06:28Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-14T19:06:28Z"}
+{"event":"review","result":"passed","ts":"2026-12-14T19:06:28Z"}
+{"action":"exit","driver":"fab-fff","duration_s":57,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-14T19:07:25Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-14T19:07:25Z"}
+{"action":"exit","driver":"git-pr","duration_s":120,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-14T19:09:25Z"}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
 import { useKeybindingDispatch } from "./use-keybinding-dispatch";
 import { KEYBINDINGS_STORAGE_KEY } from "@/lib/keybindings";
+import { MACROS_STORAGE_KEY } from "@/lib/macros";
 
 function press(
   init: KeyboardEventInit & { code: string },
@@ -125,6 +126,72 @@ describe("useKeybindingDispatch", () => {
     }
   });
 
+  it("non-ignoreInputs bindings and user macros fire inside [data-compose-strip] but stay suppressed in other textareas", () => {
+    // Rebind window-fix-name-operator and a user macro onto Win/Linux-enabled
+    // combos (jsdom is a non-mac browser host); fork-window already ships on
+    // Shift+Ctrl+B without ignoreInputs.
+    localStorage.setItem(
+      MACROS_STORAGE_KEY,
+      JSON.stringify([
+        { actionId: "macro:quick", kind: "macro", label: "Quick", target: { type: "riff", riff_preset: "discuss" } },
+      ]),
+    );
+    localStorage.setItem(
+      KEYBINDINGS_STORAGE_KEY,
+      JSON.stringify({
+        "window-fix-name-operator": { code: "KeyU", tier: "shifted" },
+        "rename-window": { code: "KeyY", tier: "shifted" },
+        "macro:quick": { code: "KeyM", tier: "shifted" },
+      }),
+    );
+
+    const fixName = vi.fn();
+    const rename = vi.fn();
+    const fork = vi.fn();
+    const macro = vi.fn();
+    renderHook(() =>
+      useKeybindingDispatch({
+        "window-fix-name-operator": fixName,
+        "rename-window": rename,
+        "fork-window": fork,
+        "macro:quick": macro,
+      }),
+    );
+
+    const strip = document.createElement("div");
+    strip.setAttribute("data-compose-strip", "");
+    const composeTextarea = document.createElement("textarea");
+    strip.appendChild(composeTextarea);
+    const plainTextarea = document.createElement("textarea");
+    document.body.append(strip, plainTextarea);
+
+    // Inside [data-compose-strip], every non-ignoreInputs binding fires.
+    composeTextarea.focus();
+    for (const [code, handler] of [
+      ["KeyU", fixName],
+      ["KeyY", rename],
+      ["KeyB", fork],
+      ["KeyM", macro],
+    ] as const) {
+      const event = press({ code, shiftKey: true, ctrlKey: true }, composeTextarea);
+      expect(handler, `compose:${code}`).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented, `compose:${code}`).toBe(true);
+    }
+
+    // Outside [data-compose-strip] (e.g., Quake drawer or form textarea), all stay suppressed.
+    plainTextarea.focus();
+    for (const [code, handler] of [
+      ["KeyU", fixName],
+      ["KeyY", rename],
+      ["KeyB", fork],
+      ["KeyM", macro],
+    ] as const) {
+      const event = press({ code, shiftKey: true, ctrlKey: true }, plainTextarea);
+      expect(handler, `plain:${code}`).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented, `plain:${code}`).toBe(false);
+    }
+  });
+
   it("honors overrides (rebound chord dispatches, default chord falls through)", () => {
     localStorage.setItem(
       KEYBINDINGS_STORAGE_KEY,
@@ -211,6 +278,25 @@ describe("useKeybindingDispatch", () => {
       const event = press({ code: "Slash", shiftKey: true, ctrlKey: true }, input);
       expect(cyclePrev).not.toHaveBeenCalled();
       expect(toggle).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("board-scoped pane-cycle wins over global ignoreInputs history inside [data-compose-strip]", () => {
+      shareBracketLeft();
+      const cyclePrev = vi.fn();
+      const goBack = vi.fn();
+      renderHook(() =>
+        useKeybindingDispatch({ "board-cycle-prev": cyclePrev, "go-back": goBack }),
+      );
+      const strip = document.createElement("div");
+      strip.setAttribute("data-compose-strip", "");
+      const composeTextarea = document.createElement("textarea");
+      strip.appendChild(composeTextarea);
+      document.body.appendChild(strip);
+
+      const event = press({ code: "BracketLeft", ctrlKey: true }, composeTextarea);
+      expect(cyclePrev).toHaveBeenCalledTimes(1);
+      expect(goBack).not.toHaveBeenCalled();
       expect(event.defaultPrevented).toBe(true);
     });
   });

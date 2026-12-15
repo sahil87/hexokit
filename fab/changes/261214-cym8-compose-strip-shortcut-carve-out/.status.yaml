@@ -1,0 +1,57 @@
+id: cym8
+name: 261214-cym8-compose-strip-shortcut-carve-out
+created: 2026-12-14T18:41:11Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 13
+    acceptance_completed: 13
+confidence:
+    certain: 5
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.0
+        reversibility: 95.0
+        competence: 94.0
+        disambiguation: 94.0
+stage_metrics:
+    intake: {started_at: "2026-12-14T18:41:11Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-14T18:42:53Z", first_started_at: "2026-12-14T18:41:11Z", active_s: 56}
+    apply: {started_at: "2026-12-14T18:42:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T18:51:17Z", first_started_at: "2026-12-14T18:42:53Z", active_s: 504}
+    review: {started_at: "2026-12-14T18:51:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T19:06:28Z", first_started_at: "2026-12-14T18:51:17Z", active_s: 911}
+    hydrate: {started_at: "2026-12-14T19:06:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T19:07:25Z", first_started_at: "2026-12-14T19:06:28Z", active_s: 57}
+    ship: {started_at: "2026-12-14T19:07:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-14T19:09:25Z", first_started_at: "2026-12-14T19:07:25Z", active_s: 120}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1395
+base_branch: main
+true_impact:
+    added: 683
+    deleted: 23
+    net: 660
+    excluding:
+        added: 378
+        deleted: 16
+        net: 362
+    tests:
+        added: 203
+        deleted: 0
+        net: 203
+    computed_at: "2026-12-14T19:09:25Z"
+    computed_at_stage: ship
+summary: Carve out [data-compose-strip] in shouldSuppressChord while keeping focusIsEngaged decoupled via isEditableElement
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-14T19:09:25Z

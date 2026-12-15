@@ -1098,32 +1098,40 @@ export function formatCombo(combo: BindingCombo, platform: BindingPlatform): str
 
 // ── suppression ─────────────────────────────────────────────────────────────
 
+function isEditableElement(el: HTMLElement): boolean {
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA") return true;
+  // `isContentEditable` is the browser truth; fall back to the attribute value
+  // (`"true"` / `""`) since jsdom does not implement the getter.
+  return el.isContentEditable || el.contentEditable === "true";
+}
+
 /**
- * The single shared input-gating predicate (supersedes window-view.ts's
- * `shouldSuppressViewChord`): suppress a chord only when a "real" text input
- * has focus. Carve-out preserved from the legacy listeners: xterm's hidden
- * helper textarea is the terminal's NORMAL focus state — chords fire
- * there. Returns `true` when the chord SHOULD be suppressed. Bindings with
+ * The single shared input-gating predicate: suppress a chord only when a form
+ * or overlay text input has focus. Two terminal-surface carve-outs let chords
+ * fire normally in a tab's resting input surfaces: xterm's hidden helper
+ * textarea (`.xterm`) and the docked compose strip (`[data-compose-strip]`).
+ * Form inputs outside those surfaces (Settings, Dialogs, Command Palette, URL
+ * and find bars, inline rename, Quake drawer compose) remain suppressed.
+ * Returns `true` when the chord SHOULD be suppressed. Bindings with
  * `ignoreInputs` — the chrome-toggle and navigation families, ⌘K — skip this
  * predicate entirely.
  */
 export function shouldSuppressChord(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest(".xterm") != null) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA") return true;
-  // `isContentEditable` is the browser truth; fall back to the attribute value
-  // (`"true"` / `""`) since jsdom does not implement the getter.
-  return target.isContentEditable || target.contentEditable === "true";
+  if (target.closest("[data-compose-strip]") != null) return false;
+  return isEditableElement(target);
 }
 
 /**
  * Whether moving focus away from `active` would INTERRUPT the user — an
- * xterm, any editable (`shouldSuppressChord`'s truth — the palette input
- * included), an iframe (the code/web tiles), a dialog's contents, or an open
- * popup's contents (a `role="menu"` / `role="listbox"` — a roving-focus row the
- * user is stepping through). A plain chrome control — the sidebar row that
- * just navigated, a top-bar button at rest — is not engaged, and `body`/`null`
+ * xterm, any editable (including the docked compose strip and palette input —
+ * intentionally decoupled from `shouldSuppressChord`'s compose carve-out), an
+ * iframe (the code/web tiles), a dialog's contents, or an open popup's
+ * contents (a `role="menu"` / `role="listbox"` — a roving-focus row the user
+ * is stepping through). A plain chrome control — the sidebar row that just
+ * navigated, a top-bar button at rest — is not engaged, and `body`/`null`
  * never is. The restore router's first-visit compose arm consults this before
  * every attempt, because its retry can arm AFTER the user has started on
  * something else (a late session payload under load), and a fresh navigation
@@ -1135,7 +1143,7 @@ export function focusIsEngaged(active: Element | null): boolean {
   if (active.tagName === "IFRAME") return true;
   if (active.closest(".xterm") != null) return true;
   if (active.closest('[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]') != null) return true;
-  return shouldSuppressChord(active);
+  return isEditableElement(active);
 }
 
 /**
