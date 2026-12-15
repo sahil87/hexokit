@@ -261,6 +261,10 @@ type Server struct {
 	// window runs gig's export once per request). Nil (the test router)
 	// resolves nothing.
 	chatLocator *gigfacts.ChatLocator
+	// chatExportFn / chatExportRenderFn are the gig chat export/render seams,
+	// defaulting to gigfacts.ChatExport / gigfacts.ChatExportRender when nil.
+	chatExportFn       func(ctx context.Context, ref, outArchive string) (gigfacts.ChatExportResult, error)
+	chatExportRenderFn func(ctx context.Context, exportID string) (gigfacts.ChatExportRenderResult, error)
 	// sshUser is the username the daemon runs as (os/user.Current at startup,
 	// or SetSSHUser in tests), surfaced on GET /api/health so remote clients
 	// can derive an SSH destination (`user@location.hostname`) when the
@@ -1235,6 +1239,7 @@ func (s *Server) buildRouter() chi.Router {
 		AllowedOrigins:   []string{"*"},
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		ExposedHeaders:   []string{"X-Gig-Export-Id"},
 		AllowCredentials: false,
 		MaxAge:           300,
 	}))
@@ -1326,6 +1331,9 @@ func (s *Server) buildRouter() chi.Router {
 	// Conversation fork — a new window in the SAME session + directory, resuming
 	// the window's agent session with --fork-session. See api/fork.go.
 	r.Post("/api/windows/{windowId}/fork", s.handleWindowFork)
+	// Agent chat export — snapshots the window's conversation via gig and
+	// streams either Markdown or a portable .tar.gz bundle. See api/chat_export.go.
+	r.Post("/api/windows/{windowId}/chat-export", s.handleWindowChatExport)
 	// Recently-closed windows — the kill-seam ring (read GET; mutations POST per
 	// §IX). See api/closed.go.
 	r.Get("/api/windows/closed", s.handleClosedList)

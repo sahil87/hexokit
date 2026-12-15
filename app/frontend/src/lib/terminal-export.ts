@@ -21,7 +21,13 @@ import { finalizeSafeName, toSafeWindowName } from "@/lib/names";
 /** The actions the export menu + palette entries share (the one-CustomEvent
  *  seam: palette entries dispatch `EXPORT_EVENT` with `detail.action`, the
  *  SurfaceLayout export cluster listens — the `web-find:open` precedent). */
-export type ExportAction = "snapshot" | "transcript" | "copy-visible" | "history";
+export type ExportAction =
+  | "snapshot"
+  | "transcript"
+  | "copy-visible"
+  | "history"
+  | "chat-md"
+  | "chat-bundle";
 
 export const EXPORT_EVENT = "terminal-export";
 
@@ -51,7 +57,7 @@ export function buildExportFilename(
   session: string,
   windowName: string,
   date: Date,
-  ext: "html" | "txt",
+  ext: "html" | "txt" | "md" | "tar.gz",
   full = false,
 ): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -115,11 +121,7 @@ export function wrapHtmlSnapshot(inner: string, title: string): string {
   );
 }
 
-/** The one DOM edge (the clipboard.ts precedent for a lib module with a DOM
- *  side): client-side download via a Blob + temporary `<a download>` anchor —
- *  no server round-trip. */
-export function downloadTextFile(filename: string, mime: string, content: string): void {
-  const blob = new Blob([content], { type: mime });
+export function downloadBlobFile(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -128,4 +130,11 @@ export function downloadTextFile(filename: string, mime: string, content: string
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+/** The one DOM edge (the clipboard.ts precedent for a lib module with a DOM
+ *  side): client-side download via a Blob + temporary `<a download>` anchor —
+ *  no server round-trip. */
+export function downloadTextFile(filename: string, mime: string, content: string): void {
+  downloadBlobFile(filename, new Blob([content], { type: mime }));
 }

@@ -268,6 +268,11 @@ export function TerminalHeading({
   );
 }
 
+const agentChatExportsByAction: [ExportAction, string][] = [
+  ["chat-md", "Download chat transcript (.md)"],
+  ["chat-bundle", "Export chat bundle (.tar.gz)"],
+];
+
 const exportsByAction: [ExportAction, string][] = [
   ["snapshot", "Download snapshot (.html)"],
   ["transcript", "Download transcript (.txt)"],
@@ -283,12 +288,14 @@ const exportsByAction: [ExportAction, string][] = [
  */
 export function TtyOverflowMenu({
   altScreen,
+  canExportChat = false,
   paneId,
   canFindAndExport = true,
   onFind,
   onExport,
 }: {
   altScreen: boolean;
+  canExportChat?: boolean;
   paneId?: string | null;
   canFindAndExport?: boolean;
   onFind?: () => void;
@@ -392,6 +399,23 @@ export function TtyOverflowMenu({
                   {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
                 </button>
                 <MenuDisclosure label="Export terminal output" icon={<ExportGlyph />}>
+                  {canExportChat && (
+                    <>
+                      {agentChatExportsByAction.map(([action, label]) => (
+                        <button
+                          key={action}
+                          type="button"
+                          role="menuitem"
+                          tabIndex={-1}
+                          className={controlClass({ variant: "menu-row" })}
+                          onClick={() => triggerExport(action)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <div aria-hidden="true" className="my-1 h-px bg-border" />
+                    </>
+                  )}
                   {exportsByAction.map(([action, label]) => {
                     const disabled = action === "history" && altScreen;
                     return (

@@ -211,3 +211,27 @@ it("TtyUsagePopover compact mode folds t/s below 540px and falls back to tokensT
   rerender(<TtyUsagePopover win={noCap} tileWidth={340} compact />);
   expect(screen.getByTestId("tty-hdr-ctx")).toHaveTextContent("45k tok");
 });
+
+it("TtyOverflowMenu prepends agent chat export rows only when canExportChat is true", async () => {
+  const onExport = vi.fn();
+  const { rerender } = render(<TtyOverflowMenu altScreen={false} canExportChat={false} paneId="%8" onExport={onExport} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
+  expect(screen.queryByRole("menuitem", { name: /Download chat transcript/ })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /Export chat bundle/ })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: /Download snapshot/ })).toBeVisible();
+
+  rerender(<TtyOverflowMenu altScreen={true} canExportChat={true} paneId="%8" onExport={onExport} />);
+  const chatMd = screen.getByRole("menuitem", { name: "Download chat transcript (.md)" });
+  const chatBundle = screen.getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" });
+  expect(chatMd).toBeVisible();
+  expect(chatBundle).toBeVisible();
+  fireEvent.click(chatMd);
+  expect(onExport).toHaveBeenCalledWith("chat-md");
+
+  fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Export terminal output/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" }));
+  expect(onExport).toHaveBeenCalledWith("chat-bundle");
+});

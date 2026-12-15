@@ -152,6 +152,81 @@ func (a GigChatStats) JSON(ref string) string {
 	})
 }
 
+// GigChatExport is one scripted `gig chat export <ref> [--out <path>] --json` answer.
+type GigChatExport struct {
+	ID             string
+	Path           string
+	Archive        string
+	TurnCount      int
+	Digest         string
+	Redacted       bool
+	HasNative      bool
+	HasSummary     bool
+	ExportedAt     string
+	ArchiveContent string
+	Exit           int
+	Message        string
+}
+
+// JSON renders the schema-1 envelope for one `gig chat export` answer.
+func (e GigChatExport) JSON() string {
+	id := e.ID
+	if id == "" {
+		id = "261215-abc123"
+	}
+	path := e.Path
+	if path == "" {
+		path = "/state/gig/exports/" + id
+	}
+	digest := e.Digest
+	if digest == "" {
+		digest = "sha256:deadbeef"
+	}
+	exportedAt := e.ExportedAt
+	if exportedAt == "" {
+		exportedAt = "2026-12-15T10:00:00Z"
+	}
+	return GigResult(map[string]any{
+		"id":          id,
+		"path":        path,
+		"archive":     e.Archive,
+		"turn_count":  e.TurnCount,
+		"digest":      digest,
+		"redacted":    e.Redacted,
+		"has_native":  e.HasNative,
+		"has_summary": e.HasSummary,
+		"exported_at": exportedAt,
+	})
+}
+
+// GigChatExportRender is one scripted `gig chat export render <id> --format md --json` answer.
+type GigChatExportRender struct {
+	ID       string
+	Format   string
+	Markdown string
+	Out      string
+	Exit     int
+	Message  string
+}
+
+// JSON renders the schema-1 envelope for one `gig chat export render` answer.
+func (r GigChatExportRender) JSON(exportID string) string {
+	id := r.ID
+	if id == "" {
+		id = exportID
+	}
+	format := r.Format
+	if format == "" {
+		format = "md"
+	}
+	return GigResult(map[string]any{
+		"id":       id,
+		"format":   format,
+		"markdown": r.Markdown,
+		"out":      r.Out,
+	})
+}
+
 // GigWhoChat is one scripted `gig who <role> --resume|--fork <ref> --json`
 // answer. Zero values derive from the fixture row of the ref's provider: the
 // start argv plus its chat.resume/chat.fork arguments ({id} substituted, the
@@ -280,6 +355,53 @@ func writeChatStatsCase(b *strings.Builder, ref string, a GigChatStats) {
 		return
 	}
 	b.WriteString("            printf '%s\\n' " + shQuote(a.JSON(ref)) + "; exit 0 ;;\n")
+}
+
+func toOctalEscape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		fmt.Fprintf(&b, "\\%03o", s[i])
+	}
+	return b.String()
+}
+
+func writeChatExportCase(b *strings.Builder, ref string, e GigChatExport) {
+	b.WriteString("              " + shQuote(ref) + ")\n")
+	if e.Exit != 0 {
+		msg := e.Message
+		if msg == "" {
+			if e.Exit == 2 {
+				msg = "invalid chat id"
+			} else {
+				msg = "chat " + ref + " not found"
+			}
+		}
+		b.WriteString("                printf '%s\\n' " + shQuote(GigRefusal("operational", msg)) + "\n")
+		b.WriteString("                echo " + shQuote(msg) + " >&2; exit " + itoa(e.Exit) + " ;;\n")
+		return
+	}
+	if e.ArchiveContent != "" {
+		b.WriteString("                if [ -n \"$out_path\" ]; then printf '" + toOctalEscape(e.ArchiveContent) + "' > \"$out_path\"; fi\n")
+	}
+	b.WriteString("                printf '%s\\n' " + shQuote(e.JSON()) + "; exit 0 ;;\n")
+}
+
+func writeChatExportRenderCase(b *strings.Builder, exportID string, r GigChatExportRender) {
+	b.WriteString("              " + shQuote(exportID) + ")\n")
+	if r.Exit != 0 {
+		msg := r.Message
+		if msg == "" {
+			if r.Exit == 2 {
+				msg = "invalid export id"
+			} else {
+				msg = "export " + exportID + " not found"
+			}
+		}
+		b.WriteString("                printf '%s\\n' " + shQuote(GigRefusal("operational", msg)) + "\n")
+		b.WriteString("                echo " + shQuote(msg) + " >&2; exit " + itoa(r.Exit) + " ;;\n")
+		return
+	}
+	b.WriteString("                printf '%s\\n' " + shQuote(r.JSON(exportID)) + "; exit 0 ;;\n")
 }
 
 // writeRefusal emits a non-zero exit the way real gig refuses: the schema-1
@@ -438,6 +560,10 @@ type GigStub struct {
 	// ChatStats scripts `gig chat stats <ref> --json` per ref. A ref with no
 	// scripted answer exits 1 with gig's no-measurement wording.
 	ChatStats map[string]GigChatStats
+	// ChatExports scripts `gig chat export <ref> [--out <path>] --json` per ref.
+	ChatExports map[string]GigChatExport
+	// ChatExportRenders scripts `gig chat export render <id> --format md --json` per export ID.
+	ChatExportRenders map[string]GigChatExportRender
 	// WhoResume / WhoFork script `gig who <role> --resume|--fork <ref> --json`
 	// per ref. A ref with no scripted answer derives from the fixture row of
 	// its provider: the capable answer (start argv + chat.resume/fork
@@ -507,7 +633,22 @@ func writeGig(dir string, g GigStub) (string, error) {
 		writeChatStatsCase(&b, ref, g.ChatStats[ref])
 	}
 	b.WriteString("          *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"no current-window usage measurement yet\"}}\\n'; echo \"no current-window usage measurement yet\" >&2; exit 1 ;;\n")
-	b.WriteString("        esac ;;\n    esac ;;\n")
+	b.WriteString("        esac ;;\n      export)\n")
+	b.WriteString("        case \"$3\" in\n          render)\n")
+	b.WriteString("            case \"$4\" in\n")
+	for _, id := range sortedKeys(g.ChatExportRenders) {
+		writeChatExportRenderCase(&b, id, g.ChatExportRenders[id])
+	}
+	b.WriteString("              *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"export %s not found\"}}\\n' \"$4\"; echo \"export $4 not found\" >&2; exit 1 ;;\n")
+	b.WriteString("            esac ;;\n          *)\n")
+	b.WriteString("            out_path=''; prev=''\n")
+	b.WriteString("            for a in \"$@\"; do if [ \"$prev\" = '--out' ]; then out_path=\"$a\"; break; fi; prev=\"$a\"; done\n")
+	b.WriteString("            case \"$3\" in\n")
+	for _, ref := range sortedKeys(g.ChatExports) {
+		writeChatExportCase(&b, ref, g.ChatExports[ref])
+	}
+	b.WriteString("              *) printf '{\"schema\":1,\"error\":{\"code\":\"operational\",\"message\":\"chat %s not found\"}}\\n' \"$3\"; echo \"chat $3 not found\" >&2; exit 1 ;;\n")
+	b.WriteString("            esac ;;\n        esac ;;\n    esac ;;\n")
 	b.WriteString("  who)\n")
 	writeWhoChatScan(&b, g)
 	if g.FailPreset != "" {

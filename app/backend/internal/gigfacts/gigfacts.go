@@ -44,6 +44,8 @@ type CLI struct {
 type Can struct {
 	Resume bool `json:"resume"`
 	Fork   bool `json:"fork"`
+	Export bool `json:"export"`
+	Import bool `json:"import"`
 }
 
 // Chat is a CLI's chat facts: the id grammar (an RE2 pattern gig wraps as a
@@ -329,6 +331,12 @@ func (f Facts) CanResume(name string) bool {
 func (f Facts) CanFork(name string) bool {
 	cli, ok := f.CLI(name)
 	return ok && cli.Can.Fork
+}
+
+// CanExport reports whether the named CLI can export a chat (can.export).
+func (f Facts) CanExport(name string) bool {
+	cli, ok := f.CLI(name)
+	return ok && cli.Can.Export
 }
 
 // Locates reports how the named CLI's chats are located: a file reader, an

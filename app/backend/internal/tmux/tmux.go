@@ -1316,6 +1316,11 @@ type WindowInfo struct {
 	// definition that adds chat.fork lights it up with no hexokit release.
 	// False whenever the identity is absent or the facts seam is unset.
 	AgentCanFork bool `json:"agentCanFork,omitempty"`
+	// AgentCanExport is the window-level rollup of whether the window's agent
+	// conversation is locatable AND its CLI can export a chat (gig's
+	// can.export fact), derived server-side in FetchSessions so export menus
+	// and palette actions light up only when an export will succeed.
+	AgentCanExport bool `json:"agentCanExport,omitempty"`
 	// AgentPaneAvailable indicates that an identified agent pane or known
 	// foreground agent command can supply visible output for Fix tab name.
 	AgentPaneAvailable bool `json:"agentPaneAvailable,omitempty"`

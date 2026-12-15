@@ -970,10 +970,25 @@ describe("CmdK Operator Role Actions", () => {
 function buildTerminalExportActions(opts: {
   hasTtyTile: boolean;
   altScreen: boolean;
+  canExportChat?: boolean;
 }): PaletteAction[] {
   if (!opts.hasTtyTile) return [];
   return (
     [
+      ...(opts.canExportChat
+        ? [
+            [
+              "terminal-export-chat-md",
+              "Agent: Download chat transcript (Markdown)",
+              "chat-md",
+            ] as const,
+            [
+              "terminal-export-chat-bundle",
+              "Agent: Export chat bundle (.tar.gz)",
+              "chat-bundle",
+            ] as const,
+          ]
+        : []),
       ["terminal-export-snapshot", "Terminal: Download snapshot (HTML)", "snapshot"],
       ["terminal-export-transcript", "Terminal: Download transcript", "transcript"],
       ["terminal-export-copy", "Terminal: Copy visible screen", "copy-visible"],
@@ -1017,13 +1032,43 @@ describe("CmdK Terminal Export Actions (altScreen gate)", () => {
   });
 
   it("no export entries when the layout has no tty tile", () => {
-    const actions = buildTerminalExportActions({ hasTtyTile: false, altScreen: false });
+    const actions = buildTerminalExportActions({
+      hasTtyTile: false,
+      altScreen: false,
+      canExportChat: true,
+    });
 
     render(<CommandPalette actions={actions} />);
     openPalette();
 
     expect(screen.queryByText(/^Terminal: Download/)).not.toBeInTheDocument();
     expect(screen.queryByText("Terminal: Copy visible screen")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Agent: (Download|Export) chat/)).not.toBeInTheDocument();
+  });
+
+  it("Agent chat export entries appear iff canExportChat and hasTtyTile are true", () => {
+    const withoutExport = buildTerminalExportActions({
+      hasTtyTile: true,
+      altScreen: true,
+      canExportChat: false,
+    });
+    render(<CommandPalette actions={withoutExport} />);
+    openPalette();
+    expect(
+      screen.queryByText("Agent: Download chat transcript (Markdown)"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Agent: Export chat bundle (.tar.gz)")).not.toBeInTheDocument();
+
+    cleanup();
+    const withExport = buildTerminalExportActions({
+      hasTtyTile: true,
+      altScreen: true,
+      canExportChat: true,
+    });
+    render(<CommandPalette actions={withExport} />);
+    openPalette();
+    expect(screen.getByText("Agent: Download chat transcript (Markdown)")).toBeInTheDocument();
+    expect(screen.getByText("Agent: Export chat bundle (.tar.gz)")).toBeInTheDocument();
   });
 });
 

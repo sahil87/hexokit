@@ -24,6 +24,7 @@ import {
   ApiError,
   type GigPresetWrite,
   fetchWindowHistory,
+  exportWindowChat,
   fetchCodeWorkspace,
   fetchCodeBridge,
   fetchGuiStatus,
@@ -2603,5 +2604,57 @@ describe("Tailscale & Hosts client helpers", () => {
       ),
     );
     await expect(connectSshHost({ target: "user@box" })).rejects.toThrow("local host");
+  });
+});
+
+describe("exportWindowChat", () => {
+  it("POSTs format and returns the blob plus X-Gig-Export-Id header", async () => {
+    mswServer.use(
+      http.post("/api/windows/:windowId/chat-export", async ({ request, params }) => {
+        expect(params.windowId).toBe("@5");
+        const url = new URL(request.url);
+        expect(url.searchParams.get("server")).toBe("rk");
+        expect(await request.json()).toEqual({ format: "md" });
+        return new HttpResponse("# Transcript\n\nHi", {
+          status: 200,
+          headers: {
+            "Content-Type": "text/markdown; charset=utf-8",
+            "X-Gig-Export-Id": "261215-k8m2p4",
+          },
+        });
+      }),
+    );
+
+    const res = await exportWindowChat("rk", "@5", "md");
+    expect(res.exportId).toBe("261215-k8m2p4");
+    expect(res.blob.type).toContain("text/markdown");
+  });
+
+  it("supports tar.gz bundle format and surfaces server errors", async () => {
+    mswServer.use(
+      http.post("/api/windows/:windowId/chat-export", async ({ request }) => {
+        expect(await request.json()).toEqual({ format: "tar.gz" });
+        return new HttpResponse(new Uint8Array([0x1f, 0x8b, 0x08, 0x00]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/gzip",
+            "X-Gig-Export-Id": "261215-b1c2d3",
+          },
+        });
+      }),
+    );
+
+    const bundle = await exportWindowChat("rk", "@5", "tar.gz");
+    expect(bundle.exportId).toBe("261215-b1c2d3");
+    expect(bundle.blob.size).toBe(4);
+
+    mswServer.use(
+      http.post("/api/windows/:windowId/chat-export", () =>
+        HttpResponse.json({ error: "no agent session for this window" }, { status: 404 }),
+      ),
+    );
+    await expect(exportWindowChat("rk", "@5", "md")).rejects.toThrow(
+      "no agent session for this window",
+    );
   });
 });

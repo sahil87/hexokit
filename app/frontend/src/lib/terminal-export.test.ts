@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildExportFilename,
+  downloadBlobFile,
   downloadTextFile,
   transcriptFromBuffer,
   visibleScreenText,
@@ -29,6 +30,10 @@ describe("buildExportFilename", () => {
     const date = new Date(2026, 7, 20, 14, 3, 5);
     expect(buildExportFilename("dev", "agent", date, "html")).toBe("dev-agent-260820-140305.html");
     expect(buildExportFilename("dev", "agent", date, "txt")).toBe("dev-agent-260820-140305.txt");
+    expect(buildExportFilename("dev", "agent", date, "md")).toBe("dev-agent-260820-140305.md");
+    expect(buildExportFilename("dev", "agent", date, "tar.gz")).toBe(
+      "dev-agent-260820-140305.tar.gz",
+    );
   });
 
   it("appends -full before the extension for the server capture arm", () => {
@@ -113,6 +118,16 @@ describe("downloadTextFile", () => {
     expect(clicks).toEqual(["dev-agent-260820-140305.txt"]);
     expect(revokeUrl).toHaveBeenCalledWith("blob:mock");
     expect(document.body.querySelector("a[download]")).toBeNull();
+
+    downloadBlobFile(
+      "dev-agent-260820-140305.tar.gz",
+      new Blob([new Uint8Array([0x1f, 0x8b])], { type: "application/gzip" }),
+    );
+    expect(createUrl).toHaveBeenCalledTimes(2);
+    expect(clicks).toEqual([
+      "dev-agent-260820-140305.txt",
+      "dev-agent-260820-140305.tar.gz",
+    ]);
 
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

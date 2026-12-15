@@ -63,6 +63,8 @@ type FactCLI struct {
 	StartPrompt string
 	CanResume   bool
 	CanFork     bool
+	CanExport   bool
+	CanImport   bool
 	// LocateReader is the chat.locate reader name; LocateExport the export
 	// argv. Both empty means the CLI's chats cannot be located.
 	LocateReader string
@@ -86,6 +88,8 @@ type cliRow struct {
 	Can         struct {
 		Resume bool `json:"resume"`
 		Fork   bool `json:"fork"`
+		Export bool `json:"export"`
+		Import bool `json:"import"`
 	} `json:"can"`
 	Chat struct {
 		Locate struct {
@@ -121,6 +125,8 @@ func FactCLIs(raw []byte) ([]FactCLI, error) {
 			StartPrompt:  row.StartPrompt,
 			CanResume:    row.Can.Resume,
 			CanFork:      row.Can.Fork,
+			CanExport:    row.Can.Export,
+			CanImport:    row.Can.Import,
 			LocateReader: row.Chat.Locate.Reader,
 			LocateExport: row.Chat.Locate.Export,
 			ChatResume:   row.Chat.Resume,
