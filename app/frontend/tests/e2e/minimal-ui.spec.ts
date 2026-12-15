@@ -124,8 +124,10 @@ for (const status of ["on", "off"]) {
         const input = (keys: string) => page.evaluate(({ id, keys }) => {
           window.__rkTerminals![id].input(keys);
         }, { id, keys });
-        await input("\x13:check-prompt");
-        await expect.poll(rows).toMatchObject([{}, { text: ":check-prompt", visible: true }]);
+        await input("\x13:");
+        await expect.poll(rows).toMatchObject([{}, { text: expect.stringMatching(/^:\s*$/), visible: true }]);
+        await input("check-prompt");
+        await expect.poll(rows).toMatchObject([{}, { text: expect.stringMatching(/^:check-prompt\s*$/), visible: true }]);
         await input("\x1b");
         await expect.poll(rows).toMatchObject([lastLine, { visible: false }]);
       }
