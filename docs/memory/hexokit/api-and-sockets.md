@@ -225,7 +225,7 @@ The SSE hub broadcasts `event: gui` on dispatch ticks beside `event: code-server
 
 ### `event: hosts` (host-global `hosts.yaml` mutation signal)
 
-`sseHub.notifyHostsChanged()` (`Server.NotifyHostsChanged()`) increments a monotonic `hostsGen uint64` counter under `h.mu` and broadcasts `hubEvent{kind: kindGlobal, typ: "hosts"}` (`{"gen": N}`) to all connected `/ws/state` connections whenever `hosts.yaml` is mutated via `/api/hosts/{add,remove,update-url,link,connect-ssh}` or `check` auto-switch (omitted on no-op idempotent adds). Broadcast-only (no replay slot on connect). Frontend `SessionProvider` increments its `hostsGen` counter (`useHostsGen()`) so open `Settings → Remote` views refresh automatically. (261215-f1q3-link-new-host-command)
+`sseHub.notifyHostsChanged()` (`Server.NotifyHostsChanged()`) increments a monotonic `hostsGen uint64` counter under `h.mu` and broadcasts `hubEvent{kind: kindGlobal, typ: "hosts"}` (`{"gen": N}`) to all connected `/ws/state` connections whenever `hosts.yaml` is mutated via `/api/hosts/{add,remove,update-url,link,connect-ssh}` or `check` auto-switch / cached name refresh (omitted on no-op idempotent adds). Broadcast-only (no replay slot on connect). Frontend `SessionProvider` increments its `hostsGen` counter (`useHostsGen()`) so open `Settings → Hosts` views refresh automatically. (261215-f1q3-link-new-host-command, 261215-eq86-settings-hosts-self-owned-identity)
 
 ### Proxy Content-Length header sync
 
