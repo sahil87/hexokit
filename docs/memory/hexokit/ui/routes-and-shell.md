@@ -82,6 +82,13 @@ A folded server-gone poll result clears the server's subscription and cached sna
 
 **Operator segment links.** On mobile, `?tab=` remains page state and `TerminalActivityTabs` writes segment changes with a history replace. On desktop, arrival at an operator window with Tasks, Activity, or Cron selected opens the drawer for that workspace and removes `tab` with a history replace. `terminal` denotes the ordinary terminal segment. The parser normalizes `list` and `log` to `cron` and drops unknown values.
 
+**Surface, web-tab, and pane fragment arrival (`#%P`, `#<surface>`, `#web/<n>`).** On `/$server/$window`, once `effectiveWindow` is loaded from SSE and the router's latest pathname matches the committed match pathname (`committedPathname === routePathname`), `AppShell` parses `location.hash` via `parseTabTargetFragment` (`lib/tab-ref.ts`). Valid fragments are consumed once per `(server, windowId, rawHash, navigationKey)` and stripped from the URL bar via `window.history.replaceState` (with a microtask backstop when `@tanstack/history`'s flush lags) so refreshes and SSE ticks never replay them; non-tab hashes (`#marker`, `#cron`) pass through untouched:
+- `#<surface>` (`tty`, `code`, `gui`, `web`): when the surface is available (`panelSurfaces.includes(targetSurface)`) and absent from `effectiveLayout(effectiveWindow, gui)`, auto-shows via `addSurface` + `applyLayout` (`@rk_win_layout`); on desktop focuses the tile (`layoutFocusTileRef` or `focusOnLandingRef` on growth) and clears any conflicting viewer-local zoom (`storedZoom !== targetSurface`); on mobile writes `rk-layout-zoom:{server}:{@N}` so the phone displays the target surface.
+- `#web/<n>`: performs `#web` auto-show and focus/zoom, then selects slot `n` via `selectWebTab(server, windowParam, n)` when `1 <= n <= effectiveWindow.webTabs.length` (out-of-range slots land on `web` without error).
+- `#%P`: ensures `tty` is visible and focused/zoomed, and when `effectiveWindow.panes` owns `%P` (and `panes.length > 1` or `!targetPane.isActive`), calls `selectPane(server, windowParam, "%P")` (`POST /api/windows/{windowId}/select-pane`).
+
+In-app terminal link clicks (`rk:terminal-link` in both the terminal-route capture listener and root bubble listener) and `⌘K` Paste-to-Jump preserve `#%P`, `#<surface>`, and `#web/<n>` across local navigation (`hash`), Desktop Shell host switches (`openShellHostPath`), and external opens. (6r4d)
+
 **Optimistic tab navigation.** `navigateToWindow(windowId)` pushes the bare terminal route, posts `selectWindow(server, windowId)`, and closes the sidebar on mobile. Distinct hops create separate history entries. A destination equal to both the URL tab and tmux's active tab skips the select and mask. On the animated path the browser captures the outgoing snapshot before it invokes `runSwitch` to navigate. See [Window-Switch Slide Transition](/hexokit/ui/terminal.md#window-switch-slide-transition).
 
 **Bounded URL overlay.** `beginSwitch` holds the target during alignment. The overlay ends on a matching snapshot, the first distinct snapshot after a successful select, a response naming a different target, rejection, or the 5 s deadline. Rejection replaces the route with the active tab and shows “Tab switch didn't confirm — back to the active tab”. A deadline ends silently and writeback follows the snapshot. Supersession, leaving the target route, AppShell unmount, and a workspace guard entering its waiting or not-found view also end the hold. URL ownership ends independently of paint. See [Confirmation-gated motion](/hexokit/ui/terminal.md#confirmation-gated-motion).
@@ -554,3 +561,15 @@ Single-view model: there are no page transitions or per-page chrome injection. T
 **Why**: the UI speaks to people organizing work; the lower layers speak tmux and are a stable contract (CLI-as-contract). "Workspace" also disambiguates the tmux server from the HexoKit daemon and from remote hosts.
 **Rejected**: a full-stack rename (breaks scripts, MCP clients and URLs for no UI benefit); tmux nouns in the UI (opaque to non-tmux users, and inconsistent once Window became Tab).
 *Introduced by*: 261030-g0gv-ui-rename-workspace-group-tab
+
+### Fragment-based canonical surface & web-tab URLs (`#<surface>[/<n>]`)
+**Decision**: Encode surfaces and web-tab slots in canonical HTTPS URLs as `#tty`, `#code`, `#gui`, `#web`, and `#web/<n>` fragments alongside `#%P`, keeping paths strictly 2-segment `/{server}/{N}`.
+**Why**: Preserves Constitution IV's fixed 4-route SPA surface, stays symmetric with `#%P` ("path = tab, fragment = inside-the-tab target"), and guarantees every copied surface link opens cleanly in browsers and Desktop Shell without 404s.
+**Rejected**: Path-based `/{server}/{N}/<surface>[/<n>]` — 404s on the fixed route table, breaks relative SPA/shell assumptions, and splits pane (`#`) vs surface (`/`) syntax.
+*Introduced by*: 261215-6r4d-canonical-surface-urls-skill-address
+
+### `POST /api/windows/{windowId}/select-pane` for `#%P` arrival
+**Decision**: Add `POST /api/windows/{windowId}/select-pane` (validating pane ID, window ownership, and server; calling existing `TmuxOps.SelectPane`) so clicking a `#%P` canonical link selects `%P` in tmux.
+**Why**: Reuses existing `tmux.SelectPane` on `TmuxOps`, follows Constitution IX (`POST` for all mutations) and `/api/windows/{windowId}/*` conventions, and makes `#%P` clickable end-to-end.
+**Rejected**: Focusing `tty` without selecting `%P` — leaves `#%P` links indistinguishable from `#tty` on multi-pane windows.
+*Introduced by*: 261215-6r4d-canonical-surface-urls-skill-address
