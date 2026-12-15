@@ -39,26 +39,22 @@ test.beforeEach(async ({ page }) => {
 });
 
 /**
- * Proves: the export button is present on the tty tile header; the menu
- * shows both labeled sections with exactly four rows; the snapshot row
- * produces a client-side `.html` download named per the convention
- * (zero-padded clock, session + window tokens); and the menu closes after
- * the pick.
+ * Proves: the TTY `▾` overflow menu (`More terminal actions`) offers the
+ * Export disclosure with all four export actions; the snapshot row produces a
+ * client-side `.html` download named per the convention (zero-padded clock,
+ * session + window tokens); and the menu closes after the pick.
  *
  * Steps:
  * 1. Resolve the `export` window and navigate to its terminal route; wait
- *    for the `Connected` dot and the `surface-tile-tty` tile, then for the
- *    sidebar's session row (`Navigate to <session>`) — the filename tokens
- *    derive from the SSE snapshot (sessionName + statusWindow), and that
- *    row renders from the same payload.
- * 2. Assert the `Export terminal output` button is visible; click it.
- * 3. Assert the menu is visible with all 4 export
- *    rows.
+ *    for the `Connected` dot, the `surface-tile-tty` tile, and the sidebar's
+ *    session row (`Navigate to <session>`).
+ * 2. Open `More terminal actions` (`▾`) and click `Export terminal output`.
+ * 3. Assert all 4 export rows are visible inside the `More terminal actions` menu.
  * 4. Start listening for a `download` event; click `Download snapshot`.
  * 5. Assert the suggested filename matches
  *    `^e2e-texp-<ts>-export-\d{6}-\d{6}\.html$`; assert the menu closed.
  */
-test("More controls offers all four export actions; Download snapshot downloads a convention-named .html", async ({
+test("TTY overflow menu offers all four export actions; Download snapshot downloads a convention-named .html", async ({
   page,
 }) => {
   // The SSE + terminal mount chain exceeds the 10s default on a contended dev box.
@@ -79,9 +75,9 @@ test("More controls offers all four export actions; Download snapshot downloads 
       .locator(`button[aria-label='Navigate to ${TEST_SESSION}']`),
   ).toBeVisible({ timeout: READY_TIMEOUT });
 
-  await page.getByRole("button", { name: "More controls" }).click();
+  await page.getByRole("button", { name: "More terminal actions" }).click();
   await exportButton(page).click();
-  const menu = page.getByRole("menu", { name: "More controls" });
+  const menu = page.getByRole("menu", { name: "More terminal actions" });
   for (const name of ["Download snapshot", "Download transcript", "Copy visible screen", "Download pane history"]) {
     await expect(menu.getByRole("menuitem", { name: new RegExp(name) })).toBeVisible();
   }

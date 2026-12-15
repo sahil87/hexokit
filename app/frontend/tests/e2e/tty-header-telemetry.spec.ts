@@ -196,19 +196,19 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
 
   /**
    * Proves: Conditional alerts and high-severity states render properly on the
-   * tty tile header (Proper Case `Claude`, yellow `waiting 2m`, red `89%`
-   * context, `2/3` pane ordinal, and unified right-aligned red deleted `cwd`
-   * exempt from the <680px fold) and right-side verb buttons (Find, Export,
-   * Split H/V, Close pane, Pop out, Expand, Close) stay uncrushed (>=24px) and
-   * inside the tile bounding box in a 50/50 split.
+   * split tty tile header (Proper Case `Claude`, yellow `waiting 2m`, red `89%`
+   * context aligned right beside the split verbs, `2/3` pane ordinal, no
+   * duplicated `tty-hdr-cwd` folder path — deleted directory stays visible in
+   * Row 2) and right-side verb buttons + trailing `▾` (`More terminal actions`)
+   * stay uncrushed (>=24px) and inside the tile bounding box in a 50/50 split.
    *
    * Steps:
    * 1. Navigate to `@3` (waiting Claude agent, 89% context, 2/3 panes, cwdMissing, `h(tty,web)` split) at 1280×800.
    * 2. Assert both `surface-tile-tty` and `surface-tile-web` are visible (real 2-tile split).
-   * 3. Assert Proper Case `Claude`, `waiting 2m`, `89%`, `2/3`, and unified right-aligned `tty-hdr-cwd` + `tty-hdr-cwd-deleted` (`deleted`) remain visible even in the ~515px split tile.
-   * 4. Assert every right-side verb button (Find, Export, Split H/V, Close pane, Pop out, Expand, Close) has rendered width >= 24px and stays within the tty tile's right edge.
+   * 3. Assert Proper Case `Claude`, `waiting 2m`, `89%` (right-aligned before `pane-segment`), `2/3`, no `tty-hdr-cwd` on the split tile header, and Row 2 shows `deleted`.
+   * 4. Assert every right-side verb button (including trailing `▾`) has rendered width >= 24px and stays within the tty tile's right edge, and `▾` exposes `Find in terminal` and `Export terminal output`.
    */
-  test("surfaces waiting state, high context warning, multi-pane ordinal, and unified deleted cwd without clipping split verbs", async ({ page }) => {
+  test("surfaces waiting state, high context warning, multi-pane ordinal, and shared TTY ▾ menu without clipping split verbs", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/${SERVER}/3`);
     const ttyTile = page.getByTestId("surface-tile-tty");
@@ -222,13 +222,13 @@ test.describe("tty tile header — Option B & pane/agent telemetry (desktop)", (
     await expect(header.getByTestId("tty-hdr-model")).toContainText("opus-4-6");
     await expect(header.getByTestId("tty-hdr-ctx")).toContainText("89%");
     await expect(header.getByTestId("tty-hdr-panes")).toHaveText("2/3");
-    await expect(header.getByTestId("tty-hdr-cwd")).toBeVisible();
-    await expect(header.getByTestId("tty-hdr-cwd-base")).toHaveText("gone");
-    await expect(header.getByTestId("tty-hdr-cwd-deleted")).toHaveText("deleted");
+    await expect(header.getByTestId("tty-hdr-cwd")).toHaveCount(0);
+    await expect(page.getByTestId("minimal-terminal-heading")).toContainText("deleted");
     await assertHeaderVerbsWithinBounds(ttyTile, header, 6);
-    await page.getByRole("button", { name: "More controls" }).click();
+    await header.getByRole("button", { name: "More terminal actions" }).click();
+    const ttyMenu = page.getByRole("menu", { name: "More terminal actions" });
     for (const name of ["Find in terminal", "Export terminal output"]) {
-      await expect(page.getByRole("menuitem", { name })).toBeVisible();
+      await expect(ttyMenu.getByRole("menuitem", { name })).toBeVisible();
     }
   });
 });

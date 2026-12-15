@@ -1,8 +1,21 @@
-import type { ChangeEvent, KeyboardEvent, RefObject } from "react";
+import { useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import {
+  autoUpdate,
+  flip,
+  FloatingPortal,
+  offset,
+  shift,
+  useClick,
+  useDismiss,
+  useFloating,
+  useInteractions,
+  useRole,
+} from "@floating-ui/react";
 import { DetailsPopover } from "./details-popover";
 import { getContextParts, getModelParts } from "./sidebar/registers";
 import { useActionChord } from "@/hooks/use-action-chord";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
+import { useOccludes } from "@/hooks/use-occludes";
 import { copyToClipboard } from "@/lib/clipboard";
 import { activePaneCwd } from "@/lib/open-in-app";
 import { EXPORT_EVENT, type ExportAction } from "@/lib/terminal-export";
@@ -13,11 +26,12 @@ import { controlClass } from "./control";
 import { MENU_ROW_KBD_CLASS } from "./controls";
 import { StatusDot } from "./status-dot";
 import { Tip } from "./tip";
-import { useToast } from "./toast";
+import { useOptionalToast } from "./toast";
 import { ExportGlyph, FindGlyph } from "./top-bar-icons";
 import { MenuDisclosure } from "./top-bar-overflow-menu";
 import { CopyIcon } from "./tmux-commands-dialog";
-import { FolderGlyph } from "./tty-header-telemetry";
+import { FolderGlyph, TTY_TELEMETRY_FOLD_WIDTHS } from "./tty-header-telemetry";
+import { VERB_BUTTON_BASE } from "./pane-segment";
 
 const fieldClass = "inline-flex h-[30px] min-w-0 items-center gap-[7px]";
 const copyFieldClass = `${fieldClass} rounded px-1 hover:bg-bg-card hover:text-accent`;
@@ -30,6 +44,104 @@ export interface TerminalHeadingRename {
   onChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onBlur: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
+}
+
+function AgentDetailsContent({ win }: { win: WindowInfo }) {
+  const name = resolveWindowCliDisplayName(win);
+  const model = getModelParts(win);
+  const usage = getContextParts(win);
+  const speed = usage?.tpsText?.replace("t/s", " t/s");
+  return (
+    <>
+      <div className="mb-2 border-b border-border pb-2 font-sans text-sm font-semibold">
+        {win.name} <span className="font-normal text-text-secondary">· {name}</span>
+      </div>
+      <dl className="grid grid-cols-[1fr_auto] gap-2 text-right [&_dt]:text-left [&_dt]:font-sans [&_dt]:text-text-secondary">
+        {model && <><dt>Model</dt><dd className="max-w-[18ch] break-all">{model.modelText}</dd></>}
+        {model?.effortText && <><dt>Reasoning effort</dt><dd className="capitalize">{model.effortText}</dd></>}
+        {usage?.percentText && <><dt>Context used</dt><dd className={usage.percentColor}>{usage.percentText}</dd></>}
+        {usage && <><dt>Tokens</dt><dd>{usage.tokensText.replace("/", " / ")}</dd></>}
+        {speed && <><dt>Speed</dt><dd className="text-accent">{speed.replace("t/s", "tok/s")}</dd></>}
+      </dl>
+    </>
+  );
+}
+
+/**
+ * Right-aligned context usage pill (`pct · t/s`) + Agent details popover,
+ * shared by Unified Row 2 (`TerminalHeading`) and Split TTY tile headers
+ * (`SurfaceLayout`) so both TTY bars keep identical right-side anatomy.
+ */
+export function TtyUsagePopover({
+  win,
+  tileWidth,
+  hasRightActions = false,
+  compact = false,
+}: {
+  win: WindowInfo;
+  tileWidth?: number;
+  /** Render a trailing hairline divider before adjacent right-side action controls. */
+  hasRightActions?: boolean;
+  /** Compact split-tile styling (folds t/s on narrow tiles, adds data-no-tile-drag). */
+  compact?: boolean;
+}) {
+  const pane = win.panes?.find((p) => p.isActive) ?? win.panes?.[0];
+  const name = resolveWindowCliDisplayName(win);
+  const usage = getContextParts(win);
+  if (!usage) return null;
+
+  const width = tileWidth !== undefined && tileWidth > 0 ? tileWidth : Number.POSITIVE_INFINITY;
+  const showTps = Boolean(usage.tpsText) && (!compact || width >= TTY_TELEMETRY_FOLD_WIDTHS.tps);
+  const speed = showTps ? usage.tpsText?.replace("t/s", " t/s") : undefined;
+  // When capacity is unknown (`percentText` absent), fall back to `tokensText`
+  // in compact split mode so context usage never renders blank.
+  const primaryText = usage.percentText ?? (compact ? usage.tokensText : undefined);
+  if (!primaryText && !speed) return null;
+
+  const popoverKey = `${pane?.paneId ?? win.windowId}-usage`;
+  return (
+    <div
+      className={
+        compact
+          ? `flex shrink-0 items-center${hasRightActions ? " border-r border-border pr-1.5 mr-0.5" : ""}`
+          : `ml-auto flex shrink-0 items-center${hasRightActions ? " border-r border-border pr-[14px]" : ""}`
+      }
+    >
+      <DetailsPopover
+        key={popoverKey}
+        label="Agent details"
+        name={name}
+        triggerTestId={compact ? "tty-hdr-ctx" : undefined}
+        noTileDrag={compact}
+        triggerAriaLabel={`Agent usage details: ${name}`}
+        triggerClassName={
+          compact
+            ? "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-[11px] tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+            : "rk-shell-no-drag inline-flex shrink-0 min-w-[24px] items-center justify-center gap-[7px] whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
+        }
+        trigger={
+          <>
+            {primaryText && (
+              <span
+                className={usage.percentText ? usage.percentColor : "text-text-secondary"}
+                title={usage.percentText ? "Context used" : usage.titleText}
+              >
+                {primaryText}
+              </span>
+            )}
+            {primaryText && speed && <span aria-hidden="true">·</span>}
+            {speed && (
+              <span data-testid={compact ? "tty-hdr-ctx-tps" : undefined} title="Tokens per second">
+                {speed}
+              </span>
+            )}
+          </>
+        }
+      >
+        <AgentDetailsContent win={win} />
+      </DetailsPopover>
+    </div>
+  );
 }
 
 export function TerminalHeading({
@@ -57,27 +169,11 @@ export function TerminalHeading({
   const name = resolveWindowCliDisplayName(win);
   const model = getModelParts(win);
   const usage = getContextParts(win);
-  const speed = usage?.tpsText?.replace("t/s", " t/s");
   const hasDetails = Boolean(model || usage);
 
   const chipLabel = model ? `${name} · ${model.modelText}` : name;
   const chipClass =
     "rk-terminal-model rk-shell-no-drag inline-flex h-[22px] max-w-[26ch] shrink-0 items-center gap-1.5 rounded border border-border bg-bg-primary/40 px-1.5 text-[11px] leading-none text-text-secondary";
-
-  const agentDetailsContent = (
-    <>
-      <div className="mb-2 border-b border-border pb-2 font-sans text-sm font-semibold">
-        {win.name} <span className="font-normal text-text-secondary">· {name}</span>
-      </div>
-      <dl className="grid grid-cols-[1fr_auto] gap-2 text-right [&_dt]:text-left [&_dt]:font-sans [&_dt]:text-text-secondary">
-        {model && <><dt>Model</dt><dd className="max-w-[18ch] break-all">{model.modelText}</dd></>}
-        {model?.effortText && <><dt>Reasoning effort</dt><dd className="capitalize">{model.effortText}</dd></>}
-        {usage?.percentText && <><dt>Context used</dt><dd className={usage.percentColor}>{usage.percentText}</dd></>}
-        {usage && <><dt>Tokens</dt><dd>{usage.tokensText.replace("/", " / ")}</dd></>}
-        {speed && <><dt>Speed</dt><dd className="text-accent">{speed.replace("t/s", "tok/s")}</dd></>}
-      </dl>
-    </>
-  );
 
   const handleStartRename = () => {
     if (rename) rename.startEdit();
@@ -134,7 +230,7 @@ export function TerminalHeading({
             triggerClassName={`${chipClass} cursor-pointer transition-colors hover:border-accent-green hover:bg-bg-card hover:text-text-primary`}
             trigger={<span className="truncate">{chipLabel}</span>}
           >
-            {agentDetailsContent}
+            <AgentDetailsContent win={win} />
           </DetailsPopover>
         ) : (
           <span className={chipClass}>
@@ -167,30 +263,7 @@ export function TerminalHeading({
         </Tip>
       )}
 
-      {showTelemetry && (usage?.percentText || speed) && (
-        <div
-          className={`ml-auto flex shrink-0 items-center${
-            hasRightActions ? " border-r border-border pr-[14px]" : ""
-          }`}
-        >
-          <DetailsPopover
-            key={`${popoverKey}-usage`}
-            label="Agent details"
-            name={name}
-            triggerAriaLabel={`Agent usage details: ${name}`}
-            triggerClassName="rk-shell-no-drag inline-flex items-center gap-[7px] whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary"
-            trigger={
-              <>
-                {usage?.percentText && <span className={usage.percentColor} title="Context used">{usage.percentText}</span>}
-                {usage?.percentText && speed && <span aria-hidden="true">·</span>}
-                {speed && <span title="Tokens per second">{speed}</span>}
-              </>
-            }
-          >
-            {agentDetailsContent}
-          </DetailsPopover>
-        </div>
-      )}
+      {showTelemetry && <TtyUsagePopover win={win} hasRightActions={hasRightActions} />}
     </div>
   );
 }
@@ -202,74 +275,158 @@ const exportsByAction: [ExportAction, string][] = [
   ["history", "Download pane history"],
 ];
 
-/** Use the same primary terminal and actions as the keyboard and palette. */
-export function TerminalMenuRows({ altScreen }: { altScreen: boolean }) {
+/**
+ * Shared TTY surface overflow chevron (`▾`) mounted at the right end of BOTH
+ * Unified Row 2 (solo tty) and Split TTY tile headers. Holds strictly the
+ * extra pane-scoped TTY actions (Find, Export ▸, Copy pane ID) with zero
+ * duplication of controls already visible on the TTY bar.
+ */
+export function TtyOverflowMenu({
+  altScreen,
+  paneId,
+  canFindAndExport = true,
+  onFind,
+  onExport,
+}: {
+  altScreen: boolean;
+  paneId?: string | null;
+  canFindAndExport?: boolean;
+  onFind?: () => void;
+  onExport?: (action: ExportAction) => void;
+}) {
+  const [open, setOpen] = useState(false);
   const shortcut = useActionChord("terminal-find");
+  const toast = useOptionalToast();
+  const { refs, floatingStyles, context } = useFloating({
+    open,
+    onOpenChange: setOpen,
+    placement: "bottom-end",
+    strategy: "fixed",
+    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    whileElementsMounted: autoUpdate,
+  });
+  const { getReferenceProps, getFloatingProps } = useInteractions([
+    useClick(context),
+    useDismiss(context),
+    useRole(context, { role: "menu" }),
+  ]);
+  useOccludes("transient", open);
+
+  if (!canFindAndExport && !paneId) return null;
+
+  const triggerFind = () => {
+    setOpen(false);
+    if (onFind) onFind();
+    else document.dispatchEvent(new CustomEvent(TERMINAL_FIND_OPEN_EVENT));
+  };
+
+  const triggerExport = (action: ExportAction) => {
+    setOpen(false);
+    if (onExport) onExport(action);
+    else document.dispatchEvent(new CustomEvent(EXPORT_EVENT, { detail: { action } }));
+  };
+
+  const triggerCopyPaneId = async () => {
+    if (!paneId) return;
+    setOpen(false);
+    const ok = await copyToClipboard(paneId);
+    toast?.addToast(ok ? "Pane ID copied" : "Copy failed — clipboard unavailable");
+  };
+
   return (
     <>
-      <button
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        className={controlClass({ variant: "menu-row" })}
-        onClick={() => document.dispatchEvent(new CustomEvent(TERMINAL_FIND_OPEN_EVENT))}
-      >
-        <FindGlyph />
-        <span className="flex-1 whitespace-nowrap">Find in terminal</span>
-        {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
-      </button>
-      <MenuDisclosure label="Export terminal output" icon={<ExportGlyph />}>
-        {exportsByAction.map(([action, label]) => {
-          const disabled = action === "history" && altScreen;
-          return (
-            <button
-              key={action}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={disabled}
-              className={controlClass({ variant: "menu-row", disabled })}
-              onClick={() => document.dispatchEvent(new CustomEvent(EXPORT_EVENT, { detail: { action } }))}
-            >
-              {label}{disabled && " (no scrollback on alternate screen)"}
-            </button>
-          );
-        })}
-      </MenuDisclosure>
+      <Tip label={open ? undefined : "More terminal actions"}>
+        <button
+          ref={refs.setReference}
+          type="button"
+          data-no-tile-drag
+          aria-label="More terminal actions"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          className={controlClass({
+            variant: "toggle",
+            base: VERB_BUTTON_BASE,
+            rest: "text-text-secondary hover:bg-bg-card hover:text-text-primary",
+            ringed: true,
+            pressed: open,
+          })}
+          {...getReferenceProps()}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      </Tip>
+      {open && (
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            style={floatingStyles}
+            {...getFloatingProps()}
+            role="menu"
+            aria-label="More terminal actions"
+            data-testid="tty-overflow-menu"
+            className="rk-shell-no-drag z-50 min-w-[230px] rounded-md border border-border bg-bg-primary py-1.5 font-mono text-xs text-text-primary shadow-lg"
+          >
+            {canFindAndExport && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className={controlClass({ variant: "menu-row" })}
+                  onClick={triggerFind}
+                >
+                  <FindGlyph />
+                  <span className="flex-1 whitespace-nowrap">Find in terminal</span>
+                  {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
+                </button>
+                <MenuDisclosure label="Export terminal output" icon={<ExportGlyph />}>
+                  {exportsByAction.map(([action, label]) => {
+                    const disabled = action === "history" && altScreen;
+                    return (
+                      <button
+                        key={action}
+                        type="button"
+                        role="menuitem"
+                        tabIndex={-1}
+                        disabled={disabled}
+                        className={controlClass({ variant: "menu-row", disabled })}
+                        onClick={() => triggerExport(action)}
+                      >
+                        {label}{disabled && " (no scrollback on alternate screen)"}
+                      </button>
+                    );
+                  })}
+                </MenuDisclosure>
+              </>
+            )}
+            {paneId && (
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={controlClass({ variant: "menu-row" })}
+                onClick={triggerCopyPaneId}
+              >
+                <CopyIcon />
+                <span className="flex-1">Copy pane ID</span>
+                <span className="text-text-secondary">{paneId}</span>
+              </button>
+            )}
+          </div>
+        </FloatingPortal>
+      )}
     </>
-  );
-}
-
-export function RenameTabMenuRow() {
-  const shortcut = useActionChord("window-rename");
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={controlClass({ variant: "menu-row" })}
-      onClick={() => document.dispatchEvent(new CustomEvent("window-heading:rename"))}
-    >
-      <span className="w-[14px] shrink-0 text-center text-[11px]" aria-hidden="true">✎</span>
-      <span className="flex-1 whitespace-nowrap">Rename tab</span>
-      {shortcut && <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>{shortcut}</kbd>}
-    </button>
-  );
-}
-
-export function CopyPaneRow({ paneId }: { paneId: string }) {
-  const { addToast } = useToast();
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={controlClass({ variant: "menu-row" })}
-      onClick={async () => addToast(await copyToClipboard(paneId) ? "Pane ID copied" : "Copy failed — clipboard unavailable")}
-    >
-      <CopyIcon />
-      <span className="flex-1">Copy pane ID</span>
-      <span className="text-text-secondary">{paneId}</span>
-    </button>
   );
 }

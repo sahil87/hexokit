@@ -83,13 +83,16 @@ describe("Shell", () => {
     expect(outerGrid().style.gridTemplateAreas).toContain('"stage"');
     expect(outerGrid().style.gridTemplateAreas).toContain('"statusbar"');
     expect(outerGrid().style.gridTemplateAreas).not.toContain("topbar");
-    // The stage: inset ground, 2px top / 6px side & bottom padding and 6px
-    // column gap, sidebar + content columns with the bottombar scoped to the
-    // content column.
+    // The stage: inset ground, 2px top / 6px side padding and 0px bottom so
+    // the flush sidebar runs to the bottom edge (locking SectionRail across
+    // StatusBar expand/collapse), while a 6px trailing row keeps the floating
+    // content/bottombar column inset above the bottom edge.
     expect(stage().style.gridArea).toBe("stage");
+    expect(stage().style.gridTemplateRows).toBe(`1fr auto ${STAGE_PADDING_PX}px`);
     expect(stage().style.gridTemplateAreas).toContain('"sidebar content"');
     expect(stage().style.gridTemplateAreas).toContain('"sidebar bottombar"');
-    expect(stage().style.padding).toBe(`${STAGE_TOP_PADDING_PX}px ${STAGE_PADDING_PX}px ${STAGE_PADDING_PX}px`);
+    expect(stage().style.gridTemplateAreas).toContain('"sidebar ."');
+    expect(stage().style.padding).toBe(`${STAGE_TOP_PADDING_PX}px ${STAGE_PADDING_PX}px 0px`);
     // No row-gap: grid gaps charge between tracks even at zero track height,
     // so a stage row-gap would sink the content column below the row-spanning
     // sidebar whenever the bottombar row is empty. The footer owns the seam,

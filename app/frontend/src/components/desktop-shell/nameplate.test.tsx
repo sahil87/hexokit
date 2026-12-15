@@ -45,14 +45,42 @@ afterEach(() => {
 });
 
 describe("Nameplate", () => {
-  it("keeps the OS, connection type and agent count below the active terminal host", () => {
-    const { rerender } = render(<Nameplate data={data} connected />);
-    expect(shownKeys()).toEqual(["os", "link", "agents"]);
-    expect(screen.getByRole("button", { name: "Host details: ws-01" })).toBeVisible();
+  it("renders a single-line Row 1 host pill without a second metadata line and surfaces OS, link, and agent count in HostDetails", () => {
+    const { rerender } = render(
+      <MetricsProvider value={null}>
+        <HostMetricsProvider value={null}>
+          <Nameplate data={data} connected />
+        </HostMetricsProvider>
+      </MetricsProvider>,
+    );
+    expect(shownKeys()).toEqual([]);
+    const trigger = screen.getByRole("button", { name: "Host details: ws-01" });
+    expect(trigger).toBeVisible();
     expect(screen.getByLabelText("Connected")).toBeVisible();
-    rerender(<Nameplate data={data} connected={false} />);
+
+    fireEvent.click(trigger);
+    const meta = screen.getByTestId("host-details-meta");
+    expect(meta).toHaveTextContent("Linux · Tailscale · 11 agents");
+    expect(meta.querySelector('svg[role="img"]')).toHaveAttribute(
+      "aria-label",
+      "network host (Tailscale / LAN)",
+    );
+
+    rerender(
+      <MetricsProvider value={null}>
+        <HostMetricsProvider value={null}>
+          <Nameplate data={data} connected={false} />
+        </HostMetricsProvider>
+      </MetricsProvider>,
+    );
     expect(screen.getByLabelText("Disconnected")).toBeVisible();
-    rerender(<Nameplate data={data} />);
+    rerender(
+      <MetricsProvider value={null}>
+        <HostMetricsProvider value={null}>
+          <Nameplate data={data} />
+        </HostMetricsProvider>
+      </MetricsProvider>,
+    );
     expect(shownKeys()).toEqual(["userMachine", "os", "link", "agents"]);
   });
 

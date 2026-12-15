@@ -151,7 +151,10 @@ function ShellTitlebarStripInner({
     const rect = anchor.getBoundingClientRect();
     const ax = lightAx(rect.left - rootLeft, rect.width > 0 ? rect.width : 18);
     const shown = root.querySelectorAll<HTMLElement>("[data-np-shown]");
-    const lastEl = shown.length > 0 ? shown[shown.length - 1] : null;
+    const lastEl =
+      shown.length > 0
+        ? shown[shown.length - 1]
+        : root.querySelector<HTMLElement>('[data-testid="shell-nameplate-name"]');
     setLight(ax, lightDx(lastEl ? lastEl.getBoundingClientRect().right - rootLeft : null, ax));
   }, [hoverId, dragging, setLight]);
 

@@ -1,5 +1,5 @@
 import type { TerminalToolbar } from "@/contexts/top-bar-slot-context";
-import { CopyPaneRow, RenameTabMenuRow, TerminalHeading, TerminalMenuRows, type TerminalHeadingRename } from "./minimal-terminal";
+import { TerminalHeading, type TerminalHeadingRename } from "./minimal-terminal";
 import { createPortal } from "react-dom";
 import { boardLabel, builtinBoard } from "@/lib/builtin-boards";
 import { useCallback, useState, useRef, useEffect, useLayoutEffect, type ReactNode, type RefObject } from "react";
@@ -11,7 +11,6 @@ import { useOptionalInstanceAccent } from "@/contexts/instance-accent-context";
 import { STAGE_COLUMN_GAP_PX, STAGE_PADDING_PX } from "@/components/shell/shell";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useSplitPane } from "@/hooks/use-split-pane";
-import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { useToast } from "@/components/toast";
 import { useUpdateClick } from "@/hooks/use-update-click";
 import { useUpdateNotification } from "@/contexts/session-context";
@@ -932,7 +931,6 @@ export function TopBar({
   const twoRowDesktop = !isMobile && (leftSlot !== undefined || toolSlot !== undefined);
   const showAgentTab = mode === "terminal" && !!terminalToolbar && !!currentWindow && !isMobile;
   const paneActions = showAgentTab ? terminalToolbar.paneActions : undefined;
-  const activePaneId = currentWindow?.panes?.find((p) => p.isActive)?.paneId;
   const hamburgerOpen = sidebarOpen;
   const sidebarChord = useActionChord("sidebar-toggle");
 
@@ -1187,7 +1185,7 @@ export function TopBar({
       id: "split",
       modes: ["terminal", "board"],
       menuGroup: "window",
-      hidden: mode === "board" ? !focusedPane : !currentWindow,
+      hidden: showAgentTab || (mode === "board" ? !focusedPane : !currentWindow),
       menuOnly: mode === "terminal",
       barRender: () =>
         mode === "board" ? (
@@ -1212,55 +1210,14 @@ export function TopBar({
           </>
         ) : null,
     },
-    {
-      id: "terminal-tools",
-      modes: ["terminal"],
-      menuGroup: "view",
-      menuOnly: true,
-      hidden: !showAgentTab,
-      barRender: () => null,
-      menuRender: () => <TerminalMenuRows altScreen={currentWindow?.altScreen === true} />,
-    },
-    {
-      id: "status-bar-toggle",
-      modes: ["terminal", "board", "server"],
-      menuGroup: "view",
-      menuOnly: true,
-      hidden: isMobile,
-      barRender: () => null,
-      menuRender: () => <StatusBarToggleMenuRow />,
-    },
-    {
-      id: "rename-tab",
-      modes: ["terminal"],
-      menuGroup: "window",
-      menuOnly: true,
-      hidden: !showAgentTab,
-      barRender: () => null,
-      menuRender: () => <RenameTabMenuRow />,
-    },
-    {
-      id: "copy-pane-id",
-      modes: ["terminal"],
-      menuGroup: "window",
-      menuOnly: true,
-      hidden: !showAgentTab || !activePaneId,
-      barRender: () => null,
-      menuRender: () => activePaneId ? <CopyPaneRow paneId={activePaneId} /> : null,
-    },
-    // ▦ Layout chip (260812-ab5v R9) — terminal-only, L1 tier: click opens a
-    // popover of the template glyphs for the CURRENT tile count (current
-    // marked, direct jump via `applyTemplate` → `onApplyLayout`); the template
-    // cycle chord is the registry's `layout-cycle` binding with palette parity
-    // (`Layout: Cycle Template`). Overflowed, its rows are one `Layout: …`
-    // radio row per template (LayoutMenuRows). Hidden until AppShell registers
-    // the layout slot (or off the window route).
+    // ▦ Layout chip — terminal-only, L1 tier. Hidden on desktop terminal
+    // (`showAgentTab`), where solo Layout: Single is redundant and split mode
+    // surfaces LayoutChip directly in Row 2.
     {
       id: "layout",
-      menuOnly: showAgentTab,
       modes: ["terminal"],
       menuGroup: "view",
-      hidden: !(mode === "terminal" && currentWindow && layout && onApplyLayout),
+      hidden: showAgentTab || !(mode === "terminal" && currentWindow && layout && onApplyLayout),
       barRender: () =>
         layout && onApplyLayout ? (
           <LayoutChip layout={layout} onApply={applyLayoutTemplate} disabled={layoutTemplatesDisabled} />
@@ -1320,10 +1277,9 @@ export function TopBar({
     },
     {
       id: "copy-link",
-      menuOnly: showAgentTab,
       modes: ["terminal"],
       menuGroup: "window",
-      hidden: !(mode === "terminal" && currentWindow && server),
+      hidden: showAgentTab || !(mode === "terminal" && currentWindow && server),
       barRender: (probe) =>
         currentWindow && server ? (
           <CopyLinkButton server={server} windowId={currentWindow.windowId} probe={probe} />
@@ -1334,22 +1290,11 @@ export function TopBar({
         ) : null,
     },
     {
-      // Close-pane / Kill ✕ — MENU-ONLY as of 260731-oiho: a destructive
-      // control sat one bar slot from Refresh (misclick trap), so it lives in
-      // the chevron menu now (plus the palette's `Pane: Close` / the board
-      // kill entries). Terminal mode kills the current window's active pane
-      // (immediate close-pane). Board mode (co9z) is a consequence-gated KILL:
-      // the row reads "Kill" and, via `onRequestKill`, opens BoardPage's confirm
-      // dialog (with an `Unpin instead` escape) instead of firing immediately —
-      // a board Kill destroys the window everywhere, not just the board pane. The
-      // confirmed kill's self-heal refetch is owned by BoardPage
-      // (`executeKillWindow`'s `onSettled`), not signalled back through the row.
-      // Disabled on board when there is no focused tile.
       id: "close-pane",
       modes: ["terminal", "board"],
       menuOnly: true,
       menuGroup: "window",
-      hidden: mode === "terminal" && !currentWindow,
+      hidden: showAgentTab || (mode === "terminal" && !currentWindow),
       barRender: () => null,
       menuRender: () =>
         mode === "board" ? (
@@ -1364,19 +1309,8 @@ export function TopBar({
           <ClosePaneMenuRow server={server} windowId={currentWindow.windowId} label="Close pane" />
         ) : null,
     },
-    // L3 — always (all four modes): update chip · refresh · settings gear
-    // (260812-d1at — the gear relocated here from the sidebar footer; Help,
-    // Keyboard, and Theme moved with it but are `menuOnly` App-section rows
-    // below). The notification bell folded into the settings dialog in
-    // 260724-6j1v and stays there.
-    // The UpdateChip has NO menu row: when overflowed, its function merges into
-    // the version row (the menu component owns that — including the dismissed-
-    // pending update surface and the resting version + ⟳ check affordance,
-    // 260720-ml7k). `hidden` keeps it out of the candidate set entirely when it
-    // wouldn't render (not qualifying / dev / dismissed) so it never reserves
-    // width or an empty slot. The chip IS the unified update button's promoted
-    // form; promotion/demotion is pure derivation from `showChip` + fit — never
-    // imperative movement.
+    // L3 — always (all four modes): update chip · what's new / settings gear ·
+    // refresh (immediately left of the trailing `⋮` overflow trigger in all states).
     {
       id: "update-chip",
       modes: ["terminal", "board", "server", "host"],
@@ -1384,14 +1318,6 @@ export function TopBar({
       hidden: !showChip,
       barRender: () => <UpdateChip />,
       menuRender: () => null,
-    },
-    {
-      id: "refresh",
-      menuOnly: showAgentTab,
-      modes: ["terminal", "board", "server", "host"],
-      menuGroup: "app",
-      barRender: () => <RefreshButton />,
-      menuRender: () => <RefreshMenuRow />,
     },
     // What's new — replaces the Settings gear's in-bar L3 slot while the
     // desktop sidebar head is shown (`headShown`: the Settings button is
@@ -1418,6 +1344,13 @@ export function TopBar({
       menuGroup: "app",
       barRender: () => <SettingsGearButton />,
       menuRender: () => <SettingsMenuRow />,
+    },
+    {
+      id: "refresh",
+      modes: ["terminal", "board", "server", "host"],
+      menuGroup: "app",
+      barRender: () => <RefreshButton />,
+      menuRender: () => <RefreshMenuRow />,
     },
     // Help / Keyboard / Theme (260812-d1at) — the sidebar footer's other three
     // actions, relocated to the chevron menu's App section. MENU-ONLY: they
@@ -3644,26 +3577,6 @@ function SettingsMenuRow() {
           {chord}
         </kbd>
       )}
-    </button>
-  );
-}
-
-function StatusBarToggleMenuRow() {
-  const [expanded, setExpanded] = useStatusBarExpanded();
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      onClick={() => setExpanded(!expanded)}
-      className={controlClass({ variant: "menu-row" })}
-    >
-      <span className="w-[14px] shrink-0 text-center text-[13px] leading-none" aria-hidden="true">
-        {expanded ? "‹" : "›"}
-      </span>
-      <span className="flex-1 whitespace-nowrap">
-        {expanded ? "Collapse status bar" : "Expand status bar"}
-      </span>
     </button>
   );
 }

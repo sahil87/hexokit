@@ -231,6 +231,7 @@ import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/componen
 import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { buildForkWindowActions } from "@/lib/palette/fork";
 import { PaneSegment, PopOutButton } from "@/components/pane-segment";
+import { TtyOverflowMenu } from "@/components/minimal-terminal";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
 import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
@@ -6713,6 +6714,10 @@ function AppShell() {
             {!coarsePointer && (!isShell() || canShellPopout()) && (
               <PopOutButton label="Terminal" onClick={() => popOut("tty", layoutRectsRef.current?.().get("tty"))} />
             )}
+            <TtyOverflowMenu
+              altScreen={currentWindow.altScreen === true}
+              paneId={currentWindow.panes?.find((p) => p.isActive)?.paneId ?? currentWindow.panes?.[0]?.paneId}
+            />
           </>
         ) : undefined,
       } : undefined,

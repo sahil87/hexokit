@@ -146,40 +146,76 @@ for (const status of ["on", "off"]) {
 }
 
 /**
- * Proves: moved actions still target the live primary terminal.
+ * Proves: Row 1 promotes Refresh immediately left of `⋮`, Row 1 `⋮` omits
+ * per-pane TTY tools, TAB duplicates, and Expand status bar, and the TTY
+ * surface's `▾` overflow menu (`More terminal actions`) owns Copy pane ID,
+ * Find in terminal, and Export terminal output against the live primary terminal.
  * Steps:
- * 1. Open the terminal and check host details, menu rows and the active ID.
- * 2. Copy the pane ID and open terminal search from More controls.
- * 3. Expand Export with the keyboard and download a real snapshot.
+ * 1. Open the terminal and verify single-line Host details pill + popover metadata.
+ * 2. Assert Row 1 `Refresh page` is in-bar directly left of `More controls` (`⋮`),
+ *    and `More controls` keeps VIEW/APP rows while omitting TTY tools, TAB duplicates,
+ *    and `Expand status bar`.
+ * 3. Open `More terminal actions` (`▾`) on the TTY bar, copy the active pane ID,
+ *    open terminal Find, and expand Export to download a real `.html` snapshot.
  */
-test("More controls keeps terminal actions available", async ({ page, context }) => {
+test("More controls is slimmed and TTY ▾ keeps terminal actions available", async ({ page, context }) => {
   test.setTimeout(35_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const id = await openTerminal(page);
   await page.getByRole("button", { name: /Host details/ }).click();
-  await expect(page.getByRole("dialog", { name: "Host details" })).toBeVisible();
+  const hostDialog = page.getByRole("dialog", { name: "Host details" });
+  await expect(hostDialog).toBeVisible();
+  await expect(hostDialog.getByTestId("host-details-meta")).toBeVisible();
   await page.keyboard.press("Escape");
-  const more = page.getByRole("button", { name: "More controls" });
+
+  const strip = page.getByTestId("browser-host-strip");
+  const refresh = strip.getByRole("button", { name: "Refresh page" });
+  const more = strip.getByRole("button", { name: "More controls" });
+  await expect(refresh).toBeVisible();
+  const refreshBox = (await refresh.boundingBox())!;
+  const moreBox = (await more.boundingBox())!;
+  expect(refreshBox.x).toBeLessThan(moreBox.x);
+
   const menu = page.getByRole("menu", { name: "More controls" });
   await more.click();
-  for (const label of ["Operator", "Layout", "Refresh page", "What's new", "Find in terminal", "Export terminal output"]) {
+  for (const label of ["Fixed width", "Operator", "What's new"]) {
     await expect(menu).toContainText(label);
   }
+  for (const omitted of [
+    "Expand status bar",
+    "Find in terminal",
+    "Export terminal output",
+    "Copy pane ID",
+    "Split horizontal",
+    "Rename tab",
+    "Copy tab link",
+    "Close pane",
+    "Layout",
+  ]) {
+    await expect(menu).not.toContainText(omitted);
+  }
+  await page.keyboard.press("Escape");
+
+  const ttyMore = page.getByRole("button", { name: "More terminal actions" });
+  const ttyMenu = page.getByRole("menu", { name: "More terminal actions" });
+  await ttyMore.click();
   const paneId = paneIdForWindow(id);
-  const copy = menu.getByRole("menuitem", { name: /Copy pane ID/ });
+  const copy = ttyMenu.getByRole("menuitem", { name: /Copy pane ID/ });
   await expect(copy).toContainText(paneId);
   await copy.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(paneId);
-  await more.click();
-  await menu.getByRole("menuitem", { name: "Find in terminal" }).click();
+
+  await ttyMore.click();
+  await ttyMenu.getByRole("menuitem", { name: "Find in terminal" }).click();
   await expect(page.getByPlaceholder("Find in terminal")).toBeFocused();
   await page.keyboard.press("Escape");
-  await more.click();
-  await menu.getByRole("menuitem", { name: "Export terminal output" }).press("ArrowRight");
+
+  await ttyMore.click();
+  await ttyMenu.getByRole("menuitem", { name: "Export terminal output" }).click();
   const download = page.waitForEvent("download");
-  await menu.getByRole("menuitem", { name: /Download snapshot/ }).click();
+  await ttyMenu.getByRole("menuitem", { name: /Download snapshot/ }).click();
   expect((await download).suggestedFilename()).toMatch(/\.html$/);
-  await expect(menu).toBeHidden();
+  await expect(ttyMenu).toBeHidden();
 });
 
 /**
@@ -233,16 +269,19 @@ test("Open in and per-tile controls survive layout changes", async ({ page }) =>
 /**
  * Proves: Row 1 remains anchored across terminal, workspace, board, and host
  * routes with identical left-to-right control order, `[⬡]` appears when the
- * sidebar closes, and the expandable StatusBar transitions through `›`/`‹`,
- * including left-aligned `‹` when the sidebar is collapsed.
+ * sidebar closes, and expanding/collapsing StatusBar via `›`/`‹` keeps
+ * `SectionRail` pixel-locked (`ΔY = 0px`, `ΔX = 0px`) with zero left-panel
+ * height shift.
  * Steps:
- * 1. Load a terminal route; verify Row 1 controls and vertical three-dots `⋮` trigger.
- * 2. Click `›` in the sidebar footer to expand StatusBar, verify persistence across reload,
- *    collapse the sidebar to verify left-aligned `‹` on StatusBar, then collapse StatusBar.
- * 3. Reopen sidebar, collapse via `More controls` / verify Workspace, Board, and Host `/`
+ * 1. Load a terminal route; verify Row 1 controls, Refresh button, and `⋮` trigger.
+ * 2. Measure `SectionRail`'s bounding box collapsed, click `›` to expand StatusBar,
+ *    assert zero vertical or horizontal shift (`|ΔY| <= 1`, `|ΔX| <= 1`), and verify
+ *    persistence across reload.
+ * 3. Collapse the sidebar to verify left-aligned `‹` on StatusBar and `Gear → Refresh → ⋮`
+ *    order in Row 1, collapse StatusBar, then verify Workspace, Board, and Host `/`
  *    Row 1 portals (`[+ Group]` / `[+ Workspace]` and no sidebar toggle on `/`).
  */
-test("Row 1 stays persistent across routes and StatusBar expands/collapses via › and ‹", async ({ page }) => {
+test("Row 1 stays persistent across routes and StatusBar expands/collapses via › and ‹ with zero rail shift", async ({ page }) => {
   test.setTimeout(45_000);
   await openTerminal(page);
   const strip = page.getByTestId("browser-host-strip");
@@ -250,26 +289,38 @@ test("Row 1 stays persistent across routes and StatusBar expands/collapses via �
   await expect(strip.getByRole("button", { name: "Go back" })).toBeVisible();
   await expect(strip.getByRole("button", { name: "Go forward" })).toBeVisible();
   await expect(strip.getByTestId("new-split-primary")).toHaveText("+ Tab");
+  await expect(strip.getByRole("button", { name: "Refresh page" })).toBeVisible();
   await expect(strip.getByRole("button", { name: "More controls" }).locator('[data-icon="more-vertical"]')).toBeVisible();
 
   await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  const railBefore = (await page.getByTestId("section-rail").boundingBox())!;
   await page.getByRole("button", { name: "Expand status bar" }).click();
   await expect(page.getByTestId("status-bar")).toBeVisible();
+  const railAfter = (await page.getByTestId("section-rail").boundingBox())!;
+  expect(Math.abs(railAfter.y - railBefore.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(railAfter.x - railBefore.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(railAfter.width - railBefore.width)).toBeLessThanOrEqual(1);
+
   await page.reload();
   await expect(page.getByTestId("status-bar")).toBeVisible({ timeout: READY_TIMEOUT });
 
-  // Collapse sidebar while StatusBar is expanded -> left-aligned ‹ on StatusBar.
+  // Collapse sidebar while StatusBar is expanded -> left-aligned ‹ on StatusBar and Gear → Refresh → ⋮.
   await strip.getByRole("button", { name: "Toggle navigation" }).click();
   await expect(page.locator("header").getByRole("link", { name: "HexoKit home" })).toBeVisible();
+  const gearBox = (await strip.getByRole("button", { name: "Open settings" }).boundingBox())!;
+  const refreshBox = (await strip.getByRole("button", { name: "Refresh page" }).boundingBox())!;
+  const moreBox = (await strip.getByRole("button", { name: "More controls" }).boundingBox())!;
+  expect(gearBox.x).toBeLessThan(refreshBox.x);
+  expect(refreshBox.x).toBeLessThan(moreBox.x);
+
   const collapsedControls = page.getByTestId("status-bar-collapsed-controls");
   await expect(collapsedControls).toBeVisible();
   await collapsedControls.getByRole("button", { name: "Collapse status bar" }).click();
   await expect(page.getByTestId("status-bar")).toHaveCount(0);
 
-  // Re-expand via More controls menu, then collapse back via rail ‹.
+  // Reopen sidebar and verify Expand/Collapse round-trip via rail › / ‹.
   await strip.getByRole("button", { name: "Toggle navigation" }).click();
-  await strip.getByRole("button", { name: "More controls" }).click();
-  await page.getByRole("menuitem", { name: /Expand status bar/ }).click();
+  await page.getByRole("button", { name: "Expand status bar" }).click();
   await expect(page.getByTestId("status-bar")).toBeVisible();
   await page.getByRole("button", { name: "Collapse status bar" }).click();
   await expect(page.getByTestId("status-bar")).toHaveCount(0);
