@@ -74,7 +74,7 @@ function ExecutionMatrixBadge({
       aria-hidden="true"
       data-testid={decorative ? undefined : "status-matrix"}
       data-execution={execution}
-      className={`absolute -right-[3.5px] -bottom-[3px] w-[12.5px] h-[12.5px] rounded-full inline-flex items-center justify-center pointer-events-none bg-[var(--rk-dot-cutout,var(--color-bg-chrome))] ${EXECUTION_COLOR[execution]}`}
+      className={`absolute -right-[3.5px] -bottom-[3px] w-[12.5px] h-[12.5px] rounded-full inline-flex items-center justify-center pointer-events-none ${EXECUTION_COLOR[execution]}`}
     >
       <svg
         width="10.5"
@@ -152,12 +152,23 @@ export function StatusDot({
   const state = statusDotState(win, { unread: isUnread });
   const label = dotLabel(win, state);
 
-  const iconOpacityClass =
+  const badgeExecution =
+    state.execution === "working" ||
+    state.execution === "waiting" ||
+    state.execution === "failed"
+      ? state.execution
+      : null;
+
+  const iconClass = [
     state.execution === "unknown"
       ? "opacity-45"
       : state.cli === "terminal" && state.execution === "idle"
         ? "opacity-60"
-        : "";
+        : "",
+    badgeExecution ? "rk-cli-badge-cutout" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const common = decorative
     ? { "aria-hidden": true as const }
@@ -176,12 +187,10 @@ export function StatusDot({
         cli={state.cli}
         size={14}
         decorative={decorative}
-        className={iconOpacityClass}
+        className={iconClass}
       />
-      {(state.execution === "working" ||
-        state.execution === "waiting" ||
-        state.execution === "failed") && (
-        <ExecutionMatrixBadge execution={state.execution} decorative={decorative} />
+      {badgeExecution && (
+        <ExecutionMatrixBadge execution={badgeExecution} decorative={decorative} />
       )}
     </span>
   );

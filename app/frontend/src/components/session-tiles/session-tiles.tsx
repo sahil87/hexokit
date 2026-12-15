@@ -59,7 +59,6 @@ function WindowTileButton({
         }}
         disabled={ghost}
         data-testid={ghost ? undefined : `window-tile-${sessionName}-${win.index}`}
-        style={{ ["--rk-dot-cutout" as string]: "var(--color-bg-primary)" }}
         className={`w-full text-left rounded border border-border bg-bg-primary hover:border-text-secondary transition-colors p-2 min-h-[36px] coarse:min-h-[44px]${ghost ? " opacity-50 animate-pulse" : ""}`}
       >
         <div className={`flex items-center justify-between gap-2${tileUrl ? " pr-7" : ""}`}>
