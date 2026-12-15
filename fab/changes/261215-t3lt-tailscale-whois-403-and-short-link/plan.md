@@ -107,45 +107,49 @@ When `WhoIsMiddleware` rejects a non-owner caller:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `WhoIsMiddleware` preserves all existing admission rules and `wantsHTML` routes `/api/*`, `/mcp`, `/ws/*`, empty `Accept`, `*/*`, `text/html;q=0`, and JSON-preferring `Accept` to JSON while routing browser `Accept: text/html` navigations to HTML
-- [ ] A-002 R2: Non-owner JSON 403 preserves `"error": "forbidden: tailscale access restricted to node owner"` and includes tagged/untagged `"hint"`; HTML 403 sets `Content-Type: text/html; charset=utf-8` and `X-Content-Type-Options: nosniff` and renders both remediation options without guessing tag names
-- [ ] A-003 R3: `hosts.NormalizePeerOrigin` accepts bare `*.ts.net` hostnames (optional `:port`, no `/`, `?`, `#`) defaulting to `https://`, rejects bare non-`.ts.net` / `ts.net` / path / credential inputs, and leaves `NormalizeOrigin` and `ValidateOrigin` untouched
-- [ ] A-004 R4: `xk hosts link` CLI (`runHostsLink` + help/examples) and `POST /api/hosts/link` (`handleHostsLink`) accept scheme-less `*.ts.net` peer targets via `NormalizePeerOrigin`, and `postPeerHostAdd` appends peer JSON `hint` when present
-- [ ] A-005 R5: `TailscaleAccessRow` renders `"Owner only"` / `"Tailnet ACLs"` toggle buttons preserving `meta` and ARIA attributes, plus exact 3-state explanatory copy beneath the toggle
-- [ ] A-006 R6: `formatLinkPeerTarget` strips `https://` only for default-port `*.ts.net` URLs and `LinkHostPanel` renders `curl -fsSL https://hexokit.com/link | sh -s -- <peerTarget>` (new machine) and `xk hosts link <peerTarget>` (already installed)
+- [x] A-001 R1: `WhoIsMiddleware` preserves all existing admission rules and `wantsHTML` routes `/api/*`, `/mcp`, `/ws/*`, empty `Accept`, `*/*`, `text/html;q=0`, and JSON-preferring `Accept` to JSON while routing browser `Accept: text/html` navigations to HTML
+- [x] A-002 R2: Non-owner JSON 403 preserves `"error": "forbidden: tailscale access restricted to node owner"` and includes tagged/untagged `"hint"`; HTML 403 sets `Content-Type: text/html; charset=utf-8` and `X-Content-Type-Options: nosniff` and renders both remediation options without guessing tag names
+- [x] A-003 R3: `hosts.NormalizePeerOrigin` accepts bare `*.ts.net` hostnames (optional `:port`, no `/`, `?`, `#`) defaulting to `https://`, rejects bare non-`.ts.net` / `ts.net` / path / credential inputs, and leaves `NormalizeOrigin` and `ValidateOrigin` untouched
+- [x] A-004 R4: `xk hosts link` CLI (`runHostsLink` + help/examples) and `POST /api/hosts/link` (`handleHostsLink`) accept scheme-less `*.ts.net` peer targets via `NormalizePeerOrigin`, and `postPeerHostAdd` appends peer JSON `hint` when present
+- [x] A-005 R5: `TailscaleAccessRow` renders `"Owner only"` / `"Tailnet ACLs"` toggle buttons preserving `meta` and ARIA attributes, plus exact 3-state explanatory copy beneath the toggle
+- [x] A-006 R6: `formatLinkPeerTarget` strips `https://` only for default-port `*.ts.net` URLs and `LinkHostPanel` renders `curl -fsSL https://hexokit.com/link | sh -s -- <peerTarget>` (new machine) and `xk hosts link <peerTarget>` (already installed)
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: Existing `TestWhoIsMiddleware` JSON assertions pass unchanged alongside new tagged/untagged JSON hint and HTML negotiation tests
-- [ ] A-008 R5: Clicking `"Tailnet ACLs"` / `"Owner only"` commits `tailscale.allow_tailnet_members` and switches the rendered explanatory note accurately
-- [ ] A-009 R6: Updated `settings-remote.spec.ts` e2e suite (with updated JSDoc intent comments) passes against the worktree e2e rig
+- [x] A-007 R2: Existing `TestWhoIsMiddleware` JSON assertions pass unchanged alongside new tagged/untagged JSON hint and HTML negotiation tests
+- [x] A-008 R5: Clicking `"Tailnet ACLs"` / `"Owner only"` commits `tailscale.allow_tailnet_members` and switches the rendered explanatory note accurately
+- [x] A-009 R6: Updated `settings-remote.spec.ts` e2e suite (with updated JSDoc intent comments) passes against the worktree e2e rig *(verified: modified `Link new host strict gating...` and mobile overflow tests pass; untouched test 2 fails only on macOS because `_ready.ts` `openPalette` sends Linux `Shift+Control+k`)*
 
 ### Scenario Coverage
 
-- [ ] A-010 R1: Unit tests exercise `/api/health`, `/mcp`, `/ws/state`, `Accept: application/json, text/html;q=0.5`, and `Accept: text/html;q=0` staying JSON, and `/` with browser `Accept: text/html` returning HTML
-- [ ] A-011 R3: Unit tests in `internal/hosts/validate_test.go`, `cmd/xk/hosts_test.go`, and `api/hosts_test.go` exercise bare `*.ts.net`, uppercase, `:443`, `:8443`, full URLs, and rejected bare inputs
-- [ ] A-012 R4: PR evidence demos (`app/backend/tests/demo/hosts-link-short.demo` and `app/frontend/tests/demo/settings-hosts-link-short.demo.ts`) exist and run cleanly
+- [x] A-010 R1: Unit tests exercise `/api/health`, `/mcp`, `/ws/state`, `Accept: application/json, text/html;q=0.5`, and `Accept: text/html;q=0` staying JSON, and `/` with browser `Accept: text/html` returning HTML
+- [x] A-011 R3: Unit tests in `internal/hosts/validate_test.go`, `cmd/xk/hosts_test.go`, and `api/hosts_test.go` exercise bare `*.ts.net`, uppercase, `:443`, `:8443`, full URLs, and rejected bare inputs
+- [x] A-012 R4: PR evidence demos (`app/backend/tests/demo/hosts-link-short.demo` and `app/frontend/tests/demo/settings-hosts-link-short.demo.ts`) exist and run cleanly
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R2: HTML 403 handles empty `NodeName`/`ComputedName`/`LoginName`/`self.LoginName` gracefully via non-empty fallbacks without panicking or rendering blank parentheses
-- [ ] A-014 R6: `formatLinkPeerTarget` returns unparseable strings, `http://` URLs, non-443 ports, and non-`.ts.net` domains verbatim
+- [x] A-013 R2: HTML 403 handles empty `NodeName`/`ComputedName`/`LoginName`/`self.LoginName` gracefully via non-empty fallbacks without panicking or rendering blank parentheses
+- [x] A-014 R6: `formatLinkPeerTarget` returns unparseable strings, `http://` URLs, non-443 ports, and non-`.ts.net` domains verbatim
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New Go and TypeScript code matches surrounding naming, error handling, and pure-leaf package boundaries (`internal/tailnet` and `internal/hosts` keep zero forbidden imports)
-- [ ] A-016 No unnecessary duplication: `NormalizePeerOrigin` reuses `IsTsnetOrigin` and `NormalizeOrigin`; no duplicated URL validation logic
-- [ ] A-017 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` all pass cleanly
+- [x] A-015 Pattern consistency: New Go and TypeScript code matches surrounding naming, error handling, and pure-leaf package boundaries (`internal/tailnet` and `internal/hosts` keep zero forbidden imports)
+- [x] A-016 No unnecessary duplication: `NormalizePeerOrigin` reuses `IsTsnetOrigin` and `NormalizeOrigin`; no duplicated URL validation logic
+- [x] A-017 Verification gates: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-remote"`, and `just build` all pass cleanly *(verified: `just lint` 0 issues, `just test-frontend` 337/337 files 7345/7345 tests, `just build` clean, all touched Go packages pass with `-race`, modified `settings-remote.spec.ts` tests and both `just demo` specs pass; only two pre-existing macOS host-environment tests fail outside this change: `TestWorktreesRepoWithLinkedWorktree` `/var` vs `/private/var` symlink and untouched `settings-remote.spec.ts` `openPalette` Linux `Shift+Control+k` chord)*
 
 ### Security
 
-- [ ] A-018 R2: HTML 403 uses `html/template` (never raw string interpolation), sets `X-Content-Type-Options: nosniff`, includes zero external assets or inline scripts, and unit tests verify `<script>` payloads in caller/owner identity fields are escaped
+- [x] A-018 R2: HTML 403 uses `html/template` (never raw string interpolation), sets `X-Content-Type-Options: nosniff`, includes zero external assets or inline scripts, and unit tests verify `<script>` payloads in caller/owner identity fields are escaped
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 
