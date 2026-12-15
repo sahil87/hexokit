@@ -21,7 +21,8 @@ test("desktop hosts.yaml sync and Settings → Hosts", async ({
   await page.getByRole("button", { name: "Open settings" }).click();
   await pace(page);
   const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("tab", { name: "Hosts" }).click();
+  const tabName = BEFORE ? "Remote" : "Hosts";
+  await settings.getByRole("tab", { name: tabName }).click();
   await beat(page, 1_000);
 
   if (!BEFORE) {
