@@ -3,88 +3,93 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your laptop rebooted mid-thought. Your agents remember where they were.</title>
-  <meta name="description" content="HexoKit tracks which workspaces went down together on a crash or reboot and can restore tabs with their captured agent conversations back at the prompt.">
+  <title>One agent opened three PRs. One of them is on fire.</title>
+  <meta name="description" content="Multi-PR tabs track every PR a tab produces: a +N badge on the row (red when any fails), a full list in the flyout, and one Open: PR entry per PR in ⌘K.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: unplugged laptop on the left; hexagon-headed HexoKit standing two tabs back up with their agent chats resumed on the right. */
+    /* Resting state: stick figure juggling three PR boxes (#41 green, #42 green, #43 flaming), beside a flyout list card showing all three. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.5; stroke-linejoin: round; }
-    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .restored { fill: color-mix(in srgb, var(--bn-accent) 14%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; animation: rise 4.2s ease-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
-    .zap { fill: none; stroke: var(--bn-warning); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .pr-ok { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .pr-bad { fill: color-mix(in srgb, var(--bn-warning) 24%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2.4; stroke-linejoin: round; }
+    .flame { fill: color-mix(in srgb, var(--bn-warning) 36%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 2; stroke-linejoin: round; transform-box: fill-box; transform-origin: 50% 100%; animation: flicker .48s ease-in-out infinite alternate; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .pill-bad { fill: color-mix(in srgb, var(--bn-warning) 22%, var(--bn-bg)); stroke: var(--bn-warning); stroke-width: 1.8; }
     .dot { fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .muted { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .warn { font: 700 11px ui-monospace, monospace; fill: var(--bn-warning); text-anchor: middle; }
+    .oktxt { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); }
+    .badtxt { font: 700 11px ui-monospace, monospace; fill: var(--bn-warning); }
+    .mutetxt { font: 10.5px ui-monospace, monospace; fill: var(--bn-muted); }
+    .j1 { animation: jug 2.6s ease-in-out infinite; }
+    .j2 { animation: jug 2.6s ease-in-out infinite .85s; }
+    .j3 { animation: jug 2.6s ease-in-out infinite 1.7s; }
 
-    @keyframes rise { 0%, 16% { transform: rotate(-10deg) translateY(8px); opacity: .55; } 34%, 100% { transform: none; opacity: 1; } }
+    @keyframes jug { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+    @keyframes flicker { from { transform: scaleY(1) skewX(-5deg); } to { transform: scaleY(1.2) skewX(5deg); } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a laptop plug has been pulled with a lightning spark and a sad Reboot! note. On the right, hexagon-headed HexoKit stands up a matching shutdown cohort of restored workspace tabs whose agent speech bubble picks up mid-sentence saying: ...so as I was saying.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure juggles three PR boxes labelled #41 (green), #42 (green), and #43 (on fire). On the right, a sidebar row shows #41 with a glowing +2 badge and a hover flyout listing #43 failing first, then #41 and #42 passing, and +2 done collapsed below.">
         <defs>
-          <filter id="rough-recover"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="44"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
+          <filter id="rough-prs"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="43"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-recover)">
+        <g filter="url(#rough-prs)">
           <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
 
-          <!-- left: laptop + yanked power cord -->
-          <rect class="box" x="24" y="72" width="112" height="74" rx="5"></rect>
-          <path class="ink" d="M14 146 H146 L138 158 H22 Z"></path>
-          <path class="ink-soft" d="M58 96 L70 108 M70 96 L58 108 M90 96 L102 108 M102 96 L90 108"></path>
-          <path class="ink" d="M68 126 Q80 118 92 126"></path>
-          <path class="ink" d="M142 152 Q168 156 176 138"></path>
-          <rect class="box" x="172" y="122" width="18" height="16" rx="2"></rect>
-          <path class="ink" d="M177 122 V114 M185 122 V114"></path>
-          <path class="zap" d="M180 90 L172 104 H184 L176 116"></path>
+          <!-- juggler -->
+          <circle class="ink" cx="136" cy="108" r="13"></circle>
+          <circle class="dot" cx="132" cy="105" r="2"></circle><circle class="dot" cx="140" cy="105" r="2"></circle>
+          <path class="ink" d="M132 114 Q136 112 141 115"></path>
+          <path class="ink" d="M136 121 L136 152 M136 152 L124 180 M136 152 L148 180"></path>
+          <path class="ink" d="M136 132 L106 118 L96 102 M136 132 L166 118 L178 102"></path>
 
-          <!-- divider arrow -->
-          <path class="ink-soft" d="M214 114 H254 M246 107 L256 114 L246 121" style="stroke: var(--bn-accent)"></path>
-
-          <!-- HexoKit lifting the shutdown cohort back up -->
-          <path class="hex" d="M286 72 L304 72 L313 88 L304 104 L286 104 L277 88 Z"></path>
-          <circle class="dot" cx="294" cy="86" r="2"></circle><circle class="dot" cx="302" cy="86" r="2"></circle>
-          <path class="ink" d="M291 95 Q298 99 305 94"></path>
-          <path class="ink" d="M295 104 L295 144 M295 144 L283 180 M295 144 L307 180 M295 116 L336 108 M295 116 L274 130"></path>
-
-          <!-- restored cohort cards -->
-          <g class="restored">
-            <rect class="restored" x="348" y="64" width="114" height="106" rx="6"></rect>
-            <path class="ink-soft" d="M362 96 H448 M362 112 H436 M362 128 H444"></path>
+          <!-- three juggled PR boxes -->
+          <g class="j1"><rect class="pr-ok" x="48" y="64" width="48" height="28" rx="5"></rect></g>
+          <g class="j2"><rect class="pr-ok" x="112" y="34" width="48" height="28" rx="5"></rect></g>
+          <g class="j3">
+            <path class="flame" d="M188 64 C184 52 194 42 198 34 C202 44 208 42 212 36 C216 46 222 54 218 64 Z"></path>
+            <rect class="pr-bad" x="178" y="64" width="50" height="28" rx="5"></rect>
           </g>
-          <g class="restored" style="animation-delay: .12s">
-            <rect class="restored" x="478" y="64" width="114" height="106" rx="6"></rect>
-            <path class="ink-soft" d="M492 96 H578 M492 112 H564 M492 128 H572"></path>
-          </g>
+
+          <!-- right: row + flyout list -->
+          <rect class="card" x="292" y="24" width="302" height="36" rx="6"></rect>
+          <rect class="pill-bad" x="544" y="31" width="38" height="22" rx="4"></rect>
+
+          <rect class="card" x="292" y="72" width="302" height="100" rx="7"></rect>
+          <path class="ink-soft" d="M308 100 H578 M308 124 H578 M308 148 H578" style="stroke-width: 1.2"></path>
         </g>
 
-        <text class="warn" x="180" y="80">reboot!</text>
-        <text class="muted" x="80" y="174">tmux gone</text>
-        <text class="tag" x="405" y="84">api · 3 tabs</text>
-        <text class="tag" x="405" y="154">claude resumed</text>
-        <text class="tag" x="535" y="84">web · 2 tabs</text>
-        <text class="tag" x="535" y="154">codex resumed</text>
+        <g class="j1"><text class="oktxt" x="72" y="82" text-anchor="middle">#41</text></g>
+        <g class="j2"><text class="oktxt" x="136" y="52" text-anchor="middle">#42</text></g>
+        <g class="j3"><text class="badtxt" x="203" y="82" text-anchor="middle">#43</text></g>
 
-        <path class="bubble" d="M342 10 H586 Q594 10 594 18 V38 Q594 46 586 46 H430 L414 58 L416 46 H342 Q334 46 334 38 V18 Q334 10 342 10 Z"></path>
-        <text class="say" x="464" y="32" text-anchor="middle">...so as I was saying, ready?</text>
+        <text class="mutetxt" x="306" y="46">auth-refactor</text>
+        <text class="oktxt" x="500" y="46">#41</text>
+        <text class="badtxt" x="563" y="46" text-anchor="middle">+2</text>
+
+        <text class="mutetxt" x="308" y="92">pr</text>
+        <text class="badtxt" x="336" y="92">#43 · open · checks fail ↗</text>
+        <text class="oktxt" x="336" y="116">#41 · open · checks pass ↗</text>
+        <text class="oktxt" x="336" y="140">api#42 · open · checks pass ↗</text>
+        <text class="mutetxt" x="336" y="164">+2 done ▸</text>
+
+        <path class="bubble" d="M18 148 H108 Q116 148 116 156 V174 Q116 182 108 182 H18 Q10 182 10 174 V156 Q10 148 18 148 Z"></path>
+        <text class="say" x="63" y="169" text-anchor="middle">hot potato!</text>
       </svg>
     </div>
-    <h1>Your laptop rebooted mid-thought. Your agents remember where they were.</h1>
-    <p>When a machine reboots or crashes, HexoKit now isolates the exact workspaces that went down together — and can bring their captured agent chats back idle at the prompt.</p>
+    <h1>One agent opened three PRs. One of them is on fire.</h1>
+    <p>Stacked branches, multi-pane tabs, and cross-repo work produce more than one PR. HexoKit now derives and shows every PR a tab owns, live.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Shutdown-cohort offers:</strong> HexoKit seals the active cohort on startup so Recovery shows the workspaces that actually died together, not old closed ones.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Opt-in agent resume:</strong> default restore opens fresh shells; pass <code>--resume</code> (or toggle agent resume) to pick up captured agent chats idle at their composer.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>One command or click:</strong> open <strong>Host Overview → Recovery</strong>, run <code>xk mux snapshot restore &lt;ws&gt; --resume</code>, or ask an agent to follow <code>xk skill restore</code>.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Compact <code>+N</code> badge:</strong> sidebar rows and the status bar keep the primary PR plus <code>+N</code> for the rest — turning red whenever any open PR fails CI or needs changes.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Full list on hover:</strong> the flyout card and <code>PANE</code> register list every PR (failing first, cross-repo prefixed <code>repo#N</code>, merged/closed tucked under <code>+N done ▸</code>).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Keyboard jump &amp; PR watch toggle:</strong> press <code>⌘K</code> → <code>Open: PR</code> for any PR on the tab, and toggle automatic PR nudges anytime under <strong>Settings → General → Behaviour → PR watch</strong>.</span></li>
     </ul>
   </main>
 </body>

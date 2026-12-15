@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tired of babysitting five plans? Hire a Conductor.</title>
+  <meta name="description" content="Run xk conductor to give each plan its own workspace and operator, wake on plan-done, and watch the fleet on the Conductors and Operators boards.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: hexagon-headed Conductor on a podium waving a baton while three operators hold up plan-done flags. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .hex { fill: color-mix(in srgb, var(--bn-accent) 18%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.6; stroke-linejoin: round; }
+    .podium { fill: color-mix(in srgb, var(--bn-fg) 8%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .flag { fill: color-mix(in srgb, var(--bn-accent) 22%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2; stroke-linejoin: round; }
+    .baton { fill: none; stroke: var(--bn-accent); stroke-width: 2.6; stroke-linecap: round; transform-box: fill-box; transform-origin: 0% 100%; animation: conduct 2.2s ease-in-out infinite; }
+    .wave { transform-box: fill-box; transform-origin: 0% 100%; animation: wave 2.8s ease-in-out infinite; }
+    .dot { fill: var(--bn-fg); }
+    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .muted { font: 700 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+
+    @keyframes conduct { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-22deg); } }
+    @keyframes wave { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(10deg); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, hexagon-headed HexoKit stands on a podium conducting with a baton, saying: one workspace per plan. On the right, three workspace operators (auth, billing, search) sit on the Conductors and Operators fleet board, with auth raising a green plan-done flag.">
+        <defs>
+          <filter id="rough-conductor"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="45"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-conductor)">
+          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
+
+          <!-- podium + Conductor -->
+          <rect class="podium" x="48" y="148" width="96" height="32" rx="3"></rect>
+          <path class="hex" d="M86 58 L106 58 L116 75 L106 92 L86 92 L76 75 Z"></path>
+          <circle class="dot" cx="95" cy="73" r="2.2"></circle><circle class="dot" cx="104" cy="73" r="2.2"></circle>
+          <path class="ink" d="M92 82 Q99 87 106 82"></path>
+          <path class="ink" d="M96 92 L96 128 M96 128 L84 148 M96 128 L108 148"></path>
+          <path class="ink" d="M96 104 L74 114 L64 102"></path>
+          <path class="ink" d="M96 104 L126 98"></path>
+          <path class="baton" d="M126 98 L164 76"></path>
+
+          <!-- musical/event arcs -->
+          <path class="ink-soft" d="M174 86 Q204 74 230 88" stroke-dasharray="4 4"></path>
+          <path class="ink-soft" d="M174 106 Q204 102 230 108" stroke-dasharray="4 4"></path>
+
+          <!-- three workspace operators in the fleet -->
+          <rect class="box" x="242" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="272" cy="136" r="10"></circle>
+          <path class="ink" d="M272 146 V170 M272 154 L292 144"></path>
+          <g class="wave">
+            <path class="ink" d="M292 144 V82"></path>
+            <path class="flag" d="M292 82 H356 L348 93 L356 104 H292 Z"></path>
+          </g>
+
+          <rect class="box" x="366" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="419" cy="136" r="10"></circle>
+          <path class="ink" d="M419 146 V170 M419 154 L404 162 M419 154 L434 162"></path>
+
+          <rect class="box" x="490" y="106" width="106" height="72" rx="6"></rect>
+          <circle class="ink" cx="543" cy="136" r="10"></circle>
+          <path class="ink" d="M543 146 V170 M543 154 L528 162 M543 154 L558 162"></path>
+        </g>
+
+        <text class="muted" x="96" y="168">CONDUCTOR</text>
+        <text class="tag" x="322" y="96">plan-done</text>
+        <text class="muted" x="295" y="122">ws: auth</text>
+        <text class="muted" x="419" y="122">ws: billing</text>
+        <text class="muted" x="543" y="122">ws: search</text>
+
+        <path class="bubble" d="M18 10 H248 Q256 10 256 18 V36 Q256 44 248 44 H110 L98 56 L98 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="133" y="31" text-anchor="middle">one workspace per plan. no polling.</text>
+
+        <path class="bubble" d="M398 20 H598 Q606 20 606 28 V48 Q606 56 598 56 H414 L396 68 L404 56 H398 Q390 56 390 48 V28 Q390 20 398 20 Z"></path>
+        <text class="say" x="498" y="42" text-anchor="middle">⌘O / ⇧⌘O for live fleet boards</text>
+      </svg>
+    </div>
+    <h1>Tired of babysitting five plans? Hire a Conductor.</h1>
+    <p>Start one machine-wide Conductor to spin up a dedicated workspace and operator for each plan, wake automatically on <code>plan-done</code>, and ping you when PRs are ready.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span><strong>Event-driven, never polling:</strong> <code>xk conductor</code> launches the Conductor on <code>rk-daemon</code> and subscribes to each workspace's <code>plan-done</code> event instead of burning tokens on a loop.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Built-in fleet boards:</strong> toggle the live <strong>Conductors</strong> (<code>⌘O</code> / <code>⇧Ctrl+O</code>) and <strong>Operators</strong> (<code>⇧⌘O</code>) boards from the sidebar's top fleet strip.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Shorter CLI too:</strong> every <code>rk</code> command now answers to <code>xk</code> — try <code>xk conductor</code> to start yours.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

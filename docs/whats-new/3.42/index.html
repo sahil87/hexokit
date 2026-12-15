@@ -3,111 +3,165 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your sidebar learned to tell Claude from Codex — and how full their heads are.</title>
-  <meta name="description" content="Tabs now wear their agent's CLI icon with a 4-state presence pip. The PANE panel shows live model, effort, context-window %, and tokens/sec.">
+  <title>Your sidebar got new status badges — and an aligned unread rail.</title>
+  <meta name="description" content="Tabs pair each agent's CLI icon with a switchable status badge (Hexagon, 4×4, or 3×3 in Settings → Appearance), an unread rail, and live telemetry.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: three agents with distinct hats and presence pips beside a PANE card showing run/mdl/ctx. */
+    /* Resting state: three CLI badges showing the three badge styles (Hexagon blue working, 4x4 matrix yellow waiting, 3x3 matrix red failed) beside a mini sidebar with the aligned right-edge green unread rail and live telemetry. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
-    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.3; stroke-linejoin: round; }
     .badge { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .bar-bg { fill: color-mix(in srgb, var(--bn-fg) 10%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .bar-fill { fill: color-mix(in srgb, var(--bn-accent) 45%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.6; }
-    .pip-blue { fill: #5aa7ff; stroke: var(--bn-bg); stroke-width: 1.6; }
-    .pip-wait { fill: var(--bn-warning); stroke: var(--bn-bg); stroke-width: 1.6; transform-box: fill-box; transform-origin: 50% 50%; animation: waitpulse 1.5s ease-in-out infinite; }
-    .pip-green { fill: var(--bn-accent); stroke: var(--bn-bg); stroke-width: 1.6; }
-    .halo { fill: none; stroke: var(--bn-warning); stroke-width: 1.8; transform-box: fill-box; transform-origin: 50% 50%; animation: halo 1.5s ease-out infinite; }
-    .dot { fill: var(--bn-fg); }
-    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
+    .cutout { fill: var(--bn-bg); stroke: none; }
+    .hex-blue { fill: #5aa7ff; }
+    .hex-blue-mid { fill: #5aa7ff; opacity: .55; }
+    .hex-blue-dim { fill: #5aa7ff; opacity: .28; }
+    .led-wait { fill: var(--bn-warning); animation: ledpulse 1.15s ease-in-out infinite; }
+    .led-wait-dim { fill: var(--bn-warning); opacity: .18; }
+    .led-red { fill: #f06565; }
+    .led-red-dim { fill: #f06565; opacity: .18; }
+    .unread-dot { fill: var(--bn-accent); }
+    .bar-bg { fill: color-mix(in srgb, var(--bn-fg) 10%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.4; }
+    .bar-fill { fill: color-mix(in srgb, var(--bn-accent) 45%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.4; }
     .cli { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
     .state { font: 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .regk { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); }
-    .regv { font: 11px ui-monospace, monospace; fill: var(--bn-fg); }
-    .regacc { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); }
-    .regwarn { font: 700 11px ui-monospace, monospace; fill: var(--bn-warning); }
+    .hint { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .rowtxt { font: 11px ui-monospace, monospace; fill: var(--bn-muted); }
+    .rowbold { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); }
+    .regk { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-muted); }
+    .regv { font: 10.5px ui-monospace, monospace; fill: var(--bn-fg); }
+    .regacc { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
+    .regwarn { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-warning); }
+    .sweep { animation: ledsweep 1.05s linear infinite; }
+    .sweep2 { animation: ledsweep 1.05s linear infinite .35s; }
+    .sweep3 { animation: ledsweep 1.05s linear infinite .7s; }
 
-    @keyframes waitpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
-    @keyframes halo { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
+    @keyframes ledpulse { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+    @keyframes ledsweep { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, four sidebar tab badges labelled claude, codex, pi, and terminal, wearing presence pips for working (blue), waiting (pulsing yellow), unread (green), and quiet (none). On the right, a PANE register card showing run, mdl with model and effort, and ctx with a context-window fill bar and tokens per second.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, three CLI icon badges (claude, codex, pi) showcase the three switchable status badge styles in Settings -> Appearance: Hexagon (blue working), 4x4 matrix (yellow pulsing waiting exclamation), and 3x3 matrix (red static failed X). On the right, a sidebar card shows bold unread tab names aligned with a vertical column of green unread dots on the far right, above a live model and context telemetry strip.">
         <defs>
-          <filter id="rough-icons"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="40"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+          <filter id="rough-matrix"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="42"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.0"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-icons)">
-          <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
+        <g filter="url(#rough-matrix)">
+          <path class="ink-soft" d="M12 184 Q160 181 310 184 T608 183"></path>
 
-          <!-- four tab icon chips in a lineup -->
-          <rect class="badge" x="26" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="pip-blue" cx="74" cy="124" r="8"></circle>
+          <!-- three CLI icon chips with bottom-right badge cutout -->
+          <rect class="badge" x="22" y="34" width="66" height="66" rx="12"></rect>
+          <circle class="cutout" cx="84" cy="96" r="19"></circle>
 
-          <rect class="badge" x="98" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="halo" cx="146" cy="124" r="8"></circle>
-          <circle class="pip-wait" cx="146" cy="124" r="8"></circle>
+          <rect class="badge" x="116" y="34" width="66" height="66" rx="12"></rect>
+          <circle class="cutout" cx="178" cy="96" r="19"></circle>
 
-          <rect class="badge" x="170" y="76" width="52" height="52" rx="10"></rect>
-          <circle class="pip-green" cx="218" cy="124" r="8"></circle>
+          <rect class="badge" x="210" y="34" width="66" height="66" rx="12"></rect>
+          <circle class="cutout" cx="272" cy="96" r="19"></circle>
 
-          <rect class="badge" x="242" y="76" width="52" height="52" rx="10"></rect>
+          <!-- right top: sidebar rows showing aligned right-edge unread rail -->
+          <rect class="card" x="318" y="18" width="280" height="84" rx="7"></rect>
+          <path class="ink-soft" d="M318 46 H598 M318 74 H598" style="stroke-width: 1.2"></path>
+          <path class="ink-soft" d="M578 24 V96" stroke-dasharray="2 4" style="stroke-width: 1.2"></path>
 
-          <!-- little stick legs under the first three so they feel alive -->
-          <path class="ink" d="M44 128 L40 154 M60 128 L64 154"></path>
-          <path class="ink" d="M116 128 L112 154 M132 128 L136 154"></path>
-          <path class="ink" d="M188 128 L184 154 M204 128 L208 154"></path>
-          <path class="ink-soft" d="M260 128 L258 154 M276 128 L278 154"></path>
-
-          <!-- right: hand-drawn PANE register card -->
-          <rect class="card" x="330" y="34" width="268" height="132" rx="8"></rect>
-          <path class="ink-soft" d="M330 62 H598"></path>
-          <!-- context bar -->
-          <rect class="bar-bg" x="382" y="138" width="196" height="14" rx="4"></rect>
-          <rect class="bar-fill" x="382" y="138" width="128" height="14" rx="4"></rect>
+          <!-- right bottom: live telemetry card -->
+          <rect class="card" x="318" y="112" width="280" height="66" rx="7"></rect>
+          <rect class="bar-bg" x="492" y="154" width="90" height="10" rx="3"></rect>
+          <rect class="bar-fill" x="492" y="154" width="58" height="10" rx="3"></rect>
         </g>
 
-        <text class="cli" x="52" y="106">claude</text>
-        <text class="state" x="52" y="172">working</text>
+        <!-- crisp unfiltered execution badges -->
+        <!-- 1. Hexagon (default) — blue working chase centered at (84, 96) -->
+        <g transform="translate(68, 82) scale(0.5)">
+          <polygon class="hex-blue sweep" points="44,11.2 56,32 47.5,32 39.5,17.2"></polygon>
+          <polygon class="hex-blue sweep2" points="56,32 44,52.8 39.5,46.8 47.5,32"></polygon>
+          <polygon class="hex-blue sweep3" points="44,52.8 20,52.8 24.5,46.8 39.5,46.8"></polygon>
+          <polygon class="hex-blue sweep" points="20,52.8 8,32 16.5,32 24.5,46.8"></polygon>
+          <polygon class="hex-blue sweep2" points="8,32 20,11.2 24.5,17.2 16.5,32"></polygon>
+          <polygon class="hex-blue sweep3" points="20,11.2 44,11.2 39.5,17.2 24.5,17.2"></polygon>
+          <polygon class="hex-blue-mid" points="24.5,17.2 39.5,17.2 47.5,32 32,32"></polygon>
+          <polygon class="hex-blue-dim" points="47.5,32 39.5,46.8 24.5,46.8 32,32"></polygon>
+          <polygon class="hex-blue-mid" points="24.5,46.8 16.5,32 24.5,17.2 32,32"></polygon>
+        </g>
 
-        <text class="cli" x="124" y="106">codex</text>
-        <text class="state" x="124" y="172">waiting</text>
+        <!-- 2. 4x4 matrix — yellow pulsing ! centered at (178, 96) -->
+        <g transform="translate(166, 84)">
+          <circle class="led-wait" cx="8" cy="3" r="2.2"></circle>
+          <circle class="led-wait" cx="15" cy="3" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="3" cy="8" r="2.2"></circle>
+          <circle class="led-wait" cx="8" cy="8" r="2.2"></circle>
+          <circle class="led-wait" cx="15" cy="8" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="20" cy="8" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="3" cy="15" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="8" cy="15" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="15" cy="15" r="2.2"></circle>
+          <circle class="led-wait-dim" cx="20" cy="15" r="2.2"></circle>
+          <circle class="led-wait" cx="8" cy="20" r="2.2"></circle>
+          <circle class="led-wait" cx="15" cy="20" r="2.2"></circle>
+        </g>
 
-        <text class="cli" x="196" y="106">pi</text>
-        <text class="state" x="196" y="172">unread</text>
+        <!-- 3. 3x3 matrix — red static X centered at (272, 96) -->
+        <g transform="translate(260, 84)">
+          <circle class="led-red" cx="4" cy="4" r="2.6"></circle>
+          <circle class="led-red-dim" cx="11.5" cy="4" r="2.6"></circle>
+          <circle class="led-red" cx="19" cy="4" r="2.6"></circle>
+          <circle class="led-red-dim" cx="4" cy="11.5" r="2.6"></circle>
+          <circle class="led-red" cx="11.5" cy="11.5" r="2.6"></circle>
+          <circle class="led-red-dim" cx="19" cy="11.5" r="2.6"></circle>
+          <circle class="led-red" cx="4" cy="19" r="2.6"></circle>
+          <circle class="led-red-dim" cx="11.5" cy="19" r="2.6"></circle>
+          <circle class="led-red" cx="19" cy="19" r="2.6"></circle>
+        </g>
 
-        <text class="cli" x="268" y="106">&gt;_</text>
-        <text class="state" x="268" y="172">quiet</text>
+        <!-- CLI labels & states -->
+        <text class="cli" x="55" y="68">claude</text>
+        <text class="state" x="55" y="130">working</text>
+        <text class="state" x="55" y="143">Hexagon</text>
 
-        <text class="regk" x="346" y="53">PANE</text>
-        <text class="regacc" x="582" y="53" text-anchor="end">live</text>
+        <text class="cli" x="149" y="68">codex</text>
+        <text class="state" x="149" y="130">waiting</text>
+        <text class="state" x="149" y="143">4×4 matrix</text>
 
-        <text class="regk" x="346" y="84">run</text>
-        <text class="regv" x="382" y="84">claude · active</text>
+        <text class="cli" x="243" y="68">pi</text>
+        <text class="state" x="243" y="130">failed</text>
+        <text class="state" x="243" y="143">3×3 matrix</text>
 
-        <text class="regk" x="346" y="106">mdl</text>
-        <text class="regv" x="382" y="106">opus-4-6 · high</text>
+        <text class="hint" x="149" y="168">Settings → Appearance → Status badge</text>
 
-        <text class="regk" x="346" y="128">ctx</text>
-        <text class="regwarn" x="382" y="128">65%</text>
-        <text class="regv" x="412" y="128">· 130k/200k · 52t/s</text>
+        <!-- Sidebar rows + aligned green unread dots -->
+        <text class="rowbold" x="332" y="36">auth-refactor</text>
+        <text class="rowtxt" x="530" y="36">#41</text>
+        <circle class="unread-dot" cx="578" cy="32" r="4"></circle>
 
-        <path class="bubble" d="M24 10 H282 Q290 10 290 18 V40 Q290 48 282 48 H134 L124 62 L120 48 H24 Q16 48 16 40 V18 Q16 10 24 10 Z"></path>
-        <text class="say" x="153" y="33" text-anchor="middle">blue = busy, yellow = needs you</text>
+        <text class="rowtxt" x="332" y="64">docs-cleanup</text>
+
+        <text class="rowbold" x="332" y="92">billing-api</text>
+        <text class="rowtxt" x="520" y="92">#43 +2</text>
+        <circle class="unread-dot" cx="578" cy="88" r="4"></circle>
+
+        <text class="regacc" x="578" y="13" text-anchor="end">unread rail</text>
+
+        <!-- Telemetry card -->
+        <text class="regk" x="332" y="132">mdl</text>
+        <text class="regv" x="364" y="132">opus-4-6 · high</text>
+        <text class="regacc" x="582" y="132" text-anchor="end">click for details</text>
+
+        <text class="regk" x="332" y="162">ctx</text>
+        <text class="regwarn" x="364" y="162">65%</text>
+        <text class="regv" x="394" y="162">· 130k/200k · 52t/s</text>
       </svg>
     </div>
-    <h1>Your sidebar learned to tell Claude from Codex — and how full their heads are.</h1>
-    <p>Every tab now shows its agent's real CLI icon paired with a 4-state presence pip, and the sidebar <code>PANE</code> section tracks live model, effort, context usage, and token speed.</p>
+    <h1>Your sidebar got new status badges — and an aligned unread rail.</h1>
+    <p>Execution and unread attention now live on separate tracks so nothing hides behind a single dot, and live model, effort, and context stats sit right in your terminal header and <code>PANE</code> panel.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Four pips, zero guesswork:</strong> quiet (none), blue (working), pulsing yellow (waiting on you), green (unread reply — clears when viewed).</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>13 CLI icons + <code>&gt;_</code>:</strong> Claude, Codex, Pi, Gemini, Copilot, Kimi, OpenCode, Cursor, Amp, Goose, Kilo Code, Qwen, and Agy.</span></li>
-      <li><span class="tooltag">gig</span><span><strong><code>run</code> / <code>mdl</code> / <code>ctx</code> rows:</strong> live shortened model, effort, context % (amber at 70%, red at 85%), and tok/s via <code>gig chat stats</code> (gig 0.5.15+).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Switchable status badges:</strong> each CLI icon wears a compact badge — blue chase (working), pulsing yellow (waiting), or red <code>×</code> (failed). Pick <strong>Hexagon</strong>, <strong>4×4 matrix</strong>, or <strong>3×3 matrix</strong> in <strong>Settings → Appearance</strong>.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Aligned green unread rail:</strong> finished background tabs go bold with a green dot locked to the right rail (never hidden behind execution badges) and clear when viewed.</span></li>
+      <li><span class="tooltag">gig</span><span><strong>Live <code>run</code> / <code>mdl</code> / <code>ctx</code> telemetry:</strong> click the terminal header's model or <code>% · t/s</code> pill (or open the <code>PANE</code> panel) for model, effort, context %, and tok/s via <code>gig chat stats</code> (gig 0.5.15+).</span></li>
     </ul>
   </main>
 </body>

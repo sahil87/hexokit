@@ -3,92 +3,95 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Every tab has a real address now. Paste it into ⌘K from anywhere.</title>
-  <meta name="description" content="Copy a tab's canonical URL from its hover card or ⌘K, paste it into ⌘K to jump across hosts, or hand it straight to any xk CLI command.">
+  <title>Tap ⌘D to split. Hold ⌘D to pick who moves in.</title>
+  <meta name="description" content="Hold ⌘T or ⌘D for the spawn launcher, Alt+click tabs to split them side by side, or drop up to four into a 2×2 grid.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: postcard with a canonical tab URL flying from one host into a ⌘K search box that teleports to the tab. */
+    /* Resting state: giant ⌘D keycap on the left with a fanned launcher menu, and a 2x2 split grid on the right. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.5; stroke-linejoin: round; }
-    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
-    .palette { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
-    .hit { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: none; }
-    .stamp { fill: color-mix(in srgb, var(--bn-accent) 20%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.6; }
-    .arc { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 6 5; }
+    .keycap { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
+    .keyside { fill: color-mix(in srgb, var(--bn-fg) 14%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .menu { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .tile { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .tile-new { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; animation: pop 3.8s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .dot { fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .url { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
-    .mono { font: 10.5px ui-monospace, monospace; fill: var(--bn-fg); }
-    .muted { font: 10px ui-monospace, monospace; fill: var(--bn-muted); }
-    .glide { animation: glide 3.4s ease-in-out infinite; }
+    .ktxt { font: 700 18px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .mtxt { font: 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .mhead { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
+    .tlbl { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .tlbl-new { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .press { animation: press 3.8s ease-in-out infinite; }
 
-    @keyframes glide { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+    @keyframes press { 0%, 100% { transform: translateY(0); } 20%, 55% { transform: translateY(4px); } }
+    @keyframes pop { 0%, 24% { transform: scale(.86); opacity: .5; } 40%, 100% { transform: scale(1); opacity: 1; } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: a stick figure holds up a postcard stamped with a canonical tab URL (https://hk-box.ts.net/work/12). A dashed green arc carries it into a Cmd+K command palette box showing Jump to hk-box > work > @12, while hexagon-headed HexoKit lands right beside it.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure holds down a giant Cmd+D keycap, popping up a menu offering Shell, Agent, Worktree, and Fork. An arrow points to a 2 by 2 grid of four split tabs on the right, with the newest tile highlighted in green.">
         <defs>
-          <filter id="rough-url"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="42"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+          <filter id="rough-split"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="41"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-url)">
+        <g filter="url(#rough-split)">
           <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
 
-          <!-- sender on the left -->
-          <circle class="ink" cx="56" cy="86" r="13"></circle>
-          <circle class="dot" cx="59" cy="84" r="2"></circle><circle class="dot" cx="65" cy="84" r="2"></circle>
-          <path class="ink" d="M56 99 L56 142 M56 142 L44 178 M56 142 L68 178 M56 112 L88 106 M56 112 L38 128"></path>
+          <!-- stick figure leaning on giant ⌘D keycap -->
+          <circle class="ink" cx="56" cy="84" r="13"></circle>
+          <circle class="dot" cx="59" cy="82" r="2"></circle><circle class="dot" cx="65" cy="82" r="2"></circle>
+          <path class="ink" d="M56 97 L52 138 M52 138 L40 178 M52 138 L66 178 M55 108 L92 122 M55 108 L78 130"></path>
 
-          <!-- postcard with tab URL -->
-          <g class="glide">
-            <rect class="card" x="92" y="70" width="186" height="62" rx="5"></rect>
-            <rect class="stamp" x="246" y="78" width="24" height="20" rx="2"></rect>
-            <path class="ink-soft" d="M104 114 H210 M104 122 H176"></path>
+          <!-- giant keycap -->
+          <path class="keyside" d="M88 164 L88 152 L162 152 L162 164 Q162 174 152 174 H98 Q88 174 88 164 Z"></path>
+          <g class="press">
+            <rect class="keycap" x="88" y="108" width="74" height="50" rx="8"></rect>
           </g>
 
-          <!-- dashed teleport arc -->
-          <path class="arc" d="M284 96 Q314 64 342 86"></path>
-          <path class="ink" d="M336 78 L345 87 L334 91" style="stroke: var(--bn-accent)"></path>
+          <!-- popped launcher menu -->
+          <rect class="menu" x="178" y="56" width="128" height="104" rx="6"></rect>
+          <path class="ink-soft" d="M178 78 H306"></path>
+          <path class="arrow" d="M164 120 Q171 114 176 112"></path>
 
-          <!-- ⌘K palette receiving the pasted URL -->
-          <rect class="palette" x="352" y="48" width="244" height="106" rx="8"></rect>
-          <path class="ink-soft" d="M352 78 H596"></path>
-          <rect class="hit" x="360" y="86" width="228" height="28" rx="4"></rect>
+          <!-- arrow to 2x2 grid -->
+          <path class="arrow" d="M316 110 H352 M344 103 L354 110 L344 117"></path>
 
-          <!-- tiny HexoKit popping out below-right -->
-          <path class="hex" d="M538 142 L552 142 L559 154 L552 166 L538 166 L531 154 Z"></path>
-          <circle class="dot" cx="542" cy="153" r="1.8"></circle><circle class="dot" cx="549" cy="153" r="1.8"></circle>
-          <path class="ink" d="M545 166 L545 180 M545 172 L534 178 M545 172 L556 178"></path>
+          <!-- 2x2 tab split grid -->
+          <rect class="tile" x="368" y="42" width="110" height="62" rx="5"></rect>
+          <rect class="tile" x="486" y="42" width="110" height="62" rx="5"></rect>
+          <rect class="tile" x="368" y="112" width="110" height="62" rx="5"></rect>
+          <rect class="tile-new" x="486" y="112" width="110" height="62" rx="5"></rect>
         </g>
 
-        <g class="glide">
-          <text class="muted" x="104" y="88">TAB ADDRESS</text>
-          <text class="url" x="104" y="104">hk-box.ts.net/work/12</text>
-          <text class="muted" x="258" y="92" text-anchor="middle">@12</text>
-        </g>
+        <g class="press"><text class="ktxt" x="125" y="139">⌘D</text></g>
+        <text class="mhead" x="188" y="71">HOLD ⌘T / ⌘D</text>
+        <text class="mtxt" x="188" y="96">› Agent (worktree)</text>
+        <text class="mtxt" x="188" y="114">› Shell here</text>
+        <text class="mtxt" x="188" y="132">› Fork chat</text>
+        <text class="mtxt" x="188" y="150">› Pick tab…</text>
 
-        <text class="muted" x="364" y="67">⌘K</text>
-        <text class="mono" x="386" y="67">hk-box/work/@12</text>
-        <text class="url" x="368" y="104">› Jump to hk-box › work › @12</text>
-        <text class="muted" x="368" y="132">works in browser, app &amp; xk CLI</text>
+        <text class="tlbl" x="423" y="77">api</text>
+        <text class="tlbl" x="541" y="77">frontend</text>
+        <text class="tlbl" x="423" y="147">tests</text>
+        <text class="tlbl-new" x="541" y="147">+ split tab</text>
 
-        <path class="bubble" d="M18 10 H246 Q254 10 254 18 V36 Q254 44 246 44 H76 L62 56 L62 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
-        <text class="say" x="132" y="31" text-anchor="middle">look at this tab on build-1</text>
+        <path class="bubble" d="M18 10 H248 Q256 10 256 18 V36 Q256 44 248 44 H74 L62 56 L62 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
+        <text class="say" x="133" y="31" text-anchor="middle">tap for quick, hold for options</text>
       </svg>
     </div>
-    <h1>Every tab has a real address now. Paste it into ⌘K from anywhere.</h1>
-    <p>Every tab carries a canonical URL (<code>https://…/workspace/12</code>) and short address (<code>host/workspace/@12</code>) that work identically across the UI, push pings, and the CLI.</p>
+    <h1>Tap ⌘D to split. Hold ⌘D to pick who moves in.</h1>
+    <p><code>⌘T</code> and <code>⌘D</code> now tell a quick tap from a hold, and splitting tabs together scales all the way up to a 2×2 grid.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Copy &amp; Paste-to-Jump:</strong> copy a tab's link from its hover card or <code>⌘K</code> → <em>Tab: Copy Canonical Link</em>, then paste it into <code>⌘K</code> on any host to jump straight there.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Universal CLI targets:</strong> pass a tab URL or <code>host/work/@12</code> straight to <code>xk mux</code>, <code>xk tab</code>, or <code>xk board</code> — local runs directly, remote routes through MCP.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Already in your receipts:</strong> <code>xk tab url</code> prints it, and <code>xk context save</code>, push notifications, and operator briefs include it automatically.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Tap vs. hold:</strong> tap <code>⌘T</code> (new tab) or <code>⌘D</code> (split new tab); hold either key to spawn an agent, worktree, shell, or forked chat in place.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>One-click split:</strong> <code>⌥+click</code> / <code>Alt+click</code> any tab in the same workspace to toggle it beside your active tab — or multi-select and drag onto the canvas.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Sidebar cues:</strong> host tabs wear <code>◫N</code> and on-screen split partners get a dashed green rail, while every tab stays in its real group.</span></li>
     </ul>
   </main>
 </body>
