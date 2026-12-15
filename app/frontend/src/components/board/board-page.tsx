@@ -392,7 +392,6 @@ function BoardPageContent({ name }: { name: string }) {
       "go-forward": () => router.history.forward(),
       "board-switch-conductors": () => navigate(computeRoleBoardToggleTarget("conductors", name)),
       "board-switch-operators": () => navigate(computeRoleBoardToggleTarget("operators", name)),
-      "create-server": paletteGlobals.find((a) => a.id === "create-server")?.onSelect,
       "fork-window": () => {
         const flyout = getActiveFlyoutWindowActions()?.onFork;
         if (flyout) void flyout();

@@ -1,9 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { getWorktrees, type WorktreesResponse } from "@/api/client";
+import {
+  getHopRepos,
+  getWorktrees,
+  scanHopRepos,
+  type HopReposResponse,
+  type WorktreesResponse,
+} from "@/api/client";
 import { Control, controlClass } from "@/components/control";
 import { Dialog } from "@/components/dialog";
 import { INPUT_COARSE, INPUT_FOCUS } from "@/components/controls";
 import { tabFolders, useDirectorySuggestions } from "@/components/folder-path-input";
+import { useOptionalToast } from "@/components/toast";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { chordHintFor, formatCombo } from "@/lib/keybindings";
 import { finalizeSafeName, isValidServerName, toSafeServerName, toSafeSessionName } from "@/lib/names";
@@ -15,6 +22,7 @@ import {
   cycleLevel,
   deriveSheetName,
   isListMatch,
+  matchHopRepos,
   normalizeFolder,
   previewFor,
   windowBranch,
@@ -41,6 +49,8 @@ export type NewSheetSubmit = {
   folder: string | undefined;
   /** Finalized name for group/workspace; undefined for tabs. */
   name: string | undefined;
+  /** Present when the selected folder is an uncloned `hop` repo. */
+  hopRepoToClone?: string;
 };
 
 type NewSheetProps = {
@@ -55,6 +65,8 @@ type NewSheetProps = {
   sessions: ProjectSession[];
   /** Live workspace names, for workspace-name dedupe and the collision rule. */
   workspaceNames: string[];
+  /** Live workspace names keyed by normalized repo path (for `N open` badges). */
+  openWorkspacesByRepoPath?: ReadonlyMap<string, string[]>;
   /** The field's prefill. */
   contextFolder: string;
   contextBranch?: string;
@@ -92,7 +104,20 @@ function FolderRowButton({
       {row.branch && (
         <span className="shrink-0 rounded border border-border px-1 text-[10px] text-accent-green">{row.branch}</span>
       )}
-      {row.meta && <span className="ml-auto shrink-0 text-[10px] text-text-secondary">{row.meta}</span>}
+      {row.group && (
+        <span className="shrink-0 rounded border border-border bg-bg-inset px-1 text-[10px] text-text-secondary">
+          {row.group}
+        </span>
+      )}
+      {row.meta && (
+        <span
+          className={`ml-auto shrink-0 text-[10px] ${
+            row.uncloned ? "text-amber-400" : "text-text-secondary"
+          }`}
+        >
+          {row.meta}
+        </span>
+      )}
     </button>
   );
 }
@@ -110,12 +135,14 @@ export function NewSheet({
   group,
   sessions,
   workspaceNames,
+  openWorkspacesByRepoPath,
   contextFolder,
   contextBranch,
   contextMeta,
   onSubmit,
   onClose,
 }: NewSheetProps) {
+  const toast = useOptionalToast();
   const [level, setLevel] = useState<NewLevel>(
     availableLevels.includes(initialLevel) ? initialLevel : (availableLevels[0] ?? "workspace"),
   );
@@ -125,6 +152,10 @@ export function NewSheet({
   const [suggestIndex, setSuggestIndex] = useState(-1);
   const [justPicked, setJustPicked] = useState(false);
   const [worktrees, setWorktrees] = useState<WorktreesResponse>({ repo: "", worktrees: [] });
+  const [hopData, setHopData] = useState<HopReposResponse>({ status: "missing", repos: [] });
+  const [scanDir, setScanDir] = useState("~/code");
+  const [scanning, setScanning] = useState(false);
+  const [scanDismissed, setScanDismissed] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -134,6 +165,18 @@ export function NewSheet({
   useEffect(() => {
     folderRef.current?.focus();
     folderRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getHopRepos()
+      .then((res) => {
+        if (!cancelled) setHopData(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -180,12 +223,54 @@ export function NewSheet({
       openFolders: tabFolders(sessions),
       tabCounts,
       branchByFolder,
+      hopRepos: hopData.status === "ready" ? hopData.repos : undefined,
+      openWorkspacesByRepoPath,
     });
-  }, [sessions, contextFolder, contextBranch, contextMeta, worktrees]);
+  }, [sessions, contextFolder, contextBranch, contextMeta, worktrees, hopData, openWorkspacesByRepoPath]);
 
   const listRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const listMode = isListMatch(folder, sections);
   const selectedPath = normalizeFolder(folder);
+
+  const matchedHopRepos = useMemo(
+    () => (hopData.status === "ready" && !listMode ? matchHopRepos(folder, hopData.repos) : []),
+    [hopData, listMode, folder],
+  );
+  const hopSearchRows = useMemo<FolderRow[]>(
+    () =>
+      matchedHopRepos.map((r) => {
+        const path = normalizeFolder(r.path);
+        const openList = openWorkspacesByRepoPath?.get(path) ?? [];
+        return {
+          path,
+          group: r.group,
+          uncloned: !r.cloned,
+          meta: !r.cloned
+            ? "not cloned"
+            : openList.length > 0
+              ? `${openList.length} open`
+              : undefined,
+        };
+      }),
+    [matchedHopRepos, openWorkspacesByRepoPath],
+  );
+  const combinedSearchPaths = useMemo(() => {
+    const seen = new Set<string>();
+    const paths: string[] = [];
+    for (const row of hopSearchRows) {
+      if (!seen.has(row.path)) {
+        seen.add(row.path);
+        paths.push(row.path);
+      }
+    }
+    for (const dir of suggestions) {
+      if (!seen.has(dir)) {
+        seen.add(dir);
+        paths.push(dir);
+      }
+    }
+    return paths;
+  }, [hopSearchRows, suggestions]);
 
   const hasName = level !== "tab";
   const existingNames = useMemo(
@@ -225,11 +310,40 @@ export function NewSheet({
 
   function submit() {
     if (!nameValid) return;
-    onSubmit({
+    const trimmedFolder = folder.trim() || undefined;
+    const unclonedRepo =
+      trimmedFolder && hopData.status === "ready"
+        ? hopData.repos.find(
+            (r) => !r.cloned && normalizeFolder(r.path) === normalizeFolder(trimmedFolder),
+          )
+        : undefined;
+    const payload: NewSheetSubmit = {
       level,
-      folder: folder.trim() || undefined,
+      folder: trimmedFolder,
       name: hasName ? finalName : undefined,
-    });
+    };
+    if (unclonedRepo) payload.hopRepoToClone = unclonedRepo.name;
+    onSubmit(payload);
+  }
+
+  function runScan() {
+    if (scanning) return;
+    const dir = scanDir.trim() || "~/code";
+    setScanning(true);
+    void scanHopRepos(dir)
+      .then((res) => {
+        setScanning(false);
+        setHopData({ status: res.status, configPath: res.configPath, repos: res.repos });
+        toast?.addToast(
+          res.repos.length > 0
+            ? `Registered ${res.repos.length} repos with hop`
+            : "hop scan complete — no repositories found",
+        );
+      })
+      .catch((err: unknown) => {
+        setScanning(false);
+        toast?.addToast(err instanceof Error ? err.message : "Failed to run hop scan", "error");
+      });
   }
 
   function openNameOverride() {
@@ -259,9 +373,15 @@ export function NewSheet({
         const at = listRows.findIndex((r) => r.path === selectedPath);
         const next = at < 0 ? (delta === 1 ? 0 : listRows.length - 1) : (at + delta + listRows.length) % listRows.length;
         setFolder(listRows[next].path);
-      } else if (suggestions.length > 0) {
+      } else if (combinedSearchPaths.length > 0) {
         e.preventDefault();
-        setSuggestIndex((i) => (i < 0 ? (delta === 1 ? 0 : suggestions.length - 1) : (i + delta + suggestions.length) % suggestions.length));
+        setSuggestIndex((i) =>
+          i < 0
+            ? delta === 1
+              ? 0
+              : combinedSearchPaths.length - 1
+            : (i + delta + combinedSearchPaths.length) % combinedSearchPaths.length,
+        );
       }
       return;
     }
@@ -269,8 +389,8 @@ export function NewSheet({
       e.preventDefault();
       // A highlighted autocomplete row is navigation (fill the field); only an
       // un-highlighted Enter creates.
-      if (!listMode && suggestIndex >= 0 && suggestIndex < suggestions.length) {
-        pickRow(suggestions[suggestIndex]);
+      if (!listMode && suggestIndex >= 0 && suggestIndex < combinedSearchPaths.length) {
+        pickRow(combinedSearchPaths[suggestIndex]);
         return;
       }
       submit();
@@ -286,7 +406,7 @@ export function NewSheet({
 
   const nameChord = formatCombo({ code: "Enter", tier: "cmd" }, host.platform);
   const optionId = (i: number) => `${listId}-opt-${i}`;
-  const listExpanded = listMode ? listRows.length > 0 : suggestions.length > 0;
+  const listExpanded = listMode ? listRows.length > 0 : combinedSearchPaths.length > 0;
   const activeOptionIndex = listMode ? listRows.findIndex((r) => r.path === selectedPath) : suggestIndex;
   const activeOptionDomId = activeOptionIndex >= 0 ? optionId(activeOptionIndex) : undefined;
 
@@ -362,27 +482,87 @@ export function NewSheet({
             </div>
           ))
         ) : (
-          <div role="group" aria-label="Folders">
-            <p className="px-2 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide text-text-secondary">
-              {loading ? "Searching…" : "Folders"}
-            </p>
-            {suggestions.map((dir, i) => (
-              <FolderRowButton
-                key={dir}
-                row={{ path: dir }}
-                id={optionId(i)}
-                selected={i === suggestIndex}
-                onPick={pickRow}
-              />
-            ))}
-            {!loading && suggestions.length === 0 && (
-              <p className="px-2 py-1.5 text-text-secondary">
-                {justPicked ? "Enter creates at this folder" : "No matching folders — Enter creates at the typed path"}
-              </p>
+          <>
+            {hopSearchRows.length > 0 && (
+              <div role="group" aria-label="Repos (hop)">
+                <p className="px-2 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide text-text-secondary">
+                  Repos (hop)
+                </p>
+                {hopSearchRows.map((row) => {
+                  const idx = combinedSearchPaths.indexOf(row.path);
+                  return (
+                    <FolderRowButton
+                      key={`hop-${row.path}`}
+                      row={row}
+                      id={optionId(idx)}
+                      selected={idx === suggestIndex}
+                      onPick={pickRow}
+                    />
+                  );
+                })}
+              </div>
             )}
-          </div>
+            <div role="group" aria-label="Folders">
+              <p className="px-2 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide text-text-secondary">
+                {loading ? "Searching…" : "Folders"}
+              </p>
+              {suggestions.map((dir) => {
+                const idx = combinedSearchPaths.indexOf(dir);
+                return (
+                  <FolderRowButton
+                    key={dir}
+                    row={{ path: dir }}
+                    id={optionId(idx)}
+                    selected={idx === suggestIndex}
+                    onPick={pickRow}
+                  />
+                );
+              })}
+              {!loading && combinedSearchPaths.length === 0 && (
+                <p className="px-2 py-1.5 text-text-secondary">
+                  {justPicked ? "Enter creates at this folder" : "No matching folders — Enter creates at the typed path"}
+                </p>
+              )}
+            </div>
+          </>
         )}
       </div>
+
+      {hopData.status === "unconfigured" && !scanDismissed && (
+        <div
+          data-testid="new-sheet-hop-scan-banner"
+          className="mt-2 rounded border border-dashed border-accent-green/60 bg-accent-green/10 p-2 text-xs"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-text-primary">No hop.yaml — scan ~/code to list all repos</span>
+            <button
+              type="button"
+              aria-label="Dismiss hop scan prompt"
+              onClick={() => setScanDismissed(true)}
+              className="text-text-secondary hover:text-text-primary"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={scanDir}
+              onChange={(e) => setScanDir(e.target.value)}
+              aria-label="Scan directory"
+              className={`min-w-0 flex-1 rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary ${INPUT_FOCUS}`}
+            />
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={runScan}
+              className="shrink-0 rounded border border-accent-green bg-accent-green px-2.5 py-1 text-xs font-semibold text-bg-primary hover:brightness-110 disabled:opacity-60"
+            >
+              {scanning ? "Scanning…" : "Scan with hop"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div role="status" className="mt-2.5 rounded border border-border bg-bg-inset px-2 py-1.5" aria-label="Preview">
         <p className="text-text-primary">{preview.text}</p>

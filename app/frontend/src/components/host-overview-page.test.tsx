@@ -31,6 +31,9 @@ vi.mock("@/api/client", async () => {
     getRecoveryOffers: vi.fn().mockResolvedValue([]),
     // The system card's autostart row fetches on mount; a rejection hides it.
     getDaemonAutostart: vi.fn().mockRejectedValue(new Error("not stubbed")),
+    getHopRepos: vi.fn().mockResolvedValue({ status: "missing", repos: [] }),
+    scanHopRepos: vi.fn().mockResolvedValue({ status: "ready", repos: [] }),
+    cloneHopRepo: vi.fn(),
   };
 });
 
@@ -98,7 +101,7 @@ vi.mock("@/hooks/use-boards", () => ({
 }));
 
 import { HostOverviewPage } from "./host-overview-page";
-import { createServer, createSession, createWindow, getRecoveryOffers, getSessions } from "@/api/client";
+import { cloneHopRepo, createServer, createSession, createWindow, getHopRepos, getRecoveryOffers, getSessions, scanHopRepos } from "@/api/client";
 import { SettingsDialogContext, useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { resetInitialLandingForTest } from "@/lib/initial-landing";
 import {
@@ -912,5 +915,84 @@ describe("HostOverviewPage — snappy first-open landing redirect", () => {
       expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(1);
     });
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("HostOverviewPage — REPOS (HOP) section", () => {
+  beforeEach(() => {
+    stubMatchMedia(() => false);
+    vi.mocked(getHopRepos).mockReset().mockResolvedValue({ status: "missing", repos: [] });
+    vi.mocked(scanHopRepos).mockReset();
+    vi.mocked(cloneHopRepo).mockReset();
+  });
+
+  it("omits REPOS (HOP) completely when hop is missing", async () => {
+    renderPage();
+    await waitFor(() => expect(getHopRepos).toHaveBeenCalled());
+    expect(screen.queryByTestId("host-hop-section")).not.toBeInTheDocument();
+  });
+
+  it("renders 1-click scan onboarding card when unconfigured and transitions live to ready", async () => {
+    vi.mocked(getHopRepos).mockResolvedValue({ status: "unconfigured", repos: [] });
+    vi.mocked(scanHopRepos).mockResolvedValue({
+      status: "ready",
+      repos: [{ name: "hexokit", path: "/home/u/code/hexokit", url: "", group: "sahil87", cloned: true }],
+    });
+    renderPage();
+    const section = await screen.findByTestId("host-hop-section");
+    expect(within(section).getByText("Scan repos with hop")).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("button", { name: "Scan with hop" }));
+    await waitFor(() => expect(scanHopRepos).toHaveBeenCalledWith("~/code"));
+    await waitFor(() =>
+      expect(within(screen.getByTestId("host-hop-section")).getByText("hexokit")).toBeInTheDocument(),
+    );
+  });
+
+  it("renders repos with N open badge and launches auto-uniqued or cloned workspaces", async () => {
+    mockServers = [{ name: "hexokit", sessionCount: 1 } as ServerInfo];
+    mockSessionsByServer = new Map([
+      [
+        "hexokit",
+        [
+          {
+            name: "dev",
+            windows: [
+              {
+                windowId: "@1",
+                index: 0,
+                name: "main",
+                worktreePath: "/home/u/code/hexokit",
+                activity: "active",
+                isActiveWindow: true,
+                activityTimestamp: 0,
+              },
+            ],
+          } as ProjectSession,
+        ],
+      ],
+    ]);
+    vi.mocked(getHopRepos).mockResolvedValue({
+      status: "ready",
+      repos: [
+        { name: "hexokit", path: "/home/u/code/hexokit", url: "", group: "sahil87", cloned: true },
+        { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: false },
+      ],
+    });
+    vi.mocked(cloneHopRepo).mockResolvedValue({
+      ok: true,
+      repo: { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: true },
+    });
+
+    renderPage();
+    const section = await screen.findByTestId("host-hop-section");
+    expect(within(section).getByText("1 open")).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("button", { name: "+ New" }));
+    await waitFor(() =>
+      expect(createServer).toHaveBeenCalledWith("hexokit-2", "/home/u/code/hexokit"),
+    );
+
+    fireEvent.click(within(section).getByRole("button", { name: "Clone & new" }));
+    await waitFor(() => expect(cloneHopRepo).toHaveBeenCalledWith("planner"));
+    await waitFor(() => expect(createServer).toHaveBeenCalledWith("planner", "/home/u/code/planner"));
   });
 });

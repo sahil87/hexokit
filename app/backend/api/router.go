@@ -28,6 +28,7 @@ import (
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/gigsettings"
 	"hexokit/internal/gui"
+	"hexokit/internal/hop"
 	"hexokit/internal/hosts"
 	"hexokit/internal/mcp"
 	"hexokit/internal/metrics"
@@ -235,6 +236,7 @@ type Server struct {
 	tmux     TmuxOps
 	riff     RiffEngine
 	wt       WtOps
+	hop      HopOps
 	hostname string
 	// fabSys wraps the fab CLI for /api/fab-config. Nil means "the real fab
 	// binary" (fabSysClient builds it lazily); tests inject a Client over a
@@ -1039,6 +1041,7 @@ func NewRouterAndServer(ctx context.Context, logger *slog.Logger, cfg config.Con
 		tmux:            &prodTmuxOps{},
 		riff:            prodRiffEngine{},
 		wt:              prodWtOps{},
+		hop:             hop.NewClient(),
 		hostname:        hostname,
 		sshUser:         sshUser,
 		codeServerPort:  cfg.ResolvedCodeServerPort(), // 0 = degenerate config (probe off)
@@ -1163,6 +1166,20 @@ func NewTestRouterWithWt(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, wt
 		sessions: sf,
 		tmux:     ops,
 		wt:       wtOps,
+		hostname: hostname,
+	}
+	seedTestPorts(s)
+	return s.buildRouter()
+}
+
+// NewTestRouterWithHop is NewTestRouter plus an injected HopOps, used by the
+// hop handler tests to stub the hop CLI wrapper.
+func NewTestRouterWithHop(logger *slog.Logger, sf SessionFetcher, ops TmuxOps, hopOps HopOps, hostname string) chi.Router {
+	s := &Server{
+		logger:   logger,
+		sessions: sf,
+		tmux:     ops,
+		hop:      hopOps,
 		hostname: hostname,
 	}
 	seedTestPorts(s)
@@ -1364,6 +1381,12 @@ func (s *Server) buildRouter() chi.Router {
 	// (POST per §IX). See api/open.go.
 	r.Get("/api/open-apps", s.handleOpenApps)
 	r.Post("/api/open", s.handleOpen)
+
+	// hop personal repo registry (Constitution III & IX). See api/hop.go.
+	r.Get("/api/hop/repos", s.handleHopRepos)
+	r.Post("/api/hop/scan", s.handleHopScan)
+	r.Post("/api/hop/add", s.handleHopAdd)
+	r.Post("/api/hop/clone", s.handleHopClone)
 
 	// Server management routes
 	r.Get("/api/servers", s.handleServersList)

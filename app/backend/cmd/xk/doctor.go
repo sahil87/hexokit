@@ -26,6 +26,7 @@ import (
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/gui"
 	"hexokit/internal/homemigrate"
+	"hexokit/internal/hop"
 	"hexokit/internal/mcp"
 	"hexokit/internal/portpolicy"
 	"hexokit/internal/settings"
@@ -265,7 +266,44 @@ func runDoctorChecks() doctorReport {
 		report.Checks = append(report.Checks, c)
 	}
 
+	// hop — optional personal repo registry powering ⌘N and NewSheet.
+	// Always OK-shaped (the code-server/gui posture): missing or unconfigured
+	// hop never fails doctor.
+	report.Checks = append(report.Checks, hopDoctorCheck())
+
 	return report
+}
+
+var hopListFn = func(ctx context.Context) (hop.ListResult, error) {
+	return hop.NewClient().List(ctx)
+}
+
+func hopDoctorCheckFrom(res hop.ListResult, err error) doctorCheck {
+	check := doctorCheck{Name: "hop", OK: true}
+	if err != nil {
+		check.Note = fmt.Sprintf("probe failed (%v)", err)
+		return check
+	}
+	//exhaustive:enforce
+	switch res.Status {
+	case hop.StatusMissing:
+		check.Note = "not installed (optional — repo launcher)"
+	case hop.StatusUnconfigured:
+		check.Note = "not configured — run 'hop add -r ~/code' to register repos"
+	case hop.StatusReady:
+		if res.ConfigPath != "" {
+			check.Note = fmt.Sprintf("ready (%d repos in %s)", len(res.Repos), res.ConfigPath)
+		} else {
+			check.Note = fmt.Sprintf("ready (%d repos)", len(res.Repos))
+		}
+	}
+	return check
+}
+
+func hopDoctorCheck() doctorCheck {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return hopDoctorCheckFrom(hopListFn(ctx))
 }
 
 // portPinCheck advises an install pinned at the pre-rename daemon port how to

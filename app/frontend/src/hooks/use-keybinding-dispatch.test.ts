@@ -207,7 +207,7 @@ describe("useKeybindingDispatch", () => {
 
   it("browser-reserved bindings never dispatch (jsdom is a browser host)", () => {
     const create = vi.fn();
-    renderHook(() => useKeybindingDispatch({ "create-session": create }));
+    renderHook(() => useKeybindingDispatch({ "create-server": create }));
     const event = press({ code: "KeyN", shiftKey: true, ctrlKey: true });
     expect(create).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);

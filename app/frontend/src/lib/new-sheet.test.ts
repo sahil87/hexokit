@@ -6,6 +6,7 @@ import {
   cycleLevel,
   deriveSheetName,
   isListMatch,
+  matchHopRepos,
   normalizeFolder,
   previewFor,
   resolveContextTarget,
@@ -208,5 +209,36 @@ describe("previewFor", () => {
   });
   it("names the default folder when blank", () => {
     expect(previewFor({ ...common, level: "tab", folder: "  " }).text).toContain("at the default folder");
+  });
+});
+
+describe("hop enrichment in new-sheet", () => {
+  const hopRepos = [
+    { name: "hexokit", path: "/home/u/repo", url: "", group: "sahil87", cloned: true },
+    { name: "fab-kit", path: "/home/u/code/fab-kit", url: "", group: "sahil87", cloned: true },
+    { name: "planner", path: "/home/u/code/planner", url: "", group: "sahil87", cloned: false },
+  ];
+
+  it("appends Repos (hop) deduped against Current and includes open/uncloned metadata", () => {
+    const sections = buildFolderSections({
+      contextFolder: "/home/u/repo",
+      repo: "",
+      worktrees: [],
+      openFolders: [],
+      tabCounts: new Map(),
+      hopRepos,
+      openWorkspacesByRepoPath: new Map([["~/code/fab-kit", ["fab-kit"]]]),
+    });
+    expect(sections.map((s) => s.title)).toEqual(["Current", "Repos (hop)"]);
+    expect(sections[1]?.rows).toEqual([
+      { path: "~/code/fab-kit", group: "sahil87", uncloned: false, meta: "1 open" },
+      { path: "~/code/planner", group: "sahil87", uncloned: true, meta: "not cloned" },
+    ]);
+  });
+
+  it("matchHopRepos matches name, group, and normalized path", () => {
+    expect(matchHopRepos("fab", hopRepos).map((r) => r.name)).toEqual(["fab-kit"]);
+    expect(matchHopRepos("sahil87", hopRepos).map((r) => r.name)).toEqual(["hexokit", "fab-kit", "planner"]);
+    expect(matchHopRepos("", hopRepos)).toEqual([]);
   });
 });
