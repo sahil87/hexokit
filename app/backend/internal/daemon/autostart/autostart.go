@@ -48,6 +48,10 @@ type OnOptions struct {
 	// login. Starting is idempotent because the start command runs
 	// `rk daemon start --if-not-running`.
 	Now bool
+	// NonInteractive forbids attaching to a controlling terminal for sudo
+	// password prompts (uses `sudo -n` even when /dev/tty opens). Set by
+	// HTTP handlers running inside the daemon's tmux pane.
+	NonInteractive bool
 }
 
 // Result reports what On or Off did.
