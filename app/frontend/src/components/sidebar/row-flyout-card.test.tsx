@@ -307,7 +307,7 @@ describe("RowFlyout card content", () => {
     // pr: the identity stays inside the anchor; the health facts continue as
     // plain text OUTSIDE it (the anchor never spans two visual rows).
     const pr = screen.getByTestId("row-flyout-pr");
-    expect(pr).toHaveTextContent("#386 · open · checks pass · review: approved");
+    expect(pr).toHaveTextContent("#386 · open · pass · approved");
     // Register + continuation lines ellipsize INSIDE the max-w-xs card (panel
     // parity — status-panel.tsx `min-w-0 truncate`); jsdom has no layout, so
     // the classes are pinned here and the real no-overflow box is asserted in
@@ -347,7 +347,7 @@ describe("RowFlyout card content", () => {
       }),
     );
     const pr = screen.getByTestId("row-flyout-pr");
-    expect(pr).toHaveTextContent("#540 · open (draft) · checks pending · review: changes requested");
+    expect(pr).toHaveTextContent("#540 · draft · pending · changes");
     // One line, so it truncates rather than wrapping — the box is asserted in e2e.
     expect(pr.className).toContain("truncate");
   });
@@ -405,7 +405,7 @@ describe("RowFlyout card content", () => {
     const pr = screen.getByTestId("row-flyout-pr");
     const spans = Array.from(pr.querySelectorAll("span"));
     expect(spans.find((s) => s.textContent === "open")!.className).toContain("text-accent-green");
-    expect(spans.find((s) => s.textContent === "checks fail")!.className).toContain("text-signal-red");
+    expect(spans.find((s) => s.textContent === "fail")!.className).toContain("text-signal-red");
   });
 
   it("a bare prUrl with no prNumber renders no pr line — and no body when there is no change either", () => {
@@ -434,10 +434,10 @@ describe("RowFlyout card content", () => {
       }),
     );
 
-    expect(screen.getByTestId("row-flyout-pr")).toHaveTextContent("#1340 · open · checks pending");
+    expect(screen.getByTestId("row-flyout-pr")).toHaveTextContent("#1340 · open · pending");
     const subRows = screen.getAllByTestId("row-flyout-pr-sub");
     expect(subRows).toHaveLength(1);
-    expect(subRows[0]).toHaveTextContent("fab-kit#512 · open · checks pass · review: approved");
+    expect(subRows[0]).toHaveTextContent("fab-kit#512 · open · pass · approved");
 
     // 3 done PRs collapse behind +3 done ▸
     const toggle = screen.getByTestId("row-flyout-pr-more-done");
