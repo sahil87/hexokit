@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Per-server tmux layout snapshots (`internal/snapshot`): capture set (incl. @rk_pane_agent_session), hexokit state-home store (atomic latest, history, tombstones, .active.json/.last-shutdown.json shutdown cohorts), Snapshotter cadence, recently-closed ring, restore engine with opt-in idle-at-composer agent resume (`RestoreWithOptions`), `xk mux snapshot offers|list|show|restore` CLI, recovery reader, and `xk skill restore` procedure."
+description: "Per-server tmux layout snapshots (`internal/snapshot`): capture set (incl. @rk_pane_agent_session), hexokit state-home store (atomic latest, history, tombstones, .active.json/.last-shutdown.json/.autorestore.json manifests), Snapshotter cadence, recently-closed ring, restore engine with opt-in idle-at-composer agent resume (`RestoreWithOptions`) and boot autorestore (`RunAutorestoreOnBoot`), `xk mux snapshot offers|list|show|restore` CLI, recovery reader, and `xk skill restore` procedure."
 ---
 # Layout Snapshots & Restore
 
@@ -8,7 +8,7 @@ description: "Per-server tmux layout snapshots (`internal/snapshot`): capture se
 
 ## Overview
 
-The HexoKit daemon persists a layout snapshot per covered tmux server so a server death (agent misfire, crash, reboot) is recoverable instead of a forensic reconstruction. `internal/snapshot` owns the schema, the file store, the pre-shutdown cohort manifests, the periodic writer, the restore engine, and the restorable-offer derivation. Snapshots are **disaster-recovery backups** — artifacts about the past, never the source of a live-state answer — and default restore opens fresh shells unless `RestoreOptions.ResumeAgents` (`--resume`) opts into resuming captured agent conversations idle at their composer (arbitrary non-agent commands are never relaunched). Two read surfaces serve them: the `xk mux snapshot list|offers|show|restore` CLI (the operator reader) and the `/api/recovery` endpoints behind the Host Overview RECOVERY zone (the user-facing reader — § Snapshot read boundary).
+The HexoKit daemon persists a layout snapshot per covered tmux server so a server death (agent misfire, crash, reboot) is recoverable instead of a forensic reconstruction. `internal/snapshot` owns the schema, the file store, the pre-shutdown cohort manifests, the boot-cohort autorestore engine, the periodic writer, the restore engine, and the restorable-offer derivation. Snapshots are **disaster-recovery backups** — artifacts about the past, never the source of a live-state answer — and default restore opens fresh shells unless `RestoreOptions.ResumeAgents` (`--resume`) opts into resuming captured agent conversations idle at their composer (arbitrary non-agent commands are never relaunched). Two read surfaces serve them: the `xk mux snapshot list|offers|show|restore` CLI (the operator reader) and the `/api/recovery` endpoints behind the Host Overview RECOVERY zone (the user-facing reader — § Snapshot read boundary); opt-in boot autorestore (`daemon.autorestore`) also drives `RestoreWithOptions` from `.last-shutdown.json` once after a genuine OS reboot when Daemon autostart is active.
 
 ## Requirements
 
@@ -77,6 +77,7 @@ The window capture format (`layoutWindowFormat`) prefixes the [PR nudge options]
 {server}.closed/{unix-nanos}.json — per-window recently-closed ring, last 10 (§ Recently-closed window ring)
 .active.json                  — live-updated active cohort ({bootId, updatedAt, servers[]})
 .last-shutdown.json           — sealed pre-shutdown recovery cohort ({bootId, shutdownAt, servers[]})
+.autorestore.json             — per-boot autorestore attempt marker ({bootId, attemptedAt, restored[], failed[]})
 ```
 
 Dot-prefixed cohort manifests cannot collide with any valid tmux server name (`validate.ValidateServerName` forbids dots), and `Store.List` skips dot-prefixed files. `HostBootID` (`bootid.go`, with an injectable `readBootID` seam) reads `/proc/sys/kernel/random/boot_id` on Linux and parses `sysctl -n kern.boottime` on macOS, degrading to `""` on error.
@@ -159,7 +160,7 @@ Every tmux invocation goes through `internal/tmux` on the explicit server socket
 
 ### Requirement: Restore semantics
 
-`snapshot.RestoreWithOptions(ctx, server, snap, opts)` (`Restore` delegates with `RestoreOptions{}`) recreates a dead server's layout through the `restoreOps` seam (production adapters over `internal/tmux`; tests inject fakes). Restore is user-initiated only — the daemon never restores automatically (Constitution §VI).
+`snapshot.RestoreWithOptions(ctx, server, snap, opts)` (`Restore` delegates with `RestoreOptions{}`) recreates a dead server's layout through the `restoreOps` seam (production adapters over `internal/tmux`; tests inject fakes). Manual restore is user-initiated only; automatic restore runs exclusively via opt-in boot-cohort autorestore after a genuine OS reboot (§ Boot cohort autorestore).
 
 - **Target agreement** — the operative target is the caller-validated `server` argument, not the JSON-embedded `Server` field; a snapshot whose field disagrees is rejected. No JSON-sourced value ever reaches a tmux target.
 - **Refusal** — a server alive with ≥1 user-facing session (`ListSessions`, which maps a dead server to `(nil, nil)`) is refused. There is no `--force`: restore is for dead servers.
@@ -179,6 +180,36 @@ A stored `@rk_win_layout` is reapplied **verbatim** and does not run the live-in
 - **THEN** every recreated pane is a fresh shell and the stored commands appear only in the report output
 - **WHEN** `RestoreWithOptions(..., RestoreOptions{ResumeAgents: true})` runs
 - **THEN** the Claude pane spawns with `shellq.WithShellFallback(shellq.Interactive("gig start session --resume claude:<valid-id> --"))` (no prompt sent), `ResumedAgents` lists `"claude:<valid-id>"`, and the `doppler` pane spawns as a fresh shell
+
+### Requirement: Boot cohort autorestore
+
+`internal/snapshot/autorestore.go` implements `RunAutorestoreOnBoot(ctx, AutorestoreOptions) AutorestoreSummary` with dot-prefixed per-boot state persistence at `<store.dir>/.autorestore.json` (`Store.LoadAutorestoreState` / `Store.WriteAutorestoreState`, atomic via `fsatomic.WriteFile`). `RunAutorestoreOnBoot` enforces six ordered guards before invoking `RestoreFn`:
+
+1. `!opts.Enabled || !opts.AutostartEnabled` → `Skipped: "disabled"`.
+2. `opts.Store == nil` → `Skipped: "no-store"`.
+3. `strings.TrimSpace(opts.CurrentBootID) == ""` → `Skipped: "unknown-boot-id"`.
+4. `.last-shutdown.json` absent, corrupt, or empty → `Skipped: "empty-cohort"`.
+5. `strings.TrimSpace(cohort.BootID) == "" || cohort.BootID == opts.CurrentBootID` (same-boot daemon restart or upgrade) → `Skipped: "same-boot"`.
+6. `.autorestore.json` already carries `BootID == opts.CurrentBootID` → `Skipped: "already-attempted"` (corrupt `.autorestore.json` degrades to nil with `slog.Warn`).
+
+When all guards pass, `RunAutorestoreOnBoot` atomically writes `.autorestore.json` (`BootID`, `AttemptedAt`) BEFORE starting any restore so a mid-restore crash never loops on the same boot. For each server in `cohort.Servers`:
+- If already in `opts.LiveServers`, removes it from `.last-shutdown.json` via `RemoveFromShutdownCohort` without calling `RestoreFn`.
+- Otherwise loads `Store.LoadLatest(server)` and invokes `RestoreFn(srvCtx, server, snap, RestoreOptions{ResumeAgents: true})` under `PerServerTimeout` (default `45 * time.Second`) bounded by parent `ctx`.
+- On success, removes the server from `.last-shutdown.json` and records it in `Restored`.
+- On missing snapshot, restore failure, or parent `ctx` cancellation, retains the server in `.last-shutdown.json` so Host Overview RECOVERY still offers manual retry and records it in `Failed`.
+- Finally updates `.autorestore.json` with `Restored` and `Failed`.
+
+In `app/backend/cmd/xk/serve.go` (`serve_autorestore.go`), `startAutorestoreOnBoot(ctx, snapStore, liveServers, bootID, logger)` runs right after `snapStore.ReconcileOnStartup(liveServers, bootID)` and `snapshotter.Start(ctx)` (reusing the single `bootID := snapshot.HostBootID(ctx)` call), gated on `allowBackgroundActuation` (`managedPollingEnabled()`) so dev/e2e rigs never restore host workspaces. When `settings.Load().DaemonAutorestore` is `false`, startup returns immediately without spawning a goroutine or probing `autostart`. When `true`, a background goroutine (never blocking HTTP listen) queries `autostart.For(runtime.GOOS).Status()` with a 5-second timeout and, when `st.IsActive()`, calls `snapshot.RunAutorestoreOnBoot`. `supervisor`'s fsnotify watcher discovers each restored tmux socket automatically and opens its control-mode client.
+
+#### Scenario: Genuine reboot restores non-live cohort members with agent resume and retains failures
+- **GIVEN** `daemon.autorestore: true`, active OS autostart, `CurrentBootID: "boot-2"`, and `.last-shutdown.json` from `"boot-1"` holding `["alpha", "beta", "gamma"]` where `"alpha"` is already live, `"beta"` succeeds, and `"gamma"` fails
+- **WHEN** `RunAutorestoreOnBoot` executes
+- **THEN** `.autorestore.json` is written before any `RestoreFn` call, `RestoreFn` is skipped for `"alpha"` and invoked with `RestoreOptions{ResumeAgents: true}` for `"beta"` and `"gamma"`, `"alpha"` and `"beta"` leave `.last-shutdown.json`, `"gamma"` stays in `.last-shutdown.json`, `.autorestore.json` records `restored: ["beta"]` and `failed: ["gamma"]`, and a repeat invocation on `"boot-2"` returns `Skipped: "already-attempted"`
+
+#### Scenario: Same-boot daemon restart skips autorestore
+- **GIVEN** `.last-shutdown.json` with `BootID: "boot-1"` and `CurrentBootID: "boot-1"`
+- **WHEN** `RunAutorestoreOnBoot` executes
+- **THEN** it returns `Skipped: "same-boot"` without invoking `RestoreFn` or altering `.last-shutdown.json`
 
 ### Requirement: `xk skill restore`, the agent procedure after a mass kill
 
@@ -218,16 +249,28 @@ Each `Offer` carries `server`, `takenAt`, optional `shutdownAt`, `sessionCount`,
 
 Snapshots are derived state persisted as a disaster-recovery backup, not a state store — the same category as the daemon's log file: an artifact about the past, not a database about the present. Live state stays derived from tmux and the filesystem; no live-state query is ever answered from a snapshot.
 
-The sanctioned request-time read paths are TWO user-facing recovery readers (the Constitution §II recovery-reader carve-out), the api package's `internal/snapshot` consumers: `api/recovery.go` serves `GET /api/recovery` (the derived restorable offers; an unwired or empty store yields an empty list, never an error), `POST /api/recovery/restore` (validate the body-addressed server via `validate.ValidateServerName` before any filesystem or tmux use → load the latest → drive `snapshot.Restore` synchronously under a dedicated 60s context — a documented, commented exception to the 5s handler-blocking guidance: rare, user-initiated, each inner tmux call individually `TmuxTimeout`-bounded; the response is the engine's restore report serialized directly, and engine refusals surface as errors, never partial success) and `POST /api/recovery/dismiss` (validate → `Store.Dismiss`), and `api/closed.go` serves the `{server}.closed/` ring (`GET /api/windows/closed` newest-first; `POST /api/windows/closed/{id}/reopen|dismiss|resume` all `?server=`-addressed, mutations POST per §IX) with resume reusing the fork seam verbatim ([rk-riff](/hexokit/xk-riff.md) § Resume-Fork Launcher Seam). The daemon side adds one more consumer of the same store: the cron session respawner wired in `cmd/xk/serve.go`, which reads the ring by `AgentRef` to source a session resume and drops the consumed record on success ([cron](/hexokit/cron.md) § Session-Target Respawn) — a recovery-backup read driving a restore-class action, never a live-state answer. The recovery zone's bulk controls (Restore all, Dismiss all) are client-side sequential loops over the per-server endpoints — dismiss is idempotent and cheap (a single atomic tombstone rename), so no bulk endpoint exists. These endpoints answer questions **about backups** and drive user-initiated restore/reopen — restore stays user-initiated only (Constitution §VI); the daemon never restores automatically. The store is wired nil-safe from `cmd/xk/serve.go` via `api.Server.SetSnapshotStore` — the read-seam mirror of the kill-notifier write seam below — from the same store the snapshotter (and the kill-seam recorder behind `api/closed.go`'s `recordClosedWindow`) writes, so the offers are exactly what was persisted.
+The sanctioned request-time read paths are TWO user-facing recovery readers (the Constitution §II recovery-reader carve-out), the api package's `internal/snapshot` consumers: `api/recovery.go` serves `GET /api/recovery` (the derived restorable offers; an unwired or empty store yields an empty list, never an error), `POST /api/recovery/restore` (validate the body-addressed server via `validate.ValidateServerName` before any filesystem or tmux use → load the latest → drive `snapshot.Restore` synchronously under a dedicated 60s context — a documented, commented exception to the 5s handler-blocking guidance: rare, user-initiated, each inner tmux call individually `TmuxTimeout`-bounded; the response is the engine's restore report serialized directly, and engine refusals surface as errors, never partial success) and `POST /api/recovery/dismiss` (validate → `Store.Dismiss`), and `api/closed.go` serves the `{server}.closed/` ring (`GET /api/windows/closed` newest-first; `POST /api/windows/closed/{id}/reopen|dismiss|resume` all `?server=`-addressed, mutations POST per §IX) with resume reusing the fork seam verbatim ([rk-riff](/hexokit/xk-riff.md) § Resume-Fork Launcher Seam). The daemon side adds two recovery drivers consuming the same store: the cron session respawner wired in `cmd/xk/serve.go`, which reads the ring by `AgentRef` to source a session resume and drops the consumed record on success ([cron](/hexokit/cron.md) § Session-Target Respawn), and the opt-in boot-cohort autorestore (`cmd/xk/serve_autorestore.go` → `RunAutorestoreOnBoot`), which restores `.last-shutdown.json` once per genuine OS reboot when `daemon.autorestore` and OS autostart are both enabled — both are recovery-backup drives, never live-state answers. The recovery zone's bulk controls (Restore all, Dismiss all) are client-side sequential loops over the per-server endpoints — dismiss is idempotent and cheap (a single atomic tombstone rename), so no bulk endpoint exists. Aside from opt-in boot autorestore, restore and reopen stay user-initiated only (Constitution §VI). The store is wired nil-safe from `cmd/xk/serve.go` via `api.Server.SetSnapshotStore` — the read-seam mirror of the kill-notifier write seam below — from the same store the snapshotter (and the kill-seam recorder behind `api/closed.go`'s `recordClosedWindow`) writes, so the offers are exactly what was persisted.
 
 The other api-side touchpoint is the write-path annotation: `api.Server.SetServerKillNotifier(fn)` (`api/tmuxctl_bridge.go`) is wired by `xk serve` to the snapshotter's `NoteAuditedKill`, and `handleServerKill` (`POST /api/servers/kill`) invokes it with the server name just before `tmux.KillServer` so the imminent tombstone records the kill as audited. Fire-and-forget, nil-safe, and it reads nothing.
 
 #### Scenario: Live state never comes from a snapshot
 - **GIVEN** the backend's snapshot coupling
 - **WHEN** audited
-- **THEN** the only `internal/snapshot` consumers are `api/recovery.go` (server restore/dismiss), `api/closed.go` (the recently-closed ring), and the daemon's cron session respawner (`cmd/xk/cron_respawn_session.go`, reading the ring by `AgentRef` to source a resume) — each serves backup questions or drives recovery, and no live-state handler reads a snapshot to answer a query
+- **THEN** the only `internal/snapshot` consumers are `api/recovery.go` (server restore/dismiss), `api/closed.go` (the recently-closed ring), the daemon's cron session respawner (`cmd/xk/cron_respawn_session.go`, reading the ring by `AgentRef` to source a resume), and boot-cohort autorestore (`cmd/xk/serve_autorestore.go` → `RunAutorestoreOnBoot`) — each serves backup questions or drives recovery, and no live-state handler reads a snapshot to answer a query
 
 ## Design Decisions
+
+### Live autostart status check at startup instead of unit CLI flags
+**Decision**: At daemon startup, `serve.go` checks `autostart.For(runtime.GOOS).Status().IsActive()` inside the async autorestore goroutine rather than passing a CLI flag in generated systemd unit `ExecStart` or launchd `ProgramArguments`.
+**Why**: Modifying the rendered systemd unit or LaunchAgent plist would cause every existing user's autostart registration to report `stale` on upgrade. Checking live service-manager state preserves byte-identical unit/plist files and keeps the OS service manager as the sole source of truth for whether autostart is active.
+**Rejected**: Adding `--from-autostart` to unit `ExecStart` / plist `ProgramArguments` (marks every existing installation stale and couples unit generation to a user preference).
+*Introduced by*: 261215-e3us-daemon-autorestore-on-reboot
+
+### Once-per-boot `.autorestore.json` marker persisted before restoring
+**Decision**: `RunAutorestoreOnBoot` atomically writes `<snapshots>/.autorestore.json` with `CurrentBootID` before invoking `RestoreFn` for any cohort member, then updates it with final `Restored` and `Failed` lists on completion.
+**Why**: Writing the boot marker before restoring ensures that a crash, signal, or restart mid-restore never triggers an infinite restore loop on the same boot, while leaving any un-restored or failed servers in `.last-shutdown.json` for manual recovery in Host Overview.
+**Rejected**: Writing `.autorestore.json` only after all restores finish (a daemon crash during restore would re-attempt on the next start in the same boot); removing failed servers from `.last-shutdown.json` (hides failed workspaces from manual recovery).
+*Introduced by*: 261215-e3us-daemon-autorestore-on-reboot
 
 ### Recently-closed ring lives server-side under `internal/snapshot`
 **Decision**: The per-server recently-closed stack is a `{server}.closed/{unix-nanos}.json` ring (cap `ClosedRingCap = 10`, `fsatomic.WriteFile`, newest-first listing) on the same state-home `snapshots/` root as the server snapshots, with `PushClosed`/`ListClosed`/`LoadClosed`/`DeleteClosed` as the store methods and `closedSuffix = ".closed"` as the filename-grammar owner.
