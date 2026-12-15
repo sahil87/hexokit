@@ -43,7 +43,7 @@ test("native tile renders an agent link that refuses framing", async () => {
       const origin = hostOrigins().a;
       const page = await pageByOrigin(app, origin, 15_000);
       await page.goto(`${origin}/${TMUX_SERVER}/${windowId.slice(1)}`);
-      await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible();
+      await expect(page.locator(":is([data-testid=status-bar], [data-testid=shell-nameplate]) [aria-label='Connected']")).toBeVisible();
       const response = await page.request.post(`${origin}/api/windows/${windowId}/open-url`, {
         data: { url: guest.literalUrl, pane, server: TMUX_SERVER },
       });

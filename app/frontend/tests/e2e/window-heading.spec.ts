@@ -27,7 +27,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { gotoServerReady, resolveWindow as resolveWindowRaw, gotoWindow as gotoWindowRaw } from "./_ready";
-import { TMUX_SERVER, createSession, killSession, newWindow } from "./_tmux";
+import { useWebOnlyLayout, TMUX_SERVER, createSession, killSession, newWindow } from "./_tmux";
 
 // Own session so this file never collides with other specs (fullyParallel off).
 const TEST_SESSION = `e2e-heading-${Date.now()}`;
@@ -37,8 +37,11 @@ const MOBILE_VIEWPORT = { width: 375, height: 812 };
 
 // Shared readiness helpers (hoisted to `_ready.ts`) bound to this file's server
 // + session so existing call sites keep their two-arg shape.
-const resolveWindow = async (page: Parameters<typeof resolveWindowRaw>[0], windowName: string) =>
-  (await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName)).windowId;
+const resolveWindow = async (page: Parameters<typeof resolveWindowRaw>[0], windowName: string) => {
+  const { windowId } = await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION, windowName);
+  useWebOnlyLayout(windowId);
+  return windowId;
+};
 const gotoWindow = (page: Parameters<typeof gotoWindowRaw>[0], windowId: string) =>
   gotoWindowRaw(page, TMUX_SERVER, windowId);
 
@@ -109,12 +112,11 @@ test.describe("Window heading (centered, editable) + hover vocabulary", () => {
     await page.keyboard.press("Escape");
     await expect(heading).toBeVisible();
 
-    // ≥ lg rung: the compact heading — the prefix span hides and the
-    // `Operator` launcher renders in the right cluster; the rename click is
-    // untouched.
+    // ≥ lg rung: the compact heading — the prefix span hides and `Operator`
+    // stays inside the `More controls` menu; the rename click is untouched.
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(prefix).toBeHidden();
-    await expect(page.getByTestId("quake-launcher")).toBeVisible();
+    await expect(page.getByTestId("quake-launcher")).toHaveCount(0);
     await expect(heading).toBeVisible();
     await expect(heading).toHaveText(name);
     await heading.click();
@@ -166,7 +168,6 @@ test.describe("Window heading (centered, editable) + hover vocabulary", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press("Shift+Control+j");
     await expect(page.getByTestId("quake-terminal")).toBeVisible();
-    await expect(page.getByTestId("quake-launcher")).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
     await expect(heading).toBeVisible();
   });
@@ -735,11 +736,10 @@ test.describe("Top-bar heading — anchor + history arrows (260714-uco1)", () =>
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // ≥ lg rung: the compact heading hides the prefix and the `Operator`
-    // launcher renders in the right cluster — the ▾ switcher is untouched.
+    // ≥ lg rung: the compact heading hides the prefix — the ▾ switcher is untouched.
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
-    await expect(page.getByTestId("quake-launcher")).toBeVisible();
+    await expect(page.getByTestId("quake-launcher")).toHaveCount(0);
     await page.getByLabel("Switch tab").click();
     await expect(page.getByRole("menuitem", { name })).toBeVisible();
     await page.keyboard.press("Escape");

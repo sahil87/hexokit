@@ -280,7 +280,7 @@ summary {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
 }
 
 .rk-strip-fx-flat .rk-strip-layer {
@@ -613,6 +613,25 @@ html[data-theme="light"] .rk-strip-sweep {
   font-size: 11px;
   font-weight: normal;
 }
+.rk-strip-sq-more {
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-text-secondary) 12%, transparent);
+  color: var(--color-text-primary);
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+.rk-strip-sq-more:hover {
+  border-color: var(--color-accent-green);
+  color: var(--color-accent-green);
+}
 .rk-strip-sq-dot {
   position: absolute;
   top: -3px;
@@ -635,7 +654,9 @@ html[data-theme="light"] .rk-strip-sweep {
 }
 .rk-strip-sq:hover .rk-strip-digit,
 .rk-strip[data-hints="on"] .rk-strip-digit,
-.rk-strip[data-dragging="true"] .rk-strip-digit {
+.rk-strip[data-dragging="true"] .rk-strip-digit,
+.rk-host-squares[data-hints="on"] .rk-strip-digit,
+.rk-host-squares[data-dragging="true"] .rk-strip-digit {
   visibility: visible;
 }
 
@@ -667,6 +688,7 @@ html[data-theme="light"] .rk-strip-sweep {
   border-color: var(--color-text-primary);
 }
 
+.rk-host-squares[data-dragging="true"] .rk-strip-sq,
 .rk-strip[data-dragging="true"] .rk-strip-sq {
   cursor: grabbing;
 }
@@ -3619,4 +3641,59 @@ html.kb-open {
   .rk-launcher-matrix {
     animation: none;
   }
+}
+
+/* Terminal and desktop Row 1 share the 32px machine strip with the action controls. */
+.rk-strip:has(.rk-terminal-tools) { z-index: 10; }
+.rk-terminal-tools {
+  flex: 0 1 580px;
+  min-width: 0;
+  max-width: 65%;
+}
+.rk-terminal-tools [data-testid=surface-toggles] > span,
+.rk-terminal-tools [data-testid=new-split],
+.rk-terminal-tools button[aria-label="More controls"] { height: 24px; }
+.rk-terminal-tools [data-testid=surface-toggles] button,
+.rk-terminal-tools [data-testid=new-split] button,
+.rk-terminal-tools button[aria-label^="Open in"] { height: 22px; }
+.rk-terminal-host {
+  flex: 0 1 auto;
+  min-width: 100px;
+  max-width: 300px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 24px;
+  font: 500 10px/11px var(--font-sans);
+  letter-spacing: .015em;
+}
+.rk-terminal-host .rk-strip-np-name {
+  max-width: 100%;
+  font: 700 11px/12px var(--font-mono);
+  letter-spacing: .01em;
+}
+.rk-terminal-host .rk-strip-np-name button { display: flex; }
+.rk-terminal-host .rk-strip-np-field { gap: 3px; }
+.rk-terminal-host .rk-strip-np-field::before { margin: 0 4px; }
+.rk-terminal-host .rk-strip-np-field[data-np-shown=os]::before { display: none; }
+.rk-terminal-host :is([data-np-shown=os], [data-np-shown=link]) { text-transform: capitalize; }
+.rk-terminal-host .rk-strip-np-field svg {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+}
+.rk-terminal-heading { container-type: inline-size; }
+/* Reserve the agent identity and live usage. The copy buttons can elide
+   their labels, but keep both targets usable at the desktop breakpoint. */
+.rk-terminal-heading > button:not([aria-haspopup]) { min-width: 24px; }
+@media (max-width: 1000px) {
+  .rk-terminal-heading { column-gap: 10px; }
+}
+@container (max-width: 640px) {
+  .rk-terminal-heading .rk-terminal-model { display: none; }
+}
+@container (max-width: 410px) {
+  .rk-terminal-heading > button { gap: 3px; }
 }

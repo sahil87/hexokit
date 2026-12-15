@@ -2008,6 +2008,9 @@ describe("terminal route grid key — SurfaceLayout keyed by server", () => {
     });
 
     async function renderTerminalRoute() {
+      // A Web-only tab with the status bar expanded retains the bar and its PANE handoff.
+      localStorage.setItem("hexokit-status-bar-expanded", "true");
+      publishActiveWindow("@0", undefined, { "@0": "single:web" });
       const router = createRouter({
         routeTree: testRouteTree,
         history: createMemoryHistory({ initialEntries: ["/srv/0"] }),
@@ -3047,7 +3050,7 @@ describe("top-bar wash wrapper — chrome paint + inline wash precedence", () =>
    *  `<header>`; the wrapper is the plain div above the content region). */
   async function washWrapper(): Promise<HTMLElement> {
     const banner = await screen.findByRole("banner");
-    return banner.parentElement!;
+    return banner.classList.contains("bg-bg-chrome") ? banner : banner.parentElement!;
   }
 
   afterEach(() => {

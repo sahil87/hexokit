@@ -1,6 +1,11 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { Nameplate } from "./nameplate";
+import { ShellHostsProvider } from "./shell-hosts-context";
+import { ToastProvider } from "@/components/toast";
+import { ThemeProvider } from "@/contexts/theme-context";
+import { InstanceAccentValueProvider } from "@/contexts/instance-accent-context";
+import { HostMetricsProvider, MetricsProvider } from "@/contexts/session-context";
 
 // jsdom has no layout: give the nameplate's measurement reads explicit widths
 // so the right-to-left fold is observable. The root reports `rootWidth`; each
@@ -40,6 +45,17 @@ afterEach(() => {
 });
 
 describe("Nameplate", () => {
+  it("keeps the OS, connection type and agent count below the active terminal host", () => {
+    const { rerender } = render(<Nameplate data={data} connected />);
+    expect(shownKeys()).toEqual(["os", "link", "agents"]);
+    expect(screen.getByRole("button", { name: "Host details: ws-01" })).toBeVisible();
+    expect(screen.getByLabelText("Connected")).toBeVisible();
+    rerender(<Nameplate data={data} connected={false} />);
+    expect(screen.getByLabelText("Disconnected")).toBeVisible();
+    rerender(<Nameplate data={data} />);
+    expect(shownKeys()).toEqual(["userMachine", "os", "link", "agents"]);
+  });
+
   it("shows the name and every field in order when there is room (and in an unmeasured jsdom)", () => {
     render(<Nameplate data={data} />);
     expect(screen.getByTestId("shell-nameplate-name")).toHaveTextContent("ws-01");
@@ -96,5 +112,55 @@ describe("Nameplate", () => {
     const onLayout = vi.fn();
     render(<Nameplate data={data} onLayout={onLayout} />);
     expect(onLayout).toHaveBeenCalled();
+  });
+
+  it("renders a color swatch when color is supplied and omits it otherwise", () => {
+    const { rerender } = render(<Nameplate data={data} connected color="#b78bfa" />);
+    const swatch = screen.getByTestId("shell-nameplate-swatch");
+    expect(swatch).toHaveStyle({ backgroundColor: "rgb(183, 139, 250)" });
+
+    rerender(<Nameplate data={data} connected color={null} />);
+    expect(screen.queryByTestId("shell-nameplate-swatch")).toBeNull();
+  });
+
+  it("shows quick host-switcher squares in HostDetails when showQuickHostSwitcher is true in multi-host shell", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            { id: "a", name: "ws-01", url: "http://a:3000", active: true, accentColor: "#27b364" },
+            { id: "b", name: "ws-02", url: "http://b:3000", active: false, accentColor: "#b78bfa" },
+          ],
+        }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+    try {
+      render(
+        <ThemeProvider>
+          <ToastProvider>
+            <MetricsProvider value={null}>
+              <HostMetricsProvider value={null}>
+                <InstanceAccentValueProvider
+                  value={{ color: null, isExplicit: false, stripeHex: "#27b364", washHex: null, titlebarHex: null, setColor: vi.fn() }}
+                >
+                  <ShellHostsProvider>
+                    <Nameplate data={data} connected showQuickHostSwitcher />
+                  </ShellHostsProvider>
+                </InstanceAccentValueProvider>
+              </HostMetricsProvider>
+            </MetricsProvider>
+          </ToastProvider>
+        </ThemeProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Host details: ws-01" }));
+      const switcher = await screen.findByTestId("host-details-quick-switcher");
+      expect(within(switcher).getAllByTestId("shell-host-square")).toHaveLength(2);
+    } finally {
+      delete window.runkitShell;
+    }
   });
 });

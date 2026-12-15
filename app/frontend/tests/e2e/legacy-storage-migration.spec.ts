@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { STORAGE_MIGRATION_MARKER_KEY } from "../../src/lib/legacy-storage-migration";
-import { gotoServerReady, READY_TIMEOUT } from "./_ready";
+import { connectedIndicator, gotoServerReady, READY_TIMEOUT } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
 /**
@@ -234,9 +234,7 @@ test.describe("Legacy localStorage migration", () => {
 
     // Step 3.
     await page.reload();
-    await expect(
-      page.getByTestId("status-bar").locator("[aria-label='Connected']"),
-    ).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
 
     // Step 4.
     const stored = await readStorage(page, [

@@ -79,7 +79,7 @@ type ChromeProbe = {
   vars: { primary: string; chrome: string; chromeRaised: string };
   asideBg: string;
   wrapperBg: string;
-  statusBarBg: string;
+  hostStripBg: string;
   stageBg: string;
   tileBg: string;
   xtermThemeBackground: string | null;
@@ -105,7 +105,7 @@ async function probeChrome(page: Page): Promise<ChromeProbe> {
     const aside = document.querySelector('aside[aria-label="Sidebar"]');
     const banner = document.querySelector("header");
     const wrapper = banner?.parentElement ?? null;
-    const statusBar = document.querySelector('[data-testid="status-bar"]');
+    const strip = document.querySelector('[data-testid="browser-host-strip"]');
     const tile = document.querySelector('[data-testid="surface-tile-tty"]');
     const terms = window.__rkTerminals ?? {};
     const term = Object.values(terms)[0];
@@ -117,7 +117,7 @@ async function probeChrome(page: Page): Promise<ChromeProbe> {
       },
       asideBg: bgOf(aside),
       wrapperBg: bgOf(wrapper),
-      statusBarBg: bgOf(statusBar),
+      hostStripBg: bgOf(strip),
       // The stage ground: the aside's parent grid (gridArea sidebar/content).
       stageBg: bgOf(aside?.parentElement),
       tileBg: bgOf(tile),
@@ -143,7 +143,7 @@ async function expectChromeMaterial(
   }, themeId);
   await page.goto(`/${SERVER}/1`);
   await expect(page.locator('aside[aria-label="Sidebar"]')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("status-bar")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("browser-host-strip")).toBeVisible({ timeout: 15_000 });
   // The terminal mount is the last surface to appear; wait for it so the
   // registry probe and the screenshot both cover the real tile. The `.xterm`
   // element appears BEFORE the dev registry entry — registration runs in a
@@ -158,7 +158,7 @@ async function expectChromeMaterial(
   // raised token is the row-hover step only and never paints a surface here.
   expect(probe.asideBg).toBe(chromeRgb);
   expect(probe.wrapperBg).toBe(chromeRgb);
-  expect(probe.statusBarBg).toBe(chromeRgb);
+  expect(probe.hostStripBg).toBe(chromeRgb);
   expect(probe.stageBg).toBe(chromeRgb);
   expect(hexToRgbCss(probe.vars.chromeRaised)).not.toBe(chromeRgb);
 

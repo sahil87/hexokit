@@ -25,6 +25,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  connectedIndicator,
   openPalette,
   READY_TIMEOUT,
   resolveWindow as resolveWindowRaw,
@@ -73,7 +74,7 @@ async function makeWindow(page: Page, name: string, urls = TAB_URLS, active = SE
   stampWebTabs(id, urls, active);
   setWindowOption(id, "@rk_win_layout", "single:web");
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
-  await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+  await expect(connectedIndicator(page)).toBeVisible({
     timeout: READY_TIMEOUT,
   });
   return id;
@@ -580,7 +581,7 @@ test.describe("Web tab strip — drafts, reorder, gestures", () => {
       const page2 = await context2.newPage();
       await stubProxyPorts(page2, 3001, 3002, 3003);
       await page2.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
-      await expect(page2.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+      await expect(connectedIndicator(page2)).toBeVisible({
         timeout: READY_TIMEOUT,
       });
       await expect(tab(page2, 1)).toHaveAttribute("aria-selected", "true");
@@ -645,7 +646,7 @@ test.describe("Web tab strip — drafts, reorder, gestures", () => {
     stampWebTabs(id, [TAB_URLS[0]], 1);
     setWindowOption(id, "@rk_win_layout", "single:web");
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+    await expect(connectedIndicator(page)).toBeVisible({
       timeout: READY_TIMEOUT,
     });
 
@@ -687,7 +688,7 @@ test.describe("Web tab strip — drafts, reorder, gestures", () => {
     stampWebTabs(id, [TAB_URLS[0]], 1);
     setWindowOption(id, "@rk_win_layout", "single:web");
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(id)}`);
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+    await expect(connectedIndicator(page)).toBeVisible({
       timeout: READY_TIMEOUT,
     });
 

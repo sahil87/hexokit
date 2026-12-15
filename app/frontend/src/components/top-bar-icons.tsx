@@ -216,6 +216,18 @@ export function MoreGlyph() {
   );
 }
 
+/** Vertical more — Chrome-style three vertical dots (`⋮`), the desktop Row 1
+ *  overflow menu trigger (`aria-label="More controls"`). */
+export function MoreVerticalGlyph() {
+  return (
+    <ControlGlyph name="more-vertical">
+      <circle cx="12" cy="5" r="1.25" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" />
+      <circle cx="12" cy="19" r="1.25" fill="currentColor" />
+    </ControlGlyph>
+  );
+}
+
 /** Refresh — lucide rotate-cw (circular arrow with a top-right arrowhead),
  *  the in-bar RefreshButton glyph. */
 export function RefreshGlyph() {

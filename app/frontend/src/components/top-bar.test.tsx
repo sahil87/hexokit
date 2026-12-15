@@ -6,8 +6,11 @@ import { TopBarOverflowMenu } from "./top-bar-overflow-menu";
 import { TIP_OPEN_DELAY_MS } from "@/components/tip";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
-import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { InstanceAccentValueProvider } from "@/contexts/instance-accent-context";
+import { HostMetricsProvider, MetricsProvider, StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
+import { ShellHostsProvider } from "@/components/desktop-shell/shell-hosts-context";
+import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { ToastProvider } from "@/components/toast";
 import { FocusedTerminalProvider } from "@/contexts/focused-terminal-context";
@@ -3203,5 +3206,275 @@ describe("TopBar copy-link control", () => {
       fireEvent.click(row);
     });
     expect(copySpy).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/runkit/0");
+  });
+});
+
+describe("TopBar two-row desktop chrome portals (R2, R3, R4, R5)", () => {
+  beforeEach(() => {
+    stubMatchMedia((q) => q.includes("min-width"));
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete window.runkitShell;
+    localStorage.clear();
+  });
+
+  function renderTwoRow(opts: {
+    mode?: "terminal" | "board" | "server" | "host";
+    sidebarOpen?: boolean;
+    withTerminalToolbar?: boolean;
+  } = {}) {
+    const mode = opts.mode ?? "terminal";
+    const sidebarOpen = opts.sidebarOpen ?? true;
+    const leftDiv = document.createElement("div");
+    leftDiv.setAttribute("data-testid", "test-row1-left");
+    const toolDiv = document.createElement("div");
+    toolDiv.setAttribute("data-testid", "test-row1-right");
+    document.body.appendChild(leftDiv);
+    document.body.appendChild(toolDiv);
+
+    const utils = render(
+      <ToastProvider>
+        <FocusedTerminalProvider>
+          <ThemeProvider>
+            <TestSettingsDialogProvider>
+              <ChromeProvider>
+                <StandaloneSessionContextProvider value={{}}>
+                  <ShellHostsProvider>
+                    <TopBar
+                      mode={mode}
+                      leftSlot={leftDiv}
+                      toolSlot={toolDiv}
+                      terminalToolbar={
+                        opts.withTerminalToolbar && mode === "terminal"
+                          ? { connected: true }
+                          : undefined
+                      }
+                      sessions={mode === "host" ? [] : sessions}
+                      currentSession={mode === "terminal" ? sessions[0] : null}
+                      currentWindow={mode === "terminal" ? fabWindow : null}
+                      sessionName={mode === "terminal" ? "run-kit" : ""}
+                      windowName={mode === "terminal" ? "main" : ""}
+                      sidebarOpen={sidebarOpen}
+                      server={mode === "board" || mode === "host" ? "" : "runkit"}
+                      boardName={mode === "board" ? "b" : undefined}
+                      paneCount={mode === "board" ? 1 : undefined}
+                      serverCount={mode === "board" ? 1 : undefined}
+                      boards={mode === "board" ? [{ name: "b" }] : undefined}
+                      onNavigate={vi.fn()}
+                      onToggleSidebar={vi.fn()}
+                    />
+                  </ShellHostsProvider>
+                </StandaloneSessionContextProvider>
+              </ChromeProvider>
+            </TestSettingsDialogProvider>
+          </ThemeProvider>
+        </FocusedTerminalProvider>
+      </ToastProvider>,
+    );
+    return {
+      ...utils,
+      leftDiv,
+      toolDiv,
+      cleanupPortals: () => {
+        utils.unmount();
+        leftDiv.remove();
+        toolDiv.remove();
+      },
+    };
+  }
+
+  it("portals SidebarToggle + HistoryNav to leftSlot and NewSplitButton + vertical ⋮ to toolSlot across all desktop modes", () => {
+    for (const mode of ["terminal", "board", "server", "host"] as const) {
+      const { leftDiv, toolDiv, cleanupPortals } = renderTwoRow({ mode, sidebarOpen: mode !== "host" });
+      if (mode === "host") {
+        expect(within(leftDiv).queryByRole("button", { name: "Toggle navigation" })).toBeNull();
+      } else {
+        expect(within(leftDiv).getByRole("button", { name: "Toggle navigation" })).toBeInTheDocument();
+      }
+      expect(within(leftDiv).getByRole("button", { name: "Go back" })).toBeInTheDocument();
+      expect(within(leftDiv).getByRole("button", { name: "Go forward" })).toBeInTheDocument();
+
+      expect(within(toolDiv).getByTestId("new-split")).toHaveAttribute("data-mode", mode);
+      const moreBtn = within(toolDiv).getByRole("button", { name: "More controls" });
+      expect(moreBtn.querySelector('[data-icon="more-vertical"]')).not.toBeNull();
+      cleanupPortals();
+    }
+  });
+
+  it("renders folded HostSquares in SidebarHead when inside Electron shell and [⬡] fallback when sidebar closed", async () => {
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            { id: "a", name: "ws-01", url: "http://a:3000", active: true, accentColor: "#27b364" },
+            { id: "b", name: "ws-02", url: "http://b:3000", active: false, accentColor: "#b78bfa" },
+          ],
+        }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+
+    const open = renderTwoRow({ mode: "terminal", sidebarOpen: true, withTerminalToolbar: true });
+    await waitFor(() => {
+      expect(within(open.getByTestId("sidebar-head")).getAllByTestId("shell-host-square")).toHaveLength(2);
+    });
+    open.cleanupPortals();
+
+    const closed = renderTwoRow({ mode: "terminal", sidebarOpen: false, withTerminalToolbar: true });
+    expect(closed.queryByTestId("sidebar-head")).toBeNull();
+    expect(closed.getByRole("link", { name: "HexoKit home" })).toBeInTheDocument();
+    closed.cleanupPortals();
+  });
+
+  it("exposes Expand/Collapse status bar in the ⋮ menu and zero-shift inline rename on TerminalHeading", () => {
+    const res = renderTwoRow({ mode: "terminal", sidebarOpen: true, withTerminalToolbar: true });
+    const dotBefore = screen.getByTestId("minimal-terminal-status-dot");
+    fireEvent.click(screen.getByRole("button", { name: "Rename tab main" }));
+    const input = screen.getByRole("textbox", { name: "Tab name" });
+    expect(input).toHaveValue("main");
+    expect(screen.getByTestId("minimal-terminal-status-dot")).toBe(dotBefore);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Rename tab main" })).toBeInTheDocument();
+
+    fireEvent.click(within(res.toolDiv).getByRole("button", { name: "More controls" }));
+    const menu = screen.getByRole("menu", { name: "More controls" });
+    const toggleRow = within(menu).getByRole("menuitem", { name: /Expand status bar/ });
+    fireEvent.click(toggleRow);
+    expect(localStorage.getItem("hexokit-status-bar-expanded")).toBe("true");
+    res.cleanupPortals();
+  });
+
+  it("re-folds SidebarHead host squares when sidebar width changes and peeks hovered square in Row 1 Nameplate", async () => {
+    const sixHosts = [
+      { id: "h1", name: "alpha", url: "http://h1:3000", active: false },
+      { id: "h2", name: "bravo", url: "http://h2:3000", active: false },
+      { id: "h3", name: "charlie", url: "http://h3:3000", active: false },
+      { id: "h4", name: "delta", url: "http://h4:3000", active: true },
+      { id: "h5", name: "echo", url: "http://h5:3000", active: false },
+      { id: "h6", name: "foxtrot", url: "http://h6:3000", active: false },
+    ];
+    window.runkitShell = {
+      version: "1.2.3",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({ ok: true, servers: sixHosts }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+      },
+    };
+
+    const observerCbs = new Set<ResizeObserverCallback>();
+    const roStub = class {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        observerCbs.add(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        observerCbs.delete(this.cb);
+      }
+    };
+    vi.stubGlobal("ResizeObserver", roStub);
+
+    let headWidth = 170;
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        if (this.getAttribute("data-testid") === "sidebar-head") return headWidth;
+        return origClientWidth?.get ? origClientWidth.get.call(this) : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get() {
+        if (this.getAttribute("aria-label") === "HexoKit home") return 76;
+        return origOffsetWidth?.get ? origOffsetWidth.get.call(this) : 0;
+      },
+    });
+
+    const leftDiv = document.createElement("div");
+    const toolDiv = document.createElement("div");
+    document.body.append(leftDiv, toolDiv);
+
+    try {
+      render(
+        <ToastProvider>
+          <FocusedTerminalProvider>
+            <ThemeProvider>
+              <TestSettingsDialogProvider>
+                <ChromeProvider>
+                  <StandaloneSessionContextProvider value={{}}>
+                    <MetricsProvider value={null}>
+                      <HostMetricsProvider value={null}>
+                        <InstanceAccentValueProvider value={{ color: null, isExplicit: false, stripeHex: null, washHex: null, titlebarHex: null, setColor: vi.fn() }}>
+                          <ShellHostsProvider>
+                            <ShellTitlebarStrip connected leftRef={() => {}} toolRef={() => {}} />
+                            <TopBar
+                              mode="terminal"
+                              leftSlot={leftDiv}
+                              toolSlot={toolDiv}
+                              terminalToolbar={{ connected: true }}
+                              sessions={sessions}
+                              currentSession={sessions[0]}
+                              currentWindow={fabWindow}
+                              sessionName="run-kit"
+                              windowName="main"
+                              sidebarOpen
+                              server="runkit"
+                              onNavigate={vi.fn()}
+                              onToggleSidebar={vi.fn()}
+                            />
+                          </ShellHostsProvider>
+                        </InstanceAccentValueProvider>
+                      </HostMetricsProvider>
+                    </MetricsProvider>
+                  </StandaloneSessionContextProvider>
+                </ChromeProvider>
+              </TestSettingsDialogProvider>
+            </ThemeProvider>
+          </FocusedTerminalProvider>
+        </ToastProvider>,
+      );
+
+      const head = screen.getByTestId("sidebar-head");
+      // Trigger ResizeObserver measure with narrow 170px width:
+      // avail = 170 - 24 - 76 - 8 = 62px -> fits fewer than 6 squares, active h4 pinned.
+      await waitFor(() => {
+        expect(within(head).getByTestId("shell-host-more")).toBeInTheDocument();
+      });
+      const narrowSquares = within(head).getAllByTestId("shell-host-square");
+      expect(narrowSquares.length).toBeLessThan(6);
+      expect(narrowSquares.some((el) => el.getAttribute("data-host-id") === "h4" && el.getAttribute("aria-current") === "true")).toBe(true);
+
+      // Widen sidebar-head to 340px (avail = 232px) -> all 6 squares fit, ●+N disappears.
+      headWidth = 340;
+      act(() => {
+        for (const cb of observerCbs) cb([], {} as ResizeObserver);
+      });
+      await waitFor(() => {
+        expect(within(head).getAllByTestId("shell-host-square")).toHaveLength(6);
+      });
+      expect(within(head).queryByTestId("shell-host-more")).toBeNull();
+
+      // Hover an inactive square in SidebarHead -> peeks in Row 1 Nameplate.
+      const inactive = within(head)
+        .getAllByTestId("shell-host-square")
+        .find((el) => el.getAttribute("data-host-id") === "h1")!;
+      fireEvent.pointerEnter(inactive);
+      expect(screen.getByTestId("shell-nameplate-name")).toHaveTextContent("→ alpha");
+    } finally {
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origClientWidth);
+      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, "offsetWidth", origOffsetWidth);
+      leftDiv.remove();
+      toolDiv.remove();
+    }
   });
 });

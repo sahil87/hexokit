@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { focusGrabCodeStubHtml, startCodeStub, type CodeStub } from "./_ports";
-import { READY_TIMEOUT, expectActiveElement, resolveWindow as resolveWindowRaw, seedComposeStrip, switchToWindow } from "./_ready";
+import { READY_TIMEOUT, connectedIndicator, expectActiveElement, resolveWindow as resolveWindowRaw, seedComposeStrip, seedStatusBarExpanded, switchToWindow } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, newWindow } from "./_tmux";
 
 /**
@@ -90,7 +90,7 @@ async function makeWindow(
 /** Navigate to a window's terminal route and wait for the SSE connection. */
 async function gotoWindow(page: Page, windowId: string, search = ""): Promise<void> {
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}${search}`);
-  await expect(page.locator("[aria-label='Connected']")).toBeVisible({
+  await expect(connectedIndicator(page)).toBeVisible({
     timeout: READY_TIMEOUT,
   });
 }
@@ -282,6 +282,7 @@ test.describe("Window-focus restore + code-server steal guard", () => {
     const idB = await makeWindow(page, `fr-b-compose-${Date.now()}`);
     // Start from the explicit opt-out: the chip click below is the GENUINE
     // enable gesture this test records `compose` through.
+    await seedStatusBarExpanded(page);
     await seedComposeStrip(page, false);
     await gotoWindow(page, idA);
     // The strip's textarea is disabled until the terminal relay attaches (the
@@ -293,8 +294,15 @@ test.describe("Window-focus restore + code-server steal guard", () => {
       .toBe(true);
 
     // Enable the strip and focus its textarea — the GENUINE gesture that
-    // records `compose` for this window.
-    await page.getByRole("button", { name: "Compose", exact: true }).click();
+    // records `compose` for this window. If `Compose` folded into the
+    // status bar overflow menu due to a long branch/cwd name, open it there.
+    const composeBtn = page.getByRole("button", { name: "Compose", exact: true });
+    if (await composeBtn.isVisible()) {
+      await composeBtn.click();
+    } else {
+      await page.getByTestId("status-bar-overflow").click();
+      await page.getByRole("menuitem", { name: /Compose/ }).click();
+    }
     await expect(composeInput(page)).toBeVisible({ timeout: READY_TIMEOUT });
     await composeInput(page).click();
     await expectActiveElement(page, "compose");

@@ -39,7 +39,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { openPalette, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
+import { connectedIndicator, openPalette, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
 import {
   TMUX_SERVER,
   createSession,
@@ -116,7 +116,7 @@ async function gotoWindow(
 ): Promise<void> {
   const q = view ? `?view=${view}` : "";
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}${q}`);
-  await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+  await expect(connectedIndicator(page)).toBeVisible({
     timeout: READY_TIMEOUT,
   });
 }
@@ -634,10 +634,10 @@ test.describe("Web view lens — iframe as a per-viewer lens", () => {
 
     // Still no switcher chrome at desktop width either — at ≥ lg the center
     // is the compact heading (the `Tab:` prefix span hides) with the
-    // `Operator` launcher in the right cluster — and the desktop palette keeps its `View:` entries
+    // `Operator` in More controls — and the desktop palette keeps its `View:` entries
     // with NO `Tile: Switch` ones.
     await page.setViewportSize(DESKTOP_VIEWPORT);
-    await expect(page.getByTestId("quake-launcher")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("Tab:", { exact: true })).toBeHidden();
     await expect(inBarSwitcher(page)).toHaveCount(0);
     await expect(page.getByTestId("view-toggle")).toHaveCount(0);

@@ -49,3 +49,16 @@ export function buildViewActions(
       onSelect: () => onSwitch(v),
     }));
 }
+
+/** Build the command-palette action to expand or collapse the desktop status bar. */
+export function buildStatusBarToggleAction(
+  expanded: boolean,
+  onToggle: () => void,
+): ViewPaletteAction {
+  return {
+    id: "view-status-bar-toggle",
+    label: expanded ? "View: Collapse status bar" : "View: Expand status bar",
+    shortcut: "",
+    onSelect: onToggle,
+  };
+}

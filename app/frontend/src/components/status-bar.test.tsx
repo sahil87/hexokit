@@ -854,11 +854,24 @@ describe("StatusBar (260814-ldbs)", () => {
       expect(screen.queryByTestId("status-bar-sidebar-rail")).not.toBeInTheDocument();
       cleanup();
 
-      renderBar({ showSidebarRail: true });
+      renderBar({ showSidebarRail: true, onCollapseStatusBar: vi.fn() });
       const railSlot = screen.getByTestId("status-bar-sidebar-rail");
       expect(railSlot).toBeInTheDocument();
       expect(within(railSlot).getByTestId("section-rail")).toBeInTheDocument();
       expect(within(railSlot).getByRole("button", { name: "Open settings" })).toBeInTheDocument();
+      expect(within(railSlot).getByRole("button", { name: "Collapse status bar" })).toBeInTheDocument();
+    });
+
+    it("renders left-aligned Collapse (‹) and Settings controls when sidebar is collapsed and onCollapseStatusBar is provided", () => {
+      const onCollapse = vi.fn();
+      renderBar({ showSidebarRail: false, onCollapseStatusBar: onCollapse });
+      const collapsed = screen.getByTestId("status-bar-collapsed-controls");
+      expect(collapsed).toBeInTheDocument();
+      const collapseBtn = within(collapsed).getByRole("button", { name: "Collapse status bar" });
+      expect(collapseBtn).toHaveTextContent("‹");
+      expect(within(collapsed).getByRole("button", { name: "Open settings" })).toBeInTheDocument();
+      fireEvent.click(collapseBtn);
+      expect(onCollapse).toHaveBeenCalledTimes(1);
     });
   });
 });

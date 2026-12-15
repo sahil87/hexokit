@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { SectionRail } from "./section-rail";
 import { stubMatchMedia } from "@/test-utils/match-media";
@@ -86,5 +86,20 @@ describe("SectionRail", () => {
     for (const button of railButtons()) {
       expect(button).not.toHaveAttribute("title");
     }
+  });
+
+  it("renders Expand (›) and Collapse (‹) status bar toggle when wired", () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(<SectionRail statusBarToggle="expand" onToggleStatusBar={onToggle} />);
+    const expandBtn = screen.getByRole("button", { name: "Expand status bar" });
+    expect(expandBtn).toHaveTextContent("›");
+    fireEvent.click(expandBtn);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(<SectionRail statusBarToggle="collapse" onToggleStatusBar={onToggle} />);
+    const collapseBtn = screen.getByRole("button", { name: "Collapse status bar" });
+    expect(collapseBtn).toHaveTextContent("‹");
+    fireEvent.click(collapseBtn);
+    expect(onToggle).toHaveBeenCalledTimes(2);
   });
 });

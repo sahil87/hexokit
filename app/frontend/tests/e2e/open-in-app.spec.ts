@@ -107,7 +107,7 @@ const openChevron = (page: Page) =>
 // and the split chip followed (menuOnly in terminal mode, 260813-w1lf), so the
 // ▦ Layout chip (`mode === "terminal" && currentWindow && layout` — the same
 // gating semantics) is the anchor now.
-const layoutAnchor = (page: Page) => page.getByRole("button", { name: "Layout", exact: true });
+const terminalAnchor = (page: Page) => page.getByTestId("minimal-terminal-heading");
 
 test.describe("Open-in-App split-button (260722-6d0f)", () => {
   /**
@@ -158,7 +158,7 @@ test.describe("Open-in-App split-button (260722-6d0f)", () => {
     // The ▦ Layout chip is the currentWindow-gated anchor proving the
     // sessions payload landed (the Open entry is additionally gated on the
     // async registry fetch, so it lands fractionally later).
-    await expect(layoutAnchor(page)).toBeVisible({ timeout: 10_000 });
+    await expect(terminalAnchor(page)).toBeVisible({ timeout: 10_000 });
 
     // The split-button renders in-bar at a wide viewport: primary + chevron.
     await expect(openPrimary(page)).toBeVisible({ timeout: 10_000 });
@@ -212,7 +212,7 @@ test.describe("Open-in-App split-button (260722-6d0f)", () => {
     await mockBackend(page, REGISTRY);
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.goto(WINDOW_URL);
-    await expect(layoutAnchor(page)).toBeVisible({ timeout: 10_000 });
+    await expect(terminalAnchor(page)).toBeVisible({ timeout: 10_000 });
     // Wait for the registry-gated control before opening the palette (the
     // palette entries derive from the same async fetch).
     await expect(openPrimary(page)).toBeVisible({ timeout: 10_000 });
@@ -246,7 +246,7 @@ test.describe("Open-in-App split-button (260722-6d0f)", () => {
   }) => {
     await mockBackend(page, []);
     await page.goto(WINDOW_URL);
-    await expect(layoutAnchor(page)).toBeVisible({ timeout: 10_000 });
+    await expect(terminalAnchor(page)).toBeVisible({ timeout: 10_000 });
 
     // No split-button in the bar (nor its probe copy — role queries exclude
     // the aria-hidden probe anyway).

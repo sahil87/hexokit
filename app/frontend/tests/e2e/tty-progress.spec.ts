@@ -22,7 +22,7 @@
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createSession, killSession, TMUX_SERVER } from "./_tmux";
-import { gotoWindow, resolveWindow, READY_TIMEOUT } from "./_ready";
+import { gotoWindow, resolveWindow, READY_TIMEOUT, seedStatusBarExpanded } from "./_ready";
 
 const SERVER = TMUX_SERVER;
 const SESSION = "e2e-tty-progress";
@@ -74,8 +74,12 @@ test.describe("tty tile progress (wrapped OSC 9;4)", () => {
   test("wrapped set lights the line + chip; wrapped remove clears both", async ({
     page,
   }) => {
+    await seedStatusBarExpanded(page);
     const win = await resolveWindow(page, SERVER, SESSION);
     await gotoWindow(page, SERVER, win.windowId);
+    // Open a second tile so the tty tile header (hosting `progress-chip`) renders.
+    await page.getByRole("button", { name: "Web tile" }).click();
+    await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: READY_TIMEOUT });
 
     // Idle: no progress chrome.
     await expect(page.getByTestId("progress-line")).toHaveCount(0);

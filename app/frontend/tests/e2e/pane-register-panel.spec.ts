@@ -55,6 +55,10 @@ const sessionsPayload = JSON.stringify([
         // id form (`y1ar · review · failed`) — the slug is written once, on
         // the git row. The long cwd exercises the basename-first rule: the
         // parent yields (head-truncates), the basename never clips.
+        // The status bar remains on Web-only tabs.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "full-stack",
@@ -318,6 +322,7 @@ test.describe("PANE-on yields the status bar's window cluster (desktop)", () => 
   // and the PANE section starts OFF (nothing seeded) — the bar is the register
   // view until the user opts the panel in.
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     await mockBackend(page);
   });
 

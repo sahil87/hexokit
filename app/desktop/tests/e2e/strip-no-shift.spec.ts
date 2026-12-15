@@ -21,6 +21,7 @@ import { test, expect, type ElectronApplication, type Page } from "@playwright/t
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TMUX_SERVER } from "../../../frontend/tests/e2e/_tmux";
 import { hostOrigins, launchShell, pageByOrigin, seedHosts } from "./_shell";
 
 /** Readiness gate budget (the frontend convention): wider on CI to absorb
@@ -78,6 +79,8 @@ test.beforeEach(async () => {
   app = await launchShell(configHome);
   page = await pageByOrigin(app, hostOrigins().a, READY_TIMEOUT);
   await page.waitForLoadState("load");
+  // Host squares mount in SidebarHead on sidebar-bearing routes.
+  await page.goto(new URL(`/${TMUX_SERVER}`, hostOrigins().a).href);
   await expect(page.getByTestId("shell-host-square")).toHaveCount(2, { timeout: READY_TIMEOUT });
 });
 
@@ -87,22 +90,19 @@ test.afterEach(async () => {
 });
 
 /**
- * Proves: showing the key hints — hovering a square, holding the switch chord,
- * hovering the pill — leaves every square and the nameplate exactly where they
- * were at rest, while the digits appear inside the squares and the pill becomes
- * visible in its already-reserved space.
+ * Proves: showing the key hints — hovering a square or holding the switch chord
+ * — leaves every square and the nameplate exactly where they were at rest, while
+ * the digits appear inside the squares.
  *
  * Steps:
- * 1. Wait for the two seeded host squares; record the squares' and nameplate's
- *    bounding boxes at rest and assert the digits are hidden.
+ * 1. Wait for the two seeded host squares in `SidebarHead`; record the squares'
+ *    and nameplate's bounding boxes at rest and assert the digits are hidden.
  * 2. Hover the first square; assert the boxes are unchanged.
  * 3. Park the pointer away, hold Alt; assert digits are visible and the boxes
  *    are unchanged; release Alt and assert the digits hide again.
- * 4. Hover a square (revealing the pill), then the pill itself; assert the digits are
- *    visible and the boxes are unchanged.
- * 5. Move the pointer off the strip; assert the boxes still equal the rest layout.
+ * 4. Move the pointer off; assert the boxes still equal the rest layout.
  */
-test("square and nameplate positions are identical at rest, on hover, with the chord held, and on pill hover", async () => {
+test("square and nameplate positions are identical at rest, on hover, and with the chord held", async () => {
   const rest = await strip();
   expect(await digitsVisible()).toBe(false);
 
@@ -116,28 +116,18 @@ test("square and nameplate positions are identical at rest, on hover, with the c
   await page.keyboard.up("Alt");
   await expect.poll(digitsVisible).toBe(false);
 
-  // The pill is hidden at rest and revealed by hovering the band, so reach it
-  // the way a user does: over a square first, then onto the pill.
-  await page.getByTestId("shell-host-square").first().hover();
-  await page.getByTestId("shell-key-hint-pill").hover();
-  await expect.poll(digitsVisible).toBe(true);
-  expectSameLayout(await strip(), rest);
-
   await page.mouse.move(400, 400);
   expectSameLayout(await strip(), rest);
 });
 
 /**
- * Proves: the squares are fixed 18×18 — a ring marks the active host, never a
- * larger size — and the pill's space is reserved (it is hidden, not absent,
- * at rest).
+ * Proves: the squares are fixed 18×18 and the active host is marked with a ring.
  *
  * Steps:
  * 1. Read each square's size and aria-current; assert every square is 18×18
  *    and exactly one is current.
- * 2. Assert the pill is in the layout (non-zero size) while `visibility` is hidden.
  */
-test("squares are fixed 18px, the active one is a ring, and the pill space is reserved", async () => {
+test("squares are fixed 18px and the active one is a ring", async () => {
   const squares = page.getByTestId("shell-host-square");
   const sizes = await squares.evaluateAll((els) =>
     els.map((el) => {
@@ -147,11 +137,4 @@ test("squares are fixed 18px, the active one is a ring, and the pill space is re
   );
   expect(sizes.every((s) => Math.abs(s.w - 18) <= EPSILON_PX && Math.abs(s.h - 18) <= EPSILON_PX)).toBe(true);
   expect(sizes.filter((s) => s.current)).toHaveLength(1);
-
-  const pill = await page.getByTestId("shell-key-hint-pill").evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { w: r.width, visibility: getComputedStyle(el).visibility };
-  });
-  expect(pill.w).toBeGreaterThan(0);
-  expect(pill.visibility).toBe("hidden");
 });

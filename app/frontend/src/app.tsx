@@ -147,7 +147,8 @@ import { buildShellServerActions } from "@/lib/palette/shell";
 import { buildWebEngineActions, buildWebInspectActions } from "@/lib/palette/web-engine";
 import { canCloseShellWindow, canNewShellWindow, canOpenShellHostPath, canShellPopout, canShellWeb, closeShellWindow, isShell, listShellHosts, listShellServers, newShellWindow, onShellNavigate, openShellHostPath, switchShellServer } from "@/lib/shell";
 import { WEB_NATIVE_ENGINE_DEFAULT, WEB_NATIVE_ENGINE_PREF_KEY, selectWebEngineKind } from "@/lib/web-engine-pref";
-import { ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
+import { BrowserHostStrip, ShellTitlebarStrip } from "@/components/desktop-shell/titlebar-strip";
+import { ShellHostsProvider } from "@/components/desktop-shell/shell-hosts-context";
 import { ShellAccentReporter } from "@/components/desktop-shell/accent-reporter";
 import { ShellBadgeReporter } from "@/components/desktop-shell/badge-reporter";
 import { ShellCanonicalUrlReporter } from "@/components/desktop-shell/canonical-url-reporter";
@@ -217,6 +218,7 @@ import { useSplitPane } from "@/hooks/use-split-pane";
 import { useRecentlyClosed, buildReopenWindowAction, pushRecentlyClosed, popRecentlyClosed } from "@/hooks/use-recently-closed";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
+import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
@@ -228,6 +230,7 @@ import { HeadsetIcon } from "@/components/sidebar/icons";
 import { PANE_PANEL_OPEN_STORAGE_KEY, PANE_PANEL_DEFAULT_OPEN } from "@/components/sidebar/status-panel";
 import { canFixTabName, canForkWindow, canRequestWindowOperatorAction, getActiveFlyoutWindowActions } from "@/components/sidebar/row-flyout-card";
 import { buildForkWindowActions } from "@/lib/palette/fork";
+import { PaneSegment, PopOutButton } from "@/components/pane-segment";
 import { SurfaceLayout } from "@/components/surface-layout";
 import { TabLauncherOverlay, type TabLauncherController } from "@/components/tab-launcher-overlay";
 import { findParentSplitDir, type TabLauncherActionId, type TabLauncherDestination } from "@/lib/tab-launcher";
@@ -436,7 +439,9 @@ export function AppLayout() {
       <ServerDialogsProvider>
         <NewSheetProvider>
           <AnnouncementsProvider>
-            <AppLayoutContent />
+            <ShellHostsProvider>
+              <AppLayoutContent />
+            </ShellHostsProvider>
           </AnnouncementsProvider>
         </NewSheetProvider>
       </ServerDialogsProvider>
@@ -616,6 +621,15 @@ function AppLayoutContent() {
   // `shortcuts-overlay:open` event seam.
   const [paletteOpen, setPaletteOpen] = useState(false);
   const topBarSlot = useTopBarSlot();
+  const [leftSlot, setLeftSlot] = useState<HTMLDivElement | null>(null);
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
+  const isMobileLayout = useIsMobile();
+  const { mode: layoutTopBarMode } = useTopBarMode();
+  const { servers: layoutServers, isConnectedByServer: layoutConnectedByServer } = useSessionContext();
+  const fallbackConnected =
+    layoutServers.length > 0 && layoutServers.every((s) => layoutConnectedByServer.get(s.name));
+  const stripConnected =
+    topBarSlot?.connected ?? topBarSlot?.terminalToolbar?.connected ?? fallbackConnected;
   const globalActions = useGlobalPaletteActions(paletteOpen, topBarSlot);
   const navigate = useNavigate();
   const router = useRouter();
@@ -680,6 +694,9 @@ function AppLayoutContent() {
   const popoutChromeless = useTopBarPopout();
   const popoutTitle = useTopBarPopoutTitle();
   const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
+  const showDesktopStrip = !isMobileLayout && !hideTopBar;
+  const showQuickHostSwitcher =
+    !hideTopBar && (isMobileLayout || layoutTopBarMode === "host" || !(topBarSlot?.sidebarOpen ?? false));
 
   return (
     <GuiOffRequestProvider value={guiOff}>
@@ -696,31 +713,44 @@ function AppLayoutContent() {
           (false in every browser and in Playwright): the titlebar strip is the
           window's drag surface under the shell's hidden native titlebar, and
           the badge reporter mirrors the waiting-agent count to the OS dock/
-          taskbar badge. The top bar below is untouched — the strip is a new
-          sibling ABOVE it, not a merge. */}
-      {isShell() && <ShellTitlebarStrip title={popoutChromeless ? (popoutTitle ?? undefined) : undefined} />}
+          taskbar badge. Row 1 portals (`leftRef` + `toolRef`) mount on every
+          non-popout, non-zen desktop route. */}
+      {isShell() && (
+        <ShellTitlebarStrip
+          connected={popoutChromeless ? undefined : stripConnected}
+          leftRef={showDesktopStrip ? setLeftSlot : undefined}
+          toolRef={showDesktopStrip ? setToolSlot : undefined}
+          showQuickHostSwitcher={showQuickHostSwitcher}
+          title={popoutChromeless ? (popoutTitle ?? undefined) : undefined}
+        />
+      )}
       {isShell() && <ShellBadgeReporter />}
       {isShell() && <ShellAccentReporter />}
       {isShell() && <ShellNameplateReporter />}
       {isShell() && <ShellCanonicalUrlReporter />}
-      {/* Plain `div`, not `header`: `TopBar` already renders its own `<header>`
-          (the banner landmark), so wrapping it in a second `<header>` would
-          nest two `role="banner"` landmarks. This wrapper owns the
-          `shrink-0` sizing that keeps the bar at its natural height above the
-          `flex-1` content region AND the top bar's surface paint: the
-          `bg-bg-chrome` class is the base, and the inline `washHex` (when an
-          instance accent is set) overrides it — the TopBar header has no
-          background of its own, so one element carrying class + inline wash
-          keeps the wash on top. While zen mode applies the BAR is not
-          rendered (the wrapper collapses to zero height — the stripe/wash
-          above are chrome identity and stay). In the desktop shell the strip
-          above is the identity surface, so the wash and stripe render only in
-          a browser. */}
-      <div className="shrink-0 bg-bg-chrome" style={!isShell() && washHex ? { backgroundColor: washHex } : undefined}>
+      {/* Row 1 (`BrowserHostStrip` in browser) + Row 2 (`RootTopBar`) share a
+          single banner landmark on desktop browser routes. */}
+      <div
+        role={!isShell() && showDesktopStrip ? "banner" : undefined}
+        className="shrink-0 bg-bg-chrome"
+        style={!isShell() && washHex ? { backgroundColor: washHex } : undefined}
+      >
         {!isShell() && stripeHex && (
           <div aria-hidden="true" style={{ height: "2px", backgroundColor: stripeHex }} />
         )}
-        {!hideTopBar && <RootTopBar />}
+        {!isShell() && showDesktopStrip && (
+          <BrowserHostStrip
+            connected={stripConnected}
+            leftRef={setLeftSlot}
+            toolRef={setToolSlot}
+          />
+        )}
+        {!hideTopBar && (
+          <RootTopBar
+            leftSlot={showDesktopStrip ? leftSlot : undefined}
+            toolSlot={showDesktopStrip ? toolSlot : undefined}
+          />
+        )}
       </div>
       {!popoutChromeless && notice && (
         <NoticeStrip
@@ -985,7 +1015,13 @@ function LayoutCommandPalette({ onOpenChange }: { onOpenChange: (open: boolean) 
  *     chunk still loading), we render the tolerant-empty prop shape every mode
  *     already supports.
  */
-function RootTopBar() {
+function RootTopBar({
+  leftSlot,
+  toolSlot,
+}: {
+  leftSlot?: HTMLDivElement | null;
+  toolSlot?: HTMLDivElement | null;
+}) {
   // Route-derived mode/params (hooks/use-top-bar-mode.ts — the one derivation
   // shared with the New split button in the mobile drawer).
   const { mode, serverParam, boardName } = useTopBarMode();
@@ -995,6 +1031,9 @@ function RootTopBar() {
   return (
     <TopBar
       mode={mode}
+      leftSlot={leftSlot}
+      toolSlot={toolSlot}
+      terminalToolbar={slot?.terminalToolbar}
       boardName={boardName}
       sessions={slot?.sessions ?? []}
       currentSession={slot?.currentSession ?? null}
@@ -6617,8 +6656,32 @@ function AppShell() {
       ) !== null
     );
   }, [layout, panelSurfaces, isMobile, server, windowParam]);
+  // Only take over the chrome of a visible, local tty. Zen owns its exit
+  // button in the status bar, and popouts and mobile have their own chrome.
+  const [statusBarExpanded, setStatusBarExpanded] = useStatusBarExpanded();
+  const showStatusBar = !popoutPosture && (zenOn || statusBarExpanded);
+  const showAgentTab = !isMobile && !zenOn && !popoutPosture &&
+    hasVisibleTty && !popped.includes("tty") && !!currentWindow &&
+    hasSwitchReceiptSource(renderLayout, currentWindow, liveWindowIds);
+  const singleTerminal = showAgentTab && leaves(renderLayout).length === 1;
   const topBarSlot = useMemo(
     () => ({
+      connected: dotConnected,
+      terminalToolbar: showAgentTab && currentWindow ? {
+        connected: dotConnected,
+        paneActions: singleTerminal ? (
+          <>
+            <PaneSegment
+              inToolbar
+              onSplit={(horizontal) => executeSplit(server, currentWindow.windowId, horizontal, currentWindow.worktreePath)}
+              onClose={() => executeClosePane(server, currentWindow.windowId)}
+            />
+            {!coarsePointer && (!isShell() || canShellPopout()) && (
+              <PopOutButton label="Terminal" onClick={() => popOut("tty", layoutRectsRef.current?.().get("tty"))} />
+            )}
+          </>
+        ) : undefined,
+      } : undefined,
       sessions,
       currentSession,
       currentWindow,
@@ -6680,6 +6743,13 @@ function AppShell() {
       layoutTemplatesDisabled: popped.length > 0,
     }),
     [
+      showAgentTab,
+      singleTerminal,
+      dotConnected,
+      executeSplit,
+      executeClosePane,
+      popOut,
+      coarsePointer,
       sessions,
       currentSession,
       currentWindow,
@@ -6748,6 +6818,9 @@ function AppShell() {
   // mobile overlay (the Shell component renders one or the other).
   const sidebarElement = (
     <Sidebar
+      showSectionRail={!showStatusBar}
+      statusBarExpanded={statusBarExpanded}
+      onToggleStatusBar={() => setStatusBarExpanded(!statusBarExpanded)}
       currentServer={server || null}
       currentSession={sessionName ?? null}
       currentWindowId={windowParam ?? null}
@@ -6794,17 +6867,18 @@ function AppShell() {
       // the PANE panel is on screen — see `paneRegistersVisible`.
       // Zen keeps the bar VISIBLE and adds its exit affordance there (R5/R8).
       statusBarChildren={
-        popoutPosture ? null : (
-        <StatusBar
-          window={paneRegistersVisible ? null : currentWindow ?? null}
-          server={server}
-          isConnected={dotConnected}
-          onOpenCompose={toggleComposeStrip}
-          zenActive={zenOn}
-          onExitZen={zenOn ? toggleZen : undefined}
-          showSidebarRail={sidebarOpen && !zenOn}
-        />
-        )
+        showStatusBar ? (
+          <StatusBar
+            window={paneRegistersVisible ? null : currentWindow ?? null}
+            server={server}
+            isConnected={dotConnected}
+            onOpenCompose={toggleComposeStrip}
+            zenActive={zenOn}
+            onExitZen={zenOn ? toggleZen : undefined}
+            showSidebarRail={sidebarOpen && !zenOn}
+            onCollapseStatusBar={zenOn ? undefined : () => setStatusBarExpanded(false)}
+          />
+        ) : null
       }
       // Bottom-bar row: Shell owns the `<footer
       // gridArea:"bottombar">` placement — inside the stage's content column
@@ -6965,6 +7039,8 @@ function AppShell() {
               // opener hides popped tiles for itself only) — or the popout's
               // single-leaf tree in the popout posture. Mutations keep
               // computing from the full shared tree.
+              terminalToolbar={showAgentTab}
+              hideTmuxStatus={showAgentTab && sidebarOpen && currentSession?.bottomStatus === true}
               layout={renderLayout}
               server={server}
               windowId={windowParam}

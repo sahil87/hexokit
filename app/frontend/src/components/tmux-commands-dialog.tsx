@@ -23,7 +23,7 @@ function buildCommands(server: string, session: string, windowId: string): Comma
   ];
 }
 
-function CopyIcon() {
+export function CopyIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />

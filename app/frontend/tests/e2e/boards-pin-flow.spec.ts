@@ -84,15 +84,13 @@ test.describe("Boards: Pin flow", () => {
     // Regression: the board Shell must fill the viewport. Shell sizes to
     // `height: 100%`, so a missing `h-full` on the board page's wrapper
     // collapses the grid to content height and the bottom chrome floats
-    // mid-page instead of sitting at the viewport bottom. (260814-ldbs: the
-    // fine-pointer bottom bar is gone — the shell's bottom edge is the
-    // full-width STATUS BAR now.)
+    // mid-page instead of sitting at the viewport bottom.
     const viewport = page.viewportSize();
     expect(viewport).toBeTruthy();
-    const statusBar = await page.getByTestId("status-bar").boundingBox();
-    expect(statusBar).toBeTruthy();
-    expect(statusBar!.y + statusBar!.height).toBeGreaterThanOrEqual(
-      viewport!.height - 2,
+    const rail = await page.getByTestId("section-rail").boundingBox();
+    expect(rail).toBeTruthy();
+    expect(rail!.y + rail!.height).toBeGreaterThanOrEqual(
+      viewport!.height - 14,
     );
 
     // Unpin via the pane-header button — verify it's reachable, then assert

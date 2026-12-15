@@ -77,19 +77,18 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
   const head = (page: Page) => page.locator("header > div.absolute");
 
   /**
-   * Proves: with the desktop sidebar open, the top bar's left end carries the
-   * sidebar head — the `HexoKit home` brand anchor and the `Toggle navigation`
-   * button — sized exactly over the sidebar track plus the stage gap, with
-   * the toggle still left of the sidebar's right edge.
+   * Proves: with the desktop sidebar open, Row 2's left end carries the
+   * sidebar head (`HexoKit home` brand anchor) sized over the sidebar track
+   * plus the stage gap so its right edge lands on the content column's left
+   * edge, while `Toggle navigation` lives in Row 1 (`browser-host-strip`).
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
-   * 2. Locate the head (the header's absolutely positioned child) and assert
-   *    it holds both the brand link and the toggle button.
+   * 2. Locate the head (`header > div.absolute`) and assert it holds the
+   *    `HexoKit home` link while `browser-host-strip` holds `Toggle navigation`.
    * 3. Read the head's and the aside's bounding boxes; assert the head hugs
-   *    the left edge (x ≈ 0) and its right edge lands on the content
+   *    the left edge (x ≤ 1) and its right edge lands on the content
    *    column's left edge (the aside's right edge + the 6px stage gap, ±1px).
-   * 4. Assert the toggle's box ends left of the aside's right edge.
    */
   test("the head overlays the sidebar track: brand + toggle inside, right edge on the content column", async ({
     page,
@@ -102,7 +101,7 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
     await expect(brand).toBeVisible();
     await expect(toggle).toBeVisible();
     expect(await head(page).locator('a[aria-label="HexoKit home"]').count()).toBe(1);
-    expect(await head(page).locator('button[aria-label="Toggle navigation"]').count()).toBe(1);
+    expect(await page.getByTestId("browser-host-strip").locator('button[aria-label="Toggle navigation"]').count()).toBe(1);
 
     const headBox = (await head(page).boundingBox())!;
     const asideBox = (await page.locator('aside[aria-label="Sidebar"]').boundingBox())!;
@@ -112,26 +111,21 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
     // The head covers the sidebar track plus the stage column gap, so its
     // right edge lands exactly on the content column's left edge.
     expect(Math.abs(headRight - (asideRight + STAGE_COLUMN_GAP_PX))).toBeLessThanOrEqual(1);
-    // The toggle sits left of the sidebar's right edge (the head's right
-    // padding spends the gap, not the toggle's box).
-    const toggleBox = (await toggle.boundingBox())!;
-    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(asideRight);
   });
 
   /**
-   * Proves: the 3px bottom border is ONE continuous line — it lives on the
-   * single full-width `<header>` (the only header element in the document),
-   * which spans the entire viewport width; the head carries no border of its
-   * own.
+   * Proves: the 1px bottom border is ONE continuous line — it lives on the
+   * single full-width `<header>` (Row 2), which spans the entire viewport
+   * width; the head carries no border of its own.
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
    * 2. Assert exactly one `header` element exists and its box spans the full
    *    1440px viewport width.
-   * 3. Read the header's computed `border-bottom-width`; assert `3px`.
+   * 3. Read the header's computed `border-bottom-width`; assert `1px`.
    * 4. Assert the head's computed `border-bottom-width` is `0px`.
    */
-  test("the 3px seam stays on the single full-width header", async ({ page }) => {
+  test("the 1px seam stays on the single full-width header", async ({ page }) => {
     await gotoTerminal(page);
 
     const header = page.locator("header");
@@ -142,7 +136,7 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
     const borderWidth = await header.evaluate(
       (el) => getComputedStyle(el).borderBottomWidth,
     );
-    expect(borderWidth).toBe("3px");
+    expect(borderWidth).toBe("1px");
     const headBorderWidth = await head(page).evaluate(
       (el) => getComputedStyle(el).borderBottomWidth,
     );
@@ -176,35 +170,49 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
   });
 
   /**
-   * Proves: the head's controls are keyboard-reachable in order — the brand
-   * link, the New split's primary and caret, then the toggle button are
-   * consecutive Tab stops from the window start (Constitution V).
+   * Proves: Row 1 chrome controls and Row 2's sidebar-head brand link are
+   * keyboard-reachable in visual reading order — Row 1's `Toggle navigation`
+   * and New-split primary/caret precede Row 2's `HexoKit home` brand anchor
+   * (Constitution V).
    *
    * Steps:
    * 1. Navigate to `/default/1` at 1440×900; wait for the sidebar aside.
    * 2. Press Tab (bounded loop, ≤20 presses, keyboard modality from a fresh
-   *    page) until the `HexoKit home` link is `document.activeElement`.
-   * 3. Press Tab; assert the New split's primary has focus, then Tab again for
-   *    its caret, then Tab once more for the `Toggle navigation` button.
+   *    page) until Row 1's `Toggle navigation` button is focused.
+   * 3. Continue Tabbing through Row 1 to `new-split-primary`, then one Tab
+   *    to `new-split-caret`.
+   * 4. Continue Tabbing past Row 1 overflow into Row 2 and assert the head's
+   *    `HexoKit home` link receives focus.
    */
-  test("Tab reaches the head's brand link, the New split, then its toggle, in order", async ({ page }) => {
+  test("Tab reaches Row 1 controls, then the head's brand link, in order", async ({ page }) => {
     await gotoTerminal(page);
 
-    const brand = page.getByRole("link", { name: "HexoKit home" });
+    const toggle = page.getByRole("button", { name: "Toggle navigation" });
     let focused = false;
     for (let i = 0; i < 20 && !focused; i++) {
       await page.keyboard.press("Tab");
-      focused = await brand.evaluate((el) => el === document.activeElement);
+      focused = await toggle.evaluate((el) => el === document.activeElement);
     }
-    expect(focused, "the head's brand link never received keyboard focus").toBe(true);
+    expect(focused, "the Row 1 sidebar toggle never received keyboard focus").toBe(true);
 
-    for (const target of [
-      page.getByTestId("new-split-primary"),
-      page.getByTestId("new-split-caret"),
-      page.getByRole("button", { name: "Toggle navigation" }),
-    ]) {
+    // Row 1 controls then Row 2 SidebarHead brand link:
+    // Toggle -> Back -> Forward -> Host details -> + Tab primary -> + Tab caret -> More controls -> HexoKit home
+    const primary = page.getByTestId("new-split-primary");
+    let reachedPrimary = false;
+    for (let i = 0; i < 10 && !reachedPrimary; i++) {
       await page.keyboard.press("Tab");
-      expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+      reachedPrimary = await primary.evaluate((el) => el === document.activeElement);
     }
+    expect(reachedPrimary, "new-split-primary never received keyboard focus").toBe(true);
+    await page.keyboard.press("Tab");
+    expect(await page.getByTestId("new-split-caret").evaluate((el) => el === document.activeElement)).toBe(true);
+
+    const brand = page.getByRole("link", { name: "HexoKit home" });
+    let reachedBrand = false;
+    for (let i = 0; i < 6 && !reachedBrand; i++) {
+      await page.keyboard.press("Tab");
+      reachedBrand = await brand.evaluate((el) => el === document.activeElement);
+    }
+    expect(reachedBrand, "the head's brand link never received keyboard focus after Row 1").toBe(true);
   });
 });

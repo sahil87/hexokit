@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedStatusBarExpanded } from "./_ready";
 import { mockStateSocket } from "./_state-socket-mock";
 import { TMUX_SERVER } from "./_tmux";
 
@@ -177,6 +178,10 @@ const mockSessions = JSON.stringify([
     name: "dev",
     windows: [
       {
+        // The status bar remains on Web-only tabs.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "shell",
@@ -207,6 +212,7 @@ async function mockBackend(page: Page) {
 
 test.describe("Status-bar label and hint tips (260723-fm08, retargeted 260814-ldbs)", () => {
   test.beforeEach(async ({ page }) => {
+    await seedStatusBarExpanded(page);
     await mockBackend(page);
   });
 

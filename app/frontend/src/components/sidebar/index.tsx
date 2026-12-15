@@ -160,6 +160,12 @@ export type SidebarProps = {
    *  footer. AppShell passes its chat-aware `dotConnected`; BoardPage passes
    *  `boardConnected` (AND over attached servers). */
   isConnected: boolean;
+  /** House the settings rail here when the desktop status bar is hidden. */
+  showSectionRail?: boolean;
+  /** Whether the full-width bottom status bar is currently expanded. */
+  statusBarExpanded?: boolean;
+  /** Toggle callback for the `›`/`‹` status-bar expand/collapse button. */
+  onToggleStatusBar?: () => void;
   /** Session/window navigation. The `server` argument carries the source
    *  server so callers can route across servers. The window is addressed by
    *  its stable tmux window ID (@N). */
@@ -239,6 +245,9 @@ export function Sidebar({
   currentSession,
   currentWindowId,
   isConnected,
+  showSectionRail,
+  statusBarExpanded = false,
+  onToggleStatusBar,
   onSelectWindow,
   onCreateWindow,
   onCreateSession,
@@ -2215,9 +2224,15 @@ export function Sidebar({
           the dot + version and the UpdateChip owns the update surface, so the
           footer would be a third copy; the mobile drawer has no status bar, so
           it keeps the footer byte-identical. */}
-      {isMobile && (
-        <div className="shrink-0 border-t border-border px-2 py-1">
-          <SectionRail showSettings={false} />
+      {(isMobile || showSectionRail) && (
+        <div className={isMobile
+          ? "shrink-0 border-t border-border px-2 py-1"
+          : "flex h-7 coarse:h-9 shrink-0 items-center border-t border-border pl-1 pr-1.5 text-[11px]"}>
+          <SectionRail
+            showSettings={!isMobile}
+            statusBarToggle={!isMobile && onToggleStatusBar ? (statusBarExpanded ? "collapse" : "expand") : undefined}
+            onToggleStatusBar={onToggleStatusBar}
+          />
         </div>
       )}
       {isMobile && <SidebarFooter isConnected={isConnected} />}

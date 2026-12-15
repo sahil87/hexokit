@@ -139,7 +139,7 @@ async function popOutTile(
   await expect(tileEl).toBeVisible({ timeout: 10_000 });
   const [popup] = await Promise.all([
     context.waitForEvent("page", { timeout: 15_000 }),
-    tileEl.getByLabel(`Pop out ${label}`).click(),
+    tileEl.or(page.getByRole("banner")).getByLabel(`Pop out ${label}`).click(),
   ]);
   await popup.waitForLoadState("domcontentloaded");
   return popup;
@@ -491,7 +491,7 @@ test.describe("Surface popout", () => {
 
     // The arity-1 offers: the header shows Pop out alone (no zoom/close
     // cluster), and the palette lists the row.
-    await expect(tile.getByLabel("Pop out Terminal")).toBeVisible();
+    await expect(page.getByRole("banner").getByLabel("Pop out Terminal")).toBeVisible();
     await expect(tile.getByLabel("Expand Terminal")).toHaveCount(0);
     await expect(tile.getByLabel("Close Terminal")).toHaveCount(0);
     await openPalette(page);

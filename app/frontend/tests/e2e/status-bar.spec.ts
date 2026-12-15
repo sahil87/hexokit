@@ -106,6 +106,7 @@ test.describe("Status bar (260814-ldbs)", () => {
   test.use({ viewport: { width: 1600, height: 800 } });
 
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     await mockBackend(page);
   });
 

@@ -3,7 +3,7 @@ import { contrastRatio } from "@/themes";
 import type { ShellServer } from "@/lib/shell";
 
 /**
- * Pure helpers for the desktop shell's titlebar strip (the 28px accent band
+ * Pure helpers for the desktop shell's titlebar strip (the 32px accent band
  * `ShellTitlebarStrip` draws above the top bar when running inside the
  * Electron viewer shell). Extracted so the label/inset/color rules are
  * unit-testable without mounting the component.
@@ -14,7 +14,7 @@ export type CssVarStyle = CSSProperties & { [key: `--${string}`]: string };
 
 /** Strip height — mirrors the shell's `STRIP_HEIGHT_PX` (the win/linux
  *  window-controls overlay is sized to the same value shell-side). */
-export const SHELL_STRIP_HEIGHT_PX = 28;
+export const SHELL_STRIP_HEIGHT_PX = 32;
 
 /** The <html> marker class keying the shell's version-skew fallback CSS off
  *  (`html:not(.rk-shell-strip)` shell-side) while the real strip is mounted. */
@@ -241,16 +241,65 @@ export function dragTarget(
   return { to, offset };
 }
 
-/**
- * Where the square originally at `index` sits while another square is dragged
+/** Where the square originally at `index` sits while another square is dragged
  * from `from` to `to`: siblings between the two slide aside by one slot.
- * Returns the slot (not pixels) the square renders in.
- */
+ * Returns the slot (not pixels) the square renders in. */
 export function slotWhileDragging(index: number, from: number, to: number): number {
   if (index === from) return to;
   if (from < to && index > from && index <= to) return index - 1;
   if (from > to && index >= to && index < from) return index + 1;
   return index;
+}
+
+export interface HostSquareFoldResult {
+  /** Indices into the host list for squares rendered directly, in list order. */
+  visibleIndices: number[];
+  /** Count of overflowing hosts folded into the `●+N` menu trigger. */
+  hiddenCount: number;
+}
+
+/**
+ * Width-adaptive host-square folding for `SidebarHead` (Row 2 left).
+ * Always keeps `activeIndex` pinned visible. When `availableWidthPx <= 0`
+ * (unmeasured jsdom or pre-layout), returns every square unfolded.
+ */
+export function computeVisibleHostSquares(
+  totalCount: number,
+  activeIndex: number,
+  availableWidthPx: number,
+  {
+    squareSizePx = SQUARE_SIZE_PX,
+    gapPx = 5,
+    addButtonWidthPx = SQUARE_SIZE_PX,
+    overflowBadgeWidthPx = 34,
+  }: {
+    squareSizePx?: number;
+    gapPx?: number;
+    addButtonWidthPx?: number;
+    overflowBadgeWidthPx?: number;
+  } = {},
+): HostSquareFoldResult {
+  if (totalCount <= 0) return { visibleIndices: [], hiddenCount: 0 };
+  const safeActive = activeIndex >= 0 && activeIndex < totalCount ? activeIndex : 0;
+  const unfoldedWidth = totalCount * squareSizePx + totalCount * gapPx + addButtonWidthPx;
+  if (availableWidthPx <= 0 || unfoldedWidth <= availableWidthPx) {
+    return {
+      visibleIndices: Array.from({ length: totalCount }, (_, i) => i),
+      hiddenCount: 0,
+    };
+  }
+  const pitch = squareSizePx + gapPx;
+  const budgetForSquares = availableWidthPx - gapPx - overflowBadgeWidthPx - addButtonWidthPx;
+  const maxSquares = Math.max(1, Math.min(totalCount - 1, Math.floor(budgetForSquares / pitch)));
+  const visible = new Set<number>([safeActive]);
+  for (let i = 0; i < totalCount && visible.size < maxSquares; i++) {
+    if (i !== safeActive) visible.add(i);
+  }
+  const visibleIndices = Array.from(visible).sort((a, b) => a - b);
+  return {
+    visibleIndices,
+    hiddenCount: totalCount - visibleIndices.length,
+  };
 }
 
 // ── Key hints ────────────────────────────────────────────────────────────────

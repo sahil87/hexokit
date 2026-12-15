@@ -17,6 +17,7 @@ export function HostActionsPopover({
   fetchServers,
   platform,
   anchorLeft,
+  anchorTop,
   initialAction,
   onClose,
 }: {
@@ -25,6 +26,7 @@ export function HostActionsPopover({
   fetchServers: () => void;
   platform: string;
   anchorLeft: number;
+  anchorTop?: number;
   initialAction?: HostInitialAction;
   onClose: () => void;
 }) {
@@ -65,8 +67,12 @@ export function HostActionsPopover({
   return (
     <div
       data-testid="shell-host-actions"
-      className="rk-shell-no-drag absolute top-full z-50 mt-1"
-      style={{ left: anchorLeft }}
+      className={anchorTop !== undefined ? "rk-shell-no-drag fixed z-50" : "rk-shell-no-drag absolute top-full z-50 mt-1"}
+      style={
+        anchorTop !== undefined
+          ? { top: anchorTop, left: Math.max(8, Math.min(anchorLeft, window.innerWidth - 220)) }
+          : { left: anchorLeft }
+      }
     >
       <HostSwatchPopover
         ariaLabel="Current host actions"

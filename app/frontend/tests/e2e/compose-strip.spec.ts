@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync, execSync } from "node:child_process";
 import { pinWindow } from "./_boards";
 import { reserveDeadPort } from "./_ports";
-import { expectActiveElement, openPalette, READY_TIMEOUT, resolveWindow, seedComposeStrip } from "./_ready";
+import { connectedIndicator, expectActiveElement, openPalette, READY_TIMEOUT, resolveWindow, seedComposeStrip } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, listWindows, stampWebTab } from "./_tmux";
 
 /**
@@ -127,6 +127,7 @@ test.describe("Docked compose strip", () => {
   // Every test below starts from the explicit opt-out (the strip is on by
   // default); the "on by default" describe further down states its own seed.
   test.beforeEach(async ({ page }, testInfo) => {
+    await page.addInitScript(() => localStorage.setItem("hexokit-status-bar-expanded", "true"));
     if (testInfo.titlePath.includes("on by default")) return;
     await seedComposeStrip(page, false);
   });
@@ -769,7 +770,7 @@ test.describe("Docked compose strip", () => {
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}?layout=split-h:tty,web`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
     const ttyTile = page.getByTestId("surface-tile-tty");
     await expect(ttyTile).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: 15_000 });
@@ -885,7 +886,7 @@ test.describe("Docked compose strip", () => {
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(alpha)}`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
     const ttyTile = page.getByTestId("surface-tile-tty");
     await expect(ttyTile).toBeVisible({ timeout: 10_000 });
     await page.getByRole("button", { name: "Compose", exact: true }).click();
@@ -1017,7 +1018,7 @@ test.describe("Docked compose strip", () => {
     await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(windowId)}?layout=split-h:tty,web`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
     const ttyTile = page.getByTestId("surface-tile-tty");
     await expect(ttyTile).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("surface-tile-web")).toBeVisible({ timeout: 15_000 });
@@ -1067,7 +1068,7 @@ test.describe("Docked compose strip", () => {
     await page.setViewportSize({ width: 1440, height: 800 });
     await page.addInitScript(() => localStorage.setItem("hexokit-compose-strip", "true"));
     await page.goto(`/${TMUX_SERVER}`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
 
     const tongue = page.locator("footer").getByTestId("compose-tongue");
     await expect(tongue).toBeVisible();
@@ -1263,7 +1264,7 @@ test.describe("Docked compose strip", () => {
       const alpha = await resolveWindowId(page, BOARD_SESSION, "cs-alpha");
       const bravo = await resolveWindowId(page, BOARD_SESSION, "cs-bravo");
       await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(alpha)}`, { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+      await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
       await expectActiveElement(page, "compose");
 
       await page.locator(".xterm-screen").first().click();
@@ -1383,7 +1384,7 @@ test.describe("Docked compose strip", () => {
       await page.setViewportSize({ width: 1440, height: 800 });
       const alpha = await resolveWindowId(page, BOARD_SESSION, "cs-alpha");
       await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(alpha)}`, { waitUntil: "domcontentloaded" });
-      await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: READY_TIMEOUT });
+      await expect(connectedIndicator(page)).toBeVisible({ timeout: READY_TIMEOUT });
       await expectActiveElement(page, "compose");
       const startUrl = page.url();
 

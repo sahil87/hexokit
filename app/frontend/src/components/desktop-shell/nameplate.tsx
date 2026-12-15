@@ -1,3 +1,4 @@
+import { HostDetails } from "@/components/host-details";
 import { useLayoutEffect, useRef, useState } from "react";
 import { HOST_KIND_LABEL, nameplateFields, visibleFieldCount } from "@/lib/shell-strip";
 import type { HostKind, NameplateData, NameplateField } from "@/lib/shell-strip";
@@ -53,14 +54,31 @@ function FieldContent({ field }: { field: NameplateField }) {
 
 export interface NameplateProps {
   data: NameplateData;
+  /** Active host name when `data` holds a hover-peeked host, keeping the
+   *  HostDetails popover bound to the active host's metrics. */
+  activeName?: string;
   peek?: boolean;
+  /** Host accent color swatch shown beside the host name in the desktop shell. */
+  color?: string | null;
+  /** Show the quick host-switcher strip inside `HostDetails` (when sidebar is closed or on `/`). */
+  showQuickHostSwitcher?: boolean;
+  /** The terminal toolbar moves the login behind the active host name. */
+  connected?: boolean;
   /** Called after each layout pass (fold changes included) so the strip can
    *  re-measure where the light should end. */
   onLayout?: () => void;
 }
 
-export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
-  const fields = nameplateFields(data);
+export function Nameplate({
+  data,
+  activeName,
+  peek = false,
+  color,
+  showQuickHostSwitcher = false,
+  connected,
+  onLayout,
+}: NameplateProps) {
+  const fields = nameplateFields(connected === undefined ? data : { ...data, userMachine: undefined });
   const rootRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(fields.length);
@@ -77,9 +95,12 @@ export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
       const widths = [...measure.querySelectorAll<HTMLElement>("[data-np-field]")].map(
         (el) => el.offsetWidth,
       );
+      // In the two-line host, only the 16px glyph and 8px gap share the
+      // metadata row. A long host name truncates independently above it.
+      const reserved = connected === undefined ? name?.offsetWidth ?? 0 : 24;
       // No layout (jsdom, a hidden strip): nothing to fold against — show all.
       const count =
-        available <= 0 ? widths.length : visibleFieldCount(name?.offsetWidth ?? 0, widths, available);
+        available <= 0 ? widths.length : visibleFieldCount(reserved, widths, available);
       setVisible(count);
     }
     fit();
@@ -87,29 +108,53 @@ export function Nameplate({ data, peek = false, onLayout }: NameplateProps) {
     observer.observe(root);
     return () => observer.disconnect();
     // `data` identity changes every render; its content is what the clone lays out.
-  }, [fieldCount, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
+  }, [fieldCount, connected, peek, data.name, data.userMachine, data.os, data.kind, data.link, data.agents]);
 
   useLayoutEffect(() => {
     onLayout?.();
   });
 
   const shown = fields.slice(0, Math.min(visible, fieldCount));
+  const name = (
+    <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
+      {connected === undefined ? (
+        <>
+          {color && (
+            <span
+              aria-hidden="true"
+              data-testid="shell-nameplate-swatch"
+              className="mr-1.5 inline-block size-[9px] shrink-0 rounded-[2.5px] border border-white/35 align-middle"
+              style={{ backgroundColor: color }}
+            />
+          )}
+          {(peek ? "→ " : "") + data.name}
+        </>
+      ) : (
+        <HostDetails
+          connected={connected}
+          name={activeName ?? data.name}
+          peekName={peek ? data.name : undefined}
+          machine={data.userMachine}
+          color={color}
+          showQuickHostSwitcher={showQuickHostSwitcher}
+        />
+      )}
+    </span>
+  );
+  const metadata = shown.map((field) => (
+    <span key={field.key} data-np-shown={field.key} className="rk-strip-np-field">
+      <FieldContent field={field} />
+    </span>
+  ));
   return (
     <div
       ref={rootRef}
       data-testid="shell-nameplate"
       data-peek={peek ? "true" : "false"}
-      className="rk-strip-nameplate rk-shell-drag relative"
+      className={`rk-strip-nameplate rk-shell-drag relative${connected !== undefined ? " rk-terminal-host" : ""}`}
     >
-      <span data-testid="shell-nameplate-name" className="rk-strip-np-name">
-        {peek ? "→ " : ""}
-        {data.name}
-      </span>
-      {shown.map((field) => (
-        <span key={field.key} data-np-shown={field.key} className="rk-strip-np-field">
-          <FieldContent field={field} />
-        </span>
-      ))}
+      {name}
+      {connected !== undefined ? <span className="flex">{metadata}</span> : metadata}
       {/* Hidden clone at natural widths — the fold measurement source. Absolutely
           positioned so it never takes part in layout. */}
       <div

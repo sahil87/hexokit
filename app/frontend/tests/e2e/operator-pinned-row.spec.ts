@@ -136,7 +136,7 @@ test.describe("Operator pinned row (@rk_win_role)", () => {
 
     await row.click();
     // Pinned activation is ordinary navigation to the operator terminal.
-    await expect(page.getByRole("button", { name: `Rename tab ${opName}` })).toBeVisible();
+    await expect(page.getByRole("group", { name: `Tab: ${opName}` })).toBeVisible();
     await expect(page.getByTestId("quake-terminal")).toHaveCount(0);
 
     // Unmark (null per the partial-merge contract): demotion moves the window
@@ -162,13 +162,13 @@ test.describe("Operator pinned row (@rk_win_role)", () => {
     // Leave the target route so the second click has to navigate rather than
     // passing against the route established by the pinned-row click above.
     await gotoServerReady(page, TMUX_SERVER);
-    await expect(page.getByRole("button", { name: `Rename tab ${opName}` })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: `Tab: ${opName}` })).toHaveCount(0);
     await expect(row).toHaveCount(1);
 
     // Demoted activation is behaviorally identical to the pinned activation,
     // and this assertion now observes a fresh route transition.
     await row.click();
-    await expect(page.getByRole("button", { name: `Rename tab ${opName}` })).toBeVisible();
+    await expect(page.getByRole("group", { name: `Tab: ${opName}` })).toBeVisible();
     await expect(page.getByTestId("quake-terminal")).toHaveCount(0);
   });
 });

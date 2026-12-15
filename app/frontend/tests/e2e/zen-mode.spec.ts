@@ -61,7 +61,7 @@ async function sidebarPref(page: Page): Promise<string | null> {
  *  Focus starts in the xterm pane here, which swallows the chord, so defocus
  *  to chrome up front rather than paying the shared helper's retry. */
 async function zenPalette(page: Page) {
-  await page.getByTestId("status-bar").click({ position: { x: 400, y: 12 } });
+  await page.locator(".xterm").first().click();
   await openPalette(page);
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible({ timeout: READY_TIMEOUT });
@@ -115,7 +115,7 @@ test("enter via ⇧⌘⏎ hides top bar + sidebar at arity 1, keeps the status b
   // Baseline: full chrome, no exit button, preference as seeded.
   await expect(topBar(page)).toBeVisible();
   await expect(sidebarAside(page)).toBeVisible();
-  await expect(statusBar(page)).toBeVisible();
+  await expect(statusBar(page)).toBeHidden();
   await expect(exitZenButton(page)).toHaveCount(0);
   expect(await sidebarPref(page)).toBe("true");
 

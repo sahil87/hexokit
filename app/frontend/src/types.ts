@@ -115,6 +115,8 @@ export type ProjectSession = {
   /** Session working directory (`#{session_path}`), raw. Absent on payloads
    *  from an older backend; display abbreviation is a frontend concern. */
   sessionPath?: string;
+  /** A single bottom tmux status row, confirmed by the backend. */
+  bottomStatus?: boolean;
   /** Row flair state: ""/absent (no flair) | "rain" | "scan" | "nyan" |
    *  "naruto" | "onepiece" | "pacman" | "matrix" | "aquarium" | "nemo" |
    *  "roadrunner" | "invaders" | "cube" | "warp" | "spidey" | "ironman" |

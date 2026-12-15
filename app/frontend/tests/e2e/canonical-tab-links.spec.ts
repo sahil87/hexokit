@@ -132,29 +132,32 @@ function mockCoarsePointer(page: Page) {
  *
  * Steps:
  * 1. Grant clipboard permissions, mock the backend with live Tailscale canonicalUrl, and open `/default/1`.
- * 2. Click `[data-testid="top-bar-copy-link"]` and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1`, check icon appears, and toast confirms.
+ * 2. Choose Copy tab link in More controls and assert clipboard holds `https://hk-loom1.tail1234.ts.net/default/1`, menu closes, and toast confirms.
  * 3. Emit a `tailscale` signal clearing `canonicalUrl`, click the Copy-Link button again, and assert clipboard holds `${window.location.origin}/default/1`.
  */
-test("top-bar copy-link button copies live canonical URL and falls back to origin when tailscale clears", async ({
+test("Copy tab link in More controls copies live canonical URL and falls back to origin when tailscale clears", async ({
   page,
   context,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await mockBackend(page);
   await page.goto(`/${SERVER}/1`);
-  await expect(page.getByRole("button", { name: "Rename tab alpha-tab" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Tab: alpha-tab" })).toBeVisible({ timeout: 10_000 });
 
-  const copyBtn = page.getByTestId("top-bar-copy-link");
+  const more = page.getByRole("button", { name: "More controls" });
+  await more.click();
+  const copyBtn = page.getByRole("menuitem", { name: "Copy tab link" });
   await expect(copyBtn).toBeVisible();
   await copyBtn.click();
 
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${CANONICAL_SELF}/${SERVER}/1`,
   );
-  await expect(copyBtn.locator('[data-icon="copy-link-check"]')).toBeVisible();
+  await expect(copyBtn).toBeHidden();
   await expect(page.getByText(`Copied ${CANONICAL_SELF}/${SERVER}/1`)).toBeVisible();
 
   emitTailscale({ state: "off", enabled: false, canonicalUrl: "" });
+  await more.click();
   await copyBtn.click();
 
   const expectedFallback = await page.evaluate(() => `${window.location.origin}/default/1`);
@@ -180,7 +183,7 @@ test("desktop row flyout link register and Copy tab link action copy canonical U
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await mockBackend(page);
   await page.goto(`/${SERVER}/2`);
-  await expect(page.getByRole("button", { name: "Rename tab beta-tab" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Tab: beta-tab" })).toBeVisible({ timeout: 10_000 });
 
   const row1 = page.locator('[role="treeitem"][data-window-id="@1"]');
   await row1.hover();
@@ -227,7 +230,7 @@ test("command palette copies tab links and resolves Paste-to-Jump across same-ho
   });
   await mockBackend(page);
   await page.goto(`/${SERVER}/1`);
-  await expect(page.getByRole("button", { name: "Rename tab alpha-tab" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Tab: alpha-tab" })).toBeVisible({ timeout: 10_000 });
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent("palette:open")));
   const input = page.getByPlaceholder(/^Type a command/);

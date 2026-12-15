@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { READY_TIMEOUT, gotoServerReady } from "./_ready";
+import { READY_TIMEOUT, connectedIndicator, gotoServerReady } from "./_ready";
 import { TMUX_SERVER, TMUX_FAMILY, createSession, killServer, killSession } from "./_tmux";
 
 /**
@@ -127,7 +127,7 @@ test.describe("Sidebar — WORK workspace filter & density", () => {
     await expect(filterToggle).toHaveAttribute("aria-expanded", "false");
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+    await expect(connectedIndicator(page)).toBeVisible({
       timeout: READY_TIMEOUT,
     });
 

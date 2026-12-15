@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { openPalette, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
 import { TMUX_SERVER, createSession, killSession } from "./_tmux";
 
-// Terminal tile find-in-buffer e2e — the chord, the ⌕ header button, and the
+// Terminal tile find-in-buffer e2e — the chord, More controls, and the
 // palette action all open the shared FindBar over the primary tty tile;
 // `@xterm/addon-search` searches the live xterm client buffer with
 // decorations (buffer highlights + overview-ruler ticks); Enter/⇧Enter
@@ -76,7 +76,11 @@ async function focusTerminal(page: Page): Promise<void> {
 const findBar = (page: Page) => page.getByTestId("terminal-find-bar");
 const findInput = (page: Page) => findBar(page).getByLabel("Find query");
 const findCounter = (page: Page) => findBar(page).getByLabel("Match count");
-const findButton = (page: Page) => page.getByLabel("Find in terminal", { exact: true });
+async function openFind(page: Page) {
+  await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible();
+  await page.getByRole("button", { name: "More controls" }).click();
+  await page.getByRole("menu", { name: "More controls" }).getByRole("menuitem", { name: "Find in terminal" }).click();
+}
 /** The addon's buffer-highlight decoration elements (DOM decoration layer,
  *  rendered regardless of the WebGL/canvas renderer choice). */
 const findDecorations = (page: Page) => page.locator(".xterm-find-result-decoration");
@@ -114,7 +118,7 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
    * 1. Resolve the window, open its terminal route, wait for the pane
    *    payload.
    * 2. Focus the terminal; press `Shift+Control+f`; assert the find bar is
-   *    visible, its input focused, and the ⌕ button `aria-pressed="true"`.
+   *    visible with its input focused.
    * 3. Fill `FAIL`; assert the counter reads `1/3`.
    * 4. Assert find decorations exist in the DOM decoration layer (a count
    *    poll — the elements size with the render loop) and the
@@ -139,7 +143,6 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
     await page.keyboard.press("Shift+Control+f");
     await expect(findBar(page)).toBeVisible({ timeout: 5_000 });
     await expect(findInput(page)).toBeFocused();
-    await expect(findButton(page)).toHaveAttribute("aria-pressed", "true");
 
     // Three occurrences in the pane payload.
     await findInput(page).fill("FAIL");
@@ -177,32 +180,24 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
   });
 
   /**
-   * Proves: the pointer entry point — the header button opens and closes
-   * the bar and carries the active vocabulary (`aria-pressed` +
-   * accent-green) while open.
-   *
+   * Proves: More controls opens Find and hands focus to its input.
    * Steps:
-   * 1. Open the terminal route; wait for the pane payload.
-   * 2. Assert the ⌕ button starts `aria-pressed="false"`; click it; assert
-   *    the bar is visible, the button is `aria-pressed="true"` and
-   *    accent-green.
-   * 3. Click again; assert the bar is gone and the button is unpressed.
+   * 1. Open a terminal and wait for pane output.
+   * 2. Choose Find in terminal and check that More controls closes.
+   * 3. Press Escape to dismiss the search bar.
    */
-  test("(b) the ⌕ header button toggles the bar with the pressed/active state", async ({
+  test("(b) More controls opens Find and Escape closes it", async ({
     page,
   }) => {
     const windowId = await resolveWindowId(page);
     await gotoTtyWindow(page, windowId);
     await awaitPaneOutput(page, windowId);
 
-    await expect(findButton(page)).toHaveAttribute("aria-pressed", "false");
-    await findButton(page).click();
-    await expect(findBar(page)).toBeVisible({ timeout: 5_000 });
-    await expect(findButton(page)).toHaveAttribute("aria-pressed", "true");
-    await expect(findButton(page)).toHaveClass(/text-accent-green/);
-    await findButton(page).click();
+    await openFind(page);
+    await expect(findInput(page)).toBeFocused();
+    await expect(page.getByRole("menu", { name: "More controls" })).toBeHidden();
+    await findInput(page).press("Escape");
     await expect(findBar(page)).toHaveCount(0);
-    await expect(findButton(page)).toHaveAttribute("aria-pressed", "false");
   });
 
   /**
@@ -238,7 +233,7 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
    * bar, which then recovers on a plain query.
    *
    * Steps:
-   * 1. Open the terminal route; open the bar via the ⌕ button.
+   * 1. Open the terminal route; open the bar from More controls.
    * 2. Fill `ZZZZZ`; assert `0/0`; press Enter; assert still `0/0`.
    * 3. Click the `Match regex` toggle; fill `([`; assert the bar stays
    *    visible and the counter reads `0/0`.
@@ -251,7 +246,7 @@ test.describe("Terminal tile — find in buffer (260819-zqf9)", () => {
     await gotoTtyWindow(page, windowId);
     await awaitPaneOutput(page, windowId);
 
-    await findButton(page).click();
+    await openFind(page);
     await expect(findBar(page)).toBeVisible({ timeout: 5_000 });
 
     // No-match query: the counter floors at 0/0 and navigation no-ops.

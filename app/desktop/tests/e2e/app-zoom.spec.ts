@@ -52,7 +52,11 @@ function expectZoom(app: ElectronApplication, page: Page, level: number) {
 }
 
 async function switchHost(app: ElectronApplication, page: Page, origin: string): Promise<Page> {
-  await page.locator('[data-testid="shell-host-square"]:not([aria-current="true"])').click();
+  const inactive = page.locator('[data-testid="shell-host-square"]:not([aria-current="true"])');
+  if ((await inactive.count()) === 0) {
+    await page.getByRole("button", { name: /Host details/ }).click();
+  }
+  await inactive.first().click();
   await expect.poll(() => attachedOrigin(app), { timeout: READY_TIMEOUT }).toBe(origin);
   return pageByOrigin(app, origin, READY_TIMEOUT);
 }
@@ -282,8 +286,8 @@ test("menu and Settings steppers drive app zoom; the terminal stepper does not",
       )
       .toBe(true);
     await host.goto(`${a}/${TMUX_SERVER}/${encodeURIComponent(windowId)}`);
-    await expect(host.getByRole("button", { name: /^Rename tab / })).toBeVisible({ timeout: READY_TIMEOUT });
-    await expect(host.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+    await expect(host.getByRole("group", { name: /^Tab: / })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(host.locator(":is([data-testid=status-bar], [data-testid=shell-nameplate]) [aria-label='Connected']")).toBeVisible({
       timeout: READY_TIMEOUT,
     });
     await host.getByRole("button", { name: "More controls" }).click();

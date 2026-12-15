@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { plainCodeStubHtml, startCodeStub, type CodeStub } from "./_ports";
-import { READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
+import { connectedIndicator, READY_TIMEOUT, resolveWindow as resolveWindowRaw } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, newWindow, windowOption } from "./_tmux";
 
 /**
@@ -230,7 +230,7 @@ test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   const first = await resolveWindowRaw(page, TMUX_SERVER, TEST_SESSION);
   await page.goto(`/${TMUX_SERVER}/${encodeURIComponent(first.windowId)}`);
-  await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({ timeout: 60_000 });
+  await expect(connectedIndicator(page)).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(".xterm").first()).toBeVisible({ timeout: 60_000 });
   await page.close();
 });
@@ -291,7 +291,7 @@ test.describe("Code root (@rk_win_code_root seed + stability)", () => {
     await page.goto(
       `/${TMUX_SERVER}/${encodeURIComponent(id)}?layout=split-h:tty,code`,
     );
-    await expect(page.getByTestId("status-bar").locator("[aria-label='Connected']")).toBeVisible({
+    await expect(connectedIndicator(page)).toBeVisible({
       timeout: READY_TIMEOUT,
     });
 

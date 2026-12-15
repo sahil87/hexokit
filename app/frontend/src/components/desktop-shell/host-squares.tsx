@@ -51,6 +51,14 @@ export interface HostSquaresProps {
    *  overriding the projected one for the active square. */
   selfColor: string | null;
   canReorder: boolean;
+  /** Subset of host indices to render directly when folded in `SidebarHead`. */
+  visibleIndices?: number[];
+  /** Number of hosts folded behind the `●+N` menu trigger (`> 0` renders it). */
+  hiddenCount?: number;
+  /** Tighter square gap for `SidebarHead` (5px instead of 7px). */
+  compactGap?: boolean;
+  /** Show accelerator digits inside squares (e.g. while ⌥⌘/Alt is held). */
+  hintsOn?: boolean;
   onSwitch: (id: string) => void;
   onHover: (id: string | null) => void;
   /** One committed reorder: move host `id` from `from` to `to`. */
@@ -64,16 +72,35 @@ export interface HostSquaresProps {
 
 interface DragState {
   id: string;
-  from: number;
-  to: number;
+  fromSlot: number;
+  toSlot: number;
   offset: number;
 }
 
 export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(function HostSquares(
-  { servers, platform, selfColor, canReorder, onSwitch, onHover, onReorder, onOpenMenu, onOpenActions, onDraggingChange, onRelease },
+  {
+    servers,
+    platform,
+    selfColor,
+    canReorder,
+    visibleIndices,
+    hiddenCount = 0,
+    compactGap = false,
+    hintsOn = false,
+    onSwitch,
+    onHover,
+    onReorder,
+    onOpenMenu,
+    onOpenActions,
+    onDraggingChange,
+    onRelease,
+  },
   ref,
 ) {
   const rows = shellHostMenuRows(servers, platform);
+  const displayEntries = (visibleIndices ?? rows.map((_, i) => i))
+    .filter((i) => i >= 0 && i < rows.length)
+    .map((index) => ({ row: rows[index], index }));
   const { theme } = useTheme();
   const chrome = deriveUIColors(theme.palette, theme.category).bgChrome;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,15 +110,17 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
   // values without waiting for a render.
   const gestureRef = useRef<{
     id: string;
-    from: number;
-    to: number;
+    fromSlot: number;
+    toSlot: number;
     startX: number;
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
 
   const activeId = rows.find((r) => r.active)?.id ?? rows[0]?.id ?? null;
-  const seat = seatId !== null && rows.some((r) => r.id === seatId) ? seatId : activeId;
+  const seat = seatId !== null && displayEntries.some((e) => e.row.id === seatId)
+    ? seatId
+    : (displayEntries.some((e) => e.row.id === activeId) ? activeId : displayEntries[0]?.row.id ?? null);
 
   const squareEl = useCallback((id: string): HTMLElement | null => {
     const container = containerRef.current;
@@ -132,15 +161,21 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       suppressClickRef.current = true;
       setDrag(null);
       onDraggingChange(false);
-      if (commit && gesture.to !== gesture.from) onReorder(gesture.id, gesture.from, gesture.to);
+      if (commit && gesture.toSlot !== gesture.fromSlot) {
+        const fromReal = displayEntries[gesture.fromSlot]?.index;
+        const toReal = displayEntries[gesture.toSlot]?.index;
+        if (fromReal !== undefined && toReal !== undefined && fromReal !== toReal) {
+          onReorder(gesture.id, fromReal, toReal);
+        }
+      }
     },
-    [onDraggingChange, onReorder],
+    [displayEntries, onDraggingChange, onReorder],
   );
 
-  const onPointerDown = (e: PointerEvent<HTMLButtonElement>, id: string, index: number) => {
+  const onPointerDown = (e: PointerEvent<HTMLButtonElement>, id: string, slotIndex: number) => {
     if (!canReorder || e.button !== 0) return;
     suppressClickRef.current = false;
-    gestureRef.current = { id, from: index, to: index, startX: e.clientX, moved: false };
+    gestureRef.current = { id, fromSlot: slotIndex, toSlot: slotIndex, startX: e.clientX, moved: false };
     // Capture keeps move/up on this square when the pointer leaves it mid-drag
     // (absent in jsdom, where there is no real pointer).
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -155,9 +190,9 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       gesture.moved = true;
       onDraggingChange(true);
     }
-    const { to, offset } = dragTarget(gesture.from, dx, rows.length);
-    gesture.to = to;
-    setDrag({ id: gesture.id, from: gesture.from, to, offset });
+    const { to, offset } = dragTarget(gesture.fromSlot, dx, displayEntries.length);
+    gesture.toSlot = to;
+    setDrag({ id: gesture.id, fromSlot: gesture.fromSlot, toSlot: to, offset });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -165,9 +200,10 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
     if (!(target instanceof Element)) return;
     const square = target.closest<HTMLElement>("[data-host-id]");
     const id = square?.dataset.hostId;
-    if (!square || id === undefined) return; // the `+` square has no roving keys
-    const index = rows.findIndex((r) => r.id === id);
-    if (index < 0) return;
+    if (!square || id === undefined) return; // the `+` / `●+N` controls have no roving keys
+    const displaySlot = displayEntries.findIndex((entry) => entry.row.id === id);
+    if (displaySlot < 0) return;
+    const realIndex = displayEntries[displaySlot].index;
 
     if (e.key === "Escape") {
       e.preventDefault();
@@ -177,7 +213,7 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
     }
     if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
       e.preventDefault();
-      if (rows[index].active) onOpenActions(square);
+      if (displayEntries[displaySlot].row.active) onOpenActions(square);
       return;
     }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -187,11 +223,12 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       if (e.metaKey || e.ctrlKey) return;
       e.preventDefault();
       const delta = e.key === "ArrowRight" ? 1 : -1;
-      const next = index + delta;
-      if (next < 0 || next >= rows.length) return; // no wrap; edges swallow the key
+      const nextDisplay = displaySlot + delta;
+      if (nextDisplay < 0 || nextDisplay >= displayEntries.length) return; // no wrap; edges swallow the key
       if (e.altKey) {
         if (canReorder) {
-          onReorder(id, index, next);
+          const nextReal = displayEntries[nextDisplay].index;
+          onReorder(id, realIndex, nextReal);
           // The keyed element moves with the optimistic reorder, and a moved
           // DOM node can drop focus — re-seat it once the new order commits.
           setSeatId(id);
@@ -199,12 +236,12 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
         }
         return;
       }
-      focusSquare(rows[next].id);
+      focusSquare(displayEntries[nextDisplay].row.id);
       return;
     }
     if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
-      focusSquare(rows[e.key === "Home" ? 0 : rows.length - 1].id);
+      focusSquare(displayEntries[e.key === "Home" ? 0 : displayEntries.length - 1].row.id);
       return;
     }
     if (/^Digit[1-9]$/.test(e.code) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
@@ -223,14 +260,17 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
       role="toolbar"
       aria-label="Hosts"
       data-testid="shell-host-squares"
-      className="rk-shell-no-drag flex flex-none items-center gap-[7px]"
+      data-hints={hintsOn ? "on" : "off"}
+      data-dragging={drag !== null ? "true" : "false"}
+      className={`rk-shell-no-drag rk-host-squares flex flex-none items-center ${compactGap ? "gap-[5px]" : "gap-[7px]"}`}
       onKeyDown={onKeyDown}
       onPointerLeave={() => onHover(null)}
     >
-      {rows.map((row, i) => {
+      {displayEntries.map(({ row, index: realIndex }, displaySlot) => {
         const dragging = drag !== null && drag.id === row.id;
-        const slot = drag ? slotWhileDragging(i, drag.from, drag.to) : i;
-        const digit = squareDigit(slot);
+        const slot = drag ? slotWhileDragging(displaySlot, drag.fromSlot, drag.toSlot) : displaySlot;
+        const digitSlot = drag ? (displayEntries[slot]?.index ?? realIndex) : realIndex;
+        const digit = squareDigit(digitSlot);
         const color = row.active ? (selfColor ?? row.accentColor) : row.accentColor;
         const style: CssVarStyle = {};
         if (color !== null) {
@@ -240,10 +280,11 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
           if (outline !== null) style["--rk-sq-outline"] = outline;
         }
         if (drag) {
+          const pitch = compactGap ? 23 : SQUARE_PITCH_PX;
           style.transform = dragging
             ? `translateX(${drag.offset}px)`
-            : slot !== i
-              ? `translateX(${(slot - i) * SQUARE_PITCH_PX}px)`
+            : slot !== displaySlot
+              ? `translateX(${(slot - displaySlot) * pitch}px)`
               : undefined;
         }
         const label = row.active
@@ -278,7 +319,7 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
               if (row.active) onOpenActions(e.currentTarget);
               else onSwitch(row.id);
             }}
-            onPointerDown={(e) => onPointerDown(e, row.id, i)}
+            onPointerDown={(e) => onPointerDown(e, row.id, displaySlot)}
             onPointerMove={onPointerMove}
             onPointerUp={() => endGesture(true)}
             onPointerCancel={() => endGesture(false)}
@@ -301,6 +342,21 @@ export const HostSquares = forwardRef<HostSquaresHandle, HostSquaresProps>(funct
           </Tip>
         );
       })}
+      {hiddenCount > 0 && (
+        <Tip label={`${hiddenCount} more host${hiddenCount === 1 ? "" : "s"}`}>
+          <button
+            type="button"
+            data-testid="shell-host-more"
+            aria-label={`${hiddenCount} more hosts`}
+            aria-haspopup="menu"
+            className="rk-strip-sq-more"
+            onClick={(e) => onOpenMenu({ kind: "add" }, e.currentTarget)}
+            data-host-menu-anchor=""
+          >
+            ●+{hiddenCount}
+          </button>
+        </Tip>
+      )}
       <button
         type="button"
         data-testid="shell-host-add"

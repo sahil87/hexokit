@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { buildViewActions } from "./view";
+import { buildStatusBarToggleAction, buildViewActions } from "./view";
 
 describe("buildViewActions (View: palette parity)", () => {
   it("offers the OTHER view when both are available (tty current → View: Web)", () => {
@@ -77,5 +77,19 @@ describe("buildViewActions (View: palette parity)", () => {
       code.onSelect();
       expect(onSwitch).toHaveBeenCalledWith("code");
     });
+  });
+});
+
+describe("buildStatusBarToggleAction", () => {
+  it("offers Expand when collapsed and Collapse when expanded", () => {
+    const onToggle = vi.fn();
+    const expand = buildStatusBarToggleAction(false, onToggle);
+    expect(expand.id).toBe("view-status-bar-toggle");
+    expect(expand.label).toBe("View: Expand status bar");
+    expand.onSelect();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    const collapse = buildStatusBarToggleAction(true, onToggle);
+    expect(collapse.label).toBe("View: Collapse status bar");
   });
 });

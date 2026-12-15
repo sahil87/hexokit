@@ -31,10 +31,19 @@ const SECTION_ICONS: Record<SidebarSection, ComponentType<{ size?: number }>> = 
  * section's persisted visibility boolean; Work has no rail toggle (its
  * workspace filter bar toggles from the Work header).
  */
-export function SectionRail({ showSettings = true }: { showSettings?: boolean }) {
+export function SectionRail({
+  showSettings = true,
+  statusBarToggle,
+  onToggleStatusBar,
+}: {
+  showSettings?: boolean;
+  statusBarToggle?: "expand" | "collapse";
+  onToggleStatusBar?: () => void;
+}) {
   const { isOpen, openSettings, closeSettings } = useSettingsDialog();
   const { bindings, host } = useKeybindings();
   const chord = chordHintFor("settings-open", bindings, host.platform);
+  const showStatusBarButton = Boolean(statusBarToggle && onToggleStatusBar);
 
   return (
     <div
@@ -70,9 +79,29 @@ export function SectionRail({ showSettings = true }: { showSettings?: boolean })
             key={entry.section}
             entry={entry}
             isFirst={idx === 0}
-            isLast={idx === SIDEBAR_SECTIONS.length - 1}
+            isLast={idx === SIDEBAR_SECTIONS.length - 1 && !showStatusBarButton}
           />
         ))}
+        {showStatusBarButton && (
+          <Tip
+            label={statusBarToggle === "expand" ? "Expand status bar" : "Collapse status bar"}
+            placement="top"
+          >
+            <button
+              type="button"
+              onClick={onToggleStatusBar}
+              aria-label={statusBarToggle === "expand" ? "Expand status bar" : "Collapse status bar"}
+              className={controlClass({
+                variant: "toggle",
+                base: "flex items-center justify-center w-[22px] h-[20px] coarse:w-[28px] coarse:h-[28px] border-l border-border rounded-r-[3px] p-0 text-[13px] leading-none transition-colors",
+                rest: "text-accent-green hover:bg-bg-card",
+                ringed: true,
+              })}
+            >
+              <span aria-hidden="true">{statusBarToggle === "expand" ? "›" : "‹"}</span>
+            </button>
+          </Tip>
+        )}
       </div>
     </div>
   );

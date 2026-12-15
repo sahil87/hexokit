@@ -66,6 +66,10 @@ const sessionsPayload = JSON.stringify([
     name: "dev",
     windows: [
       {
+        // Web-only tabs retain the full workspace toolbar and status bar.
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@1",
         index: 0,
         name: "feature-work",
@@ -75,6 +79,9 @@ const sessionsPayload = JSON.stringify([
         activityTimestamp: 0,
       },
       {
+        layout: "single:web",
+        webTabs: ["about:blank"],
+        webActive: 1,
         windowId: "@2",
         index: 1,
         name: "other",

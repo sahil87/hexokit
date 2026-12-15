@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { seedStatusBarExpanded } from "./_ready";
 import { TMUX_SERVER, createSession, killSession, listWindows } from "./_tmux";
 
 /**
@@ -96,7 +97,8 @@ test.describe("Shell rotation: BottomBar focus tracking", () => {
       expect(res.ok()).toBeTruthy();
     }
 
-    // Navigate to the board route — BottomBar is now present on this route.
+    // Expand StatusBar so desktop `Open command palette` hint renders.
+    await seedStatusBarExpanded(page);
     await page.goto(`/board/${BOARD_NAME}`, { waitUntil: "domcontentloaded" });
 
     // Readiness gate: wait for both panes to mount a live xterm instance. We

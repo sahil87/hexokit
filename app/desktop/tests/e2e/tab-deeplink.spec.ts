@@ -185,7 +185,7 @@ test("canonical tab URL clicks route in-shell for registered hosts, open externa
 
   const pageA = await pageByOrigin(app, a, READY_TIMEOUT);
   await pageA.goto(`${a}/${TMUX_SERVER}/${win1Num}`);
-  await expect(pageA.getByRole("button", { name: "Rename tab alpha" })).toBeVisible({
+  await expect(pageA.getByRole("group", { name: "Tab: alpha" })).toBeVisible({
     timeout: READY_TIMEOUT,
   });
 
@@ -201,7 +201,7 @@ test("canonical tab URL clicks route in-shell for registered hosts, open externa
   await expect(pageB).toHaveURL(new RegExp(`/${TMUX_SERVER}/${win2Num}$`), {
     timeout: READY_TIMEOUT,
   });
-  await expect(pageB.getByRole("button", { name: "Rename tab beta" })).toBeVisible({
+  await expect(pageB.getByRole("group", { name: "Tab: beta" })).toBeVisible({
     timeout: READY_TIMEOUT,
   });
   expect(await readExternalOpened(app)).toEqual([]);

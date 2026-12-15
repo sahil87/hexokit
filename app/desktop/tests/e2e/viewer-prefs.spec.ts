@@ -243,9 +243,75 @@ test("notifications and quake opacity follow a host switch without reopening nav
     await expect(notificationRow(second).getByRole("status")).toHaveText("Enabled on this device");
     await expect(notificationRow(second).locator('[data-setting-scope="app"]')).toContainText("viewer.shellNotifications");
     await settingsDialog(second).getByRole("button", { name: "Close settings" }).click();
-    await second.getByTestId("quake-launcher").click();
+    await second.getByRole("button", { name: "More controls" }).click();
+    await second.getByRole("menuitem", { name: "Operator", exact: true }).click();
     await expect(second.getByRole("dialog", { name: "Quake terminal" }))
       .toHaveAttribute("style", /color-mix\(in srgb, var\(--color-bg-primary\) 65%, transparent\)/);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * Proves: every host gets the two-row 32+36 terminal layout across a full
+ * relaunch, host squares live in SidebarHead with hover-peek into Row 1, and
+ * closing the sidebar reveals the quick host-switcher inside HostDetails.
+ * Steps:
+ * 1. Visit host A and inspect Row 1 (32px, controls) and Row 2 (36px, SidebarHead squares).
+ * 2. Hover the inactive square to verify Row 1 nameplate peek, then relaunch.
+ * 3. Visit the terminal, verify Row 1 history arrows, open HostDetails, and close sidebar
+ *    to verify the quick host-switcher strip inside HostDetails.
+ * 4. Switch to host B and verify the same layout.
+ */
+test("desktop terminal layout survives relaunch and host switches", async ({ profile, path }) => {
+  test.setTimeout(90_000);
+  const first = await launchShell(profile);
+  try {
+    const page = await pageByOrigin(first, a, READY_TIMEOUT);
+    await openTerminal(page, path);
+    const strip = page.getByTestId("shell-titlebar-strip");
+    await expect(strip).toHaveCSS("height", "32px");
+    await expect(strip.getByRole("button", { name: "More controls" })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByRole("banner").getByTestId("pane-segment")).toBeVisible();
+    await expect(page.getByRole("banner")).toHaveCSS("height", "36px");
+    const head = page.getByTestId("sidebar-head");
+    await expect(head.getByTestId("shell-host-square")).toHaveCount(2);
+    await head.locator('[data-testid="shell-host-square"]:not([aria-current="true"])').hover();
+    await expect(page.getByTestId("shell-nameplate-name")).toHaveText("→ e2e B");
+    await page.mouse.move(400, 400);
+  } finally {
+    await first.close();
+  }
+
+  const app = await launchShell(profile);
+  try {
+    const page = await pageByOrigin(app, a, READY_TIMEOUT);
+    await openTerminal(page, path);
+    // The xterm canvas can mount before the first live window snapshot.
+    await expect(page.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(page.getByTestId("shell-titlebar-strip").getByRole("button", { name: /^Go (back|forward)$/ })).toHaveCount(2);
+    await expect(page.locator('[data-np-shown="userMachine"]')).toHaveCount(0);
+    await expect(page.locator('[data-np-shown="os"]')).toBeVisible();
+    const host = page.getByRole("button", { name: /Host details/ });
+    await host.click();
+    const details = page.getByRole("dialog", { name: "Host details" });
+    await expect(details).toBeVisible();
+    const bottom = await host.evaluate(el => el.getBoundingClientRect().bottom);
+    await expect.poll(() => details.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
+    await page.keyboard.press("Escape");
+
+    // Closing the sidebar exposes the quick host-switcher strip inside HostDetails.
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await expect(page.getByTestId("sidebar-head")).toHaveCount(0);
+    await host.click();
+    await expect(page.getByTestId("host-details-quick-switcher").getByTestId("shell-host-square")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+
+    const second = await switchHost(app, page, b);
+    await openTerminal(second, path);
+    await expect(second.getByTestId("minimal-terminal-heading")).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(second.getByTestId("status-bar")).toHaveCount(0);
   } finally {
     await app.close();
   }

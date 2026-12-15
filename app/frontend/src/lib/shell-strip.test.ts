@@ -3,6 +3,7 @@ import type { ShellServer } from "@/lib/shell";
 import {
   activeShellHostName,
   adjacentShellServer,
+  computeVisibleHostSquares,
   dragTarget,
   effectiveGlint,
   effectiveMotion,
@@ -20,6 +21,7 @@ import {
   parseStripPrefs,
   previewNameplate,
   resolveLegacyMotion,
+  SHELL_STRIP_HEIGHT_PX,
   shellHostMenuRows,
   slotWhileDragging,
   SQUARE_PITCH_PX,
@@ -436,5 +438,32 @@ describe("adjacentShellServer", () => {
   it("is null below two servers", () => {
     expect(adjacentShellServer([], 1)).toBeNull();
     expect(adjacentShellServer(list("a", ["a"]), -1)).toBeNull();
+  });
+});
+
+describe("SHELL_STRIP_HEIGHT_PX and computeVisibleHostSquares", () => {
+  it("keeps Row 1 height at 32px", () => {
+    expect(SHELL_STRIP_HEIGHT_PX).toBe(32);
+  });
+
+  it("returns empty for 0 hosts and all indices when unmeasured or wide enough", () => {
+    expect(computeVisibleHostSquares(0, 0, 100)).toEqual({ visibleIndices: [], hiddenCount: 0 });
+    expect(computeVisibleHostSquares(5, 2, 0)).toEqual({ visibleIndices: [0, 1, 2, 3, 4], hiddenCount: 0 });
+    expect(computeVisibleHostSquares(3, 1, 200)).toEqual({ visibleIndices: [0, 1, 2], hiddenCount: 0 });
+  });
+
+  it("folds overflowing hosts while always pinning the active host visible", () => {
+    // 7 hosts, active at index 5; available 115px -> 34 + 18 + 5 = 57px overhead,
+    // 58px left -> floor(58 / 23) = 2 squares (indices 0 and 5).
+    const folded = computeVisibleHostSquares(7, 5, 115);
+    expect(folded.visibleIndices).toContain(5);
+    expect(folded.visibleIndices).toHaveLength(2);
+    expect(folded.hiddenCount).toBe(5);
+    expect(folded.visibleIndices).toEqual([0, 5]);
+  });
+
+  it("always keeps at least the active host square even at ultra-narrow widths", () => {
+    const tight = computeVisibleHostSquares(7, 6, 30);
+    expect(tight).toEqual({ visibleIndices: [6], hiddenCount: 6 });
   });
 });
