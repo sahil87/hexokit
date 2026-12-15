@@ -217,17 +217,17 @@ test.describe("Status-bar label and hint tips (260723-fm08, retargeted 260814-ld
   });
 
   /**
-   * Proves: the status bar's window-cluster register labels (terse 3-char
-   * keys like `tmx`) carry tier-1 tips naming the register in plain words.
+   * Proves: the status bar's window-cluster register labels (terse keys like
+   * `link`) carry tier-1 tips naming the register in plain words.
    * The label is a non-focusable span, so the tip is hover-only — no new
    * tab stops were added for a non-actionable element.
    *
    * Steps:
    * 1. Navigate to `/default/1` (mocked backend) and wait for the
    *    `status-bar-window` cluster to be visible.
-   * 2. Hover the exact-text `tmx` label span inside the cluster.
+   * 2. Hover the exact-text `link` label span inside the cluster.
    * 3. Assert a `role="tooltip"` element becomes visible reading
-   *    "tmux pane".
+   *    `Copy tab link` (including the canonical URL and pane id).
    */
   test("hovering a status-bar register label opens its plain-words tip", async ({ page }) => {
     await page.goto(`/${MOCK_SERVER}/1`);
@@ -236,12 +236,10 @@ test.describe("Status-bar label and hint tips (260723-fm08, retargeted 260814-ld
 
     // The register KEY is a non-focusable span — hover-only (no new tab
     // stops, the 73al connection-dot precedent). Hover past the open delay.
-    // The tmx label: always in the strip at the default desktop viewport
-    // (the out register no longer exists in the bar).
-    await cluster.getByText("tmx", { exact: true }).hover();
+    await cluster.getByText("link", { exact: true }).hover();
     const tooltip = page.getByRole("tooltip");
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(/tmux pane/);
+    await expect(tooltip).toHaveText(/Copy tab link/);
   });
 
   /**
