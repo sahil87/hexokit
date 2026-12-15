@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-15T19:23:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:58:55Z", first_started_at: "2026-12-15T19:23:11Z", active_s: 2144}
     review: {started_at: "2026-12-15T19:58:55Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T20:21:04Z", first_started_at: "2026-12-15T19:58:55Z", active_s: 1329}
     hydrate: {started_at: "2026-12-15T20:21:04Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T20:24:10Z", first_started_at: "2026-12-15T20:21:04Z", active_s: 186}
-    ship: {started_at: "2026-12-15T20:24:10Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T20:24:10Z"}
-prs: []
+    ship: {started_at: "2026-12-15T20:24:10Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T20:27:24Z", first_started_at: "2026-12-15T20:24:10Z", active_s: 194}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1431
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1871
-    deleted: 6
-    net: 1865
+    added: 1940
+    deleted: 17
+    net: 1923
     excluding:
         added: 1323
         deleted: 6
@@ -49,9 +50,9 @@ true_impact:
         added: 698
         deleted: 2
         net: 696
-    computed_at: "2026-12-15T20:24:11Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-15T20:27:24Z"
+    computed_at_stage: ship
 summary: Add opt-in daemon.autorestore setting, genuine-reboot cohort autorestore with idle agent resume, async serve.go startup wiring, and Settings → General → Daemon toggle
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-15T20:24:11Z
+last_updated: 2026-12-15T20:27:24Z
