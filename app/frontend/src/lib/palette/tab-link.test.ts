@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildTabLinkActions, resolvePasteJumpAction, type PasteJumpHost } from "./tab-link";
+import {
+  buildCanonicalTabLinksForKeys,
+  buildTabLinkActions,
+  resolvePasteJumpAction,
+  type PasteJumpHost,
+} from "./tab-link";
 import { makeWindowWithPanes } from "@/test-utils/fixtures";
 import type { ProjectSession } from "@/types";
 
@@ -18,7 +23,7 @@ describe("buildTabLinkActions", () => {
     expect(actions.map((a) => ({ id: a.id, label: a.label, description: a.description }))).toEqual([
       {
         id: "tab-copy-canonical-link",
-        label: "Tab: Copy Canonical Link",
+        label: "Tab: Copy Tab Link",
         description: "https://hk-loom2.tail1234.ts.net/hexokit/12",
       },
       {
@@ -50,6 +55,22 @@ describe("buildTabLinkActions", () => {
     });
     expect(actions[0].description).toBe("http://127.0.0.1:6123/hexokit/12");
     expect(actions[1].description).toBe("hexokit/@12");
+  });
+});
+
+describe("buildCanonicalTabLinksForKeys", () => {
+  it("resolves composite server:@N keys into unique canonical URLs in order", () => {
+    const urls = buildCanonicalTabLinksForKeys(
+      ["hexokit:@12", "fab-kit:@4", "hexokit:@12", "badkey", "hexokit:notawin"],
+      {
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        windowOrigin: "http://127.0.0.1:6123",
+      },
+    );
+    expect(urls).toEqual([
+      "https://hk-loom2.tail1234.ts.net/hexokit/12",
+      "https://hk-loom2.tail1234.ts.net/fab-kit/4",
+    ]);
   });
 });
 

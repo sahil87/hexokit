@@ -430,4 +430,20 @@ describe("SessionTiles", () => {
     fireEvent.click(screen.getByText("+ New Tab"));
     expect(onCreateWindow).toHaveBeenCalledWith("run-kit");
   });
+
+  it("copies canonical tab link from preview tile without triggering navigation", () => {
+    const onNavigate = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    renderTiles({ onNavigate });
+    fireEvent.click(screen.getByLabelText("Expand run-kit"));
+
+    const copyBtn = screen.getByTestId("window-tile-copy-link-@0");
+    fireEvent.click(copyBtn);
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/test-server\/0$/));
+  });
 });

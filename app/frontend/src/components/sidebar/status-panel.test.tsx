@@ -11,6 +11,9 @@ vi.mock("@/lib/clipboard", () => ({
 vi.mock("@/api/client", () => ({
   refreshStatus: vi.fn(() => Promise.resolve({ status: "started" })),
 }));
+import { copyToClipboard } from "@/lib/clipboard";
+import { InstanceNameValueProvider } from "@/contexts/instance-name-context";
+
 import { refreshStatus } from "@/api/client";
 
 // Controllable status-refresh subscription: tests capture the button's handler
@@ -20,6 +23,7 @@ function fireStatusRefreshEvent() {
   for (const h of statusRefreshHandlers) h();
 }
 vi.mock("@/contexts/session-context", () => ({
+  useTailscale: () => null,
   useSessionContext: () => ({
     subscribeStatusRefresh: (handler: () => void) => {
       statusRefreshHandlers.add(handler);
@@ -1197,6 +1201,37 @@ describe("mdl & ctx register rows", () => {
     expect(refreshBtn.className).toContain("min-w-[20px]");
     expect(refreshBtn.className).toContain("min-h-[20px]");
     expect(refreshBtn.className).toContain("coarse:min-w-[30px]");
+  });
+
+  it("renders Opt A link register row above tmx and copies canonical URL while tmx still copies pane ID", () => {
+    vi.mocked(copyToClipboard).mockClear();
+    const win = makeWindowWithPanes({ windowId: "@12" });
+    render(
+      <InstanceNameValueProvider
+        value={{
+          hostname: "loom2",
+          instanceName: "loom2",
+          displayName: "loom2",
+          canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+          setInstanceName: vi.fn(),
+        }}
+      >
+        <StatusPanel window={win} server="hexokit" />
+      </InstanceNameValueProvider>,
+    );
+
+    const linkVal = screen.getByTestId("pane-link-value");
+    expect(linkVal).toHaveTextContent("loom2/hexokit/@12");
+
+    const linkBtn = linkVal.closest("button")!;
+    const tmxBtn = screen.getByText("%5").closest("button")!;
+    expect(linkBtn.compareDocumentPosition(tmxBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(linkBtn);
+    expect(copyToClipboard).toHaveBeenCalledWith("https://hk-loom2.tail1234.ts.net/hexokit/12");
+
+    fireEvent.click(tmxBtn);
+    expect(copyToClipboard).toHaveBeenCalledWith("%5");
   });
 });
 

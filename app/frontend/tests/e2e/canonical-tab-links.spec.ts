@@ -203,14 +203,14 @@ test("desktop row flyout link register and Copy tab link action copy canonical U
 });
 
 /**
- * Proves: command palette registers `Tab: Copy Canonical Link` and
+ * Proves: command palette registers `Tab: Copy Tab Link` and
  * `Tab: Copy Short Address`, and Paste-to-Jump routes same-host URLs/shorthand
  * in-place, pane `%N` refs to their owning tab, registered remote aliases via
  * `window.open`, and unknown aliases to a disabled hint row.
  *
  * Steps:
  * 1. Grant clipboard permissions, stub `window.open`, and open `/default/1`.
- * 2. Open Command Palette, run `Tab: Copy Short Address` then `Tab: Copy Canonical Link`, asserting clipboard values.
+ * 2. Open Command Palette, run `Tab: Copy Short Address` then `Tab: Copy Tab Link`, asserting clipboard values.
  * 3. Re-open palette, paste `https://hk-loom1.tail1234.ts.net/default/2`, verify top `Jump to loom1 › default › @2` row, press Enter, and assert route moves to `/default/2`.
  * 4. Re-open palette, paste `default/%7`, press Enter, and assert pane lookup navigates back to `/default/1`.
  * 5. Re-open palette, paste `unknown/work/@9`, assert disabled row with `Unknown host "unknown" — add in Settings → Remote`; replace with `loom2/work/@9`, press Enter, and assert `window.open` is called with `https://hk-loom2.tail1234.ts.net/work/9`.
@@ -239,8 +239,8 @@ test("command palette copies tab links and resolves Paste-to-Jump across same-ho
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("loom1/default/@1");
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent("palette:open")));
-  await input.fill("Tab: Copy Canonical Link");
-  await page.getByRole("option", { name: /Tab: Copy Canonical Link/ }).click();
+  await input.fill("Tab: Copy Tab Link");
+  await page.getByRole("option", { name: /Tab: Copy Tab Link/ }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${CANONICAL_SELF}/${SERVER}/1`,
   );
@@ -318,4 +318,136 @@ test.describe("mobile coarse-pointer copy-link flows", () => {
       `${CANONICAL_SELF}/${SERVER}/2`,
     );
   });
+});
+
+/**
+ * Proves: Desktop Status Bar displays the clickable short-address `link` chip
+ * copying the canonical tab URL, Sidebar `PANE` panel exposes the Opt A `link`
+ * register row above `tmx` copying the canonical URL, Compose Strip supports
+ * `@tab` mention insertion and `Insert tab link` picker, and Workspace Overview
+ * preview tiles expose hover-revealed copy-link buttons without navigating.
+ *
+ * Steps:
+ * 1. Grant clipboard permissions, enable the Compose Strip, and open `/default/1`.
+ * 2. Expand the desktop status bar, click the Status Bar `Copy tab link` chip, and verify the canonical URL is copied.
+ * 3. Toggle the sidebar `PANE` section visible, verify `pane-link-value` displays `loom1/default/@1`, click it, and verify canonical URL is copied.
+ * 4. Type `Check @tab beta` in the Compose Strip, press Enter to insert `@2`'s canonical URL, and verify the draft text contains `https://hk-loom1.tail1234.ts.net/default/2`.
+ * 5. Navigate to Workspace Overview `/default`, expand group `dev`, click `window-tile-copy-link-@2`, and verify canonical URL is copied while remaining on `/default`.
+ */
+test("status bar link chip, PANE panel link row, Compose @tab picker, and overview tile copy", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+  });
+  await mockBackend(page);
+  await page.goto(`/${SERVER}/1`);
+  await expect(page.getByRole("group", { name: "Tab: alpha-tab" })).toBeVisible({ timeout: 10_000 });
+
+  // 1. Desktop Status Bar short-address link chip
+  await page.getByRole("button", { name: "Expand status bar" }).click();
+  const statusBarLink = page
+    .getByTestId("status-bar-window")
+    .getByRole("button", { name: "Copy tab link" });
+  await expect(statusBarLink).toContainText("loom1/default/@1");
+  await statusBarLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1`,
+  );
+
+  // 2. Sidebar PANE panel Opt A link row
+  await page.getByRole("button", { name: /Toggle Pane/i }).click();
+  const paneLink = page.getByTestId("pane-link-value");
+  await expect(paneLink).toHaveText("loom1/default/@1");
+  await paneLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1`,
+  );
+
+  // 3. Compose Strip @tab caret mention picker
+  const composeInput = page.getByTestId("compose-strip-input");
+  await composeInput.click();
+  await composeInput.fill("Check @tab beta");
+  const picker = page.getByTestId("compose-tab-picker");
+  await expect(picker).toBeVisible();
+  await expect(picker.getByTestId("compose-tab-picker-option").first()).toContainText("beta-tab");
+  await composeInput.press("Enter");
+  await expect(picker).toHaveCount(0);
+  await expect(composeInput).toHaveValue(`Check ${CANONICAL_SELF}/${SERVER}/2 `);
+
+  // 4. Workspace Overview preview tile hover copy without navigating
+  await page.goto(`/${SERVER}`);
+  await page.getByRole("button", { name: "Expand dev" }).click();
+  const tileCopy = page.getByTestId("window-tile-copy-link-@2");
+  await tileCopy.click({ force: true });
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/2`,
+  );
+  await expect(page).toHaveURL(/\/default$/);
+});
+
+/**
+ * Proves: Split-view foreign tile headers render a per-tile `Copy tab link`
+ * button copying the foreign tab's canonical URL (distinct from the home tab),
+ * and multi-select `SelectionIndicator` copies all selected canonical URLs.
+ *
+ * Steps:
+ * 1. Mock a split layout `h(tty,@2/tty)` on `@1` and open `/default/1`.
+ * 2. Click `tile-header-copy-link` on the foreign `@2` tile and assert clipboard carries `@2`'s canonical URL.
+ * 3. Shift-select `@1` and `@2` in the sidebar, click `selection-copy-links-btn`, and assert both canonical URLs are copied newline-separated.
+ */
+test("split-view tile header copy and multi-select copy links", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mockBackend(page);
+  await mockStateSocket(page, {
+    sessions: JSON.stringify([
+      {
+        name: "dev",
+        windows: [
+          {
+            windowId: "@1",
+            index: 0,
+            name: "alpha-tab",
+            worktreePath: "/tmp/wt-alpha",
+            activity: "idle",
+            isActiveWindow: true,
+            activityTimestamp: 0,
+            layout: "h(tty,@2/tty)",
+            panes: [{ paneId: "%7", paneIndex: 0, cwd: "/tmp/wt-alpha", command: "zsh", isActive: true }],
+          },
+          {
+            windowId: "@2",
+            index: 1,
+            name: "beta-tab",
+            worktreePath: "/tmp/wt-beta",
+            activity: "idle",
+            isActiveWindow: false,
+            activityTimestamp: 0,
+            panes: [{ paneId: "%8", paneIndex: 0, cwd: "/tmp/wt-beta", command: "zsh", isActive: true }],
+          },
+        ],
+      },
+    ]),
+    tailscale: { state: "ready", enabled: true, canonicalUrl: CANONICAL_SELF },
+  });
+
+  await page.goto(`/${SERVER}/1`);
+  const copyButtons = page.getByTestId("tile-header-copy-link");
+  await expect(copyButtons).toHaveCount(2, { timeout: 10_000 });
+  await copyButtons.nth(1).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/2`,
+  );
+
+  // Multi-select `@1` and `@2` and copy both links
+  await page.locator('[data-window-id="@1"]').click({ modifiers: ["Meta"] });
+  await page.locator('[data-window-id="@2"]').click({ modifiers: ["Meta"] });
+  const copyAllBtn = page.getByTestId("selection-copy-links-btn");
+  await expect(copyAllBtn).toBeVisible();
+  await copyAllBtn.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${CANONICAL_SELF}/${SERVER}/1\n${CANONICAL_SELF}/${SERVER}/2`,
+  );
 });

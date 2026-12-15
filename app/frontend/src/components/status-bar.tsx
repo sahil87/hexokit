@@ -25,11 +25,14 @@ import { useKeybindings } from "@/hooks/use-keybindings";
 import { useCronData } from "@/hooks/use-cron";
 import { chordHintFor } from "@/lib/keybindings";
 import { Tip } from "@/components/tip";
+import { useOptionalToast } from "@/components/toast";
 import { StatusDot } from "@/components/status-dot";
 import { HostMetrics, normalizeLoadPercent } from "@/components/host-metrics";
 import { displayVersion } from "@/lib/palette/version";
 import { gaugeColor } from "@/lib/gauge";
 import { getAgentLine, getFabParts, getPrSegments, getTmxLabel, splitDatePrefix } from "./sidebar/registers";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl, buildShortTabAddr } from "@/lib/tab-ref";
 import { GearIcon } from "./sidebar/icons";
 import { SectionRail } from "./sidebar/section-rail";
 import { STAGE_PADDING_PX, STAGE_COLUMN_GAP_PX } from "@/lib/stage-geometry";
@@ -129,7 +132,7 @@ const NUMERAL_CLASS = "tabular-nums min-w-[4ch] text-right";
 
 /** Segment ids in DISPLAY order (left cluster, then right). */
 type SegmentId =
-  | "git" | "pr" | "fab" | "agt" | "tmx" | "cwd"
+  | "git" | "pr" | "fab" | "agt" | "link" | "cwd"
   | "zen" | "metrics" | "ld" | "clock" | "server" | "host" | "version" | "palette" | "compose";
 
 /** The fold priority table, in display order — the ONE ladder both clusters
@@ -146,7 +149,7 @@ const SEGMENT_TABLE: readonly {
   { id: "pr", prio: null, cluster: "left", truncatable: true },
   { id: "fab", prio: null, cluster: "left", truncatable: true },
   { id: "agt", prio: 8, cluster: "left" },
-  { id: "tmx", prio: 3, cluster: "left" },
+  { id: "link", prio: 3, cluster: "left" },
   { id: "cwd", prio: 2, cluster: "left" },
   { id: "zen", prio: null, cluster: "right" },
   { id: "metrics", prio: 6, cluster: "right" },
@@ -447,7 +450,9 @@ function OverflowMenu({
   const [menuPos, setMenuPos] = useState<{ bottom: number; right: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const { copiedKey, copy } = useCopyFeedback<"git" | "tmx" | "cwd" | "version" | "server" | "host">();
+  const { copiedKey, copy } = useCopyFeedback<"git" | "link" | "tmx" | "cwd" | "version" | "server" | "host">();
+  const { canonicalUrl, windowOrigin, shortHostName } = useTabLinkContext();
+  const optionalToast = useOptionalToast();
 
   // Menus register `transient` (overlay-presence): while open, a native guest
   // composited above the DOM hides so the menu never paints underneath it.
@@ -524,6 +529,14 @@ function OverflowMenu({
   const cwdBase = cwdFull.split("/").filter(Boolean).pop() ?? cwdFull;
   const gitBranch = activePane?.gitBranch ?? "";
   const tmxLabel = win ? getTmxLabel(win) : "";
+  const canonicalTabUrl =
+    server && win?.windowId
+      ? buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId: win.windowId })
+      : null;
+  const shortTabAddr =
+    server && win?.windowId
+      ? buildShortTabAddr({ hostName: shortHostName, server, windowId: win.windowId })
+      : null;
   const agtLine = win ? getAgentLine(win) : null;
 
   const textRow = (key: string, text: string) => (
@@ -544,7 +557,7 @@ function OverflowMenu({
   // (the user may want to read the row). Enter/Space activate via the native
   // button.
   const copyRow = (
-    key: "git" | "tmx" | "cwd" | "version" | "server" | "host",
+    key: "git" | "link" | "tmx" | "cwd" | "version" | "server" | "host",
     prefix: string,
     rest: string,
     value: string,
@@ -557,7 +570,10 @@ function OverflowMenu({
       tabIndex={-1}
       aria-label={ariaLabel}
       className={controlClass({ variant: "menu-row", className: "focus-visible:outline-2 focus-visible:outline-accent-green" })}
-      onClick={() => copy(key, value)}
+      onClick={() => {
+        copy(key, value);
+        if (key === "link") optionalToast?.addToast(`Copied ${value}`);
+      }}
     >
       {copiedKey === key ? `copied ✓${rest ? " " : ""}` : prefix}
       {rest}
@@ -590,7 +606,10 @@ function OverflowMenu({
     switch (id) {
       case "git":
         return copyRow("git", "⑂ ", gitBranch, gitBranch, "Copy git branch");
-      case "tmx":
+      case "link":
+        if (canonicalTabUrl && shortTabAddr) {
+          return copyRow("link", "link ", shortTabAddr, canonicalTabUrl, "Copy tab link");
+        }
         return activePane?.paneId
           ? copyRow("tmx", "tmx ", tmxLabel, activePane.paneId, "Copy tmux pane id")
           : textRow("tmx", `tmx ${tmxLabel}`);
@@ -731,7 +750,9 @@ export function StatusBar({
   const { copiedKey: hostCopiedKey, copy: hostCopy } = useCopyFeedback<"server" | "host" | "version">();
   // The window cluster's copy segments own a second feedback slot, so a
   // left-cluster copy never clears a right-cluster one mid-swap.
-  const { copiedKey: windowCopiedKey, copy: windowCopy } = useCopyFeedback<"git" | "fab" | "tmx" | "cwd">();
+  const { copiedKey: windowCopiedKey, copy: windowCopy } = useCopyFeedback<"git" | "fab" | "link" | "tmx" | "cwd">();
+  const { canonicalUrl, windowOrigin, shortHostName } = useTabLinkContext();
+  const optionalToast = useOptionalToast();
   // The clock chip's state — one derivation feeding both the strip segment
   // and its overflow-menu mirror row (a second `useCronData` subscription
   // would double the cron fetch per SSE tick).
@@ -743,6 +764,14 @@ export function StatusBar({
   const activePane = win?.panes?.find((p) => p.isActive);
   const paneId = activePane?.paneId ?? "";
   const tmxValue = win ? getTmxLabel(win) : "";
+  const canonicalTabUrl =
+    server && win?.windowId
+      ? buildCanonicalTabUrl({ canonicalUrl, windowOrigin, server, windowId: win.windowId })
+      : null;
+  const shortTabAddr =
+    server && win?.windowId
+      ? buildShortTabAddr({ hostName: shortHostName, server, windowId: win.windowId })
+      : null;
   const cwdFull = activePane?.cwd ?? win?.worktreePath ?? "";
   const cwdMissing = activePane?.cwdMissing ?? false;
   const cwdBase = cwdFull.split("/").filter(Boolean).pop() ?? cwdFull;
@@ -771,7 +800,7 @@ export function StatusBar({
     if (prSegments) present.add("pr");
     if (fabParts) present.add("fab");
     if (agtLine) present.add("agt");
-    present.add("tmx");
+    present.add("link");
     present.add("cwd");
   }
   if (zenActive && onExitZen) present.add("zen");
@@ -973,8 +1002,27 @@ export function StatusBar({
           </span>
         );
       }
-      case "tmx":
-        // No pane id ⇒ nothing to copy — the Pane panel's same passive fork.
+      case "link": {
+        if (canonicalTabUrl && shortTabAddr) {
+          const tipText = paneId
+            ? `Copy tab link (${canonicalTabUrl} · pane ${paneId})`
+            : `Copy tab link (${canonicalTabUrl})`;
+          return (
+            <CopySegment
+              probe={probe}
+              label="link"
+              tip={tipText}
+              ariaLabel="Copy tab link"
+              copied={windowCopiedKey === "link"}
+              onCopy={() => {
+                windowCopy("link", canonicalTabUrl);
+                optionalToast?.addToast(`Copied ${canonicalTabUrl}`);
+              }}
+            >
+              {shortTabAddr}
+            </CopySegment>
+          );
+        }
         return paneId ? (
           <CopySegment
             probe={probe}
@@ -991,6 +1039,7 @@ export function StatusBar({
             {tmxValue}
           </Segment>
         );
+      }
       case "cwd":
         return (
           <CopySegment

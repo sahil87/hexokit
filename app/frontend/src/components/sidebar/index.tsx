@@ -21,6 +21,8 @@ import { ExternalGlyph, ShieldGlyph } from "@/components/top-bar-icons";
 import { useTheme } from "@/contexts/theme-context";
 import { displayVersion } from "@/lib/palette/version";
 import { copyToClipboard } from "@/lib/clipboard";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabLinksForKeys } from "@/lib/palette/tab-link";
 import { formatCombo } from "@/lib/keybindings";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { computeRowTints, computeRowBorders, deriveUIColors, UNCOLORED_SELECTED_KEY } from "@/themes";
@@ -1470,6 +1472,15 @@ export function Sidebar({
   // this subtree, so a shared store (not local state) is the seam. Keys are the
   // composite `${server}:${windowId}` — the same handle as `data-row-key`.
   const selectedWindows = useSelectionStore((s) => s.selected);
+  const tabLinkCtx = useTabLinkContext();
+  const handleCopySelectedLinks = useCallback(() => {
+    const urls = buildCanonicalTabLinksForKeys(selectedWindows, tabLinkCtx);
+    if (urls.length === 0) return;
+    void copyToClipboard(urls.join("\n"));
+    addToast(
+      urls.length === 1 ? `Copied ${urls[0]}` : `Copied ${urls.length} tab links`,
+    );
+  }, [selectedWindows, tabLinkCtx, addToast]);
   const toggleSelection = useSelectionStore((s) => s.toggle);
   const selectSelection = useSelectionStore((s) => s.select);
   const seedSelection = useSelectionStore((s) => s.seed);
@@ -2189,6 +2200,7 @@ export function Sidebar({
         <SelectionIndicator
           count={selectedWindows.size}
           hasSelectionActions={currentServer !== null}
+          onCopyLinks={selectedWindows.size >= 2 ? handleCopySelectedLinks : undefined}
           onSplitSelection={
             splitSelectionServer !== null && onSplitSelection
               ? () => onSplitSelection(splitSelectionServer, [...selectedWindows])
@@ -2283,10 +2295,12 @@ export function Sidebar({
 function SelectionIndicator({
   count,
   hasSelectionActions,
+  onCopyLinks,
   onSplitSelection,
 }: {
   count: number;
   hasSelectionActions: boolean;
+  onCopyLinks?: () => void;
   onSplitSelection?: () => void;
 }) {
   // ⇧click extension and the palette chord are keyboard/mouse affordances —
@@ -2300,6 +2314,7 @@ function SelectionIndicator({
       ? formatCombo({ code: paletteBinding.code, tier: paletteBinding.tier }, keybindingHost.platform)
       : undefined;
   if (count === 0) return null;
+  const showCopyChip = count >= 2 && onCopyLinks !== undefined;
   const showSplitChip = !coarsePointer && count >= 2 && onSplitSelection !== undefined;
   return (
     <div
@@ -2314,6 +2329,16 @@ function SelectionIndicator({
         {hasSelectionActions && paletteChord ? ` · ${paletteChord} → Selection:` : ""}
         {" · Esc to clear"}
       </span>
+      {showCopyChip && (
+        <button
+          type="button"
+          data-testid="selection-copy-links-btn"
+          onClick={onCopyLinks}
+          className="shrink-0 inline-flex items-center gap-1 rounded border border-border bg-bg-inset px-1.5 py-px text-[10px] font-mono font-medium text-text-primary hover:border-accent-green/60 hover:text-accent-green cursor-pointer"
+        >
+          Copy links
+        </button>
+      )}
       {showSplitChip && (
         <button
           type="button"
@@ -2495,6 +2520,7 @@ function BottomPanels({
       thinWindowFromFocusedPane(focusedPane)
     : null;
   const selectedWindow = routeWindow ?? fallbackWindow;
+  const selectedServer = routeWindow ? currentServer : fallbackWindow ? focusedPane?.server ?? null : null;
   // The `opr` register reads the OWNING session's operator-watchdog facts
   // (verbatim — the threshold is server-derived); the thin pin-only fallback
   // has no owning session, so its facts are honestly absent.
@@ -2504,7 +2530,7 @@ function BottomPanels({
     : undefined;
   return (
     <>
-      {showPane && <WindowPanel window={selectedWindow} operator={operator} />}
+      {showPane && <WindowPanel window={selectedWindow} server={selectedServer} operator={operator} />}
       {showHost && <HostPanel />}
     </>
   );

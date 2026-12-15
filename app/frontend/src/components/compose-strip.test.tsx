@@ -3034,4 +3034,83 @@ describe("ComposeStrip Escape hand-off", () => {
     expect(onEscapeToTerminal).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("compose-strip-input")).toBeInTheDocument();
   });
+
+  it("accepts WINDOW_DRAG_MIME single-tab and multi-tab drops and ignores unrelated drops", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={FOCUS} />
+          <ComposeStrip />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    const textarea = input();
+    act(() => {
+      fireEvent.change(textarea, { target: { value: "Check" } });
+    });
+    const body = textarea.parentElement!;
+
+    // Unrelated plain-text drag does not activate drop-over highlight.
+    fireEvent.dragOver(body, {
+      dataTransfer: { types: ["text/plain"], dropEffect: "none", getData: () => "" },
+    });
+    expect(body).not.toHaveAttribute("data-tab-drag-over", "true");
+
+    // Single sidebar tab drag inserts canonical URL at caret.
+    const singlePayload = JSON.stringify({ server: "hexokit", windowId: "@19", name: "api" });
+    fireEvent.dragOver(body, {
+      dataTransfer: { types: ["application/x-window-drag", "application/json"], dropEffect: "none", getData: () => singlePayload },
+    });
+    expect(body).toHaveAttribute("data-tab-drag-over", "true");
+    fireEvent.drop(body, {
+      dataTransfer: {
+        types: ["application/x-window-drag", "application/json"],
+        getData: (t: string) => (t === "application/json" ? singlePayload : "@19"),
+      },
+    });
+    expect(textarea.value).toMatch(/^Check http:\/\/.+\/hexokit\/19 $/);
+
+    // Multi-tab drag inserts newline-separated canonical URLs.
+    const multiPayload = JSON.stringify({
+      server: "hexokit",
+      windowId: "@19",
+      name: "api",
+      keys: ["hexokit:@12", "fab-kit:@4"],
+    });
+    fireEvent.drop(body, {
+      dataTransfer: {
+        types: ["application/x-window-drag", "application/json"],
+        getData: (t: string) => (t === "application/json" ? multiPayload : "@19"),
+      },
+    });
+    expect(textarea.value).toMatch(/\/hexokit\/12\nhttp:\/\/.+\/fab-kit\/4 $/);
+  });
+
+  it("opens Insert tab picker on toolbar click and closes on Escape without blurring Compose", () => {
+    localStorage.setItem("hexokit-compose-strip", "true");
+    const onEscapeToTerminal = vi.fn();
+    render(
+      <ChromeProvider>
+        <FocusedTerminalProvider>
+          <FocusSetter focus={FOCUS} />
+          <ComposeStrip onEscapeToTerminal={onEscapeToTerminal} />
+        </FocusedTerminalProvider>
+      </ChromeProvider>,
+    );
+    act(() => fireEvent.click(screen.getByTestId("set-focus")));
+    const textarea = input();
+    act(() => textarea.focus());
+    act(() => {
+      fireEvent.change(textarea, { target: { value: "ask @tab", selectionStart: 8 } });
+    });
+    expect(screen.getByTestId("compose-tab-picker")).toBeInTheDocument();
+
+    // Escape dismisses picker ONLY — does not call onEscapeToTerminal or lose draft text.
+    act(() => fireEvent.keyDown(textarea, { key: "Escape" }));
+    expect(screen.queryByTestId("compose-tab-picker")).toBeNull();
+    expect(onEscapeToTerminal).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("ask @tab");
+  });
 });

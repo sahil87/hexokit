@@ -9,6 +9,11 @@ import { IframeWindow } from "@/components/iframe-window";
 import { StatusDot } from "@/components/status-dot";
 import { resolveWindowCliDisplayName } from "@/components/cli-icons";
 import { PaneSegment, PopOutButton, VERB_BUTTON_BASE, VERB_BUTTON_CLASS } from "@/components/pane-segment";
+import { CheckGlyph, LinkGlyph } from "@/components/top-bar-icons";
+import { useOptionalToast } from "@/components/toast";
+import { useCopyFeedback } from "@/hooks/use-copy-feedback";
+import { useTabLinkContext } from "@/hooks/use-tab-link-context";
+import { buildCanonicalTabUrl } from "@/lib/tab-ref";
 import { TtyHeaderCwd, TtyHeaderTelemetry } from "@/components/tty-header-telemetry";
 import { DEFAULT_DARK_THEME, type ThemePalette } from "@/themes";
 import {
@@ -1146,6 +1151,9 @@ export function SurfaceLayout({
   // live (a keycap advertising a dead chord would lie; the gui toolbar's
   // kbdFor rule).
   const { byAction: bindingsByAction, host: bindingHost } = useKeybindings();
+  const tabLinkCtx = useTabLinkContext();
+  const optionalToast = useOptionalToast();
+  const { copiedKey: copiedTileLinkLeaf, copy: copyTileLink } = useCopyFeedback<string>();
   const webCaptureBinding = bindingsByAction.get("web-capture-toggle");
   const webCaptureKbd = webCaptureBinding?.enabled
     ? formatCombo({ code: webCaptureBinding.code, tier: webCaptureBinding.tier }, bindingHost.platform)
@@ -3790,6 +3798,38 @@ export function SurfaceLayout({
             )}
             {showVerbs && !popoutTile && (
               <>
+                {/* Copy tab link (split / foreign tiles only — at arity 1 on the
+                    home tab, the top-bar button owns it so there is zero
+                    duplication). Copies the owning window's canonical URL. */}
+                {(arity > 1 || (leafHome !== undefined && leafHome !== windowId)) && (() => {
+                  const tileTabUrl = buildCanonicalTabUrl({
+                    canonicalUrl: tabLinkCtx.canonicalUrl,
+                    windowOrigin: tabLinkCtx.windowOrigin,
+                    server,
+                    windowId: tileWinId,
+                  });
+                  if (!tileTabUrl) return null;
+                  const copied = copiedTileLinkLeaf === leafId;
+                  return (
+                    <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
+                      <button
+                        type="button"
+                        data-testid="tile-header-copy-link"
+                        data-no-tile-drag
+                        aria-label={`Copy tab link for ${homeName ?? label}`}
+                        onClick={() => {
+                          copyTileLink(leafId, tileTabUrl);
+                          optionalToast?.addToast(`Copied ${tileTabUrl}`);
+                        }}
+                        className={`${VERB_BUTTON_CLASS} ${
+                          copied ? "text-accent-green" : "hover:text-text-primary"
+                        }`}
+                      >
+                        {copied ? <CheckGlyph /> : <LinkGlyph />}
+                      </button>
+                    </Tip>
+                  );
+                })()}
                 {/* ↩ send home (R14): FOREIGN leaves only, whose home ≠ the
                     route window (a self-address is grammar-invalid, guarded
                     anyway); disabled while the home window is dead — the

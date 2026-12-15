@@ -76,4 +76,26 @@ it("shows the workspace crumb and no pin or drag controls for a role pane", () =
   expect(header).toHaveTextContent(`${entry.server}›${entry.windowName}`);
   expect(header).not.toHaveAttribute("draggable");
   expect(screen.queryByRole("button", { name: /unpin/i })).not.toBeInTheDocument();
+  expect(screen.getByTestId("board-header-copy-link")).toBeInTheDocument();
+});
+
+it("renders a non-draggable Copy tab link button that copies canonical URL and stops propagation", () => {
+  cleanup();
+  const onParentClick = vi.fn();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  render(
+    <div onClick={onParentClick}>
+      <BoardHeader entry={entry} homeSession="my-home" />
+    </div>,
+  );
+  const btn = screen.getByTestId("board-header-copy-link");
+  expect(btn).toHaveAttribute("draggable", "false");
+  fireEvent.click(btn);
+  expect(onParentClick).not.toHaveBeenCalled();
+  expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/rk-dev\/3$/));
+  cleanup();
 });

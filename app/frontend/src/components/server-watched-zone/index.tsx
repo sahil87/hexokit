@@ -33,7 +33,7 @@ export function ServerWatchedZone({
         {isMobile ? (
           <CronZone server={server} />
         ) : (
-          <WatchedZone sessions={sessions} onNavigate={onNavigate} />
+          <WatchedZone server={server} sessions={sessions} onNavigate={onNavigate} />
         )}
       </div>
     </div>

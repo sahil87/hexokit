@@ -546,4 +546,21 @@ describe("WatchedTable", () => {
     const rows = screen.getAllByTestId("tracked-item-row");
     expect(rows[1].querySelectorAll("td")[5]).toHaveTextContent("—");
   });
+
+  it("copies worker canonical tab link without triggering navigation", () => {
+    const onNavigate = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    renderTable(
+      [workerRow(makeWindow({ windowId: "@7", name: "worker-a", monitored: true }))],
+      { onNavigate, server: "hexokit" },
+    );
+    const copyBtn = screen.getByTestId("watched-row-copy-link");
+    fireEvent.click(copyBtn);
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/hexokit\/7$/));
+  });
 });

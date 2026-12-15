@@ -38,6 +38,7 @@ vi.mock("@/api/client", async () => {
 const addToastMock = vi.fn();
 vi.mock("@/components/toast", () => ({
   useToast: () => ({ addToast: addToastMock }),
+  useOptionalToast: () => ({ addToast: addToastMock }),
 }));
 
 // --- Context hooks mock: drive host services + the server list + session map
@@ -57,6 +58,7 @@ const restartNowMock = vi.fn().mockResolvedValue({ status: "ok" });
 vi.mock("@/contexts/session-context", () => ({
   useHostMetrics: () => mockHostMetrics,
   useHostServices: () => mockServices,
+  useTailscale: () => null,
   // The status bar (260814-ldbs) leaf-subscribes to these at the page bottom.
   useMetrics: () => null,
   useUpdateNotification: () => ({ daemonVersion: null }),

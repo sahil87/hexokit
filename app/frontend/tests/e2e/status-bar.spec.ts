@@ -121,9 +121,9 @@ test.describe("Status bar (260814-ldbs)", () => {
    * Steps:
    * 1. Navigate to `/default/1`; wait for the status bar.
    * 2. Assert zero `Terminal keys` toolbars in the DOM.
-   * 3. Assert the window cluster's register values (`%1` — the pane id leads;
-   *    the ordinal only disambiguates multi-pane windows, `wt`,
-   *    `main`, `waiting 3m`, the fab line, the `Open PR #603` link).
+   * 3. Assert the window cluster's register values (`e2e-box/default/@1` short
+   *    tab address on the `link` chip, `wt`, `main`, `waiting 3m`, the fab
+   *    line, the `Open PR #603` link).
    * 4. Assert the host cluster (`17%` cpu, `41%` mem — 24G of 59G as a
    *    percentage, `e2e-box`, `v0.9.3`) and the `Connected` dot.
    */
@@ -136,7 +136,9 @@ test.describe("Status bar (260814-ldbs)", () => {
 
     // R4 left cluster — the current window's registers (same resolvers as the
     // retired desktop PANE panel).
-    await expect(windowCluster(page).getByText("%1", { exact: true })).toBeVisible();
+    await expect(windowCluster(page).getByRole("button", { name: "Copy tab link" })).toContainText(
+      "e2e-box/default/@1",
+    );
     await expect(windowCluster(page).getByText("wt")).toBeVisible(); // cwd basename
     await expect(windowCluster(page).getByText("main")).toBeVisible(); // git branch
     await expect(windowCluster(page).getByText("waiting 3m")).toBeVisible(); // agt
@@ -181,24 +183,24 @@ test.describe("Status bar (260814-ldbs)", () => {
    * Proves: the measured priority fold at a narrow desktop width. Every
    * segment renders at natural width or folds whole into the `…` menu, one
    * ladder across both clusters decided by fold priority (lowest first:
-   * `ld`, then the `a▏`/`⌘K` hints, then `cwd`, then `tmx`) — never by CSS
-   * breakpoint, never by truncation. At 1440px everything fits and no
-   * chevron exists in the DOM; at 1050px (above the 640px mobile predicate,
-   * ~170px under the fixture's ~1220px natural width) the lowest-priority segments
-   * fold, the bar never scrolls, the chevron appears, and its menu lists
-   * exactly the folded segments in strip order with full keyboard reach.
+   * `ld`, then the `a▏`/`⌘K` hints, then `cwd`, then `link`) — never by CSS
+   * breakpoint, never by truncation. At 1600px everything fits and no
+   * chevron exists in the DOM; at 1050px (above the 640px mobile predicate)
+   * the lowest-priority segments fold, the bar never scrolls, the chevron
+   * appears, and its menu lists exactly the folded segments in strip order
+   * with full keyboard reach.
    *
    * Steps:
    * 1. Navigate to `/default/1`; wait for the window cluster.
-   * 2. At 1440px assert all window segments visible and the chevron absent
+   * 2. At 1600px assert all window segments visible and the chevron absent
    *    (count 0 — it renders only while something is folded).
-   * 3. Resize to 1050×600; assert `wt`/`%1` folded away, `main`/`waiting 3m`/
-   *    the fab line/the PR anchor still visible, and `scrollWidth ≤
-   *    clientWidth` on the bar.
-   * 4. Click the chevron; assert the menu lists `tmx`/`cwd` copy rows and no
-   *    `out` row (the register is deleted outright).
+   * 3. Resize to 1050×600; assert `wt` / `e2e-box/default/@1` folded away,
+   *    `main`/`waiting 3m`/the fab line/the PR anchor still visible, and
+   *    `scrollWidth ≤ clientWidth` on the bar.
+   * 4. Click the chevron; assert the menu lists `Copy tab link` / `cwd` copy
+   *    rows and no `out` row (the register is deleted outright).
    * 5. Assert focus enters the panel on the first row (the leftmost folded
-   *    segment in strip order — `tmx`), that ArrowDown/ArrowUp rove to `cwd`
+   *    segment in strip order — `link`), that ArrowDown/ArrowUp rove to `cwd`
    *    and back, and that ArrowUp off the first row wraps to the last row
    *    (the compose action). Every rendered row is a folded segment, so no
    *    hidden-row skipping remains. This is the browser-only half of the
@@ -214,16 +216,18 @@ test.describe("Status bar (260814-ldbs)", () => {
     // rail, no chevron in the DOM.
     await page.setViewportSize({ width: 1600, height: 800 });
     await expect(statusBar(page).getByTestId("status-bar-sidebar-rail")).toBeVisible();
-    await expect(windowCluster(page).getByText("%1", { exact: true })).toBeVisible();
+    await expect(windowCluster(page).getByRole("button", { name: "Copy tab link" })).toContainText(
+      "e2e-box/default/@1",
+    );
     await expect(windowCluster(page).getByText("wt")).toBeVisible();
     await expect(statusBar(page).getByTestId("status-bar-overflow")).toHaveCount(0);
 
     // 1050px desktop band: the lowest-priority segments fold — ld, the two
-    // hints, cwd, tmx — while the never-fold registers (git/agt/fab/PR)
+    // hints, cwd, link — while the never-fold registers (git/agt/fab/PR)
     // survive at natural width; the bar does not scroll.
     await page.setViewportSize({ width: 1050, height: 600 });
     await expect(windowCluster(page).getByText("wt")).toBeHidden();
-    await expect(windowCluster(page).getByText("%1", { exact: true })).toBeHidden();
+    await expect(windowCluster(page).getByRole("button", { name: "Copy tab link" })).toBeHidden();
     await expect(windowCluster(page).getByText("main")).toBeVisible();
     await expect(windowCluster(page).getByText("waiting 3m")).toBeVisible();
     await expect(windowCluster(page).getByText(/ldbs shell-stage-status-bar · apply/)).toBeVisible();
@@ -240,17 +244,17 @@ test.describe("Status bar (260814-ldbs)", () => {
     await chevron.click();
     const menu = page.getByRole("menu", { name: "Overflow status segments" });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Copy tmux pane id" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Copy tab link" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Copy working directory path" })).toBeVisible();
     // No out row exists at any width — the register is deleted outright.
     await expect(menu.getByText(/^out /)).toHaveCount(0);
     // Keyboard: focus enters the panel on open on the FIRST row — the
-    // leftmost folded segment in strip order (`tmx`, a copy row).
-    await expect(menu.getByRole("menuitem", { name: "Copy tmux pane id" })).toBeFocused();
+    // leftmost folded segment in strip order (`link`, a copy row).
+    await expect(menu.getByRole("menuitem", { name: "Copy tab link" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Copy working directory path" })).toBeFocused();
     await page.keyboard.press("ArrowUp");
-    await expect(menu.getByRole("menuitem", { name: "Copy tmux pane id" })).toBeFocused();
+    await expect(menu.getByRole("menuitem", { name: "Copy tab link" })).toBeFocused();
     // Wrapping backwards off the first row lands on the LAST row — the
     // compose action (the last foldable segment in strip order).
     await page.keyboard.press("ArrowUp");
@@ -320,12 +324,12 @@ test.describe("Status bar (260814-ldbs)", () => {
    *
    * Steps:
    * 1. Grant clipboard permissions; resize to 1050px (the fixture's natural
-   *    width folds the low-priority segments, `tmx`/`cwd` among them, so the
+   *    width folds the low-priority segments, `link`/`cwd` among them, so the
    *    `…` chevron renders).
    * 2. Navigate to `/default/1`; click the chevron; wait for focus to land
-   *    on the `Copy tmux pane id` row (the menu's focus-on-open contract).
-   * 3. Press Enter; assert the clipboard holds `%1` and the row shows the
-   *    `copied ✓` swap.
+   *    on the `Copy tab link` row (the menu's focus-on-open contract).
+   * 3. Press Enter; assert the clipboard holds the canonical tab URL
+   *    (`<origin>/default/1`) and the row shows the `copied ✓` swap.
    * 4. Assert the menu is still open.
    */
   test("overflow copy rows activate via keyboard: Enter copies the raw value and keeps the menu open", async ({ page, context }) => {
@@ -336,12 +340,12 @@ test.describe("Status bar (260814-ldbs)", () => {
 
     await page.getByTestId("status-bar-overflow").click();
     const menu = page.getByRole("menu", { name: "Overflow status segments" });
-    const tmxRow = menu.getByRole("menuitem", { name: "Copy tmux pane id" });
-    await expect(tmxRow).toBeFocused();
+    const linkRow = menu.getByRole("menuitem", { name: "Copy tab link" });
+    await expect(linkRow).toBeFocused();
 
     await page.keyboard.press("Enter");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("%1");
-    await expect(tmxRow).toContainText("copied ✓");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/default\/1$/);
+    await expect(linkRow).toContainText("copied ✓");
     await expect(menu).toBeVisible();
   });
 
