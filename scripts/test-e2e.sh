@@ -432,28 +432,26 @@ spawn_group() {
   DEV_PGIDS+=("$pgid")
 }
 
-if [ "$E2E_WORKERS" -eq 1 ]; then
+if [ -n "${RK_E2E_APP_ROOT:-}" ]; then
   # RK_E2E_APP_ROOT (the demo lane's --before pass) serves another checkout's
-  # code: `just dev` must resolve THAT tree's justfile, so the launch cds
-  # there first. Unset, it is this tree — the web/desktop lanes' behavior is
-  # byte-identical to before.
-  spawn_group "cd \"${RK_E2E_APP_ROOT:-$REPO_ROOT}\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
+  # code: `just dev` must resolve THAT tree's justfile and entrypoint.
+  spawn_group "cd \"$RK_E2E_APP_ROOT\" && RK_PORT=$E2E_PORT RK_SERVER_ALLOWLIST=$E2E_TMUX_FAMILY E2E_TMUX_FAMILY=$E2E_TMUX_FAMILY RK_CODE_SERVER_PORT=$RK_CODE_SERVER_PORT XDG_STATE_HOME=$E2E_STATE_HOME XDG_DATA_HOME=$E2E_DATA_HOME RK_CONFIG_DIR=$RK_CONFIG_DIR E2E_HARNESS=1 exec just dev"
 else
-  # Multi-rig lane: `just dev` cannot run twice in one worktree — every air
-  # instance builds to the same app/backend/tmp/rk — so the backend is built
-  # ONCE into the run's state home and each rig runs that binary directly
-  # (no live-reload; the suite never edits Go sources mid-run). Vite runs once
-  # per rig on the rig's own port with its own dep-optimizer cache dir, since
-  # two instances pre-bundling into one node_modules/.vite would race. The
-  # env mirrors what dev.sh gives `just dev` (RK_HOST, LOG_LEVEL, the +1
-  # backend port) so the rigs behave like the single-rig one.
+  # Build the backend binary once into the run's state home and run it directly
+  # (no air / live-reload needed — the suite never edits Go sources mid-run,
+  # and in multi-rig mode every air instance would collide on app/backend/tmp/rk).
+  # In multi-rig mode every rig gets its own Vite dep-optimizer cache dir so
+  # concurrent Vite instances never race on node_modules/.vite; single-rig runs
+  # keep Vite's default node_modules/.vite cache so repeated local runs stay warm.
   cp "$REPO_ROOT/configs/tmux/default.conf" "$REPO_ROOT/app/backend/build/tmux.conf"
-  echo "multi-rig lane: building the backend once..."
+  echo "e2e harness: building the backend once..."
   (cd "$REPO_ROOT/app/backend" && go build -o "$E2E_STATE_HOME/rk" ./cmd/xk)
   for (( i=0; i<E2E_WORKERS; i++ )); do
     _p="${RIG_PORT[$i]}"; _f="${RIG_FAMILY[$i]}"; _s="${RIG_STATE[$i]}"
     spawn_group "cd $REPO_ROOT/app/backend && RK_PORT=$(( _p + 1 )) RK_HOST=127.0.0.1 LOG_LEVEL=debug RK_SERVER_ALLOWLIST=$_f E2E_TMUX_FAMILY=$_f RK_CODE_SERVER_PORT=${RIG_CODE_PORT[$i]} XDG_STATE_HOME=$_s XDG_DATA_HOME=$_s/data RK_CONFIG_DIR=$_s/config exec $E2E_STATE_HOME/rk"
-    spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 VITE_CACHE_DIR=$_s/vite exec pnpm dev --port $_p"
+    _vite_cache=""
+    [ "$E2E_WORKERS" -gt 1 ] && _vite_cache="VITE_CACHE_DIR=$_s/vite"
+    spawn_group "cd $REPO_ROOT/app/frontend && RK_PORT=$_p RK_HOST=127.0.0.1 $_vite_cache exec pnpm dev --port $_p"
   done
 fi
 

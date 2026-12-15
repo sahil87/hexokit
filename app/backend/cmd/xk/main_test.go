@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -41,6 +42,56 @@ import (
 // seams also keep unrelated tests off the host's gig binary and config.
 // fixtureGigDir is the fake gig on every child process's PATH (see TestMain).
 var fixtureGigDir string
+
+var (
+	sharedBinOnce      sync.Once
+	sharedBinDir       string
+	sharedBinPath      string
+	sharedBinErr       error
+	sharedBinTmuxSeed  bool
+	sharedBinTmuxPath  string
+)
+
+// sharedTestBinary builds the plain `./cmd/xk` binary once per `go test` run
+// so e2e tests share one linked binary instead of invoking `go build` three
+// times serially.
+func sharedTestBinary(t *testing.T) string {
+	t.Helper()
+	sharedBinOnce.Do(func() {
+		confPath := filepath.Join("..", "..", "build", "tmux.conf")
+		if _, err := os.Stat(confPath); os.IsNotExist(err) {
+			src, readErr := os.ReadFile(filepath.Join("..", "..", "..", "configs", "tmux", "default.conf"))
+			if readErr != nil {
+				sharedBinErr = fmt.Errorf("read canonical tmux.conf: %w", readErr)
+				return
+			}
+			if writeErr := os.WriteFile(confPath, src, 0o644); writeErr != nil {
+				sharedBinErr = fmt.Errorf("seed build/tmux.conf: %w", writeErr)
+				return
+			}
+			sharedBinTmuxSeed = true
+			sharedBinTmuxPath = confPath
+		}
+		dir, err := os.MkdirTemp("", "rk-test-bin-")
+		if err != nil {
+			sharedBinErr = fmt.Errorf("mktemp for test binary: %w", err)
+			return
+		}
+		sharedBinDir = dir
+		bin := filepath.Join(dir, "rk")
+		buildCtx, buildCancel := context.WithTimeout(context.Background(), 180*time.Second)
+		defer buildCancel()
+		if out, err := exec.CommandContext(buildCtx, "go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+			sharedBinErr = fmt.Errorf("go build: %w\n%s", err, string(out))
+			return
+		}
+		sharedBinPath = bin
+	})
+	if sharedBinErr != nil {
+		t.Fatalf("%v", sharedBinErr)
+	}
+	return sharedBinPath
+}
 
 func TestMain(m *testing.M) {
 	autostartStatusFn = func(context.Context) (autostart.Status, error) {
@@ -99,6 +150,12 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 	_ = os.RemoveAll(fixtureGigDir)
+	if sharedBinDir != "" {
+		_ = os.RemoveAll(sharedBinDir)
+	}
+	if sharedBinTmuxSeed {
+		_ = os.Remove(sharedBinTmuxPath)
+	}
 	sweepDeadTestSockets()
 	os.Exit(code)
 }

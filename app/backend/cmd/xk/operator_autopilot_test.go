@@ -305,15 +305,22 @@ func TestAutopilotHumanListsAreBoundedAndJSONComplete(t *testing.T) {
 				entries := make([]autopilot.Entry, autopilotListCap+3)
 				none := []string{}
 				for i := range entries {
-					entries[i] = autopilot.Entry{ID: fmt.Sprintf("item-%03d", i), Repo: repo, Task: "work", DependsOn: &none}
-				}
-				raw, _ := json.Marshal(entries)
-				stdin := string(raw)
-				if verb != "queue" {
-					if _, err := autopilotCLI(t, stdin, "queue"); err != nil {
-						t.Fatal(err)
+					deps := &none
+					if verb == "queue" && i > 0 {
+						// Hold items 1..22 behind item-000 so Enqueue's live
+						// pass doesn't run 22 extra failed-spawn escalation
+						// loops while still enqueuing and listing all 23 items.
+						dep0 := []string{"item-000"}
+						deps = &dep0
 					}
-					stdin = ""
+					entries[i] = autopilot.Entry{ID: fmt.Sprintf("item-%03d", i), Repo: repo, Task: "work", DependsOn: deps}
+				}
+				stdin := ""
+				if verb == "queue" {
+					raw, _ := json.Marshal(entries)
+					stdin = string(raw)
+				} else {
+					writeCLIEnginePending(t, path, entries)
 				}
 				args := []string{verb}
 				if verb == "step" {
@@ -381,13 +388,12 @@ func TestAutopilotStepRendererCapsEveryList(t *testing.T) {
 
 func TestAutopilotCompletionSummaryIsBounded(t *testing.T) {
 	path, _ := autopilotSandbox(t, "")
-	repos := make([]string, autopilotListCap+3)
-	for i := range repos {
-		repos[i] = t.TempDir()
+	entries := make([]autopilot.Entry, autopilotListCap+3)
+	none := []string{}
+	for i := range entries {
+		entries[i] = autopilot.Entry{ID: fmt.Sprintf("q%d", i+1), Repo: t.TempDir(), Task: fmt.Sprintf("work %d", i+1), DependsOn: &none}
 	}
-	if _, err := autopilotCLI(t, queueJSON(repos...), "queue"); err != nil {
-		t.Fatal(err)
-	}
+	writeCLIEnginePending(t, path, entries)
 	writeCLIEngineDone(t, path)
 	out, err := autopilotCLI(t, "", "status")
 	if err != nil || strings.Contains(out, "q23:") || !strings.Contains(out, "review PRs: 23 total; showing 20") || !strings.Contains(out, "repos: 23 total; showing 20") {
@@ -880,6 +886,43 @@ func readCLIEngine(t *testing.T, statePath string) cliEngineState {
 		t.Fatal(err)
 	}
 	return engine
+}
+
+func writeCLIEnginePending(t *testing.T, statePath string, entries []autopilot.Entry) {
+	t.Helper()
+	enginePath := cliEnginePath(statePath)
+	if err := os.MkdirAll(filepath.Dir(enginePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := operator.NowRFC3339()
+	queue := make([]map[string]interface{}, 0, len(entries))
+	for _, e := range entries {
+		deps := []string{}
+		if e.DependsOn != nil {
+			deps = *e.DependsOn
+		}
+		queue = append(queue, map[string]interface{}{
+			"id":         e.ID,
+			"repo":       e.Repo,
+			"task":       e.Task,
+			"merge_mode": "cherry-pick-ladder",
+			"depends_on": deps,
+			"done_at":    nil,
+			"escalated":  map[string]interface{}{},
+			"added_at":   now,
+			"updated_at": now,
+		})
+	}
+	data, err := yaml.Marshal(map[string]interface{}{
+		"version": 1,
+		"queue":   queue,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(enginePath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeCLIEngineDone(t *testing.T, statePath string, branches ...bool) {
