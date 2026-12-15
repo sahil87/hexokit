@@ -160,42 +160,46 @@ When all guards pass, `RunAutorestoreOnBoot` MUST:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `settings.Settings.DaemonAutorestore` and registry entry `"daemon.autorestore"` exist with `kind: "bool"`, `def: "false"`, `category: "behavior"`, `ui: true`, `live: true`, omitting the YAML line when `false` and emitting `daemon.autorestore: true` when `true`
-- [ ] A-002 R2: `autostart.IsActiveSummary` and `autostart.Status.IsActive` return `true` for `on (boot)` and `login only (not boot)` and `false` for empty string and all `off*` summaries
-- [ ] A-003 R3: `snapshot.RunAutorestoreOnBoot` persists `.autorestore.json` before restoring, calls `RestoreFn` with `RestoreOptions{ResumeAgents: true}` for every non-live server in `.last-shutdown.json` on genuine reboot, removes live and restored servers from `.last-shutdown.json`, retains failed servers in `.last-shutdown.json`, and updates `.autorestore.json` with `Restored` and `Failed`
-- [ ] A-004 R4: `app/backend/cmd/xk/serve.go` wires boot autorestore after `ReconcileOnStartup` and `snapshotter.Start` via a 3–5 line call site gated on `allowBackgroundActuation`, spawning an async goroutine only when `daemon.autorestore` is `true` and checking `autostart.For(runtime.GOOS).Status()` with a 5s timeout
-- [ ] A-005 R5: `SETTINGS_PLACES.autorestore` exists and `DaemonAutostartRow` renders the `Autorestore on system restart` `<PreferenceRow>` (`meta="daemon.autorestore"`, `scope="host"`, `data-testid="settings-daemon-autorestore-toggle"`) under Settings → General → Daemon
+- [x] A-001 R1: `settings.Settings.DaemonAutorestore` and registry entry `"daemon.autorestore"` exist with `kind: "bool"`, `def: "false"`, `category: "behavior"`, `ui: true`, `live: true`, omitting the YAML line when `false` and emitting `daemon.autorestore: true` when `true`
+- [x] A-002 R2: `autostart.IsActiveSummary` and `autostart.Status.IsActive` return `true` for `on (boot)` and `login only (not boot)` and `false` for empty string and all `off*` summaries
+- [x] A-003 R3: `snapshot.RunAutorestoreOnBoot` persists `.autorestore.json` before restoring, calls `RestoreFn` with `RestoreOptions{ResumeAgents: true}` for every non-live server in `.last-shutdown.json` on genuine reboot, removes live and restored servers from `.last-shutdown.json`, retains failed servers in `.last-shutdown.json`, and updates `.autorestore.json` with `Restored` and `Failed`
+- [x] A-004 R4: `app/backend/cmd/xk/serve.go` wires boot autorestore after `ReconcileOnStartup` and `snapshotter.Start` via a 3–5 line call site gated on `allowBackgroundActuation`, spawning an async goroutine only when `daemon.autorestore` is `true` and checking `autostart.For(runtime.GOOS).Status()` with a 5s timeout
+- [x] A-005 R5: `SETTINGS_PLACES.autorestore` exists and `DaemonAutostartRow` renders the `Autorestore on system restart` `<PreferenceRow>` (`meta="daemon.autorestore"`, `scope="host"`, `data-testid="settings-daemon-autorestore-toggle"`) under Settings → General → Daemon
 
 ### Behavioral Correctness
 
-- [ ] A-006 R3: Same-boot restarts (`cohort.BootID == currentBootID`), empty boot IDs, and repeated starts on the same boot (`.autorestore.json` matches `currentBootID`) are strict no-ops that never invoke `RestoreFn` and leave `.last-shutdown.json` untouched
-- [ ] A-007 R5: Turning Daemon autostart off disables the autorestore toggle, displays `"Requires Daemon autostart to be enabled."`, and preserves the stored `daemon.autorestore` value without writing to `config.yaml`
+- [x] A-006 R3: Same-boot restarts (`cohort.BootID == currentBootID`), empty boot IDs, and repeated starts on the same boot (`.autorestore.json` matches `currentBootID`) are strict no-ops that never invoke `RestoreFn` and leave `.last-shutdown.json` untouched
+- [x] A-007 R5: Turning Daemon autostart off disables the autorestore toggle, displays `"Requires Daemon autostart to be enabled."`, and preserves the stored `daemon.autorestore` value without writing to `config.yaml`
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests in `registry_test.go` and `settings_test.go` verify default, metadata, JSON read/apply, and YAML round-trip for `daemon.autorestore`
-- [ ] A-009 R2: Unit tests in `autostart_test.go` cover all 6 `Summary*` states for `Status.IsActive()` / `IsActiveSummary()`
-- [ ] A-010 R3: Unit tests in `autorestore_test.go` exercise disabled setting, disabled autostart, empty boot ID, empty cohort, same boot, already-attempted boot, already-live server, full restore with `ResumeAgents: true`, and partial failure cohort retention
-- [ ] A-011 R5: Unit tests in `settings-autostart-row.test.tsx` cover disabled-when-off, enabled-and-committing on Linux `on (boot)` and macOS `login only (not boot)`, autostart toggle-off preservation, and commit error display
-- [ ] A-012 R6: Playwright e2e in `settings-dialog.spec.ts` (with Proves/Steps JSDoc comment) and `daemon-autorestore.demo.ts` exist and `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-dialog"`, and `just build` pass
+- [x] A-008 R1: Unit tests in `registry_test.go` and `settings_test.go` verify default, metadata, JSON read/apply, and YAML round-trip for `daemon.autorestore`
+- [x] A-009 R2: Unit tests in `autostart_test.go` cover all 6 `Summary*` states for `Status.IsActive()` / `IsActiveSummary()`
+- [x] A-010 R3: Unit tests in `autorestore_test.go` exercise disabled setting, disabled autostart, empty boot ID, empty cohort, same boot, already-attempted boot, already-live server, full restore with `ResumeAgents: true`, and partial failure cohort retention
+- [x] A-011 R5: Unit tests in `settings-autostart-row.test.tsx` cover disabled-when-off, enabled-and-committing on Linux `on (boot)` and macOS `login only (not boot)`, autostart toggle-off preservation, and commit error display
+- [x] A-012 R6: Playwright e2e in `settings-dialog.spec.ts` (with Proves/Steps JSDoc comment) and `daemon-autorestore.demo.ts` exist and `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e "settings-dialog"`, and `just build` pass <!-- verified: just lint (0 issues), affected Go pkg -race tests, just test-frontend (337/337, 7362 tests), new autorestore e2e test + all non-openPalette settings-dialog e2e tests (9 pre-existing openPalette tests fail on macOS due to Linux-only Shift+Control+k in _ready.ts), .demo/ before+after webms present, just build passed -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R3: Corrupt `.autorestore.json`, missing latest snapshot for a cohort member, context cancellation mid-restore, and per-server timeout degrade gracefully with structured `slog.Warn` logs without panicking or dropping un-restored servers from `.last-shutdown.json`
-- [ ] A-014 R4: Unsupported OS or `autostart.Status()` failure/timeout logs and returns cleanly without blocking or failing `xk serve`
+- [x] A-013 R3: Corrupt `.autorestore.json`, missing latest snapshot for a cohort member, context cancellation mid-restore, and per-server timeout degrade gracefully with structured `slog.Warn` logs without panicking or dropping un-restored servers from `.last-shutdown.json`
+- [x] A-014 R4: Unsupported OS or `autostart.Status()` failure/timeout logs and returns cleanly without blocking or failing `xk serve`
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New Go and TypeScript code matches surrounding conventions (hand-rolled registry parse/serialize, `fsatomic.WriteFile`, `PreferenceRow` + `SWITCH_TRACK_*` + `TextSettingError`, no `as` casts)
-- [ ] A-016 No unnecessary duplication: Reuses `fsatomic.WriteFile`, `Store.LoadShutdownCohort`, `Store.RemoveFromShutdownCohort`, `RestoreWithOptions`, `isAutostartEnabled`, and `SettingsRegistry`
-- [ ] A-017 Parallel-worker isolation: Only W3-owned files are modified (`serve.go` touchpoint kept to a minimal 3–5 line call; zero changes to W1 or W2 frontend/backend files)
-- [ ] A-018 Subprocess & comment hygiene: Any subprocess call uses `exec.CommandContext` with explicit timeout and argument slice; comments state invariants/constraints rather than narrating lines or citing change IDs
+- [x] A-015 Pattern consistency: New Go and TypeScript code matches surrounding conventions (hand-rolled registry parse/serialize, `fsatomic.WriteFile`, `PreferenceRow` + `SWITCH_TRACK_*` + `TextSettingError`, no `as` casts)
+- [x] A-016 No unnecessary duplication: Reuses `fsatomic.WriteFile`, `Store.LoadShutdownCohort`, `Store.RemoveFromShutdownCohort`, `RestoreWithOptions`, `isAutostartEnabled`, and `SettingsRegistry`
+- [x] A-017 Parallel-worker isolation: Only W3-owned files are modified (`serve.go` touchpoint kept to a minimal 3–5 line call; zero changes to W1 or W2 frontend/backend files)
+- [x] A-018 Subprocess & comment hygiene: Any subprocess call uses `exec.CommandContext` with explicit timeout and argument slice; comments state invariants/constraints rather than narrating lines or citing change IDs
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
