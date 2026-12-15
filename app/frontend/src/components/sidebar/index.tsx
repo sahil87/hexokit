@@ -3091,7 +3091,7 @@ function ServerGroupInner(props: ServerGroupProps) {
           close();
           setShowColorPicker(true);
         }}
-        onCreateSession={onCreateSession}
+        onCreateSession={server === DAEMON_SERVER ? undefined : onCreateSession}
         onKillServer={onKillServer}
       />
     ),
@@ -3328,7 +3328,7 @@ function ServerGroupInner(props: ServerGroupProps) {
               onColorChange={onWindowColorChange}
               onMarkerChange={onWindowMarkerChange}
               onFlairChange={onWindowFlairChange}
-              onForkWindow={onForkWindow}
+              onForkWindow={server === DAEMON_SERVER ? undefined : onForkWindow}
               onFixTabName={onFixTabName}
               tabPopout={tabPopout}
               onOperatorCompose={onOperatorCompose}
@@ -3379,14 +3379,23 @@ function ServerGroupInner(props: ServerGroupProps) {
           )}
           <div className="pb-1">
           {visibleSessions.length === 0 && sessions.length === 0 ? (
-            <button
-              onClick={() => onCreateSession(server)}
-              className="block w-full pl-2 pr-2 py-1 text-left text-xs text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised transition-colors"
-            >
-              {createSessionChord
-                ? `(no groups — a group holds tabs; + new, or ${createSessionChord})`
-                : "(no groups — a group holds tabs; + new)"}
-            </button>
+            server === DAEMON_SERVER ? (
+              <div
+                data-testid="daemon-empty-note"
+                className="pl-2 pr-2 py-1 text-left text-xs text-text-secondary"
+              >
+                (system workspace — groups cannot be created here)
+              </div>
+            ) : (
+              <button
+                onClick={() => onCreateSession(server)}
+                className="block w-full pl-2 pr-2 py-1 text-left text-xs text-text-secondary hover:text-text-primary hover:bg-bg-chrome-raised transition-colors"
+              >
+                {createSessionChord
+                  ? `(no groups — a group holds tabs; + new, or ${createSessionChord})`
+                  : "(no groups — a group holds tabs; + new)"}
+              </button>
+            )
           ) : (
             visibleSessions.map((session, sessionIdx) => {
               // Same derived override as the rowSlice memo above: the current
@@ -3456,7 +3465,7 @@ function ServerGroupInner(props: ServerGroupProps) {
                     onClearAgentPreset={onSessionAgentPresetClear}
                     workspaceAgentPreset={serverInfo?.agent_preset}
                     onSetAgentPreset={onSessionAgentPresetSet}
-                    onSpawnAgent={onSpawnAgent}
+                    onSpawnAgent={server === DAEMON_SERVER ? undefined : onSpawnAgent}
                     onUpdateAnnotations={hasOperator ? onUpdateAnnotations : undefined}
                   />
 
@@ -3568,7 +3577,7 @@ function ServerGroupInner(props: ServerGroupProps) {
                             onColorChange={ghost ? undefined : onWindowColorChange}
                             onMarkerChange={ghost ? undefined : onWindowMarkerChange}
                             onFlairChange={ghost ? undefined : onWindowFlairChange}
-                            onForkWindow={ghost ? undefined : onForkWindow}
+                            onForkWindow={ghost || server === DAEMON_SERVER ? undefined : onForkWindow}
                             onFixTabName={ghost ? undefined : onFixTabName}
                             tabPopout={ghost ? undefined : tabPopout}
                             hasOperator={hasOperator}

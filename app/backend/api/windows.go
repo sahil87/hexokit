@@ -21,6 +21,10 @@ import (
 )
 
 func (s *Server) handleWindowCreate(w http.ResponseWriter, r *http.Request) {
+	if rejectDaemonWorkspaceCreate(w, serverFromRequest(r)) {
+		return
+	}
+
 	session := chi.URLParam(r, "session")
 	if errMsg := validate.ValidateName(session, "Session name"); errMsg != "" {
 		writeError(w, http.StatusBadRequest, errMsg)

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useRef } from "react";
+import { DAEMON_SERVER } from "@/api/client";
 import type { NewSheetSubmit } from "@/components/new-sheet";
 import { useNewSheet } from "@/contexts/new-sheet-context";
 import { useSessionContext } from "@/contexts/session-context";
@@ -50,7 +51,10 @@ export function NewSheetHost() {
       windowId: server === ctx.currentServer ? routeWindowId : undefined,
       lastWindowId: server ? readLastWindow(server) : null,
     });
-    const availableLevels = NEW_LEVELS.filter((l) => (l === "tab" ? !!(server && group) : l === "group" ? !!server : true));
+    const isDaemon = server === DAEMON_SERVER;
+    const availableLevels = NEW_LEVELS.filter((l) =>
+      l === "tab" ? !isDaemon && !!(server && group) : l === "group" ? !isDaemon && !!server : true,
+    );
     snapshotRef.current = {
       request: newSheetRequest,
       target: {
@@ -72,6 +76,7 @@ export function NewSheetHost() {
   const handleSubmit = useCallback(
     ({ level, folder, name }: NewSheetSubmit) => {
       if (!target) return;
+      if (target.server === DAEMON_SERVER && (level === "group" || level === "tab")) return;
       // A refused group create (another is still in flight) keeps the sheet
       // open so the submit isn't lost silently.
       if (level === "group" && name && !createGroup(target.server, name, folder)) return;

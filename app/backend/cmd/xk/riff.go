@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"hexokit/internal/config"
+	"hexokit/internal/daemon"
 	"hexokit/internal/riff"
 	"hexokit/internal/settings"
 	"hexokit/internal/tmux"
@@ -343,6 +344,19 @@ func runRiff(cmd *cobra.Command, args, wtArgs []string) error {
 	// riff presets.
 	if riffListRiffPresetsFlag {
 		return printRiffPresets(settings.LoadRiffPresets(), cmd.OutOrStdout())
+	}
+
+	// Refuse targeting rk-daemon before checking preconditions or touching
+	// tmux/worktrees (covers both -L rk-daemon and implicit $TMUX).
+	targetServer := riffServerFlag
+	if targetServer == "" && tmux.OriginalTMUX != "" {
+		targetServer = cliServerLabel(tmux.OriginalTMUX)
+	}
+	if targetServer == daemon.ServerSocket {
+		return &riff.ExitCodeError{
+			Code: riff.ExitPrecondition,
+			Msg:  fmt.Sprintf("xk riff: %s is the system workspace — create or switch to a regular workspace", daemon.ServerSocket),
+		}
 	}
 
 	// Step 2: preconditions (fast-fail order: $TMUX, wt, git repo). An explicit

@@ -446,4 +446,25 @@ describe("SessionTiles", () => {
     expect(onNavigate).not.toHaveBeenCalled();
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/test-server\/0$/));
   });
+
+  it("hides + New group and + New Tab on rk-daemon and shows the system workspace note", () => {
+    render(
+      <ThemeProvider>
+        <StandaloneSessionContextProvider value={{}}>
+          <SessionTiles
+            server="rk-daemon"
+            sessions={sessions}
+            onNavigate={vi.fn()}
+            onCreateSession={vi.fn()}
+            onCreateWindow={vi.fn()}
+          />
+        </StandaloneSessionContextProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.queryByText("+ New group")).not.toBeInTheDocument();
+    expect(screen.getByTestId("daemon-workspace-note")).toHaveTextContent("rk-daemon is the system workspace");
+
+    fireEvent.click(screen.getByLabelText("Expand run-kit"));
+    expect(screen.queryByText("+ New Tab")).not.toBeInTheDocument();
+  });
 });

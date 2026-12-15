@@ -1,0 +1,58 @@
+id: s32m
+name: 261215-s32m-disallow-rk-daemon-group-tab-creation
+created: 2026-12-15T17:50:22Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 9
+    acceptance_count: 16
+    acceptance_completed: 16
+confidence:
+    certain: 7
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 89.3
+        reversibility: 90.0
+        competence: 91.4
+        disambiguation: 88.6
+stage_metrics:
+    intake: {started_at: "2026-12-15T17:50:22Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T17:51:40Z", first_started_at: "2026-12-15T17:50:22Z", active_s: 53}
+    apply: {started_at: "2026-12-15T17:51:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T18:58:01Z", first_started_at: "2026-12-15T17:51:40Z", active_s: 3981}
+    review: {started_at: "2026-12-15T18:58:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:10:40Z", first_started_at: "2026-12-15T18:58:01Z", active_s: 759}
+    hydrate: {started_at: "2026-12-15T19:10:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:13:48Z", first_started_at: "2026-12-15T19:10:40Z", active_s: 188}
+    ship: {started_at: "2026-12-15T19:13:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:17:02Z", first_started_at: "2026-12-15T19:13:48Z", active_s: 194}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1423
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1754
+    deleted: 120
+    net: 1634
+    excluding:
+        added: 1337
+        deleted: 99
+        net: 1238
+    tests:
+        added: 670
+        deleted: 0
+        net: 670
+    computed_at: "2026-12-15T19:17:02Z"
+    computed_at_stage: ship
+summary: Disallow user-facing group, tab, riff, fork, and operator creation targeting rk-daemon across API, CLI, MCP, and UI
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:17:02Z

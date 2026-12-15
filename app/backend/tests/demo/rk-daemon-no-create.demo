@@ -1,0 +1,11 @@
+# Refuse user-facing workspace, group/tab, riff, and operator creation targeting rk-daemon
+xk mux new rk-daemon
+xk tab new -L rk-daemon
+xk riff -L rk-daemon
+xk operator -L rk-daemon
+TMUX="$TMUX_TMPDIR/rk-daemon,1,0" TMUX_PANE=%1 xk tab new
+TMUX="$TMUX_TMPDIR/rk-daemon,1,0" xk riff
+TMUX="$TMUX_TMPDIR/rk-daemon,1,0" xk operator
+# Regular workspace creation succeeds normally
+xk mux new "$DEMO_TMUX_SERVER"
+xk tab new -L "$DEMO_TMUX_SERVER" --name verify-tab

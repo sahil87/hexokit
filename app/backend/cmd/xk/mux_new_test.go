@@ -286,3 +286,19 @@ func TestMuxNewJSONCollision(t *testing.T) {
 		t.Errorf("create ran on a collision: %v", f.createCalls)
 	}
 }
+
+func TestMuxNewDaemonRefused(t *testing.T) {
+	f := &muxNewFake{aliveErr: deadSocket}
+	installMuxNewFakes(t, f)
+
+	_, _, err := runMuxCmd(t, "new", "rk-daemon")
+	if err == nil || exitCode(err) != 1 {
+		t.Fatalf("err = %v (code %d), want exit-1 refusal", err, exitCode(err))
+	}
+	if !strings.Contains(err.Error(), "system workspace") {
+		t.Errorf("err = %v, want system workspace message", err)
+	}
+	if len(f.createCalls) != 0 {
+		t.Errorf("create ran for rk-daemon: %v", f.createCalls)
+	}
+}

@@ -480,3 +480,70 @@ func TestTabNewCommandComposition(t *testing.T) {
 		})
 	}
 }
+
+func TestTabNewDaemonRefused(t *testing.T) {
+	t.Run("explicit -L rk-daemon refused before tmux creation", func(t *testing.T) {
+		resetTabFlagState(t)
+		called := false
+		origCreate := tabNewCreateWindowFn
+		tabNewCreateWindowFn = func(string, string, string, string, string, []tmux.WindowOptionOp) (tmux.WindowBirth, error) {
+			called = true
+			return tmux.WindowBirth{}, nil
+		}
+		t.Cleanup(func() { tabNewCreateWindowFn = origCreate })
+
+		_, _, err := runTabCmd(t, "-L", "rk-daemon", "new", "--cwd", t.TempDir())
+		if err == nil {
+			t.Fatal("expected error targeting rk-daemon, got nil")
+		}
+		if !strings.Contains(err.Error(), "system workspace") {
+			t.Errorf("err = %v, want system workspace message", err)
+		}
+		if called {
+			t.Error("tabNewCreateWindowFn was called for rk-daemon")
+		}
+	})
+
+	t.Run("implicit $TMUX pointing at rk-daemon refused", func(t *testing.T) {
+		resetTabFlagState(t)
+		origTMUX, origCreate := ownTabOriginalTMUXFn, tabNewCreateWindowFn
+		ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
+		called := false
+		tabNewCreateWindowFn = func(string, string, string, string, string, []tmux.WindowOptionOp) (tmux.WindowBirth, error) {
+			called = true
+			return tmux.WindowBirth{}, nil
+		}
+		t.Cleanup(func() { ownTabOriginalTMUXFn, tabNewCreateWindowFn = origTMUX, origCreate })
+
+		_, _, err := runTabCmd(t, "new", "--cwd", t.TempDir())
+		if err == nil {
+			t.Fatal("expected error from implicit rk-daemon $TMUX, got nil")
+		}
+		if !strings.Contains(err.Error(), "system workspace") {
+			t.Errorf("err = %v, want system workspace message", err)
+		}
+		if called {
+			t.Error("tabNewCreateWindowFn was called for implicit rk-daemon")
+		}
+	})
+
+	t.Run("explicit -L regular workspace overrides rk-daemon $TMUX", func(t *testing.T) {
+		resetTabFlagState(t)
+		origTMUX, origCreate, origWake := ownTabOriginalTMUXFn, tabNewCreateWindowFn, tabWakeFn
+		ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
+		var gotServer string
+		tabNewCreateWindowFn = func(session, _, _, server, _ string, _ []tmux.WindowOptionOp) (tmux.WindowBirth, error) {
+			gotServer = server
+			return tmux.WindowBirth{Session: session, WindowID: "@1", PaneID: "%1"}, nil
+		}
+		tabWakeFn = func(context.Context, string) {}
+		t.Cleanup(func() { ownTabOriginalTMUXFn, tabNewCreateWindowFn, tabWakeFn = origTMUX, origCreate, origWake })
+
+		if _, _, err := runTabCmd(t, "-L", "work", "new", "--session", "=s", "--cwd", t.TempDir()); err != nil {
+			t.Fatalf("unexpected error for explicit -L work: %v", err)
+		}
+		if gotServer != "work" {
+			t.Errorf("server = %q, want work", gotServer)
+		}
+	})
+}

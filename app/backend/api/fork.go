@@ -143,6 +143,9 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server := serverFromRequest(r)
+	if rejectDaemonWorkspaceCreate(w, server) {
+		return
+	}
 	where := r.URL.Query().Get("where")
 	if where == "" {
 		where = forkWhereCheckout

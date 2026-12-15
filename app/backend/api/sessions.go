@@ -33,6 +33,10 @@ func resolveWorkingDir(cwd string) (string, string) {
 }
 
 func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
+	if rejectDaemonWorkspaceCreate(w, serverFromRequest(r)) {
+		return
+	}
+
 	var body struct {
 		Name string `json:"name"`
 		CWD  string `json:"cwd"`

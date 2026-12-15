@@ -816,3 +816,24 @@ func TestRiffSpawnShellKindAndDetached(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleRiffSpawn_DaemonRefusedWith403(t *testing.T) {
+	ops := &mockTmuxOps{listWindowsErr: errors.New("ListWindows must not be called")}
+	engine := &mockRiffEngine{}
+	router := newTestRouterWithRiff(t, &mockSessionFetcher{}, ops, engine)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/riff?server=rk-daemon", strings.NewReader(`{"session":"rk-daemon","task":"test"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "system workspace") {
+		t.Errorf("body = %s, want system workspace message", rec.Body.String())
+	}
+	if engine.called {
+		t.Error("engine.Spawn called for rk-daemon")
+	}
+}

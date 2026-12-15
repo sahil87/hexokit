@@ -225,4 +225,20 @@ describe("NewSheetHost", () => {
     expect(screen.getByText("A workspace named api already exists")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Create workspace/ })).toBeDisabled();
   });
+
+  it("restricts rk-daemon to Workspace level only while keeping regular workspaces unrestricted", async () => {
+    renderHost(
+      { level: "tab", server: "rk-daemon", group: "rk-daemon" },
+      {
+        currentServer: "rk-daemon",
+        sessionsByServer: new Map([
+          ["rk-daemon", [{ name: "rk-daemon", windows: [win("@1", "/home/u", true)] }] as ProjectSession[]],
+        ]),
+      },
+    );
+    await folderField();
+    expect(screen.getByRole("button", { name: /^Tab/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Group/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Workspace/ })).toHaveAttribute("aria-pressed", "true");
+  });
 });

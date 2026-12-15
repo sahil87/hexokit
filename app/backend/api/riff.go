@@ -123,6 +123,9 @@ func windowCwd(win tmux.WindowInfo) string {
 // See the file header for the documented 5s-review-rule timeout exception.
 func (s *Server) handleRiffSpawn(w http.ResponseWriter, r *http.Request) {
 	server := serverFromRequest(r)
+	if rejectDaemonWorkspaceCreate(w, server) {
+		return
+	}
 
 	var body struct {
 		Task         string `json:"task"`

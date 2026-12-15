@@ -17,6 +17,16 @@ describe("newSplitPrimary", () => {
     });
     expect(newSplitPrimary("host")).toMatchObject({ label: "+ Workspace", actionId: "create-server", caret: false });
   });
+
+  it("falls back to plain + Workspace when targeting rk-daemon", () => {
+    for (const mode of ["terminal", "board", "server", "host"] as const) {
+      expect(newSplitPrimary(mode, "rk-daemon")).toMatchObject({
+        label: "+ Workspace",
+        actionId: "create-server",
+        caret: false,
+      });
+    }
+  });
 });
 
 describe("newSplitSections", () => {
@@ -74,6 +84,14 @@ describe("newSplitSections", () => {
     const tabIds = tabSection.rows.map((r) => r.actionId);
     expect(tabIds.indexOf("fork-window")).toBe(tabIds.indexOf("agent-spawn") + 1);
     expect(tabIds.indexOf("fork-window-worktree")).toBe(tabIds.indexOf("fork-window") + 1);
+  });
+
+  it("omits IN rk-daemon sections and returns only Workspace… for rk-daemon", () => {
+    for (const mode of ["terminal", "board", "server"] as const) {
+      const sections = newSplitSections(mode, { server: "rk-daemon", group: "rk-daemon" });
+      expect(sections.map((s) => s.header)).toEqual([undefined]);
+      expect(ids(sections)).toEqual(["create-server"]);
+    }
   });
 });
 

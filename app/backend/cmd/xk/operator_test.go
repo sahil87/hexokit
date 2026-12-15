@@ -1658,3 +1658,46 @@ func TestOperatorChatWindowCarriesNoEnv(t *testing.T) {
 		t.Errorf("new-window argv %q carries an environment variable", joined)
 	}
 }
+
+func TestOperatorDaemonRefused(t *testing.T) {
+	t.Run("explicit -L rk-daemon refused before tmux", func(t *testing.T) {
+		resetOperatorWorkers(t)
+		s := stubOperatorSeams(t, "")
+		origServer, origJSON := operatorServerFlag, operatorJSONFlag
+		operatorServerFlag = "rk-daemon"
+		operatorJSONFlag = false
+		t.Cleanup(func() { operatorServerFlag, operatorJSONFlag = origServer, origJSON })
+
+		cmd, _, _ := operatorTestCmd()
+		err := runOperator(cmd)
+		var ece *riff.ExitCodeError
+		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
+			t.Fatalf("err = %v, want ExitPrecondition", err)
+		}
+		if !strings.Contains(ece.Msg, "system workspace") || !strings.Contains(ece.Msg, "xk conductor") {
+			t.Errorf("msg = %q, want system workspace + xk conductor hint", ece.Msg)
+		}
+		if len(s.calls) != 0 {
+			t.Errorf("tmux calls = %v, want none", s.calls)
+		}
+	})
+
+	t.Run("implicit $TMUX pointing at rk-daemon refused", func(t *testing.T) {
+		resetOperatorWorkers(t)
+		s := stubOperatorSeams(t, "")
+		operatorOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
+
+		cmd, _, _ := operatorTestCmd()
+		err := runOperator(cmd)
+		var ece *riff.ExitCodeError
+		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
+			t.Fatalf("err = %v, want ExitPrecondition", err)
+		}
+		if !strings.Contains(ece.Msg, "system workspace") || !strings.Contains(ece.Msg, "xk conductor") {
+			t.Errorf("msg = %q, want system workspace + xk conductor hint", ece.Msg)
+		}
+		if len(s.calls) != 0 {
+			t.Errorf("tmux calls = %v, want none", s.calls)
+		}
+	})
+}

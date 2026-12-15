@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"hexokit/internal/daemon"
 	"hexokit/internal/gitinfo"
 	"hexokit/internal/layoutspec"
 	"hexokit/internal/shellq"
@@ -269,6 +270,9 @@ func resolveLandingSession(ctx context.Context, explicit, serverFlag, cwd string
 		} else {
 			server = "default"
 		}
+	}
+	if server == daemon.ServerSocket {
+		return "", "", "", fmt.Errorf("%s is the system workspace — create or switch to a regular workspace to add tabs", daemon.ServerSocket)
 	}
 
 	if session != "" {

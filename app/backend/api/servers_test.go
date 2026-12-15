@@ -1347,3 +1347,18 @@ func TestHandleServersList_IncludesAgentPreset(t *testing.T) {
 		t.Errorf("work agent_preset = %v, want claude", raw[1]["agent_preset"])
 	}
 }
+
+func TestHandleServerCreate_DaemonRefusedWith403(t *testing.T) {
+	mock := &serversTmuxMock{listErr: errors.New("ListServers must not be called")}
+	rec := postServerCreate(t, mock, `{"name":"rk-daemon"}`)
+
+	if rec.Code != 403 {
+		t.Fatalf("status = %d, want 403. body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "system workspace") {
+		t.Errorf("body = %s, want system workspace error", rec.Body.String())
+	}
+	if mock.createSessionCalled {
+		t.Error("CreateSession was called for rk-daemon")
+	}
+}

@@ -101,6 +101,29 @@ describe("NewSplitButton primary segment", () => {
     render(<NewSplitButton mode="terminal" />);
     expect(() => fireEvent.click(screen.getByTestId("new-split-primary"))).not.toThrow();
   });
+
+  it("rk-daemon renders plain + Workspace with no caret across terminal, server, and board modes", () => {
+    const createServer = action("create-server");
+    mockActions = [createServer, action("create-window"), action("create-session-instant")];
+
+    mockRouteServer = "rk-daemon";
+    mockSlot = { server: "rk-daemon", sessionName: "rk-daemon" };
+    const { rerender } = render(<NewSplitButton mode="terminal" />);
+    expect(screen.getByTestId("new-split-primary")).toHaveTextContent("+ Workspace");
+    expect(screen.queryByTestId("new-split-caret")).not.toBeInTheDocument();
+
+    rerender(<NewSplitButton mode="server" />);
+    expect(screen.getByTestId("new-split-primary")).toHaveTextContent("+ Workspace");
+    expect(screen.queryByTestId("new-split-caret")).not.toBeInTheDocument();
+
+    mockFocused = { server: "rk-daemon", windowId: "@1" };
+    rerender(<NewSplitButton mode="board" />);
+    expect(screen.getByTestId("new-split-primary")).toHaveTextContent("+ Workspace");
+    expect(screen.queryByTestId("new-split-caret")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("new-split-primary"));
+    expect(createServer.onSelect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("NewSplitButton menu", () => {

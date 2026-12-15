@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"hexokit/internal/config"
+	"hexokit/internal/daemon"
 	"hexokit/internal/inject"
 	"hexokit/internal/riff"
 	"hexokit/internal/tmux"
@@ -308,6 +309,15 @@ func runOperator(cmd *cobra.Command) error {
 			return usageError(err)
 		}
 	}
+	// Refuse targeting rk-daemon before loading gig facts or touching tmux
+	// (covers both -L rk-daemon and implicit $TMUX).
+	originalTMUX := operatorOriginalTMUXFn()
+	if operatorServerFlag == daemon.ServerSocket || (operatorServerFlag == "" && originalTMUX != "" && cliServerLabel(originalTMUX) == daemon.ServerSocket) {
+		return &riff.ExitCodeError{
+			Code: riff.ExitPrecondition,
+			Msg:  fmt.Sprintf("xk operator: %s is the system workspace — use `xk conductor` for %s, or target a regular workspace", daemon.ServerSocket, daemon.ServerSocket),
+		}
+	}
 	// The kickoff delivery and the placed skill depend on gig's facts.
 	if err := loadGigFacts(cmd.Context(), "xk operator"); err != nil {
 		return err
@@ -316,7 +326,6 @@ func runOperator(cmd *cobra.Command) error {
 	// outright, so the inside-tmux precondition is waived and no client is
 	// ever switched.
 	serverMode := operatorServerFlag != ""
-	originalTMUX := operatorOriginalTMUXFn()
 	if !serverMode && originalTMUX == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk operator: not inside a tmux session ($TMUX unset) — open the HexoKit dashboard, create a session/window for this directory, then run `xk operator` inside it (or pass -L <server> to address a server by name)"}
 	}

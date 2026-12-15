@@ -1116,3 +1116,58 @@ func TestRiffAgentPresetFlagRegistered(t *testing.T) {
 		t.Fatalf("--agent-preset flag = %+v, want a visible flag with usage text", f)
 	}
 }
+
+func TestRiffDaemonRefused(t *testing.T) {
+	resetRiffFlags := func() {
+		riffPaneSpecs = nil
+		riffLayoutFlag = "auto"
+		riffCountFlag = 1
+		riffRiffPresetFlag = ""
+		riffAgentPresetFlag = ""
+		riffListRiffPresetsFlag = false
+		riffLegacyPresetFlag = ""
+		riffLegacyListPresetsFlag = false
+		riffServerFlag = ""
+		riffSessionFlag = ""
+		riffRepoFlag = ""
+		riffJSONFlag = false
+	}
+
+	t.Run("explicit -L rk-daemon refused", func(t *testing.T) {
+		resetRiffFlags()
+		t.Cleanup(resetRiffFlags)
+		riffServerFlag = "rk-daemon"
+		cmd := &cobra.Command{}
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetContext(context.Background())
+
+		err := runRiff(cmd, nil, nil)
+		var ece *riff.ExitCodeError
+		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
+			t.Fatalf("err = %v, want ExitPrecondition", err)
+		}
+		if !strings.Contains(ece.Msg, "system workspace") {
+			t.Errorf("msg = %q, want system workspace", ece.Msg)
+		}
+	})
+
+	t.Run("implicit $TMUX pointing at rk-daemon refused", func(t *testing.T) {
+		resetRiffFlags()
+		t.Cleanup(resetRiffFlags)
+		setOriginalTMUX(t, "/tmp/tmux-1000/rk-daemon,123,0")
+		cmd := &cobra.Command{}
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetContext(context.Background())
+
+		err := runRiff(cmd, nil, nil)
+		var ece *riff.ExitCodeError
+		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
+			t.Fatalf("err = %v, want ExitPrecondition", err)
+		}
+		if !strings.Contains(ece.Msg, "system workspace") {
+			t.Errorf("msg = %q, want system workspace", ece.Msg)
+		}
+	})
+}

@@ -15,7 +15,7 @@ import { useSelectionStore } from "@/store/selection-store";
 import { getAllServerColors, setServerColor, getAllServerFlairs, setServerFlair, setServerProtected, setServerAgentPreset, setWindowAgentPreset, getGigPresets, moveWindowToSession, moveWindowsBefore, DAEMON_SERVER } from "@/api/client";
 import { resetAgentPresetCache } from "@/lib/agent-presets";
 import { stubMatchMedia } from "@/test-utils/match-media";
-import { resetFlyoutWarmState } from "./row-flyout-card";
+import { FLYOUT_OPEN_DELAY_MS, resetFlyoutWarmState } from "./row-flyout-card";
 import { focusSidebarCurrentRow, registerWindowFocusRestorer, subscribeWorkspaceColor } from "@/lib/sidebar-events";
 import { QUAKE_TERMINAL_EVENT } from "@/lib/quake-terminal";
 import {
@@ -4469,5 +4469,83 @@ describe("Sidebar — workspace header name opens the overview", () => {
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(localStorage.getItem("hexokit-sidebar-open")).toBe("false");
     });
+  });
+});
+
+describe("Sidebar — rk-daemon creation lockout vs protected regular workspace", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetFlyoutWarmState();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    resetFlyoutWarmState();
+  });
+
+  it("hides New group, + New tab, and empty-state create CTA for rk-daemon while keeping them for protected regular workspaces", () => {
+    localStorage.setItem("hexokit-panel-sessions-work", "true");
+    const onCreateSession = vi.fn();
+    const onCreateWindow = vi.fn();
+    renderSidebar({
+      currentServer: "rk-daemon",
+      servers: [
+        { name: "rk-daemon", sessionCount: 0, protected: true },
+        { name: "work", sessionCount: 1, protected: true },
+      ],
+      sessionsByServer: new Map([
+        ["rk-daemon", []],
+        [
+          "work",
+          [
+            {
+              name: "main",
+              windows: [
+                {
+                  index: 0,
+                  windowId: "@0",
+                  name: "shell",
+                  worktreePath: "~/w",
+                  activity: "idle",
+                  isActiveWindow: true,
+                  activityTimestamp: 0,
+                },
+              ],
+            },
+          ],
+        ],
+      ]),
+      onCreateSession,
+      onCreateWindow,
+    });
+
+    // Empty rk-daemon shows neutral system-workspace note, not clickable create button.
+    expect(screen.getByTestId("daemon-empty-note")).toBeInTheDocument();
+    expect(screen.queryByText(/no groups — a group holds tabs/)).toBeNull();
+
+    // Protected regular workspace "work" still exposes inline + New tab.
+    expect(screen.getByLabelText("New tab in main")).toBeInTheDocument();
+
+    // Server card for rk-daemon omits New group; protected "work" keeps New group.
+    const daemonHeader = screen.getByRole("button", { name: /^Open rk-daemon overview/ }).parentElement!;
+    act(() => {
+      fireEvent.pointerEnter(daemonHeader, { pointerType: "mouse" });
+      fireEvent.mouseEnter(daemonHeader);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+    expect(screen.queryByTestId("row-flyout-create-action")).toBeNull();
+
+    act(() => {
+      fireEvent.pointerLeave(daemonHeader);
+      fireEvent.mouseLeave(daemonHeader);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+
+    const workHeader = screen.getByRole("button", { name: /^Open work overview/ }).parentElement!;
+    act(() => {
+      fireEvent.pointerEnter(workHeader, { pointerType: "mouse" });
+      fireEvent.mouseEnter(workHeader);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+    expect(screen.getByTestId("row-flyout-create-action")).toBeInTheDocument();
   });
 });

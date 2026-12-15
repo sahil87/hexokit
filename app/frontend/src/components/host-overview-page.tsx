@@ -258,10 +258,15 @@ export function HostOverviewPage() {
   // first known session or creating an instant one, then create the iframe
   // window there and navigate to the server (the window surfaces via SSE).
   // Disabled when no servers exist (see the tile's disabled state).
+  const canOpenInTab = useMemo(
+    () => servers.some((s) => s.name !== DAEMON_SERVER),
+    [servers],
+  );
+
   const handleOpenInWindow = useCallback(
     async (port: number) => {
       if (openingRef.current) return;
-      const target = servers[0];
+      const target = servers.find((s) => s.name !== DAEMON_SERVER);
       if (!target) return; // action is disabled in this state; defensive guard
       openingRef.current = true;
       try {
@@ -570,10 +575,10 @@ export function HostOverviewPage() {
                   </div>
                   {/* Conditional tip: only the disabled state needs the "why"
                       (label undefined otherwise → child renders untouched). */}
-                  <Tip label={servers.length === 0 ? "Create a workspace first" : undefined}>
+                  <Tip label={!canOpenInTab ? "Create a workspace first" : undefined}>
                     <button
                       onClick={() => handleOpenInWindow(svc.port)}
-                      disabled={servers.length === 0}
+                      disabled={!canOpenInTab}
                       className="shrink-0 text-xs px-2 py-1 border border-border rounded text-text-secondary hover:text-text-primary hover:border-text-secondary transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-text-secondary disabled:hover:border-border"
                     >
                       Open in tab

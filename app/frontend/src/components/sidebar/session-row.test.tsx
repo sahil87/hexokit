@@ -819,3 +819,29 @@ describe("session card agent preset", () => {
     expect(screen.getByTestId("agent-preset-marker")).toHaveTextContent("none");
   });
 });
+
+describe("SessionRow — rk-daemon creation lockout", () => {
+  afterEach(() => {
+    resetFlyoutWarmState();
+    vi.useRealTimers();
+  });
+
+  it("hides inline + New tab and card New tab / Spawn agent… on rk-daemon", () => {
+    vi.useFakeTimers();
+    resetFlyoutWarmState();
+    const session = makeSession({ name: "rk-jobs" });
+    render(<SessionRow {...rowProps(session)} server="rk-daemon" onSpawnAgent={vi.fn()} />);
+
+    expect(screen.queryByTestId("session-row-create")).toBeNull();
+    const row = screen.getByRole("treeitem");
+    act(() => {
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      fireEvent.mouseEnter(row);
+      vi.advanceTimersByTime(FLYOUT_OPEN_DELAY_MS + 50);
+    });
+
+    expect(screen.queryByTestId("row-flyout-create-action")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-spawn-action")).toBeNull();
+    expect(screen.getByTestId("row-flyout-kill-action")).toBeInTheDocument();
+  });
+});

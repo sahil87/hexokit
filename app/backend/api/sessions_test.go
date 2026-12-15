@@ -1840,3 +1840,44 @@ func TestSessionColor_POST_wakesHub(t *testing.T) {
 		expectNoWake(t, tracker, before, "session color rejected")
 	})
 }
+
+func TestHandleSessionCreate_DaemonRefusedWith403(t *testing.T) {
+	ops := &mockTmuxOps{}
+	router := newTestRouter(&mockSessionFetcher{}, ops)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/sessions?server=rk-daemon", strings.NewReader(`{"name":"dev"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "system workspace") {
+		t.Errorf("body = %s, want system workspace message", rec.Body.String())
+	}
+	if ops.createSessionCalled {
+		t.Error("CreateSession was called for rk-daemon")
+	}
+}
+
+func TestHandleSessionCreate_ProtectedNonDaemonAllowed(t *testing.T) {
+	ops := &mockTmuxOps{
+		readServerMarksByServer: map[string]tmux.ServerMarks{
+			"work": {Protected: true},
+		},
+	}
+	router := newTestRouter(&mockSessionFetcher{}, ops)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/sessions?server=work", strings.NewReader(`{"name":"dev"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	if !ops.createSessionCalled || ops.createSessionServer != "work" {
+		t.Errorf("CreateSession = (%v, %q), want (true, work)", ops.createSessionCalled, ops.createSessionServer)
+	}
+}

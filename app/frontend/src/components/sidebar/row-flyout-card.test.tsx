@@ -1983,4 +1983,38 @@ describe("link register row and Copy tab link action row", () => {
     expect(screen.queryByTestId("row-flyout-card")).toBeNull();
     expect(screen.getByText(`Copied ${expectedUrl}`)).toBeInTheDocument();
   });
+
+  it("omits Fork and Fork to new worktree rows when server is rk-daemon", () => {
+    function DaemonRow() {
+      const flyout = useRowFlyout({
+        content: () => (
+          <WindowFlyoutContent
+            win={makeWindow({ agentCanFork: true })}
+            server="rk-daemon"
+            onFork={vi.fn()}
+            onForkWorktree={vi.fn()}
+          />
+        ),
+      });
+      return (
+        <div>
+          <button data-testid="open-now" onClick={flyout.openNow}>open</button>
+          <div ref={flyout.setReference} {...flyout.referenceProps} />
+          {flyout.card}
+        </div>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <DaemonRow />
+      </ToastProvider>,
+    );
+    act(() => {
+      fireEvent.click(screen.getByTestId("open-now"));
+    });
+
+    expect(screen.queryByTestId("row-flyout-fork-action")).toBeNull();
+    expect(screen.queryByTestId("row-flyout-fork-worktree-action")).toBeNull();
+  });
 });
