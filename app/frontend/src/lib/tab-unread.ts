@@ -148,12 +148,18 @@ export function resolveUnreadState(
     return false;
   }
 
-  // Providers without delivery events retain the transition fallback.
-  const legacy = !win.panes?.some((pane) =>
-    pane.agentSessionRef &&
-    (pane.agentResultId || pane.agentProvider === "codex" || pane.agentProvider === "claude"),
+  // Only the pane driving the idle transition can suppress the fallback.
+  // An interrupted sibling must not hide another pane's answer.
+  const interrupted = win.panes?.some(
+    (pane) => pane.agentInterrupted && (!win.statusPaneId || win.statusPaneId === pane.paneId),
   );
-  if (delivered || (legacy && current === "idle" && (prev === "active" || prev === "waiting"))) {
+  const legacy = !win.panes?.some(
+    (pane) =>
+      pane.agentSessionRef &&
+      (pane.agentResultId || pane.agentProvider === "codex" || pane.agentProvider === "claude"),
+  );
+  const settled = current === "idle" && (prev === "active" || prev === "waiting");
+  if (delivered || (legacy && settled && !interrupted)) {
     if (!set.has(key)) {
       set.add(key);
       persistStorage();

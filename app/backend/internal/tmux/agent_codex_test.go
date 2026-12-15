@@ -294,3 +294,40 @@ func TestCodexProjectionRechecksChangedTranscript(t *testing.T) {
 		t.Fatal("completion lost after cached read")
 	}
 }
+
+func TestCodexIndicatorTmuxFormat(t *testing.T) {
+	server, session := withRealSessionTmux(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Use an isolated pane to exercise actual tmux format expansion. Substitute
+	// only the foreground executable so the test doesn't require a Codex install.
+	target := session + ":win0"
+	format := strings.ReplaceAll(codexIndicatorFormat, "#{pane_current_command}", "codex")
+	read := func(title, want string) {
+		t.Helper()
+		if _, err := tmuxExecRawServer(ctx, server, "select-pane", "-t", target, "-T", title); err != nil {
+			t.Fatal(err)
+		}
+		got, err := tmuxExecRawServer(ctx, server, "display-message", "-pt", target, format)
+		if err != nil || strings.TrimSpace(got) != want {
+			t.Fatalf("title %q: indicator %q, want %q, err %v", title, got, want, err)
+		}
+	}
+	read("project", "")
+	read("⠹ Running | project", "working")
+	if _, err := tmuxExecRawServer(ctx, server, "respawn-pane", "-kt", target, "printf '■ Conversation interrupted - use /feedback if something went wrong\\n'; exec sleep 10"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		row, err := tmuxExecRawServer(ctx, server, "display-message", "-pt", target, "#{C:Conversation interrupted}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(row) != "0" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	read("project", "interrupted")
+	read("⠏ New turn | project", "working")
+}

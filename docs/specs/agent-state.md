@@ -240,9 +240,26 @@ re-exports `$TMUX`.
   checks the matching transcript for pending questions and completed turns.
   When runtime data is unavailable, a valid hook remains the fallback.
   The last recorded model and effort can be shown without live token metrics.
+- After `/new` or an in-app switch, the original resume argument may describe
+  another conversation. For foreground Codex panes, tmux reports whether
+  the title has the standard spinner or the visible UI shows a running or
+  interrupted turn. A running indicator takes priority over an earlier
+  interruption. These hints can correct execution without assigning an ID.
+  Waiting and error states retain priority. Custom titles and localized or
+  hidden indicators can leave execution unknown.
+- On Gemini and Copilot turn start, `@rk_pane_agent_turn` records the owner,
+  start time in milliseconds and, for Gemini, a relative transcript path.
+  If no stop hook fires, a matching Gemini cancellation message or Copilot
+  abort event can settle that turn. HexoKit checks the session header and
+  the last 64 KiB of the log under the provider's session directory.
+- An agy `Stop` with `terminationReason=USER_CANCELED` ends the foreground
+  turn even when background jobs remain. Other stops still require
+  `fullyIdle=true`. The pane records `cancelled|agy:<session>` until the next
+  turn or ordinary stop.
 - Claude Code's interactive registry under `$CLAUDE_CONFIG_DIR/sessions`
   (default `~/.claude/sessions`) can correct a hook when the foreground PID,
-  pane ID and session ID match. Missing or unfamiliar data leaves the hook intact.
+  pane ID and session ID match. The registry's `busy` status means active.
+  Missing or unfamiliar data leaves the hook intact.
 - Plain terminal execution comes from tmux's `pane_command_running`. Interactive
   Bash 4.4+ and Zsh sessions using `xk shell-init` emit OSC 133 command boundaries.
   With no markers, output still drives the activity text but cannot light the
@@ -253,7 +270,9 @@ re-exports `$TMUX`.
   compares result IDs by pane and conversation, treating the first snapshot as
   a baseline. New work can temporarily hide unread status. Viewing the tab
   clears it. Other integrations without result events retain the observed
-  transition fallback. Read history remains local to the browser.
+  transition fallback. A pane marked `agentInterrupted` skips that fallback
+  without clearing a previously unread result. Read history remains local to
+  the browser.
 
 
 ---
@@ -348,7 +367,7 @@ The installed line passes three per-CLI facts as flags, so a fire never runs gig
 |------|---------|
 | `--chat-field <name>` | the payload field holding the chat id |
 | `--mid-turn-sources <a,b>` | SessionStart sources that fire mid-turn |
-| `--idle-field <name>` | a payload boolean that must be true before an idle write (agy's `fullyIdle`) |
+| `--idle-field <name>` | a payload boolean required for ordinary idle writes (agy's `fullyIdle`, except explicit cancellation) |
 
 Per fact: a **present** flag is authoritative, even with an empty value. An
 **absent** flag means the line was written by an older `xk`, and the fact is read

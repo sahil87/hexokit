@@ -59,6 +59,7 @@ export type PaneInfo = {
   agentState?: string;
   agentSessionRef?: string;
   agentResultId?: string;
+  agentInterrupted?: boolean;
   lastTurnModel?: string;
   lastTurnEffort?: string;
   agentFailed?: boolean;

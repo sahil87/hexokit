@@ -20,6 +20,7 @@ func TestInteractiveStatusRequiresExactOwner(t *testing.T) {
 		want                  AgentState
 	}{
 		{"idle", "live", "%11", AgentStateIdle},
+		{"busy", "live", "%11", AgentStateActive},
 		{"waiting", "live", "%11", AgentStateWaiting},
 		{"idle", "different", "%11", AgentStateActive},
 		{"idle", "live", "%1", AgentStateActive},
@@ -30,6 +31,9 @@ func TestInteractiveStatusRequiresExactOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := PaneInfo{PaneID: "%11", AgentSessionRef: "live", AgentState: AgentStateActive}
+		if tc.status == "busy" {
+			p.AgentState = AgentStateIdle
+		}
 		readInteractiveStatus(&p, 123)
 		if p.AgentState != tc.want {
 			t.Errorf("%s: %+v", s, p)
