@@ -280,17 +280,17 @@ export async function expectReplayState(dot: Locator, state: State): Promise<voi
     const matrix = element.querySelector('[data-testid="status-matrix"]');
     return matrix?.getAttribute("data-execution") ?? element.getAttribute("data-execution");
   }), { timeout: READY_TIMEOUT }).toBe(expectedExecution);
-  await expect.poll(() => dot.evaluate((element) => {
-    if (state === "waiting") {
+  await expect.poll(() => dot.evaluate((element, expectedState) => {
+    if (expectedState === "waiting") {
       const hi = element.querySelector(".rk-dm-wait-hi");
       return hi ? getComputedStyle(hi).animationName : "none";
     }
-    if (state === "active") {
+    if (expectedState === "active") {
       const work = element.querySelector(".rk-dm-work");
       return work ? getComputedStyle(work).animationName : "none";
     }
     return "none";
-  }), { timeout: READY_TIMEOUT }).toBe(
+  }, state), { timeout: READY_TIMEOUT }).toBe(
     state === "waiting" ? "rk-dm-wait-hi" : state === "active" ? "rk-dm-work" : "none",
   );
 }
