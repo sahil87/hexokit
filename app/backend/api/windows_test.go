@@ -2299,3 +2299,90 @@ func TestHandleWindowCreate_ProtectedNonDaemonAllowedAndDaemonSplitAllowed(t *te
 		}
 	})
 }
+
+// --- /select-pane tests (POST /api/windows/{id}/select-pane) ---
+
+func TestWindowSelectPane(t *testing.T) {
+	sf := &mockSessionFetcher{
+		result: []sessions.ProjectSession{
+			{
+				Name: "dev",
+				Windows: []tmux.WindowInfo{
+					{
+						WindowID: "@2",
+						Panes: []tmux.PaneInfo{
+							{PaneID: "%5", IsActive: true},
+							{PaneID: "%8", IsActive: false},
+						},
+					},
+					{
+						WindowID: "@3",
+						Panes: []tmux.PaneInfo{
+							{PaneID: "%9", IsActive: true},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	// Valid pane owned by @2 succeeds and calls SelectPane.
+	ops := &mockTmuxOps{}
+	router := newTestRouter(sf, ops)
+	req := httptest.NewRequest(http.MethodPost, "/api/windows/%402/select-pane?server=work", strings.NewReader(`{"paneId":"%8"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid select-pane status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if !ops.selectPaneCalled || ops.selectPanePaneID != "%8" || ops.selectPaneServer != "work" {
+		t.Fatalf("SelectPane = (%v, %q, %q), want (true, %%8, work)", ops.selectPaneCalled, ops.selectPanePaneID, ops.selectPaneServer)
+	}
+
+	// Cross-window pane (%9 belongs to @3, not @2) returns 404 without calling SelectPane.
+	ops2 := &mockTmuxOps{}
+	router2 := newTestRouter(sf, ops2)
+	req = httptest.NewRequest(http.MethodPost, "/api/windows/@2/select-pane", strings.NewReader(`{"paneId":"%9"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	router2.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || ops2.selectPaneCalled {
+		t.Fatalf("cross-window pane: status=%d called=%v, want 404 false", rec.Code, ops2.selectPaneCalled)
+	}
+
+	// Unknown window returns 404 without calling SelectPane.
+	req = httptest.NewRequest(http.MethodPost, "/api/windows/@99/select-pane", strings.NewReader(`{"paneId":"%8"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	router2.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || ops2.selectPaneCalled {
+		t.Fatalf("unknown window: status=%d called=%v, want 404 false", rec.Code, ops2.selectPaneCalled)
+	}
+
+	// Malformed inputs return 400 with zero tmux/session calls.
+	for _, tc := range []struct {
+		name string
+		url  string
+		body string
+	}{
+		{"invalid windowId", "/api/windows/bad/select-pane", `{"paneId":"%8"}`},
+		{"invalid server", "/api/windows/@2/select-pane?server=bad.server", `{"paneId":"%8"}`},
+		{"invalid json", "/api/windows/@2/select-pane", `{`},
+		{"invalid paneId", "/api/windows/@2/select-pane", `{"paneId":"%bad"}`},
+		{"empty paneId", "/api/windows/@2/select-pane", `{"paneId":""}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opsBad := &mockTmuxOps{}
+			sfBad := &mockSessionFetcher{}
+			rBad := newTestRouter(sfBad, opsBad)
+			r := httptest.NewRequest(http.MethodPost, tc.url, strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			rBad.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest || opsBad.selectPaneCalled || sfBad.calls != 0 {
+				t.Fatalf("%s: status=%d selectCalled=%v fetchCalls=%d, want 400 false 0", tc.name, w.Code, opsBad.selectPaneCalled, sfBad.calls)
+			}
+		})
+	}
+}

@@ -74,18 +74,19 @@ Branch on the report word. `settled`, `parked`, and `narrow` also exit 0. The sa
 
 ## Paste-a-URL handoff pattern
 
-Canonical tab URLs (`https://<host>/{server}/{N}[#%P]`) and slash shorthand (`[host/]{server}/@N`, `[host/]{server}/%N`) work verbatim in target position on `xk mux capture`, `xk mux send`, and `xk mux await` — no manual `--host` or `-L` translation:
+Canonical tab URLs (`https://<host>/{server}/{N}[#%P | #tty]`) and slash shorthand (`[host/]{server}/@N[/tty]`, `[host/]{server}/%N`) work verbatim in target position on `xk mux capture`, `xk mux send`, and `xk mux await` — no manual `--host` or `-L` translation:
 
 ```sh
 xk tab url                                                             # quote your own URL when handing off
 xk tab url --pane                                                      # include #%P when a tab has split panes
 xk mux capture https://hk-loom2.tail1234.ts.net/hexokit/12 --lines 40  # read any peer's screen directly
-xk mux send    https://hk-loom2.tail1234.ts.net/hexokit/12 "rebase onto main"
+xk mux send    https://hk-loom2.tail1234.ts.net/hexokit/12#tty "rebase onto main"
 xk mux await   loom2/hexokit/@12 --until idle,waiting                  # shorthand via hosts.yaml alias
 ```
 
-- **Quote your own `xk tab url`** when messaging a peer or handing work off so the recipient can reply or inspect your tab directly.
-- **Local fast-path & fail-closed conflicts**: a URL targeting your own host (`IsSelf`) runs locally against tmux with zero HTTP/MCP hop; a remote URL dispatches over `/mcp`. Combining a host/server-bearing target with a conflicting `--host` or `-L` flag exits `2` before any tmux or network call. Inside an MCP tool call (`RK_MCP_TOOL_CHILD=1`), non-self targets exit `2`.
+- **Quote your own `xk tab url`** when messaging a peer or handing work off so the recipient can reply or inspect your tab directly (copied `#tty` links paste straight into `xk mux`; non-`tty` surface URLs like `#web/2` or `#code` are rejected by `xk mux`).
+- **Ad-hoc URLs vs. `hosts.yaml` aliases**: any `https://<peer>/…` URL routes directly without `hosts.yaml` registration; `[host/]` aliases require a `hosts.yaml` entry or self-name.
+- **Local fast-path & fail-closed conflicts**: a URL targeting your own host (`IsSelf`) runs locally against tmux with zero HTTP/MCP hop; a remote URL dispatches over `/mcp`. Combining a host/server-bearing target with a conflicting `--host` or `-L` flag exits `2` before any tmux or network call. Inside an MCP tool call (`RK_MCP_TOOL_CHILD=1`), non-self targets exit `2`. Depth: [`xk skill address`](address.md).
 
 ## Handing the operator a request
 

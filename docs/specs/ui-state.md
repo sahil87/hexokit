@@ -108,31 +108,41 @@ from globally routable canonical HTTPS URLs down to local tmux-native forms
 (`internal/tabaddr`):
 
 ```
-<canonicalUrl>/{server}/{N}[#%P]                     canonical tab URL (primary identity)
-[<host>/]{server}/(@N|%N)[/<surface>[/<n>]]          slash shorthand
-[-L <server>] [=<session>:]@N[/<surface>[/<n>]]      local / tmux-native form
+<canonicalUrl>/{server}/{N}[#%P | #<surface> | #web/<n>]   canonical tab/surface URL (primary identity)
+[<host>/]{server}/(@N|%N)[/<surface>[/<n>]]                  slash shorthand
+[-L <server>] [=<session>:]@N[/<surface>[/<n>]]              local / tmux-native form
 
-https://hk-loom2.tail1234.ts.net/hexokit/12          canonical tab URL
-https://hk-loom2.tail1234.ts.net/hexokit/12#%7       canonical tab URL with pane fragment
-loom2/hexokit/@12                                    host + workspace shorthand
-hexokit/@12/web/2                                    workspace shorthand + web tab slot
-@12                                                  the tab (caller's server)
-@12/web                                              the web surface of the tab
-@12/web/2                                            web tab 2 inside it
-@12/code                                             the code surface
--L fabKit1 =fabKit:@3/web/1                          explicit flag + exact session
+https://hk-loom2.tail1234.ts.net/hexokit/12                  canonical tab URL
+https://hk-loom2.tail1234.ts.net/hexokit/12#%7               canonical tab URL with pane fragment
+https://hk-loom2.tail1234.ts.net/hexokit/12#code             canonical tab URL with surface fragment
+https://hk-loom2.tail1234.ts.net/hexokit/12#web/2            canonical tab URL with web tab slot fragment
+loom2/hexokit/@12                                            host + workspace shorthand
+hexokit/@12/web/2                                            workspace shorthand + web tab slot
+@12                                                          the tab (caller's server)
+@12/web                                                      the web surface of the tab
+@12/web/2                                                    web tab 2 inside it
+@12/code                                                     the code surface
+-L fabKit1 =fabKit:@3/web/1                                  explicit flag + exact session
 ```
 
 Rules:
 
-- **Canonical tab URL (`<canonicalUrl>/{server}/{N}[#%P]`)** is the primary,
+- **Canonical tab URL (`<canonicalUrl>/{server}/{N}[#%P | #<surface> | #web/<n>]`)** is the primary,
   copy-pasteable tab identity. Writers emit `/{server}/{N}` without `@`
   (matching SPA routes); parsers accept `/{server}/{N}`, `/{server}/@N`, and
   `/{server}/%40N` with exact two path segments and no userinfo or query string.
-  An optional `#%P` fragment targets a specific pane (omitted defaults to the
-  tab's agent pane via `ResolveAgentPane`). When neither `tsnet` nor host
-  `tailscale serve` is active, emission degrades to the local bind origin
-  (`http://127.0.0.1:<port>/{server}/{N}`).
+  Optional fragments target inside the tab: `#%P` targets a specific tmux pane
+  (omitted defaults to the tab's agent pane via `ResolveAgentPane`); `#<surface>`
+  (`tty`, `web`, `code`, `gui`) or `#web/<n>` (`1 ≤ n ≤ 16`) targets a surface or
+  web tab slot. Empty `#`, bare integer `#2`, non-`web` sub-indices (`#code/1`),
+  and pane+surface combos (`#%7/web`, `#tty/%7`) are rejected. Opening a
+  fragment-bearing URL in the SPA auto-shows absent surfaces, selects `#web/<n>`
+  or `#%P`, focuses/zooms the target tile, and strips the hash once applied.
+  Tile-header Copy Link buttons emit `<origin>/{server}/{N}#<surface>` (or
+  `#web/<active>` / `#web`), while `xk tab url` accepts and emits surface and
+  web-tab refs (`--short` emits `[<host>/]{server}/@N/<surface>[/<n>]`). When
+  neither `tsnet` nor host `tailscale serve` is active, emission degrades to the
+  local bind origin (`http://127.0.0.1:<port>/{server}/{N}`).
 - **Slash shorthand (`[<host>/]{server}/(@N|%N)[/<surface>[/<n>]]`)** uses the
   single `@N` or `%N` segment as an unambiguous pivot: 1 prefix segment is
   `server`, 2 prefix segments are `host/server` (`host` resolves via

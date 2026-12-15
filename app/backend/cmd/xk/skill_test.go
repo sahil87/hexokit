@@ -13,11 +13,14 @@ import (
 	"hexokit/internal/mcp"
 )
 
-// skillLineBudget is the hard line-count ceiling for the skill bundle, per the
-// shll `skill` standard (≤150 lines). Agents load this bundle every session and
-// it will later be aggregated across every installed tool, so the budget is a
-// contract, not a suggestion.
-const skillLineBudget = 150
+// skillCoreLineBudget and skillTopicLineBudget are the hard line-count ceilings
+// for the core bundle (≤200 lines) and topic pages (≤250 lines) per the shll
+// `skill` standard. Agents load the core bundle every session and pull topics
+// on demand, so both budgets are contracts, not suggestions.
+const (
+	skillCoreLineBudget  = 200
+	skillTopicLineBudget = 250
+)
 
 // skillTopicsOverBudget are topics exempt from skillLineBudget. The operator
 // topic is the operator chat's whole operating manual: one session per tmux
@@ -38,6 +41,7 @@ func TestSkillTopicsPrintByteIdentical(t *testing.T) {
 		want  []byte
 	}{
 		{name: "core", want: skillBundle},
+		{name: "address", topic: "address", want: skillAddressTopic},
 		{name: "change", topic: "change", want: skillChangeTopic},
 		{name: "context", topic: "context", want: skillContextTopic},
 		{name: "cron", topic: "cron", want: skillCronTopic},
@@ -89,6 +93,7 @@ func TestSkillTopicsMatchCanonical(t *testing.T) {
 		canonical string
 	}{
 		{name: "core", embedded: skillBundle, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill.md")},
+		{name: "address", embedded: skillAddressTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "address.md")},
 		{name: "change", embedded: skillChangeTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "change.md")},
 		{name: "context", embedded: skillContextTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "context.md")},
 		{name: "cron", embedded: skillCronTopic, canonical: filepath.Join("..", "..", "..", "..", "docs", "site", "skill", "cron.md")},
@@ -126,29 +131,31 @@ func countLines(b []byte) int {
 	return lines
 }
 
-// Every embedded skill page has its own line budget.
+// Every embedded skill page has its own line budget (core ≤200, topics ≤250).
 func TestSkillTopicsWithinLineBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		content []byte
+		budget  int
 	}{
-		{name: "core", content: skillBundle},
-		{name: "change", content: skillChangeTopic},
-		{name: "context", content: skillContextTopic},
-		{name: "cron", content: skillCronTopic},
-		{name: "display", content: skillDisplayTopic},
-		{name: "gui", content: skillGuiTopic},
-		{name: "code", content: skillCodeTopic},
-		{name: "conductor", content: skillConductorTopic},
-		{name: "messaging", content: skillMessagingTopic},
-		{name: "mux", content: skillMuxTopic},
-		{name: "restore", content: skillRestoreTopic},
-		{name: "operator", content: skillOperatorTopic},
-		{name: tutorialTopicName, content: skillTutorialTopic},
+		{name: "core", content: skillBundle, budget: skillCoreLineBudget},
+		{name: "address", content: skillAddressTopic, budget: skillTopicLineBudget},
+		{name: "change", content: skillChangeTopic, budget: skillTopicLineBudget},
+		{name: "context", content: skillContextTopic, budget: skillTopicLineBudget},
+		{name: "cron", content: skillCronTopic, budget: skillTopicLineBudget},
+		{name: "display", content: skillDisplayTopic, budget: skillTopicLineBudget},
+		{name: "gui", content: skillGuiTopic, budget: skillTopicLineBudget},
+		{name: "code", content: skillCodeTopic, budget: skillTopicLineBudget},
+		{name: "conductor", content: skillConductorTopic, budget: skillTopicLineBudget},
+		{name: "messaging", content: skillMessagingTopic, budget: skillTopicLineBudget},
+		{name: "mux", content: skillMuxTopic, budget: skillTopicLineBudget},
+		{name: "restore", content: skillRestoreTopic, budget: skillTopicLineBudget},
+		{name: "operator", content: skillOperatorTopic, budget: skillTopicLineBudget},
+		{name: tutorialTopicName, content: skillTutorialTopic, budget: skillTopicLineBudget},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if lines := countLines(tc.content); lines > skillLineBudget && !skillTopicsOverBudget[tc.name] {
-				t.Errorf("%s skill content is %d lines, over the %d-line budget", tc.name, lines, skillLineBudget)
+			if lines := countLines(tc.content); lines > tc.budget && !skillTopicsOverBudget[tc.name] {
+				t.Errorf("%s skill content is %d lines, over the %d-line budget", tc.name, lines, tc.budget)
 			}
 		})
 	}
@@ -278,7 +285,7 @@ func TestSkillUnknownTopicFailsFast(t *testing.T) {
 	if exitCode(err) != exitUsage {
 		t.Errorf("skill bogus exit code = %d, want %d (usage)", exitCode(err), exitUsage)
 	}
-	for _, want := range []string{"unknown topic", "change, code, conductor, context, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
+	for _, want := range []string{"unknown topic", "address, change, code, conductor, context, cron, display, gui, messaging, mux, operator, restore, " + tutorialTopicName} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("skill bogus error %q missing %q", err.Error(), want)
 		}
@@ -396,7 +403,7 @@ var skillTopicSeparators = []string{" #", " |", "&&", ";", ")", " >", " <"}
 
 // Fenced examples must name commands and flags from the live tree.
 func TestSkillTopicCommandsResolve(t *testing.T) {
-	for _, topic := range []string{"restore", "context", "code", "conductor", "messaging", "display"} {
+	for _, topic := range []string{"address", "restore", "context", "code", "conductor", "messaging", "display"} {
 		t.Run(topic, func(t *testing.T) {
 			assertSkillTopicExamples(t, skillTopics[topic])
 		})
@@ -651,9 +658,14 @@ func TestSkillCanonicalTabURLCoverage(t *testing.T) {
 		wants   []string
 	}{
 		{
+			name:    "address",
+			content: skillAddressTopic,
+			wants:   []string{"xk tab url", "xk whoami", "IsSelf", "RK_MCP_TOOL_CHILD=1", "#web/<n>"},
+		},
+		{
 			name:    "core",
 			content: skillBundle,
-			wants:   []string{"xk tab url", "[host/]{server}/@N", "IsSelf"},
+			wants:   []string{"xk tab url", "[host/]{server}/@N", "IsSelf", "xk skill address"},
 		},
 		{
 			name:    "messaging",

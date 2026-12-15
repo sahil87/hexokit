@@ -2605,6 +2605,24 @@ describe("Tailscale & Hosts client helpers", () => {
     );
     await expect(connectSshHost({ target: "user@box" })).rejects.toThrow("local host");
   });
+
+  it("selectPane posts paneId to /api/windows/{id}/select-pane with server query param", async () => {
+    mswServer.use(
+      http.post("/api/windows/%4012/select-pane", async ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("server")).toBe("hexokit");
+        const body = (await request.json()) as { paneId: string };
+        expect(body).toEqual({ paneId: "%8" });
+        return HttpResponse.json({ ok: true, paneId: "%8" });
+      }),
+    );
+
+    const { selectPane } = await import("./client");
+    await expect(selectPane("hexokit", "@12", "%8")).resolves.toEqual({
+      ok: true,
+      paneId: "%8",
+    });
+  });
 });
 
 describe("exportWindowChat", () => {

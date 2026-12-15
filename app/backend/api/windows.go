@@ -298,6 +298,83 @@ func (s *Server) handleWindowSelect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "activeWindow": activeWindow})
 }
 
+// handleWindowSelectPane selects a specific pane (%N) inside {windowId} after
+// verifying the pane belongs to that window on the target server.
+func (s *Server) handleWindowSelectPane(w http.ResponseWriter, r *http.Request) {
+	windowID, ok := parseWindowID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid window ID")
+		return
+	}
+
+	server := r.URL.Query().Get("server")
+	if server == "" {
+		server = "default"
+	} else if msg := validate.ValidateServerName(server); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	var body struct {
+		PaneID string `json:"paneId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON body")
+		return
+	}
+	if !tmux.ValidPaneID(body.PaneID) {
+		writeError(w, http.StatusBadRequest, "Invalid pane ID")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	sess, err := s.sessions.FetchSessions(ctx, server)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	windowFound := false
+	paneOwned := false
+	for si := range sess {
+		for wi := range sess[si].Windows {
+			win := &sess[si].Windows[wi]
+			if win.WindowID != windowID {
+				continue
+			}
+			windowFound = true
+			for pi := range win.Panes {
+				if win.Panes[pi].PaneID == body.PaneID {
+					paneOwned = true
+					break
+				}
+			}
+			break
+		}
+		if windowFound {
+			break
+		}
+	}
+	if !windowFound {
+		writeError(w, http.StatusNotFound, "Window not found")
+		return
+	}
+	if !paneOwned {
+		writeError(w, http.StatusNotFound, "Pane not found in window")
+		return
+	}
+
+	if err := s.tmux.SelectPane(body.PaneID, server); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.initSSEHub()
+	s.sseHub.wake(server)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "paneId": body.PaneID})
+}
+
 func (s *Server) handleWindowSplit(w http.ResponseWriter, r *http.Request) {
 	windowID, ok := parseWindowID(r)
 	if !ok {

@@ -80,14 +80,15 @@ xk present --window=report ./dist/                # explicit name
 
 ```sh
 xk tab url                       # print this tab's canonical URL (--short for [host/]server/@N, --pane for #%P)
+xk tab url web/2                 # canonical URL of web tab 2 (<origin>/{server}/{N}#web/2)
 xk tab web ls                    # the strip: index, '*' on active, url (--json for machines: {"ok":true,"result":{…}})
-xk tab web select 2              # switch the tile to tab 2 (also @N/web/2 on another tab)
+xk tab web select 2              # switch the tile to tab 2 (also @N/web/2 or https://…/{server}/{N}#web/2)
 xk tab web rm 2                  # drop tab 2; slots above shift down
 xk tab layout                    # print the effective layout (unset ⇒ tty)
 xk tab layout 'h(tty,web)'       # set it (tree form; a legacy split-h:tty,web string still parses); --add/--rm/--promote/--cycle mutate through the verbs
 ```
 
-Address another tab with a leading `@N`, a canonical tab URL (`https://…/{server}/{N}`), or slash shorthand (`[host/]{server}/@N`) — e.g. `xk tab web ls hexokit/@5`; `-L <server>` names a foreign server when using bare `@N`. Depth: `xk tab --help`.
+Address another tab or web tab with a leading `@N`, a canonical tab/surface URL (`https://…/{server}/{N}[#web/<n>]`), or slash shorthand (`[host/]{server}/@N[/web/<n>]`) — e.g. `xk tab web ls hexokit/@5`; `-L <server>` names a foreign server when using bare `@N`. Opening a `#web/<n>` URL in the browser or Desktop Shell auto-shows the `web` surface and selects slot `<n>`. Depth: `xk tab --help`, [`xk skill address`](address.md).
 
 ## Proxy
 

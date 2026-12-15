@@ -6,6 +6,7 @@ The agent skill bundle for **HexoKit** — the tmux session manager with a web U
 
 Depth for a specific job lives in topic pages. Pull one at use-time (over MCP, the `skill_topic` tool returns the same pages):
 
+- **addressing hosts, tabs, panes, surfaces & web tabs** (canonical URLs, fragments, shorthand, `IsSelf` routing, verb compatibility, `@N` lifetime) → `xk skill address`
 - **large change through one operator** (dedicated server, worker worktrees, integration branch, PR and authorized merge) → `xk skill change`
 - **panes, iframes & visual display** → `xk skill display`
 - **agent-to-agent messaging concepts** (which channel for write/read/wait, spawn-then-deliver past trust walls — the `ready`/`parked` readiness standard) → `xk skill messaging`
@@ -44,7 +45,7 @@ One line each, keyed to the subcommand or tmux option that does it:
 - `xk notify <message> [--title <t>]` — Web Push a message to every subscribed browser/device. Fail-silent by contract (see Output contracts).
 - `xk url` — print the HexoKit **server URL** (config-derived: `port:` in config.yaml or the RK_HOST/RK_PORT env, default `http://127.0.0.1:6123`). It is a heuristic, not a liveness probe. Run it at use-time; never hardcode the value.
 - `xk whoami [-q] [--json]` — print this host's canonical HTTPS URL (when built-in Tailscale or host `tailscale serve` is active) to stdout and labeled metadata (`MCP`, `Name`, `Transport`) to stderr; `-q` / `--quiet` drops metadata so `url=$(xk whoami -q)` captures the bare URL cleanly (`local-only` prints empty stdout and exits `0`).
-- `xk tab url [@N | <ref>] [--short] [--pane] [-q] [--json]` — print a tab's canonical HTTPS URL (`<canonicalUrl>/{server}/{N}[#%P]`, falling back to `xk url` when local-only/offline) or slash shorthand (`[host/]{server}/@N` with `--short`). `xk mux`, `xk tab`, and `xk board` accept canonical tab URLs and `[host/]{server}/@N` shorthand directly (`IsSelf` runs locally; remote origins dispatch over `/mcp`; conflicting `--host`/`-L` exits `2`).
+- `xk tab url [@N | <ref>] [--short] [--pane] [-q] [--json]` — print a tab/pane/surface/web-tab canonical HTTPS URL (`<canonicalUrl>/{server}/{N}[#%P | #<surface> | #web/<n>]`, falling back to `xk url` when local-only/offline) or slash shorthand (`[host/]{server}/@N[/<surface>[/<n>]]` with `--short`). `xk mux`, `xk tab`, and `xk board` accept canonical tab URLs and `[host/]{server}/@N` shorthand directly (`IsSelf` runs locally; remote origins dispatch over `/mcp`; conflicting `--host`/`-L` exits `2`).
 - `xk tailscale status|on|off|logout|rename [--json]` — inspect or control embedded Tailscale (`tsnet`) on the running daemon (`status` is safe to read; enabling, disabling, renaming, or signing out is the user's decision — never run mutating verbs unprompted).
 - `xk hosts add|bootstrap|link|list|remove|check [--json]` — manage peer HexoKit hosts in `hosts.yaml` (`link <peer-url>` starts the local daemon if stopped, enables built-in Tailscale if needed, and links bidirectionally by default; `--one-way` skips local registration; `-q` prints only this host's canonical URL).
 - `xk mcp tools|call --host <name|url>` — list remote tools and schemas or call a tool with JSON input. Allowlisted verbs can use the same root flag directly, for example `xk mux panes -L work --json --host build-1`.
@@ -52,7 +53,7 @@ One line each, keyed to the subcommand or tmux option that does it:
 - `xk tab new [--layout L] [--name N] [--json] [--ready] [--no-shell-profile] [-- CMD…]` — create a window (born with a layout when given); prints `@N`. A command after `--` is argv, never a shell string — each token reaches the process as one literal word; for in-window shell expansion pass `-- sh -c "…"`. The command runs through your interactive shell (`${SHELL:-/bin/sh} -i -c`), so rc-file exports such as auth tokens are present; `--no-shell-profile` skips that. The pane drops into an interactive shell when the command exits (`--no-shell-fallback` lets it die instead). `--json` prints the standard envelope `{"ok":true,"result":{session, window_id, pane_id}}`; `--ready` (requires `--json` + a command) waits for boot readiness and adds the verdict as `"ready"` inside `result` (a `gone` verdict reads `ok:false` with the object still carried in `result`).
 - `xk riff [--agent-preset <name>] [--riff-preset <name>] [-L <server>] [--json] [-- <wt-flags>]` — create a worktree and a tab running an agent. `--agent-preset <name>` picks the gig preset the new agent resolves under — a name from `gig preset ls`, or `none` for gig's built-in default — and records it on the new tab (`@rk_win_agent_preset`), so a later `gig` lookup in that tab follows it; without it the session's `@rk_ses_agent_preset` applies, then the server's `@rk_srv_agent_preset` (a group's or workspace's agent preset, set in the UI), then gig's own configuration, and an inherited name is not recorded on the tab. An unknown name (checked against `gig preset ls`; skipped without gig) exits `2` before anything is created.
 - `xk tab layout [@N] [L|--add S|--rm S|--promote S|--cycle]` — read or mutate the tab's surface layout, a split tree (quote it for the shell: `'h(tty,web)'`, …; a legacy `split-h:tty,web` string still parses and rewrites to the tree); unset reads as `tty`.
-- `xk tab web add|rm|select|ls` — manage the tab's web-tab strip (add takes a `present` target; rm/select address `@N/web/<n>` or bare `<n>`; `ls [--json]` lists — the JSON rides the envelope as `{"ok":true,"result":{…}}`).
+- `xk tab web add|rm|select|mv|ls` — manage the tab's web-tab strip (add takes a `present` target; rm/select/mv address `#web/<n>`, `@N/web/<n>`, or bare `<n>`; `ls [--json]` lists — the JSON rides the envelope as `{"ok":true,"result":{…}}`).
 - `xk tab code set [@N] <folder>` — point the tab's code surface at a folder; `xk tab show [@N] [--json]` dumps every `@rk_win_*` option (`--json` wraps the options object: `{"ok":true,"result":{…}}`).
 - `xk board show [name] [--json]` · `pin|unpin <name> <@N>` · `reorder <name> <@N> [--before @N] [--after @N]` — manage pinned boards through the daemon. The dashboard fills Conductors and Operators by window role. Pin and reorder reserve `conductors` and `operators` in any case. Unpin accepts older pins with those names.
 - `xk tab color|mark|note|flair [@N] <v> | --off` — set or clear the sidebar signal options below (validated against the same closed sets the dashboard renders).
@@ -82,6 +83,14 @@ One line each, keyed to the subcommand or tmux option that does it:
   2. **`xk present ./file.html`** — serves it live and attaches it to your window's web tile; re-run the same command to refresh.
   3. **Optionally `--notify`** — push the user when they may be away.
   4. **Fail silently** — if any prerequisite is unavailable (HexoKit missing, not in tmux), skip the rest without surfacing an error.
+
+## Addressing
+
+Every host, workspace, tab, pane, surface, and web tab has a canonical address (`path = tab`, `#fragment = target inside the tab`):
+
+- **Canonical URLs**: `https://<host>/{server}/{N}` (tab), `#%P` (tty pane), `#<surface>` (`tty`/`web`/`code`/`gui`), `#web/<n>` (`1..16`). Clicking or pasting opens and focuses the target in browsers and Desktop Shell.
+- **Slash shorthand**: `[host/]{server}/(@N|%P)[/<surface>[/<n>]]`.
+- **`xk mux`** accepts `#tty` / `@N/tty` (alongside `#%P` and bare `@N`), rejecting `#web`/`#code`/`#gui`. `xk tab` / `xk board` accept `#<surface>[/<n>]`. Depth (routing, `IsSelf`, non-URL flags, `@N` lifetime): `xk skill address`.
 
 ## Where am I
 

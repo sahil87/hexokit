@@ -1200,6 +1200,7 @@ export function SurfaceLayout({
   // Coarse pointer — the gui tile's resize/quality policy key (a coarse
   // viewer never drives SetDesktopSize).
   const coarsePointer = useCoarsePointer();
+  const windowStoreEntries = useWindowStore((s) => s.entries);
 
   // The payload record a tile reads: the route window for a bare leaf, the
   // home window's map entry for a foreign leaf. A foreign home absent from
@@ -3327,26 +3328,48 @@ export function SurfaceLayout({
         ? resolveWindowCliDisplayName(tileStatusWindow)
         : label;
     const tileCopyLinkNode =
-      showVerbs && !popoutTile && (arity > 1 || (leafHome !== undefined && leafHome !== windowId))
+      !mobile &&
+      tile.visible &&
+      !popoutTile &&
+      !(kind === "gui" && guiTileFullscreen) &&
+      (arity > 1 || (leafHome !== undefined && leafHome !== windowId) || kind !== "tty")
         ? (() => {
-            const tileTabUrl = buildCanonicalTabUrl({
+            const tileWebOverride =
+              kind === "web"
+                ? windowStoreEntries.get(entryKey(server, tileWinId))?.webOverride
+                : undefined;
+            const tileWebTabs = tileWebOverride?.webTabs ?? tileWin?.webTabs ?? [];
+            const rawActive = tileWebOverride?.webActive ?? tileWin?.webActive ?? 1;
+            const tileWebIndex =
+              kind === "web" && tileWebTabs.length > 0
+                ? Math.max(1, Math.min(rawActive >= 1 ? rawActive : 1, tileWebTabs.length))
+                : undefined;
+            const tileSurfaceUrl = buildCanonicalTabUrl({
               canonicalUrl: tabLinkCtx.canonicalUrl,
               windowOrigin: tabLinkCtx.windowOrigin,
               server,
               windowId: tileWinId,
+              surface: kind,
+              index: tileWebIndex,
             });
-            if (!tileTabUrl) return null;
+            if (!tileSurfaceUrl) return null;
             const copied = copiedTileLinkLeaf === leafId;
             return (
-              <Tip label={copied ? `Copied ${tileTabUrl}` : `Copy tab link (${tileTabUrl})`}>
+              <Tip
+                label={
+                  copied
+                    ? `Copied ${tileSurfaceUrl}`
+                    : `Copy surface link (${tileSurfaceUrl})`
+                }
+              >
                 <button
                   type="button"
                   data-testid="tile-header-copy-link"
                   data-no-tile-drag
-                  aria-label={`Copy tab link for ${homeName ?? label}`}
+                  aria-label={`Copy surface link for ${homeName || label}`}
                   onClick={() => {
-                    copyTileLink(leafId, tileTabUrl);
-                    optionalToast?.addToast(`Copied ${tileTabUrl}`);
+                    copyTileLink(leafId, tileSurfaceUrl);
+                    optionalToast?.addToast(`Copied ${tileSurfaceUrl}`);
                   }}
                   className={`${VERB_BUTTON_CLASS} ${
                     copied ? "text-accent-green" : "hover:text-text-primary"
@@ -3697,11 +3720,12 @@ export function SurfaceLayout({
                 )}
               </>
             )}
+            {/* Copy surface link for non-tty tiles (including solo non-tty tiles)
+                and tty tiles without PaneSegment; tty tiles with PaneSegment render
+                it directly between PaneSegment and PopOut to match Row 2. */}
+            {(kind !== "tty" || !(tile.visible && onSplitPane && onClosePane)) && tileCopyLinkNode}
             {showVerbs && !popoutTile && (
               <>
-                {/* Copy tab link for non-tty split/foreign tiles (tty tiles render
-                    it directly between PaneSegment and PopOut to match Row 2). */}
-                {(kind !== "tty" || !(tile.visible && onSplitPane && onClosePane)) && tileCopyLinkNode}
                 {/* ↩ send home (R14): FOREIGN leaves only, whose home ≠ the
                     route window (a self-address is grammar-invalid, guarded
                     anyway); disabled while the home window is dead — the

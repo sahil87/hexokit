@@ -8,6 +8,7 @@ import {
   buildShortTabAddr,
   normalizeTabOrigin,
   parseTabRef,
+  tabRefFragment,
   tabRoutePath,
 } from "@/lib/tab-ref";
 import type { ProjectSession } from "@/types";
@@ -105,7 +106,7 @@ export interface ResolvePasteJumpInput {
   sessionsByServer: Map<string, ProjectSession[]>;
   inShell: boolean;
   remoteHosts: PasteJumpHost[];
-  onNavigateLocal: (server: string, windowId: string) => void;
+  onNavigateLocal: (server: string, windowId: string, fragment?: string) => void;
   onNavigateShellHost: (hostId: string, path: string) => void;
   onOpenExternal: (url: string) => void;
 }
@@ -202,7 +203,12 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
     if (currentHost.machine?.trim()) selfNameSet.add(currentHost.machine.trim().toLowerCase());
   }
 
-  const targetLabel = ref.windowId || ref.paneId;
+  const fragment = tabRefFragment(ref);
+  const targetLabel = ref.windowId
+    ? ref.surface
+      ? `${ref.windowId}#${fragment}`
+      : ref.windowId
+    : ref.paneId;
 
   const isSelf =
     ref.kind === "workspace-short"
@@ -245,8 +251,11 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
     return {
       id: "paste-jump",
       label,
-      description: tabRoutePath(ref.server, resolvedWindowId),
-      onSelect: () => input.onNavigateLocal(ref.server, resolvedWindowId),
+      description: tabRoutePath(ref.server, resolvedWindowId, fragment),
+      onSelect: () =>
+        fragment
+          ? input.onNavigateLocal(ref.server, resolvedWindowId, fragment)
+          : input.onNavigateLocal(ref.server, resolvedWindowId),
     };
   }
 
@@ -274,6 +283,8 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
         server: ref.server,
         windowId: ref.windowId,
         paneId: ref.paneId,
+        surface: ref.surface,
+        index: ref.index,
       }) ?? trimmed;
     return {
       id: "paste-jump",
@@ -293,7 +304,7 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
     };
   }
 
-  const path = tabRoutePath(ref.server, ref.windowId);
+  const path = tabRoutePath(ref.server, ref.windowId, fragment);
   if (input.inShell) {
     return {
       id: "paste-jump",
@@ -310,6 +321,8 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
       server: ref.server,
       windowId: ref.windowId,
       paneId: ref.paneId,
+      surface: ref.surface,
+      index: ref.index,
     }) ?? "";
   if (!targetUrl) {
     return {

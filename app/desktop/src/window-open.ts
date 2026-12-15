@@ -26,6 +26,8 @@ import { normalizeStrictOrigin } from "./hosts-yaml";
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const WINDOW_ID_PATTERN = /^@[0-9]+$/;
 const PANE_ID_PATTERN = /^%[0-9]+$/;
+const SURFACE_KINDS = ["tty", "web", "code", "gui"] as const;
+const MAX_WEB_TABS = 16;
 const WHITESPACE_OR_CONTROL = /[\s\x00-\x1f\x7f]/;
 
 export interface ParsedCanonicalTabUrl {
@@ -35,9 +37,28 @@ export interface ParsedCanonicalTabUrl {
   path: string;
 }
 
+function parseTabFragment(frag: string): string | null {
+  if (frag === "") return null;
+  if (frag.startsWith("%")) {
+    return PANE_ID_PATTERN.test(frag) ? frag : null;
+  }
+  const segs = frag.split("/");
+  if (segs.length === 1) {
+    return (SURFACE_KINDS as readonly string[]).includes(segs[0]) ? segs[0] : null;
+  }
+  if (segs.length === 2) {
+    if (segs[0] !== "web") return null;
+    if (!/^[0-9]+$/.test(segs[1])) return null;
+    const n = Number(segs[1]);
+    if (n < 1 || n > MAX_WEB_TABS) return null;
+    return frag;
+  }
+  return null;
+}
+
 /**
- * Parse a canonical tab URL (`<origin>/{server}/{window}[#%N]`) strictly,
- * mirroring Go `internal/tabaddr.ParseRef`'s URL arm.
+ * Parse a canonical tab URL (`<origin>/{server}/{window}[#%N | #<surface> | #web/<n>]`)
+ * strictly, mirroring Go `internal/tabaddr.ParseRef`'s URL arm.
  */
 export function parseCanonicalTabUrl(rawUrl: string): ParsedCanonicalTabUrl | null {
   if (rawUrl === "" || WHITESPACE_OR_CONTROL.test(rawUrl)) return null;
@@ -45,11 +66,13 @@ export function parseCanonicalTabUrl(rawUrl: string): ParsedCanonicalTabUrl | nu
   if (!lower.startsWith("http://") && !lower.startsWith("https://")) return null;
 
   let baseRaw = rawUrl;
+  let fragment = "";
   const hash = rawUrl.indexOf("#");
   if (hash >= 0) {
     baseRaw = rawUrl.slice(0, hash);
-    const frag = rawUrl.slice(hash + 1);
-    if (frag === "" || !PANE_ID_PATTERN.test(frag)) return null;
+    const parsedFrag = parseTabFragment(rawUrl.slice(hash + 1));
+    if (!parsedFrag) return null;
+    fragment = parsedFrag;
   }
   if (baseRaw.includes("?")) return null;
 
@@ -79,11 +102,12 @@ export function parseCanonicalTabUrl(rawUrl: string): ParsedCanonicalTabUrl | nu
   const windowId = winRaw.startsWith("@") ? winRaw : `@${winRaw}`;
   if (!WINDOW_ID_PATTERN.test(windowId)) return null;
 
+  const basePath = `/${server}/${windowId.slice(1)}`;
   return {
     origin: norm.origin,
     server,
     windowId,
-    path: `/${server}/${windowId.slice(1)}`,
+    path: fragment !== "" ? `${basePath}#${fragment}` : basePath,
   };
 }
 

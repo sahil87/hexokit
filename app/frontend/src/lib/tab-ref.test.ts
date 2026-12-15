@@ -4,6 +4,8 @@ import {
   buildShortTabAddr,
   normalizeTabOrigin,
   parseTabRef,
+  parseTabTargetFragment,
+  tabRefFragment,
   tabRoutePath,
 } from "./tab-ref";
 
@@ -81,6 +83,41 @@ describe("parseTabRef", () => {
       paneId: "",
       surface: "",
       index: 0,
+    });
+
+    for (const surface of ["tty", "code", "gui", "web"]) {
+      expect(parseTabRef(`https://hk-loom2.tail1234.ts.net/hexokit/12#${surface}`)).toEqual({
+        kind: "url",
+        origin: "https://hk-loom2.tail1234.ts.net",
+        host: "hk-loom2.tail1234.ts.net",
+        server: "hexokit",
+        windowId: "@12",
+        paneId: "",
+        surface,
+        index: 0,
+      });
+    }
+
+    expect(parseTabRef("https://hk-loom2.tail1234.ts.net/hexokit/12#web/2")).toEqual({
+      kind: "url",
+      origin: "https://hk-loom2.tail1234.ts.net",
+      host: "hk-loom2.tail1234.ts.net",
+      server: "hexokit",
+      windowId: "@12",
+      paneId: "",
+      surface: "web",
+      index: 2,
+    });
+
+    expect(parseTabRef("http://127.0.0.1:6124/hexokit/@12#web/16")).toEqual({
+      kind: "url",
+      origin: "http://127.0.0.1:6124",
+      host: "127.0.0.1",
+      server: "hexokit",
+      windowId: "@12",
+      paneId: "",
+      surface: "web",
+      index: 16,
     });
   });
 
@@ -234,6 +271,18 @@ describe("parseTabRef", () => {
       "https://box.ts.net/hexokit/12#foo",
       "https://box.ts.net/hexokit/12#@12",
       "https://box.ts.net/hexokit/12#%foo",
+      "https://box.ts.net/hexokit/12#2",
+      "https://box.ts.net/hexokit/12#web/0",
+      "https://box.ts.net/hexokit/12#web/17",
+      "https://box.ts.net/hexokit/12#web/+2",
+      "https://box.ts.net/hexokit/12#web/",
+      "https://box.ts.net/hexokit/12#web/2/extra",
+      "https://box.ts.net/hexokit/12#tty/1",
+      "https://box.ts.net/hexokit/12#code/1",
+      "https://box.ts.net/hexokit/12#gui/1",
+      "https://box.ts.net/hexokit/12#%7/web",
+      "https://box.ts.net/hexokit/12#tty/%7",
+      "https://box.ts.net/hexokit/12#web/%7",
       "https://box.ts.net/hexokit\n/12",
       "https://box.ts.net/hexokit/12\x00",
       "https://box.ts.net/hexokit/12 extra",
@@ -290,18 +339,87 @@ describe("buildCanonicalTabUrl / buildShortTabAddr / tabRoutePath", () => {
         windowId: "@12",
       }),
     ).toBeNull();
+
+    expect(
+      buildCanonicalTabUrl({
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        server: "hexokit",
+        windowId: "@12",
+        surface: "web",
+        index: 2,
+      }),
+    ).toBe("https://hk-loom2.tail1234.ts.net/hexokit/12#web/2");
+
+    expect(
+      buildCanonicalTabUrl({
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        server: "hexokit",
+        windowId: "@12",
+        surface: "code",
+      }),
+    ).toBe("https://hk-loom2.tail1234.ts.net/hexokit/12#code");
+
+    expect(
+      buildCanonicalTabUrl({
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        server: "hexokit",
+        windowId: "@12",
+        paneId: "%7",
+        surface: "tty",
+      }),
+    ).toBeNull();
+
+    expect(
+      buildCanonicalTabUrl({
+        canonicalUrl: "https://hk-loom2.tail1234.ts.net",
+        server: "hexokit",
+        windowId: "@12",
+        surface: "code",
+        index: 1,
+      }),
+    ).toBeNull();
   });
 
-  it("formats short addresses and route paths", () => {
+  it("formats short addresses, fragments, and route paths", () => {
     expect(buildShortTabAddr({ hostName: "loom2", server: "hexokit", windowId: "@12" })).toBe(
       "loom2/hexokit/@12",
     );
     expect(
       buildShortTabAddr({ hostName: "loom2", server: "hexokit", windowId: "@12", paneId: "%7" }),
     ).toBe("loom2/hexokit/%7");
+    expect(
+      buildShortTabAddr({
+        hostName: "loom2",
+        server: "hexokit",
+        windowId: "@12",
+        surface: "web",
+        index: 2,
+      }),
+    ).toBe("loom2/hexokit/@12/web/2");
+    expect(
+      buildShortTabAddr({ hostName: "", server: "hexokit", windowId: "@12", surface: "code" }),
+    ).toBe("hexokit/@12/code");
     expect(buildShortTabAddr({ hostName: "", server: "hexokit", windowId: "@12" })).toBe(
       "hexokit/@12",
     );
+    expect(tabRefFragment({ paneId: "%7" })).toBe("%7");
+    expect(tabRefFragment({ surface: "web", index: 2 })).toBe("web/2");
+    expect(tabRefFragment({ surface: "code" })).toBe("code");
+    expect(tabRefFragment({})).toBe("");
     expect(tabRoutePath("hexokit", "@12")).toBe("/hexokit/12");
+    expect(tabRoutePath("hexokit", "@12", "web/2")).toBe("/hexokit/12#web/2");
+    expect(tabRoutePath("hexokit", "@12", "#%7")).toBe("/hexokit/12#%7");
+  });
+
+  it("parses valid tab target fragments and ignores unrelated hashes", () => {
+    expect(parseTabTargetFragment("#%7")).toEqual({ kind: "pane", paneId: "%7" });
+    expect(parseTabTargetFragment("%12")).toEqual({ kind: "pane", paneId: "%12" });
+    expect(parseTabTargetFragment("#code")).toEqual({ kind: "surface", surface: "code", index: 0 });
+    expect(parseTabTargetFragment("web/2")).toEqual({ kind: "surface", surface: "web", index: 2 });
+    expect(parseTabTargetFragment("")).toBeNull();
+    expect(parseTabTargetFragment("#marker")).toBeNull();
+    expect(parseTabTargetFragment("#2")).toBeNull();
+    expect(parseTabTargetFragment("#code/1")).toBeNull();
+    expect(parseTabTargetFragment("#%bad")).toBeNull();
   });
 });

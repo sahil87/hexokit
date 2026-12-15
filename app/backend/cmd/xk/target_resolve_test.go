@@ -327,14 +327,39 @@ func TestRemoteMCPDispatchVerbsHumanAndJSON(t *testing.T) {
 			wantOut: "",
 		},
 		{
+			name:    "tab web rm canonical url fragment",
+			args:    []string{"tab", "web", "rm", remoteURL + "/hexokit/12#web/2"},
+			wantOut: "",
+		},
+		{
 			name:    "tab web select human",
 			args:    []string{"tab", "web", "select", "peer/hexokit/@12/web/2"},
+			wantOut: "",
+		},
+		{
+			name:    "tab web select canonical url fragment",
+			args:    []string{"tab", "web", "select", remoteURL + "/hexokit/12#web/2"},
 			wantOut: "",
 		},
 		{
 			name:    "tab web mv human",
 			args:    []string{"tab", "web", "mv", "peer/hexokit/@12/web/2", "1"},
 			wantOut: "@12/web/1\n",
+		},
+		{
+			name:    "tab web mv canonical url fragment",
+			args:    []string{"tab", "web", "mv", remoteURL + "/hexokit/12#web/2", "1"},
+			wantOut: "@12/web/1\n",
+		},
+		{
+			name:    "mux send canonical url #tty",
+			args:    []string{"mux", "send", remoteURL + "/hexokit/12#tty", "hi"},
+			wantOut: "delivered %7\n",
+		},
+		{
+			name:     "mux capture host-short @12/tty",
+			args:     []string{"mux", "capture", "peer/hexokit/@12/tty"},
+			contains: []string{"--- pane %7 ---", "hello scrollback"},
 		},
 		{
 			name:     "tab web ls human",
@@ -484,6 +509,21 @@ func TestTargetFlagConflictsAndErrorsExit2BeforeIO(t *testing.T) {
 			args: []string{"mux", "send", "--host", "peer", "peer/hexokit/@12/web/3", "hi"},
 			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
 		},
+		{
+			name: "non-tty surface URL rejected on mux verb",
+			args: []string{"mux", "send", remoteURL + "/hexokit/12#code", "hi"},
+			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
+		},
+		{
+			name: "non-tty web surface URL rejected on mux capture",
+			args: []string{"mux", "capture", remoteURL + "/hexokit/12#web/2"},
+			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
+		},
+		{
+			name: "bare tty surface rejected on mux verb",
+			args: []string{"mux", "send", "--host", "peer", "tty", "hi"},
+			want: "want a pane ID (%N), a window ID (@N), or an exact session:window (=session:window)",
+		},
 	}
 
 	for _, tc := range cases {
@@ -504,6 +544,8 @@ func TestTargetFlagConflictsAndErrorsExit2BeforeIO(t *testing.T) {
 	// Compatible --host + URL and --host + workspace short dispatch cleanly.
 	for _, args := range [][]string{
 		{"mux", "send", "--host", "peer", remoteURL + "/hexokit/12#%7", "hi", "--json"},
+		{"mux", "send", "--host", "peer", remoteURL + "/hexokit/12#tty", "hi", "--json"},
+		{"mux", "send", "--host", "peer", "hexokit/@12/tty", "hi", "--json"},
 		{"mux", "send", "--host", "peer", "hexokit/@12", "hi", "--json"},
 	} {
 		stdout, stderr, err := runTargetCmd(t, "", args...)
@@ -666,5 +708,43 @@ func TestTabLayout1ArgDisambiguatesRefVsExpr(t *testing.T) {
 	stdout, _, err = runTargetCmd(t, "", "tab", "layout", "h(tty,web)")
 	if err != nil || stdout != "h(tty,web)\n" || setLayout != "h(tty,web)" || hits.Load() != afterRefHits {
 		t.Fatalf("1-arg expr: out=%q set=%q err=%v hits=%d (want %d)", stdout, setLayout, err, hits.Load(), afterRefHits)
+	}
+}
+
+func TestIsSelfMuxTTYAndTabWebFragmentLocal(t *testing.T) {
+	remoteURL, hits := serveRemoteTargetMCP(t)
+	useMCPHosts(t)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
+		Status:       "ok",
+		Hostname:     "loom2",
+		InstanceName: "loom2",
+		CanonicalURL: remoteURL,
+	}, true, "loom2", "")
+
+	f := &muxFake{
+		windowPanes: map[string]string{"@12": "%7"},
+		facts:       map[string]tmux.PaneFacts{"%7": {AgentState: tmux.AgentStateIdle}},
+	}
+	installMuxFakes(t, f)
+
+	// Self canonical URL with #tty resolves to tab @12's agent pane locally.
+	stdout, stderr, err := runTargetCmd(t, "", "mux", "send", remoteURL+"/hexokit/12#tty", "hello")
+	if err != nil {
+		t.Fatalf("local #tty send err = %v, stderr = %q", err, stderr)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("IsSelf #tty made %d HTTP requests, want 0", hits.Load())
+	}
+	if stdout != "delivered %7\n" {
+		t.Errorf("stdout = %q, want delivered %%7\\n", stdout)
+	}
+
+	// Self canonical URL with #web/2 resolves cleanly through resolveWebSlot locally.
+	res, gotWin, gotSrv, gotN, err := resolveWebSlot(context.Background(), tabWebSelectCmd, remoteURL+"/hexokit/12#web/2")
+	if err != nil {
+		t.Fatalf("local resolveWebSlot #web/2 err = %v", err)
+	}
+	if hits.Load() != 0 || !res.IsSelf || gotWin != "@12" || gotSrv != "hexokit" || gotN != 2 {
+		t.Fatalf("got=(self=%v,%q,%q,%d) hits=%d, want (true,@12,hexokit,2) hits=0", res.IsSelf, gotWin, gotSrv, gotN, hits.Load())
 	}
 }

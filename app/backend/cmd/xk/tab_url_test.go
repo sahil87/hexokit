@@ -237,3 +237,135 @@ func TestTabURLOfflineFallbackAndExitCodes(t *testing.T) {
 		t.Fatalf("outside tmux exit = %d (err=%v), want 1", exitCode(err), err)
 	}
 }
+
+func TestTabURLSurfaceAndWebTabRefs(t *testing.T) {
+	useMCPHosts(t,
+		hosts.Host{Name: "loom2", URL: "https://hk-loom2.tail1234.ts.net"},
+		hosts.Host{Name: "peer", URL: "https://hk-peer.tail1234.ts.net"},
+	)
+	stubLocalSelfIdentity(t, "http://127.0.0.1:6124", hosts.HealthInfo{
+		Status:       "ok",
+		Hostname:     "loom2",
+		InstanceName: "loom2",
+		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
+	}, true, "loom2", "")
+
+	origTMUX := ownTabOriginalTMUXFn
+	origOut := ownTabRunOutputFn
+	ownTabOriginalTMUXFn = func() string { return "/tmp/tmux-1000/hexokit,1,0" }
+	ownTabRunOutputFn = func(context.Context, []string) ([]byte, error) { return []byte("@12\n"), nil }
+	t.Cleanup(func() {
+		ownTabOriginalTMUXFn = origTMUX
+		ownTabRunOutputFn = origOut
+	})
+	t.Setenv("TMUX_PANE", "%7")
+
+	cases := []struct {
+		name      string
+		args      []string
+		wantOut   string
+		wantShort string
+		wantSurf  string
+		wantIdx   int
+	}{
+		{
+			name:      "own tab web/2",
+			args:      []string{"tab", "url", "web/2"},
+			wantOut:   "https://hk-loom2.tail1234.ts.net/hexokit/12#web/2\n",
+			wantShort: "loom2/hexokit/@12/web/2\n",
+			wantSurf:  "web",
+			wantIdx:   2,
+		},
+		{
+			name:      "own tab bare 2",
+			args:      []string{"tab", "url", "2"},
+			wantOut:   "https://hk-loom2.tail1234.ts.net/hexokit/12#web/2\n",
+			wantShort: "loom2/hexokit/@12/web/2\n",
+			wantSurf:  "web",
+			wantIdx:   2,
+		},
+		{
+			name:      "own tab code",
+			args:      []string{"tab", "url", "code"},
+			wantOut:   "https://hk-loom2.tail1234.ts.net/hexokit/12#code\n",
+			wantShort: "loom2/hexokit/@12/code\n",
+			wantSurf:  "code",
+		},
+		{
+			name:      "explicit @12/web/2",
+			args:      []string{"tab", "url", "@12/web/2"},
+			wantOut:   "https://hk-loom2.tail1234.ts.net/hexokit/12#web/2\n",
+			wantShort: "loom2/hexokit/@12/web/2\n",
+			wantSurf:  "web",
+			wantIdx:   2,
+		},
+		{
+			name:      "workspace short hexokit/@12/code",
+			args:      []string{"tab", "url", "hexokit/@12/code"},
+			wantOut:   "https://hk-loom2.tail1234.ts.net/hexokit/12#code\n",
+			wantShort: "loom2/hexokit/@12/code\n",
+			wantSurf:  "code",
+		},
+		{
+			name:      "remote host short peer/work/@4/web/3",
+			args:      []string{"tab", "url", "peer/work/@4/web/3"},
+			wantOut:   "https://hk-peer.tail1234.ts.net/work/4#web/3\n",
+			wantShort: "peer/work/@4/web/3\n",
+			wantSurf:  "web",
+			wantIdx:   3,
+		},
+		{
+			name:      "remote canonical URL with #web/2",
+			args:      []string{"tab", "url", "https://adhoc.tail1234.ts.net/work/4#web/2"},
+			wantOut:   "https://adhoc.tail1234.ts.net/work/4#web/2\n",
+			wantShort: "adhoc/work/@4/web/2\n",
+			wantSurf:  "web",
+			wantIdx:   2,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, err := runTargetCmd(t, "", tc.args...)
+			if err != nil || stderr != "" || stdout != tc.wantOut {
+				t.Fatalf("url: out=%q stderr=%q err=%v, want %q", stdout, stderr, err, tc.wantOut)
+			}
+
+			shortArgs := append(append([]string(nil), tc.args...), "--short")
+			stdout, _, err = runTargetCmd(t, "", shortArgs...)
+			if err != nil || stdout != tc.wantShort {
+				t.Fatalf("--short: out=%q err=%v, want %q", stdout, err, tc.wantShort)
+			}
+
+			jsonArgs := append(append([]string(nil), tc.args...), "--json")
+			stdout, _, err = runTargetCmd(t, "", jsonArgs...)
+			if err != nil {
+				t.Fatalf("--json: err=%v", err)
+			}
+			var doc struct {
+				OK     bool         `json:"ok"`
+				Result tabURLResult `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if !doc.OK || doc.Result.Surface != tc.wantSurf || doc.Result.Index != tc.wantIdx || doc.Result.Pane != "" {
+				t.Fatalf("--json result = %+v, want surface=%q index=%d pane=\"\"", doc.Result, tc.wantSurf, tc.wantIdx)
+			}
+		})
+	}
+
+	// --pane combined with a surface/web-tab ref exits 2.
+	for _, ref := range []string{"@12/code", "web/2", "https://hk-peer.tail1234.ts.net/work/4#web/2"} {
+		_, _, err := runTargetCmd(t, "", "tab", "url", ref, "--pane")
+		if exitCode(err) != exitUsage {
+			t.Fatalf("tab url %q --pane exit = %d (err=%v), want 2", ref, exitCode(err), err)
+		}
+	}
+
+	// -L with omitted @N surface ref exits 2.
+	_, _, err := runTargetCmd(t, "", "tab", "url", "-L", "work", "code")
+	if exitCode(err) != exitUsage {
+		t.Fatalf("tab url -L work code exit = %d (err=%v), want 2", exitCode(err), err)
+	}
+}

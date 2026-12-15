@@ -3,10 +3,12 @@ package tabaddr
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 
 	"hexokit/internal/hosts"
+	"hexokit/internal/layoutspec"
 	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
 )
@@ -77,18 +79,30 @@ func ParseRef(raw string) (Ref, error) {
 }
 
 func parseURLRef(raw string) (Ref, error) {
-	// Split the optional `#%N` fragment before net/url.Parse runs: Go's url.Parse
+	// Split the optional fragment before net/url.Parse runs: Go's url.Parse
 	// treats `#%7` as an invalid percent-escape and unescapes `#%12` into a
 	// control byte instead of keeping the literal pane token.
 	baseRaw := raw
-	var paneID string
+	var paneID, surface string
+	var index int
 	if hash := strings.IndexByte(raw, '#'); hash >= 0 {
 		baseRaw = raw[:hash]
 		frag := raw[hash+1:]
-		if frag == "" || !tmux.ValidPaneID(frag) {
-			return Ref{}, fmt.Errorf("invalid tab URL %q: fragment must be #%s", raw, "%N")
+		if frag == "" {
+			return Ref{}, fmt.Errorf("invalid tab URL %q: empty fragment", raw)
 		}
-		paneID = frag
+		if strings.HasPrefix(frag, "%") {
+			if !tmux.ValidPaneID(frag) {
+				return Ref{}, fmt.Errorf("invalid tab URL %q: fragment must be #%s, #<surface>, or #web/<n>", raw, "%N")
+			}
+			paneID = frag
+		} else {
+			var err error
+			surface, index, err = parseSurfaceFragment(frag)
+			if err != nil {
+				return Ref{}, fmt.Errorf("invalid tab URL %q: %w", raw, err)
+			}
+		}
 	}
 
 	normOrigin, err := hosts.NormalizeOrigin(baseRaw)
@@ -139,7 +153,46 @@ func parseURLRef(raw string) (Ref, error) {
 		Server:   server,
 		WindowID: windowID,
 		PaneID:   paneID,
+		Surface:  surface,
+		Index:    index,
 	}, nil
+}
+
+func parseSurfaceFragment(frag string) (string, int, error) {
+	segs := strings.Split(frag, "/")
+	switch len(segs) {
+	case 1:
+		if !layoutspec.IsSurface(segs[0]) {
+			return "", 0, fmt.Errorf("fragment %q must be #%s, #<surface>, or #web/<n>", frag, "%N")
+		}
+		return segs[0], 0, nil
+	case 2:
+		if segs[0] != "web" {
+			return "", 0, fmt.Errorf("only #web carries an /<n> index in fragment %q", frag)
+		}
+		if !isASCIIDigits(segs[1]) {
+			return "", 0, fmt.Errorf("web fragment index in %q must be 1..%d", frag, tmux.MaxWebTabs)
+		}
+		n, err := strconv.Atoi(segs[1])
+		if err != nil || n < 1 || n > tmux.MaxWebTabs {
+			return "", 0, fmt.Errorf("web fragment index in %q out of range 1..%d", frag, tmux.MaxWebTabs)
+		}
+		return "web", n, nil
+	default:
+		return "", 0, fmt.Errorf("invalid fragment %q", frag)
+	}
+}
+
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func parseShorthandOrBareRef(raw string) (Ref, error) {
@@ -249,6 +302,12 @@ func LooksLikeRef(raw string) bool {
 
 // FormatCanonicalURL builds `<normalizedOrigin>/<server>/<N>[#<paneID>]`.
 func FormatCanonicalURL(origin, server, windowID, paneID string) (string, error) {
+	return FormatCanonicalSurfaceURL(origin, server, windowID, paneID, "", 0)
+}
+
+// FormatCanonicalSurfaceURL builds `<normalizedOrigin>/<server>/<N>[#<paneID> | #<surface>[/<n>]]`.
+// paneID and surface are mutually exclusive; index is valid only when surface == "web".
+func FormatCanonicalSurfaceURL(origin, server, windowID, paneID, surface string, index int) (string, error) {
 	normOrigin, err := hosts.NormalizeOrigin(origin)
 	if err != nil {
 		return "", err
@@ -259,12 +318,33 @@ func FormatCanonicalURL(origin, server, windowID, paneID string) (string, error)
 	if msg := validate.ValidateWindowID(windowID, "Window ID"); msg != "" {
 		return "", fmt.Errorf("%s", msg)
 	}
+	if paneID != "" && surface != "" {
+		return "", fmt.Errorf("pane ID %q and surface %q are mutually exclusive", paneID, surface)
+	}
+	if surface == "" && index != 0 {
+		return "", fmt.Errorf("surface index %d requires a surface", index)
+	}
 	out := normOrigin + "/" + server + "/" + strings.TrimPrefix(windowID, "@")
 	if paneID != "" {
 		if !tmux.ValidPaneID(paneID) {
 			return "", fmt.Errorf("invalid pane ID %q: want %%N", paneID)
 		}
 		out += "#" + paneID
+	} else if surface != "" {
+		if !layoutspec.IsSurface(surface) {
+			return "", fmt.Errorf("unknown surface %q", surface)
+		}
+		if index != 0 {
+			if surface != "web" {
+				return "", fmt.Errorf("only web surface supports an index (got %q/%d)", surface, index)
+			}
+			if index < 1 || index > tmux.MaxWebTabs {
+				return "", fmt.Errorf("web tab index %d out of range 1..%d", index, tmux.MaxWebTabs)
+			}
+			out += "#" + surface + "/" + strconv.Itoa(index)
+		} else {
+			out += "#" + surface
+		}
 	}
 	return out, nil
 }
@@ -272,9 +352,22 @@ func FormatCanonicalURL(origin, server, windowID, paneID string) (string, error)
 // FormatShort formats `[<host>/]<server>/<target>`, picking paneID when
 // non-empty else windowID.
 func FormatShort(host, server, windowID, paneID string) string {
+	return FormatShortSurface(host, server, windowID, paneID, "", 0)
+}
+
+// FormatShortSurface formats `[<host>/]<server>/<target>`, picking paneID when
+// non-empty else `<windowID>[/<surface>[/<n>]]`.
+func FormatShortSurface(host, server, windowID, paneID, surface string, index int) string {
 	target := paneID
 	if target == "" {
 		target = windowID
+		if surface != "" {
+			if index > 0 {
+				target += "/" + surface + "/" + strconv.Itoa(index)
+			} else {
+				target += "/" + surface
+			}
+		}
 	}
 	if host != "" {
 		return host + "/" + server + "/" + target

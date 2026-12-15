@@ -57,7 +57,7 @@ xk code exec vscode.diff '{"$uri":"file:///…/a.ts"}' '{"$uri":"file:///…/b.t
 ### Editor resolution
 
 - `--editor <id>` wins (ids come from `xk code editors`).
-- Else `--tab [@N]` matches an editor by its registered tab+server **directly** (bare `--tab` = your own tab). The folder match — the tab's `@rk_win_code_root` (written by `xk tab code set`), then the cwd default — remains the fallback for editors registered without a tab.
+- Else `--tab [@N]` matches an editor by its registered tab+server **directly** (bare `--tab` = your own tab). `--tab` takes a **local tmux target** (`@N`, not a canonical URL — remote targets exit `2`; see [`xk skill address`](address.md)). The folder match — the tab's `@rk_win_code_root` (written by `xk tab code set`), then the cwd default — remains the fallback for editors registered without a tab.
 - With no flags, a caller inside tmux tries its **own tab** first (skipped silently outside tmux), then the folder ladder below. An explicit `--folder` skips the own-tab step.
 - Else the target folder — `--folder <path>`, or by default the git toplevel of the cwd — is matched against each editor's folder: exact match first, then longest-prefix (path-component aware, so a worktree under a registered repo resolves to the repo's editor). An exact folder match must be unique. If several editors match, use `--editor <id>` to resolve the ambiguity.
 - No match and exactly one live editor → it is used, with a `using editor <id> (<folder>)` note on stderr. Several → exit 1 listing them. None → exit 1 with the open-the-lens hint.

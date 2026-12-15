@@ -192,6 +192,10 @@ func resolveCLITarget(ctx context.Context, rawTarget, explicitServer string, ser
 	return resolveCLITargetWithCache(ctx, rawTarget, explicitServer, serverFlagChanged, &cache)
 }
 
+func isValidMuxSurface(ref tabaddr.Ref) bool {
+	return ref.Surface == "" || (ref.Surface == "tty" && ref.Index == 0)
+}
+
 func resolveMuxTarget(ctx context.Context, rawTarget, explicitServer string, serverFlagChanged bool, cache *targetResolverCache) (resolvedCLITarget, error) {
 	if !strings.HasPrefix(rawTarget, "=") && !tabaddr.LooksLikeRef(rawTarget) {
 		if strings.Contains(rawTarget, "://") {
@@ -207,7 +211,7 @@ func resolveMuxTarget(ctx context.Context, rawTarget, explicitServer string, ser
 	if err != nil {
 		return resolvedCLITarget{}, err
 	}
-	if res.Ref.Surface != "" || (res.IsSelf && res.localMuxTarget() == "") {
+	if !isValidMuxSurface(res.Ref) || (res.IsSelf && res.localMuxTarget() == "") {
 		return resolvedCLITarget{}, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", rawTarget))
 	}
 	return res, nil
@@ -389,7 +393,7 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 	if tabOnly && ref.PaneID != "" && ref.WindowID == "" {
 		return nil, noop, usageError(fmt.Errorf("tab target %q requires a window ID (@N)", rawTarget))
 	}
-	if !tabOnly && ref.Surface != "" {
+	if !tabOnly && (!isValidMuxSurface(ref) || (ref.PaneID == "" && ref.WindowID == "")) {
 		return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", rawTarget))
 	}
 
@@ -413,7 +417,7 @@ func prepareHostDispatchTarget(cmd *cobra.Command, args []string, host mcpHost, 
 			if err != nil {
 				return nil, noop, usageError(err)
 			}
-			if extraRef.Surface != "" {
+			if !isValidMuxSurface(extraRef) || (extraRef.PaneID == "" && extraRef.WindowID == "") {
 				return nil, noop, usageError(fmt.Errorf("invalid target %q: want a pane ID (%%N), a window ID (@N), or an exact session:window (=session:window)", extra))
 			}
 			if extraRef.Server != "" && srvFlag != nil && srvFlag.Changed && srvFlag.Value.String() != extraRef.Server {
