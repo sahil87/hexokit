@@ -202,6 +202,13 @@ export const SQUARE_SIZE_PX = 18;
 export const SQUARE_GAP_PX = 7;
 /** Distance between adjacent squares' left edges — one drag slot. */
 export const SQUARE_PITCH_PX = SQUARE_SIZE_PX + SQUARE_GAP_PX;
+/** Compact SidebarHead host-square geometry (16px + 6px gap = 22px pitch). */
+export const COMPACT_SQUARE_SIZE_PX = 16;
+export const COMPACT_SQUARE_GAP_PX = 6;
+export const COMPACT_SQUARE_PITCH_PX = COMPACT_SQUARE_SIZE_PX + COMPACT_SQUARE_GAP_PX;
+/** Horizontal ring-bleed reserve on each side of the host-squares row so the
+ *  3px active box-shadow ring never clips at SidebarHead fold boundaries. */
+export const SQUARE_RING_BLEED_PX = 4;
 /** Pointer travel below which a press-release is a click, not a drag. */
 export const DRAG_THRESHOLD_PX = 4;
 
@@ -232,12 +239,13 @@ export function dragTarget(
   from: number,
   dx: number,
   count: number,
+  pitchPx = SQUARE_PITCH_PX,
 ): { to: number; offset: number } {
   if (count <= 0) return { to: 0, offset: 0 };
-  const min = -from * SQUARE_PITCH_PX - DRAG_OVERSHOOT_PX;
-  const max = (count - 1 - from) * SQUARE_PITCH_PX + DRAG_OVERSHOOT_PX;
+  const min = -from * pitchPx - DRAG_OVERSHOOT_PX;
+  const max = (count - 1 - from) * pitchPx + DRAG_OVERSHOOT_PX;
   const offset = Math.min(Math.max(dx, min), max);
-  const to = Math.min(Math.max(Math.round((from * SQUARE_PITCH_PX + offset) / SQUARE_PITCH_PX), 0), count - 1);
+  const to = Math.min(Math.max(Math.round((from * pitchPx + offset) / pitchPx), 0), count - 1);
   return { to, offset };
 }
 
@@ -268,20 +276,23 @@ export function computeVisibleHostSquares(
   activeIndex: number,
   availableWidthPx: number,
   {
-    squareSizePx = SQUARE_SIZE_PX,
-    gapPx = 5,
-    addButtonWidthPx = SQUARE_SIZE_PX,
+    squareSizePx = COMPACT_SQUARE_SIZE_PX,
+    gapPx = COMPACT_SQUARE_GAP_PX,
+    addButtonWidthPx = COMPACT_SQUARE_SIZE_PX,
     overflowBadgeWidthPx = 34,
+    bleedPx = SQUARE_RING_BLEED_PX,
   }: {
     squareSizePx?: number;
     gapPx?: number;
     addButtonWidthPx?: number;
     overflowBadgeWidthPx?: number;
+    bleedPx?: number;
   } = {},
 ): HostSquareFoldResult {
   if (totalCount <= 0) return { visibleIndices: [], hiddenCount: 0 };
   const safeActive = activeIndex >= 0 && activeIndex < totalCount ? activeIndex : 0;
-  const unfoldedWidth = totalCount * squareSizePx + totalCount * gapPx + addButtonWidthPx;
+  const ringReserve = 2 * bleedPx;
+  const unfoldedWidth = totalCount * squareSizePx + totalCount * gapPx + addButtonWidthPx + ringReserve;
   if (availableWidthPx <= 0 || unfoldedWidth <= availableWidthPx) {
     return {
       visibleIndices: Array.from({ length: totalCount }, (_, i) => i),
@@ -289,7 +300,7 @@ export function computeVisibleHostSquares(
     };
   }
   const pitch = squareSizePx + gapPx;
-  const budgetForSquares = availableWidthPx - gapPx - overflowBadgeWidthPx - addButtonWidthPx;
+  const budgetForSquares = availableWidthPx - ringReserve - gapPx - overflowBadgeWidthPx - addButtonWidthPx;
   const maxSquares = Math.max(1, Math.min(totalCount - 1, Math.floor(budgetForSquares / pitch)));
   const visible = new Set<number>([safeActive]);
   for (let i = 0; i < totalCount && visible.size < maxSquares; i++) {

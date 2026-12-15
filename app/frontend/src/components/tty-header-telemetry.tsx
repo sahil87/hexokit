@@ -17,12 +17,12 @@ import type { WindowInfo } from "@/types";
  */
 export const TTY_TELEMETRY_FOLD_WIDTHS = {
   model: 360,
-  effort: 450,
-  tokens: 490,
-  ctxBar: 520,
-  tps: 600,
-  cwd: 680,
-  note: 720,
+  effort: 480,
+  tps: 540,
+  ctxBar: 660,
+  tokens: 720,
+  cwd: 780,
+  note: 840,
 } as const;
 
 /** Leaf clock subscriber for plain-shell idle durations so the 1s interval

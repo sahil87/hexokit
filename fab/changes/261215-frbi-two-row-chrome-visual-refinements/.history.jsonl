@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-15T11:29:22Z"}
+{"args":"Two-row desktop chrome visual refinements: 1A active host square ring, 2A multi-surface tab/tile ownership split, 3A seamless chrome corner junction","cmd":"fab-proceed","event":"command","ts":"2026-12-15T11:29:22Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-15T11:31:07Z"}
+{"action":"exit","duration_s":105,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-15T11:31:07Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-15T11:31:15Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-15T11:31:15Z"}
+{"action":"exit","driver":"fab-fff","duration_s":927,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-15T11:46:42Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-15T11:46:42Z"}
+{"action":"exit","driver":"fab-fff","duration_s":58,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-15T11:47:40Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-15T11:47:40Z"}
+{"event":"review","result":"passed","ts":"2026-12-15T11:47:40Z"}
+{"action":"exit","driver":"fab-fff","duration_s":79,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-15T11:48:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-15T11:48:59Z"}
+{"action":"exit","driver":"git-pr","duration_s":79,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-15T11:50:18Z"}

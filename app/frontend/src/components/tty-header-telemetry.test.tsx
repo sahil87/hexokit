@@ -173,28 +173,35 @@ describe("TtyHeaderTelemetry", () => {
     expect(screen.getByTestId("tty-hdr-ctx-tokens")).toBeInTheDocument();
     expect(screen.getByTestId("tty-hdr-model").textContent).toContain("medium");
 
-    // 650px (< 720): drops note
-    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={650} />);
+    // 800px (< 840): drops note, keeps tokens/bar/tps
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={800} />);
     expect(screen.queryByTestId("tty-hdr-note")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-tokens")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
     expect(screen.getByTestId("tty-hdr-ctx-tps")).toBeInTheDocument();
 
-    // 550px (< 600): drops t/s
-    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={550} />);
-    expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
-    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
-
-    // 500px (< 520): drops mini bar
-    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={500} />);
-    expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
-    expect(screen.getByTestId("tty-hdr-ctx-tokens")).toBeInTheDocument();
-
-    // 470px (< 490): drops tokens, keeps % and effort
-    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={470} />);
+    // 700px (< 720): drops tokens, keeps mini bar and t/s
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={700} />);
     expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx-tps")).toBeInTheDocument();
+
+    // 600px (< 660, 50/50 desktop split): drops mini bar and tokens so model + effort + % + t/s stay readable
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={600} />);
+    expect(screen.queryByTestId("tty-hdr-ctx-bar")).toBeNull();
+    expect(screen.queryByTestId("tty-hdr-ctx-tokens")).toBeNull();
+    expect(screen.getByTestId("tty-hdr-ctx-tps")).toBeInTheDocument();
+    expect(screen.getByTestId("tty-hdr-ctx").textContent).toContain("43%");
+    expect(screen.getByTestId("tty-hdr-model").textContent).toContain("gemini-2.5-pro");
+    expect(screen.getByTestId("tty-hdr-model").textContent).toContain("medium");
+
+    // 500px (< 540): drops t/s, keeps % and effort
+    rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={500} />);
+    expect(screen.queryByTestId("tty-hdr-ctx-tps")).toBeNull();
     expect(screen.getByTestId("tty-hdr-ctx").textContent).toContain("43%");
     expect(screen.getByTestId("tty-hdr-model").textContent).toContain("medium");
 
-    // 400px (< 450): drops effort, keeps short model
+    // 400px (< 480): drops effort, keeps short model
     rerender(<TtyHeaderTelemetry win={FULL_AGENT_WIN} tileWidth={400} />);
     expect(screen.getByTestId("tty-hdr-model").textContent).toContain("gemini-2.5-pro");
     expect(screen.getByTestId("tty-hdr-model").textContent).not.toContain("medium");
@@ -258,14 +265,14 @@ describe("TtyHeaderCwd", () => {
     expect(screen.queryByTestId("tty-hdr-cwd")).toBeNull();
   });
 
-  it("folds normal cwd below 680px and treats tileWidth <= 0 as unconstrained", () => {
+  it("folds normal cwd below 780px and treats tileWidth <= 0 as unconstrained", () => {
     const { rerender } = render(<TtyHeaderCwd win={CWD_WIN} tileWidth={0} />);
     expect(screen.getByTestId("tty-hdr-cwd")).toBeInTheDocument();
 
-    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={680} />);
+    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={780} />);
     expect(screen.getByTestId("tty-hdr-cwd")).toBeInTheDocument();
 
-    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={679} />);
+    rerender(<TtyHeaderCwd win={CWD_WIN} tileWidth={779} />);
     expect(screen.queryByTestId("tty-hdr-cwd")).toBeNull();
   });
 

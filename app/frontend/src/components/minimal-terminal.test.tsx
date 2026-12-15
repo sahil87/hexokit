@@ -123,6 +123,36 @@ it("leads with the tab name, keeps StatusDot pinned during inline rename, and op
   expect(await screen.findByRole("dialog", { name: "Agent details" })).toHaveTextContent("11%");
 });
 
+it("delegates agent telemetry to tiles when showTelemetry is false and never renders an orphaned border-r", () => {
+  const contextUsage = {
+    usedTokens: 40_000, capacityTokens: 1_000_000, model: "gemini-4-neon",
+    tps: 95, observedAt: "2026-12-15T12:00:00Z", agentSession: "pi:test",
+  };
+  const win = makeWindowWithPanes({
+    name: "riff-dusky-wolf",
+    agentProvider: "pi",
+    panes: [{ paneId: "%1", paneIndex: 0, cwd: "/work/dusky-wolf", command: "pi", isActive: true, gitBranch: "dusky-wolf", contextUsage }],
+  });
+
+  const { rerender } = render(
+    <TerminalHeading win={win} server="local" showTelemetry={false} hasRightActions={false} />,
+  );
+  expect(screen.getByRole("button", { name: "Rename tab riff-dusky-wolf" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy git branch" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy working directory path" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Agent details/ })).toBeNull();
+  expect(screen.queryByText(/95 t\/s/)).toBeNull();
+
+  // With telemetry enabled and no right-side actions, no orphaned border-r renders.
+  rerender(<TerminalHeading win={win} server="local" showTelemetry hasRightActions={false} />);
+  const usageTrigger = screen.getByRole("button", { name: /Agent usage details/ });
+  expect(usageTrigger.parentElement?.className).not.toContain("border-r");
+
+  // With right-side actions present, the divider renders between usage and paneActions.
+  rerender(<TerminalHeading win={win} server="local" showTelemetry hasRightActions />);
+  expect(screen.getByRole("button", { name: /Agent usage details/ }).parentElement?.className).toContain("border-r");
+});
+
 it("RenameTabMenuRow dispatches window-heading:rename", () => {
   const spy = vi.fn();
   document.addEventListener("window-heading:rename", spy);

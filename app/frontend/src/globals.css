@@ -558,7 +558,13 @@ html[data-theme="light"] .rk-strip-sweep {
   }
 }
 
-/* Host squares. */
+/* Host squares. Scoped strip variables live here too so squares rendered in
+   Row 2 SidebarHead (outside .rk-strip) keep their active ring and waiting-dot
+   halos without CSS custom-property IACVT invalidation. */
+.rk-host-squares {
+  --rk-strip-bg: var(--color-bg-chrome);
+  --rk-strip-ring: var(--color-text-primary);
+}
 .rk-strip-sq {
   position: relative;
   flex: none;
@@ -605,6 +611,31 @@ html[data-theme="light"] .rk-strip-sweep {
     0 0 0 2px var(--rk-strip-bg),
     0 0 0 3.5px var(--rk-strip-ring),
     0 4px 10px rgba(0, 0, 0, 0.45);
+}
+/* Compact SidebarHead squares (16px + 6px gap, 1.5px moat + 1.5px ring = 3px
+   spread) keep 3px air to adjacent squares while fitting 6 hosts + `+` inside
+   default sidebar widths. */
+.rk-host-squares-compact .rk-strip-sq {
+  width: 16px;
+  height: 16px;
+  border-radius: 3.5px;
+  font-size: 9.5px;
+}
+.rk-host-squares-compact .rk-strip-sq-on {
+  box-shadow:
+    var(--rk-sq-outline, inset 0 0 0 0 transparent),
+    0 0 0 1.5px var(--rk-strip-bg),
+    0 0 0 3px var(--rk-strip-ring);
+}
+.rk-host-squares-compact .rk-strip-sq-lifted {
+  box-shadow:
+    var(--rk-sq-outline, inset 0 0 0 0 transparent),
+    0 0 0 1.5px var(--rk-strip-bg),
+    0 0 0 3px var(--rk-strip-ring),
+    0 4px 10px rgba(0, 0, 0, 0.45);
+}
+.rk-host-squares-compact .rk-strip-sq-more {
+  height: 16px;
 }
 .rk-strip-sq-add {
   background: transparent;
