@@ -1,0 +1,3 @@
+# Verify xk mux await --help and xk mux send --help render `--timeout int` (not `--timeout running`).
+xk mux await --help | grep -a -- '      --timeout'
+xk mux send --help | grep -a -- '      --timeout'

@@ -228,6 +228,13 @@ func TestCaptureNodeRealTreeSelfExcludesAndDepth(t *testing.T) {
 	if !ok || !strings.Contains(send.Usage, "[--raw]") || !strings.Contains(send.Text, "Paste with bracketed-paste support") {
 		t.Errorf("mux send help dump is missing raw paste: %+v", send)
 	}
+	if !strings.Contains(send.Text, "--timeout int") || strings.Contains(send.Text, "--timeout running") {
+		t.Errorf("mux send --timeout help should display int type, got:\n%s", send.Text)
+	}
+	awaitNode, ok := childByName(mux, "await")
+	if !ok || !strings.Contains(awaitNode.Text, "--timeout int") || strings.Contains(awaitNode.Text, "--timeout running") {
+		t.Errorf("mux await --timeout help should display int type, got:\n%s", awaitNode.Text)
+	}
 	muxSnap, ok := childByName(mux, "snapshot")
 	if !ok {
 		t.Fatal("mux snapshot should be present")

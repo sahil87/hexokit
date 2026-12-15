@@ -157,7 +157,7 @@ func init() {
 		"After submitting, block until the peer reaches one of these states (optional set; default idle,waiting)")
 	muxSendCmd.Flags().Lookup("await").NoOptDefVal = sendFlagAuto
 	muxSendCmd.Flags().IntVar(&muxSendTimeoutFlag, "timeout", awaitDefaultTimeoutSec,
-		"Seconds the --await phase may run before reporting `running` (0 = indefinite)")
+		"Seconds the --await phase may run before reporting running (0 = indefinite)")
 	muxSendCmd.Flags().BoolVar(&muxSendJSONFlag, "json", false,
 		"Emit exactly one JSON document on stdout (the delivery receipt; the human report line is suppressed)")
 	muxSendCmd.MarkFlagsMutuallyExclusive("answer", "force")

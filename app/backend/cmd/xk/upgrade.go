@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -39,10 +40,17 @@ const (
 	// brewUpdateTimeout bounds `brew update` — also a network-bound
 	// package-manager mutation with the same stall profile.
 	brewUpdateTimeout = 10 * time.Minute
+	// brewCleanupTimeout bounds the post-repoint `brew cleanup` that reclaims
+	// the superseded Cellar keg after the hook launcher points at the new keg.
+	brewCleanupTimeout = 5 * time.Minute
 	// brewCancelGrace is the WaitDelay window a mutating brew subprocess gets
 	// between SIGTERM (on context expiry) and the runtime's final kill —
 	// enough for brew to unwind a keg swap cleanly.
 	brewCancelGrace = 30 * time.Second
+	// brewNoInstallCleanupEnv disables Homebrew's inline post-upgrade cleanup
+	// so the old Cellar keg stays live until the hook launcher symlink has been
+	// atomically re-pointed at the newly linked keg.
+	brewNoInstallCleanupEnv = "HOMEBREW_NO_INSTALL_CLEANUP"
 )
 
 // skipBrewUpdate is bound to the --skip-brew-update flag (registered in init).
@@ -89,7 +97,7 @@ var runBrewFn = func(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	stdout, stderr, errBuf := brewStreams(quiet)
 	cmd.Stderr = stderr
-	if len(args) > 0 && args[0] == "upgrade" {
+	if len(args) > 0 && (args[0] == "upgrade" || args[0] == "cleanup") {
 		cmd.Stdout = stdout
 	}
 	err := cmd.Run()
@@ -118,11 +126,34 @@ var runBrewFn = func(ctx context.Context, args ...string) ([]byte, error) {
 // without spawning a real `brew` (tests assert on the returned Cmd's fields).
 func newBrewCmd(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "brew", args...)
-	if len(args) > 0 && (args[0] == "update" || args[0] == "upgrade") {
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-		cmd.WaitDelay = brewCancelGrace
+	if len(args) > 0 {
+		switch args[0] {
+		case "update", "upgrade", "cleanup":
+			cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+			cmd.WaitDelay = brewCancelGrace
+		}
+		if args[0] == "upgrade" {
+			// Suppress Homebrew's inline cleanup so the old Cellar keg stays
+			// live until runUpdateCLILeg atomically re-points the hook launcher
+			// symlink to the newly linked keg.
+			cmd.Env = withEnvOverride(os.Environ(), brewNoInstallCleanupEnv, "1")
+		}
 	}
 	return cmd
+}
+
+// withEnvOverride returns a copy of env with any existing KEY= entries removed
+// and KEY=val appended.
+func withEnvOverride(env []string, key, val string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, prefix+val)
 }
 
 // brewStreams selects the stdout/stderr writers for the streamed brew
@@ -157,6 +188,11 @@ var restartDaemonFn = func(binPath string) error {
 // so the upgrade/restart code path is reachable independent of the test binary's
 // real location.
 var resolveExeFn = selfpath.Resolve
+
+// evalSymlinksFn resolves the newly linked brew-prefix binary to its Cellar
+// target right after `brew upgrade`, so tests can exercise the pre-cleanup
+// launcher re-point without a real Homebrew Cellar.
+var evalSymlinksFn = filepath.EvalSymlinks
 
 func init() {
 	updateCmd.Flags().BoolVar(&skipBrewUpdate, "skip-brew-update", false,
@@ -294,9 +330,24 @@ func runUpdateCLILeg(sink outputSink) error {
 	// Outcome line — data (survives --quiet).
 	sink.Dataf("Updated to v%s.\n", latest)
 
-	// Restart via the stable Homebrew bin symlink (<prefix>/bin/<keg>), not
-	// the Cellar path: brew has just deleted the keg this process ran from.
+	// Derive the stable Homebrew bin symlink (<prefix>/bin/<keg>), not the
+	// old Cellar path: brew upgrade has linked it to the new keg, while
+	// HOMEBREW_NO_INSTALL_CLEANUP=1 kept the old keg on disk so the hook
+	// launcher stayed live throughout the upgrade.
 	brewBinPath := selfpath.StableFor(resolved)
+
+	// Atomically re-point the rk-owned hook launcher symlink to the new Cellar
+	// binary BEFORE removing the old keg or restarting the daemon. Only run
+	// `brew cleanup` once the launcher no longer depends on the old keg.
+	if repointLauncherAfterUpgrade(sink, resolved, brewBinPath) {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), brewCleanupTimeout)
+		defer cleanupCancel()
+		if _, err := runBrewFn(cleanupCtx, "cleanup", selfpath.BrewFormula); err != nil {
+			sink.Notef("warning: brew cleanup failed (%v) — run `brew cleanup %s` manually\n", err, selfpath.BrewFormula)
+		}
+	} else {
+		sink.Notef("warning: skipping brew cleanup so the hook launcher keeps a live target\n")
+	}
 
 	// Restart daemon so it picks up the new binary.
 	// Idempotent: if no daemon is running, this starts one.
@@ -308,6 +359,33 @@ func runUpdateCLILeg(sink outputSink) error {
 		daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 
 	return nil
+}
+
+// repointLauncherAfterUpgrade atomically updates an rk-owned hook launcher
+// symlink to the newly linked Cellar binary resolved from brewBinPath. It
+// returns true when it is safe to run `brew cleanup` (the launcher is absent,
+// foreign, or points somewhere other than oldExe).
+func repointLauncherAfterUpgrade(sink outputSink, oldExe, brewBinPath string) bool {
+	res, err := repointLauncherTarget(func() (string, error) {
+		return evalSymlinksFn(brewBinPath)
+	})
+	if err != nil {
+		sink.Notef("warning: could not re-point hook launcher: %v\n", err)
+		return res.prev != "" && res.prev != oldExe
+	}
+	//exhaustive:enforce
+	switch res.status {
+	case launcherAbsent, launcherForeign:
+		// Absent or user-owned non-symlink — nothing points to oldExe.
+		return true
+	case launcherCurrent, launcherRepointed:
+		if res.target == oldExe {
+			sink.Notef("warning: hook launcher still targets previous keg %s\n", oldExe)
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // runUpdateCodeServerLeg runs the code-server leg of the umbrella update —

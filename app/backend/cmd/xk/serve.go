@@ -112,56 +112,89 @@ var (
 	serveReplaceSymlink = selfpath.ReplaceSymlink
 )
 
+// launcherRepointStatus describes what repointLauncherTarget observed/did.
+type launcherRepointStatus int
+
+const (
+	launcherAbsent    launcherRepointStatus = iota // no entry at launcher path
+	launcherForeign                                // non-symlink at launcher path (user-owned)
+	launcherCurrent                                // symlink already targets the desired binary
+	launcherRepointed                              // symlink atomically swapped to the desired binary
+)
+
+type launcherRepointResult struct {
+	status   launcherRepointStatus
+	launcher string
+	prev     string
+	target   string
+}
+
+// repointLauncherTarget atomically points the rk-owned launcher symlink at
+// resolveTarget() when an rk-owned symlink exists there. Ownership rules:
+// absent → leave absent (the installer owns creation); non-symlink → foreign,
+// leave untouched; already at target → no-op; symlink pointing elsewhere →
+// atomic ReplaceSymlink. resolveTarget is called only after confirming an
+// rk-owned symlink exists, so absent/foreign launchers never fail on target
+// resolution.
+func repointLauncherTarget(resolveTarget func() (string, error)) (launcherRepointResult, error) {
+	launcher, err := serveLauncherPath()
+	if err != nil {
+		return launcherRepointResult{}, err
+	}
+	info, err := serveLstat(launcher)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return launcherRepointResult{status: launcherAbsent, launcher: launcher}, nil
+		}
+		return launcherRepointResult{launcher: launcher}, err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return launcherRepointResult{status: launcherForeign, launcher: launcher}, nil
+	}
+	prev, err := serveReadlink(launcher)
+	if err != nil {
+		return launcherRepointResult{launcher: launcher}, err
+	}
+	target, err := resolveTarget()
+	if err != nil {
+		return launcherRepointResult{launcher: launcher, prev: prev}, err
+	}
+	if target == "" {
+		return launcherRepointResult{launcher: launcher, prev: prev}, fmt.Errorf("resolved launcher target is empty")
+	}
+	if prev == target {
+		return launcherRepointResult{status: launcherCurrent, launcher: launcher, prev: prev, target: target}, nil
+	}
+	if err := serveReplaceSymlink(target, launcher); err != nil {
+		return launcherRepointResult{launcher: launcher, prev: prev, target: target}, err
+	}
+	return launcherRepointResult{status: launcherRepointed, launcher: launcher, prev: prev, target: target}, nil
+}
+
 // repointLauncher re-points the rk-owned launcher symlink at the running
-// daemon's resolved binary, so hooks keep execing a live rk through the
-// post-upgrade window between Homebrew's keg cleanup and the daemon restart
-// `rk update` performs (a manual `brew upgrade hexokit` re-points at the next
-// daemon start). Daemon start is the only trigger — no timer, no watcher (the
-// tmux.EnsureConfig posture). Brew-daemons only: a dev-worktree or e2e-rig
-// `rk serve` must never re-point the machine's hooks at a throwaway build.
-//
-// Ownership rules: an ABSENT launcher is left absent (the installer owns
-// creation), a non-symlink is the user's and never touched, and an
-// already-current symlink is a no-op. Best-effort, never fatal — every error
-// is a Warn and startup proceeds.
+// daemon's resolved binary. `xk update` already re-points before `brew
+// cleanup`; daemon start remains the recovery trigger for a manual `brew
+// upgrade hexokit` — no timer, no watcher (the tmux.EnsureConfig posture).
+// Brew-daemons only: a dev-worktree or e2e-rig `rk serve` must never re-point
+// the machine's hooks at a throwaway build. Best-effort, never fatal.
 func repointLauncher(brewDaemon bool) {
 	if !brewDaemon {
 		return
 	}
-	launcher, err := serveLauncherPath()
+	res, err := repointLauncherTarget(serveResolveSelf)
 	if err != nil {
-		slog.Warn("launcher re-point skipped", "err", err)
+		slog.Warn("launcher re-point skipped", "path", res.launcher, "err", err)
 		return
 	}
-	info, err := serveLstat(launcher)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("launcher re-point skipped", "path", launcher, "err", err)
-		}
-		return
+	//exhaustive:enforce
+	switch res.status {
+	case launcherAbsent, launcherCurrent:
+		// Absent is the installer's to create; current needs no write.
+	case launcherForeign:
+		slog.Info("launcher is not rk-owned (not a symlink) — leaving it untouched", "path", res.launcher)
+	case launcherRepointed:
+		slog.Info("re-pointed launcher", "path", res.launcher, "from", res.prev, "to", res.target)
 	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		slog.Info("launcher is not rk-owned (not a symlink) — leaving it untouched", "path", launcher)
-		return
-	}
-	current, err := serveReadlink(launcher)
-	if err != nil {
-		slog.Warn("launcher re-point skipped", "path", launcher, "err", err)
-		return
-	}
-	resolved, err := serveResolveSelf()
-	if err != nil {
-		slog.Warn("launcher re-point skipped", "err", err)
-		return
-	}
-	if current == resolved {
-		return
-	}
-	if err := serveReplaceSymlink(resolved, launcher); err != nil {
-		slog.Warn("launcher re-point failed", "path", launcher, "err", err)
-		return
-	}
-	slog.Info("re-pointed launcher", "path", launcher, "from", current, "to", resolved)
 }
 
 const (

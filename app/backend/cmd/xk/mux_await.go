@@ -137,7 +137,7 @@ func init() {
 	muxAwaitCmd.Flags().BoolVar(&awaitAfterActiveFlag, "after-active", false,
 		"Require observing the active state before an --until state counts")
 	muxAwaitCmd.Flags().IntVar(&awaitTimeoutFlag, "timeout", awaitDefaultTimeoutSec,
-		"Seconds before reporting `running` (0 = wait indefinitely)")
+		"Seconds before reporting running (0 = wait indefinitely)")
 	muxAwaitCmd.Flags().StringVar(&awaitNotifyFlag, "notify", "",
 		"Send a Web Push when the signal fires (optional message; default \"agent <target> is <report>\")")
 	muxAwaitCmd.Flags().Lookup("notify").NoOptDefVal = awaitFlagAuto

@@ -104,9 +104,14 @@ Hook commands that write the option MUST:
    in cleanup, AFTER the new keg is linked, so it is live exactly during the
    unlink→install→link window in which the Homebrew stable symlink dangles.
    gig's argv runs as a single command, so the old two-path `||` fallback is
-   gone; when the launcher is not rk-owned the stable path is embedded instead,
-   and the launcher is re-pointed at daemon start (`xk update` restarts the
-   daemon seconds after the upgrade).
+   gone; when the launcher is not rk-owned the stable path is embedded instead.
+   To prevent Homebrew's inline post-link cleanup from deleting the old Cellar
+   keg before the launcher moves, `xk update` runs `brew upgrade` with
+   `HOMEBREW_NO_INSTALL_CLEANUP=1`, atomically re-points the rk-owned launcher
+   symlink to the newly linked Cellar binary immediately after `brew upgrade`
+   succeeds, and only then runs best-effort `brew cleanup` (skipping cleanup if
+   re-pointing an old-keg symlink failed). `xk serve` still re-points the
+   launcher at daemon start as the recovery path for a manual `brew upgrade`.
 5. **Carry the agent pid, resolved by a comm-validated ancestor walk in the
    binary** — NOT raw `$PPID`: harnesses spawn hook commands through an
    *ephemeral* intermediate shell that exits when the hook finishes (measured
