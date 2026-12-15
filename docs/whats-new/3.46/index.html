@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Click a link in your terminal. It actually goes where you meant.</title>
-  <meta name="description" content="Plain click opens links in a web tile beside your terminal, Cmd/Ctrl+Click opens your browser, and hovering shows a quick action card. No more double-opens.">
+  <meta name="description" content="Plain click opens terminal links in a web tile beside your terminal, Cmd/Ctrl+Click opens your browser, and hovering shows a quick action card.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: terminal with hovered link + hover card on the left, branching to internal web tile (Click) and external browser (⌘+Click) on the right. */
+    /* Resting state: terminal with hovered link, complete pointer cursor, and hover card on the left, branching to web tile (Click) and browser (⌘+Click) on the right. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -18,12 +18,10 @@
     .card { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
     .tile { fill: color-mix(in srgb, var(--bn-accent) 15%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
     .ext { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .cursor { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
     .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .arrow-ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .hex { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
     .dot { fill: var(--bn-fg); }
-    .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
-    .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
     .url { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-decoration: underline; }
     .act { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
     .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
@@ -37,74 +35,67 @@
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a terminal pane contains an underlined link with an adaptive hover card above it offering Web tile, Open with Cmd/Ctrl, and Copy. Two arrows fork right: Click opens an internal Web tile beside the terminal, and Cmd/Ctrl+Click opens an external browser window. Hexagon-headed HexoKit says: one open, never two.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a terminal pane contains an underlined link with a pointer hovering over it and a hover card above offering Web tile, Open with Cmd/Ctrl, and Copy. Two arrows fork right: plain Click opens an internal Web tile beside the terminal, and Cmd/Ctrl+Click opens an external browser window.">
         <defs>
           <filter id="rough-links"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="46"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
         </defs>
         <g filter="url(#rough-links)">
-          <path class="ink-soft" d="M12 184 Q160 181 310 184 T608 183"></path>
+          <path class="ink-soft" d="M12 186 Q160 183 310 186 T608 185"></path>
 
           <!-- terminal pane on the left -->
-          <rect class="box" x="18" y="84" width="246" height="92" rx="6"></rect>
-          <path class="ink-soft" d="M18 104 H264"></path>
-          <path class="ink-soft" d="M32 122 H140 M32 158 H168"></path>
+          <rect class="box" x="18" y="80" width="246" height="98" rx="6"></rect>
+          <path class="ink-soft" d="M18 100 H264"></path>
+          <path class="ink-soft" d="M32 118 H132 M32 162 H118"></path>
 
           <!-- floating hover card above the link -->
           <g class="hoverpop">
-            <rect class="card" x="30" y="34" width="222" height="40" rx="6"></rect>
-            <path class="ink-soft" d="M104 42 V66 M192 42 V66" style="stroke-width: 1.3"></path>
+            <rect class="card" x="30" y="26" width="222" height="40" rx="6"></rect>
+            <path class="ink-soft" d="M104 34 V58 M192 34 V58" style="stroke-width: 1.3"></path>
           </g>
 
-          <!-- tiny pointer cursor on the link -->
-          <path class="ink" d="M150 144 L150 162 L156 157 L162 166"></path>
+          <!-- complete arrow pointer cursor hovering cleanly on the link -->
+          <path class="cursor" d="M168 142 L168 164 L174 159 L179 169 L184 167 L179 157 L186 156 Z"></path>
 
           <!-- two clean forked arrows -->
-          <path class="arrow" d="M270 116 Q326 84 390 74 M380 68 L392 74 L382 82"></path>
-          <path class="arrow-ink" d="M270 142 Q326 154 390 150 M380 143 L392 150 L381 157"></path>
+          <path class="arrow" d="M270 112 Q328 74 392 66 M382 60 L394 66 L383 74"></path>
+          <path class="arrow-ink" d="M270 144 Q328 156 392 150 M382 143 L394 150 L383 157"></path>
 
           <!-- top target: internal web tile beside terminal -->
-          <rect class="box" x="400" y="30" width="94" height="72" rx="6"></rect>
-          <rect class="tile" x="498" y="30" width="104" height="72" rx="6"></rect>
-          <path class="ink-soft" d="M412 52 H474 M412 66 H462 M412 80 H452"></path>
+          <rect class="box" x="402" y="24" width="94" height="74" rx="6"></rect>
+          <rect class="tile" x="500" y="24" width="102" height="74" rx="6"></rect>
+          <path class="ink-soft" d="M414 46 H476 M414 60 H464 M414 74 H454"></path>
 
           <!-- bottom target: external browser window -->
-          <rect class="ext" x="424" y="118" width="178" height="58" rx="6"></rect>
-          <path class="ink-soft" d="M424 136 H602"></path>
-          <circle class="dot" cx="436" cy="127" r="2"></circle>
-          <circle class="dot" cx="445" cy="127" r="2"></circle>
-          <circle class="dot" cx="454" cy="127" r="2"></circle>
-
-          <!-- tiny HexoKit badge blocking double-open -->
-          <path class="hex" d="M312 110 L324 110 L330 121 L324 132 L312 132 L306 121 Z"></path>
-          <circle class="dot" cx="315" cy="120" r="1.7"></circle><circle class="dot" cx="321" cy="120" r="1.7"></circle>
+          <rect class="ext" x="424" y="116" width="178" height="62" rx="6"></rect>
+          <path class="ink-soft" d="M424 134 H602"></path>
+          <circle class="dot" cx="436" cy="125" r="2"></circle>
+          <circle class="dot" cx="445" cy="125" r="2"></circle>
+          <circle class="dot" cx="454" cy="125" r="2"></circle>
         </g>
 
-        <text class="muted" x="30" y="98">tty</text>
-        <text class="url" x="32" y="143">https://docs.example.com</text>
+        <text class="muted" x="30" y="94">tty</text>
+        <text class="url" x="32" y="140">https://docs.example.com</text>
 
         <g class="hoverpop">
-          <text class="act" x="67" y="58" text-anchor="middle" style="fill: var(--bn-accent)">Web tile</text>
-          <text class="act" x="148" y="58" text-anchor="middle">Open ↗ ⌘</text>
-          <text class="act" x="222" y="58" text-anchor="middle">Copy</text>
+          <text class="act" x="67" y="50" text-anchor="middle" style="fill: var(--bn-accent)">Web tile</text>
+          <text class="act" x="148" y="50" text-anchor="middle">Open ↗ ⌘</text>
+          <text class="act" x="222" y="50" text-anchor="middle">Copy</text>
         </g>
 
-        <text class="tag" x="330" y="80">Click</text>
-        <text class="lbl" x="330" y="168">⌘ / Ctrl+Click</text>
+        <text class="tag" x="332" y="70">Click</text>
+        <text class="lbl" x="332" y="170">⌘ / Ctrl+Click</text>
 
-        <text class="muted" x="447" y="94" text-anchor="middle">terminal</text>
-        <text class="tag" x="550" y="70">web tile</text>
+        <text class="muted" x="449" y="90" text-anchor="middle">terminal</text>
+        <text class="tag" x="551" y="65">web tile</text>
         <text class="lbl" x="513" y="160">browser window ↗</text>
-
-        <path class="bubble" d="M280 6 H420 Q428 6 428 14 V24 Q428 32 420 32 H326 L318 42 L316 32 H280 Q272 32 272 24 V14 Q272 6 280 6 Z"></path>
-        <text class="say" x="350" y="23" text-anchor="middle" style="font-size: 11.5px">one open, never two</text>
       </svg>
     </div>
     <h1>Click a link in your terminal. It actually goes where you meant.</h1>
-    <p>Terminal links now open once, in the right place: plain click opens a web tile right beside your terminal, and <code>⌘+Click</code> (or <code>Ctrl+Click</code>) opens your browser.</p>
+    <p>Plain click opens terminal links right beside your terminal in a web tile; hold <code>⌘</code> (or <code>Ctrl</code>) when you click to send them to your external browser instead.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Click = open internally:</strong> bare URLs and OSC 8 hyperlinks open in a web tile beside your terminal, and canonical HexoKit tab links jump straight to that tab.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong><code>⌘+Click</code> / <code>Ctrl+Click</code> = open externally:</strong> launches your system browser, and HexoKit swallows the click before tmux or TUIs see it — no more double-opens.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Hover card &amp; mobile bar:</strong> hover any link on desktop for <strong>Web tile · Open ↗ · Copy</strong> (showing the real destination on masked OSC 8 links); tap on mobile for the bottom action bar.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Click = open internally:</strong> opens URLs in a web tile beside your terminal — and jumps straight to the tab for HexoKit tab links.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong><code>⌘+Click</code> / <code>Ctrl+Click</code> = open externally:</strong> opens the link in your browser when you want a full window.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Hover card &amp; mobile bar:</strong> hover any link on desktop for <strong>Web tile · Open ↗ · Copy</strong> (showing the real URL on masked links); tap on mobile for the bottom bar.</span></li>
     </ul>
   </main>
 </body>
