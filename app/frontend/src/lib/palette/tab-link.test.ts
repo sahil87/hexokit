@@ -225,7 +225,7 @@ describe("resolvePasteJumpAction", () => {
   it("renders disabled guidance for unknown host-short aliases and remote pane-only refs", () => {
     const unknown = resolvePasteJumpAction(makeInput({ query: "ghost/hexokit/@12" }));
     expect(unknown?.disabled).toBe(true);
-    expect(unknown?.description).toBe('Unknown host "ghost" — add in Settings → Remote');
+    expect(unknown?.description).toBe('Unknown host "ghost" — add in Settings → Hosts');
 
     const remotePane = resolvePasteJumpAction(
       makeInput({ query: "loom2/hexokit/%7", inShell: true }),

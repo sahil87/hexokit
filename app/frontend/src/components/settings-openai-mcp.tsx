@@ -33,7 +33,7 @@ const COMPACT_STATE_LABEL: Record<OpenAIMCPSignal["state"], string> = {
 };
 
 /**
- * Collapsible wrapper for the ChatGPT connector rows in Settings → Remote →
+ * Collapsible wrapper for the ChatGPT connector rows in Settings → Hosts →
  * Connections. Collapsed by default while off so the niche opt-in tunnel
  * doesn't clutter Settings; auto-expands when the connector is enabled (so an
  * active outbound tunnel is never hidden) or when deep-linked directly to
@@ -94,7 +94,7 @@ export function OpenAIMCPDisclosure({ registry }: { registry: OpenAIMCPRegistry 
 }
 
 /**
- * The ChatGPT connector rows in Settings → Remote → Connections
+ * The ChatGPT connector rows in Settings → Hosts → Connections
  * (docs/specs/openai-mcp.md § The curated row): the switch and tunnel ID ride
  * the settings registry; the API key is write-only through its own route and is
  * never prefilled or read back; the status line and Restart come from the

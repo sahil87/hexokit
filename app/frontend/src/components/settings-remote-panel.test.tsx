@@ -5,6 +5,9 @@ import { ToastProvider } from "@/components/toast";
 import { SettingsScopeProvider } from "@/components/settings-scope-mark";
 import { TipGroup } from "@/components/tip";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
+import { InstanceAccentValueProvider, type InstanceAccent } from "@/contexts/instance-accent-context";
+import { InstanceNameValueProvider, type InstanceName } from "@/contexts/instance-name-context";
+import { SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
 import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-signal";
 import type { ShellServer } from "@/lib/shell";
 import { stubMatchMedia } from "@/test-utils/match-media";
@@ -99,20 +102,35 @@ function renderPanel({
   tailscale = null,
   hostsGen = 0,
   registry = makeRegistry(),
+  address,
+  arrival,
+  instanceName,
+  instanceAccent,
 }: {
   surface?: "browser" | "shell";
   hostName?: string;
   tailscale?: TailscaleSignal | null;
   hostsGen?: number;
   registry?: RemoteRegistrySlice;
+  address?: SettingsAddress;
+  arrival?: number;
+  instanceName?: InstanceName;
+  instanceAccent?: InstanceAccent;
 } = {}) {
+  let content = <SettingsRemotePanel registry={registry} address={address} arrival={arrival} />;
+  if (instanceAccent) {
+    content = <InstanceAccentValueProvider value={instanceAccent}>{content}</InstanceAccentValueProvider>;
+  }
+  if (instanceName) {
+    content = <InstanceNameValueProvider value={instanceName}>{content}</InstanceNameValueProvider>;
+  }
   return render(
     <ThemeProvider>
       <ToastProvider>
         <TipGroup>
           <StandaloneSessionContextProvider value={{}} tailscale={tailscale} hostsGen={hostsGen}>
             <SettingsScopeProvider surface={surface} hostName={hostName} appAvailable={surface === "shell"}>
-              <SettingsRemotePanel registry={registry} />
+              {content}
             </SettingsScopeProvider>
           </StandaloneSessionContextProvider>
         </TipGroup>
@@ -415,7 +433,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     renderPanel({ surface: "browser", tailscale: makeStatus() });
     await waitFor(() => expect(getHosts).toHaveBeenCalledTimes(1));
 
-    const otherHostsSection = screen.getByRole("region", { name: "Other hosts" });
+    const otherHostsSection = screen.getByRole("region", { name: "Hosts" });
     expect(within(otherHostsSection).getByRole("img", { name: /Stored on loom/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add host" }));
@@ -505,9 +523,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     const driftEl = within(corpRow).getByTestId("host-drift-corp");
     expect(driftEl).toHaveTextContent("Canonical URL: https://hk-corp.tail1234.ts.net");
     expect(within(driftEl).getByRole("button", { name: "Use this URL" })).toBeInTheDocument();
-    expect(within(corpRow).getByRole("link", { name: "Configure host" })).toHaveAttribute(
+    expect(within(corpRow).getByRole("link", { name: "Switch to Host" })).toHaveAttribute(
       "href",
-      "https://rk.company.com/?settings=remote",
+      "https://rk.company.com",
     );
 
     fireEvent.click(within(corpRow).getByRole("button", { name: "Copy URL for corp" }));
@@ -617,14 +635,14 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     const remoteRow = await screen.findByTestId("other-host-row-Loom 2");
     expect(within(remoteRow).getByText("tailnet")).toBeInTheDocument();
 
-    const otherHostsSection = screen.getByRole("region", { name: "Other hosts" });
+    const otherHostsSection = screen.getByRole("region", { name: "Hosts in this app" });
     expect(within(otherHostsSection).getByRole("img", { name: /Stored in HexoKit Desktop/ })).toBeInTheDocument();
 
     // Local shell host must NOT render Peers subsection.
     expect(screen.queryByTestId("remote-host-peers")).not.toBeInTheDocument();
 
-    // Older shell lacking hosts.configure falls back to servers.switch when clicking Configure host.
-    fireEvent.click(within(remoteRow).getByRole("button", { name: "Configure host" }));
+    // Clicking Switch to Host switches directly via servers.switch.
+    fireEvent.click(within(remoteRow).getByRole("button", { name: "Switch to Host" }));
     await waitFor(() => expect(switchFn).toHaveBeenCalledWith("remote-id"));
 
     fireEvent.click(within(remoteRow).getByRole("button", { name: "Remove" }));
@@ -887,7 +905,7 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
   });
 
   it("retains canonicalUrl silently on local entry for self-dedupe and Share from this computer while keeping one URL + Copy per row", async () => {
-    const configureFn = vi.fn().mockResolvedValue({ ok: true });
+    const switchFn = vi.fn().mockResolvedValue({ ok: true });
     const setUrlFn = vi.fn().mockResolvedValue({ ok: true, url: "https://hk-corp.tail1234.ts.net" });
     const hostList: ShellServer[] = [
       {
@@ -929,8 +947,8 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
         list: vi.fn().mockImplementation(async () => ({ ok: true, hosts: [...hostList] })),
         add: vi.fn(),
         remove: vi.fn(),
-        switch: vi.fn(),
-        configure: configureFn,
+        switch: switchFn,
+        configure: vi.fn().mockResolvedValue({ ok: true }),
         setUrl: setUrlFn,
         probe: vi.fn(),
         check: vi.fn().mockResolvedValue({
@@ -970,9 +988,9 @@ describe("SettingsRemotePanel — Section 2 (Other hosts) & Peers on remote shel
     fireEvent.click(within(macRow).getByRole("button", { name: "Copy URL for macbook" }));
     await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("http://127.0.0.1:6123"));
 
-    // Configure host invokes hosts.configure(id).
-    fireEvent.click(within(macRow).getByRole("button", { name: "Configure host" }));
-    await waitFor(() => expect(configureFn).toHaveBeenCalledWith("local-mac"));
+    // Switch to Host invokes hosts.switch(id).
+    fireEvent.click(within(macRow).getByRole("button", { name: "Switch to Host" }));
+    await waitFor(() => expect(switchFn).toHaveBeenCalledWith("local-mac"));
 
     // Custom-domain drift in Desktop Shell invokes hosts.setUrl(id, canonicalUrl).
     const corpRow = await screen.findByTestId("other-host-row-corp");
@@ -1457,5 +1475,139 @@ describe("SettingsRemotePanel — Link new host & Run over SSH", () => {
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
     expect(within(connections).getByRole("switch", { name: "ChatGPT connector" })).toBeInTheDocument();
+  });
+});
+
+describe("SettingsRemotePanel — Self row, section order, inline swatch picker, Edit / Edit URL, and addHost deep link", () => {
+  it("renders sections in order (Hosts → This host with SSH host last → Connections) and shows raw hostname hint", () => {
+    renderPanel({
+      surface: "browser",
+      hostName: "loom",
+      instanceName: {
+        hostname: "loom-box.local",
+        instanceName: "My Loom",
+        displayName: "My Loom",
+        setInstanceName: vi.fn(),
+      },
+    });
+    const panel = screen.getByTestId("settings-remote-panel");
+    const sections = within(panel).getAllByRole("region");
+    expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Hosts",
+      "This host (My Loom)",
+      "Connections",
+    ]);
+    const thisHost = sections[1];
+    expect(within(thisHost).getByText("loom-box.local")).toBeInTheDocument();
+    const sshInput = within(thisHost).getByLabelText("SSH host");
+    const allAnchorEls = Array.from(thisHost.querySelectorAll("[data-settings-anchor], .settings-scope-row"));
+    expect(allAnchorEls[allAnchorEls.length - 1]).toContainElement(sshInput);
+  });
+
+  it("includes self row in shell and browser, supports inline HostSwatchPopover, self Edit, and non-self Edit URL", async () => {
+    const setColor = vi.fn();
+    const setInstanceName = vi.fn();
+    const renameFn = vi.fn().mockResolvedValue({ ok: true });
+    const setUrlFn = vi.fn().mockResolvedValue({ ok: true, url: "https://hk-loom2-v2.tail1234.ts.net" });
+    window.runkitShell = {
+      version: "1.0.0",
+      platform: "darwin",
+      servers: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          servers: [
+            { id: "self-id", name: "macbook", url: "http://127.0.0.1:6123", active: true, current: true },
+            { id: "peer-id", name: "loom2", url: "https://hk-loom2.tail1234.ts.net", active: false, current: false },
+          ],
+        }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        rename: renameFn,
+      },
+      hosts: {
+        list: vi.fn().mockResolvedValue({
+          ok: true,
+          hosts: [
+            { id: "self-id", name: "macbook", url: "http://127.0.0.1:6123", active: true, current: true },
+            { id: "peer-id", name: "loom2", url: "https://hk-loom2.tail1234.ts.net", active: false, current: false },
+          ],
+        }),
+        add: vi.fn(),
+        remove: vi.fn().mockResolvedValue({ ok: true }),
+        switch: vi.fn().mockResolvedValue({ ok: true }),
+        setUrl: setUrlFn,
+        probe: vi.fn(),
+        check: vi.fn().mockResolvedValue({ ok: true, results: [] }),
+        onChanged: () => () => {},
+      },
+    };
+
+    renderPanel({
+      surface: "shell",
+      hostName: "macbook",
+      instanceName: {
+        hostname: "macbook.local",
+        instanceName: "Mac Studio",
+        displayName: "Mac Studio",
+        setInstanceName,
+      },
+      instanceAccent: {
+        color: "teal-2",
+        isExplicit: true,
+        stripeHex: "#14b8a6",
+        washHex: "#14b8a6",
+        titlebarHex: "#14b8a6",
+        setColor,
+      },
+    });
+
+    const selfRow = await screen.findByTestId("self-host-row");
+    expect(within(selfRow).getByText("THIS HOST")).toBeInTheDocument();
+    expect(within(selfRow).queryByRole("button", { name: "Switch to Host" })).not.toBeInTheDocument();
+
+    // Click self color square -> HostSwatchPopover opens and selects color.
+    fireEvent.click(within(selfRow).getByTestId("self-host-color-square"));
+    const picker = await screen.findByRole("group", { name: "Host color picker" });
+    fireEvent.click(within(picker).getAllByRole("radio")[2]);
+    expect(setColor).toHaveBeenCalled();
+
+    // Edit on self updates instance_name and syncs shell registration label.
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const editSelfDialog = screen.getByRole("dialog", { name: "Edit host" });
+    fireEvent.change(within(editSelfDialog).getByRole("textbox", { name: "Name" }), {
+      target: { value: "Mac Mini" },
+    });
+    fireEvent.click(within(editSelfDialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(setInstanceName).toHaveBeenCalledWith("Mac Mini"));
+    await waitFor(() => expect(renameFn).toHaveBeenCalledWith("self-id", "Mac Mini"));
+
+    // Edit URL on non-self keeps Name disabled with ownership guidance and updates URL only.
+    const peerRow = await screen.findByTestId("other-host-row-loom2");
+    fireEvent.click(within(peerRow).getByRole("button", { name: "Edit URL" }));
+    const editPeerDialog = screen.getByRole("dialog", { name: "Edit host URL" });
+    expect(within(editPeerDialog).getByRole("textbox", { name: "Name" })).toBeDisabled();
+    expect(editPeerDialog).toHaveTextContent("Owned by loom2 — switch to that host to rename it.");
+    fireEvent.change(within(editPeerDialog).getByRole("textbox", { name: "URL" }), {
+      target: { value: "https://hk-loom2-v2.tail1234.ts.net" },
+    });
+    fireEvent.click(within(editPeerDialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(setUrlFn).toHaveBeenCalledWith("peer-id", "https://hk-loom2-v2.tail1234.ts.net"));
+  });
+
+  it("auto-expands + Add host when arriving at SETTINGS_PLACES.addHost and keeps self row read-only URL in browser", () => {
+    renderPanel({
+      surface: "browser",
+      hostName: "loom",
+      address: SETTINGS_PLACES.addHost,
+      arrival: 1,
+    });
+    expect(screen.getByTestId("add-host-form")).toBeInTheDocument();
+
+    const selfRow = screen.getByTestId("self-host-row");
+    expect(within(selfRow).getByText("THIS HOST")).toBeInTheDocument();
+    expect(within(selfRow).queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    fireEvent.click(within(selfRow).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit host" });
+    expect(within(dialog).getByRole("textbox", { name: "URL" })).toBeDisabled();
+    expect(dialog).toHaveTextContent("Current browser origin");
   });
 });

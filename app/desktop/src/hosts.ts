@@ -82,6 +82,12 @@ export type MigrateUrlResult =
   | { ok: true; list: HostList; changed: boolean; host: HostEntry }
   | { ok: false; error: string };
 
+export interface RefreshHostNameResult {
+  list: HostList;
+  name: string;
+  changed: boolean;
+}
+
 const FILE_NAME = "hosts.json";
 
 export function emptyList(): HostList {
@@ -682,6 +688,66 @@ export function setHostName(dir: string, id: string, name: string, yamlPath?: st
   };
   saveHosts(dir, next);
   return next;
+}
+
+/**
+ * Refresh a host's cached display name from `/api/health` when it changed and
+ * does not collide with any other entry. For direct-remote entries with
+ * `yamlPath`, normalizes to the `hosts.yaml` slug and updates `hosts.yaml`
+ * first so subsequent syncs never oscillate. On collision, preserves the
+ * existing stored name untouched.
+ */
+export function refreshCachedHostName(
+  dir: string,
+  id: string,
+  reportedName: string,
+  yamlPath?: string,
+): RefreshHostNameResult {
+  const list = loadHosts(dir);
+  const entry = list.hosts.find((h) => h.id === id);
+  if (!entry) return { list, name: "", changed: false };
+
+  const trimmed = reportedName.trim();
+  if (trimmed === "") return { list, name: entry.name, changed: false };
+
+  const isYamlBacked = Boolean(yamlPath && isDirectRemoteEntry(entry));
+  const targetName = isYamlBacked
+    ? sanitizeYamlHostName(trimmed, entry.url, new Set())
+    : trimmed;
+
+  if (list.hosts.some((h) => h.id !== id && h.name === targetName)) {
+    return { list, name: entry.name, changed: false };
+  }
+
+  if (isYamlBacked && yamlPath) {
+    let yamlCollision = false;
+    const yamlRes = mutateHostsYaml(yamlPath, (file) => {
+      const idx = findMatchingYamlIndex(file.hosts, entry);
+      if (idx < 0) return false;
+      if (file.hosts.some((y, i) => i !== idx && y.name === targetName)) {
+        yamlCollision = true;
+        return false;
+      }
+      if (file.hosts[idx].name === targetName) return false;
+      file.hosts[idx].name = targetName;
+      return true;
+    });
+    if (!yamlRes.ok || yamlCollision) {
+      return { list, name: entry.name, changed: false };
+    }
+  }
+
+  if (entry.name === targetName) {
+    return { list, name: entry.name, changed: false };
+  }
+
+  const next = withPreservedListFlags(
+    list,
+    list.activeId,
+    list.hosts.map((h) => (h.id === id ? { ...h, name: targetName } : h)),
+  );
+  saveHosts(dir, next);
+  return { list: next, name: targetName, changed: true };
 }
 
 /**

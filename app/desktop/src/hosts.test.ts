@@ -23,6 +23,7 @@ import {
   migrateHostUrl,
   moveHost,
   normalizeOrigin,
+  refreshCachedHostName,
   removeHost,
   resolveActiveHost,
   saveHosts,
@@ -1048,13 +1049,48 @@ test("migrateHostUrl updates url and canonicalUrl in place, preserves metadata a
 });
 
 test("mergeSettingsTabIntoRoute preserves pathname and search params while setting settings tab", () => {
-  assert.equal(mergeSettingsTabIntoRoute(undefined, "remote"), "/?settings=remote");
-  assert.equal(mergeSettingsTabIntoRoute("", "remote"), "/?settings=remote");
-  assert.equal(mergeSettingsTabIntoRoute("/", "remote"), "/?settings=remote");
-  assert.equal(mergeSettingsTabIntoRoute("/work/@3", "remote"), "/work/@3?settings=remote");
+  assert.equal(mergeSettingsTabIntoRoute(undefined, "hosts"), "/?settings=hosts");
+  assert.equal(mergeSettingsTabIntoRoute("", "hosts"), "/?settings=hosts");
+  assert.equal(mergeSettingsTabIntoRoute("/", "hosts"), "/?settings=hosts");
+  assert.equal(mergeSettingsTabIntoRoute("/work/@3", "hosts"), "/work/@3?settings=hosts");
   assert.equal(
-    mergeSettingsTabIntoRoute("/work/@3?layout=split&settings=general", "remote"),
-    "/work/@3?layout=split&settings=remote",
+    mergeSettingsTabIntoRoute("/work/@3?layout=split&settings=general", "hosts"),
+    "/work/@3?layout=split&settings=hosts",
   );
-  assert.equal(mergeSettingsTabIntoRoute("//evil.com/path", "remote"), "/?settings=remote");
+  assert.equal(mergeSettingsTabIntoRoute("//evil.com/path", "hosts"), "/?settings=hosts");
+});
+
+test("refreshCachedHostName updates hosts.json and hosts.yaml when changed and skips on collision", () => {
+  const dir = tmpDataDir();
+  const yamlPath = join(dir, "config", "hosts.yaml");
+  const alpha = addHost(dir, "alpha", "https://alpha.tail1234.ts.net", { yamlPath });
+  const peer = addHost(dir, "old-name", "https://loom2.tail1234.ts.net", { yamlPath });
+  const local = addHost(dir, "macbook", "http://127.0.0.1:6123", { yamlPath });
+  assert.equal(alpha.ok && peer.ok && local.ok, true);
+  if (!alpha.ok || !peer.ok || !local.ok) return;
+
+  // Unambiguous direct-remote rename updates both hosts.yaml and hosts.json.
+  const renamed = refreshCachedHostName(dir, peer.host.id, "New Name", yamlPath);
+  assert.equal(renamed.changed, true);
+  assert.equal(renamed.name, "new-name");
+  assert.equal(loadHosts(dir).hosts[1].name, "new-name");
+  const yamlAfter = loadHostsYaml(yamlPath);
+  assert.equal(yamlAfter.ok, true);
+  if (!yamlAfter.ok) return;
+  assert.deepEqual(
+    yamlAfter.file.hosts.map((h) => h.name),
+    ["alpha", "new-name"],
+  );
+
+  // Collision against existing "alpha" preserves "new-name" untouched.
+  const collided = refreshCachedHostName(dir, peer.host.id, "Alpha", yamlPath);
+  assert.equal(collided.changed, false);
+  assert.equal(collided.name, "new-name");
+  assert.equal(loadHosts(dir).hosts[1].name, "new-name");
+
+  // Loopback host refreshes in hosts.json without entering hosts.yaml.
+  const localRenamed = refreshCachedHostName(dir, local.host.id, "Mac Studio", yamlPath);
+  assert.equal(localRenamed.changed, true);
+  assert.equal(localRenamed.name, "Mac Studio");
+  assert.equal(loadHosts(dir).hosts[2].name, "Mac Studio");
 });

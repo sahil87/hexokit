@@ -1,0 +1,57 @@
+id: eq86
+name: 261215-eq86-settings-hosts-self-owned-identity
+created: 2026-12-15T11:25:49Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 6
+    confident: 0
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 91.7
+        reversibility: 89.2
+        competence: 92.5
+        disambiguation: 91.7
+stage_metrics:
+    intake: {started_at: "2026-12-15T11:25:49Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-15T11:27:52Z", first_started_at: "2026-12-15T11:25:49Z", active_s: 113}
+    apply: {started_at: "2026-12-15T11:27:52Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T12:12:14Z", first_started_at: "2026-12-15T11:27:52Z", active_s: 2662}
+    review: {started_at: "2026-12-15T12:12:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T12:32:44Z", first_started_at: "2026-12-15T12:12:14Z", active_s: 1230}
+    hydrate: {started_at: "2026-12-15T12:32:44Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T12:38:12Z", first_started_at: "2026-12-15T12:32:44Z", active_s: 328}
+    ship: {started_at: "2026-12-15T12:38:12Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T12:44:06Z", first_started_at: "2026-12-15T12:38:12Z", active_s: 354}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1411
+change_type_source: explicit
+true_impact:
+    added: 3710
+    deleted: 1421
+    net: 2289
+    excluding:
+        added: 1680
+        deleted: 1371
+        net: 309
+    tests:
+        added: 452
+        deleted: 198
+        net: 254
+    computed_at: "2026-12-15T12:44:06Z"
+    computed_at_stage: ship
+summary: Settings → Hosts, self-owned instance_name sync, and HostActionsPopover retirement
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T12:44:06Z

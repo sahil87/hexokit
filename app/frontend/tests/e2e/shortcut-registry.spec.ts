@@ -457,7 +457,7 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
    *
    * Steps:
    * 1. Open `/default/1`; press Shift+Ctrl+, → the dialog opens on General
-   *    (Instance name visible).
+   *    (Auto-name tabs visible).
    * 2. Press Shift+Ctrl+/ → the dialog stays open, now on the Shortcuts tab.
    * 3. Press Shift+Ctrl+, → the dialog closes (from the Shortcuts tab).
    * 4. Press Shift+Ctrl+/ → the dialog opens on Shortcuts.
@@ -473,7 +473,7 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
     await page.keyboard.press("Shift+Control+Comma");
     await expect(settingsDialog(page)).toBeVisible();
     await expect(tab(page, "General")).toHaveAttribute("aria-selected", "true");
-    await expect(settingsDialog(page).getByLabel("Instance name")).toBeVisible();
+    await expect(settingsDialog(page).getByRole("switch", { name: "Auto-name tabs" })).toBeVisible();
 
     // ⇧Ctrl+/ while open on General SWITCHES to Shortcuts (no close).
     await page.keyboard.press("Shift+Control+Slash");
@@ -504,7 +504,7 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
    *    renders.
    * 3. Focus the Appearance tab; press ArrowDown → Agents selects and takes
    *    focus.
-   * 4. Press ArrowDown again → Remote selects and takes focus.
+   * 4. Press ArrowDown again → Hosts selects and takes focus.
    * 5. Press ArrowDown again → Shortcuts selects and takes focus.
    * 6. Press ArrowDown again → All settings selects and takes focus (the
    *    registry-table tab is the rail's last entry).
@@ -522,14 +522,14 @@ test.describe("tabbed settings dialog deep-links (260818-bncw)", () => {
     await expect(settingsDialog(page).getByRole("group", { name: "Theme mode" })).toBeVisible();
 
     // Roving arrow keys: ArrowDown from the focused tab activates the next —
-    // the rail order is General, Appearance, Agents, Remote, Shortcuts, All settings.
+    // the rail order is General, Appearance, Agents, Hosts, Shortcuts, All settings.
     await tab(page, "Appearance").focus();
     await page.keyboard.press("ArrowDown");
     await expect(tab(page, "Agents")).toHaveAttribute("aria-selected", "true");
     await expect(tab(page, "Agents")).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(tab(page, "Remote")).toHaveAttribute("aria-selected", "true");
-    await expect(tab(page, "Remote")).toBeFocused();
+    await expect(tab(page, "Hosts")).toHaveAttribute("aria-selected", "true");
+    await expect(tab(page, "Hosts")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(tab(page, "Shortcuts")).toHaveAttribute("aria-selected", "true");
     await expect(tab(page, "Shortcuts")).toBeFocused();

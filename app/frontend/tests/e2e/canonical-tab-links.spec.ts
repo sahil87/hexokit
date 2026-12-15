@@ -213,7 +213,7 @@ test("desktop row flyout link register and Copy tab link action copy canonical U
  * 2. Open Command Palette, run `Tab: Copy Short Address` then `Tab: Copy Tab Link`, asserting clipboard values.
  * 3. Re-open palette, paste `https://hk-loom1.tail1234.ts.net/default/2`, verify top `Jump to loom1 › default › @2` row, press Enter, and assert route moves to `/default/2`.
  * 4. Re-open palette, paste `default/%7`, press Enter, and assert pane lookup navigates back to `/default/1`.
- * 5. Re-open palette, paste `unknown/work/@9`, assert disabled row with `Unknown host "unknown" — add in Settings → Remote`; replace with `loom2/work/@9`, press Enter, and assert `window.open` is called with `https://hk-loom2.tail1234.ts.net/work/9`.
+ * 5. Re-open palette, paste `unknown/work/@9`, assert disabled row with `Unknown host "unknown" — add in Settings → Hosts`; replace with `loom2/work/@9`, press Enter, and assert `window.open` is called with `https://hk-loom2.tail1234.ts.net/work/9`.
  */
 test("command palette copies tab links and resolves Paste-to-Jump across same-host, pane lookup, and remote hosts", async ({
   page,
@@ -261,7 +261,7 @@ test("command palette copies tab links and resolves Paste-to-Jump across same-ho
   await page.evaluate(() => document.dispatchEvent(new CustomEvent("palette:open")));
   await input.fill("unknown/work/@9");
   await expect(firstOption).toHaveAttribute("aria-disabled", "true");
-  await expect(firstOption).toContainText('Unknown host "unknown" — add in Settings → Remote');
+  await expect(firstOption).toContainText('Unknown host "unknown" — add in Settings → Hosts');
 
   await input.fill("loom2/work/@9");
   await expect(firstOption).toContainText("Jump to loom2 › work › @9");

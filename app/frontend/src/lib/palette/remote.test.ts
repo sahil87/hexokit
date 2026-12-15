@@ -2,15 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { buildRemoteActions } from "./remote";
 
 describe("buildRemoteActions", () => {
-  it("lists only Settings: Remote when canonicalUrl is absent or empty", () => {
+  it("lists only Settings: Hosts when canonicalUrl is absent or empty", () => {
     const onOpenSettings = vi.fn();
     const onCopyCanonicalUrl = vi.fn();
 
     expect(buildRemoteActions({ canonicalUrl: null, onOpenSettings, onCopyCanonicalUrl }).map((a) => a.id)).toEqual([
-      "settings-remote",
+      "settings-hosts",
     ]);
     expect(buildRemoteActions({ canonicalUrl: "   ", onOpenSettings, onCopyCanonicalUrl }).map((a) => a.id)).toEqual([
-      "settings-remote",
+      "settings-hosts",
     ]);
   });
 
@@ -24,7 +24,7 @@ describe("buildRemoteActions", () => {
       onCopyCanonicalUrl,
     });
     expect(actions.map((a) => ({ id: a.id, label: a.label }))).toEqual([
-      { id: "settings-remote", label: "Settings: Remote" },
+      { id: "settings-hosts", label: "Settings: Hosts" },
       { id: "remote-copy-canonical-url", label: "Remote: Copy canonical URL" },
     ]);
 

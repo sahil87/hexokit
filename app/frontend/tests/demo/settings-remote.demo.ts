@@ -1,9 +1,7 @@
 /**
- * Demo: Settings → Remote tab (desktop and mobile). Before: Other hosts renders
- * `+ Add host` (without the CLI helper hint) alongside a separate `Add via SSH`
- * button. After: Other hosts consolidates onboarding into `+ Add host` (with
- * the `xk tailscale on` / `xk whoami` helper hint) and `Link new host` (strictly
- * gated `Run on remote machine` command variants + collapsed `Run over SSH` tab).
+ * Demo: Settings → Hosts tab (desktop and mobile). Before: Remote tab
+ * renders This host first and Other hosts second. After: Hosts tab places Hosts
+ * (incl. self) first, This host second (with SSH host last), and Connections third.
  *
  * Runs only under `just demo settings-remote` (optionally `--before`),
  * against the throwaway e2e rig, desktop and mobile.
@@ -66,14 +64,14 @@ test.describe("settings-remote demo", () => {
   });
 
   /**
-   * Proves: Settings → Remote manages embedded Tailscale state and peer hosts
-   * cleanly on both desktop and mobile viewports alongside palette entries, and
-   * consolidates onboarding into `+ Add host` and `Link new host`.
+   * Proves: Settings → Hosts manages the host directory (including self) and
+   * embedded Tailscale state cleanly on both desktop and mobile viewports
+   * alongside palette entries.
    *
    * Steps:
    * 1. Clean any prior `loom-2` host entry; mock `/ws/state` with
    *    `waiting_cert`; open `/` and open Settings via the palette.
-   * 2. Select `Remote`, show `waiting_cert`, then emit `ready` to reveal
+   * 2. Select `Hosts`, show `waiting_cert`, then emit `ready` to reveal
    *    Canonical URL + MCP endpoint.
    * 3. Open `+ Add host` (verifying the CLI hint on the PR build), fill the
    *    peer origin, wait for the live `/api/health` probe preview, save, and
@@ -81,9 +79,9 @@ test.describe("settings-remote demo", () => {
    * 4. On the PR build, open `Link new host`, toggle `Already installed`,
    *    switch to `Run over SSH`, and close the panel.
    * 5. Toggle the ChatGPT connector disclosure, open the command palette to
-   *    filter `Remote`, and clean up `loom-2`.
+   *    filter `Hosts` / `Remote: Copy`, and clean up `loom-2`.
    */
-  test("Settings Remote tab and palette actions", async ({ page }) => {
+  test("Settings Hosts tab and palette actions", async ({ page }) => {
     await page.request.post("/api/hosts/remove", { data: { name: "loom-2" } }).catch(() => undefined);
     await mockStateSocket(page, {
       tailscale: {
@@ -104,8 +102,8 @@ test.describe("settings-remote demo", () => {
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_500);
 
-    const remoteTab = dialog.getByRole("tab", { name: "Remote" });
-    if ((await remoteTab.count()) === 0) {
+    const hostsTab = dialog.getByRole("tab", { name: "Hosts" });
+    if ((await hostsTab.count()) === 0) {
       const legacyMcp = dialog.getByTestId("settings-mcp-endpoint");
       if ((await legacyMcp.count()) > 0) {
         await legacyMcp.scrollIntoViewIfNeeded();
@@ -114,7 +112,7 @@ test.describe("settings-remote demo", () => {
       return;
     }
 
-    await remoteTab.click();
+    await hostsTab.click();
     await expect(dialog.getByText("Provisioning HTTPS certificate…")).toBeVisible();
     await beat(page, 1_200);
 
@@ -177,7 +175,7 @@ test.describe("settings-remote demo", () => {
     await beat(page, 800);
 
     const paletteInput = await openPalette(page);
-    await paletteInput.fill("Remote");
+    await paletteInput.fill("Remote: Copy");
     await expect(page.getByRole("option", { name: "Remote: Copy canonical URL" })).toBeVisible();
     await beat(page, 2_000);
 

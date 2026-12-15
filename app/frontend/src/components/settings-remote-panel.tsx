@@ -22,17 +22,22 @@ import {
   type RemoteRegistrySlice,
 } from "@/components/settings-remote-this-host";
 import { PreferenceRow, SettingsTopic } from "@/components/text-setting-core";
+import { useOptionalInstanceAccent } from "@/contexts/instance-accent-context";
+import { useOptionalInstanceName } from "@/contexts/instance-name-context";
 import { useHostsGen, useTailscale } from "@/contexts/session-context";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { mcpEndpointUrl } from "@/lib/mcp-endpoint";
-import { SETTINGS_PLACES } from "@/lib/settings-address";
+import { SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
 import {
   canConnectShellSsh,
+  canRenameShellHost,
   canUseShellHosts,
   checkShellHosts,
   listShellHosts,
   listShellServers,
   onShellHostsChanged,
   onShellServersChanged,
+  renameShellHost,
   shellInfo,
   type ShellHostCheckResult,
   type ShellServer,
@@ -86,8 +91,34 @@ function defaultOffStatus(hostName: string, registry: RemoteRegistrySlice): Tail
   });
 }
 
-export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlice }) {
+export function SettingsRemotePanel({
+  registry,
+  address,
+  arrival,
+}: {
+  registry: RemoteRegistrySlice;
+  address?: SettingsAddress;
+  arrival?: number;
+}) {
   const { surface, hostName } = useSettingsScope();
+  const { address: dialogAddress, arrival: dialogArrival } = useSettingsDialog();
+  const instanceNameCtx = useOptionalInstanceName();
+  const instanceAccentCtx = useOptionalInstanceAccent();
+  const effectiveAddress = address ?? dialogAddress;
+  const effectiveArrival = arrival ?? dialogArrival;
+  const autoOpenAdd =
+    effectiveAddress.tab === SETTINGS_PLACES.addHost.tab &&
+    effectiveAddress.section === SETTINGS_PLACES.addHost.section &&
+    effectiveAddress.item === SETTINGS_PLACES.addHost.item;
+  const effectiveDisplayName = instanceNameCtx?.displayName || hostName;
+  const effectiveHostname = instanceNameCtx?.hostname || hostName;
+  const regInstanceName = registry.settingValue("instance_name");
+  const effectiveInstanceName =
+    instanceNameCtx !== null
+      ? instanceNameCtx.instanceName
+      : typeof regInstanceName === "string" && regInstanceName !== ""
+        ? regInstanceName
+        : null;
   const socketStatus = useTailscale();
   const [seededStatus, setSeededStatus] = useState<TailscaleSignal | null>(null);
   const [optimisticStatus, setOptimisticStatus] = useState<TailscaleSignal | null>(null);
@@ -285,47 +316,94 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
 
   const otherHosts = useMemo<OtherHostItem[]>(() => {
     if (surface === "shell") {
-      return shellServers
-        .filter((s) => !isSelfHost(s))
-        .map((s) => {
-          const transport = deriveShellTransport(s.url);
-          const check = shellChecksById[s.id];
-          return {
-            id: s.id,
-            name: s.name,
-            url: s.url,
-            canonicalUrl: s.canonicalUrl,
-            transport,
-            accentColor: s.accentColor,
-            ...(check
-              ? {
-                  check: {
-                    name: check.name,
-                    url: check.url,
-                    transport: transport === "local" ? "http" : transport,
-                    reachable: check.reachable,
-                    latencyMs: check.latencyMs,
-                    version: check.version,
-                    canonicalUrl: check.canonicalUrl,
-                    drift: check.drift ?? false,
-                    ...(check.autoSwitched !== undefined ? { autoSwitched: check.autoSwitched } : {}),
-                    ...(check.previousUrl !== undefined ? { previousUrl: check.previousUrl } : {}),
-                    error: check.error,
-                  },
-                }
-              : {}),
-          };
-        });
+      return shellServers.map((s) => {
+        const self = isSelfHost(s);
+        const transport = deriveShellTransport(s.url);
+        const check = shellChecksById[s.id];
+        return {
+          id: s.id,
+          name: self ? (instanceNameCtx?.displayName || s.name) : s.name,
+          url: s.url,
+          canonicalUrl: s.canonicalUrl,
+          transport,
+          accentColor: self ? (instanceAccentCtx?.color ?? s.accentColor) : s.accentColor,
+          isSelf: self,
+          ...(check
+            ? {
+                check: {
+                  name: check.name,
+                  url: check.url,
+                  transport: transport === "local" ? "http" : transport,
+                  reachable: check.reachable,
+                  latencyMs: check.latencyMs,
+                  version: check.version,
+                  canonicalUrl: check.canonicalUrl,
+                  drift: check.drift ?? false,
+                  ...(check.autoSwitched !== undefined ? { autoSwitched: check.autoSwitched } : {}),
+                  ...(check.previousUrl !== undefined ? { previousUrl: check.previousUrl } : {}),
+                  error: check.error,
+                },
+              }
+            : {}),
+        };
+      });
     }
-    return hostEntries.map((entry) => ({
-      id: entry.name,
-      name: entry.name,
-      url: entry.url,
-      ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
-      transport: entry.transport,
-      check: checksByName[entry.name],
-    }));
-  }, [surface, shellServers, shellChecksById, hostEntries, checksByName]);
+    const selfOrigin = typeof window !== "undefined" ? window.location.origin : "";
+    const selfTransport = deriveShellTransport(selfOrigin);
+    const selfItem: OtherHostItem = {
+      id: "__self__",
+      name: effectiveDisplayName || "this host",
+      url: selfOrigin,
+      transport: selfTransport,
+      accentColor: instanceAccentCtx?.color ?? undefined,
+      isSelf: true,
+      check: {
+        name: effectiveDisplayName || "this host",
+        url: selfOrigin,
+        transport: selfTransport === "local" ? "http" : selfTransport,
+        reachable: true,
+        drift: false,
+      },
+    };
+    return [
+      selfItem,
+      ...hostEntries.map((entry) => ({
+        id: entry.name,
+        name: entry.name,
+        url: entry.url,
+        ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
+        transport: entry.transport,
+        check: checksByName[entry.name],
+      })),
+    ];
+  }, [
+    surface,
+    shellServers,
+    shellChecksById,
+    instanceNameCtx?.displayName,
+    instanceAccentCtx?.color,
+    effectiveDisplayName,
+    hostEntries,
+    checksByName,
+  ]);
+
+  const handleRenameSelf = useCallback(
+    async (id: string, nextInstanceName: string | null) => {
+      if (instanceNameCtx) {
+        instanceNameCtx.setInstanceName(nextInstanceName);
+        registry.syncEntryValue?.("instance_name", nextInstanceName);
+      } else {
+        await registry.commitSetting("instance_name", nextInstanceName);
+      }
+      if (surface === "shell" && canRenameShellHost()) {
+        const nextLabel = nextInstanceName ?? (effectiveHostname || hostName);
+        if (nextLabel) {
+          await renameShellHost(id, nextLabel);
+        }
+      }
+    },
+    [instanceNameCtx, registry, surface, effectiveHostname, hostName],
+  );
 
   const canAddViaSsh =
     surface === "shell"
@@ -336,8 +414,42 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
 
   return (
     <div data-testid="settings-remote-panel" className="space-y-4">
+      <SettingsRemoteOtherHosts
+        scope={surface === "shell" ? "app" : "host"}
+        surface={surface}
+        hosts={otherHosts}
+        loading={surface === "browser" ? hostsLoading : false}
+        listError={surface === "browser" ? hostsError : ""}
+        checking={checking}
+        canCheckReachability={surface === "browser" || useShellHostsBridge}
+        canAddViaSsh={canAddViaSsh}
+        linkTargetCanonicalUrl={linkTargetCanonicalUrl}
+        canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
+        tailscaleEnabled={tailscaleEnabled}
+        selfInstanceName={effectiveInstanceName}
+        selfHostname={effectiveHostname}
+        autoOpenAdd={autoOpenAdd}
+        arrival={effectiveArrival}
+        onEnableTailscale={async () => {
+          await registry.commitSetting("tailscale.enabled", true);
+        }}
+        onSelectSelfColor={(color) => instanceAccentCtx?.setColor(color)}
+        onRenameSelf={handleRenameSelf}
+        onCheckAll={() => void runReachabilityCheck()}
+        onAddedBrowserHost={async () => {
+          await loadHostEntries();
+          await runReachabilityCheck();
+        }}
+        onUpdatedBrowserHost={async () => {
+          await loadHostEntries();
+          await runReachabilityCheck();
+        }}
+        onRemovedBrowserHost={loadHostEntries}
+        onShellHostsRefresh={refreshShellServers}
+      />
       <SettingsRemoteThisHost
-        hostName={hostName}
+        hostName={effectiveDisplayName}
+        rawHostname={instanceNameCtx?.hostname}
         status={status}
         registry={registry}
         onStatusUpdate={setOptimisticStatus}
@@ -359,33 +471,6 @@ export function SettingsRemotePanel({ registry }: { registry: RemoteRegistrySlic
           await addHost({ url: origin, name: server.name });
           await loadHostEntries();
         }}
-      />
-      <SettingsRemoteOtherHosts
-        scope={surface === "shell" ? "app" : "host"}
-        surface={surface}
-        hosts={otherHosts}
-        loading={surface === "browser" ? hostsLoading : false}
-        listError={surface === "browser" ? hostsError : ""}
-        checking={checking}
-        canCheckReachability={surface === "browser" || useShellHostsBridge}
-        canAddViaSsh={canAddViaSsh}
-        linkTargetCanonicalUrl={linkTargetCanonicalUrl}
-        canEnableTailscaleOnTarget={canEnableTailscaleOnTarget}
-        tailscaleEnabled={tailscaleEnabled}
-        onEnableTailscale={async () => {
-          await registry.commitSetting("tailscale.enabled", true);
-        }}
-        onCheckAll={() => void runReachabilityCheck()}
-        onAddedBrowserHost={async () => {
-          await loadHostEntries();
-          await runReachabilityCheck();
-        }}
-        onUpdatedBrowserHost={async () => {
-          await loadHostEntries();
-          await runReachabilityCheck();
-        }}
-        onRemovedBrowserHost={loadHostEntries}
-        onShellHostsRefresh={refreshShellServers}
       />
       <SettingsTopic label="Connections">
         <McpEndpointRow />

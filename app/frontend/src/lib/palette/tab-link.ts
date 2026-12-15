@@ -263,7 +263,7 @@ export function resolvePasteJumpAction(input: ResolvePasteJumpInput): PaletteAct
       return {
         id: "paste-jump",
         label,
-        description: `Unknown host "${ref.host}" — add in Settings → Remote`,
+        description: `Unknown host "${ref.host}" — add in Settings → Hosts`,
         disabled: true,
         onSelect: () => {},
       };

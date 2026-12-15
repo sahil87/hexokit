@@ -14,7 +14,7 @@
  */
 
 import { getHealth, type HealthResponse, type HostTransport } from "@/api/client";
-import { isSettingsTab, type SettingsTab } from "@/lib/settings-address";
+import { parseSettingsTab, type SettingsTab } from "@/lib/settings-address";
 import type { AppZoomStep } from "./app-zoom";
 import { parseStripPrefs, type StripEffect, type StripPrefs, type StoredStripMotion } from "./shell-strip";
 import { parseViewerPrefs, type ViewerPrefs, type ViewerPrefKey, type ViewerPrefValue } from "./viewer-prefs";
@@ -956,8 +956,9 @@ export async function configureShellHost(id: string): Promise<boolean> {
 export function onShellOpenSettings(handler: (tab: SettingsTab) => void): () => void {
   return subscribe("hosts", "onOpenSettings", (payload) => {
     if (typeof payload !== "object" || payload === null || !("tab" in payload)) return;
-    if (typeof payload.tab === "string" && isSettingsTab(payload.tab)) {
-      handler(payload.tab);
+    if (typeof payload.tab === "string") {
+      const tab = parseSettingsTab(payload.tab);
+      if (tab) handler(tab);
     }
   });
 }

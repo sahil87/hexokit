@@ -47,59 +47,11 @@ import { MENU_ROW_KBD_CLASS } from "@/components/controls";
 import { useAppZoom } from "@/hooks/use-app-zoom";
 import { useActionChords } from "@/hooks/use-action-chord";
 import {
-  useTextSettingDraft,
-  textSettingInputClass,
-  TextSettingError,
   SettingsTopic,
   PreferenceRow,
 } from "@/components/text-setting-core";
 import { SettingsAgentsPanel } from "@/components/settings-agents-panel";
 import { SettingsRemotePanel } from "@/components/settings-remote-panel";
-
-/**
- * A labeled text setting committed on Enter/blur (the window-rename
- * vocabulary: Enter/blur commit, Escape cancels the edit without closing the
- * dialog). `commit` receives the trimmed value ("" = clear) and may reject —
- * the rejection message renders inline and the input keeps the typed value.
- * The former below-input hint is the row's SUBLABEL now (6j1v).
- */
-function TextSetting({
-  id,
-  label,
-  value,
-  placeholder,
-  hint,
-  meta,
-  anchor,
-  commit,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder: string;
-  hint?: string;
-  meta: string;
-  anchor?: SettingsAddress;
-  commit: (trimmed: string) => Promise<void>;
-}) {
-  const { draft, error, handleCommit, onChange, onKeyDown } = useTextSettingDraft(value, commit);
-
-  return (
-    <PreferenceRow label={label} sublabel={hint} meta={meta} scope="host" htmlFor={id} anchor={anchor}>
-      <input
-        id={id}
-        type="text"
-        value={draft}
-        onChange={onChange}
-        onBlur={handleCommit}
-        onKeyDown={onKeyDown}
-        placeholder={placeholder}
-        className={textSettingInputClass}
-      />
-      <TextSettingError error={error} />
-    </PreferenceRow>
-  );
-}
 
 /** Theme surface: mode buttons + the shared searchable picker rendered inline
  *  (the same `ThemePickerList` core the top-bar modal uses), all driving the
@@ -408,7 +360,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   general: "General",
   appearance: "Appearance",
   agents: "Agents",
-  remote: "Remote",
+  hosts: "Hosts",
   shortcuts: "Shortcuts",
   all: "All settings",
 };
@@ -489,7 +441,7 @@ export function SettingsDialog() {
  *  run on mount without any reopen-staleness bookkeeping. */
 function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   const { activeTab, address, arrival, quietAddress, cancelArrivalRef, setActiveTab } = useSettingsDialog();
-  const { hostname, instanceName, displayName } = useInstanceName();
+  const { displayName } = useInstanceName();
   const { stripeHex } = useInstanceAccent();
   const { confirmed } = useViewerPrefs();
   const shell = isShell();
@@ -573,17 +525,13 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
                   hidden={!active}
                   className="flex-1 min-w-0 min-h-0 overflow-y-auto"
                 >
-                  <div className={tab === "general" || tab === "appearance" || tab === "remote" ? "max-w-3xl" : undefined}>
-                    {active && tab === "general" && (
-                      <GeneralPanel
-                        hostname={hostname}
-                        instanceName={instanceName}
-                        registry={registry}
-                      />
-                    )}
+                  <div className={tab === "general" || tab === "appearance" || tab === "hosts" ? "max-w-3xl" : undefined}>
+                    {active && tab === "general" && <GeneralPanel registry={registry} />}
                     {active && tab === "appearance" && <AppearancePanel />}
                     {active && tab === "agents" && <AgentsTabPanel />}
-                    {active && tab === "remote" && <SettingsRemotePanel registry={registry} />}
+                    {active && tab === "hosts" && (
+                      <SettingsRemotePanel registry={registry} address={address} arrival={arrival} />
+                    )}
                     {active && tab === "all" && <SettingsAllPanel registry={registry} initialQuery={registrySettingKey(address)} />}
                     {active && tab === "shortcuts" && <ShortcutsTabPanel />}
                   </div>
@@ -597,17 +545,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-function GeneralPanel({
-  hostname,
-  instanceName,
-  registry,
-}: {
-  hostname: string;
-  instanceName: string | null;
-  registry: SettingsRegistry;
-}) {
-  const sshHostValue = registry.settingValue("ssh_host");
-  const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
+function GeneralPanel({ registry }: { registry: SettingsRegistry }) {
   const autoNameEntry = registry.entries.find((e) => e.key === "auto_name");
   const prWatchEntry = registry.entries.find((e) => e.key === "pr_nudge");
   const easterEggsEntry = registry.entries.find((e) => e.key === "easter_eggs");
@@ -615,28 +553,6 @@ function GeneralPanel({
   const whatsNewEntry = registry.entries.find((e) => e.key === "announcements.whats_new");
   return (
     <div className="space-y-4">
-      <SettingsTopic label="Identity">
-        <TextSetting
-          id="settings-instance-name"
-          label="Instance name"
-          meta="instance_name"
-          value={instanceName ?? ""}
-          placeholder={hostname || "hostname"}
-          hint="Display name for this instance; empty uses the hostname"
-          anchor={SETTINGS_PLACES.instanceName}
-          commit={(trimmed) => registry.commitSetting("instance_name", trimmed === "" ? null : trimmed)}
-        />
-        <TextSetting
-          id="settings-ssh-host"
-          label="SSH host"
-          meta="ssh_host"
-          value={sshHost}
-          placeholder="alias or user@host"
-          hint="Used verbatim in editor deeplinks; empty derives user@hostname"
-          anchor={SETTINGS_PLACES.sshHost}
-          commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
-        />
-      </SettingsTopic>
       <DaemonAutostartRow />
       <SettingsTopic label="Behaviour">
         <PreferenceRow

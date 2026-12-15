@@ -1,6 +1,6 @@
 /**
- * Pure builder for the command-palette Remote settings and canonical URL actions
- * (Constitution V). `Settings: Remote` is always listed; `Remote: Copy canonical URL`
+ * Pure builder for the command-palette Hosts settings and canonical URL actions
+ * (Constitution V). `Settings: Hosts` is always listed; `Remote: Copy canonical URL`
  * is listed only when a non-empty canonical HTTPS URL is known.
  */
 import type { PaletteAction } from "@/components/command-palette";
@@ -14,8 +14,8 @@ export type RemotePaletteInput = {
 export function buildRemoteActions(input: RemotePaletteInput): PaletteAction[] {
   const actions: PaletteAction[] = [
     {
-      id: "settings-remote",
-      label: "Settings: Remote",
+      id: "settings-hosts",
+      label: "Settings: Hosts",
       onSelect: input.onOpenSettings,
     },
   ];

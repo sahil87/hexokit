@@ -30,7 +30,7 @@ const test = base.extend<{ configHome: string }>({
 });
 
 /**
- * Proves: Settings → Remote → Other hosts in Desktop Shell opens `Link new host`
+ * Proves: Settings → Hosts in Desktop Shell opens `Link new host`
  * → `Run over SSH` without a Tailscale checkbox, streams progress lines
  * including a clickable Tailscale sign-in link, reconciles `hosts.yaml` with NO
  * `remote` tag, and stays in Settings (`switchToHost: false`).
@@ -38,13 +38,13 @@ const test = base.extend<{ configHome: string }>({
  * Steps:
  * 1. Seed `hosts.json` with local `e2e-a` and launch the shell with the SSH stub
  *    preload and `peer-a.test` resolver mapping.
- * 2. Open Settings → Remote, click `Link new host`, select `Run over SSH`
+ * 2. Open Settings → Hosts, click `Link new host`, select `Run over SSH`
  *    (`link-host-tab-ssh`), verify no checkbox is rendered, enter
  *    `user@freshbox`, and click `Connect`.
- * 3. Verify `freshbox` appears in Other hosts, Settings stays open on `e2e-a`,
+ * 3. Verify `freshbox` appears in Hosts in this app, Settings stays open on `e2e-a`,
  *    and `hosts.json` carries NO `remote` field on `freshbox`.
  */
-test("Settings → Remote Link new host (Run over SSH) hands off direct URL without switching or remote tag", async ({
+test("Settings → Hosts Link new host (Run over SSH) hands off direct URL without switching or remote tag", async ({
   configHome,
 }) => {
   const { a } = hostOrigins();
@@ -66,7 +66,7 @@ test("Settings → Remote Link new host (Run over SSH) hands off direct URL with
     const page = await pageByOrigin(app, a, READY_TIMEOUT);
     await page.getByRole("button", { name: "Open settings" }).click();
     const settings = page.getByRole("dialog", { name: "Settings" });
-    await settings.getByRole("tab", { name: "Remote" }).click();
+    await settings.getByRole("tab", { name: "Hosts" }).click();
 
     await settings.getByRole("button", { name: "Link new host" }).click();
     await settings.getByTestId("link-host-tab-ssh").click();

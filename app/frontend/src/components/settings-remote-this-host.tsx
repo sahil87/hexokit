@@ -13,6 +13,7 @@ import { ScopeRow } from "@/components/settings-scope-mark";
 import {
   PreferenceRow,
   SettingsTopic,
+  TextSetting,
   TextSettingError,
   textSettingInputClass,
   useTextSettingDraft,
@@ -31,6 +32,7 @@ export type RemoteRegistrySlice = Pick<SettingsRegistry, "entries" | "settingVal
 
 export interface SettingsRemoteThisHostProps {
   hostName: string;
+  rawHostname?: string;
   status: TailscaleSignal;
   registry: RemoteRegistrySlice;
   onStatusUpdate: (next: TailscaleSignal) => void;
@@ -548,6 +550,7 @@ function RemotePeersSubsection({
 
 export function SettingsRemoteThisHost({
   hostName,
+  rawHostname,
   status,
   registry,
   onStatusUpdate,
@@ -562,9 +565,12 @@ export function SettingsRemoteThisHost({
   const regEnabled = registry.settingValue("tailscale.enabled");
   const enabled = typeof regEnabled === "boolean" ? regEnabled : status.enabled;
   const showStrip = enabled || status.state !== "off";
+  const sshHostValue = registry.settingValue("ssh_host");
+  const sshHost = typeof sshHostValue === "string" ? sshHostValue : "";
+  const headingHint = rawHostname && rawHostname !== hostName ? rawHostname : "";
 
   return (
-    <SettingsTopic label={`This host (${hostName})`} anchor={SETTINGS_PLACES.remoteThisHost}>
+    <SettingsTopic label={`This host (${hostName})`} hint={headingHint} anchor={SETTINGS_PLACES.hostsThisHost}>
       <PreferenceRow
         label="Built-in Tailscale"
         sublabel="Run an embedded Tailscale node inside HexoKit"
@@ -643,6 +649,16 @@ export function SettingsRemoteThisHost({
           onSharePeer={onSharePeer}
         />
       )}
+      <TextSetting
+        id="settings-ssh-host"
+        label="SSH host"
+        meta="ssh_host"
+        value={sshHost}
+        placeholder="alias or user@host"
+        hint="Used verbatim in editor deeplinks; empty derives user@hostname"
+        anchor={SETTINGS_PLACES.sshHost}
+        commit={(trimmed) => registry.commitSetting("ssh_host", trimmed === "" ? null : trimmed)}
+      />
     </SettingsTopic>
   );
 }

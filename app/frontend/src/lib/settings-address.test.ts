@@ -18,16 +18,30 @@ describe("settings address grammar", () => {
     ["appearance/terminal-font", SETTINGS_PLACES.terminalFont],
     ["agents/preset/night-shift", agentPresetAddress("night-shift")],
     ["agents/presets/new", SETTINGS_PLACES.newAgentPreset],
-    ["remote", SETTINGS_PLACES.remote],
-    ["remote/this-host", SETTINGS_PLACES.remoteThisHost],
-    ["remote/other-hosts", SETTINGS_PLACES.remoteOtherHosts],
-    ["remote/mcp", SETTINGS_PLACES.mcp],
-    ["remote/openai-mcp", SETTINGS_PLACES.openaiMcp],
+    ["hosts", SETTINGS_PLACES.hosts],
+    ["hosts/list", SETTINGS_PLACES.hostsList],
+    ["hosts/list/add", SETTINGS_PLACES.addHost],
+    ["hosts/this-host", SETTINGS_PLACES.hostsThisHost],
+    ["hosts/ssh-host", SETTINGS_PLACES.sshHost],
+    ["hosts/mcp", SETTINGS_PLACES.mcp],
+    ["hosts/openai-mcp", SETTINGS_PLACES.openaiMcp],
     ["shortcuts/quake-terminal", { tab: "shortcuts", section: "quake-terminal" }],
     ["all/gui.enabled", SETTINGS_PLACES.gui],
   ] as const)("round-trips %s", (value, expected) => {
     expect(parseSettingsAddress(value)).toEqual(expected);
     expect(serializeSettingsAddress(expected)).toBe(value);
+  });
+
+  it.each([
+    ["remote", SETTINGS_PLACES.hosts],
+    ["remote/other-hosts", SETTINGS_PLACES.hostsList],
+    ["remote/this-host", SETTINGS_PLACES.hostsThisHost],
+    ["remote/mcp", SETTINGS_PLACES.mcp],
+    ["remote/openai-mcp", SETTINGS_PLACES.openaiMcp],
+    ["general/ssh-host", SETTINGS_PLACES.sshHost],
+    ["general/instance-name", SETTINGS_PLACES.hostsList],
+  ] as const)("maps legacy %s to new Hosts address", (legacy, expected) => {
+    expect(parseSettingsAddress(legacy)).toEqual(expected);
   });
 
   it.each([undefined, 42, false, "", "not-a-tab/section/item"])("normalizes %s to General", (value) => {

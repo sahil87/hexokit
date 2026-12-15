@@ -151,6 +151,7 @@ import {
   migrateHostUrl,
   moveHost,
   normalizeOrigin,
+  refreshCachedHostName,
   removeHost,
   resolveActiveHost,
   setActiveHost,
@@ -3781,7 +3782,7 @@ function registerIpcHandlers(): void {
     if (typeof id !== "string") return { ok: false, error: "Invalid request" };
     const win = senderWindow(event);
     if (!win) return { ok: false, error: "No window" };
-    return switchToHost(win, id, { settingsTab: "remote" });
+    return switchToHost(win, id, { settingsTab: "hosts" });
   });
 
   ipcMain.handle("hosts:open-path", (event, payload: unknown): IpcResult => {
@@ -3850,6 +3851,7 @@ function registerIpcHandlers(): void {
     const targets = loadHosts(userDataDir()).hosts.filter(
       (h) => idSet === null || idSet.has(h.id),
     );
+    let nameRefreshed = false;
     const results = await mapWithConcurrency(targets, HOSTS_CHECK_CONCURRENCY, async (host) => {
       const ping = await pingServer(host.url, HEALTH_TIMEOUT_MS);
       if (!ping.ok) {
@@ -3861,12 +3863,27 @@ function registerIpcHandlers(): void {
           error: ping.error,
         };
       }
+      let currentName = host.name;
+      const reportedName =
+        ping.instanceName ?? (host.name === host.url ? ping.hostname : undefined);
+      if (reportedName) {
+        const refreshed = refreshCachedHostName(
+          userDataDir(),
+          host.id,
+          reportedName,
+          resolveHostsYamlPath(),
+        );
+        if (refreshed.changed) {
+          currentName = refreshed.name;
+          nameRefreshed = true;
+        }
+      }
       if (ping.canonicalUrl && canAutoSwitchHostUrl(host, ping.canonicalUrl)) {
         const switched = await tryAutoSwitchHostUrl(host.id, ping.canonicalUrl);
         if (switched.switched) {
           return {
             id: host.id,
-            name: host.name,
+            name: currentName,
             url: switched.url,
             reachable: true,
             latencyMs: ping.latencyMs,
@@ -3885,7 +3902,7 @@ function registerIpcHandlers(): void {
             (host.canonicalUrl !== undefined && ping.canonicalUrl !== host.canonicalUrl));
       return {
         id: host.id,
-        name: host.name,
+        name: currentName,
         url: host.url,
         reachable: true,
         latencyMs: ping.latencyMs,
@@ -3894,6 +3911,9 @@ function registerIpcHandlers(): void {
         ...(drift ? { drift: true } : {}),
       };
     });
+    if (nameRefreshed) {
+      rebuildMenu();
+    }
     return { ok: true, results };
   });
 

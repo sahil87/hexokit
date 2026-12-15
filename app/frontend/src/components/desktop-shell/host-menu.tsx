@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { HostFormDialog } from "@/components/host-form-dialog";
 import { Tip } from "@/components/tip";
 import { useToast } from "@/components/toast";
+import { useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { SETTINGS_PLACES } from "@/lib/settings-address";
 import {
-  addShellHost,
   canAddShellHost,
   canAddShellHostDirect,
   canReorderShellHosts,
+  canUseShellHosts,
   reorderShellHosts,
   switchShellServer,
 } from "@/lib/shell";
@@ -22,19 +23,16 @@ import { HostEditRemoveDialogs, useHostEditRemove } from "./use-host-edit-remove
  * itself is the one-click switcher (a square per host); this menu keeps what a
  * square cannot carry — rows with the origin and accelerator hint, the accent
  * bar, the waiting chip, per-row Edit / Remove / drag-grip, the `+ Add Host…`
- * footer, the Remove confirm, and the HostFormDialog in edit and add modes —
- * and opens from the `+` square or the palette's `Host: Switcher`. It is
- * mounted only while open: its dialog state dies with it.
+ * footer (routing into Settings → Hosts), the Remove confirm, and the Edit
+ * dialog — and opens from the `+` square or the palette's `Host: Switcher`. It
+ * is mounted only while open: its dialog state dies with it.
  *
- * Add Host rides EITHER add path: the additive `servers.addDirect` invoker
- * (the shared HostFormDialog in add mode, in place) or the older
- * `servers.add` welcome-page swap; a shell with neither renders the menu
- * without the footer. Reorder, Remove and Edit are independently
- * capability-gated on their optional invokers, so an older shell degrades to
- * plain marker/name/origin/hint rows. Selecting a host hands off to the
- * shell's `switchToHost` seam (a full page swap with lastPath restore), so
- * there is no optimistic UI for a switch; reorder and rename ARE optimistic
- * through `setServers`, reconciled by `fetchServers`.
+ * Reorder, Remove and Edit are independently capability-gated on their
+ * optional invokers, so an older shell degrades to plain
+ * marker/name/origin/hint rows. Selecting a host hands off to the shell's
+ * `switchToHost` seam (a full page swap with lastPath restore), so there is no
+ * optimistic UI for a switch; reorder and rename ARE optimistic through
+ * `setServers`, reconciled by `fetchServers`.
  *
  * Row order IS the ⌥⌘1–9/Alt+1–9 accelerator map, so a reorder renumbers the
  * hints live and the shell rebuilds its native menu on each committed move.
@@ -77,6 +75,7 @@ export function HostMenu({
   onClose,
 }: HostMenuProps) {
   const { addToast } = useToast();
+  const { openSettings } = useSettingsDialog();
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -87,9 +86,7 @@ export function HostMenu({
   useOccludes("transient", true);
 
   const rows = shellHostMenuRows(servers, platform);
-  // The `+ Add Host…` footer rides the union of the two add paths.
-  const canAdd = canAddShellHost() || canAddShellHostDirect();
-  const canAddDirect = canAddShellHostDirect();
+  const canAdd = canAddShellHost() || canAddShellHostDirect() || canUseShellHosts();
   // The reorder affordances (drag grip, ⌥↑/⌥↓) ride the optional
   // `servers.reorder` invoker — an older shell renders plain rows.
   const canReorder = canReorderShellHosts();
@@ -156,11 +153,8 @@ export function HostMenu({
     platform,
     refocus: refocusRow,
   });
-  const { canRename, canRemove, openEdit, requestRemove } = editRemove;
-  const affordanceCount = (canReorder ? 1 : 0) + (canRemove ? 1 : 0) + (canRename ? 1 : 0);
-
-  // Add Host (footer, addDirect-capable shells): the same dialog in add mode.
-  const [addOpen, setAddOpen] = useState(false);
+  const { canRename, canRemove, canEditRow, openEdit, requestRemove } = editRemove;
+  const affordanceCount = (canReorder ? 1 : 0) + (canRemove ? 1 : 0) + (canRename || editRemove.canSetUrl ? 1 : 0);
 
   // Shared move commit (⌥↑/⌥↓ per keypress): the local list reorders
   // OPTIMISTICALLY so the accelerator hints re-number immediately, and the
@@ -262,10 +256,10 @@ export function HostMenu({
   // reorder capability, ⌥↑/⌥↓ instead MOVES the focused host row. Enter
   // needs no handler — the focused row is a native <button>. Delete/Backspace
   // opens the focused row's remove confirm and F2 its Edit Host dialog.
-  const dialogOpen = editRemove.dialogOpen || addOpen;
+  const dialogOpen = editRemove.dialogOpen;
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      // While either dialog is up its focus trap owns every key.
+      // While a dialog is up its focus trap owns every key.
       if (dialogOpen) return;
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -287,13 +281,13 @@ export function HostMenu({
       }
       if (e.key === "F2") {
         // Edit the focused host row — same gating as Delete/Backspace.
-        if (!canRename) return;
         const idx = itemRefs.current.findIndex((el) => el === document.activeElement);
         if (idx < 0 || idx >= hostCountRef.current) return;
+        const row = rowsRef.current[idx];
+        if (!row || !canEditRow(row)) return;
         e.preventDefault();
         e.stopPropagation();
-        const row = rowsRef.current[idx];
-        if (row) openEdit(row);
+        openEdit(row);
         return;
       }
       // Plain digits select the Nth host row — rendered-list order IS the
@@ -361,7 +355,7 @@ export function HostMenu({
     }
     document.addEventListener("keydown", handleKey, { capture: true });
     return () => document.removeEventListener("keydown", handleKey, { capture: true });
-  }, [rows.length, canAdd, canReorder, canRemove, canRename, dialogOpen, moveHostRow, requestRemove, openEdit, selectHost, onClose]);
+  }, [rows.length, canAdd, canReorder, canRemove, canEditRow, dialogOpen, moveHostRow, requestRemove, openEdit, selectHost, onClose]);
 
   // Focus lands on the `+ Add Host…` footer when an add path exists, else the
   // active row.
@@ -396,20 +390,12 @@ export function HostMenu({
     });
   }, [rows.length, canAdd]);
 
-  // Add Host footer fork: an addDirect-capable shell opens the shared dialog
-  // IN PLACE (the menu stays open behind it; on success the shell swaps the
-  // view anyway). Older shells keep the welcome-page swap — a full page
-  // navigation, so the menu just closes first.
+  // Add Host footer: close the menu and open Settings → Hosts with the Add
+  // host form expanded (the unified Add/Link host surface).
   const openAddHost = useCallback(() => {
-    if (canAddDirect) {
-      setAddOpen(true);
-      return;
-    }
     onClose(false);
-    void addShellHost().then((ok) => {
-      if (!ok) addToast("Shell add host failed", "error");
-    });
-  }, [canAddDirect, addToast, onClose]);
+    openSettings(SETTINGS_PLACES.addHost);
+  }, [onClose, openSettings]);
   return (
     // Anchored under the opener inside the strip (which clips nothing below
     // it); both dialogs render inside the container so their backdrop
@@ -519,8 +505,8 @@ export function HostMenu({
                       `has` covers the cluster's own buttons when tabbed. */}
                   {affordanceCount > 0 && (
                     <div className="invisible absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded bg-bg-card px-1 py-0.5 group-hover:visible group-has-[:focus-visible]:visible">
-                      {canRename && (
-                        <Tip label="Edit">
+                      {canEditRow(row) && (
+                        <Tip label={row.active ? "Edit" : "Edit URL"}>
                           <button
                             type="button"
                             aria-label="Edit"
@@ -615,15 +601,6 @@ export function HostMenu({
           {/* Dialogs stay inside the container so their backdrop mousedown
               never trips the menu's outside-click close. */}
           <HostEditRemoveDialogs flow={editRemove} />
-          {addOpen && (
-            <HostFormDialog
-              mode="add"
-              title="Add host"
-              submitLabel="Add Host"
-              onSuccess={() => setAddOpen(false)}
-              onCancel={() => setAddOpen(false)}
-            />
-          )}
     </div>
   );
 }
