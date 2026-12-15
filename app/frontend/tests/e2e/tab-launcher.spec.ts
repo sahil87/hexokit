@@ -308,4 +308,158 @@ test.describe("tab & split launcher and board shortcuts", () => {
     await page.getByRole("option", { name: /Tab: New Tab Launcher/ }).click();
     await expect(page.getByRole("dialog", { name: "New Tab" })).toBeVisible();
   });
+
+  /**
+   * Proves: the tab launcher reflects per-agent fork capabilities across all 8
+   * supported CLIs — enabling Fork with provider-specific subtitles for
+   * forkable agents (`claude`, `codex`, `pi`), showing `<cli> cannot fork` for
+   * non-forkable tracked agents (`agy`, `copilot`, `gemini`, `kimi`,
+   * `opencode`), showing `session not tracked` for an unverified live agent
+   * pane, and reserving `no active agent` for plain shells — and triggers
+   * `POST /api/windows/{id}/fork` when launching a fork on `codex` and `pi`.
+   *
+   * Steps:
+   * 1. Spoof macOS platform; stub `/api/windows/{id}/fork` and emit sessions
+   *    containing one tab per supported CLI (`claude`, `codex`, `pi`, `agy`,
+   *    `copilot`, `gemini`, `kimi`, `opencode`), an untracked `codex` pane, and
+   *    a plain `zsh` shell.
+   * 2. Visit each tab, open the launcher via `Tab: New Tab Launcher`, and
+   *    verify `launcher-option-fork-here` and `launcher-option-fork-wt` enabled
+   *    state and exact subtitle/disabled copy.
+   * 3. Launch `fork-here` (`3`) on the `codex` tab and `fork-wt` (`6`) on the
+   *    `pi` tab and assert the corresponding fork POST requests fired.
+   */
+  test("tab launcher shows accurate fork state across all supported agents", async ({ page }) => {
+    test.setTimeout(30_000);
+    await spoofMacPlatform(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const forkUrls: string[] = [];
+    await page.routeWebSocket(/\/ws\/terminals/, () => {});
+    await page.route("**/api/windows/*/select*", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }),
+    );
+    await page.route("**/api/windows/*/fork*", (route) => {
+      forkUrls.push(route.request().url());
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          server: SERVER,
+          session: "dev",
+          window: "forked",
+          windowId: "@99",
+        }),
+      });
+    });
+    await page.route("**/api/servers", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([{ name: SERVER, sessionCount: 1 }]),
+      }),
+    );
+    await page.route("**/api/boards", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+    );
+
+    type AgentRow = {
+      id: string;
+      index: number;
+      name: string;
+      command: string;
+      provider?: string;
+      canFork?: boolean;
+      paneAvailable?: boolean;
+      wantDisabled: boolean;
+      wantHereText: string;
+      wantWtText: string;
+    };
+
+    const rows: AgentRow[] = [
+      { id: "@1", index: 0, name: "claude-tab", command: "claude", provider: "claude", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch claude chat here", wantWtText: "Fresh worktree + claude fork" },
+      { id: "@2", index: 1, name: "codex-tab", command: "codex", provider: "codex", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch codex chat here", wantWtText: "Fresh worktree + codex fork" },
+      { id: "@3", index: 2, name: "pi-tab", command: "pi", provider: "pi", canFork: true, paneAvailable: true, wantDisabled: false, wantHereText: "Branch pi chat here", wantWtText: "Fresh worktree + pi fork" },
+      { id: "@4", index: 3, name: "agy-tab", command: "agy", provider: "agy", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "agy cannot fork", wantWtText: "agy cannot fork" },
+      { id: "@5", index: 4, name: "copilot-tab", command: "copilot", provider: "copilot", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "copilot cannot fork", wantWtText: "copilot cannot fork" },
+      { id: "@6", index: 5, name: "gemini-tab", command: "gemini", provider: "gemini", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "gemini cannot fork", wantWtText: "gemini cannot fork" },
+      { id: "@7", index: 6, name: "kimi-tab", command: "kimi", provider: "kimi", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "kimi cannot fork", wantWtText: "kimi cannot fork" },
+      { id: "@8", index: 7, name: "opencode-tab", command: "opencode", provider: "opencode", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "opencode cannot fork", wantWtText: "opencode cannot fork" },
+      { id: "@9", index: 8, name: "codex-untracked", command: "codex", canFork: false, paneAvailable: true, wantDisabled: true, wantHereText: "session not tracked", wantWtText: "session not tracked" },
+      { id: "@10", index: 9, name: "shell-tab", command: "zsh", canFork: false, paneAvailable: false, wantDisabled: true, wantHereText: "no active agent", wantWtText: "no active agent" },
+    ];
+
+    const windows = rows.map((r) => ({
+      windowId: r.id,
+      index: r.index,
+      name: r.name,
+      worktreePath: "/tmp/repo",
+      activity: "idle",
+      isActiveWindow: r.index === 0,
+      activityTimestamp: 0,
+      agentState: r.provider ? "idle" : undefined,
+      agentProvider: r.provider,
+      agentCanFork: r.canFork,
+      agentPaneAvailable: r.paneAvailable,
+      panes: [
+        {
+          paneId: `%${r.index + 1}`,
+          paneIndex: 0,
+          cwd: "/tmp/repo",
+          command: r.command,
+          isActive: true,
+          gitBranch: "main",
+        },
+      ],
+    }));
+
+    await mockStateSocket(page, { sessions: JSON.stringify([{ name: "dev", windows }]) });
+
+    await page.goto(`/${SERVER}/1`);
+    await expect(page.getByText("claude-tab").first()).toBeVisible();
+    await expect(page.getByTestId("surface-tile-tty")).toBeVisible();
+
+    const openLauncher = async () => {
+      await page.keyboard.press("Meta+KeyK");
+      const input = page.getByPlaceholder("Type a command");
+      await expect(input).toBeVisible();
+      await input.fill("Tab: New Tab Launcher");
+      await page.getByRole("option", { name: /Tab: New Tab Launcher/ }).click();
+      await expect(page.getByRole("dialog", { name: "New Tab" })).toBeVisible();
+    };
+
+    for (const row of rows) {
+      if (row.index > 0) {
+        await page.getByRole("treeitem", { name: new RegExp(`\\b${row.name}\\b`) }).getByRole("button", { name: new RegExp(`\\b${row.name}\\b`) }).first().click();
+        await expect(page.getByRole("group", { name: `Tab: ${row.name}` })).toBeVisible();
+      }
+      await openLauncher();
+      const forkHere = page.getByTestId("launcher-option-fork-here");
+      const forkWt = page.getByTestId("launcher-option-fork-wt");
+      if (row.wantDisabled) {
+        await expect(forkHere).toBeDisabled();
+        await expect(forkWt).toBeDisabled();
+      } else {
+        await expect(forkHere).toBeEnabled();
+        await expect(forkWt).toBeEnabled();
+      }
+      await expect(forkHere).toContainText(row.wantHereText);
+      await expect(forkWt).toContainText(row.wantWtText);
+
+      if (row.id === "@2") {
+        await page.keyboard.press("3");
+      } else if (row.id === "@3") {
+        await page.keyboard.press("6");
+      } else {
+        await page.keyboard.press("Escape");
+      }
+      await expect(page.getByRole("dialog", { name: "New Tab" })).toBeHidden();
+    }
+
+    await expect.poll(() => forkUrls.length).toBe(2);
+    expect(decodeURIComponent(forkUrls[0])).toContain("/api/windows/@2/fork");
+    expect(forkUrls[0]).not.toContain("where=worktree");
+    expect(decodeURIComponent(forkUrls[1])).toContain("/api/windows/@3/fork");
+    expect(forkUrls[1]).toContain("where=worktree");
+  });
 });

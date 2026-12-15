@@ -11,6 +11,7 @@ import {
   optionAt,
   optionByKey,
   radialPiePath,
+  subtitleForOption,
   type TabLauncherContext,
 } from "./tab-launcher";
 import type { Layout } from "./surface-layout";
@@ -49,6 +50,47 @@ describe("tab-launcher model", () => {
     expect(
       disabledReasonForOption(forkWt, { inGitRepo: true, canFork: false, splitAvailable: true }),
     ).toBe("no active agent");
+    // Non-forkable tracked agents name the provider instead of claiming "no active agent".
+    for (const provider of ["agy", "copilot", "gemini", "kimi", "opencode"]) {
+      expect(
+        disabledReasonForOption(forkHere, {
+          inGitRepo: true,
+          canFork: false,
+          splitAvailable: true,
+          agentProvider: provider,
+        }),
+      ).toBe(`${provider} cannot fork`);
+      expect(
+        disabledReasonForOption(forkWt, {
+          inGitRepo: false,
+          canFork: false,
+          splitAvailable: true,
+          agentProvider: provider,
+        }),
+      ).toBe("not a git repo");
+    }
+    // Live agent process without a verified session ref reports untracked session.
+    expect(
+      disabledReasonForOption(forkHere, {
+        inGitRepo: true,
+        canFork: false,
+        splitAvailable: true,
+        agentPaneAvailable: true,
+      }),
+    ).toBe("session not tracked");
+    // Forkable agents show agent-aware subtitles when enabled.
+    for (const provider of ["claude", "codex", "pi"]) {
+      const ctx: TabLauncherContext = {
+        inGitRepo: true,
+        canFork: true,
+        splitAvailable: true,
+        agentProvider: provider,
+      };
+      expect(disabledReasonForOption(forkHere, ctx)).toBeNull();
+      expect(disabledReasonForOption(forkWt, ctx)).toBeNull();
+      expect(subtitleForOption(forkHere, ctx)).toBe(`Branch ${provider} chat here`);
+      expect(subtitleForOption(forkWt, ctx)).toBe(`Fresh worktree + ${provider} fork`);
+    }
   });
 
   it("navigates vertically with wrap and skips disabled cells", () => {

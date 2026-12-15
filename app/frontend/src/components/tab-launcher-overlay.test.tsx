@@ -253,4 +253,44 @@ describe("TabLauncherOverlay", () => {
     expect(onLaunch).toHaveBeenCalledTimes(1);
     expect(onLaunch).toHaveBeenCalledWith("term-wt", "split");
   });
+
+  it("renders agent-aware fork subtitles and disabled reasons for non-forkable and untracked agents", () => {
+    const forkable = renderOverlay({
+      inGitRepo: true,
+      canFork: true,
+      agentProvider: "codex",
+    });
+    act(() => {
+      forkable.controller.openBloomed("tab");
+    });
+    expect(screen.getByTestId("launcher-option-fork-here")).toBeEnabled();
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("Branch codex chat here");
+    expect(screen.getByTestId("launcher-option-fork-wt")).toHaveTextContent("Fresh worktree + codex fork");
+    forkable.unmount();
+
+    const nonForkable = renderOverlay({
+      inGitRepo: true,
+      canFork: false,
+      agentProvider: "agy",
+    });
+    act(() => {
+      nonForkable.controller.openBloomed("tab");
+    });
+    expect(screen.getByTestId("launcher-option-fork-here")).toBeDisabled();
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("agy cannot fork");
+    expect(screen.getByTestId("launcher-option-fork-wt")).toHaveTextContent("agy cannot fork");
+    nonForkable.unmount();
+
+    const untracked = renderOverlay({
+      inGitRepo: true,
+      canFork: false,
+      agentPaneAvailable: true,
+    });
+    act(() => {
+      untracked.controller.openBloomed("tab");
+    });
+    expect(screen.getByTestId("launcher-option-fork-here")).toBeDisabled();
+    expect(screen.getByTestId("launcher-option-fork-here")).toHaveTextContent("session not tracked");
+    untracked.unmount();
+  });
 });

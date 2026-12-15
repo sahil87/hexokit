@@ -19,6 +19,7 @@ import {
   optionAt,
   optionByKey,
   radialPiePath,
+  subtitleForOption,
   type SplitPreviewResult,
   type TabLauncherActionId,
   type TabLauncherContext,
@@ -40,6 +41,8 @@ export interface TabLauncherOverlayProps {
   sessionName: string;
   inGitRepo: boolean;
   canFork: boolean;
+  agentProvider?: string;
+  agentPaneAvailable?: boolean;
   /** Function returning live layout snapshot at trigger time (keeps hold start synchronous & fresh). */
   getLayoutSnapshot: () => {
     tree: Layout;
@@ -64,6 +67,8 @@ export function TabLauncherOverlay({
   sessionName,
   inGitRepo,
   canFork,
+  agentProvider,
+  agentPaneAvailable,
   getLayoutSnapshot,
   onLaunch,
   onSplitRefused,
@@ -143,8 +148,10 @@ export function TabLauncherOverlay({
       inGitRepo,
       canFork,
       splitAvailable: splitPreview.fits,
+      agentProvider,
+      agentPaneAvailable,
     }),
-    [inGitRepo, canFork, splitPreview.fits],
+    [inGitRepo, canFork, splitPreview.fits, agentProvider, agentPaneAvailable],
   );
 
   const launchOption = useCallback(
@@ -560,7 +567,7 @@ export function TabLauncherOverlay({
                               disabled ? "text-signal-red" : "text-text-secondary"
                             }`}
                           >
-                            {disabled ? reason : opt.subtitle}
+                            {disabled ? reason : subtitleForOption(opt, launcherCtx)}
                           </span>
                         </span>
                         <kbd className="mt-0.5 shrink-0 rounded border border-border bg-bg-inset px-1 text-[10px] text-text-secondary">

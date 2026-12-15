@@ -47,11 +47,14 @@ type Can struct {
 }
 
 // Chat is a CLI's chat facts: the id grammar (an RE2 pattern gig wraps as a
-// full-string match) and how a chat is located — a named file reader, or an
-// export argv whose {id} gig materializes (opencode; the file lives an hour).
+// full-string match), how a chat is located — a named file reader, or an
+// export argv whose {id} gig materializes (opencode; the file lives an hour) —
+// and the argv templates gig uses to resume or fork a chat.
 type Chat struct {
 	ID     string     `json:"id"`
 	Locate ChatLocate `json:"locate"`
+	Resume []string   `json:"resume,omitempty"`
+	Fork   []string   `json:"fork,omitempty"`
 }
 
 // ChatLocate is exactly one of a reader name or an export argv (gig's
@@ -349,6 +352,213 @@ func (f Facts) ResumableComm(command string) bool {
 	}
 	cli, ok := f.LookupComm(path.Base(fields[0]))
 	return ok && cli.Can.Resume
+}
+
+// RecoverResumedChat extracts a directly resumed (cli, sessionID) pair from a
+// foreground process's argv using gig's process and chat.resume facts. Launches
+// carrying a distinct chat.fork token (e.g. --fork-session, --fork, fork) are
+// rejected because a fork creates a new session rather than owning the parent's
+// id. Every extracted id is checked against both ValidChatRef and the CLI's
+// chat.id grammar.
+func (f Facts) RecoverResumedChat(argv []string) (string, string) {
+	if len(argv) < 2 {
+		return "", ""
+	}
+	exe := strings.ToLower(strings.TrimSpace(path.Base(argv[0])))
+	if exe == "" {
+		return "", ""
+	}
+	for _, cli := range f.CLIs {
+		if len(cli.Chat.Resume) == 0 {
+			continue
+		}
+		args, ok := cliArgsForArgv(cli.Process, exe, argv)
+		if !ok || len(args) == 0 {
+			continue
+		}
+		if hasDistinctForkToken(args, cli.Chat.Resume, cli.Chat.Fork) {
+			continue
+		}
+		id := extractResumeID(args, cli.Chat.Resume)
+		if id == "" || !ValidChatRef(cli.Name+":"+id) {
+			continue
+		}
+		if cli.Chat.ID != "" {
+			re, err := regexp.Compile(cli.Chat.ID)
+			if err != nil || !re.MatchString(id) {
+				continue
+			}
+		}
+		return cli.Name, id
+	}
+	return "", ""
+}
+
+// cliArgsForArgv returns the CLI's argument slice after matching argv[0] (and,
+// for interpreter-hosted CLIs such as node-hosted scripts, argv[1]) against the
+// CLI's process facts.
+func cliArgsForArgv(proc Process, exe string, argv []string) ([]string, bool) {
+	if proc.Host != "" && strings.EqualFold(exe, proc.Host) {
+		if len(argv) < 3 {
+			return nil, false
+		}
+		script := strings.ToLower(strings.TrimSpace(path.Base(argv[1])))
+		if script != "" && strings.EqualFold(script, proc.Binary) {
+			return argv[2:], true
+		}
+		return nil, false
+	}
+	if (CLI{Process: proc}).runsAs(exe) {
+		return argv[1:], true
+	}
+	return nil, false
+}
+
+// hasDistinctForkToken reports whether args (before `--`) carry any literal
+// token from chat.fork that does not also appear in chat.resume (for example
+// claude's `--fork-session`, pi's `--fork`, or codex's `fork` subcommand).
+// Subcommand tokens (without a leading `-`) are matched only at the first
+// positional slot so prompt text containing the word "fork" never suppresses
+// resume recovery.
+func hasDistinctForkToken(args, resumeTmpl, forkTmpl []string) bool {
+	if len(forkTmpl) == 0 {
+		return false
+	}
+	resumeLiterals := make(map[string]bool, len(resumeTmpl))
+	for _, tok := range resumeTmpl {
+		if !strings.Contains(tok, "{id}") {
+			resumeLiterals[tok] = true
+		}
+	}
+	var forkFlags, forkSubcmds []string
+	for _, tok := range forkTmpl {
+		if strings.Contains(tok, "{id}") || resumeLiterals[tok] {
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			forkFlags = append(forkFlags, tok)
+		} else {
+			forkSubcmds = append(forkSubcmds, tok)
+		}
+	}
+	if len(forkFlags) > 0 {
+		for _, arg := range args {
+			if arg == "--" {
+				break
+			}
+			for _, flag := range forkFlags {
+				if arg == flag || strings.HasPrefix(arg, flag+"=") {
+					return true
+				}
+			}
+		}
+	}
+	if len(forkSubcmds) > 0 {
+		if pos := skipOptions(args); len(pos) > 0 {
+			for _, sub := range forkSubcmds {
+				if pos[0] == sub {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// extractResumeID extracts the `{id}` capture from args using a gig chat.resume
+// template:
+//   - Single inline token (`--resume={id}`)
+//   - Flag + separate value (`--resume {id}`, `--session {id}`, `--conversation {id}`,
+//     also accepting `--flag=value`)
+//   - Subcommand + positional value (`resume {id}`, skipping leading and
+//     subcommand options while requiring the first positional to be the subcommand)
+func extractResumeID(args, tmpl []string) string {
+	switch len(tmpl) {
+	case 1:
+		prefix, suffix, ok := strings.Cut(tmpl[0], "{id}")
+		if !ok {
+			return ""
+		}
+		for _, arg := range args {
+			if arg == "--" {
+				break
+			}
+			if strings.HasPrefix(arg, prefix) && strings.HasSuffix(arg, suffix) && len(arg) > len(prefix)+len(suffix) {
+				return arg[len(prefix) : len(arg)-len(suffix)]
+			}
+		}
+	case 2:
+		if tmpl[1] != "{id}" {
+			return ""
+		}
+		head := tmpl[0]
+		if strings.HasPrefix(head, "-") {
+			for i := 0; i < len(args); i++ {
+				if args[i] == "--" {
+					break
+				}
+				if args[i] == head && i+1 < len(args) {
+					return args[i+1]
+				}
+				if strings.HasPrefix(args[i], head+"=") {
+					return strings.TrimPrefix(args[i], head+"=")
+				}
+			}
+			return ""
+		}
+		// Subcommand form (`resume {id}`): skip leading options before the
+		// subcommand and subcommand options after it. The first non-option
+		// positional MUST be head so unrelated subcommands (`codex exec resume
+		// <id>`) never match.
+		rest := skipOptions(args)
+		if len(rest) < 2 || rest[0] != head {
+			return ""
+		}
+		pos := skipOptions(rest[1:])
+		if len(pos) == 0 || strings.HasPrefix(pos[0], "-") {
+			return ""
+		}
+		return pos[0]
+	}
+	return ""
+}
+
+// valueOptionNames are option flags that take a separate following argument in
+// subcommand-based agent CLIs (codex's global and resume options). Unknown
+// `--flag` tokens without `=` are treated as boolean flags.
+var valueOptionNames = map[string]bool{
+	"-a": true, "--ask-for-approval": true,
+	"-c": true, "--config": true,
+	"-C": true, "--cd": true,
+	"-i": true, "--image": true,
+	"-m": true, "--model": true,
+	"-p": true, "--profile": true,
+	"-s": true, "--sandbox": true,
+	"--add-dir":               true,
+	"--disable":               true,
+	"--enable":                true,
+	"--env":                   true,
+	"--local-provider":        true,
+	"--remote":                true,
+	"--remote-auth-token-env": true,
+}
+
+// skipOptions advances past leading CLI options before a positional token.
+func skipOptions(args []string) []string {
+	for len(args) > 0 {
+		a := args[0]
+		if a == "--" {
+			return args[1:]
+		}
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			return args
+		}
+		args = args[1:]
+		if !strings.Contains(a, "=") && valueOptionNames[a] && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			args = args[1:]
+		}
+	}
+	return args
 }
 
 // ScreenSet is the deduplicated union of every CLI's screen facts, ready for

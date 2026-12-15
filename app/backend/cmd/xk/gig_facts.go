@@ -11,6 +11,7 @@ import (
 	"hexokit/internal/proctree"
 	"hexokit/internal/promptscan"
 	"hexokit/internal/snapshot"
+	"hexokit/internal/tmux"
 )
 
 // gigFactsLoadFn loads gig facts through gig (a current seed cache answers
@@ -71,6 +72,7 @@ func applyGigFacts(facts gigfacts.Facts) {
 		inject.SetScreenPatterns(nil, nil, nil, nil)
 		snapshot.SetResumableCommand(nil)
 		snapshot.SetResumableCLI(nil)
+		tmux.SetResumeArgvResolver(nil)
 		chatLocator.FactsRefreshed()
 		return
 	}
@@ -87,6 +89,7 @@ func applyGigFacts(facts gigfacts.Facts) {
 	// a CLI that can resume a chat — process facts mapped to can.resume.
 	snapshot.SetResumableCommand(facts.ResumableComm)
 	snapshot.SetResumableCLI(facts.CanResume)
+	tmux.SetResumeArgvResolver(facts.RecoverResumedChat)
 	// A refresh may carry definitions that can newly resolve a chat, so the
 	// locator's misses clear with it; found paths never do (a chat's file does
 	// not move).
