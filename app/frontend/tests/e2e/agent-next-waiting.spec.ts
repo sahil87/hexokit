@@ -131,10 +131,10 @@ test.describe("Agent: Next waiting palette action", () => {
    * 2. Locate the waiting window's status dot by its composed aria-label
    *    (`agent — waiting 3m`) and assert it renders the `status-matrix`
    *    waiting badge without `rk-waiting-halo`.
-   * 3. Assert its `.rk-dm-wait-hi` circles have computed `animation-name` of
-   *    `none` and static `opacity` of `0.9` (the `!` glyph stays visible).
+   * 3. Assert its `.rk-hex-wait` polygons have computed `animation-name` of
+   *    `none` and static `opacity` of `0.9` (the cube stays visible).
    */
-  test("waiting dot-matrix freezes to a static lit glyph under prefers-reduced-motion", async ({ page }) => {
+  test("waiting hexagon badge freezes to a static lit form under prefers-reduced-motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mockBackend(page, true);
     await page.goto(`/${SERVER}/1`);
@@ -146,7 +146,7 @@ test.describe("Agent: Next waiting palette action", () => {
     const matrix = dot.getByTestId("status-matrix");
     await expect(matrix).toHaveAttribute("data-execution", "waiting");
 
-    const hi = await matrix.locator(".rk-dm-wait-hi").first().evaluate((el) => {
+    const hi = await matrix.locator(".rk-hex-wait").first().evaluate((el) => {
       const cs = getComputedStyle(el);
       return { animationName: cs.animationName, opacity: cs.opacity };
     });

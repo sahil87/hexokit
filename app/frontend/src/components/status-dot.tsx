@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { CliIcon } from "@/components/cli-icons";
 import {
   statusDotState,
@@ -10,65 +11,47 @@ import type { WindowInfo } from "@/types";
 
 export { dotLabel };
 
-// 12 circular-clipped 4×4 lattice cells (corners omitted) with clockwise sweep
-// delays precomputed around the lattice center (1.5, 1.5).
-const LATTICE_4X4: readonly {
-  gx: number;
-  gy: number;
-  cx: number;
-  cy: number;
-  workDelayMs: number;
-  waitGlyph: boolean;
-}[] = (
-  [
-    [1, 0],
-    [2, 0],
-    [0, 1],
-    [1, 1],
-    [2, 1],
-    [3, 1],
-    [0, 2],
-    [1, 2],
-    [2, 2],
-    [3, 2],
-    [1, 3],
-    [2, 3],
-  ] as const
-).map(([gx, gy]) => {
-  const ang = Math.atan2(gy - 1.5, gx - 1.5);
-  const norm = ((ang + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
-  return {
-    gx,
-    gy,
-    cx: 4.5 + gx * 5,
-    cy: 4.5 + gy * 5,
-    workDelayMs: Math.round(-(1 - norm) * 1000),
-    waitGlyph: (gx === 1 || gx === 2) && (gy === 0 || gy === 1 || gy === 3),
-  };
-});
+// Thickened 6-segment HexoKit ring for `working` (H2 — open center, high
+// contrast clockwise logo-chase at 8.5px).
+const WORKING_HEX_SEGMENTS: readonly { points: string; delayMs: number }[] = [
+  "46,7.8 60,32 49,32 40.5,17.2",
+  "60,32 46,56.2 40.5,46.8 49,32",
+  "46,56.2 18,56.2 23.5,46.8 40.5,46.8",
+  "18,56.2 4,32 15,32 23.5,46.8",
+  "4,32 18,7.8 23.5,17.2 15,32",
+  "18,7.8 46,7.8 40.5,17.2 23.5,17.2",
+].map((points, i) => ({
+  points,
+  delayMs: Math.round(-((6 - i) / 6) * 1000),
+}));
 
-const FAIL_RIM_DOTS: readonly (readonly [number, number])[] = [
-  [12, 4.5],
-  [19.5, 12],
-  [12, 19.5],
-  [4.5, 12],
+// Exact 9-polygon HexoKit brand mark geometry (logo-spinner.tsx) for `waiting`
+// and `failed` (H1 — 6 outer bevel segments + 3 inner isometric cube faces).
+const LOGO_RING_SEGMENTS: readonly string[] = [
+  "44,11.2 56,32 47.5,32 39.5,17.2",
+  "56,32 44,52.8 39.5,46.8 47.5,32",
+  "44,52.8 20,52.8 24.5,46.8 39.5,46.8",
+  "20,52.8 8,32 16.5,32 24.5,46.8",
+  "8,32 20,11.2 24.5,17.2 16.5,32",
+  "20,11.2 44,11.2 39.5,17.2 24.5,17.2",
 ];
 
-const FAIL_CROSS_DOTS: readonly (readonly [number, number])[] = [
-  [6.5, 6.5],
-  [17.5, 6.5],
-  [12, 12],
-  [6.5, 17.5],
-  [17.5, 17.5],
+const LOGO_INNER_FACES: readonly { points: string; waitOpacity: number }[] = [
+  { points: "24.5,17.2 39.5,17.2 47.5,32 32,32", waitOpacity: 0.95 },
+  { points: "47.5,32 39.5,46.8 24.5,46.8 32,32", waitOpacity: 0.72 },
+  { points: "24.5,46.8 16.5,32 24.5,17.2 32,32", waitOpacity: 0.5 },
 ];
 
-function ExecutionMatrixBadge({
+function ExecutionHexBadge({
   execution,
   decorative,
 }: {
   execution: Extract<ExecutionStatus, "working" | "waiting" | "failed">;
   decorative: boolean;
 }) {
+  const failMaskId = useId();
+  const viewBox = execution === "working" ? "4 4 56 56" : "6 9 52 46";
+
   return (
     <span
       aria-hidden="true"
@@ -79,40 +62,55 @@ function ExecutionMatrixBadge({
       <svg
         width="8.5"
         height="8.5"
-        viewBox="0 0 24 24"
+        viewBox={viewBox}
         fill="currentColor"
-        className="block"
+        className="block rk-hex-glow"
       >
         {execution === "working" &&
-          LATTICE_4X4.map((d) => (
-            <circle
-              key={`${d.gx}-${d.gy}`}
-              cx={d.cx}
-              cy={d.cy}
-              r={1.9}
-              className="rk-dm-work"
-              style={{ animationDelay: `${d.workDelayMs}ms` }}
+          WORKING_HEX_SEGMENTS.map((seg, i) => (
+            <polygon
+              key={i}
+              points={seg.points}
+              className="rk-hex-work"
+              style={{ animationDelay: `${seg.delayMs}ms` }}
             />
           ))}
-        {execution === "waiting" &&
-          LATTICE_4X4.map((d) => (
-            <circle
-              key={`${d.gx}-${d.gy}`}
-              cx={d.cx}
-              cy={d.cy}
-              r={1.9}
-              className={d.waitGlyph ? "rk-dm-wait-hi" : undefined}
-              opacity={d.waitGlyph ? undefined : 0.15}
-            />
-          ))}
+        {execution === "waiting" && (
+          <>
+            {LOGO_INNER_FACES.map((face, i) => (
+              <polygon
+                key={`face-${i}`}
+                points={face.points}
+                className="rk-hex-wait"
+                opacity={face.waitOpacity}
+              />
+            ))}
+            {LOGO_RING_SEGMENTS.map((points, i) => (
+              <polygon key={`ring-${i}`} points={points} className="rk-hex-wait" />
+            ))}
+          </>
+        )}
         {execution === "failed" && (
           <>
-            {FAIL_RIM_DOTS.map(([cx, cy]) => (
-              <circle key={`rim-${cx}-${cy}`} cx={cx} cy={cy} r={1.6} opacity={0.14} />
-            ))}
-            {FAIL_CROSS_DOTS.map(([cx, cy]) => (
-              <circle key={`x-${cx}-${cy}`} cx={cx} cy={cy} r={2.15} />
-            ))}
+            <defs>
+              <mask id={failMaskId}>
+                <rect width="64" height="64" fill="white" />
+                <path
+                  d="M22 22 L42 42 M42 22 L22 42"
+                  stroke="black"
+                  strokeWidth="7.5"
+                  strokeLinecap="round"
+                />
+              </mask>
+            </defs>
+            <g mask={`url(#${failMaskId})`}>
+              {LOGO_INNER_FACES.map((face, i) => (
+                <polygon key={`face-${i}`} points={face.points} opacity={0.85} />
+              ))}
+              {LOGO_RING_SEGMENTS.map((points, i) => (
+                <polygon key={`ring-${i}`} points={points} />
+              ))}
+            </g>
           </>
         )}
       </svg>
@@ -121,10 +119,10 @@ function ExecutionMatrixBadge({
 }
 
 /**
- * Unified CLI icon + Tier-1 Execution badge (`working` · `waiting` · `failed` ·
- * `idle` · `unknown`), reused across the sidebar window row, workspace session
- * tiles, PANE panel header, desktop status bar, tty tile header, and watched
- * table.
+ * Unified CLI icon + Tier-1 Execution hexagon badge (`working` · `waiting` ·
+ * `failed` · `idle` · `unknown`), reused across the sidebar window row,
+ * workspace session tiles, PANE panel header, desktop status bar, tty tile
+ * header, and watched table.
  *
  * Tier-2 Attention (`unread`) never occludes Execution on the icon — list rows
  * render the aligned rightmost green unread dot + bold title independently,
@@ -190,7 +188,7 @@ export function StatusDot({
         className={iconClass}
       />
       {badgeExecution && (
-        <ExecutionMatrixBadge execution={badgeExecution} decorative={decorative} />
+        <ExecutionHexBadge execution={badgeExecution} decorative={decorative} />
       )}
     </span>
   );
