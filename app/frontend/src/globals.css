@@ -1126,11 +1126,12 @@ nav[aria-label="Groups"] .overflow-y-auto::-webkit-scrollbar {
 }
 
 /* HexoKit logo-inspired hexagon Execution badges on StatusDot (status-dot.tsx):
-   blue clockwise logo-chase on the thick 6-segment hollow ring (working),
-   yellow breathing pulse on the 9-polygon mini HexoKit cube (waiting — no
-   .rk-waiting-halo), and static red 9-polygon cube with cutout `×` (failed),
-   each with a subtle currentColor glow. Reduced motion freezes animations to
-   static 0.9 opacity in the prefers-reduced-motion block below. */
+   all three badged states share the exact 9-polygon H1 mini HexoKit cube —
+   blue clockwise logo-chase around the 3 inner faces (working), yellow
+   breathing pulse (waiting — no .rk-waiting-halo), and static red cube with
+   cutout `×` (failed), each with a subtle currentColor glow. Reduced motion
+   freezes animations to static 0.9 opacity in the prefers-reduced-motion block
+   below. */
 @keyframes rk-hex-work {
   0%, 15% { opacity: 0.20; }
   30%, 88% { opacity: 1; }

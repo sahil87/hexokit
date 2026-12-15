@@ -34,7 +34,7 @@ describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution 
     expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
-  it("renders [Working] with a 6-segment blue H2 hollow hexagon chase badge", () => {
+  it("renders [Working] with a 9-polygon blue H1 mini HexoKit cube running clockwise chase", () => {
     render(<StatusDot win={makeWindow({ agentProvider: "pi", agentState: "active" })} />);
     const dot = screen.getByLabelText("pi — working");
     expect(dot).toBeInTheDocument();
@@ -45,6 +45,7 @@ describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution 
     expect(badge.getAttribute("data-execution")).toBe("working");
     expect(badge.className).toContain("text-signal-blue");
     expect(badge.className).not.toContain("bg-[");
+    expect(badge.querySelectorAll("polygon")).toHaveLength(9);
     expect(badge.querySelectorAll("polygon.rk-hex-work")).toHaveLength(6);
     expect(dot.className).not.toContain("rk-waiting-halo");
   });
