@@ -15,7 +15,7 @@ conversation it names by running gig's `gig chat path <ref> --json`,
 `ChatExport` / `ChatExportRender` snapshot and render exportable chats via
 `gig chat export`, and the daemon's `ChatLocator` caches what may be cached.
 `Can` carries `Export` / `Import` booleans (`Facts.CanExport(name)`), and
-`cacheVersion = 4` invalidates pre-v4 seed caches lacking those capability
+`cacheVersion = 5` invalidates pre-v5 seed caches lacking those capability
 fields so `Load` / `LoadCache` re-read `gig clis --json --full`. (261207-0upn-chats-launch-from-gig, 261215-rkud-gig-chat-export-transcript) Server consumers include the
 operator-request handlers' transcript fact derivation
 ([operator-actuation](/hexokit/operator-actuation.md)) and the conversation
@@ -114,7 +114,7 @@ matches `exportID`, and decode `ChatExportRenderResult{ID, Format, Markdown, Out
 Exit classes map through `mapChatError` identically to `ChatPath`: gig missing
 → `gigsettings.ErrNotInstalled`, exit 2 (`UsageError`) → `ErrInvalidChat`, exit 1
 (`RefusedError`) → `ErrChatNotFound`. `Can.Export` / `Can.Import` decode on
-`CLI.Can`, `(Facts).CanExport(name)` reports `can.export`, and `cacheVersion = 4`
+`CLI.Can`, `(Facts).CanExport(name)` reports `can.export`, and `cacheVersion = 5`
 rejects v3 seed caches lacking those fields. (261215-rkud-gig-chat-export-transcript)
 
 #### Scenario: Floors reject invalid refs and export IDs before any gig run
@@ -1026,7 +1026,7 @@ a separate readiness loop for the operator.
 ### Capability-gated `agentCanExport` without raising `minGigVersion`
 **Decision**: Gate UI export actions on server-derived `WindowInfo.agentCanExport`
 (`conversationAvailable && gigfacts.CanExport(provider) && ValidChatRef(ref)`),
-bumping `gigfacts` `cacheVersion` to `4` while keeping `minGigVersion` at `v0.5.3`.
+bumping `gigfacts` `cacheVersion` to `5` while keeping `minGigVersion` at `v0.5.3`.
 **Why**: Older `gig` binaries without `can.export` decode as `false` and degrade
 cleanly without breaking `xk doctor` or other daemon features, while upgraded
 `gig v0.5.16+` hosts automatically invalidate v3 seed caches and light up export
