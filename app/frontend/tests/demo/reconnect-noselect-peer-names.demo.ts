@@ -73,9 +73,13 @@ test.describe("reconnect-noselect-peer-names demo", () => {
       await expect(page2.locator(".xterm").first()).toBeVisible({ timeout: READY_TIMEOUT });
 
       // Wait for both viewers to show on the session row.
-      const sidebar = page.locator("aside");
+      const navToggle = page.getByRole("button", { name: "Toggle navigation" });
+      const sidebar = isMobile
+        ? page.getByRole("dialog", { name: "Navigation" })
+        : page.locator("aside");
       if (isMobile) {
-        await page.getByRole("button", { name: /sidebar/i }).first().click();
+        await navToggle.click();
+        await expect(sidebar).toBeVisible({ timeout: READY_TIMEOUT });
       }
       const sessionRow = sidebar.locator(`[data-session-row="${TMUX_SERVER}:${DEMO_SESSION}"]`);
       const badge = sessionRow.getByTestId("viewer-badge");
@@ -99,7 +103,7 @@ test.describe("reconnect-noselect-peer-names demo", () => {
         await page.mouse.move(600, 400);
       } else {
         await beat(page, 1_000);
-        await page.getByRole("button", { name: /sidebar/i }).first().click();
+        await navToggle.click();
       }
 
       // Take ctx2 offline while it is parked on stale-tab (sleeping laptop).
@@ -108,7 +112,8 @@ test.describe("reconnect-noselect-peer-names demo", () => {
 
       // Page 1 switches to active-work while ctx2 is offline.
       if (isMobile) {
-        await page.getByRole("button", { name: /sidebar/i }).first().click();
+        await navToggle.click();
+        await expect(sidebar).toBeVisible({ timeout: READY_TIMEOUT });
       }
       const activeIdPattern = new RegExp(
         `/${TMUX_SERVER}/(?:%40|@)?${activeWin.windowId.replace("@", "")}$`,
