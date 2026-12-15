@@ -49,21 +49,21 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `HostMenu` container uses `min-w-[200px] max-w-[280px] rounded-md font-mono` and every host and footer row uses `text-xs` + `min-h-[28px] coarse:min-h-[40px]` + `py-1.5`.
-- [ ] A-002 R2: `Edit Hosts` (`role="menuitem"`) renders in `HostMenu`'s footer (with or without `canAdd`) and clicking it closes the menu and calls `openSettings(SETTINGS_PLACES.hosts)`.
+- [x] A-001 R1: `HostMenu` container uses `min-w-[200px] max-w-[280px] rounded-md font-mono` and every host and footer row uses `text-xs` + `min-h-[28px] coarse:min-h-[40px]` + `py-1.5`.
+- [x] A-002 R2: `Edit Hosts` (`role="menuitem"`) renders in `HostMenu`'s footer (with or without `canAdd`) and clicking it closes the menu and calls `openSettings(SETTINGS_PLACES.hosts)`.
 
 ### Behavioral Correctness
 
-- [ ] A-003 R2: `ArrowDown` / `ArrowUp` roves cleanly across host rows → `+ Add Host…` (when `canAdd`) → `Edit Hosts` → wraps to row 0; `⌥↑`/`⌥↓`, `Delete`/`Backspace`, and `F2` never reorder, remove, or open edit dialogs on footer rows.
+- [x] A-003 R2: `ArrowDown` / `ArrowUp` roves cleanly across host rows → `+ Add Host…` (when `canAdd`) → `Edit Hosts` → wraps to row 0; `⌥↑`/`⌥↓`, `Delete`/`Backspace`, and `F2` never reorder, remove, or open edit dialogs on footer rows.
 
 ### Scenario Coverage
 
-- [ ] A-004 R2: `titlebar-strip.test.tsx` tests `Edit Hosts` routing (`SETTINGS_PLACES.hosts`), roving cycle with and without `canAdd`, and `⌥↑`/`⌥↓` fallthrough.
+- [x] A-004 R2: `titlebar-strip.test.tsx` tests `Edit Hosts` routing (`SETTINGS_PLACES.hosts`), roving cycle with and without `canAdd`, and `⌥↑`/`⌥↓` fallthrough.
 
 ### Code Quality
 
-- [ ] A-005 Pattern consistency: `HostMenu` row density, typography, and Settings navigation follow HexoKit's existing `MENU_ROW_BASE` and `SETTINGS_PLACES` conventions.
-- [ ] A-006 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and `just build` pass cleanly.
+- [x] A-005 Pattern consistency: `HostMenu` row density, typography, and Settings navigation follow HexoKit's existing `MENU_ROW_BASE` and `SETTINGS_PLACES` conventions.
+- [x] A-006 Verification gates: `cd app/frontend && npx tsc --noEmit`, `just test-frontend`, and `just build` pass cleanly.
 
 ## Assumptions
 
@@ -74,3 +74,8 @@
 | 3 | Confident | Render `Edit Hosts` unconditionally in the footer after `+ Add Host…` (when `canAdd`) | Settings → Hosts needs no optional shell add capability | S:85 R:95 A:90 D:90 |
 
 3 assumptions (2 certain, 1 confident, 0 tentative).
+
+## Deletion Candidates
+
+None — this change adds the `Edit Hosts` footer action and tightens `HostMenu` styling without making existing code redundant.
+
