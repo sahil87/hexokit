@@ -227,6 +227,7 @@ func TestUpdate_BrewCallsTargetHexokitFormula(t *testing.T) {
 			want := [][]string{
 				{"info", "--json=v2", "sahil87/tap/hexokit"},
 				{"upgrade", "sahil87/tap/hexokit"},
+				{"cleanup", "sahil87/tap/hexokit"},
 			}
 			if fmt.Sprint(calls) != fmt.Sprint(want) {
 				t.Errorf("brew calls = %v, want %v", calls, want)
@@ -451,7 +452,7 @@ func installFakeBrew(t *testing.T, script string) {
 // SIGKILL) semantics are pinned behaviorally by
 // TestNewBrewCmd_ContextCancelDeliversSIGTERM.
 func TestNewBrewCmd_GracefulCancelConfig(t *testing.T) {
-	for _, sub := range []string{"update", "upgrade"} {
+	for _, sub := range []string{"update", "upgrade", "cleanup"} {
 		cmd := newBrewCmd(context.Background(), sub, "sahil87/tap/hexokit")
 		if cmd.WaitDelay != brewCancelGrace {
 			t.Errorf("newBrewCmd(%q).WaitDelay = %v, want %v (mutating brew subcommands must get a SIGTERM grace window)", sub, cmd.WaitDelay, brewCancelGrace)
@@ -464,6 +465,28 @@ func TestNewBrewCmd_GracefulCancelConfig(t *testing.T) {
 	cmd := newBrewCmd(context.Background(), "info", "--json=v2", "sahil87/tap/hexokit")
 	if cmd.WaitDelay != 0 {
 		t.Errorf("newBrewCmd(\"info\").WaitDelay = %v, want 0 (read-only queries keep default fast-fail cancel)", cmd.WaitDelay)
+	}
+}
+
+func TestNewBrewCmd_UpgradeDisablesInlineCleanup(t *testing.T) {
+	t.Setenv(brewNoInstallCleanupEnv, "0")
+
+	up := newBrewCmd(context.Background(), "upgrade", "sahil87/tap/hexokit")
+	var found []string
+	for _, kv := range up.Env {
+		if strings.HasPrefix(kv, brewNoInstallCleanupEnv+"=") {
+			found = append(found, kv)
+		}
+	}
+	if len(found) != 1 || found[0] != brewNoInstallCleanupEnv+"=1" {
+		t.Errorf("upgrade cmd.Env %s entries = %v, want [%s=1]", brewNoInstallCleanupEnv, found, brewNoInstallCleanupEnv)
+	}
+
+	for _, sub := range []string{"update", "info", "cleanup"} {
+		other := newBrewCmd(context.Background(), sub, "sahil87/tap/hexokit")
+		if other.Env != nil {
+			t.Errorf("newBrewCmd(%q).Env = non-nil, want nil (inherit process environment)", sub)
+		}
 	}
 }
 
@@ -1072,5 +1095,206 @@ func TestUpdate_Umbrella_LinuxDesktopLegSilentSkip(t *testing.T) {
 	}
 	if assetHits != 0 {
 		t.Errorf("asset downloaded %d times despite no installed app", assetHits)
+	}
+}
+
+func withEvalSymlinks(t *testing.T, fn func(string) (string, error)) {
+	t.Helper()
+	orig := evalSymlinksFn
+	evalSymlinksFn = fn
+	t.Cleanup(func() { evalSymlinksFn = orig })
+}
+
+func TestUpdate_RepointsLauncherBeforeBrewCleanupAndRestart(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withNoDesktopLeg(t)
+
+	oldExe := "/opt/homebrew/Cellar/hexokit/3.41.2/bin/hexokit"
+	newExe := "/opt/homebrew/Cellar/hexokit/3.41.3/bin/hexokit"
+	withResolveExe(t, oldExe, nil)
+
+	st := &serveLauncherSeams{
+		lstatInfo:  fakeFileInfo{mode: os.ModeSymlink},
+		linkTarget: oldExe,
+	}
+	stubServeLauncherSeams(t, st)
+
+	var events []string
+	origReplace := serveReplaceSymlink
+	serveReplaceSymlink = func(target, linkPath string) error {
+		events = append(events, "repoint:"+target)
+		return origReplace(target, linkPath)
+	}
+	withEvalSymlinks(t, func(p string) (string, error) {
+		if p != "/opt/homebrew/bin/hexokit" {
+			t.Errorf("evalSymlinks called with %q, want /opt/homebrew/bin/hexokit", p)
+		}
+		return newExe, nil
+	})
+
+	origBrew := runBrewFn
+	runBrewFn = func(ctx context.Context, args ...string) ([]byte, error) {
+		events = append(events, "brew:"+args[0])
+		if args[0] == "info" {
+			return []byte(brewInfoJSON("3.41.3")), nil
+		}
+		return nil, nil
+	}
+	t.Cleanup(func() { runBrewFn = origBrew })
+
+	origRestart := restartDaemonFn
+	restartDaemonFn = func(binPath string) error {
+		events = append(events, "restart:"+binPath)
+		return nil
+	}
+	t.Cleanup(func() { restartDaemonFn = origRestart })
+
+	skipBrewUpdate = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	}
+
+	want := []string{
+		"brew:info",
+		"brew:upgrade",
+		"repoint:" + newExe,
+		"brew:cleanup",
+		"restart:/opt/homebrew/bin/hexokit",
+	}
+	if fmt.Sprint(events) != fmt.Sprint(want) {
+		t.Errorf("event order = %v, want %v", events, want)
+	}
+	if st.replaceLink != "/h/.local/share/rk/bin/run-kit" {
+		t.Errorf("replace link = %q, want /h/.local/share/rk/bin/run-kit", st.replaceLink)
+	}
+}
+
+func TestUpdate_SkipsCleanupWhenOldKegRepointFails(t *testing.T) {
+	oldExe := "/opt/homebrew/Cellar/hexokit/3.41.2/bin/hexokit"
+	cases := []struct {
+		name       string
+		evalTarget string
+		evalErr    error
+		replaceErr error
+	}{
+		{name: "eval symlinks error", evalErr: errors.New("broken link")},
+		{name: "replace symlink error", evalTarget: "/opt/homebrew/Cellar/hexokit/3.41.3/bin/hexokit", replaceErr: errors.New("permission denied")},
+		{name: "stable still points to old keg", evalTarget: oldExe},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetSkipFlag(t)
+			withNoCodeServerLeg(t)
+			withNoDesktopLeg(t)
+			withResolveExe(t, oldExe, nil)
+
+			st := &serveLauncherSeams{
+				lstatInfo:  fakeFileInfo{mode: os.ModeSymlink},
+				linkTarget: oldExe,
+			}
+			stubServeLauncherSeams(t, st)
+			if tc.replaceErr != nil {
+				serveReplaceSymlink = func(string, string) error { return tc.replaceErr }
+			}
+			withEvalSymlinks(t, func(string) (string, error) {
+				return tc.evalTarget, tc.evalErr
+			})
+
+			var rec []string
+			withBrewRecorder(t, &rec, brewInfoJSON("3.41.3"))
+			var restartCalls int
+			var restartPath string
+			withRestartRecorder(t, &restartCalls, &restartPath)
+
+			var stdout, stderr bytes.Buffer
+			setUpdateBuffers(t, &stdout, &stderr)
+
+			skipBrewUpdate = true
+			if err := updateCmd.RunE(updateCmd, nil); err != nil {
+				t.Fatalf("updateCmd.RunE returned error: %v", err)
+			}
+			if containsStr(rec, "cleanup") {
+				t.Errorf("brew cleanup must be skipped when launcher still targets old keg; recorded: %v", rec)
+			}
+			if !strings.Contains(stderr.String(), "skipping brew cleanup") {
+				t.Errorf("stderr = %q, want skipping brew cleanup warning", stderr.String())
+			}
+			if restartCalls != 1 {
+				t.Errorf("restartDaemonFn called %d times, want 1", restartCalls)
+			}
+		})
+	}
+}
+
+func TestUpdate_BrewCleanupFailureWarnsAndSucceeds(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withNoDesktopLeg(t)
+	withResolveExe(t, "/opt/homebrew/Cellar/hexokit/3.41.2/bin/hexokit", nil)
+
+	origBrew := runBrewFn
+	runBrewFn = func(ctx context.Context, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "info":
+			return []byte(brewInfoJSON("3.41.3")), nil
+		case "cleanup":
+			return nil, errors.New("cleanup locked")
+		}
+		return nil, nil
+	}
+	t.Cleanup(func() { runBrewFn = origBrew })
+
+	var restartCalls int
+	var restartPath string
+	withRestartRecorder(t, &restartCalls, &restartPath)
+
+	var stdout, stderr bytes.Buffer
+	setUpdateBuffers(t, &stdout, &stderr)
+
+	skipBrewUpdate = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("cleanup failure must not fail update: %v", err)
+	}
+	if !strings.Contains(stderr.String(), "warning: brew cleanup failed") {
+		t.Errorf("stderr = %q, want brew cleanup warning", stderr.String())
+	}
+	if restartCalls != 1 {
+		t.Errorf("restartDaemonFn called %d times, want 1", restartCalls)
+	}
+}
+
+func TestUpdate_ForeignLauncherUntouchedAndCleanupRuns(t *testing.T) {
+	resetSkipFlag(t)
+	withNoCodeServerLeg(t)
+	withNoDesktopLeg(t)
+	withResolveExe(t, "/opt/homebrew/Cellar/hexokit/3.41.2/bin/hexokit", nil)
+
+	st := &serveLauncherSeams{
+		lstatInfo: fakeFileInfo{mode: 0o755}, // regular file — user-owned
+	}
+	stubServeLauncherSeams(t, st)
+
+	evalCalled := false
+	withEvalSymlinks(t, func(string) (string, error) {
+		evalCalled = true
+		return "", errors.New("should not be called for foreign launcher")
+	})
+
+	var rec []string
+	withBrewRecorder(t, &rec, brewInfoJSON("3.41.3"))
+	var restartCalls int
+	var restartPath string
+	withRestartRecorder(t, &restartCalls, &restartPath)
+
+	skipBrewUpdate = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE returned error: %v", err)
+	}
+	if st.replaceCalled || evalCalled {
+		t.Errorf("foreign launcher must be untouched (replaceCalled=%v evalCalled=%v)", st.replaceCalled, evalCalled)
+	}
+	if !containsStr(rec, "cleanup") {
+		t.Errorf("brew cleanup should still run for foreign launcher; recorded: %v", rec)
 	}
 }
