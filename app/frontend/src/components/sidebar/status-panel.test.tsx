@@ -262,7 +262,7 @@ describe("StatusPanel", () => {
     render(<StatusPanel window={win} />);
     expect(screen.getByText(/rx38/)).toBeInTheDocument();
     expect(screen.getByText(/apply/)).toBeInTheDocument();
-    expect(screen.getByText(/claude · idle 1h/)).toBeInTheDocument();
+    expect(screen.getByText(/claude · unknown/)).toBeInTheDocument();
   });
 
   it("run row shows <cli> · <agentState [duration]> when an agent is present", () => {
