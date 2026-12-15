@@ -136,6 +136,7 @@ export function HostOverviewPage() {
   // share this one hook instance — one fetch, one mutation flow).
   const recovery = useRecoveryOffers();
   const { isOpen: settingsOpen } = useSettingsDialog();
+  const homeAttachRequestedRef = useRef(false);
   // One-shot per-page-load landing redirect: when opening `/` on a fresh box
   // whose sole non-infra workspace is `home` (with no ?settings= overlay and
   // no recovery offers), jump straight into `/home/<window>`. Subsequent
@@ -147,7 +148,10 @@ export function HostOverviewPage() {
       consumeInitialHomeRedirect();
       return;
     }
-    attachServer(DEFAULT_HOME_SERVER);
+    if (!homeAttachRequestedRef.current) {
+      homeAttachRequestedRef.current = true;
+      attachServer(DEFAULT_HOME_SERVER);
+    }
     const homeSessions = sessionsByServer.get(DEFAULT_HOME_SERVER) ?? [];
     if (homeSessions.length === 0) return;
     const windowId = resolveServerLandingWindow({
