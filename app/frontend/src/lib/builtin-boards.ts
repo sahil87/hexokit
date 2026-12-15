@@ -53,10 +53,10 @@ export function deriveRoleBoardStats(
         if (win.role !== role || !win.windowId || seen.has(win.windowId)) continue;
         seen.add(win.windowId);
         memberCount++;
-        const { status } = statusDotState(win);
-        if (status === "waiting") {
+        const { execution } = statusDotState(win);
+        if (execution === "waiting") {
           waitingCount++;
-        } else if (status === "working") {
+        } else if (execution === "working") {
           activeCount++;
         }
       }

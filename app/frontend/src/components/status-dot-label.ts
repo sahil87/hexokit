@@ -7,34 +7,37 @@ import type { WindowInfo } from "@/types";
  * import it without forming an import cycle. `status-dot.tsx` re-exports
  * `dotLabel` to keep its public surface stable.
  *
- * Format: `<cli> — <status>`
- *   - `status === "waiting"`: `waiting` (or `waiting <agentIdleDuration>` when
- *     `win.agentIdleDuration` is populated on a rest state)
- *   - `status === "working"`: `working`
- *   - `status === "unread"`: `completed (unread)`
- *   - `status === "none"`: `idle`
+ * Format: `<cli> — <execution>[<duration>][, unread]`
+ *   - `execution === "waiting"`: `waiting` (or `waiting <agentIdleDuration>`
+ *     when `win.agentIdleDuration` is populated on a rest state)
+ *   - `execution === "failed"`: `failed`
+ *   - `execution === "working"`: `working`
+ *   - `execution === "unknown"`: `unknown`
+ *   - `execution === "idle"`: `idle`
+ *   - `state.unread === true`: appends `, unread` independently of execution.
  */
 
-function statusWord(win: WindowInfo, state: StatusDotState): string {
-  if (state.status === "waiting" || state.waiting) {
-    const dur =
-      win.agentIdleDuration && (win.agentState === "waiting" || win.agentState === "idle")
-        ? ` ${win.agentIdleDuration}`
-        : "";
-    return `waiting${dur}`;
-  }
-  switch (state.status) {
+function executionWord(win: WindowInfo, state: StatusDotState): string {
+  switch (state.execution) {
+    case "waiting": {
+      const dur =
+        win.agentIdleDuration && (win.agentState === "waiting" || win.agentState === "idle")
+          ? ` ${win.agentIdleDuration}`
+          : "";
+      return `waiting${dur}`;
+    }
     case "failed":
       return "failed";
     case "working":
       return "working";
-    case "unread":
-      return "completed (unread)";
-    case "none":
-      return state.cli !== "terminal" && !win.agentState ? "unknown" : "idle";
+    case "unknown":
+      return "unknown";
+    case "idle":
+      return "idle";
   }
 }
 
 export function dotLabel(win: WindowInfo, state: StatusDotState): string {
-  return `${state.cli} — ${statusWord(win, state)}`;
+  const exec = executionWord(win, state);
+  return `${state.cli} — ${exec}${state.unread ? ", unread" : ""}`;
 }

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { SessionTiles } from "./session-tiles";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import { ThemeProvider } from "@/contexts/theme-context";
+import { resetUnreadStoreForTests } from "@/lib/tab-unread";
 import type { ProjectSession } from "@/types";
 
 const nowSeconds = Math.floor(Date.now() / 1000);
@@ -358,6 +359,63 @@ describe("SessionTiles", () => {
     expect(
       grid!.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("renders aligned tile-unread-dot + bold title alongside failed execution and counts failed in group summary", () => {
+    resetUnreadStoreForTests();
+    const baseWin = {
+      index: 0,
+      windowId: "@40",
+      name: "codex-task",
+      worktreePath: "~/code/run-kit",
+      activity: "idle" as const,
+      activityTimestamp: nowSeconds,
+      isActiveWindow: false,
+      agentProvider: "codex",
+      agentState: "idle",
+      panes: [
+        {
+          paneId: "%1",
+          paneIndex: 0,
+          cwd: "/tmp",
+          command: "codex",
+          isActive: true,
+          agentProvider: "codex",
+          agentSessionRef: "t-40",
+          agentResultId: "r1",
+        },
+      ],
+    };
+    const makeTree = (win: typeof baseWin & { agentFailed?: boolean }) => (
+      <ThemeProvider>
+        <StandaloneSessionContextProvider value={{}}>
+          <SessionTiles
+            server="srv"
+            sessions={[{ name: "run-kit", windows: [win] }]}
+            onNavigate={vi.fn()}
+            onCreateSession={vi.fn()}
+            onCreateWindow={vi.fn()}
+          />
+        </StandaloneSessionContextProvider>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(makeTree(baseWin));
+    fireEvent.click(screen.getByLabelText("Expand run-kit"));
+    expect(screen.queryByTestId("tile-unread-dot")).toBeNull();
+
+    rerender(
+      makeTree({
+        ...baseWin,
+        agentFailed: true,
+        panes: [{ ...baseWin.panes[0], agentResultId: "r2" }],
+      }),
+    );
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "failed");
+    expect(screen.getByTestId("tile-unread-dot")).toBeInTheDocument();
+    expect(screen.getByText("codex-task").className).toContain("font-bold");
+    resetUnreadStoreForTests();
   });
 
   it("wires the New group and New Tab actions", () => {

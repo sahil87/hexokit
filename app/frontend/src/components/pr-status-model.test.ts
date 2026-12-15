@@ -6,7 +6,7 @@ import {
   otherOpenPrSummary,
   PR_STATE_COLORS,
   FAB_STATE_COLORS,
-  PIP_COLOR,
+  EXECUTION_COLOR,
   statusDotState,
 } from "./pr-status-model";
 import { resolveWindowCli } from "./cli-icons";
@@ -74,60 +74,75 @@ describe("resolveWindowCli — inbuilt Lobe CLI & terminal icon resolution", () 
   });
 });
 
-describe("statusDotState — 4-state presence pip model (none · working · waiting · unread)", () => {
-  it("idle & read agent window → status 'none' (no pip)", () => {
+describe("statusDotState — two-tier Execution × Attention model", () => {
+  it("idle & read agent window → execution 'idle', unread false", () => {
     const state = statusDotState(makeWindow({ agentProvider: "claude", agentState: "idle" }));
-    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+    expect(state).toEqual({ execution: "idle", cli: "claude", unread: false, waiting: false });
   });
 
-  it("active agent window → status 'working'", () => {
+  it("unverified agent window (no agentState) → execution 'unknown'", () => {
+    const state = statusDotState(makeWindow({ agentProvider: "codex" }));
+    expect(state).toEqual({ execution: "unknown", cli: "codex", unread: false, waiting: false });
+  });
+
+  it("active agent window → execution 'working'", () => {
     const state = statusDotState(makeWindow({ agentProvider: "pi", agentState: "active" }));
-    expect(state).toEqual({ status: "working", cli: "pi", waiting: false });
+    expect(state).toEqual({ execution: "working", cli: "pi", unread: false, waiting: false });
   });
 
-  it("waiting agent window → status 'waiting' with waiting: true (highest precedence)", () => {
+  it("waiting agent window preserves unread independently alongside waiting: true", () => {
     const state = statusDotState(
       makeWindow({ agentProvider: "codex", agentState: "waiting" }),
       { unread: true },
     );
-    expect(state).toEqual({ status: "waiting", cli: "codex", waiting: true });
+    expect(state).toEqual({ execution: "waiting", cli: "codex", unread: true, waiting: true });
   });
 
-  it("idle agent window with unread: true → status 'unread'", () => {
+  it("failed agent window preserves unread independently alongside execution 'failed'", () => {
+    const state = statusDotState(
+      makeWindow({ agentProvider: "codex", agentFailed: true }),
+      { unread: true },
+    );
+    expect(state).toEqual({ execution: "failed", cli: "codex", unread: true, waiting: false });
+  });
+
+  it("idle agent window with unread: true → execution 'idle', unread true", () => {
     const state = statusDotState(
       makeWindow({ agentProvider: "claude", agentState: "idle" }),
       { unread: true },
     );
-    expect(state).toEqual({ status: "unread", cli: "claude", waiting: false });
+    expect(state).toEqual({ execution: "idle", cli: "claude", unread: true, waiting: false });
   });
 
-  it("working outranks unread when a new turn starts on an unread tab", () => {
+  it("working agent window preserves unread independently when a new turn starts", () => {
     const state = statusDotState(
       makeWindow({ agentProvider: "claude", agentState: "active" }),
       { unread: true },
     );
-    expect(state).toEqual({ status: "working", cli: "claude", waiting: false });
+    expect(state).toEqual({ execution: "working", cli: "claude", unread: true, waiting: false });
   });
 
   it("agent window ignores L0 activity === 'active' when agentState is idle", () => {
     const state = statusDotState(
       makeWindow({ agentProvider: "claude", agentState: "idle", activity: "active" }),
     );
-    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+    expect(state).toEqual({ execution: "idle", cli: "claude", unread: false, waiting: false });
   });
 
   it("terminal follows OSC 133 boundaries even when output activity disagrees", () => {
     const pane = makeWindowWithPanes().panes![0]!;
-    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "zsh" })).status).toBe("none");
-    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "cargo" })).status).toBe("none");
+    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "zsh" })).execution).toBe("idle");
+    expect(statusDotState(makeWindow({ activity: "active", paneCommand: "cargo" })).execution).toBe("idle");
     expect(statusDotState(makeWindow({ activity: "idle", paneCommand: "sleep", panes: [{ ...pane, commandRunning: true }] }))).toEqual({
-      status: "working",
+      execution: "working",
       cli: "terminal",
+      unread: false,
       waiting: false,
     });
     expect(statusDotState(makeWindow({ activity: "idle", paneCommand: "zsh" }))).toEqual({
-      status: "none",
+      execution: "idle",
       cli: "terminal",
+      unread: false,
       waiting: false,
     });
   });
@@ -144,15 +159,14 @@ describe("statusDotState — 4-state presence pip model (none · working · wait
         agentState: "idle",
       }),
     );
-    expect(state).toEqual({ status: "none", cli: "claude", waiting: false });
+    expect(state).toEqual({ execution: "idle", cli: "claude", unread: false, waiting: false });
   });
 
-  it("PIP_COLOR maps working → blue, waiting → yellow, unread → green", () => {
-    expect(PIP_COLOR).toEqual({
-      working: "bg-signal-blue",
-      waiting: "bg-signal-yellow",
-      failed: "bg-signal-red",
-      unread: "bg-accent-green",
+  it("EXECUTION_COLOR maps working → blue, waiting → yellow, failed → red", () => {
+    expect(EXECUTION_COLOR).toEqual({
+      working: "text-signal-blue",
+      waiting: "text-signal-yellow",
+      failed: "text-signal-red",
     });
   });
 });

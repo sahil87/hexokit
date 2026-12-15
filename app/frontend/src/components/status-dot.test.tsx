@@ -11,57 +11,86 @@ afterEach(() => {
   resetUnreadStoreForTests();
 });
 
-describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () => {
-  it("renders [None] (icon only, no pip) when an agent or terminal is idle and read", () => {
+describe("StatusDot — Lobe CLI icons & 4×4 circular LED dot-matrix Execution badges", () => {
+  it("renders [Idle] (full-contrast icon only, no matrix badge) when an agent is idle and read", () => {
     render(<StatusDot win={makeWindow({ agentProvider: "claude", agentState: "idle" })} />);
     const dot = screen.getByLabelText("claude — idle");
     expect(dot).toBeInTheDocument();
+    expect(dot).toHaveAttribute("data-execution", "idle");
     const icon = screen.getByTestId("status-cli-icon");
     expect(icon.getAttribute("data-cli")).toBe("claude");
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(icon.getAttribute("class")).not.toContain("opacity-45");
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
-  it("renders [Working] with a solid blue bottom-right pip when the agent is active", () => {
+  it("renders [Unknown] with a dimmed agent icon and no matrix badge when agentState is absent", () => {
+    render(<StatusDot win={makeWindow({ agentProvider: "codex" })} />);
+    const dot = screen.getByLabelText("codex — unknown");
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveAttribute("data-execution", "unknown");
+    const icon = screen.getByTestId("status-cli-icon");
+    expect(icon.getAttribute("data-cli")).toBe("codex");
+    expect(icon.getAttribute("class")).toContain("opacity-45");
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
+  });
+
+  it("renders [Working] with a 12-dot blue W3 circular radar matrix badge", () => {
     render(<StatusDot win={makeWindow({ agentProvider: "pi", agentState: "active" })} />);
     const dot = screen.getByLabelText("pi — working");
     expect(dot).toBeInTheDocument();
     expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("pi");
-    const pip = screen.getByTestId("status-pip");
-    expect(pip.getAttribute("data-status")).toBe("working");
-    expect(pip.className).toContain("bg-signal-blue");
+    const badge = screen.getByTestId("status-matrix");
+    expect(badge.getAttribute("data-execution")).toBe("working");
+    expect(badge.className).toContain("text-signal-blue");
+    expect(badge.querySelectorAll("circle.rk-dm-work")).toHaveLength(12);
     expect(dot.className).not.toContain("rk-waiting-halo");
   });
 
-  it("renders [Waiting] with a yellow bottom-right pip and .rk-waiting-halo when the agent is waiting", () => {
+  it("renders [Waiting] with a yellow Y4 pulsing `!` matrix badge and NO .rk-waiting-halo", () => {
     render(
       <StatusDot
         win={makeWindow({ agentProvider: "codex", agentState: "waiting", agentIdleDuration: "3m" })}
       />,
     );
     const dot = screen.getByLabelText("codex — waiting 3m");
-    expect(dot.className).toContain("rk-waiting-halo");
+    expect(dot.className).not.toContain("rk-waiting-halo");
     expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("codex");
-    const pip = screen.getByTestId("status-pip");
-    expect(pip.getAttribute("data-status")).toBe("waiting");
-    expect(pip.className).toContain("bg-signal-yellow");
+    const badge = screen.getByTestId("status-matrix");
+    expect(badge.getAttribute("data-execution")).toBe("waiting");
+    expect(badge.className).toContain("text-signal-yellow");
+    expect(badge.querySelectorAll("circle")).toHaveLength(12);
+    expect(badge.querySelectorAll("circle.rk-dm-wait-hi")).toHaveLength(6);
   });
 
-  it("renders [Unread] with a green bottom-right pip when unread is true", () => {
+  it("renders [Failed] with a red F1 static 5-dot LED × cross framed by 4 dim rim dots", () => {
+    render(
+      <StatusDot
+        win={makeWindow({ agentProvider: "codex", agentFailed: true })}
+        unread={true}
+      />,
+    );
+    const dot = screen.getByLabelText("codex — failed, unread");
+    expect(dot).toBeInTheDocument();
+    const badge = screen.getByTestId("status-matrix");
+    expect(badge.getAttribute("data-execution")).toBe("failed");
+    expect(badge.className).toContain("text-signal-red");
+    expect(badge.querySelectorAll("circle")).toHaveLength(9);
+  });
+
+  it("does not render a green pip on the icon for [Unread] — unread is reflected in aria-label only (row owns the green rail)", () => {
     render(
       <StatusDot
         win={makeWindow({ agentProvider: "gemini", agentState: "idle" })}
         unread={true}
       />,
     );
-    const dot = screen.getByLabelText("gemini — completed (unread)");
+    const dot = screen.getByLabelText("gemini — idle, unread");
     expect(dot).toBeInTheDocument();
     expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("gemini");
-    const pip = screen.getByTestId("status-pip");
-    expect(pip.getAttribute("data-status")).toBe("unread");
-    expect(pip.className).toContain("bg-accent-green");
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
-  it("automatically transitions [Working] → [Unread] when an unselected tab finishes, and clears to [None] when read", () => {
+  it("automatically transitions [Working] → [Idle, unread] when an unselected tab finishes, and clears unread when read", () => {
     const { rerender } = render(
       <StatusDot
         server="srv"
@@ -69,9 +98,8 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
         win={makeWindow({ windowId: "@7", agentProvider: "claude", agentState: "active" })}
       />,
     );
-    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
+    expect(screen.getByTestId("status-matrix").getAttribute("data-execution")).toBe("working");
 
-    // Agent finishes turn in background -> becomes Unread (green pip).
     rerender(
       <StatusDot
         server="srv"
@@ -79,19 +107,17 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
         win={makeWindow({ windowId: "@7", agentProvider: "claude", agentState: "idle" })}
       />,
     );
-    expect(screen.getByLabelText("claude — completed (unread)")).toBeInTheDocument();
-    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("unread");
-    expect(screen.getByTestId("status-pip").className).toContain("bg-accent-green");
+    expect(screen.getByLabelText("claude — idle, unread")).toBeInTheDocument();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
 
-    // User reads/clicks the tab -> clears back to [None] (no pip).
     act(() => {
       markWindowRead("srv", "@7");
     });
     expect(screen.getByLabelText("claude — idle")).toBeInTheDocument();
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
-  it("goes straight from [Working] to [None] when the tab is already selected/viewed", () => {
+  it("goes straight from [Working] to [Idle] when the tab is already selected/viewed", () => {
     const { rerender } = render(
       <StatusDot
         server="srv"
@@ -99,7 +125,7 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
         win={makeWindow({ windowId: "@8", agentProvider: "pi", agentState: "active" })}
       />,
     );
-    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
+    expect(screen.getByTestId("status-matrix").getAttribute("data-execution")).toBe("working");
 
     rerender(
       <StatusDot
@@ -109,7 +135,7 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
       />,
     );
     expect(screen.getByLabelText("pi — idle")).toBeInTheDocument();
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
   it("does not mutate unread state when isSelected is undefined (StatusBar / StatusPanel / SurfaceLayout mounts)", () => {
@@ -118,7 +144,7 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
         win={makeWindow({ windowId: "@9", agentProvider: "claude", agentState: "active" })}
       />,
     );
-    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
+    expect(screen.getByTestId("status-matrix").getAttribute("data-execution")).toBe("working");
 
     rerender(
       <StatusDot
@@ -126,7 +152,7 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
       />,
     );
     expect(screen.getByLabelText("claude — idle")).toBeInTheDocument();
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 
   it("renders the terminal (>_) icon for plain shell windows", () => {
@@ -135,12 +161,19 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
     );
     expect(screen.getByLabelText("terminal — idle")).toBeInTheDocument();
     expect(screen.getByTestId("status-cli-icon").getAttribute("data-cli")).toBe("terminal");
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
 
-    rerender(<StatusDot win={makeWindow({ activity: "active", paneCommand: "cargo",
-      panes: [{ ...makeWindowWithPanes().panes![0]!, commandRunning: true }] })} />);
+    rerender(
+      <StatusDot
+        win={makeWindow({
+          activity: "active",
+          paneCommand: "cargo",
+          panes: [{ ...makeWindowWithPanes().panes![0]!, commandRunning: true }],
+        })}
+      />,
+    );
     expect(screen.getByLabelText("terminal — working")).toBeInTheDocument();
-    expect(screen.getByTestId("status-pip").getAttribute("data-status")).toBe("working");
+    expect(screen.getByTestId("status-matrix").getAttribute("data-execution")).toBe("working");
   });
 
   it("retires failed red-center / bullseye and fab stage hues from the dot", () => {
@@ -159,12 +192,12 @@ describe("StatusDot — Lobe CLI icons & 4-state bottom-right presence pip", () 
     const dot = screen.getByLabelText("terminal — idle");
     expect(dot.className).not.toContain("w-[9px]");
     expect(dot.querySelector(".bg-signal-red")).toBeNull();
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 });
 
-describe("dotLabel — <cli> — <status>[ — watched] composition", () => {
-  it("composes '<cli> — <status>' with no native title", () => {
+describe("dotLabel — <cli> — <execution>[, unread] composition", () => {
+  it("composes '<cli> — <execution>' with no native title", () => {
     render(<StatusDot win={makeWindow({ agentProvider: "claude", agentState: "idle" })} />);
     const dot = screen.getByLabelText("claude — idle");
     expect(dot.getAttribute("aria-label")).toBe("claude — idle");
@@ -172,13 +205,16 @@ describe("dotLabel — <cli> — <status>[ — watched] composition", () => {
     expect(dot.getAttribute("title")).toBeNull();
   });
 
-  it("includes waiting duration only for rest states", () => {
+  it("includes waiting duration only for rest states and preserves unread alongside every execution state", () => {
     const waitingWin = makeWindow({
       agentProvider: "claude",
       agentState: "waiting",
       agentIdleDuration: "3m",
     });
     expect(dotLabel(waitingWin, statusDotState(waitingWin))).toBe("claude — waiting 3m");
+    expect(dotLabel(waitingWin, statusDotState(waitingWin, { unread: true }))).toBe(
+      "claude — waiting 3m, unread",
+    );
 
     const activeWin = makeWindow({
       agentProvider: "claude",
@@ -186,6 +222,9 @@ describe("dotLabel — <cli> — <status>[ — watched] composition", () => {
       agentIdleDuration: "12m",
     });
     expect(dotLabel(activeWin, statusDotState(activeWin))).toBe("claude — working");
+    expect(dotLabel(activeWin, statusDotState(activeWin, { unread: true }))).toBe(
+      "claude — working, unread",
+    );
   });
 });
 
@@ -216,9 +255,17 @@ describe("resolveWindowCliDisplayName — Proper Case CLI labels", () => {
 describe("result-based attention", () => {
   function turn(state: string, result?: string) {
     return makeWindow({
-      windowId: "@23", agentProvider: "codex", agentState: state,
-      panes: [{ ...makeWindowWithPanes().panes![0]!, agentProvider: "codex",
-        agentSessionRef: "thread", agentResultId: result }],
+      windowId: "@23",
+      agentProvider: "codex",
+      agentState: state,
+      panes: [
+        {
+          ...makeWindowWithPanes().panes![0]!,
+          agentProvider: "codex",
+          agentSessionRef: "thread",
+          agentResultId: result,
+        },
+      ],
     });
   }
 
@@ -227,26 +274,29 @@ describe("result-based attention", () => {
       <StatusDot win={turn(state, result)} isSelected={selected} />
     );
     const { rerender } = render(dot("idle", "previous"));
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.getByLabelText("codex — idle")).toBeInTheDocument();
     rerender(dot("active", "previous"));
     rerender(dot("idle", "previous"));
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.getByLabelText("codex — idle")).toBeInTheDocument();
     // A complete response arrived between polls.
     rerender(dot("idle", "next"));
-    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "unread");
+    expect(screen.getByLabelText("codex — idle, unread")).toBeInTheDocument();
+    // New work keeps unread alongside working!
     rerender(dot("active", "next"));
-    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "working");
+    expect(screen.getByLabelText("codex — working, unread")).toBeInTheDocument();
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "working");
     rerender(dot("idle", "next"));
-    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "unread");
+    expect(screen.getByLabelText("codex — idle, unread")).toBeInTheDocument();
     rerender(dot("idle", "next", true));
-    expect(screen.queryByTestId("status-pip")).toBeNull();
+    expect(screen.getByLabelText("codex — idle")).toBeInTheDocument();
   });
 
   it("distinguishes runtime failure and missing execution evidence", () => {
     const { rerender } = render(<StatusDot win={{ ...turn(""), agentFailed: true }} />);
     expect(screen.getByLabelText("codex — failed")).toBeInTheDocument();
-    expect(screen.getByTestId("status-pip")).toHaveAttribute("data-status", "failed");
+    expect(screen.getByTestId("status-matrix")).toHaveAttribute("data-execution", "failed");
     rerender(<StatusDot win={turn("")} />);
     expect(screen.getByLabelText("codex — unknown")).toBeInTheDocument();
+    expect(screen.queryByTestId("status-matrix")).toBeNull();
   });
 });

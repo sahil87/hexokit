@@ -3,11 +3,11 @@ import { resolveWindowCli, type CliIconId } from "@/components/cli-icons";
 
 // This module is the single source of truth for the shared PR color vocabulary
 // (PR_STATE_COLORS/PR_CHECKS_COLORS/PR_REVIEW_COLORS/FAB_STATE_COLORS) AND the
-// presence pip model (statusDotState/PIP_COLOR) — imported by
+// two-tier status model (statusDotState/EXECUTION_COLOR) — imported by
 // status-dot.tsx, status-dot-label.ts, the register module
 // (sidebar/registers.ts), the sidebar row (window-row.tsx — rest PR glyph
-// gate/color), the session tiles (session-tiles.tsx — same glyph), and the row
-// flyout card (sidebar/row-flyout-card.tsx).
+// gate/color + aligned unread rail), the session tiles (session-tiles.tsx —
+// same glyph + unread), and the row flyout card (sidebar/row-flyout-card.tsx).
 
 /** Fail-ish states get the red token; everything else uses the secondary token. */
 export function isFailish(win: WindowInfo): boolean {
@@ -93,34 +93,39 @@ export const FAB_STATE_COLORS: Record<string, string> = {
 };
 
 /**
- * Presence pip model (Option C — Lobe CLI Icon + bottom-right pip):
- *   - `none`: idle & read — render the CLI/Terminal icon only (no pip).
+ * Tier-1 Execution state rendered on `StatusDot` (4×4 circular LED dot-matrix):
  *   - `working`: agent mid-turn (`agentState === "active"`) or plain terminal
- *     running a shell command (`commandRunning`) — solid blue pip.
+ *     running a foreground shell command (`commandRunning`) — blue W3 radar sweep.
  *   - `waiting`: agent blocked on user input (`agentState === "waiting"`) —
- *     pulsating yellow pip (`rk-waiting-halo`).
- *   - `failed`: explicit runtime failure — red pip.
- *   - `unread`: agent completed a turn in the background and the tab has not
- *     been viewed since — solid green pip; clears to `none` once read.
+ *     yellow Y4 pulsing `!` glyph over dim yellow matrix (matrix only).
+ *   - `failed`: explicit runtime failure (`agentFailed`) — red F1 static LED `×`.
+ *   - `idle`: confirmed at rest (or plain shell at prompt) — clean icon, no badge.
+ *   - `unknown`: agent detected with no verified runtime state — dimmed icon.
  */
-export type DotStatus = "failed" | "none" | "working" | "waiting" | "unread";
+export type ExecutionStatus = "working" | "waiting" | "failed" | "idle" | "unknown";
 
+/**
+ * Two-tier status state separating Execution (Tier 1, icon badge) from
+ * Attention (`unread`, Tier 2, rightmost aligned green dot + bold title on
+ * list rows). Neither axis ever occludes the other.
+ */
 export type StatusDotState = {
-  status: DotStatus;
   cli: CliIconId;
-  /** True when `status === "waiting"`, driving the `.rk-waiting-halo` ring. */
-  waiting?: boolean;
+  execution: ExecutionStatus;
+  unread: boolean;
+  /** Convenience flag equal to `execution === "waiting"`. */
+  waiting: boolean;
 };
 
 /**
- * Background fill token for each non-`none` presence pip state. Uses the
- * per-theme signal/accent tokens from `globals.css`.
+ * Text/currentColor token for each badged Execution state. Uses the per-theme
+ * `--color-signal-*` tokens from `globals.css` so SVG dots stay theme-adaptive
+ * with zero hardcoded hex.
  */
-export const PIP_COLOR: Record<Exclude<DotStatus, "none">, string> = {
-  working: "bg-signal-blue",
-  failed: "bg-signal-red",
-  waiting: "bg-signal-yellow",
-  unread: "bg-accent-green",
+export const EXECUTION_COLOR: Record<"working" | "waiting" | "failed", string> = {
+  working: "text-signal-blue",
+  waiting: "text-signal-yellow",
+  failed: "text-signal-red",
 };
 
 /**
@@ -152,22 +157,20 @@ export function prGlyphColor(win: WindowInfo): string {
 }
 
 /**
- * Derive the window's CLI icon identity and presence pip status.
+ * Derive the window's CLI icon identity, Tier-1 Execution state, and Tier-2
+ * Attention (`unread`) state independently.
  *
- * Precedence:
- *   1. `waiting` (`win.agentState === "waiting"`) → yellow pulsating pip.
- *   2. `failed` (explicit runtime error) → red pip.
+ * Execution precedence:
+ *   1. `waiting` (`win.agentState === "waiting"`)
+ *   2. `failed` (`win.agentFailed`)
  *   3. `working` (`win.agentState === "active"` on an agent window;
- *      `pane.commandRunning` on a plain terminal window) → blue pip.
- *      Agent windows read `agentState` only (never L0 `activity`) so background
- *      log output in an agent worktree never manufactures a working state.
- *   4. `unread` (`opts?.unread === true`) → green pip (completed in background
- *      and not yet viewed).
- *   5. `none` → CLI/Terminal icon only, no pip.
+ *      `pane.commandRunning` on a plain terminal window)
+ *   4. `unknown` (agent window with no verified `agentState`)
+ *   5. `idle` (verified idle agent or plain shell at prompt)
  *
- * Neither PR fields nor Fab stage fields (`fabChange`, `fabStage`,
- * `fabDisplayState`) affect the dot — PR health and failure live on the
- * right-edge PR glyph, and Fab stage details live in the register surfaces.
+ * `unread` is preserved independently for every execution state (e.g.,
+ * `failed + unread` and `working + unread` both keep `unread: true`).
+ * Neither PR fields nor Fab stage fields affect `statusDotState`.
  */
 export function statusDotState(
   win: WindowInfo,
@@ -175,23 +178,24 @@ export function statusDotState(
 ): StatusDotState {
   const cli = resolveWindowCli(win);
   const hasAgent = cli !== "terminal";
+  const unread = Boolean(opts?.unread);
 
+  let execution: ExecutionStatus;
   if (win.agentState === "waiting") {
-    return { status: "waiting", cli, waiting: true };
+    execution = "waiting";
+  } else if (win.agentFailed) {
+    execution = "failed";
+  } else if (
+    hasAgent
+      ? win.agentState === "active"
+      : Boolean(win.panes?.some((pane) => pane.commandRunning))
+  ) {
+    execution = "working";
+  } else if (hasAgent && !win.agentState) {
+    execution = "unknown";
+  } else {
+    execution = "idle";
   }
 
-  if (win.agentFailed) return { status: "failed", cli, waiting: false };
-
-  const isWorking = hasAgent
-    ? win.agentState === "active"
-    : win.panes?.some((pane) => pane.commandRunning);
-  if (isWorking) {
-    return { status: "working", cli, waiting: false };
-  }
-
-  if (opts?.unread) {
-    return { status: "unread", cli, waiting: false };
-  }
-
-  return { status: "none", cli, waiting: false };
+  return { cli, execution, unread, waiting: execution === "waiting" };
 }

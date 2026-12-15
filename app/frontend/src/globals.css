@@ -1094,6 +1094,26 @@ nav[aria-label="Groups"] .overflow-y-auto::-webkit-scrollbar {
   animation: rk-waiting-halo 1.4s ease-in-out infinite;
 }
 
+/* Circular 4×4 LED dot-matrix Execution badges on StatusDot (status-dot.tsx):
+   blue clockwise radar sweep for working, yellow pulsing `!` stem for waiting
+   (matrix-only; StatusDot no longer mounts .rk-waiting-halo). Reduced motion
+   freezes both to static 0.9 opacity in the prefers-reduced-motion block below. */
+@keyframes rk-dm-work {
+  0% { opacity: 1; }
+  30% { opacity: 0.55; }
+  60%, 100% { opacity: 0.16; }
+}
+.rk-dm-work {
+  animation: rk-dm-work 1000ms linear infinite;
+}
+@keyframes rk-dm-wait-hi {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.rk-dm-wait-hi {
+  animation: rk-dm-wait-hi 1100ms ease-in-out infinite;
+}
+
 /* Waiting seam = the board-pane form of the attention overlay. The pane's own
    3px border (board-pane.tsx switches to border-[3px] and adds this class) is
    the 55% trough; a full-yellow ::after ring over the border fades in and out
@@ -3369,6 +3389,12 @@ html[data-theme="light"] .rk-sb-shards polygon {
   }
   .rk-waiting-seam { border-color: var(--color-signal-yellow); }
   .rk-waiting-seam::after { display: none; }
+  /* Circular LED dot-matrix execution badges → static lit form (shape + color stay). */
+  .rk-dm-work,
+  .rk-dm-wait-hi {
+    animation: none;
+    opacity: 0.9;
+  }
   /* Pending-switch mask still SHOWS (input safety is never motion-only) — only
      its fade-in is dropped so it appears as an instant cut. */
   .rk-window-switch-mask { animation: none; }

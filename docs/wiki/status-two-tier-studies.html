@@ -1,0 +1,1138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-Tier Status Icons v3 — Unified Circular Dot-Matrix Family (Working · Waiting · Failed) + R1 Rail</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-chrome: #161821;
+    --bg-card: #1a1d27;
+    --bg-inset: #12141c;
+    --row-hover: #1f2330;
+    --row-sel: #252a3a;
+    --text: #e2e4ed;
+    --text-sec: #8a8f9e;
+    --text-dim: #565b6b;
+    --border: #262a38;
+    --border-subtle: #1e222e;
+    --green: #4ade80;
+    --blue: #60a5fa;
+    --yellow: #facc15;
+    --red: #f87171;
+    --purple: #c084fc;
+    --well-bg: rgba(255, 255, 255, 0.055);
+    --well-edge: rgba(255, 255, 255, 0.16);
+    --marker-ink: #8a93a6;
+    --accent-wash: rgba(74, 222, 128, 0.10);
+    --work-speed: 1000ms;
+    --wait-speed: 1350ms;
+  }
+  body.light {
+    --bg: #f6f7f9;
+    --bg-chrome: #ebedf2;
+    --bg-card: #ffffff;
+    --bg-inset: #e2e5ec;
+    --row-hover: #e0e3eb;
+    --row-sel: #d5d9e4;
+    --text: #181a20;
+    --text-sec: #5e6472;
+    --text-dim: #8c92a0;
+    --border: #d0d4de;
+    --border-subtle: #dcdfe8;
+    --green: #16a34a;
+    --blue: #2563eb;
+    --yellow: #b07d02;
+    --red: #dc2626;
+    --purple: #9333ea;
+    --well-bg: rgba(0, 0, 0, 0.05);
+    --well-edge: rgba(0, 0, 0, 0.16);
+    --marker-ink: #646b7a;
+    --accent-wash: rgba(22, 163, 74, 0.10);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    padding: 22px 26px 90px;
+  }
+
+  .header {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+  }
+  .kicker {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--green);
+    margin-bottom: 4px;
+  }
+  h1 { font-size: 17px; font-weight: 700; }
+  .subtitle { color: var(--text-sec); font-size: 11.5px; max-width: 920px; margin-top: 5px; }
+  code {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0 4px;
+    color: var(--text);
+    font-size: 11px;
+  }
+
+  h2 {
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    margin: 30px 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .num { color: var(--green); }
+  .sec-desc {
+    color: var(--text-sec);
+    font-size: 11.5px;
+    max-width: 920px;
+    margin-bottom: 14px;
+  }
+
+  /* Sticky toolbar */
+  .toolbar {
+    position: sticky;
+    top: 8px;
+    z-index: 40;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: center;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 13px;
+    margin-bottom: 20px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--text-sec);
+  }
+  .ctrl-group b { color: var(--text); font-weight: 600; }
+  .seg {
+    display: inline-flex;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .seg button {
+    background: transparent;
+    border: none;
+    color: var(--text-sec);
+    font: inherit;
+    font-size: 10.5px;
+    padding: 4px 7px;
+    cursor: pointer;
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--row-sel);
+    color: var(--green);
+    font-weight: 700;
+  }
+
+  .pill {
+    font-size: 9.5px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-sec);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill.rec {
+    border-color: color-mix(in srgb, var(--green) 45%, transparent);
+    background: var(--accent-wash);
+    color: var(--green);
+  }
+  .pill.yellow {
+    border-color: color-mix(in srgb, var(--yellow) 45%, transparent);
+    color: var(--yellow);
+  }
+  .pill.red {
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+    color: var(--red);
+  }
+  .pill.blue {
+    border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+    color: var(--blue);
+  }
+  .btn {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font: inherit;
+    font-size: 10.5px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--text-sec); }
+
+  /* ── Unified Circular LED Matrix Animations ─────────────────────────── */
+  /* Blue working: radar sweep */
+  @keyframes dm-wave {
+    0%   { opacity: 1; }
+    30%  { opacity: 0.55; }
+    60%  { opacity: 0.16; }
+    100% { opacity: 0.16; }
+  }
+  .dm-work {
+    fill: var(--blue);
+    animation: dm-wave var(--work-speed) linear infinite;
+  }
+
+  /* Yellow waiting: 4 distinct rhythms */
+  /* Y1: Center-out sonar ripple */
+  @keyframes dm-ripple {
+    0%   { opacity: 1; }
+    35%  { opacity: 0.25; }
+    75%  { opacity: 0.18; }
+    100% { opacity: 1; }
+  }
+  .dm-wait-ripple {
+    fill: var(--yellow);
+    animation: dm-ripple var(--wait-speed) ease-in-out infinite;
+  }
+
+  /* Y2: Unified heartbeat beacon (all dots pulse + soft outer ring) */
+  @keyframes dm-beacon {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.3; }
+  }
+  .dm-wait-beacon {
+    fill: var(--yellow);
+    animation: dm-beacon var(--wait-speed) ease-in-out infinite;
+  }
+
+  /* Y3: Alternating caution checkerboard */
+  @keyframes dm-checker {
+    0%, 49%  { opacity: 1; }
+    50%, 100% { opacity: 0.2; }
+  }
+  .dm-wait-checker {
+    fill: var(--yellow);
+    animation: dm-checker 900ms steps(1) infinite;
+  }
+
+  /* Y4: Pulsing glyph (! or ||) over dim yellow matrix */
+  @keyframes dm-glyph-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.45; }
+  }
+  .dm-wait-glyph-hi {
+    fill: var(--yellow);
+    animation: dm-glyph-pulse 1100ms ease-in-out infinite;
+  }
+  .dm-wait-glyph-lo {
+    fill: var(--yellow);
+    opacity: 0.15;
+  }
+
+  /* Optional subtle outer halo on waiting badge so peripheral vision still catches it */
+  @keyframes dm-halo-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--yellow) 0%, transparent); }
+    50%      { box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--yellow) 45%, transparent); }
+  }
+  .dm-corner-halo {
+    animation: dm-halo-pulse var(--wait-speed) ease-in-out infinite;
+  }
+
+  /* Red failed: crisp static or slow fault breathe */
+  .dm-fail-hi { fill: var(--red); opacity: 1; }
+  .dm-fail-mid { fill: var(--red); opacity: 0.55; }
+  .dm-fail-lo { fill: var(--red); opacity: 0.14; }
+  @keyframes dm-fail-breathe {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.58; }
+  }
+  .dm-fail-pulse {
+    fill: var(--red);
+    animation: dm-fail-breathe 2200ms ease-in-out infinite;
+  }
+
+  body.reduced-motion .dm-work,
+  body.reduced-motion .dm-wait-ripple,
+  body.reduced-motion .dm-wait-beacon,
+  body.reduced-motion .dm-wait-checker,
+  body.reduced-motion .dm-wait-glyph-hi,
+  body.reduced-motion .dm-fail-pulse {
+    animation: none !important;
+    opacity: 0.9 !important;
+  }
+  body.reduced-motion .dm-corner-halo {
+    animation: none !important;
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--yellow) 55%, transparent) !important;
+  }
+
+  /* Corner badge container */
+  .slot-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .dm-corner {
+    position: absolute;
+    right: -3.5px;
+    bottom: -3px;
+    border-radius: 9999px;
+    background: var(--cutout, var(--bg-chrome));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  /* ── Sidebar Row (R1 Locked, No Guides) ─────────────────────────────── */
+  .sidebar-frame {
+    width: 268px;
+    background: var(--bg-chrome);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    --cutout: var(--bg-chrome);
+  }
+  .sidebar-section-hdr {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-sec);
+    padding: 4px 6px 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .wrow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 26px;
+    border-radius: 4px;
+    padding: 0 5px 0 0;
+    cursor: pointer;
+    user-select: none;
+    color: var(--text-sec);
+    font-size: 11.5px;
+    transition: background 80ms ease;
+    --cutout: var(--bg-chrome);
+  }
+  .wrow:hover {
+    background: var(--row-hover);
+    color: var(--text);
+    --cutout: var(--row-hover);
+  }
+  .wrow.selected {
+    background: var(--row-sel);
+    color: var(--text);
+    --cutout: var(--row-sel);
+  }
+  .wrow.unread .wrow-name {
+    color: var(--text);
+    font-weight: 700;
+  }
+  .wrow-well {
+    width: 13px;
+    height: 100%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 2px;
+    margin-right: 3px;
+  }
+  .well-bar {
+    height: 100%;
+    width: 7px;
+    background: var(--well-bg);
+    border-right: 1px solid var(--well-edge);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--marker-ink);
+    font-size: 8px;
+  }
+  .well-bar.s2 { width: 10px; }
+  .wrow-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+  .wrow-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .unread-slot {
+    width: 12px;
+    height: 16px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .unread-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--green);
+  }
+  .pr-cluster {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+  .pr-more {
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .split-badge {
+    font-size: 9px;
+    line-height: 1;
+    padding: 1px 3px;
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
+    background: var(--accent-wash);
+    color: var(--green);
+    flex-shrink: 0;
+    margin-left: 4px;
+  }
+  .wrow-rest-trail {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .wrow-hover-actions {
+    display: none;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    margin-left: 4px;
+    color: var(--text-sec);
+    font-size: 11px;
+  }
+  .wrow:hover .wrow-rest-trail { display: none; }
+  .wrow:hover .wrow-hover-actions { display: inline-flex; }
+  .hover-btn {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .hover-btn:hover { background: var(--bg-inset); color: var(--text); }
+
+  /* Layout Grids */
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  @media (max-width: 1020px) {
+    .grid-4 { grid-template-columns: repeat(2, 1fr); }
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+  @media (max-width: 900px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    cursor: pointer;
+    transition: border-color 110ms ease;
+  }
+  .card.chosen {
+    border-color: color-mix(in srgb, var(--green) 65%, var(--border));
+  }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .card-head h3 { font-size: 11.5px; font-weight: 700; }
+  .card-sub { font-size: 10.5px; color: var(--text-sec); }
+
+  .zoom-stage {
+    background: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    padding: 14px 8px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    --cutout: var(--bg-chrome);
+  }
+  .zoom-pair {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+  .zoom-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .scale-3x {
+    transform: scale(3.1);
+    transform-origin: center;
+    margin: 15px;
+  }
+  .cap { font-size: 9.5px; color: var(--text-sec); }
+
+  /* Combined Preview */
+  .hero-split {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .hero-split { grid-template-columns: 1fr; }
+  }
+  .panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .family-strip {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+  @media (max-width: 760px) {
+    .family-strip { grid-template-columns: repeat(2, 1fr); }
+  }
+  .fam-cell {
+    background: var(--bg-chrome);
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    padding: 12px 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+    --cutout: var(--bg-chrome);
+  }
+  .sim-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .btn.blue   { border-color: color-mix(in srgb, var(--blue) 50%, var(--border)); color: var(--blue); }
+  .btn.yellow { border-color: color-mix(in srgb, var(--yellow) 50%, var(--border)); color: var(--yellow); }
+  .btn.red    { border-color: color-mix(in srgb, var(--red) 50%, var(--border)); color: var(--red); }
+  .btn.green  { border-color: color-mix(in srgb, var(--green) 50%, var(--border)); color: var(--green); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="kicker">HexoKit Design Study v3 · Unified Circular Dot-Matrix Family</div>
+  <h1>Unified LED Dot-Matrix Badges for Working (Blue) · Waiting (Yellow) · Failed (Red) + R1 Unread Rail</h1>
+  <p class="subtitle">
+    Locked in: <b>W3 Circular LED Dot-Matrix</b> for Execution on the CLI icon + <b>R1 Rightmost Aligned Green Unread Rail</b> (no guides).
+    Now extending the circular LED dot-matrix language to <b>Waiting (Yellow)</b> and <b>Failed (Red)</b> so all three active execution states belong to one cohesive hardware-terminal family — distinguishable by <b>both color and pattern/motion</b>.
+  </p>
+</div>
+
+<!-- Sticky Toolbar -->
+<div class="toolbar">
+  <div class="ctrl-group">
+    <b>Matrix Grid:</b>
+    <div class="seg" id="grid-seg">
+      <button data-grid="4x4" class="active">4×4 (12-px · W3)</button>
+      <button data-grid="5x5">5×5 (21-px · centered ! / ×)</button>
+    </div>
+  </div>
+  <div class="ctrl-group">
+    <b>Yellow (Waiting):</b>
+    <div class="seg" id="wait-seg">
+      <button data-wait="ripple" class="active">Y1 · Center-Out Ripple</button>
+      <button data-wait="beacon">Y2 · Heartbeat Beacon</button>
+      <button data-wait="checker">Y3 · Caution Checker</button>
+      <button data-wait="glyph">Y4 · Pulsing ! / ||</button>
+    </div>
+  </div>
+  <div class="ctrl-group">
+    <b>Waiting Halo:</b>
+    <div class="seg" id="halo-seg">
+      <button data-halo="on" class="active">Soft ring</button>
+      <button data-halo="off">Matrix only</button>
+    </div>
+  </div>
+  <div class="ctrl-group">
+    <b>Red (Failed):</b>
+    <div class="seg" id="fail-seg">
+      <button data-fail="cross" class="active">F1 · LED × Cross</button>
+      <button data-fail="bar">F2 · Stop Bar —</button>
+      <button data-fail="ring">F3 · Hollow Ring</button>
+      <button data-fail="solid">F4 · Solid Fault Lamp</button>
+    </div>
+  </div>
+  <div class="ctrl-group">
+    <b>Theme:</b>
+    <div class="seg" id="theme-seg">
+      <button data-theme="dark" class="active">Dark</button>
+      <button data-theme="light">Light</button>
+    </div>
+  </div>
+  <div class="ctrl-group">
+    <b>Motion:</b>
+    <div class="seg" id="motion-seg">
+      <button data-motion="on" class="active">Full</button>
+      <button data-motion="off">Reduced</button>
+    </div>
+  </div>
+</div>
+
+<!-- Section 1: Live Complete Family Preview -->
+<h2><span class="num">1 ·</span> Complete Family Together (Live R1 Sidebar + Full 5-State Specimen Strip)</h2>
+<p class="sec-desc">
+  Test your chosen combination right inside a realistic R1 sidebar (with <code>0 PR</code>, <code>1 PR</code>, <code>+2</code>, <code>+3</code> failing, <code>◫2</code> split, and hover swap).
+  Click any row to mark read (clears only the rightmost green dot + bold text, leaving the LED matrix execution badge untouched).
+</p>
+<div class="hero-split">
+  <div class="sidebar-frame" id="hero-sidebar"></div>
+  <div class="panel">
+    <div>
+      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-sec);margin-bottom:8px">
+        Your Active Execution Family — 3× Close-Up (<span id="grid-label">4×4 · 12-px</span>)
+      </div>
+      <div class="family-strip" id="family-strip"></div>
+    </div>
+    <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
+      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-sec);margin-bottom:6px">
+        Why 4×4 vs 5×5?
+      </div>
+      <div style="font-size:11px;color:var(--text-sec)" id="grid-note"></div>
+    </div>
+    <div style="border-top:1px solid var(--border-subtle);padding-top:12px">
+      <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-sec);margin-bottom:6px">
+        Quick-Test Target Tab: <code id="sim-name"></code>
+      </div>
+      <div class="sim-actions">
+        <button class="btn blue" data-act="working">Working</button>
+        <button class="btn yellow" data-act="waiting">Waiting</button>
+        <button class="btn red" data-act="failed">Failed</button>
+        <button class="btn" data-act="idle">Idle</button>
+        <button class="btn" data-act="unknown">Unknown</button>
+        <button class="btn green" data-act="toggle-unread">Toggle Unread</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Section 2: Yellow (Waiting) Dot-Matrix Candidates -->
+<h2><span class="num">2 ·</span> Yellow · Waiting (Needs Human Input) — 4 LED-Matrix Patterns</h2>
+<p class="sec-desc">
+  Blue rotates continuously (<b>radar sweep</b> = churning work). Yellow should feel <b>paused &amp; calling for you</b> — rhythmic radial pulse or alternating beacon instead of continuous spin. Click any card to activate it in Section 1:
+</p>
+<div class="grid-4" id="wait-grid"></div>
+
+<!-- Section 3: Red (Failed) Dot-Matrix Candidates -->
+<h2><span class="num">3 ·</span> Red · Failed (Explicit Runtime Failure) — 4 LED-Matrix Patterns</h2>
+<p class="sec-desc">
+  Unlike Working (spinning) and Waiting (pulsing), Failed is a <b>halted fault</b> — static high-contrast LED pattern (no frantic loop) so errors stand out without visual fatigue. Switch between <b>4×4</b> and <b>5×5</b> above to compare how sharp the <code>×</code> and <code>—</code> patterns read at 1×! Click any card to activate:
+</p>
+<div class="grid-4" id="fail-grid"></div>
+
+<!-- Section 4: Cross-Surface Check -->
+<h2><span class="num">4 ·</span> Cross-Surface Check (TTY Header · PANE Header · Status Bar · Session Tiles)</h2>
+<p class="sec-desc">
+  Verifying all three circular dot-matrix states together across HexoKit's other mounts:
+</p>
+<div class="grid-2" id="mounts-grid"></div>
+
+<script>
+const CLI_SVGS = {
+  claude: `<path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/>`,
+  codex: `<path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/>`,
+  pi: `<path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"/><path d="M17.5 12H23v11h-5.5V12z"/>`,
+  gemini: `<path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"/>`,
+  terminal: `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect x="3" y="3" width="18" height="18" rx="2"/></g>`
+};
+const PR_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>`;
+const PIN_SVG = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+
+const state = {
+  grid: "4x4",
+  wait: "glyph",
+  halo: "off",
+  fail: "cross",
+  theme: "dark",
+  motion: "on",
+};
+
+// Grid geometries: 4x4 (12-px circular disc) vs 5x5 (21-px circular disc)
+const GRID_4X4 = {
+  sizePx: 10.5,
+  dotR: 1.75,
+  center: 1.5,
+  coords: [
+    [1,0],[2,0],
+    [0,1],[1,1],[2,1],[3,1],
+    [0,2],[1,2],[2,2],[3,2],
+    [1,3],[2,3]
+  ],
+  pos: (gx, gy) => [4.5 + gx * 5, 4.5 + gy * 5],
+};
+
+const GRID_5X5 = {
+  sizePx: 11,
+  dotR: 1.45,
+  center: 2,
+  coords: [
+    [1,0],[2,0],[3,0],
+    [0,1],[1,1],[2,1],[3,1],[4,1],
+    [0,2],[1,2],[2,2],[3,2],[4,2],
+    [0,3],[1,3],[2,3],[3,3],[4,3],
+    [1,4],[2,4],[3,4]
+  ],
+  pos: (gx, gy) => [3.6 + gx * 4.2, 3.6 + gy * 4.2],
+};
+
+function getGrid(gridId = state.grid) {
+  return gridId === "5x5" ? GRID_5X5 : GRID_4X4;
+}
+
+function renderCliSvg(cli, size = 14, opacity = 1) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" style="display:block;flex-shrink:0;opacity:${opacity}">${CLI_SVGS[cli] || CLI_SVGS.claude}</svg>`;
+}
+
+// ── Matrix Builders ───────────────────────────────────────────────────────
+function buildWorkMatrix(gridId = state.grid) {
+  const g = getGrid(gridId);
+  let dots = "";
+  for (const [gx, gy] of g.coords) {
+    const [x, y] = g.pos(gx, gy);
+    const ang = Math.atan2(gy - g.center, gx - g.center);
+    const norm = ((ang + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+    const delay = -(1 - norm);
+    dots += `<circle class="dm-work" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${g.dotR}" style="animation-delay:calc(var(--work-speed) * ${delay.toFixed(3)})"/>`;
+  }
+  return `<svg width="${g.sizePx}" height="${g.sizePx}" viewBox="0 0 24 24" aria-hidden="true" style="display:block">${dots}</svg>`;
+}
+
+function buildWaitMatrix(waitStyle = state.wait, gridId = state.grid) {
+  const g = getGrid(gridId);
+  const is5 = gridId === "5x5";
+  let dots = "";
+  for (const [gx, gy] of g.coords) {
+    const [x, y] = g.pos(gx, gy);
+    const dist = Math.hypot(gx - g.center, gy - g.center);
+    if (waitStyle === "ripple") {
+      // Center-out sonar ripple
+      const maxD = is5 ? 2.25 : 1.6;
+      const delay = -(1 - Math.min(dist / maxD, 1)) * 0.6;
+      dots += `<circle class="dm-wait-ripple" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${g.dotR}" style="animation-delay:calc(var(--wait-speed) * ${delay.toFixed(3)})"/>`;
+    } else if (waitStyle === "beacon") {
+      // All 12/21 dots pulse together; inner slightly brighter
+      const isInner = dist < (is5 ? 1.5 : 1.0);
+      dots += `<circle class="dm-wait-beacon" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isInner ? g.dotR : (g.dotR * 0.92).toFixed(2)}"/>`;
+    } else if (waitStyle === "checker") {
+      // Alternating checkerboard
+      const parity = (gx + gy) % 2;
+      dots += `<circle class="dm-wait-checker" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${g.dotR}" style="animation-delay:${parity ? '-450ms' : '0ms'}"/>`;
+    } else if (waitStyle === "glyph") {
+      // 5x5: centered "!" (col 2 rows 0,1,2 + dot row 4); 4x4: pause bars "||" (cols 1,2 rows 0..3 minus middle gap or cols 1,2)
+      let hi = false;
+      if (is5) {
+        hi = (gx === 2 && (gy === 0 || gy === 1 || gy === 2 || gy === 4));
+      } else {
+        // Exclamation / double-dot attention stem in 4x4: cols 1-2 rows 0,1 + row 3
+        hi = ((gx === 1 || gx === 2) && (gy === 0 || gy === 1 || gy === 3));
+      }
+      dots += `<circle class="${hi ? 'dm-wait-glyph-hi' : 'dm-wait-glyph-lo'}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${g.dotR}"/>`;
+    }
+  }
+  return `<svg width="${g.sizePx}" height="${g.sizePx}" viewBox="0 0 24 24" aria-hidden="true" style="display:block">${dots}</svg>`;
+}
+
+function buildFailMatrix(failStyle = state.fail, gridId = state.grid) {
+  const g = getGrid(gridId);
+  const is5 = gridId === "5x5";
+  let dots = "";
+  for (const [gx, gy] of g.coords) {
+    const [x, y] = g.pos(gx, gy);
+    const dist = Math.hypot(gx - g.center, gy - g.center);
+    let cls = "dm-fail-lo";
+    if (failStyle === "cross") {
+      if (is5) {
+        // True centered X: diagonals (1,1),(3,1),(2,2),(1,3),(3,3) + outer corners adjacent? No, clean 5-dot X + dim surround!
+        const isX = (gx === gy && gx >= 1 && gx <= 3) || (gx + gy === 4 && gx >= 1 && gx <= 3);
+        cls = isX ? "dm-fail-hi" : "dm-fail-lo";
+      } else {
+        // 4x4 crisp diamond/cross: inner 4 bright + 4 outer tips? Better: inner 2x2 bright + horizontal/vertical tips dim OR X-like diagonals:
+        // Actually in 4x4: [0,1],[1,1],[2,2],[3,2] vs [1,0],[2,0],[1,3],[2,3] — wait: an orthogonal "+" cross ([1,0],[2,0],[0,1],[1,1],[2,1],[3,1],[0,2],[1,2],[2,2],[3,2],[1,3],[2,3]) is all 12!
+        // Best crisp 4x4 X/fault: bright 4-dot inner core [1,1],[2,1],[1,2],[2,2] with dim outer ring, OR diagonal tips [0,1],[1,0],[2,3],[3,2] + core!
+        // Even better: in 4x4, render a crisp rotated X using the 8-dot cross vs 4-dot corners:
+        // Wait — look at 4x4: lighting the 4 corners of the inner square + outer diagonals? Let's light [1,0],[0,1] + [2,0],[3,1] doesn't cross.
+        // Instead, render a true X directly on the 24x24 viewBox using 5 crisp LED dots matching the exact dotR!
+        // Wait: keeping the 12-px grid intact with an X pattern:
+        // In 4x4, the ONLY way to make an X without breaking grid pitch is a 5-dot X overlay OR switching to 5x5!
+        // Let's make 4x4 F1 a 5-dot centered X on the circular disc (same LED dot aesthetic!) + subtle outer ring dots!
+        cls = "SKIP";
+      }
+    } else if (failStyle === "bar") {
+      // Crisp horizontal STOP / DO-NOT-ENTER bar ("—"): middle row(s) bright red, top/bottom dim red
+      const isBar = is5 ? (gy === 2 && gx >= 1 && gx <= 3) : ((gy === 1 || gy === 2) && (gx >= 0 && gx <= 3) ? gy === 1 || gy === 2 : false);
+      if (is5) {
+        cls = (gy === 2 && gx >= 1 && gx <= 3) ? "dm-fail-hi" : "dm-fail-lo";
+      } else {
+        // In 4x4: middle two rows = full bar, top & bottom dim -> reads like a minus/stop sign at 1x!
+        cls = (gy === 1 || gy === 2) ? (gx === 1 || gx === 2 ? "dm-fail-hi" : "dm-fail-mid") : "dm-fail-lo";
+      }
+    } else if (failStyle === "ring") {
+      // Hollow fault ring: outer ring bright red, inner core dark
+      const isOuter = is5 ? dist > 1.5 : dist > 1.0;
+      cls = isOuter ? "dm-fail-hi" : "dm-fail-lo";
+    } else if (failStyle === "solid") {
+      // Solid red LED fault lamp (all 12/21 dots lit, crisp hardware LED texture)
+      cls = "dm-fail-hi";
+    }
+
+    if (cls !== "SKIP") {
+      dots += `<circle class="${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${g.dotR}"/>`;
+    }
+  }
+
+  if (failStyle === "cross" && !is5) {
+    // 4x4 circular disc with centered 5-dot LED "×" + 4 subtle dim cardinal dots so it stays circular & razor-sharp at 10.5px!
+    const xDots = [
+      [6.5, 6.5], [17.5, 6.5],
+      [12, 12],
+      [6.5, 17.5], [17.5, 17.5],
+    ];
+    const rimDots = [
+      [12, 4.5], [19.5, 12], [12, 19.5], [4.5, 12]
+    ];
+    dots = rimDots.map(([x, y]) => `<circle class="dm-fail-lo" cx="${x}" cy="${y}" r="1.55"/>`).join("") +
+           xDots.map(([x, y]) => `<circle class="dm-fail-hi" cx="${x}" cy="${y}" r="2.0"/>`).join("");
+  }
+
+  return `<svg width="${g.sizePx}" height="${g.sizePx}" viewBox="0 0 24 24" aria-hidden="true" style="display:block">${dots}</svg>`;
+}
+
+function renderStatusIcon(cli, exec, overrides = {}) {
+  const gridId = overrides.grid || state.grid;
+  const waitStyle = overrides.wait || state.wait;
+  const failStyle = overrides.fail || state.fail;
+  const haloOn = (overrides.halo ?? state.halo) === "on";
+  const g = getGrid(gridId);
+
+  const dimIcon = exec === "unknown" || (cli === "terminal" && exec === "idle");
+  const op = dimIcon ? 0.45 : 1;
+
+  let badge = "";
+  if (exec === "working") {
+    badge = `<span class="dm-corner" style="width:${g.sizePx + 2}px;height:${g.sizePx + 2}px">${buildWorkMatrix(gridId)}</span>`;
+  } else if (exec === "waiting") {
+    badge = `<span class="dm-corner ${haloOn ? 'dm-corner-halo' : ''}" style="width:${g.sizePx + 2}px;height:${g.sizePx + 2}px">${buildWaitMatrix(waitStyle, gridId)}</span>`;
+  } else if (exec === "failed") {
+    badge = `<span class="dm-corner" style="width:${g.sizePx + 2}px;height:${g.sizePx + 2}px">${buildFailMatrix(failStyle, gridId)}</span>`;
+  }
+
+  return `
+    <span class="slot-wrap" style="width:15px;height:15px;color:var(--text-sec)">
+      ${renderCliSvg(cli, 14, op)}
+      ${badge}
+    </span>
+  `;
+}
+
+function renderPrCluster(row) {
+  if (!row.prColor) return "";
+  const more = row.prMore
+    ? `<span class="pr-more" style="color:var(--${row.prMoreFail ? 'red' : 'text-sec'})">+${row.prMore}</span>`
+    : "";
+  return `<span class="pr-cluster" style="color:var(--${row.prColor})">${PR_SVG}${more}</span>`;
+}
+
+function renderRow(row, opts = {}) {
+  const cls = ["wrow", row.selected ? "selected" : "", row.unread ? "unread" : ""].filter(Boolean).join(" ");
+  const wellHtml = `<span class="wrow-well">${row.well ? `<span class="well-bar ${row.well === 2 ? 's2' : ''}">${row.wellGlyph || ""}</span>` : ""}</span>`;
+  const unreadSlot = `<span class="unread-slot">${row.unread ? `<span class="unread-dot" title="Unread result"></span>` : ""}</span>`;
+  const splitHtml = row.split ? `<span class="split-badge">◫${row.split}</span>` : "";
+  const dataAttr = opts.idx !== undefined ? `data-sim-idx="${opts.idx}"` : "";
+
+  return `
+    <div class="${cls}" ${dataAttr}>
+      ${wellHtml}
+      <span class="wrow-main">
+        ${renderStatusIcon(row.cli, row.exec, opts.overrides)}
+        <span class="wrow-name">${row.name}</span>
+      </span>
+      <span class="wrow-rest-trail">
+        ${splitHtml}${renderPrCluster(row)}${unreadSlot}
+      </span>
+      <span class="wrow-hover-actions">
+        <span class="hover-btn" title="Pin">${PIN_SVG}</span>
+        <span class="hover-btn" title="Close">×</span>
+      </span>
+    </div>
+  `;
+}
+
+// Interactive Hero Sidebar State
+const heroTabs = [
+  { cli: "claude",   name: "main-editor",      exec: "idle",    unread: false, well: 1, selected: true,  prColor: "green" },
+  { cli: "codex",    name: "auth-refactor",    exec: "failed",  unread: true,  well: 1, selected: false, prColor: "red" },
+  { cli: "claude",   name: "multi-pr-stack",   exec: "working", unread: true,  well: 2, wellGlyph: "›", selected: false, prColor: "green", prMore: 2 },
+  { cli: "pi",       name: "deploy-migration", exec: "waiting", unread: true,  well: 1, wellGlyph: "!", selected: false },
+  { cli: "claude",   name: "cross-repo-ci",    exec: "idle",    unread: true,  well: 0, selected: false, prColor: "yellow", prMore: 3, prMoreFail: true },
+  { cli: "codex",    name: "shared-daemon",    exec: "unknown", unread: false, well: 0, selected: false, split: 2 },
+  { cli: "terminal", name: "cargo-watch",      exec: "working", unread: false, well: 0, selected: false },
+];
+let activeTabIdx = 1;
+
+function renderHero() {
+  const sb = document.getElementById("hero-sidebar");
+  sb.innerHTML = `
+    <div class="sidebar-section-hdr"><span>hexokit</span><span>R1 · unified matrix</span></div>
+    ${heroTabs.map((t, idx) => renderRow(t, { idx })).join("")}
+  `;
+  sb.querySelectorAll("[data-sim-idx]").forEach(el => {
+    el.addEventListener("click", () => {
+      const idx = Number(el.dataset.simIdx);
+      heroTabs.forEach((t, i) => { t.selected = i === idx; });
+      heroTabs[idx].unread = false;
+      activeTabIdx = idx;
+      renderHero();
+    });
+  });
+
+  document.getElementById("sim-name").textContent = heroTabs[activeTabIdx].name;
+  document.getElementById("grid-label").textContent = state.grid === "5x5" ? "5×5 · 21-px" : "4×4 · 12-px";
+  document.getElementById("grid-note").innerHTML = state.grid === "5x5"
+    ? "<b>5×5 (21-px)</b> has an odd center pixel <code>[2,2]</code>, so <b>!</b>, <b>×</b>, and center-out ripples sit symmetrically on the exact LED lattice — slightly finer pitch at 1×."
+    : "<b>4×4 (12-px · W3)</b> gives chunkier, higher-contrast LED pixels at 1× true sidebar size (2.5px pitch). For <code>F1 · LED ×</code>, it places a crisp 5-dot LED <code>×</code> inside a 4-dot rim.";
+
+  const fam = [
+    { label: "Working", sub: "Blue · sweep", cli: "claude", exec: "working", pill: "blue" },
+    { label: "Waiting", sub: `Yellow · ${state.wait}`, cli: "pi", exec: "waiting", pill: "yellow" },
+    { label: "Failed",  sub: `Red · ${state.fail}`, cli: "codex", exec: "failed", pill: "red" },
+    { label: "Idle",    sub: "Verified rest", cli: "claude", exec: "idle", pill: "" },
+    { label: "Unknown", sub: "Dimmed icon", cli: "codex", exec: "unknown", pill: "" },
+  ];
+  document.getElementById("family-strip").innerHTML = fam.map(f => `
+    <div class="fam-cell">
+      <div class="scale-3x">${renderStatusIcon(f.cli, f.exec)}</div>
+      <div>
+        <div><span class="pill ${f.pill}">${f.label}</span></div>
+        <div class="cap" style="margin-top:4px">${f.sub}</div>
+      </div>
+    </div>
+  `).join("");
+}
+
+document.querySelectorAll("[data-act]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const t = heroTabs[activeTabIdx];
+    const act = btn.dataset.act;
+    if (act === "toggle-unread") t.unread = !t.unread;
+    else t.exec = act;
+    renderHero();
+  });
+});
+
+const WAIT_CARDS = [
+  { id: "ripple",  title: "Y1 · Center-Out Ripple", badge: "Recommended", rec: true, desc: "Sonar wave radiates from the center LEDs outward. Distinct radial motion vs Blue's clockwise sweep." },
+  { id: "beacon",  title: "Y2 · Heartbeat Beacon",  badge: "Classic pulse", desc: "All LEDs breathe together in unison. Calmest, highest-visibility yellow block." },
+  { id: "checker", title: "Y3 · Caution Checker",   badge: "Hardware LED", desc: "Alternating checkerboard LED flash — reads like a physical caution indicator." },
+  { id: "glyph",   title: "Y4 · Pulsing ! Glyph",   badge: "Iconic", desc: "Lit vertical exclamation stem over a dim yellow dot matrix. Self-explanatory even in grayscale." },
+];
+
+function renderWaitGrid() {
+  const el = document.getElementById("wait-grid");
+  el.innerHTML = WAIT_CARDS.map(c => `
+    <div class="card ${state.wait === c.id ? 'chosen' : ''}" data-pick-wait="${c.id}">
+      <div class="card-head">
+        <h3>${c.title}</h3>
+        <span class="pill ${c.rec ? 'rec' : 'yellow'}">${c.badge}</span>
+      </div>
+      <div class="zoom-stage">
+        <div class="zoom-pair">
+          <div class="zoom-item">
+            <div class="scale-3x">${renderStatusIcon("pi", "waiting", { wait: c.id })}</div>
+            <div class="cap">3×</div>
+          </div>
+          <div class="zoom-item">
+            <div class="scale-3x">${renderStatusIcon("claude", "waiting", { wait: c.id })}</div>
+            <div class="cap">3×</div>
+          </div>
+        </div>
+        <div style="width:100%;border-top:1px solid var(--border-subtle);padding-top:6px">
+          ${renderRow({ cli: "pi", name: "deploy-migration", exec: "waiting", unread: true, well: 1, wellGlyph: "!" }, { overrides: { wait: c.id } })}
+          ${renderRow({ cli: "claude", name: "needs-approval", exec: "waiting", unread: false, well: 0, prColor: "yellow" }, { overrides: { wait: c.id } })}
+        </div>
+      </div>
+      <div class="card-sub">${c.desc}</div>
+    </div>
+  `).join("");
+  el.querySelectorAll("[data-pick-wait]").forEach(card => {
+    card.addEventListener("click", () => {
+      state.wait = card.dataset.pickWait;
+      syncToolbar();
+      renderAll();
+    });
+  });
+}
+
+const FAIL_CARDS = [
+  { id: "cross", title: "F1 · LED × Cross",      badge: "Recommended", rec: true, desc: "Static crisp LED × inside the circular matrix. Unmistakable 'failed' shape even without color." },
+  { id: "bar",   title: "F2 · Stop Bar —",       badge: "Do-not-enter", desc: "Bright horizontal red LED bar across the middle of the disc — reads like a miniature stop sign." },
+  { id: "ring",  title: "F3 · Hollow Fault Ring", badge: "Distinct shape", desc: "Lit outer LED ring with dark interior — contrasts against Blue's full sweep and Yellow's core." },
+  { id: "solid", title: "F4 · Solid Fault Lamp", badge: "Highest contrast", desc: "All 12/21 LEDs lit solid static red — keeps the dot-matrix texture with maximum red fill." },
+];
+
+function renderFailGrid() {
+  const el = document.getElementById("fail-grid");
+  el.innerHTML = FAIL_CARDS.map(c => `
+    <div class="card ${state.fail === c.id ? 'chosen' : ''}" data-pick-fail="${c.id}">
+      <div class="card-head">
+        <h3>${c.title}</h3>
+        <span class="pill ${c.rec ? 'rec' : 'red'}">${c.badge}</span>
+      </div>
+      <div class="zoom-stage">
+        <div class="zoom-pair">
+          <div class="zoom-item">
+            <div class="scale-3x">${renderStatusIcon("codex", "failed", { fail: c.id })}</div>
+            <div class="cap">3×</div>
+          </div>
+          <div class="zoom-item">
+            <div class="scale-3x">${renderStatusIcon("claude", "failed", { fail: c.id })}</div>
+            <div class="cap">3×</div>
+          </div>
+        </div>
+        <div style="width:100%;border-top:1px solid var(--border-subtle);padding-top:6px">
+          ${renderRow({ cli: "codex", name: "auth-refactor", exec: "failed", unread: true, well: 1, prColor: "red" }, { overrides: { fail: c.id } })}
+          ${renderRow({ cli: "claude", name: "inspected-err", exec: "failed", unread: false, well: 0 }, { overrides: { fail: c.id } })}
+        </div>
+      </div>
+      <div class="card-sub">${c.desc}</div>
+    </div>
+  `).join("");
+  el.querySelectorAll("[data-pick-fail]").forEach(card => {
+    card.addEventListener("click", () => {
+      state.fail = card.dataset.pickFail;
+      syncToolbar();
+      renderAll();
+    });
+  });
+}
+
+function renderMounts() {
+  const el = document.getElementById("mounts-grid");
+  el.innerHTML = `
+    <div class="card" style="cursor:default">
+      <div class="card-head"><h3>TTY Tile Headers (Working · Waiting · Failed)</h3><span class="pill">Active view</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div style="background:var(--bg-chrome);border:1px solid var(--border-subtle);border-radius:4px;padding:6px 10px;display:flex;align-items:center;gap:8px;--cutout:var(--bg-chrome)">
+          ${renderStatusIcon("claude", "working")}
+          <b style="color:var(--text)">Claude</b>
+          <span style="color:var(--text-sec)">· opus-4-6 · high · 34%</span>
+        </div>
+        <div style="background:var(--bg-chrome);border:1px solid var(--border-subtle);border-radius:4px;padding:6px 10px;display:flex;align-items:center;gap:8px;--cutout:var(--bg-chrome)">
+          ${renderStatusIcon("pi", "waiting")}
+          <b style="color:var(--text)">Pi</b>
+          <span style="color:var(--text-sec)">· gemini-4-neon · waiting 2m</span>
+        </div>
+        <div style="background:var(--bg-chrome);border:1px solid var(--border-subtle);border-radius:4px;padding:6px 10px;display:flex;align-items:center;gap:8px;--cutout:var(--bg-chrome)">
+          ${renderStatusIcon("codex", "failed")}
+          <b style="color:var(--text)">Codex</b>
+          <span style="color:var(--text-sec)">· gpt-5.3-codex · failed</span>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="cursor:default">
+      <div class="card-head"><h3>Workspace Session Tile (All States + R1 Unread)</h3><span class="pill rec">Background list</span></div>
+      <div style="background:var(--bg-chrome);border:1px solid var(--border-subtle);border-radius:4px;padding:4px 4px;--cutout:var(--bg-chrome)">
+        ${renderRow({ cli: "claude", name: "multi-pr-stack", exec: "working", unread: true, prColor: "green", prMore: 2 })}
+        ${renderRow({ cli: "pi", name: "deploy-migration", exec: "waiting", unread: true })}
+        ${renderRow({ cli: "codex", name: "auth-refactor", exec: "failed", unread: true, prColor: "red" })}
+        ${renderRow({ cli: "codex", name: "inspected-failure", exec: "failed", unread: false, prColor: "red" })}
+      </div>
+    </div>
+  `;
+}
+
+function syncToolbar() {
+  document.querySelectorAll("#grid-seg button").forEach(b => b.classList.toggle("active", b.dataset.grid === state.grid));
+  document.querySelectorAll("#wait-seg button").forEach(b => b.classList.toggle("active", b.dataset.wait === state.wait));
+  document.querySelectorAll("#halo-seg button").forEach(b => b.classList.toggle("active", b.dataset.halo === state.halo));
+  document.querySelectorAll("#fail-seg button").forEach(b => b.classList.toggle("active", b.dataset.fail === state.fail));
+  document.querySelectorAll("#theme-seg button").forEach(b => b.classList.toggle("active", b.dataset.theme === state.theme));
+  document.querySelectorAll("#motion-seg button").forEach(b => b.classList.toggle("active", b.dataset.motion === state.motion));
+
+  document.body.classList.toggle("light", state.theme === "light");
+  document.body.classList.toggle("reduced-motion", state.motion === "off");
+}
+
+function renderAll() {
+  renderHero();
+  renderWaitGrid();
+  renderFailGrid();
+  renderMounts();
+}
+
+document.querySelectorAll("#grid-seg button").forEach(b => b.addEventListener("click", () => { state.grid = b.dataset.grid; syncToolbar(); renderAll(); }));
+document.querySelectorAll("#wait-seg button").forEach(b => b.addEventListener("click", () => { state.wait = b.dataset.wait; syncToolbar(); renderAll(); }));
+document.querySelectorAll("#halo-seg button").forEach(b => b.addEventListener("click", () => { state.halo = b.dataset.halo; syncToolbar(); renderAll(); }));
+document.querySelectorAll("#fail-seg button").forEach(b => b.addEventListener("click", () => { state.fail = b.dataset.fail; syncToolbar(); renderAll(); }));
+document.querySelectorAll("#theme-seg button").forEach(b => b.addEventListener("click", () => { state.theme = b.dataset.theme; syncToolbar(); }));
+document.querySelectorAll("#motion-seg button").forEach(b => b.addEventListener("click", () => { state.motion = b.dataset.motion; syncToolbar(); }));
+
+syncToolbar();
+renderAll();
+</script>
+</body>
+</html>

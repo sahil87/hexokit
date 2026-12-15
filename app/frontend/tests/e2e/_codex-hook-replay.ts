@@ -273,14 +273,24 @@ export async function replayDot(page: Page, replay: HookReplay, mobile: boolean)
   return dot;
 }
 
-/** Checks the real SSE-rendered shape, attention class, and CSS animation. */
+/** Checks the real SSE-rendered execution matrix badge and CSS animation. */
 export async function expectReplayState(dot: Locator, state: State): Promise<void> {
-  const waiting = state === "waiting";
-  if (waiting) await expect(dot).toHaveClass(/rk-waiting-halo/, { timeout: READY_TIMEOUT });
-  else await expect(dot).not.toHaveClass(/rk-waiting-halo/, { timeout: READY_TIMEOUT });
+  const expectedExecution = state === "active" ? "working" : state;
   await expect.poll(() => dot.evaluate((element) => {
-    return element.querySelector('[data-testid="status-pip"]')?.getAttribute("data-status") === "working";
-  }), { timeout: READY_TIMEOUT }).toBe(state === "active");
-  await expect.poll(() => dot.evaluate((element) => getComputedStyle(element, "::after").animationName),
-    { timeout: READY_TIMEOUT }).toBe(waiting ? "rk-waiting-halo" : "none");
+    const matrix = element.querySelector('[data-testid="status-matrix"]');
+    return matrix?.getAttribute("data-execution") ?? element.getAttribute("data-execution");
+  }), { timeout: READY_TIMEOUT }).toBe(expectedExecution);
+  await expect.poll(() => dot.evaluate((element) => {
+    if (state === "waiting") {
+      const hi = element.querySelector(".rk-dm-wait-hi");
+      return hi ? getComputedStyle(hi).animationName : "none";
+    }
+    if (state === "active") {
+      const work = element.querySelector(".rk-dm-work");
+      return work ? getComputedStyle(work).animationName : "none";
+    }
+    return "none";
+  }), { timeout: READY_TIMEOUT }).toBe(
+    state === "waiting" ? "rk-dm-wait-hi" : state === "active" ? "rk-dm-work" : "none",
+  );
 }
