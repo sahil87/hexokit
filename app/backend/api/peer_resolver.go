@@ -81,20 +81,14 @@ func firstDNSLabel(name string) string {
 	return trimmed
 }
 
-func execTailscaleWhoIs(ctx context.Context, ip string) (tailscalePeerInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, peerWhoIsTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "tailscale", "whois", "--json", ip).Output()
-	if err != nil {
-		return tailscalePeerInfo{}, err
-	}
+func parseTailscaleWhoIsJSON(raw []byte) (tailscalePeerInfo, error) {
 	var doc struct {
 		Node struct {
 			ComputedName string `json:"ComputedName"`
 			Name         string `json:"Name"`
 		} `json:"Node"`
 	}
-	if err := json.Unmarshal(out, &doc); err != nil {
+	if err := json.Unmarshal(raw, &doc); err != nil {
 		return tailscalePeerInfo{}, err
 	}
 	fqdn := strings.TrimSuffix(strings.TrimSpace(doc.Node.Name), ".")
@@ -103,6 +97,16 @@ func execTailscaleWhoIs(ctx context.Context, ip string) (tailscalePeerInfo, erro
 		computed = firstDNSLabel(fqdn)
 	}
 	return tailscalePeerInfo{computedName: computed, fqdn: fqdn}, nil
+}
+
+func execTailscaleWhoIs(ctx context.Context, ip string) (tailscalePeerInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, peerWhoIsTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tailscale", "whois", "--json", ip).Output()
+	if err != nil {
+		return tailscalePeerInfo{}, err
+	}
+	return parseTailscaleWhoIsJSON(out)
 }
 
 func (r *peerResolver) lookupTailscaleIP(ctx context.Context, ip string) tailscalePeerInfo {
@@ -203,7 +207,10 @@ func (s *Server) resolvePeerName(r *http.Request) string {
 
 	addr, parseErr := netip.ParseAddr(raw)
 	if info.computedName == "" && info.fqdn == "" && parseErr == nil && isTailscaleIP(addr) {
-		info = s.getPeerResolver().lookupTailscaleIP(r.Context(), addr.Unmap().String())
+		// Resolve runs after upgrader.Upgrade hijacks the connection, where
+		// some servers cancel r.Context(); detach cancellation while keeping
+		// request values so the 2s bounded lookup never falsely negative-caches.
+		info = s.getPeerResolver().lookupTailscaleIP(context.WithoutCancel(r.Context()), addr.Unmap().String())
 	}
 
 	if info.fqdn != "" {

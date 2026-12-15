@@ -239,3 +239,31 @@ func TestResolvePeerName_Ladder(t *testing.T) {
 		}
 	})
 }
+
+func TestParseTailscaleWhoIsJSON(t *testing.T) {
+	t.Run("extracts ComputedName and trims trailing dot on Name", func(t *testing.T) {
+		got, err := parseTailscaleWhoIsJSON([]byte(`{"Node":{"ComputedName":"macbook-pro","Name":"macbook-pro.bat-ordinal.ts.net."}}`))
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if got.computedName != "macbook-pro" || got.fqdn != "macbook-pro.bat-ordinal.ts.net" {
+			t.Errorf("got %+v, want computedName=macbook-pro fqdn=macbook-pro.bat-ordinal.ts.net", got)
+		}
+	})
+
+	t.Run("empty ComputedName falls back to first DNS label of Name", func(t *testing.T) {
+		got, err := parseTailscaleWhoIsJSON([]byte(`{"Node":{"ComputedName":"","Name":"iphone183.bat-ordinal.ts.net."}}`))
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if got.computedName != "iphone183" || got.fqdn != "iphone183.bat-ordinal.ts.net" {
+			t.Errorf("got %+v, want computedName=iphone183 fqdn=iphone183.bat-ordinal.ts.net", got)
+		}
+	})
+
+	t.Run("malformed JSON returns error", func(t *testing.T) {
+		if _, err := parseTailscaleWhoIsJSON([]byte(`{not-json`)); err == nil {
+			t.Error("expected error on malformed JSON")
+		}
+	})
+}

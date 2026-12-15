@@ -290,8 +290,10 @@ test.describe("Sidebar Window Sync", () => {
    * 5. Assert the session row's viewer-badge appears showing "2".
    * 6. Hover the session row; assert the flyout card's viewers block has a
    *    "2 viewers" header plus one row per viewer, each naming a relay-forked
-   *    attach ("desktop · <W>×<H> · <peer> · <age> · idle <n>"), with exactly
-   *    one row (the narrower second page) marked "narrowest".
+   *    attach ("desktop · <W>×<H> · <canonical-peer> · <age> · idle <n>"),
+   *    where `<canonical-peer>` is the daemon's canonical self-name (not a raw
+   *    loopback IP), with exactly one row (the narrower second page) marked
+   *    "narrowest".
    * 7. Close the second context.
    */
   test("a second attached viewer surfaces the count chip and card grids on the session row", async ({
@@ -361,15 +363,28 @@ test.describe("Sidebar Window Sync", () => {
 
       // The row's hover card names both viewers: each relay stream is a
       // forked attach the daemon owns, so both rows resolve as kind "rk" —
-      // Playwright's UA classifies as "desktop", the peer is the loopback
-      // address. The narrower second page carries the "narrowest" marker.
+      // Playwright's UA classifies as "desktop", and loopback resolves to the
+      // daemon's canonical self-name (instanceName, else short hostname, else
+      // "local") instead of a raw IP. The narrower second page carries the
+      // "narrowest" marker.
+      const health = (await (await page.request.get("/api/health")).json()) as {
+        instanceName?: string;
+        hostname?: string;
+      };
+      const expectedPeer =
+        health.instanceName?.trim() ||
+        health.hostname?.trim().split(".")[0] ||
+        "local";
+      const escapedPeer = expectedPeer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
       await sessionRow.hover();
       const viewersBlock = page.getByTestId("row-flyout-viewers");
       await expect(viewersBlock).toContainText("2 viewers", { timeout: READY_TIMEOUT });
       const rows = viewersBlock.getByTestId("row-flyout-viewer");
       await expect(rows).toHaveCount(2);
-      const rowPattern =
-        /^desktop · \d+×\d+ · [\d.:a-f]+ · \d+[smh] · idle \d+[smh]( · narrowest)?$/;
+      const rowPattern = new RegExp(
+        `^desktop · \\d+×\\d+ · ${escapedPeer} · \\d+[smh] · idle \\d+[smh]( · narrowest)?$`,
+      );
       await expect(rows.nth(0)).toHaveText(rowPattern);
       await expect(rows.nth(1)).toHaveText(rowPattern);
       await expect(rows.filter({ hasText: "narrowest" })).toHaveCount(1);

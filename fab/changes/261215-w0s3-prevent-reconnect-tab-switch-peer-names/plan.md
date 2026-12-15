@@ -171,11 +171,6 @@ The Electron desktop shell SHALL track system sleep and screen lock independentl
 
 None — this change adds new functionality without making existing code redundant.
 
-## Deferred Findings
-
-- should-fix — `app/backend/api/peer_resolver.go:206` — `resolvePeerName` passes `r.Context()` into `lookupTailscaleIP` after `upgrader.Upgrade(w, r, nil)` in `terminals_ws.go:374`, contradicting `terminals_ws.go:363`'s own post-hijack context note; rooting the bounded 2 s subprocess context from `context.WithoutCancel(r.Context())` or `context.Background()` avoids spurious `context canceled` negative-cache entries if a server/wrapper cancels `r.Context()` on hijack.
-- should-fix — `app/backend/api/peer_resolver_test.go:21` — `execTailscaleWhoIs` (`app/backend/api/peer_resolver.go:84-106`) is bypassed by the injected `whoisFn` in all subtests; add a unit test (e.g., stub `tailscale` binary on `PATH` or extracted JSON parser) covering valid JSON, empty `ComputedName` falling back to `firstDNSLabel(Node.Name)`, and malformed JSON.
-
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |
