@@ -14,6 +14,8 @@
 // directions + JSON control ops open/opened/resize/close/closed. Stream ids are
 // client-allocated u32s, unique within a socket connection.
 
+import { onShellPowerChanged } from "./shell";
+
 /** A live pane stream on the mux. Returned by openStream. */
 export type RelayStream = {
   /** Send a keystroke / input payload as a binary data frame for this stream. */
@@ -77,6 +79,11 @@ type StreamState = {
   // before the re-open's `opened`); cleared by any `opened` (an echo lost to a
   // socket death must not swallow a later genuine PTY-EOF 1000).
   closeEchoPending: boolean;
+  // True once the stream's initial `open` has actually been transmitted over an
+  // OPEN socket (or after a suspension resume). Any subsequent `open` (socket
+  // reconnect or suspension resume) carries `noSelect: true` so a stale/sleeping
+  // viewer never mutates tmux's active window.
+  hasOpened: boolean;
   onData: ((data: Uint8Array) => void) | null;
   onOpened: (() => void) | null;
   onClosed: ((code: number, reason: string) => void) | null;
@@ -160,10 +167,19 @@ export class RelayMux {
   // page visibility is tab-global, so per-stream timers would add state with
   // no behavioral difference.
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly onWakeEvent = () => this.probeLiveness();
+  // OS sleep / screen-lock suspension (desktop shell powerMonitor). While true,
+  // all streams stay suspended and wake events (online / pageshow / visible)
+  // are ignored so macOS Dark Wake / Power Nap never re-opens attach clients.
+  private systemSuspended = false;
+  private removePowerListener: (() => void) | null = null;
+  private readonly onWakeEvent = () => {
+    if (this.systemSuspended) return;
+    this.probeLiveness();
+  };
   private readonly onVisibilityEvent = () => {
     if (typeof document === "undefined") return;
     if (document.visibilityState === "visible") {
+      if (this.systemSuspended) return;
       this.cancelGraceTimer();
       // Resume BEFORE the wake probe so a dead socket is judged against the
       // resumed (live) stream set and the reconnect re-opens those streams.
@@ -175,33 +191,61 @@ export class RelayMux {
   };
   private readonly onImmediateReleaseEvent = () => this.suspendLiveStreams();
 
+  /** Update OS sleep/lock suspension state (driven by the desktop shell's
+   *  `power:changed` IPC bridge). Exposed for direct testing. */
+  setSystemSuspended(suspended: boolean): void {
+    if (this.closed) return;
+    if (suspended) {
+      if (this.systemSuspended) return;
+      this.systemSuspended = true;
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.suspendLiveStreams();
+      return;
+    }
+    if (!this.systemSuspended) return;
+    this.systemSuspended = false;
+    if (typeof document === "undefined" || document.visibilityState === "visible") {
+      this.cancelGraceTimer();
+      this.resumeSuspended();
+      this.probeLiveness();
+    }
+  }
+
   /** Open a new pane stream. Idempotently connects the socket on first use. */
   openStream(opts: OpenStreamOpts): RelayStream {
     const id = this.nextId++;
     const state: StreamState = {
       id,
       opts,
-      suspended: false,
+      suspended: this.systemSuspended,
       closeEchoPending: false,
+      hasOpened: false,
       onData: null,
       onOpened: null,
       onClosed: null,
     };
     this.streams.set(id, state);
 
-    this.connect();
-    // If the socket is already open, issue the open op now; otherwise it is
-    // (re)issued in ws.onopen for every live stream.
-    this.sendOpen(state);
-    // First stream on an already-open socket restarts the stream-gated
-    // heartbeat (onopen handles the fresh-connect case).
-    this.syncHeartbeat();
-    // A stream opened while the page is hidden (e.g. a route change in a
-    // background tab) opens normally, then falls under the same suspension
-    // rule — start the grace timer if none is running (it may have already
-    // fired for the previously-live set).
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-      this.startGraceTimer();
+    if (this.systemSuspended) {
+      this.registerWakeListeners();
+    } else {
+      this.connect();
+      // If the socket is already open, issue the initial open op now; otherwise
+      // it is issued in ws.onopen for every live stream.
+      this.sendOpen(state, false);
+      // First stream on an already-open socket restarts the stream-gated
+      // heartbeat (onopen handles the fresh-connect case).
+      this.syncHeartbeat();
+      // A stream opened while the page is hidden (e.g. a route change in a
+      // background tab) opens normally, then falls under the same suspension
+      // rule — start the grace timer if none is running (it may have already
+      // fired for the previously-live set).
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        this.startGraceTimer();
+      }
     }
 
     return {
@@ -264,7 +308,7 @@ export class RelayMux {
   }
 
   private connect(): void {
-    if (this.closed) return;
+    if (this.closed || this.systemSuspended) return;
     this.registerWakeListeners();
     if (
       this.ws &&
@@ -279,15 +323,13 @@ export class RelayMux {
     ws.onopen = () => {
       this.openedAt = Date.now();
       this.backoff = RECONNECT_BASE_MS;
-      // Re-issue open for every live stream. On a fresh connect this is the
-      // sole open; on a reconnect the mux re-attaches each stream server-side
-      // (fresh PTY), and the TerminalClient's deferred reset repaints on the
-      // first incoming data frame — flicker-free, no per-stream teardown.
-      // Suspended streams are skipped: only the `visible` transition may
-      // re-open them (a reconnect while hidden must not resurrect the attach
-      // clients the suspension just released).
+      // Re-issue open for every live stream. On a fresh connect for a new
+      // stream (`hasOpened === false`) omit `noSelect`; on a socket reconnect
+      // (`hasOpened === true`) carry `noSelect: true` so a reconnecting viewer
+      // never mutates tmux's active window. Suspended streams are skipped:
+      // only the `visible` / system-resume transition may re-open them.
       for (const s of this.streams.values()) {
-        if (!s.suspended) this.sendOpen(s);
+        if (!s.suspended) this.sendOpen(s, s.hasOpened);
       }
       this.syncHeartbeat();
     };
@@ -314,7 +356,7 @@ export class RelayMux {
   }
 
   private scheduleReconnect(): void {
-    if (this.closed || this.reconnectTimer) return;
+    if (this.closed || this.systemSuspended || this.reconnectTimer) return;
     // No live streams → let the socket stay closed; the next openStream (or a
     // resume of suspended streams) reconnects. This keeps an idle or fully
     // suspended tab from holding a terminals socket open.
@@ -390,18 +432,20 @@ export class RelayMux {
 
   /** Re-open every suspended stream with its current opts (kept fresh by
    *  resize/setWindowId even while suspended, so a pre-suspension same-session
-   *  ride re-opens the ridden-to window). The server's `opened` re-arms each
-   *  TerminalClient's deferred reset and the first data frame repaints —
-   *  resume is flicker-free with no TerminalClient involvement. */
+   *  ride re-opens the ridden-to window). Always carries `noSelect: true` so
+   *  resuming a stale background/sleeping tab never yanks active viewers. */
   private resumeSuspended(): void {
-    if (this.closed) return;
+    if (this.closed || this.systemSuspended) return;
     let resumed = false;
     for (const s of this.streams.values()) {
       if (!s.suspended) continue;
       s.suspended = false;
+      // Mark opened ahead of connect() so if the socket was closed while
+      // suspended, ws.onopen also sends `noSelect: true`.
+      s.hasOpened = true;
       resumed = true;
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.sendOpen(s);
+        this.sendOpen(s, true);
       }
     }
     if (!resumed) return;
@@ -494,7 +538,7 @@ export class RelayMux {
    *  deadline (any inbound frame cancels; silence force-closes). An optional
    *  minimum open age gives a fresh attachment time to deliver its redraw. */
   probeLiveness(minOpenMs = 0): void {
-    if (this.closed || this.liveCount() === 0) return;
+    if (this.closed || this.systemSuspended || this.liveCount() === 0) return;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -535,6 +579,9 @@ export class RelayMux {
       // restore, visibilitychange→visible resumes.
       window.addEventListener("pagehide", this.onImmediateReleaseEvent);
     }
+    this.removePowerListener = onShellPowerChanged(({ suspended }) => {
+      this.setSystemSuspended(suspended);
+    });
     this.wakeListenersRegistered = true;
   }
 
@@ -549,10 +596,16 @@ export class RelayMux {
       window.removeEventListener("pageshow", this.onWakeEvent);
       window.removeEventListener("pagehide", this.onImmediateReleaseEvent);
     }
+    if (this.removePowerListener) {
+      this.removePowerListener();
+      this.removePowerListener = null;
+    }
     this.wakeListenersRegistered = false;
   }
 
-  private sendOpen(s: StreamState): void {
+  private sendOpen(s: StreamState, noSelect = false): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    s.hasOpened = true;
     this.sendControl({
       op: "open",
       id: s.id,
@@ -561,6 +614,7 @@ export class RelayMux {
       cols: s.opts.cols,
       rows: s.opts.rows,
       ...(s.opts.isolate ? { isolate: true } : {}),
+      ...(noSelect ? { noSelect: true } : {}),
     });
   }
 

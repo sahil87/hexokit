@@ -16,8 +16,14 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+latest="$("$repo_root/scripts/latest-release-tag.sh" 2>/dev/null || true)"
+args=(--upcoming --output "$preview_dir/site" --serve)
+if [ -n "$latest" ]; then
+  args+=(--released-through "$latest")
+fi
+
 cd "$repo_root/app/backend"
 go build -o "$preview_dir/whats-new" ./cmd/whats-new
-"$preview_dir/whats-new" --upcoming --output "$preview_dir/site" --serve &
+"$preview_dir/whats-new" "${args[@]}" &
 server_pid=$!
 wait "$server_pid"

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -20,11 +22,48 @@ import (
 // Package-level seams keep hosts CLI unit tests isolated from ~/.config and
 // the real network.
 var (
-	hostsPathFn       = hosts.DefaultPath
-	hostsHTTPClientFn = func() *http.Client { return nil }
-	selfHealthFn      = defaultSelfHealth
-	hostsBootstrapFn  = hosts.Bootstrap
+	hostsPathFn            = hosts.DefaultPath
+	hostsHTTPClientFn      = func() *http.Client { return nil }
+	selfHealthFn           = defaultSelfHealth
+	hostsBootstrapFn       = hosts.Bootstrap
+	hostsLinkDaemonStartFn = defaultHostsLinkDaemonStart
 )
+
+const (
+	hostsLinkDaemonStartTimeout = 60 * time.Second
+	hostsLinkDaemonReadyWait    = 10 * time.Second
+	hostsLinkClientTimeout      = 25 * time.Second
+)
+
+func defaultHostsLinkDaemonStart(ctx context.Context, localOrigin string) error {
+	selfExe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+	startCtx, cancel := context.WithTimeout(ctx, hostsLinkDaemonStartTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(startCtx, selfExe, "daemon", "start", "--if-not-running")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		trimmed := strings.TrimSpace(string(out))
+		if trimmed != "" {
+			return fmt.Errorf("start local daemon: %s (%w)", trimmed, err)
+		}
+		return fmt.Errorf("start local daemon: %w", err)
+	}
+	deadline := time.Now().Add(hostsLinkDaemonReadyWait)
+	for time.Now().Before(deadline) {
+		if _, ok := selfHealthFn(ctx, localOrigin); ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("local daemon started, but %s/api/health is not responding yet", localOrigin)
+}
 
 func defaultSelfHealth(ctx context.Context, localOrigin string) (hosts.HealthInfo, bool) {
 	shortCtx, cancel := context.WithTimeout(ctx, time.Second)
@@ -72,11 +111,13 @@ without requiring a running local daemon.
 Subcommands:
   add        Register a direct or tailnet HexoKit host URL
   bootstrap  Onboard an SSH-reachable machine onto built-in Tailscale
+  link       Enable built-in Tailscale if needed and link this host to a peer
   list       Show all registered direct and tailnet hosts
   remove     Remove a host from hosts.yaml
   check      Probe hosts for reachability, version, and canonicalUrl drift`,
 	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
   hexokit hosts bootstrap user@freshbox
+  hexokit hosts link https://hk-loom2.tail1234.ts.net
   hexokit hosts list
   hexokit hosts check
   hexokit hosts remove loom2`,
@@ -125,6 +166,29 @@ canonical HTTPS URL (or the JSON envelope under --json).`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE:         runHostsBootstrap,
+}
+
+var hostsLinkCmd = &cobra.Command{
+	Use:   "link <peer-url>",
+	Short: "Enable built-in Tailscale if needed and link this host to a peer",
+	Long: `Ensure the local HexoKit daemon is running, ensure built-in Tailscale has a
+canonical HTTPS URL (enabling it and streaming any Tailscale sign-in /
+certificate progress to stderr if needed), and link this host with <peer-url>.
+
+By default, linking is bidirectional: this host registers its canonical HTTPS
+URL on <peer-url> and registers <peer-url> in this host's hosts.yaml. Pass
+--one-way to register only on <peer-url>.
+
+Progress lines go to stderr (suppressed under --quiet); stdout prints only this
+host's canonical HTTPS URL (or the JSON envelope under --json).`,
+	Example: `  hexokit hosts link https://hk-loom2.tail1234.ts.net
+  hexokit hosts link https://hk-loom2.tail1234.ts.net --name buildbox
+  hexokit hosts link https://hk-loom2.tail1234.ts.net --one-way
+  hexokit hosts link https://hk-loom2.tail1234.ts.net --json
+  url=$(hexokit hosts link https://hk-loom2.tail1234.ts.net -q)`,
+	Args:         cobra.ExactArgs(1),
+	SilenceUsage: true,
+	RunE:         runHostsLink,
 }
 
 var hostsListCmd = &cobra.Command{
@@ -178,12 +242,18 @@ func init() {
 	hostsBootstrapCmd.Flags().String("name", "", "host name (default: derived from /api/health, whoami, or SSH target)")
 	hostsBootstrapCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
+	hostsLinkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
+	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer-url> without adding <peer-url> locally")
+	hostsLinkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
+	hostsLinkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
+
 	hostsListCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 	hostsRemoveCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 	hostsCheckCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
 	hostsCmd.AddCommand(hostsAddCmd)
 	hostsCmd.AddCommand(hostsBootstrapCmd)
+	hostsCmd.AddCommand(hostsLinkCmd)
 	hostsCmd.AddCommand(hostsListCmd)
 	hostsCmd.AddCommand(hostsRemoveCmd)
 	hostsCmd.AddCommand(hostsCheckCmd)
@@ -646,4 +716,102 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	return verdictErr
+}
+
+type hostsLinkJSONResult struct {
+	SelfURL         string `json:"selfUrl"`
+	SelfName        string `json:"selfName"`
+	PeerURL         string `json:"peerUrl"`
+	PeerName        string `json:"peerName,omitempty"`
+	Mutual          bool   `json:"mutual"`
+	ExistingOnPeer  bool   `json:"existingOnPeer"`
+	ExistingLocally bool   `json:"existingLocally"`
+	Warning         string `json:"warning,omitempty"`
+}
+
+func failHostsLink(sink outputSink, jsonOn bool, err error) error {
+	if jsonOn {
+		return sink.Envelope(nil, err)
+	}
+	return err
+}
+
+func runHostsLink(cmd *cobra.Command, args []string) error {
+	sink := newSink(cmd)
+	nameFlag, _ := cmd.Flags().GetString("name")
+	oneWay, _ := cmd.Flags().GetBool("one-way")
+	timeout, _ := cmd.Flags().GetDuration("timeout")
+	jsonOn, _ := cmd.Flags().GetBool("json")
+
+	peerOrigin, err := hosts.NormalizeOrigin(args[0])
+	if err != nil {
+		return failHostsLink(sink, jsonOn, usageError(err))
+	}
+	explicitName := strings.TrimSpace(nameFlag)
+	if explicitName != "" {
+		if msg := hosts.ValidateName(explicitName); msg != "" {
+			return failHostsLink(sink, jsonOn, usageError(fmt.Errorf("invalid --name: %s", msg)))
+		}
+	}
+	if timeout <= 0 {
+		return failHostsLink(sink, jsonOn, usageError(errors.New("--timeout must be positive")))
+	}
+
+	ctx := cmdContext(cmd)
+	localOrigin := tailscaleOriginFn(ctx)
+
+	if _, ok := selfHealthFn(ctx, localOrigin); !ok {
+		sink.Notef("Starting local HexoKit daemon...\n")
+		if err := hostsLinkDaemonStartFn(ctx, localOrigin); err != nil {
+			return failHostsLink(sink, jsonOn, err)
+		}
+	}
+
+	st, err := tailscaleFetchStatus(ctx, localOrigin)
+	if err != nil {
+		return failHostsLink(sink, jsonOn, err)
+	}
+	if strings.TrimSpace(st.CanonicalURL) == "" {
+		if !st.Enabled {
+			sink.Notef("Enabling built-in Tailscale on this host...\n")
+			if err := tailscalePostJSON(ctx, localOrigin, "/api/settings", map[string]any{"tailscale.enabled": true}, nil); err != nil {
+				return failHostsLink(sink, jsonOn, err)
+			}
+		}
+		if _, err := pollTailscaleReady(ctx, localOrigin, timeout, sink); err != nil {
+			return failHostsLink(sink, jsonOn, err)
+		}
+	}
+
+	linkCtx, cancel := context.WithTimeout(ctx, hostsLinkClientTimeout)
+	defer cancel()
+
+	var res hostsLinkJSONResult
+	reqBody := struct {
+		PeerURL string `json:"peerUrl"`
+		Name    string `json:"name,omitempty"`
+		OneWay  bool   `json:"oneWay,omitempty"`
+	}{
+		PeerURL: peerOrigin,
+		Name:    explicitName,
+		OneWay:  oneWay,
+	}
+	if err := tailscaleDoJSON(linkCtx, http.MethodPost, localOrigin, "/api/hosts/link", reqBody, &res); err != nil {
+		return failHostsLink(sink, jsonOn, err)
+	}
+
+	if res.Warning != "" {
+		sink.Notef("Warning: %s\n", res.Warning)
+	}
+	if res.Mutual {
+		sink.Notef("Linked %s (%s) <-> %s (%s)\n", res.SelfURL, res.SelfName, res.PeerURL, res.PeerName)
+	} else {
+		sink.Notef("Linked %s (%s) -> %s\n", res.SelfURL, res.SelfName, res.PeerURL)
+	}
+
+	if jsonOn {
+		return sink.Envelope(res, nil)
+	}
+	sink.Dataf("%s\n", res.SelfURL)
+	return nil
 }

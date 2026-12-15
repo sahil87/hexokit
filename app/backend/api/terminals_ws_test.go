@@ -1197,3 +1197,84 @@ func TestTerminals_IsolateFlagSurvivesTheWire(t *testing.T) {
 		t.Errorf("EnsureIsoSession windowID = %q, want @42", windowID)
 	}
 }
+
+func TestOpenOp_NoSelectDecodes(t *testing.T) {
+	var absent openOp
+	if err := json.Unmarshal([]byte(`{"op":"open","id":7,"windowId":"@42","cols":120,"rows":32}`), &absent); err != nil {
+		t.Fatal(err)
+	}
+	if absent.NoSelect {
+		t.Error("absent noSelect field must decode as false (back-compat)")
+	}
+	var present openOp
+	if err := json.Unmarshal([]byte(`{"op":"open","id":7,"windowId":"@42","noSelect":true}`), &present); err != nil {
+		t.Fatal(err)
+	}
+	if !present.NoSelect {
+		t.Error("noSelect:true must decode as true")
+	}
+}
+
+func TestAttachStream_NoSelectSkipsSelectWindow(t *testing.T) {
+	ops := &mockTmuxOps{resolveWindowSessionResult: "home"}
+	tc := isoMockConn(ops)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "tmux", "-L", "rk-test-relay-isomock", "kill-server").Run()
+	})
+
+	st := &stream{id: 1, queue: make(chan outFrame, streamQueueDepth), closed: make(chan struct{})}
+	tc.streams[1] = st
+	tc.attachStream(openOp{
+		Op:       "open",
+		ID:       1,
+		Server:   "rk-test-relay-isomock",
+		WindowID: "@42",
+		Cols:     80,
+		Rows:     24,
+		NoSelect: true,
+	}, st)
+	defer tc.teardown()
+
+	if ops.resolveWindowSessionID != "@42" {
+		t.Errorf("ResolveWindowSession id = %q, want @42", ops.resolveWindowSessionID)
+	}
+	if ops.selectWindowInSessionSession != "" {
+		t.Errorf("SelectWindowInSession called for session %q despite noSelect:true", ops.selectWindowInSessionSession)
+	}
+}
+
+func TestAttachStream_NoSelectMissingWindowCloses4004(t *testing.T) {
+	ops := &mockTmuxOps{resolveWindowSessionErr: errors.New(`window "@999" not found`)}
+	tc := isoMockConn(ops)
+
+	st := &stream{id: 1, queue: make(chan outFrame, streamQueueDepth), closed: make(chan struct{})}
+	tc.streams[1] = st
+	tc.attachStream(openOp{
+		Op:       "open",
+		ID:       1,
+		Server:   "rk-test-relay-isomock",
+		WindowID: "@999",
+		Cols:     80,
+		Rows:     24,
+		NoSelect: true,
+	}, st)
+	defer tc.teardown()
+
+	if ops.selectWindowInSessionSession != "" {
+		t.Errorf("SelectWindowInSession called on missing window: %q", ops.selectWindowInSessionSession)
+	}
+	select {
+	case frame := <-tc.streams[controlStreamID].queue:
+		var f closedFrame
+		if err := json.Unmarshal(frame.control, &f); err != nil {
+			t.Fatalf("unmarshal closed frame: %v", err)
+		}
+		if f.Code != closeWindowNotFound {
+			t.Errorf("closed code = %d, want %d (4004)", f.Code, closeWindowNotFound)
+		}
+	default:
+		t.Fatal("expected closed 4004 frame for missing window with noSelect:true")
+	}
+}

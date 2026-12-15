@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hexokit/internal/hosts"
+	"hexokit/internal/tailnet"
 )
 
 func withHostsStores(t *testing.T, selfHealth hosts.HealthInfo, selfOK bool) string {
@@ -36,7 +38,7 @@ func withHostsStores(t *testing.T, selfHealth hosts.HealthInfo, selfOK bool) str
 
 func resetHostsFlags() {
 	for _, cmd := range hostsCmd.Commands() {
-		for _, name := range []string{"name", "no-probe", "json"} {
+		for _, name := range []string{"name", "no-probe", "one-way", "timeout", "json"} {
 			if f := cmd.Flags().Lookup(name); f != nil {
 				_ = f.Value.Set(f.DefValue)
 				f.Changed = false
@@ -67,7 +69,7 @@ func execHosts(t *testing.T, args ...string) (stdout, stderr string, err error) 
 }
 
 func TestHostsCommandSurface(t *testing.T) {
-	want := map[string]bool{"add": true, "bootstrap": true, "list": true, "remove": true, "check": true}
+	want := map[string]bool{"add": true, "bootstrap": true, "link": true, "list": true, "remove": true, "check": true}
 	var got []string
 	for _, c := range hostsCmd.Commands() {
 		got = append(got, c.Name())
@@ -85,6 +87,9 @@ func TestHostsCommandSurface(t *testing.T) {
 	doc := buildDump(rootCmd, displayVersion())
 	if _, hasRemote := childByName(doc.Root, "remote"); hasRemote {
 		t.Error("help-dump must omit retired remote command")
+	}
+	if _, hasTsnet := childByName(doc.Root, "tsnet"); hasTsnet {
+		t.Error("help-dump must not expose a tsnet alias")
 	}
 	hostsNode, ok := childByName(doc.Root, "hosts")
 	if !ok {
@@ -547,4 +552,260 @@ func TestHostsCheck_AutoSwitchAndQuietChatter(t *testing.T) {
 		env.Result.Results[0].URL != "https://hk-loom2.tail1234.ts.net" {
 		t.Errorf("json envelope = %+v", env)
 	}
+}
+
+func TestHostsLink_FlowDaemonAutoStartTailscalePollingQuietJSONAndUsage(t *testing.T) {
+	t.Run("invalid args exit 2 before daemon start or HTTP calls", func(t *testing.T) {
+		daemonCalls := 0
+		origStart := hostsLinkDaemonStartFn
+		hostsLinkDaemonStartFn = func(context.Context, string) error {
+			daemonCalls++
+			return nil
+		}
+		t.Cleanup(func() { hostsLinkDaemonStartFn = origStart })
+
+		withHostsStores(t, hosts.HealthInfo{}, false)
+
+		for _, args := range [][]string{
+			{"hosts", "link", "ssh://bad"},
+			{"hosts", "link", "https://hk-peer.tail1234.ts.net", "--name", "-bad"},
+			{"hosts", "link", "https://hk-peer.tail1234.ts.net", "--timeout", "0s"},
+		} {
+			if _, _, err := execHosts(t, args...); exitCode(err) != exitUsage {
+				t.Errorf("%v exit = %d, want %d", args, exitCode(err), exitUsage)
+			}
+		}
+		if daemonCalls != 0 {
+			t.Errorf("daemonCalls = %d, want 0", daemonCalls)
+		}
+	})
+
+	t.Run("auto-starts daemon, enables Tailscale, polls to ready, and links", func(t *testing.T) {
+		var statusSeq []tailnet.Status
+		statusIdx := 0
+		settingsEnabled := false
+		var linkPayload struct {
+			PeerURL string `json:"peerUrl"`
+			Name    string `json:"name"`
+			OneWay  bool   `json:"oneWay"`
+		}
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				idx := statusIdx
+				if idx >= len(statusSeq) {
+					idx = len(statusSeq) - 1
+				}
+				statusIdx++
+				_ = json.NewEncoder(w).Encode(statusSeq[idx])
+			case r.Method == http.MethodPost && r.URL.Path == "/api/settings":
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if v, ok := body["tailscale.enabled"].(bool); ok && v {
+					settingsEnabled = true
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				_ = json.NewDecoder(r.Body).Decode(&linkPayload)
+				_ = json.NewEncoder(w).Encode(hostsLinkJSONResult{
+					SelfURL:  "https://hk-newbox.tail1234.ts.net",
+					SelfName: "newbox",
+					PeerURL:  linkPayload.PeerURL,
+					PeerName: "loom2",
+					Mutual:   !linkPayload.OneWay,
+				})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer srv.Close()
+
+		statusSeq = []tailnet.Status{
+			{State: tailnet.StateOff, Enabled: false},
+			{State: tailnet.StateNeedsLogin, Enabled: true, AuthURL: "https://login.tailscale.com/a/link123"},
+			{State: tailnet.StateNeedsLogin, Enabled: true, AuthURL: "https://login.tailscale.com/a/link123"},
+			{State: tailnet.StateWaitingCert, Enabled: true},
+			{State: tailnet.StateReady, Enabled: true, URL: "https://hk-newbox.tail1234.ts.net", CanonicalURL: "https://hk-newbox.tail1234.ts.net"},
+		}
+
+		origOrigin := tailscaleOriginFn
+		origPoll := tailscalePollInterval
+		origSelf := selfHealthFn
+		origStart := hostsLinkDaemonStartFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		tailscalePollInterval = 5 * time.Millisecond
+		daemonRunning := false
+		startCalls := 0
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{}, daemonRunning
+		}
+		hostsLinkDaemonStartFn = func(_ context.Context, origin string) error {
+			startCalls++
+			if origin != srv.URL {
+				return fmt.Errorf("unexpected origin %q", origin)
+			}
+			daemonRunning = true
+			return nil
+		}
+		t.Cleanup(func() {
+			tailscaleOriginFn = origOrigin
+			tailscalePollInterval = origPoll
+			selfHealthFn = origSelf
+			hostsLinkDaemonStartFn = origStart
+		})
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "https://hk-loom2.tail1234.ts.net/extra")
+		if err != nil {
+			t.Fatalf("hosts link error = %v (stderr=%q)", err, stderr)
+		}
+		if startCalls != 1 || !settingsEnabled {
+			t.Errorf("startCalls=%d settingsEnabled=%v, want 1 and true", startCalls, settingsEnabled)
+		}
+		if linkPayload.PeerURL != "https://hk-loom2.tail1234.ts.net" || linkPayload.OneWay {
+			t.Errorf("linkPayload = %+v", linkPayload)
+		}
+		if stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want bare self canonical URL", stdout)
+		}
+		if strings.Count(stderr, "https://login.tailscale.com/a/link123") != 1 {
+			t.Errorf("expected login URL streamed once to stderr, got:\n%s", stderr)
+		}
+		if !strings.Contains(stderr, "Waiting for HTTPS certificate") || !strings.Contains(stderr, "Linked https://hk-newbox.tail1234.ts.net") {
+			t.Errorf("stderr missing expected progress:\n%s", stderr)
+		}
+	})
+
+	t.Run("already ready skips settings enable and honors -q and --json", func(t *testing.T) {
+		settingsCalls := 0
+		var gotReq struct {
+			PeerURL string `json:"peerUrl"`
+			Name    string `json:"name"`
+			OneWay  bool   `json:"oneWay"`
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:        tailnet.StateReady,
+					Enabled:      true,
+					URL:          "https://hk-newbox.tail1234.ts.net",
+					CanonicalURL: "https://hk-newbox.tail1234.ts.net",
+				})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/settings":
+				settingsCalls++
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				_ = json.NewDecoder(r.Body).Decode(&gotReq)
+				_ = json.NewEncoder(w).Encode(hostsLinkJSONResult{
+					SelfURL:  "https://hk-newbox.tail1234.ts.net",
+					SelfName: gotReq.Name,
+					PeerURL:  gotReq.PeerURL,
+					Mutual:   !gotReq.OneWay,
+				})
+			}
+		}))
+		defer srv.Close()
+
+		origOrigin := tailscaleOriginFn
+		origSelf := selfHealthFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{Status: "ok"}, true
+		}
+		t.Cleanup(func() {
+			tailscaleOriginFn = origOrigin
+			selfHealthFn = origSelf
+		})
+
+		stdoutQ, stderrQ, err := execHosts(t, "hosts", "link", "https://hk-loom2.tail1234.ts.net", "-q")
+		if err != nil {
+			t.Fatalf("hosts link -q error = %v", err)
+		}
+		if stdoutQ != "https://hk-newbox.tail1234.ts.net\n" || stderrQ != "" {
+			t.Errorf("-q stdout=%q stderr=%q", stdoutQ, stderrQ)
+		}
+		if settingsCalls != 0 {
+			t.Errorf("settingsCalls = %d, want 0 when already ready", settingsCalls)
+		}
+
+		stdoutJ, _, err := execHosts(t, "hosts", "link", "https://hk-loom2.tail1234.ts.net", "--name", "custom-box", "--one-way", "--json")
+		if err != nil {
+			t.Fatalf("hosts link --json error = %v", err)
+		}
+		if gotReq.Name != "custom-box" || !gotReq.OneWay {
+			t.Errorf("gotReq = %+v", gotReq)
+		}
+		assertEnvelopeResult(t, stdoutJ, map[string]any{
+			"selfUrl":         "https://hk-newbox.tail1234.ts.net",
+			"selfName":        "custom-box",
+			"peerUrl":         "https://hk-loom2.tail1234.ts.net",
+			"mutual":          false,
+			"existingOnPeer":  false,
+			"existingLocally": false,
+		})
+	})
+
+	t.Run("already enabled without canonicalUrl skips redundant settings POST and polls to ready", func(t *testing.T) {
+		settingsCalls := 0
+		statusCalls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				statusCalls++
+				if statusCalls <= 2 {
+					_ = json.NewEncoder(w).Encode(tailnet.Status{
+						State:   tailnet.StateWaitingCert,
+						Enabled: true,
+					})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:        tailnet.StateReady,
+					Enabled:      true,
+					URL:          "https://hk-newbox.tail1234.ts.net",
+					CanonicalURL: "https://hk-newbox.tail1234.ts.net",
+				})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/settings":
+				settingsCalls++
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				_ = json.NewEncoder(w).Encode(hostsLinkJSONResult{
+					SelfURL:  "https://hk-newbox.tail1234.ts.net",
+					SelfName: "newbox",
+					PeerURL:  "https://hk-loom2.tail1234.ts.net",
+					Mutual:   true,
+				})
+			}
+		}))
+		defer srv.Close()
+
+		origOrigin := tailscaleOriginFn
+		origPoll := tailscalePollInterval
+		origSelf := selfHealthFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		tailscalePollInterval = 5 * time.Millisecond
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{Status: "ok"}, true
+		}
+		t.Cleanup(func() {
+			tailscaleOriginFn = origOrigin
+			tailscalePollInterval = origPoll
+			selfHealthFn = origSelf
+		})
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "https://hk-loom2.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("hosts link error = %v (stderr=%q)", err, stderr)
+		}
+		if settingsCalls != 0 {
+			t.Errorf("settingsCalls = %d, want 0 when tailscale already enabled", settingsCalls)
+		}
+		if strings.Contains(stderr, "Enabling built-in Tailscale") {
+			t.Errorf("stderr unexpectedly logged enabling message:\n%s", stderr)
+		}
+		if stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want self canonical URL", stdout)
+		}
+	})
 }

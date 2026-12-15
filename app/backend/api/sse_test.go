@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -1806,5 +1808,72 @@ func TestSSEHubNotifyWindowCanonicalPushAndRelativeBroadcast(t *testing.T) {
 	}
 	if gotBroadcast.URL != "/hexokit/12" {
 		t.Errorf("broadcastNotify URL = %q, want relative /hexokit/12", gotBroadcast.URL)
+	}
+}
+
+func TestSSEHubNotifyHostsChanged(t *testing.T) {
+	hub := newSSEHub(&slowSessionFetcher{}, nil, nil, nil)
+	conn1 := newTestStateConn(hub, "hosts-c1", 16)
+	hub.replayGlobalSlots(conn1)
+	t.Cleanup(func() { hub.dropStateConn(conn1) })
+
+	conn2 := newTestStateConn(hub, "hosts-c2", 16)
+	hub.replayGlobalSlots(conn2)
+	t.Cleanup(func() { hub.dropStateConn(conn2) })
+
+	hub.notifyHostsChanged()
+	hub.notifyHostsChanged()
+
+	for name, conn := range map[string]*stateConn{"c1": conn1, "c2": conn2} {
+		var gens []uint64
+		for _, f := range decodeEnvelopes(drainFrames(conn.ch)) {
+			if rawStr(f, "op") == "event" && rawStr(f, "kind") == kindGlobal && rawStr(f, "type") == "hosts" {
+				var p struct {
+					Gen uint64 `json:"gen"`
+				}
+				if err := json.Unmarshal(f["data"], &p); err != nil {
+					t.Fatalf("%s decode hosts payload: %v", name, err)
+				}
+				gens = append(gens, p.Gen)
+			}
+		}
+		if len(gens) != 2 || gens[0] != 1 || gens[1] != 2 {
+			t.Fatalf("%s hosts gens = %v, want [1 2]", name, gens)
+		}
+	}
+
+	// Broadcast-only: a client connecting afterwards does not receive a replayed hosts event.
+	late := newTestStateConn(hub, "hosts-late", 16)
+	hub.replayGlobalSlots(late)
+	t.Cleanup(func() { hub.dropStateConn(late) })
+	for _, f := range decodeEnvelopes(drainFrames(late.ch)) {
+		if rawStr(f, "type") == "hosts" {
+			t.Fatal("late client received a replayed hosts event")
+		}
+	}
+
+	// Server.NotifyHostsChanged safely no-ops before hub init and forwards once initialized.
+	_, srv := NewTestRouterAndServer(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, "test-host")
+	srv.NotifyHostsChanged() // must not panic when hub is nil
+	srv.initSSEHub()
+	conn3 := newTestStateConn(srv.sseHub, "hosts-c3", 16)
+	srv.sseHub.replayGlobalSlots(conn3)
+	t.Cleanup(func() { srv.sseHub.dropStateConn(conn3) })
+
+	srv.NotifyHostsChanged()
+	var gotGen uint64
+	for _, f := range decodeEnvelopes(drainFrames(conn3.ch)) {
+		if rawStr(f, "type") == "hosts" {
+			var p struct {
+				Gen uint64 `json:"gen"`
+			}
+			if err := json.Unmarshal(f["data"], &p); err != nil {
+				t.Fatalf("decode server hosts payload: %v", err)
+			}
+			gotGen = p.Gen
+		}
+	}
+	if gotGen != 1 {
+		t.Fatalf("Server.NotifyHostsChanged gen = %d, want 1", gotGen)
 	}
 }

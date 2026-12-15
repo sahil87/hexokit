@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Click a link in your terminal. It actually goes where you meant.</title>
+  <meta name="description" content="Plain click opens terminal links in a web tile beside your terminal, Cmd/Ctrl+Click opens your browser, and hovering shows a quick action card.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../_shared/banner.css">
+  <script src="../_shared/banner.js" defer></script>
+  <style>
+    /* Resting state: terminal with hovered link, complete pointer cursor, and hover card on the left, branching to web tile (Click) and browser (⌘+Click) on the right. */
+    .sketch-stage { min-height: 0; padding: 6px; }
+    .sketch { width: 100%; height: auto; max-height: 196px; }
+    .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .box { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
+    .tile { fill: color-mix(in srgb, var(--bn-accent) 15%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; }
+    .ext { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .cursor { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .arrow-ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .dot { fill: var(--bn-fg); }
+    .url { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-decoration: underline; }
+    .act { font: 700 10px ui-monospace, monospace; fill: var(--bn-fg); }
+    .tag { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
+    .lbl { font: 700 10.5px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .muted { font: 9.5px ui-monospace, monospace; fill: var(--bn-muted); }
+    .hoverpop { animation: hoverpop 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+
+    @keyframes hoverpop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  </style>
+</head>
+<body>
+  <main class="banner">
+    <div class="stage sketch-stage">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a terminal pane contains an underlined link with a pointer hovering over it and a hover card above offering Web tile, Open with Cmd/Ctrl, and Copy. Two arrows fork right: plain Click opens an internal Web tile beside the terminal, and Cmd/Ctrl+Click opens an external browser window.">
+        <defs>
+          <filter id="rough-links"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="46"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
+        </defs>
+        <g filter="url(#rough-links)">
+          <path class="ink-soft" d="M12 186 Q160 183 310 186 T608 185"></path>
+
+          <!-- terminal pane on the left -->
+          <rect class="box" x="18" y="80" width="246" height="98" rx="6"></rect>
+          <path class="ink-soft" d="M18 100 H264"></path>
+          <path class="ink-soft" d="M32 118 H132 M32 162 H118"></path>
+
+          <!-- floating hover card above the link -->
+          <g class="hoverpop">
+            <rect class="card" x="30" y="26" width="222" height="40" rx="6"></rect>
+            <path class="ink-soft" d="M104 34 V58 M192 34 V58" style="stroke-width: 1.3"></path>
+          </g>
+
+          <!-- complete arrow pointer cursor hovering cleanly on the link -->
+          <path class="cursor" d="M168 142 L168 164 L174 159 L179 169 L184 167 L179 157 L186 156 Z"></path>
+
+          <!-- two clean forked arrows -->
+          <path class="arrow" d="M270 112 Q328 74 392 66 M382 60 L394 66 L383 74"></path>
+          <path class="arrow-ink" d="M270 144 Q328 156 392 150 M382 143 L394 150 L383 157"></path>
+
+          <!-- top target: internal web tile beside terminal -->
+          <rect class="box" x="402" y="24" width="94" height="74" rx="6"></rect>
+          <rect class="tile" x="500" y="24" width="102" height="74" rx="6"></rect>
+          <path class="ink-soft" d="M414 46 H476 M414 60 H464 M414 74 H454"></path>
+
+          <!-- bottom target: external browser window -->
+          <rect class="ext" x="424" y="116" width="178" height="62" rx="6"></rect>
+          <path class="ink-soft" d="M424 134 H602"></path>
+          <circle class="dot" cx="436" cy="125" r="2"></circle>
+          <circle class="dot" cx="445" cy="125" r="2"></circle>
+          <circle class="dot" cx="454" cy="125" r="2"></circle>
+        </g>
+
+        <text class="muted" x="30" y="94">tty</text>
+        <text class="url" x="32" y="140">https://docs.example.com</text>
+
+        <g class="hoverpop">
+          <text class="act" x="67" y="50" text-anchor="middle" style="fill: var(--bn-accent)">Web tile</text>
+          <text class="act" x="148" y="50" text-anchor="middle">Open ↗ ⌘</text>
+          <text class="act" x="222" y="50" text-anchor="middle">Copy</text>
+        </g>
+
+        <text class="tag" x="332" y="70">Click</text>
+        <text class="lbl" x="332" y="170">⌘ / Ctrl+Click</text>
+
+        <text class="muted" x="449" y="90" text-anchor="middle">terminal</text>
+        <text class="tag" x="551" y="65">web tile</text>
+        <text class="lbl" x="513" y="160">browser window ↗</text>
+      </svg>
+    </div>
+    <h1>Click a link in your terminal. It actually goes where you meant.</h1>
+    <p>Plain click opens terminal links right beside your terminal in a web tile; hold <code>⌘</code> (or <code>Ctrl</code>) when you click to send them to your external browser instead.</p>
+    <ul class="items">
+      <li><span class="tooltag">hexokit</span><span><strong>Click = open internally:</strong> opens URLs in a web tile beside your terminal — and jumps straight to the tab for HexoKit tab links.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong><code>⌘+Click</code> / <code>Ctrl+Click</code> = open externally:</strong> opens the link in your browser when you want a full window.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Hover card &amp; mobile bar:</strong> hover any link on desktop for <strong>Web tile · Open ↗ · Copy</strong> (showing the real URL on masked links); tap on mobile for the bottom bar.</span></li>
+    </ul>
+  </main>
+</body>
+</html>

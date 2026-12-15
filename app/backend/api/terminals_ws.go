@@ -150,13 +150,18 @@ type openOp struct {
 	// a non-isolated open behaves exactly as before). Ignored for a pinned
 	// window — its pin-session already isolates.
 	Isolate bool `json:"isolate,omitempty"`
+	// NoSelect skips SelectWindowInSession during attach, attaching directly to
+	// whichever window tmux currently has active in the resolved session. Sent
+	// by RelayMux on socket reconnects and suspension resumes so a stale or
+	// sleeping viewer never yanks active viewers back to an old tab.
+	NoSelect bool `json:"noSelect,omitempty"`
 }
 
 // controlIn is the shape read from every JSON control frame to discriminate the
 // op before unmarshalling into the specific op struct. `id`/`cols`/`rows` are
-// shared across resize/close so one decode covers them; `isolate` rides the
-// open op (an open is rebuilt from this decode field-by-field, so a field added
-// to openOp must be added here too or it is silently dropped).
+// shared across resize/close so one decode covers them; `isolate` and `noSelect`
+// ride the open op (an open is rebuilt from this decode field-by-field, so a
+// field added to openOp must be added here too or it is silently dropped).
 type controlIn struct {
 	Op       string `json:"op"`
 	ID       uint32 `json:"id"`
@@ -165,6 +170,7 @@ type controlIn struct {
 	Cols     uint16 `json:"cols"`
 	Rows     uint16 `json:"rows"`
 	Isolate  bool   `json:"isolate,omitempty"`
+	NoSelect bool   `json:"noSelect,omitempty"`
 }
 
 // openedFrame / closedFrame are the server → client control frames.
@@ -365,7 +371,7 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
 		// Identity facts derived once from the upgrade request (display-only).
-		peer:        peerFromRequest(r),
+		peer:        s.resolvePeerName(r),
 		device:      deviceClass(r.UserAgent()),
 		connectedAt: time.Now(),
 	}
@@ -430,6 +436,7 @@ func (s *Server) handleTerminalsWS(w http.ResponseWriter, r *http.Request) {
 				Cols:     ctl.Cols,
 				Rows:     ctl.Rows,
 				Isolate:  ctl.Isolate,
+				NoSelect: ctl.NoSelect,
 			})
 		case "resize":
 			tc.resizeStream(ctl.ID, ctl.Cols, ctl.Rows)
@@ -700,19 +707,21 @@ func (tc *terminalsConn) attachStream(op openOp, st *stream) {
 		return
 	}
 
-	// Select the window on the resolved session so the attach renders the right
-	// window. Scope the select to the resolved session — a bare window-id target
-	// is ambiguous inside a tmux session group and must agree with the
-	// attach-session below (the group-ambiguity rationale at relay.go:88-99). For a
-	// pin-session the select is effectively a no-op (its sole window is already
-	// active), but scoping keeps the code path uniform.
-	if err := tc.s.tmux.SelectWindowInSession(session, op.WindowID, server); err != nil {
-		slog.Error("terminals: select-window failed", "err", err, "session", session, "windowID", op.WindowID)
-		if iso {
-			tc.rollbackIsoAttach(server, session)
+	// Select the window on the resolved session so an initial open renders the
+	// requested window. Scope the select to the resolved session — a bare
+	// window-id target is ambiguous inside a tmux session group and must agree
+	// with the attach-session below (the group-ambiguity rationale at
+	// relay.go:88-99). Skip when NoSelect is set (reconnect / suspension
+	// resume) so a stale viewer never overwrites tmux's active window.
+	if !op.NoSelect {
+		if err := tc.s.tmux.SelectWindowInSession(session, op.WindowID, server); err != nil {
+			slog.Error("terminals: select-window failed", "err", err, "session", session, "windowID", op.WindowID)
+			if iso {
+				tc.rollbackIsoAttach(server, session)
+			}
+			failClosed(closeWindowNotFound, "Window not found")
+			return
 		}
-		failClosed(closeWindowNotFound, "Window not found")
-		return
 	}
 
 	// Initial size rides the open op (replacing relay.go's wait-for-first-resize

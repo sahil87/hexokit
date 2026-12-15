@@ -8,8 +8,8 @@ import { SETTINGS_PATH } from "./_settings";
 import { TMUX_SERVER } from "./_tmux";
 
 /**
- * ChatGPT connector: the Settings → General section that runs OpenAI's
- * tunnel-client (docs/specs/openai-mcp.md). These tests prove the contracts
+ * ChatGPT connector: the Settings → Remote → Connections section that runs
+ * OpenAI's tunnel-client (docs/specs/openai-mcp.md). These tests prove the contracts
  * unit tests cannot: the section renders inside the real dialog, writes
  * reach the live daemon (settings POST, the write-only key route), the key
  * never comes back over the API, and the status line follows the daemon's
@@ -77,12 +77,14 @@ function restore(path: string, data: Buffer | undefined, mode: number) {
   }
 }
 
-async function openGeneralSettings(page: Page) {
+async function openRemoteSettings(page: Page) {
   const input = await openPalette(page);
   await input.fill("Settings: Open");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole("tab", { name: "Remote" }).click();
+  await expect(dialog.getByTestId("settings-remote-panel")).toBeVisible();
   return dialog;
 }
 
@@ -141,21 +143,28 @@ test.describe("ChatGPT connector", () => {
   });
 
   /**
-   * Proves: the connector section renders in Settings → General, starts Off,
-   * and turning it on with nothing configured persists the switch and moves
-   * the live status to "Needs setup" with a link to the Platform tunnels page.
+   * Proves: the connector section renders in Settings → Remote → Connections,
+   * starts collapsed and Off, and expanding it + turning it on with nothing
+   * configured persists the switch and moves the live status to "Needs setup"
+   * with a link to the Platform tunnels page.
    *
    * Steps:
-   * 1. Navigate to the rig server and open Settings through the palette.
-   * 2. Assert the `ChatGPT connector` switch is off and the status reads Off.
-   * 3. Click the switch; poll GET /api/settings until openai_mcp.enabled is true.
-   * 4. Assert the status line's data-state becomes `unconfigured` and names
+   * 1. Navigate to the rig server and open Settings → Remote through the palette.
+   * 2. Assert the ChatGPT connector disclosure starts collapsed, then expand it.
+   * 3. Assert the `ChatGPT connector` switch is off and the status reads Off.
+   * 4. Click the switch; poll GET /api/settings until openai_mcp.enabled is true.
+   * 5. Assert the status line's data-state becomes `unconfigured` and names
    *    the missing tunnel ID.
-   * 5. Assert the `Create a tunnel` link points at the Platform tunnels page.
+   * 6. Assert the `Create a tunnel` link points at the Platform tunnels page.
    */
   test("turning the connector on unconfigured shows Needs setup", async ({ page }) => {
     await gotoServerReady(page, TMUX_SERVER);
-    const dialog = await openGeneralSettings(page);
+    const dialog = await openRemoteSettings(page);
+
+    const disclosure = dialog.getByTestId("settings-openai-mcp-disclosure");
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await disclosure.click();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
 
     const toggle = dialog.getByRole("switch", { name: "ChatGPT connector" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -173,15 +182,16 @@ test.describe("ChatGPT connector", () => {
   });
 
   /**
-   * Proves: a malformed tunnel ID is rejected inline without persisting; a
-   * valid one persists; the API key field is a password input whose value is
-   * saved write-only (the row flips to "Saved", GET /api/settings never
-   * carries it, the file on disk holds it); with both set the status leaves
-   * `unconfigured` for the rig's daemon-down state; Clear removes the key and
-   * the status returns to asking for it.
+   * Proves: an enabled connector auto-expands in Settings → Remote; a malformed
+   * tunnel ID is rejected inline without persisting; a valid one persists; the
+   * API key field is a password input whose value is saved write-only (the row
+   * flips to "Saved", GET /api/settings never carries it, the file on disk holds
+   * it); with both set the status leaves `unconfigured` for the rig's daemon-down
+   * state; Clear removes the key and the status returns to asking for it.
    *
    * Steps:
-   * 1. POST openai_mcp.enabled: true, then open Settings.
+   * 1. POST openai_mcp.enabled: true, then open Settings → Remote (disclosure
+   *    auto-expands).
    * 2. Type `nope` into Tunnel ID and blur; assert the inline error and that
    *    the stored tunnel ID stayed null.
    * 3. Type a valid tunnel ID and blur; poll until it is stored.
@@ -196,7 +206,7 @@ test.describe("ChatGPT connector", () => {
   test("tunnel ID validates inline and the key is write-only", async ({ page }) => {
     await page.request.post("/api/settings", { data: { "openai_mcp.enabled": true } });
     await gotoServerReady(page, TMUX_SERVER);
-    const dialog = await openGeneralSettings(page);
+    const dialog = await openRemoteSettings(page);
 
     const tunnel = dialog.getByLabel("Tunnel ID");
     await tunnel.fill("nope");

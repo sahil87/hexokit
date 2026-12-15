@@ -533,13 +533,34 @@ func TestSystemdOnLingeringChangeAloneMarksChanged(t *testing.T) {
 
 func TestSystemdOnSudoFallbacks(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		tty      bool
-		wantCall string
-		timeout  time.Duration
+		name           string
+		tty            bool
+		nonInteractive bool
+		wantCall       string
+		otherCall      string
+		timeout        time.Duration
 	}{
-		{name: "no TTY uses noninteractive sudo", wantCall: "sudo -n loginctl enable-linger sahil", timeout: systemdLookupTimeout},
-		{name: "TTY attaches sudo prompt", tty: true, wantCall: "sudo loginctl enable-linger sahil", timeout: systemdSudoTimeout},
+		{
+			name:      "no TTY uses noninteractive sudo",
+			wantCall:  "sudo -n loginctl enable-linger sahil",
+			otherCall: "sudo loginctl enable-linger sahil",
+			timeout:   systemdLookupTimeout,
+		},
+		{
+			name:      "TTY attaches sudo prompt",
+			tty:       true,
+			wantCall:  "sudo loginctl enable-linger sahil",
+			otherCall: "sudo -n loginctl enable-linger sahil",
+			timeout:   systemdSudoTimeout,
+		},
+		{
+			name:           "NonInteractive forces sudo -n even with TTY",
+			tty:            true,
+			nonInteractive: true,
+			wantCall:       "sudo -n loginctl enable-linger sahil",
+			otherCall:      "sudo loginctl enable-linger sahil",
+			timeout:        systemdLookupTimeout,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSystemdFakeRun()
@@ -547,17 +568,23 @@ func TestSystemdOnSudoFallbacks(t *testing.T) {
 			f.fail["loginctl enable-linger sahil"] = true
 			s, _ := newSystemdTestBackend(t, f)
 			s.hasTTY = func() bool { return tc.tty }
-			if _, err := s.On(context.Background(), OnOptions{}); err != nil {
+			ttyCalled := false
+			if tc.nonInteractive {
+				s.runTTY = func(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+					ttyCalled = true
+					return f.run(ctx, timeout, name, args...)
+				}
+			}
+			if _, err := s.On(context.Background(), OnOptions{NonInteractive: tc.nonInteractive}); err != nil {
 				t.Fatal(err)
+			}
+			if ttyCalled {
+				t.Error("NonInteractive invoked runTTY")
 			}
 			if got := f.timeouts[tc.wantCall]; got != tc.timeout {
 				t.Errorf("sudo timeout = %v, want %v", got, tc.timeout)
 			}
-			other := "sudo loginctl enable-linger sahil"
-			if tc.tty {
-				other = "sudo -n loginctl enable-linger sahil"
-			}
-			if _, ran := f.timeouts[other]; ran {
+			if _, ran := f.timeouts[tc.otherCall]; ran {
 				t.Errorf("ran the wrong sudo form: %v", f.calls)
 			}
 		})

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * Settings → Remote → Add via SSH e2e tests.
+ * Settings → Remote → Link new host (Run over SSH tab) e2e tests.
  *
  * Shared setup: tests navigate to `/?settings=remote` against the isolated e2e
  * rig. Browser SSH bootstrap calls (`POST /api/hosts/connect-ssh`) and host
@@ -11,18 +11,20 @@ import { test, expect } from "@playwright/test";
  * and mobile (`375×812`) layout without real SSH network calls.
  */
 
-test.describe("Settings → Remote → Add via SSH", () => {
+test.describe("Settings → Remote → Link new host (Run over SSH)", () => {
   /**
-   * Proves: in a local-host browser, Settings → Remote → Other hosts renders
-   * `Add via SSH` without a Tailscale checkbox, streams NDJSON progress with
-   * clickable Tailscale login links and copyable lock commands, and updates
-   * the host list on completion without closing Settings.
+   * Proves: in a local-host browser, Settings → Remote → Other hosts opens
+   * `Link new host` with the `Run over SSH` tab without a Tailscale checkbox,
+   * streams NDJSON progress with clickable Tailscale login links and copyable
+   * lock commands, and updates the host list on completion without closing
+   * Settings.
    *
    * Steps:
    * 1. Stub `POST /api/hosts/connect-ssh` to emit NDJSON progress lines (login
    *    URL + Tailnet Lock command) and a `done` frame, and stub `GET /api/hosts`
    *    to return the newly added host after completion.
-   * 2. Open `/?settings=remote` at `1280×800` and click `Add via SSH`.
+   * 2. Open `/?settings=remote` at `1280×800`, click `Link new host`, and
+   *    select `Run over SSH` (`link-host-tab-ssh`).
    * 3. Verify no checkbox is rendered, fill `user@freshbox`, and click `Connect`.
    * 4. Verify the request sends `{ target: "user@freshbox" }`, the form closes
    *    after completion, and `freshbox` appears in Other hosts while Settings
@@ -86,7 +88,8 @@ test.describe("Settings → Remote → Add via SSH", () => {
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
 
-    await dialog.getByRole("button", { name: "Add via SSH" }).click();
+    await dialog.getByRole("button", { name: "Link new host" }).click();
+    await dialog.getByTestId("link-host-tab-ssh").click();
     const form = dialog.getByTestId("add-ssh-host-form");
     await expect(form).toBeVisible();
     await expect(form.getByRole("checkbox")).toHaveCount(0);
@@ -101,15 +104,15 @@ test.describe("Settings → Remote → Add via SSH", () => {
 
   /**
    * Proves: failed SSH bootstrap preserves the entered target and streamed
-   * login link inline, hides `Add via SSH` on Windows hosts, and fits on
-   * mobile (`375×812`) without horizontal overflow.
+   * login link inline, hides the `Run over SSH` tab on Windows hosts, and fits
+   * on mobile (`375×812`) without horizontal overflow.
    *
    * Steps:
-   * 1. Stub `GET /api/hosts` with `self.os: "windows"` and verify `Add via SSH`
-   *    is hidden.
-   * 2. Switch stub to `self.os: "linux"`, resize to `375×812`, open `Add via SSH`,
-   *    and submit against a failing NDJSON `error` stream containing a Tailscale
-   *    login URL.
+   * 1. Stub `GET /api/hosts` with `self.os: "windows"`, open `Link new host`,
+   *    and verify `link-host-tab-ssh` is hidden.
+   * 2. Switch stub to `self.os: "linux"`, resize to `375×812`, open `Link new
+   *    host` → `Run over SSH`, and submit against a failing NDJSON `error`
+   *    stream containing a Tailscale login URL.
    * 3. Verify the clickable login link, lock copy button, inline error, and
    *    preserved target input all fit with zero horizontal overflow.
    */
@@ -140,13 +143,15 @@ test.describe("Settings → Remote → Add via SSH", () => {
     await page.goto("/?settings=remote");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog.getByRole("button", { name: "+ Add host" })).toBeVisible({ timeout: 10_000 });
-    await expect(dialog.getByRole("button", { name: "Add via SSH" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Link new host" }).click();
+    await expect(dialog.getByTestId("link-host-tab-ssh")).toHaveCount(0);
 
     os = "linux";
     await page.setViewportSize({ width: 375, height: 812 });
     await page.reload();
-    await expect(dialog.getByRole("button", { name: "Add via SSH" })).toBeVisible({ timeout: 10_000 });
-    await dialog.getByRole("button", { name: "Add via SSH" }).click();
+    await dialog.getByRole("button", { name: "Link new host" }).click();
+    await expect(dialog.getByTestId("link-host-tab-ssh")).toBeVisible({ timeout: 10_000 });
+    await dialog.getByTestId("link-host-tab-ssh").click();
 
     const form = dialog.getByTestId("add-ssh-host-form");
     await form.getByLabel("SSH target").fill("sahil@buildbox");

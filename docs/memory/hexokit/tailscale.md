@@ -35,7 +35,7 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 2. Tagged self nodes (`self.Tagged`) and `allow_tailnet_members: true` admit any tailnet-identified caller (`caller.UserID != 0 || caller.Tagged`).
 3. Owner-only default admits ONLY when `self.UserID != 0 && caller.UserID == self.UserID`; otherwise returns `403 {"error":"forbidden: tailscale access restricted to node owner"}`.
 
-`WhoIsMiddleware` tags each admitted request context with a per-request completion channel (`tsnetRequestKey{}`) closed when `ServeHTTP` returns, allowing `tsnet`-originated mutations (`ApplyConfig`, `Logout`, `Login`, `Rename`, `Retry`) to flush their `200 OK` response before tearing down or restarting the `tsnet` TLS server.
+`WhoIsMiddleware` tags each admitted request context with both a per-request completion channel (`tsnetRequestKey{}`) closed when `ServeHTTP` returns — allowing `tsnet`-originated mutations (`ApplyConfig`, `Logout`, `Login`, `Rename`, `Retry`) to flush their `200 OK` response before tearing down or restarting the `tsnet` TLS server — and the authenticated `*CallerIdentity` (carrying `UserID`, `LoginName`, `Tagged`, `ComputedName`, and dot-trimmed `NodeName` populated from `res.Node` in `tsnetBackend.WhoIs`), readable by downstream handlers via `tailnet.CallerIdentityFromContext(ctx)` (consumed by `/ws/terminals` peer-name resolution in `api/peer_resolver.go`).
 
 #### Scenario: Owner-only default vs tailnet members
 - **GIVEN** a non-tagged node owned by `UserID: 100` with `tailscale.allow_tailnet_members: false`
@@ -59,6 +59,7 @@ description: "Embedded tsnet substrate in rk (internal/tailnet), HTTP routes, /w
 - `Rename(ctx, hostname)`: validates, updates desired hostname (empty reverts to derived default), invokes `SetHostname`, and refreshes status/cert live.
 - `Retry(ctx)`: returns `ErrDisabled` when disabled; re-evaluates readiness or restarts a halted backend.
 - `Close(ctx)`: sets closed, stops the active supervisor, and waits for pending detached post-request teardowns bounded by `ctx`.
+- `Backend.Dial(ctx, network, addr)` (`tsnetBackend.Dial` delegating to `b.srv.Dial`) and `Manager.CanDial()` / `Manager.DialContext(ctx, network, addr)`: acquire `m.mu.RLock()` only to verify `!m.closed && m.cfg.Enabled && m.status.State == StateReady && m.backend != nil` and capture the active backend, releasing `m.mu` before dialing (`ErrDisabled` / `ErrNotReady` when inactive).
 
 ### Requirement: Host tailscale serve coexistence probe and CanonicalURL precedence
 `DetectHostTailscaleServe(ctx, listenPort)` probes `tailscale serve status --json` using `exec.CommandContext` with a `3 s` timeout and explicit argv slice (`exec.LookPath("tailscale")` gated), matching `:443` `Web` (or `Foreground.*.Web`) handlers whose `"/"` `Proxy` targets `127.0.0.1:<listenPort>`, `localhost:<listenPort>`, or `[::1]:<listenPort>`. Missing binary, errors, timeouts, and non-matches return `""` silently (DEBUG log). `Manager` probes at `Start` and refreshes on state transitions (`ApplyConfig` disable, `Logout`, `evaluateBackend`) so `GET /api/health` never executes subprocesses. `Status.CanonicalURL` precedence is `tsnet` `StateReady` `URL` → `HostTailscaleServeURL` → `""`.

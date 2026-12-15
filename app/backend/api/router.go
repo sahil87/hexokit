@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/user"
@@ -411,11 +412,14 @@ type Server struct {
 	guiLaunchFn         func(argv, env []string) (int, error)
 	guiXrandrRunFn      gui.DisplayRunner
 
-	// autostartStatusFn is the seam behind GET /api/daemon/autostart (see
-	// api/autostart.go). Nil falls back to the production autostart backend
-	// for runtime.GOOS; tests inject a fake so no request reaches a real
-	// service manager.
+	// autostartStatusFn and autostartSetFn are the seams behind GET/POST
+	// /api/daemon/autostart (see api/autostart.go). Nil falls back to the
+	// production autostart backend for runtime.GOOS; tests inject fakes so no
+	// request reaches a real service manager. autostartMu serializes
+	// concurrent On/Off mutations.
+	autostartMu       sync.Mutex
 	autostartStatusFn func(ctx context.Context) (autostart.Status, error)
+	autostartSetFn    func(ctx context.Context, enabled bool) (autostart.Status, error)
 
 	// tintCacheMu guards tintCache.
 	tintCacheMu sync.Mutex
@@ -438,9 +442,16 @@ type Server struct {
 
 	// Injectable store/probe seams for /api/hosts (nil uses production
 	// defaults: hosts.DefaultPath and a bounded HTTP client).
-	hostsPathFn       func() (string, error)
-	hostsHTTPClient   *http.Client
-	hostsConnectSSHFn func(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error)
+	hostsPathFn        func() (string, error)
+	hostsHTTPClient    *http.Client
+	hostsClientOnce    sync.Once
+	defaultHostsClient *http.Client
+	hostsConnectSSHFn  func(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error)
+
+	// peerResolver caches Tailscale IP → canonical peer name lookups for
+	// /ws/terminals viewer display (lazily initialized on first upgrade).
+	peerResolverOnce sync.Once
+	peerResolver     *peerResolver
 }
 
 type tailnetController interface {
@@ -451,6 +462,8 @@ type tailnetController interface {
 	Logout(ctx context.Context) (tailnet.Status, error)
 	Rename(ctx context.Context, hostname string) (tailnet.Status, error)
 	Retry(ctx context.Context) (tailnet.Status, error)
+	CanDial() bool
+	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // now returns the server clock, defaulting to time.Now when unseeded (the test
@@ -1173,6 +1186,19 @@ func (s *Server) SetTailnet(tc tailnetController) {
 	s.tailnet = tc
 }
 
+// NotifyHostsChanged broadcasts a host-global `event: hosts` frame with a
+// monotonically increasing generation counter to all connected /ws/state clients.
+func (s *Server) NotifyHostsChanged() {
+	h := s.sseHubRef.Load()
+	if h == nil && s.sseHub != nil {
+		h = s.sseHub
+	}
+	if h == nil {
+		return
+	}
+	h.notifyHostsChanged()
+}
+
 // SetTailscaleStatus updates the SSE hub's host-global `event: tailscale` slot
 // and broadcasts on change. Safe to call before any client connects.
 func (s *Server) SetTailscaleStatus(st tailnet.Status) {
@@ -1218,6 +1244,7 @@ func (s *Server) buildRouter() chi.Router {
 	// API routes
 	r.Get("/api/health", s.handleHealth)
 	r.Get("/api/daemon/autostart", s.handleDaemonAutostart)
+	r.Post("/api/daemon/autostart", s.handleDaemonAutostartPost)
 	r.Get("/api/sessions", s.handleSessionsList)
 	r.Post("/api/sessions", s.handleSessionCreate)
 	r.Get("/api/sessions/order", s.handleSessionOrderGet)
@@ -1401,6 +1428,7 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/hosts/remove", s.handleHostsRemove)
 	r.Post("/api/hosts/check", s.handleHostsCheck)
 	r.Post("/api/hosts/update-url", s.handleHostsUpdateURL)
+	r.Post("/api/hosts/link", s.handleHostsLink)
 	r.Post("/api/hosts/connect-ssh", s.handleHostsConnectSSH)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)

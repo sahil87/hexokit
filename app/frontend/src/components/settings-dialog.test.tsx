@@ -16,47 +16,56 @@ import { SettingsDialog } from "./settings-dialog";
 
 // Mock the API client module so no real HTTP calls happen in tests. Includes
 // the theme-context imports since the whole module is replaced.
-vi.mock("@/api/client", () => ({
-  getThemePreference: vi.fn().mockRejectedValue(new Error("no API in test")),
-  setThemePreference: vi.fn().mockResolvedValue(undefined),
-  getSettingsEntries: vi.fn().mockResolvedValue([]),
-  postSettings: vi.fn().mockResolvedValue(undefined),
-  getRiffPresets: vi.fn().mockRejectedValue(new Error("no API in test")),
-  getKeybindings: vi.fn().mockResolvedValue([]),
-  getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
-  getFabConfig: vi.fn().mockResolvedValue({ installed: false }),
-  postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
-  saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
-  restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
-  getTailscaleStatus: vi.fn().mockResolvedValue({
-    state: "off",
-    enabled: false,
-    desiredHostname: "hk-test-host",
-    assignedHostname: "",
-    hostnameSuffixed: false,
-    fqdn: "",
-    url: "",
-    authUrl: "",
-    lockCommand: "",
-    account: "",
-    tailnet: "",
-    allowTailnetMembers: false,
-    tagged: false,
-    hostTailscaleServeUrl: "",
-    canonicalUrl: "",
-    error: "",
-    hint: "",
-    docsUrl: "",
-  }),
-  getHosts: vi.fn().mockResolvedValue({ self: { hostname: "test-host", os: "linux" }, hosts: [] }),
-  checkHosts: vi.fn().mockResolvedValue({ results: [] }),
-  getDaemonAutostart: vi.fn().mockResolvedValue({
-    supported: true,
-    summary: "off",
-    status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
-  }),
-}));
-import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    getThemePreference: vi.fn().mockRejectedValue(new Error("no API in test")),
+    setThemePreference: vi.fn().mockResolvedValue(undefined),
+    getSettingsEntries: vi.fn().mockResolvedValue([]),
+    postSettings: vi.fn().mockResolvedValue(undefined),
+    getRiffPresets: vi.fn().mockRejectedValue(new Error("no API in test")),
+    getKeybindings: vi.fn().mockResolvedValue([]),
+    getGigPresets: vi.fn().mockResolvedValue({ installed: false }),
+    getFabConfig: vi.fn().mockResolvedValue({ installed: false }),
+    postFabConfig: vi.fn().mockResolvedValue({ installed: false }),
+    saveOpenAIMCPKey: vi.fn().mockResolvedValue({ keySet: false }),
+    restartOpenAIMCP: vi.fn().mockResolvedValue({ ok: true }),
+    getTailscaleStatus: vi.fn().mockResolvedValue({
+      state: "off",
+      enabled: false,
+      desiredHostname: "hk-test-host",
+      assignedHostname: "",
+      hostnameSuffixed: false,
+      fqdn: "",
+      url: "",
+      authUrl: "",
+      lockCommand: "",
+      account: "",
+      tailnet: "",
+      allowTailnetMembers: false,
+      tagged: false,
+      hostTailscaleServeUrl: "",
+      canonicalUrl: "",
+      error: "",
+      hint: "",
+      docsUrl: "",
+    }),
+    getHosts: vi.fn().mockResolvedValue({ self: { hostname: "test-host", os: "linux" }, hosts: [] }),
+    checkHosts: vi.fn().mockResolvedValue({ results: [] }),
+    getDaemonAutostart: vi.fn().mockResolvedValue({
+      supported: true,
+      summary: "off",
+      status: { platform: "linux", registered: false, enabled: false, starts_at: "", stale: false },
+    }),
+    setDaemonAutostart: vi.fn().mockResolvedValue({
+      supported: true,
+      summary: "on (boot)",
+      status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+    }),
+  };
+});
+import { getFabConfig, getGigPresets, getSettingsEntries, postSettings, setDaemonAutostart, setThemePreference, getThemePreference, type SettingsEntry } from "@/api/client";
 
 // The escape-hatch footer's copy button — assert the write, never the OS.
 vi.mock("@/lib/clipboard", () => ({
@@ -76,6 +85,7 @@ vi.mock("@/contexts/session-context", () => ({
   useCurrentServerFromRoute: () => null,
   useOpenAIMCP: () => null,
   useTailscale: () => null,
+  useHostsGen: () => 0,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useMatches: () => [],
@@ -274,7 +284,7 @@ function renderDialog(
 }
 
 /** Switch to a tab by its rail/strip button. */
-function selectTab(label: "General" | "Appearance" | "Agents" | "All settings" | "Shortcuts") {
+function selectTab(label: "General" | "Appearance" | "Agents" | "Remote" | "All settings" | "Shortcuts") {
   fireEvent.click(screen.getByRole("tab", { name: label }));
 }
 
@@ -395,10 +405,11 @@ describe("SettingsDialog", () => {
     const local = screen.getByRole("button", { name: "This browser" });
     fireEvent.click(local);
     expect(local).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Instance name")).toBeEnabled();
+    selectTab("Remote");
     const endpoint = screen.getByTestId("settings-mcp-endpoint");
     expect(endpoint.closest("[data-scope-dimmed]")).not.toBeNull();
     expect(endpoint.closest("[data-setting-scope]")).toBeNull();
-    expect(screen.getByLabelText("Instance name")).toBeEnabled();
     selectTab("Appearance");
     expect(screen.getByRole("radiogroup", { name: "Host color" }).closest("[data-scope-dimmed]")).not.toBeNull();
     expect(screen.getByRole("slider", { name: "Quake terminal opacity" }).closest("[data-scope-dimmed]")).toBeNull();
@@ -725,8 +736,8 @@ describe("SettingsDialog", () => {
     expect(input.value).toBe("dev box");
   });
 
-  it("General → Connections shows the MCP endpoint from the page origin and copies it", async () => {
-    renderDialog();
+  it("Remote → Connections shows the MCP endpoint from the page origin and copies it", async () => {
+    renderDialog(undefined, "remote");
     const expected = `${window.location.origin}/mcp`;
     const hostSection = screen.getByRole("region", { name: "Connections" });
     expect(within(hostSection).getByTestId("settings-mcp-endpoint")).toHaveTextContent(expected);
@@ -737,14 +748,25 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(button).toHaveTextContent("Copied"));
   });
 
-  it("General → Daemon shows the read-only daemon autostart row with the on/off commands", async () => {
+  it("deep-linking to remote/openai-mcp opens Remote and auto-expands the ChatGPT connector", () => {
+    renderDialog(undefined, { tab: "remote", section: "openai-mcp" });
+    expect(screen.getByRole("tab", { name: "Remote" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("switch", { name: "ChatGPT connector" })).toBeInTheDocument();
+  });
+
+  it("General → Daemon shows the daemon autostart toggle and updates state on click", async () => {
     renderDialog();
     const hostSection = await screen.findByRole("region", { name: "Daemon" });
     expect(await within(hostSection).findByTestId("settings-daemon-autostart-state")).toHaveTextContent("off");
-    const button = within(hostSection).getByRole("button", { name: "Copy xk daemon autostart on" });
-    fireEvent.click(button);
-    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith("xk daemon autostart on"));
-    expect(within(hostSection).getByRole("button", { name: "Copy xk daemon autostart off" })).toBeInTheDocument();
+    const toggle = within(hostSection).getByRole("switch", { name: "Daemon autostart" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setDaemonAutostart).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(within(hostSection).getByTestId("settings-daemon-autostart-state")).toHaveTextContent("on (boot)"),
+    );
+    expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 
   it("commits the instance name through the context (empty clears)", async () => {
@@ -788,6 +810,32 @@ describe("SettingsDialog", () => {
         "aria-checked",
         "true",
       );
+    });
+  });
+
+  describe("PR watch row (General → Behaviour)", () => {
+    const PR_WATCH_DESC = "Sends automatic CI failure and merge conflict nudges to idle agents.";
+
+    it("renders checked with the registry description; clicking it commits pr_nudge: false", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([
+        { ...registryEntry("pr_nudge", "bool", true), description: PR_WATCH_DESC },
+      ]);
+      renderDialog();
+      expect(await screen.findByText(PR_WATCH_DESC)).toBeInTheDocument();
+      const toggle = screen.getByRole("switch", { name: "PR watch" });
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(postSettings).toHaveBeenCalledWith({ pr_nudge: false }));
+    });
+
+    it("renders unchecked when the setting is off", async () => {
+      vi.mocked(getSettingsEntries).mockResolvedValue([
+        { ...registryEntry("pr_nudge", "bool", false), description: PR_WATCH_DESC },
+      ]);
+      renderDialog();
+      expect(await screen.findByText(PR_WATCH_DESC)).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "PR watch" })).toHaveAttribute("aria-checked", "false");
     });
   });
 

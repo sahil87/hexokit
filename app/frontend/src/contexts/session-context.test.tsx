@@ -9,6 +9,7 @@ import {
   useCodeServer,
   useOpenAIMCP,
   useTailscale,
+  useHostsGen,
   narrowTailscaleSignal,
   useGui,
   useMetrics,
@@ -1653,5 +1654,35 @@ describe("SessionProvider: tailscale signal (embedded tsnet status)", () => {
       docsUrl: "",
     });
     expect(narrowTailscaleSignal(null).state).toBe("off");
+  });
+});
+
+describe("SessionProvider: hosts generation signal (event: hosts)", () => {
+  it("returns 0 outside SessionProvider instead of throwing", () => {
+    const { result } = renderHook(() => useHostsGen());
+    expect(result.current).toBe(0);
+  });
+
+  it("starts at 0 and advances monotonically when event: hosts arrives", async () => {
+    setMockMatches([{ params: {} }]);
+    const { result } = renderHook(() => useHostsGen(), { wrapper: Wrapper });
+    await settle();
+    expect(result.current).toBe(0);
+
+    act(() => {
+      WS.forHostMetrics()!.emit("hosts", { gen: 1 });
+    });
+    expect(result.current).toBe(1);
+
+    act(() => {
+      WS.forHostMetrics()!.emit("hosts", { gen: 5 });
+    });
+    expect(result.current).toBe(5);
+
+    // Even if a restarted daemon restarts gen from 1, the client counter still advances.
+    act(() => {
+      WS.forHostMetrics()!.emit("hosts", { gen: 1 });
+    });
+    expect(result.current).toBe(6);
   });
 });

@@ -1,0 +1,13 @@
+# xk hosts link CLI surface, validation, and daemon/tailscale status contract.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -x 80 -y 24
+
+xk hosts --help
+xk hosts link --help
+xk hosts link not-a-url
+xk hosts link https://hk-loom2.tail1234.ts.net --name -bad
+xk hosts link https://hk-loom2.tail1234.ts.net --timeout 0s
+
+rk daemon start >/dev/null 2>&1
+xk hosts link https://hk-loom2.tail1234.ts.net --timeout 100ms
+xk hosts link https://hk-loom2.tail1234.ts.net --timeout 100ms --json
+rk daemon stop >/dev/null 2>&1

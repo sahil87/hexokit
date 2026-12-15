@@ -1,10 +1,9 @@
 /**
- * Demo: Settings → Remote tab (desktop and mobile). Before: the Settings rail
- * ends at Agents → Shortcuts → All settings with no Remote tab or Tailscale /
- * peer host UI. After: Settings → Remote displays This host (Tailscale status,
- * cert-gated Canonical URL & MCP endpoint) and Other hosts (+ Add host with
- * live /api/health probe preview, reachability dot), plus command-palette
- * entries (`Settings: Remote` and `Remote: Copy canonical URL`).
+ * Demo: Settings → Remote tab (desktop and mobile). Before: Other hosts renders
+ * `+ Add host` (without the CLI helper hint) alongside a separate `Add via SSH`
+ * button. After: Other hosts consolidates onboarding into `+ Add host` (with
+ * the `xk tailscale on` / `xk whoami` helper hint) and `Link new host` (strictly
+ * gated `Run on remote machine` command variants + collapsed `Run over SSH` tab).
  *
  * Runs only under `just demo settings-remote` (optionally `--before`),
  * against the throwaway e2e rig, desktop and mobile.
@@ -68,19 +67,21 @@ test.describe("settings-remote demo", () => {
 
   /**
    * Proves: Settings → Remote manages embedded Tailscale state and peer hosts
-   * cleanly on both desktop and mobile viewports alongside palette entries.
+   * cleanly on both desktop and mobile viewports alongside palette entries, and
+   * consolidates onboarding into `+ Add host` and `Link new host`.
    *
    * Steps:
    * 1. Clean any prior `loom-2` host entry; mock `/ws/state` with
    *    `waiting_cert`; open `/` and open Settings via the palette.
-   * 2. Base build: dwell on the Settings dialog showing no `Remote` tab, then
-   *    stop.
-   * 3. PR build: select `Remote`, show `waiting_cert`, then emit `ready` to
-   *    reveal Canonical URL + MCP endpoint.
-   * 4. Open `+ Add host`, fill the peer origin, wait for the live `/api/health`
-   *    probe preview, save, and dwell on the reachable `loom-2` row.
-   * 5. Open the command palette and filter `Remote` to show both palette
-   *    entries, then clean up `loom-2`.
+   * 2. Select `Remote`, show `waiting_cert`, then emit `ready` to reveal
+   *    Canonical URL + MCP endpoint.
+   * 3. Open `+ Add host` (verifying the CLI hint on the PR build), fill the
+   *    peer origin, wait for the live `/api/health` probe preview, save, and
+   *    dwell on the reachable `loom-2` row.
+   * 4. On the PR build, open `Link new host`, toggle `Already installed`,
+   *    switch to `Run over SSH`, and close the panel.
+   * 5. Toggle the ChatGPT connector disclosure, open the command palette to
+   *    filter `Remote`, and clean up `loom-2`.
    */
   test("Settings Remote tab and palette actions", async ({ page }) => {
     await page.request.post("/api/hosts/remove", { data: { name: "loom-2" } }).catch(() => undefined);
@@ -104,7 +105,11 @@ test.describe("settings-remote demo", () => {
     await beat(page, 1_500);
 
     const remoteTab = dialog.getByRole("tab", { name: "Remote" });
-    if (BEFORE || (await remoteTab.count()) === 0) {
+    if ((await remoteTab.count()) === 0) {
+      const legacyMcp = dialog.getByTestId("settings-mcp-endpoint");
+      if ((await legacyMcp.count()) > 0) {
+        await legacyMcp.scrollIntoViewIfNeeded();
+      }
       await beat(page, 2_500);
       return;
     }
@@ -128,6 +133,9 @@ test.describe("settings-remote demo", () => {
     const addButton = dialog.getByRole("button", { name: "+ Add host" });
     await addButton.scrollIntoViewIfNeeded();
     await addButton.click();
+    if (!BEFORE) {
+      await expect(dialog.getByTestId("add-host-form")).toContainText(/xk tailscale on/);
+    }
     await dialog.getByLabel("Host URL").fill(peerOrigin);
     await expect(dialog.getByTestId("add-host-probe-preview")).toBeVisible({ timeout: 10_000 });
     await beat(page, 1_000);
@@ -136,7 +144,37 @@ test.describe("settings-remote demo", () => {
     const hostRow = dialog.getByTestId("other-host-row-loom-2");
     await expect(hostRow).toBeVisible({ timeout: 10_000 });
     await expect(hostRow.getByLabel("Reachable")).toBeVisible({ timeout: 10_000 });
+    await beat(page, 1_200);
+
+    const linkBtn = dialog.getByRole("button", { name: "Link new host" });
+    if ((await linkBtn.count()) > 0) {
+      await linkBtn.scrollIntoViewIfNeeded();
+      await linkBtn.click();
+      const linkPanel = dialog.getByTestId("link-host-panel");
+      await expect(linkPanel).toBeVisible();
+      await beat(page, 1_000);
+      await linkPanel.getByRole("button", { name: "Already installed" }).click();
+      await beat(page, 800);
+      const sshTab = linkPanel.getByTestId("link-host-tab-ssh");
+      if ((await sshTab.count()) > 0) {
+        await sshTab.click();
+        await beat(page, 1_000);
+      }
+      const doneBtn = linkPanel.getByRole("button", { name: /Done|Cancel/ }).first();
+      await doneBtn.click();
+      await beat(page, 600);
+    }
+
+    const disclosure = dialog.getByTestId("settings-openai-mcp-disclosure");
+    await disclosure.scrollIntoViewIfNeeded();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await beat(page, 1_200);
+    await disclosure.click();
+    await expect(dialog.getByRole("switch", { name: "ChatGPT connector" })).toBeVisible();
+    await dialog.getByTestId("settings-openai-mcp-status").scrollIntoViewIfNeeded();
     await beat(page, 1_500);
+    await disclosure.click();
+    await beat(page, 800);
 
     const paletteInput = await openPalette(page);
     await paletteInput.fill("Remote");

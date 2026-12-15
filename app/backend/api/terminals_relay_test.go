@@ -806,3 +806,41 @@ func TestTerminals_IsoMissingWindowClosed4004(t *testing.T) {
 		t.Errorf("iso session %q leaked after a missing-window ensure", iso)
 	}
 }
+
+// TestTerminals_NoSelectPreservesActiveWindow proves a reconnect open carrying
+// noSelect:true targeting a non-active sibling window (@win1) attaches to the
+// home session without changing tmux's active window (@win0), and renders the
+// session's live active window instead of yanking other viewers.
+func TestTerminals_NoSelectPreservesActiveWindow(t *testing.T) {
+	tmuxServer, real, win0ID, win1ID := withTerminalsTmux(t)
+	ts := terminalsServerWithProdTmux(t)
+	defer ts.Close()
+
+	if err := tmux.SelectWindowInSession(real, win0ID, tmuxServer); err != nil {
+		t.Fatalf("select win0 in home: %v", err)
+	}
+
+	conn := dialTerminals(t, ts)
+	defer conn.Close()
+
+	body, _ := json.Marshal(map[string]any{
+		"op":       "open",
+		"id":       1,
+		"server":   tmuxServer,
+		"windowId": win1ID,
+		"cols":     80,
+		"rows":     24,
+		"noSelect": true,
+	})
+	if err := conn.WriteMessage(websocket.TextMessage, body); err != nil {
+		t.Fatalf("write noSelect open op: %v", err)
+	}
+
+	got := readStreamUntilContains(t, conn, 1, "WINDOW_ZERO", 5*time.Second)
+	if !bytes.Contains(got, []byte("WINDOW_ZERO")) {
+		t.Errorf("noSelect stream did not render the session's active win0; got: %q", string(got))
+	}
+	if a := activeWindowID(t, tmuxServer, real); a != win0ID {
+		t.Errorf("home active window = %q after noSelect open targeting %s, want %q", a, win1ID, win0ID)
+	}
+}

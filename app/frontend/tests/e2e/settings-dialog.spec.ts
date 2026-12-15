@@ -23,9 +23,9 @@ import { serializeSettingsAddress, SETTINGS_PLACES, SETTINGS_SEARCH_KEY } from "
  *   4. a host-scoped edit (instance name) persists through the API.
  *   5. 375px: the horizontal tab strip fits, and the tall Shortcuts panel
  *      scrolls INSIDE the stage overlay.
- *   6. General shows the read-only daemon autostart row with the CLI
- *      commands that turn it on and off (route stubbed, never the host's
- *      service manager).
+ *   6. General shows the daemon autostart toggle backed by GET/POST
+ *      `/api/daemon/autostart` (route stubbed, never touching the host's
+ *      service manager), plus inline remediation when enabling fails.
  *
  * Shared setup: SETTINGS_PATH (from ./_settings) derives from RK_CONFIG_DIR
  * when set — under `just test-e2e` the harness points backend and specs at
@@ -708,31 +708,58 @@ test.describe("Settings dialog", () => {
   });
 
   /**
-   * Proves: Settings → General → Daemon shows the autostart state
-   * read-only, with the exact commands to turn it on and off and the
-   * platform note, and offers no control that would change it.
+   * Proves: Settings → General → Daemon renders an interactive autostart
+   * switch backed by GET/POST `/api/daemon/autostart` that turns autostart on
+   * and off on supported hosts, and surfaces inline copyable remediation when
+   * enabling fails (e.g., Linux lingering requiring interactive sudo).
    * `/api/daemon/autostart` is stubbed via `page.route` so the test never
    * depends on (or touches) the host's systemd/launchd state.
    *
    * Steps:
-   * 1. Stub `/api/daemon/autostart` with a Linux `off (lingering is off)`
-   *    payload; navigate to `/rk-test-e2e` and wait for Connected.
-   * 2. Open Settings via the top-bar gear; assert the General tab is
-   *    selected.
-   * 3. Assert the row shows the summary, both commands with Copy buttons,
-   *    and the lingering/sudo note; assert the row holds no switch or
-   *    checkbox.
+   * 1. Stub GET and POST `/api/daemon/autostart` starting at Linux `off`;
+   *    navigate to `/rk-test-e2e` and wait for Connected.
+   * 2. Open Settings via the top-bar gear; assert General is selected and the
+   *    Daemon autostart switch starts unchecked with state `off`.
+   * 3. Click the switch; assert POST `{ enabled: true }` flips the switch to
+   *    checked and updates the state text to `on (boot)`.
+   * 4. Click the switch again; assert POST `{ enabled: false }` flips it back
+   *    to unchecked (`off`).
+   * 5. Configure the next POST to fail with a lingering sudo error, click the
+   *    switch, and assert the switch stays unchecked while the inline alert
+   *    and copyable `sudo loginctl enable-linger` command appear.
    */
-  test("General shows the read-only daemon autostart row with on/off commands", async ({ page }) => {
-    await page.route("**/api/daemon/autostart", (route) =>
-      route.fulfill({
-        json: {
-          supported: true,
-          summary: "off (lingering is off)",
-          status: { platform: "linux", registered: true, enabled: true, starts_at: "login", linger: false, stale: false },
-        },
-      }),
-    );
+  test("General toggles daemon autostart and shows inline remediation on failure", async ({ page }) => {
+    let enabled = false;
+    let failNextEnable = false;
+    await page.route("**/api/daemon/autostart", async (route) => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON() as { enabled: boolean };
+        if (body.enabled && failNextEnable) {
+          await route.fulfill({
+            status: 500,
+            json: {
+              error:
+                "daemon autostart: could not enable lingering for tester\nRun this, then re-run 'xk daemon autostart on':\n  sudo loginctl enable-linger tester",
+            },
+          });
+          return;
+        }
+        enabled = body.enabled;
+      }
+      await route.fulfill({
+        json: enabled
+          ? {
+              supported: true,
+              summary: "on (boot)",
+              status: { platform: "linux", registered: true, enabled: true, starts_at: "boot", linger: true, stale: false },
+            }
+          : {
+              supported: true,
+              summary: "off",
+              status: { platform: "linux", registered: false, enabled: false, starts_at: "", linger: false, stale: false },
+            },
+      });
+    });
     await gotoServerReady(page, TMUX_SERVER);
     await page.getByRole("button", { name: "Open settings" }).click();
     await expectDialogOpen(page);
@@ -740,14 +767,25 @@ test.describe("Settings dialog", () => {
     await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
 
     const row = dialog.getByTestId("settings-daemon-autostart");
-    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off (lingering is off)");
-    await expect(row).toContainText("xk daemon autostart on");
-    await expect(row).toContainText("xk daemon autostart off");
-    await expect(row.getByRole("button", { name: "Copy xk daemon autostart on" })).toBeVisible();
-    await expect(row.getByRole("button", { name: "Copy xk daemon autostart off" })).toBeVisible();
+    const toggle = row.getByRole("switch", { name: "Daemon autostart" });
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off");
     await expect(dialog.getByText(/enables lingering for your user/)).toBeVisible();
-    await expect(row.getByRole("switch")).toHaveCount(0);
-    await expect(row.getByRole("checkbox")).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("on (boot)");
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(dialog.getByTestId("settings-daemon-autostart-state")).toHaveText("off");
+
+    failNextEnable = true;
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(row.getByRole("alert")).toContainText("could not enable lingering for tester");
+    await expect(row.getByRole("button", { name: "Copy sudo loginctl enable-linger tester" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Copy xk daemon autostart on" })).toBeVisible();
   });
 
   /**

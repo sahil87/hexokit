@@ -11,7 +11,9 @@ vi.mock("@/api/client", () => ({
   restartOpenAIMCP: vi.fn(),
 }));
 import { saveOpenAIMCPKey, restartOpenAIMCP } from "@/api/client";
-import { OpenAIMCPSettingsRows, type OpenAIMCPRegistry } from "./settings-openai-mcp";
+import { SettingsDialogContext } from "@/contexts/settings-dialog-context";
+import { serializeSettingsAddress, SETTINGS_PLACES, type SettingsAddress } from "@/lib/settings-address";
+import { OpenAIMCPDisclosure, OpenAIMCPSettingsRows, type OpenAIMCPRegistry } from "./settings-openai-mcp";
 
 const KEY = "sk-proj-abcdefghijklmnopqrstuvwxyz0123";
 
@@ -179,5 +181,88 @@ describe("OpenAIMCPSettingsRows", () => {
       expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
       unmount();
     }
+  });
+});
+
+function withDialogAddress(address: SettingsAddress, ui: React.ReactNode, arrival = 0) {
+  return (
+    <SettingsDialogContext.Provider
+      value={{
+        isOpen: true,
+        activeTab: address.tab,
+        address,
+        serializedAddress: serializeSettingsAddress(address),
+        arrival,
+        quietAddress: { current: undefined },
+        cancelArrivalRef: { current: null },
+        openSettings: () => {},
+        closeSettings: () => {},
+        setActiveTab: () => {},
+      }}
+    >
+      {ui}
+    </SettingsDialogContext.Provider>
+  );
+}
+
+describe("OpenAIMCPDisclosure", () => {
+  it("starts collapsed while off with an Off summary and expands on click", () => {
+    signal = status({ enabled: false, state: "off" });
+    render(<OpenAIMCPDisclosure registry={fakeRegistry({ "openai_mcp.enabled": false })} />);
+
+    const trigger = screen.getByTestId("settings-openai-mcp-disclosure");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("settings-openai-mcp-summary")).toHaveTextContent("Off");
+    expect(screen.queryByRole("switch", { name: "ChatGPT connector" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByTestId("settings-openai-mcp-summary")).toBeNull();
+    expect(screen.getByRole("switch", { name: "ChatGPT connector" })).toBeTruthy();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("switch", { name: "ChatGPT connector" })).toBeNull();
+  });
+
+  it("defaults expanded when enabled so an active tunnel is never hidden, and stays collapsible", () => {
+    signal = status({ enabled: true, state: "ready" });
+    render(<OpenAIMCPDisclosure registry={fakeRegistry({ "openai_mcp.enabled": true })} />);
+
+    const trigger = screen.getByTestId("settings-openai-mcp-disclosure");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("switch", { name: "ChatGPT connector" })).toBeTruthy();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("settings-openai-mcp-summary")).toHaveTextContent("Ready");
+  });
+
+  it("auto-expands when deep-linked to SETTINGS_PLACES.openaiMcp even while off", () => {
+    signal = status({ enabled: false, state: "off" });
+    render(
+      withDialogAddress(
+        SETTINGS_PLACES.openaiMcp,
+        <OpenAIMCPDisclosure registry={fakeRegistry({ "openai_mcp.enabled": false })} />,
+      ),
+    );
+
+    expect(screen.getByTestId("settings-openai-mcp-disclosure")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("switch", { name: "ChatGPT connector" })).toBeTruthy();
+  });
+
+  it("re-expands on a deep-link arrival after manual collapse", () => {
+    signal = status({ enabled: false, state: "off" });
+    const registry = fakeRegistry({ "openai_mcp.enabled": false });
+    const { rerender } = render(
+      withDialogAddress(SETTINGS_PLACES.openaiMcp, <OpenAIMCPDisclosure registry={registry} />, 0),
+    );
+
+    const trigger = screen.getByTestId("settings-openai-mcp-disclosure");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    rerender(withDialogAddress(SETTINGS_PLACES.openaiMcp, <OpenAIMCPDisclosure registry={registry} />, 1));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
   });
 });
