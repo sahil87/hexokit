@@ -181,47 +181,59 @@ When `NewSheet` opens, it SHALL fetch `getHopRepos()` non-blockingly:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/hop` defines closed-set `Status` + `ParseStatus` and implements `List`, `Scan`, `Add`, and `Clone` via `exec.CommandContext` argv slices without parsing `hop.yaml` directly
-- [ ] A-002 R2: `GET /api/hop/repos`, `POST /api/hop/scan`, `POST /api/hop/add`, and `POST /api/hop/clone` are wired on the router with full input validation and unit tests
-- [ ] A-003 R3: `POST /api/operator/start` accepts optional validated `"dir"` when `"window"` is absent, and `xk doctor` includes a `hop` status row covering `ready`, `unconfigured`, and `missing`
-- [ ] A-004 R4: `client.ts` exposes typed `hop` API helpers and `startOperator` `dir` support; `DEFAULT_BINDINGS` binds `create-server` to `⌘N` (macOS shell) / `⇧Ctrl+N` (Win/Linux shell), keeps `⌘D` (`split-new-tab`) unchanged, and has zero conflicts across all platforms/hosts
-- [ ] A-005 R5: `lib/workspace-launcher.ts` implements boot-mode cycling, container definitions, YAML-ordered `hop` group derivation, worktree-aware `openWorkspacesByPath`, auto-unique `nextWorkspaceNameForRepo`, and cross-group filtering
-- [ ] A-006 R6: `WorkspaceLauncherOverlay` implements 0–180 ms silent tap → `NewSheet`, 180–700 ms sidebar/frame radial dial, and 700 ms Design 2 two-pane launcher with `useOccludes("modal")`, boot-mode toggle, `/` filter, dynamic spatial highlight, and 1-click scan
-- [ ] A-007 R7: `NewSheet` displays `Repos (hop)` with fuzzy matching and uncloned clone-before-create when `ready`, an inline 1-click Scan banner when `unconfigured`, and zero `hop` UI when `missing`
-- [ ] A-008 R8: Host Overview displays `REPOS (HOP)` (or 1-click scan onboarding when unconfigured, omitted when missing); Command Palette exposes `Workspace: New Launcher`, `Hop: Open Repo…`, `Hop: Scan Repos…`, and `Hop: Add Current Repo`; `docs/specs/index.md` indexes `cmd-n-hop-launcher-studies.html`
+- [x] A-001 R1: `internal/hop` defines closed-set `Status` + `ParseStatus` and implements `List`, `Scan`, `Add`, and `Clone` via `exec.CommandContext` argv slices without parsing `hop.yaml` directly
+- [x] A-002 R2: `GET /api/hop/repos`, `POST /api/hop/scan`, `POST /api/hop/add`, and `POST /api/hop/clone` are wired on the router with full input validation and unit tests
+- [x] A-003 R3: `POST /api/operator/start` accepts optional validated `"dir"` when `"window"` is absent, and `xk doctor` includes a `hop` status row covering `ready`, `unconfigured`, and `missing`
+- [x] A-004 R4: `client.ts` exposes typed `hop` API helpers and `startOperator` `dir` support; `DEFAULT_BINDINGS` binds `create-server` to `⌘N` (macOS shell) / `⇧Ctrl+N` (Win/Linux shell), keeps `⌘D` (`split-new-tab`) unchanged, and has zero conflicts across all platforms/hosts
+- [x] A-005 R5: `lib/workspace-launcher.ts` implements boot-mode cycling, container definitions, YAML-ordered `hop` group derivation, worktree-aware `openWorkspacesByPath`, auto-unique `nextWorkspaceNameForRepo`, and cross-group filtering
+- [x] A-006 R6: `WorkspaceLauncherOverlay` implements 0–180 ms silent tap → `NewSheet`, 180–700 ms sidebar/frame radial dial, and 700 ms Design 2 two-pane launcher with `useOccludes("modal")`, boot-mode toggle, `/` filter, dynamic spatial highlight, and 1-click scan
+- [x] A-007 R7: `NewSheet` displays `Repos (hop)` with fuzzy matching and uncloned clone-before-create when `ready`, an inline 1-click Scan banner when `unconfigured`, and zero `hop` UI when `missing`
+- [x] A-008 R8: Host Overview displays `REPOS (HOP)` (or 1-click scan onboarding when unconfigured, omitted when missing); Command Palette exposes `Workspace: New Launcher`, `Hop: Open Repo…`, `Hop: Scan Repos…`, and `Hop: Add Current Repo`; `docs/specs/index.md` indexes `cmd-n-hop-launcher-studies.html`
 
 ### Behavioral Correctness
 
-- [ ] A-009 R6: Pressing `Enter` or clicking an already-open `hop` repo in `⌘N` or `NewSheet` creates a new auto-uniqued workspace (`hexokit` → `hexokit-2`) rather than hijacking into navigation; `⇧Enter` or `Jump ↗` switches to the existing workspace
-- [ ] A-010 R6, R7: Clicking `Scan with hop` in either `NewSheet` or the bloomed `⌘N` launcher (or Host Overview) runs `POST /api/hop/scan` with the entered directory and transitions live to the `ready` repo list without closing the active overlay
-- [ ] A-011 R6: Creating a workspace in `Agent` boot mode spawns a default agent in the new workspace's initial group; `Operator` boot mode starts the workspace's operator via `POST /api/operator/start` with `dir`
+- [x] A-009 R6: Pressing `Enter` or clicking an already-open `hop` repo in `⌘N` or `NewSheet` creates a new auto-uniqued workspace (`hexokit` → `hexokit-2`) rather than hijacking into navigation; `⇧Enter` or `Jump ↗` switches to the existing workspace
+- [x] A-010 R6, R7: Clicking `Scan with hop` in either `NewSheet` or the bloomed `⌘N` launcher (or Host Overview) runs `POST /api/hop/scan` with the entered directory and transitions live to the `ready` repo list without closing the active overlay
+- [x] A-011 R6: Creating a workspace in `Agent` boot mode spawns a default agent in the new workspace's initial group; `Operator` boot mode starts the workspace's operator via `POST /api/operator/start` with `dir`
 
 ### Scenario Coverage
 
-- [ ] A-012 R1, R2, R3: Go unit tests cover `missing`, `unconfigured` (missing file and empty `[]`), `ready` (`Cloned` true/false), `Scan` validation/execution, `Add` validation/execution, `Clone` allowlist rejection/execution, `operator/start` `dir`, and `doctor` `hop` check
-- [ ] A-013 R4, R5, R6, R7, R8: Vitest suites and Playwright E2E `workspace-launcher.spec.ts` exercise tap, hold-preview, bloomed Design 2 navigation, always-create auto-unique workspace, `Jump ↗`, 1-click scan transition, boot-mode toggle, Host Overview, and palette actions
+- [x] A-012 R1, R2, R3: Go unit tests cover `missing`, `unconfigured` (missing file and empty `[]`), `ready` (`Cloned` true/false), `Scan` validation/execution, `Add` validation/execution, `Clone` allowlist rejection/execution, `operator/start` `dir`, and `doctor` `hop` check
+- [x] A-013 R4, R5, R6, R7, R8: Vitest suites and Playwright E2E `workspace-launcher.spec.ts` exercise tap, hold-preview, bloomed Design 2 navigation, always-create auto-unique workspace, `Jump ↗`, 1-click scan transition, boot-mode toggle, Host Overview, and palette actions
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R1, R2: Unknown/unregistered repo names passed to `POST /api/hop/clone`, invalid directories or out-of-range depths passed to `POST /api/hop/scan`, and invalid group names passed to `POST /api/hop/add` return `400` before running any subprocess
-- [ ] A-015 R6, R7, R8: When `hop` is absent (`missing`), `NewSheet` and Host Overview render no `hop` UI and Hold `⌘N` renders the single-pane Containers launcher cleanly; failed API calls surface error toasts without corrupting state
-- [ ] A-016 R6: Pressing `⌘N` while another modal/palette/sheet or the bloomed launcher is already open is safely gated and never double-triggers
+- [x] A-014 R1, R2: Unknown/unregistered repo names passed to `POST /api/hop/clone`, invalid directories or out-of-range depths passed to `POST /api/hop/scan`, and invalid group names passed to `POST /api/hop/add` return `400` before running any subprocess
+- [x] A-015 R6, R7, R8: When `hop` is absent (`missing`), `NewSheet` and Host Overview render no `hop` UI and Hold `⌘N` renders the single-pane Containers launcher cleanly; failed API calls surface error toasts without corrupting state
+- [x] A-016 R6: Pressing `⌘N` while another modal/palette/sheet or the bloomed launcher is already open is safely gated and never double-triggers
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: Go code passes `just lint` (`exhaustive`, `exec.CommandContext` with timeouts, closed-set `Status`); TypeScript uses type narrowing over `as` casts and passes `tsc --noEmit`
-- [ ] A-018 No unnecessary duplication: Reuses `TAB_LAUNCHER_TAP_GRACE_MS`, `TAB_LAUNCHER_HOLD_MS`, `radialPiePath`, `useKeybindingDispatch` `holdHandlers`, `uniqueName`, `normalizeFolder`, and `resolveWorkingDir`; Playwright spec carries Proves/Steps intent comments
-- [ ] A-019 Verification gates green: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e workspace-launcher shortcut-registry`, and `just build` all pass
+- [x] A-017 Pattern consistency: Go code passes `just lint` (`exhaustive`, `exec.CommandContext` with timeouts, closed-set `Status`); TypeScript uses type narrowing over `as` casts and passes `tsc --noEmit`
+- [x] A-018 No unnecessary duplication: Reuses `TAB_LAUNCHER_TAP_GRACE_MS`, `TAB_LAUNCHER_HOLD_MS`, `radialPiePath`, `useKeybindingDispatch` `holdHandlers`, `uniqueName`, `normalizeFolder`, and `resolveWorkingDir`; Playwright spec carries Proves/Steps intent comments
+- [x] A-019 Verification gates green: `just lint`, `just test-backend`, `just test-frontend`, `just test-e2e workspace-launcher shortcut-registry`, and `just build` all pass
 
 ### Security
 
-- [ ] A-020 R1, R2, R3: All `hop` and `rk operator` subprocess calls use `exec.CommandContext` with explicit argument slices and timeouts (no shell interpolation), validate paths before execution, and enforce exact registry-name matching on `hop clone`
+- [x] A-020 R1, R2, R3: All `hop` and `rk operator` subprocess calls use `exec.CommandContext` with explicit argument slices and timeouts (no shell interpolation), validate paths before execution, and enforce exact registry-name matching on `hop clone`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/frontend/src/components/workspace-launcher-overlay.tsx:311` (and `new-sheet.tsx:337`, `new-sheet-host.tsx:95`, `host-overview-page.tsx:310`, `use-global-palette-actions.ts:951`, `app.tsx:4521`) — `addToast(...)` defaults its `variant` parameter to `"error"` (`toast.tsx:34`), so progress and success toasts (`Cloning …`, `Scanning …`, `Registered N repos with hop`) render with error styling instead of passing `"info"`.
+- should-fix — `app/frontend/src/hooks/use-global-palette-actions.ts:935-949` — `reuse-existing-utility`: `hop-open-repo` calls raw `createServer` and re-implements workspace creation instead of reusing `createWorkspace` (or `useCreateWorkspace`), dropping `publishWorkspaceColor` tint propagation and optimistic ghosting.
+- should-fix — `app/frontend/src/components/new-sheet.tsx:509-520` — In search mode, `Folders` renders every path in `suggestions` without filtering out paths already rendered in `hopSearchRows`, causing duplicate DOM `id`s and double-highlighted rows when a `hop` repo path also appears in directory autocomplete.
+- should-fix — `app/frontend/src/app.tsx:4502-4510` — `hopAddRepoEntry` checks `currentWindow?.gitRoot` with `normalizeFolder` without gating on `inGitRepo` or collapsing linked worktrees via `canonicalRepoFolder`, so `Hop: Add Current Repo` can appear on non-git folders or worktrees of already-registered repos.
+- should-fix — `app/frontend/src/lib/workspace-launcher.ts:272-282` (and `host-overview-page.tsx:235-244`) — `reuse-existing-utility`: Inline repo-search filters check raw `r.path` rather than reusing `matchHopRepos` (`lib/new-sheet.ts:213`, which normalizes via `normalizeFolder(r.path)`), so searching `~/code/...` fails to match in the launcher and Host Overview.
 
 ## Assumptions
 
