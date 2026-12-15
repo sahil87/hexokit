@@ -1,0 +1,10 @@
+# xk hosts link scheme-less *.ts.net peer normalization and help text.
+tmux -L "$DEMO_TMUX_SERVER" new-session -d -s demo -x 80 -y 24
+
+xk hosts link --help
+xk hosts link example.com
+
+rk daemon start >/dev/null 2>&1
+xk hosts link hk-loom2.tail1234.ts.net --timeout 100ms
+xk hosts link HK-Loom2.tail1234.ts.net --timeout 100ms --json
+rk daemon stop >/dev/null 2>&1

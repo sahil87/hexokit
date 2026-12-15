@@ -12,6 +12,7 @@ import { narrowTailscaleSignal, type TailscaleSignal } from "@/lib/tailscale-sig
 import type { ShellServer } from "@/lib/shell";
 import { stubMatchMedia } from "@/test-utils/match-media";
 import type { RemoteRegistrySlice } from "./settings-remote-this-host";
+import { formatLinkPeerTarget } from "./settings-remote-other-hosts";
 import { SettingsRemotePanel } from "./settings-remote-panel";
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -368,8 +369,10 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
       registry,
     });
 
-    expect(screen.getByText(/Tagged nodes admit tailnet members/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Tailnet members" }));
+    expect(
+      screen.getByText("This node is tagged — Tailscale ACLs govern access regardless of this setting."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tailnet ACLs" }));
     await waitFor(() =>
       expect(registry.commitSetting).toHaveBeenCalledWith("tailscale.allow_tailnet_members", true),
     );
@@ -412,6 +415,50 @@ describe("SettingsRemotePanel — Section 1 (This host)", () => {
     for (const row of thisHostRegion.querySelectorAll("[data-setting-scope]")) {
       expect(row.textContent?.trim() ?? "").not.toBe("");
     }
+  });
+
+  it("renders Owner only and Tailnet ACLs copy for untagged hosts in both states", () => {
+    const ownerOnlyRegistry = makeRegistry({
+      "tailscale.enabled": true,
+      "tailscale.allow_tailnet_members": false,
+    });
+    const { rerender } = renderPanel({
+      tailscale: makeStatus({ state: "ready", enabled: true, tagged: false, allowTailnetMembers: false }),
+      registry: ownerOnlyRegistry,
+    });
+    expect(screen.getByRole("button", { name: "Owner only" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Tailnet ACLs" })).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByText(
+        "Only untagged devices signed in to your Tailscale account can connect. Your own tagged devices require Tailnet ACLs here or tagging this host in Tailscale.",
+      ),
+    ).toBeInTheDocument();
+
+    const aclRegistry = makeRegistry({
+      "tailscale.enabled": true,
+      "tailscale.allow_tailnet_members": true,
+    });
+    rerender(
+      <ThemeProvider>
+        <ToastProvider>
+          <TipGroup>
+            <StandaloneSessionContextProvider
+              value={{}}
+              tailscale={makeStatus({ state: "ready", enabled: true, tagged: false, allowTailnetMembers: true })}
+            >
+              <SettingsScopeProvider surface="browser" hostName="loom" appAvailable={false}>
+                <SettingsRemotePanel registry={aclRegistry} />
+              </SettingsScopeProvider>
+            </StandaloneSessionContextProvider>
+          </TipGroup>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Owner only" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Tailnet ACLs" })).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText("Any member or tagged device permitted by your Tailscale ACLs can connect."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1110,8 +1157,7 @@ describe("SettingsRemotePanel — Link new host & Run over SSH", () => {
     expect(within(panel).getByTestId("link-host-tab-command")).toHaveAttribute("aria-selected", "true");
     expect(within(panel).queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
 
-    const newMachineCmd =
-      '(command -v xk >/dev/null || curl -fsSL https://hexokit.com/install | sh -s -- hexokit) && PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin" xk hosts link https://hk-loom2.tail1234.ts.net';
+    const newMachineCmd = "curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net";
     const cmdEl = within(panel).getByTestId("link-host-command");
     expect(cmdEl).toHaveTextContent(newMachineCmd);
 
@@ -1120,11 +1166,25 @@ describe("SettingsRemotePanel — Link new host & Run over SSH", () => {
 
     fireEvent.click(within(panel).getByRole("button", { name: "Already installed" }));
     expect(within(panel).getByTestId("link-host-command")).toHaveTextContent(
-      "xk hosts link https://hk-loom2.tail1234.ts.net",
+      "xk hosts link hk-loom2.tail1234.ts.net",
     );
 
     fireEvent.click(within(panel).getByRole("button", { name: "Done" }));
     expect(screen.queryByTestId("link-host-panel")).not.toBeInTheDocument();
+  });
+
+  it("formatLinkPeerTarget strips https:// only for default-port *.ts.net URLs", () => {
+    expect(formatLinkPeerTarget("https://hk-mac-mini.bat-ordinal.ts.net")).toBe("hk-mac-mini.bat-ordinal.ts.net");
+    expect(formatLinkPeerTarget("https://HK-Mac-Mini.bat-ordinal.ts.net:443")).toBe("hk-mac-mini.bat-ordinal.ts.net");
+    expect(formatLinkPeerTarget("https://hk-mac-mini.bat-ordinal.ts.net:8443")).toBe(
+      "https://hk-mac-mini.bat-ordinal.ts.net:8443",
+    );
+    expect(formatLinkPeerTarget("http://hk-mac-mini.bat-ordinal.ts.net")).toBe(
+      "http://hk-mac-mini.bat-ordinal.ts.net",
+    );
+    expect(formatLinkPeerTarget("https://hexokit.example.com")).toBe("https://hexokit.example.com");
+    expect(formatLinkPeerTarget("https://ts.net")).toBe("https://ts.net");
+    expect(formatLinkPeerTarget("not-a-url")).toBe("not-a-url");
   });
 
   it("strictly gates Run on remote machine when canonicalUrl is empty and supports 1-click Enable Built-in Tailscale", async () => {
@@ -1195,7 +1255,7 @@ describe("SettingsRemotePanel — Link new host & Run over SSH", () => {
     );
     expect(screen.queryByTestId("link-host-tailscale-gate")).not.toBeInTheDocument();
     expect(screen.getByTestId("link-host-command")).toHaveTextContent(
-      "xk hosts link https://hk-loom.tail1234.ts.net",
+      "curl -fsSL https://hexokit.com/link | sh -s -- hk-loom.tail1234.ts.net",
     );
   });
 

@@ -82,6 +82,25 @@ func NormalizeOrigin(raw string) (string, error) {
 	return scheme + "://" + hostPort, nil
 }
 
+// NormalizePeerOrigin normalizes a peer target passed to xk hosts link or
+// POST /api/hosts/link. Unlike NormalizeOrigin, it also accepts a scheme-less
+// bare *.ts.net hostname (with an optional :port and no path, query, or
+// fragment), defaulting it to https://. All other inputs delegate to
+// NormalizeOrigin.
+func NormalizePeerOrigin(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.Contains(trimmed, "://") {
+		return NormalizeOrigin(raw)
+	}
+	if !strings.ContainsAny(trimmed, "/?#") {
+		candidate := "https://" + trimmed
+		if IsTsnetOrigin(candidate) {
+			return NormalizeOrigin(candidate)
+		}
+	}
+	return NormalizeOrigin(raw)
+}
+
 // ValidateOrigin enforces strict origin format on persisted store entries:
 // raw must already be a normalized http:// or https:// bare origin with no
 // whitespace, credentials, path, query, or fragment. Returns "" when valid.

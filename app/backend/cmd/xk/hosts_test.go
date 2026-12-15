@@ -808,4 +808,61 @@ func TestHostsLink_FlowDaemonAutoStartTailscalePollingQuietJSONAndUsage(t *testi
 			t.Errorf("stdout = %q, want self canonical URL", stdout)
 		}
 	})
+
+	t.Run("accepts scheme-less *.ts.net peer hostname and rejects bare non-ts.net", func(t *testing.T) {
+		var gotPeerURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:        tailnet.StateReady,
+					Enabled:      true,
+					URL:          "https://hk-newbox.tail1234.ts.net",
+					CanonicalURL: "https://hk-newbox.tail1234.ts.net",
+				})
+			case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+				var body struct {
+					PeerURL string `json:"peerUrl"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				gotPeerURL = body.PeerURL
+				_ = json.NewEncoder(w).Encode(hostsLinkJSONResult{
+					SelfURL:  "https://hk-newbox.tail1234.ts.net",
+					SelfName: "newbox",
+					PeerURL:  body.PeerURL,
+					PeerName: "loom2",
+					Mutual:   true,
+				})
+			}
+		}))
+		defer srv.Close()
+
+		origOrigin := tailscaleOriginFn
+		origSelf := selfHealthFn
+		tailscaleOriginFn = func(context.Context) string { return srv.URL }
+		selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) {
+			return hosts.HealthInfo{Status: "ok"}, true
+		}
+		t.Cleanup(func() {
+			tailscaleOriginFn = origOrigin
+			selfHealthFn = origSelf
+		})
+
+		stdout, stderr, err := execHosts(t, "hosts", "link", "HK-Loom2.tail1234.ts.net")
+		if err != nil {
+			t.Fatalf("hosts link bare ts.net error = %v (stderr=%q)", err, stderr)
+		}
+		if gotPeerURL != "https://hk-loom2.tail1234.ts.net" {
+			t.Errorf("forwarded peerUrl = %q, want https://hk-loom2.tail1234.ts.net", gotPeerURL)
+		}
+		if stdout != "https://hk-newbox.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q, want self canonical URL", stdout)
+		}
+
+		_, _, badErr := execHosts(t, "hosts", "link", "example.com")
+		if exitCode(badErr) != exitUsage {
+			t.Errorf("bare non-ts.net exit = %d (err=%v), want %d", exitCode(badErr), badErr, exitUsage)
+		}
+	})
 }

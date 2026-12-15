@@ -1,0 +1,54 @@
+id: t3lt
+name: 261215-t3lt-tailscale-whois-403-and-short-link
+created: 2026-12-15T19:15:23Z
+created_by: sahil87
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 18
+    acceptance_completed: 0
+confidence:
+    certain: 5
+    confident: 2
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 85.7
+        reversibility: 90.0
+        competence: 90.0
+        disambiguation: 87.1
+stage_metrics:
+    intake: {started_at: "2026-12-15T19:15:23Z", driver: fab-new, iterations: 1, completed_at: "2026-12-15T19:22:41Z", first_started_at: "2026-12-15T19:15:23Z", active_s: 145}
+    apply: {started_at: "2026-12-15T19:22:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T19:38:55Z", first_started_at: "2026-12-15T19:22:41Z", active_s: 974}
+    review: {started_at: "2026-12-15T19:38:55Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-15T19:38:55Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-15T19:38:55Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T19:38:55Z

@@ -117,7 +117,7 @@ Subcommands:
   check      Probe hosts for reachability, version, and canonicalUrl drift`,
 	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
   hexokit hosts bootstrap user@freshbox
-  hexokit hosts link https://hk-loom2.tail1234.ts.net
+  hexokit hosts link hk-loom2.tail1234.ts.net
   hexokit hosts list
   hexokit hosts check
   hexokit hosts remove loom2`,
@@ -169,23 +169,27 @@ canonical HTTPS URL (or the JSON envelope under --json).`,
 }
 
 var hostsLinkCmd = &cobra.Command{
-	Use:   "link <peer-url>",
+	Use:   "link <peer>",
 	Short: "Enable built-in Tailscale if needed and link this host to a peer",
 	Long: `Ensure the local HexoKit daemon is running, ensure built-in Tailscale has a
 canonical HTTPS URL (enabling it and streaming any Tailscale sign-in /
-certificate progress to stderr if needed), and link this host with <peer-url>.
+certificate progress to stderr if needed), and link this host with <peer>.
+
+<peer> accepts either a bare *.ts.net hostname (defaulting to https://) or a
+full http(s):// origin URL.
 
 By default, linking is bidirectional: this host registers its canonical HTTPS
-URL on <peer-url> and registers <peer-url> in this host's hosts.yaml. Pass
---one-way to register only on <peer-url>.
+URL on <peer> and registers <peer> in this host's hosts.yaml. Pass --one-way
+to register only on <peer>.
 
 Progress lines go to stderr (suppressed under --quiet); stdout prints only this
 host's canonical HTTPS URL (or the JSON envelope under --json).`,
-	Example: `  hexokit hosts link https://hk-loom2.tail1234.ts.net
-  hexokit hosts link https://hk-loom2.tail1234.ts.net --name buildbox
-  hexokit hosts link https://hk-loom2.tail1234.ts.net --one-way
-  hexokit hosts link https://hk-loom2.tail1234.ts.net --json
-  url=$(hexokit hosts link https://hk-loom2.tail1234.ts.net -q)`,
+	Example: `  hexokit hosts link hk-loom2.tail1234.ts.net
+  hexokit hosts link https://hk-loom2.tail1234.ts.net
+  hexokit hosts link hk-loom2.tail1234.ts.net --name buildbox
+  hexokit hosts link hk-loom2.tail1234.ts.net --one-way
+  hexokit hosts link hk-loom2.tail1234.ts.net --json
+  url=$(hexokit hosts link hk-loom2.tail1234.ts.net -q)`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE:         runHostsLink,
@@ -243,7 +247,7 @@ func init() {
 	hostsBootstrapCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
 	hostsLinkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
-	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer-url> without adding <peer-url> locally")
+	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer> without adding <peer> locally")
 	hostsLinkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
 	hostsLinkCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
@@ -743,7 +747,7 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 	timeout, _ := cmd.Flags().GetDuration("timeout")
 	jsonOn, _ := cmd.Flags().GetBool("json")
 
-	peerOrigin, err := hosts.NormalizeOrigin(args[0])
+	peerOrigin, err := hosts.NormalizePeerOrigin(args[0])
 	if err != nil {
 		return failHostsLink(sink, jsonOn, usageError(err))
 	}

@@ -299,6 +299,12 @@ function TailscaleAccessRow({
       pressed,
     });
 
+  const accessNote = status.tagged
+    ? "This node is tagged — Tailscale ACLs govern access regardless of this setting."
+    : allowMembers
+      ? "Any member or tagged device permitted by your Tailscale ACLs can connect."
+      : "Only untagged devices signed in to your Tailscale account can connect. Your own tagged devices require Tailnet ACLs here or tagging this host in Tailscale.";
+
   return (
     <PreferenceRow
       label="Access control"
@@ -308,17 +314,13 @@ function TailscaleAccessRow({
     >
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Access control">
         <button type="button" aria-pressed={!allowMembers} className={btnClass(!allowMembers)} onClick={() => pick(false)}>
-          Only my Tailscale account
+          Owner only
         </button>
         <button type="button" aria-pressed={allowMembers} className={btnClass(allowMembers)} onClick={() => pick(true)}>
-          Tailnet members
+          Tailnet ACLs
         </button>
       </div>
-      {status.tagged && (
-        <p className="mt-1 text-[10px] text-text-secondary">
-          Tagged nodes admit tailnet members according to your tailnet ACLs.
-        </p>
-      )}
+      <p className="mt-1 text-[10px] text-text-secondary">{accessNote}</p>
       <TextSettingError error={error} />
     </PreferenceRow>
   );
