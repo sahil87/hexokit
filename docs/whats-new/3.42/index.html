@@ -3,95 +3,111 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tap ⌘D to split. Hold ⌘D to pick who moves in.</title>
-  <meta name="description" content="Hold ⌘T or ⌘D for the spawn launcher, Alt+click tabs to split them side by side, or drop up to four into a 2×2 grid.">
+  <title>Your sidebar learned to tell Claude from Codex — and how full their heads are.</title>
+  <meta name="description" content="Tabs now wear their agent's CLI icon with a 4-state presence pip. The PANE panel shows live model, effort, context-window %, and tokens/sec.">
   <meta name="robots" content="noindex">
   <link rel="stylesheet" href="../_shared/banner.css">
   <script src="../_shared/banner.js" defer></script>
   <style>
-    /* Resting state: giant ⌘D keycap on the left with a fanned launcher menu, and a 2x2 split grid on the right. */
+    /* Resting state: three agents with distinct hats and presence pips beside a PANE card showing run/mdl/ctx. */
     .sketch-stage { min-height: 0; padding: 6px; }
     .sketch { width: 100%; height: auto; max-height: 196px; }
     .ink { fill: none; stroke: var(--bn-fg); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     .ink-soft { fill: none; stroke: var(--bn-muted); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .keycap { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.6; stroke-linejoin: round; }
-    .keyside { fill: color-mix(in srgb, var(--bn-fg) 14%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .menu { fill: var(--bn-bg); stroke: var(--bn-accent); stroke-width: 2.2; stroke-linejoin: round; }
-    .tile { fill: color-mix(in srgb, var(--bn-fg) 4%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
-    .tile-new { fill: color-mix(in srgb, var(--bn-accent) 16%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 2.4; stroke-linejoin: round; animation: pop 3.8s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
-    .arrow { fill: none; stroke: var(--bn-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .card { fill: var(--bn-bg); stroke: var(--bn-fg); stroke-width: 2.4; stroke-linejoin: round; }
+    .badge { fill: color-mix(in srgb, var(--bn-fg) 6%, var(--bn-bg)); stroke: var(--bn-fg); stroke-width: 2.2; stroke-linejoin: round; }
+    .bar-bg { fill: color-mix(in srgb, var(--bn-fg) 10%, var(--bn-bg)); stroke: var(--bn-muted); stroke-width: 1.6; }
+    .bar-fill { fill: color-mix(in srgb, var(--bn-accent) 45%, var(--bn-bg)); stroke: var(--bn-accent); stroke-width: 1.6; }
+    .pip-blue { fill: #5aa7ff; stroke: var(--bn-bg); stroke-width: 1.6; }
+    .pip-wait { fill: var(--bn-warning); stroke: var(--bn-bg); stroke-width: 1.6; transform-box: fill-box; transform-origin: 50% 50%; animation: waitpulse 1.5s ease-in-out infinite; }
+    .pip-green { fill: var(--bn-accent); stroke: var(--bn-bg); stroke-width: 1.6; }
+    .halo { fill: none; stroke: var(--bn-warning); stroke-width: 1.8; transform-box: fill-box; transform-origin: 50% 50%; animation: halo 1.5s ease-out infinite; }
     .dot { fill: var(--bn-fg); }
     .bubble { fill: var(--bn-bg); stroke: var(--bn-muted); stroke-width: 1.6; }
     .say { font: 12.5px "Comic Sans MS", "Comic Neue", "Chalkboard SE", "Segoe Print", ui-monospace, monospace; fill: var(--bn-fg); }
-    .ktxt { font: 700 18px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
-    .mtxt { font: 10px ui-monospace, monospace; fill: var(--bn-fg); }
-    .mhead { font: 700 10px ui-monospace, monospace; fill: var(--bn-accent); }
-    .tlbl { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
-    .tlbl-new { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); text-anchor: middle; }
-    .press { animation: press 3.8s ease-in-out infinite; }
+    .cli { font: 700 11px ui-monospace, monospace; fill: var(--bn-fg); text-anchor: middle; }
+    .state { font: 10px ui-monospace, monospace; fill: var(--bn-muted); text-anchor: middle; }
+    .regk { font: 700 11px ui-monospace, monospace; fill: var(--bn-muted); }
+    .regv { font: 11px ui-monospace, monospace; fill: var(--bn-fg); }
+    .regacc { font: 700 11px ui-monospace, monospace; fill: var(--bn-accent); }
+    .regwarn { font: 700 11px ui-monospace, monospace; fill: var(--bn-warning); }
 
-    @keyframes press { 0%, 100% { transform: translateY(0); } 20%, 55% { transform: translateY(4px); } }
-    @keyframes pop { 0%, 24% { transform: scale(.86); opacity: .5; } 40%, 100% { transform: scale(1); opacity: 1; } }
+    @keyframes waitpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+    @keyframes halo { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(2.1); opacity: 0; } }
   </style>
 </head>
 <body>
   <main class="banner">
     <div class="stage sketch-stage">
-      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, a stick figure holds down a giant Cmd+D keycap, popping up a menu offering Shell, Agent, Worktree, and Fork. An arrow points to a 2 by 2 grid of four split tabs on the right, with the newest tile highlighted in green.">
+      <svg class="sketch" viewBox="0 0 620 200" role="img" aria-label="A sketch: on the left, four sidebar tab badges labelled claude, codex, pi, and terminal, wearing presence pips for working (blue), waiting (pulsing yellow), unread (green), and quiet (none). On the right, a PANE register card showing run, mdl with model and effort, and ctx with a context-window fill bar and tokens per second.">
         <defs>
-          <filter id="rough-split"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="41"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.3"></feDisplacementMap></filter>
+          <filter id="rough-icons"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="40"></feTurbulence><feDisplacementMap in="SourceGraphic" scale="2.2"></feDisplacementMap></filter>
         </defs>
-        <g filter="url(#rough-split)">
+        <g filter="url(#rough-icons)">
           <path class="ink-soft" d="M12 182 Q160 179 310 182 T608 181"></path>
 
-          <!-- stick figure leaning on giant ⌘D keycap -->
-          <circle class="ink" cx="56" cy="84" r="13"></circle>
-          <circle class="dot" cx="59" cy="82" r="2"></circle><circle class="dot" cx="65" cy="82" r="2"></circle>
-          <path class="ink" d="M56 97 L52 138 M52 138 L40 178 M52 138 L66 178 M55 108 L92 122 M55 108 L78 130"></path>
+          <!-- four tab icon chips in a lineup -->
+          <rect class="badge" x="26" y="76" width="52" height="52" rx="10"></rect>
+          <circle class="pip-blue" cx="74" cy="124" r="8"></circle>
 
-          <!-- giant keycap -->
-          <path class="keyside" d="M88 164 L88 152 L162 152 L162 164 Q162 174 152 174 H98 Q88 174 88 164 Z"></path>
-          <g class="press">
-            <rect class="keycap" x="88" y="108" width="74" height="50" rx="8"></rect>
-          </g>
+          <rect class="badge" x="98" y="76" width="52" height="52" rx="10"></rect>
+          <circle class="halo" cx="146" cy="124" r="8"></circle>
+          <circle class="pip-wait" cx="146" cy="124" r="8"></circle>
 
-          <!-- popped launcher menu -->
-          <rect class="menu" x="178" y="56" width="128" height="104" rx="6"></rect>
-          <path class="ink-soft" d="M178 78 H306"></path>
-          <path class="arrow" d="M164 120 Q171 114 176 112"></path>
+          <rect class="badge" x="170" y="76" width="52" height="52" rx="10"></rect>
+          <circle class="pip-green" cx="218" cy="124" r="8"></circle>
 
-          <!-- arrow to 2x2 grid -->
-          <path class="arrow" d="M316 110 H352 M344 103 L354 110 L344 117"></path>
+          <rect class="badge" x="242" y="76" width="52" height="52" rx="10"></rect>
 
-          <!-- 2x2 tab split grid -->
-          <rect class="tile" x="368" y="42" width="110" height="62" rx="5"></rect>
-          <rect class="tile" x="486" y="42" width="110" height="62" rx="5"></rect>
-          <rect class="tile" x="368" y="112" width="110" height="62" rx="5"></rect>
-          <rect class="tile-new" x="486" y="112" width="110" height="62" rx="5"></rect>
+          <!-- little stick legs under the first three so they feel alive -->
+          <path class="ink" d="M44 128 L40 154 M60 128 L64 154"></path>
+          <path class="ink" d="M116 128 L112 154 M132 128 L136 154"></path>
+          <path class="ink" d="M188 128 L184 154 M204 128 L208 154"></path>
+          <path class="ink-soft" d="M260 128 L258 154 M276 128 L278 154"></path>
+
+          <!-- right: hand-drawn PANE register card -->
+          <rect class="card" x="330" y="34" width="268" height="132" rx="8"></rect>
+          <path class="ink-soft" d="M330 62 H598"></path>
+          <!-- context bar -->
+          <rect class="bar-bg" x="382" y="138" width="196" height="14" rx="4"></rect>
+          <rect class="bar-fill" x="382" y="138" width="128" height="14" rx="4"></rect>
         </g>
 
-        <g class="press"><text class="ktxt" x="125" y="139">⌘D</text></g>
-        <text class="mhead" x="188" y="71">HOLD ⌘T / ⌘D</text>
-        <text class="mtxt" x="188" y="96">› Agent (worktree)</text>
-        <text class="mtxt" x="188" y="114">› Shell here</text>
-        <text class="mtxt" x="188" y="132">› Fork chat</text>
-        <text class="mtxt" x="188" y="150">› Pick tab…</text>
+        <text class="cli" x="52" y="106">claude</text>
+        <text class="state" x="52" y="172">working</text>
 
-        <text class="tlbl" x="423" y="77">api</text>
-        <text class="tlbl" x="541" y="77">frontend</text>
-        <text class="tlbl" x="423" y="147">tests</text>
-        <text class="tlbl-new" x="541" y="147">+ split tab</text>
+        <text class="cli" x="124" y="106">codex</text>
+        <text class="state" x="124" y="172">waiting</text>
 
-        <path class="bubble" d="M18 10 H248 Q256 10 256 18 V36 Q256 44 248 44 H74 L62 56 L62 44 H18 Q10 44 10 36 V18 Q10 10 18 10 Z"></path>
-        <text class="say" x="133" y="31" text-anchor="middle">tap for quick, hold for options</text>
+        <text class="cli" x="196" y="106">pi</text>
+        <text class="state" x="196" y="172">unread</text>
+
+        <text class="cli" x="268" y="106">&gt;_</text>
+        <text class="state" x="268" y="172">quiet</text>
+
+        <text class="regk" x="346" y="53">PANE</text>
+        <text class="regacc" x="582" y="53" text-anchor="end">live</text>
+
+        <text class="regk" x="346" y="84">run</text>
+        <text class="regv" x="382" y="84">claude · active</text>
+
+        <text class="regk" x="346" y="106">mdl</text>
+        <text class="regv" x="382" y="106">opus-4-6 · high</text>
+
+        <text class="regk" x="346" y="128">ctx</text>
+        <text class="regwarn" x="382" y="128">65%</text>
+        <text class="regv" x="412" y="128">· 130k/200k · 52t/s</text>
+
+        <path class="bubble" d="M24 10 H282 Q290 10 290 18 V40 Q290 48 282 48 H134 L124 62 L120 48 H24 Q16 48 16 40 V18 Q16 10 24 10 Z"></path>
+        <text class="say" x="153" y="33" text-anchor="middle">blue = busy, yellow = needs you</text>
       </svg>
     </div>
-    <h1>Tap ⌘D to split. Hold ⌘D to pick who moves in.</h1>
-    <p><code>⌘T</code> and <code>⌘D</code> now tell a quick tap from a hold, and splitting tabs together scales all the way up to a 2×2 grid.</p>
+    <h1>Your sidebar learned to tell Claude from Codex — and how full their heads are.</h1>
+    <p>Every tab now shows its agent's real CLI icon paired with a 4-state presence pip, and the sidebar <code>PANE</code> section tracks live model, effort, context usage, and token speed.</p>
     <ul class="items">
-      <li><span class="tooltag">hexokit</span><span><strong>Tap vs. hold:</strong> tap <code>⌘T</code> (new tab) or <code>⌘D</code> (split new tab); hold either key to spawn an agent, worktree, shell, or forked chat in place.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>One-click split:</strong> <code>⌥+click</code> / <code>Alt+click</code> any tab in the same workspace to toggle it beside your active tab — or multi-select and drag onto the canvas.</span></li>
-      <li><span class="tooltag">hexokit</span><span><strong>Sidebar cues:</strong> host tabs wear <code>◫N</code> and on-screen split partners get a dashed green rail, while every tab stays in its real group.</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>Four pips, zero guesswork:</strong> quiet (none), blue (working), pulsing yellow (waiting on you), green (unread reply — clears when viewed).</span></li>
+      <li><span class="tooltag">hexokit</span><span><strong>13 CLI icons + <code>&gt;_</code>:</strong> Claude, Codex, Pi, Gemini, Copilot, Kimi, OpenCode, Cursor, Amp, Goose, Kilo Code, Qwen, and Agy.</span></li>
+      <li><span class="tooltag">gig</span><span><strong><code>run</code> / <code>mdl</code> / <code>ctx</code> rows:</strong> live shortened model, effort, context % (amber at 70%, red at 85%), and tok/s via <code>gig chat stats</code> (gig 0.5.15+).</span></li>
     </ul>
   </main>
 </body>
