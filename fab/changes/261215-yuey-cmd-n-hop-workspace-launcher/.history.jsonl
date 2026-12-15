@@ -23,3 +23,7 @@
 {"action":"exit","driver":"fab-fff","duration_s":753,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-15T19:46:04Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-15T19:46:04Z"}
 {"event":"review","result":"passed","ts":"2026-12-15T19:46:04Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"reuse","model":"google-vertex/gemini-4-hydrogen","run":"d4edfda1","rung":"pane","stage":"hydrate","ts":"2026-12-15T19:46:29Z"}
+{"action":"end","cli":"pi","duration_s":173,"effort":"high","event":"dispatch","kind":"reuse","model":"google-vertex/gemini-4-hydrogen","run":"d4edfda1","rung":"pane","stage":"hydrate","state":"done","ts":"2026-12-15T19:49:22Z"}
+{"action":"exit","driver":"fab-fff","duration_s":210,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-15T19:49:34Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-15T19:49:34Z"}
