@@ -1254,33 +1254,34 @@ test.describe("reopen closed tab chord", () => {
     await expect(panel.locator('[title="sidebar"]')).toContainText("S");
     await expect(panel.locator('[title="conductors"]')).toContainText("O");
     await expect(panel.locator('[title="split tab"]')).toContainText("D");
-    await expect(panel.locator('[title="fork"]')).toContainText("B");
+    await expect(panel.locator('[title="fork"]')).toHaveCount(0);
     await expect(panel.locator('[title="fix name"]')).toContainText("E");
     await panel.getByRole("group", { name: "Keyboard map modifier" }).getByText("⇧ ⌘").click();
     await expect(panel.locator('[title="split v"]')).toContainText("\\");
     await expect(panel.locator('[title="operators"]')).toContainText("O");
-    await expect(panel.locator('[title="fork wt"]')).toContainText("B");
+    await expect(panel.locator('[title="fork wt"]')).toHaveCount(0);
     await expect(panel.locator('[title="rename"]')).toContainText("E");
     await expect(panel.locator('[title="screenshot"]')).toHaveCount(3);
   });
 
   /**
-   * Proves: hovering a background tab's flyout card displays `<kbd>` shortcut
-   * badges (`⌘B`, `⇧⌘B`, `⌘E`) on its fork and fix-tab-name action rows, and
-   * pressing `⌘B` while that flyout card is open forks the hovered tab (`@2`)
-   * rather than the active tab (`@1`).
+   * Proves: hovering a background tab's flyout card omits `<kbd>` badges on the
+   * retired fork rows (`⌘B`/`⇧⌘B` retired) while displaying `⌘E` on
+   * `row-flyout-fix-name-action`, and pressing `⌘E` while that flyout card is
+   * open dispatches fix-tab-name targeting the hovered tab (`@2`) rather than
+   * the active tab (`@1`).
    *
    * Steps:
    * 1. Spoof the mac platform; mock the backend with `@1` (active), `@2`
-   *    (forkable agent tab), and `@9` (operator tab); intercept fork POSTs;
-   *    open `/default/1`.
+   *    (forkable agent tab), and `@9` (operator tab); intercept operator-request
+   *    POSTs; open `/default/1`.
    * 2. Hover tab `@2` in the sidebar so its flyout card opens.
-   * 3. Assert `row-flyout-fork-action`, `row-flyout-fork-worktree-action`, and
-   *    `row-flyout-fix-name-action` render `<kbd>` hints `⌘B`, `⇧⌘B`, and `⌘E`.
-   * 4. Press Meta+B while the flyout card for `@2` is open and assert the
-   *    fork POST targeted `/api/windows/%402/fork`.
+   * 3. Assert `row-flyout-fork-action` and `row-flyout-fork-worktree-action`
+   *    have no `<kbd>` hint and `row-flyout-fix-name-action` renders `⌘E`.
+   * 4. Press Meta+E while the flyout card for `@2` is open and assert the
+   *    operator request targeted `windowId: "@2"`.
    */
-  test("tab hover flyout shows ⌘B/⇧⌘B/⌘E kbd badges and ⌘B targets the hovered tab", async ({ page }) => {
+  test("tab hover flyout shows ⌘E on fix-tab-name (no retired fork kbd badges) and ⌘E targets the hovered tab", async ({ page }) => {
     await spoofMacPlatform(page);
     const forkPayload = JSON.stringify([
       {
@@ -1326,13 +1327,13 @@ test.describe("reopen closed tab chord", () => {
       },
     ]);
     await mockBackend(page, forkPayload);
-    const forkedUrls: string[] = [];
-    await page.route("**/api/windows/*/fork*", (route) => {
-      forkedUrls.push(route.request().url());
+    const opUrls: string[] = [];
+    await page.route("**/api/windows/*/operator-request*", (route) => {
+      opUrls.push(route.request().url());
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ server: SERVER, session: "dev", window: "win-two-fork", windowId: "@2" }),
+        body: JSON.stringify({ ok: true }),
       });
     });
     await gotoWindowOne(page);
@@ -1343,13 +1344,13 @@ test.describe("reopen closed tab chord", () => {
     const forkRow = page.getByTestId("row-flyout-fork-action");
     const forkWtRow = page.getByTestId("row-flyout-fork-worktree-action");
     const fixNameRow = page.getByTestId("row-flyout-fix-name-action");
-    await expect(forkRow.locator("kbd")).toHaveText("⌘B");
-    await expect(forkWtRow.locator("kbd")).toHaveText("⇧⌘B");
+    await expect(forkRow.locator("kbd")).toHaveCount(0);
+    await expect(forkWtRow.locator("kbd")).toHaveCount(0);
     await expect(fixNameRow.locator("kbd")).toHaveText("⌘E");
 
-    await page.keyboard.press("Meta+KeyB");
-    await expect.poll(() => forkedUrls.length).toBe(1);
-    expect(forkedUrls[0]).toContain("/api/windows/%402/fork");
+    await page.keyboard.press("Meta+KeyE");
+    await expect.poll(() => opUrls.length).toBe(1);
+    expect(opUrls[0]).toContain("/api/windows/%402/operator-request");
   });
 });
 
