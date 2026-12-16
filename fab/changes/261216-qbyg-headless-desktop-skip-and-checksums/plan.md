@@ -103,39 +103,43 @@ In `.github/workflows/release.yml`'s `release` job, immediately after the `Cross
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `desktopHasDisplayFn` / `defaultDesktopHasDisplay` exists in `app/backend/cmd/xk/desktop.go`, always returns `true` for non-`linux`, and checks `DISPLAY`, `WAYLAND_DISPLAY`, and `XDG_CURRENT_DESKTOP` on `linux`
-- [ ] A-002 R2: `xk desktop install` on headless Linux without `--force` exits 1 with `errDesktopHeadlessLinux` and makes zero HTTP requests; `--force` bypasses the check and installs normally
-- [ ] A-003 R3: `xk desktop status` on headless Linux when not installed exits 1 with `errDesktopHeadlessLinux` and makes zero HTTP requests; when an install exists on disk it reports `Installed:` and `Latest:` with exit 0
-- [ ] A-004 R4: `.github/workflows/release.yml` generates `dist/checksums.txt` via `(cd dist && sha256sum hexokit-*.tar.gz > checksums.txt)` after `Cross-compile` and attaches `dist/checksums.txt` in `softprops/action-gh-release`
-- [ ] A-005 R5: `app/backend/tests/demo/headless-desktop-skip.demo` exists and passes `just test-demo`
+- [x] A-001 R1: `desktopHasDisplayFn` / `defaultDesktopHasDisplay` exists in `app/backend/cmd/xk/desktop.go`, always returns `true` for non-`linux`, and checks `DISPLAY`, `WAYLAND_DISPLAY`, and `XDG_CURRENT_DESKTOP` on `linux`
+- [x] A-002 R2: `xk desktop install` on headless Linux without `--force` exits 1 with `errDesktopHeadlessLinux` and makes zero HTTP requests; `--force` bypasses the check and installs normally
+- [x] A-003 R3: `xk desktop status` on headless Linux when not installed exits 1 with `errDesktopHeadlessLinux` and makes zero HTTP requests; when an install exists on disk it reports `Installed:` and `Latest:` with exit 0
+- [x] A-004 R4: `.github/workflows/release.yml` generates `dist/checksums.txt` via `(cd dist && sha256sum hexokit-*.tar.gz > checksums.txt)` after `Cross-compile` and attaches `dist/checksums.txt` in `softprops/action-gh-release`
+- [x] A-005 R5: `app/backend/tests/demo/headless-desktop-skip.demo` exists and passes `just test-demo`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: `desktopInstallCmd`'s `--force` flag usage and `Long` help text document overriding both version state and the headless Linux check (without altering running-app handling), while `desktopUpdateCmd.Long` remains scoped to version state only
-- [ ] A-007 R3: `desktopStatusCmd.Long` documents the headless Linux refusal when no desktop app is installed
+- [x] A-006 R2: `desktopInstallCmd`'s `--force` flag usage and `Long` help text document overriding both version state and the headless Linux check (without altering running-app handling), while `desktopUpdateCmd.Long` remains scoped to version state only
+- [x] A-007 R3: `desktopStatusCmd.Long` documents the headless Linux refusal when no desktop app is installed
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: Unit tests in `app/backend/cmd/xk/desktop_test.go` exercise `defaultDesktopHasDisplay` across `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, all-unset Linux, and unset macOS
-- [ ] A-009 R2: Unit tests cover headless Linux `install` refusal (zero API/asset hits), `install --force` override, graphical Linux `install`, and macOS unchanged
-- [ ] A-010 R3: Unit tests cover headless Linux `status` refusal when absent (zero HTTP hits) and normal status reporting when an existing install is present on disk
+- [x] A-008 R1: Unit tests in `app/backend/cmd/xk/desktop_test.go` exercise `defaultDesktopHasDisplay` across `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, all-unset Linux, and unset macOS
+- [x] A-009 R2: Unit tests cover headless Linux `install` refusal (zero API/asset hits), `install --force` override, graphical Linux `install`, and macOS unchanged
+- [x] A-010 R3: Unit tests cover headless Linux `status` refusal when absent (zero HTTP hits) and normal status reporting when an existing install is present on disk
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: On headless Linux, `xk desktop install --path ""` and `xk desktop status --path ""` exit 2 (usage error) before the operational headless refusal
-- [ ] A-012 R1: `withLinuxDesktopStub` stubs `desktopHasDisplayFn` so existing Linux lifecycle tests pass deterministically on headless CI runners without display env vars
+- [x] A-011 R2: On headless Linux, `xk desktop install --path ""` and `xk desktop status --path ""` exit 2 (usage error) before the operational headless refusal
+- [x] A-012 R1: `withLinuxDesktopStub` stubs `desktopHasDisplayFn` so existing Linux lifecycle tests pass deterministically on headless CI runners without display env vars
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New seam, sentinel error, and comments follow surrounding `app/backend/cmd/xk/desktop.go` idioms and carry no comment narration or change-ID citations
-- [ ] A-014 No unnecessary duplication: Both `runDesktopInstall` and `runDesktopStatus` share the single `desktopHasDisplayFn` seam and `errDesktopHeadlessLinux` sentinel
-- [ ] A-015 Verification gates: `just lint`, `just test-backend`, `just test-demo`, and `just build` all pass cleanly
+- [x] A-013 Pattern consistency: New seam, sentinel error, and comments follow surrounding `app/backend/cmd/xk/desktop.go` idioms and carry no comment narration or change-ID citations
+- [x] A-014 No unnecessary duplication: Both `runDesktopInstall` and `runDesktopStatus` share the single `desktopHasDisplayFn` seam and `errDesktopHeadlessLinux` sentinel
+- [x] A-015 Verification gates: `just lint`, `just test-backend`, `just test-demo`, and `just build` all pass cleanly
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
