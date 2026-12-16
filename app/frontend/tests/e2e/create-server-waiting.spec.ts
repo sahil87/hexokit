@@ -80,10 +80,14 @@ test.describe("Create server → waiting → view (no 'Workspace not found' flas
     await page.keyboard.press("Enter");
 
     // On desktop, "Workspace: Create" opens WorkspaceLauncherOverlay directly;
-    // select Containers -> "New Workspace at folder…" to enter NewSheet.
+    // when hop is installed it renders a left rail (select Containers first),
+    // otherwise it opens straight into the single-pane Containers view.
     const launcher = page.getByTestId("workspace-launcher-overlay");
     await expect(launcher).toHaveAttribute("data-phase", "bloomed", { timeout: 5_000 });
-    await launcher.getByTestId("rail-__containers").click();
+    const containersTab = launcher.getByTestId("rail-__containers");
+    if (await containersTab.isVisible().catch(() => false)) {
+      await containersTab.click();
+    }
     await launcher.getByTestId("launcher-container-open-sheet").click();
 
     // Blank the folder (the default is the current tab's folder), open the name
