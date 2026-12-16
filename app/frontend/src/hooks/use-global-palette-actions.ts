@@ -891,16 +891,20 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   }, [workspaceServers, showWorkspaceHeaders, sidebarCanMount, isMobile, serverParam, windowParam, navigate, setSidebarOpen]);
 
   // `Workspace: Create` is global, not route-scoped: the Host page and the
-  // board have no AppShell to register it, and the New split button's
-  // `Workspace…` row and the host `+ Workspace` button resolve it by id on
-  // every route.
+  // board have no AppShell to register it, and `+ New ▾`'s `Workspaces & repos…`
+  // row and the host `+ Workspace` button resolve it by id on every route.
+  // Desktop opens the superpowered WorkspaceLauncherOverlay directly; mobile
+  // falls back to NewSheet at Workspace level.
   const createServerEntry: PaletteAction = useMemo(
     () => ({
       id: "create-server",
       label: "Workspace: Create",
-      onSelect: () => openNewSheet({ level: "workspace" }),
+      onSelect: () => {
+        if (isMobile) openNewSheet({ level: "workspace" });
+        else requestWorkspaceLauncher();
+      },
     }),
-    [openNewSheet],
+    [isMobile, openNewSheet],
   );
 
   const workspaceLauncherEntry: PaletteAction = useMemo(

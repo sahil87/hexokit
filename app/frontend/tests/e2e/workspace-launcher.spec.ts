@@ -184,62 +184,31 @@ test.beforeEach(async ({ page }) => {
 
 test.describe("workspace & hop launcher", () => {
   /**
-   * Proves: a quick tap (`< 180 ms`) of `⌘N` renders zero radial dial flash
-   * and opens the `hop`-powered `NewSheet` at Workspace level with `Repos (hop)`.
+   * Proves: tapping `⌘N` opens `WorkspaceLauncherOverlay` immediately in
+   * bloomed mode (Design 2 with hop repos & containers), always creates an
+   * auto-uniqued workspace (`hexokit-2`) on `Enter` even when `hexokit` is
+   * already open, jumps to `hexokit` on `Jump ↗`, and opens `NewSheet` via
+   * `New Workspace at folder…`.
    *
    * Steps:
    * 1. Spoof macOS shell; mock backend with `hop` ready; navigate to `/hexokit/1`.
-   * 2. Quick-press `Meta+KeyN` → assert `workspace-launcher-overlay` never opens,
-   *    the `New` dialog opens with `Workspace` pressed, and `Repos (hop)` lists
-   *    `~/code/sahil87/fab-kit`.
-   */
-  test("tap ⌘N opens hop-powered NewSheet at Workspace level with zero dial flash", async ({ page }) => {
-    await spoofMacShell(page);
-    await mockBackend(page, "ready");
-    await page.goto(`/${SERVER}/1`);
-    await expect(page.getByText("sunny-merlin").first()).toBeVisible();
-
-    await page.keyboard.press("Meta+KeyN");
-    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveCount(0);
-
-    const dialog = page.getByRole("dialog", { name: "New" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /^Workspace/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(dialog.getByRole("group", { name: "Repos (hop)" })).toBeVisible();
-    await expect(dialog.getByRole("option", { name: /~\/code\/sahil87\/fab-kit/ })).toBeVisible();
-  });
-
-  /**
-   * Proves: holding `⌘N` reveals the radial clock dial (`180–700 ms`), blooms
-   * Design 2 at `700 ms`, always creates an auto-uniqued workspace (`hexokit-2`)
-   * on `Enter` even when `hexokit` is already open, and jumps to `hexokit` on
-   * `Jump ↗`.
-   *
-   * Steps:
-   * 1. Spoof macOS shell; mock backend with `hop` ready; navigate to `/hexokit/1`.
-   * 2. Hold `Meta+KeyN` through `holding` (`◫` radial dial) until the Design 2
-   *    dialog blooms (`New Workspace and Containers`); release keys.
+   * 2. Quick-press `Meta+KeyN` → assert `workspace-launcher-overlay` opens directly
+   *    in `bloomed` mode showing `New Workspace and Containers`.
    * 3. Verify `hexokit` shows `1 open` and `→ hexokit-2`. Click `Jump ↗` →
    *    navigates to `/hexokit/1` without creating a workspace.
-   * 4. Re-open bloomed launcher via `Meta+KeyN` hold and press `Enter` →
+   * 4. Re-open via `Meta+KeyN` and press `Enter` →
    *    `POST /api/servers` receives `{ name: "hexokit-2", cwd: "/home/u/code/sahil87/hexokit" }`.
    */
-  test("hold ⌘N shows radial dial, blooms Design 2, always creates hexokit-2 on Enter, and jumps on Jump ↗", async ({ page }) => {
+  test("tap ⌘N opens WorkspaceLauncherOverlay directly, always creates hexokit-2 on Enter, and jumps on Jump ↗", async ({ page }) => {
     await spoofMacShell(page);
     const { createdServers } = await mockBackend(page, "ready");
     await page.goto(`/${SERVER}/1`);
     await expect(page.getByText("sunny-merlin").first()).toBeVisible();
 
-    await page.keyboard.down("Meta");
-    await page.keyboard.down("KeyN");
-    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "holding");
+    await page.keyboard.press("Meta+KeyN");
+    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "bloomed");
     const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
     await expect(dialog).toBeVisible({ timeout: 2_000 });
-    await page.keyboard.up("KeyN");
-    await page.keyboard.up("Meta");
 
     const hexokitRow = dialog.getByTestId("launcher-repo-hexokit");
     await expect(hexokitRow).toContainText("1 open");
@@ -249,12 +218,9 @@ test.describe("workspace & hop launcher", () => {
     await expect(dialog).toBeHidden();
     expect(createdServers).toHaveLength(0);
 
-    // Re-open via hold and press Enter to verify always-create hexokit-2.
-    await page.keyboard.down("Meta");
-    await page.keyboard.down("KeyN");
+    // Re-open via Meta+KeyN and press Enter to verify always-create hexokit-2.
+    await page.keyboard.press("Meta+KeyN");
     await expect(dialog).toBeVisible({ timeout: 2_000 });
-    await page.keyboard.up("KeyN");
-    await page.keyboard.up("Meta");
 
     await page.keyboard.press("Enter");
     await expect.poll(() => createdServers.length).toBe(1);
@@ -265,14 +231,14 @@ test.describe("workspace & hop launcher", () => {
   });
 
   /**
-   * Proves: when `hop` is `unconfigured`, holding `⌘N` opens on `⚡ Setup hop`,
+   * Proves: when `hop` is `unconfigured`, pressing `⌘N` opens on `⚡ Setup hop`,
    * clicking `Scan with hop` calls `POST /api/hop/scan` and transitions live
    * to `ready`, and toggling `Tab` to `Operator` passes `dir` to
    * `POST /api/operator/start` upon creating `fab-kit`.
    *
    * Steps:
    * 1. Spoof macOS shell; mock backend with `hop` `unconfigured`; open `/hexokit/1`.
-   * 2. Hold `Meta+KeyN` until Design 2 blooms on `⚡ Setup hop`.
+   * 2. Press `Meta+KeyN` so Design 2 opens on `⚡ Setup hop`.
    * 3. Click `Scan with hop` → `POST /api/hop/scan` fires (`~/code`) and `sahil87`
    *    repo rows appear live.
    * 4. Press `Tab` twice (`Shell → Agent → Operator`), select `fab-kit`, and
@@ -288,12 +254,9 @@ test.describe("workspace & hop launcher", () => {
     await page.goto(`/${SERVER}/1`);
     await expect(page.getByText("sunny-merlin").first()).toBeVisible();
 
-    await page.keyboard.down("Meta");
-    await page.keyboard.down("KeyN");
+    await page.keyboard.press("Meta+KeyN");
     const dialog = page.getByRole("dialog", { name: "New Workspace and Containers" });
     await expect(dialog).toBeVisible({ timeout: 2_000 });
-    await page.keyboard.up("KeyN");
-    await page.keyboard.up("Meta");
 
     await expect(dialog.getByTestId("rail-__setup")).toHaveAttribute("aria-selected", "true");
     await dialog.getByRole("button", { name: "Scan with hop" }).click();

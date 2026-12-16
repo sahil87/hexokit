@@ -7,14 +7,10 @@ import {
 } from "./new-split";
 
 describe("newSplitPrimary", () => {
-  it("varies label, action and caret by route", () => {
-    expect(newSplitPrimary("terminal")).toMatchObject({ label: "+ Tab", actionId: "create-window", caret: true });
-    expect(newSplitPrimary("board")).toMatchObject({ label: "+ Tab", actionId: "create-window", caret: true });
-    expect(newSplitPrimary("server")).toMatchObject({
-      label: "+ Group",
-      actionId: "create-session-instant",
-      caret: true,
-    });
+  it("renders + New with caret on terminal/board/server and plain + Workspace on host", () => {
+    expect(newSplitPrimary("terminal")).toMatchObject({ label: "+ New", actionId: "create-window", caret: true });
+    expect(newSplitPrimary("board")).toMatchObject({ label: "+ New", actionId: "create-window", caret: true });
+    expect(newSplitPrimary("server")).toMatchObject({ label: "+ New", actionId: "create-window", caret: true });
     expect(newSplitPrimary("host")).toMatchObject({ label: "+ Workspace", actionId: "create-server", caret: false });
   });
 
@@ -32,20 +28,18 @@ describe("newSplitPrimary", () => {
 describe("newSplitSections", () => {
   const ids = (s: ReturnType<typeof newSplitSections>) => s.flatMap((x) => x.rows.map((r) => r.actionId));
 
-  it("terminal: tab section, group section, workspace row", () => {
+  it("terminal: Creation Triad sections (IN workspace › group, WORKSPACES & GROUPS, OTHER)", () => {
     const sections = newSplitSections("terminal", { server: "work", group: "hexokit" });
-    expect(sections.map((s) => s.header)).toEqual(["IN work › hexokit", "IN work", undefined]);
+    expect(sections.map((s) => s.header)).toEqual(["IN work › hexokit", "WORKSPACES & GROUPS", "OTHER"]);
     expect(ids(sections)).toEqual([
       "create-window",
-      "create-window-at-folder",
-      "agent-spawn",
-      "fork-window",
-      "fork-window-worktree",
-      "create-iframe-window",
+      "tab-launcher-open",
+      "split-new-tab",
       "reopen-window",
-      "create-session",
-      "create-session-at-folder",
       "create-server",
+      "create-session",
+      "create-window-at-folder",
+      "create-iframe-window",
     ]);
   });
 
@@ -54,19 +48,19 @@ describe("newSplitSections", () => {
     expect(sections[0].header).toBe("IN kit › review");
   });
 
-  it("server: only the workspace section plus Workspace…", () => {
+  it("server: only the workspace section plus Workspaces & repos…", () => {
     const sections = newSplitSections("server", { server: "work", group: null });
     expect(sections.map((s) => s.header)).toEqual(["IN work", undefined]);
     expect(ids(sections)).toEqual(["create-session", "create-session-at-folder", "create-server"]);
   });
 
-  it("board: the Group row is the instant create (no name-prompt dialog mounts on the board)", () => {
+  it("board: the New group row is the instant create (no name-prompt dialog mounts on the board)", () => {
     const rows = newSplitSections("board", { server: "kit", group: "review" }).flatMap((x) => x.rows);
-    expect(rows.find((r) => r.label === "Group")?.actionId).toBe("create-session-instant");
+    expect(rows.find((r) => r.label === "New group")?.actionId).toBe("create-session-instant");
     expect(rows.some((r) => r.actionId === "create-session")).toBe(false);
   });
 
-  it("an empty board (no focused pane) leaves only Workspace…", () => {
+  it("an empty board (no focused pane) leaves only Workspaces & repos…", () => {
     expect(ids(newSplitSections("board", { server: "", group: null }))).toEqual(["create-server"]);
   });
 
@@ -79,11 +73,10 @@ describe("newSplitSections", () => {
     expect(all.some((l) => /group.*worktree/i.test(l))).toBe(false);
   });
 
-  it("the fork pair sits in the tab section, after Agent tab…", () => {
+  it("marks New tab… (launcher) with holdBadgeFor create-window", () => {
     const [tabSection] = newSplitSections("terminal", { server: "w", group: "g" });
-    const tabIds = tabSection.rows.map((r) => r.actionId);
-    expect(tabIds.indexOf("fork-window")).toBe(tabIds.indexOf("agent-spawn") + 1);
-    expect(tabIds.indexOf("fork-window-worktree")).toBe(tabIds.indexOf("fork-window") + 1);
+    const launcherRow = tabSection.rows.find((r) => r.actionId === "tab-launcher-open");
+    expect(launcherRow?.holdBadgeFor).toBe("create-window");
   });
 
   it("omits IN rk-daemon sections and returns only Workspace… for rk-daemon", () => {

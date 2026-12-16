@@ -76,9 +76,11 @@ import type { GuiPaletteAction } from "@/lib/palette/gui";
 import type { GuiQuality } from "@/lib/gui-posture";
 import { GuiToolbarMobileOverflow } from "@/components/gui-toolbar";
 import { deriveCrumbsCollapsed } from "@/lib/crumb-collapse";
+import { ModifierHintBadge } from "@/components/modifier-hint-badge";
 import { useKeybindings } from "@/hooks/use-keybindings";
 import { useAppZoom } from "@/hooks/use-app-zoom";
 import { useActionChord } from "@/hooks/use-action-chord";
+import { useModifierHint } from "@/hooks/use-modifier-hints";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
 import type { Layout, SurfaceKind, TemplateName } from "@/lib/surface-layout";
@@ -381,6 +383,7 @@ function SidebarHead({
 }) {
   const label = newSplitPrimary(mode, targetServer).label;
   const sidebarChord = useActionChord("sidebar-toggle");
+  const sidebarHint = useModifierHint("sidebar-toggle");
   const shellHosts = useOptionalShellHosts();
   const stripeHex = useOptionalInstanceAccent()?.stripeHex ?? null;
   const [rung, setRung] = useState<HeadRung>(1);
@@ -516,9 +519,10 @@ function SidebarHead({
           ref={toggleRef}
           onClick={onToggleSidebar}
           aria-label="Toggle navigation"
-          className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+          className={`relative ${controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}`}
         >
           <HamburgerIcon isOpen={hamburgerOpen} />
+          <ModifierHintBadge label={sidebarHint} />
         </button>
       </Tip>
     </div>
@@ -599,16 +603,20 @@ const LINK_CRUMB_CLASS =
  */
 function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
   const router = useRouter();
+  const backChord = useActionChord("go-back");
+  const forwardChord = useActionChord("go-forward");
+  const backHint = useModifierHint("go-back");
+  const forwardHint = useModifierHint("go-forward");
   // In Row 1 (`alwaysShow`, two-row desktop), Back/Forward sit directly over
   // the lit host-accent strip beside SidebarToggle — match its primary ink so
   // the chevrons stay crisp against bright hex/glow/halftone bands.
-  const arrowClass = controlClass({
+  const arrowClass = `relative ${controlClass({
     variant: "icon",
     rest: alwaysShow ? "border-border hover:border-text-secondary text-text-primary" : undefined,
-  });
+  })}`;
   return (
     <span className={`${alwaysShow ? "hidden sm:flex" : "hidden lg:flex"} items-center gap-1 shrink-0`}>
-      <Tip label="Back">
+      <Tip label="Back" kbd={backChord}>
         <button
           type="button"
           onClick={() => router.history.back()}
@@ -619,9 +627,10 @@ function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
             {/* chevron-left */}
             <polyline points="15 18 9 12 15 6" />
           </svg>
+          <ModifierHintBadge label={backHint} />
         </button>
       </Tip>
-      <Tip label="Forward">
+      <Tip label="Forward" kbd={forwardChord}>
         <button
           type="button"
           onClick={() => router.history.forward()}
@@ -632,6 +641,7 @@ function HistoryNav({ alwaysShow = false }: { alwaysShow?: boolean }) {
             {/* chevron-right */}
             <polyline points="9 18 15 12 9 6" />
           </svg>
+          <ModifierHintBadge label={forwardHint} />
         </button>
       </Tip>
     </span>
@@ -681,6 +691,18 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
   // the caller's per-surface predicate.
   const full = toggles.mode === "toggle" && !toggles.canAdd;
   const shown = toggles.available;
+  const surfaceChords: Record<SurfaceKind, string | undefined> = {
+    tty: useActionChord("tty-toggle"),
+    code: useActionChord("code-toggle"),
+    web: useActionChord("web-toggle"),
+    gui: useActionChord("gui-toggle"),
+  };
+  const surfaceHints: Record<SurfaceKind, string | null> = {
+    tty: useModifierHint("tty-toggle"),
+    code: useModifierHint("code-toggle"),
+    web: useModifierHint("web-toggle"),
+    gui: useModifierHint("gui-toggle"),
+  };
   return (
     <span data-testid="surface-toggles" className="flex items-center gap-1.5">
       <span
@@ -716,6 +738,7 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
                       ? `${label} — in another tab`
                       : label
               }
+              kbd={disabled ? undefined : surfaceChords[surface]}
             >
               {/* The span wrapper keeps the tooltip alive on the DISABLED button
                   (disabled controls swallow the pointer events Tip listens for). */}
@@ -735,6 +758,7 @@ function SurfaceToggleGroup({ toggles }: { toggles: SurfaceToggles }) {
                   className={`rk-glint relative w-[26px] flex items-center justify-center text-[11px] font-mono transition-colors focus-visible:outline-2 focus-visible:outline-accent-green disabled:opacity-40 disabled:cursor-not-allowed ${index > 0 ? "border-l border-border" : ""} ${index === 0 ? "rounded-l-[3px]" : ""} ${index === shown.length - 1 ? "rounded-r-[3px]" : ""} ${controlClass({ variant: "segment", flush: true, pressed, rest: "text-text-secondary hover:text-text-primary" })}`}
                 >
                   <span aria-hidden="true">{SURFACE_GLYPH[surface]}</span>
+                  {!disabled && <ModifierHintBadge label={surfaceHints[surface]} />}
                   {/* Away marker: the surface's slot is live in another tab.
                       The corner dot's top-right stays the content channel. */}
                   {away && (
@@ -935,6 +959,7 @@ export function TopBar({
   const paneActions = showAgentTab ? terminalToolbar.paneActions : undefined;
   const hamburgerOpen = sidebarOpen;
   const sidebarChord = useActionChord("sidebar-toggle");
+  const sidebarHint = useModifierHint("sidebar-toggle");
 
   // The Host page (`/`) has no sidebar, so it renders no hamburger. Every other mode
   // (terminal / server / board) has a Shell sidebar and shows the toggle.
@@ -1608,9 +1633,10 @@ export function TopBar({
                       ref={clusterToggleRef}
                       onClick={handleClusterToggle}
                       aria-label="Toggle navigation"
-                      className={controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}
+                      className={`relative ${controlClass({ variant: "icon", rest: "border-border hover:border-text-secondary text-text-primary" })}`}
                     >
                       <HamburgerIcon isOpen={hamburgerOpen} />
+                      <ModifierHintBadge label={sidebarHint} />
                     </button>
                   </Tip>
                 )}
@@ -2480,6 +2506,8 @@ function WindowHeading({
     }
   }, [name, sweep]);
 
+  const renameChord = useActionChord("rename-window");
+
   const startEdit = useCallback(() => {
     sweep.resolve();
     setDraft(name);
@@ -2618,7 +2646,7 @@ function WindowHeading({
           but it is NOT a click target — only the button below enters edit. */}
       <HeadingPrefix cells={prefixCells} scrambling={sweep.scrambling} />
       {operatorIcon}
-      <Tip label="Click to rename">
+      <Tip label="Click to rename" kbd={renameChord}>
       <button
         type="button"
         onClick={startEdit}
@@ -3564,6 +3592,7 @@ function WhatsNewButton({ probe = false }: { probe?: boolean }) {
 function SettingsGearButton() {
   const { isOpen, openSettings, closeSettings } = useSettingsDialog();
   const chord = useActionChord("settings-open");
+  const settingsHint = useModifierHint("settings-open");
   return (
     <Tip label="Settings" kbd={chord}>
       <button
@@ -3571,9 +3600,10 @@ function SettingsGearButton() {
         onClick={() => (isOpen ? closeSettings() : openSettings())}
         aria-label="Open settings"
         aria-pressed={isOpen}
-        className={controlClass({ variant: "icon", pressed: isOpen })}
+        className={`relative ${controlClass({ variant: "icon", pressed: isOpen })}`}
       >
         <GearIcon size={14} />
+        <ModifierHintBadge label={settingsHint} />
       </button>
     </Tip>
   );

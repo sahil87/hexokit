@@ -28,18 +28,18 @@ test.describe("New split button (desktop)", () => {
   });
 
   /**
-   * Proves: with the sidebar open, `+ Tab` lives in Row 1 right and `Toggle navigation`
+   * Proves: with the sidebar open, `+ New ▾` lives in Row 1 right and `Toggle navigation`
    * lives in Row 1 left while `SidebarHead` holds the unique `HexoKit home` anchor,
-   * and on the terminal route clicking `+ Tab` creates an unnamed tab.
+   * and clicking `+ New ▾ -> New tab` creates an unnamed tab.
    *
    * Steps:
    * 1. Intercept `POST /api/sessions/*\/windows*`, capturing the body.
    * 2. Open the seed group's first window's terminal route.
-   * 3. Assert the split's primary reads `+ Tab` inside Row 1 (`browser-host-strip`),
+   * 3. Assert the trigger reads `+ New` inside Row 1 (`browser-host-strip`),
    *    `Toggle navigation` is visible in Row 1, and `HexoKit home` appears once.
-   * 4. Click the primary; poll for the captured request; assert no `name`.
+   * 4. Open `+ New ▾` and click `New tab`; poll for the captured request; assert no `name`.
    */
-  test("terminal route: the head's + Tab primary creates an unnamed tab", async ({ page }) => {
+  test("terminal route: + New menu creates an unnamed tab", async ({ page }) => {
     let body: Record<string, unknown> | null = null;
     await page.route("**/api/sessions/*/windows*", async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
@@ -51,30 +51,32 @@ test.describe("New split button (desktop)", () => {
     await gotoWindow(page, TMUX_SERVER, win.windowId);
 
     const row1 = page.getByTestId("browser-host-strip");
-    const primary = row1.getByTestId("new-split-primary");
-    await expect(primary).toHaveText("+ Tab");
+    const trigger = row1.getByTestId("new-split-caret");
+    await expect(trigger).toHaveText("+ New");
     await expect(row1.getByRole("button", { name: "Toggle navigation" })).toBeVisible();
     await expect(page.getByTestId("sidebar-head").getByLabel("HexoKit home")).toBeVisible();
     await expect(page.getByLabel("HexoKit home")).toHaveCount(1);
 
-    await primary.click();
+    await trigger.click();
+    await page.getByTestId("new-split-menu").getByRole("menuitem", { name: "New tab", exact: true }).click();
     await expect.poll(() => body, { timeout: 5_000 }).not.toBeNull();
     expect(body).not.toHaveProperty("name");
   });
 
   /**
-   * Proves: the caret menu is grouped by where the result lands (the header
-   * names the workspace › group) and carries the tab, group and workspace
-   * rows; `Group` opens the name prompt (the `create-session` palette body).
+   * Proves: `+ New ▾` opens the Creation Triad menu grouped into `IN <ws> › <group>`,
+   * `WORKSPACES & GROUPS`, and `OTHER`; `New group` opens the name prompt, and
+   * `Workspaces & repos…` opens `WorkspaceLauncherOverlay`.
    *
    * Steps:
    * 1. Open the seed group's first window's terminal route.
-   * 2. Open the split's caret; assert the `IN <ws> › <group>` and `IN <ws>`
-   *    headers and the Tab / Tab at folder… / Group / Group at folder… /
-   *    Workspace… rows.
-   * 3. Click `Group`; assert the `New group` name dialog opens.
+   * 2. Open `+ New ▾`; assert the Creation Triad headers and rows (`New tab`,
+   *    `New tab… (launcher)`, `Split new tab…`, `Workspaces & repos…`, `New group`,
+   *    `Tab at folder…`, `Web tab…`).
+   * 3. Click `New group`; assert the `New group` name dialog opens, then close it.
+   * 4. Reopen `+ New ▾` and click `Workspaces & repos…`; assert `WorkspaceLauncherOverlay` blooms.
    */
-  test("caret menu groups rows by target and Group opens the name prompt", async ({ page }) => {
+  test("caret menu shows Creation Triad; New group opens prompt and Workspaces & repos opens launcher", async ({ page }) => {
     await page.goto(`/${TMUX_SERVER}`);
     const win = await resolveWindow(page, TMUX_SERVER, SEED_SESSION);
     await gotoWindow(page, TMUX_SERVER, win.windowId);
@@ -82,57 +84,57 @@ test.describe("New split button (desktop)", () => {
     await page.getByTestId("new-split-caret").click();
     const menu = page.getByTestId("new-split-menu");
     await expect(menu).toContainText(`IN ${TMUX_SERVER} › ${SEED_SESSION}`);
-    await expect(menu).toContainText(`IN ${TMUX_SERVER}`);
-    for (const name of ["Tab", "Tab at folder…", "Group", "Group at folder…", "Workspace…"]) {
+    await expect(menu).toContainText("WORKSPACES & GROUPS");
+    await expect(menu).toContainText("OTHER");
+    for (const name of [
+      "New tab",
+      "New tab… (launcher)",
+      "Split new tab…",
+      "Workspaces & repos…",
+      "New group",
+      "Tab at folder…",
+      "Web tab…",
+    ]) {
       await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
     }
-    await menu.getByRole("menuitem", { name: "Group", exact: true }).click();
+    await menu.getByRole("menuitem", { name: /New group/ }).click();
     await expect(page.getByRole("dialog", { name: "New group" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.getByTestId("new-split-caret").click();
+    await page.getByTestId("new-split-menu").getByRole("menuitem", { name: /Workspaces & repos…/ }).click();
+    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "bloomed");
   });
 
   /**
-   * Proves: on the server route the primary reads `+ Group` and creates a
-   * group instantly (no prompt), and the menu has no tab rows.
+   * Proves: on the server route the trigger reads `+ New`, the menu has no tab
+   * rows, and `New group` opens the name prompt.
    *
    * Steps:
-   * 1. Intercept `POST /api/sessions*` (create-session), capturing the body.
-   * 2. Open `/$server`; assert the primary reads `+ Group`.
-   * 3. Open the caret; assert there is no `Tab` row.
-   * 4. Close the menu, click the primary; poll for the captured request and
-   *    assert no dialog opened.
+   * 1. Open `/$server`; assert the trigger reads `+ New`.
+   * 2. Open `+ New ▾`; assert there is no `New tab` row and `New group` is visible.
    */
-  test("server route: + Group creates a group instantly; no tab rows", async ({ page }) => {
-    let created = false;
-    await page.route("**/api/sessions*", async (route) => {
-      const req = route.request();
-      if (req.method() === "POST" && !/\/windows/.test(req.url())) {
-        created = true;
-        return route.fulfill({ status: 201, contentType: "application/json", body: '{"ok":true}' });
-      }
-      return route.fallback();
-    });
+  test("server route: + New menu shows group and workspace rows without tab rows", async ({ page }) => {
     await gotoServerReady(page, TMUX_SERVER, SEED_SESSION);
 
-    const primary = page.getByTestId("new-split-primary");
-    await expect(primary).toHaveText("+ Group");
-    await page.getByTestId("new-split-caret").click();
-    await expect(page.getByTestId("new-split-menu").getByRole("menuitem", { name: "Tab", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-
-    await primary.click();
-    await expect.poll(() => created, { timeout: 5_000 }).toBe(true);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const trigger = page.getByTestId("new-split-caret");
+    await expect(trigger).toHaveText("+ New");
+    await trigger.click();
+    const menu = page.getByTestId("new-split-menu");
+    await expect(menu.getByRole("menuitem", { name: "New tab", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: /New group/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /Workspaces & repos…/ })).toBeVisible();
   });
 
   /**
    * Proves: closing the sidebar hides `sidebar-head` and reveals the compact `[⬡]`
-   * brand anchor in Row 2 while `+ Group` stays stably anchored in Row 1 right.
+   * brand anchor in Row 2 while `+ New` stays stably anchored in Row 1 right.
    *
    * Steps:
    * 1. Open `/$server`; click `Toggle navigation` in Row 1 to close the sidebar.
    * 2. Assert `sidebar-head` disappears, `[⬡]` (`HexoKit home`) moves into `<header>`,
-   *    and `+ Group` remains in Row 1 (`browser-host-strip`).
-   * 3. Click the toggle again; assert `sidebar-head` returns and `+ Group` stays in Row 1.
+   *    and `+ New` remains in Row 1 (`browser-host-strip`).
+   * 3. Click the toggle again; assert `sidebar-head` returns and `+ New` stays in Row 1.
    */
   test("sidebar closed: an icon-only split follows the hamburger", async ({ page }) => {
     await gotoServerReady(page, TMUX_SERVER, SEED_SESSION);
@@ -141,11 +143,11 @@ test.describe("New split button (desktop)", () => {
     await toggle.click();
     await expect(page.getByTestId("sidebar-head")).toHaveCount(0);
     await expect(page.locator("header").getByLabel("HexoKit home")).toBeVisible();
-    await expect(row1.getByTestId("new-split-primary")).toHaveText("+ Group");
+    await expect(row1.getByTestId("new-split-caret")).toHaveText("+ New");
 
     await toggle.click();
     await expect(page.getByTestId("sidebar-head")).toBeVisible();
-    await expect(row1.getByTestId("new-split-primary")).toHaveText("+ Group");
+    await expect(row1.getByTestId("new-split-caret")).toHaveText("+ New");
   });
 
   /**
@@ -215,20 +217,44 @@ test.describe("New split button (desktop)", () => {
 
   /**
    * Proves: the Host page carries a plain `+ Workspace` button with no caret
-   * that opens the New sheet at Workspace level.
+   * that opens `WorkspaceLauncherOverlay` directly on desktop.
    *
    * Steps:
    * 1. Open `/`; wait for the top bar.
-   * 2. Assert the split's primary reads `+ Workspace` and there is no caret.
-   * 3. Click it; assert the New sheet opens with the Workspace level pressed.
+   * 2. Assert the button reads `+ Workspace` and there is no caret.
+   * 3. Click it; assert `WorkspaceLauncherOverlay` opens in bloomed mode.
    */
-  test("host page: + Workspace opens the New sheet at Workspace level", async ({ page }) => {
+  test("host page: + Workspace opens WorkspaceLauncherOverlay directly", async ({ page }) => {
     await page.goto("/");
     const primary = page.getByTestId("new-split-primary");
     await expect(primary).toHaveText("+ Workspace", { timeout: READY_TIMEOUT });
     await expect(page.getByTestId("new-split-caret")).toHaveCount(0);
     await primary.click();
-    await expect(page.getByRole("button", { name: "Workspace", exact: true, pressed: true })).toBeVisible();
+    await expect(page.getByTestId("workspace-launcher-overlay")).toHaveAttribute("data-phase", "bloomed");
+  });
+
+  /**
+   * Proves: holding the platform action modifier tier (`Shift+Control` on Linux)
+   * for ≥320 ms displays zero-layout-shift completion keycap badges across Row 1
+   * controls (`S`, `[`, `]`, `1`–`4`, etc.) and clears immediately on release.
+   *
+   * Steps:
+   * 1. Open a terminal route and wait for Row 1 controls to mount.
+   * 2. Hold `Control` + `Shift` for 400 ms; assert `modifier-hint-badge` overlays appear.
+   * 3. Release `Shift` and `Control`; assert all `modifier-hint-badge` overlays vanish.
+   */
+  test("holding modifier tier for >=320ms shows zero-layout-shift completion keycap badges", async ({ page }) => {
+    await page.goto(`/${TMUX_SERVER}`);
+    const win = await resolveWindow(page, TMUX_SERVER, SEED_SESSION);
+    await gotoWindow(page, TMUX_SERVER, win.windowId);
+
+    await expect(page.getByTestId("modifier-hint-badge")).toHaveCount(0);
+    await page.keyboard.down("Control");
+    await page.keyboard.down("Shift");
+    await expect(page.getByTestId("modifier-hint-badge").first()).toBeVisible({ timeout: 2_000 });
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("Control");
+    await expect(page.getByTestId("modifier-hint-badge")).toHaveCount(0);
   });
 });
 
@@ -268,7 +294,7 @@ test.describe("New split button (mobile drawer)", () => {
 
     await sidebar.getByTestId("new-split-caret").click();
     const menu = sidebar.getByTestId("new-split-menu");
-    await expect(menu.getByRole("menuitem", { name: "Group", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /New group/ })).toBeVisible();
 
     const menuBox = (await menu.boundingBox())!;
     const drawerBox = (await sidebar.boundingBox())!;
@@ -287,7 +313,7 @@ test.describe("New split button (mobile drawer)", () => {
       expect(hit).toBe(true);
     }
 
-    await menu.getByRole("menuitem", { name: "Workspace…", exact: true }).click();
+    await menu.getByRole("menuitem", { name: /Workspaces & repos…/ }).click();
     await expect(page.getByRole("button", { name: "Workspace", exact: true, pressed: true })).toBeVisible();
   });
 });

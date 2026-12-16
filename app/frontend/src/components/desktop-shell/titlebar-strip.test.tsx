@@ -333,13 +333,13 @@ describe("ShellTitlebarStrip host switcher (260731-4bqi)", () => {
     expect(rows[0].className).toContain("text-accent");
     expect(rows[0].textContent).toContain("studio-mac");
     expect(rows[0].textContent).toContain("http://a:3000");
-    expect(rows[0].textContent).toContain("⌥⌘1");
+    expect(rows[0].textContent).toContain("⌘1");
     // Inactive row: no ✓, no accent, second hint.
     expect(rows[1].textContent).not.toContain("✓");
     expect(rows[1].className).not.toContain("text-accent");
     expect(rows[1].textContent).toContain("lab");
     expect(rows[1].textContent).toContain("http://b:3000");
-    expect(rows[1].textContent).toContain("⌥⌘2");
+    expect(rows[1].textContent).toContain("⌘2");
   });
 
   it("renders Alt hints on non-darwin platforms (from the bridge's platform field)", async () => {
@@ -646,7 +646,7 @@ describe("ShellTitlebarStrip host menu — accent bars, waiting counts, reorder 
     const chip = screen.getByText("● 3");
     expect(chip.className).toContain("text-amber-600");
     expect(rows[1].textContent?.indexOf("● 3")).toBeLessThan(
-      rows[1].textContent?.indexOf("⌥⌘2") ?? Infinity,
+      rows[1].textContent?.indexOf("⌘2") ?? Infinity,
     );
     // Absent count renders nothing extra.
     expect(rows[2].textContent).not.toContain("●");
@@ -673,9 +673,9 @@ describe("ShellTitlebarStrip host menu — accent bars, waiting counts, reorder 
     // Optimistic local reorder: beta first, hints re-numbered.
     rows = screen.getAllByRole("menuitemradio");
     expect(rows[0].textContent).toContain("beta");
-    expect(rows[0].textContent).toContain("⌥⌘1");
+    expect(rows[0].textContent).toContain("⌘1");
     expect(rows[1].textContent).toContain("alpha");
-    expect(rows[1].textContent).toContain("⌥⌘2");
+    expect(rows[1].textContent).toContain("⌘2");
     // Focus stays on the moved row.
     expect(document.activeElement).toBe(rows[0]);
     expect(rows[0]).toHaveAttribute("tabindex", "0");
@@ -756,7 +756,7 @@ describe("ShellTitlebarStrip host menu — accent bars, waiting counts, reorder 
     // Optimistic order renders with re-numbered hints.
     const reordered = screen.getAllByRole("menuitemradio");
     expect(reordered[0].textContent).toContain("delta");
-    expect(reordered[0].textContent).toContain("⌥⌘1");
+    expect(reordered[0].textContent).toContain("⌘1");
     expect(reordered[1].textContent).toContain("alpha");
   });
 
@@ -826,8 +826,8 @@ describe("ShellTitlebarStrip host menu — accent bars, waiting counts, reorder 
     const rows = screen.getAllByRole("menuitemradio");
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("✓");
-    expect(rows[0].textContent).toContain("⌥⌘1");
-    expect(rows[1].textContent).toContain("⌥⌘2");
+    expect(rows[0].textContent).toContain("⌘1");
+    expect(rows[1].textContent).toContain("⌘2");
     expect(screen.queryByTestId("shell-host-accent-bar")).not.toBeInTheDocument();
     expect(screen.queryByText("⋮⋮")).not.toBeInTheDocument();
     expect(screen.queryByText(/●/)).not.toBeInTheDocument();
@@ -1563,43 +1563,64 @@ describe("ShellTitlebarStrip host squares", () => {
 });
 
 describe("ShellTitlebarStrip key hints", () => {
-  it("holding ⌥⌘ on darwin turns the hints on; keyup and window blur turn them off", async () => {
+  it("holding ⌘ on darwin for ≥320ms turns the hints on; keyup and window blur turn them off", async () => {
     await renderSquares();
-    const strip = screen.getByTestId("shell-titlebar-strip");
-    const squares = screen.getByTestId("shell-host-squares");
-    expect(strip).toHaveAttribute("data-hints", "off");
-    expect(squares).toHaveAttribute("data-hints", "off");
-    fireEvent.keyDown(window, { key: "Alt", altKey: true });
-    expect(strip).toHaveAttribute("data-hints", "off"); // Option alone is not the chord
-    fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
-    expect(strip).toHaveAttribute("data-hints", "on");
-    expect(strip).toHaveAttribute("data-hold", "true");
-    expect(squares).toHaveAttribute("data-hints", "on");
-    fireEvent.keyUp(window, { key: "Meta", altKey: true, metaKey: false });
-    expect(strip).toHaveAttribute("data-hints", "off");
-    expect(squares).toHaveAttribute("data-hints", "off");
-    fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
-    expect(strip).toHaveAttribute("data-hints", "on");
-    fireEvent.blur(window);
-    expect(strip).toHaveAttribute("data-hints", "off");
+    vi.useFakeTimers();
+    try {
+      const strip = screen.getByTestId("shell-titlebar-strip");
+      const squares = screen.getByTestId("shell-host-squares");
+      expect(strip).toHaveAttribute("data-hints", "off");
+      expect(squares).toHaveAttribute("data-hints", "off");
+      fireEvent.keyDown(window, { key: "Alt", code: "AltLeft", altKey: true });
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(strip).toHaveAttribute("data-hints", "off"); // Option alone is not the chord
+      fireEvent.keyDown(window, { key: "Meta", code: "MetaLeft", altKey: false, metaKey: true });
+      expect(strip).toHaveAttribute("data-hints", "off"); // No premature flash before 320ms
+      act(() => { vi.advanceTimersByTime(350); });
+      expect(strip).toHaveAttribute("data-hints", "on");
+      expect(strip).toHaveAttribute("data-hold", "true");
+      expect(squares).toHaveAttribute("data-hints", "on");
+      fireEvent.keyUp(window, { key: "Meta", code: "MetaLeft", metaKey: false });
+      expect(strip).toHaveAttribute("data-hints", "off");
+      expect(squares).toHaveAttribute("data-hints", "off");
+      fireEvent.keyDown(window, { key: "Meta", code: "MetaLeft", metaKey: true });
+      act(() => { vi.advanceTimersByTime(350); });
+      expect(strip).toHaveAttribute("data-hints", "on");
+      fireEvent.blur(window);
+      expect(strip).toHaveAttribute("data-hints", "off");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("holding bare Alt turns the hints on off-darwin", async () => {
+  it("holding bare Alt for ≥320ms turns the hints on off-darwin", async () => {
     await renderSquares({ platform: "linux" });
-    const strip = screen.getByTestId("shell-titlebar-strip");
-    fireEvent.keyDown(window, { key: "Alt", altKey: true });
-    expect(strip).toHaveAttribute("data-hints", "on");
-    fireEvent.keyUp(window, { key: "Alt", altKey: false });
-    expect(strip).toHaveAttribute("data-hints", "off");
+    vi.useFakeTimers();
+    try {
+      const strip = screen.getByTestId("shell-titlebar-strip");
+      fireEvent.keyDown(window, { key: "Alt", code: "AltLeft", altKey: true });
+      act(() => { vi.advanceTimersByTime(350); });
+      expect(strip).toHaveAttribute("data-hints", "on");
+      fireEvent.keyUp(window, { key: "Alt", code: "AltLeft", altKey: false });
+      expect(strip).toHaveAttribute("data-hints", "off");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("revealing the hints re-renders no square and no nameplate — the same elements stay in place", async () => {
     await renderSquares();
-    const before = [...squareEls(), screen.getByTestId("shell-nameplate")];
-    fireEvent.keyDown(window, { key: "Meta", altKey: true, metaKey: true });
-    const after = [...squareEls(), screen.getByTestId("shell-nameplate")];
-    expect(after).toEqual(before);
-    after.forEach((el, i) => expect(el).toBe(before[i]));
+    vi.useFakeTimers();
+    try {
+      const before = [...squareEls(), screen.getByTestId("shell-nameplate")];
+      fireEvent.keyDown(window, { key: "Meta", code: "MetaLeft", metaKey: true });
+      act(() => { vi.advanceTimersByTime(350); });
+      const after = [...squareEls(), screen.getByTestId("shell-nameplate")];
+      expect(after).toEqual(before);
+      after.forEach((el, i) => expect(el).toBe(before[i]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

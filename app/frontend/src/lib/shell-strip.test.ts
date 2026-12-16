@@ -78,9 +78,9 @@ describe("activeShellHostName", () => {
 });
 
 describe("hostAcceleratorHint", () => {
-  it("maps darwin to the ⌥⌘ shell tier, index-ordered", () => {
-    expect(hostAcceleratorHint("darwin", 0)).toBe("⌥⌘1");
-    expect(hostAcceleratorHint("darwin", 8)).toBe("⌥⌘9");
+  it("maps darwin to the ⌘ shell tier, index-ordered", () => {
+    expect(hostAcceleratorHint("darwin", 0)).toBe("⌘1");
+    expect(hostAcceleratorHint("darwin", 8)).toBe("⌘9");
   });
 
   it("maps every other platform to the Alt accelerators", () => {
@@ -109,8 +109,8 @@ describe("shellHostMenuRows", () => {
       "darwin",
     );
     expect(rows).toEqual([
-      { id: "a", name: "studio-mac", origin: "http://a:3000", active: true, hint: "⌥⌘1", accentColor: null, waiting: null },
-      { id: "b", name: "gcp-box", origin: "http://b:3000", active: false, hint: "⌥⌘2", accentColor: null, waiting: null },
+      { id: "a", name: "studio-mac", origin: "http://a:3000", active: true, hint: "⌘1", accentColor: null, waiting: null },
+      { id: "b", name: "gcp-box", origin: "http://b:3000", active: false, hint: "⌘2", accentColor: null, waiting: null },
     ]);
   });
 
@@ -134,7 +134,7 @@ describe("shellHostMenuRows", () => {
       host(`h${i}`, `host-${i}`, `http://h${i}:3000`, i === 0),
     );
     const rows = shellHostMenuRows(many, "darwin");
-    expect(rows[8].hint).toBe("⌥⌘9");
+    expect(rows[8].hint).toBe("⌘9");
     expect(rows[9].hint).toBeNull();
   });
 });
@@ -214,8 +214,9 @@ describe("osLabel", () => {
 
 describe("key hints", () => {
   it("labels the pill per platform", () => {
-    expect(keyHintLabel("darwin")).toBe("⌥⌘");
+    expect(keyHintLabel("darwin")).toBe("⌘");
     expect(keyHintLabel("win32")).toBe("Alt");
+    expect(keyHintTip("darwin")).toContain("⌘1–9 switches host");
     expect(keyHintTip("darwin")).toContain("⇧⌘H");
     expect(keyHintTip("darwin")).toContain("⌥⌘←/→ cycles");
     expect(keyHintTip("linux")).toContain("Alt+1–9");
@@ -223,8 +224,9 @@ describe("key hints", () => {
     expect(keyHintTip("win32")).toContain("Alt+PgUp/PgDn cycles");
   });
 
-  it("detects the chord: Option+Command on darwin, Alt elsewhere", () => {
-    expect(isHintChord({ altKey: true, metaKey: true }, "darwin")).toBe(true);
+  it("detects the chord: Command on darwin, Alt elsewhere", () => {
+    expect(isHintChord({ altKey: false, metaKey: true }, "darwin")).toBe(true);
+    expect(isHintChord({ altKey: true, metaKey: true }, "darwin")).toBe(false);
     expect(isHintChord({ altKey: true, metaKey: false }, "darwin")).toBe(false);
     expect(isHintChord({ altKey: true, metaKey: false }, "linux")).toBe(true);
     expect(isHintChord({ altKey: false, metaKey: false }, "linux")).toBe(false);

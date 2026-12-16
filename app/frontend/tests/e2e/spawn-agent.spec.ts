@@ -137,11 +137,6 @@ async function openViaPalette(page: Page) {
   await page.keyboard.press("Enter");
 }
 
-async function openViaNewMenu(page: Page) {
-  await page.getByTestId("new-split-caret").click();
-  await page.getByTestId("new-split-menu").getByRole("menuitem", { name: "Agent tab…" }).click();
-}
-
 // The sidebar session-card spawn row — the third entry point. Hover the
 // session row until ITS flyout card is the open one (while SSE is still
 // settling, a row layout-shift under the stationary pointer can fire a
@@ -189,26 +184,6 @@ test.describe("Web-UI Spawn Agent", () => {
     await openViaPalette(page);
 
     // Title carries the target session (mockup-v2).
-    await expect(page.getByRole("dialog", { name: "Spawn agent in dev" })).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByLabel("Task")).toBeVisible();
-  });
-
-  /**
-   * Proves: the second entry point — the `Agent tab…` row in the New split
-   * button's caret menu — opens the same dialog.
-   *
-   * Steps:
-   * 1. Mock the backend (OK_SPAWN); gotoTerminal.
-   * 2. openViaNewMenu (click the split's caret, then `Agent tab…`).
-   * 3. Assert the `Spawn agent in dev` dialog and its `Task` field are
-   *    visible.
-   */
-  test("opens the spawn dialog from the New split button's Agent tab… row", async ({ page }) => {
-    await mockBackend(page, OK_SPAWN);
-    await gotoTerminal(page);
-
-    await openViaNewMenu(page);
-
     await expect(page.getByRole("dialog", { name: "Spawn agent in dev" })).toBeVisible({ timeout: 5_000 });
     await expect(page.getByLabel("Task")).toBeVisible();
   });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { controlClass } from "@/components/control";
 import { MENU_ROW_KBD_CLASS, POPOVER_SECTION_LABEL_CASED, POPOVER_SHELL } from "@/components/controls";
+import { ModifierHintBadge } from "@/components/modifier-hint-badge";
 import { Tip } from "@/components/tip";
 import type { TopBarMode } from "@/components/top-bar";
 import { useFocusedPane } from "@/contexts/focused-pane-context";
@@ -8,8 +9,10 @@ import { usePaletteActionsApi } from "@/contexts/palette-actions-context";
 import { useCurrentServerFromRoute, useSessionContext } from "@/contexts/session-context";
 import { useTopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useKeybindings } from "@/hooks/use-keybindings";
+import { useModifierHint, useModifierHoldTier } from "@/hooks/use-modifier-hints";
 import { useOccludes } from "@/hooks/use-occludes";
 import { formatCombo } from "@/lib/keybindings";
+import { modifierHintForBinding } from "@/lib/modifier-hints";
 import { newSplitPrimary, newSplitSections, type NewSplitTarget } from "@/lib/new-split";
 
 /** Effective chord for a palette action id, or undefined when unbound,
@@ -65,23 +68,21 @@ const CARET_GLYPH = (
   </svg>
 );
 
-/** The accent-green outline shared by the split chip and the plain host button. */
+/** The accent-green outline shared by the `+ New ▾` and `+ Workspace` chips. */
 const NEW_CHIP_CLASS = "rounded border border-accent-green bg-accent-green/10 text-accent-green";
-const NEW_SEGMENT_REST = "border-accent-green text-accent-green hover:bg-accent-green/15";
 
 /**
- * NewSplitButton — the persistent `+ New` control (open-button.tsx's split
- * geometry and menu shell). The PRIMARY segment is an instant create at the
- * deepest level the route has (`newSplitPrimary`); the CARET opens a menu
- * grouped by where the result lands (`newSplitSections`). Every primary and
- * row invokes a palette action by id (Constitution V), resolved against the
- * live palette list at click time — a row whose id the route has not
- * registered is omitted, so the control never offers an action the palette
- * lacks.
+ * NewSplitButton — the persistent Creation Triad hub (`+ New ▾` on terminal,
+ * board, and server routes; plain `+ Workspace` on Host / `rk-daemon`).
  *
- * `iconOnly` is the fold's narrowest form (`+▾`) and the closed-sidebar
- * fallback after the hamburger. The host page's primary opens the New sheet
- * itself, so it renders as one plain `+ Workspace` button with no caret.
+ * Clicking `+ New ▾` opens the Creation Triad menu directly in one click
+ * (Tab, Tab launcher, Split new tab, Workspaces & repos, New group, Reopen,
+ * Tab at folder, Web tab). Every row invokes a palette action by id
+ * (Constitution V) so the menu never offers an action the palette lacks.
+ *
+ * When the user holds the creation modifier tier (`⌘` on macOS, `⇧Ctrl` on
+ * Win/Linux) for ≥320 ms, a zero-layout-shift overlay badge displays the
+ * enabled triad completion keys (`T·D·N` on `+ New ▾`, `N` on `+ Workspace`).
  */
 export function NewSplitButton({
   mode,
@@ -90,7 +91,7 @@ export function NewSplitButton({
 }: {
   mode: TopBarMode;
   iconOnly?: boolean;
-  /** Which edge of the control the caret menu aligns to: `start` opens
+  /** Which edge of the control the dropdown aligns to: `start` opens
    *  rightward, `end` leftward — for a mount at a container's right edge (the
    *  mobile drawer's brand row), where a rightward menu would be clipped. */
   align?: "start" | "end";
@@ -99,7 +100,10 @@ export function NewSplitButton({
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { getAllActions } = usePaletteActionsApi();
+  const { byAction } = useKeybindings();
   const chordFor = useChordFor();
+  const heldTier = useModifierHoldTier();
+  const wsHint = useModifierHint("create-server");
   const targetServer = useNewSplitServer(mode);
   const primary = newSplitPrimary(mode, targetServer);
 
@@ -133,62 +137,73 @@ export function NewSplitButton({
     if (action && !action.disabled) action.onSelect();
   };
 
-  const chord = chordFor(primary.actionId);
-  const tipLabel = chord ? `${primary.tip} (${chord})` : primary.tip;
   const showLabel = !iconOnly;
 
+  // Build compact triad completion hint for `+ New ▾` when its modifier tier is held.
+  const triadHint = useMemo(() => {
+    if (!heldTier) return null;
+    const ids = mode === "server" ? ["create-server"] : ["create-window", "split-new-tab", "create-server"];
+    const keys: string[] = [];
+    for (const id of ids) {
+      const k = modifierHintForBinding(byAction.get(id), heldTier);
+      if (k && !keys.includes(k)) keys.push(k);
+    }
+    return keys.length > 0 ? keys.join("·") : null;
+  }, [heldTier, mode, byAction]);
+
   if (!primary.caret) {
+    const wsChord = chordFor(primary.actionId);
     return (
-      <Tip label={tipLabel}>
+      <Tip label={primary.tip} kbd={wsChord}>
         <button
           type="button"
           data-testid="new-split-primary"
           aria-label={primary.tip}
           onClick={() => run(primary.actionId)}
-          className={`rk-glint px-2 text-xs font-mono inline-flex items-center justify-center gap-1 h-[28px] coarse:h-[40px] transition-colors hover:bg-accent-green/15 ${NEW_CHIP_CLASS}`}
+          className={`relative rk-glint px-2 text-xs font-mono inline-flex items-center justify-center gap-1 h-[28px] coarse:h-[40px] transition-colors hover:bg-accent-green/15 ${NEW_CHIP_CLASS}`}
         >
           {showLabel ? primary.label : PLUS_GLYPH}
+          <ModifierHintBadge label={wsHint} />
         </button>
       </Tip>
     );
   }
 
+  const tabChord = chordFor("create-window");
+  const splitChord = chordFor("split-new-tab");
+  const wsChord = chordFor("create-server");
+  const noteParts = [
+    tabChord ? `hold ${tabChord}: tab launcher` : null,
+    splitChord ? `${splitChord}: split` : null,
+    wsChord ? `${wsChord}: workspaces` : null,
+  ].filter(Boolean);
+  const tipNote = noteParts.length > 0 ? noteParts.join(" · ") : undefined;
+
   return (
     <div ref={containerRef} className="relative inline-flex items-center shrink-0" data-testid="new-split">
-      <span className={`inline-flex items-stretch overflow-hidden ${NEW_CHIP_CLASS}`}>
-        <Tip label={tipLabel}>
-          <button
-            type="button"
-            data-testid="new-split-primary"
-            aria-label={primary.tip}
-            onClick={() => run(primary.actionId)}
-            className={`rk-glint ${showLabel ? "px-2" : "px-1.5"} text-xs font-mono flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${controlClass({ variant: "segment", rest: NEW_SEGMENT_REST })}`}
-          >
-            {showLabel ? primary.label : PLUS_GLYPH}
-          </button>
-        </Tip>
-        <Tip label={open ? undefined : "More ways to create…"}>
-          <button
-            ref={triggerRef}
-            type="button"
-            data-testid="new-split-caret"
-            onClick={() => setOpen((v) => !v)}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            aria-label="More ways to create…"
-            className={`rk-glint px-1 border-l flex items-center justify-center transition-colors ${controlClass({ variant: "segment", rest: NEW_SEGMENT_REST, open })}`}
-          >
-            {CARET_GLYPH}
-          </button>
-        </Tip>
-      </span>
+      <Tip label={open ? undefined : primary.tip} kbd={tabChord} note={tipNote}>
+        <button
+          ref={triggerRef}
+          type="button"
+          data-testid="new-split-caret"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={primary.tip}
+          className={`relative rk-glint ${showLabel ? "px-2" : "px-1.5"} h-[28px] coarse:h-[40px] text-xs font-mono inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors hover:bg-accent-green/15 ${NEW_CHIP_CLASS} ${open ? "bg-accent-green/15" : ""}`}
+        >
+          {showLabel ? primary.label : PLUS_GLYPH}
+          {CARET_GLYPH}
+          <ModifierHintBadge label={triadHint} />
+        </button>
+      </Tip>
       {open && <NewSplitMenu mode={mode} align={align} chordFor={chordFor} onRun={run} />}
     </div>
   );
 }
 
-/** The caret menu — mounted only while open, so the session subscription its
- *  header needs does not tax the always-mounted button. */
+/** The Creation Triad menu — mounted only while open, so the session
+ *  subscription its header needs does not tax the always-mounted button. */
 function NewSplitMenu({
   mode,
   align,
@@ -214,7 +229,7 @@ function NewSplitMenu({
       role="menu"
       aria-label="New"
       data-testid="new-split-menu"
-      className={`absolute top-full ${align === "end" ? "right-0" : "left-0"} mt-1 min-w-[220px] ${POPOVER_SHELL}`}
+      className={`absolute top-full ${align === "end" ? "right-0" : "left-0"} mt-1 min-w-[240px] ${POPOVER_SHELL}`}
     >
       {sections.map((section, i) => (
         <div key={section.header ?? `section-${i}`} role="group" aria-label={section.header}>
@@ -225,7 +240,9 @@ function NewSplitMenu({
             </div>
           )}
           {section.rows.map((row) => {
-            const chord = chordFor(row.actionId);
+            const directChord = chordFor(row.actionId);
+            const holdChord = row.holdBadgeFor ? chordFor(row.holdBadgeFor) : undefined;
+            const badge = holdChord ? `hold ${holdChord}` : directChord;
             return (
               <button
                 key={row.actionId}
@@ -238,10 +255,10 @@ function NewSplitMenu({
                 <span aria-hidden="true" className="w-4 shrink-0 text-center">
                   {row.glyph}
                 </span>
-                {row.label}
-                {chord && (
+                <span className="flex-1 whitespace-nowrap">{row.label}</span>
+                {badge && (
                   <kbd aria-hidden="true" className={MENU_ROW_KBD_CLASS}>
-                    {chord}
+                    {badge}
                   </kbd>
                 )}
               </button>

@@ -142,15 +142,22 @@ function ids(): string[] {
 }
 
 describe("useGlobalPaletteActions — create-server", () => {
-  it("registers Workspace: Create globally (Host and Board have no AppShell) and opens the New sheet at Workspace level", () => {
+  it("registers Workspace: Create globally (Host and Board have no AppShell) and opens WorkspaceLauncherOverlay on desktop", () => {
     mockMatches = [{ params: {} }];
     sheetRequest = null;
-    renderHook();
-    const entry = captured.find((a) => a.id === "create-server");
-    expect(entry).toBeDefined();
-    expect(entry!.label).toBe("Workspace: Create");
-    act(() => entry!.onSelect());
-    expect(sheetRequest).toEqual({ level: "workspace" });
+    const launcherSpy = vi.fn();
+    const unsub = subscribeWorkspaceLauncher(launcherSpy);
+    try {
+      renderHook();
+      const entry = captured.find((a) => a.id === "create-server");
+      expect(entry).toBeDefined();
+      expect(entry!.label).toBe("Workspace: Create");
+      act(() => entry!.onSelect());
+      expect(launcherSpy).toHaveBeenCalledTimes(1);
+      expect(sheetRequest).toBeNull();
+    } finally {
+      unsub();
+    }
   });
 });
 

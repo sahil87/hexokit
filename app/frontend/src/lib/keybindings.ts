@@ -227,15 +227,13 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   { actionId: "split-new-tab", code: "KeyD", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split new tab", description: "new tab in split view (hold for options)", mapLabel: "split tab", ignoreInputs: true },
   { actionId: "kill-window", code: "KeyW", tier: "shifted", macTier: "cmd", scope: "global", kind: "builtin", label: "Close tab", description: "confirm flow", mapLabel: "close tab" },
   { actionId: "reopen-window", code: "", tier: "shifted", macCode: "KeyT", scope: "global", kind: "builtin", label: "Reopen closed tab", description: "fresh shell — same group, name, folder, layout and web tabs", mapLabel: "reopen tab" },
-  { actionId: "create-server", code: "KeyN", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "workspace & hop repo launcher (hold for options)", mapLabel: "new ws", ignoreInputs: true },
+  { actionId: "create-server", code: "KeyN", tier: "shifted", macCode: "KeyN", macTier: "cmd", scope: "global", kind: "builtin", label: "New workspace", description: "workspace & hop repo launcher", mapLabel: "new ws", ignoreInputs: true },
   { actionId: "new-app-window", code: "", tier: "shifted", macCode: "KeyN", scope: "global", kind: "builtin", label: "New app window", description: "duplicate this desktop window", mapLabel: "new app" },
   { actionId: "close-app-window", code: "", tier: "shifted", macCode: "KeyW", scope: "global", kind: "builtin", label: "Close app window", description: "close this desktop window", mapLabel: "close app" },
   { actionId: "compose-toggle", code: "KeyE", tier: "shifted", macCode: "KeyI", macTier: "cmd", scope: "global", kind: "builtin", label: "Compose", description: "toggle the compose strip", mapLabel: "compose", ignoreInputs: true },
   { actionId: "open-last-used", code: "", tier: "shifted", scope: "terminal", kind: "builtin", label: "Open in last-used app", description: "re-run the last Open target", mapLabel: "open" },
   { actionId: "split-horizontal", code: "Backslash", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Split horizontal", description: "split the pane side-by-side", mapLabel: "split h", ttyOnly: true },
   { actionId: "split-vertical", code: "Minus", tier: "shifted", macCode: "Backslash", scope: "terminal", kind: "builtin", label: "Split vertical", description: "split the pane stacked", mapLabel: "split v", ttyOnly: true },
-  { actionId: "fork-window", code: "KeyB", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Fork conversation", description: "new tab, same directory", mapLabel: "fork" },
-  { actionId: "fork-window-worktree", code: "", tier: "shifted", macCode: "KeyB", scope: "terminal", kind: "builtin", label: "Fork in new worktree", description: "new tab, new worktree + branch", mapLabel: "fork wt" },
   { actionId: "window-fix-name-operator", code: "", tier: "shifted", macCode: "KeyE", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Fix tab name", description: "ask the operator to rename from transcript", mapLabel: "fix name" },
   { actionId: "rename-window", code: "", tier: "shifted", macCode: "KeyE", scope: "terminal", kind: "builtin", label: "Rename tab", description: "edit the current tab's name inline", mapLabel: "rename" },
   // Arrow-key navigation — the sidebar's vertical stacking encoded spatially:
@@ -322,18 +320,15 @@ export const DEFAULT_BINDINGS: readonly KeyBinding[] = [
   { actionId: "terminal-font-increase", code: "", tier: "shifted", macCode: "Equal", macTier: "optcmd", scope: "global", kind: "builtin", label: "Bigger terminal text", mapLabel: "term +", ignoreInputs: true },
   { actionId: "terminal-font-decrease", code: "", tier: "shifted", macCode: "Minus", macTier: "optcmd", scope: "global", kind: "builtin", label: "Smaller terminal text", mapLabel: "term −", ignoreInputs: true },
   { actionId: "terminal-font-reset", code: "", tier: "shifted", macCode: "Digit0", macTier: "optcmd", scope: "global", kind: "builtin", label: "Reset terminal text", mapLabel: "term 0", ignoreInputs: true },
-  // Positional surface digits — ⌘1/2/3/4 on mac, ⇧Ctrl+1/2/3/4 on win/linux —
-  // toggle the tty/code/web/gui tiles in tile order. Same demotion class as ⌘B
-  // (page-interceptable). In a mac BROWSER the cmd-tier
-  // Digit1–9 tab claims (MAC_BROWSER_CMD_CLAIMS below) resolve all four
-  // reserved — palette-reachable only there. The win/linux digits were freed
-  // by the shell switcher's move to Alt+1–9, outside every tier (the mac ⌥⌘
-  // precedent — Alt is no tier). Terminal scope: the tiles exist only on
-  // window routes (handler presence gates).
-  { actionId: "tty-toggle", code: "Digit1", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Toggle terminal", description: "open/close the tty tile", mapLabel: "tty", ignoreInputs: true },
-  { actionId: "code-toggle", code: "Digit2", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Toggle code editor", description: "open/close the code tile", mapLabel: "code", ignoreInputs: true },
-  { actionId: "web-toggle", code: "Digit3", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Toggle web view", description: "open/close the web tile", mapLabel: "web", ignoreInputs: true },
-  { actionId: "gui-toggle", code: "Digit4", tier: "shifted", macTier: "cmd", scope: "terminal", kind: "builtin", label: "Toggle GUI", description: "open/close the GUI tile", mapLabel: "gui", ignoreInputs: true },
+  // Positional surface digits — ⌥⌘1/2/3/4 on mac, ⇧Ctrl+1/2/3/4 on win/linux —
+  // toggle the tty/code/web/gui tiles in tile order. Using ⌥⌘ on mac leaves
+  // unshifted ⌘1–9 reserved for desktop-shell host switching AND keeps surface
+  // toggles working in mac browsers (where ⌘1–9 belong to browser tabs).
+  // Terminal scope: the tiles exist only on window routes (handler presence gates).
+  { actionId: "tty-toggle", code: "Digit1", tier: "shifted", macTier: "optcmd", scope: "terminal", kind: "builtin", label: "Toggle terminal", description: "open/close the tty tile", mapLabel: "tty", ignoreInputs: true },
+  { actionId: "code-toggle", code: "Digit2", tier: "shifted", macTier: "optcmd", scope: "terminal", kind: "builtin", label: "Toggle code editor", description: "open/close the code tile", mapLabel: "code", ignoreInputs: true },
+  { actionId: "web-toggle", code: "Digit3", tier: "shifted", macTier: "optcmd", scope: "terminal", kind: "builtin", label: "Toggle web view", description: "open/close the web tile", mapLabel: "web", ignoreInputs: true },
+  { actionId: "gui-toggle", code: "Digit4", tier: "shifted", macTier: "optcmd", scope: "terminal", kind: "builtin", label: "Toggle GUI", description: "open/close the GUI tile", mapLabel: "gui", ignoreInputs: true },
   // ⇧⌘⏎/⇧Ctrl+Enter zen toggle — shifted on BOTH platforms (no macTier):
   // exact-modifier matching keeps the chord disjoint from the
   // classifier-owned ⌘Enter/Ctrl+Enter compose-submit chords, which never
@@ -467,6 +462,13 @@ const MAC_SHELL_CMD_CLAIMS: ClaimedKey[] = [
   { code: "KeyV", tier: "cmd", label: "paste", owner: "shell", platform: "mac" },
   { code: "KeyA", tier: "cmd", label: "select all", owner: "shell", platform: "mac" },
   { code: "Digit0", tier: "cmd", label: "zoom", owner: "shell", platform: "mac" },
+  ...Array.from({ length: 9 }, (_, i) => ({
+    code: `Digit${i + 1}`,
+    tier: "cmd" as const,
+    label: "host",
+    owner: "shell" as const,
+    platform: "mac" as const,
+  })),
   { code: "Equal", tier: "cmd", label: "zoom", owner: "shell", platform: "mac" },
   { code: "Minus", tier: "cmd", label: "zoom", owner: "shell", platform: "mac" },
 ];

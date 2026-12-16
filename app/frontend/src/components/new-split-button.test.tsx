@@ -5,8 +5,6 @@ import type { PaletteAction } from "@/components/command-palette";
 import type { ProjectSession } from "@/types";
 import type { EffectiveBinding } from "@/lib/keybindings";
 
-// The control resolves everything through contexts; each is replaced with a
-// mutable fixture so a case sets only the route state it is about.
 let mockActions: PaletteAction[] = [];
 let mockSlot: { server: string; sessionName: string } | null = null;
 let mockFocused: { server: string; windowId: string } | null = null;
@@ -46,36 +44,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("NewSplitButton primary segment", () => {
-  it("terminal: `+ Tab` runs the create-window palette action", () => {
-    const createWindow = action("create-window");
-    mockActions = [createWindow];
-    render(<NewSplitButton mode="terminal" />);
-    const primary = screen.getByTestId("new-split-primary");
-    expect(primary).toHaveTextContent("+ Tab");
-    expect(primary).toHaveAttribute("aria-label", "New tab");
-    fireEvent.click(primary);
-    expect(createWindow.onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("server: `+ Group` runs the instant create-session-instant action (not the name-prompted create-session)", () => {
-    const instant = action("create-session-instant");
-    const prompted = action("create-session");
-    mockActions = [instant, prompted];
-    render(<NewSplitButton mode="server" />);
-    expect(screen.getByTestId("new-split-primary")).toHaveTextContent("+ Group");
-    fireEvent.click(screen.getByTestId("new-split-primary"));
-    expect(instant.onSelect).toHaveBeenCalledTimes(1);
-    expect(prompted.onSelect).not.toHaveBeenCalled();
-  });
-
-  it("board: `+ Tab` runs create-window", () => {
-    const createWindow = action("create-window");
-    mockActions = [createWindow];
-    render(<NewSplitButton mode="board" />);
-    expect(screen.getByTestId("new-split-primary")).toHaveTextContent("+ Tab");
-    fireEvent.click(screen.getByTestId("new-split-primary"));
-    expect(createWindow.onSelect).toHaveBeenCalledTimes(1);
+describe("NewSplitButton trigger", () => {
+  it("terminal, board, and server render a single + New ▾ menu trigger", () => {
+    for (const mode of ["terminal", "board", "server"] as const) {
+      cleanup();
+      render(<NewSplitButton mode={mode} />);
+      const trigger = screen.getByTestId("new-split-caret");
+      expect(trigger).toHaveTextContent("+ New");
+      expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+      expect(screen.queryByTestId("new-split-primary")).not.toBeInTheDocument();
+    }
   });
 
   it("host: a plain `+ Workspace` button with no caret runs create-server", () => {
@@ -88,18 +66,14 @@ describe("NewSplitButton primary segment", () => {
     expect(createServer.onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("iconOnly hides the label but keeps the accessible name and the caret", () => {
+  it("iconOnly hides the label but keeps the accessible name and opens the menu", () => {
+    mockActions = [action("create-server")];
     render(<NewSplitButton mode="terminal" iconOnly />);
-    const primary = screen.getByTestId("new-split-primary");
-    expect(primary).not.toHaveTextContent("+ Tab");
-    expect(primary).toHaveAttribute("aria-label", "New tab");
-    expect(screen.getByTestId("new-split-caret")).toBeInTheDocument();
-  });
-
-  it("a click with no registered action is a no-op", () => {
-    mockActions = [];
-    render(<NewSplitButton mode="terminal" />);
-    expect(() => fireEvent.click(screen.getByTestId("new-split-primary"))).not.toThrow();
+    const trigger = screen.getByTestId("new-split-caret");
+    expect(trigger).not.toHaveTextContent("+ New");
+    expect(trigger).toHaveAttribute("aria-label", "Create tab, split, or workspace");
+    fireEvent.click(trigger);
+    expect(screen.getByTestId("new-split-menu")).toBeInTheDocument();
   });
 
   it("rk-daemon renders plain + Workspace with no caret across terminal, server, and board modes", () => {
@@ -126,19 +100,20 @@ describe("NewSplitButton primary segment", () => {
   });
 });
 
-describe("NewSplitButton menu", () => {
+describe("NewSplitButton Creation Triad menu", () => {
   const terminalActions = () => [
     action("create-window"),
-    action("create-window-at-folder"),
-    action("agent-spawn"),
-    action("create-iframe-window"),
+    action("tab-launcher-open"),
+    action("split-new-tab"),
     action("reopen-window"),
+    action("create-server"),
     action("create-session"),
     action("create-session-at-folder"),
-    action("create-server"),
+    action("create-window-at-folder"),
+    action("create-iframe-window"),
   ];
 
-  it("terminal: sections headed by where the result lands; every row invokes its palette id and closes the menu", () => {
+  it("terminal: renders Creation Triad sections; every row invokes its palette id and closes the menu", () => {
     mockSlot = { server: "work", sessionName: "hexokit" };
     mockRouteServer = "work";
     mockActions = terminalActions();
@@ -146,17 +121,18 @@ describe("NewSplitButton menu", () => {
     fireEvent.click(screen.getByTestId("new-split-caret"));
     const menu = screen.getByTestId("new-split-menu");
     expect(within(menu).getByText("IN work › hexokit")).toBeInTheDocument();
-    expect(within(menu).getByText("IN work")).toBeInTheDocument();
+    expect(within(menu).getByText("WORKSPACES & GROUPS")).toBeInTheDocument();
+    expect(within(menu).getByText("OTHER")).toBeInTheDocument();
     const rows = within(menu).getAllByRole("menuitem");
     expect(rows.map((r) => r.getAttribute("data-action-id"))).toEqual([
       "create-window",
-      "create-window-at-folder",
-      "agent-spawn",
-      "create-iframe-window",
+      "tab-launcher-open",
+      "split-new-tab",
       "reopen-window",
-      "create-session",
-      "create-session-at-folder",
       "create-server",
+      "create-session",
+      "create-window-at-folder",
+      "create-iframe-window",
     ]);
     fireEvent.click(within(menu).getByText("Tab at folder…"));
     const atFolder = mockActions.find((a) => a.id === "create-window-at-folder")!;
@@ -167,18 +143,18 @@ describe("NewSplitButton menu", () => {
   it("omits rows whose palette id is not registered on the route (omit-not-disable)", () => {
     mockSlot = { server: "work", sessionName: "hexokit" };
     mockRouteServer = "work";
-    mockActions = terminalActions().filter((a) => a.id !== "reopen-window" && a.id !== "agent-spawn");
+    mockActions = terminalActions().filter((a) => a.id !== "reopen-window" && a.id !== "split-new-tab");
     render(<NewSplitButton mode="terminal" />);
     fireEvent.click(screen.getByTestId("new-split-caret"));
     const ids = within(screen.getByTestId("new-split-menu"))
       .getAllByRole("menuitem")
       .map((r) => r.getAttribute("data-action-id"));
     expect(ids).not.toContain("reopen-window");
-    expect(ids).not.toContain("agent-spawn");
+    expect(ids).not.toContain("split-new-tab");
     expect(ids).toContain("create-window");
   });
 
-  it("server route: only the workspace section plus Workspace…", () => {
+  it("server route: only the workspace section plus Workspaces & repos…", () => {
     mockRouteServer = "work";
     mockActions = terminalActions();
     render(<NewSplitButton mode="server" />);
@@ -201,19 +177,22 @@ describe("NewSplitButton menu", () => {
     expect(within(screen.getByTestId("new-split-menu")).getByText("IN kit › review")).toBeInTheDocument();
   });
 
-  it("shows a trailing keycap only for enabled bindings", () => {
+  it("shows trailing keycaps and hold badges only for enabled bindings", () => {
     mockSlot = { server: "work", sessionName: "hexokit" };
     mockRouteServer = "work";
     mockActions = terminalActions();
     mockBindings = new Map<string, Partial<EffectiveBinding>>([
       ["create-session", { enabled: true, code: "KeyT", tier: "optcmd" }],
-      ["create-window", { enabled: false, code: "KeyT", tier: "cmd" }],
+      ["create-window", { enabled: true, code: "KeyT", tier: "cmd" }],
+      ["create-server", { enabled: false, code: "KeyN", tier: "cmd" }],
     ]);
     render(<NewSplitButton mode="terminal" />);
     fireEvent.click(screen.getByTestId("new-split-caret"));
     const menu = screen.getByTestId("new-split-menu");
-    expect(within(within(menu).getByText("Group").closest("button")!).getByText("⌥⌘T")).toBeInTheDocument();
-    expect(within(within(menu).getByText("Tab").closest("button")!).queryByText("⌘T")).not.toBeInTheDocument();
+    expect(within(within(menu).getByText("New group").closest("button")!).getByText("⌥⌘T")).toBeInTheDocument();
+    expect(within(within(menu).getByText("New tab").closest("button")!).getByText("⌘T")).toBeInTheDocument();
+    expect(within(within(menu).getByText("New tab… (launcher)").closest("button")!).getByText("hold ⌘T")).toBeInTheDocument();
+    expect(within(within(menu).getByText("Workspaces & repos…").closest("button")!).queryByText("⌘N")).not.toBeInTheDocument();
   });
 
   it("section headers keep the real case of workspace and group names (no uppercase transform)", () => {
@@ -238,7 +217,7 @@ describe("NewSplitButton menu", () => {
     expect(screen.getByTestId("new-split-menu").className).toContain("left-0");
   });
 
-  it("Escape closes the menu and returns focus to the caret", () => {
+  it("Escape closes the menu and returns focus to the trigger", () => {
     mockActions = terminalActions();
     render(<NewSplitButton mode="server" />);
     fireEvent.click(screen.getByTestId("new-split-caret"));

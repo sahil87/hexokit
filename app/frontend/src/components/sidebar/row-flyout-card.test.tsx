@@ -735,8 +735,8 @@ describe("Fix tab name action row (260822-fih1)", () => {
       expect(getActiveFlyoutWindowActions()).toBeNull();
       hoverOpen();
 
-      expect(screen.getByTestId("row-flyout-fork-action").querySelector("kbd")).toHaveTextContent("⌘B");
-      expect(screen.getByTestId("row-flyout-fork-worktree-action").querySelector("kbd")).toHaveTextContent("⇧⌘B");
+      expect(screen.getByTestId("row-flyout-fork-action").querySelector("kbd")).toBeNull();
+      expect(screen.getByTestId("row-flyout-fork-worktree-action").querySelector("kbd")).toBeNull();
       expect(screen.getByTestId("row-flyout-fix-name-action").querySelector("kbd")).toHaveTextContent("⌘E");
       expect(getActiveFlyoutWindowActions()).toEqual({
         onFork,

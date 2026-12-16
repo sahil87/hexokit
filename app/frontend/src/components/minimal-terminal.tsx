@@ -181,6 +181,7 @@ export function TerminalHeading({
   };
 
   const popoverKey = pane?.paneId ?? win.windowId;
+  const renameChord = useActionChord("rename-window");
 
   return (
     <div
@@ -208,7 +209,7 @@ export function TerminalHeading({
             className="min-w-0 border-b border-accent-green bg-transparent px-0 py-0 text-left font-mono text-[13px] font-semibold leading-[18px] text-text-primary outline-none"
           />
         ) : (
-          <Tip label="Click to rename">
+          <Tip label="Click to rename" kbd={renameChord}>
             <button
               type="button"
               onClick={handleStartRename}

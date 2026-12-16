@@ -203,16 +203,14 @@ test.describe("Full-height sidebar — the sidebar head over the bar's left end"
     expect(focused, "the Row 1 sidebar toggle never received keyboard focus").toBe(true);
 
     // Row 1 controls then Row 2 SidebarHead brand link:
-    // Toggle -> Back -> Forward -> Host details -> + Tab primary -> + Tab caret -> More controls -> HexoKit home
-    const primary = page.getByTestId("new-split-primary");
-    let reachedPrimary = false;
-    for (let i = 0; i < 10 && !reachedPrimary; i++) {
+    // Toggle -> Back -> Forward -> Host details -> + New -> More controls -> HexoKit home
+    const newTrigger = page.getByTestId("new-split-caret");
+    let reachedNew = false;
+    for (let i = 0; i < 10 && !reachedNew; i++) {
       await page.keyboard.press("Tab");
-      reachedPrimary = await primary.evaluate((el) => el === document.activeElement);
+      reachedNew = await newTrigger.evaluate((el) => el === document.activeElement);
     }
-    expect(reachedPrimary, "new-split-primary never received keyboard focus").toBe(true);
-    await page.keyboard.press("Tab");
-    expect(await page.getByTestId("new-split-caret").evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(reachedNew, "new-split-caret never received keyboard focus").toBe(true);
 
     const brand = page.getByRole("link", { name: "HexoKit home" });
     let reachedBrand = false;
