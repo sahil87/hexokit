@@ -281,7 +281,7 @@ func TestPRNudgePollFoldSharesObservedKeys(t *testing.T) {
 		h.pollResults <- result
 	}
 	h.mu.Lock()
-	_, observed := h.foldPollResults()
+	_, observed, _ := h.foldPollResults()
 	h.mu.Unlock()
 	if len(observed) != 1 || len(observed["srv"]) != 2 {
 		t.Fatalf("unexpected observed keys: %v", observed)

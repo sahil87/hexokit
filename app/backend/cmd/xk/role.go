@@ -107,7 +107,7 @@ func runRole(cmd *cobra.Command, token string) error {
 
 	// Target the pane's OWN server via -S <socket> derived from the original
 	// $TMUX (internal/tmux's init() strips $TMUX from the process — see
-	// writeAgentStateImpl for the full rationale), never a bare invocation.
+	// hookOptionBatch for the full rationale), never a bare invocation.
 	// agent hook's never-fail contract lets it degrade to the default socket
 	// here; this command must NOT: a bare invocation would resolve $TMUX_PANE
 	// against — and radio-clear @rk_win_role across — whichever server owns the

@@ -1877,3 +1877,88 @@ func TestSSEHubNotifyHostsChanged(t *testing.T) {
 		t.Fatalf("Server.NotifyHostsChanged gen = %d, want 1", gotGen)
 	}
 }
+
+type stubChatStatsObserver struct {
+	mu            sync.Mutex
+	observedSrv   []string
+	observedPanes int
+	retained      []map[string]bool
+	retainedSrvs  []map[string]bool
+}
+
+func (s *stubChatStatsObserver) ObserveWindows(server string, windows []*tmux.WindowInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.observedSrv = append(s.observedSrv, server)
+	for _, w := range windows {
+		s.observedPanes += len(w.Panes)
+	}
+}
+
+func (s *stubChatStatsObserver) Retain(livePanes map[string]bool, polledServers map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lp := make(map[string]bool, len(livePanes))
+	for k, v := range livePanes {
+		lp[k] = v
+	}
+	ps := make(map[string]bool, len(polledServers))
+	for k, v := range polledServers {
+		ps[k] = v
+	}
+	s.retained = append(s.retained, lp)
+	s.retainedSrvs = append(s.retainedSrvs, ps)
+}
+
+func TestSSEHubChatStatsObserverAndWakeSSE(t *testing.T) {
+	sf := &mockSessionFetcher{
+		result: []sessions.ProjectSession{{
+			Name: "proj",
+			Windows: []tmux.WindowInfo{{
+				WindowID: "@1",
+				Name:     "w1",
+				Panes: []tmux.PaneInfo{{
+					PaneID:          "%1",
+					AgentPID:        42,
+					AgentState:      tmux.AgentStateIdle,
+					AgentProvider:   "claude",
+					AgentSessionRef: "sess-1",
+				}},
+			}},
+		}},
+	}
+	_, srv := NewTestRouterAndServer(slog.New(slog.NewTextHandler(io.Discard, nil)), sf, nil, "test-host")
+	srv.WakeSSE("srv-a") // safe no-op before hub init
+
+	obs := &stubChatStatsObserver{}
+	srv.SetChatStatsObserver(obs)
+
+	res := srv.sseHub.pollServerUnit(context.Background(), "srv-a", true)
+	if !res.polled || !res.livePanes[waitingKey("srv-a", "%1")] {
+		t.Fatalf("pollServerUnit result = %+v, want polled with livePane %%1", res)
+	}
+	obs.mu.Lock()
+	if len(obs.observedSrv) != 1 || obs.observedSrv[0] != "srv-a" || obs.observedPanes != 1 {
+		t.Fatalf("ObserveWindows calls = (%v, %d), want ([srv-a], 1)", obs.observedSrv, obs.observedPanes)
+	}
+	obs.mu.Unlock()
+
+	// WakeSSE triggers the hub's wake channel for the target server.
+	wakeCh := srv.sseHub.wakeChannel("srv-a")
+	srv.WakeSSE("srv-a")
+	select {
+	case <-wakeCh:
+	default:
+		t.Fatal("WakeSSE did not signal wakeChannel for srv-a")
+	}
+
+	// Reaping a dead server notifies Retain with empty live panes for that server.
+	srv.sseHub.mu.Lock()
+	srv.sseHub.reapServerLocked("srv-a")
+	srv.sseHub.mu.Unlock()
+	obs.mu.Lock()
+	if len(obs.retainedSrvs) != 1 || !obs.retainedSrvs[0]["srv-a"] || len(obs.retained[0]) != 0 {
+		t.Fatalf("reap Retain = (panes=%v srvs=%v), want empty panes for srv-a", obs.retained, obs.retainedSrvs)
+	}
+	obs.mu.Unlock()
+}

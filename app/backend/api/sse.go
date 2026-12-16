@@ -235,6 +235,15 @@ func normalizeConnID(raw string) string {
 // cache without needing the bootstrap.
 const orderBootstrapMaxAttempts = 3
 
+// ChatStatsObserver receives per-server window snapshots from the SSE poll
+// loop to asynchronously compute and stamp @rk_pane_context_usage.
+// Retain expects livePanes keys formatted as server + "\x00" + paneID
+// (matching api.waitingKey and daemon.ChatStatsPaneKey).
+type ChatStatsObserver interface {
+	ObserveWindows(server string, windows []*tmux.WindowInfo)
+	Retain(livePanes map[string]bool, polledServers map[string]bool)
+}
+
 type sseHub struct {
 	mu sync.RWMutex
 	// clients is the per-server routing index: each entry is a subscription
@@ -409,10 +418,12 @@ type sseHub struct {
 	// so every access must hold autoNameMu. The tracker is otherwise
 	// self-contained once published (own mutex; deliver closure wired by the
 	// publisher), so callers use the snapshot without holding the lock.
-	autoNameMu sync.Mutex
-	autoName   *autoNameTracker
-	prNudgeMu  sync.Mutex
-	prNudge    *prNudgeTracker
+	autoNameMu  sync.Mutex
+	autoName    *autoNameTracker
+	prNudgeMu   sync.Mutex
+	prNudge     *prNudgeTracker
+	chatStatsMu sync.Mutex
+	chatStats   ChatStatsObserver
 	// Central reap records names under h.mu. The poll loop drains them
 	// after unlocking so retirement never calls into the tracker under h.mu.
 	retiredPRNudgeServers map[string]bool
@@ -666,6 +677,18 @@ func (h *sseHub) setPRNudge(enabled bool, deliver prNudgeDelivery) {
 
 func (h *sseHub) getOperatorQueue() *operatorQueueTracker {
 	return h.operatorQueue
+}
+
+func (h *sseHub) getChatStats() ChatStatsObserver {
+	h.chatStatsMu.Lock()
+	defer h.chatStatsMu.Unlock()
+	return h.chatStats
+}
+
+func (h *sseHub) setChatStats(obs ChatStatsObserver) {
+	h.chatStatsMu.Lock()
+	defer h.chatStatsMu.Unlock()
+	h.chatStats = obs
 }
 
 // getAutoName returns the hub's current auto-name tracker snapshot (nil =
@@ -2092,6 +2115,18 @@ func liveWindowKeys(server string, windows []*tmux.WindowInfo) map[string]bool {
 	return live
 }
 
+func livePaneKeys(server string, windows []*tmux.WindowInfo) map[string]bool {
+	live := make(map[string]bool)
+	for _, window := range windows {
+		for i := range window.Panes {
+			if window.Panes[i].PaneID != "" {
+				live[waitingKey(server, window.Panes[i].PaneID)] = true
+			}
+		}
+	}
+	return live
+}
+
 // pollUnitResult carries one completed per-server poll unit's outcome back to
 // the poll goroutine, which folds all completed results at the top of a tick.
 // Unit goroutines never touch the poll goroutine's fold accumulators directly
@@ -2103,6 +2138,7 @@ type pollUnitResult struct {
 	gone   bool
 	// Shared by the tracker retention sweeps after a successful observation.
 	liveWindows map[string]bool
+	livePanes   map[string]bool
 }
 
 func (h *sseHub) poll(ctx context.Context) {
@@ -2126,7 +2162,7 @@ func (h *sseHub) poll(ctx context.Context) {
 		// host-global broadcasts, or the sweeps below.
 		//
 		h.mu.Lock()
-		retiredServers, observed := h.foldPollResults()
+		retiredServers, observed, observedPanes := h.foldPollResults()
 		// The sweep below runs unlocked, so it may only see a map that has been
 		// swapped out; the live one stays under h.mu for reapServerLocked.
 		var retiredPRNudgeServers map[string]bool
@@ -2137,10 +2173,13 @@ func (h *sseHub) poll(ctx context.Context) {
 		h.mu.Unlock()
 
 		// Combine each server's observed keys once, outside the hub lock.
-		liveWindows, polledServers := map[string]bool{}, map[string]bool{}
+		liveWindows, livePanes, polledServers := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for server, windows := range observed {
 			polledServers[server] = true
 			maps.Copy(liveWindows, windows)
+		}
+		for _, panes := range observedPanes {
+			maps.Copy(livePanes, panes)
 		}
 		// A failed poll cannot prune windows on a live socket.
 		if h.waitingPush != nil {
@@ -2148,6 +2187,9 @@ func (h *sseHub) poll(ctx context.Context) {
 		}
 		if autoName := h.getAutoName(); autoName != nil {
 			autoName.retain(liveWindows, polledServers)
+		}
+		if chatStats := h.getChatStats(); chatStats != nil {
+			chatStats.Retain(livePanes, polledServers)
 		}
 		if tracker := h.getPRNudge(); tracker != nil {
 			tracker.retain(liveWindows, polledServers)
@@ -2280,9 +2322,10 @@ func (h *sseHub) poll(ctx context.Context) {
 
 // foldPollResults releases claims and reaps gone servers and idle departures.
 // Only the watcher can change always-on membership.
-func (h *sseHub) foldPollResults() (retiredServers map[string]bool, observed map[string]map[string]bool) {
+func (h *sseHub) foldPollResults() (retiredServers map[string]bool, observed map[string]map[string]bool, observedPanes map[string]map[string]bool) {
 	retiredServers = map[string]bool{}
 	observed = map[string]map[string]bool{}
+	observedPanes = map[string]map[string]bool{}
 	for {
 		select {
 		case res := <-h.pollResults:
@@ -2303,6 +2346,7 @@ func (h *sseHub) foldPollResults() (retiredServers map[string]bool, observed map
 				continue
 			}
 			observed[res.server] = res.liveWindows
+			observedPanes[res.server] = res.livePanes
 		default:
 			return
 		}
@@ -2356,6 +2400,9 @@ func (h *sseHub) reapServerLocked(server string) {
 	}
 	if queue := h.getOperatorQueue(); queue != nil {
 		queue.retain(nil, retired)
+	}
+	if chatStats := h.getChatStats(); chatStats != nil {
+		chatStats.Retain(nil, retired)
 	}
 }
 
@@ -2473,6 +2520,7 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	res.polled = true
 	windows := windowsInSessions(result)
 	res.liveWindows = liveWindowKeys(server, windows)
+	res.livePanes = livePaneKeys(server, windows)
 	if h.waitingPush != nil {
 		h.waitingPush.notifyWaiting(server, windows)
 	}
@@ -2484,6 +2532,9 @@ func (h *sseHub) pollServerUnit(ctx context.Context, server string, invalidateCa
 	}
 	if tracker := h.getPRNudge(); tracker != nil {
 		tracker.advance(server, windows)
+	}
+	if chatStats := h.getChatStats(); chatStats != nil {
+		chatStats.ObserveWindows(server, windows)
 	}
 
 	jsonBytes, err := json.Marshal(result)

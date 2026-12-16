@@ -306,16 +306,28 @@ preserve spaces (a miss, never a wrong pid). The process-inspection primitives:
   `processPPIDFn` / `processArgsFn`) so the walk is unit-testable without a
   real ancestor chain (mirrors `agentProcessAlive` / `findPortOwner`).
 
-**Write** (`writeAgentStateImpl`): **one** `tmux [-S <socket>]` exec carrying two
-`;`-chained `set-option` commands as discrete argv elements —
-`set-option -pt <pane> @rk_pane_agent_state <value> ; set-option -pt <pane>
-@rk_agent_state <value>` (tmux command chaining, no shell — Constitution §I) —
-via `exec.CommandContext` with a 5s timeout — value formatted by the pure
-`formatAgentStateValue`. The dual-write exists because fab-kit reads only the
-retired unscoped pane name until its new-then-old read ships; the
-`writeAgentSessionImpl` stamp dual-writes its two option names through the same
-shape. The
-server is targeted via `-S <socket>` derived from **`tmux.OriginalTMUX`, NOT
+**Batched tmux I/O (`readHookPaneSnapshot` + `hookOptionBatch`)**: every hook
+fire makes **0 `gig` calls** and at most **2 `tmux` invocations** (≤ 1 read + ≤ 1
+write) (393a):
+
+- **Read** (`readHookPaneSnapshot`): lazily executes at most **one**
+  `tmux [-S <socket>] display-message -p -t <pane>` fetching
+  `#{@rk_pane_agent_state}\t#{@rk_pane_agent_session}\t#{@rk_pane_context_usage}\t#{@rk_pane_step_start}`
+  (only when `pid > 0` for `nestedPaneAgent` or on `stamp`/`session_start`
+  session-rotation checks; 0 reads otherwise). Indirects through
+  `agentHookTmuxOutput`.
+- **Write** (`hookOptionBatch`): collects all pane-option writes and unsets for
+  the fire in semantic order — `@rk_pane_agent_turn` (before state so
+  cancellation evidence never races `idle`), dual-written
+  `@rk_pane_agent_state`/`@rk_agent_state`, dual-written
+  `@rk_pane_agent_session`/`@rk_pane_chat`, `@rk_pane_agent_result`, and
+  `@rk_pane_step_start` / compaction & rotation unsets — and flushes them in
+  **one** `tmux [-S <socket>]` exec chaining discrete `";"` argv elements (no
+  shell — Constitution §I) via `agentHookTmuxRun` with a 5s timeout. The
+  dual-write keeps both the scope-named option and the retired unscoped name
+  current during the deprecation window.
+
+The server is targeted via `-S <socket>` derived from **`tmux.OriginalTMUX`, NOT
 `os.Getenv("TMUX")`**: `internal/tmux`'s `init()` strips `$TMUX` from the process
 (so the daemon's bare tmux calls hit the default socket), and importing that
 package here triggers that strip; `OriginalTMUX` captures the caller's real socket
@@ -1532,9 +1544,9 @@ forever).
 
 ### Dual-write both pane names in one chained exec
 **Decision**: `xk agent hook` writes both `@rk_pane_agent_state`/`@rk_agent_state`
-(and both agent-session names, `@rk_pane_agent_session`/`@rk_pane_chat`) in one
-`;`-chained tmux exec (the shared `dualWritePaneOption` helper) — discrete argv
-elements, no shell.
+(and both agent-session names, `@rk_pane_agent_session`/`@rk_pane_chat`) inside
+its single `;`-chained tmux exec (`hookOptionBatch`) — discrete argv elements,
+no shell.
 **Why**: fab-kit reads only the legacy unscoped agent-state name until its
 new-then-old read
 ships; the migration copies old→new, never new→old, so a write-side switch would
@@ -1615,14 +1627,15 @@ treating every Stop as idle.
 
 ## Context Usage and Step TPS (`@rk_pane_context_usage`, `@rk_pane_step_start`)
 
-At turn boundaries (`idle`, `tool_start`, `waiting`, `session_end`), `xk agent hook` resolves the pane's `<cli>:<id>` reference (from the hook stdin payload's `chatField` or the pane's existing `@rk_pane_agent_session`) and calls `gigfacts.ChatStats(ctx, ref)` (`gig chat stats <ref> --json`) to read the latest turn's `used_tokens`, `capacity_tokens`, `output_tokens`, `tps`, `model`, `effort`, and `observed_at`. Lifecycle state (`@rk_pane_agent_state`) and session identity (`@rk_pane_agent_session`) always write first so a slow or failing stats read cannot delay the state transition.
+Context usage and step-level throughput split cleanly between the hook hot path (ephemeral timestamps and clears only, 0 `gig` calls) and the daemon's async `daemon.ChatStatsWorker` (`app/backend/internal/daemon/chatstats.go`) (393a):
 
-- **Step-TPS bracketing (`@rk_pane_step_start`, `tmux.PaneStepStartOption`)**: On `turn_start`, `tool_end`, and `active`, `xk agent hook` writes `<epoch_ms>:<pid>` to `@rk_pane_step_start`. When `gig chat stats` returns `output_tokens > 0` with `tps == nil` (for CLIs whose transcripts record completion timestamps only), `xk agent hook` computes step-level TPS as `round1(output_tokens / ((now_ms - step_start_ms) / 1000.0))` when the step PID matches and the elapsed duration lies in `[200ms, 600_000ms]`. If a subsequent fire (such as Claude Code's `Notification(idle_prompt)` after `Stop`) observes the same `(observed_unix, pid, session_ref)` after `@rk_pane_step_start` was cleared, the existing TPS for that observation is preserved across 7-, 8-, and 9-segment values.
-- **Compaction and session rotation**: On `session_start` / `stamp` with `source == "clear"` or a mid-turn source (`compact`), or when the incoming `<cli>:<id>` differs from the pane's existing `@rk_pane_context_usage` session reference, `xk agent hook` unsets `@rk_pane_context_usage` and `@rk_pane_step_start`. When `gigfacts.ChatStats` returns `ErrChatStatsUnavailable` (`gig` exit 1 — no valid current-window measurement), `@rk_pane_context_usage` is unset; when `gig` is older (`ErrInvalidChat` on exit 2) or not installed, `@rk_pane_context_usage` is left untouched and the hook exits 0.
-- **Read and reconciliation (`internal/tmux`, `internal/sessions`, `cmd/xk`)**: `#{@rk_pane_context_usage}` is field 12 of `paneFormat` (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>[|<effort>]]`), parsed by `parsePaneContextUsage` (accepting 7, 8, or 9 pipe-separated segments, with `model` and `effort` sanitized via `SanitizeContextModel`) into `PaneInfo.ContextUsage *PaneContextUsage` (`UsedTokens`, `CapacityTokens`, `Percent`, `OutputTokens`, `TPS`, `Model`, `Effort`, `ObservedAt`, `AgentSession`). `parsePanes` zeroes `ContextUsage` whenever the agent PID is stale/dead, differs from `@rk_pane_agent_state`'s PID, or `AgentSession` differs from the pane's reconciled `AgentProvider:AgentSessionRef`. `sessions.FetchSessions` rolls `ContextUsage` up to `WindowInfo.ContextUsage` (active pane first, else first set), and `xk mux panes --json` and `xk status --json` project the `snake_case` `CLIContextUsage` (`ToCLI()`) under `context_usage`. (261212-q983) (261212-12r9)
+- **Hook-side bracketing & clears (`cmd/xk/agent_hook.go`)**: On `turn_start`, `tool_end`, and `active`, `xk agent hook` stamps `<epoch_ms>:<pid>` into `@rk_pane_step_start` (`tmux.PaneStepStartOption`) inside its single batched write. On `session_start` / `stamp` with `source == "clear"`, a mid-turn source (`compact`), or a `<cli>:<id>` differing from the pane's existing `@rk_pane_context_usage` session reference, `xk agent hook` unsets `@rk_pane_context_usage` and `@rk_pane_step_start` inside the same batched write. On `idle`, `tool_start`, `waiting`, and `session_end`, the hook invokes zero `gig` commands and leaves `@rk_pane_step_start` intact for the daemon worker to consume.
+- **Daemon async derivation (`daemon.ChatStatsWorker`)**: Wired into `sseHub.pollServerUnit` (`ObserveWindows`, non-blocking) and post-fold/reap `Retain`, with `NotifyPane(server, paneID)` exposed for direct single-pane refresh. A semaphore caps concurrent `gigfacts.ChatStats` queries (default `4`), per-`(server, paneID)` in-flight tracking coalesces overlapping bursts through a unified `runPaneLoop`, and steady-state observations with unchanged `(sessionRef, agentPID, state, stateEpoch, stepStartMS)` (including pre-populated daemon-start panes with no pending step start) trigger zero `gig` calls. Queries trigger on `idle`/`waiting` observations, mid-turn `tool_start` (`active` epoch advances while `@rk_pane_step_start` stays unchanged), transitions to `unknown` while a live `(agentPID, ref)` remains, or `NotifyPane`.
+- **TPS calculation, stamping, and error handling**: `ChatStatsWorker` calls `gigfacts.ChatStats(ctx, ref)` over `internal/stdioexec`'s warm `gig serve --stdio` pool and writes pane options via `tmux.SetPaneOption` / `tmux.UnsetPaneOption` over `internal/tmux`'s persistent `tmux -C` command pipe, firing `OnStamped(server)` (wired to `apiServer.WakeSSE`) so connected clients receive updated context usage without waiting for the safety poll. Native `*stats.TPS > 0` wins; otherwise step-level TPS computes `round1(output_tokens / (elapsed_ms / 1000.0))` when `stepPID == pid` and elapsed duration lies in `[200ms, 600_000ms]` (preferring `observedTime - stepStart` when in range and `<= now`, falling back to `now - stepStart`); repeat observations of the same `(observed_unix, pid, session_ref)` after `@rk_pane_step_start` is cleared preserve existing TPS across 7-, 8-, and 9-segment values. On `ErrChatStatsUnavailable`, `@rk_pane_context_usage` is unset and `OnStamped` fires; on `ErrInvalidChat` (older `gig`) or transient errors, existing `@rk_pane_context_usage` remains untouched.
+- **Read and reconciliation (`internal/tmux`, `internal/sessions`, `cmd/xk`)**: `#{@rk_pane_context_usage}` is field 12 (`<used>|<capacity>|<tps>|<observed_unix>|<pid>|<session_ref>|<model>[|<output>[|<effort>]]`) and `#{@rk_pane_step_start}` is field 17 of `paneFormat`, parsed into `PaneInfo.ContextUsage *PaneContextUsage` (`UsedTokens`, `CapacityTokens`, `Percent`, `OutputTokens`, `TPS`, `Model`, `Effort`, `ObservedAt`, `AgentSession`) plus unserialized `ContextUsageRaw` and `StepStartRaw` (`json:"-"`) for the daemon worker. `parsePanes` zeroes `ContextUsage`, `ContextUsageRaw`, and `StepStartRaw` whenever the agent PID is stale/dead (and zeroes `ContextUsage` when PID or `AgentSession` mismatches). `sessions.FetchSessions` rolls `ContextUsage` up to `WindowInfo.ContextUsage` (active pane first, else first set), and `xk mux panes --json` and `xk status --json` project the `snake_case` `CLIContextUsage` (`ToCLI()`) under `context_usage`. (261212-q983) (261212-12r9) (393a)
 
-### Hook-time `@rk_pane_context_usage` stamp instead of daemon derive-tick polling
-**Decision**: Query `gig chat stats` inside `xk agent hook` at turn transitions and store the compact result in the `@rk_pane_context_usage` tmux pane option, read by the daemon in the existing `list-panes` batch call.
-**Why**: Constitution Principle III forbids running `gig` on the daemon derive tick, and reading a tmux pane option adds zero subprocesses or file I/O to the SSE loop.
-**Rejected**: Polling `gig chat stats` or transcript files inside `sessions.FetchSessions` — violates Constitution Principle III and adds per-pane I/O latency to every SSE tick.
-*Introduced by*: 261212-q983-pane-context-stats-backend
+### Daemon async `ChatStatsWorker` over warm pipes instead of hook-time `gig chat stats`
+**Decision**: Keep `@rk_pane_step_start` stamped and compaction/session-change clears inside `xk agent hook`'s single batched tmux write (0 `gig` calls), and run `gigfacts.ChatStats` asynchronously inside `daemon.ChatStatsWorker` over `internal/stdioexec` (`gig serve --stdio`) and `internal/tmux` (`tmux -C`), waking SSE on stamp.
+**Why**: Constitution Principle III forbids spawning `gig` on hook or derive-tick hot paths; a short-lived hook process cannot reuse the daemon's warm `gig --stdio` and `tmux -C` pipes, whereas the daemon async worker rides both (~0.2–0.5 ms), deduplicates steady-state polls, bounds concurrency, and keeps `@rk_pane_step_start` timestamps exact (Constitution Principle X).
+**Rejected**: Running `gig chat stats` synchronously inside `xk agent hook` (cold-forks `gig` on every turn/tool boundary and violates Constitution III); running `gig` synchronously inside `sessions.FetchSessions` (blocks SSE derive ticks).
+*Introduced by*: 261216-393a-agent-hook-batch-and-daemon-chatstats

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -203,7 +204,84 @@ func TestResolveAgentPIDWithoutFacts(t *testing.T) {
 	}
 }
 
-// captureWrite installs a writeAgentState seam that records its last call.
+// agentHookTmuxRunIsDefault distinguishes TestMain's panicking guard from a
+// test-installed recorder so captureWrite / captureAgentSession /
+// captureHookOptions compose cleanly on the single agentHookTmuxRun seam.
+var agentHookTmuxRunIsDefault bool
+
+func chainHookTmuxRun(t *testing.T, fn func(args []string)) {
+	t.Helper()
+	orig := agentHookTmuxRun
+	origDefault := agentHookTmuxRunIsDefault
+	agentHookTmuxRunIsDefault = false
+	agentHookTmuxRun = func(ctx context.Context, args []string) error {
+		if !origDefault {
+			if err := orig(ctx, args); err != nil {
+				return err
+			}
+		}
+		fn(args)
+		return nil
+	}
+	t.Cleanup(func() {
+		agentHookTmuxRun = orig
+		agentHookTmuxRunIsDefault = origDefault
+	})
+}
+
+func parseHookBatchOps(args []string) []hookOptionOp {
+	start := 0
+	if len(args) >= 2 && args[0] == "-S" {
+		start = 2
+	}
+	rest := args[start:]
+	var ops []hookOptionOp
+	for len(rest) > 0 {
+		end := slices.Index(rest, ";")
+		var cmd []string
+		if end < 0 {
+			cmd = rest
+			rest = nil
+		} else {
+			cmd = rest[:end]
+			rest = rest[end+1:]
+		}
+		switch {
+		case len(cmd) == 5 && cmd[0] == "set-option" && cmd[1] == "-pt":
+			ops = append(ops, hookOptionOp{pane: cmd[2], option: cmd[3], value: cmd[4]})
+		case len(cmd) == 6 && cmd[0] == "set-option" && cmd[1] == "-p" && cmd[2] == "-u" && cmd[3] == "-t":
+			ops = append(ops, hookOptionOp{pane: cmd[4], option: cmd[5], unset: true})
+		}
+	}
+	return ops
+}
+
+func setHookPaneSnapshot(t *testing.T, snap hookPaneSnapshot) {
+	t.Helper()
+	orig := agentHookTmuxOutput
+	agentHookTmuxOutput = func(_ context.Context, _ []string) ([]byte, error) {
+		return []byte(strings.Join([]string{snap.agentState, snap.agentSession, snap.contextUsage, snap.stepStart}, "\t") + "\n"), nil
+	}
+	t.Cleanup(func() { agentHookTmuxOutput = orig })
+}
+
+func captureHookOptions(t *testing.T) map[string]string {
+	t.Helper()
+	opts := map[string]string{}
+	chainHookTmuxRun(t, func(args []string) {
+		for _, op := range parseHookBatchOps(args) {
+			if op.unset {
+				delete(opts, op.option)
+			} else {
+				opts[op.option] = op.value
+			}
+		}
+	})
+	return opts
+}
+
+// captureWrite installs an agentHookTmuxRun observer that records the last
+// @rk_pane_agent_state write from the batched tmux invocation.
 type writeCall struct {
 	called bool
 	pane   string
@@ -214,12 +292,22 @@ type writeCall struct {
 func captureWrite(t *testing.T) *writeCall {
 	t.Helper()
 	rec := &writeCall{}
-	orig := writeAgentStateFn
-	writeAgentStateFn = func(_ context.Context, pane, state string, pid int) {
-		rec.called = true
-		rec.pane, rec.state, rec.pid = pane, state, pid
-	}
-	t.Cleanup(func() { writeAgentStateFn = orig })
+	chainHookTmuxRun(t, func(args []string) {
+		for _, op := range parseHookBatchOps(args) {
+			if op.unset || op.option != tmux.AgentStateOption {
+				continue
+			}
+			parts := strings.Split(op.value, ":")
+			pid := 0
+			if len(parts) == 3 {
+				pid, _ = strconv.Atoi(parts[2])
+			}
+			rec.called = true
+			rec.pane = op.pane
+			rec.state = parts[0]
+			rec.pid = pid
+		}
+	})
 	return rec
 }
 
@@ -306,24 +394,30 @@ func TestRunAgentHookWritesTwoSegmentWhenWalkFails(t *testing.T) {
 	}
 }
 
-// agentSessionCall records a single writeAgentSession invocation for the test
-// seam.
+// agentSessionCall records the @rk_pane_agent_session write from the batched
+// tmux invocation for unit tests.
 type agentSessionCall struct {
 	called             bool
 	pane, provider, id string
 }
 
-// captureAgentSession swaps the writeAgentSession seam for one that records its
-// arguments.
+// captureAgentSession installs an agentHookTmuxRun observer that records the
+// last @rk_pane_agent_session write from the batched tmux invocation.
 func captureAgentSession(t *testing.T) *agentSessionCall {
 	t.Helper()
 	rec := &agentSessionCall{}
-	orig := writeAgentSessionFn
-	writeAgentSessionFn = func(_ context.Context, pane, provider, sessionID string) {
-		rec.called = true
-		rec.pane, rec.provider, rec.id = pane, provider, sessionID
-	}
-	t.Cleanup(func() { writeAgentSessionFn = orig })
+	chainHookTmuxRun(t, func(args []string) {
+		for _, op := range parseHookBatchOps(args) {
+			if op.unset || op.option != agentSessionOption {
+				continue
+			}
+			provider, id, _ := strings.Cut(op.value, ":")
+			rec.called = true
+			rec.pane = op.pane
+			rec.provider = provider
+			rec.id = id
+		}
+	})
 	return rec
 }
 
@@ -728,17 +822,22 @@ func TestIsAgentStateValidator(t *testing.T) {
 	}
 }
 
-// captureDualWriteArgv points the dual-write tmux seam at an argv recorder,
+// captureDualWriteArgv points the single write tmux seam at an argv recorder,
 // returning the recorder for assertions.
 func captureDualWriteArgv(t *testing.T) *[][]string {
 	t.Helper()
 	var captured [][]string
 	orig := agentHookTmuxRun
+	origDefault := agentHookTmuxRunIsDefault
+	agentHookTmuxRunIsDefault = false
 	agentHookTmuxRun = func(_ context.Context, args []string) error {
 		captured = append(captured, args)
 		return nil
 	}
-	t.Cleanup(func() { agentHookTmuxRun = orig })
+	t.Cleanup(func() {
+		agentHookTmuxRun = orig
+		agentHookTmuxRunIsDefault = origDefault
+	})
 	return &captured
 }
 
@@ -766,7 +865,11 @@ func assertDualWriteArgv(t *testing.T, args []string, pane, option, legacy, valu
 
 func TestWriteAgentStateImplDualWritesBothNames(t *testing.T) {
 	captured := captureDualWriteArgv(t)
-	writeAgentStateImpl(context.Background(), "%3", agentStateActive, 4242)
+	var batch hookOptionBatch
+	val := formatAgentStateValue(agentStateActive, hookNowFn().Unix(), 4242)
+	batch.set("%3", tmux.AgentStateOption, val)
+	batch.set("%3", tmux.LegacyAgentStateOption, val)
+	batch.flush(context.Background())
 	if len(*captured) != 1 {
 		t.Fatalf("tmux invocations = %d, want 1 (chained dual-write)", len(*captured))
 	}
@@ -775,32 +878,21 @@ func TestWriteAgentStateImplDualWritesBothNames(t *testing.T) {
 	if strings.Count(joined, tmux.AgentStateOption) != 1 || strings.Count(joined, tmux.LegacyAgentStateOption) != 1 {
 		t.Errorf("argv %v must carry %s and %s exactly once each", args, tmux.AgentStateOption, tmux.LegacyAgentStateOption)
 	}
-	// The value is epoch-stamped at write time; assert the shared value shape
-	// (identical across both writes) rather than the exact epoch.
-	var values []string
-	for i, a := range args {
-		if strings.HasPrefix(a, agentStateActive+":") {
-			values = append(values, a)
-			_ = i
-		}
-	}
-	if len(values) != 2 || values[0] != values[1] {
-		t.Errorf("dual-write values = %v, want two identical <state>:<epoch>:<pid> values", values)
-	}
-	if !strings.HasSuffix(values[0], ":4242") {
-		t.Errorf("value %q missing the pid segment", values[0])
-	}
-	assertDualWriteArgv(t, args, "%3", tmux.AgentStateOption, tmux.LegacyAgentStateOption, values[0])
+	assertDualWriteArgv(t, args, "%3", tmux.AgentStateOption, tmux.LegacyAgentStateOption, val)
 }
 
 func TestWriteAgentSessionImplDualWritesBothNames(t *testing.T) {
 	captured := captureDualWriteArgv(t)
-	writeAgentSessionImpl(context.Background(), "%3", "claude", "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37")
+	var batch hookOptionBatch
+	val := "claude:6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
+	batch.set("%3", agentSessionOption, val)
+	batch.set("%3", tmux.LegacyAgentSessionOption, val)
+	batch.flush(context.Background())
 	if len(*captured) != 1 {
 		t.Fatalf("tmux invocations = %d, want 1 (chained dual-write)", len(*captured))
 	}
 	args := (*captured)[0]
-	assertDualWriteArgv(t, args, "%3", agentSessionOption, tmux.LegacyAgentSessionOption, "claude:6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37")
+	assertDualWriteArgv(t, args, "%3", agentSessionOption, tmux.LegacyAgentSessionOption, val)
 	// The retired two-generations-back name is never written.
 	if slices.Contains(args, "@rk_chat") {
 		t.Errorf("argv %v must never set @rk_chat", args)
@@ -811,10 +903,17 @@ func TestDualWriteNeverFailsOnTmuxError(t *testing.T) {
 	// The never-fail contract survives a failing chain (e.g. the second
 	// set-option failing): the error is swallowed, not propagated.
 	orig := agentHookTmuxRun
+	origDefault := agentHookTmuxRunIsDefault
+	agentHookTmuxRunIsDefault = false
 	agentHookTmuxRun = func(_ context.Context, _ []string) error { return fmt.Errorf("boom") }
-	t.Cleanup(func() { agentHookTmuxRun = orig })
-	writeAgentStateImpl(context.Background(), "%3", agentStateActive, 0)
-	writeAgentSessionImpl(context.Background(), "%3", "claude", "abc123")
+	t.Cleanup(func() {
+		agentHookTmuxRun = orig
+		agentHookTmuxRunIsDefault = origDefault
+	})
+	var batch hookOptionBatch
+	batch.set("%3", tmux.AgentStateOption, formatAgentStateValue(agentStateActive, 1700000000, 0))
+	batch.set("%3", agentSessionOption, "claude:abc123")
+	batch.flush(context.Background())
 }
 
 // --- multi-provider writer coverage (agent_registry.go descriptors) ----------
@@ -1007,185 +1106,181 @@ func TestRunAgentHookAgyStopFullyIdleGate(t *testing.T) {
 	}
 }
 
-func TestRunAgentHookStepTPSAndContextUsageStamping(t *testing.T) {
+func TestRunAgentHookBatchedIOAndZeroGigCalls(t *testing.T) {
 	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
 	t.Setenv("TMUX_PANE", "%7")
-	captureWrite(t)
-	captureAgentSession(t)
+	// Clear PATH so any accidental `gig` subprocess spawn would fail loudly if
+	// attempted, and verify zero gig calls occur on every hook moment.
+	t.Setenv("PATH", t.TempDir())
+
 	origComm := processCommFn
 	processCommFn = func(_ context.Context, _ int) string { return "claude" }
 	t.Cleanup(func() { processCommFn = origComm })
 
-	options := map[string]string{}
-	origGet, origSet, origUnset, origNow, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn
-	t.Cleanup(func() {
-		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn = origGet, origSet, origUnset, origNow, origStats
-	})
-	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
-	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
-	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
-
 	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)
+	origNow := hookNowFn
 	hookNowFn = func() time.Time { return t0 }
+	t.Cleanup(func() { hookNowFn = origNow })
 
-	// 1. turn_start stamps @rk_pane_step_start.
+	options := map[string]string{}
+	var readCalls [][]string
+	origOut := agentHookTmuxOutput
+	agentHookTmuxOutput = func(_ context.Context, args []string) ([]byte, error) {
+		readCalls = append(readCalls, args)
+		return []byte(strings.Join([]string{
+			options[tmux.AgentStateOption],
+			options[tmux.AgentSessionOption],
+			options[tmux.PaneContextUsageOption],
+			options[tmux.PaneStepStartOption],
+		}, "\t") + "\n"), nil
+	}
+	t.Cleanup(func() { agentHookTmuxOutput = origOut })
+
+	var writeCalls [][]string
+	origRun := agentHookTmuxRun
+	origDefault := agentHookTmuxRunIsDefault
+	agentHookTmuxRunIsDefault = false
+	agentHookTmuxRun = func(_ context.Context, args []string) error {
+		writeCalls = append(writeCalls, args)
+		for _, op := range parseHookBatchOps(args) {
+			if op.unset {
+				delete(options, op.option)
+			} else {
+				options[op.option] = op.value
+			}
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		agentHookTmuxRun = origRun
+		agentHookTmuxRunIsDefault = origDefault
+	})
+
+	// Every moment executes <= 1 read + <= 1 write (<= 2 total tmux calls) and 0 gig calls.
+	for _, moment := range []string{"active", "turn_start", "tool_start", "tool_end", "waiting", "idle", "stamp", "session_start", "session_end"} {
+		readCalls = nil
+		writeCalls = nil
+		payload := `{"session_id":"` + uuid + `","hook_event_name":"Stop","last_assistant_message":"done","source":"startup"}`
+		setHookStdin(t, payload)
+		runAgentHook(context.Background(), "claude", moment, hookFlagSet{chatField: "session_id", chatFieldSet: true, midTurnSources: []string{"compact"}, midTurnSourcesSet: true})
+
+		if len(readCalls) > 1 {
+			t.Errorf("%s: read calls = %d, want <= 1", moment, len(readCalls))
+		}
+		if len(writeCalls) > 1 {
+			t.Errorf("%s: write calls = %d, want <= 1", moment, len(writeCalls))
+		}
+		if total := len(readCalls) + len(writeCalls); total > 2 {
+			t.Errorf("%s: total tmux calls = %d, want <= 2", moment, total)
+		}
+		if len(readCalls) == 1 && (len(readCalls[0]) < 4 || readCalls[0][0] != "display-message" || readCalls[0][1] != "-p") {
+			t.Errorf("%s: unexpected read argv = %v", moment, readCalls[0])
+		}
+	}
+
+	// Verify @rk_pane_step_start lifecycle:
+	// 1. turn_start stamps @rk_pane_step_start inside the single batched write.
+	delete(options, tmux.PaneStepStartOption)
+	readCalls, writeCalls = nil, nil
 	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
 	runAgentHook(context.Background(), "claude", "turn_start", hookFlagSet{})
+	if len(writeCalls) != 1 {
+		t.Fatalf("turn_start: write calls = %d, want 1", len(writeCalls))
+	}
 	if options[tmux.PaneStepStartOption] == "" {
 		t.Fatalf("after turn_start: @rk_pane_step_start was not stamped")
 	}
 
-	// 2. idle 4 seconds later computes step TPS (400 tokens / 4.0s = 100.0 t/s),
-	// stamps @rk_pane_context_usage, and clears @rk_pane_step_start.
-	hookNowFn = func() time.Time { return t0.Add(4 * time.Second) }
-	model := "claude-opus-4-6"
-	effort := "high"
-	capTokens := 200000
-	outTokens := 400
-	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
-		return gigfacts.ChatStatsResult{
-			Chat:           ref,
-			CLI:            "claude",
-			ID:             uuid,
-			Model:          &model,
-			Effort:         &effort,
-			UsedTokens:     86000,
-			CapacityTokens: &capTokens,
-			OutputTokens:   &outTokens,
-			TPS:            nil,
-			ObservedAt:     "2026-12-12T05:07:44Z",
-		}, nil
-	}
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	// 2. idle with Stop + last_assistant_message stamps @rk_pane_agent_result
+	// in the same single batched write, leaves @rk_pane_step_start intact for
+	// daemon ChatStatsWorker, and does not touch @rk_pane_context_usage.
+	delete(options, tmux.AgentResultOption)
+	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:" + uuid + "|claude-opus-4-6"
+	stepBeforeIdle := options[tmux.PaneStepStartOption]
+	readCalls, writeCalls = nil, nil
+	setHookStdin(t, `{"session_id":"`+uuid+`","hook_event_name":"Stop","last_assistant_message":"ok"}`)
 	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if options[tmux.PaneStepStartOption] != "" {
-		t.Errorf("after idle: @rk_pane_step_start = %q, want cleared", options[tmux.PaneStepStartOption])
+	if len(readCalls) > 1 || len(writeCalls) != 1 {
+		t.Fatalf("idle: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
 	}
-	gotUsage := options[tmux.PaneContextUsageOption]
-	if !strings.HasPrefix(gotUsage, "86000|200000|100|") || !strings.HasSuffix(gotUsage, "|claude-opus-4-6|400|high") {
-		t.Errorf("@rk_pane_context_usage = %q, want 86000|200000|100|...|claude-opus-4-6|400|high", gotUsage)
+	if !strings.HasSuffix(options[tmux.AgentResultOption], "|claude:"+uuid) {
+		t.Errorf("after Stop idle: @rk_pane_agent_result = %q, want *|claude:%s", options[tmux.AgentResultOption], uuid)
+	}
+	if options[tmux.PaneStepStartOption] != stepBeforeIdle {
+		t.Errorf("after idle: @rk_pane_step_start = %q, want %q (preserved for daemon)", options[tmux.PaneStepStartOption], stepBeforeIdle)
+	}
+	if options[tmux.PaneContextUsageOption] == "" {
+		t.Errorf("after idle: @rk_pane_context_usage was unexpectedly cleared")
 	}
 
-	// 3. A second idle fire for the SAME observation (e.g. Notification(idle_prompt)
-	// after Stop) preserves the computed 100 t/s even though @rk_pane_step_start is gone.
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
-	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if options[tmux.PaneContextUsageOption] != gotUsage {
-		t.Errorf("second idle overwrote TPS: got %q, want %q", options[tmux.PaneContextUsageOption], gotUsage)
-	}
-
-	// 4. Mid-turn compaction clears @rk_pane_context_usage.
+	// 3. Mid-turn compaction clears @rk_pane_context_usage and @rk_pane_step_start in 1 batched write.
+	readCalls, writeCalls = nil, nil
 	setHookStdin(t, `{"session_id":"`+uuid+`","source":"compact"}`)
 	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
-	if options[tmux.PaneContextUsageOption] != "" {
-		t.Errorf("after compact: @rk_pane_context_usage = %q, want cleared", options[tmux.PaneContextUsageOption])
+	if len(readCalls) > 1 || len(writeCalls) != 1 {
+		t.Fatalf("compact: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
+	}
+	if options[tmux.PaneContextUsageOption] != "" || options[tmux.PaneStepStartOption] != "" {
+		t.Errorf("after compact: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
+	}
+
+	// 4. /clear (source: "clear") clears @rk_pane_context_usage and @rk_pane_step_start in <=1 read + 1 batched write.
+	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:" + uuid + "|claude-opus-4-6"
+	options[tmux.PaneStepStartOption] = "1765516060000:1"
+	readCalls, writeCalls = nil, nil
+	setHookStdin(t, `{"session_id":"`+uuid+`","source":"clear"}`)
+	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
+	if len(readCalls) > 1 || len(writeCalls) != 1 {
+		t.Fatalf("/clear: reads=%d writes=%d, want <=1 read and 1 write", len(readCalls), len(writeCalls))
+	}
+	if options[tmux.PaneContextUsageOption] != "" || options[tmux.PaneStepStartOption] != "" {
+		t.Errorf("after /clear: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
+	}
+
+	// 5. Session-ID rotation clears stale @rk_pane_context_usage and @rk_pane_step_start in 1 read + 1 write.
+	options[tmux.PaneContextUsageOption] = "50000|200000|80|1765516060|1|claude:old-session|claude-opus-4-6"
+	options[tmux.PaneStepStartOption] = "1765516060000:1"
+	readCalls, writeCalls = nil, nil
+	setHookStdin(t, `{"session_id":"new-session","source":"startup"}`)
+	runAgentHook(context.Background(), "claude", "session_start", hookFlagSet{})
+	if len(readCalls) != 1 || len(writeCalls) != 1 {
+		t.Fatalf("session rotation: reads=%d writes=%d, want 1 read + 1 write", len(readCalls), len(writeCalls))
+	}
+	if options[tmux.PaneContextUsageOption] != "" || options[tmux.PaneStepStartOption] != "" {
+		t.Errorf("after session rotation: usage=%q step=%q, want both cleared", options[tmux.PaneContextUsageOption], options[tmux.PaneStepStartOption])
+	}
+
+	// 6. When pid == 0 and moment is idle, zero reads and 1 write occur (lazy snapshot).
+	installFakeProcTree(t, nil)
+	readCalls, writeCalls = nil, nil
+	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
+	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
+	if len(readCalls) != 0 || len(writeCalls) != 1 {
+		t.Errorf("pid==0 idle: reads=%d writes=%d, want 0 reads + 1 write", len(readCalls), len(writeCalls))
 	}
 }
 
-func TestRunAgentHookGracefullyIgnoresOlderGig(t *testing.T) {
-	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
-	t.Setenv("TMUX_PANE", "%7")
-	rec := captureWrite(t)
-	sess := captureAgentSession(t)
-	origComm := processCommFn
-	processCommFn = func(_ context.Context, _ int) string { return "claude" }
-	t.Cleanup(func() { processCommFn = origComm })
-
-	options := map[string]string{
-		tmux.PaneContextUsageOption: "existing-value",
+func TestRunAgentHookBatchedWriteOrderTurnBeforeState(t *testing.T) {
+	t.Setenv("TMUX_PANE", "%23")
+	installFakeProcTree(t, nil)
+	captured := captureDualWriteArgv(t)
+	setHookStdin(t, `{"conversationId":"session","terminationReason":"USER_CANCELED","fullyIdle":true}`)
+	runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
+	if len(*captured) != 1 {
+		t.Fatalf("write invocations = %d, want 1", len(*captured))
 	}
-	origGet, origSet, origUnset, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookChatStatsFn
-	t.Cleanup(func() {
-		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookChatStatsFn = origGet, origSet, origUnset, origStats
-	})
-	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
-	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
-	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
-	// Simulate older gig returning exit 2 (ErrInvalidChat).
-	hookChatStatsFn = func(_ context.Context, _ string) (gigfacts.ChatStatsResult, error) {
-		return gigfacts.ChatStatsResult{}, gigfacts.ErrInvalidChat
+	ops := parseHookBatchOps((*captured)[0])
+	turnIdx, stateIdx := -1, -1
+	for i, op := range ops {
+		if op.option == tmux.AgentTurnOption && turnIdx < 0 {
+			turnIdx = i
+		}
+		if op.option == tmux.AgentStateOption && stateIdx < 0 {
+			stateIdx = i
+		}
 	}
-
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
-	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if !rec.called || !sess.called {
-		t.Errorf("state/session writes must still succeed when gig is older")
-	}
-	if options[tmux.PaneContextUsageOption] != "existing-value" {
-		t.Errorf("older gig error must leave existing @rk_pane_context_usage untouched, got %q", options[tmux.PaneContextUsageOption])
-	}
-}
-
-func TestRunAgentHookNativeTPSAndEdgeBounds(t *testing.T) {
-	const uuid = "6f0d9e2a-1c3b-4f7e-9a2d-8b5c4e1f0a37"
-	t.Setenv("TMUX_PANE", "%7")
-	captureWrite(t)
-	captureAgentSession(t)
-	origComm := processCommFn
-	processCommFn = func(_ context.Context, _ int) string { return "claude" }
-	t.Cleanup(func() { processCommFn = origComm })
-
-	options := map[string]string{}
-	origGet, origSet, origUnset, origNow, origStats := hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn
-	t.Cleanup(func() {
-		hookPaneOptionGetFn, hookPaneOptionSetFn, hookPaneOptionUnsetFn, hookNowFn, hookChatStatsFn = origGet, origSet, origUnset, origNow, origStats
-	})
-	hookPaneOptionGetFn = func(_ context.Context, _, opt string) string { return options[opt] }
-	hookPaneOptionSetFn = func(_ context.Context, _, opt, val string) { options[opt] = val }
-	hookPaneOptionUnsetFn = func(_ context.Context, _, opt string) { delete(options, opt) }
-
-	t0 := time.Date(2026, 12, 12, 5, 7, 40, 0, time.UTC)
-	hookNowFn = func() time.Time { return t0 }
-
-	// 1. Native TPS from gig chat stats wins over step duration.
-	nativeTPS := 72.5
-	outTokens := 500
-	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
-		return gigfacts.ChatStatsResult{
-			Chat:         ref,
-			CLI:          "claude",
-			ID:           uuid,
-			UsedTokens:   50000,
-			OutputTokens: &outTokens,
-			TPS:          &nativeTPS,
-			ObservedAt:   "2026-12-12T05:07:45Z",
-		}, nil
-	}
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
-	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if !strings.HasPrefix(options[tmux.PaneContextUsageOption], "50000|0|72.5|") {
-		t.Errorf("native TPS = %q, want 50000|0|72.5|...", options[tmux.PaneContextUsageOption])
-	}
-
-	// 2. Step duration < 200ms (e.g. 50ms) or mismatched PID does not fabricate TPS.
-	delete(options, tmux.PaneContextUsageOption)
-	options[tmux.PaneStepStartOption] = fmt.Sprintf("%d:999999", t0.UnixMilli())
-	hookNowFn = func() time.Time { return t0.Add(2 * time.Second) }
-	hookChatStatsFn = func(_ context.Context, ref string) (gigfacts.ChatStatsResult, error) {
-		return gigfacts.ChatStatsResult{
-			Chat:         ref,
-			CLI:          "claude",
-			ID:           uuid,
-			UsedTokens:   60000,
-			OutputTokens: &outTokens,
-			TPS:          nil,
-			ObservedAt:   "2026-12-12T05:07:46Z",
-		}, nil
-	}
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
-	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if !strings.HasPrefix(options[tmux.PaneContextUsageOption], "60000|0|0|") {
-		t.Errorf("mismatched step PID fabricated TPS: %q", options[tmux.PaneContextUsageOption])
-	}
-
-	// 3. ErrChatStatsUnavailable clears @rk_pane_context_usage.
-	hookChatStatsFn = func(_ context.Context, _ string) (gigfacts.ChatStatsResult, error) {
-		return gigfacts.ChatStatsResult{}, gigfacts.ErrChatStatsUnavailable
-	}
-	setHookStdin(t, `{"session_id":"`+uuid+`"}`)
-	runAgentHook(context.Background(), "claude", "idle", hookFlagSet{})
-	if options[tmux.PaneContextUsageOption] != "" {
-		t.Errorf("ErrChatStatsUnavailable must clear @rk_pane_context_usage, got %q", options[tmux.PaneContextUsageOption])
+	if turnIdx < 0 || stateIdx < 0 || turnIdx >= stateIdx {
+		t.Fatalf("turn evidence must precede agent state in batched write: ops=%+v", ops)
 	}
 }
 
@@ -1205,25 +1300,21 @@ func TestAgentHookTmuxRunDefaultPanicsInUnitTests(t *testing.T) {
 			t.Fatalf("unexpected panic: %v", r)
 		}
 	}()
-	writeAgentSessionImpl(context.Background(), "%9", "claude", "abc")
+	var batch hookOptionBatch
+	batch.set("%9", agentSessionOption, "claude:abc")
+	batch.flush(context.Background())
 }
 
 func TestAgyCancelEndsForegroundTurn(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%23")
-	old := hookPaneOptionSetFn
-	t.Cleanup(func() { hookPaneOptionSetFn = old })
-	var marker string
-	hookPaneOptionSetFn = func(_ context.Context, _, option, value string) {
-		if option == tmux.AgentTurnOption {
-			marker = value
-		}
-	}
+	installFakeProcTree(t, nil)
 	for _, extra := range []string{"", `,"fullyIdle":false`, `,"fullyIdle":true`} {
-		marker = ""
 		setHookStdin(t, `{"conversationId":"session","terminationReason":"USER_CANCELED"`+extra+"}")
 		rec := captureWrite(t)
 		captureAgentSession(t)
+		opts := captureHookOptions(t)
 		runAgentHook(context.Background(), "agy", "idle", hookFlagSet{})
+		marker := opts[tmux.AgentTurnOption]
 		if !rec.called || rec.state != agentStateIdle || marker != "cancelled|agy:session" {
 			t.Errorf("%q: state %+v marker %q", extra, rec, marker)
 		}

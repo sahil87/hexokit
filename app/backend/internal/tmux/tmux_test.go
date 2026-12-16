@@ -5433,3 +5433,101 @@ func TestParsePanesContextUsageReconciliation(t *testing.T) {
 	}
 }
 
+func TestParsePanesStepStartAndContextUsageRaw(t *testing.T) {
+	origAlive := agentProcessAlive
+	defer func() { agentProcessAlive = origAlive }()
+	agentProcessAlive = func(pid int) bool { return pid == 48213 }
+
+	nowUnix := time.Now().Unix()
+	validUsage := FormatPaneContextUsage(50000, 100000, 200, 45.0, nowUnix-10, 48213, "claude:sess-1", "claude-opus-4-6")
+	stepStart := "1797052062000:48213"
+
+	// 18-field line with live PID populates ContextUsageRaw and StepStartRaw.
+	lineLive := strings.Join([]string{
+		paneLineFull("@1", "%1", 0, "/tmp", "claude", 1, "", "", "0",
+			fmt.Sprintf("active:%d:48213", nowUnix-2), "claude:sess-1"),
+		validUsage, // 12
+		"0",        // 13
+		"",         // 14
+		"",         // 15
+		"",         // 16
+		stepStart,  // 17
+	}, listDelim)
+	byWin := parsePanes([]string{lineLive})
+	if len(byWin["@1"]) != 1 {
+		t.Fatalf("live 18-field line: got %d panes, want 1", len(byWin["@1"]))
+	}
+	p := byWin["@1"][0]
+	if p.ContextUsageRaw != validUsage {
+		t.Errorf("ContextUsageRaw = %q, want %q", p.ContextUsageRaw, validUsage)
+	}
+	if p.StepStartRaw != stepStart {
+		t.Errorf("StepStartRaw = %q, want %q", p.StepStartRaw, stepStart)
+	}
+
+	// Ensure raw fields are not serialized in JSON.
+	rawJSON, err := json.Marshal(p)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if strings.Contains(string(rawJSON), "StepStartRaw") || strings.Contains(string(rawJSON), "ContextUsageRaw") || strings.Contains(string(rawJSON), stepStart) {
+		t.Errorf("PaneInfo JSON unexpectedly includes raw fields: %s", rawJSON)
+	}
+
+	// Stale PID zeroes both ContextUsageRaw and StepStartRaw.
+	lineStale := strings.Join([]string{
+		paneLineFull("@1", "%1", 0, "/tmp", "zsh", 1, "", "", "0",
+			fmt.Sprintf("active:%d:99999", nowUnix-2), "claude:sess-1"),
+		validUsage,
+		"0",
+		"",
+		"",
+		"",
+		stepStart,
+	}, listDelim)
+	byWin = parsePanes([]string{lineStale})
+	if byWin["@1"][0].ContextUsageRaw != "" || byWin["@1"][0].StepStartRaw != "" {
+		t.Errorf("stale pane kept raw fields: ContextUsageRaw=%q StepStartRaw=%q", byWin["@1"][0].ContextUsageRaw, byWin["@1"][0].StepStartRaw)
+	}
+}
+
+func TestPaneOptionReadAndUnset(t *testing.T) {
+	sock := startIsolatedCmdPipeServer(t, "paneopt")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	windows, err := ListWindows(ctx, "alpha", sock)
+	if err != nil || len(windows) == 0 || len(windows[0].Panes) == 0 {
+		t.Fatalf("ListWindows: windows=%+v err=%v", windows, err)
+	}
+	paneID := windows[0].Panes[0].PaneID
+
+	if err := SetPaneOption(ctx, paneID, sock, PaneContextUsageOption, "100|200|10|1700000000|42|claude:s1|opus"); err != nil {
+		t.Fatalf("SetPaneOption context usage: %v", err)
+	}
+	if err := SetPaneOption(ctx, paneID, sock, PaneStepStartOption, "1700000000000:42"); err != nil {
+		t.Fatalf("SetPaneOption step start: %v", err)
+	}
+
+	vals, err := ReadPaneOptions(ctx, paneID, sock, PaneContextUsageOption, PaneStepStartOption, AgentStateOption)
+	if err != nil {
+		t.Fatalf("ReadPaneOptions: %v", err)
+	}
+	if len(vals) != 3 || vals[0] != "100|200|10|1700000000|42|claude:s1|opus" || vals[1] != "1700000000000:42" || vals[2] != "" {
+		t.Errorf("ReadPaneOptions = %#v", vals)
+	}
+
+	if err := UnsetPaneOption(ctx, paneID, sock, PaneStepStartOption); err != nil {
+		t.Fatalf("UnsetPaneOption: %v", err)
+	}
+	// Second unset is idempotent.
+	if err := UnsetPaneOption(ctx, paneID, sock, PaneStepStartOption); err != nil {
+		t.Fatalf("UnsetPaneOption (already unset): %v", err)
+	}
+
+	got, err := GetPaneOption(ctx, paneID, sock, PaneStepStartOption)
+	if err != nil || got != "" {
+		t.Errorf("GetPaneOption after unset = (%q, %v), want (\"\", nil)", got, err)
+	}
+}
+

@@ -132,14 +132,10 @@ func TestMain(m *testing.M) {
 		// mutating the caller's server (or falling back to the default socket).
 		tmux.OriginalTMUX = ""
 		_ = os.Unsetenv("TMUX_PANE")
-		hookChatStatsFn = func(context.Context, string) (gigfacts.ChatStatsResult, error) {
-			return gigfacts.ChatStatsResult{}, gigfacts.ErrInvalidChat
-		}
-		hookPaneOptionGetFn = func(context.Context, string, string) string { return "" }
-		hookPaneOptionSetFn = func(context.Context, string, string, string) {}
-		hookPaneOptionUnsetFn = func(context.Context, string, string) {}
+		agentHookTmuxOutput = func(context.Context, []string) ([]byte, error) { return nil, nil }
+		agentHookTmuxRunIsDefault = true
 		agentHookTmuxRun = func(_ context.Context, args []string) error {
-			panic(fmt.Sprintf("unmocked agentHookTmuxRun in unit test: tmux %v (stub writeAgentStateFn/writeAgentSessionFn or agentHookTmuxRun)", args))
+			panic(fmt.Sprintf("unmocked agentHookTmuxRun in unit test: tmux %v (stub agentHookTmuxRun)", args))
 		}
 	}
 

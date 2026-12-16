@@ -458,6 +458,16 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		updateChecker.Start(ctx)
 		apiServer.SetUpdateChecker(updateChecker)
 
+		// Daemon-side async ChatStats stamper: observes agent lifecycle
+		// transitions from the SSE hub, queries gig chat stats over the warm
+		// stdioexec pool, stamps @rk_pane_context_usage over tmux -C, and wakes
+		// the server's SSE stream on completion.
+		chatStatsWorker := daemon.NewChatStatsWorker(ctx, daemon.ChatStatsConfig{
+			OnStamped: apiServer.WakeSSE,
+		})
+		defer chatStatsWorker.Close()
+		apiServer.SetChatStatsObserver(chatStatsWorker)
+
 		if err := telemetry.RemoveLegacyState(); err != nil {
 			logger.Debug("telemetry: remove the retired install state", "error", err)
 		}
@@ -633,6 +643,9 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			slog.Error("shutdown error", "err", err)
 		}
+		// Close async ChatStats workers before tearing down tmux command pipes
+		// and stdioexec pools so in-flight calls drain cleanly.
+		chatStatsWorker.Close()
 		if err := tmux.CloseCommandPipes(); err != nil {
 			slog.Warn("tmux command pipe shutdown error", "err", err)
 		}
