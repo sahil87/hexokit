@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-16T05:30:35Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T05:37:48Z", first_started_at: "2026-12-16T05:30:35Z", active_s: 172}
     apply: {started_at: "2026-12-16T05:37:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T05:55:01Z", first_started_at: "2026-12-16T05:37:48Z", active_s: 1033}
     review: {started_at: "2026-12-16T05:55:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:07:14Z", first_started_at: "2026-12-16T05:55:01Z", active_s: 733}
-    hydrate: {started_at: "2026-12-16T06:07:14Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T06:07:14Z"}
+    hydrate: {started_at: "2026-12-16T06:07:14Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:11:04Z", first_started_at: "2026-12-16T06:07:14Z", active_s: 230}
+    ship: {started_at: "2026-12-16T06:11:04Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T06:11:04Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1964
+    deleted: 90
+    net: 1874
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1348
+        deleted: 90
+        net: 1258
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-16T05:55:01Z"
-    computed_at_stage: apply
+        added: 798
+        deleted: 21
+        net: 777
+    computed_at: "2026-12-16T06:11:04Z"
+    computed_at_stage: hydrate
+summary: Add gig switch --prepare backend seam, ChatSwitch orchestration, agent_preset fork routing, and v0.5.17 doctor floor
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T06:07:14Z
+last_updated: 2026-12-16T06:11:04Z
