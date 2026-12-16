@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 7
     acceptance_count: 17
-    acceptance_completed: 0
+    acceptance_completed: 17
 confidence:
     certain: 6
     confident: 3
@@ -30,25 +30,27 @@ confidence:
         disambiguation: 85.0
 stage_metrics:
     intake: {started_at: "2026-12-16T10:22:52Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T10:29:26Z", first_started_at: "2026-12-16T10:22:52Z", active_s: 146}
-    apply: {started_at: "2026-12-16T10:29:26Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T10:50:50Z", first_started_at: "2026-12-16T10:29:26Z", active_s: 1284}
-    review: {started_at: "2026-12-16T10:50:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T10:50:50Z"}
-prs: []
+    apply: {started_at: "2026-12-16T11:01:39Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T11:10:23Z", first_started_at: "2026-12-16T10:29:26Z", active_s: 1808}
+    review: {started_at: "2026-12-16T11:10:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T11:14:08Z", first_started_at: "2026-12-16T10:50:50Z", active_s: 874}
+    hydrate: {started_at: "2026-12-16T11:14:08Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T11:14:08Z"}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1442
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 616
-    deleted: 4271
-    net: -3655
+    added: 3558
+    deleted: 4275
+    net: -717
     excluding:
-        added: 209
-        deleted: 4194
-        net: -3985
+        added: 2718
+        deleted: 4198
+        net: -1480
     tests:
-        added: 36
-        deleted: 1685
-        net: -1649
-    computed_at: "2026-12-16T10:50:51Z"
+        added: 1462
+        deleted: 1686
+        net: -224
+    computed_at: "2026-12-16T11:10:24Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T10:50:51Z
+last_updated: 2026-12-16T11:14:08Z

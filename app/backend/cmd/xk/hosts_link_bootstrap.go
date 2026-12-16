@@ -24,14 +24,12 @@ import (
 )
 
 const (
-	bootstrapDefaultInstallURL  = "https://hexokit.com/install"
-	bootstrapEnvTmpDir          = "HEXOKIT_BOOTSTRAP_TMP"
-	bootstrapFetchTimeout       = 30 * time.Second
-	bootstrapScriptMaxBytes     = 5 << 20
-	bootstrapCmdWaitDelay       = 5 * time.Second
-	bootstrapDaemonStartTimeout = 60 * time.Second
-	bootstrapAutostartTimeout   = 15 * time.Second
-	bootstrapLogTailLines       = 20
+	bootstrapDefaultInstallURL = "https://hexokit.com/install"
+	bootstrapEnvTmpDir         = "HEXOKIT_BOOTSTRAP_TMP"
+	bootstrapFetchTimeout      = 30 * time.Second
+	bootstrapScriptMaxBytes    = 5 << 20
+	bootstrapCmdWaitDelay      = 5 * time.Second
+	bootstrapLogTailLines      = 20
 )
 
 // Package-level seams keep bootstrap orchestration unit-testable without real
@@ -85,8 +83,6 @@ func validateBootstrapInstallURL(raw string) error {
 }
 
 func runHostsLinkBootstrap(cmd *cobra.Command, sink outputSink, opts hostsLinkBootstrapOpts) error {
-	defer cleanupBootstrapTmp()
-
 	stateDir, err := bootstrapTailnetDirFn()
 	if err != nil {
 		return err
@@ -96,12 +92,25 @@ func runHostsLinkBootstrap(cmd *cobra.Command, sink outputSink, opts hostsLinkBo
 	if err != nil {
 		return fmt.Errorf("create install log file: %w", err)
 	}
-	logPath := logFile.Name()
 
-	ctx := cmdContext(cmd)
-	sigCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	sigCtx, stopSig := signal.NotifyContext(cmdContext(cmd), os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 
+	if err := runBootstrapParallelPhase(sigCtx, cmd.ErrOrStderr(), sink, stateDir, logFile, opts); err != nil {
+		return err
+	}
+	return finalizeBootstrapHandoff(sigCtx, sink, opts)
+}
+
+func runBootstrapParallelPhase(
+	sigCtx context.Context,
+	errOut io.Writer,
+	sink outputSink,
+	stateDir string,
+	logFile *os.File,
+	opts hostsLinkBootstrapOpts,
+) error {
+	logPath := logFile.Name()
 	installCtx, cancelInstall := context.WithCancel(sigCtx)
 	defer cancelInstall()
 
@@ -116,63 +125,33 @@ func runHostsLinkBootstrap(cmd *cobra.Command, sink outputSink, opts hostsLinkBo
 		installErr = runBootstrapInstall(installCtx, logFile, opts.installURL)
 	}()
 
-	cur := bootstrapSettingsLoadFn()
-	desired := cur.TailscaleHostname
-	if desired == "" {
-		host, _ := bootstrapOSHostnameFn()
-		desired = tailnet.DefaultHostnameFrom(cur.InstanceName, host)
-	}
-
 	type enrollOutcome struct {
 		status tailnet.Status
 		err    error
 	}
 	enrollCh := make(chan enrollOutcome, 1)
-
-	isTTY := sink.chatter != io.Discard && isStderrTTYFn(sink.chatter)
-	var (
-		lastState   tailnet.State
-		lastAuthURL string
-		lastLockCmd string
-	)
-
+	cur := bootstrapSettingsLoadFn()
+	reporter := newTailscaleProgressReporter(sink)
 	go func() {
 		st, eErr := bootstrapEnrollFn(enrollCtx, tailnet.EnrollOptions{
 			StateDir:   stateDir,
-			Hostname:   desired,
+			Hostname:   desiredBootstrapHostname(cur),
 			ControlURL: cur.TailscaleControlURL,
-			OnProgress: func(s tailnet.Status) {
-				reportBootstrapEnrollProgress(sink, isTTY, s, &lastState, &lastAuthURL, &lastLockCmd)
-			},
+			OnProgress: reporter.Report,
 		})
 		enrollCh <- enrollOutcome{status: st, err: eErr}
 	}()
 
-	var res enrollOutcome
-	installClosed := false
-	select {
-	case res = <-enrollCh:
-	case <-installDone:
-		installClosed = true
-		if installErr != nil {
-			cancelEnroll()
-			<-enrollCh
-			dumpInstallLogTail(cmd.ErrOrStderr(), logPath, bootstrapLogTailLines)
-			return fmt.Errorf("background toolkit install failed: %w", installErr)
-		}
-		res = <-enrollCh
+	res, installClosed, earlyErr := awaitParallelInstallAndEnroll(errOut, logPath, cancelEnroll, enrollCh, installDone, &installErr)
+	if earlyErr != nil {
+		return earlyErr
 	}
-
 	if res.err != nil {
 		cancelInstall()
 		if !installClosed {
 			<-installDone
 		}
-		if installClosed && installErr != nil {
-			dumpInstallLogTail(cmd.ErrOrStderr(), logPath, bootstrapLogTailLines)
-		} else {
-			_ = os.Remove(logPath)
-		}
+		_ = os.Remove(logPath)
 		return res.err
 	}
 
@@ -196,95 +175,79 @@ func runHostsLinkBootstrap(cmd *cobra.Command, sink outputSink, opts hostsLinkBo
 		streamLogUntilDone(sigCtx, sink.chatter, logPath, installDone)
 		<-installDone
 	}
-
 	if installErr != nil {
-		dumpInstallLogTail(cmd.ErrOrStderr(), logPath, bootstrapLogTailLines)
+		dumpInstallLogTail(errOut, logPath, bootstrapLogTailLines)
 		return fmt.Errorf("background toolkit install failed: %w", installErr)
 	}
 	_ = os.Remove(logPath)
+	return nil
+}
 
+func desiredBootstrapHostname(cur settings.Settings) string {
+	if cur.TailscaleHostname != "" {
+		return cur.TailscaleHostname
+	}
+	host, _ := bootstrapOSHostnameFn()
+	return tailnet.DefaultHostnameFrom(cur.InstanceName, host)
+}
+
+func awaitParallelInstallAndEnroll[T any](
+	errOut io.Writer,
+	logPath string,
+	cancelEnroll context.CancelFunc,
+	enrollCh <-chan T,
+	installDone <-chan struct{},
+	installErr *error,
+) (res T, installClosed bool, err error) {
+	select {
+	case res = <-enrollCh:
+		return res, false, nil
+	case <-installDone:
+		if *installErr != nil {
+			cancelEnroll()
+			<-enrollCh
+			dumpInstallLogTail(errOut, logPath, bootstrapLogTailLines)
+			return res, true, fmt.Errorf("background toolkit install failed: %w", *installErr)
+		}
+		res = <-enrollCh
+		return res, true, nil
+	}
+}
+
+func finalizeBootstrapHandoff(ctx context.Context, sink outputSink, opts hostsLinkBootstrapOpts) error {
 	installedXK, err := resolveInstalledXKFn()
 	if err != nil {
 		return err
 	}
 
-	localOrigin := tailscaleOriginFn(sigCtx)
-	if _, ok := selfHealthFn(sigCtx, localOrigin); !ok {
+	localOrigin := tailscaleOriginFn(ctx)
+	if _, ok := selfHealthFn(ctx, localOrigin); !ok {
 		sink.Notef("Starting local HexoKit daemon...\n")
-		if err := bootstrapDaemonStartFn(sigCtx, installedXK, localOrigin); err != nil {
+		if err := bootstrapDaemonStartFn(ctx, installedXK, localOrigin); err != nil {
 			return err
 		}
 	}
 
-	st, err := tailscaleFetchStatus(sigCtx, localOrigin)
+	st, err := tailscaleFetchStatus(ctx, localOrigin)
 	if err != nil {
 		return err
 	}
 	if st.State != tailnet.StateReady || strings.TrimSpace(st.CanonicalURL) == "" {
-		if _, err := pollTailscaleReady(sigCtx, localOrigin, opts.timeout, sink); err != nil {
+		if !st.Enabled {
+			if err := tailscalePostJSON(ctx, localOrigin, "/api/settings", map[string]any{"tailscale.enabled": true}, nil); err != nil {
+				return err
+			}
+		}
+		if _, err := pollTailscaleReady(ctx, localOrigin, opts.timeout, sink); err != nil {
 			return err
 		}
 	}
 
-	if err := bootstrapAutostartFn(sigCtx, installedXK); err != nil {
+	if err := bootstrapAutostartFn(ctx, installedXK); err != nil {
 		sink.Notef("Note: could not enable daemon autostart (%v); run 'xk daemon autostart on' manually if needed.\n", err)
 	}
 
-	return linkPeerAndReport(sigCtx, sink, localOrigin, opts.peerOrigin, opts.explicitName, opts.oneWay, opts.jsonOn)
-}
-
-func reportBootstrapEnrollProgress(
-	sink outputSink,
-	isTTY bool,
-	st tailnet.Status,
-	lastState *tailnet.State,
-	lastAuthURL *string,
-	lastLockCmd *string,
-) {
-	//exhaustive:enforce
-	switch st.State {
-	case tailnet.StateOff:
-		// Enroll never transitions into StateOff.
-	case tailnet.StateStarting:
-		if *lastState != tailnet.StateStarting {
-			sink.Notef("Starting embedded Tailscale...\n")
-		}
-	case tailnet.StateNeedsLogin:
-		if st.AuthURL != "" && st.AuthURL != *lastAuthURL {
-			writeTailscaleAuthPrompt(sink, isTTY, st.AuthURL)
-			*lastAuthURL = st.AuthURL
-		} else if *lastState != tailnet.StateNeedsLogin && st.AuthURL == "" {
-			sink.Notef("Waiting for Tailscale login URL...\n")
-		}
-	case tailnet.StateNeedsApproval:
-		if *lastState != tailnet.StateNeedsApproval {
-			if st.DocsURL != "" {
-				sink.Notef("Waiting for Tailscale admin machine approval: %s\n", st.DocsURL)
-			} else {
-				sink.Notef("Waiting for Tailscale admin machine approval...\n")
-			}
-		}
-	case tailnet.StateTailnetLock:
-		if st.LockCommand != *lastLockCmd || *lastState != tailnet.StateTailnetLock {
-			if st.LockCommand != "" {
-				sink.Notef("Tailnet Lock signing required:\n  %s\nWaiting for node signature...\n", st.LockCommand)
-			} else {
-				sink.Notef("Waiting for Tailnet Lock signing...\n")
-			}
-			*lastLockCmd = st.LockCommand
-		}
-	case tailnet.StateWaitingCert:
-		if *lastState != tailnet.StateWaitingCert {
-			sink.Notef("Waiting for HTTPS certificate...\n")
-		}
-	case tailnet.StateReady:
-		if st.HostnameSuffixed {
-			sink.Notef("Note: desired hostname %q was taken; assigned %q.\n", st.DesiredHostname, st.AssignedHostname)
-		}
-	case tailnet.StateError:
-		// Enroll surfaces StateError via its returned error.
-	}
-	*lastState = st.State
+	return linkPeerAndReport(ctx, sink, localOrigin, opts.peerOrigin, opts.explicitName, opts.oneWay, opts.jsonOn)
 }
 
 func runBootstrapInstall(ctx context.Context, logFile *os.File, installURL string) error {
@@ -489,23 +452,11 @@ func isAcceptedInstalledXK(cand, selfRaw, selfResolved, tmpRaw, tmpResolved stri
 }
 
 func defaultBootstrapDaemonStart(ctx context.Context, installedXK, localOrigin string) error {
-	startCtx, cancel := context.WithTimeout(ctx, bootstrapDaemonStartTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(startCtx, installedXK, "daemon", "start", "--if-not-running")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		trimmed := strings.TrimSpace(string(out))
-		if trimmed != "" {
-			return fmt.Errorf("start local daemon: %s (%w)", trimmed, err)
-		}
-		return fmt.Errorf("start local daemon: %w", err)
-	}
-	return waitForLocalDaemonHealth(ctx, localOrigin)
+	return startLocalDaemonWithBin(ctx, installedXK, localOrigin)
 }
 
 func defaultBootstrapAutostart(ctx context.Context, installedXK string) error {
-	autoCtx, cancel := context.WithTimeout(ctx, bootstrapAutostartTimeout)
+	autoCtx, cancel := context.WithTimeout(ctx, hostsLinkAutostartTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(autoCtx, installedXK, "daemon", "autostart", "on")

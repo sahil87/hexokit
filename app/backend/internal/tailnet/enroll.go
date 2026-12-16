@@ -23,6 +23,52 @@ type EnrollOptions struct {
 	OnProgress  func(Status)                 // called on deduplicated state/URL/lock transitions
 }
 
+type runningSnapshotIdentity struct {
+	FQDN             string
+	AssignedHostname string
+	HostnameSuffixed bool
+	Tailnet          string
+	Account          string
+	Self             SelfIdentity
+}
+
+func extractRunningIdentity(snap BackendSnapshot, desired string) runningSnapshotIdentity {
+	fqdn := strings.TrimSuffix(snap.FQDN, ".")
+	if fqdn == "" && len(snap.CertDomains) > 0 {
+		fqdn = strings.TrimSuffix(snap.CertDomains[0], ".")
+	}
+	assigned, _, _ := strings.Cut(fqdn, ".")
+	tailnetName := snap.Tailnet
+	if tailnetName == "" {
+		if _, rest, ok := strings.Cut(fqdn, "."); ok {
+			tailnetName = rest
+		}
+	}
+	account := snap.Account
+	if snap.Tagged && account == "" {
+		account = "tagged"
+	}
+	return runningSnapshotIdentity{
+		FQDN:             fqdn,
+		AssignedHostname: assigned,
+		HostnameSuffixed: assigned != "" && desired != "" && assigned != desired,
+		Tailnet:          tailnetName,
+		Account:          account,
+		Self: SelfIdentity{
+			UserID:    snap.SelfUserID,
+			LoginName: account,
+			Tagged:    snap.Tagged,
+		},
+	}
+}
+
+func tailnetLockSignCommand(snap BackendSnapshot) string {
+	if snap.LockNodeKey != "" {
+		return "tailscale lock sign " + snap.LockNodeKey
+	}
+	return "tailscale lock sign <nodekey>"
+}
+
 // Enroll runs an embedded tsnet backend in-process (without tmux, daemon, HTTP
 // server, or ListenTLS) until the node is authenticated, approved, and has a
 // valid HTTPS certificate, then closes the backend cleanly before returning so
@@ -31,13 +77,9 @@ func Enroll(ctx context.Context, opts EnrollOptions) (Status, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if strings.TrimSpace(opts.StateDir) == "" {
-		return Status{}, errors.New("tailnet state directory must not be empty")
+	if err := ensureEnrollStateDir(opts.StateDir); err != nil {
+		return Status{}, err
 	}
-	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
-		return Status{}, fmt.Errorf("create tailnet state directory: %w", err)
-	}
-	_ = os.Chmod(opts.StateDir, 0o700)
 
 	logger := opts.Logger
 	if logger == nil {
@@ -54,39 +96,28 @@ func Enroll(ctx context.Context, opts EnrollOptions) (Status, error) {
 		certTimeout = defaultCertTimeout
 	}
 
-	desired := strings.TrimSpace(opts.Hostname)
-
-	var (
-		hasLast bool
-		last    Status
-	)
-	emit := func(st Status) {
-		if hasLast && st == last {
-			return
-		}
-		hasLast = true
-		last = st
-		if opts.OnProgress != nil {
-			opts.OnProgress(st)
-		}
+	runner := &enrollRunner{
+		desired:     strings.TrimSpace(opts.Hostname),
+		certTimeout: certTimeout,
+		onProgress:  opts.OnProgress,
+		logger:      logger,
 	}
-
-	emit(Status{
+	runner.emit(Status{
 		State:           StateStarting,
 		Enabled:         true,
-		DesiredHostname: desired,
+		DesiredHostname: runner.desired,
 	})
 
-	backend := newBackend(BackendOptions{
+	runner.backend = newBackend(BackendOptions{
 		StateDir:   opts.StateDir,
-		Hostname:   desired,
+		Hostname:   runner.desired,
 		ControlURL: opts.ControlURL,
 	})
 	defer func() {
-		_ = backend.Close()
+		_ = runner.backend.Close()
 	}()
 
-	if err := backend.Start(ctx); err != nil {
+	if err := runner.backend.Start(ctx); err != nil {
 		if ctx.Err() != nil {
 			return Status{}, ctx.Err()
 		}
@@ -95,255 +126,262 @@ func Enroll(ctx context.Context, opts EnrollOptions) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Status{}, err
 	}
+	return runner.run(ctx)
+}
 
-	busCh, err := backend.WatchBus(ctx)
+func ensureEnrollStateDir(stateDir string) error {
+	if strings.TrimSpace(stateDir) == "" {
+		return errors.New("tailnet state directory must not be empty")
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return fmt.Errorf("create tailnet state directory: %w", err)
+	}
+	_ = os.Chmod(stateDir, 0o700)
+	return nil
+}
+
+type enrollRunner struct {
+	backend        Backend
+	desired        string
+	certTimeout    time.Duration
+	onProgress     func(Status)
+	logger         *slog.Logger
+	hasLast        bool
+	last           Status
+	lastAuthURL    string
+	lastErr        string
+	loginRequested bool
+}
+
+func (r *enrollRunner) emit(st Status) {
+	if r.hasLast && st == r.last {
+		return
+	}
+	r.hasLast = true
+	r.last = st
+	if r.onProgress != nil {
+		r.onProgress(st)
+	}
+}
+
+func (r *enrollRunner) run(ctx context.Context) (Status, error) {
+	busCh, err := r.backend.WatchBus(ctx)
 	if err != nil {
-		logger.Debug("tailnet WatchBus unavailable", "err", err)
+		r.logger.Debug("tailnet WatchBus unavailable", "err", err)
 		busCh = nil
 	}
 
-	var (
-		lastAuthURL    string
-		lastErr        string
-		loginRequested bool
-	)
-
-	evaluate := func() (Status, bool, error) {
-		stCtx, cancel := context.WithTimeout(ctx, statusQueryTimeout)
-		snap, err := backend.Status(stCtx)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return Status{}, false, ctx.Err()
-			}
-			return Status{}, false, fmt.Errorf("query tailnet status: %w", err)
-		}
-		if snap.AuthURL != "" {
-			lastAuthURL = snap.AuthURL
-		}
-
-		switch snap.BackendState {
-		case "NoState", "Starting", "":
-			emit(Status{
-				State:           StateStarting,
-				Enabled:         true,
-				DesiredHostname: desired,
-			})
-			return Status{}, false, nil
-
-		case "NeedsLogin":
-			if lastAuthURL == "" && !loginRequested {
-				loginRequested = true
-				_ = backend.StartLoginInteractive(ctx)
-				if ctx.Err() != nil {
-					return Status{}, false, ctx.Err()
-				}
-				reCtx, reCancel := context.WithTimeout(ctx, statusQueryTimeout)
-				reSnap, reErr := backend.Status(reCtx)
-				reCancel()
-				if reErr == nil && reSnap.AuthURL != "" {
-					lastAuthURL = reSnap.AuthURL
-				}
-			}
-			emit(Status{
-				State:           StateNeedsLogin,
-				Enabled:         true,
-				DesiredHostname: desired,
-				AuthURL:         lastAuthURL,
-				Hint:            "Sign in to Tailscale to enroll this host.",
-			})
-			return Status{}, false, nil
-
-		case "NeedsMachineAuth":
-			if snap.TailnetLockEnabled && !snap.NodeKeySigned {
-				emit(Status{
-					State:           StateTailnetLock,
-					Enabled:         true,
-					DesiredHostname: desired,
-					LockCommand:     enrollLockCommand(snap),
-					Hint:            "Sign this node key with a trusted Tailnet Lock device, then retry.",
-				})
-				return Status{}, false, nil
-			}
-			emit(Status{
-				State:           StateNeedsApproval,
-				Enabled:         true,
-				DesiredHostname: desired,
-				Hint:            "Approve this device in Tailscale Admin → Machines, then retry.",
-				DocsURL:         adminMachinesURL,
-			})
-			return Status{}, false, nil
-
-		case "Stopped":
-			errText := lastErr
-			if errText == "" {
-				errText = "tailscale backend stopped"
-			}
-			errSt := Status{
-				State:           StateError,
-				Enabled:         true,
-				DesiredHostname: desired,
-				Error:           errText,
-			}
-			return errSt, true, errors.New(errText)
-
-		case "Running":
-			if snap.TailnetLockEnabled && !snap.NodeKeySigned {
-				emit(Status{
-					State:           StateTailnetLock,
-					Enabled:         true,
-					DesiredHostname: desired,
-					LockCommand:     enrollLockCommand(snap),
-					Hint:            "Sign this node key with a trusted Tailnet Lock device, then retry.",
-				})
-				return Status{}, false, nil
-			}
-			if len(snap.CertDomains) == 0 {
-				errSt := Status{
-					State:           StateError,
-					Enabled:         true,
-					DesiredHostname: desired,
-					Error:           "HTTPS certificates are not enabled on this tailnet",
-					Hint:            "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
-					DocsURL:         adminDNSURL,
-				}
-				return errSt, true, fmt.Errorf("HTTPS certificates are not enabled on this tailnet — enable MagicDNS and HTTPS certificates at %s", adminDNSURL)
-			}
-
-			fqdn := strings.TrimSuffix(snap.FQDN, ".")
-			if fqdn == "" {
-				fqdn = strings.TrimSuffix(snap.CertDomains[0], ".")
-			}
-			assigned, _, _ := strings.Cut(fqdn, ".")
-			tailnetName := snap.Tailnet
-			if tailnetName == "" {
-				if _, rest, ok := strings.Cut(fqdn, "."); ok {
-					tailnetName = rest
-				}
-			}
-			account := snap.Account
-			if snap.Tagged && account == "" {
-				account = "tagged"
-			}
-			suffixed := assigned != "" && desired != "" && assigned != desired
-
-			emit(Status{
-				State:            StateWaitingCert,
-				Enabled:          true,
-				DesiredHostname:  desired,
-				AssignedHostname: assigned,
-				HostnameSuffixed: suffixed,
-				FQDN:             fqdn,
-				Account:          account,
-				Tailnet:          tailnetName,
-				Tagged:           snap.Tagged,
-				Hint:             "Provisioning Let's Encrypt HTTPS certificate...",
-			})
-
-			certCtx, certCancel := context.WithTimeout(ctx, certTimeout)
-			certErr := backend.EnsureCert(certCtx, fqdn)
-			certCancel()
-			if ctx.Err() != nil {
-				return Status{}, false, ctx.Err()
-			}
-			if certErr != nil {
-				errSt := Status{
-					State:            StateError,
-					Enabled:          true,
-					DesiredHostname:  desired,
-					AssignedHostname: assigned,
-					HostnameSuffixed: suffixed,
-					FQDN:             fqdn,
-					Account:          account,
-					Tailnet:          tailnetName,
-					Tagged:           snap.Tagged,
-					Error:            "failed to provision HTTPS certificate: " + certErr.Error(),
-					Hint:             "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
-					DocsURL:          adminDNSURL,
-				}
-				return errSt, true, fmt.Errorf("provision HTTPS certificate: %w", certErr)
-			}
-
-			httpsURL := "https://" + fqdn
-			readySt := Status{
-				State:            StateReady,
-				Enabled:          true,
-				DesiredHostname:  desired,
-				AssignedHostname: assigned,
-				HostnameSuffixed: suffixed,
-				FQDN:             fqdn,
-				URL:              httpsURL,
-				CanonicalURL:     httpsURL,
-				Account:          account,
-				Tailnet:          tailnetName,
-				Tagged:           snap.Tagged,
-			}
-			emit(readySt)
-			return readySt, true, nil
-
-		default:
-			errText := lastErr
-			if errText == "" {
-				errText = fmt.Sprintf("unexpected tailscale backend state: %s", snap.BackendState)
-			}
-			errSt := Status{
-				State:           StateError,
-				Enabled:         true,
-				DesiredHostname: desired,
-				Error:           errText,
-			}
-			return errSt, true, errors.New(errText)
-		}
-	}
-
-	if st, done, evalErr := evaluate(); done || evalErr != nil {
+	if st, done, evalErr := r.evaluate(ctx); done || evalErr != nil {
 		return st, evalErr
 	}
 
 	var fallbackTicker *time.Ticker
 	var fallbackCh <-chan time.Time
-	if busCh == nil {
-		fallbackTicker = time.NewTicker(enrollFallbackPollInterval)
-		defer fallbackTicker.Stop()
-		fallbackCh = fallbackTicker.C
+	startFallback := func() {
+		if fallbackTicker == nil {
+			fallbackTicker = time.NewTicker(enrollFallbackPollInterval)
+			fallbackCh = fallbackTicker.C
+		}
 	}
+	if busCh == nil {
+		startFallback()
+	}
+	defer func() {
+		if fallbackTicker != nil {
+			fallbackTicker.Stop()
+		}
+	}()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return Status{}, ctx.Err()
-
 		case ev, ok := <-busCh:
 			if !ok {
 				busCh = nil
-				if fallbackTicker == nil {
-					fallbackTicker = time.NewTicker(enrollFallbackPollInterval)
-					defer fallbackTicker.Stop()
-					fallbackCh = fallbackTicker.C
-				}
+				startFallback()
 				continue
 			}
 			if ev.BrowseToURL != "" {
-				lastAuthURL = ev.BrowseToURL
+				r.lastAuthURL = ev.BrowseToURL
 			}
 			if ev.ErrMessage != "" {
-				lastErr = ev.ErrMessage
+				r.lastErr = ev.ErrMessage
 			}
-			if st, done, evalErr := evaluate(); done || evalErr != nil {
+			if st, done, evalErr := r.evaluate(ctx); done || evalErr != nil {
 				return st, evalErr
 			}
-
 		case <-fallbackCh:
-			if st, done, evalErr := evaluate(); done || evalErr != nil {
+			if st, done, evalErr := r.evaluate(ctx); done || evalErr != nil {
 				return st, evalErr
 			}
 		}
 	}
 }
 
-func enrollLockCommand(snap BackendSnapshot) string {
-	if snap.LockNodeKey != "" {
-		return "tailscale lock sign " + snap.LockNodeKey
+func (r *enrollRunner) evaluate(ctx context.Context) (Status, bool, error) {
+	stCtx, cancel := context.WithTimeout(ctx, statusQueryTimeout)
+	snap, err := r.backend.Status(stCtx)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return Status{}, false, ctx.Err()
+		}
+		return Status{}, false, fmt.Errorf("query tailnet status: %w", err)
 	}
-	return "tailscale lock sign <nodekey>"
+	if snap.AuthURL != "" {
+		r.lastAuthURL = snap.AuthURL
+	}
+
+	switch snap.BackendState {
+	case "NoState", "Starting", "":
+		r.emit(Status{
+			State:           StateStarting,
+			Enabled:         true,
+			DesiredHostname: r.desired,
+		})
+		return Status{}, false, nil
+	case "NeedsLogin":
+		return r.handleNeedsLogin(ctx)
+	case "NeedsMachineAuth":
+		r.emitMachineAuth(snap)
+		return Status{}, false, nil
+	case "Stopped":
+		errText := r.lastErr
+		if errText == "" {
+			errText = "tailscale backend stopped"
+		}
+		return Status{State: StateError, Enabled: true, DesiredHostname: r.desired, Error: errText}, true, errors.New(errText)
+	case "Running":
+		return r.handleRunning(ctx, snap)
+	default:
+		errText := r.lastErr
+		if errText == "" {
+			errText = fmt.Sprintf("unexpected tailscale backend state: %s", snap.BackendState)
+		}
+		return Status{State: StateError, Enabled: true, DesiredHostname: r.desired, Error: errText}, true, errors.New(errText)
+	}
+}
+
+func (r *enrollRunner) handleNeedsLogin(ctx context.Context) (Status, bool, error) {
+	if r.lastAuthURL == "" && !r.loginRequested {
+		r.loginRequested = true
+		_ = r.backend.StartLoginInteractive(ctx)
+		if ctx.Err() != nil {
+			return Status{}, false, ctx.Err()
+		}
+		reCtx, reCancel := context.WithTimeout(ctx, statusQueryTimeout)
+		reSnap, reErr := r.backend.Status(reCtx)
+		reCancel()
+		if reErr == nil && reSnap.AuthURL != "" {
+			r.lastAuthURL = reSnap.AuthURL
+		}
+	}
+	r.emit(Status{
+		State:           StateNeedsLogin,
+		Enabled:         true,
+		DesiredHostname: r.desired,
+		AuthURL:         r.lastAuthURL,
+		Hint:            "Sign in to Tailscale to enroll this host.",
+	})
+	return Status{}, false, nil
+}
+
+func (r *enrollRunner) emitMachineAuth(snap BackendSnapshot) {
+	if snap.TailnetLockEnabled && !snap.NodeKeySigned {
+		r.emit(Status{
+			State:           StateTailnetLock,
+			Enabled:         true,
+			DesiredHostname: r.desired,
+			LockCommand:     tailnetLockSignCommand(snap),
+			Hint:            "Sign this node key with a trusted Tailnet Lock device, then retry.",
+		})
+		return
+	}
+	r.emit(Status{
+		State:           StateNeedsApproval,
+		Enabled:         true,
+		DesiredHostname: r.desired,
+		Hint:            "Approve this device in Tailscale Admin → Machines, then retry.",
+		DocsURL:         adminMachinesURL,
+	})
+}
+
+func (r *enrollRunner) handleRunning(ctx context.Context, snap BackendSnapshot) (Status, bool, error) {
+	if snap.TailnetLockEnabled && !snap.NodeKeySigned {
+		r.emit(Status{
+			State:           StateTailnetLock,
+			Enabled:         true,
+			DesiredHostname: r.desired,
+			LockCommand:     tailnetLockSignCommand(snap),
+			Hint:            "Sign this node key with a trusted Tailnet Lock device, then retry.",
+		})
+		return Status{}, false, nil
+	}
+	if len(snap.CertDomains) == 0 {
+		errSt := Status{
+			State:           StateError,
+			Enabled:         true,
+			DesiredHostname: r.desired,
+			Error:           "HTTPS certificates are not enabled on this tailnet",
+			Hint:            "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
+			DocsURL:         adminDNSURL,
+		}
+		return errSt, true, fmt.Errorf("HTTPS certificates are not enabled on this tailnet — enable MagicDNS and HTTPS certificates at %s", adminDNSURL)
+	}
+
+	id := extractRunningIdentity(snap, r.desired)
+	r.emit(Status{
+		State:            StateWaitingCert,
+		Enabled:          true,
+		DesiredHostname:  r.desired,
+		AssignedHostname: id.AssignedHostname,
+		HostnameSuffixed: id.HostnameSuffixed,
+		FQDN:             id.FQDN,
+		Account:          id.Account,
+		Tailnet:          id.Tailnet,
+		Tagged:           snap.Tagged,
+		Hint:             "Provisioning Let's Encrypt HTTPS certificate...",
+	})
+
+	certCtx, certCancel := context.WithTimeout(ctx, r.certTimeout)
+	certErr := r.backend.EnsureCert(certCtx, id.FQDN)
+	certCancel()
+	if ctx.Err() != nil {
+		return Status{}, false, ctx.Err()
+	}
+	if certErr != nil {
+		errSt := Status{
+			State:            StateError,
+			Enabled:          true,
+			DesiredHostname:  r.desired,
+			AssignedHostname: id.AssignedHostname,
+			HostnameSuffixed: id.HostnameSuffixed,
+			FQDN:             id.FQDN,
+			Account:          id.Account,
+			Tailnet:          id.Tailnet,
+			Tagged:           snap.Tagged,
+			Error:            "failed to provision HTTPS certificate: " + certErr.Error(),
+			Hint:             "Enable MagicDNS and HTTPS certificates in Tailscale DNS settings, then retry.",
+			DocsURL:          adminDNSURL,
+		}
+		return errSt, true, fmt.Errorf("provision HTTPS certificate: %w", certErr)
+	}
+
+	httpsURL := "https://" + id.FQDN
+	readySt := Status{
+		State:            StateReady,
+		Enabled:          true,
+		DesiredHostname:  r.desired,
+		AssignedHostname: id.AssignedHostname,
+		HostnameSuffixed: id.HostnameSuffixed,
+		FQDN:             id.FQDN,
+		URL:              httpsURL,
+		CanonicalURL:     httpsURL,
+		Account:          id.Account,
+		Tailnet:          id.Tailnet,
+		Tagged:           snap.Tagged,
+	}
+	r.emit(readySt)
+	return readySt, true, nil
 }

@@ -41,9 +41,13 @@ func defaultHostsLinkDaemonStart(ctx context.Context, localOrigin string) error 
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
 	}
+	return startLocalDaemonWithBin(ctx, selfExe, localOrigin)
+}
+
+func startLocalDaemonWithBin(ctx context.Context, binPath, localOrigin string) error {
 	startCtx, cancel := context.WithTimeout(ctx, hostsLinkDaemonStartTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(startCtx, selfExe, "daemon", "start", "--if-not-running")
+	cmd := exec.CommandContext(startCtx, binPath, "daemon", "start", "--if-not-running")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		trimmed := strings.TrimSpace(string(out))
@@ -649,6 +653,10 @@ func runHostsLink(cmd *cobra.Command, args []string) error {
 	bootstrap, _ := cmd.Flags().GetBool("bootstrap")
 	installURL, _ := cmd.Flags().GetString("install-url")
 	jsonOn, _ := cmd.Flags().GetBool("json")
+
+	if bootstrap {
+		defer cleanupBootstrapTmp()
+	}
 
 	peerOrigin, err := hosts.NormalizePeerOrigin(args[0])
 	if err != nil {

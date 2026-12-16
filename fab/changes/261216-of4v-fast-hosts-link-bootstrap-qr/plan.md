@@ -99,22 +99,22 @@ In `runHostsLink` (`app/backend/cmd/xk/hosts.go`), after the local daemon is hea
 
 ### Phase 1: Setup
 
-- [x] T001 Add `github.com/skip2/go-qrcode` dependency to `app/backend/go.mod` and `app/backend/go.sum` and implement `app/backend/internal/termqr/termqr.go` + `app/backend/internal/termqr/termqr_test.go` <!-- R1 -->
+- [x] T001 Add `github.com/skip2/go-qrcode` dependency to `app/backend/go.mod` and `app/backend/go.sum` and implement `app/backend/internal/termqr/termqr.go` + `app/backend/internal/termqr/termqr_test.go` <!-- R1 --> <!-- rework: run go mod tidy so github.com/skip2/go-qrcode moves from indirect to direct require block -->
 
 ### Phase 2: Core Implementation
 
-- [x] T002 [P] Implement standalone in-process `tailnet.Enroll` in `app/backend/internal/tailnet/enroll.go` and unit tests in `app/backend/internal/tailnet/enroll_test.go` (preserving leaf package boundary, guaranteed `Backend.Close()` on every exit path, already-enrolled short-circuit, and context cancellation) <!-- R3 -->
-- [x] T003 [P] Add `isStderrTTYFn` (`term.IsTerminal`) and shared `writeTailscaleAuthPrompt` helper in `app/backend/cmd/xk/tailscale.go` to render TTY-gated QR codes in `pollTailscaleReady`, plus unit tests in `app/backend/cmd/xk/tailscale_test.go` <!-- R2 -->
-- [x] T004 Implement Go-orchestrated bootstrap flow (`runHostsLinkBootstrap`, `http.Client` script fetch + `sh` `Setpgid` process-group teardown, parallel `tailnet.Enroll` with fail-fast cancellation, `settings.Update`, live log streaming, installed-`xk` resolution excluding bootstrap binary, daemon start + readiness wait, best-effort autostart, peer registration, and guarded `HEXOKIT_BOOTSTRAP_TMP` cleanup) in `app/backend/cmd/xk/hosts_link_bootstrap.go` <!-- R4 --> <!-- R5 -->
+- [x] T002 [P] Implement standalone in-process `tailnet.Enroll` in `app/backend/internal/tailnet/enroll.go` and unit tests in `app/backend/internal/tailnet/enroll_test.go` (preserving leaf package boundary, guaranteed `Backend.Close()` on every exit path, already-enrolled short-circuit, and context cancellation) <!-- R3 --> <!-- rework: extract shared running-identity and Tailnet Lock sign-command helpers used by both manager.go and enroll.go, and decompose Enroll into focused helpers -->
+- [x] T003 [P] Add `isStderrTTYFn` (`term.IsTerminal`) and shared `writeTailscaleAuthPrompt` helper in `app/backend/cmd/xk/tailscale.go` to render TTY-gated QR codes in `pollTailscaleReady`, plus unit tests in `app/backend/cmd/xk/tailscale_test.go` <!-- R2 --> <!-- rework: extract shared Tailscale progress reporter struct/method in tailscale.go used by both pollTailscaleReady and hosts_link_bootstrap.go -->
+- [x] T004 Implement Go-orchestrated bootstrap flow (`runHostsLinkBootstrap`, `http.Client` script fetch + `sh` `Setpgid` process-group teardown, parallel `tailnet.Enroll` with fail-fast cancellation, `settings.Update`, live log streaming, installed-`xk` resolution excluding bootstrap binary, daemon start + readiness wait, best-effort autostart, peer registration, and guarded `HEXOKIT_BOOTSTRAP_TMP` cleanup) in `app/backend/cmd/xk/hosts_link_bootstrap.go` <!-- R4 --> <!-- R5 --> <!-- rework: reuse shared Tailscale progress reporter from tailscale.go, shared startLocalDaemonWithBin helper + timeout constants from hosts.go, decompose runHostsLinkBootstrap into focused helpers, simplify dead branch at log cleanup, and handle already-running daemon with !st.Enabled -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T005 Wire `--bootstrap` and hidden `--install-url` flags into `hostsLinkCmd` and add best-effort `hostsLinkAutostartFn` (defaulting to `autostartBackendFn` status check + `On`) to standard `runHostsLink` in `app/backend/cmd/xk/hosts.go`; update `app/backend/cmd/xk/help_dump_test.go` if needed <!-- R4 --> <!-- R5 --> <!-- R6 -->
+- [x] T005 Wire `--bootstrap` and hidden `--install-url` flags into `hostsLinkCmd` and add best-effort `hostsLinkAutostartFn` (defaulting to `autostartBackendFn` status check + `On`) to standard `runHostsLink` in `app/backend/cmd/xk/hosts.go`; update `app/backend/cmd/xk/help_dump_test.go` if needed <!-- R4 --> <!-- R5 --> <!-- R6 --> <!-- rework: extract shared startLocalDaemonWithBin helper in hosts.go and defer cleanupBootstrapTmp() when --bootstrap is true before preflight validation -->
 - [x] T006 Write comprehensive unit tests for `--bootstrap` orchestration (early install failure cancelling enroll, enroll-first live log tailing + handoff, install-first waiting for enroll, `Ctrl-C`/ctx cancel process-group cleanup, installed-binary resolution skipping bootstrap binary, `HEXOKIT_BOOTSTRAP_TMP` guard, TTY vs non-TTY vs `--quiet` QR) in `app/backend/cmd/xk/hosts_link_bootstrap_test.go` and standard `hosts link` best-effort autostart tests in `app/backend/cmd/xk/hosts_test.go` <!-- R2 --> <!-- R4 --> <!-- R5 --> <!-- R6 -->
 
 ### Phase 4: Polish
 
-- [x] T007 Add/update CLI demo script in `app/backend/tests/demo/hosts-link-bootstrap.demo` covering `xk hosts link --help` and `--bootstrap` usage/validation errors, and verify all gates (`just lint`, `just test-backend-race`, `just build`, `just test-demo`) pass cleanly <!-- R7 -->
+- [x] T007 Add/update CLI demo script in `app/backend/tests/demo/hosts-link-bootstrap.demo` covering `xk hosts link --help` and `--bootstrap` usage/validation errors, and verify all gates (`just lint`, `just test-backend-race`, `just build`, `just test-demo`) pass cleanly <!-- R7 --> <!-- rework: re-verify all gates and go mod tidy -diff after deduplication rework -->
 
 ## Execution Order
 
@@ -127,44 +127,52 @@ In `runHostsLink` (`app/backend/cmd/xk/hosts.go`), after the local daemon is hea
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/backend/internal/termqr/termqr.go` exposes `RenderUTF8(string) (string, error)` using pure-Go `github.com/skip2/go-qrcode` (`qrcode.Low`, 2-module quiet zone, UTF-8 half-block packing `▀`/`▄`/`█`/` `) with zero CGO and uniform line widths
-- [ ] A-002 R2: Both `pollTailscaleReady` (`cmd/xk/tailscale.go`) and `--bootstrap` enrollment (`cmd/xk/hosts_link_bootstrap.go`) print the login URL and render the UTF-8 QR code on stderr ONLY when stderr is a TTY (`isStderrTTYFn` using `term.IsTerminal`) and `--quiet` is off
-- [ ] A-003 R3: `app/backend/internal/tailnet/enroll.go` exposes `Enroll(ctx, EnrollOptions)` running `Backend` in-process without `tmux`, daemon, or `ListenTLS`, preserving `internal/tailnet`'s pure leaf boundary (zero `internal/settings`/`internal/tmux` imports), and closing `Backend` on every return path
-- [ ] A-004 R4: `xk hosts link` accepts `--bootstrap` and hidden `--install-url` (default `https://hexokit.com/install`), validates all inputs before spawning, fetches the install script via Go `http.Client` piped to `exec.CommandContext(installCtx, "sh")` with `Setpgid` process-group teardown, and fails fast if the install fails during `Enroll`
-- [ ] A-005 R5: Upon `Enroll` readiness, `--bootstrap` persists `tailscale.enabled: true` via `settings.Update`, streams remaining install logs live to `sink.chatter`, resolves the newly installed `xk` binary (never the bootstrap binary), starts the daemon, waits for `/api/health` and `StateReady`, runs best-effort `<installed-xk> daemon autostart on`, registers on `<peer>` via local `POST /api/hosts/link` ONLY after daemon readiness, and cleans up temp log (on success) + guarded `HEXOKIT_BOOTSTRAP_TMP`
-- [ ] A-006 R6: Standard (non-`--bootstrap`) `xk hosts link` runs best-effort autostart via `hostsLinkAutostartFn` (skipping when `Status().IsActive()`, enabling otherwise, warning without failing on error)
+- [x] A-001 R1: `app/backend/internal/termqr/termqr.go` exposes `RenderUTF8(string) (string, error)` using pure-Go `github.com/skip2/go-qrcode` (`qrcode.Low`, 2-module quiet zone, UTF-8 half-block packing `▀`/`▄`/`█`/` `) with zero CGO and uniform line widths *(verified in `termqr.go` + `just test-backend-race`)*
+- [x] A-002 R2: Both `pollTailscaleReady` (`cmd/xk/tailscale.go`) and `--bootstrap` enrollment (`cmd/xk/hosts_link_bootstrap.go`) print the login URL and render the UTF-8 QR code on stderr ONLY when stderr is a TTY (`isStderrTTYFn` using `term.IsTerminal`) and `--quiet` is off *(verified in `tailscale.go`, `hosts_link_bootstrap.go`, and unit tests)*
+- [x] A-003 R3: `app/backend/internal/tailnet/enroll.go` exposes `Enroll(ctx, EnrollOptions)` running `Backend` in-process without `tmux`, daemon, or `ListenTLS`, preserving `internal/tailnet`'s pure leaf boundary (zero `internal/settings`/`internal/tmux` imports), and closing `Backend` on every return path *(verified in `enroll.go` + `enroll_test.go`)*
+- [x] A-004 R4: `xk hosts link` accepts `--bootstrap` and hidden `--install-url` (default `https://hexokit.com/install`), validates all inputs before spawning, fetches the install script via Go `http.Client` piped to `exec.CommandContext(installCtx, "sh")` with `Setpgid` process-group teardown, and fails fast if the install fails during `Enroll` *(verified in `hosts.go`, `hosts_link_bootstrap.go`, `help_dump_test.go`, `hosts_link_bootstrap_test.go`)*
+- [x] A-005 R5: Upon `Enroll` readiness, `--bootstrap` persists `tailscale.enabled: true` via `settings.Update`, streams remaining install logs live to `sink.chatter`, resolves the newly installed `xk` binary (never the bootstrap binary), starts the daemon, waits for `/api/health` and `StateReady`, runs best-effort `<installed-xk> daemon autostart on`, registers on `<peer>` via local `POST /api/hosts/link` ONLY after daemon readiness, and cleans up temp log (on success) + guarded `HEXOKIT_BOOTSTRAP_TMP` *(verified in `hosts_link_bootstrap.go` + `hosts_link_bootstrap_test.go`)*
+- [x] A-006 R6: Standard (non-`--bootstrap`) `xk hosts link` runs best-effort autostart via `hostsLinkAutostartFn` (skipping when `Status().IsActive()`, enabling otherwise, warning without failing on error) *(verified in `hosts.go` + `hosts_test.go`)*
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: Non-TTY stderr and `-q`/`--quiet` runs of `xk tailscale on` and `xk hosts link` never emit QR characters to stderr, and stdout still emits only the bare canonical HTTPS URL (or `--json` envelope)
-- [ ] A-008 R5: Peer registration (`POST /api/hosts/link`) never executes if the background install fails, if installed `xk` cannot be resolved, or if the local daemon fails to reach `/api/health` + `StateReady`
+- [x] A-007 R2: Non-TTY stderr and `-q`/`--quiet` runs of `xk tailscale on` and `xk hosts link` never emit QR characters to stderr, and stdout still emits only the bare canonical HTTPS URL (or `--json` envelope) *(verified in `tailscale_test.go` + `hosts_link_bootstrap_test.go`)*
+- [x] A-008 R5: Peer registration (`POST /api/hosts/link`) never executes if the background install fails, if installed `xk` cannot be resolved, or if the local daemon fails to reach `/api/health` + `StateReady` *(verified in `hosts_link_bootstrap_test.go`)*
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: `internal/termqr/termqr_test.go` verifies non-empty output, empty-input error, uniform line widths, quiet zone, and compact height (`<= 25` lines)
-- [ ] A-010 R3: `internal/tailnet/enroll_test.go` covers interactive `NeedsLogin` → `StateReady`, already-enrolled short-circuit, `NeedsMachineAuth`, `StateTailnetLock`, missing `CertDomains` error, `EnsureCert` error, and `ctx` cancellation closing `Backend`
-- [ ] A-011 R4: `cmd/xk/hosts_link_bootstrap_test.go` exercises early install failure cancelling `Enroll`, enroll-first live log tailing, install-first waiting for `Enroll`, `Ctrl-C`/context cancellation tearing down the installer process group, installed-binary resolution skipping bootstrap exe, and `HEXOKIT_BOOTSTRAP_TMP` guard
-- [ ] A-012 R6: `cmd/xk/hosts_test.go` verifies standard `xk hosts link` autostart no-op when already active, enable when inactive, and non-fatal warning when autostart fails
+- [x] A-009 R1: `internal/termqr/termqr_test.go` verifies non-empty output, empty-input error, uniform line widths, quiet zone, and compact height (`<= 25` lines) *(verified)*
+- [x] A-010 R3: `internal/tailnet/enroll_test.go` covers interactive `NeedsLogin` → `StateReady`, already-enrolled short-circuit, `NeedsMachineAuth`, `StateTailnetLock`, missing `CertDomains` error, `EnsureCert` error, and `ctx` cancellation closing `Backend` *(verified)*
+- [x] A-011 R4: `cmd/xk/hosts_link_bootstrap_test.go` exercises early install failure cancelling `Enroll`, enroll-first live log tailing, install-first waiting for `Enroll`, `Ctrl-C`/context cancellation tearing down the installer process group, installed-binary resolution skipping bootstrap exe, and `HEXOKIT_BOOTSTRAP_TMP` guard *(verified)*
+- [x] A-012 R6: `cmd/xk/hosts_test.go` verifies standard `xk hosts link` autostart no-op when already active, enable when inactive, and non-fatal warning when autostart fails *(verified)*
 
 ### Edge Cases & Error Handling
 
-- [ ] A-013 R4: Invalid `<peer>`, invalid `--name`, non-positive `--timeout`, or invalid `--install-url` returns exit code 2 (`usageError`) before starting install or enrollment
-- [ ] A-014 R5: On install failure, the temp install log file is preserved on disk and its path + trailing ~20 lines are reported to stderr; on success, the temp install log file is removed
+- [x] A-013 R4: Invalid `<peer>`, invalid `--name`, non-positive `--timeout`, or invalid `--install-url` returns exit code 2 (`usageError`) before starting install or enrollment *(verified in `hosts_link_bootstrap_test.go` + `hosts-link-bootstrap.demo`)*
+- [x] A-014 R5: On install failure, the temp install log file is preserved on disk and its path + trailing ~20 lines are reported to stderr; on success, the temp install log file is removed *(verified in `hosts_link_bootstrap_test.go`)*
 
 ### Code Quality
 
-- [ ] A-015 Pattern consistency: New Go code follows existing `cmd/xk` seams, `outputSink`, `//exhaustive:enforce` on `tailnet.State` switches, `settings.Update` sidecar locking, and `just lint` passes with zero warnings
-- [ ] A-016 No unnecessary duplication: Shared auth prompt + QR formatting is centralized in one helper used by both `pollTailscaleReady` and `--bootstrap`; `tailnet.Enroll` reuses `Backend` / `newTSNetBackend` and `tailnet` constants without duplicating `tsnet` setup
+- [x] A-015 Pattern consistency: New Go code follows existing `cmd/xk` seams, `outputSink`, `//exhaustive:enforce` on `tailnet.State` switches, `settings.Update` sidecar locking, and `just lint` passes with zero warnings *(verified: `just lint` 0 issues, `just test-backend-race` PASS, `just test-demo` PASS)*
+- [x] A-016 No unnecessary duplication: Shared auth prompt + QR formatting is centralized in one helper used by both `pollTailscaleReady` and `--bootstrap`; `tailnet.Enroll` reuses `Backend` / `newTSNetBackend` and `tailnet` constants without duplicating `tsnet` setup *(verified after rework: shared `tailscaleProgressReporter`, `startLocalDaemonWithBin`, `extractRunningIdentity`, and `tailnetLockSignCommand`)*
 
 ### Security
 
-- [ ] A-017 R4: All subprocess invocations use `exec.CommandContext` with explicit argument slices and timeouts (no shell string interpolation); `HEXOKIT_BOOTSTRAP_TMP` is only removed after validating it is an absolute path containing the running executable
+- [x] A-017 R4: All subprocess invocations use `exec.CommandContext` with explicit argument slices and timeouts (no shell string interpolation); `HEXOKIT_BOOTSTRAP_TMP` is only removed after validating it is an absolute path containing the running executable *(verified)*
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `docs/memory/hexokit/architecture/backend-packages.md` — Missing cross-reference: add an entry for the new `internal/termqr` leaf package during hydrate (in addition to updating `docs/memory/hexokit/hosts.md` and `docs/memory/hexokit/tailscale.md`).
 
 ## Assumptions
 

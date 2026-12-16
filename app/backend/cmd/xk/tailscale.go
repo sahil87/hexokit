@@ -377,6 +377,68 @@ func waitForTailscaleReady(ctx context.Context, origin string, timeout time.Dura
 	return nil
 }
 
+type tailscaleProgressReporter struct {
+	sink        outputSink
+	isTTY       bool
+	lastState   tailnet.State
+	lastAuthURL string
+	lastLockCmd string
+}
+
+func newTailscaleProgressReporter(sink outputSink) *tailscaleProgressReporter {
+	return &tailscaleProgressReporter{
+		sink:  sink,
+		isTTY: sink.chatter != io.Discard && isStderrTTYFn(sink.chatter),
+	}
+}
+
+func (r *tailscaleProgressReporter) Report(st tailnet.Status) {
+	//exhaustive:enforce
+	switch st.State {
+	case tailnet.StateOff:
+		// Callers handle StateOff termination directly when disabled.
+	case tailnet.StateStarting:
+		if r.lastState != tailnet.StateStarting {
+			r.sink.Notef("Starting embedded Tailscale...\n")
+		}
+	case tailnet.StateNeedsLogin:
+		if st.AuthURL != "" && st.AuthURL != r.lastAuthURL {
+			writeTailscaleAuthPrompt(r.sink, r.isTTY, st.AuthURL)
+			r.lastAuthURL = st.AuthURL
+		} else if r.lastState != tailnet.StateNeedsLogin && st.AuthURL == "" {
+			r.sink.Notef("Waiting for Tailscale login URL...\n")
+		}
+	case tailnet.StateNeedsApproval:
+		if r.lastState != tailnet.StateNeedsApproval {
+			if st.DocsURL != "" {
+				r.sink.Notef("Waiting for Tailscale admin machine approval: %s\n", st.DocsURL)
+			} else {
+				r.sink.Notef("Waiting for Tailscale admin machine approval...\n")
+			}
+		}
+	case tailnet.StateTailnetLock:
+		if st.LockCommand != r.lastLockCmd || r.lastState != tailnet.StateTailnetLock {
+			if st.LockCommand != "" {
+				r.sink.Notef("Tailnet Lock signing required:\n  %s\nWaiting for node signature...\n", st.LockCommand)
+			} else {
+				r.sink.Notef("Waiting for Tailnet Lock signing...\n")
+			}
+			r.lastLockCmd = st.LockCommand
+		}
+	case tailnet.StateWaitingCert:
+		if r.lastState != tailnet.StateWaitingCert {
+			r.sink.Notef("Waiting for HTTPS certificate...\n")
+		}
+	case tailnet.StateReady:
+		if st.HostnameSuffixed {
+			r.sink.Notef("Note: desired hostname %q was taken; assigned %q.\n", st.DesiredHostname, st.AssignedHostname)
+		}
+	case tailnet.StateError:
+		// Callers surface StateError via their returned error.
+	}
+	r.lastState = st.State
+}
+
 // pollTailscaleReady polls GET /api/tailscale/status until StateReady,
 // streaming deduplicated progress, login URLs, Tailnet Lock, and cert status
 // notes to sink.Notef.
@@ -384,12 +446,8 @@ func pollTailscaleReady(ctx context.Context, origin string, timeout time.Duratio
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	var (
-		lastState   tailnet.State
-		lastAuthURL string
-		lastLockCmd string
-		lastStatus  *tailnet.Status
-	)
+	reporter := newTailscaleProgressReporter(sink)
+	var lastStatus *tailnet.Status
 
 	for {
 		st, err := tailscaleFetchStatus(waitCtx, origin)
@@ -402,54 +460,16 @@ func pollTailscaleReady(ctx context.Context, origin string, timeout time.Duratio
 		stCopy := st
 		lastStatus = &stCopy
 
-		//exhaustive:enforce
-		switch st.State {
-		case tailnet.StateOff:
-			if !st.Enabled {
-				return st, errors.New("tailscale was disabled while waiting for readiness")
-			}
-		case tailnet.StateStarting:
-			if lastState != tailnet.StateStarting {
-				sink.Notef("Starting embedded Tailscale...\n")
-			}
-		case tailnet.StateNeedsLogin:
-			if st.AuthURL != "" && st.AuthURL != lastAuthURL {
-				isTTY := sink.chatter != io.Discard && isStderrTTYFn(sink.chatter)
-				writeTailscaleAuthPrompt(sink, isTTY, st.AuthURL)
-				lastAuthURL = st.AuthURL
-			} else if lastState != tailnet.StateNeedsLogin && st.AuthURL == "" {
-				sink.Notef("Waiting for Tailscale login URL...\n")
-			}
-		case tailnet.StateNeedsApproval:
-			if lastState != tailnet.StateNeedsApproval {
-				if st.DocsURL != "" {
-					sink.Notef("Waiting for Tailscale admin machine approval: %s\n", st.DocsURL)
-				} else {
-					sink.Notef("Waiting for Tailscale admin machine approval...\n")
-				}
-			}
-		case tailnet.StateTailnetLock:
-			if st.LockCommand != lastLockCmd || lastState != tailnet.StateTailnetLock {
-				if st.LockCommand != "" {
-					sink.Notef("Tailnet Lock signing required:\n  %s\nWaiting for node signature...\n", st.LockCommand)
-				} else {
-					sink.Notef("Waiting for Tailnet Lock signing...\n")
-				}
-				lastLockCmd = st.LockCommand
-			}
-		case tailnet.StateWaitingCert:
-			if lastState != tailnet.StateWaitingCert {
-				sink.Notef("Waiting for HTTPS certificate...\n")
-			}
-		case tailnet.StateReady:
-			if st.HostnameSuffixed {
-				sink.Notef("Note: desired hostname %q was taken; assigned %q.\n", st.DesiredHostname, st.AssignedHostname)
-			}
+		if st.State == tailnet.StateOff && !st.Enabled {
+			return st, errors.New("tailscale was disabled while waiting for readiness")
+		}
+		reporter.Report(st)
+		if st.State == tailnet.StateReady {
 			return st, nil
-		case tailnet.StateError:
+		}
+		if st.State == tailnet.StateError {
 			return st, formatTailscaleStatusError(st)
 		}
-		lastState = st.State
 
 		timer := time.NewTimer(tailscalePollInterval)
 		select {

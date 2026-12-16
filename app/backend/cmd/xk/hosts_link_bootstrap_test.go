@@ -170,6 +170,25 @@ func TestHostsLinkBootstrap_PreflightValidation(t *testing.T) {
 	if httpCalled || enrollCalled {
 		t.Errorf("preflight validation must not spawn install (%v) or enroll (%v)", httpCalled, enrollCalled)
 	}
+
+	// Invalid-arg exits under --bootstrap must still clean up HEXOKIT_BOOTSTRAP_TMP.
+	bootTmp := filepath.Join(t.TempDir(), "boot")
+	if err := os.MkdirAll(bootTmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bootExe := filepath.Join(bootTmp, "hexokit")
+	if err := os.WriteFile(bootExe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HEXOKIT_BOOTSTRAP_TMP", bootTmp)
+	bootstrapSelfExeFn = func() (string, error) { return bootExe, nil }
+	_, _, err := execHosts(t, "hosts", "link", "ssh://bad", "--bootstrap")
+	if exitCode(err) != exitUsage {
+		t.Fatalf("err = %v, want exit 2", err)
+	}
+	if _, statErr := os.Stat(bootTmp); !os.IsNotExist(statErr) {
+		t.Errorf("expected HEXOKIT_BOOTSTRAP_TMP %q cleaned on preflight exit 2 (statErr=%v)", bootTmp, statErr)
+	}
 }
 
 func TestHostsLinkBootstrap_EarlyInstallFailureCancelsEnrollAndDumpsLogTail(t *testing.T) {
@@ -262,8 +281,11 @@ func TestHostsLinkBootstrap_EnrollFirstStreamsLogHandsOffAndLinksAfterHealth(t *
 	}))
 	defer installSrv.Close()
 
-	var daemonRunning atomic.Bool
-	var tailscaleReady atomic.Bool
+	var (
+		daemonRunning  atomic.Bool
+		tailscaleReady atomic.Bool
+		settingsPosted atomic.Bool
+	)
 	var gotLinkReq struct {
 		PeerURL string `json:"peerUrl"`
 		Name    string `json:"name"`
@@ -273,8 +295,19 @@ func TestHostsLinkBootstrap_EnrollFirstStreamsLogHandsOffAndLinksAfterHealth(t *
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/health":
 			_ = json.NewEncoder(w).Encode(hosts.HealthInfo{Status: "ok", CanonicalURL: "https://hk-newbox.tail1234.ts.net"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/settings":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if v, ok := body["tailscale.enabled"].(bool); ok && v {
+				settingsPosted.Store(true)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
 			h.record("status")
+			if !settingsPosted.Load() {
+				_ = json.NewEncoder(w).Encode(tailnet.Status{State: tailnet.StateOff, Enabled: false})
+				return
+			}
 			if !tailscaleReady.Load() {
 				tailscaleReady.Store(true)
 				_ = json.NewEncoder(w).Encode(tailnet.Status{State: tailnet.StateWaitingCert, Enabled: true})
