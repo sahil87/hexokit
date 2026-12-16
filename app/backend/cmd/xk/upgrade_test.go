@@ -1613,6 +1613,33 @@ func TestUpdate_PostSwap_FailIndependentRestartAndDesktopErrors(t *testing.T) {
 	}
 }
 
+func TestUpdate_PostSwap_CodeServerLegFailureWarnsWithoutFailing(t *testing.T) {
+	resetSkipFlag(t)
+	withNoDesktopLeg(t)
+	withResolveExe(t, "/home/u/.local/share/shll/libexec/hexokit/4.0.0/hexokit", nil)
+	withUpdateDaemonRunning(t, false)
+
+	st := &serveLauncherSeams{lstatErr: os.ErrNotExist}
+	stubServeLauncherSeams(t, st)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	withManagedCodeServer(t, srv, "4.132.0")
+
+	var stdout, stderr bytes.Buffer
+	setUpdateBuffers(t, &stdout, &stderr)
+
+	postSwap = true
+	if err := updateCmd.RunE(updateCmd, nil); err != nil {
+		t.Fatalf("updateCmd.RunE(--post-swap) = %v, want nil (code-server leg is best-effort)", err)
+	}
+	if !strings.Contains(stderr.String(), "warning: code-server update failed") {
+		t.Errorf("stderr = %q, want code-server failure warning", stderr.String())
+	}
+}
+
 func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {
 	resetSkipFlag(t)
 	withNoCodeServerLeg(t)
@@ -1624,6 +1651,9 @@ func TestUpdate_ShllManagedWithoutShll_PrintsGuidanceAndSkips(t *testing.T) {
 
 	if err := updateCmd.RunE(updateCmd, nil); err != nil {
 		t.Fatalf("updateCmd.RunE error: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "managed by shll, but 'shll' was not found") {
+		t.Errorf("stdout = %q, want missing-shll guidance", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "https://hexokit.com/install") {
 		t.Errorf("stdout = %q, want install guidance", stdout.String())

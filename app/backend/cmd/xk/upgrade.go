@@ -247,12 +247,10 @@ var restartDaemonFn = func(binPath string) error {
 }
 
 // resolveExeFn is the package-level seam for resolving this binary's on-disk
-// path (used to detect a Homebrew install via selfpath.IsBrewInstalled).
-// Defaults to the shared selfpath.Resolve (os.Executable + EvalSymlinks) — the
-// same resolver api/update.go uses, so brew-install detection cannot drift
-// between the two entry points; tests stub it to return a synthetic Cellar path
-// so the upgrade/restart code path is reachable independent of the test binary's
-// real location.
+// path (used to detect shll or Homebrew installs via selfpath). Defaults to
+// the shared selfpath.Resolve (os.Executable + EvalSymlinks) so managed-install
+// detection cannot drift across entry points; tests stub it to return synthetic
+// shll or Cellar paths independent of the test binary's real location.
 var resolveExeFn = selfpath.Resolve
 
 // evalSymlinksFn resolves the newly linked brew-prefix binary to its Cellar
@@ -412,8 +410,14 @@ func runUpdatePostSwap(cmd *cobra.Command, ctx context.Context, sink outputSink)
 // code-server legs still run.
 func runUpdateCLILeg(sink outputSink, resolved string) error {
 	if !selfpath.IsBrewInstalled(resolved) {
-		// Unmanaged guidance is data: it explains why nothing happened, and
-		// silence there would misreport a no-op as success.
+		// Unmanaged / missing-shll guidance is data: it explains why nothing
+		// happened, and silence there would misreport a no-op as success.
+		if selfpath.IsShllInstalled(resolved) {
+			sink.Dataf("hexokit v%s is managed by shll, but 'shll' was not found on PATH.\n", version)
+			sink.Dataf("Ensure ~/.local/share/shll/bin is on PATH, or reinstall with:\n")
+			sink.Dataf("  curl -fsSL https://hexokit.com/install | sh\n")
+			return nil
+		}
 		sink.Dataf("hexokit v%s was not installed via shll or Homebrew.\n", version)
 		sink.Dataf("Update manually (git pull && just build), or install with:\n")
 		sink.Dataf("  curl -fsSL https://hexokit.com/install | sh\n")

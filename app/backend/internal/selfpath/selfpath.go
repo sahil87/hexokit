@@ -32,12 +32,10 @@ import (
 	"syscall"
 )
 
-// BrewKegs are the Homebrew keg names a brew-installed binary can live under,
-// primary first: the `hexokit` formula, then the pre-rename `run-kit` keg a
-// binary may still occupy if brew's formula-rename migration left it in place.
-// Each keg installs a brew-prefix symlink named after itself, which is what
-// StableFor maps to. A daemon not installed via brew cannot self-upgrade
-// through `brew upgrade`.
+// BrewKegs are the package names a managed HexoKit binary can live under,
+// primary first: `hexokit`, then the pre-rename `run-kit` name a binary may
+// still occupy under Homebrew Cellar or shll libexec. Used by both Homebrew
+// Cellar detection and shll libexec path matching.
 var BrewKegs = []string{"hexokit", "run-kit"}
 
 // BrewFormula is the fully qualified formula `rk update` queries and upgrades,

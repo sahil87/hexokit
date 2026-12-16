@@ -151,47 +151,55 @@ When `shll` is absent and the binary is Homebrew-installed (`selfpath.IsBrewInst
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `selfpath.IsShllInstalled`, `selfpath.IsManagedInstalled`, and `selfpath.StableFor` handle shll `libexec/hexokit/<ver>/...`, `shll/bin/...`, Homebrew `/Cellar/<keg>/`, and dev paths with unit tests passing
-- [ ] A-002 R2: `cmd/xk/serve.go` uses `selfpath.IsManagedInstalled` so shll-managed daemons run launcher repair, `updatecheck` self-matching, and advertise managed status via `SetVersion`
-- [ ] A-003 R3: `xk update` delegates managed installs (shll or Homebrew) to `shll update [--allow-major] hexokit` when `shll` is found, handles `--quiet` via child streams without passing `--quiet` to `shll`, and does not run duplicate outer desktop/code-server legs
-- [ ] A-004 R4: `hexokit update --help` lists `--post-swap`, `--allow-major`, and `--skip-brew-update`; `xk update --post-swap` skips CLI downloads, repoints the hook launcher, restarts the daemon only when `daemon.IsRunning()` is true, and runs the desktop and code-server legs
-- [ ] A-005 R5: When `shll` is absent, Homebrew Cellar installs still execute the existing Homebrew fallback (honoring `--skip-brew-update`), and dev builds print updated manual-update guidance naming `https://hexokit.com/install` and exit 0 for the CLI leg
-- [ ] A-006 R6: `internal/tmux/version.go` defines `FloorMajor = 3`, `FloorMinor = 8`, `FloorString = "3.8"`, and `BelowFloor()` returns `true` for `<= 3.7` and `false` for `>= 3.8`
-- [ ] A-007 R7: `tmux.InstallHint` and `tmux.UpgradeHint` recommend `shll install` when `shll` is on PATH and `curl -fsSL https://hexokit.com/install | sh` when absent on `darwin`/`linux`, preserve generic fallbacks on other OSes, and never recommend `apt`
-- [ ] A-008 R8: `docs/whats-new/4.0/index.html` covers Brew-free installs, managed `tmux >= 3.8`, fast host linking, and snapshot restore, passes `TestWhatsNewSourceTree`, and reports `present` from `go run ./cmd/whats-new --source ../../docs/whats-new --check-post 4.0`
+- [x] A-001 R1: `selfpath.IsShllInstalled`, `selfpath.IsManagedInstalled`, and `selfpath.StableFor` handle shll `libexec/hexokit/<ver>/...`, `shll/bin/...`, Homebrew `/Cellar/<keg>/`, and dev paths with unit tests passing
+- [x] A-002 R2: `cmd/xk/serve.go` uses `selfpath.IsManagedInstalled` so shll-managed daemons run launcher repair, `updatecheck` self-matching, and advertise managed status via `SetVersion`
+- [x] A-003 R3: `xk update` delegates managed installs (shll or Homebrew) to `shll update [--allow-major] hexokit` when `shll` is found, handles `--quiet` via child streams without passing `--quiet` to `shll`, and does not run duplicate outer desktop/code-server legs
+- [x] A-004 R4: `hexokit update --help` lists `--post-swap`, `--allow-major`, and `--skip-brew-update`; `xk update --post-swap` skips CLI downloads, repoints the hook launcher, restarts the daemon only when `daemon.IsRunning()` is true, and runs the desktop and code-server legs
+- [x] A-005 R5: When `shll` is absent, Homebrew Cellar installs still execute the existing Homebrew fallback (honoring `--skip-brew-update`), and dev builds print updated manual-update guidance naming `https://hexokit.com/install` and exit 0 for the CLI leg
+- [x] A-006 R6: `internal/tmux/version.go` defines `FloorMajor = 3`, `FloorMinor = 8`, `FloorString = "3.8"`, and `BelowFloor()` returns `true` for `<= 3.7` and `false` for `>= 3.8`
+- [x] A-007 R7: `tmux.InstallHint` and `tmux.UpgradeHint` recommend `shll install` when `shll` is on PATH and `curl -fsSL https://hexokit.com/install | sh` when absent on `darwin`/`linux`, preserve generic fallbacks on other OSes, and never recommend `apt`
+- [x] A-008 R8: `docs/whats-new/4.0/index.html` covers Brew-free installs, managed `tmux >= 3.8`, fast host linking, and snapshot restore, passes `TestWhatsNewSourceTree`, and reports `present` from `go run ./cmd/whats-new --source ../../docs/whats-new --check-post 4.0`
 
 ### Behavioral Correctness
 
-- [ ] A-009 R3: `runShllUpdateFn` builds `exec.CommandContext` with explicit argv slices, 30m timeout, and graceful `SIGTERM` + 30s `WaitDelay` cancellation (no shell strings, no `SIGKILL` mid-transaction)
-- [ ] A-010 R4: `xk update --post-swap` with a stopped daemon skips `restartDaemonFn` completely while still running desktop and code-server legs
-- [ ] A-011 R6: `doctor_test.go` and `daemon_test.go` verify `3.8`/`3.8a` pass silently at/above floor and `< 3.8` emits the shared `UpgradeHint`
+- [x] A-009 R3: `runShllUpdateFn` builds `exec.CommandContext` with explicit argv slices, 30m timeout, and graceful `SIGTERM` + 30s `WaitDelay` cancellation (no shell strings, no `SIGKILL` mid-transaction)
+- [x] A-010 R4: `xk update --post-swap` with a stopped daemon skips `restartDaemonFn` completely while still running desktop and code-server legs
+- [x] A-011 R6: `doctor_test.go` and `daemon_test.go` verify `3.8`/`3.8a` pass silently at/above floor and `< 3.8` emits the shared `UpgradeHint`
 
 ### Scenario Coverage
 
-- [ ] A-012 R3: `upgrade_test.go` tests shll-managed delegation, Homebrew-to-shll migration delegation, `--allow-major` forwarding, `--quiet` stdout suppression + stderr error wrapping, and `--skip-brew-update` no-op compatibility
-- [ ] A-013 R4: `upgrade_test.go` tests `--post-swap` with daemon running vs stopped, launcher repoint, fail-independent CLI+desktop error joining, and best-effort code-server warning isolation
-- [ ] A-014 R5: `app/backend/tests/demo/shll-update-delegate.demo` exercises the changed CLI surface cleanly via `just test-demo`
+- [x] A-012 R3: `upgrade_test.go` tests shll-managed delegation, Homebrew-to-shll migration delegation, `--allow-major` forwarding, `--quiet` stdout suppression + stderr error wrapping, and `--skip-brew-update` no-op compatibility
+- [x] A-013 R4: `upgrade_test.go` tests `--post-swap` with daemon running vs stopped, launcher repoint, fail-independent CLI+desktop error joining, and best-effort code-server warning isolation
+- [x] A-014 R5: `app/backend/tests/demo/shll-update-delegate.demo` exercises the changed CLI surface cleanly via `just test-demo`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R3: A shll-managed binary invoked when `shll` is not on ambient `PATH` resolves sibling `<shllRoot>/bin/shll` before falling back to unmanaged guidance
-- [ ] A-016 R7: `UpgradeHint` never recommends `apt` even when `apt-get` is the only package manager on `PATH`
+- [x] A-015 R3: A shll-managed binary invoked when `shll` is not on ambient `PATH` resolves sibling `<shllRoot>/bin/shll` before falling back to unmanaged guidance
+- [x] A-016 R7: `UpgradeHint` never recommends `apt` even when `apt-get` is the only package manager on `PATH`
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New helpers, seams, and tests follow existing `internal/selfpath`, `cmd/xk/upgrade.go`, and `internal/tmux` conventions (no god functions, no comment narration)
-- [ ] A-018 No unnecessary duplication: Existing helpers (`brewStreams`, `repointLauncherTarget`, `runUpdateDesktopLeg`, `runUpdateCodeServerLeg`) are reused rather than duplicated
-- [ ] A-019 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, and `just build` all pass
+- [x] A-017 Pattern consistency: New helpers, seams, and tests follow existing `internal/selfpath`, `cmd/xk/upgrade.go`, and `internal/tmux` conventions (no god functions, no comment narration)
+- [x] A-018 No unnecessary duplication: Existing helpers (`brewStreams`, `repointLauncherTarget`, `runUpdateDesktopLeg`, `runUpdateCodeServerLeg`) are reused rather than duplicated
+- [x] A-019 Verification gates: `just lint`, `just test-backend-race`, `just test-demo`, `just test-frontend`, and `just build` all pass
 
 ### Security
 
-- [ ] A-020 R3: All new subprocess invocations use `exec.CommandContext` with explicit argument slices and bounded timeouts — zero shell string interpolation (Constitution I)
+- [x] A-020 R3: All new subprocess invocations use `exec.CommandContext` with explicit argument slices and bounded timeouts — zero shell string interpolation (Constitution I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality and retains the Homebrew fallback path and `--skip-brew-update` flag required by R5 (legacy `linuxPackageManagers` in `install_hint.go` was already removed in this diff).
+
+## Deferred Findings
+
+- scope — `app/backend/api/update.go:42,339` — When `shll` is absent from ambient `PATH` on a shll-managed daemon, `lookShllFn` only checks `exec.LookPath("shll")` (no sibling `<shllRoot>/bin/shll` fallback) and `handleSelfUpdate` gates on `selfpath.IsBrewInstalled(selfPath)`, returning 409 "hexokit was not installed via Homebrew" despite `serve.go` advertising managed status via `selfpath.IsManagedInstalled`. Consider aligning `api/update.go` with the sibling shll lookup and managed-install messaging in a follow-up.
 
 ## Assumptions
 
