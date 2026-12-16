@@ -139,40 +139,48 @@ A Playwright E2E spec (`app/frontend/tests/e2e/major-update-confirm.spec.ts`) wi
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `updatecheck.IsMajorIncrease`, `FindSelfMajorIncrease`, and `HasSelfMajorIncrease` exist, handle `"v"`-prefixed and bare semver, ignore sibling major bumps and unparseable/`"dev"` versions, and have passing Go unit tests
-- [ ] A-002 R2: `POST /api/update` decodes `allowMajor`, rejects unconfirmed major HexoKit updates with `409 Conflict` and the required message, forwards `--allow-major` to `shll update` when `allowMajor: true`, preserves non-major argv without `--allow-major`, and proceeds on confirmed `shll`-absent self-update without unknown flags
-- [ ] A-003 R3: `lib/palette/update.ts` exports `SELF_TOOL_NAMES`, `isMajorIncrease`, and `findMajorHexokitUpdate`; `client.ts` sends `allowMajor: true` when passed; `useUpdateNotification()` exposes `majorHexokitUpdate` and `isMajorUpdate` with zero new SSE fields
-- [ ] A-004 R4: `MajorUpdateConfirmProvider` and `MajorUpdateConfirmDialog` mount once in `AppLayoutContent`, use `<Dialog>` (`useFocusTrap` + `useOccludes("modal", true)`), render the exact title, three warning paragraphs, `Cancel` (initial focus), and `Cycle sessions & update to v{latest}` danger button
-- [ ] A-005 R5: `UpdateChip` and `TopBarOverflowMenu` render amber `signal-yellow` major-bump styling, labels, and tooltips when `isMajorUpdate` is true; all 4 UI update triggers (`UpdateChip`, overflow-menu row, palette `HexoKit: Update Now`, check-updates toast `"Update Now"`) open `MajorUpdateConfirmDialog` and pass `allowMajor: true` only after confirmation
-- [ ] A-006 R6: `app/frontend/tests/e2e/major-update-confirm.spec.ts` and `app/frontend/tests/demo/major-update-confirm.demo.ts` exist and `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e "major-update-confirm"`, and `just build` all pass
+- [x] A-001 R1: `updatecheck.IsMajorIncrease`, `FindSelfMajorIncrease`, and `HasSelfMajorIncrease` exist, handle `"v"`-prefixed and bare semver, ignore sibling major bumps and unparseable/`"dev"` versions, and have passing Go unit tests
+- [x] A-002 R2: `POST /api/update` decodes `allowMajor`, rejects unconfirmed major HexoKit updates with `409 Conflict` and the required message, forwards `--allow-major` to `shll update` when `allowMajor: true`, preserves non-major argv without `--allow-major`, and proceeds on confirmed `shll`-absent self-update without unknown flags
+- [x] A-003 R3: `lib/palette/update.ts` exports `SELF_TOOL_NAMES`, `isMajorIncrease`, and `findMajorHexokitUpdate`; `client.ts` sends `allowMajor: true` when passed; `useUpdateNotification()` exposes `majorHexokitUpdate` and `isMajorUpdate` with zero new SSE fields
+- [x] A-004 R4: `MajorUpdateConfirmProvider` and `MajorUpdateConfirmDialog` mount once in `AppLayoutContent`, use `<Dialog>` (`useFocusTrap` + `useOccludes("modal", true)`), render the exact title, three warning paragraphs, `Cancel` (initial focus), and `Cycle sessions & update to v{latest}` danger button
+- [x] A-005 R5: `UpdateChip` and `TopBarOverflowMenu` render amber `signal-yellow` major-bump styling, labels, and tooltips when `isMajorUpdate` is true; all 4 UI update triggers (`UpdateChip`, overflow-menu row, palette `HexoKit: Update Now`, check-updates toast `"Update Now"`) open `MajorUpdateConfirmDialog` and pass `allowMajor: true` only after confirmation
+- [x] A-006 R6: `app/frontend/tests/e2e/major-update-confirm.spec.ts` and `app/frontend/tests/demo/major-update-confirm.demo.ts` exist and `just lint`, `just test-backend-race`, `just test-frontend`, `just test-e2e "major-update-confirm"`, and `just build` all pass
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: Non-major (minor/patch) updates via `POST /api/update` with `{}` or `{"force":true}` succeed with unchanged `shll update --yes [...]` argv (no `--allow-major`)
-- [ ] A-008 R5: Non-major updates in the UI keep green styling (`accent-green`), original labels (`⬆ v{latest}` / `⬆ updates (N)`), and immediate one-click trigger with no confirmation dialog
+- [x] A-007 R2: Non-major (minor/patch) updates via `POST /api/update` with `{}` or `{"force":true}` succeed with unchanged `shll update --yes [...]` argv (no `--allow-major`)
+- [x] A-008 R5: Non-major updates in the UI keep green styling (`accent-green`), original labels (`⬆ v{latest}` / `⬆ updates (N)`), and immediate one-click trigger with no confirmation dialog
 
 ### Scenario Coverage
 
-- [ ] A-009 R4: Clicking `Cancel`, pressing `Escape`, or clicking backdrop on `MajorUpdateConfirmDialog` dismisses without calling `POST /api/update` and leaves `UpdateChip` idle (not `updating…`)
-- [ ] A-010 R5: Clicking `Cycle sessions & update to v{latest}` sends `POST /api/update` with `allowMajor: true` across all 4 UI update entry points (including manual check finding a major HexoKit update when an ambient sibling update holds feed precedence)
+- [x] A-009 R4: Clicking `Cancel`, pressing `Escape`, or clicking backdrop on `MajorUpdateConfirmDialog` dismisses without calling `POST /api/update` and leaves `UpdateChip` idle (not `updating…`)
+- [x] A-010 R5: Clicking `Cycle sessions & update to v{latest}` sends `POST /api/update` with `allowMajor: true` across all 4 UI update entry points (including manual check finding a major HexoKit update when an ambient sibling update holds feed precedence)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R2: A sibling-only major update (e.g. `fab-kit 2.x → 3.0.0`) does not trigger the HexoKit self-major 409 gate or UI confirmation dialog
-- [ ] A-012 R5: Calling a major-update trigger when `MajorUpdateConfirmProvider` is absent fails closed (never fires `allowMajor: true` unconfirmed); rapid double-click while dialog is open does not duplicate requests
+- [x] A-011 R2: A sibling-only major update (e.g. `fab-kit 2.x → 3.0.0`) does not trigger the HexoKit self-major 409 gate or UI confirmation dialog
+- [x] A-012 R5: Calling a major-update trigger when `MajorUpdateConfirmProvider` is absent fails closed (never fires `allowMajor: true` unconfirmed); rapid double-click while dialog is open does not duplicate requests
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New Go and TypeScript code follows existing naming, `Control` primitive (`controlClass`), `<Dialog>` / `useOccludes`, and layout-provider (`GuiRestartRequestProvider`) patterns
-- [ ] A-014 No unnecessary duplication: `SELF_TOOL_NAMES` has one source in `lib/palette/update.ts`; `updatecheck` reuses `normalizeTag`/`parseMajorMinor`/`isSelfTool`; one layout-mounted `MajorUpdateConfirmDialog` serves all 4 triggers
-- [ ] A-015 Comment discipline & test intent: No comment narration or history/PR citations; all Playwright `test()` blocks carry `Proves:` and `Steps:` JSDoc comments and file-header setup comments per Constitution § Test Intent Comments
-- [ ] A-016 Security & subprocess discipline: No shell strings; `shll update` argv built with explicit argument slice and validated tool names (Constitution I)
+- [x] A-013 Pattern consistency: New Go and TypeScript code follows existing naming, `Control` primitive (`controlClass`), `<Dialog>` / `useOccludes`, and layout-provider (`GuiRestartRequestProvider`) patterns
+- [x] A-014 No unnecessary duplication: `SELF_TOOL_NAMES` has one source in `lib/palette/update.ts`; `updatecheck` reuses `normalizeTag`/`parseMajorMinor`/`isSelfTool`; one layout-mounted `MajorUpdateConfirmDialog` serves all 4 triggers
+- [x] A-015 Comment discipline & test intent: No comment narration or history/PR citations; all Playwright `test()` blocks carry `Proves:` and `Steps:` JSDoc comments and file-header setup comments per Constitution § Test Intent Comments
+- [x] A-016 Security & subprocess discipline: No shell strings; `shll update` argv built with explicit argument slice and validated tool names (Constitution I)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/frontend/tests/e2e/major-update-confirm.spec.ts:6` — File-header setup comment states `` `/api/servers` returns `[]` ``, whereas `setupMajorUpdateMock` (lines 48–54) fulfills `[{ name: "test", sessionCount: 1 }]` so the mobile terminal-route test can load `/test/1`. Update the file-header comment to match the stubbed response.
 
 ## Assumptions
 
