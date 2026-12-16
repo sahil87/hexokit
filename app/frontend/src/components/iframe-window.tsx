@@ -94,6 +94,11 @@ interface IframeWindowProps {
    *  next `tabs`/`active` props and never renumbers locally. */
   onSelectTab?: (n: number) => Promise<unknown>;
   onCloseTab?: (n: number) => Promise<unknown>;
+  /** Called when closing the last declared tab leaves no tabs and no open
+   *  drafts, so the enclosing web surface closes with it instead of stranding
+   *  the empty onboarding tile. Omitted when the web tile is the sole leaf or
+   *  in a popout window (the last tile never closes). */
+  onCloseSurface?: () => void;
   /** Move (drag, strip ⌥⇧←/→, or dblclick-free drop) — the optimistic
    *  reorder seam; absent ⇒ drag and the move keys are inert. */
   onMoveTab?: (n: number, to: number) => Promise<unknown>;
@@ -220,6 +225,7 @@ export function IframeWindow({
   onWriteUrl,
   onSelectTab,
   onCloseTab,
+  onCloseSurface,
   onAddTab,
   onMoveTab,
   onInteract,
@@ -819,6 +825,12 @@ export function IframeWindow({
     setDrafts((d) => d.filter((x) => x.id !== id));
     setSelectedDraft((s) => (s === id ? null : s));
   }
+  function closeDeclaredTab(n: number) {
+    void onCloseTab?.(n);
+    if (tabs.length === 1 && drafts.length === 0) {
+      onCloseSurface?.();
+    }
+  }
   openDraftRef.current = openDraft;
 
   // Select-all once edit mode's raw value has rendered (the focus event fires
@@ -1044,7 +1056,7 @@ export function IframeWindow({
       case "Delete":
       case "Backspace":
         e.preventDefault();
-        onCloseTab?.(current);
+        closeDeclaredTab(current);
         return;
       default:
         return;
@@ -1138,7 +1150,7 @@ export function IframeWindow({
                   if (e.button === 1) {
                     e.preventDefault();
                     e.stopPropagation();
-                    onCloseTab?.(n);
+                    closeDeclaredTab(n);
                   }
                 }}
                 className={`group relative shrink-0 flex items-center gap-1.5 px-2 py-1 cursor-pointer outline-none ${
@@ -1207,7 +1219,7 @@ export function IframeWindow({
                     tabIndex={-1}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onCloseTab(n);
+                      closeDeclaredTab(n);
                     }}
                     className={`shrink-0 ml-auto rounded px-0.5 hover:text-text-primary ${
                       isActive || coarsePointer

@@ -29,41 +29,44 @@ export function buildWebTabActions(
 ): WebTabPaletteAction[] {
   const count = tabs.length;
   const verbs: WebTabPaletteAction[] = [];
-  if (count >= 2) {
-    // Wrap math only exists alongside tabs — an empty family never reaches it.
+  if (count >= 1) {
     const current = active !== undefined && active >= 1 ? Math.min(active, count) : 1;
-    const next = current === count ? 1 : current + 1;
-    const prev = current === 1 ? count : current - 1;
-    verbs.push(
-      {
-        id: "web-tab-next",
-        label: "Web: Next tab",
-        onSelect: () => handlers.onSelectTab(next),
-      },
-      {
-        id: "web-tab-prev",
-        label: "Web: Previous tab",
-        onSelect: () => handlers.onSelectTab(prev),
-      },
-      {
-        id: "web-tab-close",
-        label: "Web: Close tab",
-        onSelect: () => handlers.onCloseTab(current),
-      },
-    );
-    if (current > 1) {
-      verbs.push({
-        id: "web-tab-move-left",
-        label: "Web: Move tab left",
-        onSelect: () => handlers.onMoveTab(current, current - 1),
-      });
+    if (count >= 2) {
+      const next = current === count ? 1 : current + 1;
+      const prev = current === 1 ? count : current - 1;
+      verbs.push(
+        {
+          id: "web-tab-next",
+          label: "Web: Next tab",
+          onSelect: () => handlers.onSelectTab(next),
+        },
+        {
+          id: "web-tab-prev",
+          label: "Web: Previous tab",
+          onSelect: () => handlers.onSelectTab(prev),
+        },
+      );
     }
-    if (current < count) {
-      verbs.push({
-        id: "web-tab-move-right",
-        label: "Web: Move tab right",
-        onSelect: () => handlers.onMoveTab(current, current + 1),
-      });
+    verbs.push({
+      id: "web-tab-close",
+      label: "Web: Close tab",
+      onSelect: () => handlers.onCloseTab(current),
+    });
+    if (count >= 2) {
+      if (current > 1) {
+        verbs.push({
+          id: "web-tab-move-left",
+          label: "Web: Move tab left",
+          onSelect: () => handlers.onMoveTab(current, current - 1),
+        });
+      }
+      if (current < count) {
+        verbs.push({
+          id: "web-tab-move-right",
+          label: "Web: Move tab right",
+          onSelect: () => handlers.onMoveTab(current, current + 1),
+        });
+      }
     }
   }
   return [
