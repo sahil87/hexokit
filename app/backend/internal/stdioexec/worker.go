@@ -16,7 +16,6 @@ import (
 var errHandshakeFailed = errors.New("stdioexec: worker failed NDJSON v1 handshake")
 
 type worker struct {
-	binary   string
 	identity Identity
 	cmd      *exec.Cmd
 	cancel   context.CancelFunc
@@ -34,7 +33,7 @@ type worker struct {
 	waitErr  error
 }
 
-func spawnWorker(parent context.Context, binary, resolvedPath string, id Identity, handshakeTimeout, waitDelay time.Duration) (*worker, error) {
+func spawnWorker(parent context.Context, resolvedPath string, id Identity, handshakeTimeout, waitDelay time.Duration) (*worker, error) {
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(workerCtx, resolvedPath, "serve", "--stdio")
 	cmd.WaitDelay = waitDelay
@@ -58,7 +57,6 @@ func spawnWorker(parent context.Context, binary, resolvedPath string, id Identit
 	}
 
 	w := &worker{
-		binary:   binary,
 		identity: id,
 		cmd:      cmd,
 		cancel:   workerCancel,

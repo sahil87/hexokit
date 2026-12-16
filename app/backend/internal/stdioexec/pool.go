@@ -195,10 +195,12 @@ func (p *Pool) reapIdle(now time.Time) {
 		b.mu.Lock()
 		if len(b.idle) > 0 {
 			keep := b.idle[:0]
+			bucketExpired := false
 			for _, w := range b.idle {
 				if now.Sub(w.idleSince()) >= p.opts.IdleTimeout {
 					expired = append(expired, w)
 					b.active--
+					bucketExpired = true
 				} else {
 					keep = append(keep, w)
 				}
@@ -207,7 +209,7 @@ func (p *Pool) reapIdle(now time.Time) {
 				b.idle[i] = nil
 			}
 			b.idle = keep
-			if len(expired) > 0 {
+			if bucketExpired {
 				b.notifyWaitersLocked()
 			}
 		}
@@ -262,7 +264,7 @@ func (p *Pool) Run(parent context.Context, c Call) (Result, error) {
 
 		if shouldSpawn {
 			spawnCtx, spawnCancel := mergeCancel(reqCtx, closeCtx)
-			newW, spawnErr := spawnWorker(spawnCtx, c.Binary, resolvedPath, id, p.opts.HandshakeTimeout, p.opts.WaitDelay)
+			newW, spawnErr := spawnWorker(spawnCtx, resolvedPath, id, p.opts.HandshakeTimeout, p.opts.WaitDelay)
 			spawnCancel()
 			if spawnErr != nil {
 				p.wg.Done()
@@ -334,6 +336,11 @@ func (p *Pool) acquireSlot(b *bucket, id Identity) (w *worker, shouldSpawn bool,
 	}
 
 	if n := len(b.idle); n > 0 {
+		if !p.isActive() {
+			b.mu.Unlock()
+			p.closeStaleWorkers(staleIdle)
+			return nil, false, true, nil
+		}
 		w = b.idle[n-1]
 		b.idle[n-1] = nil
 		b.idle = b.idle[:n-1]
@@ -383,12 +390,9 @@ func (p *Pool) finishFailedSpawn(b *bucket, id Identity, markUnsupported bool) {
 }
 
 func (p *Pool) registerSpawnedWorker(b *bucket, w *worker, id Identity) bool {
-	if !p.isActive() {
-		return false
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.identity.Equal(id) {
+	if !p.isActive() || !b.identity.Equal(id) {
 		return false
 	}
 	b.inFlight[w] = struct{}{}

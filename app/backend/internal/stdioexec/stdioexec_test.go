@@ -770,6 +770,56 @@ func TestPool_CloseTerminatesAllWorkers(t *testing.T) {
 	}
 }
 
+func TestPool_CloseAbortsInFlightWorker(t *testing.T) {
+	dir := t.TempDir()
+	bin := "fake-close-inflight"
+	binPath := installFakeBinary(t, dir, bin, "worker")
+	t.Setenv("PATH", dir)
+
+	p := NewPool(Options{MaxWorkersPerBinary: 1})
+
+	res, err := p.Run(context.Background(), Call{Binary: bin, Args: []string{"pid"}})
+	if err != nil {
+		t.Fatalf("warmup failed: %v", err)
+	}
+	pid, _ := strconv.Atoi(string(res.Stdout))
+
+	inFlightErr := make(chan error, 1)
+	go func() {
+		_, runErr := p.Run(context.Background(), Call{Binary: bin, Args: []string{"sleep", "5s"}})
+		inFlightErr <- runErr
+	}()
+
+	// Wait until the worker is actively executing the 5s sleep request.
+	started := false
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		calls, _ := os.ReadFile(binPath + ".calls")
+		if strings.Contains(string(calls), "sleep 5s") {
+			started = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !started {
+		t.Fatal("worker never started sleep 5s request")
+	}
+
+	start := time.Now()
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Fatalf("Pool.Close() took %v waiting on in-flight sleeping worker", elapsed)
+	}
+	if runErr := <-inFlightErr; runErr == nil {
+		t.Fatal("expected in-flight Run to fail when Pool.Close() aborted worker")
+	}
+	if processAlive(pid) {
+		t.Fatalf("worker pid %d still alive after Pool.Close()", pid)
+	}
+}
+
 func TestDefaultPool_EnableAndClose(t *testing.T) {
 	dir := t.TempDir()
 	bin := "fake-default"

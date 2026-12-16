@@ -105,7 +105,7 @@ The six `shll` Go binary wrappers SHALL route their invocations through `stdioex
 
 - [x] T001 Implement NDJSON v1 wire types, 16 MiB bounded line reader, `Identity` resolution, `ExitError`, and cold `exec.CommandContext` runner in `app/backend/internal/stdioexec/wire.go` and `app/backend/internal/stdioexec/cold.go` <!-- R1 -->
 - [x] T002 Implement worker process lifecycle (argv-slice spawn `<bin> serve --stdio`, 2 s banner handshake, sequential request/response round-trip, context timeout kill, mid-request crash discard, clean close) in `app/backend/internal/stdioexec/worker.go` <!-- R1 -->
-- [x] T003 Implement bounded `Pool` (per-binary buckets, `MaxWorkersPerBinary` concurrency cap with ctx-aware waiting, binary identity invalidation & auto-respawn, unsupported-binary cache, idle reaper, `Close()`) and daemon-opt-in `DefaultPool` (`EnableDefaultPool`, `CloseDefaultPool`) in `app/backend/internal/stdioexec/pool.go` <!-- R2 -->
+- [x] T003 Implement bounded `Pool` (per-binary buckets, `MaxWorkersPerBinary` concurrency cap with ctx-aware waiting, binary identity invalidation & auto-respawn, unsupported-binary cache, idle reaper, `Close()`) and daemon-opt-in `DefaultPool` (`EnableDefaultPool`, `CloseDefaultPool`) in `app/backend/internal/stdioexec/pool.go` <!-- R2 --> <!-- rework: fix TOCTOU race in registerSpawnedWorker (check !p.isActive() inside b.mu.Lock()) and check !p.isActive() before popping idle worker in acquireSlot -->
 
 ### Phase 2: Wrapper & Daemon Wiring
 
@@ -115,7 +115,7 @@ The six `shll` Go binary wrappers SHALL route their invocations through `stdioex
 
 ### Phase 3: Tests, Benchmarks & Verification
 
-- [x] T007 Write comprehensive unit/integration tests and warm-vs-cold benchmarks in `app/backend/internal/stdioexec/stdioexec_test.go`, then run `just lint`, `just test-backend-race`, and `go test -bench=. ./internal/stdioexec` <!-- R6 -->
+- [x] T007 Write comprehensive unit/integration tests and warm-vs-cold benchmarks in `app/backend/internal/stdioexec/stdioexec_test.go`, then run `just lint`, `just test-backend-race`, and `go test -bench=. ./internal/stdioexec` <!-- R6 --> <!-- rework: add -race test calling Pool.Close() concurrently with an in-flight sleeping worker (no caller deadline) proving Close() aborts active workers promptly without hanging -->
 
 ## Execution Order
 
@@ -127,41 +127,45 @@ The six `shll` Go binary wrappers SHALL route their invocations through `stdioex
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `app/backend/internal/stdioexec` compiles with stdlib-only imports and exports `Identity`, `Call`, `Result`, `ExitError`, `Options`, `Pool`, `NewPool`, `(*Pool).Run`, `(*Pool).Close`, `DefaultPool`, `EnableDefaultPool`, and `CloseDefaultPool` conforming to the frozen NDJSON v1 wire contract (16 MiB line bound, base64 payloads, `protocol == 1` banner within `HandshakeTimeout`)
-- [ ] A-002 R2: Binary resolution uses `exec.LookPath` + `filepath.EvalSymlinks` + `os.Stat`, invalidates/respawns workers when `Identity` changes, caches unsupported binaries per `Identity` with silent cold-exec fallback, and bypasses warm workers on disabled/closed pools, non-empty `Call.Env`, or recursive `serve` args
-- [ ] A-003 R3: `Pool` caps live workers per binary at `MaxWorkersPerBinary` (default 2) with ctx-aware slot waiting, kills wedged workers on timeout/cancel without returning them to the pool, discards crashed workers without retrying, reaps idle workers after `IdleTimeout`, and leaves zero lingering processes after `Close()`
-- [ ] A-004 R4: `DefaultPool` starts disabled; `app/backend/cmd/xk/serve.go` calls `stdioexec.EnableDefaultPool()` before `startGigFacts(ctx)` and closes `DefaultPool` on graceful shutdown
-- [ ] A-005 R5: `gigsettings/exec.go`, `fabsysconfig/fabsysconfig.go`, `hop/hop.go`, `wt/wt.go`, `riff/wtversion.go`, `riff/riff.go`, and `autopilot/autopilot.go` (`wt` & `fab` only) route through `stdioexec.DefaultPool` while preserving existing signatures, timeouts, dirs, env handling, and error contracts
+- [x] A-001 R1: `app/backend/internal/stdioexec` compiles with stdlib-only imports and exports `Identity`, `Call`, `Result`, `ExitError`, `Options`, `Pool`, `NewPool`, `(*Pool).Run`, `(*Pool).Close`, `DefaultPool`, `EnableDefaultPool`, and `CloseDefaultPool` conforming to the frozen NDJSON v1 wire contract (16 MiB line bound, base64 payloads, `protocol == 1` banner within `HandshakeTimeout`) — verified in `wire.go`, `cold.go`, `worker.go`, `pool.go`
+- [x] A-002 R2: Binary resolution uses `exec.LookPath` + `filepath.EvalSymlinks` + `os.Stat`, invalidates/respawns workers when `Identity` changes, caches unsupported binaries per `Identity` with silent cold-exec fallback, and bypasses warm workers on disabled/closed pools, non-empty `Call.Env`, or recursive `serve` args — verified in `wire.go`, `pool.go`, and `TestPool_IdentityChangeAutoRespawn`/`TestPool_UnsupportedFallbackAndAutoUpgrade`/`TestPool_BypassCases`
+- [x] A-003 R3: `Pool` caps live workers per binary at `MaxWorkersPerBinary` (default 2) with ctx-aware slot waiting, kills wedged workers on timeout/cancel without returning them to the pool, discards crashed workers without retrying, reaps idle workers after `IdleTimeout`, and leaves zero lingering processes after `Close()` — verified in `pool.go`, `worker.go`, `TestPool_ConcurrentBoundedWorkersRace`, `TestPool_TimeoutKillsWedgedWorker`, `TestPool_CrashAndProtocolErrorsDoNotRetry`, `TestPool_IdleReaper`, `TestPool_CloseTerminatesAllWorkers`, and `TestPool_CloseAbortsInFlightWorker` (5x `-race` pass)
+- [x] A-004 R4: `DefaultPool` starts disabled; `app/backend/cmd/xk/serve.go` calls `stdioexec.EnableDefaultPool()` before `startGigFacts(ctx)` and closes `DefaultPool` on graceful shutdown — verified in `pool.go:100-115` and `cmd/xk/serve.go:400-405,625-627`
+- [x] A-005 R5: `gigsettings/exec.go`, `fabsysconfig/fabsysconfig.go`, `hop/hop.go`, `wt/wt.go`, `riff/wtversion.go`, `riff/riff.go`, and `autopilot/autopilot.go` (`wt` & `fab` only) route through `stdioexec.DefaultPool` while preserving existing signatures, timeouts, dirs, env handling, and error contracts — verified across all 7 files
 
 ### Behavioral Correctness
 
-- [ ] A-006 R5: `gigsettings.Exec` preserves `ErrNotInstalled`, wrapped `ctx.Err()`, `*ExitError`, and `TMUX`/`TMUX_PANE` scrubbing; `riff.runWtCreate` preserves `noUpstreamEnv` and `exitCodeOf` for `*stdioexec.ExitError`; `autopilot.ExecRunner` leaves `git` and `gh` on direct `exec.CommandContext`
+- [x] A-006 R5: `gigsettings.Exec` preserves `ErrNotInstalled`, wrapped `ctx.Err()`, `*ExitError`, and `TMUX`/`TMUX_PANE` scrubbing; `riff.runWtCreate` preserves `noUpstreamEnv` and `exitCodeOf` for `*stdioexec.ExitError`; `autopilot.ExecRunner` leaves `git` and `gh` on direct `exec.CommandContext` — verified by code inspection and `just test-backend-race`
 
 ### Scenario Coverage
 
-- [ ] A-007 R6: `app/backend/internal/stdioexec/stdioexec_test.go` covers banner handshake & warm PID reuse, concurrent calls under `-race`, `Dir`/`EnvUnset`/`Stdin`, >256 KiB stdout, non-zero exit codes, binary replacement/mtime auto-respawn, unsupported binary cold fallback & auto-upgrade, custom `Env` bypass, timeout kill, crash non-retry, idle reaper, `Pool.Close()`, disabled `DefaultPool`, and warm-vs-cold benchmarks
-- [ ] A-008 R6: `just lint` and `just test-backend-race` both pass with zero warnings/failures
+- [x] A-007 R6: `app/backend/internal/stdioexec/stdioexec_test.go` covers banner handshake & warm PID reuse, concurrent calls under `-race`, `Dir`/`EnvUnset`/`Stdin`, >256 KiB stdout, non-zero exit codes, binary replacement/mtime auto-respawn, unsupported binary cold fallback & auto-upgrade, custom `Env` bypass, timeout kill, crash non-retry, idle reaper, `Pool.Close()`, disabled `DefaultPool`, and warm-vs-cold benchmarks — verified (`BenchmarkPoolRun` 42.7 µs/op vs `BenchmarkColdExec` 1.13 ms/op)
+- [x] A-008 R6: `just lint` and `just test-backend-race` both pass with zero warnings/failures — verified (`just lint`: 0 issues; `just test-backend-race`: all 71 packages pass)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R3: Worker responses exceeding 16 MiB, carrying malformed JSON, returning a mismatched `Response.ID`, or closing stdout mid-request discard the worker cleanly and return a non-nil error without retrying or leaking goroutines/processes
-- [ ] A-010 R2: `exec.LookPath` failure returns an error matching `errors.Is(err, exec.ErrNotFound)` on both enabled and disabled pools
+- [x] A-009 R3: Worker responses exceeding 16 MiB, carrying malformed JSON, returning a mismatched `Response.ID`, or closing stdout mid-request discard the worker cleanly and return a non-nil error without retrying or leaking goroutines/processes — verified in `wire.go:125-156`, `worker.go:148-184`, and `TestPool_CrashAndProtocolErrorsDoNotRetry`
+- [x] A-010 R2: `exec.LookPath` failure returns an error matching `errors.Is(err, exec.ErrNotFound)` on both enabled and disabled pools — verified in `wire.go:103-107`, `TestPool_BypassCases`, and `TestDefaultPool_EnableAndClose`
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: New code follows surrounding `app/backend/internal/` naming, error-wrapping, and package doc conventions with focused functions and no god functions
-- [ ] A-012 No unnecessary duplication: Shared env-filtering, identity-comparison, and error-mapping helpers are cleanly factored without duplicating logic across warm and cold paths
-- [ ] A-013 Comment hygiene: Comments state invariants and non-obvious constraints only (no line narration or change-ID provenance)
+- [x] A-011 Pattern consistency: New code follows surrounding `app/backend/internal/` naming, error-wrapping, and package doc conventions with focused functions and no god functions — verified across all added and modified files
+- [x] A-012 No unnecessary duplication: Shared env-filtering, identity-comparison, and error-mapping helpers are cleanly factored without duplicating logic across warm and cold paths — verified in `wire.go`, `cold.go`, `worker.go`, `pool.go`
+- [x] A-013 Comment hygiene: Comments state invariants and non-obvious constraints only (no line narration or change-ID provenance) — verified across all added and modified files
 
 ### Security
 
-- [ ] A-014 R1: Every subprocess spawn (`serve --stdio` worker and cold-exec fallback) uses `exec.CommandContext` with explicit argument slices and bounded timeouts/WaitDelay — zero shell strings (Constitution I)
+- [x] A-014 R1: Every subprocess spawn (`serve --stdio` worker and cold-exec fallback) uses `exec.CommandContext` with explicit argument slices and bounded timeouts/WaitDelay — zero shell strings (Constitution I) — verified in `worker.go:37` and `cold.go:25`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/internal/gigsettings/exec.go:Env` — exported helper previously called only by `gigsettings.Exec`; now unused across the repository since `Exec` passes `EnvUnset: []string{"TMUX", "TMUX_PANE"}` to `stdioexec.DefaultPool` (retained for backward compatibility per R5).
 
 ## Assumptions
 

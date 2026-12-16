@@ -7,15 +7,15 @@ issues: []
 progress:
     intake: done
     apply: done
-    review: active
-    hydrate: pending
+    review: done
+    hydrate: active
     ship: pending
     review-pr: pending
 plan:
     generated: true
     task_count: 7
     acceptance_count: 14
-    acceptance_completed: 0
+    acceptance_completed: 14
 confidence:
     certain: 7
     confident: 0
@@ -30,25 +30,26 @@ confidence:
         disambiguation: 94.9
 stage_metrics:
     intake: {started_at: "2026-12-16T15:31:14Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T17:23:25Z", first_started_at: "2026-12-16T15:31:14Z", active_s: 145}
-    apply: {started_at: "2026-12-16T17:23:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:38:52Z", first_started_at: "2026-12-16T17:23:25Z", active_s: 927}
-    review: {started_at: "2026-12-16T17:38:52Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T17:38:52Z"}
+    apply: {started_at: "2026-12-16T17:48:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T17:51:47Z", first_started_at: "2026-12-16T17:23:25Z", active_s: 1140}
+    review: {started_at: "2026-12-16T17:51:47Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T17:57:24Z", first_started_at: "2026-12-16T17:38:52Z", active_s: 899}
+    hydrate: {started_at: "2026-12-16T17:57:24Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T17:57:24Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 2479
+    deleted: 82
+    net: 2397
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1974
+        deleted: 82
+        net: 1892
     tests:
-        added: 0
+        added: 859
         deleted: 0
-        net: 0
-    computed_at: "2026-12-16T17:38:52Z"
+        net: 859
+    computed_at: "2026-12-16T17:51:47Z"
     computed_at_stage: apply
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T17:38:52Z
+last_updated: 2026-12-16T17:57:24Z
