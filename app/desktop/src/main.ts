@@ -113,11 +113,6 @@ import {
   symbolColorFor,
   welcomeStripColor,
 } from "./strip";
-import {
-  createLineSplitter,
-  parseHostsBootstrapError,
-  parseHostsBootstrapJson,
-} from "./ssh-bootstrap";
 import { adjacentHostId } from "./host-cycle";
 import {
   canAutostartAtBoot,
@@ -261,8 +256,6 @@ const RK_STATUS_TIMEOUT_MS = 10_000;
 const RK_DAEMON_TIMEOUT_MS = 30_000;
 /** A full restart includes stop grace, port release, and start. */
 const RK_DAEMON_RESTART_TIMEOUT_MS = 60_000;
-/** `rk hosts bootstrap` — may install rk and enable Tailscale over ssh. */
-const RK_REMOTE_CONNECT_TIMEOUT_MS = 300_000;
 /** Cadence + cap for the post-start "waiting for the port to answer" poll. */
 const DAEMON_START_POLL_MS = 1000;
 const DAEMON_START_WAIT_MS = 30_000;
@@ -499,16 +492,6 @@ type HostsCheckResult =
 
 type HostsSetUrlResult =
   | { ok: true; url: string }
-  | { ok: false; error: string };
-
-type HostsConnectSshResult =
-  | {
-      ok: true;
-      host: HostInfo;
-      origin: string;
-      transport: "tailnet" | "https" | "http";
-      warning?: string;
-    }
   | { ok: false; error: string };
 
 /** `web:mode` envelope — the per-host web-tile load mode for the SPA. */
@@ -2539,175 +2522,6 @@ async function confirmAndStopDaemon(
   });
 }
 
-// ─── SSH host bootstrap (`rk hosts bootstrap`) ─────────────────────────────
-//
-// The CLI owns SSH bootstrap and Tailscale enrollment; the shell only runs
-// user-initiated `rk hosts bootstrap <target> --json` via execFile (argument
-// slices + timeouts — Constitution I) and parses the structured JSON envelope
-// (`./ssh-bootstrap`, node:test covered). Progress rides stderr chatter,
-// streamed line-by-line to the renderer.
-
-/**
- * Streamed variant of runRk for `rk hosts bootstrap`: stderr chatter lines
- * are relayed to onLine as they arrive while stdout is buffered for JSON.
- */
-function runRkStreaming(
-  args: string[],
-  timeout: number,
-  onLine: (line: string) => void,
-): Promise<RkRunResult> {
-  return new Promise((resolve) => {
-    const splitter = createLineSplitter();
-    const binary = rkBinary();
-    const child = execFile(
-      binary,
-      args,
-      {
-        timeout,
-        env: { ...process.env, PATH: augmentPath(process.platform, process.env.PATH) },
-      },
-      (err, stdout, stderr) => {
-        for (const line of splitter.flush()) onLine(line);
-        if (err) {
-          const parsedErr = parseHostsBootstrapError(stdout);
-          if (parsedErr !== null) {
-            resolve({ ok: false, error: parsedErr, notInstalled: false });
-            return;
-          }
-          const failure = stderr.trim();
-          const error = rkInvocationErrorMessage(err, args, timeout, binary, failure);
-          resolve({ ok: false, error, notInstalled: isEnoent(err) });
-          return;
-        }
-        resolve({ ok: true, stdout });
-      },
-    );
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      for (const line of splitter.push(chunk)) onLine(line);
-    });
-  });
-}
-
-function remoteErrorMessage(full: string): string {
-  const idx = full.lastIndexOf("Error:");
-  return idx >= 0 ? full.slice(idx).trim() : full;
-}
-
-/**
- * Onboard an SSH-reachable host into built-in Tailscale via `rk hosts
- * bootstrap <target> --json`, reconciling `hosts.yaml` and enriching via
- * best-effort `pingServer` (including eligible `*.ts.net` auto-switch).
- */
-async function bootstrapSshHost(
-  win: BrowserWindow | null,
-  target: string,
-  onProgress: (line: string) => void,
-  options?: { switchToHost?: boolean },
-): Promise<HostsConnectSshResult> {
-  const shouldSwitch = options?.switchToHost ?? true;
-
-  const run = await runRkStreaming(
-    ["hosts", "bootstrap", target, "--json"],
-    RK_REMOTE_CONNECT_TIMEOUT_MS,
-    onProgress,
-  );
-  if (!run.ok) {
-    if (run.notInstalled) {
-      return { ok: false, error: "The HexoKit daemon is not installed on this machine" };
-    }
-    return { ok: false, error: remoteErrorMessage(run.error) };
-  }
-
-  const parsed = parseHostsBootstrapJson(run.stdout);
-  if (!parsed) {
-    return { ok: false, error: "Unexpected `xk hosts bootstrap` output — update HexoKit and retry" };
-  }
-
-  reconcileHostsYaml();
-  let entry = findHostByIdentity(loadHosts(userDataDir()), parsed.url, parsed.canonicalUrl);
-  let resultOrigin = parsed.url;
-  let warning = parsed.warning;
-
-  const ping = await pingServer(parsed.url);
-  if (ping.ok) {
-    if (!entry) {
-      const displayName =
-        ping.instanceName || ping.hostname || parsed.name || parsed.url;
-      const added = addHost(userDataDir(), displayName, parsed.url, {
-        canonicalUrl: ping.canonicalUrl ?? parsed.canonicalUrl ?? parsed.url,
-        accentColor: ping.instanceColor,
-        setActive: shouldSwitch,
-        yamlPath: resolveHostsYamlPath(),
-      });
-      if (!added.ok) return added;
-      entry = added.host;
-    } else {
-      if (ping.instanceColor) {
-        setHostAccentColor(userDataDir(), entry.id, ping.instanceColor);
-      }
-      const nextCanonical = ping.canonicalUrl ?? parsed.canonicalUrl;
-      if (nextCanonical) {
-        setHostCanonicalUrl(
-          userDataDir(),
-          entry.id,
-          nextCanonical,
-          resolveHostsYamlPath(),
-        );
-        if (canAutoSwitchHostUrl(entry, nextCanonical)) {
-          const switched = await tryAutoSwitchHostUrl(entry.id, nextCanonical);
-          if (switched.switched) {
-            resultOrigin = switched.url;
-          }
-        }
-      }
-      entry =
-        findHostByIdentity(loadHosts(userDataDir()), resultOrigin, ping.canonicalUrl) ?? entry;
-    }
-  } else {
-    if (!entry) {
-      const added = addHost(userDataDir(), parsed.name || parsed.url, parsed.url, {
-        canonicalUrl: parsed.canonicalUrl ?? parsed.url,
-        setActive: shouldSwitch,
-        yamlPath: resolveHostsYamlPath(),
-      });
-      if (!added.ok) return added;
-      entry = added.host;
-    }
-    if (!warning) {
-      warning = `Registered ${parsed.url}, but could not verify direct reachability from this machine (${ping.error})`;
-    }
-  }
-
-  rebuildMenu();
-  notifyServersChanged();
-  if (shouldSwitch && win) {
-    const switched = switchToHost(win, entry.id);
-    if (!switched.ok) return switched;
-  }
-
-  const finalList = loadHosts(userDataDir());
-  const info = hostInfos(finalList).find((h) => h.id === entry.id) ?? {
-    id: entry.id,
-    name: entry.name,
-    url: entry.url,
-    active: finalList.activeId === entry.id,
-    ...(entry.canonicalUrl ? { canonicalUrl: entry.canonicalUrl } : {}),
-  };
-  const transport: "tailnet" | "https" | "http" = resultOrigin.includes(".ts.net")
-    ? "tailnet"
-    : resultOrigin.startsWith("https://")
-      ? "https"
-      : "http";
-  return {
-    ok: true,
-    host: info,
-    origin: resultOrigin,
-    transport,
-    ...(warning ? { warning } : {}),
-  };
-}
-
 // Cached menu-relevant daemon info. Application menus have no reliable
 // about-to-open event, so the cache refreshes on startup, window focus,
 // after daemon actions, and via the welcome page's status polls — and the
@@ -2921,21 +2735,6 @@ function parseHostsCheckIdsPayload(value: unknown): string[] | undefined | null 
     ids.push(item);
   }
   return ids;
-}
-
-function parseHostsConnectSshPayload(
-  value: unknown,
-): { target: string; switchToHost: boolean } | null {
-  if (typeof value !== "object" || value === null) return null;
-  if (!("target" in value) || typeof value.target !== "string") return null;
-  const target = value.target.trim();
-  if (target === "") return null;
-  let switchToHost = false;
-  if ("switchToHost" in value && value.switchToHost !== undefined) {
-    if (typeof value.switchToHost !== "boolean") return null;
-    switchToHost = value.switchToHost;
-  }
-  return { target, switchToHost };
 }
 
 function duplicateIdentityError(existing: HostEntry): string {
@@ -3335,26 +3134,6 @@ function registerIpcHandlers(): void {
     if (!sender || sender.host.id === DEV_HOST_ID) return { ok: false, error: "Not allowed" };
     removeHostEverywhere(sender.host.id);
     return { ok: true };
-  });
-
-  // remote:* — welcome-page-only surface (the SSH rung). Main runs
-  // `rk hosts bootstrap` and streams progress chatter back over `remote:progress`.
-  ipcMain.handle("remote:connect", async (event, rawTarget: unknown): Promise<IpcResult> => {
-    if (!isWelcomeSender(event)) return { ok: false, error: "Not allowed" };
-    if (typeof rawTarget !== "string" || rawTarget.trim() === "") {
-      return { ok: false, error: "Enter an SSH target — user@host or a ~/.ssh/config alias" };
-    }
-    const win = senderWindow(event);
-    if (!win) return { ok: false, error: "No window" };
-    const sender = event.sender;
-    return bootstrapSshHost(
-      win,
-      rawTarget.trim(),
-      (line) => {
-        if (!sender.isDestroyed()) sender.send("remote:progress", line);
-      },
-      { switchToHost: true },
-    );
   });
 
   // servers:* — the web SPA's contract (app/frontend/src/lib/shell.ts): the
@@ -3916,33 +3695,6 @@ function registerIpcHandlers(): void {
     }
     return { ok: true, results };
   });
-
-  ipcMain.handle(
-    "hosts:connect-ssh",
-    async (event, payload: unknown): Promise<HostsConnectSshResult> => {
-      if (!isHostsMutationSender(event)) return { ok: false, error: "Not allowed" };
-      if (process.platform === "win32") {
-        return { ok: false, error: "SSH bootstrap is not supported on Windows" };
-      }
-      const parsed = parseHostsConnectSshPayload(payload);
-      if (!parsed) {
-        return {
-          ok: false,
-          error: "Enter an SSH target — user@host or a ~/.ssh/config alias",
-        };
-      }
-      const win = senderWindow(event);
-      const sender = event.sender;
-      return bootstrapSshHost(
-        win,
-        parsed.target,
-        (line) => {
-          if (!sender.isDestroyed()) sender.send("hosts:ssh-progress", line);
-        },
-        { switchToHost: parsed.switchToHost },
-      );
-    },
-  );
 
   // accent:* — the SPA's raw instance-accent report, gated exactly like
   // `badge:*` (registered host origins + welcome). The payload is the

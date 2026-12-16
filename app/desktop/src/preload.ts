@@ -36,11 +36,10 @@
  *   - `hosts`: local machine's `hosts.yaml`-backed host-list contract
  *     (`hosts:list`, `hosts:add`, `hosts:remove`, `hosts:switch`,
  *     `hosts:configure`, `hosts:open-path`, `hosts:probe`, `hosts:check`,
- *     `hosts:connect-ssh`, `onSshProgress`, `onOpenSettings`, `onNavigate`,
- *     `onChanged`) for Settings → Remote → Other hosts (`scope="app"`),
- *     providing CORS-free main-process probing, non-switching add, offline-with-name
- *     registration, SSH bootstrap/Tailscale handoff, warm/cold route navigation,
- *     and drift checks. Gated like `servers:*`.
+ *     `onOpenSettings`, `onNavigate`, `onChanged`) for Settings → Remote →
+ *     Other hosts (`scope="app"`), providing CORS-free main-process probing,
+ *     non-switching add, offline-with-name registration, warm/cold route
+ *     navigation, and drift checks. Gated like `servers:*`.
  *   - `prefs`: the desktop app's strip and viewer preferences. Main validates
  *     `set(key, value)` and `seed(entries)`, and seeds only absent viewer keys.
  *     `get` and both change subscriptions carry the shared snapshot.
@@ -82,10 +81,6 @@
  *   - `__recover`: recover-mode state, one-shot host health, and this-host
  *     actions. Main resolves the host and kind from the sender view, never
  *     renderer query parameters or a renderer-supplied host id.
- *   - `__remote`: the welcome page's "or over SSH" rung — `connect` invokes
- *     the main-side `rk hosts bootstrap` flow (gated exactly like `__welcome`),
- *     `onProgress` subscribes to the streamed `remote:progress` chatter lines
- *     main relays while bootstrap runs.
  *
  * The shell version arrives via `additionalArguments` (sandboxed preloads
  * read `process.argv`), keeping `app.getVersion()` out of renderer reach.
@@ -195,17 +190,6 @@ contextBridge.exposeInMainWorld("runkitShell", {
       ipcRenderer.invoke("hosts:set-url", { id, url }),
     probe: (url: string): Promise<unknown> => ipcRenderer.invoke("hosts:probe", url),
     check: (ids?: string[]): Promise<unknown> => ipcRenderer.invoke("hosts:check", ids),
-    connectSsh: (payload: {
-      target: string;
-      switchToHost?: boolean;
-    }): Promise<unknown> => ipcRenderer.invoke("hosts:connect-ssh", payload),
-    onSshProgress: (handler: (line: string) => void): (() => void) => {
-      const listener = (_event: unknown, line: unknown): void => {
-        if (typeof line === "string") handler(line);
-      };
-      ipcRenderer.on("hosts:ssh-progress", listener);
-      return () => ipcRenderer.removeListener("hosts:ssh-progress", listener);
-    },
     onOpenSettings: (handler: (payload: unknown) => void): (() => void) => {
       const listener = (_event: unknown, payload: unknown): void => handler(payload);
       ipcRenderer.on("hosts:open-settings", listener);
@@ -325,14 +309,5 @@ contextBridge.exposeInMainWorld("runkitShell", {
       ipcRenderer.invoke("recover:use-local", autostart),
     setUrl: (url: string): Promise<unknown> => ipcRenderer.invoke("recover:set-url", url),
     remove: (): Promise<unknown> => ipcRenderer.invoke("recover:remove"),
-  },
-  __remote: {
-    connect: (target: string): Promise<unknown> =>
-      ipcRenderer.invoke("remote:connect", target),
-    onProgress: (handler: (line: string) => void): void => {
-      ipcRenderer.on("remote:progress", (_event, line: unknown) => {
-        if (typeof line === "string") handler(line);
-      });
-    },
   },
 });

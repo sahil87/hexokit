@@ -152,7 +152,7 @@ first worked example of what conformance costs on a new surface:
   new tree via the cobra walk, and editing the bundle would trip its
   byte-equality drift guard for no standard-mandated gain.
 
-The `xk hosts` group (`add`/`bootstrap`/`list`/`remove`/`check` — see
+The `xk hosts` group (`add`/`link`/`list`/`remove`/`check` — see
 [cli](/hexokit/architecture/cli.md) § CLI Subcommands, `hosts` row, and
 [hosts](/hexokit/hosts.md) for the subsystem) is the second surface
 measured against the same two checks:
@@ -163,16 +163,16 @@ measured against the same two checks:
   the subtree up with no help-dump code change.
 - **Principle 9: the machine-consumable result is data, the narration is not.**
   Every verb routes through `newSink(cmd)`. `Dataf` on stdout, surviving
-  `--quiet`: `bootstrap`'s final canonical HTTPS URL (and `--json` envelopes),
+  `--quiet`: `link`'s final canonical HTTPS URL (and `--json` envelopes),
   `add`'s summary line, the `list`/`check` tabwriter tables, and `remove`'s
-  confirmation line. `Notef` on stderr, dropped by `--quiet`: `bootstrap`'s
-  streamed SSH / `xk tailscale on` progress lines, `add`'s probe warnings, and
+  confirmation line. `Notef` on stderr, dropped by `--quiet`: `link`'s
+  streamed Tailscale login / registration progress lines, `add`'s probe warnings, and
   `check`'s auto-switch stderr notices.
 - **Exit-code convention (P4)**: the five children re-wrap their own `Args`
   validators with `usageArgs` in `hosts.go`'s own `init()` — root's central wrap
   loop covers only `rootCmd`'s **direct** children — so an arg-count violation
-  or invalid host name/target is a usage error (exit 2) while an unreachable
-  peer, SSH failure, or Tailscale enrollment failure is operational (1).
+  or invalid host name/URL is a usage error (exit 2) while an unreachable
+  peer or Tailscale enrollment failure is operational (1).
 - **The `xk skill` bundle stays untouched**, for the same reason as `desktop`:
   the bundle is a capability briefing, not a command enumeration, and editing it
   would trip its byte-equality drift guard for no standard-mandated gain.
@@ -1083,8 +1083,8 @@ commands conform to the same toolkit standards (261212-9ep1-tailscale-whoami-cli
   contract is identical to the one a macOS build produces
 
 #### Scenario: `--quiet` keeps a new surface's machine-consumable lines
-- **GIVEN** `xk hosts bootstrap sahil@buildbox --quiet`
-- **WHEN** enrollment succeeds
+- **GIVEN** `xk hosts link hk-loom2.tail1234.ts.net --quiet`
+- **WHEN** linking succeeds
 - **THEN** stdout carries the canonical HTTPS URL and stderr progress chatter is dropped
 
 ### Requirement: The standards set is enumerated at runtime, not assumed

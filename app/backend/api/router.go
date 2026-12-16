@@ -449,7 +449,6 @@ type Server struct {
 	hostsHTTPClient    *http.Client
 	hostsClientOnce    sync.Once
 	defaultHostsClient *http.Client
-	hostsConnectSSHFn  func(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error)
 
 	// peerResolver caches Tailscale IP → canonical peer name lookups for
 	// /ws/terminals viewer display (lazily initialized on first upgrade).
@@ -1457,7 +1456,6 @@ func (s *Server) buildRouter() chi.Router {
 	r.Post("/api/hosts/check", s.handleHostsCheck)
 	r.Post("/api/hosts/update-url", s.handleHostsUpdateURL)
 	r.Post("/api/hosts/link", s.handleHostsLink)
-	r.Post("/api/hosts/connect-ssh", s.handleHostsConnectSSH)
 
 	// Web Push: VAPID key (read), subscribe + notify (mutations, POST per §IX)
 	r.Get("/api/push/vapid-public-key", s.handlePushVAPIDPublicKey)

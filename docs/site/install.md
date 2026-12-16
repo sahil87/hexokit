@@ -30,7 +30,7 @@ Nothing starts the daemon again after a reboot unless you ask for it — see [St
 
 > **Upgrading from before the HexoKit rename?** Your install keeps its pinned port — the one-time home migration wrote `port: 3000` into `~/.config/hexokit/config.yaml`, so nothing you pointed at it breaks. `xk doctor` shows a `port pin` row while you're pinned, with the steps to move to 6123 whenever you choose.
 
-On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door: `xk desktop install`, then open the app — its welcome page starts the daemon for you (one **Start & connect** click) and can also connect to HexoKit on other machines over SSH or a URL, so the `daemon start` and `open` steps above collapse into opening the app.
+On macOS and Linux, the [desktop app](#desktop-app) is an alternative front door: `xk desktop install`, then open the app — its welcome page starts the daemon for you (one **Start & connect** click) and can also connect to HexoKit on other machines via a URL, so the `daemon start` and `open` steps above collapse into opening the app.
 
 The last step also needs your agent CLI on `PATH` — see [Prerequisites](#prerequisites) below.
 
@@ -111,7 +111,7 @@ xk desktop install                            # installs the app
 
 Without the CLI on Linux, the fallback is manual: download the AppImage for your architecture (`x86_64` or `arm64`) from [GitHub Releases](https://github.com/sahil87/hexokit/releases), `chmod +x` it, and run it — with `./hexokit-desktop-<version>-<arch>.AppImage --appimage-extract-and-run` when libfuse2 is missing. The manual path gets no launcher entry and no update notice. On macOS without the CLI: download the DMG, drag **HexoKit.app** into Applications, and clear quarantine via System Settings → Privacy & Security → **Open Anyway** (or `xattr -dr com.apple.quarantine "/Applications/HexoKit.app"`) — repeated on every manual update.
 
-Inside the app, the welcome page offers three ways to connect, in descending order of "already have it here": **This Mac** / **This Machine** (detects the local install and daemon state; one **Start & connect** button starts the daemon when needed — post-connect control lives under **Hosts → Local Daemon** in the menu), **over SSH** (`xk hosts bootstrap` under the hood: installs HexoKit on the machine if missing, starts its daemon, enables built-in Tailscale, and registers its direct HTTPS URL), and **a URL** (any reachable `xk serve` instance, e.g. the Tailscale HTTPS endpoint below). The app never starts or stops the daemon on its own — every daemon action is an explicit click, and your tmux sessions survive all of them.
+Inside the app, the welcome page offers two ways to connect, in descending order of "already have it here": **This Mac** / **This Machine** (detects the local install and daemon state; one **Start & connect** button starts the daemon when needed — post-connect control lives under **Hosts → Local Daemon** in the menu) and **a URL** (any reachable `xk serve` instance, e.g. the Tailscale HTTPS endpoint below). The app never starts or stops the daemon on its own — every daemon action is an explicit click, and your tmux sessions survive all of them.
 
 ## code-server (the code lens)
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -69,7 +68,7 @@ func execHosts(t *testing.T, args ...string) (stdout, stderr string, err error) 
 }
 
 func TestHostsCommandSurface(t *testing.T) {
-	want := map[string]bool{"add": true, "bootstrap": true, "link": true, "list": true, "remove": true, "check": true}
+	want := map[string]bool{"add": true, "link": true, "list": true, "remove": true, "check": true}
 	var got []string
 	for _, c := range hostsCmd.Commands() {
 		got = append(got, c.Name())
@@ -99,6 +98,10 @@ func TestHostsCommandSurface(t *testing.T) {
 		if _, ok := childByName(hostsNode, sub); !ok {
 			t.Errorf("help-dump omits hosts %s", sub)
 		}
+	}
+
+	if _, _, err := execHosts(t, "hosts", "bootstrap", "user@box"); err == nil || exitCode(err) != exitUsage || !strings.Contains(err.Error(), "unknown command") {
+		t.Errorf("retired hosts bootstrap err = %v (exit %d), want exit 2 unknown command", err, exitCode(err))
 	}
 }
 
@@ -207,117 +210,6 @@ func TestHostsAdd_OfflineNoProbeSelfAndUsage(t *testing.T) {
 	if !strings.Contains(stdoutQ, "Name:      offline-box") || stderrQ != "" {
 		t.Errorf("quiet output stdout=%q stderr=%q", stdoutQ, stderrQ)
 	}
-}
-
-func TestHostsBootstrap_HumanQuietJSONAndErrors(t *testing.T) {
-	hostsPath := withHostsStores(t, hosts.HealthInfo{CanonicalURL: "https://hk-self.tail1234.ts.net"}, true)
-
-	t.Run("human prints bare canonical URL on stdout and progress on stderr", func(t *testing.T) {
-		orig := hostsBootstrapFn
-		hostsBootstrapFn = func(_ context.Context, target, _ string, opts hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
-			if target != "user@freshbox" || opts.HostsPath != hostsPath || opts.Name != "custom" {
-				return hosts.BootstrapResult{}, fmt.Errorf("unexpected args (%q, %+v)", target, opts)
-			}
-			progress("connecting to custom…")
-			progress("https://login.tailscale.com/a/123")
-			return hosts.BootstrapResult{
-				Name:          "custom",
-				URL:           "https://hk-freshbox.tail1234.ts.net",
-				CanonicalURL:  "https://hk-freshbox.tail1234.ts.net",
-				Transport:     hosts.TransportTailnet,
-				RemoteVersion: "3.25.0",
-				Installed:     true,
-				Probed:        true,
-			}, nil
-		}
-		t.Cleanup(func() { hostsBootstrapFn = orig })
-
-		stdout, stderr, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--name", "custom")
-		if err != nil {
-			t.Fatalf("hosts bootstrap error = %v", err)
-		}
-		if stdout != "https://hk-freshbox.tail1234.ts.net\n" {
-			t.Errorf("stdout = %q, want bare canonical URL", stdout)
-		}
-		if !strings.Contains(stderr, "https://login.tailscale.com/a/123") || !strings.Contains(stderr, "installed HexoKit v3.25.0 on custom") {
-			t.Errorf("stderr missing progress or install notice: %q", stderr)
-		}
-	})
-
-	t.Run("--quiet suppresses stderr chatter while keeping URL on stdout", func(t *testing.T) {
-		orig := hostsBootstrapFn
-		hostsBootstrapFn = func(_ context.Context, _ string, _ string, _ hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
-			progress("connecting to freshbox…")
-			return hosts.BootstrapResult{
-				Name:         "freshbox",
-				URL:          "https://hk-freshbox.tail1234.ts.net",
-				CanonicalURL: "https://hk-freshbox.tail1234.ts.net",
-				Transport:    hosts.TransportTailnet,
-				Updated:      true,
-			}, nil
-		}
-		t.Cleanup(func() { hostsBootstrapFn = orig })
-
-		stdout, stderr, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--quiet")
-		if err != nil {
-			t.Fatalf("hosts bootstrap --quiet error = %v", err)
-		}
-		if stdout != "https://hk-freshbox.tail1234.ts.net\n" || stderr != "" {
-			t.Errorf("quiet stdout=%q stderr=%q", stdout, stderr)
-		}
-	})
-
-	t.Run("--json emits envelope on success and operational error", func(t *testing.T) {
-		orig := hostsBootstrapFn
-		hostsBootstrapFn = func(_ context.Context, _ string, _ string, _ hosts.BootstrapOptions, progress func(string, ...any)) (hosts.BootstrapResult, error) {
-			progress("connecting to freshbox…")
-			return hosts.BootstrapResult{
-				Name:          "freshbox",
-				URL:           "https://hk-freshbox.tail1234.ts.net",
-				CanonicalURL:  "https://hk-freshbox.tail1234.ts.net",
-				Transport:     hosts.TransportTailnet,
-				RemoteVersion: "3.25.0",
-				Probed:        true,
-			}, nil
-		}
-		t.Cleanup(func() { hostsBootstrapFn = orig })
-
-		stdout, _, err := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--json")
-		if err != nil {
-			t.Fatalf("hosts bootstrap --json error = %v", err)
-		}
-		assertEnvelopeResult(t, stdout, map[string]any{
-			"name":          "freshbox",
-			"url":           "https://hk-freshbox.tail1234.ts.net",
-			"canonicalUrl":  "https://hk-freshbox.tail1234.ts.net",
-			"transport":     "tailnet",
-			"remoteVersion": "3.25.0",
-			"installed":     false,
-			"updated":       false,
-			"probed":        true,
-			"existing":      false,
-		})
-
-		hostsBootstrapFn = func(context.Context, string, string, hosts.BootstrapOptions, func(string, ...any)) (hosts.BootstrapResult, error) {
-			return hosts.BootstrapResult{}, errors.New("ssh failed")
-		}
-		failOut, _, failErr := execHosts(t, "hosts", "bootstrap", "user@freshbox", "--json")
-		if exitCode(failErr) != 1 {
-			t.Fatalf("fail exit = %d, want 1", exitCode(failErr))
-		}
-		if doc := parseFailureEnvelope(t, failOut); doc.Code != "operational" || doc.Message != "ssh failed" {
-			t.Errorf("fail envelope = %+v", doc)
-		}
-	})
-
-	t.Run("invalid target and invalid --name return usage exit 2", func(t *testing.T) {
-		if _, _, err := execHosts(t, "hosts", "bootstrap", "--", "-oProxyCommand=id"); exitCode(err) != exitUsage {
-			t.Errorf("hostile target exit = %d, want %d", exitCode(err), exitUsage)
-		}
-		if _, _, err := execHosts(t, "hosts", "bootstrap", "user@box", "--name", "-bad"); exitCode(err) != exitUsage {
-			t.Errorf("invalid --name exit = %d, want %d", exitCode(err), exitUsage)
-		}
-	})
 }
 
 func TestHostsList_DirectHostsAndEmpty(t *testing.T) {

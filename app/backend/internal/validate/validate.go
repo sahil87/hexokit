@@ -636,27 +636,6 @@ func ValidateRemoteName(name string) string {
 	return ""
 }
 
-// ValidateRemoteTarget validates an `rk hosts bootstrap` ssh target — a verbatim
-// SSH destination (a ~/.ssh/config alias or `user@host` form) that flows into
-// ssh argv as a bare positional after `--`. It applies the ValidateSSHHost rules
-// (no whitespace/control characters, no double quotes, DNS-bounded length) plus a
-// leading-`-` rejection so a hostile target can never be parsed as an ssh
-// option (constitution §I — Security First; mirrors identifierPattern's
-// flag-injection defense). Returns empty string if valid, an error message
-// otherwise.
-func ValidateRemoteTarget(target string) string {
-	if strings.TrimSpace(target) == "" {
-		return "SSH target cannot be empty"
-	}
-	if strings.HasPrefix(target, "-") {
-		return "SSH target must not start with a hyphen"
-	}
-	if msg := ValidateSSHHost(target); msg != "" {
-		return msg
-	}
-	return ""
-}
-
 // toolNamePattern matches a shll-toolkit tool name (a manifest key such as
 // "run-kit", "fab-kit", "tu", "wt"): alphanumeric plus hyphen and underscore,
 // with the leading char constrained to alphanumeric or underscore. Tool names

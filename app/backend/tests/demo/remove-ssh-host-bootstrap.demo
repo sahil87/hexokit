@@ -1,0 +1,4 @@
+# Retirement of `xk hosts bootstrap` from the `xk hosts` command surface.
+xk hosts --help
+xk hosts bootstrap --help
+xk hosts bootstrap user@freshbox

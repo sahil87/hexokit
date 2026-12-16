@@ -274,18 +274,18 @@ test.describe("Settings → Hosts tab", () => {
 
   /**
    * Proves: `Link new host` strictly gates `Run on remote machine` behind a
-   * ready `canonicalUrl` (defaulting to `Run over SSH` when gated on localhost),
-   * supports 1-click `Enable Built-in Tailscale`, and unlocks the `New machine`
-   * and `Already installed` `xk hosts link` command variants once ready.
+   * ready `canonicalUrl` (opening directly to the Built-in Tailscale gate
+   * with zero SSH tab strip), supports 1-click `Enable Built-in Tailscale`,
+   * and unlocks the `New machine` and `Already installed` `xk hosts link`
+   * command variants once ready.
    *
    * Steps:
    * 1. Mock `/ws/state` in `off` state (`canonicalUrl: ""`) and stub `POST /api/settings` so Tailscale is not started on the rig.
-   * 2. Open `/?settings=hosts` and click `Link new host`; verify `Run over SSH` is selected by default with `add-ssh-host-form` visible.
-   * 3. Switch to `Run on remote machine`; verify `link-host-tailscale-gate` renders with no setup-only command and click `Enable Built-in Tailscale`.
-   * 4. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
-   * 5. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the short `New machine` command renders (`curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net`), switch to `Already installed`, assert `xk hosts link hk-loom2.tail1234.ts.net`, and verify the Access control `Owner only` / `Tailnet ACLs` labels and tagged-device note.
+   * 2. Open `/?settings=hosts` and click `Link new host`; verify `link-host-tailscale-gate` opens directly with no tab strip (`link-host-tab-command`, `link-host-tab-ssh`) or `add-ssh-host-form`, and click `Enable Built-in Tailscale`.
+   * 3. Verify `POST /api/settings` received `{"tailscale.enabled": true}`, emit `waiting_cert`, and verify the gate updates to the finish-setup prompt.
+   * 4. Emit `ready` with `canonicalUrl: "https://hk-loom2.tail1234.ts.net"`, verify the short `New machine` command renders (`curl -fsSL https://hexokit.com/link | sh -s -- hk-loom2.tail1234.ts.net`), switch to `Already installed`, assert `xk hosts link hk-loom2.tail1234.ts.net`, and verify the Access control `Owner only` / `Tailnet ACLs` labels and tagged-device note.
    */
-  test("Link new host strict gating, 1-click Enable Built-in Tailscale, SSH tab, and command variants", async ({ page }) => {
+  test("Link new host strict gating, 1-click Enable Built-in Tailscale, and command variants", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await mockStateSocket(page, {
       tailscale: {
@@ -320,10 +320,10 @@ test.describe("Settings → Hosts tab", () => {
     await dialog.getByRole("button", { name: "Link new host" }).click();
     const panel = dialog.getByTestId("link-host-panel");
     await expect(panel).toBeVisible();
-    await expect(panel.getByTestId("link-host-tab-ssh")).toHaveAttribute("aria-selected", "true");
-    await expect(panel.getByTestId("add-ssh-host-form")).toBeVisible();
+    await expect(panel.getByTestId("link-host-tab-command")).toHaveCount(0);
+    await expect(panel.getByTestId("link-host-tab-ssh")).toHaveCount(0);
+    await expect(panel.getByTestId("add-ssh-host-form")).toHaveCount(0);
 
-    await panel.getByTestId("link-host-tab-command").click();
     const gate = panel.getByTestId("link-host-tailscale-gate");
     await expect(gate).toBeVisible();
     await expect(panel.getByTestId("link-host-command")).toHaveCount(0);
@@ -483,6 +483,7 @@ test.describe("Settings → Hosts tab", () => {
     } finally {
       await new Promise<void>((resolve) => targetServer.close(() => resolve()));
       await new Promise<void>((resolve) => driftingServer.close(() => resolve()));
+      restore(HOSTS_PATH, hostsSnapshot);
     }
   });
 

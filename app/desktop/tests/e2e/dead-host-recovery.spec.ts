@@ -205,28 +205,25 @@ test("recover mode lists alternate hosts with one-shot reachability", async () =
 });
 
 /**
- * Proves: the folded add-host control unfolds the shared URL and SSH forms in
- * the Other-host section before This host, and Escape folds BOTH sections
- * without navigating away from recovery.
+ * Proves: the folded add-host control unfolds the shared URL form in the
+ * Other-host section before This host, and Escape folds it without navigating
+ * away from recovery.
  *
  * Steps:
- * 1. Open recover mode and assert both add sections start hidden.
- * 2. Activate + Add a host… and assert the URL and SSH controls appear before This host.
- * 3. Press Escape and assert both sections fold while recover mode remains.
+ * 1. Open recover mode and assert the add form starts hidden.
+ * 2. Activate + Add a host… and assert the URL form appears inside #recover-other.
+ * 3. Press Escape and assert the form folds while recover mode remains.
  */
-test("add host unfolds and Escape folds the shared forms", async () => {
+test("add host unfolds and Escape folds the shared form", async () => {
   const page = await recoverPage();
   await expect(page.locator("#connect-form")).toBeHidden();
-  await expect(page.locator("#ssh")).toBeHidden();
+  await expect(page.locator("#ssh")).toHaveCount(0);
   await page.locator("#recover-add-toggle").click();
   await expect(page.locator("#connect-form")).toBeVisible();
   await expect(page.locator("#url")).toBeFocused();
-  await expect(page.locator("#ssh-target")).toBeVisible();
-  await expect(page.locator("#recover-other #ssh")).toBeVisible();
   await expect(page.locator("#recover-other #connect-form")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#connect-form")).toBeHidden();
-  await expect(page.locator("#ssh")).toBeHidden();
   await expect(page.locator("#recover-add-toggle")).toBeFocused();
 });
 

@@ -874,41 +874,6 @@ func TestValidateRemoteName(t *testing.T) {
 	}
 }
 
-func TestValidateRemoteTarget(t *testing.T) {
-	valid := []string{"buildbox", "sahil@buildbox", "sahil@build.example.com", "root@10.0.0.7"}
-	for _, v := range valid {
-		if msg := ValidateRemoteTarget(v); msg != "" {
-			t.Errorf("ValidateRemoteTarget(%q) = %q, want valid", v, msg)
-		}
-	}
-
-	tests := []struct {
-		name     string
-		input    string
-		contains string
-	}{
-		{"empty rejected", "", "cannot be empty"},
-		{"whitespace-only rejected", "   ", "cannot be empty"},
-		// Flag-injection defense: a leading '-' would read as an ssh option.
-		{"leading hyphen rejected", "-oProxyCommand=evil", "must not start with a hyphen"},
-		// Inherited ValidateSSHHost rules.
-		{"inner space rejected", "user@host extra", "whitespace or control"},
-		{"newline rejected", "host\nname", "whitespace or control"},
-		{"double quote rejected", `host"name`, "double quotes"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := ValidateRemoteTarget(tt.input)
-			if result == "" {
-				t.Fatalf("ValidateRemoteTarget(%q) = valid, want error", tt.input)
-			}
-			if !contains(result, tt.contains) {
-				t.Errorf("ValidateRemoteTarget(%q) = %q, want error containing %q", tt.input, result, tt.contains)
-			}
-		})
-	}
-}
-
 func TestValidateGUIID(t *testing.T) {
 	tests := []struct {
 		name  string

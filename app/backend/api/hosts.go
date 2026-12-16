@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,20 +9,18 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os/exec"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"hexokit/internal/hosts"
 	"hexokit/internal/settings"
-	"hexokit/internal/validate"
 )
 
 const (
 	hostsLinkHTTPTimeout     = 15 * time.Second
 	hostsLinkMaxRespBodySize = 64 * 1024
+	hostsLinkMaxBodySize     = 16 * 1024
 )
 
 type hostSelfResponse struct {
@@ -519,7 +516,7 @@ func (s *Server) handleHostsLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req hostsLinkRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, hostsConnectMaxBodySize)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, hostsLinkMaxBodySize)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
@@ -667,34 +664,6 @@ func (s *Server) postPeerHostAdd(ctx context.Context, peerOrigin, selfCanonical,
 	return parsed, nil
 }
 
-const (
-	hostsConnectSSHTimeout  = 10 * time.Minute
-	hostsConnectMaxBodySize = 16 * 1024
-)
-
-var hostsConnectGOOS = runtime.GOOS
-
-type hostsConnectSSHRequest struct {
-	Target string `json:"target"`
-}
-
-type hostsConnectSSHDone struct {
-	Origin    string          `json:"origin"`
-	Name      string          `json:"name"`
-	Transport hosts.Transport `json:"transport"`
-	Warning   string          `json:"warning,omitempty"`
-}
-
-type hostsConnectSSHFrame struct {
-	Type      string          `json:"type"`
-	Line      string          `json:"line,omitempty"`
-	Origin    string          `json:"origin,omitempty"`
-	Name      string          `json:"name,omitempty"`
-	Transport hosts.Transport `json:"transport,omitempty"`
-	Warning   string          `json:"warning,omitempty"`
-	Error     string          `json:"error,omitempty"`
-}
-
 func isLoopbackRemoteAddr(remoteAddr string) bool {
 	raw := strings.TrimSpace(remoteAddr)
 	if raw == "" {
@@ -707,192 +676,4 @@ func isLoopbackRemoteAddr(remoteAddr string) bool {
 	host = strings.Trim(host, "[]")
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-func writeNDJSONFrame(w http.ResponseWriter, flusher http.Flusher, mu *sync.Mutex, frame hostsConnectSSHFrame) {
-	b, err := json.Marshal(frame)
-	if err != nil {
-		return
-	}
-	b = append(b, '\n')
-	mu.Lock()
-	_, _ = w.Write(b)
-	if flusher != nil {
-		flusher.Flush()
-	}
-	mu.Unlock()
-}
-
-func (s *Server) handleHostsConnectSSH(w http.ResponseWriter, r *http.Request) {
-	if !isLoopbackRemoteAddr(r.RemoteAddr) || strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" {
-		writeError(w, http.StatusForbidden, "SSH bootstrap is only available when viewing the local host")
-		return
-	}
-	if hostsConnectGOOS == "windows" {
-		writeError(w, http.StatusBadRequest, "SSH bootstrap is not supported on Windows")
-		return
-	}
-
-	var req hostsConnectSSHRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, hostsConnectMaxBodySize)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
-		return
-	}
-	target := strings.TrimSpace(req.Target)
-	if msg := validate.ValidateRemoteTarget(target); msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
-		return
-	}
-
-	runCtx, cancel := context.WithTimeout(r.Context(), hostsConnectSSHTimeout)
-	defer cancel()
-
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-
-	flusher, _ := w.(http.Flusher)
-	var mu sync.Mutex
-	emit := func(line string) {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			return
-		}
-		writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
-			Type: "progress",
-			Line: trimmed,
-		})
-	}
-
-	runner := s.hostsConnectSSHFn
-	if runner == nil {
-		runner = s.runHostsConnectSSH
-	}
-
-	done, err := runner(runCtx, target, emit)
-	if err != nil {
-		writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
-			Type:  "error",
-			Error: err.Error(),
-		})
-		return
-	}
-	s.NotifyHostsChanged()
-	writeNDJSONFrame(w, flusher, &mu, hostsConnectSSHFrame{
-		Type:      "done",
-		Origin:    done.Origin,
-		Name:      done.Name,
-		Transport: done.Transport,
-		Warning:   done.Warning,
-	})
-}
-
-type hostsBootstrapEnvelope struct {
-	OK     bool `json:"ok"`
-	Result *struct {
-		Name      string          `json:"name"`
-		URL       string          `json:"url"`
-		Transport hosts.Transport `json:"transport"`
-		Warning   string          `json:"warning"`
-	} `json:"result"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func (s *Server) runHostsConnectSSH(ctx context.Context, target string, emit func(line string)) (hostsConnectSSHDone, error) {
-	selfPath, err := resolveSelfPathFn()
-	if err != nil {
-		return hostsConnectSSHDone{}, errors.New("could not determine executable path")
-	}
-
-	stdout, stderr, err := runSelfStreaming(ctx, emit, selfPath, "hosts", "bootstrap", target, "--json")
-
-	var env hostsBootstrapEnvelope
-	if trimmed := strings.TrimSpace(stdout); trimmed != "" {
-		_ = json.Unmarshal([]byte(trimmed), &env)
-	}
-
-	if err != nil {
-		if env.Error != nil && env.Error.Message != "" {
-			return hostsConnectSSHDone{}, errors.New(env.Error.Message)
-		}
-		msg := lastLines(stderr, 8)
-		if msg == "" {
-			msg = err.Error()
-		}
-		return hostsConnectSSHDone{}, errors.New(msg)
-	}
-
-	if !env.OK || env.Result == nil || env.Result.URL == "" {
-		return hostsConnectSSHDone{}, errors.New("hosts bootstrap completed without returning a host URL")
-	}
-
-	origin := env.Result.URL
-	if norm, normErr := hosts.NormalizeOrigin(origin); normErr == nil {
-		origin = norm
-	}
-	transport := env.Result.Transport
-	if transport == "" {
-		transport = hosts.ClassifyTransport(origin)
-	}
-	name := env.Result.Name
-	if name == "" {
-		if def, dErr := hosts.DefaultNameFromTarget(target); dErr == nil {
-			name = def
-		} else {
-			name = target
-		}
-	}
-
-	return hostsConnectSSHDone{
-		Origin:    origin,
-		Name:      name,
-		Transport: transport,
-		Warning:   env.Result.Warning,
-	}, nil
-}
-
-func runSelfStreaming(ctx context.Context, onStderrLine func(string), selfPath string, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, selfPath, args...)
-	var stdout strings.Builder
-	cmd.Stdout = &stdout
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return "", "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", "", err
-	}
-	var stderr strings.Builder
-	scanner := bufio.NewScanner(stderrPipe)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		stderr.WriteString(line)
-		stderr.WriteByte('\n')
-		if trimmed := strings.TrimSpace(line); trimmed != "" && onStderrLine != nil {
-			onStderrLine(trimmed)
-		}
-	}
-	scanErr := scanner.Err()
-	err = cmd.Wait()
-	if err == nil && scanErr != nil {
-		err = scanErr
-	}
-	return stdout.String(), stderr.String(), err
-}
-
-func lastLines(s string, max int) string {
-	var lines []string
-	for _, raw := range strings.Split(s, "\n") {
-		if trimmed := strings.TrimSpace(raw); trimmed != "" {
-			lines = append(lines, trimmed)
-		}
-	}
-	if len(lines) > max {
-		lines = lines[len(lines)-max:]
-	}
-	return strings.Join(lines, "\n")
 }

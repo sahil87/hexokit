@@ -77,7 +77,7 @@ test.describe("settings-remote demo", () => {
    *    peer origin, wait for the live `/api/health` probe preview, save, and
    *    dwell on the reachable `loom-2` row.
    * 4. On the PR build, open `Link new host`, toggle `Already installed`,
-   *    switch to `Run over SSH`, and close the panel.
+   *    and close the panel.
    * 5. Toggle the ChatGPT connector disclosure, open the command palette to
    *    filter `Hosts` / `Remote: Copy`, and clean up `loom-2`.
    */
@@ -153,11 +153,6 @@ test.describe("settings-remote demo", () => {
       await beat(page, 1_000);
       await linkPanel.getByRole("button", { name: "Already installed" }).click();
       await beat(page, 800);
-      const sshTab = linkPanel.getByTestId("link-host-tab-ssh");
-      if ((await sshTab.count()) > 0) {
-        await sshTab.click();
-        await beat(page, 1_000);
-      }
       const doneBtn = linkPanel.getByRole("button", { name: /Done|Cancel/ }).first();
       await doneBtn.click();
       await beat(page, 600);

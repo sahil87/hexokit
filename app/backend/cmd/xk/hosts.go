@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"hexokit/internal/hosts"
-	"hexokit/internal/validate"
 
 	"github.com/spf13/cobra"
 )
@@ -25,7 +24,6 @@ var (
 	hostsPathFn            = hosts.DefaultPath
 	hostsHTTPClientFn      = func() *http.Client { return nil }
 	selfHealthFn           = defaultSelfHealth
-	hostsBootstrapFn       = hosts.Bootstrap
 	hostsLinkDaemonStartFn = defaultHostsLinkDaemonStart
 )
 
@@ -110,17 +108,18 @@ without requiring a running local daemon.
 
 Subcommands:
   add        Register a direct or tailnet HexoKit host URL
-  bootstrap  Onboard an SSH-reachable machine onto built-in Tailscale
   link       Enable built-in Tailscale if needed and link this host to a peer
   list       Show all registered direct and tailnet hosts
   remove     Remove a host from hosts.yaml
   check      Probe hosts for reachability, version, and canonicalUrl drift`,
 	Example: `  hexokit hosts add https://hk-loom2.tail1234.ts.net
-  hexokit hosts bootstrap user@freshbox
   hexokit hosts link hk-loom2.tail1234.ts.net
   hexokit hosts list
   hexokit hosts check
   hexokit hosts remove loom2`,
+	Args:         usageArgs(cobra.NoArgs),
+	SilenceUsage: true,
+	RunE:         func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 }
 
 var hostsAddCmd = &cobra.Command{
@@ -140,32 +139,6 @@ registered URL is idempotent and updates canonicalUrl if newly discovered.`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE:         runHostsAdd,
-}
-
-var hostsBootstrapCmd = &cobra.Command{
-	Use:   "bootstrap <ssh-target>",
-	Short: "Onboard an SSH-reachable machine onto built-in Tailscale and register it",
-	Long: `One-shot SSH bootstrap into built-in Tailscale: probe HexoKit on <ssh-target>
-over non-interactive SSH (BatchMode=yes), install HexoKit if missing (or upgrade
-when older than this rk; never downgrades), ensure the remote daemon is running,
-and obtain its canonical HTTPS URL — reusing a ready 'xk whoami --json'
-canonicalUrl or running 'xk tailscale on' on the remote (streaming Tailscale
-login URLs and certificate progress to stderr).
-
-Once the canonical HTTPS URL is ready, probes GET <canonicalUrl>/api/health
-from this machine (best-effort; registers with a warning if currently offline),
-refuses adding this host to itself, and saves atomically to
-~/.config/hexokit/hosts.yaml.
-
-Progress lines go to stderr (suppressed under --quiet); stdout prints the
-canonical HTTPS URL (or the JSON envelope under --json).`,
-	Example: `  hexokit hosts bootstrap user@freshbox
-  hexokit hosts bootstrap user@freshbox --name buildbox
-  hexokit hosts bootstrap user@freshbox --json
-  url=$(hexokit hosts bootstrap user@freshbox -q)`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runHostsBootstrap,
 }
 
 var hostsLinkCmd = &cobra.Command{
@@ -243,9 +216,6 @@ func init() {
 	hostsAddCmd.Flags().Bool("no-probe", false, "skip probing /api/health (requires --name)")
 	hostsAddCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
-	hostsBootstrapCmd.Flags().String("name", "", "host name (default: derived from /api/health, whoami, or SSH target)")
-	hostsBootstrapCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
-
 	hostsLinkCmd.Flags().String("name", "", "name for this host on the peer (default: derived from /api/health)")
 	hostsLinkCmd.Flags().Bool("one-way", false, "register only on <peer> without adding <peer> locally")
 	hostsLinkCmd.Flags().Duration("timeout", tailscaleDefaultTimeout, "Maximum time to wait for Tailscale login and HTTPS certificate")
@@ -256,7 +226,6 @@ func init() {
 	hostsCheckCmd.Flags().Bool("json", false, "Emit the machine-readable JSON envelope")
 
 	hostsCmd.AddCommand(hostsAddCmd)
-	hostsCmd.AddCommand(hostsBootstrapCmd)
 	hostsCmd.AddCommand(hostsLinkCmd)
 	hostsCmd.AddCommand(hostsListCmd)
 	hostsCmd.AddCommand(hostsRemoveCmd)
@@ -411,103 +380,6 @@ func runHostsAdd(cmd *cobra.Command, args []string) error {
 		sink.Dataf("Canonical: %s\n", saved.CanonicalURL)
 	}
 	sink.Dataf("Transport: %s\n", hosts.ClassifyTransport(saved.URL))
-	return nil
-}
-
-type hostsBootstrapJSONResult struct {
-	Name          string          `json:"name"`
-	URL           string          `json:"url"`
-	CanonicalURL  string          `json:"canonicalUrl"`
-	Transport     hosts.Transport `json:"transport"`
-	RemoteVersion string          `json:"remoteVersion,omitempty"`
-	Installed     bool            `json:"installed"`
-	Updated       bool            `json:"updated"`
-	Probed        bool            `json:"probed"`
-	Existing      bool            `json:"existing"`
-	Warning       string          `json:"warning,omitempty"`
-}
-
-func runHostsBootstrap(cmd *cobra.Command, args []string) error {
-	sink := newSink(cmd)
-	nameFlag, _ := cmd.Flags().GetString("name")
-	jsonOn, _ := cmd.Flags().GetBool("json")
-
-	target := strings.TrimSpace(args[0])
-	if msg := validate.ValidateRemoteTarget(target); msg != "" {
-		uErr := usageError(fmt.Errorf("invalid SSH target: %s", msg))
-		if jsonOn {
-			return sink.Envelope(nil, uErr)
-		}
-		return uErr
-	}
-	explicitName := strings.TrimSpace(nameFlag)
-	if explicitName != "" {
-		if msg := hosts.ValidateName(explicitName); msg != "" {
-			uErr := usageError(fmt.Errorf("invalid --name: %s", msg))
-			if jsonOn {
-				return sink.Envelope(nil, uErr)
-			}
-			return uErr
-		}
-	}
-
-	path, err := hostsPathFn()
-	if err != nil {
-		if jsonOn {
-			return sink.Envelope(nil, err)
-		}
-		return err
-	}
-
-	ctx := cmdContext(cmd)
-	localOrigin := resolveOrigin(ctx)
-	selfOrigins := selfOriginsForOrigin(localOrigin)
-	var selfCanonical string
-	if info, ok := selfHealthFn(ctx, localOrigin); ok {
-		selfCanonical = info.CanonicalURL
-	}
-
-	res, err := hostsBootstrapFn(ctx, target, displayVersion(), hosts.BootstrapOptions{
-		Name:             explicitName,
-		HostsPath:        path,
-		HTTPClient:       hostsHTTPClientFn(),
-		SelfCanonicalURL: selfCanonical,
-		SelfOrigins:      selfOrigins,
-	}, func(format string, a ...any) {
-		sink.Notef(format+"\n", a...)
-	})
-	if err != nil {
-		if jsonOn {
-			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: err.Error()})
-			return err
-		}
-		return err
-	}
-
-	if res.Installed {
-		sink.Notef("installed HexoKit v%s on %s\n", res.RemoteVersion, res.Name)
-	}
-	if res.Updated {
-		sink.Notef("updated HexoKit on %s to v%s\n", res.Name, res.RemoteVersion)
-	}
-
-	if jsonOn {
-		sink.JSONResult(hostsBootstrapJSONResult{
-			Name:          res.Name,
-			URL:           res.URL,
-			CanonicalURL:  res.CanonicalURL,
-			Transport:     res.Transport,
-			RemoteVersion: res.RemoteVersion,
-			Installed:     res.Installed,
-			Updated:       res.Updated,
-			Probed:        res.Probed,
-			Existing:      res.Existing,
-			Warning:       res.Warning,
-		})
-		return nil
-	}
-
-	sink.Dataf("%s\n", res.URL)
 	return nil
 }
 
