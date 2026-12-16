@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-16T06:05:53Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-16T06:07:13Z", first_started_at: "2026-12-16T06:05:53Z", active_s: 50}
     apply: {started_at: "2026-12-16T06:07:13Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:47:33Z", first_started_at: "2026-12-16T06:07:13Z", active_s: 2420}
     review: {started_at: "2026-12-16T06:47:33Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:49:41Z", first_started_at: "2026-12-16T06:47:33Z", active_s: 128}
-    hydrate: {started_at: "2026-12-16T06:49:41Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T06:49:41Z"}
+    hydrate: {started_at: "2026-12-16T06:49:41Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T06:52:02Z", first_started_at: "2026-12-16T06:49:41Z", active_s: 141}
+    ship: {started_at: "2026-12-16T06:52:02Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T06:52:02Z"}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 2504
+    deleted: 933
+    net: 1571
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 2072
+        deleted: 933
+        net: 1139
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-16T06:47:33Z"
-    computed_at_stage: apply
+        added: 578
+        deleted: 68
+        net: 510
+    computed_at: "2026-12-16T06:52:02Z"
+    computed_at_stage: hydrate
+summary: Direct tab landing on workspace create/delete/cold-switch, persistent sidebar & reordered Host Overview, and auto-expanded Workspace Overview
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T06:49:41Z
+last_updated: 2026-12-16T06:52:02Z
