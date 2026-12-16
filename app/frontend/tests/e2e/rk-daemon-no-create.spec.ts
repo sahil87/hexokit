@@ -109,7 +109,9 @@ test.describe("rk-daemon creation lockout", () => {
     await expect(page.getByTestId("new-split-primary")).toHaveText("+ Workspace");
     await expect(page.getByTestId("new-split-caret")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Expand rk-jobs" }).click();
+    await expect(
+      page.getByTestId("session-tile-rk-jobs").getByRole("button", { name: "Collapse rk-jobs" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "+ New Tab" })).toHaveCount(0);
 
     await page.goto("/rk-daemon/%407");

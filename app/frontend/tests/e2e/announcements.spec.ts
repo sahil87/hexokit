@@ -241,8 +241,7 @@ test("feed failure is quiet until Help opens the reader", async ({ page }) => {
   await expect.poll(fake.requests).toBe(1);
   await expect(page.getByRole("complementary", { name: "Announcement" })).toBeHidden();
   await expect(page.getByRole("complementary", { name: "Notice" })).toBeHidden();
-  await page.getByRole("button", { name: "More controls" }).click();
-  await page.getByRole("menuitem", { name: "What's new" }).click();
+  await page.getByRole("button", { name: "What's new" }).click();
   const dialog = page.getByRole("dialog", { name: "What's new" });
   await expect(dialog.getByText("Could not load what's new")).toBeVisible();
   await expect(dialog.getByRole("link", { name: "Open archive" })).toHaveAttribute("href", "https://releases.hexokit.com/");
@@ -261,8 +260,7 @@ test("feed failure is quiet until Help opens the reader", async ({ page }) => {
 test("Help waits for the host minor before loading a post frame", async ({ page }) => {
   const fake = await mockAnnouncements(page, { deferSlot: true, slot: { whats_new: false } });
   await page.goto("/");
-  await page.getByRole("button", { name: "More controls" }).click();
-  await page.getByRole("menuitem", { name: "What's new" }).click();
+  await page.getByRole("button", { name: "What's new" }).click();
   const reader = page.getByRole("dialog", { name: "What's new" });
   await expect(reader.getByText("Waiting for the host version…")).toBeVisible();
   await expect(reader.locator("iframe")).toHaveCount(0);

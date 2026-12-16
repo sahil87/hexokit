@@ -641,7 +641,6 @@ function AppLayoutContent() {
   const [leftSlot, setLeftSlot] = useState<HTMLDivElement | null>(null);
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const isMobileLayout = useIsMobile();
-  const { mode: layoutTopBarMode } = useTopBarMode();
   const { openNewSheet: openLayoutNewSheet, newSheetOpen: layoutNewSheetOpen } = useNewSheet();
   const createWorkspaceLayout = useCreateWorkspace();
   const { createGroup: createGroupLayout } = useCreateGroup();
@@ -814,7 +813,7 @@ function AppLayoutContent() {
   const hideTopBar = (zenActive && zenWindowParam !== undefined) || popoutChromeless;
   const showDesktopStrip = !isMobileLayout && !hideTopBar;
   const showQuickHostSwitcher =
-    !hideTopBar && (isMobileLayout || layoutTopBarMode === "host" || !(topBarSlot?.sidebarOpen ?? false));
+    !hideTopBar && (isMobileLayout || !(topBarSlot?.sidebarOpen ?? false));
 
   return (
     <GuiOffRequestProvider value={guiOff}>
