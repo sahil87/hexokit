@@ -160,42 +160,47 @@ When a user opens a dead or typo'd `/$server` URL (`wasLiveServerRef.current ===
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `POST /api/servers` returns `windowId` (`@N`) captured directly from `tmux new-session -P -F "#{window_id}"` without an extra tmux subprocess
-- [ ] A-002 R2: `GET /api/servers` returns additive `defaultWindowId` and `path` derived from `ListSessions` without extra tmux subprocesses, and 10/11-field `parseSessions`/`buildSessionFacts` inputs remain backward-compatible
-- [ ] A-003 R3: Creating a workspace in shell mode from any of the 4 entry points (`NewSheet`, `⌘N` launcher, Host Overview / Hop, palette `Hop: Open Repo…`) navigates directly to `/$server/$window` without landing on `/$server`
-- [ ] A-004 R3: Creating a workspace in `agent` or `operator` mode lands directly in the spawned tab (`replace: true`), falling back to the initial workspace tab with an error toast if agent/operator spawn fails
-- [ ] A-005 R4: Clicking an unattached, never-before-visited workspace from `/`, the sidebar, or `⌘N` lands directly on `/$server/$defaultWindowId`
-- [ ] A-006 R5: Killing `currentServer` via `ServerDialogs` (normal or protected force-kill) navigates (`replace: true`) to the MRU or adjacent surviving non-infra workspace's landing tab with a descriptive toast, falling back to `/` only when zero non-infra workspaces remain
-- [ ] A-007 R5: When an actively viewed workspace dies externally (`server-gone`), `AppShell` auto-switches (`replace: true`) to the fallback workspace's landing tab (or `/`) with a toast
-- [ ] A-008 R6: Killing a tab or group (via dialog or external tmux action) redirects to a surviving tab in the same group, else a surviving tab in a sibling group of the same workspace, before falling back to `/$server`
-- [ ] A-009 R7: `/` (`HostOverviewPage`) renders inside `<Shell>` with a working `<Sidebar>`, continuous top-bar sidebar toggle, zones ordered `Recovery` → `Workspaces` → `Boards` → `Repos (hop)` → `Host Health` → `Services`, and workspace tiles displaying color indicator, `groups · tabs`, and abbreviated path
-- [ ] A-010 R8: Opening a dead/typo'd `/$server` URL renders `ServerNotFound` inside `<Shell>` with the sidebar visible and clickable quick-jump buttons for surviving non-infra workspaces
-- [ ] A-011 R9: `/$server` (`SessionTiles`) auto-expands all groups when `sessions.length <= 3` (or the first group when `> 3`), preserves manual collapse/expand toggles across SSE updates, and displays `tab(s)` copy
+- [x] A-001 R1: `POST /api/servers` returns `windowId` (`@N`) captured directly from `tmux new-session -P -F "#{window_id}"` without an extra tmux subprocess
+- [x] A-002 R2: `GET /api/servers` returns additive `defaultWindowId` and `path` derived from `ListSessions` without extra tmux subprocesses, and 10/11-field `parseSessions`/`buildSessionFacts` inputs remain backward-compatible
+- [x] A-003 R3: Creating a workspace in shell mode from any of the 4 entry points (`NewSheet`, `⌘N` launcher, Host Overview / Hop, palette `Hop: Open Repo…`) navigates directly to `/$server/$window` without landing on `/$server`
+- [x] A-004 R3: Creating a workspace in `agent` or `operator` mode lands directly in the spawned tab (`replace: true`), falling back to the initial workspace tab with an error toast if agent/operator spawn fails
+- [x] A-005 R4: Clicking an unattached, never-before-visited workspace from `/`, the sidebar, or `⌘N` lands directly on `/$server/$defaultWindowId`
+- [x] A-006 R5: Killing `currentServer` via `ServerDialogs` (normal or protected force-kill) navigates (`replace: true`) to the MRU or adjacent surviving non-infra workspace's landing tab with a descriptive toast, falling back to `/` only when zero non-infra workspaces remain
+- [x] A-007 R5: When an actively viewed workspace dies externally (`server-gone`), `AppShell` auto-switches (`replace: true`) to the fallback workspace's landing tab (or `/`) with a toast
+- [x] A-008 R6: Killing a tab or group (via dialog or external tmux action) redirects to a surviving tab in the same group, else a surviving tab in a sibling group of the same workspace, before falling back to `/$server`
+- [x] A-009 R7: `/` (`HostOverviewPage`) renders inside `<Shell>` with a working `<Sidebar>`, continuous top-bar sidebar toggle, zones ordered `Recovery` → `Workspaces` → `Boards` → `Repos (hop)` → `Host Health` → `Services`, and workspace tiles displaying color indicator, `groups · tabs`, and abbreviated path
+- [x] A-010 R8: Opening a dead/typo'd `/$server` URL renders `ServerNotFound` inside `<Shell>` with the sidebar visible and clickable quick-jump buttons for surviving non-infra workspaces
+- [x] A-011 R9: `/$server` (`SessionTiles`) auto-expands all groups when `sessions.length <= 3` (or the first group when `> 3`), preserves manual collapse/expand toggles across SSE updates, and displays `tab(s)` copy
 
 ### Behavioral Correctness
 
-- [ ] A-012 R3: A failed `POST /api/servers` in shell mode rolls back the ghost and toasts an error while leaving the user on their current route (never stranding on `ServerNotFound`)
-- [ ] A-013 R5: `resolveFallbackWorkspace` never selects `rk-daemon` or `rk-test-*` infra servers as a kill/exit fallback destination
+- [x] A-012 R3: A failed `POST /api/servers` in shell mode rolls back the ghost and toasts an error while leaving the user on their current route (never stranding on `ServerNotFound`)
+- [x] A-013 R5: `resolveFallbackWorkspace` never selects `rk-daemon` or `rk-test-*` infra servers as a kill/exit fallback destination
 
 ### Scenario Coverage
 
-- [ ] A-014 R1: Go unit tests cover `CreateSessionWithID`, `parseSessions` 10/11/12-field compatibility, `buildSessionFacts`, and `GET/POST /api/servers` additive fields
-- [ ] A-015 R5: Vitest unit tests cover `resolveServerLandingWindow` with `defaultWindowId`, `resolveFallbackWorkspace`, `computeKillRedirect` sibling-group fallback, `useCreateWorkspace`, `ServerDialogs`, `HostOverviewPage`, and `SessionTiles`
-- [ ] A-016 R7: Playwright e2e tests verify workspace create → tab landing, workspace kill → surviving workspace tab fallback, and `/` persistent sidebar + zone ordering
+- [x] A-014 R1: Go unit tests cover `CreateSessionWithID`, `parseSessions` 10/11/12-field compatibility, `buildSessionFacts`, and `GET/POST /api/servers` additive fields
+- [x] A-015 R5: Vitest unit tests cover `resolveServerLandingWindow` with `defaultWindowId`, `resolveFallbackWorkspace`, `computeKillRedirect` sibling-group fallback, `useCreateWorkspace`, `ServerDialogs`, `HostOverviewPage`, and `SessionTiles`
+- [x] A-016 R7: Playwright e2e tests verify workspace create → tab landing, workspace kill → surviving workspace tab fallback, and `/` persistent sidebar + zone ordering
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R7: On `/` with zero surviving workspaces or unattached workspaces, `HostOverviewPage` renders cleanly without render loops or missing-field crashes when `windowCount`, `defaultWindowId`, or `path` is absent
+- [x] A-017 R7: On `/` with zero surviving workspaces or unattached workspaces, `HostOverviewPage` renders cleanly without render loops or missing-field crashes when `windowCount`, `defaultWindowId`, or `path` is absent
 
 ### Code Quality
 
-- [ ] A-018 Pattern consistency: Go backend uses `exec.CommandContext` with timeouts and passes `just lint` + `just test-backend`; frontend passes `tsc --noEmit`, `just test-frontend`, `just test-e2e`, and `just build` with no duplicated workspace-create flows
+- [x] A-018 Pattern consistency: Go backend uses `exec.CommandContext` with timeouts and passes `just lint` + `just test-backend`; frontend passes `tsc --noEmit`, `just test-frontend`, `just test-e2e`, and `just build` with no duplicated workspace-create flows
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/frontend/src/components/top-bar.tsx:966` (`hasSidebar = true`) — now unconditionally true across all modes; dead `!hasSidebar` branches in `TopBar` can be simplified in a follow-up cleanup.
+- `app/frontend/src/components/create-workspace-dialog.tsx` — only consumed by `HostOverviewPage`'s `+ New workspace` button; could be retired if that trigger moves to `WorkspaceLauncherOverlay` / `NewSheet`.
 
 ## Assumptions
 
