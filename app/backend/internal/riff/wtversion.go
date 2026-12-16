@@ -3,12 +3,13 @@ package riff
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"hexokit/internal/stdioexec"
 )
 
 // WtVersionTimeout bounds the `wt --version` probe.
@@ -40,13 +41,15 @@ func ensureWtVersion(parent context.Context) error {
 	if wtVersionGate.ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(parent, WtVersionTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "wt", "--version").Output()
+	res, err := stdioexec.DefaultPool.Run(parent, stdioexec.Call{
+		Binary:  "wt",
+		Args:    []string{"--version"},
+		Timeout: WtVersionTimeout,
+	})
 	if err != nil {
 		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("xk riff: could not read the wt version (%v) — HexoKit needs wt >= %s (run: wt update)", err, wtMinVersionText)}
 	}
-	raw := strings.TrimSpace(string(out))
+	raw := strings.TrimSpace(string(res.Stdout))
 	version, ok := parseWtVersion(raw)
 	if !ok {
 		return &ExitCodeError{Code: ExitPrecondition, Msg: fmt.Sprintf("xk riff: cannot parse the wt version %q — HexoKit needs wt >= %s (run: wt update)", raw, wtMinVersionText)}

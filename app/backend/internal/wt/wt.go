@@ -19,9 +19,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
+
+	"hexokit/internal/stdioexec"
 )
 
 const (
@@ -51,17 +52,15 @@ type App struct {
 // output) are returned as-is — the API layer owns the fail-silent-to-[]
 // degradation so it stays observable and testable there.
 func ListApps(parent context.Context) ([]App, error) {
-	ctx, cancel := context.WithTimeout(parent, ListTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "wt", "open", "--list", "--json")
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	res, err := stdioexec.DefaultPool.Run(parent, stdioexec.Call{
+		Binary:  "wt",
+		Args:    []string{"open", "--list", "--json"},
+		Timeout: ListTimeout,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("wt open --list --json: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("wt open --list --json: %w: %s", err, strings.TrimSpace(string(res.Stderr)))
 	}
-	return parseApps(out)
+	return parseApps(res.Stdout)
 }
 
 // parseApps decodes the registry JSON tolerantly: the payload must be a JSON
@@ -95,13 +94,14 @@ func parseApps(data []byte) ([]App, error) {
 // call (Constitution I — nothing user-supplied reaches exec unchecked); this
 // wrapper only shapes the argv and bounds the subprocess.
 func Open(parent context.Context, path, app string) error {
-	ctx, cancel := context.WithTimeout(parent, OpenTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, "wt", "open", path, "-a", app)
-	out, err := cmd.CombinedOutput()
+	res, err := stdioexec.DefaultPool.Run(parent, stdioexec.Call{
+		Binary:  "wt",
+		Args:    []string{"open", path, "-a", app},
+		Timeout: OpenTimeout,
+	})
 	if err != nil {
-		return fmt.Errorf("wt open %s -a %s: %w: %s", path, app, err, strings.TrimSpace(string(out)))
+		out := strings.TrimSpace(string(res.Stdout) + "\n" + string(res.Stderr))
+		return fmt.Errorf("wt open %s -a %s: %w: %s", path, app, err, out)
 	}
 	return nil
 }

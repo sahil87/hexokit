@@ -6,7 +6,6 @@
 package gigsettings
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"hexokit/internal/stdioexec"
 )
 
 const (
@@ -23,8 +24,7 @@ const (
 	// RefreshTimeout allows time for model discovery across multiple CLIs.
 	RefreshTimeout = 15 * time.Second
 	// Schema is the envelope version this code reads.
-	Schema    = 1
-	waitDelay = time.Second
+	Schema = 1
 )
 
 // ErrNotInstalled reports that gig is not on PATH.
@@ -89,31 +89,27 @@ func Exec(parent context.Context, c Call) (Output, error) {
 	if timeout <= 0 {
 		timeout = Timeout
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, c.Args...)
-	cmd.Dir = c.Dir
-	cmd.Env = Env()
-	cmd.WaitDelay = waitDelay
-	if len(c.Stdin) > 0 {
-		cmd.Stdin = bytes.NewReader(c.Stdin)
-	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	out := Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
+	res, err := stdioexec.DefaultPool.Run(parent, stdioexec.Call{
+		Binary:   binary,
+		Args:     c.Args,
+		Dir:      c.Dir,
+		Stdin:    c.Stdin,
+		EnvUnset: []string{"TMUX", "TMUX_PANE"},
+		Timeout:  timeout,
+	})
+	out := Output{Stdout: res.Stdout, Stderr: res.Stderr}
 	if err == nil {
 		return out, nil
 	}
-	if ctx.Err() != nil {
-		return out, fmt.Errorf("gig %s: %w", subcommand(c.Args), ctx.Err())
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return out, fmt.Errorf("gig %s: %w", subcommand(c.Args), err)
 	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return out, ErrNotInstalled
 	}
-	var exitErr *exec.ExitError
+	var exitErr *stdioexec.ExitError
 	if errors.As(err, &exitErr) {
-		return out, &ExitError{Args: c.Args, Code: exitErr.ExitCode(), Stdout: out.Stdout, Stderr: out.Stderr}
+		return out, &ExitError{Args: c.Args, Code: exitErr.ExitCode, Stdout: out.Stdout, Stderr: out.Stderr}
 	}
 	return out, err
 }

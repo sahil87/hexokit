@@ -1,0 +1,18 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T15:31:14Z"}
+{"args":"Execute step P1 (Add internal/stdioexec pooled NDJSON v1 client + wire into gigsettings, fabsysconfig, hop, wt, riff, autopilot, serve shutdown) of plan 26-12-16-zero-overhead-ipc-and-custom-tmux.md","cmd":"fab-new","event":"command","ts":"2026-12-16T15:31:14Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T15:33:22Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T15:33:39Z"}
+{"action":"exit","duration_s":145,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T15:33:39Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T17:23:12Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T17:23:25Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"59963820","rung":"pane","stage":"apply","ts":"2026-12-16T17:25:59Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-16T17:27:44Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-16T17:28:42Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-16T17:30:30Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-16T17:31:02Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-16T17:32:19Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-16T17:32:55Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-16T17:38:20Z"}
+{"action":"end","cli":"pi","duration_s":746,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"59963820","rung":"pane","stage":"apply","state":"done","ts":"2026-12-16T17:38:25Z"}
+{"action":"exit","driver":"fab-fff","duration_s":927,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T17:38:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T17:38:52Z"}

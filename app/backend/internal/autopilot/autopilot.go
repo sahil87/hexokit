@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"hexokit/internal/operator"
+	"hexokit/internal/stdioexec"
 )
 
 // Subprocess bounds by class (Constitution I): the engine's calls are local or
@@ -72,7 +73,20 @@ func (ExecRunner) Run(ctx context.Context, dir string, argv ...string) (string, 
 	if len(argv) == 0 {
 		return "", errors.New("autopilot: empty argv")
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeoutFor(argv))
+	timeout := timeoutFor(argv)
+	if argv[0] == "wt" || argv[0] == "fab" {
+		res, err := stdioexec.DefaultPool.Run(ctx, stdioexec.Call{
+			Binary:  argv[0],
+			Args:    argv[1:],
+			Dir:     dir,
+			Timeout: timeout,
+		})
+		if err != nil {
+			return string(res.Stdout), &ExecError{Argv: argv, Dir: dir, Stderr: string(res.Stderr), Err: err}
+		}
+		return string(res.Stdout), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
