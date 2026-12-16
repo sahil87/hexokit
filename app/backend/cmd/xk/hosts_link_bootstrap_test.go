@@ -503,6 +503,7 @@ func TestHostsLinkBootstrap_InstallFirstWaitsForEnrollAndJSONOutput(t *testing.T
 		"selfUrl":         "https://hk-fast.tail1234.ts.net",
 		"selfName":        "fast",
 		"peerUrl":         "https://hk-loom2.tail1234.ts.net",
+		"linked":          true,
 		"mutual":          false,
 		"existingOnPeer":  false,
 		"existingLocally": false,
@@ -849,4 +850,75 @@ func TestHostsLinkBootstrap_PostEnrollFailuresSkipPeerLink(t *testing.T) {
 			t.Errorf("linkCalls = %d, want 0", linkCalls.Load())
 		}
 	})
+}
+
+func TestHostsLinkBootstrap_NoAccessFallbackCompletesCleanly(t *testing.T) {
+	newBootstrapTestHarness(t)
+	installSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintln(w, "true")
+	}))
+	defer installSrv.Close()
+
+	daemonSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/tailscale/status":
+			_ = json.NewEncoder(w).Encode(tailnet.Status{
+				State:        tailnet.StateReady,
+				Enabled:      true,
+				URL:          "https://hk-dev-ws-05.tail1234.ts.net",
+				CanonicalURL: "https://hk-dev-ws-05.tail1234.ts.net",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/hosts/link":
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":           "could not reach https://hk-macbook-pro.tail1234.ts.net/api/hosts/add (context deadline exceeded)",
+				"code":            string(hosts.LinkFailurePeerUnreachable),
+				"selfUrl":         "https://hk-dev-ws-05.tail1234.ts.net",
+				"peerUrl":         "https://hk-macbook-pro.tail1234.ts.net",
+				"fallbackCommand": "xk hosts add https://hk-dev-ws-05.tail1234.ts.net",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer daemonSrv.Close()
+
+	var autostartCalled atomic.Int32
+	tailscaleOriginFn = func(context.Context) string { return daemonSrv.URL }
+	selfHealthFn = func(context.Context, string) (hosts.HealthInfo, bool) { return hosts.HealthInfo{}, false }
+	resolveInstalledXKFn = func() (string, error) { return "/tmp/fake-xk", nil }
+	bootstrapDaemonStartFn = func(context.Context, string, string) error { return nil }
+	bootstrapAutostartFn = func(context.Context, string) error {
+		autostartCalled.Add(1)
+		return nil
+	}
+	bootstrapEnrollFn = func(context.Context, tailnet.EnrollOptions) (tailnet.Status, error) {
+		return tailnet.Status{
+			State:        tailnet.StateReady,
+			Enabled:      true,
+			URL:          "https://hk-dev-ws-05.tail1234.ts.net",
+			CanonicalURL: "https://hk-dev-ws-05.tail1234.ts.net",
+		}, nil
+	}
+
+	stdout, stderr, err := execHosts(t, "hosts", "link", "hk-macbook-pro.tail1234.ts.net", "--bootstrap", "--install-url", installSrv.URL)
+	if err != nil {
+		t.Fatalf("bootstrap link expected exit 0 on peer_unreachable, got err=%v stderr=%q", err, stderr)
+	}
+	if autostartCalled.Load() != 1 {
+		t.Errorf("autostartCalled = %d, want 1", autostartCalled.Load())
+	}
+	if stdout != "https://hk-dev-ws-05.tail1234.ts.net\n" {
+		t.Errorf("stdout = %q, want bare selfUrl", stdout)
+	}
+	for _, want := range []string{
+		"✓ HexoKit is ready on this host (https://hk-dev-ws-05.tail1234.ts.net).",
+		"no access",
+		"xk hosts add https://hk-dev-ws-05.tail1234.ts.net",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
 }

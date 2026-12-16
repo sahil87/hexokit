@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -628,14 +631,26 @@ func runHostsCheck(cmd *cobra.Command, args []string) error {
 }
 
 type hostsLinkJSONResult struct {
+	SelfURL         string                `json:"selfUrl"`
+	SelfName        string                `json:"selfName,omitempty"`
+	PeerURL         string                `json:"peerUrl"`
+	PeerName        string                `json:"peerName,omitempty"`
+	Linked          bool                  `json:"linked"`
+	Mutual          bool                  `json:"mutual"`
+	ExistingOnPeer  bool                  `json:"existingOnPeer"`
+	ExistingLocally bool                  `json:"existingLocally"`
+	Warning         string                `json:"warning,omitempty"`
+	Code            hosts.LinkFailureCode `json:"code,omitempty"`
+	FallbackCommand string                `json:"fallbackCommand,omitempty"`
+}
+
+type hostsLinkErrorDoc struct {
+	Error           string `json:"error"`
+	Code            string `json:"code"`
+	Hint            string `json:"hint"`
 	SelfURL         string `json:"selfUrl"`
-	SelfName        string `json:"selfName"`
 	PeerURL         string `json:"peerUrl"`
-	PeerName        string `json:"peerName,omitempty"`
-	Mutual          bool   `json:"mutual"`
-	ExistingOnPeer  bool   `json:"existingOnPeer"`
-	ExistingLocally bool   `json:"existingLocally"`
-	Warning         string `json:"warning,omitempty"`
+	FallbackCommand string `json:"fallbackCommand"`
 }
 
 func failHostsLink(sink outputSink, jsonOn bool, err error) error {
@@ -728,7 +743,6 @@ func linkPeerAndReport(ctx context.Context, sink outputSink, localOrigin, peerOr
 	linkCtx, cancel := context.WithTimeout(ctx, hostsLinkClientTimeout)
 	defer cancel()
 
-	var res hostsLinkJSONResult
 	reqBody := struct {
 		PeerURL string `json:"peerUrl"`
 		Name    string `json:"name,omitempty"`
@@ -738,9 +752,49 @@ func linkPeerAndReport(ctx context.Context, sink outputSink, localOrigin, peerOr
 		Name:    explicitName,
 		OneWay:  oneWay,
 	}
-	if err := tailscaleDoJSON(linkCtx, http.MethodPost, localOrigin, "/api/hosts/link", reqBody, &res); err != nil {
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return fmt.Errorf("encode request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(linkCtx, http.MethodPost, localOrigin+"/api/hosts/link", bytes.NewReader(payload))
+	if err != nil {
 		return err
 	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := tailscaleHTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("hexokit daemon unreachable at %s — start it with 'xk daemon start'", localOrigin)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, tailscaleBodyCap))
+	if err != nil {
+		return fmt.Errorf("read response from /api/hosts/link: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errDoc hostsLinkErrorDoc
+		if json.Unmarshal(raw, &errDoc) == nil {
+			if resp.StatusCode == http.StatusBadGateway {
+				if code, cerr := hosts.ParseLinkFailureCode(errDoc.Code); cerr == nil && code != hosts.LinkFailureNone && strings.TrimSpace(errDoc.SelfURL) != "" {
+					return reportHostsLinkFallback(sink, code, errDoc, peerOrigin, explicitName, jsonOn)
+				}
+			}
+			if errDoc.Error != "" {
+				return errors.New(errDoc.Error)
+			}
+		}
+		return fmt.Errorf("POST /api/hosts/link returned %d", resp.StatusCode)
+	}
+
+	var res hostsLinkJSONResult
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return fmt.Errorf("decode response from /api/hosts/link: %w", err)
+		}
+	}
+	res.Linked = true
 
 	if res.Warning != "" {
 		sink.Notef("Warning: %s\n", res.Warning)
@@ -756,4 +810,60 @@ func linkPeerAndReport(ctx context.Context, sink outputSink, localOrigin, peerOr
 	}
 	sink.Dataf("%s\n", res.SelfURL)
 	return nil
+}
+
+func reportHostsLinkFallback(
+	sink outputSink,
+	code hosts.LinkFailureCode,
+	errDoc hostsLinkErrorDoc,
+	peerOrigin, explicitName string,
+	jsonOn bool,
+) error {
+	selfURL := strings.TrimSpace(errDoc.SelfURL)
+	peerURL := strings.TrimSpace(errDoc.PeerURL)
+	if peerURL == "" {
+		peerURL = peerOrigin
+	}
+	fallbackCmd := strings.TrimSpace(errDoc.FallbackCommand)
+	if fallbackCmd == "" {
+		fallbackCmd = hosts.FormatFallbackAddCommand(selfURL, explicitName)
+	}
+
+	reason := formatHostsLinkNoAccessReason(code, peerURL, errDoc.Error)
+	sink.Notef("✓ HexoKit is ready on this host (%s).\n", selfURL)
+	sink.Notef("%s\n", reason)
+	if fallbackCmd != "" {
+		sink.Notef("\nFinish linking from the other machine:\n  %s\n", fallbackCmd)
+	}
+
+	if jsonOn {
+		return sink.Envelope(hostsLinkJSONResult{
+			SelfURL:         selfURL,
+			PeerURL:         peerURL,
+			Linked:          false,
+			Warning:         reason,
+			Code:            code,
+			FallbackCommand: fallbackCmd,
+		}, nil)
+	}
+	sink.Dataf("%s\n", selfURL)
+	return nil
+}
+
+func formatHostsLinkNoAccessReason(code hosts.LinkFailureCode, peerURL, peerErr string) string {
+	//exhaustive:enforce
+	switch code {
+	case hosts.LinkFailurePeerUnreachable:
+		return fmt.Sprintf("Could not link automatically to %s — this host has no access to it or the peer is unreachable (Tailscale ACLs may block this direction, or the peer may be offline).", peerURL)
+	case hosts.LinkFailurePeerForbidden:
+		detail := strings.TrimSpace(peerErr)
+		if detail != "" {
+			return fmt.Sprintf("Could not link automatically to %s — access was denied by the peer (%s).", peerURL, detail)
+		}
+		return fmt.Sprintf("Could not link automatically to %s — access was denied by the peer.", peerURL)
+	case hosts.LinkFailureNone:
+		// Callers only invoke formatHostsLinkNoAccessReason for non-empty failure codes.
+		return fmt.Sprintf("Could not link automatically to %s — this host does not have access to it.", peerURL)
+	}
+	return fmt.Sprintf("Could not link automatically to %s — this host does not have access to it.", peerURL)
 }

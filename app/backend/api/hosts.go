@@ -190,6 +190,22 @@ type hostHTTPError struct {
 
 func (e *hostHTTPError) Error() string { return e.msg }
 
+type hostsLinkErrorResponse struct {
+	Error           string                `json:"error"`
+	Code            hosts.LinkFailureCode `json:"code"`
+	Hint            string                `json:"hint"`
+	SelfURL         string                `json:"selfUrl"`
+	PeerURL         string                `json:"peerUrl"`
+	FallbackCommand string                `json:"fallbackCommand"`
+}
+
+type hostLinkFallbackError struct {
+	status int
+	body   hostsLinkErrorResponse
+}
+
+func (e *hostLinkFallbackError) Error() string { return e.body.Error }
+
 func (s *Server) upsertHost(ctx context.Context, origin, explicitName string, noProbe bool) (hostsAddResponse, error) {
 	name := explicitName
 	selfCanonical := s.canonicalURL()
@@ -546,6 +562,11 @@ func (s *Server) handleHostsLink(w http.ResponseWriter, r *http.Request) {
 
 	peerResp, err := s.postPeerHostAdd(r.Context(), peerOrigin, selfCanonical, name)
 	if err != nil {
+		var fallbackErr *hostLinkFallbackError
+		if errors.As(err, &fallbackErr) {
+			writeJSON(w, fallbackErr.status, fallbackErr.body)
+			return
+		}
 		var httpErr *hostHTTPError
 		if errors.As(err, &httpErr) {
 			writeError(w, httpErr.status, httpErr.msg)
@@ -623,7 +644,18 @@ func (s *Server) postPeerHostAdd(ctx context.Context, peerOrigin, selfCanonical,
 
 	resp, err := hc.Do(req)
 	if err != nil {
-		return hostsAddResponse{}, &hostHTTPError{http.StatusBadGateway, fmt.Sprintf("could not reach %s/api/hosts/add (%v)", peerOrigin, err)}
+		fallbackCmd := hosts.FormatFallbackAddCommand(selfCanonical, name)
+		return hostsAddResponse{}, &hostLinkFallbackError{
+			status: http.StatusBadGateway,
+			body: hostsLinkErrorResponse{
+				Error:           fmt.Sprintf("could not reach %s/api/hosts/add (%v)", peerOrigin, err),
+				Code:            hosts.LinkFailurePeerUnreachable,
+				Hint:            fmt.Sprintf("This host may not have Tailscale ACL access to %s, or the peer may be offline. Run '%s' on the other machine instead.", peerOrigin, fallbackCmd),
+				SelfURL:         selfCanonical,
+				PeerURL:         peerOrigin,
+				FallbackCommand: fallbackCmd,
+			},
+		}
 	}
 	defer resp.Body.Close()
 
@@ -652,6 +684,19 @@ func (s *Server) postPeerHostAdd(ctx context.Context, peerOrigin, selfCanonical,
 		switch resp.StatusCode {
 		case http.StatusBadRequest, http.StatusConflict:
 			return hostsAddResponse{}, &hostHTTPError{resp.StatusCode, msg}
+		case http.StatusForbidden:
+			fallbackCmd := hosts.FormatFallbackAddCommand(selfCanonical, name)
+			return hostsAddResponse{}, &hostLinkFallbackError{
+				status: http.StatusBadGateway,
+				body: hostsLinkErrorResponse{
+					Error:           msg,
+					Code:            hosts.LinkFailurePeerForbidden,
+					Hint:            fmt.Sprintf("This host does not have access to %s. Run '%s' on the other machine instead (or update peer access settings).", peerOrigin, fallbackCmd),
+					SelfURL:         selfCanonical,
+					PeerURL:         peerOrigin,
+					FallbackCommand: fallbackCmd,
+				},
+			}
 		default:
 			return hostsAddResponse{}, &hostHTTPError{http.StatusBadGateway, msg}
 		}
