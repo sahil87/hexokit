@@ -1,0 +1,54 @@
+id: of4v
+name: 261216-of4v-fast-hosts-link-bootstrap-qr
+created: 2026-12-16T10:22:52Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 7
+    acceptance_count: 17
+    acceptance_completed: 0
+confidence:
+    certain: 6
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 87.2
+        reversibility: 88.9
+        competence: 90.0
+        disambiguation: 85.0
+stage_metrics:
+    intake: {started_at: "2026-12-16T10:22:52Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T10:29:26Z", first_started_at: "2026-12-16T10:22:52Z", active_s: 146}
+    apply: {started_at: "2026-12-16T10:29:26Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T10:50:50Z", first_started_at: "2026-12-16T10:29:26Z", active_s: 1284}
+    review: {started_at: "2026-12-16T10:50:50Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T10:50:50Z"}
+prs: []
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 616
+    deleted: 4271
+    net: -3655
+    excluding:
+        added: 209
+        deleted: 4194
+        net: -3985
+    tests:
+        added: 36
+        deleted: 1685
+        net: -1649
+    computed_at: "2026-12-16T10:50:51Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T10:50:51Z

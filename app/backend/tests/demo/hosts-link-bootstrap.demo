@@ -1,0 +1,7 @@
+# xk hosts link --bootstrap CLI help surface and preflight usage/validation errors.
+xk hosts link --help
+xk hosts link not-a-url --bootstrap
+xk hosts link hk-loom2.tail1234.ts.net --bootstrap --install-url ftp://bad.example/install
+xk hosts link hk-loom2.tail1234.ts.net --bootstrap --install-url "" --json
+xk hosts link hk-loom2.tail1234.ts.net --bootstrap --name -bad
+xk hosts link hk-loom2.tail1234.ts.net --bootstrap --timeout 0s

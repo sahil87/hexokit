@@ -14,8 +14,10 @@ import (
 
 	"hexokit/internal/settings"
 	"hexokit/internal/tailnet"
+	"hexokit/internal/termqr"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 const (
@@ -34,7 +36,26 @@ var (
 	tailscalePollInterval   = 500 * time.Millisecond
 	tailscaleOSHostnameFn   = os.Hostname
 	tailscaleSettingsLoadFn = settings.Load
+	isStderrTTYFn           = defaultIsStderrTTY
 )
+
+func defaultIsStderrTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
+}
+
+func writeTailscaleAuthPrompt(sink outputSink, isTTY bool, authURL string) {
+	sink.Notef("Sign in to Tailscale:\n  %s\n", authURL)
+	if isTTY {
+		if qr, err := termqr.RenderUTF8(authURL); err == nil {
+			sink.Notef("%s\n", qr)
+		}
+	}
+	sink.Notef("Waiting for authentication and HTTPS certificate...\n")
+}
 
 func newTailscaleCmd() *cobra.Command {
 	group := &cobra.Command{
@@ -393,7 +414,8 @@ func pollTailscaleReady(ctx context.Context, origin string, timeout time.Duratio
 			}
 		case tailnet.StateNeedsLogin:
 			if st.AuthURL != "" && st.AuthURL != lastAuthURL {
-				sink.Notef("Sign in to Tailscale:\n  %s\nWaiting for authentication and HTTPS certificate...\n", st.AuthURL)
+				isTTY := sink.chatter != io.Discard && isStderrTTYFn(sink.chatter)
+				writeTailscaleAuthPrompt(sink, isTTY, st.AuthURL)
 				lastAuthURL = st.AuthURL
 			} else if lastState != tailnet.StateNeedsLogin && st.AuthURL == "" {
 				sink.Notef("Waiting for Tailscale login URL...\n")

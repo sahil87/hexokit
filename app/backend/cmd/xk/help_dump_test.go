@@ -479,9 +479,12 @@ func TestHostsHelpDump(t *testing.T) {
 	if !ok {
 		t.Fatal("hosts help-dump omits link")
 	}
-	for _, flag := range []string{"--name", "--one-way", "--timeout", "--json"} {
+	for _, flag := range []string{"--name", "--one-way", "--timeout", "--bootstrap", "--json"} {
 		if !strings.Contains(linkNode.Text, flag) {
 			t.Errorf("hosts link help missing %q:\n%s", flag, linkNode.Text)
 		}
+	}
+	if strings.Contains(linkNode.Text, "--install-url") {
+		t.Errorf("hosts link help should hide --install-url:\n%s", linkNode.Text)
 	}
 }

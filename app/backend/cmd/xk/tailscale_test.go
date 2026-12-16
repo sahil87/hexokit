@@ -410,3 +410,97 @@ func TestTailscaleValidationAndOfflineHandling(t *testing.T) {
 		t.Errorf("offline status result = %+v", env.Result)
 	}
 }
+
+func TestTailscaleOn_QRPromptTTYGating(t *testing.T) {
+	newServer := func() {
+		var calls atomic.Int32
+		stubTailscaleServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/settings" {
+				_, _ = w.Write([]byte(`{"status":"ok"}`))
+				return
+			}
+			if calls.Add(1) == 1 {
+				_ = json.NewEncoder(w).Encode(tailnet.Status{
+					State:   tailnet.StateNeedsLogin,
+					Enabled: true,
+					AuthURL: "https://login.tailscale.com/a/qrtest123",
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(tailnet.Status{
+				State:        tailnet.StateReady,
+				Enabled:      true,
+				URL:          "https://hk-qr.tail1234.ts.net",
+				CanonicalURL: "https://hk-qr.tail1234.ts.net",
+			})
+		}))
+	}
+
+	t.Run("TTY emits URL and QR code", func(t *testing.T) {
+		newServer()
+		origTTY := isStderrTTYFn
+		isStderrTTYFn = func(io.Writer) bool { return true }
+		t.Cleanup(func() { isStderrTTYFn = origTTY })
+
+		stdout, stderr, err := execTailscale(t, nil, "on")
+		if err != nil {
+			t.Fatalf("tailscale on err = %v", err)
+		}
+		if stdout != "https://hk-qr.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q", stdout)
+		}
+		if !strings.Contains(stderr, "https://login.tailscale.com/a/qrtest123") {
+			t.Errorf("stderr missing auth URL: %q", stderr)
+		}
+		if !strings.ContainsAny(stderr, "█▀▄") {
+			t.Errorf("TTY stderr missing UTF-8 QR blocks: %q", stderr)
+		}
+	})
+
+	t.Run("non-TTY emits URL without QR code", func(t *testing.T) {
+		newServer()
+		origTTY := isStderrTTYFn
+		isStderrTTYFn = func(io.Writer) bool { return false }
+		t.Cleanup(func() { isStderrTTYFn = origTTY })
+
+		_, stderr, err := execTailscale(t, nil, "on")
+		if err != nil {
+			t.Fatalf("tailscale on err = %v", err)
+		}
+		if !strings.Contains(stderr, "https://login.tailscale.com/a/qrtest123") {
+			t.Errorf("stderr missing auth URL: %q", stderr)
+		}
+		if strings.ContainsAny(stderr, "█▀▄") {
+			t.Errorf("non-TTY stderr must not emit QR blocks: %q", stderr)
+		}
+	})
+
+	t.Run("quiet suppresses URL and QR code even on TTY", func(t *testing.T) {
+		newServer()
+		origTTY := isStderrTTYFn
+		isStderrTTYFn = func(io.Writer) bool { return true }
+		t.Cleanup(func() { isStderrTTYFn = origTTY })
+
+		stdout, stderr, err := execTailscale(t, nil, "on", "--quiet")
+		if err != nil {
+			t.Fatalf("tailscale on --quiet err = %v", err)
+		}
+		if stdout != "https://hk-qr.tail1234.ts.net\n" {
+			t.Errorf("stdout = %q", stdout)
+		}
+		if stderr != "" {
+			t.Errorf("quiet stderr = %q, want empty", stderr)
+		}
+	})
+
+	t.Run("defaultIsStderrTTY rejects /dev/null", func(t *testing.T) {
+		devNull, err := os.Open(os.DevNull)
+		if err != nil {
+			t.Skip("cannot open /dev/null")
+		}
+		defer devNull.Close()
+		if defaultIsStderrTTY(devNull) {
+			t.Error("defaultIsStderrTTY(/dev/null) = true, want false")
+		}
+	})
+}
