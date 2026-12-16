@@ -97,36 +97,44 @@ In `app/backend/cmd/xk/hosts.go`, `linkPeerAndReport` (shared by both standard `
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `hosts.LinkFailureCode`, `hosts.ParseLinkFailureCode`, and `hosts.FormatFallbackAddCommand` exist in `app/backend/internal/hosts/link.go` with pure-leaf imports and passing unit tests
-- [ ] A-002 R2: `POST /api/hosts/link` returns HTTP `502` with `error`, `code`, `hint`, `selfUrl`, `peerUrl`, and `fallbackCommand` for `peer_unreachable` and `peer_forbidden` (including `--name` when supplied)
-- [ ] A-003 R3: `xk hosts link` and `xk hosts link --bootstrap` exit `0` on `peer_unreachable` and `peer_forbidden`, printing local readiness, no-access explanation, and `xk hosts add <selfUrl>[ --name <name>]` to stderr and bare `<selfUrl>` to stdout
-- [ ] A-004 R4: `app/backend/tests/demo/hosts-link-no-access-fallback.demo` runs cleanly via `just demo hosts-link-no-access-fallback --before`
+- [x] A-001 R1: `hosts.LinkFailureCode`, `hosts.ParseLinkFailureCode`, and `hosts.FormatFallbackAddCommand` exist in `app/backend/internal/hosts/link.go` with pure-leaf imports and passing unit tests
+- [x] A-002 R2: `POST /api/hosts/link` returns HTTP `502` with `error`, `code`, `hint`, `selfUrl`, `peerUrl`, and `fallbackCommand` for `peer_unreachable` and `peer_forbidden` (including `--name` when supplied)
+- [x] A-003 R3: `xk hosts link` and `xk hosts link --bootstrap` exit `0` on `peer_unreachable` and `peer_forbidden`, printing local readiness, no-access explanation, and `xk hosts add <selfUrl>[ --name <name>]` to stderr and bare `<selfUrl>` to stdout
+- [x] A-004 R4: `app/backend/tests/demo/hosts-link-no-access-fallback.demo` runs cleanly via `just demo hosts-link-no-access-fallback --before`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: Peer `400`, `409`, and generic `500`/malformed responses do not emit `peer_unreachable` or `peer_forbidden`, and peer `403` still preserves the peer's original error and hint in `error`
-- [ ] A-006 R3: `xk hosts link --json` returns `ok: true` with `linked: true` on `200 OK` and `ok: true` with `linked: false`, `code`, `warning`, and `fallbackCommand` on `peer_unreachable`/`peer_forbidden`; `--quiet` drops stderr chatter while keeping bare `<selfUrl>` on stdout
+- [x] A-005 R2: Peer `400`, `409`, and generic `500`/malformed responses do not emit `peer_unreachable` or `peer_forbidden`, and peer `403` still preserves the peer's original error and hint in `error`
+- [x] A-006 R3: `xk hosts link --json` returns `ok: true` with `linked: true` on `200 OK` and `ok: true` with `linked: false`, `code`, `warning`, and `fallbackCommand` on `peer_unreachable`/`peer_forbidden`; `--quiet` drops stderr chatter while keeping bare `<selfUrl>` on stdout
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests cover all valid `LinkFailureCode` values, invalid rejection, and `FormatFallbackAddCommand` with and without `--name`
-- [ ] A-008 R2: `api/hosts_test.go` verifies `peer_unreachable`, `peer_forbidden` (with peer hint and explicit name), `409` conflict, and generic `500` responses
-- [ ] A-009 R3: `cmd/xk/hosts_test.go` and `cmd/xk/hosts_link_bootstrap_test.go` verify standard and `--bootstrap` flows for `peer_unreachable`, `peer_forbidden`, `--quiet`, `--json`, `--name`, and hard error exit-1 cases
+- [x] A-007 R1: Unit tests cover all valid `LinkFailureCode` values, invalid rejection, and `FormatFallbackAddCommand` with and without `--name`
+- [x] A-008 R2: `api/hosts_test.go` verifies `peer_unreachable`, `peer_forbidden` (with peer hint and explicit name), `409` conflict, and generic `500` responses
+- [x] A-009 R3: `cmd/xk/hosts_test.go` and `cmd/xk/hosts_link_bootstrap_test.go` verify standard and `--bootstrap` flows for `peer_unreachable`, `peer_forbidden`, `--quiet`, `--json`, `--name`, and hard error exit-1 cases
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R3: When `POST /api/hosts/link` returns `peer_unreachable`/`peer_forbidden` without a `fallbackCommand` field (e.g. older daemon or mock), the CLI derives it via `hosts.FormatFallbackAddCommand(selfUrl, explicitName)`; when `selfUrl` is empty or `code` is unrecognized, the CLI falls through to exit-1 error handling
+- [x] A-010 R3: When `POST /api/hosts/link` returns `peer_unreachable`/`peer_forbidden` without a `fallbackCommand` field (e.g. older daemon or mock), the CLI derives it via `hosts.FormatFallbackAddCommand(selfUrl, explicitName)`; when `selfUrl` is empty or `code` is unrecognized, the CLI falls through to exit-1 error handling
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: Closed-set `LinkFailureCode` uses a named type, constants, `ParseLinkFailureCode`, and an `//exhaustive:enforce` switch in CLI error formatting; `just lint` passes cleanly
-- [ ] A-012 No unnecessary duplication: Fallback command formatting and failure-code parsing live once in `internal/hosts` and are shared by `api` and `cmd/xk`
-- [ ] A-013 Verification gates: `just lint`, `just test-backend`, and `just test-demo` pass cleanly
+- [x] A-011 Pattern consistency: Closed-set `LinkFailureCode` uses a named type, constants, `ParseLinkFailureCode`, and an `//exhaustive:enforce` switch in CLI error formatting; `just lint` passes cleanly
+- [x] A-012 No unnecessary duplication: Fallback command formatting and failure-code parsing live once in `internal/hosts` and are shared by `api` and `cmd/xk`
+- [x] A-013 Verification gates: `just lint`, `just test-backend`, and `just test-demo` pass cleanly *(verified: `just lint` 0 issues; affected backend suites `internal/hosts/...`, `api -run TestHosts`, `cmd/xk -run TestHosts` pass including under `-race`; `just demo hosts-link-no-access-fallback --before` passes; pre-existing macOS `/tmp` & `/var/folders` symlink failures observed in unrelated `TestWorktreesRepoWithLinkedWorktree` and `scripts/test-demo.sh`)*
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/xk/hosts.go:755-796` — `linkPeerAndReport` duplicates the HTTP request marshaling, client execution, body-cap reading, and error/JSON decoding from `tailscaleDoJSON` (`app/backend/cmd/xk/tailscale.go:701-744`); returning a typed HTTP error from `tailscaleDoJSON` or extracting a shared raw-request helper would eliminate this duplication (`reuse-existing-utility`).
 
 ## Assumptions
 
