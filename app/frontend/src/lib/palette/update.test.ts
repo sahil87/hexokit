@@ -1,11 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  SELF_TOOL_NAMES,
   buildUpdateActions,
   buildMaintenanceActions,
   buildCheckActions,
   composeCheckToast,
   computeUpdateKey,
   filterCheckRelevantTools,
+  findMajorHexokitUpdate,
+  isMajorIncrease,
   updateChipToolSummary,
   type CheckVerdictTool,
 } from "./update";
@@ -334,5 +337,43 @@ describe("computeUpdateKey (client mirror of the backend composite key)", () => 
     expect(computeUpdateKey([{ tool: "run-kit", latest: "3.9.1" }])).not.toBe(
       computeUpdateKey([{ tool: "run-kit", latest: "3.9.2" }]),
     );
+  });
+});
+
+describe("isMajorIncrease & findMajorHexokitUpdate", () => {
+  it("detects major version bumps with or without leading v", () => {
+    expect(isMajorIncrease("3.44.0", "4.0.0")).toBe(true);
+    expect(isMajorIncrease("v3.44.0", "v4.0.0")).toBe(true);
+    expect(isMajorIncrease(" v3.44.0 ", " 4.1.0 ")).toBe(true);
+  });
+
+  it("returns false for minor, patch, equal, downgrade, and unparseable inputs", () => {
+    expect(isMajorIncrease("3.43.0", "3.44.0")).toBe(false);
+    expect(isMajorIncrease("3.44.0", "3.44.1")).toBe(false);
+    expect(isMajorIncrease("4.0.0", "4.0.0")).toBe(false);
+    expect(isMajorIncrease("4.0.0", "3.44.0")).toBe(false);
+    expect(isMajorIncrease("dev", "4.0.0")).toBe(false);
+    expect(isMajorIncrease("3.44.0", "dev")).toBe(false);
+    expect(isMajorIncrease("", "4.0.0")).toBe(false);
+    expect(isMajorIncrease("3", "4.0.0")).toBe(false);
+    expect(isMajorIncrease("3.44.0", "4")).toBe(false);
+  });
+
+  it("matches all SELF_TOOL_NAMES and ignores sibling major bumps", () => {
+    for (const tool of SELF_TOOL_NAMES) {
+      expect(
+        findMajorHexokitUpdate([
+          { tool: "fab-kit", current: "2.17.0", latest: "3.0.0" },
+          { tool, current: "v3.44.0", latest: "v4.0.0" },
+        ]),
+      ).toEqual({ current: "3.44.0", latest: "4.0.0" });
+    }
+    expect(
+      findMajorHexokitUpdate([
+        { tool: "fab-kit", current: "2.17.0", latest: "3.0.0" },
+        { tool: "hexokit", current: "3.44.0", latest: "3.45.0" },
+      ]),
+    ).toBeNull();
+    expect(findMajorHexokitUpdate([])).toBeNull();
   });
 });

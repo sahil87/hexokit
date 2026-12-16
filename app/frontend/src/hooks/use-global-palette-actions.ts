@@ -6,6 +6,7 @@ import { useChromeDispatch, useChromeState } from "@/contexts/chrome-context";
 import { useSettingsDialog } from "@/contexts/settings-dialog-context";
 import { useNewSheet } from "@/contexts/new-sheet-context";
 import { useCurrentServerFromRoute, useOpenAIMCP, useSessionContext, useTailscale, useUpdateNotification } from "@/contexts/session-context";
+import { useMajorUpdateConfirm } from "@/contexts/major-update-context";
 import { useHealthCanonicalUrl } from "@/contexts/instance-name-context";
 import type { TopBarSlot } from "@/contexts/top-bar-slot-context";
 import { useAgentLinkNotice } from "@/hooks/use-agent-link-notice";
@@ -631,7 +632,9 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     brew,
     forceUpdateNow,
     restartNow,
+    majorHexokitUpdate,
   } = useUpdateNotification();
+  const confirmMajor = useMajorUpdateConfirm();
   const updateActions: PaletteAction[] = useMemo(
     () => buildUpdateActions(updateQualifies, updateTools, dismissUpdate),
     [updateQualifies, updateTools, dismissUpdate],
@@ -664,6 +667,18 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
         brew,
         daemonVersion,
         () => {
+          if (majorHexokitUpdate) {
+            if (!confirmMajor) return;
+            void confirmMajor.request(majorHexokitUpdate).then((confirmed) => {
+              if (!confirmed) return;
+              void forceUpdateNow({ allowMajor: true })
+                .then((result) => consumeUpdateWatchTarget(result, navigate, addToast))
+                .catch((err: unknown) =>
+                  addToast(err instanceof Error ? err.message : "Update failed", "error"),
+                );
+            });
+            return;
+          }
           void forceUpdateNow()
             .then((result) => consumeUpdateWatchTarget(result, navigate, addToast))
             .catch((err: unknown) =>
@@ -680,7 +695,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
             );
         },
       ),
-    [brew, daemonVersion, forceUpdateNow, restartNow, addToast, navigate],
+    [brew, daemonVersion, majorHexokitUpdate, confirmMajor, forceUpdateNow, restartNow, addToast, navigate],
   );
 
   // Version palette entry — surfaces the running version and copies it on

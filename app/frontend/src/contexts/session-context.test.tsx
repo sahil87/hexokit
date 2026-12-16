@@ -16,6 +16,7 @@ import {
   StandaloneSessionContextProvider,
   shouldReloadOnVersion,
   deriveUpdateFeed,
+  useUpdateNotification,
 } from "./session-context";
 import { ChromeProvider } from "./chrome-context";
 import type { MetricsSnapshot } from "@/types";
@@ -1684,5 +1685,57 @@ describe("SessionProvider: hosts generation signal (event: hosts)", () => {
       WS.forHostMetrics()!.emit("hosts", { gen: 1 });
     });
     expect(result.current).toBe(6);
+  });
+});
+
+describe("useUpdateNotification — majorHexokitUpdate & isMajorUpdate", () => {
+  it("returns null/false outside SessionProvider", () => {
+    const { result } = renderHook(() => useUpdateNotification());
+    expect(result.current.majorHexokitUpdate).toBeNull();
+    expect(result.current.isMajorUpdate).toBe(false);
+  });
+
+  it("detects a major HexoKit update from ambient or fallback ambient tools", () => {
+    const { result } = renderHook(() => useUpdateNotification(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <StandaloneSessionContextProvider
+          value={{
+            daemonVersion: "3.44.0",
+            updateAvailable: {
+              tools: [{ tool: "hexokit", current: "3.44.0", latest: "4.0.0", notable: true }],
+              key: "hexokit@4.0.0",
+              current: "3.44.0",
+              latest: "4.0.0",
+            },
+          }}
+        >
+          {children}
+        </StandaloneSessionContextProvider>
+      ),
+    });
+    expect(result.current.majorHexokitUpdate).toEqual({ current: "3.44.0", latest: "4.0.0" });
+    expect(result.current.isMajorUpdate).toBe(true);
+  });
+
+  it("suppresses major update when daemonVersion is dev", () => {
+    const { result } = renderHook(() => useUpdateNotification(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <StandaloneSessionContextProvider
+          value={{
+            daemonVersion: "dev",
+            updateAvailable: {
+              tools: [{ tool: "hexokit", current: "3.44.0", latest: "4.0.0", notable: true }],
+              key: "hexokit@4.0.0",
+              current: "3.44.0",
+              latest: "4.0.0",
+            },
+          }}
+        >
+          {children}
+        </StandaloneSessionContextProvider>
+      ),
+    });
+    expect(result.current.majorHexokitUpdate).toBeNull();
+    expect(result.current.isMajorUpdate).toBe(false);
   });
 });

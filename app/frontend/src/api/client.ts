@@ -1295,19 +1295,21 @@ function parseUpdateTriggerResult(body: unknown): UpdateTriggerResult {
   return { status: typeof b.status === "string" ? b.status : "", watch };
 }
 
+export type UpdateTriggerOptions = { allowMajor?: boolean };
+
 /** Trigger a one-click self-upgrade of the daemon: POST /api/update. The server
  *  runs the update in a managed job window on the rk-daemon tmux server
  *  and answers 202 with a `watch` target (200 already-running
  *  when a job window is live). Best-effort from the caller's view — the ensuing
  *  daemon restart drops the SSE connection, and the reconnect's differing
  *  `version` event drives the tab reload. Rejects on a non-2xx (e.g. 409
- *  daemon-down / not-brew / no-update) so the chip can surface the failure.
- *  Server-independent (the daemon is one process). */
-export async function triggerUpdate(): Promise<UpdateTriggerResult> {
+ *  daemon-down / not-brew / no-update / major-gate) so the chip can surface
+ *  the failure. Server-independent (the daemon is one process). */
+export async function triggerUpdate(opts?: UpdateTriggerOptions): Promise<UpdateTriggerResult> {
   const res = await fetch("/api/update", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
+    body: JSON.stringify(opts?.allowMajor ? { allowMajor: true } : {}),
   });
   if (!res.ok) await throwOnError(res);
   return parseUpdateTriggerResult(await res.json().catch(() => ({})));
@@ -1395,11 +1397,11 @@ export async function checkForUpdates(source?: "github"): Promise<UpdateCheckRes
  *  `triggerUpdate()` — is installable from the web. Same result contract as
  *  `triggerUpdate()` (watch target; already-running is a resolved result).
  *  Rejects on a non-2xx (e.g. 409 not-brew). */
-export async function triggerForceUpdate(): Promise<UpdateTriggerResult> {
+export async function triggerForceUpdate(opts?: UpdateTriggerOptions): Promise<UpdateTriggerResult> {
   const res = await fetch("/api/update", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ force: true }),
+    body: JSON.stringify(opts?.allowMajor ? { force: true, allowMajor: true } : { force: true }),
   });
   if (!res.ok) await throwOnError(res);
   return parseUpdateTriggerResult(await res.json().catch(() => ({})));

@@ -2,9 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"hexokit/internal/daemon"
@@ -102,10 +105,13 @@ func (s *Server) runJobAndRespond(w http.ResponseWriter, r *http.Request, status
 }
 
 // updateRequest is the tolerant body of POST /api/update. An absent body, empty
-// body, or `{}` all decode to force=false (the existing client POSTs `{}`, which
-// MUST keep working unchanged). `force=true` skips the qualify check.
+// body, or `{}` all decode to force=false, allowMajor=false (existing clients
+// POSTing `{}` keep working unchanged). `force=true` skips the qualify check;
+// `allowMajor=true` explicitly opts into cycling all tmux sessions for a
+// pending HexoKit major release.
 type updateRequest struct {
-	Force bool `json:"force"`
+	Force      bool `json:"force"`
+	AllowMajor bool `json:"allowMajor"`
 }
 
 // updatesCheckRequest is the tolerant body of POST /api/updates/check
@@ -148,14 +154,16 @@ type updatesCheckRequest struct {
 //
 // POST /api/update → 202/200 {"status":...,"watch":{...}} | 409 {"error":...} | 502 {"error":...}
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	// Tolerant body parse: absent/empty/`{}` ⇒ force=false. A malformed body is
-	// treated as force=false rather than erroring — the endpoint's default has
-	// always been the non-force path and existing clients POST `{}`.
+	// Tolerant body parse: absent/empty/`{}` ⇒ force=false, allowMajor=false.
+	// A malformed body is treated as defaults rather than erroring — existing
+	// clients POST `{}`.
 	force := false
+	allowMajor := false
 	if r.Body != nil {
 		var req updateRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
 			force = req.Force
+			allowMajor = req.AllowMajor
 		}
 	}
 
@@ -165,10 +173,30 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Major-update gate: require explicit allowMajor opt-in when HexoKit has a
+	// pending major increase inside this update's scope (force sweep or
+	// included in Matched). Sibling-only scoped updates are never blocked.
+	if s.updateChecker != nil && !allowMajor {
+		snap := s.updateChecker.Snapshot()
+		if v, ok := updatecheck.FindSelfMajorIncrease(snap.Tools); ok {
+			inScope := force || slices.ContainsFunc(snap.Matched, func(m updatecheck.ToolUpdate) bool {
+				return m.Tool == v.Tool
+			})
+			if inScope {
+				latest := strings.TrimPrefix(v.Latest, "v")
+				writeError(w, http.StatusConflict, fmt.Sprintf(
+					"HexoKit v%s is a major release that requires cycling all tmux sessions on this host — confirm the major-update dialog (or pass allowMajor: true) only when ready.",
+					latest,
+				))
+				return
+			}
+		}
+	}
+
 	// shll present → scoped toolkit update. The lookup is fail-silent (an error
 	// simply routes to the run-kit-self fallback below).
 	if shllPath, err := lookShllFn(); err == nil {
-		s.handleShllUpdate(w, r, shllPath, force)
+		s.handleShllUpdate(w, r, shllPath, force, allowMajor)
 		return
 	}
 
@@ -188,8 +216,14 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // non-TTY refusal never fires inside a pane). The append is unconditional — a
 // shll predating the flag (shll backlog [3ovi]) hard-errors visibly in the job
 // window, which is the accepted trade over the silent hang.
-func (s *Server) handleShllUpdate(w http.ResponseWriter, r *http.Request, shllPath string, force bool) {
+// `--allow-major` is appended strictly when allowMajor is true (immediately
+// after `--yes` and before any positional tool names) so minor/patch updates
+// stay compatible with older shll binaries.
+func (s *Server) handleShllUpdate(w http.ResponseWriter, r *http.Request, shllPath string, force, allowMajor bool) {
 	args := []string{shllPath, "update", "--yes"}
+	if allowMajor {
+		args = append(args, "--allow-major")
+	}
 	if !force {
 		var matched []string
 		if s.updateChecker != nil {
@@ -212,7 +246,7 @@ func (s *Server) handleShllUpdate(w http.ResponseWriter, r *http.Request, shllPa
 		}
 		args = append(args, matched...)
 	}
-	// force keeps args == [shll update --yes] — a full-roster sweep with no tool args.
+	// force keeps args == [shll update --yes [--allow-major]] — a full-roster sweep with no tool args.
 
 	if !s.runJobAndRespond(w, r, "updating", "update", args) {
 		return

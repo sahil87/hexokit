@@ -902,3 +902,62 @@ func TestAnyIncreaseExported(t *testing.T) {
 		}
 	}
 }
+
+func TestIsMajorIncrease(t *testing.T) {
+	cases := []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"3.44.0", "4.0.0", true},
+		{"v3.44.0", "v4.0.0", true},
+		{" v3.44.0 ", " 4.1.2 ", true},
+		{"3.43.0", "3.44.0", false},
+		{"3.44.0", "3.44.1", false},
+		{"4.0.0", "4.0.0", false},
+		{"4.0.0", "3.44.0", false},
+		{"dev", "4.0.0", false},
+		{"3.44.0", "dev", false},
+		{"", "4.0.0", false},
+		{"3.44.0", "", false},
+		{"3", "4.0.0", false},
+		{"3.44.0", "4", false},
+	}
+	for _, tc := range cases {
+		if got := IsMajorIncrease(tc.installed, tc.latest); got != tc.want {
+			t.Errorf("IsMajorIncrease(%q, %q) = %v, want %v", tc.installed, tc.latest, got, tc.want)
+		}
+	}
+}
+
+func TestFindAndHasSelfMajorIncrease(t *testing.T) {
+	for _, selfName := range []string{"hexokit", "rk", "run-kit"} {
+		tools := []ToolVerdict{
+			{Tool: "fab-kit", Installed: "2.17.0", Latest: "3.0.0", UpdateAvailable: true, Notable: true},
+			{Tool: selfName, Installed: "3.44.0", Latest: "4.0.0", UpdateAvailable: true, Notable: true},
+		}
+		got, ok := FindSelfMajorIncrease(tools)
+		if !ok || got.Tool != selfName || got.Latest != "4.0.0" {
+			t.Errorf("FindSelfMajorIncrease(%s) = (%+v, %v), want (%s 4.0.0, true)", selfName, got, ok, selfName)
+		}
+		if !HasSelfMajorIncrease(tools) {
+			t.Errorf("HasSelfMajorIncrease(%s) = false, want true", selfName)
+		}
+	}
+
+	// Sibling-only major bump + minor self bump -> false.
+	siblingOnly := []ToolVerdict{
+		{Tool: "fab-kit", Installed: "2.17.0", Latest: "3.0.0", UpdateAvailable: true, Notable: true},
+		{Tool: "hexokit", Installed: "3.44.0", Latest: "3.45.0", UpdateAvailable: true, Notable: true},
+	}
+	if got, ok := FindSelfMajorIncrease(siblingOnly); ok {
+		t.Errorf("FindSelfMajorIncrease(siblingOnly) = (%+v, true), want false", got)
+	}
+	if HasSelfMajorIncrease(siblingOnly) {
+		t.Errorf("HasSelfMajorIncrease(siblingOnly) = true, want false")
+	}
+
+	// Empty slice -> false.
+	if HasSelfMajorIncrease(nil) {
+		t.Errorf("HasSelfMajorIncrease(nil) = true, want false")
+	}
+}

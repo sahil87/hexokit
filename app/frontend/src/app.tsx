@@ -206,6 +206,7 @@ import { GuiOffRequestProvider, useGuiOffRequest, type GuiOffRequest } from "@/c
 import { GuiOffDialog } from "@/components/gui-off-dialog";
 import { GuiRestartRequestProvider, type GuiRestartRequest } from "@/contexts/gui-restart-context";
 import { GuiRestartDialog } from "@/components/gui-restart-dialog";
+import { MajorUpdateConfirmProvider } from "@/contexts/major-update-context";
 import type { GuiSurfaceCommands } from "@/components/gui-surface";
 import { windowIdToUrlSegment } from "@/lib/router-url";
 import { ServerDialogsProvider, useServerDialogs } from "@/contexts/server-dialogs-context";
@@ -457,11 +458,13 @@ export function AppLayout() {
       <ServerDialogsProvider>
         <NewSheetProvider>
           <AnnouncementsProvider>
-            <ModifierHintsProvider>
-              <ShellHostsProvider>
-                <AppLayoutContent />
-              </ShellHostsProvider>
-            </ModifierHintsProvider>
+            <MajorUpdateConfirmProvider>
+              <ModifierHintsProvider>
+                <ShellHostsProvider>
+                  <AppLayoutContent />
+                </ShellHostsProvider>
+              </ModifierHintsProvider>
+            </MajorUpdateConfirmProvider>
           </AnnouncementsProvider>
         </NewSheetProvider>
       </ServerDialogsProvider>

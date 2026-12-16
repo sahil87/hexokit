@@ -656,6 +656,40 @@ func minorOrMajorIncrease(installed, latest string) bool {
 	return lMin > iMin
 }
 
+// IsMajorIncrease reports whether latest has a strictly greater major version
+// than installed. Both inputs are normalized (leading "v" and whitespace
+// stripped); unparseable inputs ("dev", empty, malformed) return false.
+func IsMajorIncrease(installed, latest string) bool {
+	iMaj, _, err := parseMajorMinor(normalizeTag(installed))
+	if err != nil {
+		return false
+	}
+	lMaj, _, err := parseMajorMinor(normalizeTag(latest))
+	if err != nil {
+		return false
+	}
+	return lMaj > iMaj
+}
+
+// FindSelfMajorIncrease returns the first verdict in tools for this binary
+// (see isSelfTool) whose version bump increases the major component. Sibling
+// tool major bumps are ignored.
+func FindSelfMajorIncrease(tools []ToolVerdict) (ToolVerdict, bool) {
+	for _, t := range tools {
+		if isSelfTool(t.Tool) && IsMajorIncrease(t.Installed, t.Latest) {
+			return t, true
+		}
+	}
+	return ToolVerdict{}, false
+}
+
+// HasSelfMajorIncrease reports whether tools contains a major-version increase
+// for this binary (see FindSelfMajorIncrease).
+func HasSelfMajorIncrease(tools []ToolVerdict) bool {
+	_, ok := FindSelfMajorIncrease(tools)
+	return ok
+}
+
 // AnyIncrease reports whether latest is any increase (major, minor, or patch)
 // over installed. Exported for reuse by internal/desktop's update comparison
 // (the desktop-app installer), so the semver-increase logic lives in exactly

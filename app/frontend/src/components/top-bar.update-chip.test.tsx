@@ -4,6 +4,7 @@ import { TopBar } from "./top-bar";
 import { ChromeProvider } from "@/contexts/chrome-context";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { ToastProvider } from "@/components/toast";
+import { MajorUpdateConfirmProvider } from "@/contexts/major-update-context";
 import { StandaloneSessionContextProvider } from "@/contexts/session-context";
 import type { SessionContextType, UpdateAvailable, UpdateTool } from "@/contexts/session-context";
 
@@ -49,6 +50,7 @@ function renderChip(sessionValue: Partial<SessionContextType>) {
       <ThemeProvider>
         <ChromeProvider>
           {/* The top bar's Settings gear (260812-d1at) consumes this context. */}
+          <MajorUpdateConfirmProvider>
             <StandaloneSessionContextProvider value={sessionValue}>
             <TopBar
               mode="server"
@@ -63,6 +65,7 @@ function renderChip(sessionValue: Partial<SessionContextType>) {
               onToggleSidebar={vi.fn()}
             />
             </StandaloneSessionContextProvider>
+          </MajorUpdateConfirmProvider>
         </ChromeProvider>
       </ThemeProvider>
     </ToastProvider>,
@@ -556,5 +559,107 @@ describe("UpdateChip — manual-check feed (260807-s6zs)", () => {
     fireEvent.click(screen.getByLabelText("More controls"));
     const menu = screen.getByRole("menu", { name: "More controls" });
     expect(within(menu).getByText("HexoKit v3.8.7 → v3.9.1 ⬆")).toBeInTheDocument();
+  });
+});
+
+describe("UpdateChip & overflow menu — major-update warning & confirm intercept", () => {
+  it("preserves green styling for minor/patch updates", () => {
+    renderChip({
+      daemonVersion: "3.44.0",
+      updateAvailable: updateAvailable([{ tool: "hexokit", current: "3.44.0", latest: "3.45.0" }]),
+    });
+    const chip = screen.getByLabelText("Update HexoKit: v3.44.0 → v3.45.0");
+    expect(chip).toHaveClass("border-accent-green", "text-accent-green");
+    expect(chip).not.toHaveClass("border-signal-yellow");
+    expect(screen.getByText("⬆ v3.45.0")).toBeInTheDocument();
+  });
+
+  it("renders amber styling, label, and session-cycling tooltip for a single major HexoKit update", () => {
+    renderChip({
+      daemonVersion: "3.44.0",
+      updateAvailable: updateAvailable([{ tool: "hexokit", current: "3.44.0", latest: "4.0.0" }]),
+    });
+    const chip = screen.getByLabelText(
+      "Major update HexoKit: v3.44.0 → v4.0.0 — cycles all tmux sessions on this host",
+    );
+    expect(chip).toHaveClass("border-signal-yellow", "text-signal-yellow");
+    expect(screen.getByText("⬆ v4.0.0 (major)")).toBeInTheDocument();
+  });
+
+  it("renders amber count label and tooltip for a multi-tool update containing a major HexoKit bump", () => {
+    renderChip({
+      daemonVersion: "3.44.0",
+      updateAvailable: updateAvailable([
+        { tool: "hexokit", current: "3.44.0", latest: "4.0.0" },
+        { tool: "fab-kit", current: "2.16.0", latest: "2.17.0" },
+      ]),
+    });
+    const chip = screen.getByLabelText(
+      "Major update (hexokit v3.44.0 → v4.0.0, fab-kit v2.16.0 → v2.17.0) — cycles all tmux sessions on this host",
+    );
+    expect(chip).toHaveClass("border-signal-yellow", "text-signal-yellow");
+    expect(screen.getByText("⬆ updates (2) · major")).toBeInTheDocument();
+  });
+
+  it("clicking major chip opens MajorUpdateConfirmDialog without firing updateNow; cancel stays idle, confirm sends allowMajor: true", async () => {
+    const updateNow = vi.fn().mockResolvedValue({ status: "updating" });
+    renderChip({
+      daemonVersion: "3.44.0",
+      updateAvailable: updateAvailable([{ tool: "hexokit", current: "3.44.0", latest: "4.0.0" }]),
+      updateNow,
+    });
+
+    const chip = screen.getByLabelText(
+      "Major update HexoKit: v3.44.0 → v4.0.0 — cycles all tmux sessions on this host",
+    );
+    fireEvent.click(chip);
+
+    expect(
+      screen.getByRole("heading", { name: "Major update: HexoKit v3.44.0 → v4.0.0" }),
+    ).toBeInTheDocument();
+    expect(updateNow).not.toHaveBeenCalled();
+    expect(screen.queryByText("updating…")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(updateNow).not.toHaveBeenCalled();
+    expect(screen.getByText("⬆ v4.0.0 (major)")).toBeInTheDocument();
+
+    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole("button", { name: "Cycle sessions & update to v4.0.0" }));
+    await waitFor(() => expect(updateNow).toHaveBeenCalledWith({ allowMajor: true }));
+    expect(updateNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders amber overflow-menu attention dot & row and intercepts click with confirmation dialog", async () => {
+    const updateNow = vi.fn().mockResolvedValue({ status: "updating" });
+    renderChip({
+      daemonVersion: "3.44.0",
+      updateAvailable: updateAvailable([{ tool: "hexokit", current: "3.44.0", latest: "4.0.0" }]),
+      updateNow,
+    });
+
+    const dot = screen.getByTestId("overflow-attention");
+    expect(dot).toHaveClass("bg-signal-yellow");
+
+    fireEvent.click(screen.getByLabelText("More controls"));
+    const menu = screen.getByRole("menu", { name: "More controls" });
+    const row = within(menu)
+      .getByText("HexoKit v3.44.0 → v4.0.0 (major) ⬆")
+      .closest("button")!;
+    expect(row).toHaveClass("text-signal-yellow");
+    expect(row).toHaveAttribute(
+      "aria-label",
+      "Major update HexoKit: v3.44.0 → v4.0.0 — cycles all tmux sessions on this host",
+    );
+
+    fireEvent.click(row);
+    expect(updateNow).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("heading", { name: "Major update: HexoKit v3.44.0 → v4.0.0" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cycle sessions & update to v4.0.0" }));
+    await waitFor(() => expect(updateNow).toHaveBeenCalledWith({ allowMajor: true }));
   });
 });
