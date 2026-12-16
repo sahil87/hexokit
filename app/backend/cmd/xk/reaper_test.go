@@ -167,8 +167,8 @@ func TestRenderReapSummary_EmptyIsNothingToReap(t *testing.T) {
 // depends on it).
 func TestReapAllFlagRegistered(t *testing.T) {
 	for name, cmd := range map[string]*cobra.Command{
-		"family member (mux reap)": reapFamilyCmd,
-		"root alias (reaper)":      reapAliasCmd,
+		"family member (mux reap)": newReapCmd("reap", false),
+		"root alias (reaper)":      newReapAliasCmd(),
 	} {
 		f := cmd.Flags().Lookup("all")
 		if f == nil {
@@ -189,28 +189,12 @@ func TestReapAllFlagRegistered(t *testing.T) {
 // run touches (the runMuxCmd pattern, generalized to non-mux args).
 func runRootArgs(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetMuxFlags()
 	var outBuf, errBuf bytes.Buffer
-	rootCmd.SetOut(&outBuf)
-	rootCmd.SetErr(&errBuf)
-	rootCmd.SetArgs(args)
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-		resetMuxFlags()
-		resetFlagChanged(reapFamilyCmd, "prefix", "yes", "force", "dry-run", "all")
-		resetFlagChanged(reapAliasCmd, "prefix", "yes", "force", "dry-run", "all")
-		resetFlagChanged(initConfFamilyCmd, "force")
-		resetFlagChanged(initConfAliasCmd, "force")
-		for _, parent := range []*cobra.Command{snapshotFamilyCmd, snapshotAliasCmd} {
-			for _, sub := range parent.Commands() {
-				resetFlagChanged(sub, "all", "at", "json")
-			}
-		}
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&outBuf)
+	root.SetErr(&errBuf)
+	root.SetArgs(args)
+	err := root.Execute()
 	return outBuf.String(), errBuf.String(), err
 }
 
@@ -229,7 +213,7 @@ func TestReapAliasRunsWithDeprecationPointer(t *testing.T) {
 	if got := stdout + stderr; !strings.Contains(got, `Command "reaper" is deprecated, use `+"`xk mux reap`") {
 		t.Errorf("alias must print the deprecation pointer naming `xk mux reap`, got stdout: %q stderr: %q", stdout, stderr)
 	}
-	if !reapAliasCmd.Hidden {
+	if !newReapAliasCmd().Hidden {
 		t.Error("the reaper alias must be hidden from help and the help-dump")
 	}
 }

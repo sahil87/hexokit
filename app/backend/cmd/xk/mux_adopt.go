@@ -26,26 +26,28 @@ import (
 // (dead socket, tmux failure, reload failure), 2 usage. No daemon dependency
 // (the rk present pattern).
 
-var muxAdoptCmd = &cobra.Command{
-	Use:   "adopt <server>",
-	Short: "Adopt an external tmux server into run-kit management",
-	Long: "Adopt an external (unmarked) tmux server into run-kit management: " +
-		"stamp @rk_srv_managed on it, then source run-kit's managed tmux config. " +
-		"If the config reload fails, the stamp is rolled back — a stamped " +
-		"server whose config never applied is never left behind.\n\n" +
-		"Adopt is idempotent: an already-managed server (including rk-daemon) " +
-		"prints 'already managed <server>' and exits 0 with no mutation. " +
-		"There is no un-adopt verb — adopting is semi-irreversible: the " +
-		"server's own config returns only on server restart. Adopt never " +
-		"assigns a server color.\n\n" +
-		"The server must be live; a dead or absent socket is an operational " +
-		"error (exit 1). stdout carries exactly one report line: " +
-		"adopted <server>.",
-	Example: `  xk mux adopt ext1`,
-	Args:    usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxAdopt(cmd, args[0])
-	},
+func newMuxAdoptCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "adopt <server>",
+		Short: "Adopt an external tmux server into run-kit management",
+		Long: "Adopt an external (unmarked) tmux server into run-kit management: " +
+			"stamp @rk_srv_managed on it, then source run-kit's managed tmux config. " +
+			"If the config reload fails, the stamp is rolled back — a stamped " +
+			"server whose config never applied is never left behind.\n\n" +
+			"Adopt is idempotent: an already-managed server (including rk-daemon) " +
+			"prints 'already managed <server>' and exits 0 with no mutation. " +
+			"There is no un-adopt verb — adopting is semi-irreversible: the " +
+			"server's own config returns only on server restart. Adopt never " +
+			"assigns a server color.\n\n" +
+			"The server must be live; a dead or absent socket is an operational " +
+			"error (exit 1). stdout carries exactly one report line: " +
+			"adopted <server>.",
+		Example: `  xk mux adopt ext1`,
+		Args:    usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxAdopt(cmd, args[0])
+		},
+	}
 }
 
 // muxAdopt*Fn are package-level seams so runMuxAdopt can be tested without a

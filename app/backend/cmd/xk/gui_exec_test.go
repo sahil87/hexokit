@@ -244,7 +244,7 @@ func TestGuiExecDetachStartFailure(t *testing.T) {
 // command word is a usage-class failure (exit 2) via the usageArgs wrap.
 func TestGuiExecRegisteredOnGuiTree(t *testing.T) {
 	var execCmd *cobra.Command
-	for _, c := range guiCmd.Commands() {
+	for _, c := range newGuiCmd().Commands() {
 		if c.Name() == "exec" {
 			execCmd = c
 		}

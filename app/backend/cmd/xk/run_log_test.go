@@ -102,8 +102,7 @@ func TestRunLog_UnwritablePathChangesNothing(t *testing.T) {
 
 func TestRunLog_ExecuteExitsAndLogsTheUsageError(t *testing.T) {
 	if os.Getenv(runLogSubprocEnv) == "1" {
-		rootCmd.SetArgs([]string{"riff", "--nope"})
-		execute()
+		executeWithArgs([]string{"riff", "--nope"})
 		os.Exit(0)
 	}
 	path := filepath.Join(t.TempDir(), "run.log")
@@ -126,30 +125,24 @@ func TestRunLog_ExecuteExitsAndLogsTheUsageError(t *testing.T) {
 	}
 }
 
-func TestRunLog_ExitRecordedWritesTheRecordBeforeExiting(t *testing.T) {
+func TestRunLog_ExitCodeErrorRecordsCarriedExitCode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "run.log")
 	t.Setenv(operatorloop.RunLogEnv, path)
 
-	var exited []int
-	prevExit, prevLog := exitFn, activeRunLog
-	exitFn = func(code int) { exited = append(exited, code) }
-	t.Cleanup(func() { exitFn, activeRunLog = prevExit, prevLog })
-
-	root := &cobra.Command{Use: "rk", SilenceUsage: true, SilenceErrors: true, RunE: func(cmd *cobra.Command, _ []string) error {
-		err := &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "wt create failed"}
-		cmd.PrintErrln(err.Msg)
-		exitRecorded(err, err.Code)
-		return nil
+	root := &cobra.Command{Use: "rk", SilenceUsage: true, RunE: func(cmd *cobra.Command, _ []string) error {
+		return reportRiffExitCode(cmd, &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "wt create failed"}, false)
 	}}
-	activeRunLog = attachRunLog(root, io.Discard)
+	tee := attachRunLog(root, io.Discard)
 	root.SetArgs(nil)
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
+	err := root.Execute()
+	if err == nil {
+		t.Fatal("expected carried exit-code error, got nil")
 	}
-
-	if len(exited) != 1 || exited[0] != riff.ExitSubprocess {
-		t.Fatalf("exit codes = %v, want [%d]", exited, riff.ExitSubprocess)
+	code := exitCode(err)
+	if code != riff.ExitSubprocess {
+		t.Fatalf("exitCode = %d, want %d", code, riff.ExitSubprocess)
 	}
+	tee.record(nil, err, code)
 	got, _ := os.ReadFile(path)
 	for _, want := range []string{
 		" exit=" + strconv.Itoa(riff.ExitSubprocess) + "\n", "error: wt create failed\n", "stderr: wt create failed\n",
@@ -161,6 +154,7 @@ func TestRunLog_ExitRecordedWritesTheRecordBeforeExiting(t *testing.T) {
 }
 
 func TestRunLog_SkipsAmbientHooks(t *testing.T) {
+	root := newRootCmd()
 	for _, tc := range []struct {
 		name string
 		argv []string
@@ -172,7 +166,7 @@ func TestRunLog_SkipsAmbientHooks(t *testing.T) {
 		{"notify", []string{"notify"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd, _, err := rootCmd.Find(tc.argv)
+			cmd, _, err := root.Find(tc.argv)
 			if err != nil {
 				t.Fatalf("Find(%v): %v", tc.argv, err)
 			}
@@ -184,8 +178,7 @@ func TestRunLog_SkipsAmbientHooks(t *testing.T) {
 
 	if os.Getenv(runLogSubprocEnv) == "hook" {
 		os.Args = []string{"rk", "agent", "hook", "--agent", "pi", "--hook-format=1", "session_end"}
-		rootCmd.SetArgs(os.Args[1:])
-		execute()
+		executeWithArgs(os.Args[1:])
 		os.Exit(0)
 	}
 	path := filepath.Join(t.TempDir(), "run.log")

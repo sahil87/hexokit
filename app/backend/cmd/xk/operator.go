@@ -13,6 +13,7 @@ import (
 	"hexokit/internal/config"
 	"hexokit/internal/daemon"
 	"hexokit/internal/inject"
+	"hexokit/internal/mcp"
 	"hexokit/internal/riff"
 	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
@@ -109,10 +110,12 @@ var operatorServerDeliverDeadline = 60 * time.Second
 // alphabet may pass — anything else is a usage error before any subprocess.
 var operatorWorkersRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-var operatorWorkersFlag string
-var operatorServerFlag string
-var operatorDirFlag string
-var operatorJSONFlag bool
+type operatorOpts struct {
+	workers string
+	server  string
+	dir     string
+	asJSON  bool
+}
 
 // dirRung* are the closed set of dir_rung tokens the --json created receipt
 // reports — the reason the operator window's directory was chosen (the
@@ -138,10 +141,12 @@ type operatorReceipt struct {
 	DirRung string `json:"dir_rung,omitempty"`
 }
 
-var operatorCmd = &cobra.Command{
-	Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
-	Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
-	Long: `Open (or switch to) the xk operator: a per-tmux-server singleton
+func newOperatorCmd() *cobra.Command {
+	var opts operatorOpts
+	cmd := &cobra.Command{
+		Use:   "operator [--workers <provider>] [-L <server>] [--dir <path>]",
+		Short: "Open the operator — the server-wide orchestrator agent tab (singleton)",
+		Long: `Open (or switch to) the xk operator: a per-tmux-server singleton
 window named 'operator' running the orchestrator agent, role-marked so the
 dashboard pins it as the server's orchestrator.
 
@@ -201,20 +206,33 @@ Exit codes:
   1  precondition failure ($TMUX unset without -L)
   2  usage error (invalid --workers or --dir value)
   3  subprocess failure (tmux non-zero exit, timeout)`,
-	Args: cobra.NoArgs,
-	RunE: runOperatorWithExitCode,
-}
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runOperatorWithExitCode(cmd, opts)
+		},
+	}
 
-func init() {
-	operatorCmd.Flags().StringVar(&operatorWorkersFlag, "workers", "",
+	cmd.Flags().StringVar(&opts.workers, "workers", "",
 		"set FAB_AGENT_WORKERS for the launched operator agent (letters, digits, '_' and '-' only)")
-	operatorCmd.Flags().StringVarP(&operatorServerFlag, "server", "L", "",
+	cmd.Flags().StringVarP(&opts.server, "server", "L", "",
 		"address the named tmux server (no $TMUX required; without --dir the window opens in the server's last recorded operator directory, else the home directory; an existing operator tab is reported, not switched to)")
-	operatorCmd.Flags().StringVar(&operatorDirFlag, "dir", "",
+	cmd.Flags().StringVar(&opts.dir, "dir", "",
 		"pin the operator window's working directory (absolute path to an existing directory; also drives agent resolution)")
-	operatorCmd.Flags().BoolVar(&operatorJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorCmd.AddCommand(operatorRequestCmd)
+
+	cmd.AddCommand(
+		newOperatorRequestCmd(),
+		newOperatorAdoptCmd(),
+		newOperatorAutopilotCmd(),
+		newOperatorBriefCmd(),
+		newOperatorCheckCmd(),
+		newOperatorHooksCmd(),
+		newOperatorRunExecCmd(),
+		newOperatorTrackCmd(),
+		newOperatorWakeCmd(),
+	)
+	return cmd
 }
 
 // operator*Fn are package-level seams so runOperator can be tested without a
@@ -260,6 +278,13 @@ var (
 	}
 )
 
+func operatorOriginalTMUXFor(ctx context.Context) string {
+	if mcp.IsToolChild(ctx) {
+		return ""
+	}
+	return operatorOriginalTMUXFn()
+}
+
 // runOperatorWithExitCode is the cobra RunE (execute()'s central writer covers plain --json errors; the
 // plain-error envelope). The riff ExitCodeError discipline applies (same as
 // runTutorialWithExitCode): the message prints bare to stderr and the process
@@ -267,11 +292,14 @@ var (
 // first, because no outer wrapper runs after an os.Exit; any other error
 // returns to main.execute() as a generic exit-1 error (usageError-wrapped ones
 // carry their exit 2 through exitCode's classification).
-func runOperatorWithExitCode(cmd *cobra.Command, _ []string) error {
-	return reportRiffExitCode(cmd, runOperator(cmd), operatorJSONFlag)
+func runOperatorWithExitCode(cmd *cobra.Command, opts operatorOpts) error {
+	return reportRiffExitCode(cmd, runOperator(cmd, opts), opts.asJSON)
 }
 
-// reportRiffExitCode writes the command's error before exitRecorded terminates the process.
+// reportRiffExitCode writes the command's bare error (and --json envelope if
+// requested) and returns a typed *exitCodeError with Cobra's SilenceErrors
+// enabled so no duplicate "Error:" line is emitted and execute()/in-process
+// callers map the exact exit code without calling os.Exit inside RunE.
 func reportRiffExitCode(cmd *cobra.Command, err error, jsonOutput bool) error {
 	var ece *riff.ExitCodeError
 	if errors.As(err, &ece) {
@@ -283,7 +311,12 @@ func reportRiffExitCode(cmd *cobra.Command, err error, jsonOutput bool) error {
 			newSink(cmd).JSONError(envelopeError{Code: code, Message: ece.Msg})
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), ece.Msg)
-		exitRecorded(err, ece.Code)
+		cmd.SilenceErrors = true
+		ret := error(&exitCodeError{code: ece.Code, msg: ece.Msg, cause: ece})
+		if jsonOutput {
+			ret = envelopedError{err: ret}
+		}
+		return ret
 	}
 	return err
 }
@@ -292,40 +325,40 @@ func reportRiffExitCode(cmd *cobra.Command, err error, jsonOutput bool) error {
 // ($TMUX unless -L/--server names the server) →
 // server-wide singleton probe → create-and-mark → typed kickoff delivery. No
 // subprocess runs before the precondition passes.
-func runOperator(cmd *cobra.Command) error {
+func runOperator(cmd *cobra.Command, opts operatorOpts) error {
 	// The charset gate is pure validation — it runs before ANY subprocess, so a
 	// rejected value never reaches a shell string (constitution §I). An empty
 	// value is the unset case: byte-identical bare composition.
-	if operatorWorkersFlag != "" && !operatorWorkersRe.MatchString(operatorWorkersFlag) {
-		return usageError(fmt.Errorf("invalid --workers value %q: must match %s", operatorWorkersFlag, operatorWorkersRe))
+	if opts.workers != "" && !operatorWorkersRe.MatchString(opts.workers) {
+		return usageError(fmt.Errorf("invalid --workers value %q: must match %s", opts.workers, operatorWorkersRe))
 	}
 	// --dir validation is likewise pure (absolute, exists, is a directory) and
 	// runs before ANY subprocess: the value becomes the window's -c argument
 	// and the agent-resolution root, so a rejected value never reaches tmux.
 	// An explicitly supplied empty value (--dir= / --dir "") is rejected too,
 	// never silently treated as unset.
-	if operatorDirFlag != "" || cmd.Flags().Changed("dir") {
-		if err := validateOperatorDir(operatorDirFlag); err != nil {
+	if opts.dir != "" || cmd.Flags().Changed("dir") {
+		if err := validateOperatorDir(opts.dir); err != nil {
 			return usageError(err)
 		}
 	}
 	// Refuse targeting rk-daemon before loading gig facts or touching tmux
 	// (covers both -L rk-daemon and implicit $TMUX).
-	originalTMUX := operatorOriginalTMUXFn()
-	if operatorServerFlag == daemon.ServerSocket || (operatorServerFlag == "" && originalTMUX != "" && cliServerLabel(originalTMUX) == daemon.ServerSocket) {
+	originalTMUX := operatorOriginalTMUXFor(cmdContext(cmd))
+	if opts.server == daemon.ServerSocket || (opts.server == "" && originalTMUX != "" && cliServerLabel(originalTMUX) == daemon.ServerSocket) {
 		return &riff.ExitCodeError{
 			Code: riff.ExitPrecondition,
 			Msg:  fmt.Sprintf("xk operator: %s is the system workspace — use `xk conductor` for %s, or target a regular workspace", daemon.ServerSocket, daemon.ServerSocket),
 		}
 	}
 	// The kickoff delivery and the placed skill depend on gig's facts.
-	if err := loadGigFacts(cmd.Context(), "xk operator"); err != nil {
+	if err := loadGigFacts(cmdContext(cmd), "xk operator"); err != nil {
 		return err
 	}
 	// -L/--server is the daemon-invocable form: it addresses a named server
 	// outright, so the inside-tmux precondition is waived and no client is
 	// ever switched.
-	serverMode := operatorServerFlag != ""
+	serverMode := opts.server != ""
 	if !serverMode && originalTMUX == "" {
 		return &riff.ExitCodeError{Code: riff.ExitPrecondition, Msg: "xk operator: not inside a tmux session ($TMUX unset) — open the HexoKit dashboard, create a session/window for this directory, then run `xk operator` inside it (or pass -L <server> to address a server by name)"}
 	}
@@ -333,7 +366,7 @@ func runOperator(cmd *cobra.Command) error {
 	// The server label keys the kickoff delivery's tmux addressing and the
 	// --json receipt's server field: the -L value in server mode, else the
 	// caller's socket basename.
-	serverLabel := operatorServerFlag
+	serverLabel := opts.server
 	if !serverMode {
 		serverLabel = cliServerLabel(originalTMUX)
 	}
@@ -354,7 +387,7 @@ func runOperator(cmd *cobra.Command) error {
 	// restores the caller's $TMUX and lets bare calls find the current server.
 	var env, serverPrefix []string
 	if serverMode {
-		serverPrefix = operatorServerPrefix(operatorServerFlag)
+		serverPrefix = operatorServerPrefix(opts.server)
 	} else {
 		env = tmux.ChildEnv(originalTMUX)
 	}
@@ -372,7 +405,7 @@ func runOperator(cmd *cobra.Command) error {
 		if serverMode {
 			// There is no client to switch — the hit alone satisfies the
 			// command (the message must not claim one happened).
-			if operatorJSONFlag {
+			if opts.asJSON {
 				sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false, URL: tabURL})
 				return nil
 			}
@@ -389,7 +422,7 @@ func runOperator(cmd *cobra.Command) error {
 		// user's client there — a failure is ignored (the singleton invariant
 		// is already preserved).
 		_ = operatorRunFn(lookupCtx, []string{"switch-client", "-t", id}, env)
-		if operatorJSONFlag {
+		if opts.asJSON {
 			sink.JSONResult(operatorReceipt{Window: id, Server: serverLabel, Created: false, URL: tabURL})
 			return nil
 		}
@@ -409,15 +442,15 @@ func runOperator(cmd *cobra.Command) error {
 	// default keeps the git-root-of-cwd rule.
 	var windowDir, root, rung string
 	switch {
-	case operatorDirFlag != "":
-		windowDir = operatorDirFlag
+	case opts.dir != "":
+		windowDir = opts.dir
 		rung = dirRungExplicit
-		root = config.FindGitRoot(operatorDirFlag)
+		root = config.FindGitRoot(opts.dir)
 		if root == "" {
-			root = operatorDirFlag
+			root = opts.dir
 		}
 	case serverMode:
-		stored, serr := operatorGetRootFn(lookupCtx, operatorServerFlag)
+		stored, serr := operatorGetRootFn(lookupCtx, opts.server)
 		if serr == nil && stored != "" && validateOperatorDir(stored) == nil {
 			windowDir = stored
 			rung = dirRungStored
@@ -449,14 +482,14 @@ func runOperator(cmd *cobra.Command) error {
 	// gig as --preset. gig is required: a missing gig or a failed resolution
 	// fails the command with its message before anything is created — no
 	// default launcher.
-	agentPreset := operatorResolvePresetFn(lookupCtx, "", operatorServerFlag, tmux.OperatorSessionName, originalTMUX)
+	agentPreset := operatorResolvePresetFn(lookupCtx, "", opts.server, tmux.OperatorSessionName, originalTMUX)
 	agent, err := resolveOperatorAgent(lookupCtx, root, agentPreset)
 	cancelLookup()
 	if err != nil {
 		return &riff.ExitCodeError{Code: riff.ExitSubprocess, Msg: "xk operator: " + err.Error()}
 	}
 	// Bare launcher (empty prompt): the kickoff is typed after boot, below.
-	shellCmd := operatorShellCommand(agent.Launcher, operatorWorkersFlag)
+	shellCmd := operatorShellCommand(agent.Launcher, opts.workers)
 
 	socketPrefix := serverPrefix
 	if !serverMode {
@@ -482,7 +515,7 @@ func runOperator(cmd *cobra.Command) error {
 	// receipt change. Singleton hits returned above and never stamp. The
 	// interactive path addresses its server by the same socket-basename label
 	// the kickoff delivery uses (cliServerLabel).
-	stampServer := operatorServerFlag
+	stampServer := opts.server
 	if !serverMode {
 		stampServer = cliServerLabel(originalTMUX)
 	}
@@ -491,7 +524,7 @@ func runOperator(cmd *cobra.Command) error {
 	}
 
 	tabURL := formatLocalTabURL(resolveCanonicalOrigin(setupCtx), serverLabel, winID)
-	if operatorJSONFlag {
+	if opts.asJSON {
 		// dir/dir_rung ride along only when a directory decision was made
 		// (server mode or --dir) — the interactive default leaves both empty
 		// (omitempty).

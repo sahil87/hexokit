@@ -11,8 +11,6 @@ import (
 
 	"hexokit/internal/inject"
 	"hexokit/internal/tmux"
-
-	"github.com/spf13/cobra"
 )
 
 // muxFake holds the installed mux-verb seams and their recordings. Defaults:
@@ -81,7 +79,7 @@ type muxEngineCall struct {
 func installMuxFakes(t *testing.T, f *muxFake) {
 	t.Helper()
 
-	origTMUX, origFlag := muxOriginalTMUXFn, muxServerFlag
+	origTMUX := muxOriginalTMUXFn
 	origEngine, origRaw, origKeys := muxSendEngineSendFn, muxSendEngineRawFn, muxSendKeysFn
 	origClearMode, origFacts := muxSendClearModeFn, muxSendFactsFn
 	origExists, origResolve := muxSendPaneExistsFn, muxSendResolveWindowFn
@@ -108,7 +106,7 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	origPanesAlive, origPanesNow := muxPanesAliveFn, muxPanesNowFn
 	origSessionsFacts, origSessionsAlive := muxSessionsFactsFn, muxSessionsAliveFn
 	t.Cleanup(func() {
-		muxOriginalTMUXFn, muxServerFlag = origTMUX, origFlag
+		muxOriginalTMUXFn = origTMUX
 		muxSendEngineSendFn, muxSendEngineRawFn, muxSendKeysFn = origEngine, origRaw, origKeys
 		muxSendClearModeFn, muxSendFactsFn = origClearMode, origFacts
 		muxSendPaneExistsFn, muxSendResolveWindowFn = origExists, origResolve
@@ -132,7 +130,6 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 		f.windowPanes = map[string]string{"@3": "%7", "=work:editor": "%7"}
 	}
 	muxOriginalTMUXFn = func() string { return "" } // server resolves to "default"
-	muxServerFlag = f.server
 
 	muxSendPaneExistsFn = func(_ context.Context, paneID, _ string) (bool, error) {
 		if f.paneExists == nil {
@@ -306,91 +303,20 @@ func installMuxFakes(t *testing.T, f *muxFake) {
 	muxSessionsAliveFn = func(_ context.Context, _ string) error { return f.sessionAliveErr }
 }
 
-// resetMuxFlags returns every mux flag (and the root --quiet) to its default so
-// no state bleeds between tests (the resetPresentFlagState pattern).
-func resetMuxFlags() {
-	muxSendKeysFlag = nil
-	muxSendAnswerFlag, muxSendForceFlag, muxSendNoEnterFlag, muxSendRawFlag = false, false, false, false
-	muxSendAwaitFlag, muxSendTimeoutFlag = "", awaitDefaultTimeoutSec
-	muxSendJSONFlag = false
-	awaitUntilFlag, awaitFileFlag = tmux.AgentStateIdle.String(), ""
-	awaitAfterActiveFlag = false
-	awaitTimeoutFlag = awaitDefaultTimeoutSec
-	awaitNotifyFlag = ""
-	awaitAnyFlag = false
-	awaitReadyFlag = false
-	awaitJSONFlag = false
-	muxCaptureLinesFlag = 50
-	muxCaptureJSONFlag, muxCaptureRawFlag, muxCaptureClassifyFlag = false, false, false
-	muxKillForceFlag = false
-	muxKillJSONFlag = false
-	muxProcessJSONFlag = false
-	muxPanesJSONFlag = false
-	muxInventoryJSONFlag, muxInventoryAgentsOnlyFlag = false, false
-	muxInventoryLimitFlag = 500
-	muxSessionsJSONFlag, muxSessionsAllFlag = false, false
-	muxNewEphemeralFlag = false
-	muxNewJSONFlag = false
-	resetFlagChanged(muxSendCmd, "key", "answer", "force", "no-enter", "raw", "await", "timeout", "json")
-	resetFlagChanged(muxAwaitCmd, "until", "file", "after-active", "timeout", "notify", "any", "ready", "json")
-	resetFlagChanged(muxCaptureCmd, "lines", "json", "raw", "classify")
-	resetFlagChanged(muxKillCmd, "force", "json")
-	resetFlagChanged(muxNewCmd, "ephemeral", "json")
-	resetFlagChanged(muxProcessCmd, "json")
-	resetFlagChanged(muxPanesCmd, "json")
-	resetFlagChanged(muxInventoryCmd, "json", "agents-only", "limit")
-	resetFlagChanged(muxSessionsCmd, "json", "all")
-	// The parent's persistent -L is shared by every mux invocation, so an
-	// explicit `-L x` from one test would otherwise leak into the next.
-	if f := muxCmd.PersistentFlags().Lookup("server"); f != nil {
-		_ = f.Value.Set(f.DefValue)
-		f.Changed = false
-	}
-	muxServerFlag = ""
-	if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-		_ = rootCmd.PersistentFlags().Set("quiet", "false")
-		f.Changed = false
-	}
-	quiet = false
-}
-
-// resetFlagChanged restores each named flag on cmd to its default VALUE and
-// clears Changed. Slice flags (StringArray, e.g. --key) go through
-// pflag.SliceValue.Replace — a plain Set(DefValue) would append the literal
-// "[]" string instead of emptying the slice.
-func resetFlagChanged(cmd *cobra.Command, names ...string) {
-	for _, name := range names {
-		f := cmd.Flags().Lookup(name)
-		if f == nil {
-			continue
-		}
-		if sv, ok := f.Value.(interface{ Replace([]string) error }); ok {
-			_ = sv.Replace(nil)
-		} else {
-			_ = f.Value.Set(f.DefValue)
-		}
-		f.Changed = false
-	}
-}
+// resetMuxFlags is a no-op now that every runMuxCmd builds a fresh command tree.
+func resetMuxFlags() {}
 
 // runMuxCmd drives `rk mux <args...>` through the real cobra Execute() seam
-// (the runPresentCmd pattern) so flag parsing, mutual exclusion, and exit
-// classification run exactly as in production.
+// so flag parsing, mutual exclusion, and exit classification run exactly as in
+// production.
 func runMuxCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetMuxFlags()
-	t.Cleanup(resetMuxFlags)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"mux"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"mux"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 

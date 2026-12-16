@@ -139,12 +139,13 @@ Subcommands:
 			if err := muxRejectInheritedServerFlag(cmd); err != nil {
 				return err
 			}
-			installSnapshotResumableFromCache(cmd.Context())
+			ctx := cmdContext(cmd)
+			installSnapshotResumableFromCache(ctx)
 			store, err := newSnapshotStore()
 			if err != nil {
 				return err
 			}
-			live, err := snapshotListServersFn(cmd.Context())
+			live, err := snapshotListServersFn(ctx)
 			if err != nil {
 				return err
 			}
@@ -214,8 +215,9 @@ when the target server is alive with sessions.`,
 				}
 			}
 
+			ctx := cmdContext(cmd)
 			if restoreResume || restoreAll {
-				installSnapshotResumableFromCache(cmd.Context())
+				installSnapshotResumableFromCache(ctx)
 			}
 
 			store, err := newSnapshotStore()
@@ -224,7 +226,7 @@ when the target server is alive with sessions.`,
 			}
 
 			if restoreAll {
-				live, err := snapshotListServersFn(cmd.Context())
+				live, err := snapshotListServersFn(ctx)
 				if err != nil {
 					return err
 				}
@@ -251,7 +253,7 @@ when the target server is alive with sessions.`,
 						errs = append(errs, fmt.Sprintf("%s: no latest snapshot", offer.Server))
 						continue
 					}
-					report, rerr := snapshotRestoreFn(cmd.Context(), offer.Server, snap, snapshot.RestoreOptions{
+					report, rerr := snapshotRestoreFn(ctx, offer.Server, snap, snapshot.RestoreOptions{
 						ResumeAgents: restoreResume,
 					})
 					if rerr != nil {
@@ -281,7 +283,7 @@ when the target server is alive with sessions.`,
 			// The validated CLI argument — not the JSON-embedded server field — is
 			// the operative restore target; the engine rejects a snapshot whose
 			// own Server field disagrees.
-			report, err := snapshotRestoreFn(cmd.Context(), args[0], snap, snapshot.RestoreOptions{
+			report, err := snapshotRestoreFn(ctx, args[0], snap, snapshot.RestoreOptions{
 				ResumeAgents: restoreResume,
 			})
 			if err != nil {
@@ -328,13 +330,9 @@ when the target server is alive with sessions.`,
 	return parent
 }
 
-var (
-	// snapshotFamilyCmd is the `rk mux snapshot` family member.
-	snapshotFamilyCmd = newSnapshotCmd(false)
-	// snapshotAliasCmd is the hidden deprecation alias kept at the root so the
-	// old human-typed form keeps working while pointing at the new one.
-	snapshotAliasCmd = newSnapshotCmd(true)
-)
+func newSnapshotAliasCmd() *cobra.Command {
+	return newSnapshotCmd(true)
+}
 
 // resolveSnapshotArg validates the server argument and the --at value, then
 // resolves the snapshot to act on. Validation runs BEFORE any filesystem use —

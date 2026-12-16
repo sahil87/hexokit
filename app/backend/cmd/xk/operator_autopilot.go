@@ -68,10 +68,11 @@ func (p autopilotPanes) Snapshot(ctx context.Context) (map[string]operator.PaneI
 	return operator.SnapshotPanes(ctx, p.server)
 }
 
-var operatorAutopilotCmd = &cobra.Command{
-	Use:   "autopilot",
-	Short: "Run operator queues: readiness, spawn, respawn, completion",
-	Long: `Run operator queues deterministically. A queue is N pane items chained by
+func newOperatorAutopilotCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "autopilot",
+		Short: "Run operator queues: readiness, spawn, respawn, completion",
+		Long: `Run operator queues deterministically. A queue is N pane items chained by
 depends_on. Every verb re-reads the operator state file, acts, and writes back
 under a lock, so nothing is held in memory and a fresh run picks up exactly where
 the last one stopped.
@@ -105,17 +106,17 @@ spawned and tell the operator its merge authority:
   merge-auto          every PR is based on the default branch, unchained; the next
                       change waits until the previous PR is merged; the operator
                       merges green PRs without asking`,
-	Example: `  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | xk operator autopilot queue
+		Example: `  echo '[{"id":"ab12","repo":"/src/app","change":"ab12"}]' | xk operator autopilot queue
   xk operator autopilot step --json
   xk operator autopilot status`,
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-}
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+	}
 
-var operatorAutopilotQueueCmd = &cobra.Command{
-	Use:   "queue [--mode <mode>] [--group <name>] [--dry-run] [--all] [--json] < entries.json",
-	Short: "Persist a queue of pending pane items from JSON entries on stdin",
-	Long: `Persist a queue as N pending items in one engine-file write under the pass
+	queueCmd := &cobra.Command{
+		Use:   "queue [--mode <mode>] [--group <name>] [--dry-run] [--all] [--json] < entries.json",
+		Short: "Persist a queue of pending pane items from JSON entries on stdin",
+		Long: `Persist a queue as N pending items in one engine-file write under the pass
 lock, then run one pass. If another pass holds the lock, nothing is written:
 print "busy: another autopilot pass is running on this server; queue not
 written, retry" and exit 1. A --dry-run takes no lock and writes nothing.
@@ -185,15 +186,15 @@ Exit codes:
                   is invalid, not on origin, set on a stacked-prs entry
                   with a same-repo dependency, or differing from a
                   cherry-pick-ladder dependency's base)`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runAutopilotQueue,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runAutopilotQueue,
+	}
 
-var operatorAutopilotStepCmd = &cobra.Command{
-	Use:   "step [--dry-run] [--all] [--json]",
-	Short: "Advance every queue one idempotent pass",
-	Long: `Run one pass over the server's queue items: observe, derive each item's
+	stepCmd := &cobra.Command{
+		Use:   "step [--dry-run] [--all] [--json]",
+		Short: "Advance every queue one idempotent pass",
+		Long: `Run one pass over the server's queue items: observe, derive each item's
 status, pick at most one rule row per item, and execute the chosen actions. A
 queue item whose completion is observed is recorded done; a pending item whose
 dependencies are satisfied is spawned; a dead pane is respawned once. No call
@@ -229,15 +230,15 @@ Exit codes:
   1  operational failure (state file busy or unreadable, tmux pane snapshot
      failed, a state write failed)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runAutopilotStep,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runAutopilotStep,
+	}
 
-var operatorAutopilotStopCmd = &cobra.Command{
-	Use:   "stop [--all] [--json]",
-	Short: "Pause every unspawned queue item",
-	Long: `Global user stop: pause every unspawned, unfinished queue item so a later step
+	stopCmd := &cobra.Command{
+		Use:   "stop [--all] [--json]",
+		Short: "Pause every unspawned queue item",
+		Long: `Global user stop: pause every unspawned, unfinished queue item so a later step
 does not spawn it, then run one pass. Live panes are left untouched, and no PR is
 read or changed. Use xk operator autopilot resume <id> to release an item.
 
@@ -256,15 +257,15 @@ Exit codes:
   0  stopped, or busy
   1  operational failure (state file busy or unreadable, a state write failed)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runAutopilotStop,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runAutopilotStop,
+	}
 
-var operatorAutopilotStatusCmd = &cobra.Command{
-	Use:   "status [--all] [--json]",
-	Short: "Show queue items with their derived status",
-	Long: `Queue view: per item the derived status (done, paused, skipped, held,
+	statusCmd := &cobra.Command{
+		Use:   "status [--all] [--json]",
+		Short: "Show queue items with their derived status",
+		Long: `Queue view: per item the derived status (done, paused, skipped, held,
 pending, spawn-unknown, spawned, dead), mode, repo and branch. Status writes
 nothing, takes no pass lock and reports no escalations. It lists queue items
 only; PRs are read with xk operator track list.
@@ -292,39 +293,38 @@ Exit codes:
   0  listed (an absent state file lists nothing)
   1  operational failure (state file unreadable, a gh lookup failed)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runAutopilotStatus,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runAutopilotStatus,
+	}
 
-func init() {
-	operatorAutopilotCmd.PersistentFlags().StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
+	cmd.PersistentFlags().StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
 
-	f := operatorAutopilotQueueCmd.Flags()
+	f := queueCmd.Flags()
 	f.String("mode", "", "merge mode: "+strings.Join(operator.MergeModes, ", ")+" (default: the operator.merge_mode setting, else cherry-pick-ladder)")
 	f.String("group", "", "tmux session every item spawns into (created when absent, joined when present; a valid new session name not starting with _rk-)")
 	f.Bool("dry-run", false, "validate and report without writing")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	f = operatorAutopilotStepCmd.Flags()
+	f = stepCmd.Flags()
 	f.Bool("dry-run", false, "report the plan without side effects")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	operatorAutopilotStopCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorAutopilotStatusCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorAutopilotRemoveCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorAutopilotResumeCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorAutopilotPauseCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	stopCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	statusCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	removeCmd := newOperatorAutopilotRemoveCmd()
+	resumeCmd := newOperatorAutopilotResumeCmd()
+	pauseCmd := newOperatorAutopilotPauseCmd()
+	removeCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	resumeCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	pauseCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	for _, cmd := range []*cobra.Command{operatorAutopilotQueueCmd, operatorAutopilotStepCmd, operatorAutopilotStopCmd, operatorAutopilotStatusCmd, operatorAutopilotRemoveCmd, operatorAutopilotResumeCmd, operatorAutopilotPauseCmd} {
-		cmd.Flags().Bool("all", false, "show every list entry (default: 20 per human list; JSON is always complete)")
+	for _, c := range []*cobra.Command{queueCmd, stepCmd, stopCmd, statusCmd, removeCmd, resumeCmd, pauseCmd} {
+		c.Flags().Bool("all", false, "show every list entry (default: 20 per human list; JSON is always complete)")
 	}
 
-	operatorAutopilotCmd.AddCommand(
-		operatorAutopilotQueueCmd, operatorAutopilotStepCmd,
-		operatorAutopilotStopCmd, operatorAutopilotRemoveCmd, operatorAutopilotResumeCmd, operatorAutopilotPauseCmd, operatorAutopilotStatusCmd,
-	)
-	operatorCmd.AddCommand(operatorAutopilotCmd)
+	cmd.AddCommand(queueCmd, stepCmd, stopCmd, removeCmd, resumeCmd, pauseCmd, statusCmd)
+	return cmd
 }
 
 // autopilotError maps an engine error onto the exit classes: a caller mistake

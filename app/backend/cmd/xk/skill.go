@@ -177,36 +177,38 @@ func skillTopicNames() []string {
 // static-only: they carry no session/pane/server-URL state — an agent derives
 // its location directly (see the core bundle's "Where am I" block; the server
 // URL comes from `rk url`), so the bytes never vary by where or when they run.
-var skillCmd = &cobra.Command{
-	Use:   "skill [topic]",
-	Short: "Print run-kit's agent skill bundle (static usage briefing)",
-	Long: "Print run-kit's agent skill bundle — a static, one-page usage briefing " +
-		"for an agent operating run-kit (when to reach for it, its capabilities, how " +
-		"it composes, and the gotchas). The bytes are identical on every invocation " +
-		"and byte-identical to the repo's canonical docs/site/skill.md. Pass a topic " +
-		"(e.g. `xk skill display`) to print that topic page instead, or `run-kit " +
-		"skill topics` to list the topic names one per line. The bundle is static-only " +
-		"— derive your location directly (get the server URL from `xk url`).\n\n" +
-		"Topics: " + strings.Join(skillTopicNames(), ", "),
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		bundle := skillBundle
-		if len(args) == 1 {
-			topic := args[0]
-			if topic == reservedTopicsName {
-				_, err := fmt.Fprint(cmd.OutOrStdout(),
-					strings.Join(skillTopicNames(), "\n")+"\n")
-				return err
+func newSkillCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "skill [topic]",
+		Short: "Print run-kit's agent skill bundle (static usage briefing)",
+		Long: "Print run-kit's agent skill bundle — a static, one-page usage briefing " +
+			"for an agent operating run-kit (when to reach for it, its capabilities, how " +
+			"it composes, and the gotchas). The bytes are identical on every invocation " +
+			"and byte-identical to the repo's canonical docs/site/skill.md. Pass a topic " +
+			"(e.g. `xk skill display`) to print that topic page instead, or `run-kit " +
+			"skill topics` to list the topic names one per line. The bundle is static-only " +
+			"— derive your location directly (get the server URL from `xk url`).\n\n" +
+			"Topics: " + strings.Join(skillTopicNames(), ", "),
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			bundle := skillBundle
+			if len(args) == 1 {
+				topic := args[0]
+				if topic == reservedTopicsName {
+					_, err := fmt.Fprint(cmd.OutOrStdout(),
+						strings.Join(skillTopicNames(), "\n")+"\n")
+					return err
+				}
+				b, ok := skillTopics[topic]
+				if !ok {
+					return usageError(fmt.Errorf("unknown topic %q (valid: %s)",
+						topic, strings.Join(skillTopicNames(), ", ")))
+				}
+				bundle = b
 			}
-			b, ok := skillTopics[topic]
-			if !ok {
-				return usageError(fmt.Errorf("unknown topic %q (valid: %s)",
-					topic, strings.Join(skillTopicNames(), ", ")))
-			}
-			bundle = b
-		}
-		_, err := fmt.Fprint(cmd.OutOrStdout(), string(bundle))
-		return err
-	},
+			_, err := fmt.Fprint(cmd.OutOrStdout(), string(bundle))
+			return err
+		},
+	}
 }

@@ -60,10 +60,11 @@ var (
 // prHooksDoctorTimeout bounds the doctor rows' gh probes and tmux reads.
 const prHooksDoctorTimeout = 15 * time.Second
 
-var operatorHooksCmd = &cobra.Command{
-	Use:   "hooks",
-	Short: "Turn GitHub PR events into operator triggers (opportunistic)",
-	Long: `Turn GitHub PR events into operator triggers. For each repository listed in the
+func newOperatorHooksCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "hooks",
+		Short: "Turn GitHub PR events into operator triggers (opportunistic)",
+		Long: `Turn GitHub PR events into operator triggers. For each repository listed in the
 operator.pr_hooks setting where the logged-in gh account has admin, the daemon
 keeps a sibling tmux session 'rk-gh-hooks' running 'gh webhook forward' and a
 loopback receiver; a PR event for a tracked PR then wakes that server's operator
@@ -76,15 +77,15 @@ repository.
 
 Only stop is for typing: the receiver and forwarder verbs run inside the
 rk-gh-hooks session.`,
-	Example: `  xk operator hooks stop`,
-	Args:    usageArgs(cobra.NoArgs),
-	RunE:    func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-}
+		Example: `  xk operator hooks stop`,
+		Args:    usageArgs(cobra.NoArgs),
+		RunE:    func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+	}
 
-var operatorHooksServeCmd = &cobra.Command{
-	Use:   "serve [--port <port>]",
-	Short: "Receive forwarded GitHub PR events on loopback (internal)",
-	Long: `Receive GitHub webhook deliveries forwarded by 'gh webhook forward' and wake the
+	serveCmd := &cobra.Command{
+		Use:   "serve [--port <port>]",
+		Short: "Receive forwarded GitHub PR events on loopback (internal)",
+		Long: `Receive GitHub webhook deliveries forwarded by 'gh webhook forward' and wake the
 operator of every live tmux server that tracks the PR.
 
 It binds 127.0.0.1 only and serves POST /hooks/github, nothing else. A delivery
@@ -107,16 +108,17 @@ Exit codes:
   0  stopped by a signal
   1  operational failure (port in use)
   2  usage error`,
-	Hidden:       true,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorHooksServe,
-}
+		Hidden:       true,
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorHooksServe,
+	}
+	serveCmd.Flags().Int("port", portpolicy.GHHooks, "port to listen on (127.0.0.1)")
 
-var operatorHooksForwardCmd = &cobra.Command{
-	Use:   "forward --repo <owner/name> [--port <port>]",
-	Short: "Supervise gh webhook forward for one repository (internal)",
-	Long: `Run 'gh webhook forward' for one repository against the local receiver and
+	forwardCmd := &cobra.Command{
+		Use:   "forward --repo <owner/name> [--port <port>]",
+		Short: "Supervise gh webhook forward for one repository (internal)",
+		Long: `Run 'gh webhook forward' for one repository against the local receiver and
 restart it whenever it exits, waiting 5 s, then 10 s, doubling to 5 min, and
 starting over after a run of 10 minutes or more. The forwarder exits when its
 relay connection drops and at once when the hook cannot be created, so it must
@@ -136,16 +138,18 @@ Examples:
 Exit codes:
   0  stopped by a signal
   2  usage error (missing or invalid --repo or --port)`,
-	Hidden:       true,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorHooksForward,
-}
+		Hidden:       true,
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorHooksForward,
+	}
+	forwardCmd.Flags().String("repo", "", "GitHub repository, owner/name")
+	forwardCmd.Flags().Int("port", portpolicy.GHHooks, "port of the local receiver")
 
-var operatorHooksStopCmd = &cobra.Command{
-	Use:   "stop [--json]",
-	Short: "Stop the PR-event forwarders and remove the hooks they created",
-	Long: `Kill the rk-gh-hooks session and delete the repository hooks 'gh webhook forward'
+	stopCmd := &cobra.Command{
+		Use:   "stop [--json]",
+		Short: "Stop the PR-event forwarders and remove the hooks they created",
+		Long: `Kill the rk-gh-hooks session and delete the repository hooks 'gh webhook forward'
 created, for each repository in operator.pr_hooks where the account has admin.
 Only hooks of the forwarder's own shape (named "cli", relaying through
 GitHub's webhook forwarder) are deleted; any other hook — CI, deploys, chat
@@ -166,18 +170,14 @@ Exit codes:
   0  session stopped (or absent) and every forwarder hook removed
   1  operational failure (a hook could not be removed, tmux error)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorHooksStop,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorHooksStop,
+	}
+	stopCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-func init() {
-	operatorHooksServeCmd.Flags().Int("port", portpolicy.GHHooks, "port to listen on (127.0.0.1)")
-	operatorHooksForwardCmd.Flags().String("repo", "", "GitHub repository, owner/name")
-	operatorHooksForwardCmd.Flags().Int("port", portpolicy.GHHooks, "port of the local receiver")
-	operatorHooksStopCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorHooksCmd.AddCommand(operatorHooksServeCmd, operatorHooksForwardCmd, operatorHooksStopCmd)
-	operatorCmd.AddCommand(operatorHooksCmd)
+	cmd.AddCommand(serveCmd, forwardCmd, stopCmd)
+	return cmd
 }
 
 // hooksPort reads and validates --port.

@@ -209,32 +209,24 @@ func stubOperatorSeams(t *testing.T, listOutput string) *operatorStub {
 
 func operatorTestCmd() (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
 	outBuf, errBuf := &bytes.Buffer{}, &bytes.Buffer{}
-	cmd := &cobra.Command{}
+	cmd := newOperatorCmd()
 	cmd.SetOut(outBuf)
 	cmd.SetErr(errBuf)
 	return cmd, outBuf, errBuf
 }
 
-// resetOperatorWorkers restores the --workers package var to its default after
-// a test mutates it.
-func resetOperatorWorkers(t *testing.T) {
-	t.Helper()
-	orig := operatorWorkersFlag
-	t.Cleanup(func() { operatorWorkersFlag = orig })
-}
+func resetOperatorWorkers(t *testing.T) { t.Helper() }
 
 // A --workers value outside the charset is a usage error (exit 2) and runs
 // zero subprocesses — the value never reaches a shell string.
 func TestOperatorInvalidWorkersUsageError(t *testing.T) {
-	resetOperatorWorkers(t)
 	for _, bad := range []string{"kimi; rm -rf /", "a b", "x'y", "$(id)", ""} {
 		if bad == "" {
 			continue // the empty value is the unset case, covered below
 		}
-		operatorWorkersFlag = bad
 		s := stubOperatorSeams(t, "")
 		cmd, _, _ := operatorTestCmd()
-		err := runOperator(cmd)
+		err := runOperator(cmd, operatorOpts{workers: bad})
 		if err == nil {
 			t.Fatalf("runOperator() with --workers %q = nil, want a usage error", bad)
 		}
@@ -245,20 +237,18 @@ func TestOperatorInvalidWorkersUsageError(t *testing.T) {
 			t.Errorf("tmux calls with --workers %q = %v, want none before validation passes", bad, s.calls)
 		}
 	}
-	operatorWorkersFlag = ""
 }
 
 // Outside tmux the command fails as an operational error (exit 1) with
 // guidance and runs zero tmux subprocesses.
 func TestOperatorOutsideTmuxErrors(t *testing.T) {
-	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, _, _ := operatorTestCmd()
-	err := runOperator(cmd)
+	err := runOperator(cmd, operatorOpts{})
 	if err == nil {
 		t.Fatal("runOperator() = nil, want a precondition error")
 	}
@@ -366,7 +356,7 @@ func TestOperatorDeliversFallbackKickoffWithoutSkill(t *testing.T) {
 	}
 
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if len(s.deliverCalls) != 1 || s.deliverCalls[0].text != operatorKickoffFallback {
@@ -414,7 +404,7 @@ func TestOperatorSelectsExistingRoleWindow(t *testing.T) {
 	// A name-only 'operator' window appears FIRST; the role-marked one wins.
 	s := stubOperatorSeams(t, "@3\t\toperator\n@7\toperator\tmain\n")
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	want := []operatorCall{
@@ -462,7 +452,7 @@ func TestOperatorSwitchClientFailureIgnored(t *testing.T) {
 	t.Cleanup(func() { operatorRunFn = origRun })
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (switch-client is best-effort)", err)
 	}
 	if got := outBuf.String(); got != "Switched to existing operator tab.\nOpen it: http://127.0.0.1:6123/rk-test-sock/7\n" {
@@ -476,7 +466,7 @@ func TestOperatorRolePlumbing(t *testing.T) {
 	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if s.role != "orchestrator" || s.fallback != "session" {
@@ -493,10 +483,7 @@ func TestOperatorRolePlumbing(t *testing.T) {
 
 func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		resetOperatorServer(t)
-		resetOperatorJSON(t)
-		operatorServerFlag = "runKit"
-		operatorJSONFlag = true
+		opts := operatorOpts{server: "runKit", asJSON: true}
 		originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
 		operatorSetupTimeout, operatorCreateReserve = 100*time.Millisecond, 40*time.Millisecond
 		t.Cleanup(func() {
@@ -555,7 +542,7 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 
 		cmd, outBuf, _ := operatorTestCmd()
 		cmd.SetContext(t.Context())
-		if err := runOperator(cmd); err != nil {
+		if err := runOperator(cmd, opts); err != nil {
 			t.Fatalf("runOperator() = %v", err)
 		}
 		newWindowCalls := 0
@@ -583,8 +570,7 @@ func TestOperatorSlowFallbackLeavesTimeToCreateWindow(t *testing.T) {
 // launcher), and the buffered resolver goroutine still finishes once gig's
 // inherited pipes are released — a wedged lookup never hangs the process.
 func TestOperatorLookupPipeCleanupReleasesAfterDeadline(t *testing.T) {
-	resetOperatorServer(t)
-	operatorServerFlag = "runKit"
+	opts := operatorOpts{server: "runKit"}
 	originalSetup, originalReserve := operatorSetupTimeout, operatorCreateReserve
 	operatorSetupTimeout, operatorCreateReserve = 1200*time.Millisecond, 650*time.Millisecond
 	t.Cleanup(func() {
@@ -640,7 +626,7 @@ esac
 	// creates NOTHING — no default launcher to fall back to.
 	cmd, _, _ := operatorTestCmd()
 	cmd.SetContext(t.Context())
-	err := runOperator(cmd)
+	err := runOperator(cmd, opts)
 	if err == nil || !strings.Contains(err.Error(), "lookup deadline") {
 		t.Fatalf("runOperator() = %v, want a lookup-deadline error", err)
 	}
@@ -669,7 +655,7 @@ func TestOperatorCreatesStampsAndDelivers(t *testing.T) {
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.stampDisplaced = []string{"@9"}
 	cmd, outBuf, errBuf := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	cwd, err := os.Getwd()
@@ -756,7 +742,7 @@ func TestOperatorInvalidWindowIDFailsBeforeStamp(t *testing.T) {
 			t.Cleanup(func() { operatorRunOutputFn = origOut })
 
 			cmd, _, _ := operatorTestCmd()
-			err := runOperator(cmd)
+			err := runOperator(cmd, operatorOpts{})
 			if err == nil {
 				t.Fatalf("runOperator() with window id output %q = nil, want a subprocess error", winOut)
 			}
@@ -780,11 +766,9 @@ func TestOperatorInvalidWindowIDFailsBeforeStamp(t *testing.T) {
 // A valid --workers value prefixes the AGENT COMMAND ONLY, inside the shell
 // string, before the interactive wrap.
 func TestOperatorWorkersPrefixComposition(t *testing.T) {
-	resetOperatorWorkers(t)
-	operatorWorkersFlag = "kimi"
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{workers: "kimi"}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	var newWindow []string
@@ -827,7 +811,7 @@ func TestOperatorDeliveryDegradesToPasteNote(t *testing.T) {
 	s.deliverErr = inject.ErrNotReady
 
 	cmd, outBuf, errBuf := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (delivery miss degrades, never errors)", err)
 	}
 	if !strings.Contains(outBuf.String(), "Opened operator tab") {
@@ -848,7 +832,7 @@ func TestOperatorCodexPrefixRendersKickoff(t *testing.T) {
 	s.skillPrefix = "$"
 
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if len(s.deliverCalls) != 1 {
@@ -868,7 +852,7 @@ func TestOperatorCodexPrefixDegradeNoteRendered(t *testing.T) {
 	s.deliverErr = inject.ErrNotReady
 
 	cmd, _, errBuf := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (delivery miss degrades, never errors)", err)
 	}
 	if !strings.Contains(errBuf.String(), "$operator") {
@@ -890,7 +874,7 @@ func TestOperatorListWindowsFailure(t *testing.T) {
 	t.Cleanup(func() { operatorRunOutputFn = origOut })
 
 	cmd, _, _ := operatorTestCmd()
-	err := runOperator(cmd)
+	err := runOperator(cmd, operatorOpts{})
 	var ece *riff.ExitCodeError
 	if !errors.As(err, &ece) || ece.Code != riff.ExitSubprocess {
 		t.Errorf("runOperator() error = %v, want *riff.ExitCodeError code %d", err, riff.ExitSubprocess)
@@ -913,9 +897,6 @@ func TestOperatorTouchesNoCronState(t *testing.T) {
 		server string
 	}{{"interactive", ""}, {"server-mode", "runKit"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			resetOperatorWorkers(t)
-			resetOperatorServer(t)
-			operatorServerFlag = tc.server
 			stubOperatorSeams(t, "@3\t\tother\n")
 			if tc.server != "" {
 				origTMUX := operatorOriginalTMUXFn
@@ -928,7 +909,7 @@ func TestOperatorTouchesNoCronState(t *testing.T) {
 			t.Cleanup(func() { cronDirFn = origDir })
 
 			cmd, _, errBuf := operatorTestCmd()
-			if err := runOperator(cmd); err != nil {
+			if err := runOperator(cmd, operatorOpts{server: tc.server}); err != nil {
 				t.Fatalf("runOperator() = %v", err)
 			}
 			files, err := os.ReadDir(stateDir)
@@ -954,32 +935,14 @@ func TestOperatorTouchesNoCronState(t *testing.T) {
 // recorded or the record no longer validates. Without the flag every path is
 // the interactive one above.
 
-// resetOperatorServer restores the -L/--server package var after a test.
-func resetOperatorServer(t *testing.T) {
-	t.Helper()
-	orig := operatorServerFlag
-	operatorServerFlag = ""
-	t.Cleanup(func() { operatorServerFlag = orig })
-}
-
-// TestOperatorServerFlagCreatesWithoutTMUX: $TMUX unset + -L runKit + no
-// operator window ⇒ the probe and new-window run with a leading "-L runKit"
-// and a nil env, the role is stamped, the kickoff is delivered addressed at
-// runKit, and no select-window/switch-client is ever recorded. With no
-// recorded operator root on the server (the stub serves none) the window
-// falls back to the home directory, rung home, and agent resolution receives
-// an empty root; the home directory is stamped as the server's operator root.
 func TestOperatorServerFlagCreatesWithoutTMUX(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	operatorServerFlag = "runKit"
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit"}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 
@@ -1056,11 +1019,6 @@ func newWindowDirArg(t *testing.T, s *operatorStub) string {
 // resolver receives the dir itself when it is not inside a git repository, and
 // the --json receipt carries dir/dir_rung. The create re-stamps the same root.
 func TestOperatorServerFlagUsesStoredRoot(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	resetOperatorJSON(t)
-	operatorServerFlag = "runKit"
-	operatorJSONFlag = true
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
@@ -1070,7 +1028,7 @@ func TestOperatorServerFlagUsesStoredRoot(t *testing.T) {
 	s.getRoot = stored
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit", asJSON: true}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if got := newWindowDirArg(t, s); got != stored {
@@ -1091,9 +1049,6 @@ func TestOperatorServerFlagUsesStoredRoot(t *testing.T) {
 // longer exists (deleted since the stamp) fails validation and degrades to the
 // home fallback — the command still opens the window.
 func TestOperatorServerFlagStaleStoredRootFallsBackHome(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	operatorServerFlag = "runKit"
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.getRoot = "/nonexistent/rk-operator-stale-root"
 	origTMUX := operatorOriginalTMUXFn
@@ -1101,7 +1056,7 @@ func TestOperatorServerFlagStaleStoredRootFallsBackHome(t *testing.T) {
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit"}); err != nil {
 		t.Fatalf("runOperator() = %v, want the home fallback on a stale stored root", err)
 	}
 	home, err := os.UserHomeDir()
@@ -1120,9 +1075,6 @@ func TestOperatorServerFlagStaleStoredRootFallsBackHome(t *testing.T) {
 // (the server unreachable) degrades to the home fallback — the command still
 // opens the window.
 func TestOperatorServerFlagRootReadErrorFallsBackHome(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	operatorServerFlag = "runKit"
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.getRootErr = errors.New("tmux unreachable")
 	origTMUX := operatorOriginalTMUXFn
@@ -1130,7 +1082,7 @@ func TestOperatorServerFlagRootReadErrorFallsBackHome(t *testing.T) {
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit"}); err != nil {
 		t.Fatalf("runOperator() = %v, want the home fallback on a read error", err)
 	}
 	home, err := os.UserHomeDir()
@@ -1159,9 +1111,6 @@ func TestOperatorStampsRootOnCreate(t *testing.T) {
 		{"server mode stamps the -L server", "runKit", "runKit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resetOperatorWorkers(t)
-			resetOperatorServer(t)
-			operatorServerFlag = tc.server
 			s := stubOperatorSeams(t, "@3\t\tother\n")
 			if tc.server != "" {
 				origTMUX := operatorOriginalTMUXFn
@@ -1170,7 +1119,7 @@ func TestOperatorStampsRootOnCreate(t *testing.T) {
 			}
 
 			cmd, _, _ := operatorTestCmd()
-			if err := runOperator(cmd); err != nil {
+			if err := runOperator(cmd, operatorOpts{server: tc.server}); err != nil {
 				t.Fatalf("runOperator() = %v", err)
 			}
 			if len(s.rootStamps) != 1 {
@@ -1189,11 +1138,6 @@ func TestOperatorStampsRootOnCreate(t *testing.T) {
 // TestOperatorStampFailureIsBestEffort: a failed stamp never changes the exit
 // code or the receipt — stderr gains a note and the command still succeeds.
 func TestOperatorStampFailureIsBestEffort(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	resetOperatorJSON(t)
-	operatorServerFlag = "runKit"
-	operatorJSONFlag = true
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.stampErr = errors.New("tmux set-option failed")
 	origTMUX := operatorOriginalTMUXFn
@@ -1205,7 +1149,7 @@ func TestOperatorStampFailureIsBestEffort(t *testing.T) {
 		t.Fatalf("UserHomeDir: %v", err)
 	}
 	cmd, outBuf, errBuf := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit", asJSON: true}); err != nil {
 		t.Fatalf("runOperator() = %v, want nil (a stamp failure degrades, never errors)", err)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{
@@ -1223,16 +1167,13 @@ func TestOperatorStampFailureIsBestEffort(t *testing.T) {
 // named server ⇒ exit 0 with "Operator tab already present." and no
 // select-window/switch-client, stamp, or delivery.
 func TestOperatorServerFlagSingletonHit(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	operatorServerFlag = "runKit"
 	s := stubOperatorSeams(t, "@7\toperator\tmain\n")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit"}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if got := outBuf.String(); got != "Operator tab already present.\nOpen it: http://127.0.0.1:6123/runKit/7\n" {
@@ -1269,31 +1210,14 @@ func TestOperatorServerPrefix(t *testing.T) {
 	}
 }
 
-// resetOperatorJSON restores the --json package var after a test mutates it
-// (the resetOperatorWorkers pattern).
-func resetOperatorJSON(t *testing.T) {
-	t.Helper()
-	orig := operatorJSONFlag
-	operatorJSONFlag = false
-	t.Cleanup(func() { operatorJSONFlag = orig })
-}
-
-// TestOperatorJSONServerModeSingletonHit: `rk operator -L runKit --json` with
-// an existing operator window prints exactly one envelope with created:false
-// and runs no select-window/switch-client (the R7 singleton-hit contract).
 func TestOperatorJSONServerModeSingletonHit(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	resetOperatorJSON(t)
-	operatorServerFlag = "runKit"
-	operatorJSONFlag = true
 	s := stubOperatorSeams(t, "@7\toperator\tmain\n")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit", asJSON: true}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "runKit", "created": false, "url": "http://127.0.0.1:6123/runKit/7"})
@@ -1310,13 +1234,10 @@ func TestOperatorJSONServerModeSingletonHit(t *testing.T) {
 // prints the same created:false receipt with the caller's socket-basename
 // server label (select/switch still run — that branch is a real switch).
 func TestOperatorJSONInteractiveSingletonHit(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorJSON(t)
-	operatorJSONFlag = true
 	stubOperatorSeams(t, "@7\toperator\tmain\n")
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{asJSON: true}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{"window": "@7", "server": "rk-test-sock", "created": false, "url": "http://127.0.0.1:6123/rk-test-sock/7"})
@@ -1325,9 +1246,6 @@ func TestOperatorJSONInteractiveSingletonHit(t *testing.T) {
 // TestOperatorJSONCreatedReceipt: the create branch resolves the new window's
 // @N via display-message once and prints created:true alongside url.
 func TestOperatorJSONCreatedReceipt(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorJSON(t)
-	operatorJSONFlag = true
 	s := stubOperatorSeams(t, "")
 	stubLocalSelfIdentity(t, "http://127.0.0.1:6123", hosts.HealthInfo{
 		Status:       "ok",
@@ -1335,7 +1253,7 @@ func TestOperatorJSONCreatedReceipt(t *testing.T) {
 	}, true, "loom2", "")
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{asJSON: true}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	assertEnvelopeResult(t, outBuf.String(), map[string]any{
@@ -1365,8 +1283,7 @@ func TestOperatorJSONCreatedReceipt(t *testing.T) {
 // before any tmux/fab dependency matters.
 func TestOperatorJSONPreconditionEnvelope(t *testing.T) {
 	if os.Getenv("RK_OPERATOR_SUBPROC") == "1" {
-		rootCmd.SetArgs([]string{"operator", "--json"})
-		execute()
+		executeWithArgs([]string{"operator", "--json"})
 		os.Exit(0) // unreachable when the precondition fired
 	}
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestOperatorJSONPreconditionEnvelope$")
@@ -1406,19 +1323,9 @@ func TestOperatorJSONPreconditionEnvelope(t *testing.T) {
 
 // --- --dir override, kickoff visibility, server-mode delivery opts ---
 
-// resetOperatorDir restores the --dir package var after a test (the
-// resetOperatorServer pattern).
-func resetOperatorDir(t *testing.T) {
-	t.Helper()
-	orig := operatorDirFlag
-	operatorDirFlag = ""
-	t.Cleanup(func() { operatorDirFlag = orig })
-}
-
 // A --dir value that is not an absolute path to an existing directory is a
 // usage error (exit 2) before ANY subprocess — the value never reaches tmux.
 func TestOperatorDirUsageErrors(t *testing.T) {
-	resetOperatorDir(t)
 	file, err := os.CreateTemp(t.TempDir(), "not-a-dir")
 	if err != nil {
 		t.Fatal(err)
@@ -1439,14 +1346,12 @@ func TestOperatorDirUsageErrors(t *testing.T) {
 		{"explicit empty value", "", "absolute"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			operatorDirFlag = tc.dir
 			s := stubOperatorSeams(t, "")
 			cmd, _, _ := operatorTestCmd()
-			cmd.Flags().StringVar(&operatorDirFlag, "dir", "", "")
 			if err := cmd.Flags().Set("dir", tc.dir); err != nil {
 				t.Fatal(err)
 			}
-			err := runOperator(cmd)
+			err := runOperator(cmd, operatorOpts{dir: tc.dir})
 			if err == nil {
 				t.Fatalf("runOperator() with --dir %q = nil, want a usage error", tc.dir)
 			}
@@ -1468,21 +1373,14 @@ func TestOperatorDirUsageErrors(t *testing.T) {
 // receives the dir itself when it is not inside a git repository. The create
 // stamps the explicit dir as the server's operator root.
 func TestOperatorDirExplicitOverride(t *testing.T) {
-	resetOperatorWorkers(t)
-	resetOperatorServer(t)
-	resetOperatorDir(t)
-	resetOperatorJSON(t)
-	operatorServerFlag = "runKit"
-	operatorJSONFlag = true
 	dir := t.TempDir()
-	operatorDirFlag = dir
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	origTMUX := operatorOriginalTMUXFn
 	operatorOriginalTMUXFn = func() string { return "" }
 	t.Cleanup(func() { operatorOriginalTMUXFn = origTMUX })
 
 	cmd, outBuf, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{server: "runKit", asJSON: true, dir: dir}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if got := newWindowDirArg(t, s); got != dir {
@@ -1543,14 +1441,11 @@ func TestOperatorKickoffStderrLine(t *testing.T) {
 		{"no json still emits the line", false, inject.ErrNotReady, "timeout"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resetOperatorWorkers(t)
-			resetOperatorJSON(t)
-			operatorJSONFlag = tc.json
 			s := stubOperatorSeams(t, "@3\t\tother\n")
 			s.deliverErr = tc.deliverErr
 
 			cmd, outBuf, errBuf := operatorTestCmd()
-			if err := runOperator(cmd); err != nil {
+			if err := runOperator(cmd, operatorOpts{asJSON: tc.json}); err != nil {
 				t.Fatalf("runOperator() = %v, want nil (delivery miss degrades)", err)
 			}
 			if !strings.Contains(errBuf.String(), "paste this into the operator agent yourself") {
@@ -1594,9 +1489,6 @@ func TestOperatorDeliveryOptsByMode(t *testing.T) {
 		{"interactive stays fail-fast", "", false, 25 * time.Second, &operatorDeliverDeadline},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resetOperatorWorkers(t)
-			resetOperatorServer(t)
-			operatorServerFlag = tc.server
 			s := stubOperatorSeams(t, "@3\t\tother\n")
 			if tc.server != "" {
 				origTMUX := operatorOriginalTMUXFn
@@ -1605,7 +1497,7 @@ func TestOperatorDeliveryOptsByMode(t *testing.T) {
 			}
 
 			cmd, _, _ := operatorTestCmd()
-			if err := runOperator(cmd); err != nil {
+			if err := runOperator(cmd, operatorOpts{server: tc.server}); err != nil {
 				t.Fatalf("runOperator() = %v", err)
 			}
 			if len(s.deliverCalls) != 1 {
@@ -1634,11 +1526,10 @@ func TestOperatorDeliveryOptsByMode(t *testing.T) {
 // caller's server: a resolved name reaches the agent resolution, and the
 // new-window argv carries no environment (golden: TestOperatorCreatesStampsAndDelivers).
 func TestOperatorChatWindowCarriesNoEnv(t *testing.T) {
-	resetOperatorWorkers(t)
 	s := stubOperatorSeams(t, "@3\t\tother\n")
 	s.preset = "codex-review"
 	cmd, _, _ := operatorTestCmd()
-	if err := runOperator(cmd); err != nil {
+	if err := runOperator(cmd, operatorOpts{}); err != nil {
 		t.Fatalf("runOperator() = %v", err)
 	}
 	if s.ladderSession != tmux.OperatorSessionName || s.ladderServer != "" || s.ladderTMUX != operatorTestSocket {
@@ -1661,15 +1552,9 @@ func TestOperatorChatWindowCarriesNoEnv(t *testing.T) {
 
 func TestOperatorDaemonRefused(t *testing.T) {
 	t.Run("explicit -L rk-daemon refused before tmux", func(t *testing.T) {
-		resetOperatorWorkers(t)
 		s := stubOperatorSeams(t, "")
-		origServer, origJSON := operatorServerFlag, operatorJSONFlag
-		operatorServerFlag = "rk-daemon"
-		operatorJSONFlag = false
-		t.Cleanup(func() { operatorServerFlag, operatorJSONFlag = origServer, origJSON })
-
 		cmd, _, _ := operatorTestCmd()
-		err := runOperator(cmd)
+		err := runOperator(cmd, operatorOpts{server: "rk-daemon"})
 		var ece *riff.ExitCodeError
 		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
 			t.Fatalf("err = %v, want ExitPrecondition", err)
@@ -1683,12 +1568,11 @@ func TestOperatorDaemonRefused(t *testing.T) {
 	})
 
 	t.Run("implicit $TMUX pointing at rk-daemon refused", func(t *testing.T) {
-		resetOperatorWorkers(t)
 		s := stubOperatorSeams(t, "")
 		operatorOriginalTMUXFn = func() string { return "/tmp/tmux-1000/rk-daemon,123,0" }
 
 		cmd, _, _ := operatorTestCmd()
-		err := runOperator(cmd)
+		err := runOperator(cmd, operatorOpts{})
 		var ece *riff.ExitCodeError
 		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
 			t.Fatalf("err = %v, want ExitPrecondition", err)

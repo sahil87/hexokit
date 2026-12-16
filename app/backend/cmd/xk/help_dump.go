@@ -88,16 +88,18 @@ func buildDump(root *cobra.Command, version string) dump {
 	}
 }
 
-var helpDumpCmd = &cobra.Command{
-	Use:    "help-dump [output-path]",
-	Short:  "Emit the CLI help tree as JSON (build tooling)",
-	Hidden: true,
-	Args:   cobra.MaximumNArgs(1),
-	RunE:   runHelpDump,
+func newHelpDumpCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "help-dump [output-path]",
+		Short:  "Emit the CLI help tree as JSON (build tooling)",
+		Hidden: true,
+		Args:   cobra.MaximumNArgs(1),
+		RunE:   runHelpDump,
+	}
 }
 
 func runHelpDump(cmd *cobra.Command, args []string) error {
-	doc := buildDump(rootCmd, displayVersion())
+	doc := buildDump(cmd.Root(), displayVersion())
 
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

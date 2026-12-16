@@ -238,6 +238,7 @@ func TestGuiResizeDarwinRefusesBeforeStatusRead(t *testing.T) {
 }
 
 func TestGuiResizeArgCountIsUsage(t *testing.T) {
+	guiResizeCmd := findSubcmd(t, newGuiCmd(), "resize")
 	for _, args := range [][]string{nil, {"1600x900", "auto"}} {
 		if err := guiResizeCmd.Args(guiResizeCmd, args); err == nil || exitCode(err) != exitUsage {
 			t.Errorf("args %v: err = %v, exit code = %d, want %d (usage)", args, err, exitCode(err), exitUsage)

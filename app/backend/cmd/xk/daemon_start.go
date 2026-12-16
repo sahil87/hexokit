@@ -67,10 +67,11 @@ func startThroughLaunchd(cmd *cobra.Command, w io.Writer) error {
 // or some other failure (return as-is).
 const portInUseSubstring = "already serving on"
 
-var daemonStartCmd = &cobra.Command{
-	Use:   "start",
-	Short: "Start the HexoKit daemon",
-	Long: `Start the HexoKit daemon — an xk serve instance running in a dedicated
+func newDaemonStartCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the HexoKit daemon",
+		Long: `Start the HexoKit daemon — an xk serve instance running in a dedicated
 rk-daemon tmux session.
 
 Without --force, behaves like the historical 'xk serve -d': calls daemon.Start()
@@ -96,70 +97,69 @@ combined with --force.
 With --if-not-running, an already-running daemon is success (exit 0) rather
 than an error; every other failure still exits non-zero. This is the form an
 OS autostart job runs ('xk daemon autostart').`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		force, _ := cmd.Flags().GetBool("force")
-		ifNotRunning, _ := cmd.Flags().GetBool("if-not-running")
+		RunE: func(cmd *cobra.Command, args []string) error {
+			force, _ := cmd.Flags().GetBool("force")
+			ifNotRunning, _ := cmd.Flags().GetBool("if-not-running")
 
-		viaLaunchd, err := requireViaLaunchd(cmd)
-		if err != nil {
-			return err
-		}
-		if viaLaunchd {
-			if daemonIsRunningFn() {
-				if ifNotRunning {
-					fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
-					return nil
-				}
-				return daemon.ErrAlreadyRunning
+			viaLaunchd, err := requireViaLaunchd(cmd)
+			if err != nil {
+				return err
 			}
-			return startThroughLaunchd(cmd, cmd.OutOrStdout())
-		}
+			if viaLaunchd {
+				if daemonIsRunningFn() {
+					if ifNotRunning {
+						fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
+						return nil
+					}
+					return daemon.ErrAlreadyRunning
+				}
+				return startThroughLaunchd(cmd, cmd.OutOrStdout())
+			}
 
-		err = daemonStartFn()
-		if ifNotRunning && errors.Is(err, daemon.ErrAlreadyRunning) {
-			fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
-			return nil
-		}
-		if err == nil {
+			err = daemonStartFn()
+			if ifNotRunning && errors.Is(err, daemon.ErrAlreadyRunning) {
+				fmt.Fprintln(cmd.OutOrStdout(), "HexoKit daemon already running")
+				return nil
+			}
+			if err == nil {
+				fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
+					daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
+				return nil
+			}
+			if !force || !isPortInUseErr(err) {
+				return err
+			}
+
+			cfg := config.Load()
+			owner, lookupErr := findPortOwnerFn(cmd.Context(), cfg.Host, cfg.Port)
+			if lookupErr != nil {
+				return fmt.Errorf("port held but owner lookup failed: %w (original: %v)", lookupErr, err)
+			}
+			if owner == nil {
+				// Port appears free now — original Start() error is the source of truth.
+				return err
+			}
+			if ownerIsDaemonFn(owner) {
+				return errors.New("daemon already running on port; refusing to --force-kill self")
+			}
+			if killErr := terminateOwnerFn(cmd.Context(), owner); killErr != nil {
+				return fmt.Errorf("--force kill of PID %d (%s) failed: %w", owner.PID, owner.Command, killErr)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Killed port owner: PID %d (%s)\n", owner.PID, owner.Command)
+
+			if err := daemonStartFn(); err != nil {
+				return fmt.Errorf("starting daemon after --force port reclaim: %w", err)
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
 				daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
 			return nil
-		}
-		if !force || !isPortInUseErr(err) {
-			return err
-		}
-
-		cfg := config.Load()
-		owner, lookupErr := findPortOwnerFn(cmd.Context(), cfg.Host, cfg.Port)
-		if lookupErr != nil {
-			return fmt.Errorf("port held but owner lookup failed: %w (original: %v)", lookupErr, err)
-		}
-		if owner == nil {
-			// Port appears free now — original Start() error is the source of truth.
-			return err
-		}
-		if ownerIsDaemonFn(owner) {
-			return errors.New("daemon already running on port; refusing to --force-kill self")
-		}
-		if killErr := terminateOwnerFn(cmd.Context(), owner); killErr != nil {
-			return fmt.Errorf("--force kill of PID %d (%s) failed: %w", owner.PID, owner.Command, killErr)
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Killed port owner: PID %d (%s)\n", owner.PID, owner.Command)
-
-		if err := daemonStartFn(); err != nil {
-			return fmt.Errorf("starting daemon after --force port reclaim: %w", err)
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
-			daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
-		return nil
-	},
-}
-
-func init() {
-	daemonStartCmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port owner before starting")
-	daemonStartCmd.Flags().Bool("if-not-running", false, "Exit 0 when the daemon is already running instead of failing")
-	daemonStartCmd.Flags().Bool(viaLaunchdFlag, false, "Start through a one-off launchd job so the daemon gets its own resource coalition (macOS only)")
-	daemonStartCmd.MarkFlagsMutuallyExclusive("force", viaLaunchdFlag)
+		},
+	}
+	cmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port owner before starting")
+	cmd.Flags().Bool("if-not-running", false, "Exit 0 when the daemon is already running instead of failing")
+	cmd.Flags().Bool(viaLaunchdFlag, false, "Start through a one-off launchd job so the daemon gets its own resource coalition (macOS only)")
+	cmd.MarkFlagsMutuallyExclusive("force", viaLaunchdFlag)
+	return cmd
 }
 
 // isPortInUseErr reports whether the daemon-package Start() error is the

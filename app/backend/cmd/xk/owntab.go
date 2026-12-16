@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"hexokit/internal/mcp"
 	"hexokit/internal/tabaddr"
 	"hexokit/internal/tmux"
 	"hexokit/internal/validate"
@@ -59,6 +60,20 @@ func callerContext() (prefix []string, serverName string, ok bool) {
 	return prefix, filepath.Base(socket), true
 }
 
+func callerContextFor(ctx context.Context) (prefix []string, serverName string, ok bool) {
+	if mcp.IsToolChild(ctx) {
+		return nil, "", false
+	}
+	return callerContext()
+}
+
+func callerTMUXPaneFor(ctx context.Context) string {
+	if mcp.IsToolChild(ctx) {
+		return ""
+	}
+	return os.Getenv("TMUX_PANE")
+}
+
 // ownTabDisplayValue runs a display-message-style tmux read on the caller's
 // own server (socket prefix) and returns the trimmed single-line output.
 func ownTabDisplayValue(ctx context.Context, prefix []string, target, format string) (string, error) {
@@ -79,11 +94,11 @@ func ownTabDisplayValue(ctx context.Context, prefix []string, target, format str
 // $TMUX_PANE is unset or $TMUX is malformed — the message names the fix (pass
 // @N explicitly).
 func ownWindowID(ctx context.Context) (windowID, server string, err error) {
-	pane := os.Getenv("TMUX_PANE")
+	pane := callerTMUXPaneFor(ctx)
 	if pane == "" {
 		return "", "", fmt.Errorf("not inside a tmux pane ($TMUX_PANE is unset) — pass @N explicitly to name the tab")
 	}
-	prefix, serverName, ok := callerContext()
+	prefix, serverName, ok := callerContextFor(ctx)
 	if !ok {
 		return "", "", fmt.Errorf("cannot derive this pane's tmux server socket from $TMUX (unset or malformed) — refusing to target the default server; pass @N with -L to name the tab")
 	}
@@ -118,7 +133,7 @@ func resolveTabWindow(ctx context.Context, addr tabaddr.Addr, serverFlag string)
 	// socket prefix.
 	server = serverFlag
 	if server == "" {
-		if _, serverName, ok := callerContext(); ok {
+		if _, serverName, ok := callerContextFor(ctx); ok {
 			server = serverName
 		} else {
 			server = "default"

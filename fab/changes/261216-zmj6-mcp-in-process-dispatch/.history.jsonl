@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-16T20:34:06Z"}
+{"args":"Execute step P4 (Refactor cmd/xk/ to newRootCmd() factory + wire in-process MCP dispatch in internal/mcp + update docs/specs/mcp.md) of fab/plans/sahil/26-12-16-zero-overhead-ipc-and-custom-tmux.md","cmd":"fab-new","event":"command","ts":"2026-12-16T20:34:06Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T20:35:34Z"}
+{"delta":"+0.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T20:35:49Z"}
+{"action":"exit","duration_s":103,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T20:35:49Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-16T20:39:58Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T20:40:20Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"b30b75d5","rung":"pane","stage":"apply","ts":"2026-12-16T20:42:41Z"}
+{"action":"end","cli":"pi","duration_s":4225,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-hydrogen","run":"b30b75d5","rung":"pane","stage":"apply","state":"done","ts":"2026-12-16T21:53:06Z"}
+{"action":"exit","driver":"fab-fff","duration_s":4385,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T21:53:25Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T21:53:25Z"}

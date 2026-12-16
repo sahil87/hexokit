@@ -9,42 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 const trackTestSocket = "/tmp/tmux-1000/opsrv"
-
-// resetOperatorFlags restores every flag under the track, adopt and brief commands —
-// cobra and pflag keep flag values and Changed bits across Execute calls.
-func resetOperatorFlags() {
-	var reset func(c *cobra.Command)
-	reset = func(c *cobra.Command) {
-		for _, fs := range []*pflag.FlagSet{c.Flags(), c.PersistentFlags()} {
-			fs.VisitAll(func(f *pflag.Flag) {
-				if sv, ok := f.Value.(pflag.SliceValue); ok {
-					_ = sv.Replace(nil)
-				} else {
-					_ = f.Value.Set(f.DefValue)
-				}
-				f.Changed = false
-			})
-		}
-		for _, sub := range c.Commands() {
-			reset(sub)
-		}
-	}
-	reset(operatorTrackCmd)
-	reset(operatorAdoptCmd)
-	reset(operatorCheckCmd)
-	reset(operatorWakeCmd)
-	reset(operatorHooksCmd)
-	reset(operatorBriefCmd)
-	reset(operatorRunExecCmd)
-	reset(operatorAutopilotCmd)
-	quiet = false
-}
 
 // operatorSandbox points the state home at a temp dir and stubs every seam
 // that would reach a live tmux server; it returns the state file the verbs
@@ -64,21 +31,13 @@ func operatorSandbox(t *testing.T) string {
 // seam so flag parsing and exit classification run as in production.
 func runOperatorCLI(t *testing.T, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetOperatorFlags()
-	t.Cleanup(resetOperatorFlags)
 	var out, errOut bytes.Buffer
-	rootCmd.SetOut(&out)
-	rootCmd.SetErr(&errOut)
-	rootCmd.SetIn(strings.NewReader(stdin))
-	rootCmd.SetArgs(append([]string{"operator"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetIn(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err = rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetIn(strings.NewReader(stdin))
+	root.SetArgs(append([]string{"operator"}, args...))
+	err = root.Execute()
 	return out.String(), errOut.String(), err
 }
 
@@ -138,15 +97,10 @@ func listJSON(t *testing.T, extra ...string) []trackedJSON {
 }
 
 func TestOperatorTrackRegisteredUnderOperator(t *testing.T) {
-	var found bool
-	for _, c := range operatorCmd.Commands() {
-		if c.Name() == "track" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("track is not registered on operatorCmd")
-	}
+	operatorCmd := newOperatorCmd()
+	operatorTrackCmd := findSubcmd(t, operatorCmd, "track")
+	operatorTrackUpdateCmd := findSubcmd(t, operatorTrackCmd, "update")
+	operatorAdoptCmd := findSubcmd(t, operatorCmd, "adopt")
 	if operatorCmd.Args == nil || operatorCmd.RunE == nil {
 		t.Error("operatorCmd must keep its own Args validator and RunE")
 	}

@@ -692,7 +692,7 @@ func TestAutopilotHelpDescribesTheQueueOnlyEngine(t *testing.T) {
 // The engine has seven verbs; merge is the operator run's work, not a verb.
 func TestAutopilotHasSevenVerbsAndNoMerge(t *testing.T) {
 	var names []string
-	for _, c := range operatorAutopilotCmd.Commands() {
+	for _, c := range newOperatorAutopilotCmd().Commands() {
 		names = append(names, c.Name())
 	}
 	sort.Strings(names)

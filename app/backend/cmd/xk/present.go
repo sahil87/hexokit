@@ -34,51 +34,52 @@ import (
 // (Constitution §I: 5-10s for short-lived tmux helpers).
 const presentCmdTimeout = 5 * time.Second
 
-var (
-	presentWindowFlag string
-	presentNotifyFlag string
-)
-
-var presentCmd = &cobra.Command{
-	Use:   "present <target> [--window[=name]] [--notify[=msg]]",
-	Short: "Show a file, directory, port, or URL to the user as a web tile",
-	Long: "Attach web content to the user's view. Alias of\n" +
-		"'xk tab web add <target> --show' on the caller's own tab (plus\n" +
-		"--window = 'xk tab new --layout web' then the add, and\n" +
-		"--notify): the target attaches to the tab's web-tab strip, the web\n" +
-		"tile is ensured in the tab's layout, and the tab is selected.\n\n" +
-		"The target resolves to one of:\n" +
-		"  ./mock.html          a file — served live, attached to this window\n" +
-		"  ./dist/              a directory — served live (index.html default)\n" +
-		"  :5173                a local port already serving — attached via /proxy/5173/\n" +
-		"  http://localhost:N/… same, rewritten to the relative /proxy/N/… form\n" +
-		"  $(xk url)/path        a URL on the HexoKit server's own origin — attached as /path\n" +
-		"  https://…            an external URL — attached verbatim\n\n" +
-		"Stdout carries exactly the resolved URL (relative for /present, /proxy,\n" +
-		"and same-origin /path targets; absolute for external URLs). --window spawns a\n" +
-		"standalone iframe window instead; --notify sends a Web Push after\n" +
-		"attaching (fail-silent).",
-	Args: cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runPresent(cmd, args[0])
-	},
-}
-
 // presentFlagAuto is the NoOptDefVal sentinel for --window/--notify: cobra
 // only honors "flag without a value" when NoOptDefVal is non-empty, so a bare
 // `--window` parses to this sentinel (derive the default) while `--window=x`
 // carries x. The value is impossible to type as a real name/message.
 const presentFlagAuto = "\x00auto"
 
-func init() {
+type presentOpts struct {
+	window string
+	notify string
+}
+
+func newPresentCmd() *cobra.Command {
+	var opts presentOpts
+	cmd := &cobra.Command{
+		Use:   "present <target> [--window[=name]] [--notify[=msg]]",
+		Short: "Show a file, directory, port, or URL to the user as a web tile",
+		Long: "Attach web content to the user's view. Alias of\n" +
+			"'xk tab web add <target> --show' on the caller's own tab (plus\n" +
+			"--window = 'xk tab new --layout web' then the add, and\n" +
+			"--notify): the target attaches to the tab's web-tab strip, the web\n" +
+			"tile is ensured in the tab's layout, and the tab is selected.\n\n" +
+			"The target resolves to one of:\n" +
+			"  ./mock.html          a file — served live, attached to this window\n" +
+			"  ./dist/              a directory — served live (index.html default)\n" +
+			"  :5173                a local port already serving — attached via /proxy/5173/\n" +
+			"  http://localhost:N/… same, rewritten to the relative /proxy/N/… form\n" +
+			"  $(xk url)/path        a URL on the HexoKit server's own origin — attached as /path\n" +
+			"  https://…            an external URL — attached verbatim\n\n" +
+			"Stdout carries exactly the resolved URL (relative for /present, /proxy,\n" +
+			"and same-origin /path targets; absolute for external URLs). --window spawns a\n" +
+			"standalone iframe window instead; --notify sends a Web Push after\n" +
+			"attaching (fail-silent).",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPresent(cmd, args[0], opts)
+		},
+	}
 	// NoOptDefVal sentinel + Changed() distinguishes a bare --window/--notify
 	// (use the derived default) from an absent flag and from --flag=value.
-	presentCmd.Flags().StringVar(&presentWindowFlag, "window", "",
+	cmd.Flags().StringVar(&opts.window, "window", "",
 		"Spawn a standalone iframe window instead of attaching to this window (optional name; defaults from the target)")
-	presentCmd.Flags().Lookup("window").NoOptDefVal = presentFlagAuto
-	presentCmd.Flags().StringVar(&presentNotifyFlag, "notify", "",
+	cmd.Flags().Lookup("window").NoOptDefVal = presentFlagAuto
+	cmd.Flags().StringVar(&opts.notify, "notify", "",
 		"Send a Web Push after attaching (optional message; defaults to \"presenting <basename>\")")
-	presentCmd.Flags().Lookup("notify").NoOptDefVal = presentFlagAuto
+	cmd.Flags().Lookup("notify").NoOptDefVal = presentFlagAuto
+	return cmd
 }
 
 // present*Fn are package-level seams so runPresent can be tested without a
@@ -101,7 +102,7 @@ var (
 // runPresent is the testable core: parse → probe → webAddShow (own tab, or a
 // fresh web-tile window) → print → optionally notify. Every tmux call runs
 // under one bounded context.
-func runPresent(cmd *cobra.Command, arg string) error {
+func runPresent(cmd *cobra.Command, arg string, opts presentOpts) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("resolve working directory: %w", err)
@@ -127,7 +128,7 @@ func runPresent(cmd *cobra.Command, arg string) error {
 
 	var targetURL, server, windowID string
 	if cmd.Flags().Changed("window") {
-		targetURL, server, windowID, err = presentViaNewWindow(ctx, cmd, target)
+		targetURL, server, windowID, err = presentViaNewWindow(ctx, opts.window, target)
 	} else {
 		targetURL, server, windowID, err = presentAttach(ctx, target)
 	}
@@ -142,7 +143,7 @@ func runPresent(cmd *cobra.Command, arg string) error {
 	// --notify is fail-silent by contract (rk notify): after a successful
 	// attach, send and swallow any failure.
 	if cmd.Flags().Changed("notify") {
-		msg := presentNotifyFlag
+		msg := opts.notify
 		if msg == presentFlagAuto {
 			msg = "presenting " + target.Name
 		}
@@ -178,8 +179,8 @@ func presentAttach(ctx context.Context, target present.Target) (targetURL, serve
 // id (the (server, roothash) form), so the add composes it once from the
 // target and the add lands on the new window id creation returns (never a
 // session:name re-resolution — window names are not unique).
-func presentViaNewWindow(ctx context.Context, cmd *cobra.Command, target present.Target) (targetURL, server, windowID string, err error) {
-	name := presentWindowFlag
+func presentViaNewWindow(ctx context.Context, windowName string, target present.Target) (targetURL, server, windowID string, err error) {
+	name := windowName
 	if name == presentFlagAuto {
 		name = presentWindowName(target)
 	} else if errMsg := validate.ValidateNewName(name, "Window name"); errMsg != "" {

@@ -12,49 +12,17 @@ import (
 	"time"
 )
 
-// resetOperatorRequestFlags restores the subcommand's package-level flag vars
-// and pflag Changed state — cobra does not reset these between Execute calls
-// (the resetMuxFlags problem).
-func resetOperatorRequestFlags() {
-	operatorRequestWindow = ""
-	operatorRequestText = ""
-	operatorRequestSession = ""
-	operatorRequestMode = ""
-	operatorRequestServer = ""
-	operatorRequestList = false
-	operatorRequestJSON = false
-	for _, name := range []string{"window", "text", "session", "mode", "server", "list", "json"} {
-		if f := operatorRequestCmd.Flags().Lookup(name); f != nil {
-			_ = f.Value.Set(f.DefValue)
-			f.Changed = false
-		}
-	}
-	// cobra never resets its own --help flag between Execute calls — a --help
-	// run latches it true and every later run prints help instead of executing.
-	if f := operatorRequestCmd.Flags().Lookup("help"); f != nil {
-		_ = f.Value.Set("false")
-		f.Changed = false
-	}
-}
-
 // runOperatorRequestCmd drives `rk operator request <args...>` through the real
-// cobra Execute seam (the runMuxCmd pattern) so flag parsing and exit
-// classification run exactly as in production.
+// cobra Execute seam so flag parsing and exit classification run exactly as in
+// production.
 func runOperatorRequestCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetOperatorRequestFlags()
-	t.Cleanup(resetOperatorRequestFlags)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"operator", "request"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"operator", "request"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
@@ -99,6 +67,7 @@ func stubOperatorRequestTMUX(t *testing.T, tmuxEnv string) {
 // TestOperatorRequestRegisteredUnderOperator: the verb is a child of the
 // existing operator command and the parent's own contract is unchanged.
 func TestOperatorRequestRegisteredUnderOperator(t *testing.T) {
+	operatorCmd := newOperatorCmd()
 	found := false
 	for _, cmd := range operatorCmd.Commands() {
 		if cmd.Name() == "request" {

@@ -18,16 +18,11 @@ import (
 // directly.
 func runShellInitCaptured(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	cmd := newShellInitCmd()
-	// Attach to rootCmd so cmd.Root() resolves; not strictly required since
-	// runShellInit uses the package-level rootCmd directly, but mirrors real
-	// invocation shape.
-	rootCmd.AddCommand(cmd)
-	defer rootCmd.RemoveCommand(cmd)
-
+	root := newRootCmd()
+	cmd := findSubcmd(t, root, "shell-init")
 	var stdout, stderr bytes.Buffer
-	cmd.SetOut(&stdout)
-	cmd.SetErr(&stderr)
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
 	err := runShellInit(cmd, args)
 	return stdout.String(), stderr.String(), err
 }
@@ -175,7 +170,7 @@ func TestShellInitHiddenButRegistered(t *testing.T) {
 	// staying fully functional (the runShellInitCaptured tests above prove the
 	// execution paths).
 	var found bool
-	for _, sub := range rootCmd.Commands() {
+	for _, sub := range newRootCmd().Commands() {
 		if sub.Name() == "shell-init" {
 			found = true
 			if !sub.Hidden {
@@ -184,30 +179,21 @@ func TestShellInitHiddenButRegistered(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("expected `shell-init` subcommand registered on rootCmd")
+		t.Fatal("expected `shell-init` subcommand registered on newRootCmd()")
 	}
 }
 
 func TestShellInitRegisteredOnRoot(t *testing.T) {
-	// Ensure rootCmd.AddCommand wired shell-init alongside the auto-generated
-	// `completion` subcommand. Both must coexist.
-	//
-	// Note: cobra registers the auto-generated `completion` subcommand lazily
-	// during Execute() (via initDefaultCompletionCmd), so it isn't visible on
-	// rootCmd.Commands() until then. We invoke `rk completion --help` against
-	// a fresh buffer to trigger registration, then assert both subcommands are
-	// present.
-	rootCmd.SetArgs([]string{"completion", "--help"})
-	rootCmd.SetOut(new(bytes.Buffer))
-	rootCmd.SetErr(new(bytes.Buffer))
-	// Restore args after the test so it doesn't leak into other tests.
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
-	if err := rootCmd.Execute(); err != nil {
+	root := newRootCmd()
+	root.SetArgs([]string{"completion", "--help"})
+	root.SetOut(new(bytes.Buffer))
+	root.SetErr(new(bytes.Buffer))
+	if err := root.Execute(); err != nil {
 		t.Fatalf("xk completion --help: %v", err)
 	}
 
 	var hasShellInit, hasCompletion bool
-	for _, sub := range rootCmd.Commands() {
+	for _, sub := range root.Commands() {
 		switch sub.Name() {
 		case "shell-init":
 			hasShellInit = true

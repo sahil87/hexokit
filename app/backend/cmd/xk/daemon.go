@@ -4,10 +4,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var daemonCmd = &cobra.Command{
-	Use:   "daemon",
-	Short: "Manage the background HexoKit daemon (tmux-managed xk serve)",
-	Long: `Manage the background HexoKit daemon — an xk serve instance running in a
+func newDaemonCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "daemon",
+		Short: "Manage the background HexoKit daemon (tmux-managed xk serve)",
+		Long: `Manage the background HexoKit daemon — an xk serve instance running in a
 dedicated rk-daemon tmux session. The daemon survives shell exits and SSH
 disconnects; the foreground xk serve does not.
 
@@ -20,13 +21,14 @@ Subcommands:
   autostart  Start the daemon once at boot (on | off | status)
 
 See 'xk daemon <subcommand> --help' for flags on each.`,
-}
-
-func init() {
-	daemonCmd.AddCommand(daemonStartCmd)
-	daemonCmd.AddCommand(daemonStopCmd)
-	daemonCmd.AddCommand(daemonRestartCmd)
-	daemonCmd.AddCommand(daemonStatusCmd)
-	daemonCmd.AddCommand(daemonRunCmd)
-	daemonCmd.AddCommand(daemonAutostartCmd)
+	}
+	cmd.AddCommand(
+		newDaemonStartCmd(),
+		newDaemonStopCmd(),
+		newDaemonRestartCmd(),
+		newDaemonStatusCmd(),
+		newDaemonRunCmd(),
+		newDaemonAutostartCmd(),
+	)
+	return cmd
 }

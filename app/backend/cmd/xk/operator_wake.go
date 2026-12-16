@@ -18,10 +18,11 @@ import (
 // wakeNowFn is the marker timestamp source; a seam for tests.
 var wakeNowFn = time.Now
 
-var operatorWakeCmd = &cobra.Command{
-	Use:   "wake [-L <server>] [--reason <text>] [--json]",
-	Short: "Make the operator look at a server now, through the loop",
-	Long: `Ask the server's operator loop to look at its tracked items on the next cron
+func newOperatorWakeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "wake [-L <server>] [--reason <text>] [--json]",
+		Short: "Make the operator look at a server now, through the loop",
+		Long: `Ask the server's operator loop to look at its tracked items on the next cron
 tick. This is the door to make the operator look: it writes a one-line marker
 the tick consumes, and the loop fires with that reason like any other check
 (the check, then a run only when something changed). It never runs a check
@@ -51,17 +52,15 @@ Exit codes:
   0  wake marker written
   1  operational failure (cron state directory not writable)
   2  usage error (bad server name, bad reason, extra arguments)`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorWake,
-}
-
-func init() {
-	f := operatorWakeCmd.Flags()
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorWake,
+	}
+	f := cmd.Flags()
 	f.StringP("server", "L", "", "tmux server to wake the operator on (default: the caller's own server from $TMUX, else default)")
 	f.String("reason", "", "why the operator should look, one line of at most 120 characters (default: manual)")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorCmd.AddCommand(operatorWakeCmd)
+	return cmd
 }
 
 // wakeReceipt is the --json result.

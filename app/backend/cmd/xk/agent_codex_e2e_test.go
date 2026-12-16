@@ -94,8 +94,7 @@ func TestCodexHookEndToEnd(t *testing.T) {
 		installFakeProcTree(t, nil) // This fixture simulates a direct CLI hook, regardless of the test runner.
 		// Child: run the installed argv through the real CLI dispatch. The shim
 		// appends the hook argv after `--`, so flag.Args() carries it.
-		rootCmd.SetArgs(flag.Args())
-		execute()
+		executeWithArgs(flag.Args())
 		os.Exit(0) // unreachable when execute() errored — it os.Exits itself
 	}
 
@@ -239,8 +238,7 @@ func TestCodexHookEndToEnd(t *testing.T) {
 // contract belongs to gig's wrapper and is tested there.
 func TestAgyHookEndToEnd(t *testing.T) {
 	if os.Getenv("RK_HOOK_SUBPROC") == "agy" {
-		rootCmd.SetArgs(flag.Args())
-		execute()
+		executeWithArgs(flag.Args())
 		os.Exit(0)
 	}
 

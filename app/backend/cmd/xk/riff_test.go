@@ -346,11 +346,9 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 	testutil.WriteGig(t, dir, testutil.GigStub{Who: testutil.GigWho{StartPrompt: "argument"}})
 	t.Setenv("PATH", dir)
 
-	origServer, origSession, origRepo, origJSON := riffServerFlag, riffSessionFlag, riffRepoFlag, riffJSONFlag
 	origSess := riffCurrentSessionFn
 	riffCurrentSessionFn = func(_ context.Context, _ string) (string, error) { return "boot", nil }
 	t.Cleanup(func() {
-		riffServerFlag, riffSessionFlag, riffRepoFlag, riffJSONFlag = origServer, origSession, origRepo, origJSON
 		riffCurrentSessionFn = origSess
 	})
 	return repoRoot, tmuxLog, wtLog
@@ -364,20 +362,21 @@ func riffTargetFixture(t *testing.T) (repoRoot, tmuxLog, wtLog string) {
 // spawned window's id, panes, worktree, and branch.
 func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 	repoRoot, tmuxLog, wtLog := riffTargetFixture(t)
-	riffServerFlag = "scratch"
-	riffRepoFlag = repoRoot
-	riffJSONFlag = true
-	riffPaneSpecs = nil
-	riffLayoutFlag = "auto"
-	riffCountFlag = 1
+	opts := &riffOpts{
+		server: "scratch",
+		repo:   repoRoot,
+		asJSON: true,
+		layout: "auto",
+		count:  1,
+	}
 
 	var stdout bytes.Buffer
-	cmd := &cobra.Command{}
+	cmd := newRiffCmd()
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
 
-	if err := runRiff(cmd, nil, nil); err != nil {
+	if err := runRiff(cmd, nil, nil, opts); err != nil {
 		t.Fatalf("runRiff: %v", err)
 	}
 
@@ -435,7 +434,7 @@ func TestRiffTargetingFlagsJSONReceipt(t *testing.T) {
 		CanonicalURL: "https://hk-loom2.tail1234.ts.net",
 	}, true, "loom2", "")
 	stdout.Reset()
-	if err := runRiff(cmd, nil, nil); err != nil {
+	if err := runRiff(cmd, nil, nil, opts); err != nil {
 		t.Fatalf("runRiff (canonical): %v", err)
 	}
 	doc.Result.Windows = nil
@@ -458,29 +457,28 @@ func TestRiffCmdOnlySpawnNeedsNoGigFacts(t *testing.T) {
 		t.Fatalf("remove stub gig: %v", err)
 	}
 	stubNoGig(t)
-	riffServerFlag = "scratch"
-	riffRepoFlag = repoRoot
-	riffLayoutFlag = "auto"
-	riffCountFlag = 1
-	riffRiffPresetFlag = ""
-	riffJSONFlag = false
-	t.Cleanup(func() { riffServerFlag, riffRepoFlag, riffJSONFlag = "", "", false })
+	opts := &riffOpts{
+		server: "scratch",
+		repo:   repoRoot,
+		layout: "auto",
+		count:  1,
+	}
 
-	cmd := &cobra.Command{}
+	cmd := newRiffCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
 
 	// A command-only spawn runs without gig's facts.
-	riffPaneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindCmd, Value: "true"}}
-	if err := runRiff(cmd, nil, nil); err != nil {
+	opts.paneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindCmd, Value: "true"}}
+	if err := runRiff(cmd, nil, nil, opts); err != nil {
 		t.Fatalf("command-only riff without gig: %v", err)
 	}
 
 	// A spawn with an agent pane still stops with the install hint — the
 	// agent resolution's, which runs before the delivery-facts load.
-	riffPaneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindSkill, Value: "/fab-discuss"}}
-	err := runRiff(cmd, nil, nil)
+	opts.paneSpecs = []riff.PaneSpec{{Kind: riff.PaneKindSkill, Value: "/fab-discuss"}}
+	err := runRiff(cmd, nil, nil, opts)
 	if err == nil || !strings.Contains(err.Error(), "gig is required for starting an agent") {
 		t.Fatalf("skill-pane riff without gig: err = %v, want the install hint", err)
 	}
@@ -492,30 +490,29 @@ func TestRiffCmdOnlySpawnNeedsNoGigFacts(t *testing.T) {
 func TestRiffSessionFlagValidation(t *testing.T) {
 	repoRoot, _, _ := riffTargetFixture(t)
 
-	bare := &cobra.Command{}
+	bare := newRiffCmd()
 	bare.SetContext(context.Background())
-	riffSessionFlag = "boot" // no "=" prefix
-	if err := runRiff(bare, nil, nil); err == nil || exitCode(err) != exitUsage {
+	opts := &riffOpts{session: "boot"} // no "=" prefix
+	if err := runRiff(bare, nil, nil, opts); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--session boot: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
-	riffSessionFlag = ""
 
-	riffRepoFlag = filepath.Join(repoRoot, "sub")
-	if err := os.MkdirAll(riffRepoFlag, 0o755); err != nil {
+	subDir := filepath.Join(repoRoot, "sub")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := runRiff(bare, nil, nil); err == nil || exitCode(err) != exitUsage {
+	opts = &riffOpts{repo: subDir}
+	if err := runRiff(bare, nil, nil, opts); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("--repo <subdir>: err = %v (code %d), want exit 2", err, exitCode(err))
 	}
 }
 
 // TestRiffJSONPreconditionEnvelope: `rk riff --json` with $TMUX unset and no
-// -L writes the operational error envelope to stdout before the wrapper's
+// -L writes the operational error envelope to stdout before execute()'s
 // os.Exit — observed out of process (the RK_RIFF_SUBPROC re-exec pattern).
 func TestRiffJSONPreconditionEnvelope(t *testing.T) {
 	if os.Getenv("RK_RIFF_SUBPROC") == "json-precondition" {
-		rootCmd.SetArgs([]string{"riff", "--json"})
-		execute()
+		executeWithArgs([]string{"riff", "--json"})
 		os.Exit(0) // unreachable when the precondition fired
 	}
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestRiffJSONPreconditionEnvelope$")
@@ -578,17 +575,17 @@ func TestRiffGitRepoPrecondition(t *testing.T) {
 	t.Setenv("PATH", binDir)
 	defer chdir(t, cwd)()
 
-	origServer, origRepo, origList := riffServerFlag, riffRepoFlag, riffListRiffPresetsFlag
-	riffServerFlag = "scratch"
-	riffRepoFlag = ""
-	riffListRiffPresetsFlag = false
-	t.Cleanup(func() { riffServerFlag, riffRepoFlag, riffListRiffPresetsFlag = origServer, origRepo, origList })
+	opts := &riffOpts{
+		server:          "scratch",
+		repo:            "",
+		listRiffPresets: false,
+	}
 
-	cmd := &cobra.Command{}
+	cmd := newRiffCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
-	err := runRiff(cmd, nil, nil)
+	err := runRiff(cmd, nil, nil, opts)
 
 	var ece *riff.ExitCodeError
 	if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
@@ -603,9 +600,8 @@ func TestRiffGitRepoPrecondition(t *testing.T) {
 
 	t.Run("--list-riff-presets still works outside a repo", func(t *testing.T) {
 		t.Setenv("RK_CONFIG_DIR", t.TempDir())
-		riffListRiffPresetsFlag = true
-		defer func() { riffListRiffPresetsFlag = false }()
-		if err := runRiff(cmd, nil, nil); err != nil {
+		listOpts := &riffOpts{server: "scratch", listRiffPresets: true}
+		if err := runRiff(cmd, nil, nil, listOpts); err != nil {
 			t.Errorf("runRiff --list-riff-presets: %v", err)
 		}
 	})
@@ -613,11 +609,10 @@ func TestRiffGitRepoPrecondition(t *testing.T) {
 
 // TestRiffJSONGitRepoPreconditionEnvelope: `rk riff -L scratch --json` from a
 // non-git cwd exits 1 with the operational envelope on stdout — observed out of
-// process because the wrapper os.Exits.
+// process because execute() os.Exits.
 func TestRiffJSONGitRepoPreconditionEnvelope(t *testing.T) {
 	if os.Getenv("RK_RIFF_SUBPROC") == "json-git-precondition" {
-		rootCmd.SetArgs([]string{"riff", "-L", "scratch", "--json"})
-		execute()
+		executeWithArgs([]string{"riff", "-L", "scratch", "--json"})
 		os.Exit(0) // unreachable when the precondition fired
 	}
 	cwd, binDir, invokedLog := riffNonGitFixture(t)
@@ -726,13 +721,9 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 	// -L waives the $TMUX precondition so the test is independent of whether the
 	// suite itself runs inside tmux (CI does not); the session seam stands in for
 	// the server's current-session lookup that -L without $TMUX triggers.
-	origRepo, origPreset, origServer := riffRepoFlag, riffRiffPresetFlag, riffServerFlag
 	origSess := riffCurrentSessionFn
-	riffRepoFlag = repoRoot
-	riffServerFlag = "scratch"
 	riffCurrentSessionFn = func(_ context.Context, _ string) (string, error) { return "boot", nil }
 	t.Cleanup(func() {
-		riffRepoFlag, riffRiffPresetFlag, riffServerFlag = origRepo, origPreset, origServer
 		riffCurrentSessionFn = origSess
 	})
 
@@ -746,7 +737,7 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 	}
 
 	newCmd := func() *cobra.Command {
-		cmd := &cobra.Command{}
+		cmd := newRiffCmd()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetContext(context.Background())
@@ -754,8 +745,8 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 	}
 
 	t.Run("preset-named tail token forwards to wt", func(t *testing.T) {
-		riffPaneSpecs = nil
-		if err := runRiff(newCmd(), nil, []string{"discuss"}); err != nil {
+		opts := &riffOpts{repo: repoRoot, server: "scratch", layout: "auto", count: 1}
+		if err := runRiff(newCmd(), nil, []string{"discuss"}, opts); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
 		got := wtArgv(t)
@@ -765,11 +756,11 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 	})
 
 	t.Run("preset head token plus tail", func(t *testing.T) {
-		riffPaneSpecs = nil
+		opts := &riffOpts{repo: repoRoot, server: "scratch", layout: "auto", count: 1}
 		if err := os.Remove(wtLog); err != nil {
 			t.Fatal(err)
 		}
-		if err := runRiff(newCmd(), []string{"discuss"}, []string{"--base", "main"}); err != nil {
+		if err := runRiff(newCmd(), []string{"discuss"}, []string{"--base", "main"}, opts); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
 		got := wtArgv(t)
@@ -779,26 +770,24 @@ func TestRiffPassthroughBoundary(t *testing.T) {
 	})
 
 	t.Run("--riff-preset plus preset-named tail token does not conflict", func(t *testing.T) {
-		riffPaneSpecs = nil
-		riffRiffPresetFlag = "discuss"
-		defer func() { riffRiffPresetFlag = "" }()
-		if err := runRiff(newCmd(), nil, []string{"discuss"}); err != nil {
+		opts := &riffOpts{repo: repoRoot, server: "scratch", riffPreset: "discuss", layout: "auto", count: 1}
+		if err := runRiff(newCmd(), nil, []string{"discuss"}, opts); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
 	})
 }
 
-// runRiffArgv drives the real flag-parse path (riffCmd's own flag set, the
+// runRiffArgv drives the real flag-parse path (a fresh riffCmd's flag set, the
 // deprecation notices, the legacy-flag merge) and returns what the command
 // wrote to stdout and stderr.
 func runRiffArgv(t *testing.T, argv ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var out, errBuf bytes.Buffer
-	riffCmd.SetOut(&out)
-	riffCmd.SetErr(&errBuf)
-	riffCmd.SetContext(context.Background())
-	t.Cleanup(func() { riffCmd.SetOut(nil); riffCmd.SetErr(nil) })
-	err = runRiffWithExitCode(riffCmd, argv)
+	root := newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errBuf)
+	root.SetArgs(append([]string{"riff"}, argv...))
+	err = root.Execute()
 	return out.String(), errBuf.String(), err
 }
 
@@ -887,6 +876,7 @@ func TestRiffPresetDeprecatedAliases(t *testing.T) {
 	})
 
 	t.Run("the deprecated flags are hidden from help", func(t *testing.T) {
+		riffCmd := newRiffCmd()
 		for _, name := range []string{"preset", "list-presets"} {
 			f := riffCmd.Flags().Lookup(name)
 			if f == nil || !f.Hidden || f.Deprecated == "" {
@@ -923,16 +913,21 @@ func agentPresetRiffRun(t *testing.T, pick string, presets []riff.GigPreset, lis
 			t.Errorf("the spawn path invoked fab: %q", data)
 		}
 	})
-	origLadder, origPick := riffResolveAgentPresetFn, riffAgentPresetFlag
-	t.Cleanup(func() { riffResolveAgentPresetFn, riffAgentPresetFlag = origLadder, origPick })
-	riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, pick
-	riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
+	origLadder := riffResolveAgentPresetFn
+	t.Cleanup(func() { riffResolveAgentPresetFn = origLadder })
+	opts := &riffOpts{
+		server:      "scratch",
+		repo:        repoRoot,
+		agentPreset: pick,
+		layout:      "auto",
+		count:       1,
+	}
 
-	cmd := &cobra.Command{}
+	cmd := newRiffCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetContext(context.Background())
-	return runRiff(cmd, nil, nil), tmuxLog, gigLog
+	return runRiff(cmd, nil, nil, opts), tmuxLog, gigLog
 }
 
 // gigPresetArgs returns the --preset values the fake gig was asked for, and
@@ -1033,13 +1028,12 @@ func TestRiffAgentPresetPassThrough(t *testing.T) {
 			return "claude"
 		}
 		t.Cleanup(func() { riffResolveAgentPresetFn = riff.ResolveAgentPreset })
-		riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, ""
-		riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
-		cmd := &cobra.Command{}
+		opts := &riffOpts{server: "scratch", repo: repoRoot, layout: "auto", count: 1}
+		cmd := newRiffCmd()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetContext(context.Background())
-		if err := runRiff(cmd, nil, nil); err != nil {
+		if err := runRiff(cmd, nil, nil, opts); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
 		// The session is "boot" when the process has no $TMUX (the -L default
@@ -1060,15 +1054,14 @@ func TestRiffAgentPresetPassThrough(t *testing.T) {
 		gigLog := filepath.Join(filepath.Dir(tmuxLog), "gig-calls.log")
 		riffResolveAgentPresetFn = func(context.Context, string, string, string, string) string { return "" }
 		t.Cleanup(func() { riffResolveAgentPresetFn = riff.ResolveAgentPreset })
-		riffServerFlag, riffRepoFlag, riffAgentPresetFlag = "scratch", repoRoot, ""
-		riffPaneSpecs, riffLayoutFlag, riffCountFlag = nil, "auto", 1
-		cmd := &cobra.Command{}
+		opts := &riffOpts{server: "scratch", repo: repoRoot, layout: "auto", count: 1}
+		cmd := newRiffCmd()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetContext(context.Background())
 		t.Setenv("FAB_AGENT_PRESET", "")
 		_ = os.Unsetenv("FAB_AGENT_PRESET")
-		if err := runRiff(cmd, nil, nil); err != nil {
+		if err := runRiff(cmd, nil, nil, opts); err != nil {
 			t.Fatalf("runRiff: %v", err)
 		}
 		calls := testutil.ReadGigCalls(t, gigLog)
@@ -1111,38 +1104,21 @@ func TestRiffAgentPresetNoneIsAlwaysAccepted(t *testing.T) {
 }
 
 func TestRiffAgentPresetFlagRegistered(t *testing.T) {
-	f := riffCmd.Flags().Lookup("agent-preset")
+	f := newRiffCmd().Flags().Lookup("agent-preset")
 	if f == nil || f.Hidden || !strings.Contains(f.Usage, "agent preset") {
 		t.Fatalf("--agent-preset flag = %+v, want a visible flag with usage text", f)
 	}
 }
 
 func TestRiffDaemonRefused(t *testing.T) {
-	resetRiffFlags := func() {
-		riffPaneSpecs = nil
-		riffLayoutFlag = "auto"
-		riffCountFlag = 1
-		riffRiffPresetFlag = ""
-		riffAgentPresetFlag = ""
-		riffListRiffPresetsFlag = false
-		riffLegacyPresetFlag = ""
-		riffLegacyListPresetsFlag = false
-		riffServerFlag = ""
-		riffSessionFlag = ""
-		riffRepoFlag = ""
-		riffJSONFlag = false
-	}
-
 	t.Run("explicit -L rk-daemon refused", func(t *testing.T) {
-		resetRiffFlags()
-		t.Cleanup(resetRiffFlags)
-		riffServerFlag = "rk-daemon"
-		cmd := &cobra.Command{}
+		opts := &riffOpts{server: "rk-daemon", layout: "auto", count: 1}
+		cmd := newRiffCmd()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetContext(context.Background())
 
-		err := runRiff(cmd, nil, nil)
+		err := runRiff(cmd, nil, nil, opts)
 		var ece *riff.ExitCodeError
 		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
 			t.Fatalf("err = %v, want ExitPrecondition", err)
@@ -1153,15 +1129,14 @@ func TestRiffDaemonRefused(t *testing.T) {
 	})
 
 	t.Run("implicit $TMUX pointing at rk-daemon refused", func(t *testing.T) {
-		resetRiffFlags()
-		t.Cleanup(resetRiffFlags)
 		setOriginalTMUX(t, "/tmp/tmux-1000/rk-daemon,123,0")
-		cmd := &cobra.Command{}
+		opts := &riffOpts{layout: "auto", count: 1}
+		cmd := newRiffCmd()
 		cmd.SetOut(&bytes.Buffer{})
 		cmd.SetErr(&bytes.Buffer{})
 		cmd.SetContext(context.Background())
 
-		err := runRiff(cmd, nil, nil)
+		err := runRiff(cmd, nil, nil, opts)
 		var ece *riff.ExitCodeError
 		if !errors.As(err, &ece) || ece.Code != riff.ExitPrecondition {
 			t.Fatalf("err = %v, want ExitPrecondition", err)

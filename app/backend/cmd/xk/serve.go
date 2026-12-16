@@ -308,10 +308,11 @@ func migrateHomesUnlessDev() {
 	tmux.RefreshDefaultConfigPath()
 }
 
-var serveCmd = &cobra.Command{
-	Use:   "serve",
-	Short: "Start the HTTP server (foreground)",
-	Long: fmt.Sprintf(`Start the HTTP server in the foreground.
+func newServeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "serve",
+		Short: "Start the HTTP server (foreground)",
+		Long: fmt.Sprintf(`Start the HTTP server in the foreground.
 
 Environment variables:
   RK_HOST      Host to bind (default "127.0.0.1")
@@ -326,7 +327,11 @@ Examples:
 
 To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of the
 'HexoKit daemon' subcommand tree).`, portpolicy.DaemonDefault),
-	RunE: func(cmd *cobra.Command, args []string) error {
+		RunE: runServe,
+	}
+}
+
+func runServe(cmd *cobra.Command, args []string) error {
 		migrateHomesUnlessDev()
 		cfg := config.Load()
 
@@ -654,7 +659,6 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 		}
 
 		return nil
-	},
 }
 
 const tailscaleSettingsWatchInterval = 5 * time.Second
@@ -722,7 +726,14 @@ func watchTailscaleSettings(ctx context.Context, mgr *tailnet.Manager, every tim
 // binary's own path is the right verb executable for its lifetime.
 func wireMCP(ctx context.Context, cmd *cobra.Command, apiServer *api.Server, cfg config.Config, version string, logger *slog.Logger, dynamicOrigins func() []string) {
 	exe, _ := os.Executable()
-	mcpServer, err := mcp.New(mcp.Config{Root: cmd.Root(), Exe: exe, Version: version, Instructions: string(skillBundle), Logger: logger})
+	mcpServer, err := mcp.New(mcp.Config{
+		Root:         cmd.Root(),
+		Exe:          exe,
+		Runner:       inProcessMCPRunner{},
+		Version:      version,
+		Instructions: string(skillBundle),
+		Logger:       logger,
+	})
 	if err != nil {
 		slog.Warn("mcp: /mcp disabled — policy table did not resolve", "err", err)
 		return

@@ -495,3 +495,19 @@ func TestBuildArgvCronTargetServer(t *testing.T) {
 		t.Error("accepted target_server with a slash")
 	}
 }
+
+func TestWithToolChildContext(t *testing.T) {
+	if IsToolChild(nil) { //nolint:staticcheck // explicitly testing nil context contract
+		t.Error("IsToolChild(nil) = true, want false")
+	}
+	if IsToolChild(context.Background()) {
+		t.Error("IsToolChild(Background) = true, want false")
+	}
+	ctx := WithToolChild(context.Background())
+	if !IsToolChild(ctx) {
+		t.Error("IsToolChild(WithToolChild) = false, want true")
+	}
+	if !IsToolChild(WithToolChild(nil)) { //nolint:staticcheck // explicitly testing nil context wrapping
+		t.Error("IsToolChild(WithToolChild(nil)) = false, want true")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"hexokit/internal/inject"
@@ -49,16 +50,16 @@ import (
 // 5-10s for short-lived tmux helpers).
 const awaitCmdTimeout = 5 * time.Second
 
-var (
-	awaitUntilFlag       string
-	awaitFileFlag        string
-	awaitAfterActiveFlag bool
-	awaitTimeoutFlag     int
-	awaitNotifyFlag      string
-	awaitAnyFlag         bool
-	awaitReadyFlag       bool
-	awaitJSONFlag        bool
-)
+type muxAwaitOpts struct {
+	until       string
+	file        string
+	afterActive bool
+	timeout     int
+	notify      string
+	anyFlag     bool
+	ready       bool
+	asJSON      bool
+}
 
 // awaitFlagAuto is the NoOptDefVal sentinel for --notify (the present.go
 // pattern): a bare --notify parses to this sentinel (derive the default
@@ -86,67 +87,68 @@ type awaitReceipt struct {
 	Hint      string `json:"hint,omitempty"`
 }
 
-var muxAwaitCmd = &cobra.Command{
-	Use:   "await [--any] <target>... [--until <state>[,<state>]] [--file <path>] [--after-active] [--ready] [--timeout <secs>] [--notify[=msg]]",
-	Short: "Block until an agent pane reaches a state (or a file appears)",
-	Long: "Block until any waitable signal fires on the target pane, then print a " +
-		"one-line report and exit:\n" +
-		"  <state>   the pane's " + tmux.AgentStateOption + " reached a state in --until (default idle)\n" +
-		"  file      the --file path appeared (OR-composed with the state signal)\n" +
-		"  running   --timeout (default 300s, 0 = indefinite) expired — exit 0; the\n" +
-		"            timeout bounds the observer, never the pane\n" +
-		"  gone      the pane died mid-wait — exit 1\n\n" +
-		"The first check runs before any sleep, so an already-fired signal returns " +
-		"immediately. --after-active requires observing `active` before an --until " +
-		"state counts (closes the stale-state race when awaiting right after a send " +
-		"outside `xk mux send --await`). --notify sends a fail-silent Web Push when " +
-		"the signal fires.\n\n" +
-		"--ready classifies boot readiness. Agent hooks report `ready %N (state)`. " +
-		"After the screen settles, an identified empty composer can receive a sentinel. " +
-		"An exact echo and verified cleanup report `ready %N (echo)`. " +
-		"A stable screen without an identified composer reports `settled %N` without typing; " +
-		"capture it before acting. Claude Code's login notice reports `parked %N`. " +
-		"A pane below the 80x20 readiness floor reports `narrow %N (WxH)`. " +
-		"These classifications exit 0. An uncertain probe returns an error; inspect the input. " +
-		"Use --ready before delivery and --until or capture afterward. " +
-		"--ready cannot combine with --until/--file/--after-active/--any.\n\n" +
-		"With --any the target is one-or-more panes and the observer wakes on the " +
-		"FIRST to fire: state reports append the firing pane (`waiting %5`), a " +
-		"death reports `gone %N` (exit 1) when no signal fired that sweep, and " +
-		"`file`/`running` stay bare. --after-active is tracked per pane, an " +
-		"uninstrumented member with no --file fails the whole arm, and two " +
-		"targets resolving to the same pane are a usage error.\n\n" +
-		"--json emits exactly one JSON document on stdout: on success the receipt " +
-		"{\"report\",\"target\"?,\"elapsed_ms\",\"detail\"?,\"hint\"?} — the report word " +
-		"inside result, target omitted for the bare words file/running, `call again` " +
-		"as running's hint; on failure {\"ok\":false,\"error\":{\"code\",\"message\",\"reason\"?}} " +
-		"(gone carries reason \"gone\"). Exit codes are unchanged.\n\n" +
-		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
-		"=session:window (exact). Bare session:window names are rejected.",
-	Args: usageArgs(cobra.MinimumNArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxAwait(cmd, args)
-	},
-}
-
-func init() {
-	muxAwaitCmd.Flags().StringVar(&awaitUntilFlag, "until", tmux.AgentStateIdle.String(),
+func newMuxAwaitCmd() *cobra.Command {
+	var opts muxAwaitOpts
+	cmd := &cobra.Command{
+		Use:   "await [--any] <target>... [--until <state>[,<state>]] [--file <path>] [--after-active] [--ready] [--timeout <secs>] [--notify[=msg]]",
+		Short: "Block until an agent pane reaches a state (or a file appears)",
+		Long: "Block until any waitable signal fires on the target pane, then print a " +
+			"one-line report and exit:\n" +
+			"  <state>   the pane's " + tmux.AgentStateOption + " reached a state in --until (default idle)\n" +
+			"  file      the --file path appeared (OR-composed with the state signal)\n" +
+			"  running   --timeout (default 300s, 0 = indefinite) expired — exit 0; the\n" +
+			"            timeout bounds the observer, never the pane\n" +
+			"  gone      the pane died mid-wait — exit 1\n\n" +
+			"The first check runs before any sleep, so an already-fired signal returns " +
+			"immediately. --after-active requires observing `active` before an --until " +
+			"state counts (closes the stale-state race when awaiting right after a send " +
+			"outside `xk mux send --await`). --notify sends a fail-silent Web Push when " +
+			"the signal fires.\n\n" +
+			"--ready classifies boot readiness. Agent hooks report `ready %N (state)`. " +
+			"After the screen settles, an identified empty composer can receive a sentinel. " +
+			"An exact echo and verified cleanup report `ready %N (echo)`. " +
+			"A stable screen without an identified composer reports `settled %N` without typing; " +
+			"capture it before acting. Claude Code's login notice reports `parked %N`. " +
+			"A pane below the 80x20 readiness floor reports `narrow %N (WxH)`. " +
+			"These classifications exit 0. An uncertain probe returns an error; inspect the input. " +
+			"Use --ready before delivery and --until or capture afterward. " +
+			"--ready cannot combine with --until/--file/--after-active/--any.\n\n" +
+			"With --any the target is one-or-more panes and the observer wakes on the " +
+			"FIRST to fire: state reports append the firing pane (`waiting %5`), a " +
+			"death reports `gone %N` (exit 1) when no signal fired that sweep, and " +
+			"`file`/`running` stay bare. --after-active is tracked per pane, an " +
+			"uninstrumented member with no --file fails the whole arm, and two " +
+			"targets resolving to the same pane are a usage error.\n\n" +
+			"--json emits exactly one JSON document on stdout: on success the receipt " +
+			"{\"report\",\"target\"?,\"elapsed_ms\",\"detail\"?,\"hint\"?} — the report word " +
+			"inside result, target omitted for the bare words file/running, `call again` " +
+			"as running's hint; on failure {\"ok\":false,\"error\":{\"code\",\"message\",\"reason\"?}} " +
+			"(gone carries reason \"gone\"). Exit codes are unchanged.\n\n" +
+			"Targets: %N (pane), @N (window — resolves to its agent pane), " +
+			"=session:window (exact). Bare session:window names are rejected.",
+		Args: usageArgs(cobra.MinimumNArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxAwait(cmd, args, opts)
+		},
+	}
+	cmd.Flags().StringVar(&opts.until, "until", tmux.AgentStateIdle.String(),
 		"Comma-separated agent states to wake on (active|waiting|idle)")
-	muxAwaitCmd.Flags().StringVar(&awaitFileFlag, "file", "",
+	cmd.Flags().StringVar(&opts.file, "file", "",
 		"Also wake when this path appears (OR-composed with the state signal)")
-	muxAwaitCmd.Flags().BoolVar(&awaitAfterActiveFlag, "after-active", false,
+	cmd.Flags().BoolVar(&opts.afterActive, "after-active", false,
 		"Require observing the active state before an --until state counts")
-	muxAwaitCmd.Flags().IntVar(&awaitTimeoutFlag, "timeout", awaitDefaultTimeoutSec,
+	cmd.Flags().IntVar(&opts.timeout, "timeout", awaitDefaultTimeoutSec,
 		"Seconds before reporting running (0 = wait indefinitely)")
-	muxAwaitCmd.Flags().StringVar(&awaitNotifyFlag, "notify", "",
+	cmd.Flags().StringVar(&opts.notify, "notify", "",
 		"Send a Web Push when the signal fires (optional message; default \"agent <target> is <report>\")")
-	muxAwaitCmd.Flags().Lookup("notify").NoOptDefVal = awaitFlagAuto
-	muxAwaitCmd.Flags().BoolVar(&awaitAnyFlag, "any", false,
+	cmd.Flags().Lookup("notify").NoOptDefVal = awaitFlagAuto
+	cmd.Flags().BoolVar(&opts.anyFlag, "any", false,
 		"Accept one-or-more targets and wake on the FIRST to fire (report appends the firing pane)")
-	muxAwaitCmd.Flags().BoolVar(&awaitReadyFlag, "ready", false,
+	cmd.Flags().BoolVar(&opts.ready, "ready", false,
 		"Classify boot readiness as ready, settled, parked, narrow, running, or gone")
-	muxAwaitCmd.Flags().BoolVar(&awaitJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"Emit exactly one JSON document on stdout (the report word inside result; the human report line is suppressed)")
+	return cmd
 }
 
 // awaitDeps are the observer's test seams (the present.go pattern): the
@@ -213,27 +215,27 @@ const awaitDefaultTimeoutSec = 300
 // optionally notify. Under --json every in-RunE failure first writes the
 // ok:false envelope to stdout (code from the exit class, reason only for
 // gone) and still returns the error, so exit code and stderr are unchanged.
-func runMuxAwait(cmd *cobra.Command, args []string) error {
+func runMuxAwait(cmd *cobra.Command, args []string, opts muxAwaitOpts) error {
 	sink := newSink(cmd)
 	fail := func(err error) error {
-		if awaitJSONFlag {
+		if opts.asJSON {
 			sink.JSONError(envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
 		}
 		return err
 	}
-	if !awaitAnyFlag && len(args) != 1 {
+	if !opts.anyFlag && len(args) != 1 {
 		return fail(usageError(fmt.Errorf("await takes exactly one target without --any (got %d)", len(args))))
 	}
 	// --ready is a boot-readiness wait on a single pane — mixing it with the
 	// state/file conditions or the multi-target arm has no coherent semantics.
-	if awaitReadyFlag && (cmd.Flags().Changed("until") || awaitFileFlag != "" || awaitAfterActiveFlag || awaitAnyFlag) {
+	if opts.ready && (cmd.Flags().Changed("until") || opts.file != "" || opts.afterActive || opts.anyFlag) {
 		return fail(usageError(fmt.Errorf("--ready cannot combine with --until, --file, --after-active, or --any")))
 	}
-	until, err := parseUntilStates(awaitUntilFlag)
+	until, err := parseUntilStates(opts.until)
 	if err != nil {
 		return fail(usageError(err))
 	}
-	if awaitTimeoutFlag < 0 {
+	if opts.timeout < 0 {
 		return fail(usageError(fmt.Errorf("--timeout must be >= 0 (0 = indefinite)")))
 	}
 
@@ -241,13 +243,14 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 	if parent == nil {
 		parent = context.Background()
 	}
-	defaultServer := muxServer()
+	defaultServer := muxServer(cmd)
+	serverFlag := muxServerFlagValue(cmd)
 	serverChanged := cmd.Flags().Changed("server")
 
 	var cache targetResolverCache
 	resolved := make([]resolvedCLITarget, 0, len(args))
 	for _, arg := range args {
-		r, err := resolveMuxTarget(parent, arg, muxServerFlag, serverChanged, &cache)
+		r, err := resolveMuxTarget(parent, arg, serverFlag, serverChanged, &cache)
 		if err != nil {
 			return fail(err)
 		}
@@ -262,7 +265,7 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if !firstSelf {
-		if awaitAnyFlag || len(args) > 1 {
+		if opts.anyFlag || len(args) > 1 {
 			return fail(usageError(errors.New("mux await --any is not available on remote targets")))
 		}
 		return dispatchRemoteTarget(cmd, args, 0, false, resolved[0])
@@ -312,24 +315,24 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 		return d
 	}
 
-	if awaitReadyFlag {
+	if opts.ready {
 		// Only the readiness probe reads screen facts; observer-only waits do
 		// not need gig.
 		if err := loadGigFacts(parent, "xk mux await --ready"); err != nil {
 			return fail(err)
 		}
-		return runMuxAwaitReady(cmd, parent, primaryServer, panes[0], deps)
+		return runMuxAwaitReady(cmd, parent, primaryServer, panes[0], deps, opts)
 	}
 	observeStart := deps.now()
 	report, firedPane, err := awaitObserveMembers(parent, deps, depsFor, members, awaitParams{
 		until:       until,
-		file:        awaitFileFlag,
-		afterActive: awaitAfterActiveFlag,
-		timeout:     time.Duration(awaitTimeoutFlag) * time.Second,
+		file:        opts.file,
+		afterActive: opts.afterActive,
+		timeout:     time.Duration(opts.timeout) * time.Second,
 	})
 	observeElapsed := deps.now().Sub(observeStart)
 
-	if awaitJSONFlag {
+	if opts.asJSON {
 		if err != nil {
 			reason := ""
 			if report == "gone" {
@@ -339,11 +342,11 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 			// Fall through: a report-bearing failure (gone) still notifies,
 			// matching the text path and runMuxAwaitReady.
 		} else {
-			sink.JSONResult(awaitObserverReceipt(report, firedPane, panes, observeElapsed))
+			sink.JSONResult(awaitObserverReceipt(report, firedPane, panes, observeElapsed, opts.anyFlag))
 		}
 	} else {
 		line := report
-		if awaitAnyFlag && firedPane != "" {
+		if opts.anyFlag && firedPane != "" {
 			line = report + " " + firedPane
 		}
 		if line != "" {
@@ -353,12 +356,12 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 	// --notify fires only on a REAL signal (never on a refusal-class error
 	// before the wait even started), fail-silent per the rk notify contract.
 	if report != "" && cmd.Flags().Changed("notify") {
-		msg := awaitNotifyFlag
+		msg := opts.notify
 		if msg == awaitFlagAuto {
 			switch {
 			case firedPane != "":
 				msg = fmt.Sprintf("agent %s is %s", firedPane, report)
-			case awaitAnyFlag:
+			case opts.anyFlag:
 				msg = fmt.Sprintf("await --any is %s", report)
 			default:
 				msg = fmt.Sprintf("agent %s is %s", panes[0], report)
@@ -372,14 +375,14 @@ func runMuxAwait(cmd *cobra.Command, args []string) error {
 // awaitObserverReceipt builds the --json success document for the observer
 // path: file/running stay bare (no pane fired); a state word names the single
 // target, or under --any the firing pane; running carries the call-again hint.
-func awaitObserverReceipt(report, firedPane string, panes []string, elapsed time.Duration) awaitReceipt {
+func awaitObserverReceipt(report, firedPane string, panes []string, elapsed time.Duration, anyFlag bool) awaitReceipt {
 	rec := awaitReceipt{Report: report, ElapsedMs: elapsed.Milliseconds()}
 	switch report {
 	case "file":
 	case "running":
 		rec.Hint = awaitHintCallAgain
 	default:
-		if awaitAnyFlag {
+		if anyFlag {
 			rec.Target = firedPane
 		} else {
 			rec.Target = panes[0]
@@ -425,7 +428,12 @@ var muxAwaitReadyOnceFn = func(ctx context.Context, server, paneID string, opts 
 // muxReadyBufferNameFn derives the sentinel probe's per-invocation buffer name
 // (the muxBufferNameFn pattern) so a probe never clobbers a concurrent send
 // buffer. A var SOLELY so tests can pin it.
-var muxReadyBufferNameFn = func() string { return fmt.Sprintf("rk-ready-%d", os.Getpid()) }
+var (
+	muxReadyBufferSeq    atomic.Uint64
+	muxReadyBufferNameFn = func() string {
+		return fmt.Sprintf("rk-ready-%d-%d", os.Getpid(), muxReadyBufferSeq.Add(1))
+	}
+)
 
 // boundedPaneAgentState is the --ready state reader: the reconciled
 // @rk_pane_agent_state, each read under its own short timeout (the await
@@ -546,8 +554,8 @@ func mapReadyReport(paneID string, readiness inject.Readiness, err error) (ready
 // report, fail-silent per the rk notify contract). Under --json the receipt
 // carries the report word and detail instead of the text line; gone is the
 // ok:false envelope with reason "gone".
-func runMuxAwaitReady(cmd *cobra.Command, parent context.Context, server, paneID string, deps awaitDeps) error {
-	timeout := time.Duration(awaitTimeoutFlag) * time.Second
+func runMuxAwaitReady(cmd *cobra.Command, parent context.Context, server, paneID string, deps awaitDeps, opts muxAwaitOpts) error {
+	timeout := time.Duration(opts.timeout) * time.Second
 	observeStart := deps.now()
 	readiness, err := muxAwaitReadyFn(parent, server, paneID, timeout)
 	observeElapsed := deps.now().Sub(observeStart)
@@ -555,7 +563,7 @@ func runMuxAwaitReady(cmd *cobra.Command, parent context.Context, server, paneID
 	sink := newSink(cmd)
 	rep, err := mapReadyReport(paneID, readiness, err)
 	if err != nil {
-		if awaitJSONFlag {
+		if opts.asJSON {
 			sink.JSONError(envelopeError{Code: envelopeCodeForErr(err), Message: err.Error()})
 		}
 		return err
@@ -563,7 +571,7 @@ func runMuxAwaitReady(cmd *cobra.Command, parent context.Context, server, paneID
 	if rep.diag != "" {
 		fmt.Fprint(cmd.ErrOrStderr(), rep.diag)
 	}
-	if awaitJSONFlag {
+	if opts.asJSON {
 		if rep.reportErr != nil {
 			// gone: the pane is named in the message, never the error object.
 			sink.JSONError(envelopeError{Code: envelopeCodeOperational, Message: rep.reportErr.Error(), Reason: awaitReasonGone})
@@ -581,7 +589,7 @@ func runMuxAwaitReady(cmd *cobra.Command, parent context.Context, server, paneID
 	}
 	// --notify fires on the report, fail-silent per the rk notify contract.
 	if cmd.Flags().Changed("notify") {
-		msg := awaitNotifyFlag
+		msg := opts.notify
 		if msg == awaitFlagAuto {
 			msg = fmt.Sprintf("agent %s is %s", paneID, strings.Fields(rep.line)[0])
 		}

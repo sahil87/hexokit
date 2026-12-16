@@ -111,16 +111,8 @@ func tutorialTestCmd() (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
 	return cmd, outBuf, errBuf
 }
 
-// resetTutorialRole restores the --role flag to its default after a test
-// mutates it.
 func resetTutorialRole(t *testing.T) {
 	t.Helper()
-	f := tutorialCmd.Flags().Lookup("role")
-	if f == nil {
-		return
-	}
-	orig := f.Value.String()
-	t.Cleanup(func() { _ = tutorialCmd.Flags().Set("role", orig) })
 }
 
 // Outside tmux the command fails as an operational error (exit 1) with
@@ -132,7 +124,7 @@ func TestTutorialOutsideTmuxErrors(t *testing.T) {
 	t.Cleanup(func() { tutorialOriginalTMUXFn = origTMUX })
 
 	cmd, _, _ := tutorialTestCmd()
-	err := runTutorial(cmd)
+	err := runTutorial(cmd, riff.RoleFast)
 	if err == nil {
 		t.Fatal("runTutorial() = nil, want a precondition error")
 	}
@@ -153,6 +145,7 @@ func TestTutorialOutsideTmuxErrors(t *testing.T) {
 
 // The --role flag's declared default is "fast"; the fab-era --tier flag is gone.
 func TestTutorialRoleFlagDefault(t *testing.T) {
+	tutorialCmd := newTutorialCmd()
 	f := tutorialCmd.Flags().Lookup("role")
 	if f == nil {
 		t.Fatal("tutorialCmd has no --role flag")
@@ -168,18 +161,14 @@ func TestTutorialRoleFlagDefault(t *testing.T) {
 // The --role value reaches launcher resolution verbatim — default "fast" when
 // the flag is omitted, the override when set.
 func TestTutorialRolePlumbing(t *testing.T) {
-	resetTutorialRole(t)
 	for _, tc := range []struct{ name, flagValue, want string }{
 		{"default fast", "fast", "fast"},
 		{"override", "review", "review"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := tutorialCmd.Flags().Set("role", tc.flagValue); err != nil {
-				t.Fatalf("set --role: %v", err)
-			}
 			s := stubTutorialSeams(t, "@3\tother\n")
 			cmd, _, _ := tutorialTestCmd()
-			if err := runTutorial(cmd); err != nil {
+			if err := runTutorial(cmd, tc.flagValue); err != nil {
 				t.Fatalf("runTutorial() = %v", err)
 			}
 			if s.tier != tc.want {
@@ -192,10 +181,9 @@ func TestTutorialRolePlumbing(t *testing.T) {
 // The launcher resolution is rooted at the git root of the process cwd (the
 // riff CLI's own derivation; empty tolerated outside a repo).
 func TestTutorialLauncherRepoRoot(t *testing.T) {
-	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n")
 	cmd, _, _ := tutorialTestCmd()
-	if err := runTutorial(cmd); err != nil {
+	if err := runTutorial(cmd, riff.RoleFast); err != nil {
 		t.Fatalf("runTutorial() = %v", err)
 	}
 	cwd, err := os.Getwd()
@@ -255,10 +243,9 @@ func TestFindTutorialWindowID(t *testing.T) {
 // its @N id — no new window is created, no delivery runs, and the switch is
 // reported.
 func TestTutorialSelectsExistingWindow(t *testing.T) {
-	resetTutorialRole(t)
 	s := stubTutorialSeams(t, "@3\tother\n@7\ttutorial\n")
 	cmd, outBuf, _ := tutorialTestCmd()
-	if err := runTutorial(cmd); err != nil {
+	if err := runTutorial(cmd, riff.RoleFast); err != nil {
 		t.Fatalf("runTutorial() = %v", err)
 	}
 	want := []tutorialCall{
@@ -289,11 +276,9 @@ func TestTutorialSelectsExistingWindow(t *testing.T) {
 // kickoff is delivered through the inject composite targeting that pane on the
 // caller's server. No degrade note is printed on the happy path.
 func TestTutorialOpensNewWindowAndDeliversKickoff(t *testing.T) {
-	resetTutorialRole(t)
-	_ = tutorialCmd.Flags().Set("role", "fast")
 	s := stubTutorialSeams(t, "@3\tother\n")
 	cmd, outBuf, errBuf := tutorialTestCmd()
-	if err := runTutorial(cmd); err != nil {
+	if err := runTutorial(cmd, riff.RoleFast); err != nil {
 		t.Fatalf("runTutorial() = %v", err)
 	}
 	cwd, err := os.Getwd()
@@ -349,7 +334,7 @@ func TestTutorialDeliveryDegradesToPasteNote(t *testing.T) {
 	t.Cleanup(func() { tutorialResolveAgentFn = origResolve })
 
 	cmd, outBuf, errBuf := tutorialTestCmd()
-	if err := runTutorial(cmd); err != nil {
+	if err := runTutorial(cmd, riff.RoleFast); err != nil {
 		t.Fatalf("runTutorial() = %v, want nil (delivery miss degrades, never errors)", err)
 	}
 	if !strings.Contains(outBuf.String(), "Opened tutorial tab") {
@@ -370,7 +355,7 @@ func TestTutorialListWindowsFailure(t *testing.T) {
 	t.Cleanup(func() { tutorialRunOutputFn = origOut })
 
 	cmd, _, _ := tutorialTestCmd()
-	err := runTutorial(cmd)
+	err := runTutorial(cmd, riff.RoleFast)
 	var ece *riff.ExitCodeError
 	if !errors.As(err, &ece) || ece.Code != riff.ExitSubprocess {
 		t.Errorf("runTutorial() error = %v, want *riff.ExitCodeError code %d", err, riff.ExitSubprocess)

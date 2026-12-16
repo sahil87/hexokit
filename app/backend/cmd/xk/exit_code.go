@@ -48,11 +48,13 @@ const flagGroupPrefix = "if any flags in the group "
 // ExitCodeError so the HTTP frontend can classify engine failures too — the CLI
 // maps riff.ExitCodeError in runRiffWithExitCode).
 type exitCodeError struct {
-	code int
-	msg  string
+	code  int
+	msg   string
+	cause error
 }
 
 func (e *exitCodeError) Error() string { return e.msg }
+func (e *exitCodeError) Unwrap() error { return e.cause }
 
 // usageError wraps err as a usage-class error (exit 2). The message is preserved
 // verbatim — Error() returns err.Error() unchanged — so cobra's existing stderr

@@ -28,42 +28,42 @@ import (
 // --json, liveness-probed to separate it from a dead socket), 1 operational,
 // 2 usage.
 
-var (
-	muxSessionsJSONFlag bool
-	muxSessionsAllFlag  bool
-)
+type muxSessionsOpts struct {
+	asJSON bool
+	all    bool
+}
 
-var muxSessionsCmd = &cobra.Command{
-	Use:   "sessions [--json] [--all]",
-	Short: "Enumerate the server's sessions with derived roles",
-	Long: "List one row per session on the resolved tmux server: name, derived role, " +
-		"attached viewer count, window count, and start path. Roles derive from the " +
-		"session name at request time — `user` for ordinary sessions, and `pin` " +
-		"(`_rk-pin-*` board pin-sessions), `iso` (`_rk-iso-*`), `control` (the `_rk-ctl` anchor), " +
-		"`operator` (`_rk-operator`), `conductor` (`_rk-conductor`), or `reserved` (any other `_rk-*` name) for " +
-		"HexoKit infrastructure. By default only `user` sessions list — the " +
-		"spawn-candidate set a caller wants; --all includes infrastructure " +
-		"rows labeled with their roles. Session-group copies fold onto their " +
-		"leader, and the attached count credits viewers to the leader row. " +
-		"Substrate facts only — no change/stage fields.\n\n" +
-		"--json emits the machine-readable array, wrapped in the standard " +
-		"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
-		"family's -L/--server flag (default: your own server, from $TMUX).",
-	Example: `  xk mux sessions
+func newMuxSessionsCmd() *cobra.Command {
+	var opts muxSessionsOpts
+	cmd := &cobra.Command{
+		Use:   "sessions [--json] [--all]",
+		Short: "Enumerate the server's sessions with derived roles",
+		Long: "List one row per session on the resolved tmux server: name, derived role, " +
+			"attached viewer count, window count, and start path. Roles derive from the " +
+			"session name at request time — `user` for ordinary sessions, and `pin` " +
+			"(`_rk-pin-*` board pin-sessions), `iso` (`_rk-iso-*`), `control` (the `_rk-ctl` anchor), " +
+			"`operator` (`_rk-operator`), `conductor` (`_rk-conductor`), or `reserved` (any other `_rk-*` name) for " +
+			"HexoKit infrastructure. By default only `user` sessions list — the " +
+			"spawn-candidate set a caller wants; --all includes infrastructure " +
+			"rows labeled with their roles. Session-group copies fold onto their " +
+			"leader, and the attached count credits viewers to the leader row. " +
+			"Substrate facts only — no change/stage fields.\n\n" +
+			"--json emits the machine-readable array, wrapped in the standard " +
+			"{\"ok\":true,\"result\":…} envelope. The server resolves via the " +
+			"family's -L/--server flag (default: your own server, from $TMUX).",
+		Example: `  xk mux sessions
   xk mux sessions --all
   xk mux sessions --json
   xk mux sessions -L foo --all --json`,
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		return runMuxSessions(cmd)
-	},
-}
-
-func init() {
-	muxSessionsCmd.Flags().BoolVar(&muxSessionsJSONFlag, "json", false,
-		"Output as JSON")
-	muxSessionsCmd.Flags().BoolVar(&muxSessionsAllFlag, "all", false,
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runMuxSessions(cmd, opts)
+		},
+	}
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Output as JSON")
+	cmd.Flags().BoolVar(&opts.all, "all", false,
 		"Include infrastructure sessions (pin/iso/control/operator/conductor/reserved roles)")
+	return cmd
 }
 
 // muxSessions*Fn are package-level seams so runMuxSessions can be tested
@@ -80,7 +80,7 @@ var (
 
 // runMuxSessions is the testable core: resolve server → enumerate → filter →
 // render (table / json).
-func runMuxSessions(cmd *cobra.Command) error {
+func runMuxSessions(cmd *cobra.Command, opts muxSessionsOpts) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
@@ -88,7 +88,7 @@ func runMuxSessions(cmd *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(parent, muxCmdTimeout)
 	defer cancel()
 
-	server := muxServer()
+	server := muxServer(cmd)
 	sink := newSink(cmd)
 
 	facts, err := muxSessionsFactsFn(ctx, server)
@@ -107,13 +107,13 @@ func runMuxSessions(cmd *cobra.Command) error {
 
 	rows := []tmux.SessionFacts{}
 	for _, f := range facts {
-		if !muxSessionsAllFlag && f.Role != tmux.SessionRoleUser {
+		if !opts.all && f.Role != tmux.SessionRoleUser {
 			continue
 		}
 		rows = append(rows, f)
 	}
 
-	if muxSessionsJSONFlag {
+	if opts.asJSON {
 		return sink.Envelope(rows, nil)
 	}
 

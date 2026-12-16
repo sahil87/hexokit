@@ -44,12 +44,12 @@ func stubConductor(t *testing.T) (dir string, exit *int) {
 	oldServer, oldDaemon := conductorHomeServer, conductorDaemonSessionFn
 	oldFind, oldLaunch := conductorFindFn, conductorLaunchFn
 	oldPreset, oldAgent := conductorResolvePresetFn, operatorResolveAgentFn
-	oldDeliver, oldExit := conductorDeliverFn, exitFn
+	oldDeliver := conductorDeliverFn
 	t.Cleanup(func() {
 		conductorHomeServer, conductorDaemonSessionFn = oldServer, oldDaemon
 		conductorFindFn, conductorLaunchFn = oldFind, oldLaunch
 		conductorResolvePresetFn, operatorResolveAgentFn = oldPreset, oldAgent
-		conductorDeliverFn, exitFn = oldDeliver, oldExit
+		conductorDeliverFn = oldDeliver
 	})
 
 	conductorHomeServer = conductorTestServer
@@ -70,9 +70,7 @@ func stubConductor(t *testing.T) (dir string, exit *int) {
 		t.Error("unexpected kickoff delivery")
 		return inject.Readiness(0), nil
 	}
-	exit = new(int)
-	exitFn = func(code int) { *exit = code }
-	return filepath.Join(stateHome, apphome.Name, "conductor"), exit
+	return filepath.Join(stateHome, apphome.Name, "conductor"), new(int)
 }
 
 func conductorTestCommand(ctx context.Context, jsonOutput bool) (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
@@ -109,11 +107,11 @@ func readConductorReceipt(t *testing.T, stdout []byte, created bool) {
 }
 
 func TestConductorDaemonDown(t *testing.T) {
-	dir, exit := stubConductor(t)
+	dir, _ := stubConductor(t)
 	conductorDaemonSessionFn = func(context.Context, string) (string, error) { return "", nil }
 	cmd, stdout, stderr := conductorTestCommand(t.Context(), true)
-	if err := runConductorWithExitCode(cmd, nil); err == nil || *exit != 1 {
-		t.Fatalf("error = %v, exit = %d, want exit 1", err, *exit)
+	if err := runConductorWithExitCode(cmd, nil); err == nil || exitCode(err) != 1 {
+		t.Fatalf("error = %v, exit = %d, want exit 1", err, exitCode(err))
 	}
 	if !strings.Contains(stderr.String(), "daemon is not running") || !strings.Contains(stderr.String(), "xk daemon start") {
 		t.Errorf("stderr = %q, want the daemon failure and start command", stderr)
@@ -306,11 +304,11 @@ func TestConductorTmuxFailure(t *testing.T) {
 	requireConductorTmuxError(t, exit, "tmux failed")
 }
 
-func requireConductorTmuxError(t *testing.T, exit *int, diagnostic string) {
+func requireConductorTmuxError(t *testing.T, _ *int, diagnostic string) {
 	t.Helper()
 	cmd, stdout, stderr := conductorTestCommand(t.Context(), true)
-	if err := runConductorWithExitCode(cmd, nil); err == nil || *exit != 3 {
-		t.Fatalf("error = %v, exit = %d, want exit 3", err, *exit)
+	if err := runConductorWithExitCode(cmd, nil); err == nil || exitCode(err) != 3 {
+		t.Fatalf("error = %v, exit = %d, want exit 3", err, exitCode(err))
 	}
 	var reply envelopeFail
 	if err := json.Unmarshal(stdout.Bytes(), &reply); err != nil || reply.OK || reply.Error == nil || reply.Error.Code != envelopeCodeOperational {

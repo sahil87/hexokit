@@ -3,35 +3,41 @@ package main
 import (
 	"testing"
 
-	"hexokit/internal/tmux"
+	"github.com/spf13/cobra"
 )
 
 // TestMuxServerResolution pins the -L > $TMUX-derived > default precedence.
 func TestMuxServerResolution(t *testing.T) {
-	origFlag, origTMUX := muxServerFlag, muxOriginalTMUXFn
-	t.Cleanup(func() { muxServerFlag, muxOriginalTMUXFn = origFlag, origTMUX })
+	origTMUX := muxOriginalTMUXFn
+	t.Cleanup(func() { muxOriginalTMUXFn = origTMUX })
 
-	muxServerFlag = ""
-	muxOriginalTMUXFn = func() string { return tmux.OriginalTMUX }
+	newMuxLeaf := func(serverFlag string) *cobra.Command {
+		root := newRootCmd()
+		leaf := findSubcmd(t, root, "mux", "panes")
+		if serverFlag != "" {
+			if err := leaf.ParseFlags([]string{"-L", serverFlag}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return leaf
+	}
 
 	muxOriginalTMUXFn = func() string { return "/tmp/tmux-1000/dev,123,0" }
-	if got := muxServer(); got != "dev" {
+	if got := muxServer(newMuxLeaf("")); got != "dev" {
 		t.Errorf("muxServer() = %q, want %q (socket basename)", got, "dev")
 	}
 
-	muxServerFlag = "other"
-	if got := muxServer(); got != "other" {
+	if got := muxServer(newMuxLeaf("other")); got != "other" {
 		t.Errorf("muxServer() = %q, want -L flag to win", got)
 	}
-	muxServerFlag = ""
 
 	muxOriginalTMUXFn = func() string { return "" }
-	if got := muxServer(); got != "default" {
+	if got := muxServer(newMuxLeaf("")); got != "default" {
 		t.Errorf("muxServer() = %q, want %q outside tmux", got, "default")
 	}
 
 	muxOriginalTMUXFn = func() string { return ",," }
-	if got := muxServer(); got != "default" {
+	if got := muxServer(newMuxLeaf("")); got != "default" {
 		t.Errorf("muxServer() = %q, want %q for a malformed $TMUX", got, "default")
 	}
 }
@@ -42,7 +48,7 @@ func TestMuxServerResolution(t *testing.T) {
 func TestMuxFamilyRegistered(t *testing.T) {
 	found := false
 	count := 0
-	for _, c := range rootCmd.Commands() {
+	for _, c := range newRootCmd().Commands() {
 		if c.Name() == "mux" {
 			count++
 			for _, sub := range c.Commands() {

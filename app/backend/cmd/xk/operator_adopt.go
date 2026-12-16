@@ -14,10 +14,11 @@ import (
 // file into rk's own. The source is read-only (never written, locked,
 // renamed, or converted on disk); nothing else invokes adopt.
 
-var operatorAdoptCmd = &cobra.Command{
-	Use:   "adopt [--from <fab-state.yaml>] [-L <server>] [--dry-run] [--json]",
-	Short: "Import fab's operator state file into rk's (read-only, never clobbers)",
-	Long: `Import the tracked items and branch_map of fab's operator state file into rk's
+func newOperatorAdoptCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "adopt [--from <fab-state.yaml>] [-L <server>] [--dry-run] [--json]",
+		Short: "Import fab's operator state file into rk's (read-only, never clobbers)",
+		Long: `Import the tracked items and branch_map of fab's operator state file into rk's
 own state file for the server. The fab file is only read. Legacy shapes (the
 monitored, watches, autopilot, and notes sections, and retired fab-change
 items) convert in memory. Each fab note item's text becomes its first note;
@@ -44,18 +45,16 @@ Exit codes:
   0  adopted, nothing to adopt, or dry-run complete
   1  operational failure (unreadable source, running legacy queue, state file busy)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorAdopt,
-}
-
-func init() {
-	f := operatorAdoptCmd.Flags()
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorAdopt,
+	}
+	f := cmd.Flags()
 	f.String("from", "", "fab operator state file to read (default: fab's file for this server)")
 	f.StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
 	f.Bool("dry-run", false, "compute and report everything, write nothing")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorCmd.AddCommand(operatorAdoptCmd)
+	return cmd
 }
 
 func runOperatorAdopt(cmd *cobra.Command, args []string) error {
@@ -79,7 +78,7 @@ func runOperatorAdopt(cmd *cobra.Command, args []string) error {
 	if source == "" {
 		server, _ := cmd.Flags().GetString("server")
 		if server == "" {
-			server = cliServerLabel(operatorOriginalTMUXFn())
+			server = cliServerLabel(operatorOriginalTMUXFor(operatorTrackContext(cmd)))
 		}
 		source, err = cron.FabOperatorStatePath(cron.FabOperatorSlug(operatorSocketPathFn(operatorTrackContext(cmd), server)))
 		if err != nil {

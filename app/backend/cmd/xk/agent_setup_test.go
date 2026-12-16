@@ -176,18 +176,13 @@ func TestAgentSetupFamilyMemberNoDeprecation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs([]string{"agent", "setup", "--dry-run"})
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-		_ = agentSetupFamilyCmd.Flags().Set("dry-run", "false")
-	})
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs([]string{"agent", "setup", "--dry-run"})
 
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("agent setup --dry-run via rootCmd.Execute() error: %v", err)
+	if err := root.Execute(); err != nil {
+		t.Fatalf("agent setup --dry-run via Execute() error: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "agent hooks: will install through gig") {
 		t.Errorf("agent setup --dry-run must render the hooks summary, got stdout: %q", stdout.String())

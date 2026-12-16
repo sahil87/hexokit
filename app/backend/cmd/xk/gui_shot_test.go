@@ -301,7 +301,7 @@ func mustGetwd(t *testing.T) string {
 
 func TestGuiShotRegisteredOnGuiTree(t *testing.T) {
 	var shotCmd *cobra.Command
-	for _, c := range guiCmd.Commands() {
+	for _, c := range newGuiCmd().Commands() {
 		if c.Name() == "shot" {
 			shotCmd = c
 		}

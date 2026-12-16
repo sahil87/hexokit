@@ -57,13 +57,8 @@ func richCheckResult() operator.CheckResult {
 }
 
 func TestOperatorCheckRegisteredAndDocumented(t *testing.T) {
-	var found bool
-	for _, c := range operatorCmd.Commands() {
-		found = found || c.Name() == "check"
-	}
-	if !found {
-		t.Fatal("check is not registered on operatorCmd")
-	}
+	operatorCmd := newOperatorCmd()
+	operatorCheckCmd := findSubcmd(t, operatorCmd, "check")
 	for _, name := range []string{"server", "json"} {
 		if operatorCheckCmd.Flags().Lookup(name) == nil {
 			t.Errorf("check lacks --%s", name)
@@ -85,7 +80,7 @@ func TestOperatorCheckRegisteredAndDocumented(t *testing.T) {
 }
 
 func TestOperatorCheckAppearsInHelpDumpAndNotInTheMCPTable(t *testing.T) {
-	doc := buildDump(rootCmd, displayVersion())
+	doc := buildDump(newRootCmd(), displayVersion())
 	op, ok := childByName(doc.Root, "operator")
 	if !ok {
 		t.Fatal("help-dump has no operator command")

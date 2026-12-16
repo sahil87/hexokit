@@ -38,13 +38,8 @@ func wake(t *testing.T, args ...string) (string, string, error) {
 }
 
 func TestOperatorWakeRegisteredAndDocumented(t *testing.T) {
-	var found bool
-	for _, c := range operatorCmd.Commands() {
-		found = found || c.Name() == "wake"
-	}
-	if !found {
-		t.Fatal("wake is not registered on operatorCmd")
-	}
+	operatorCmd := newOperatorCmd()
+	operatorWakeCmd := findSubcmd(t, operatorCmd, "wake")
 	for _, name := range []string{"server", "reason", "json"} {
 		if operatorWakeCmd.Flags().Lookup(name) == nil {
 			t.Errorf("wake lacks --%s", name)
@@ -168,7 +163,7 @@ func TestOperatorWakeWriteFailureIsOperational(t *testing.T) {
 }
 
 func TestOperatorWakeAppearsInHelpDump(t *testing.T) {
-	doc := buildDump(rootCmd, displayVersion())
+	doc := buildDump(newRootCmd(), displayVersion())
 	op, ok := childByName(doc.Root, "operator")
 	if !ok {
 		t.Fatal("help-dump has no operator command")

@@ -40,12 +40,14 @@ type gigContextAnswer struct {
 // belongs to. Outside tmux, with nothing set, or on any error it prints nothing
 // and exits 0, which gig reads as "nothing to say". It queries tmux directly
 // and never the daemon.
-var gigContextCmd = &cobra.Command{
-	Use:    "gig-context",
-	Hidden: true,
-	Short:  "gig context hook: print the agent preset for this tmux pane",
-	Args:   cobra.NoArgs,
-	RunE:   runGigContext,
+func newGigContextCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "gig-context",
+		Hidden: true,
+		Short:  "gig context hook: print the agent preset for this tmux pane",
+		Args:   cobra.NoArgs,
+		RunE:   runGigContext,
+	}
 }
 
 func runGigContext(cmd *cobra.Command, _ []string) error {

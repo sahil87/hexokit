@@ -55,10 +55,6 @@ func newInitConfCmd(use string, deprecated bool) *cobra.Command {
 	return c
 }
 
-var (
-	// initConfFamilyCmd is the `rk mux init-conf` family member.
-	initConfFamilyCmd = newInitConfCmd("init-conf", false)
-	// initConfAliasCmd is the hidden deprecation alias kept at the root so the
-	// old human-typed form keeps working while pointing at the new one.
-	initConfAliasCmd = newInitConfCmd("init-conf", true)
-)
+func newInitConfAliasCmd() *cobra.Command {
+	return newInitConfCmd("init-conf", true)
+}

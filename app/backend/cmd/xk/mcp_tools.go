@@ -15,37 +15,41 @@ import (
 
 const mcpDescriptionWidth = 72
 
-var (
-	mcpToolsJSON bool
-
-	mcpToolsCmd = &cobra.Command{
+func newMCPToolsCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
 		Use:          "tools [tool...]",
 		Short:        "List MCP tools and their inputs on a daemon",
 		Long:         "List MCP tools on a daemon. Pass tool names to limit the listing or --json for full schemas and annotations.",
 		Example:      "  xk mcp tools capture --host http://build-1:6123 --json",
 		Args:         usageArgs(cobra.ArbitraryArgs),
 		SilenceUsage: true,
-		RunE:         runMCPTools,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMCPTools(cmd, args, asJSON)
+		},
 	}
-)
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the full listing as a JSON envelope")
+	return cmd
+}
 
-func runMCPTools(cmd *cobra.Command, args []string) error {
+func runMCPTools(cmd *cobra.Command, args []string, asJSON bool) error {
 	sink := newSink(cmd)
+	rawHost := commandHostValue(cmd)
 	host, err := resolveCommandMCPHost(cmd)
 	if err != nil {
-		return writeMCPError(sink, mcpToolsJSON, mcpHostError(host, err))
+		return writeMCPError(sink, asJSON, mcpHostError(host, err))
 	}
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	list, err := client.ListTools(cmd.Context())
 	if err != nil {
-		return writeMCPError(sink, mcpToolsJSON, mcpClientError(host, commandHost, err))
+		return writeMCPError(sink, asJSON, mcpClientError(host, rawHost, err))
 	}
 	tools, err := filterMCPTools(list.Tools, args)
 	if err != nil {
 		doc := envelopeError{Code: envelopeCodeUsage, Message: err.Error()}
-		return writeMCPError(sink, mcpToolsJSON, doc)
+		return writeMCPError(sink, asJSON, doc)
 	}
-	if mcpToolsJSON {
+	if asJSON {
 		return sink.Envelope(struct {
 			Endpoint string               `json:"endpoint"`
 			Server   mcpclient.ServerInfo `json:"server"`

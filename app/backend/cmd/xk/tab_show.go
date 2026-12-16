@@ -18,34 +18,35 @@ import (
 
 var _ = context.Background // tabContext's return type anchors the import
 
-var tabShowJSONFlag bool
-
-var tabShowCmd = &cobra.Command{
-	Use:   "show [@N] [--json]",
-	Short: "Dump every @rk_win_* option and canonical addresses of a tab",
-	Long: "Dump a tab's @rk_win_* tmux options (layout, web-tab family, code root)\n" +
-		"alongside its derived short address and canonical URL in one read:\n" +
-		"key<TAB>value rows sorted by key, so 'xk tab show | grep web_' works.\n" +
-		"--json prints the flat object inside the standard {\"ok\",\"result\"}\n" +
-		"envelope. Even a live tab with no @rk_win_* options emits short and url\n" +
-		"and exits 0.",
-	Args:         cobra.MaximumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runTabShow,
-}
-
-func init() {
-	tabShowCmd.Flags().BoolVar(&tabShowJSONFlag, "json", false,
+func newTabShowCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "show [@N] [--json]",
+		Short: "Dump every @rk_win_* option and canonical addresses of a tab",
+		Long: "Dump a tab's @rk_win_* tmux options (layout, web-tab family, code root)\n" +
+			"alongside its derived short address and canonical URL in one read:\n" +
+			"key<TAB>value rows sorted by key, so 'xk tab show | grep web_' works.\n" +
+			"--json prints the flat object inside the standard {\"ok\",\"result\"}\n" +
+			"envelope. Even a live tab with no @rk_win_* options emits short and url\n" +
+			"and exits 0.",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTabShow(cmd, args, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false,
 		"Print the options as a flat JSON object inside the {\"ok\",\"result\"} envelope")
+	return cmd
 }
 
-func runTabShow(cmd *cobra.Command, args []string) error {
+func runTabShow(cmd *cobra.Command, args []string, asJSON bool) error {
 	addrArg := ""
 	if len(args) == 1 {
 		addrArg = args[0]
 	}
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlagValue(cmd))
 	if err != nil {
 		return err
 	}
@@ -71,7 +72,7 @@ func runTabShow(cmd *cobra.Command, args []string) error {
 	}
 
 	sink := newSink(cmd)
-	if tabShowJSONFlag {
+	if asJSON {
 		if err := sink.Envelope(opts, nil); err != nil {
 			return fmt.Errorf("encoding window options: %w", err)
 		}

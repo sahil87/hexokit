@@ -29,10 +29,11 @@ type conductorReceipt struct {
 	URL     string `json:"url"`
 }
 
-var conductorCmd = &cobra.Command{
-	Use:   "conductor [--json]",
-	Short: "Start or locate the machine's Conductor agent",
-	Long: `The Conductor places and manages work across workspaces on this machine.
+func newConductorCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "conductor [--json]",
+		Short: "Start or locate the machine's Conductor agent",
+		Long: `The Conductor places and manages work across workspaces on this machine.
 Operators execute the individual plans. The Conductor runs in the
 _rk-conductor session on the rk-daemon tmux server.
 
@@ -48,12 +49,11 @@ Exit codes
   1  daemon unavailable or local setup failure
   2  usage error
   3  tmux subprocess failure`,
-	Args: cobra.NoArgs,
-	RunE: runConductorWithExitCode,
-}
-
-func init() {
-	conductorCmd.Flags().Bool("json", false, "Print one machine-readable receipt on stdout")
+		Args: cobra.NoArgs,
+		RunE: runConductorWithExitCode,
+	}
+	cmd.Flags().Bool("json", false, "Print one machine-readable receipt on stdout")
+	return cmd
 }
 
 var (

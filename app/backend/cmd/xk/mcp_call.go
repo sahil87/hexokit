@@ -14,10 +14,9 @@ import (
 
 const mcpInputLimit = 1 << 20
 
-var (
-	mcpCallInput string
-
-	mcpCallCmd = &cobra.Command{
+func newMCPCallCmd() *cobra.Command {
+	var rawInput string
+	cmd := &cobra.Command{
 		Use:   "call <tool>",
 		Short: "Run an MCP tool on a daemon and print its JSON envelope",
 		Long: "Run an MCP tool on a daemon. A call may change remote state. See tool annotations in 'xk mcp tools --json'.\n" +
@@ -26,13 +25,18 @@ var (
 		Example:      "  xk mcp call capture --host http://build-1:6123 --input '{\"target\":\"%3\"}'",
 		Args:         usageArgs(cobra.ExactArgs(1)),
 		SilenceUsage: true,
-		RunE:         runMCPCall,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMCPCall(cmd, args, rawInput)
+		},
 	}
-)
+	cmd.Flags().StringVar(&rawInput, "input", "{}", "Tool arguments as a JSON object, or - to read from stdin (up to 1 MiB)")
+	return cmd
+}
 
-func runMCPCall(cmd *cobra.Command, args []string) error {
+func runMCPCall(cmd *cobra.Command, args []string, rawInput string) error {
 	sink := newSink(cmd)
-	input, err := readMCPInput(mcpCallInput, cmd.InOrStdin())
+	rawHost := commandHostValue(cmd)
+	input, err := readMCPInput(rawInput, cmd.InOrStdin())
 	if err != nil {
 		return sink.Envelope(nil, err)
 	}
@@ -43,7 +47,7 @@ func runMCPCall(cmd *cobra.Command, args []string) error {
 	client := mcpclient.Client{Endpoint: host.endpoint, Version: displayVersion()}
 	reply, err := client.CallTool(cmd.Context(), args[0], input)
 	if err != nil {
-		return writeMCPError(sink, true, mcpClientError(host, commandHost, err))
+		return writeMCPError(sink, true, mcpClientError(host, rawHost, err))
 	}
 	if reply.Omitted > 0 {
 		suffix := "s"

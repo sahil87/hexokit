@@ -12,8 +12,6 @@ import (
 
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/tmux"
-
-	"github.com/spf13/cobra"
 )
 
 // fakeProc models a process tree for the ancestor-walk tests: pid → (comm,
@@ -695,10 +693,9 @@ func TestParseProcStatusPPID(t *testing.T) {
 var agentHookForms = []struct {
 	name   string
 	prefix []string
-	cmd    *cobra.Command
 }{
-	{"family member (agent hook)", []string{"agent", "hook"}, agentHookFamilyCmd},
-	{"permanent root alias (agent-hook)", []string{"agent-hook"}, agentHookAliasCmd},
+	{"family member (agent hook)", []string{"agent", "hook"}},
+	{"permanent root alias (agent-hook)", []string{"agent-hook"}},
 }
 
 func TestAgentHookCmdNeverErrorsOnMalformedInvocation(t *testing.T) {
@@ -719,9 +716,9 @@ func TestAgentHookCmdNeverErrorsOnMalformedInvocation(t *testing.T) {
 	for _, form := range agentHookForms {
 		for _, args := range tail {
 			full := append(append([]string{}, form.prefix...), args...)
-			_ = form.cmd.Flags().Set("agent", "claude") // reset the per-instance flag binding between runs
-			rootCmd.SetArgs(full)
-			err := rootCmd.Execute()
+			root := newRootCmd()
+			root.SetArgs(full)
+			err := root.Execute()
 			if err != nil {
 				t.Errorf("rk %v returned error %v; must always be nil (never-fail contract)", full, err)
 			}
@@ -750,9 +747,9 @@ func TestAgentHookCmdAliasParityOnWritePath(t *testing.T) {
 
 	for _, form := range agentHookForms {
 		rec := captureWrite(t)
-		_ = form.cmd.Flags().Set("agent", "claude")
-		rootCmd.SetArgs(append(append([]string{}, form.prefix...), "--agent", "claude", "active"))
-		if err := rootCmd.Execute(); err != nil {
+		root := newRootCmd()
+		root.SetArgs(append(append([]string{}, form.prefix...), "--agent", "claude", "active"))
+		if err := root.Execute(); err != nil {
 			t.Fatalf("%s: Execute() = %v, want nil (never-fail)", form.name, err)
 		}
 		if !rec.called || rec.pane != "%7" || rec.state != agentStateActive {
@@ -774,9 +771,10 @@ func TestAgentHookAcceptsTheHookFormatFlag(t *testing.T) {
 	t.Cleanup(func() { processCommFn = origComm })
 
 	rec := captureWrite(t)
-	rootCmd.SetArgs([]string{"agent", "hook", "--agent", "claude", "--chat-field=session_id",
+	root := newRootCmd()
+	root.SetArgs([]string{"agent", "hook", "--agent", "claude", "--chat-field=session_id",
 		"--mid-turn-sources=compact", "--idle-field=", "--hook-format=" + gigfacts.HookFormat, "turn_start"})
-	if err := rootCmd.Execute(); err != nil {
+	if err := root.Execute(); err != nil {
 		t.Fatalf("Execute() = %v, want nil (never-fail)", err)
 	}
 	if !rec.called || rec.state != agentStateActive {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hexokit/internal/cron"
+	"hexokit/internal/mcp"
 	"hexokit/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -25,44 +26,53 @@ import (
 // path is built — slugs are tmux socket names, and the closed alphabet is what
 // keeps a crafted socket name from traversing the state dir.
 
-var cronServerFlag string
-
-var cronCmd = &cobra.Command{
-	Use:   "cron",
-	Short: "Scheduled agent prompts (add, edit, list, rm, mute, pin, tick)",
-	Long: "Durable, server-scoped cron entries for agent panes: `add` records an " +
-		"entry (a prompt plus a schedule — `--every`, `--idle-every`, `--backoff`, " +
-		"`--cron`, or a one-shot with `--in`, `--at`, or `--once --wake-on plan-done --group <name>`, which fires once and is then removed) " +
-		"in the resolved server's intent file, auto-capturing the caller's pane " +
-		"as creator and default target. With an explicit target, --target-server " +
-		"can name another tmux server on the same machine. In respawn argv, {server} " +
-		"is the tmux server the target lives on, the entry's own unless --target-server names another. " +
-		"--fresh-after lets a one-shot with a role target and a respawn command restart an idle agent before delivery. " +
-		"This is not a system cron. The prompt is text for an agent — at fire time " +
-		"rk types it into the target agent's chat through the injection engine " +
-		"and presses Enter, exactly as if a person had typed it; it is never run " +
-		"as a command — to run a command, ask the agent to run it. `list` prints " +
-		"the entries and their last " +
-		"delivery, derived from disk only (no tmux probes); `edit` changes one " +
-		"entry's schedule or policies in place (target and creator are " +
-		"immutable); `rm`, `mute`, and " +
-		"`pin` mutate one entry by id; `tick` runs one evaluation sweep across " +
-		"every live server — flock-guarded, idempotent, safe to invoke " +
-		"repeatedly. Entry files live under $XDG_STATE_HOME/hexokit/cron/, keyed " +
-		"by tmux server name: -L wins, else your own server (from $TMUX), else " +
-		"the default server. Agent briefing: `xk skill cron`.",
+func newCronCmd() *cobra.Command {
+	var serverFlag string
+	cmd := &cobra.Command{
+		Use:   "cron",
+		Short: "Scheduled agent prompts (add, edit, list, rm, mute, pin, tick)",
+		Long: "Durable, server-scoped cron entries for agent panes: `add` records an " +
+			"entry (a prompt plus a schedule — `--every`, `--idle-every`, `--backoff`, " +
+			"`--cron`, or a one-shot with `--in`, `--at`, or `--once --wake-on plan-done --group <name>`, which fires once and is then removed) " +
+			"in the resolved server's intent file, auto-capturing the caller's pane " +
+			"as creator and default target. With an explicit target, --target-server " +
+			"can name another tmux server on the same machine. In respawn argv, {server} " +
+			"is the tmux server the target lives on, the entry's own unless --target-server names another. " +
+			"--fresh-after lets a one-shot with a role target and a respawn command restart an idle agent before delivery. " +
+			"This is not a system cron. The prompt is text for an agent — at fire time " +
+			"rk types it into the target agent's chat through the injection engine " +
+			"and presses Enter, exactly as if a person had typed it; it is never run " +
+			"as a command — to run a command, ask the agent to run it. `list` prints " +
+			"the entries and their last " +
+			"delivery, derived from disk only (no tmux probes); `edit` changes one " +
+			"entry's schedule or policies in place (target and creator are " +
+			"immutable); `rm`, `mute`, and " +
+			"`pin` mutate one entry by id; `tick` runs one evaluation sweep across " +
+			"every live server — flock-guarded, idempotent, safe to invoke " +
+			"repeatedly. Entry files live under $XDG_STATE_HOME/hexokit/cron/, keyed " +
+			"by tmux server name: -L wins, else your own server (from $TMUX), else " +
+			"the default server. Agent briefing: `xk skill cron`.",
+	}
+	cmd.PersistentFlags().StringVarP(&serverFlag, "server", "L", "",
+		"tmux server name (entry-file-scoped verbs: add/edit/list/rm/mute/pin; default: the caller's own server from $TMUX, else the default server)")
+	cmd.AddCommand(
+		newCronAddCmd(),
+		newCronEditCmd(),
+		newCronListCmd(),
+		newCronRmCmd(),
+		newCronMuteCmd(),
+		newCronPinCmd(),
+		newCronTickCmd(),
+	)
+	return cmd
 }
 
-func init() {
-	cronCmd.PersistentFlags().StringVarP(&cronServerFlag, "server", "L", "",
-		"tmux server name (entry-file-scoped verbs: add/edit/list/rm/mute/pin; default: the caller's own server from $TMUX, else the default server)")
-	cronCmd.AddCommand(cronAddCmd)
-	cronCmd.AddCommand(cronEditCmd)
-	cronCmd.AddCommand(cronListCmd)
-	cronCmd.AddCommand(cronRmCmd)
-	cronCmd.AddCommand(cronMuteCmd)
-	cronCmd.AddCommand(cronPinCmd)
-	cronCmd.AddCommand(cronTickCmd)
+func cronServerFlagValue(cmd *cobra.Command) string {
+	if cmd == nil {
+		return ""
+	}
+	v, _ := cmd.Flags().GetString("server")
+	return v
 }
 
 // cronRejectInheritedServerFlag refuses an explicitly-set inherited -L/--server
@@ -88,9 +98,12 @@ var cronDirFn = cron.DefaultDir
 // cronServer resolves the tmux server whose entry file the verb targets: -L
 // wins; else the caller's own server derived from the original $TMUX socket
 // basename; else the default server.
-func cronServer() string {
-	if cronServerFlag != "" {
-		return cronServerFlag
+func cronServer(cmd *cobra.Command) string {
+	if s := cronServerFlagValue(cmd); s != "" {
+		return s
+	}
+	if mcp.IsToolChild(cmdContext(cmd)) {
+		return "default"
 	}
 	tmuxEnv := cronOriginalTMUXFn()
 	if tmuxEnv == "" {
@@ -108,8 +121,8 @@ func cronServer() string {
 
 // cronSlug resolves the server and validates it as a cron file slug before any
 // path is built (a validated slug can never traverse the state dir).
-func cronSlug() (string, error) {
-	slug := cronServer()
+func cronSlug(cmd *cobra.Command) (string, error) {
+	slug := cronServer(cmd)
 	if !cron.ValidSlug(slug) {
 		return "", fmt.Errorf("invalid server slug %q (slugs match ^[A-Za-z0-9_-]+$; pass -L with a tmux socket name)", slug)
 	}

@@ -54,15 +54,8 @@ func writeAdoptSource(t *testing.T, content string) string {
 }
 
 func TestOperatorAdoptRegisteredUnderOperator(t *testing.T) {
-	var found bool
-	for _, c := range operatorCmd.Commands() {
-		if c.Name() == "adopt" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("adopt is not registered on operatorCmd")
-	}
+	operatorCmd := newOperatorCmd()
+	operatorAdoptCmd := findSubcmd(t, operatorCmd, "adopt")
 	for _, name := range []string{"from", "server", "dry-run", "json"} {
 		if operatorAdoptCmd.Flags().Lookup(name) == nil {
 			t.Errorf("adopt lacks --%s", name)

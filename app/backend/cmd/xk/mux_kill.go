@@ -21,10 +21,10 @@ import (
 // 1 operational (refusal, missing pane, tmux failure), 2 usage. No daemon
 // dependency (the rk present pattern).
 
-var (
-	muxKillForceFlag bool
-	muxKillJSONFlag  bool
-)
+type muxKillOpts struct {
+	force  bool
+	asJSON bool
+}
 
 // muxKillReceipt is the --json success document: the report word and the
 // resolved pane id the human line prints.
@@ -33,31 +33,32 @@ type muxKillReceipt struct {
 	Target string `json:"target"`
 }
 
-var muxKillCmd = &cobra.Command{
-	Use:   "kill <target> [--force]",
-	Short: "Kill a pane, gated on its agent state and server protection",
-	Long: "Kill the target pane, gated on its reconciled " + tmux.AgentStateOption + ": a pane " +
-		"whose agent is active or waiting (a pending human question) is refused " +
-		"— the refusal names the state on stderr, exits 1, and touches nothing. " +
-		"Idle and uninstrumented panes are killed. A pane on a protected server " +
-		"(rk-daemon, or one marked " + tmux.ProtectedOption + ") is refused the same way. " +
-		"--force skips both gates; the target's existence is still validated.\n\n" +
-		"Targets: %N (pane), @N (window — resolves to its agent pane), " +
-		"=session:window (exact). Bare session:window names are rejected.",
-	Example: `  xk mux kill %12
+func newMuxKillCmd() *cobra.Command {
+	var opts muxKillOpts
+	cmd := &cobra.Command{
+		Use:   "kill <target> [--force]",
+		Short: "Kill a pane, gated on its agent state and server protection",
+		Long: "Kill the target pane, gated on its reconciled " + tmux.AgentStateOption + ": a pane " +
+			"whose agent is active or waiting (a pending human question) is refused " +
+			"— the refusal names the state on stderr, exits 1, and touches nothing. " +
+			"Idle and uninstrumented panes are killed. A pane on a protected server " +
+			"(rk-daemon, or one marked " + tmux.ProtectedOption + ") is refused the same way. " +
+			"--force skips both gates; the target's existence is still validated.\n\n" +
+			"Targets: %N (pane), @N (window — resolves to its agent pane), " +
+			"=session:window (exact). Bare session:window names are rejected.",
+		Example: `  xk mux kill %12
   xk mux kill %12 --force
   xk mux kill @3`,
-	Args: usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxKill(cmd, args[0])
-	},
-}
-
-func init() {
-	muxKillCmd.Flags().BoolVar(&muxKillForceFlag, "force", false,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxKill(cmd, args[0], opts)
+		},
+	}
+	cmd.Flags().BoolVar(&opts.force, "force", false,
 		"Skip the agent-state and protected-server gates (the target must still exist)")
-	muxKillCmd.Flags().BoolVar(&muxKillJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"Emit the machine-readable envelope (exactly one JSON document on stdout)")
+	return cmd
 }
 
 // muxKill*Fn are package-level seams so runMuxKill can be tested without a
@@ -79,12 +80,12 @@ var (
 )
 
 // runMuxKill is the testable core: parse → resolve → gate → kill → report.
-func runMuxKill(cmd *cobra.Command, target string) error {
+func runMuxKill(cmd *cobra.Command, target string, opts muxKillOpts) error {
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
 	}
-	res, err := resolveMuxTarget(parent, target, muxServerFlag, cmd.Flags().Changed("server"), nil)
+	res, err := resolveMuxTarget(parent, target, muxServerFlagValue(cmd), cmd.Flags().Changed("server"), nil)
 	if err != nil {
 		return err
 	}
@@ -101,7 +102,7 @@ func runMuxKill(cmd *cobra.Command, target string) error {
 
 	server := res.Server
 	if server == "" {
-		server = muxServer()
+		server = muxServer(cmd)
 	}
 	sink := newSink(cmd)
 
@@ -112,7 +113,7 @@ func runMuxKill(cmd *cobra.Command, target string) error {
 
 	// The agent-state and protected-server gates. --force skips both but the
 	// target's existence is still validated (the mux_send.go --force pattern).
-	if muxKillForceFlag {
+	if opts.force {
 		ok, err := muxKillPaneExistsFn(ctx, paneID, server)
 		if err != nil {
 			return fmt.Errorf("check target pane: %w", err)
@@ -144,7 +145,7 @@ func runMuxKill(cmd *cobra.Command, target string) error {
 	if err := muxKillPaneFn(ctx, paneID, server); err != nil {
 		return fmt.Errorf("kill-pane: %w", err)
 	}
-	if muxKillJSONFlag {
+	if opts.asJSON {
 		sink.JSONResult(muxKillReceipt{Report: "killed", Target: paneID})
 		return nil
 	}

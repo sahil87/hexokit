@@ -26,20 +26,12 @@ import (
 
 func execHostsCtx(t *testing.T, ctx context.Context, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	resetHostsFlags()
-	t.Cleanup(resetHostsFlags)
 	var out, errBuf bytes.Buffer
-	rootCmd.SetOut(&out)
-	rootCmd.SetErr(&errBuf)
-	hostsLinkCmd.SetContext(ctx)
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetContext(context.Background())
-		hostsLinkCmd.SetContext(context.Background())
-	})
-	rootCmd.SetArgs(args)
-	err = rootCmd.ExecuteContext(ctx)
+	root := newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errBuf)
+	root.SetArgs(args)
+	err = root.ExecuteContext(ctx)
 	return out.String(), errBuf.String(), err
 }
 

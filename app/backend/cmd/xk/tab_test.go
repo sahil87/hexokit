@@ -17,8 +17,6 @@ import (
 	"hexokit/internal/hosts"
 	"hexokit/internal/inject"
 	"hexokit/internal/tmux"
-
-	"github.com/spf13/pflag"
 )
 
 // tabTestServer starts an isolated tmux server ("boot" session) and points
@@ -131,65 +129,23 @@ func tabTmuxDo(t *testing.T, server string, args ...string) {
 // classification run exactly as in production.
 func runTabCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetTabFlagState(t)
 	var stdout, stderr strings.Builder
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"tab"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"tab"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
 func TestTabHelpNamesWebMove(t *testing.T) {
-	if !strings.Contains(tabCmd.Long, "Add, remove, move, select, or list web tabs") {
-		t.Errorf("tab Long text omits the web move verb; got:\n%s", tabCmd.Long)
+	if !strings.Contains(newTabCmd().Long, "Add, remove, move, select, or list web tabs") {
+		t.Errorf("tab Long text omits the web move verb; got:\n%s", newTabCmd().Long)
 	}
 }
 
-// resetTabFlagState clears every tab-family flag value and Changed marker so
-// one Execute() run never bleeds into the next (the present_test.go idiom).
 func resetTabFlagState(t *testing.T) {
 	t.Helper()
-	reset := func() {
-		resetFlagChanged(tabCmd, "server")
-		resetFlagChanged(tabNewCmd, "session", "cwd", "name", "layout", "json", "ready", "timeout", "no-shell-fallback", "no-shell-profile")
-		// pflag resets argsLenAtDash only in Init, never in Parse, so a `--`
-		// from one Execute() run leaks into the next on the shared global
-		// commands. Init re-applies the name/error-handling cobra created the
-		// set with and clears the stale dash marker; registered flags and
-		// their values are untouched.
-		tabNewCmd.Flags().Init(tabNewCmd.DisplayName(), pflag.ContinueOnError)
-		resetFlagChanged(tabLayoutCmd, "add", "rm", "promote", "cycle", "json")
-		resetFlagChanged(tabCodeSetCmd, "json")
-		resetFlagChanged(tabWebCmd, "show", "json")
-		resetFlagChanged(tabWebLsCmd, "json")
-		resetFlagChanged(tabShowCmd, "json")
-		resetFlagChanged(tabUrlCmd, "short", "pane", "json")
-		resetFlagChanged(tabMarkCmd, "off")
-		resetFlagChanged(tabNoteCmd, "off")
-		resetFlagChanged(tabColorCmd, "off")
-		resetFlagChanged(tabFlairCmd, "off")
-		resetFlagChanged(tabOwnerCmd, "off")
-		tabServerFlag = ""
-		tabNewSessionFlag, tabNewCwdFlag, tabNewNameFlag, tabNewLayoutFlag = "", "", "", ""
-		tabNewJSONFlag, tabNewReadyFlag, tabNewNoShellFallbackFlag, tabNewNoShellProfileFlag = false, false, false, false
-		tabNewTimeoutFlag = awaitDefaultTimeoutSec
-		tabLayoutAddFlag, tabLayoutRmFlag, tabLayoutPromoteFlag, tabLayoutCycleFlag = "", "", "", false
-		tabLayoutJSONFlag = false
-		tabCodeSetJSONFlag = false
-		tabWebAddShowFlag, tabWebLsJSONFlag = false, false
-		tabWebJSONFlag = false
-		tabShowJSONFlag = false
-		tabURLShortFlag, tabURLPaneFlag, tabURLJSONFlag = false, false, false
-	}
-	reset()
-	t.Cleanup(reset)
 }
 
 // tabTestListener opens a throwaway TCP listener so ProbePort succeeds for a
@@ -632,23 +588,20 @@ func (out blockedLayoutStdout) Write(data []byte) (int, error) {
 
 func TestTabLayoutReleasesLocksBeforeStdout(t *testing.T) {
 	env := withTabTestServer(t)
-	resetRootFlagState(t)
-	resetTabFlagState(t)
 	out := blockedLayoutStdout{writing: make(chan struct{}, 1), resume: make(chan struct{})}
-	rootCmd.SetOut(out)
-	rootCmd.SetArgs([]string{"tab", "layout", env.bootID, "code"})
+	root := newRootCmd()
+	root.SetOut(out)
+	root.SetArgs([]string{"tab", "layout", env.bootID, "code"})
 
 	done := make(chan struct{})
 	var commandErr error
 	go func() {
 		defer close(done)
-		commandErr = rootCmd.Execute()
+		commandErr = root.Execute()
 	}()
 	defer func() {
 		close(out.resume)
 		<-done
-		rootCmd.SetOut(nil)
-		rootCmd.SetArgs(nil)
 		if commandErr != nil {
 			t.Errorf("layout set: %v", commandErr)
 		}

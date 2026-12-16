@@ -12,10 +12,11 @@ import (
 // flags → options mapping without a live tmux server.
 var daemonRestartFn = daemon.Restart
 
-var daemonRestartCmd = &cobra.Command{
-	Use:   "restart",
-	Short: "Restart the HexoKit daemon",
-	Long: `Restart the HexoKit daemon — stop the running daemon (if any) then start
+func newDaemonRestartCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the HexoKit daemon",
+		Long: `Restart the HexoKit daemon — stop the running daemon (if any) then start
 a new one.
 
 Without --force, behaves like the historical 'xk serve --restart'. If the port
@@ -47,30 +48,29 @@ With --via-launchd (macOS only), the stop, --full and --force steps run in this
 process as usual, and only the start goes through a one-off launchd job, so the
 new daemon, its tmux server and every agent get their own resource coalition
 rather than this process's. See 'xk daemon start --help'.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		force, _ := cmd.Flags().GetBool("force")
-		full, _ := cmd.Flags().GetBool("full")
+		RunE: func(cmd *cobra.Command, args []string) error {
+			force, _ := cmd.Flags().GetBool("force")
+			full, _ := cmd.Flags().GetBool("full")
 
-		viaLaunchd, err := requireViaLaunchd(cmd)
-		if err != nil {
-			return err
-		}
-		opts := daemon.RestartOptions{Force: force, Full: full}
-		if viaLaunchd {
-			opts.Start = func() error { return startThroughLaunchd(cmd, cmd.ErrOrStderr()) }
-		}
+			viaLaunchd, err := requireViaLaunchd(cmd)
+			if err != nil {
+				return err
+			}
+			opts := daemon.RestartOptions{Force: force, Full: full}
+			if viaLaunchd {
+				opts.Start = func() error { return startThroughLaunchd(cmd, cmd.ErrOrStderr()) }
+			}
 
-		if err := daemonRestartFn(opts); err != nil {
-			return err
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
-			daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
-		return nil
-	},
-}
-
-func init() {
-	daemonRestartCmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port holder between stop and start")
-	daemonRestartCmd.Flags().Bool(viaLaunchdFlag, false, "Start the new daemon through a one-off launchd job so it gets its own resource coalition (macOS only)")
-	daemonRestartCmd.Flags().Bool("full", false, "Reset the tmux server itself: kill the whole rk-daemon server (siblings included)")
+			if err := daemonRestartFn(opts); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "HexoKit daemon started (%s/%s/%s)\n",
+				daemon.ServerSocket, daemon.SessionName, daemon.WindowName)
+			return nil
+		},
+	}
+	cmd.Flags().BoolP("force", "f", false, "SIGTERM a non-daemon port holder between stop and start")
+	cmd.Flags().Bool(viaLaunchdFlag, false, "Start the new daemon through a one-off launchd job so it gets its own resource coalition (macOS only)")
+	cmd.Flags().Bool("full", false, "Reset the tmux server itself: kill the whole rk-daemon server (siblings included)")
+	return cmd
 }

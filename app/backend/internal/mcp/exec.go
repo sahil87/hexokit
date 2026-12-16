@@ -11,10 +11,35 @@ import (
 	"time"
 )
 
-// Executor runs one tool call as an argv child process of the rk binary
-// (docs/specs/mcp.md Principle 8: argv exec, never in-process re-entry — Cobra
-// flag globals are not re-entrant). Exe is injectable so tests run against
-// stub executables; rk mcp fills os.Executable().
+// Runner executes one validated MCP tool invocation and returns its Outcome.
+// Executor runs an argv child process (default for test stubs); production
+// servers inject an in-process Cobra command-tree runner via Config.Runner.
+type Runner interface {
+	Run(ctx context.Context, argv []string, stdin string, timeout time.Duration) Outcome
+}
+
+type toolChildKey struct{}
+
+// WithToolChild marks ctx as running inside an MCP tool call so in-process
+// handlers enforce the same target and --host isolation as RK_MCP_TOOL_CHILD=1.
+func WithToolChild(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, toolChildKey{}, true)
+}
+
+// IsToolChild reports whether ctx represents an MCP tool-call boundary.
+func IsToolChild(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(toolChildKey{}).(bool)
+	return v
+}
+
+// Executor runs one tool call as an argv child process of the rk binary.
+// Exe is injectable so tests run against stub executables.
 type Executor struct {
 	Exe string
 }

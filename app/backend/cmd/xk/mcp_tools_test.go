@@ -30,7 +30,7 @@ func newMCPCommandHandler(t *testing.T, stub string) (*mcp.Server, http.Handler)
 	dir := t.TempDir()
 	testutil.WriteStub(t, dir, "rk-stub", "#!/bin/sh\n"+stub)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server, err := mcp.New(mcp.Config{Root: rootCmd, Exe: filepath.Join(dir, "rk-stub"), Version: "v1-test", Logger: logger})
+	server, err := mcp.New(mcp.Config{Root: newRootCmd(), Exe: filepath.Join(dir, "rk-stub"), Version: "v1-test", Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,32 +41,18 @@ func newMCPCommandHandler(t *testing.T, stub string) (*mcp.Server, http.Handler)
 
 func runMCPCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	reset := func() {
-		resetFlagChanged(rootCmd, hostFlagName)
-		resetFlagChanged(mcpCmd, "help")
-		resetFlagChanged(mcpToolsCmd, "json", "help")
-		resetFlagChanged(mcpCallCmd, "input", "help")
-	}
-	reset()
-	t.Cleanup(reset)
 	return captureRootCmd(t, stdin, append([]string{"mcp"}, args...)...)
 }
 
 func captureRootCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
 	var stdout, stderr strings.Builder
-	rootCmd.SetIn(strings.NewReader(stdin))
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(args)
-	t.Cleanup(func() {
-		rootCmd.SetIn(nil)
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetIn(strings.NewReader(stdin))
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(args)
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
 }
 
@@ -180,7 +166,7 @@ func TestMCPToolsDiagnostics(t *testing.T) {
 }
 
 func TestMCPClientHelpDump(t *testing.T) {
-	mcpNode, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "mcp")
+	mcpNode, ok := childByName(buildDump(newRootCmd(), displayVersion()).Root, "mcp")
 	if !ok {
 		t.Fatal("help-dump omits mcp")
 	}

@@ -73,6 +73,7 @@ func TestGuiWMLiteralNameValidation(t *testing.T) {
 }
 
 func TestGuiWMTwoPositionalsIsUsage(t *testing.T) {
+	guiWmCmd := findSubcmd(t, newGuiCmd(), "wm")
 	if err := guiWmCmd.Args(guiWmCmd, []string{"lxqt", "xfce"}); err == nil || exitCode(err) != exitUsage {
 		t.Errorf("two positionals: err = %v, exit code = %d, want %d (usage)", err, exitCode(err), exitUsage)
 	}

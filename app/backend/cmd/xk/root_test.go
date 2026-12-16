@@ -17,13 +17,14 @@ import (
 )
 
 func TestRootCmdDefaultsToServe(t *testing.T) {
-	// The root command's RunE should be set (delegating to serveCmd).
-	if rootCmd.RunE == nil {
+	// The root command's RunE should be set (delegating to serve).
+	if newRootCmd().RunE == nil {
 		t.Fatal("rootCmd.RunE should be set to delegate to serve")
 	}
 }
 
 func TestRootCmdHasSubcommands(t *testing.T) {
+	root := newRootCmd()
 	expected := map[string]bool{
 		"serve":     false,
 		"update":    false,
@@ -38,7 +39,7 @@ func TestRootCmdHasSubcommands(t *testing.T) {
 		"agent":     false,
 	}
 
-	for _, cmd := range rootCmd.Commands() {
+	for _, cmd := range root.Commands() {
 		if _, ok := expected[cmd.Name()]; ok {
 			expected[cmd.Name()] = true
 		}
@@ -55,7 +56,7 @@ func TestRootCmdHasSubcommands(t *testing.T) {
 	// but still run; agent-hook and tmux-guard are PERMANENT machine-invoked
 	// contracts (never warn, never removed). Registered, hidden, never listed.
 	for _, name := range []string{"agent-setup", "agent-hook", "tmux-guard", "reaper", "snapshot", "init-conf"} {
-		cmd, _, err := rootCmd.Find([]string{name})
+		cmd, _, err := root.Find([]string{name})
 		if err != nil || cmd == nil || cmd.Name() != name {
 			t.Errorf("hidden root alias %q not found (err=%v)", name, err)
 			continue
@@ -65,12 +66,12 @@ func TestRootCmdHasSubcommands(t *testing.T) {
 		}
 	}
 
-	// The agent family groups exactly the two instrumentation verbs.
-	setup, _, err := rootCmd.Find([]string{"agent", "setup"})
+	// The agent family groups the instrumentation verbs.
+	setup, _, err := root.Find([]string{"agent", "setup"})
 	if err != nil || setup == nil || setup.Name() != "setup" {
 		t.Errorf("agent family member %q not found (err=%v)", "setup", err)
 	}
-	hook, _, err := rootCmd.Find([]string{"agent", "hook"})
+	hook, _, err := root.Find([]string{"agent", "hook"})
 	if err != nil || hook == nil || hook.Name() != "hook" {
 		t.Errorf("agent family member %q not found (err=%v)", "hook", err)
 	}
@@ -90,7 +91,7 @@ func TestRootCmdHasSubcommands(t *testing.T) {
 		{"mux", "snapshot", "show"},
 		{"mux", "snapshot", "restore"},
 	} {
-		cmd, _, err := rootCmd.Find(path)
+		cmd, _, err := root.Find(path)
 		want := path[len(path)-1]
 		if err != nil || cmd == nil || cmd.Name() != want {
 			t.Errorf("mux family member %v not found (err=%v)", path, err)
@@ -122,10 +123,11 @@ func TestDisplayVersion(t *testing.T) {
 
 func TestVersionFlag(t *testing.T) {
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetArgs([]string{"--version"})
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetArgs([]string{"--version"})
 
-	if err := rootCmd.Execute(); err != nil {
+	if err := root.Execute(); err != nil {
 		t.Fatalf("--version flag failed: %v", err)
 	}
 
@@ -138,10 +140,11 @@ func TestVersionFlag(t *testing.T) {
 
 func TestShortVersionFlag(t *testing.T) {
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetArgs([]string{"-v"})
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetArgs([]string{"-v"})
 
-	if err := rootCmd.Execute(); err != nil {
+	if err := root.Execute(); err != nil {
 		t.Fatalf("-v flag failed: %v", err)
 	}
 
@@ -153,23 +156,13 @@ func TestShortVersionFlag(t *testing.T) {
 }
 
 func TestVersionSubcommandRemoved(t *testing.T) {
-	// Reset the shared rootCmd's --version bool flag. A prior test in this package
-	// (TestVersionFlag/TestShortVersionFlag) runs `--version`, which cobra retains
-	// as Changed=true on the shared flagset; since cobra's version-flag short-circuit
-	// runs BEFORE arg validation, a leftover true value would print the version and
-	// return nil instead of the expected unknown-command error. This reset is test
-	// hygiene for the shared global command, not a behavior assertion — in a real
-	// process, execute() runs once with a fresh flagset.
-	if f := rootCmd.Flags().Lookup("version"); f != nil {
-		_ = rootCmd.Flags().Set("version", "false")
-		f.Changed = false
-	}
-
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetArgs([]string{"version"})
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"version"})
 
-	err := rootCmd.Execute()
+	err := root.Execute()
 	if err == nil {
 		t.Fatal("expected error for removed 'version' subcommand, got nil")
 	}
@@ -225,31 +218,6 @@ func TestUsageErrorPreservesMessage(t *testing.T) {
 	}
 }
 
-// resetRootFlagState clears shared rootCmd flag/arg state so a table row's
-// Execute() is not polluted by a prior row (cobra retains flag state on the
-// shared global command — the same footgun TestVersionSubcommandRemoved guards).
-func resetRootFlagState(t *testing.T) {
-	t.Helper()
-	if f := rootCmd.Flags().Lookup("version"); f != nil {
-		_ = rootCmd.Flags().Set("version", "false")
-		f.Changed = false
-	}
-	// The mux parent's persistent -L is shared by every Execute() run too.
-	if f := muxCmd.PersistentFlags().Lookup("server"); f != nil {
-		_ = f.Value.Set(f.DefValue)
-		f.Changed = false
-	}
-	muxServerFlag = ""
-	rootCmd.SetOut(io.Discard)
-	rootCmd.SetErr(io.Discard)
-}
-
-// TestUsageErrorsExitTwo drives real cobra Execute() over the full command tree
-// and asserts every usage-class path (unknown command, each Args-validator shape,
-// unknown flag, riff manual flag-parse) classifies to exit 2 via exitCode(err) —
-// the exact wiring execute() runs. Paths that fail arg/flag validation never reach
-// their RunE (so no network/tmux side effects), and the wraps preserve cobra's
-// stderr text.
 func TestUsageErrorsExitTwo(t *testing.T) {
 	cases := []struct {
 		name string
@@ -266,22 +234,18 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{"MaximumNArgs(1) exceeded (mux snapshot list)", []string{"mux", "snapshot", "list", "a", "b"}},
 		{"ExactArgs(1) too few (mux snapshot show)", []string{"mux", "snapshot", "show"}},
 		{"ExactArgs(1) too few (snapshot alias child)", []string{"snapshot", "show"}},
-		// Reaching RunE is safe here: the -L guard fires before any engine or
-		// filesystem work (reap's dry-run scan never starts).
 		{"explicit -L rejected (mux reap)", []string{"mux", "-L", "zzz-nope", "reap"}},
 		{"unknown flag (doctor)", []string{"doctor", "--nope"}},
 		{"unknown flag (status)", []string{"status", "--nope"}},
-		// NOTE: `riff --nope` is NOT in this in-process table — riff sets
-		// DisableFlagParsing and self-manages its exit code by calling os.Exit
-		// inside runRiffWithExitCode, which would terminate the test process. Its
-		// flag-parse → exit-2 path is covered by TestRiffFlagParseExitsTwo below
-		// (a re-exec subprocess test) plus TestRiffExitClassMapping (constants).
+		{"unknown flag (riff)", []string{"riff", "--nope"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resetRootFlagState(t)
-			rootCmd.SetArgs(tc.argv)
-			err := rootCmd.Execute()
+			root := newRootCmd()
+			root.SetOut(io.Discard)
+			root.SetErr(io.Discard)
+			root.SetArgs(tc.argv)
+			err := root.Execute()
 			if err == nil {
 				t.Fatalf("rk %v: expected a usage error, got nil", tc.argv)
 			}
@@ -292,25 +256,9 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 	}
 }
 
-// TestRiffFlagParseExitsTwo verifies end-to-end that `run-kit riff --nope` exits
-// 2 (usage class) AND that cobra prints the `Error: unknown flag: --nope` stderr
-// line — byte-identical to the pre-change binary. riff sets DisableFlagParsing
-// and manually parses; a parse failure is returned as a usageError, so the exit
-// code is owned by the central execute() seam (os.Exit(exitCode(err))). This is
-// observable only out of process — the test re-execs the test binary with a
-// guard env var; the child runs the real execute() (which prints via cobra and
-// exits with the classified code), and the parent asserts the status + stderr.
 func TestRiffFlagParseExitsTwo(t *testing.T) {
 	if os.Getenv("RK_RIFF_SUBPROC") == "1" {
-		// Child: dispatch `riff --nope` through the real production seam. The
-		// manual flag parse fails BEFORE any precondition/subprocess, so no
-		// $TMUX/wt is needed; runRiffWithExitCode returns usageError(parseErr),
-		// cobra prints `Error: unknown flag: --nope`, and execute() os.Exits with
-		// exitCode(err) == 2.
-		rootCmd.SetArgs([]string{"riff", "--nope"})
-		execute()
-		// Unreachable if execute()'s os.Exit fired; if it didn't (no error), exit
-		// 0 so the parent's assertion fails loudly.
+		executeWithArgs([]string{"riff", "--nope"})
 		os.Exit(0)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestRiffFlagParseExitsTwo$")

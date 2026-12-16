@@ -19,11 +19,6 @@ import (
 // notify failure must never stall the operator loop.
 const notifyTimeout = 8 * time.Second
 
-var (
-	notifyTitle string
-	notifyJSON  bool
-)
-
 // notifyReceipt is the --json success document: delivered is the POST's 2xx
 // verdict — the fail-silent contract is unchanged (exit 0 either way), so the
 // receipt is where the truth goes.
@@ -46,51 +41,53 @@ var (
 	}
 )
 
-var notifyCmd = &cobra.Command{
-	Use:   "notify <message>",
-	Short: "Send a Web Push notification to subscribed devices",
-	Long: "Send a Web Push notification via the local HexoKit server to every " +
-		"subscribed browser/device. Fail-silent: if the server is unreachable or " +
-		"returns an error, the command exits 0 and prints nothing, so it never " +
-		"stalls a calling process. --json prints the receipt " +
-		"{\"delivered\":bool} — delivered:false is not an error.\n\n" +
-		"Inside an operator run (RK_OPERATOR_RUN and RK_OPERATOR_SERVER set by the " +
-		"run wrapper) a send with --title is deduped per server, title and message " +
-		"(digits and durations ignored): a repeat is delivered only after 30 minutes, " +
-		"then 1 hour, 2 hours, then every 4 hours since the last delivered send, and a " +
-		"key unseen for 24 hours starts over. A suppressed send posts nothing, prints " +
-		"nothing (--json: {\"delivered\":false,\"suppressed\":true}), exits 0 and is " +
-		"noted in the run log. Outside a run nothing is deduped.",
-	Args: cobra.ExactArgs(1),
-	// SilenceErrors/SilenceUsage: the fail-silent contract means we never want
-	// cobra to print an error or usage on a failed send. RunE always returns nil.
-	SilenceErrors: true,
-	SilenceUsage:  true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		gate := openNotifyDedupe(cmd.Context(), notifyTitle, args[0])
-		if suppressed, n := gate.suppressed(); suppressed {
-			if path, ok := operatorloop.RunLogPath(); ok {
-				operatorloop.AppendRunLogLine(path, fmt.Sprintf("%s%s (%d×)", operatorloop.NotifySuppressedPrefix, notifyTitle, n))
+func newNotifyCmd() *cobra.Command {
+	var title string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "notify <message>",
+		Short: "Send a Web Push notification to subscribed devices",
+		Long: "Send a Web Push notification via the local HexoKit server to every " +
+			"subscribed browser/device. Fail-silent: if the server is unreachable or " +
+			"returns an error, the command exits 0 and prints nothing, so it never " +
+			"stalls a calling process. --json prints the receipt " +
+			"{\"delivered\":bool} — delivered:false is not an error.\n\n" +
+			"Inside an operator run (RK_OPERATOR_RUN and RK_OPERATOR_SERVER set by the " +
+			"run wrapper) a send with --title is deduped per server, title and message " +
+			"(digits and durations ignored): a repeat is delivered only after 30 minutes, " +
+			"then 1 hour, 2 hours, then every 4 hours since the last delivered send, and a " +
+			"key unseen for 24 hours starts over. A suppressed send posts nothing, prints " +
+			"nothing (--json: {\"delivered\":false,\"suppressed\":true}), exits 0 and is " +
+			"noted in the run log. Outside a run nothing is deduped.",
+		Args: cobra.ExactArgs(1),
+		// SilenceErrors/SilenceUsage: the fail-silent contract means we never want
+		// cobra to print an error or usage on a failed send. RunE always returns nil.
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			gate := openNotifyDedupe(cmd.Context(), title, args[0])
+			if suppressed, n := gate.suppressed(); suppressed {
+				if path, ok := operatorloop.RunLogPath(); ok {
+					operatorloop.AppendRunLogLine(path, fmt.Sprintf("%s%s (%d×)", operatorloop.NotifySuppressedPrefix, title, n))
+				}
+				if asJSON {
+					newSink(cmd).JSONResult(notifyReceipt{Suppressed: true})
+				}
+				return nil
 			}
-			if notifyJSON {
-				newSink(cmd).JSONResult(notifyReceipt{Suppressed: true})
+			delivered := sendNotify(cmd.Context(), title, args[0])
+			if delivered {
+				gate.record()
+			}
+			if asJSON {
+				newSink(cmd).JSONResult(notifyReceipt{Delivered: delivered})
 			}
 			return nil
-		}
-		delivered := sendNotify(cmd.Context(), notifyTitle, args[0])
-		if delivered {
-			gate.record()
-		}
-		if notifyJSON {
-			newSink(cmd).JSONResult(notifyReceipt{Delivered: delivered})
-		}
-		return nil
-	},
-}
-
-func init() {
-	notifyCmd.Flags().StringVar(&notifyTitle, "title", "", "Optional notification title")
-	notifyCmd.Flags().BoolVar(&notifyJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
+		},
+	}
+	cmd.Flags().StringVar(&title, "title", "", "Optional notification title")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
+	return cmd
 }
 
 // notifyGate is the in-run dedupe for one send; the zero value dedupes nothing.

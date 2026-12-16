@@ -940,7 +940,7 @@ func TestTmuxGuardServerFlagFlowsToTmux(t *testing.T) {
 			rec := guardExecCapture(t)
 			stub := guardEnv(t)
 
-			cmd, args, err := rootCmd.Find(tc.argv)
+			cmd, args, err := newRootCmd().Find(tc.argv)
 			if err != nil {
 				t.Fatalf("Find(%q) error: %v", tc.argv, err)
 			}
@@ -991,7 +991,7 @@ func TestRunTmuxGuardNoRealTmux(t *testing.T) {
 // guarded tmux call on old installs.
 func TestTmuxGuardCommandRegistered(t *testing.T) {
 	t.Run("family member at mux guard", func(t *testing.T) {
-		cmd, _, err := rootCmd.Find([]string{"mux", "guard"})
+		cmd, _, err := newRootCmd().Find([]string{"mux", "guard"})
 		if err != nil || cmd.Name() != "guard" {
 			t.Fatalf("`mux guard` not resolvable (cmd=%v, err=%v)", cmd, err)
 		}
@@ -1004,7 +1004,7 @@ func TestTmuxGuardCommandRegistered(t *testing.T) {
 	})
 
 	t.Run("permanent hidden root alias tmux-guard", func(t *testing.T) {
-		cmd, _, err := rootCmd.Find([]string{"tmux-guard"})
+		cmd, _, err := newRootCmd().Find([]string{"tmux-guard"})
 		if err != nil || cmd.Name() != "tmux-guard" {
 			t.Fatalf("`tmux-guard` not resolvable at root (cmd=%v, err=%v)", cmd, err)
 		}

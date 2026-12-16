@@ -36,11 +36,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// doctorJSON requests machine-readable output on stdout. Principle 2 names
-// `doctor` as a --json carrier; the structured result goes to stdout (data)
-// while the human diagnostic remains on stderr.
-var doctorJSON bool
-
 // tmuxVersionProbe is the seam for the PATH tmux version probe, shared by the
 // doctor tmux row and the serve-startup warning — tests substitute it to
 // drive the below-floor / unknown branches without a real tmux.
@@ -1215,7 +1210,7 @@ func mcpCheck(n int, err error) doctorCheck {
 // count alongside so the mcp route row can quote it without re-resolving (0
 // on failure).
 func mcpDoctorCheck() (doctorCheck, int) {
-	resolved, err := mcp.Resolve(rootCmd, mcp.Table)
+	resolved, err := mcp.Resolve(newRootCmd(), mcp.Table)
 	if err != nil {
 		return mcpCheck(0, err), 0
 	}
@@ -1394,48 +1389,53 @@ func doctorSamePath(a, b string) bool {
 	return resolve(a) == resolve(b)
 }
 
-var doctorCmd = &cobra.Command{
-	Use:   "doctor",
-	Short: "Check runtime dependencies",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		report := runDoctorChecks()
-		sink := newSink(cmd)
-
-		if doctorJSON {
-			var reportErr error
-			if !report.OK {
-				reportErr = fmt.Errorf("one or more dependency checks failed")
-			}
-			return sink.Envelope(report, reportErr)
-		}
-
-		// Human diagnostic output goes to stderr (Principle 2: this is status,
-		// not the data a machine consumer parses — that is the --json path).
-		// Under --quiet (Principle 9) the banner, [ OK ] rows, and success tail
-		// are chatter and drop; [FAIL] rows carry the remediation hint (actionable
-		// error detail) and MUST survive, so they write to ungated stderr.
-		stderr := cmd.ErrOrStderr()
-		sink.Notef("Checking runtime dependencies...\n")
-		for _, c := range report.Checks {
-			switch {
-			case c.OK && c.Note != "":
-				sink.Notef("  [ OK ] %s — %s\n", c.Name, c.Note)
-			case c.OK:
-				sink.Notef("  [ OK ] %s\n", c.Name)
-			default:
-				fmt.Fprintf(stderr, "  [FAIL] %s — %s\n", doctorFailLabel(c), c.Hint)
-			}
-		}
-		if !report.OK {
-			return fmt.Errorf("one or more dependency checks failed")
-		}
-		sink.Notef("\nAll checks passed.\n")
-		return nil
-	},
+func newDoctorCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "doctor",
+		Short: "Check runtime dependencies",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runDoctor(cmd, asJSON)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Emit the dependency report as JSON to stdout, wrapped in the {\"ok\",\"result\"} envelope")
+	return cmd
 }
 
-func init() {
-	doctorCmd.Flags().BoolVar(&doctorJSON, "json", false, "Emit the dependency report as JSON to stdout, wrapped in the {\"ok\",\"result\"} envelope")
+func runDoctor(cmd *cobra.Command, asJSON bool) error {
+	report := runDoctorChecks()
+	sink := newSink(cmd)
+
+	if asJSON {
+		var reportErr error
+		if !report.OK {
+			reportErr = fmt.Errorf("one or more dependency checks failed")
+		}
+		return sink.Envelope(report, reportErr)
+	}
+
+	// Human diagnostic output goes to stderr (Principle 2: this is status,
+	// not the data a machine consumer parses — that is the --json path).
+	// Under --quiet (Principle 9) the banner, [ OK ] rows, and success tail
+	// are chatter and drop; [FAIL] rows carry the remediation hint (actionable
+	// error detail) and MUST survive, so they write to ungated stderr.
+	stderr := cmd.ErrOrStderr()
+	sink.Notef("Checking runtime dependencies...\n")
+	for _, c := range report.Checks {
+		switch {
+		case c.OK && c.Note != "":
+			sink.Notef("  [ OK ] %s — %s\n", c.Name, c.Note)
+		case c.OK:
+			sink.Notef("  [ OK ] %s\n", c.Name)
+		default:
+			fmt.Fprintf(stderr, "  [FAIL] %s — %s\n", doctorFailLabel(c), c.Hint)
+		}
+	}
+	if !report.OK {
+		return fmt.Errorf("one or more dependency checks failed")
+	}
+	sink.Notef("\nAll checks passed.\n")
+	return nil
 }
 
 // --- agent hooks check -----------------------------------------------------

@@ -86,13 +86,13 @@ func tcReleaseServer(t *testing.T, version string) *httptest.Server {
 
 func TestOpenAIMCPTreeRegistered(t *testing.T) {
 	var parent *cobra.Command
-	for _, c := range rootCmd.Commands() {
+	for _, c := range newRootCmd().Commands() {
 		if c.Name() == "openai-mcp" {
 			parent = c
 		}
 	}
 	if parent == nil {
-		t.Fatal("xk openai-mcp is not registered on rootCmd")
+		t.Fatal("xk openai-mcp is not registered on newRootCmd()")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -114,7 +114,7 @@ func TestOpenAIMCPTreeRegistered(t *testing.T) {
 }
 
 func TestOpenAIMCPArgValidationIsUsageClass(t *testing.T) {
-	for _, c := range openAIMCPCmd.Commands() {
+	for _, c := range newOpenAIMCPCmd().Commands() {
 		if err := c.Args(c, []string{"extra"}); err == nil {
 			t.Errorf("%s accepted a positional arg", c.Name())
 		} else if code := exitCode(err); code != exitUsage {

@@ -23,18 +23,12 @@ func runURL(t *testing.T) (string, string) {
 // the urlMCP package var so a flag run cannot bleed into a later bare run.
 func runURLArgs(t *testing.T, args ...string) (string, string) {
 	t.Helper()
-	resetRootFlagState(t)
 	var stdout, stderr bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(args)
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-		urlMCP = false
-	})
-	if err := rootCmd.Execute(); err != nil {
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(args)
+	if err := root.Execute(); err != nil {
 		t.Fatalf("url Execute err = %v, want nil (exit 0)", err)
 	}
 	return stdout.String(), stderr.String()
@@ -42,14 +36,14 @@ func runURLArgs(t *testing.T, args ...string) (string, string) {
 
 func TestURLCommandRegistered(t *testing.T) {
 	found := false
-	for _, cmd := range rootCmd.Commands() {
+	for _, cmd := range newRootCmd().Commands() {
 		if cmd.Name() == "url" {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("expected 'url' subcommand to be registered on rootCmd")
+		t.Error("expected 'url' subcommand to be registered on newRootCmd()")
 	}
 }
 
@@ -114,7 +108,7 @@ func TestURLFromTmuxOption(t *testing.T) {
 // value a heuristic (not a liveness probe) and documents the
 // env → @rk_srv_origin → default precedence rung.
 func TestURLHelpStatesHeuristic(t *testing.T) {
-	long := urlCmd.Long
+	long := newURLCmd().Long
 	for _, want := range []string{"heuristic", "not proof", "@rk_srv_origin"} {
 		if !bytes.Contains([]byte(long), []byte(want)) {
 			t.Errorf("url Long text missing %q; got:\n%s", want, long)
@@ -141,7 +135,7 @@ func TestURLMCPFlag(t *testing.T) {
 
 // TestURLMCPFlagHelp: the Long text names the flag and its consumer.
 func TestURLMCPFlagHelp(t *testing.T) {
-	if !bytes.Contains([]byte(urlCmd.Long), []byte("--mcp")) {
-		t.Errorf("url Long text does not name --mcp:\n%s", urlCmd.Long)
+	if !bytes.Contains([]byte(newURLCmd().Long), []byte("--mcp")) {
+		t.Errorf("url Long text does not name --mcp:\n%s", newURLCmd().Long)
 	}
 }

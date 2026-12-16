@@ -17,9 +17,6 @@ import (
 
 	"hexokit/internal/hosts"
 	"hexokit/internal/mcp"
-
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 var hostArgvSamples = map[string]string{
@@ -96,13 +93,11 @@ func checkHostArgvRoundTrip(t *testing.T, row mcp.Row, sample string) {
 		t.Fatal(err)
 	}
 	argv := mcp.BuildArgv(row, input)
-	cmd, args, err := rootCmd.Find(argv)
+	root := newRootCmd()
+	cmd, args, err := root.Find(argv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reset := func() { resetHostTestFlags(cmd) }
-	reset()
-	t.Cleanup(reset)
 	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatalf("parse %v: %v", argv, err)
 	}
@@ -119,16 +114,6 @@ func checkHostArgvRoundTrip(t *testing.T, row mcp.Row, sample string) {
 	if got := mcp.BuildArgv(row, inverted); !slices.Equal(argv, got) {
 		t.Fatalf("round trip: got %q, want %q", got, argv)
 	}
-}
-
-func resetHostTestFlags(cmd *cobra.Command) {
-	// Cobra reuses flag objects, including inherited flags, between invocations.
-	cmd.InheritedFlags()
-	cmd.Flags().VisitAll(func(flag *pflag.Flag) {
-		if flag.Changed {
-			resetFlagChanged(cmd, flag.Name)
-		}
-	})
 }
 
 const hostDispatchStub = `
@@ -173,12 +158,6 @@ func serveHostDispatch(t *testing.T) (string, *atomic.Int32) {
 
 func runHostCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
-	cmd, _, err := rootCmd.Find(args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resetHostTestFlags(cmd)
-	t.Cleanup(func() { resetHostTestFlags(cmd) })
 	return captureRootCmd(t, stdin, args...)
 }
 
@@ -459,16 +438,27 @@ func testBrowseHelpWithHost(t *testing.T, host string, hits *atomic.Int32) {
 	writeStub(t, dir, xdgOpenName, "#!/bin/sh\n", 0o755)
 	t.Setenv("PATH", dir)
 	var forwarded []string
+	var activeOut *strings.Builder
 	original := browseExec
 	browseExec = func(_ string, argv, _ []string) error {
 		forwarded = slices.Clone(argv[1:])
-		fmt.Fprintln(rootCmd.OutOrStdout(), "opener help")
+		fmt.Fprintln(activeOut, "opener help")
 		return nil
 	}
 	t.Cleanup(func() { browseExec = original })
-	local, _, localErr := runHostCmd(t, "", "browse", "--help")
+	runOnFreshRoot := func(args ...string) (string, string, error) {
+		var stdout, stderr strings.Builder
+		activeOut = &stdout
+		root := newRootCmd()
+		root.SetOut(&stdout)
+		root.SetErr(&stderr)
+		root.SetArgs(args)
+		err := root.Execute()
+		return stdout.String(), stderr.String(), err
+	}
+	local, _, localErr := runOnFreshRoot("browse", "--help")
 	want := []string{"--help", "--host", host}
-	out, stderr, err := runHostCmd(t, "", append([]string{"browse"}, want...)...)
+	out, stderr, err := runOnFreshRoot(append([]string{"browse"}, want...)...)
 	if err != nil || localErr != nil || out != local || out != "opener help\n" || stderr != "" {
 		t.Fatalf("browse help = %q, %q, %v (local = %q, %v)", out, stderr, err, local, localErr)
 	}

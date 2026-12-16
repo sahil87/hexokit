@@ -49,22 +49,26 @@ const (
 	codeGitToplevelTimeout = 5 * time.Second
 )
 
-var (
-	codeExecFolderFlag  string
-	codeExecEditorFlag  string
-	codeExecTabFlag     string
-	codeExecAllFlag     bool
-	codeExecTimeoutFlag time.Duration
-	codeExecJSONFlag    bool
-	codeCmdsFolderFlag  string
-	codeCmdsEditorFlag  string
-	codeCmdsTabFlag     string
-)
+type codeExecOpts struct {
+	folder  string
+	editor  string
+	tab     string
+	all     bool
+	timeout time.Duration
+	asJSON  bool
+}
 
-var codeCmd = &cobra.Command{
-	Use:   "code",
-	Short: "Run VS Code commands in an editor from the shell",
-	Long: `Act inside the code-server editor behind the dashboard's /code lens.
+type codeCommandsOpts struct {
+	folder string
+	editor string
+	tab    string
+}
+
+func newCodeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "code",
+		Short: "Run VS Code commands in an editor from the shell",
+		Long: `Act inside the code-server editor behind the dashboard's /code lens.
 
 The rk-code-bridge extension (installed by 'xk code-server install') opens a
 same-user Unix socket per open folder and registers a host record under the
@@ -83,12 +87,13 @@ Subcommands:
   commands  List the command ids an editor can execute
 
 See 'xk code <subcommand> --help' for details.`,
-}
+	}
 
-var codeExecCmd = &cobra.Command{
-	Use:   "exec <command> [json-arg…]",
-	Short: "Execute a VS Code command in an editor",
-	Long: `Execute a VS Code command (any palette command id) in an editor and
+	var execOpts codeExecOpts
+	execCmd := &cobra.Command{
+		Use:   "exec <command> [json-arg…]",
+		Short: "Execute a VS Code command in an editor",
+		Long: `Execute a VS Code command (any palette command id) in an editor and
 print its result.
 
 Each positional after the command id is parsed as a JSON literal: numbers
@@ -111,15 +116,74 @@ array of {hostId, folder, response}, ok:false when any editor failed).
 Exit codes: 0 ok; 1 operational (no editor, dial failure, timeout, threw,
 unknown-command, bad-request); 2 usage. On unknown-command the closest
 matches from the editor's command list print as a did-you-mean list on stderr.`,
-	Args:         cobra.MinimumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runCodeExec,
-}
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runCodeExec(cmd, args, execOpts)
+		},
+	}
+	// Flag help strings carry no backticks: pflag treats backtick-quoted text
+	// in a usage string as the metavar name.
+	execCmd.Flags().StringVar(&execOpts.folder, "folder", "",
+		"Target the editor by workspace folder (default: git toplevel of the cwd)")
+	execCmd.Flags().StringVar(&execOpts.editor, "editor", "",
+		"Target the editor by id (see xk code editors)")
+	execCmd.Flags().StringVar(&execOpts.tab, "tab", "",
+		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another; --all ignores it)")
+	execCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
+	execCmd.Flags().BoolVar(&execOpts.all, "all", false,
+		"Fan out to every live editor")
+	execCmd.Flags().DurationVar(&execOpts.timeout, "timeout", codeDefaultTimeout,
+		"Timeout the extension enforces on the command (the Go deadline adds 2s)")
+	execCmd.Flags().BoolVar(&execOpts.asJSON, "json", false,
+		"Print the bridge response nested under result in the {\"ok\",\"result\"} envelope instead of the bare result")
+	execCmd.MarkFlagsMutuallyExclusive("editor", "folder")
+	execCmd.MarkFlagsMutuallyExclusive("tab", "editor")
+	execCmd.MarkFlagsMutuallyExclusive("tab", "folder")
 
-var (
-	codeEditorsCmd      = newCodeEditorsCmd("editors [--json]", false)
-	codeEditorsAliasCmd = newCodeEditorsCmd("hosts [--json]", true)
-)
+	var cmdsOpts codeCommandsOpts
+	commandsCmd := &cobra.Command{
+		Use:   "commands [--folder <path>]",
+		Short: "List the command ids an editor can execute",
+		Long: `Resolve an editor exactly like 'xk code exec' (--editor wins, then
+--tab — a direct tab-identity match plus the tab's @rk_win_code_root — then
+--folder or the default: the caller's own tab inside tmux, else the git
+toplevel of the cwd, then the single-editor fallback), ask
+it for the full vscode.commands.getCommands(true) list, and print one command
+id per line, sorted — a grep-able view of what the palette can do.`,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runCodeCommands(cmd, args, cmdsOpts)
+		},
+	}
+	commandsCmd.Flags().StringVar(&cmdsOpts.folder, "folder", "",
+		"Target the editor by workspace folder (default: git toplevel of the cwd)")
+	commandsCmd.Flags().StringVar(&cmdsOpts.editor, "editor", "",
+		"Target the editor by id (see xk code editors)")
+	commandsCmd.Flags().StringVar(&cmdsOpts.tab, "tab", "",
+		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another)")
+	commandsCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
+	commandsCmd.MarkFlagsMutuallyExclusive("editor", "folder")
+	commandsCmd.MarkFlagsMutuallyExclusive("tab", "editor")
+	commandsCmd.MarkFlagsMutuallyExclusive("tab", "folder")
+
+	cmd.AddCommand(
+		execCmd,
+		newCodeEditorsCmd("editors [--json]", false),
+		newCodeEditorsCmd("hosts [--json]", true),
+		commandsCmd,
+	)
+
+	// Arg-count violations on the children are usage-class (exit 2). root.go's
+	// central wrap loop covers only root's direct children.
+	for _, c := range cmd.Commands() {
+		if c.Args != nil {
+			c.Args = usageArgs(c.Args)
+		}
+	}
+	return cmd
+}
 
 func newCodeEditorsCmd(use string, deprecated bool) *cobra.Command {
 	var jsonOutput bool
@@ -166,67 +230,6 @@ func (w codeEditorsAliasOutput) Write(p []byte) (int, error) {
 		return w.cmd.ErrOrStderr().Write(p)
 	}
 	return w.cmd.Parent().OutOrStdout().Write(p)
-}
-
-var codeCommandsCmd = &cobra.Command{
-	Use:   "commands [--folder <path>]",
-	Short: "List the command ids an editor can execute",
-	Long: `Resolve an editor exactly like 'xk code exec' (--editor wins, then
---tab — a direct tab-identity match plus the tab's @rk_win_code_root — then
---folder or the default: the caller's own tab inside tmux, else the git
-toplevel of the cwd, then the single-editor fallback), ask
-it for the full vscode.commands.getCommands(true) list, and print one command
-id per line, sorted — a grep-able view of what the palette can do.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runCodeCommands,
-}
-
-func init() {
-	// Flag help strings carry no backticks: pflag treats backtick-quoted text
-	// in a usage string as the metavar name.
-	codeExecCmd.Flags().StringVar(&codeExecFolderFlag, "folder", "",
-		"Target the editor by workspace folder (default: git toplevel of the cwd)")
-	codeExecCmd.Flags().StringVar(&codeExecEditorFlag, "editor", "",
-		"Target the editor by id (see xk code editors)")
-	codeExecCmd.Flags().StringVar(&codeExecTabFlag, "tab", "",
-		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another; --all ignores it)")
-	codeExecCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
-	codeExecCmd.Flags().BoolVar(&codeExecAllFlag, "all", false,
-		"Fan out to every live editor")
-	codeExecCmd.Flags().DurationVar(&codeExecTimeoutFlag, "timeout", codeDefaultTimeout,
-		"Timeout the extension enforces on the command (the Go deadline adds 2s)")
-	codeExecCmd.Flags().BoolVar(&codeExecJSONFlag, "json", false,
-		"Print the bridge response nested under result in the {\"ok\",\"result\"} envelope instead of the bare result")
-	codeExecCmd.MarkFlagsMutuallyExclusive("editor", "folder")
-	codeExecCmd.MarkFlagsMutuallyExclusive("tab", "editor")
-	codeExecCmd.MarkFlagsMutuallyExclusive("tab", "folder")
-
-	codeCommandsCmd.Flags().StringVar(&codeCmdsFolderFlag, "folder", "",
-		"Target the editor by workspace folder (default: git toplevel of the cwd)")
-	codeCommandsCmd.Flags().StringVar(&codeCmdsEditorFlag, "editor", "",
-		"Target the editor by id (see xk code editors)")
-	codeCommandsCmd.Flags().StringVar(&codeCmdsTabFlag, "tab", "",
-		"Target the editor whose folder is the tab's @rk_win_code_root (bare --tab = the caller's own tab; pass @N for another)")
-	codeCommandsCmd.Flags().Lookup("tab").NoOptDefVal = presentFlagAuto
-	codeCommandsCmd.MarkFlagsMutuallyExclusive("editor", "folder")
-	codeCommandsCmd.MarkFlagsMutuallyExclusive("tab", "editor")
-	codeCommandsCmd.MarkFlagsMutuallyExclusive("tab", "folder")
-
-	codeCmd.AddCommand(codeExecCmd)
-	codeCmd.AddCommand(codeEditorsCmd)
-	codeCmd.AddCommand(codeEditorsAliasCmd)
-	codeCmd.AddCommand(codeCommandsCmd)
-
-	// Arg-count violations on the children are usage-class (exit 2). root.go's
-	// central wrap loop covers only rootCmd's direct children, so nested
-	// subcommands wrap their own validators here (same one-place idiom as
-	// code_server.go).
-	for _, c := range codeCmd.Commands() {
-		if c.Args != nil {
-			c.Args = usageArgs(c.Args)
-		}
-	}
 }
 
 // codeTargetFolderFn / codeEmbeddedFn are package seams (the present.go
@@ -501,8 +504,8 @@ func codeFetchCommands(ctx context.Context, host codebridge.HostRecord) ([]strin
 	return ids, nil
 }
 
-func runCodeExec(cmd *cobra.Command, args []string) error {
-	if codeExecTimeoutFlag <= 0 {
+func runCodeExec(cmd *cobra.Command, args []string, opts codeExecOpts) error {
+	if opts.timeout <= 0 {
 		return usageError(fmt.Errorf("--timeout must be a positive duration"))
 	}
 	sink := newSink(cmd)
@@ -513,22 +516,22 @@ func runCodeExec(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if codeExecAllFlag {
-		return runCodeExecAll(cmd, sink, ctx, live, args[0], codebridge.ParseArgs(args[1:]))
+	if opts.all {
+		return runCodeExecAll(cmd, sink, ctx, live, args[0], codebridge.ParseArgs(args[1:]), opts)
 	}
 
-	host, err := resolveCodeHost(cmd, sink, ctx, live, codeExecEditorFlag, codeExecFolderFlag, codeExecTabFlag)
+	host, err := resolveCodeHost(cmd, sink, ctx, live, opts.editor, opts.folder, opts.tab)
 	if err != nil {
 		return err
 	}
-	resp, err := codeCallHost(ctx, host, args[0], codebridge.ParseArgs(args[1:]), codeExecTimeoutFlag)
+	resp, err := codeCallHost(ctx, host, args[0], codebridge.ParseArgs(args[1:]), opts.timeout)
 	if err != nil {
 		return codeTransportError(cmd, err)
 	}
 	if !resp.OK {
 		return codeBridgeError(cmd, ctx, host, args[0], resp)
 	}
-	if codeExecJSONFlag {
+	if opts.asJSON {
 		return sink.Envelope(resp, nil)
 	}
 	sink.Dataf("%s\n", codeResultJSON(resp))
@@ -548,7 +551,7 @@ type codeAllResult struct {
 // one `<hostId>\t<result JSON>` row per successful host; --json prints the
 // {hostId, folder, response} array inside the envelope (ok:false alongside the
 // array when any host failed). The exit is 1 when any host errored.
-func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, live []codebridge.HostRecord, command string, args []json.RawMessage) error {
+func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, live []codebridge.HostRecord, command string, args []json.RawMessage, opts codeExecOpts) error {
 	if len(live) == 0 {
 		folder, err := codeTargetFolderFn(ctx)
 		if err != nil {
@@ -567,7 +570,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 				skewWarned = true
 			}
 		}
-		resp, err := codeCallHost(ctx, host, command, args, codeExecTimeoutFlag)
+		resp, err := codeCallHost(ctx, host, command, args, opts.timeout)
 		if err != nil {
 			failed = true
 			msg := strings.TrimPrefix(err.Error(), "codebridge: ")
@@ -582,7 +585,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 			fmt.Fprintf(cmd.ErrOrStderr(), "error: %s: %s: %s\n", host.HostID, kind, message)
 		}
 		results = append(results, codeAllResult{HostID: host.HostID, Folder: host.Folder, Response: resp})
-		if !codeExecJSONFlag && resp.OK {
+		if !opts.asJSON && resp.OK {
 			sink.Dataf("%s\t%s\n", host.HostID, codeResultJSON(resp))
 		}
 	}
@@ -592,7 +595,7 @@ func runCodeExecAll(cmd *cobra.Command, sink outputSink, ctx context.Context, li
 		cmd.SilenceErrors = true
 		verdictErr = errors.New("at least one editor failed")
 	}
-	if codeExecJSONFlag {
+	if opts.asJSON {
 		return sink.Envelope(results, verdictErr)
 	}
 	return verdictErr
@@ -649,14 +652,14 @@ func codeAge(startedAt string, now time.Time) string {
 	}
 }
 
-func runCodeCommands(cmd *cobra.Command, _ []string) error {
+func runCodeCommands(cmd *cobra.Command, _ []string, opts codeCommandsOpts) error {
 	sink := newSink(cmd)
 	ctx := codeContext(cmd)
 	live, err := codeLiveHosts(ctx, sink)
 	if err != nil {
 		return err
 	}
-	host, err := resolveCodeHost(cmd, sink, ctx, live, codeCmdsEditorFlag, codeCmdsFolderFlag, codeCmdsTabFlag)
+	host, err := resolveCodeHost(cmd, sink, ctx, live, opts.editor, opts.folder, opts.tab)
 	if err != nil {
 		return err
 	}

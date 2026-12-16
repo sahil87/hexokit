@@ -27,10 +27,10 @@ import (
 // 1 operational (collision, tmux failure, mark failure), 2 usage. No daemon
 // dependency (the rk present pattern).
 
-var (
-	muxNewEphemeralFlag bool
-	muxNewJSONFlag      bool
-)
+type muxNewOpts struct {
+	ephemeral bool
+	asJSON    bool
+}
 
 // muxNewReceipt is the --json success document: the report word the human
 // line prints plus the flag echo, so the receipt says what was created.
@@ -40,35 +40,36 @@ type muxNewReceipt struct {
 	Ephemeral bool   `json:"ephemeral"`
 }
 
-var muxNewCmd = &cobra.Command{
-	Use:   "new <name> [--ephemeral]",
-	Short: "Create a detached tmux server on socket <name>",
-	Long: "Create a detached tmux server listening on socket <name>, with one " +
-		"session named <name>, through run-kit's server-birth path (sanitized " +
-		"environment, home-anchored CWD) — the sanctioned way for agents and " +
-		"scripts to create scratch servers instead of improvising raw " +
-		"new-session calls.\n\n" +
-		"Pass --ephemeral to mark the new server " + tmux.EphemeralOption + " 1 before the " +
-		"command returns, opting it into the `xk mux reap --ephemeral` bulk " +
-		"cleanup sweep and out of layout-snapshot coverage. If the mark fails, " +
-		"the just-created server is killed — a --ephemeral invocation never " +
-		"leaves an unmarked server behind.\n\n" +
-		"A live server already answering on <name> is a refusal (exit 1, " +
-		"nothing touched); a dead or stale socket proceeds. stdout carries " +
-		"exactly one report line: `created <name>`.",
-	Example: `  xk mux new scratch1
+func newMuxNewCmd() *cobra.Command {
+	var opts muxNewOpts
+	cmd := &cobra.Command{
+		Use:   "new <name> [--ephemeral]",
+		Short: "Create a detached tmux server on socket <name>",
+		Long: "Create a detached tmux server listening on socket <name>, with one " +
+			"session named <name>, through run-kit's server-birth path (sanitized " +
+			"environment, home-anchored CWD) — the sanctioned way for agents and " +
+			"scripts to create scratch servers instead of improvising raw " +
+			"new-session calls.\n\n" +
+			"Pass --ephemeral to mark the new server " + tmux.EphemeralOption + " 1 before the " +
+			"command returns, opting it into the `xk mux reap --ephemeral` bulk " +
+			"cleanup sweep and out of layout-snapshot coverage. If the mark fails, " +
+			"the just-created server is killed — a --ephemeral invocation never " +
+			"leaves an unmarked server behind.\n\n" +
+			"A live server already answering on <name> is a refusal (exit 1, " +
+			"nothing touched); a dead or stale socket proceeds. stdout carries " +
+			"exactly one report line: `created <name>`.",
+		Example: `  xk mux new scratch1
   xk mux new scratch2 --ephemeral`,
-	Args: usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runMuxNew(cmd, args[0])
-	},
-}
-
-func init() {
-	muxNewCmd.Flags().BoolVar(&muxNewEphemeralFlag, "ephemeral", false,
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMuxNew(cmd, args[0], opts)
+		},
+	}
+	cmd.Flags().BoolVar(&opts.ephemeral, "ephemeral", false,
 		"Mark the new server "+tmux.EphemeralOption+" 1 (creator opt-out: reaped by xk mux reap --ephemeral, skipped by layout snapshots)")
-	muxNewCmd.Flags().BoolVar(&muxNewJSONFlag, "json", false,
+	cmd.Flags().BoolVar(&opts.asJSON, "json", false,
 		"Emit the machine-readable envelope (exactly one JSON document on stdout)")
+	return cmd
 }
 
 // muxNew*Fn are package-level seams so runMuxNew can be tested without a
@@ -91,7 +92,7 @@ var (
 
 // runMuxNew is the testable core: reject -L → validate → probe → create →
 // (optionally) mark → report.
-func runMuxNew(cmd *cobra.Command, name string) error {
+func runMuxNew(cmd *cobra.Command, name string, opts muxNewOpts) error {
 	if err := muxRejectInheritedServerFlag(cmd); err != nil {
 		return err
 	}
@@ -127,7 +128,7 @@ func runMuxNew(cmd *cobra.Command, name string) error {
 		return fmt.Errorf("create server %s: %w", name, err)
 	}
 
-	if muxNewEphemeralFlag {
+	if opts.ephemeral {
 		// Fresh bound derived from the parent (not the probe-consumed ctx): a
 		// slow probe must not hand the mark an exhausted deadline — that would
 		// kill a healthy just-created server for no tmux-side reason.
@@ -143,8 +144,8 @@ func runMuxNew(cmd *cobra.Command, name string) error {
 	}
 
 	sink := newSink(cmd)
-	if muxNewJSONFlag {
-		sink.JSONResult(muxNewReceipt{Report: "created", Server: name, Ephemeral: muxNewEphemeralFlag})
+	if opts.asJSON {
+		sink.JSONResult(muxNewReceipt{Report: "created", Server: name, Ephemeral: opts.ephemeral})
 		return nil
 	}
 	sink.Dataf("created %s\n", name)

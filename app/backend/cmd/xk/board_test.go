@@ -58,47 +58,27 @@ func withBoardDaemon(t *testing.T, h *boardHandler) {
 // run exactly as in production.
 func runBoardCmd(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetBoardFlagState(t)
 	var stdout, stderr strings.Builder
-	rootCmd.SetOut(&stdout)
-	rootCmd.SetErr(&stderr)
-	rootCmd.SetArgs(append([]string{"board"}, args...))
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-		rootCmd.SetArgs(nil)
-	})
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(append([]string{"board"}, args...))
+	err := root.Execute()
 	return stdout.String(), stderr.String(), err
-}
-
-// resetBoardFlagState clears the family's persistent flag values and Changed
-// markers so one Execute() run never bleeds into the next (the
-// resetTabFlagState idiom).
-func resetBoardFlagState(t *testing.T) {
-	t.Helper()
-	reset := func() {
-		resetFlagChanged(boardCmd, "server", "json", "before", "after")
-		boardServerFlag, boardBeforeFlag, boardAfterFlag = "", "", ""
-		boardJSONFlag = false
-	}
-	reset()
-	t.Cleanup(reset)
 }
 
 func TestBoardRegisteredAfterTab(t *testing.T) {
 	// Cobra sorts Commands() by name, so registration order is not observable
-	// here; "after tab" lives in root.go's init. Assert the family shape.
+	// here; "after tab" lives in newRootCmd(). Assert the family shape.
 	var found *cobra.Command
-	for _, cmd := range rootCmd.Commands() {
+	for _, cmd := range newRootCmd().Commands() {
 		if cmd.Name() == "board" {
 			found = cmd
 			break
 		}
 	}
 	if found == nil {
-		t.Fatal("expected 'board' to be registered on rootCmd")
+		t.Fatal("expected 'board' to be registered on newRootCmd()")
 	}
 	for _, name := range []string{"show", "pin", "unpin", "reorder"} {
 		c, _, err := found.Find([]string{name})

@@ -20,47 +20,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// resetDesktopFlags restores the desktop subcommands' flag state after a test.
-// Cobra retains flag values on the shared global commands between Execute()
-// calls (the same footgun resetRootFlagState guards), so every test that
-// passes desktop flags registers this cleanup.
-func resetDesktopFlags(t *testing.T) {
-	t.Helper()
-	reset := func(cmd *cobra.Command, defs map[string]string) {
-		for name, def := range defs {
-			if f := cmd.Flags().Lookup(name); f != nil {
-				_ = f.Value.Set(def)
-				f.Changed = false
-			}
-		}
-	}
-	t.Cleanup(func() {
-		reset(desktopInstallCmd, map[string]string{"version": "", "force": "false", "path": ""})
-		reset(desktopUpdateCmd, map[string]string{"force": "false", "path": ""})
-		reset(desktopStatusCmd, map[string]string{"path": ""})
-		reset(desktopUninstallCmd, map[string]string{"path": ""})
-		quiet = false
-		if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-			_ = f.Value.Set("false")
-			f.Changed = false
-		}
-	})
-}
-
-// execDesktop runs the shared rootCmd with the given argv, capturing stdout
+// execDesktop runs a fresh root command with the given argv, capturing stdout
 // and stderr.
 func execDesktop(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	resetDesktopFlags(t)
 	var out, errBuf bytes.Buffer
-	rootCmd.SetOut(&out)
-	rootCmd.SetErr(&errBuf)
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-	})
-	rootCmd.SetArgs(args)
-	err = rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errBuf)
+	root.SetArgs(args)
+	err = root.Execute()
 	return out.String(), errBuf.String(), err
 }
 
@@ -176,15 +145,21 @@ func writeDesktopLegacyBundle(t *testing.T, dir string) {
 }
 
 func TestDesktopRegisteredWithChildrenAndFlags(t *testing.T) {
+	root := newRootCmd()
 	var found *cobra.Command
-	for _, c := range rootCmd.Commands() {
+	for _, c := range root.Commands() {
 		if c.Name() == "desktop" {
 			found = c
 		}
 	}
 	if found == nil {
-		t.Fatal("desktop command not registered on rootCmd")
+		t.Fatal("desktop command not registered on newRootCmd()")
 	}
+	desktopCmd := found
+	desktopInstallCmd := findSubcmd(t, desktopCmd, "install")
+	desktopUpdateCmd := findSubcmd(t, desktopCmd, "update")
+	desktopStatusCmd := findSubcmd(t, desktopCmd, "status")
+	desktopUninstallCmd := findSubcmd(t, desktopCmd, "uninstall")
 	children := map[string]bool{}
 	for _, c := range found.Commands() {
 		children[c.Name()] = true

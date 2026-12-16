@@ -31,8 +31,7 @@ func TestCodexRuntimeAutoReview(t *testing.T) {
 	if os.Getenv("RK_CODEX_RUNTIME_CHILD") == "1" {
 		payload, _ := io.ReadAll(io.LimitReader(os.Stdin, hookStdinReadLimit))
 		hookStdinFn = func() io.Reader { return bytes.NewReader(payload) }
-		rootCmd.SetArgs(flag.Args())
-		execute()
+		executeWithArgs(flag.Args())
 		var in struct {
 			Event     string `json:"hook_event_name"`
 			SessionID string `json:"session_id"`

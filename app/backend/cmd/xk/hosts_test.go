@@ -37,43 +37,21 @@ func withHostsStores(t *testing.T, selfHealth hosts.HealthInfo, selfOK bool) str
 	return hostsPath
 }
 
-func resetHostsFlags() {
-	for _, cmd := range hostsCmd.Commands() {
-		for _, name := range []string{"name", "no-probe", "one-way", "timeout", "bootstrap", "install-url", "json"} {
-			if f := cmd.Flags().Lookup(name); f != nil {
-				_ = f.Value.Set(f.DefValue)
-				f.Changed = false
-			}
-		}
-	}
-	quiet = false
-	if f := rootCmd.PersistentFlags().Lookup("quiet"); f != nil {
-		_ = f.Value.Set("false")
-		f.Changed = false
-	}
-	hostsLinkCmd.SetContext(context.Background())
-}
-
 func execHosts(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	resetHostsFlags()
-	t.Cleanup(resetHostsFlags)
 	var out, errBuf bytes.Buffer
-	rootCmd.SetOut(&out)
-	rootCmd.SetErr(&errBuf)
-	t.Cleanup(func() {
-		rootCmd.SetOut(nil)
-		rootCmd.SetErr(nil)
-	})
-	rootCmd.SetArgs(args)
-	err = rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(&out)
+	root.SetErr(&errBuf)
+	root.SetArgs(args)
+	err = root.Execute()
 	return out.String(), errBuf.String(), err
 }
 
 func TestHostsCommandSurface(t *testing.T) {
 	want := map[string]bool{"add": true, "link": true, "list": true, "remove": true, "check": true}
 	var got []string
-	for _, c := range hostsCmd.Commands() {
+	for _, c := range newHostsCmd().Commands() {
 		got = append(got, c.Name())
 		if !want[c.Name()] {
 			t.Errorf("unexpected hosts subcommand %q", c.Name())
@@ -86,7 +64,7 @@ func TestHostsCommandSurface(t *testing.T) {
 		t.Errorf("hosts subcommands = %v, want %v", got, want)
 	}
 
-	doc := buildDump(rootCmd, displayVersion())
+	doc := buildDump(newRootCmd(), displayVersion())
 	if _, hasRemote := childByName(doc.Root, "remote"); hasRemote {
 		t.Error("help-dump must omit retired remote command")
 	}

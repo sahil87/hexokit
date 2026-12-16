@@ -21,10 +21,11 @@ import (
 // operatorRunExecFn is the operatorloop.Exec seam; tests stub it.
 var operatorRunExecFn = operatorloop.Exec
 
-var operatorRunExecCmd = &cobra.Command{
-	Use:   "run-exec --server <server> --run <run-id> -- <launcher argv...>",
-	Short: "Run one operator-loop run (internal wrapper inside a run window)",
-	Long: `Run the launcher command of one operator-loop run: its brief file feeds the
+func newOperatorRunExecCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "run-exec --server <server> --run <run-id> -- <launcher argv...>",
+		Short: "Run one operator-loop run (internal wrapper inside a run window)",
+		Long: `Run the launcher command of one operator-loop run: its brief file feeds the
 launcher's stdin, its output is tee'd to the run log, and the run record gets
 the start time, exit code and the last 'outcome: <text>' line it printed. A run
 that exits non-zero or prints no outcome line also leaves a 'run failed' note on
@@ -44,17 +45,15 @@ Exit codes:
   the launcher's exit status
   1  operational failure (run record missing, state unreadable)
   2  usage error`,
-	Hidden:       true,
-	Args:         usageArgs(cobra.MinimumNArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorRunExec,
-}
-
-func init() {
-	f := operatorRunExecCmd.Flags()
+		Hidden:       true,
+		Args:         usageArgs(cobra.MinimumNArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorRunExec,
+	}
+	f := cmd.Flags()
 	f.StringP("server", "L", "", "tmux server of the run")
 	f.String("run", "", "run id")
-	operatorCmd.AddCommand(operatorRunExecCmd)
+	return cmd
 }
 
 func runOperatorRunExec(cmd *cobra.Command, args []string) error {

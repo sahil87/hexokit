@@ -28,10 +28,11 @@ const (
 	checkRowNote = "note"
 )
 
-var operatorCheckCmd = &cobra.Command{
-	Use:   "check [-L <server>] [--json]",
-	Short: "Probe tracked items and report what changed since the last check",
-	Long: `Probe every due tracked item, diff it against its stored baselines, and report
+func newOperatorCheckCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "check [-L <server>] [--json]",
+		Short: "Probe tracked items and report what changed since the last check",
+		Long: `Probe every due tracked item, diff it against its stored baselines, and report
 what changed — the same deterministic gate the daemon runs before it starts a
 model run. No model is involved.
 
@@ -57,16 +58,14 @@ Exit codes:
   0  checked (with or without changes)
   1  operational failure (state file unreadable or busy, tmux listing failure)
   2  usage error`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorCheck,
-}
-
-func init() {
-	f := operatorCheckCmd.Flags()
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorCheck,
+	}
+	f := cmd.Flags()
 	f.StringP("server", "L", "", "tmux server whose operator state to check (default: the caller's own server from $TMUX, else default)")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorCmd.AddCommand(operatorCheckCmd)
+	return cmd
 }
 
 func runOperatorCheck(cmd *cobra.Command, args []string) error {

@@ -110,13 +110,13 @@ func statusCmdWith(out, errOut *bytes.Buffer, jsonOut bool) *cobra.Command {
 
 func TestGuiTreeRegistered(t *testing.T) {
 	var parent *cobra.Command
-	for _, c := range rootCmd.Commands() {
+	for _, c := range newRootCmd().Commands() {
 		if c.Name() == "gui" {
 			parent = c
 		}
 	}
 	if parent == nil {
-		t.Fatal("xk gui is not registered on rootCmd")
+		t.Fatal("xk gui is not registered on newRootCmd()")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -1010,6 +1010,7 @@ func TestGuiStatusJSONPrefersFetchedDocument(t *testing.T) {
 // --- help grouping (R12) ---
 
 func TestGuiHelpGroupsNewVerbs(t *testing.T) {
+	guiCmd := newGuiCmd()
 	for _, label := range []string{"display:", "look:", "drive:", "guard:"} {
 		if !strings.Contains(guiCmd.Long, label) {
 			t.Errorf("gui Long lacks the %q group label", label)

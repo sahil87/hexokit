@@ -138,13 +138,13 @@ func csReleaseServer(t *testing.T, version string) *httptest.Server {
 
 func TestCodeServerTreeRegistered(t *testing.T) {
 	var parent *cobra.Command
-	for _, c := range rootCmd.Commands() {
+	for _, c := range newRootCmd().Commands() {
 		if c.Name() == "code-server" {
 			parent = c
 		}
 	}
 	if parent == nil {
-		t.Fatal("xk code-server is not registered on rootCmd")
+		t.Fatal("xk code-server is not registered on newRootCmd()")
 	}
 	if parent.Long == "" {
 		t.Error("parent command has no Long block")
@@ -166,7 +166,7 @@ func TestCodeServerTreeRegistered(t *testing.T) {
 }
 
 func TestCodeServerArgValidationIsUsageClass(t *testing.T) {
-	for _, c := range codeServerCmd.Commands() {
+	for _, c := range newCodeServerCmd().Commands() {
 		if err := c.Args(c, []string{"extra"}); err == nil {
 			t.Errorf("%s accepted a positional arg", c.Name())
 		} else if code := exitCode(err); code != exitUsage {
@@ -202,12 +202,11 @@ func TestCodeServerInstallAlreadyCurrentQuiet(t *testing.T) {
 
 	// Second run under --quiet: stdout carries EXACTLY the outcome line and
 	// stderr is empty (R9's GIVEN/WHEN/THEN).
-	origQuiet := quiet
-	quiet = true
-	t.Cleanup(func() { quiet = origQuiet })
 	out.Reset()
 	var errOut bytes.Buffer
-	if err := runCodeServerInstall(bareCmd(&out, &errOut), nil); err != nil {
+	qCmd := bareCmd(&out, &errOut)
+	qCmd.Flags().Bool("quiet", true, "")
+	if err := runCodeServerInstall(qCmd, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf("code-server v4.132.0 is already current (%s).\n", codeserver.VersionDir(home, "4.132.0"))

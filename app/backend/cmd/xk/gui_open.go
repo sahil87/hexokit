@@ -26,10 +26,11 @@ var guiOpenURLPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 var guiOpenStartFn = gui.StartDetached
 var guiFindXdgOpenFn = findRealXdgOpen
 
-var guiOpenCmd = &cobra.Command{
-	Use:   "open <url|file>",
-	Short: "Open a URL or file on the GUI display",
-	Long: `Open a URL or file on the GUI display: runs 'xdg-open <target>'
+func newGuiOpenCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "open <url|file>",
+		Short: "Open a URL or file on the GUI display",
+		Long: `Open a URL or file on the GUI display: runs 'xdg-open <target>'
 detached (an argument with a URL scheme is a URL; anything else is a file
 path, made absolute first) and prints 'started <pid> on :N'.
 
@@ -39,9 +40,10 @@ exit 1) and a file refuses with 'xdg-open not found — sudo apt install
 xdg-utils' (exit 1). A missing file is 'open: <path>: no such file' (exit 1).
 
 Refuses (exit 1) when the GUI is off or enabled but not running.`,
-	Args:         cobra.ExactArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiOpen,
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiOpen,
+	}
 }
 
 func runGuiOpen(cmd *cobra.Command, args []string) error {

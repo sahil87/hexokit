@@ -126,22 +126,6 @@ func serveRemoteTargetMCP(t *testing.T) (string, *atomic.Int32) {
 
 func runTargetCmd(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
-	resetRootFlagState(t)
-	resetFlagChanged(rootCmd, hostFlagName, "quiet")
-	commandHost = ""
-	quiet = false
-	resetMuxFlags()
-	resetTabFlagState(t)
-	resetFlagChanged(boardCmd, "server", "json", "before", "after")
-	boardServerFlag, boardJSONFlag, boardBeforeFlag, boardAfterFlag = "", false, "", ""
-	t.Cleanup(func() {
-		resetFlagChanged(rootCmd, hostFlagName, "quiet")
-		commandHost = ""
-		quiet = false
-		resetMuxFlags()
-		resetFlagChanged(boardCmd, "server", "json", "before", "after")
-		boardServerFlag, boardJSONFlag, boardBeforeFlag, boardAfterFlag = "", false, "", ""
-	})
 	return captureRootCmd(t, stdin, args...)
 }
 
@@ -822,7 +806,8 @@ func TestIsSelfMuxTTYAndTabWebFragmentLocal(t *testing.T) {
 	}
 
 	// Self canonical URL with #web/2 resolves cleanly through resolveWebSlot locally.
-	res, gotWin, gotSrv, gotN, err := resolveWebSlot(context.Background(), tabWebSelectCmd, remoteURL+"/hexokit/12#web/2")
+	selectCmd := findSubcmd(t, newRootCmd(), "tab", "web", "select")
+	res, gotWin, gotSrv, gotN, err := resolveWebSlot(context.Background(), selectCmd, remoteURL+"/hexokit/12#web/2")
 	if err != nil {
 		t.Fatalf("local resolveWebSlot #web/2 err = %v", err)
 	}

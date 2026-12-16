@@ -147,6 +147,53 @@ func TestAnnotationsOnTheWire(t *testing.T) {
 	}
 }
 
+type stubRunner struct {
+	gotArgv    []string
+	gotStdin   string
+	gotTimeout time.Duration
+	out        Outcome
+}
+
+func (r *stubRunner) Run(_ context.Context, argv []string, stdin string, timeout time.Duration) Outcome {
+	r.gotArgv = append([]string(nil), argv...)
+	r.gotStdin = stdin
+	r.gotTimeout = timeout
+	return r.out
+}
+
+func TestServerUsesConfiguredRunner(t *testing.T) {
+	runner := &stubRunner{
+		out: Outcome{Stdout: []byte(`{"ok":true,"result":{"capture":"ok"}}`), ExitCode: 0},
+	}
+	s, err := New(Config{
+		Root:   syntheticTree(),
+		Exe:    "/nonexistent/should-not-exec",
+		Runner: runner,
+		Table:  syntheticRows(),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	cs := connectInMemory(t, s)
+	res, err := cs.CallTool(context.Background(), &mcpsdk.CallToolParams{
+		Name:      "capture",
+		Arguments: map[string]any{"target": "%3", "lines": 25},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("CallTool IsError: %v", res.Content)
+	}
+	if got, want := runner.gotArgv, []string{"mux", "capture", "-l", "25", "%3", "--json"}; !equalStrings(got, want) {
+		t.Errorf("runner argv = %v, want %v", got, want)
+	}
+	tc, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok || tc.Text != `{"capture":"ok"}` {
+		t.Errorf("content = %v", res.Content)
+	}
+}
+
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

@@ -194,7 +194,6 @@ step is idempotent and safe to eval more than once.`,
 			var ece *exitCodeError
 			if errors.As(err, &ece) {
 				fmt.Fprintln(cmd.ErrOrStderr(), ece.msg)
-				exitRecorded(err, ece.code)
 			}
 			return err
 		},
@@ -234,12 +233,13 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	// completion.
 	// fish/powershell keep cobra's single-name binding (undocumented targets —
 	// Assumption 9).
+	root := cmd.Root()
 	switch shell {
 	case "zsh":
 		if _, err := io.WriteString(out, zshCompinitShim); err != nil {
 			return fmt.Errorf("xk shell-init: write compinit shim: %w", err)
 		}
-		if err := rootCmd.GenZshCompletion(out); err != nil {
+		if err := root.GenZshCompletion(out); err != nil {
 			return fmt.Errorf("xk shell-init: zsh completion: %w", err)
 		}
 		if _, err := io.WriteString(out, zshAliasCompdef+zshCommandMarkers); err != nil {
@@ -248,18 +248,18 @@ func runShellInit(cmd *cobra.Command, args []string) error {
 	case "bash":
 		// V2 emits a richer script (with descriptions support); the second arg
 		// enables completion descriptions.
-		if err := rootCmd.GenBashCompletionV2(out, true); err != nil {
+		if err := root.GenBashCompletionV2(out, true); err != nil {
 			return fmt.Errorf("xk shell-init: bash completion: %w", err)
 		}
 		if _, err := io.WriteString(out, bashAliasComplete+bashCommandMarkers); err != nil {
 			return fmt.Errorf("xk shell-init: bash alias complete: %w", err)
 		}
 	case "fish":
-		if err := rootCmd.GenFishCompletion(out, true); err != nil {
+		if err := root.GenFishCompletion(out, true); err != nil {
 			return fmt.Errorf("xk shell-init: fish completion: %w", err)
 		}
 	case "powershell":
-		if err := rootCmd.GenPowerShellCompletionWithDesc(out); err != nil {
+		if err := root.GenPowerShellCompletionWithDesc(out); err != nil {
 			return fmt.Errorf("xk shell-init: powershell completion: %w", err)
 		}
 	}

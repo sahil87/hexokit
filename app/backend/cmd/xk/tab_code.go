@@ -15,17 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var tabCodeCmd = &cobra.Command{
-	Use:   "code",
-	Short: "Set the code surface's folder",
-	Long: "Manage the tab's code surface. 'set' writes @rk_win_code_root — the\n" +
-		"folder the code surface opens and the folder 'xk code exec --tab'\n" +
-		"resolves its host by. Reads go through 'xk tab show'.\n\n" +
-		"See 'xk tab code <subcommand> --help' for details.",
-}
-
-var tabCodeSetJSONFlag bool
-
 // tabCodeSetReceipt is the --json success document: the window id and the
 // absolute code root the human line prints.
 type tabCodeSetReceipt struct {
@@ -33,31 +22,43 @@ type tabCodeSetReceipt struct {
 	CodeRoot string `json:"code_root"`
 }
 
-var tabCodeSetCmd = &cobra.Command{
-	Use:   "set [@N] <folder>",
-	Short: "Point the tab's code surface at a folder",
-	Long: "Write @rk_win_code_root to the given folder, resolved to an absolute\n" +
-		"path against the cwd. The folder must exist and be a directory. Prints\n" +
-		"the absolute path on stdout; a missing or non-directory path is an\n" +
-		"operational failure and the option is untouched.",
-	Args:         cobra.RangeArgs(1, 2),
-	SilenceUsage: true,
-	RunE:         runTabCodeSet,
-}
+func newTabCodeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "code",
+		Short: "Set the code surface's folder",
+		Long: "Manage the tab's code surface. 'set' writes @rk_win_code_root — the\n" +
+			"folder the code surface opens and the folder 'xk code exec --tab'\n" +
+			"resolves its host by. Reads go through 'xk tab show'.\n\n" +
+			"See 'xk tab code <subcommand> --help' for details.",
+	}
 
-func init() {
-	tabCodeSetCmd.Flags().BoolVar(&tabCodeSetJSONFlag, "json", false,
+	var asJSON bool
+	setCmd := &cobra.Command{
+		Use:   "set [@N] <folder>",
+		Short: "Point the tab's code surface at a folder",
+		Long: "Write @rk_win_code_root to the given folder, resolved to an absolute\n" +
+			"path against the cwd. The folder must exist and be a directory. Prints\n" +
+			"the absolute path on stdout; a missing or non-directory path is an\n" +
+			"operational failure and the option is untouched.",
+		Args:         cobra.RangeArgs(1, 2),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTabCodeSet(cmd, args, asJSON)
+		},
+	}
+	setCmd.Flags().BoolVar(&asJSON, "json", false,
 		"Emit the machine-readable envelope (exactly one JSON document on stdout)")
-	tabCodeCmd.AddCommand(tabCodeSetCmd)
-	// Arg-count violations are usage-class (exit 2) — wrapped at the add site.
-	for _, c := range tabCodeCmd.Commands() {
+
+	cmd.AddCommand(setCmd)
+	for _, c := range cmd.Commands() {
 		if c.Args != nil {
 			c.Args = usageArgs(c.Args)
 		}
 	}
+	return cmd
 }
 
-func runTabCodeSet(cmd *cobra.Command, args []string) error {
+func runTabCodeSet(cmd *cobra.Command, args []string, asJSON bool) error {
 	folderArg := args[0]
 	addrArg := ""
 	if len(args) == 2 {
@@ -65,7 +66,7 @@ func runTabCodeSet(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := tabContext(cmd)
-	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlag)
+	res, _, windowID, server, err := resolveTabTarget(ctx, cmd, addrArg, tabServerFlagValue(cmd))
 	if err != nil {
 		return err
 	}
@@ -90,7 +91,7 @@ func runTabCodeSet(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	sink := newSink(cmd)
-	if tabCodeSetJSONFlag {
+	if asJSON {
 		sink.JSONResult(tabCodeSetReceipt{Window: windowID, CodeRoot: abs})
 	} else {
 		sink.Dataf("%s\n", abs)

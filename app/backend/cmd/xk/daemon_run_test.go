@@ -25,16 +25,16 @@ func runDaemonRun(t *testing.T, stub func(ctx context.Context, window string, ar
 	t.Helper()
 	withDaemonRunJobStub(t, stub)
 	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	rootCmd.SetArgs(append([]string{"daemon", "run"}, args...))
-	t.Cleanup(func() { rootCmd.SetArgs(nil) })
-	err := rootCmd.Execute()
+	root := newRootCmd()
+	root.SetOut(buf)
+	root.SetErr(buf)
+	root.SetArgs(append([]string{"daemon", "run"}, args...))
+	err := root.Execute()
 	return buf.String(), err
 }
 
 func TestDaemonRunCmdRegistered(t *testing.T) {
-	dCmd := findChildCmd(rootCmd, "daemon")
+	dCmd := findChildCmd(newRootCmd(), "daemon")
 	if dCmd == nil {
 		t.Fatal("rootCmd has no 'daemon' subcommand")
 	}

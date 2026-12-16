@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"hexokit/internal/cron"
+	"hexokit/internal/mcp"
 	"hexokit/internal/tmux"
 
 	"github.com/spf13/cobra"
@@ -36,33 +37,33 @@ import (
 // cronAddNameMaxRunes caps the derived --name default (a prompt prefix).
 const cronAddNameMaxRunes = 40
 
-var (
-	cronAddEvery        time.Duration
-	cronAddIdleEvery    time.Duration
-	cronAddBackoff      bool
-	cronAddCronExpr     string
-	cronAddCatchUp      string
-	cronAddIn           time.Duration
-	cronAddAt           string
-	cronAddOnce         bool
-	cronAddGroup        string
-	cronAddMin          time.Duration
-	cronAddMax          time.Duration
-	cronAddName         string
-	cronAddDeliver      string
-	cronAddIfAbsent     string
-	cronAddRespawn      []string
-	cronAddFreshAfter   time.Duration
-	cronAddPinned       bool
-	cronAddRole         string
-	cronAddPane         string
-	cronAddSession      string
-	cronAddTargetServer string
-	cronAddJSON         bool
-	cronAddWakeOn       string
-	cronAddWakeScope    string
-	cronAddWakeDebounce time.Duration
-)
+type cronAddOpts struct {
+	every        time.Duration
+	idleEvery    time.Duration
+	backoff      bool
+	cronExpr     string
+	catchUp      string
+	in           time.Duration
+	at           string
+	once         bool
+	group        string
+	min          time.Duration
+	max          time.Duration
+	name         string
+	deliver      string
+	ifAbsent     string
+	respawn      []string
+	freshAfter   time.Duration
+	pinned       bool
+	role         string
+	pane         string
+	session      string
+	targetServer string
+	asJSON       bool
+	wakeOn       string
+	wakeScope    string
+	wakeDebounce time.Duration
+}
 
 // cronAddReceipt is the --json success document: exactly the four fields the
 // human line prints, as the same strings (schedule/target via the summary
@@ -74,55 +75,57 @@ type cronAddReceipt struct {
 	Target   string `json:"target"`
 }
 
-var cronAddCmd = &cobra.Command{
-	Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>" | --in <dur> | --at <time> | --once --wake-on plan-done --group <name>`,
-	Short: "Add a cron entry to the server's intent file",
-	Long: "Add a cron entry delivering <prompt> on a schedule. The prompt is text for an " +
-		"agent, not a command: at fire time rk types it into the target agent's chat through the " +
-		"injection engine and presses Enter, exactly as if a person had typed it; " +
-		"it is never run as a command — to run a command, ask the agent to run it. " +
-		"Exactly one schedule flag is required: --every <dur> (a positive Go " +
-		"duration like 1h or 90s), --idle-every <dur> (fire every <dur> of agent " +
-		"quiet — a flat backoff ladder, min = max; unlike --every, the count " +
-		"restarts on genuine activity and the clock's own deliveries never " +
-		"restart it), --backoff (a backoff ladder keyed on the target " +
-		"pane's idle epoch — resets on genuine activity, continues otherwise; " +
-		"60s→30m by default, refine with --min/--max), --cron \"<expr>\" (a " +
-		"5-field expression in the daemon's local time, validated at add time; " +
-		"--catch-up once fires once late after a gap), or a one-shot: --in <dur> " +
-		"(once, that long from now) or --at <time> (once, at an RFC 3339 time " +
-		"such as 2026-12-06T09:25:00+05:30, which must be in the future), or --once --wake-on plan-done --group <name>. " +
-		"plan-done means every item of the group finished its pipeline (PRs ready for review, not merged). " +
-		"A one-shot fires one time and its entry is then removed; the delivery " +
-		"log keeps the record. If no tick ran when its time passed, it fires " +
-		"late on the next tick. The first final outcome consumes it, including a " +
-		"failed send, a skip-if-busy drop and a skipped absent target. A pending " +
-		"respawn receipt keeps the one-shot due for delivery to the revived agent. " +
-		"Run inside a tmux " +
-		"pane, the creator is auto-captured from $TMUX_PANE and the target defaults " +
-		"to your window's role when it carries any @rk_win_role, else your " +
-		"pane's agent session, else your own pane; --role <role>, --session <ref>, " +
-		"or --pane %N override (mutually exclusive). Outside tmux, --role, " +
-		"--session, or --pane is required. With an explicit target, --target-server " +
-		"names the tmux server on the same machine where the target lives. " +
-		"--name defaults to a prompt prefix; " +
-		"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
-		"validated at add time and enforced at fire time. --deliver defaults " +
-		"to immediate, and to when-idle for a one-shot, which is then held " +
-		"until the agent is idle with no time limit. Timed one-shots do not take --wake-on. " +
-		"--wake-on agent-state-change adds the reactive channel: the entry also fires " +
-		"when an agent in scope goes waiting/idle or vanishes, in addition to " +
-		"the schedule; --wake-scope sets the fingerprint scope (server) and " +
-		"--wake-debounce holds the fire after the entry's own newest delivery " +
-		"(default 60s), so a burst coalesces into one fire. " +
-		"With --if-absent respawn, repeat --respawn <arg> to give " +
-		"the command that brings the target back (one argv element per " +
-		"occurrence; the exact text {server} in any element is replaced with the " +
-		"tmux server the target lives on at fire time, the entry's own unless " +
-		"--target-server names another) — required for role and " +
-		"pane targets, optional for session targets (which default to resuming " +
-		"the closed session).",
-	Example: `  xk cron add "check PRs" --every 1h
+func newCronAddCmd() *cobra.Command {
+	var opts cronAddOpts
+	cmd := &cobra.Command{
+		Use:   `add <prompt> --every <dur> | --idle-every <dur> | --backoff | --cron "<expr>" | --in <dur> | --at <time> | --once --wake-on plan-done --group <name>`,
+		Short: "Add a cron entry to the server's intent file",
+		Long: "Add a cron entry delivering <prompt> on a schedule. The prompt is text for an " +
+			"agent, not a command: at fire time rk types it into the target agent's chat through the " +
+			"injection engine and presses Enter, exactly as if a person had typed it; " +
+			"it is never run as a command — to run a command, ask the agent to run it. " +
+			"Exactly one schedule flag is required: --every <dur> (a positive Go " +
+			"duration like 1h or 90s), --idle-every <dur> (fire every <dur> of agent " +
+			"quiet — a flat backoff ladder, min = max; unlike --every, the count " +
+			"restarts on genuine activity and the clock's own deliveries never " +
+			"restart it), --backoff (a backoff ladder keyed on the target " +
+			"pane's idle epoch — resets on genuine activity, continues otherwise; " +
+			"60s→30m by default, refine with --min/--max), --cron \"<expr>\" (a " +
+			"5-field expression in the daemon's local time, validated at add time; " +
+			"--catch-up once fires once late after a gap), or a one-shot: --in <dur> " +
+			"(once, that long from now) or --at <time> (once, at an RFC 3339 time " +
+			"such as 2026-12-06T09:25:00+05:30, which must be in the future), or --once --wake-on plan-done --group <name>. " +
+			"plan-done means every item of the group finished its pipeline (PRs ready for review, not merged). " +
+			"A one-shot fires one time and its entry is then removed; the delivery " +
+			"log keeps the record. If no tick ran when its time passed, it fires " +
+			"late on the next tick. The first final outcome consumes it, including a " +
+			"failed send, a skip-if-busy drop and a skipped absent target. A pending " +
+			"respawn receipt keeps the one-shot due for delivery to the revived agent. " +
+			"Run inside a tmux " +
+			"pane, the creator is auto-captured from $TMUX_PANE and the target defaults " +
+			"to your window's role when it carries any @rk_win_role, else your " +
+			"pane's agent session, else your own pane; --role <role>, --session <ref>, " +
+			"or --pane %N override (mutually exclusive). Outside tmux, --role, " +
+			"--session, or --pane is required. With an explicit target, --target-server " +
+			"names the tmux server on the same machine where the target lives. " +
+			"--name defaults to a prompt prefix; " +
+			"--deliver (immediate | when-idle | skip-if-busy) and --if-absent are " +
+			"validated at add time and enforced at fire time. --deliver defaults " +
+			"to immediate, and to when-idle for a one-shot, which is then held " +
+			"until the agent is idle with no time limit. Timed one-shots do not take --wake-on. " +
+			"--wake-on agent-state-change adds the reactive channel: the entry also fires " +
+			"when an agent in scope goes waiting/idle or vanishes, in addition to " +
+			"the schedule; --wake-scope sets the fingerprint scope (server) and " +
+			"--wake-debounce holds the fire after the entry's own newest delivery " +
+			"(default 60s), so a burst coalesces into one fire. " +
+			"With --if-absent respawn, repeat --respawn <arg> to give " +
+			"the command that brings the target back (one argv element per " +
+			"occurrence; the exact text {server} in any element is replaced with the " +
+			"tmux server the target lives on at fire time, the entry's own unless " +
+			"--target-server names another) — required for role and " +
+			"pane targets, optional for session targets (which default to resuming " +
+			"the closed session).",
+		Example: `  xk cron add "check PRs" --every 1h
   xk cron add "wake up" --idle-every 3m
   xk cron add "tick" --backoff --min 2m --max 30m
   xk cron add "nightly" --cron "0 3 * * *" --role operator
@@ -134,39 +137,39 @@ var cronAddCmd = &cobra.Command{
   xk cron add "The auth plan finished." --once --wake-on plan-done --group auth --role conductor --target-server rk-daemon --if-absent respawn --respawn rk --respawn conductor --fresh-after 1h -L work
   xk cron add "anything waiting on me? one line" --backoff --min 3m --max 24m --wake-on agent-state-change --deliver skip-if-busy --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37 --if-absent respawn
   xk cron add "follow up" --every 2h --session 4fe2abc-1c3b-4f7e-9a2d-8b5c4e1f0a37`,
-	Args: usageArgs(cobra.ExactArgs(1)),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return runCronAdd(cmd, args[0])
-	},
-}
+		Args: usageArgs(cobra.ExactArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runCronAdd(cmd, args[0], opts)
+		},
+	}
 
-func init() {
-	f := cronAddCmd.Flags()
-	f.DurationVar(&cronAddEvery, "every", 0, "Fire on a fixed interval (Go duration, e.g. 1h, 90s)")
-	f.DurationVar(&cronAddIdleEvery, "idle-every", 0, "Fire every <dur> of agent quiet: <dur> after the target pane last went idle for a reason other than the clock, then every <dur> while it stays idle (a flat backoff ladder, min = max)")
-	f.BoolVar(&cronAddBackoff, "backoff", false, "Fire on a backoff ladder keyed on the target pane's idle epoch — resets on genuine activity, continues otherwise (60s→30m by default; refine with --min/--max)")
-	f.StringVar(&cronAddCronExpr, "cron", "", "Fire on a 5-field cron expression (daemon local time, validated at add time)")
-	f.StringVar(&cronAddCatchUp, "catch-up", "", "With --cron: fire once late after a gap (only: once)")
-	f.DurationVar(&cronAddIn, "in", 0, "Fire once, this long from now (Go duration, e.g. 20m); the entry is then removed")
-	f.StringVar(&cronAddAt, "at", "", "Fire once at this RFC 3339 time (e.g. 2026-12-06T09:25:00+05:30); the entry is then removed")
-	f.BoolVar(&cronAddOnce, "once", false, "Fire once on --wake-on plan-done for --group <name>")
-	f.StringVar(&cronAddGroup, "group", "", "Autopilot queue group (required with --wake-on plan-done)")
-	f.DurationVar(&cronAddMin, "min", time.Minute, "Backoff ladder minimum gap (with --backoff)")
-	f.DurationVar(&cronAddMax, "max", 30*time.Minute, "Backoff ladder maximum gap (with --backoff)")
-	f.StringVar(&cronAddName, "name", "", "Display name (default: a prompt prefix)")
-	f.StringVar(&cronAddDeliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle for a one-shot)")
-	f.StringVar(&cronAddIfAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
-	f.StringArrayVar(&cronAddRespawn, "respawn", nil, "With --if-absent respawn: one argv element per occurrence (repeatable). {server} is the target's tmux server, the entry's own unless --target-server names another")
-	f.DurationVar(&cronAddFreshAfter, "fresh-after", 0, "Restart the target first when it has been idle at least this long (one-shot, role target, --if-absent respawn); 1h matches Claude Code's prompt-cache lifetime")
-	f.BoolVar(&cronAddPinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
-	f.StringVar(&cronAddRole, "role", "", "Target a server role (the @rk_win_role value, e.g. operator)")
-	f.StringVar(&cronAddPane, "pane", "", "Target a pane id (%N)")
-	f.StringVar(&cronAddSession, "session", "", "Target an agent session ref (e.g. 4fe2abc-…)")
-	f.StringVar(&cronAddTargetServer, "target-server", "", "Resolve and deliver an explicit target on this tmux server (same machine)")
-	f.BoolVar(&cronAddJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
-	f.StringVar(&cronAddWakeOn, "wake-on", "", "agent-state-change: also fire on an actionable agent-state edge. plan-done: every item of --group finished its pipeline (PRs ready for review, not merged)")
-	f.StringVar(&cronAddWakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
-	f.DurationVar(&cronAddWakeDebounce, "wake-debounce", cronWakeDebounceDefault, "Hold a --wake-on fire this long after the entry's own newest delivery")
+	f := cmd.Flags()
+	f.DurationVar(&opts.every, "every", 0, "Fire on a fixed interval (Go duration, e.g. 1h, 90s)")
+	f.DurationVar(&opts.idleEvery, "idle-every", 0, "Fire every <dur> of agent quiet: <dur> after the target pane last went idle for a reason other than the clock, then every <dur> while it stays idle (a flat backoff ladder, min = max)")
+	f.BoolVar(&opts.backoff, "backoff", false, "Fire on a backoff ladder keyed on the target pane's idle epoch — resets on genuine activity, continues otherwise (60s→30m by default; refine with --min/--max)")
+	f.StringVar(&opts.cronExpr, "cron", "", "Fire on a 5-field cron expression (daemon local time, validated at add time)")
+	f.StringVar(&opts.catchUp, "catch-up", "", "With --cron: fire once late after a gap (only: once)")
+	f.DurationVar(&opts.in, "in", 0, "Fire once, this long from now (Go duration, e.g. 20m); the entry is then removed")
+	f.StringVar(&opts.at, "at", "", "Fire once at this RFC 3339 time (e.g. 2026-12-06T09:25:00+05:30); the entry is then removed")
+	f.BoolVar(&opts.once, "once", false, "Fire once on --wake-on plan-done for --group <name>")
+	f.StringVar(&opts.group, "group", "", "Autopilot queue group (required with --wake-on plan-done)")
+	f.DurationVar(&opts.min, "min", time.Minute, "Backoff ladder minimum gap (with --backoff)")
+	f.DurationVar(&opts.max, "max", 30*time.Minute, "Backoff ladder maximum gap (with --backoff)")
+	f.StringVar(&opts.name, "name", "", "Display name (default: a prompt prefix)")
+	f.StringVar(&opts.deliver, "deliver", "", "Delivery policy: immediate|when-idle|skip-if-busy (default immediate; when-idle for a one-shot)")
+	f.StringVar(&opts.ifAbsent, "if-absent", cron.IfAbsentSkip, "Absent-target policy: skip|notify|respawn")
+	f.StringArrayVar(&opts.respawn, "respawn", nil, "With --if-absent respawn: one argv element per occurrence (repeatable). {server} is the target's tmux server, the entry's own unless --target-server names another")
+	f.DurationVar(&opts.freshAfter, "fresh-after", 0, "Restart the target first when it has been idle at least this long (one-shot, role target, --if-absent respawn); 1h matches Claude Code's prompt-cache lifetime")
+	f.BoolVar(&opts.pinned, "pinned", false, "Pin the entry (exempt from orphan expiry)")
+	f.StringVar(&opts.role, "role", "", "Target a server role (the @rk_win_role value, e.g. operator)")
+	f.StringVar(&opts.pane, "pane", "", "Target a pane id (%N)")
+	f.StringVar(&opts.session, "session", "", "Target an agent session ref (e.g. 4fe2abc-…)")
+	f.StringVar(&opts.targetServer, "target-server", "", "Resolve and deliver an explicit target on this tmux server (same machine)")
+	f.BoolVar(&opts.asJSON, "json", false, "Emit the machine-readable envelope (exactly one JSON document on stdout)")
+	f.StringVar(&opts.wakeOn, "wake-on", "", "agent-state-change: also fire on an actionable agent-state edge. plan-done: every item of --group finished its pipeline (PRs ready for review, not merged)")
+	f.StringVar(&opts.wakeScope, "wake-scope", cron.WakeScopeServer, "Fingerprint scope for --wake-on (only: server)")
+	f.DurationVar(&opts.wakeDebounce, "wake-debounce", cronWakeDebounceDefault, "Hold a --wake-on fire this long after the entry's own newest delivery")
+	return cmd
 }
 
 // Seams so runCronAdd is testable without a live tmux server: the clock, the
@@ -202,30 +205,30 @@ var (
 // the verb spawns; the write itself is local disk).
 const cronAddTimeout = 5 * time.Second
 
-func runCronAdd(cmd *cobra.Command, payload string) error {
-	schedule, err := cronAddSchedule(cmd)
+func runCronAdd(cmd *cobra.Command, payload string, opts cronAddOpts) error {
+	schedule, err := cronAddSchedule(cmd, opts)
 	if err != nil {
 		return err
 	}
 	if cmd.Flags().Changed("target-server") {
-		if !cron.ValidSlug(cronAddTargetServer) {
-			return usageError(fmt.Errorf("invalid --target-server value %q: use letters, digits, underscores, or hyphens", cronAddTargetServer))
+		if !cron.ValidSlug(opts.targetServer) {
+			return usageError(fmt.Errorf("invalid --target-server value %q: use letters, digits, underscores, or hyphens", opts.targetServer))
 		}
-		if cronAddRole == "" && cronAddSession == "" && cronAddPane == "" {
+		if opts.role == "" && opts.session == "" && opts.pane == "" {
 			return usageError(fmt.Errorf("--target-server requires an explicit --role, --session, or --pane"))
 		}
 	}
-	deliver, err := cronAddDeliverPolicy(cmd, schedule)
+	deliver, err := cronAddDeliverPolicy(cmd, schedule, opts.deliver)
 	if err != nil {
 		return err
 	}
-	if err := cronAddValidateEnum("--if-absent", cronAddIfAbsent, cron.IfAbsentSkip, cron.IfAbsentNotify, cron.IfAbsentRespawn); err != nil {
+	if err := cronAddValidateEnum("--if-absent", opts.ifAbsent, cron.IfAbsentSkip, cron.IfAbsentNotify, cron.IfAbsentRespawn); err != nil {
 		return err
 	}
-	if cmd.Flags().Changed("fresh-after") && cronAddFreshAfter <= 0 {
+	if cmd.Flags().Changed("fresh-after") && opts.freshAfter <= 0 {
 		return usageError(fmt.Errorf("--fresh-after must be a positive duration"))
 	}
-	wakeOn, err := cronAddWakeFromFlags(cmd, schedule)
+	wakeOn, err := cronAddWakeFromFlags(cmd, schedule, opts)
 	if err != nil {
 		return err
 	}
@@ -237,24 +240,24 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	ctx, cancel := context.WithTimeout(parent, cronAddTimeout)
 	defer cancel()
 
-	slug, err := cronSlug()
+	slug, err := cronSlug(cmd)
 	if err != nil {
 		return err
 	}
 	sink := newSink(cmd)
-	target, createdBy, err := cronAddTarget(ctx, slug, sink)
+	target, createdBy, err := cronAddTarget(ctx, slug, sink, opts)
 	if err != nil {
 		return err
 	}
-	target.Server = cronAddTargetServer
+	target.Server = opts.targetServer
 
-	name := cronAddName
+	name := opts.name
 	if name == "" {
 		name = truncateRunes(payload, cronAddNameMaxRunes)
 	}
 
 	// An empty --respawn set is the unset case — the entry file omits the key.
-	respawn := cronAddRespawn
+	respawn := opts.respawn
 	if len(respawn) == 0 {
 		respawn = nil
 	}
@@ -264,10 +267,10 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 		Target:     target,
 		Payload:    payload,
 		Deliver:    deliver,
-		IfAbsent:   cronAddIfAbsent,
+		IfAbsent:   opts.ifAbsent,
 		Respawn:    respawn,
-		FreshAfter: cron.Duration{Duration: cronAddFreshAfter},
-		Pinned:     cronAddPinned,
+		FreshAfter: cron.Duration{Duration: opts.freshAfter},
+		Pinned:     opts.pinned,
 		WakeOn:     wakeOn,
 		CreatedBy:  createdBy,
 	}
@@ -288,7 +291,7 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 	if err != nil {
 		return err
 	}
-	if cronAddJSON {
+	if opts.asJSON {
 		sink.JSONResult(cronAddReceipt{
 			ID:       entry.ID,
 			Name:     entry.Name,
@@ -305,12 +308,12 @@ func runCronAdd(cmd *cobra.Command, payload string) error {
 // --deliver is validated and kept; unset, a repeating entry stores immediate
 // and a one-shot passes the empty policy, which cron.Add stores as when-idle
 // (the one place that default lives, so the HTTP API agrees).
-func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule) (string, error) {
+func cronAddDeliverPolicy(cmd *cobra.Command, schedule cron.Schedule, deliver string) (string, error) {
 	if cmd.Flags().Changed("deliver") {
-		if err := cronAddValidateEnum("--deliver", cronAddDeliver, cron.DeliverImmediate, cron.DeliverWhenIdle, cron.DeliverSkipIfBusy); err != nil {
+		if err := cronAddValidateEnum("--deliver", deliver, cron.DeliverImmediate, cron.DeliverWhenIdle, cron.DeliverSkipIfBusy); err != nil {
 			return "", err
 		}
-		return cronAddDeliver, nil
+		return deliver, nil
 	}
 	if schedule.Kind == cron.ScheduleOnce {
 		return "", nil
@@ -356,23 +359,23 @@ type cronScheduleFlags struct {
 
 // cronAddSchedule is the add-side wrapper over the shared parser: exactly one
 // schedule flag is required.
-func cronAddSchedule(cmd *cobra.Command) (cron.Schedule, error) {
+func cronAddSchedule(cmd *cobra.Command, opts cronAddOpts) (cron.Schedule, error) {
 	schedule, set, err := cronScheduleFromFlags(cmd, cronScheduleFlags{
-		every:     cronAddEvery,
-		idleEvery: cronAddIdleEvery,
-		min:       cronAddMin,
-		max:       cronAddMax,
-		cronExpr:  cronAddCronExpr,
-		catchUp:   cronAddCatchUp,
-		in:        cronAddIn,
-		at:        cronAddAt,
-		once:      cronAddOnce,
+		every:     opts.every,
+		idleEvery: opts.idleEvery,
+		min:       opts.min,
+		max:       opts.max,
+		cronExpr:  opts.cronExpr,
+		catchUp:   opts.catchUp,
+		in:        opts.in,
+		at:        opts.at,
+		once:      opts.once,
 	})
 	if err != nil {
 		return cron.Schedule{}, err
 	}
 	if !set {
-		if cronAddWakeOn == cron.WakePlanDone {
+		if opts.wakeOn == cron.WakePlanDone {
 			return cron.Schedule{}, usageError(fmt.Errorf("--wake-on plan-done requires --once"))
 		}
 		return cron.Schedule{}, usageError(fmt.Errorf("%s", cronScheduleExactlyOne))
@@ -487,24 +490,24 @@ const (
 	cronWakeDebounceDefault = 60 * time.Second
 )
 
-func cronAddWakeFromFlags(cmd *cobra.Command, schedule cron.Schedule) (*cron.WakeOn, error) {
+func cronAddWakeFromFlags(cmd *cobra.Command, schedule cron.Schedule, opts cronAddOpts) (*cron.WakeOn, error) {
 	flags := cmd.Flags()
 	if err := cronOnceWakeOnUsage(schedule, flags.Changed("wake-on")); err != nil {
 		return nil, err
 	}
-	if cronAddWakeOn == cron.WakePlanDone {
+	if opts.wakeOn == cron.WakePlanDone {
 		switch {
 		case schedule.Kind != cron.ScheduleOnce:
 			return nil, usageError(fmt.Errorf("--wake-on plan-done requires --once"))
-		case cronAddGroup == "":
+		case opts.group == "":
 			return nil, usageError(fmt.Errorf("--wake-on plan-done requires --group <name>"))
 		case flags.Changed("wake-scope") || flags.Changed("wake-debounce"):
 			return nil, usageError(fmt.Errorf("drop --wake-scope/--wake-debounce with --wake-on plan-done"))
 		}
-		if msg := tmux.ValidateGroupName(cronAddGroup); msg != "" {
-			return nil, usageError(fmt.Errorf("invalid --group %q: %s", cronAddGroup, msg))
+		if msg := tmux.ValidateGroupName(opts.group); msg != "" {
+			return nil, usageError(fmt.Errorf("invalid --group %q: %s", opts.group, msg))
 		}
-		return &cron.WakeOn{Event: cron.WakePlanDone, Group: cronAddGroup}, nil
+		return &cron.WakeOn{Event: cron.WakePlanDone, Group: opts.group}, nil
 	}
 	if schedule.Kind == cron.ScheduleOnce && schedule.At == 0 {
 		return nil, usageError(fmt.Errorf("--once needs --wake-on plan-done --group <name>"))
@@ -512,7 +515,7 @@ func cronAddWakeFromFlags(cmd *cobra.Command, schedule cron.Schedule) (*cron.Wak
 	if flags.Changed("group") {
 		return nil, usageError(fmt.Errorf("--group only applies with --wake-on plan-done"))
 	}
-	return cronWakeOnFromFlags(cmd, cronAddWakeOn, cronAddWakeScope, cronAddWakeDebounce, false)
+	return cronWakeOnFromFlags(cmd, opts.wakeOn, opts.wakeScope, opts.wakeDebounce, false)
 }
 
 // cronWakeOnFromFlags validates the wake flag set and builds the wake_on
@@ -565,14 +568,14 @@ func cronWakeOnFromFlags(cmd *cobra.Command, on, scope string, debounce time.Dur
 // anchor at the Unix epoch and fire at once.
 // created_by.session is the caller pane's parsed agent-session ref whenever
 // one is stamped, regardless of the target kind chosen.
-func cronAddTarget(ctx context.Context, slug string, sink outputSink) (cron.Target, cron.CreatedBy, error) {
+func cronAddTarget(ctx context.Context, slug string, sink outputSink, opts cronAddOpts) (cron.Target, cron.CreatedBy, error) {
 	var set []string
 	for _, f := range []struct {
 		name, value string
 	}{
-		{"--role", cronAddRole},
-		{"--pane", cronAddPane},
-		{"--session", cronAddSession},
+		{"--role", opts.role},
+		{"--pane", opts.pane},
+		{"--session", opts.session},
 	} {
 		if f.value != "" {
 			set = append(set, f.name)
@@ -583,18 +586,21 @@ func cronAddTarget(ctx context.Context, slug string, sink outputSink) (cron.Targ
 	}
 	// A role value is a tmux option discriminator other verbs read back — the
 	// same name-shape rule session refs already pass through.
-	if cronAddRole != "" && strings.IndexFunc(cronAddRole, unicode.IsSpace) >= 0 {
-		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --role value %q: want a non-empty, whitespace-free role (the @rk_win_role value)", cronAddRole))
+	if opts.role != "" && strings.IndexFunc(opts.role, unicode.IsSpace) >= 0 {
+		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --role value %q: want a non-empty, whitespace-free role (the @rk_win_role value)", opts.role))
 	}
-	if cronAddPane != "" && !tmux.ValidPaneID(cronAddPane) {
-		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --pane value %q: want a %%N pane id", cronAddPane))
+	if opts.pane != "" && !tmux.ValidPaneID(opts.pane) {
+		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --pane value %q: want a %%N pane id", opts.pane))
 	}
-	if cronAddSession != "" && !tmux.ValidAgentSessionRef(cronAddSession) {
-		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --session value %q: want a session ref (non-empty, no whitespace)", cronAddSession))
+	if opts.session != "" && !tmux.ValidAgentSessionRef(opts.session) {
+		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("invalid --session value %q: want a session ref (non-empty, no whitespace)", opts.session))
 	}
 
 	createdBy := cron.CreatedBy{At: cronNowFn().Unix()}
-	callerPane := cronTmuxPaneFn()
+	callerPane := ""
+	if !mcp.IsToolChild(ctx) {
+		callerPane = cronTmuxPaneFn()
+	}
 	callerRef := ""
 	if callerPane != "" {
 		if !tmux.ValidPaneID(callerPane) {
@@ -611,12 +617,12 @@ func cronAddTarget(ctx context.Context, slug string, sink outputSink) (cron.Targ
 	}
 
 	switch {
-	case cronAddRole != "":
-		return cron.Target{Kind: cron.TargetRole, Role: cronAddRole}, createdBy, nil
-	case cronAddPane != "":
-		return cron.Target{Kind: cron.TargetPane, Pane: cronAddPane}, createdBy, nil
-	case cronAddSession != "":
-		return cron.Target{Kind: cron.TargetSession, Session: cronAddSession}, createdBy, nil
+	case opts.role != "":
+		return cron.Target{Kind: cron.TargetRole, Role: opts.role}, createdBy, nil
+	case opts.pane != "":
+		return cron.Target{Kind: cron.TargetPane, Pane: opts.pane}, createdBy, nil
+	case opts.session != "":
+		return cron.Target{Kind: cron.TargetSession, Session: opts.session}, createdBy, nil
 	case callerPane == "":
 		return cron.Target{}, cron.CreatedBy{}, usageError(fmt.Errorf("not inside a tmux pane ($TMUX_PANE is unset) — pass --role, --pane, or --session to name a target"))
 	}

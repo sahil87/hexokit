@@ -417,6 +417,8 @@ func TestCronEditWakeOnlyNoLogLine(t *testing.T) {
 // wake flags appear in Use/Long/Example with the replace-block and none-clear
 // semantics.
 func TestCronEditHelpText(t *testing.T) {
+	cronCmd := newCronCmd()
+	cronEditCmd := findSubcmd(t, cronCmd, "edit")
 	if !strings.Contains(cronEditCmd.Use, "edit <id>") {
 		t.Errorf("edit Use = %q, want the <id> positional", cronEditCmd.Use)
 	}

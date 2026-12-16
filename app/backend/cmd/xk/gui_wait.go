@@ -32,10 +32,11 @@ var (
 	guiWaitStableScale    = 0.25 // small captures — the hash sees pixels, not detail
 )
 
-var guiWaitCmd = &cobra.Command{
-	Use:   "wait (--window <substr> | --stable)",
-	Short: "Wait for a window to appear or the screen to go quiet",
-	Long: `Wait for one of two conditions:
+func newGuiWaitCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "wait (--window <substr> | --stable)",
+		Short: "Wait for a window to appear or the screen to go quiet",
+		Long: `Wait for one of two conditions:
 
   --window <substr>   a visible window whose title contains the substring
                       (case-sensitive) appears; prints its X id on stdout —
@@ -49,16 +50,15 @@ exit 1); --interval sets the capture cadence for --stable (default 500ms).
 Exactly one of the two flags is required.
 
 Refuses (exit 1) when the GUI is off or enabled but not running.`,
-	Args:         cobra.NoArgs,
-	SilenceUsage: true,
-	RunE:         runGuiWait,
-}
-
-func init() {
-	guiWaitCmd.Flags().String("window", "", "Wait for a visible window with this title substring")
-	guiWaitCmd.Flags().Bool("stable", false, "Wait for two pixel-identical captures")
-	guiWaitCmd.Flags().Duration("timeout", guiWaitDefaultTimeout, "Give up after this long (exit 1)")
-	guiWaitCmd.Flags().Duration("interval", guiWaitStableInterval, "Capture cadence for --stable")
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE:         runGuiWait,
+	}
+	cmd.Flags().String("window", "", "Wait for a visible window with this title substring")
+	cmd.Flags().Bool("stable", false, "Wait for two pixel-identical captures")
+	cmd.Flags().Duration("timeout", guiWaitDefaultTimeout, "Give up after this long (exit 1)")
+	cmd.Flags().Duration("interval", guiWaitStableInterval, "Capture cadence for --stable")
+	return cmd
 }
 
 func runGuiWait(cmd *cobra.Command, _ []string) error {

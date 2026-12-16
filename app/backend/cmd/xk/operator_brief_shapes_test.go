@@ -52,11 +52,12 @@ func renderedBriefShapes(t *testing.T) []string {
 func parseShapeFlags(t *testing.T, shape string) *cobra.Command {
 	t.Helper()
 	argv := append(strings.Fields(shape), "-L", briefShapeServer)
-	cmd, rest, err := rootCmd.Find(argv)
+	root := newRootCmd()
+	cmd, rest, err := root.Find(argv)
 	if err != nil {
 		t.Fatalf("%q: %v", shape, err)
 	}
-	if got := strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()+" "); got != shape {
+	if got := strings.TrimPrefix(cmd.CommandPath(), root.Name()+" "); got != shape {
 		t.Fatalf("%q resolved to %q", shape, got)
 	}
 	if cmd.DisableFlagParsing {

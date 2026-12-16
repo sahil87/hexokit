@@ -187,13 +187,13 @@ func TestOperatorBriefHelpDocumentsSurface(t *testing.T) {
 
 func TestOperatorBriefIsRegisteredAndInHelpDump(t *testing.T) {
 	found := false
-	for _, c := range operatorCmd.Commands() {
+	for _, c := range newOperatorCmd().Commands() {
 		found = found || c.Name() == "brief"
 	}
 	if !found {
 		t.Fatal("brief is not registered on operatorCmd")
 	}
-	op, ok := childByName(buildDump(rootCmd, displayVersion()).Root, "operator")
+	op, ok := childByName(buildDump(newRootCmd(), displayVersion()).Root, "operator")
 	if !ok {
 		t.Fatal("operator missing from the help-dump tree")
 	}

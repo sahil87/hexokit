@@ -31,10 +31,11 @@ var (
 	guiExecStartFn    = gui.StartDetached
 )
 
-var guiExecCmd = &cobra.Command{
-	Use:   "exec <cmd> [args…]",
-	Short: "Run a command on the GUI display (DISPLAY set)",
-	Long: `Run a command on the GUI display: resolves <cmd> on PATH and runs it
+func newGuiExecCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "exec <cmd> [args…]",
+		Short: "Run a command on the GUI display (DISPLAY set)",
+		Long: `Run a command on the GUI display: resolves <cmd> on PATH and runs it
 with DISPLAY (and RK_GUI_SOCKET) pointed at the rk-gui desktop — an existing
 DISPLAY is overridden; the rk display is the point.
 
@@ -54,9 +55,13 @@ Examples:
 Refuses (exit 1) when the GUI is off or enabled but not running ('xk gui
 status' has the reason); on macOS the surface mirrors your live session
 view-only, so there is no display to run on.`,
-	Args:         cobra.MinimumNArgs(1),
-	SilenceUsage: true,
-	RunE:         runGuiExec,
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE:         runGuiExec,
+	}
+	cmd.Flags().BoolP("detach", "d", false, "Start the command as its own session and return immediately")
+	cmd.Flags().Bool("json", false, "Emit the machine-readable envelope (requires --detach; exactly one JSON document on stdout)")
+	return cmd
 }
 
 // guiExecReceipt is the --json success document of the --detach path: the

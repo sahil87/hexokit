@@ -40,27 +40,28 @@ type operatorTrackReceipt struct {
 	Mode   string `json:"mode,omitempty"`
 }
 
-var operatorTrackCmd = &cobra.Command{
-	Use:   "track",
-	Short: "Manage the operator's tracked items",
-	Long: `Manage the operator's tracked items — the ledger the operator watches,
+func newOperatorTrackCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "track",
+		Short: "Manage the operator's tracked items",
+		Long: `Manage the operator's tracked items — the ledger the operator watches,
 chains, and annotates. State lives in one plain YAML file per tmux server under
 the hexokit state home; every verb writes it atomically under a lock, so the
 operator chat, scheduled runs, and the daemon can write concurrently.
 
 Verbs: add, update, observe, rm, list, show, note, pause, resume. list and show
 are pure reads. All verbs take -L/--server (default: the caller's own server from $TMUX).`,
-	Example: `  xk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state
+		Example: `  xk operator track add pr-1234 --kind github-pr --scope '{"pr":1234}' --argv gh --argv pr --argv view --argv 1234 --fields state
   xk operator track note pr-1234 "waiting on the design review" --by chat
   xk operator track list --json`,
-	Args: usageArgs(cobra.NoArgs),
-	RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
-}
+		Args: usageArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
+	}
 
-var operatorTrackAddCmd = &cobra.Command{
-	Use:   "add <id> --kind <kind> [flags]",
-	Short: "Add a tracked item (the kind fills its defaults; flags override)",
-	Long: `Add a tracked item. The kind fills its defaults; flags override them.
+	addCmd := &cobra.Command{
+		Use:   "add <id> --kind <kind> [flags]",
+		Short: "Add a tracked item (the kind fills its defaults; flags override)",
+		Long: `Add a tracked item. The kind fills its defaults; flags override them.
 
 Kinds: pane, github-pr, linear, slack, shell, task, note. Each kind allows
 exactly its default probe mode. A shell item needs --argv, --fields, and
@@ -104,15 +105,15 @@ Exit codes:
   0  added
   1  operational failure (duplicate id, state file busy or unreadable)
   2  usage error (unknown kind or flag, invalid value, a scope key the caller may not set)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackAdd,
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackAdd,
+	}
 
-var operatorTrackUpdateCmd = &cobra.Command{
-	Use:   "update <id> [flags]",
-	Short: "Change a tracked item's cadence, predicate, then, deps, or scope",
-	Long: `Change a tracked item. Only the flags given change; --scope merges per key and a
+	updateCmd := &cobra.Command{
+		Use:   "update <id> [flags]",
+		Short: "Change a tracked item's cadence, predicate, then, deps, or scope",
+		Long: `Change a tracked item. Only the flags given change; --scope merges per key and a
 changed scope.pane re-records the pane's shell pid. Notes are append-only: use
 xk operator track note. Use pause and resume to flip paused.
 
@@ -139,15 +140,15 @@ Exit codes:
   0  updated
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error (no flag given or invalid value)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackUpdate,
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackUpdate,
+	}
 
-var operatorTrackObserveCmd = &cobra.Command{
-	Use:   "observe <id> (--json <object> | --error <message>) [--seen <id>...]",
-	Short: "Record a probe result or failure for a tracked item",
-	Long: `Record one probe outcome. --json stores the observed object per the item's probe
+	observeCmd := &cobra.Command{
+		Use:   "observe <id> (--json <object> | --error <message>) [--seen <id>...]",
+		Short: "Record a probe result or failure for a tracked item",
+		Long: `Record one probe outcome. --json stores the observed object per the item's probe
 fields (dotted paths; an absent field stores null) and bumps unchanged or resets
 it. --error counts a failure; the third consecutive failure pauses the item.
 Exactly one of --json and --error is required. Here --json is the observed
@@ -167,15 +168,15 @@ Exit codes:
   0  recorded
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error (neither or both of --json and --error, invalid JSON)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackObserve,
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackObserve,
+	}
 
-var operatorTrackRmCmd = &cobra.Command{
-	Use:   "rm <id> [--json]",
-	Short: "Remove a tracked item and its notes",
-	Long: `Remove a tracked item. Its notes go with it. Removing a done item also drops it
+	rmCmd := &cobra.Command{
+		Use:   "rm <id> [--json]",
+		Short: "Remove a tracked item and its notes",
+		Long: `Remove a tracked item. Its notes go with it. Removing a done item also drops it
 from every dependent's depends_on so the chain advances; a not-done removal
 keeps the edges. The branch_map is untouched.
 
@@ -193,15 +194,15 @@ Exit codes:
   0  removed
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackRm,
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackRm,
+	}
 
-var operatorTrackListCmd = &cobra.Command{
-	Use:   "list [--kind <kind>] [--json]",
-	Short: "List tracked items (id · kind · state · checked age · next)",
-	Long: `List tracked items, one line each: id · kind · state · checked age · next. A pure
+	listCmd := &cobra.Command{
+		Use:   "list [--kind <kind>] [--json]",
+		Short: "List tracked items (id · kind · state · checked age · next)",
+		Long: `List tracked items, one line each: id · kind · state · checked age · next. A pure
 read: it never writes and never converts. States: done, paused, held, pending,
 stale, live, watching. --json prints the full items, including notes.
 
@@ -218,15 +219,15 @@ Exit codes:
   0  listed (an absent state file lists nothing)
   1  operational failure (state file unreadable)
   2  usage error (unknown kind)`,
-	Args:         usageArgs(cobra.NoArgs),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackList,
-}
+		Args:         usageArgs(cobra.NoArgs),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackList,
+	}
 
-var operatorTrackShowCmd = &cobra.Command{
-	Use:   "show <id> [--json]",
-	Short: "Show one tracked item with all its notes",
-	Long: `Show one tracked item: its list line (id · kind · state · checked age · next),
+	showCmd := &cobra.Command{
+		Use:   "show <id> [--json]",
+		Short: "Show one tracked item with all its notes",
+		Long: `Show one tracked item: its list line (id · kind · state · checked age · next),
 then its fields and every note, uncapped. A pure read like list: it never
 writes and never converts. --json prints the single full item, including all
 its notes.
@@ -243,15 +244,15 @@ Exit codes:
   0  shown
   1  operational failure (no such item, an absent state file included; state file unreadable)
   2  usage error (missing or extra argument, invalid -L)`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackShow,
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackShow,
+	}
 
-var operatorTrackNoteCmd = &cobra.Command{
-	Use:   "note <id> <text> [--by user|run|chat]",
-	Short: "Append a note to a tracked item",
-	Long: `Append a note to a tracked item. Notes are append-only: at most 50 are kept per
+	noteCmd := &cobra.Command{
+		Use:   "note <id> <text> [--by user|run|chat]",
+		Short: "Append a note to a tracked item",
+		Long: `Append a note to a tracked item. Notes are append-only: at most 50 are kept per
 item (the oldest are pruned) and each is at most 1000 characters (longer text is
 an error, never truncated). The timestamp is set by the binary. A <text> of -
 reads the note from stdin.
@@ -269,15 +270,15 @@ Exit codes:
   0  appended
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error (empty or over-length text, unknown --by)`,
-	Args:         usageArgs(cobra.ExactArgs(2)),
-	SilenceUsage: true,
-	RunE:         runOperatorTrackNote,
-}
+		Args:         usageArgs(cobra.ExactArgs(2)),
+		SilenceUsage: true,
+		RunE:         runOperatorTrackNote,
+	}
 
-var operatorTrackPauseCmd = &cobra.Command{
-	Use:   "pause <id> [--json]",
-	Short: "Pause a tracked item",
-	Long: `Set paused on a tracked item; its probes stop until it is resumed.
+	pauseCmd := &cobra.Command{
+		Use:   "pause <id> [--json]",
+		Short: "Pause a tracked item",
+		Long: `Set paused on a tracked item; its probes stop until it is resumed.
 
 Flags:
   -L, --server    tmux server (default: the caller's own server from $TMUX)
@@ -290,15 +291,15 @@ Exit codes:
   0  paused
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         func(cmd *cobra.Command, args []string) error { return runOperatorTrackPause(cmd, args[0], true) },
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         func(cmd *cobra.Command, args []string) error { return runOperatorTrackPause(cmd, args[0], true) },
+	}
 
-var operatorTrackResumeCmd = &cobra.Command{
-	Use:   "resume <id> [--json]",
-	Short: "Resume a paused tracked item and zero its failure count",
-	Long: `Clear paused on a tracked item and zero its consecutive-failure count.
+	resumeCmd := &cobra.Command{
+		Use:   "resume <id> [--json]",
+		Short: "Resume a paused tracked item and zero its failure count",
+		Long: `Clear paused on a tracked item and zero its consecutive-failure count.
 
 Flags:
   -L, --server    tmux server (default: the caller's own server from $TMUX)
@@ -311,17 +312,16 @@ Exit codes:
   0  resumed
   1  operational failure (no such item, state file busy or unreadable)
   2  usage error`,
-	Args:         usageArgs(cobra.ExactArgs(1)),
-	SilenceUsage: true,
-	RunE:         func(cmd *cobra.Command, args []string) error { return runOperatorTrackPause(cmd, args[0], false) },
-}
+		Args:         usageArgs(cobra.ExactArgs(1)),
+		SilenceUsage: true,
+		RunE:         func(cmd *cobra.Command, args []string) error { return runOperatorTrackPause(cmd, args[0], false) },
+	}
 
-func init() {
 	// Flag help carries no backticks — pflag consumes a backtick-quoted span as
 	// a metavar name (the mux new --ephemeral defect).
-	operatorTrackCmd.PersistentFlags().StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
+	cmd.PersistentFlags().StringP("server", "L", "", "tmux server whose operator state to use (default: the caller's own server from $TMUX, else default)")
 
-	f := operatorTrackAddCmd.Flags()
+	f := addCmd.Flags()
 	f.String("kind", "", "item kind: pane, github-pr, linear, slack, shell, task, note (required)")
 	f.String("probe", "", "probe mode (each kind allows only its default)")
 	f.StringArray("argv", nil, "shell probe argv token (repeatable; never a shell string)")
@@ -340,7 +340,7 @@ func init() {
 	}
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	f = operatorTrackUpdateCmd.Flags()
+	f = updateCmd.Flags()
 	f.String("check-every", "", "probe cadence (floor 1m; null for pane/none items)")
 	f.String("done-when", "", "done predicate (empty string clears it)")
 	f.String("then", "", "prose to run when done or changed fires (empty string clears it)")
@@ -348,31 +348,27 @@ func init() {
 	f.String("scope", "", "scope as a JSON object (merged per key)")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	f = operatorTrackObserveCmd.Flags()
+	f = observeCmd.Flags()
 	f.String("json", "", "observed fields as a JSON object")
 	f.String("error", "", "probe failure message (counts a failure; the third consecutive one pauses the item)")
 	f.StringArray("seen", nil, "handled item id to append to seen (repeatable; capped at 200, oldest pruned)")
 
-	operatorTrackRmCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorTrackPauseCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
-	operatorTrackResumeCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	rmCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	pauseCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	resumeCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	f = operatorTrackListCmd.Flags()
+	f = listCmd.Flags()
 	f.String("kind", "", "filter to one kind")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	operatorTrackShowCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
+	showCmd.Flags().Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	f = operatorTrackNoteCmd.Flags()
+	f = noteCmd.Flags()
 	f.String("by", operator.ByUser, "note author: user, run, or chat")
 	f.Bool("json", false, "emit the machine-readable envelope (exactly one JSON document on stdout)")
 
-	operatorTrackCmd.AddCommand(
-		operatorTrackAddCmd, operatorTrackUpdateCmd, operatorTrackObserveCmd,
-		operatorTrackRmCmd, operatorTrackListCmd, operatorTrackShowCmd, operatorTrackNoteCmd,
-		operatorTrackPauseCmd, operatorTrackResumeCmd,
-	)
-	operatorCmd.AddCommand(operatorTrackCmd)
+	cmd.AddCommand(addCmd, updateCmd, observeCmd, rmCmd, listCmd, showCmd, noteCmd, pauseCmd, resumeCmd)
+	return cmd
 }
 
 // operatorServer resolves the tmux server label: explicit -L/--server
@@ -381,7 +377,7 @@ func init() {
 func operatorServer(cmd *cobra.Command) (string, error) {
 	server, _ := cmd.Flags().GetString("server")
 	if server == "" {
-		return cliServerLabel(operatorOriginalTMUXFn()), nil
+		return cliServerLabel(operatorOriginalTMUXFor(operatorTrackContext(cmd))), nil
 	}
 	if msg := validate.ValidateServerName(server); msg != "" {
 		return "", usageError(errors.New(msg))
