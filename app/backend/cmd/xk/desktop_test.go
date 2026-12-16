@@ -234,10 +234,16 @@ func TestDesktopRegisteredWithChildrenAndFlags(t *testing.T) {
 	if !strings.Contains(desktopUpdateCmd.Long, "no --version") {
 		t.Error("update Long should state that update deliberately has no --version flag")
 	}
+	if !strings.Contains(desktopUpdateCmd.Long, "version state ONLY") {
+		t.Error("update Long should scope --force to version state")
+	}
+	if !strings.Contains(desktopInstallCmd.Long, "version state and the headless") {
+		t.Error("install Long should scope --force to version state and headless Linux override")
+	}
+	if !strings.Contains(desktopStatusCmd.Long, "headless Linux") {
+		t.Error("status Long should describe the headless Linux behavior")
+	}
 	for _, c := range []*cobra.Command{desktopInstallCmd, desktopUpdateCmd} {
-		if !strings.Contains(c.Long, "version state ONLY") {
-			t.Errorf("%s Long should scope --force to version state", c.Name())
-		}
 		if !strings.Contains(c.Long, "quit gracefully") {
 			t.Errorf("%s Long should describe the running-app auto-restart (quit gracefully → swap → relaunch)", c.Name())
 		}
@@ -650,6 +656,8 @@ func withLinuxDesktopStub(t *testing.T, srv *httptest.Server, home string, versi
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 	origGOOS := desktopGOOS
 	desktopGOOS = "linux"
+	origHasDisplay := desktopHasDisplayFn
+	desktopHasDisplayFn = func() bool { return true }
 	origFactory := newDesktopInstallerFn
 	newDesktopInstallerFn = func() *desktop.Installer {
 		ins := desktop.New()
@@ -686,6 +694,7 @@ func withLinuxDesktopStub(t *testing.T, srv *httptest.Server, home string, versi
 	}
 	t.Cleanup(func() {
 		desktopGOOS = origGOOS
+		desktopHasDisplayFn = origHasDisplay
 		newDesktopInstallerFn = origFactory
 	})
 }
@@ -878,5 +887,256 @@ func TestDesktopLinuxDefaultPathResolution(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "Installed: v3.20.7") {
 		t.Errorf("status stdout = %q, want the install under <state>/hexokit/desktop reported", stdout)
+	}
+}
+
+// ─── Headless Linux display gate ─────────────────────────────────────────────
+
+func TestDefaultDesktopHasDisplay(t *testing.T) {
+	origGOOS := desktopGOOS
+	t.Cleanup(func() { desktopGOOS = origGOOS })
+
+	clearDisplayEnv := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("DISPLAY", "")
+		t.Setenv("WAYLAND_DISPLAY", "")
+		t.Setenv("XDG_CURRENT_DESKTOP", "")
+	}
+
+	t.Run("darwin always true with unset env", func(t *testing.T) {
+		clearDisplayEnv(t)
+		desktopGOOS = "darwin"
+		if !defaultDesktopHasDisplay() {
+			t.Error("defaultDesktopHasDisplay() = false on darwin, want true")
+		}
+	})
+
+	t.Run("linux false when all display env vars unset", func(t *testing.T) {
+		clearDisplayEnv(t)
+		desktopGOOS = "linux"
+		if defaultDesktopHasDisplay() {
+			t.Error("defaultDesktopHasDisplay() = true on headless linux, want false")
+		}
+	})
+
+	for _, tc := range []struct {
+		env string
+		val string
+	}{
+		{"DISPLAY", ":0"},
+		{"WAYLAND_DISPLAY", "wayland-0"},
+		{"XDG_CURRENT_DESKTOP", "GNOME"},
+	} {
+		t.Run("linux true with "+tc.env, func(t *testing.T) {
+			clearDisplayEnv(t)
+			t.Setenv(tc.env, tc.val)
+			desktopGOOS = "linux"
+			if !defaultDesktopHasDisplay() {
+				t.Errorf("defaultDesktopHasDisplay() = false with %s=%q, want true", tc.env, tc.val)
+			}
+		})
+	}
+}
+
+func TestDesktopLinuxHeadlessInstallRefused(t *testing.T) {
+	var httpHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpHits++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	version := "3.21.0"
+	home := t.TempDir()
+	running := false
+	withLinuxDesktopStub(t, srv, home, &version, &running)
+	desktopHasDisplayFn = func() bool { return false }
+
+	_, _, err := execDesktop(t, "desktop", "install")
+	if !errors.Is(err, errDesktopHeadlessLinux) {
+		t.Fatalf("error = %v, want errDesktopHeadlessLinux", err)
+	}
+	if !strings.Contains(err.Error(), "requires a graphical display on Linux") {
+		t.Errorf("error = %q, missing cross-repo refusal substring", err.Error())
+	}
+	if got := exitCode(err); got != 1 {
+		t.Errorf("exitCode = %d, want 1 (operational)", got)
+	}
+	if httpHits != 0 {
+		t.Errorf("HTTP requests = %d, want 0 (must refuse before network)", httpHits)
+	}
+}
+
+func TestDesktopLinuxHeadlessInstallForceOverrides(t *testing.T) {
+	version := "3.21.0"
+	var assetHits int
+	srv := linuxDesktopReleaseServer(t, &version, &assetHits)
+	home := t.TempDir()
+	running := false
+	withLinuxDesktopStub(t, srv, home, &version, &running)
+	desktopHasDisplayFn = func() bool { return false }
+	root := linuxDesktopDefaultRoot(home)
+
+	stdout, _, err := execDesktop(t, "desktop", "install", "--force")
+	if err != nil {
+		t.Fatalf("install --force on headless linux: %v", err)
+	}
+	if !strings.Contains(stdout, "Installed HexoKit v3.21.0 to "+filepath.Join(root, "3.21.0")) {
+		t.Errorf("stdout = %q, want installed outcome line", stdout)
+	}
+	if assetHits != 1 {
+		t.Errorf("asset downloads = %d, want 1", assetHits)
+	}
+}
+
+func TestDesktopLinuxGraphicalDisplayInstallsWithoutForce(t *testing.T) {
+	for _, tc := range []struct {
+		env string
+		val string
+	}{
+		{"DISPLAY", ":0"},
+		{"WAYLAND_DISPLAY", "wayland-0"},
+		{"XDG_CURRENT_DESKTOP", "GNOME"},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			t.Setenv("DISPLAY", "")
+			t.Setenv("WAYLAND_DISPLAY", "")
+			t.Setenv("XDG_CURRENT_DESKTOP", "")
+			t.Setenv(tc.env, tc.val)
+
+			version := "3.21.0"
+			var assetHits int
+			srv := linuxDesktopReleaseServer(t, &version, &assetHits)
+			home := t.TempDir()
+			running := false
+			withLinuxDesktopStub(t, srv, home, &version, &running)
+			desktopHasDisplayFn = defaultDesktopHasDisplay
+
+			stdout, _, err := execDesktop(t, "desktop", "install")
+			if err != nil {
+				t.Fatalf("install with %s=%q: %v", tc.env, tc.val, err)
+			}
+			if !strings.Contains(stdout, "Installed HexoKit v3.21.0") {
+				t.Errorf("stdout = %q, want installed outcome line", stdout)
+			}
+			if assetHits != 1 {
+				t.Errorf("asset downloads = %d, want 1", assetHits)
+			}
+		})
+	}
+}
+
+func TestDesktopLinuxHeadlessStatusNotInstalledRefused(t *testing.T) {
+	var httpHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpHits++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	version := "3.21.0"
+	home := t.TempDir()
+	running := false
+	withLinuxDesktopStub(t, srv, home, &version, &running)
+	desktopHasDisplayFn = func() bool { return false }
+
+	_, _, err := execDesktop(t, "desktop", "status")
+	if !errors.Is(err, errDesktopHeadlessLinux) {
+		t.Fatalf("error = %v, want errDesktopHeadlessLinux", err)
+	}
+	if got := exitCode(err); got != 1 {
+		t.Errorf("exitCode = %d, want 1 (operational)", got)
+	}
+	if httpHits != 0 {
+		t.Errorf("HTTP requests = %d, want 0 (must refuse before network)", httpHits)
+	}
+}
+
+func TestDesktopLinuxHeadlessStatusInstalledReportsNormally(t *testing.T) {
+	version := "3.21.0"
+	var assetHits int
+	srv := linuxDesktopReleaseServer(t, &version, &assetHits)
+	home := t.TempDir()
+	running := false
+	withLinuxDesktopStub(t, srv, home, &version, &running)
+	desktopHasDisplayFn = func() bool { return false }
+
+	root := linuxDesktopDefaultRoot(home)
+	if err := os.MkdirAll(filepath.Join(root, "3.20.7"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("3.20.7", filepath.Join(root, "current")); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, _, err := execDesktop(t, "desktop", "status")
+	if err != nil {
+		t.Fatalf("status with existing install on headless linux: %v", err)
+	}
+	for _, want := range []string{"Installed: v3.20.7", "Latest:    v3.21.0", "Update available"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("status stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+	if assetHits != 0 {
+		t.Errorf("asset downloads = %d, want 0 (status is read-only)", assetHits)
+	}
+}
+
+func TestDesktopLinuxHeadlessEmptyPathStillUsageError(t *testing.T) {
+	version := "3.21.0"
+	var assetHits int
+	srv := linuxDesktopReleaseServer(t, &version, &assetHits)
+	home := t.TempDir()
+	running := false
+	withLinuxDesktopStub(t, srv, home, &version, &running)
+	desktopHasDisplayFn = func() bool { return false }
+
+	for _, sub := range []string{"install", "status"} {
+		t.Run(sub, func(t *testing.T) {
+			_, _, err := execDesktop(t, "desktop", sub, "--path", "")
+			if err == nil {
+				t.Fatal("expected usage error, got nil")
+			}
+			if !strings.Contains(err.Error(), "--path") {
+				t.Errorf("error = %q, want it to name --path", err.Error())
+			}
+			if got := exitCode(err); got != exitUsage {
+				t.Errorf("exitCode = %d, want %d (usage)", got, exitUsage)
+			}
+		})
+	}
+}
+
+func TestDesktopDarwinUnsetDisplayUnchanged(t *testing.T) {
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("XDG_CURRENT_DESKTOP", "")
+
+	var assetHits int
+	srv := desktopReleaseServer(t, "3.13.0", &assetHits)
+	withDesktopStub(t, srv, desktopFakeRunner(t, "", false))
+	origHasDisplay := desktopHasDisplayFn
+	desktopHasDisplayFn = defaultDesktopHasDisplay
+	t.Cleanup(func() { desktopHasDisplayFn = origHasDisplay })
+	dir := t.TempDir()
+
+	stdout, _, err := execDesktop(t, "desktop", "status", "--path", dir)
+	if err != nil {
+		t.Fatalf("darwin status with unset display env: %v", err)
+	}
+	if !strings.Contains(stdout, "Installed: not installed") {
+		t.Errorf("status stdout = %q, want not-installed report", stdout)
+	}
+
+	stdout, _, err = execDesktop(t, "desktop", "install", "--path", dir)
+	if err != nil {
+		t.Fatalf("darwin install with unset display env: %v", err)
+	}
+	if !strings.Contains(stdout, "Installed HexoKit v3.13.0") {
+		t.Errorf("install stdout = %q, want installed outcome line", stdout)
+	}
+	if assetHits != 1 {
+		t.Errorf("asset downloads = %d, want 1", assetHits)
 	}
 }

@@ -1,0 +1,4 @@
+# Headless Linux display gate on xk desktop install and status (the demo harness runs with a cleared environment, so DISPLAY/WAYLAND_DISPLAY/XDG_CURRENT_DESKTOP are unset).
+xk desktop install --help
+xk desktop status
+xk desktop install
