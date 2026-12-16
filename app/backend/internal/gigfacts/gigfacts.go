@@ -339,6 +339,12 @@ func (f Facts) CanExport(name string) bool {
 	return ok && cli.Can.Export
 }
 
+// CanImport reports whether the named CLI can import a chat natively/canonically (can.import).
+func (f Facts) CanImport(name string) bool {
+	cli, ok := f.CLI(name)
+	return ok && cli.Can.Import
+}
+
 // Locates reports how the named CLI's chats are located: a file reader, an
 // export argv, or neither (an identity-only CLI such as copilot).
 func (f Facts) Locates(name string) (reader, export bool) {

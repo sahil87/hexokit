@@ -98,7 +98,7 @@ func TestMain(m *testing.M) {
 		return autostart.Status{}, nil
 	}
 	gigHooksFn = func(context.Context) ([]riff.GigHook, error) { return nil, riff.ErrGigMissing }
-	gigVersionFn = func(context.Context) (string, error) { return "v0.5.3", nil }
+	gigVersionFn = func(context.Context) (string, error) { return "v0.5.17", nil }
 	// The doctor agent-hooks row reads gig's status; the package default answers
 	// "no rows" without running the host's gig, and the row's tests inject their
 	// own reader.

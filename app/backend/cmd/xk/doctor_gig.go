@@ -49,10 +49,10 @@ func gigContextHookCheck() doctorCheck {
 
 const (
 	gigVersionDoctorTimeout = 2 * time.Second
-	// minGigVersion is the first gig release that carries the commands
-	// hexokit's agent facts need (`clis --json --full`, `skills dirs`), in
-	// addition to the preset editor.
-	minGigVersion = "v0.5.3"
+	// minGigVersion is the first gig release that carries `gig switch --prepare --json`
+	// and `preset ls --json` `session` metadata, in addition to agent facts
+	// (`clis --json --full`, `skills dirs`, `events`) and the preset editor.
+	minGigVersion = "v0.5.17"
 )
 
 var gigVersionFn = readGigVersion

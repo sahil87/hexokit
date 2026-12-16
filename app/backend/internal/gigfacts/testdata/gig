@@ -16,7 +16,7 @@
 # other CLIs skipped. Only CLIs whose binary is on PATH (or named with --cli)
 # are installed.
 case "$1" in
-  --version) echo 'gig version v0.5.3' ;;
+  --version) echo 'gig version v0.5.17' ;;
   clis) cat "${0%/*}/clis-full.json" ;;
   skills|preset|role|hook) printf '{"schema":1,"result":[]}\n' ;;
   who)

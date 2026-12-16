@@ -9,11 +9,13 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hexokit/internal/config"
 	"hexokit/internal/gigfacts"
 	"hexokit/internal/riff"
 	"hexokit/internal/sessions"
+	"hexokit/internal/validate"
 )
 
 // fork.go — the conversation-FORK surface (260806-s4av). One endpoint:
@@ -163,6 +165,13 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid detached %q — must be \"true\" or \"false\"", detachedRaw))
 		return
 	}
+	agentPreset := r.URL.Query().Get("agent_preset")
+	if agentPreset != "" {
+		if errMsg := validate.ValidateAgentPresetName(agentPreset); errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), forkResolveTimeout)
 	src, found, err := s.resolveForkSource(ctx, server, windowID)
@@ -181,13 +190,25 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no agent session for this window — nothing to fork")
 		return
 	}
-	// Fork capability: gig's can.fork fact for the window's provider, derived
-	// server-side from the facts the daemon holds (Constitution X — a user
-	// definition that adds chat.fork widens the gate with no hexokit
-	// release). A well-formed but non-forkable provider keeps its own 404,
-	// deliberately distinct from the no-agent-session one above.
-	if !s.agentCanFork(src.Provider) {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot fork a %q chat — %s cannot fork chats", src.Provider, src.Provider))
+	// Capability gate read from a single coherent snapshot per request:
+	// - With agent_preset: require can.export and switch via ChatSwitch.
+	// - Without agent_preset: prefer native can.fork (ChatFork fast path),
+	//   else fall back to can.export same-CLI switch (ChatSwitch).
+	facts := s.factsSnapshot().Facts
+	var chatMode riff.ChatMode
+	switch {
+	case agentPreset != "":
+		if !facts.CanExport(src.Provider) {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("cannot export a %q chat — %s cannot export chats", src.Provider, src.Provider))
+			return
+		}
+		chatMode = riff.ChatSwitch
+	case facts.CanFork(src.Provider):
+		chatMode = riff.ChatFork
+	case facts.CanExport(src.Provider):
+		chatMode = riff.ChatSwitch
+	default:
+		writeError(w, http.StatusNotFound, fmt.Sprintf("cannot fork or export a %q chat — %s cannot fork or export chats", src.Provider, src.Provider))
 		return
 	}
 	// The provider-agnostic reference floor BEFORE the ref can reach any
@@ -211,6 +232,13 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 	if gitRoot == "" {
 		writeError(w, http.StatusBadRequest, forkNonRepoMsg(src.Cwd))
 		return
+	}
+
+	if agentPreset != "" {
+		if status, msg := s.checkPresetMembership(r.Context(), agentPreset, gitRoot); msg != "" {
+			writeError(w, status, msg)
+			return
+		}
 	}
 
 	// Guard the optional engine (NewTestRouter leaves it nil) — an unwired engine
@@ -238,8 +266,9 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 		// so a subdirectory is a legitimate value.
 		RepoRoot:       src.Cwd,
 		Chat:           src.Provider + ":" + src.Ref,
-		ChatMode:       riff.ChatFork,
-		WindowNameBase: src.WindowName + forkWindowNameSuffix,
+		ChatMode:       chatMode,
+		AgentPreset:    agentPreset,
+		WindowNameBase: forkWindowNameBase(src.WindowName, agentPreset),
 		Detached:       detached,
 	}
 	if where == forkWhereWorktree {
@@ -276,6 +305,12 @@ func (s *Server) handleWindowFork(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.WorktreePath != "" {
 		body["worktreePath"] = res.WorktreePath
+	}
+	if res.TransferMode != "" {
+		body["mode"] = string(res.TransferMode)
+	}
+	if res.TargetCLI != "" {
+		body["targetCli"] = res.TargetCLI
 	}
 	writeJSON(w, http.StatusOK, body)
 }
@@ -315,6 +350,21 @@ var forkHeadCommit = func(parent context.Context, dir string) (string, error) {
 // applies its usual `-2`, `-3`, … collision suffixing, so repeated forks of one
 // window read `x-fork`, `x-fork-2`, ….
 const forkWindowNameSuffix = "-fork"
+
+// forkWindowNameBase builds the window-name base for a fork or preset switch,
+// capping switched names to validate.MaxNameLength bytes at a valid UTF-8
+// boundary.
+func forkWindowNameBase(windowName, agentPreset string) string {
+	if agentPreset == "" {
+		return windowName + forkWindowNameSuffix
+	}
+	base := windowName + "-" + agentPreset
+	for len(base) > validate.MaxNameLength {
+		_, size := utf8.DecodeLastRuneInString(base)
+		base = base[:len(base)-size]
+	}
+	return base
+}
 
 // forkNonRepoMsg builds the 400 message for a window whose cwd is not inside a
 // git repo. It NAMES the offending directory (riffNonRepoMsg's convention); when

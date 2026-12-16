@@ -191,6 +191,62 @@ func TestSpawn_AgentPresetHandoff(t *testing.T) {
 	}
 }
 
+// TestSpawn_ChatSwitchPresetStamping verifies ChatSwitch stamps
+// @rk_win_agent_preset when AgentPreset is non-empty and skips the stamp when
+// AgentPreset is empty (same-CLI switch).
+func TestSpawn_ChatSwitchPresetStamping(t *testing.T) {
+	const ref = "0b9f3a64-1f3d-4d4e-8c3a-9b1f2a3c4d5e"
+	chat := "agy:" + ref
+	for _, tc := range []struct {
+		name        string
+		agentPreset string
+		wantStamp   string
+	}{
+		{"cross-preset switch stamps preset", "codex", "codex"},
+		{"auto same-CLI switch omits stamp", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tmuxLog := filepath.Join(dir, "tmux.log")
+			testutil.WriteStub(t, dir, "tmux", stubTmuxLogAll(tmuxLog, 0))
+			testutil.WriteGig(t, dir, testutil.GigStub{
+				Switch: map[string]testutil.GigSwitch{
+					chat: {
+						Mode: "prompt",
+						CLI:  "codex",
+						Argv: []string{"codex", "resume", "abc"},
+					},
+				},
+			})
+			t.Setenv("PATH", dir)
+			t.Setenv("HOME", t.TempDir())
+			var calls int
+			stubPresetOptions(t, "ignored-group-preset", "ignored-srv-preset", &calls)
+
+			if _, err := Spawn(context.Background(), Options{
+				RepoRoot:    t.TempDir(),
+				Where:       "checkout",
+				Chat:        chat,
+				ChatMode:    ChatSwitch,
+				AgentPreset: tc.agentPreset,
+			}); err != nil {
+				t.Fatalf("Spawn: %v", err)
+			}
+			if calls != 0 {
+				t.Errorf("ChatSwitch must not read group/workspace preset options, got %d calls", calls)
+			}
+			stamps := stampCalls(tmuxLines(t, tmuxLog))
+			if tc.wantStamp == "" {
+				if len(stamps) != 0 {
+					t.Errorf("unexpected tab-option stamp(s): %v", stamps)
+				}
+			} else if len(stamps) != 1 || !strings.HasSuffix(stamps[0], " @rk_win_agent_preset "+tc.wantStamp) {
+				t.Errorf("stamps = %v, want @rk_win_agent_preset %s", stamps, tc.wantStamp)
+			}
+		})
+	}
+}
+
 // A failing stamp is a warning: the window exists and the spawn succeeds.
 func TestSpawn_TabStampFailureIsNotFatal(t *testing.T) {
 	dir := t.TempDir()

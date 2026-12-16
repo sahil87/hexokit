@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 
 	"hexokit/internal/gigfacts"
@@ -23,6 +24,9 @@ import (
 const (
 	gigBinary  = "gig"
 	GigTimeout = gigsettings.Timeout
+	// GigSwitchTimeout bounds `gig switch --prepare --json`, which exports and
+	// imports a chat (matching gigfacts.ChatExport's 15s timeout).
+	GigSwitchTimeout = gigsettings.RefreshTimeout
 	// gigSchema is the envelope version this code reads.
 	gigSchema = gigsettings.Schema
 	// DefaultRole is the gig role a spawned agent tab and the autopilot skill
@@ -206,28 +210,222 @@ func gigStartArgv(role, preset, cli string) []string {
 }
 
 // ChatMode selects what a chat spawn reopens: continue the same conversation
-// id, or branch it into a fresh one. Every value maps onto the same-named
-// flag of `gig who` and `gig start`.
+// id, branch it into a fresh one, or switch/transfer it to a target preset or
+// CLI via `gig switch --prepare --json`.
 type ChatMode string
 
 // The chat modes.
 const (
 	ChatResume ChatMode = "resume"
 	ChatFork   ChatMode = "fork"
+	ChatSwitch ChatMode = "switch"
 )
 
 // ParseChatMode decodes a chat-mode value (the API and cron wiring pass
-// strings); anything but the two known values is an error naming them.
+// strings); anything outside the closed set is an error naming them.
 func ParseChatMode(raw string) (ChatMode, error) {
+	//exhaustive:enforce
 	switch ChatMode(raw) {
-	case ChatResume, ChatFork:
+	case ChatResume, ChatFork, ChatSwitch:
 		return ChatMode(raw), nil
 	}
-	return "", fmt.Errorf("unknown chat mode %q (known: %s, %s)", raw, ChatResume, ChatFork)
+	return "", fmt.Errorf("unknown chat mode %q (known: %s, %s, %s)", raw, ChatResume, ChatFork, ChatSwitch)
 }
 
-// flag is the gig who/start spelling of the mode.
+// flag is the gig who/start spelling of the mode (resume/fork only).
 func (m ChatMode) flag() string { return "--" + string(m) }
+
+// TransferMode identifies how a forked or switched conversation was carried to
+// the target agent.
+type TransferMode string
+
+// TransferMode values.
+const (
+	TransferModeFork      TransferMode = "fork"
+	TransferModeNative    TransferMode = "native"
+	TransferModeCanonical TransferMode = "canonical"
+	TransferModePrompt    TransferMode = "prompt"
+)
+
+// ParseTransferMode decodes a transfer-mode string; anything outside the closed
+// set is an error naming the valid values.
+func ParseTransferMode(raw string) (TransferMode, error) {
+	//exhaustive:enforce
+	switch TransferMode(raw) {
+	case TransferModeFork, TransferModeNative, TransferModeCanonical, TransferModePrompt:
+		return TransferMode(raw), nil
+	}
+	return "", fmt.Errorf("unknown transfer mode %q (known: %s, %s, %s, %s)", raw, TransferModeFork, TransferModeNative, TransferModeCanonical, TransferModePrompt)
+}
+
+// PreparedChatSwitch holds the decoded schema-1 result of
+// `gig switch <ref> (--preset <p> | --cli <c>) --cwd <dir> --prepare --json`.
+type PreparedChatSwitch struct {
+	Mode        TransferMode      // native | canonical | prompt
+	ExportID    string            // stored export id (e.g. 261215-k8m2p4)
+	CLI         string            // resolved target CLI name
+	Model       string            // resolved target model
+	Effort      string            // resolved target effort
+	Chat        string            // target <cli>:<uuid> in native/canonical modes; "" in prompt mode
+	Path        string            // target session file or transcript.md path
+	Cwd         string            // resolved target working directory
+	Argv        []string          // launch argv built by gig switch --prepare
+	Env         map[string]string // extra environment entries for the target launch
+	StartPrompt StartPrompt       // parsed via ParseStartPrompt
+	Prompt      string            // handoff prompt text in prompt mode ("" otherwise)
+}
+
+var switchEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// PrepareChatSwitch validates inputs, invokes `gig switch <chatRef> --prepare --json`
+// in repoRoot with GigSwitchTimeout (TMUX/TMUX_PANE stripped), and returns the
+// decoded launch plan.
+func PrepareChatSwitch(ctx context.Context, repoRoot, chatRef, agentPreset, fallbackCLI, targetDir string) (*PreparedChatSwitch, error) {
+	if !gigfacts.ValidChatRef(chatRef) {
+		return nil, ValidationErr("xk riff: malformed chat reference %q", chatRef)
+	}
+	if strings.TrimSpace(targetDir) == "" {
+		return nil, ValidationErr("xk riff: target directory is empty")
+	}
+	var resolvedPreset string
+	if agentPreset != "" {
+		if msg := validate.ValidateAgentPresetName(agentPreset); msg != "" {
+			return nil, ValidationErr("xk riff: %s", msg)
+		}
+		resolvedPreset = whoPreset(ctx, repoRoot, agentPreset)
+	}
+	if resolvedPreset == "" {
+		if fallbackCLI == "" {
+			return nil, ValidationErr("xk riff: switch requires an agent preset or target CLI")
+		}
+		if msg := validate.ValidateIdentifier(fallbackCLI, "CLI name"); msg != "" {
+			return nil, ValidationErr("xk riff: %s", msg)
+		}
+	}
+
+	args := []string{"switch", chatRef}
+	if resolvedPreset != "" {
+		args = append(args, "--preset", resolvedPreset)
+	} else {
+		args = append(args, "--cli", fallbackCLI)
+	}
+	args = append(args, "--cwd", targetDir, "--prepare", "--json")
+
+	out, err := gigsettings.Exec(ctx, gigsettings.Call{
+		Dir:     repoRoot,
+		Timeout: GigSwitchTimeout,
+		Args:    args,
+	})
+	if err != nil {
+		if errors.Is(err, ErrGigMissing) {
+			return nil, gigMissingErr()
+		}
+		var exitErr *gigsettings.ExitError
+		if errors.As(err, &exitErr) {
+			if msg, ok := switchEnvelopeError(exitErr.Stdout); ok && (exitErr.Code == 1 || exitErr.Code == 2) {
+				return nil, ValidationErr("xk riff: gig switch refused: %s", msg)
+			}
+			if exitErr.Code == 2 {
+				return nil, ValidationErr("xk riff: gig switch refused: %v", exitErr)
+			}
+		}
+		return nil, SubprocessErr("xk riff: gig switch failed: %v", err)
+	}
+
+	var doc struct {
+		Schema int                        `json:"schema"`
+		Error  *gigsettings.EnvelopeError `json:"error"`
+		Result *struct {
+			Mode        string            `json:"mode"`
+			ExportID    string            `json:"export_id"`
+			CLI         string            `json:"cli"`
+			Model       string            `json:"model"`
+			Effort      string            `json:"effort"`
+			Chat        string            `json:"chat"`
+			Path        string            `json:"path"`
+			Cwd         string            `json:"cwd"`
+			Argv        []string          `json:"argv"`
+			Env         map[string]string `json:"env"`
+			StartPrompt string            `json:"start_prompt"`
+			Prompt      string            `json:"prompt"`
+		} `json:"result"`
+	}
+	if jerr := json.Unmarshal(out.Stdout, &doc); jerr != nil {
+		return nil, SubprocessErr("xk riff: gig switch: unreadable output: %v", jerr)
+	}
+	if doc.Schema != gigSchema {
+		return nil, SubprocessErr("xk riff: gig switch: unsupported schema %d", doc.Schema)
+	}
+	if doc.Error != nil {
+		return nil, ValidationErr("xk riff: gig switch refused: %s", doc.Error.Message)
+	}
+	if doc.Result == nil {
+		return nil, SubprocessErr("xk riff: gig switch: missing result")
+	}
+	mode, merr := ParseTransferMode(doc.Result.Mode)
+	if merr != nil || mode == TransferModeFork {
+		return nil, SubprocessErr("xk riff: gig switch: invalid transfer mode %q", doc.Result.Mode)
+	}
+	if len(doc.Result.Argv) == 0 {
+		return nil, SubprocessErr("xk riff: gig switch: empty argv")
+	}
+	for k := range doc.Result.Env {
+		if !switchEnvKeyRe.MatchString(k) {
+			return nil, SubprocessErr("xk riff: gig switch: invalid env key %q", k)
+		}
+	}
+	return &PreparedChatSwitch{
+		Mode:        mode,
+		ExportID:    doc.Result.ExportID,
+		CLI:         doc.Result.CLI,
+		Model:       doc.Result.Model,
+		Effort:      doc.Result.Effort,
+		Chat:        doc.Result.Chat,
+		Path:        doc.Result.Path,
+		Cwd:         doc.Result.Cwd,
+		Argv:        doc.Result.Argv,
+		Env:         doc.Result.Env,
+		StartPrompt: ParseStartPrompt(doc.Result.StartPrompt),
+		Prompt:      doc.Result.Prompt,
+	}, nil
+}
+
+// switchEnvelopeError extracts error.message from a schema-1 gig error envelope.
+func switchEnvelopeError(stdout []byte) (string, bool) {
+	var env gigsettings.Envelope
+	if json.Unmarshal(stdout, &env) != nil || env.Schema != gigSchema || env.Error == nil || env.Error.Message == "" {
+		return "", false
+	}
+	return env.Error.Message, true
+}
+
+// switchLauncher composes a safe POSIX shell command for a prepared switch
+// argv and optional environment map using shellq.QuoteArgv (Constitution I).
+func switchLauncher(argv []string, env map[string]string) (string, error) {
+	if len(argv) == 0 {
+		return "", SubprocessErr("xk riff: empty switch argv")
+	}
+	for k := range env {
+		if !switchEnvKeyRe.MatchString(k) {
+			return "", SubprocessErr("xk riff: invalid env key %q", k)
+		}
+	}
+	if len(env) == 0 {
+		return shellq.QuoteArgv(argv), nil
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	cmdArgv := make([]string, 0, 1+len(keys)+len(argv))
+	cmdArgv = append(cmdArgv, "env")
+	for _, k := range keys {
+		cmdArgv = append(cmdArgv, k+"="+env[k])
+	}
+	cmdArgv = append(cmdArgv, argv...)
+	return shellq.QuoteArgv(cmdArgv), nil
+}
 
 // StartPrompt is how a start command takes an opening prompt, from gig's
 // start_prompt fact: the empty value StartPromptNone (no prompt — the task is

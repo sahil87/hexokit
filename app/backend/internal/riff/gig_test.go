@@ -626,3 +626,223 @@ func TestResolveAgent_PresetUsageErrorDoesNotRetry(t *testing.T) {
 		t.Errorf("gig calls = %+v, want exactly one (no retry on exit 2)", calls)
 	}
 }
+
+func TestParseTransferMode(t *testing.T) {
+	for _, m := range []TransferMode{TransferModeFork, TransferModeNative, TransferModeCanonical, TransferModePrompt} {
+		got, err := ParseTransferMode(string(m))
+		if err != nil || got != m {
+			t.Errorf("ParseTransferMode(%q) = (%q, %v), want %q", m, got, err, m)
+		}
+	}
+	for _, raw := range []string{"", "auto", "Native", "canonical ", "switch"} {
+		if _, err := ParseTransferMode(raw); err == nil {
+			t.Errorf("ParseTransferMode(%q) succeeded, want error", raw)
+		}
+	}
+}
+
+func TestSwitchLauncher(t *testing.T) {
+	t.Run("no env quotes argv directly", func(t *testing.T) {
+		got, err := switchLauncher([]string{"codex", "resume", "abc", "-m", "gpt-6.3-astra"}, nil)
+		if err != nil {
+			t.Fatalf("switchLauncher: %v", err)
+		}
+		want := "'codex' 'resume' 'abc' '-m' 'gpt-6.3-astra'"
+		if got != want {
+			t.Errorf("switchLauncher = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("env keys sorted and quoted via env", func(t *testing.T) {
+		got, err := switchLauncher([]string{"codex", "resume", "abc"}, map[string]string{"Z_VAR": "two words", "A_VAR": "1"})
+		if err != nil {
+			t.Fatalf("switchLauncher: %v", err)
+		}
+		want := "'env' 'A_VAR=1' 'Z_VAR=two words' 'codex' 'resume' 'abc'"
+		if got != want {
+			t.Errorf("switchLauncher = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("empty argv rejected", func(t *testing.T) {
+		if _, err := switchLauncher(nil, nil); err == nil {
+			t.Error("expected error on empty argv")
+		}
+	})
+
+	t.Run("invalid env key rejected", func(t *testing.T) {
+		for _, bad := range []string{"", "1ABC", "FOO-BAR", "FOO=BAR", "FOO;rm"} {
+			if _, err := switchLauncher([]string{"codex"}, map[string]string{bad: "x"}); err == nil {
+				t.Errorf("expected error for invalid env key %q", bad)
+			}
+		}
+	})
+}
+
+func TestPrepareChatSwitch(t *testing.T) {
+	const chatRef = "claude:6f1c2a9e-0000-4000-8000-000000000001"
+
+	t.Run("preset switch canonical with env and null prompt", func(t *testing.T) {
+		repo := t.TempDir()
+		targetDir := t.TempDir()
+		t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
+		t.Setenv("TMUX_PANE", "%7")
+		calls := withGig(t, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				chatRef + "|codex": {
+					Mode:        "canonical",
+					ExportID:    "261215-k8m2p4",
+					CLI:         "codex",
+					Model:       "gpt-6.3-astra",
+					Effort:      "high",
+					Chat:        "codex:9a12b3c4-0000-4000-8000-000000000002",
+					Path:        "/home/u/.codex/sessions/rollout.jsonl",
+					Argv:        []string{"codex", "resume", "9a12b3c4-0000-4000-8000-000000000002", "-m", "gpt-6.3-astra"},
+					Env:         map[string]string{"CODEX_FLAG": "1"},
+					StartPrompt: "argument",
+				},
+			},
+		})
+
+		got, err := PrepareChatSwitch(context.Background(), repo, chatRef, "codex", "claude", targetDir)
+		if err != nil {
+			t.Fatalf("PrepareChatSwitch: %v", err)
+		}
+		if got.Mode != TransferModeCanonical || got.CLI != "codex" || got.ExportID != "261215-k8m2p4" ||
+			got.Model != "gpt-6.3-astra" || got.Effort != "high" ||
+			got.Chat != "codex:9a12b3c4-0000-4000-8000-000000000002" ||
+			got.StartPrompt != StartPromptArgument || got.Prompt != "" ||
+			got.Cwd != targetDir || !reflect.DeepEqual(got.Env, map[string]string{"CODEX_FLAG": "1"}) {
+			t.Errorf("prepared = %+v", got)
+		}
+		cs := calls()
+		wantArgv := []string{"switch", chatRef, "--preset", "codex", "--cwd", targetDir, "--prepare", "--json"}
+		if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, wantArgv) {
+			t.Fatalf("gig calls = %+v, want %v", cs, wantArgv)
+		}
+		if _, ok := cs[0].Env["TMUX"]; ok {
+			t.Error("gig saw TMUX")
+		}
+		if _, ok := cs[0].Env["TMUX_PANE"]; ok {
+			t.Error("gig saw TMUX_PANE")
+		}
+	})
+
+	t.Run("empty preset falls back to --cli", func(t *testing.T) {
+		repo := t.TempDir()
+		targetDir := t.TempDir()
+		calls := withGig(t, testutil.GigStub{
+			Switch: map[string]testutil.GigSwitch{
+				"agy:6f1c2a9e-0000-4000-8000-000000000001|--cli:agy": {
+					Mode:        "prompt",
+					CLI:         "agy",
+					Argv:        []string{"agy", "--prompt-interactive", "Load transcript"},
+					StartPrompt: "flag:--prompt-interactive",
+					Prompt:      "Load transcript",
+				},
+			},
+		})
+		got, err := PrepareChatSwitch(context.Background(), repo, "agy:6f1c2a9e-0000-4000-8000-000000000001", "", "agy", targetDir)
+		if err != nil {
+			t.Fatalf("PrepareChatSwitch: %v", err)
+		}
+		if got.Mode != TransferModePrompt || got.CLI != "agy" || got.Chat != "" || got.StartPrompt != "--prompt-interactive" || got.Prompt != "Load transcript" {
+			t.Errorf("prepared = %+v", got)
+		}
+		cs := calls()
+		wantArgv := []string{"switch", "agy:6f1c2a9e-0000-4000-8000-000000000001", "--cli", "agy", "--cwd", targetDir, "--prepare", "--json"}
+		if len(cs) != 1 || !reflect.DeepEqual(cs[0].Argv, wantArgv) {
+			t.Fatalf("gig calls = %+v, want %v", cs, wantArgv)
+		}
+	})
+
+	t.Run("preset none resolves built-in via whoPreset", func(t *testing.T) {
+		repo := t.TempDir()
+		targetDir := t.TempDir()
+		calls := withGig(t, testutil.GigStub{
+			PresetLs: testutil.GigPresetsWithBuiltin("house", "claude", "house"),
+			Switch: map[string]testutil.GigSwitch{
+				chatRef + "|house": {
+					Mode: "native",
+					CLI:  "claude",
+					Argv: []string{"claude", "--resume", "abc"},
+				},
+			},
+		})
+		got, err := PrepareChatSwitch(context.Background(), repo, chatRef, "none", "claude", targetDir)
+		if err != nil {
+			t.Fatalf("PrepareChatSwitch: %v", err)
+		}
+		if got.Mode != TransferModeNative || got.CLI != "claude" {
+			t.Errorf("prepared = %+v", got)
+		}
+		cs := calls()
+		if len(cs) != 2 || !reflect.DeepEqual(cs[0].Argv, []string{"preset", "ls", "--json"}) ||
+			!reflect.DeepEqual(cs[1].Argv, []string{"switch", chatRef, "--preset", "house", "--cwd", targetDir, "--prepare", "--json"}) {
+			t.Fatalf("gig calls = %+v", cs)
+		}
+	})
+
+	t.Run("validation errors before exec", func(t *testing.T) {
+		calls := withGig(t, testutil.GigStub{})
+		for name, fn := range map[string]func() error{
+			"bad chat ref":     func() error { _, e := PrepareChatSwitch(context.Background(), t.TempDir(), "../bad", "codex", "", "/tmp"); return e },
+			"empty targetDir":  func() error { _, e := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "codex", "", ""); return e },
+			"bad preset name":  func() error { _, e := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "--evil", "", "/tmp"); return e },
+			"missing target":   func() error { _, e := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "", "", "/tmp"); return e },
+		} {
+			err := fn()
+			var ece *ExitCodeError
+			if !errors.As(err, &ece) || ece.Code != ExitValidation {
+				t.Errorf("%s: err = %v, want ExitValidation", name, err)
+			}
+		}
+		if len(calls()) != 0 {
+			t.Errorf("gig was called on validation failures: %+v", calls())
+		}
+	})
+
+	t.Run("refusal exit 1 and 2 map to ValidationErr", func(t *testing.T) {
+		for _, exitCode := range []int{1, 2} {
+			withGig(t, testutil.GigStub{
+				Switch: map[string]testutil.GigSwitch{
+					chatRef: {Exit: exitCode, Message: "preset does not exist"},
+				},
+			})
+			_, err := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "codex", "", t.TempDir())
+			var ece *ExitCodeError
+			if !errors.As(err, &ece) || ece.Code != ExitValidation || !strings.Contains(ece.Msg, "preset does not exist") {
+				t.Errorf("exit %d: err = %v, want ExitValidation carrying gig message", exitCode, err)
+			}
+		}
+	})
+
+	t.Run("missing gig maps to ErrGigMissing", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		_, err := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "codex", "", t.TempDir())
+		if !errors.Is(err, ErrGigMissing) {
+			t.Errorf("err = %v, want ErrGigMissing", err)
+		}
+	})
+
+	t.Run("malformed, wrong schema, empty argv, invalid mode, invalid env key map to SubprocessErr", func(t *testing.T) {
+		for name, sw := range map[string]testutil.GigSwitch{
+			"bad json":        {Raw: "not json"},
+			"wrong schema":    {Raw: `{"schema":2,"result":{"mode":"canonical","argv":["codex"]}}`},
+			"missing result":  {Raw: `{"schema":1}`},
+			"empty argv":      {Raw: `{"schema":1,"result":{"mode":"canonical","cli":"codex","argv":[]}}`},
+			"invalid mode":    {Mode: "fork", Argv: []string{"codex"}},
+			"unknown mode":    {Mode: "bogus", Argv: []string{"codex"}},
+			"invalid env key": {Mode: "canonical", Argv: []string{"codex"}, Env: map[string]string{"BAD-KEY": "1"}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				withGig(t, testutil.GigStub{Switch: map[string]testutil.GigSwitch{chatRef: sw}})
+				_, err := PrepareChatSwitch(context.Background(), t.TempDir(), chatRef, "codex", "", t.TempDir())
+				var ece *ExitCodeError
+				if !errors.As(err, &ece) || ece.Code != ExitSubprocess {
+					t.Errorf("%s: err = %v, want ExitSubprocess", name, err)
+				}
+			})
+		}
+	})
+}

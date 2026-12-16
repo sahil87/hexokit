@@ -261,6 +261,9 @@ func TestChatFactsFromFixture(t *testing.T) {
 		if got := facts.CanExport(row.name); got != row.canExport {
 			t.Errorf("CanExport(%q) = %v, want %v", row.name, got, row.canExport)
 		}
+		if got := facts.CanImport(row.name); got != row.canImport {
+			t.Errorf("CanImport(%q) = %v, want %v", row.name, got, row.canImport)
+		}
 		if cli.Can.Import != row.canImport {
 			t.Errorf("%s can.import = %v, want %v", row.name, cli.Can.Import, row.canImport)
 		}
@@ -293,8 +296,9 @@ func TestChatFactsFromFixture(t *testing.T) {
 	if _, ok := facts.CLI("nope"); ok {
 		t.Error("CLI(nope) reported found")
 	}
-	if facts.CanResume("nope") || facts.CanFork("nope") || facts.CanExport("nope") || facts.CanResume("") || facts.CanFork("") || facts.CanExport("") {
-		t.Error("unknown or empty CLI must not be resumable, forkable, or exportable")
+	if facts.CanResume("nope") || facts.CanFork("nope") || facts.CanExport("nope") || facts.CanImport("nope") ||
+		facts.CanResume("") || facts.CanFork("") || facts.CanExport("") || facts.CanImport("") {
+		t.Error("unknown or empty CLI must not be resumable, forkable, exportable, or importable")
 	}
 	if r, e := facts.Locates("nope"); r || e {
 		t.Errorf("Locates(nope) = (%v, %v), want (false, false)", r, e)

@@ -282,7 +282,7 @@ func orderingGig(t *testing.T) (log, snapshot string) {
 	b.WriteString("snapshot() { : > " + shellq.Quote(snapshot) + "; while IFS= read -r _snap_line; do printf '%s\\n' \"$_snap_line\"; done < \"$RK_ORDERING_WATCHED\" >> " + shellq.Quote(snapshot) + " 2>/dev/null; return 0; }\n")
 	b.WriteString("{ echo '--CALL--'; for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done; } >> " + shellq.Quote(log) + "\n")
 	b.WriteString("case \"$1\" in\n")
-	b.WriteString("  --version) echo 'gig version v0.5.3' ;;\n")
+	b.WriteString("  --version) echo 'gig version v0.5.17' ;;\n")
 	// clis is needed on the uninstall path (the operator-skill enumeration
 	// reads gig's CLI list afresh); the committed fixture answers it.
 	fixture, err := gigfactstest.ClisFull()
@@ -522,7 +522,7 @@ func scriptedGig(t *testing.T, dry, real string, exit int) (log string) {
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("{ echo '--CALL--'; for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done; } >> " + shellq.Quote(log) + "\n")
 	b.WriteString("case \"$1\" in\n")
-	b.WriteString("  --version) echo 'gig version v0.5.3' ;;\n")
+	b.WriteString("  --version) echo 'gig version v0.5.17' ;;\n")
 	b.WriteString("  events) case \"$2\" in\n")
 	b.WriteString("    install) case \"$*\" in\n")
 	b.WriteString("      *--dry-run*) printf '%s\\n' " + shellq.Quote(dry) + " ;;\n")
@@ -722,7 +722,7 @@ func scriptedEventsGig(t *testing.T, s scriptedEvents) (log string) {
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("{ echo '--CALL--'; for a in \"$@\"; do printf 'A:%s\\n' \"$a\"; done; } >> " + shellq.Quote(log) + "\n")
 	b.WriteString("case \"$1\" in\n")
-	b.WriteString("  --version) echo 'gig version v0.5.3' ;;\n")
+	b.WriteString("  --version) echo 'gig version v0.5.17' ;;\n")
 	b.WriteString("  events) case \"$2\" in\n")
 	b.WriteString("    install) case \"$*\" in\n")
 	if s.installDry != "" {

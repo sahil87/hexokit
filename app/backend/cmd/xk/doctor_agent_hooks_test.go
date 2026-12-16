@@ -20,7 +20,7 @@ func boolPtr(b bool) *bool { return &b }
 // HOME, with a healthy gig version (the package seam's default).
 func hooksRow(t *testing.T, home string, rows []gigfacts.EventsStatusRow, err error) doctorCheck {
 	t.Helper()
-	return agentHooksCheck(home, "v0.5.3", nil, func(context.Context) ([]gigfacts.EventsStatusRow, error) {
+	return agentHooksCheck(home, "v0.5.17", nil, func(context.Context) ([]gigfacts.EventsStatusRow, error) {
 		return rows, err
 	})
 }
@@ -35,8 +35,8 @@ func TestAgentHooksCheckSkipsWithoutGig(t *testing.T) {
 	if !row.OK || !strings.Contains(row.Note, "skipped") {
 		t.Errorf("missing gig row = %+v, want OK skipped", row)
 	}
-	row = agentHooksCheck(t.TempDir(), "v0.5.2", nil, nil)
-	if !row.OK || !strings.Contains(row.Note, "v0.5.3") {
+	row = agentHooksCheck(t.TempDir(), "v0.5.16", nil, nil)
+	if !row.OK || !strings.Contains(row.Note, "v0.5.17") {
 		t.Errorf("too-old gig row = %+v, want OK naming the floor", row)
 	}
 }
@@ -210,7 +210,7 @@ func TestAgentHooksCheckMixedMarkerFileFails(t *testing.T) {
 func TestDoctorProbesGigVersionOnce(t *testing.T) {
 	dir := t.TempDir()
 	log := testutil.WriteGigScript(t, dir, []testutil.GigRule{
-		{Match: "--version", Stdout: "gig version v0.5.3"},
+		{Match: "--version", Stdout: "gig version v0.5.17"},
 	})
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
