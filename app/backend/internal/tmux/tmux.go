@@ -2514,7 +2514,7 @@ func windowListFormat() string {
 	return prNudgeFormat() + listDelim + strings.Join(fields, listDelim)
 }
 
-func parseWindowsBySession(lines []string, nowUnix int64) map[string][]WindowInfo {
+func groupLinesBySession(lines []string) map[string][]string {
 	if len(lines) == 0 {
 		return nil
 	}
@@ -2529,6 +2529,14 @@ func parseWindowsBySession(lines []string, nowUnix int64) map[string][]WindowInf
 	if len(grouped) == 0 {
 		return nil
 	}
+	return grouped
+}
+
+func parseWindowsBySession(lines []string, nowUnix int64) map[string][]WindowInfo {
+	grouped := groupLinesBySession(lines)
+	if len(grouped) == 0 {
+		return nil
+	}
 	result := make(map[string][]WindowInfo, len(grouped))
 	for sessionName, sessLines := range grouped {
 		if windows := parseWindows(sessLines, nowUnix); len(windows) > 0 {
@@ -2539,17 +2547,7 @@ func parseWindowsBySession(lines []string, nowUnix int64) map[string][]WindowInf
 }
 
 func parsePanesBySession(lines []string) map[string]map[string][]PaneInfo {
-	if len(lines) == 0 {
-		return nil
-	}
-	grouped := make(map[string][]string)
-	for _, line := range lines {
-		sessionName, rest, ok := strings.Cut(line, listDelim)
-		if !ok || sessionName == "" {
-			continue
-		}
-		grouped[sessionName] = append(grouped[sessionName], rest)
-	}
+	grouped := groupLinesBySession(lines)
 	if len(grouped) == 0 {
 		return nil
 	}

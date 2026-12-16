@@ -120,44 +120,48 @@ If the caller's `ctx` expires or is cancelled while a command is in flight on a 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ListAllWindowsAndPanes` fetches windows and panes server-wide via `list-windows -a` (`tmuxExecList`) and `list-panes -a`, grouped by session name, and `sessions.FetchLiveSessions` uses it so a derive pass issues 4 server-wide tmux queries while `ListWindows`/`ListWindowsStrict` remain intact
-- [ ] A-002 R2: `internal/tmux/cmdpipe.go` provides `EnableCommandPipe`, `DisableCommandPipe`, `CloseCommandPipes`, and `EvictCommandPipe`; disabled by default; when enabled, `tmuxExecServer`/`tmuxExecRawServer`/`tmuxExecList` reuse at most 1 persistent `tmux -C` pipe per server safely across concurrent callers
-- [ ] A-003 R3: Pipe attach probes server liveness first (never starting a dead server), attaches with `-f ignore-size` (never `-r`), drains initial `%begin`/`%end`, quotes arguments strictly with bare `;` chain support, parses `%begin`/`%end`/`%error` while skipping async notifications, and falls back to `RunOutput` for ineligible commands or newline/NUL arguments
-- [ ] A-004 R4: Context cancellation/timeout mid-command kills and evicts the pipe immediately without returning a wedged pipe to the pool, dead pipes recover cleanly on subsequent calls, and `KillServer` evicts the server's pipe
-- [ ] A-005 R5: `cmd/xk/serve.go` enables the command pipe at startup, chains `EvictCommandPipe` onto `supervisor.OnSocketRemoved`, and closes all pipes cleanly on shutdown
+- [x] A-001 R1: `ListAllWindowsAndPanes` fetches windows and panes server-wide via `list-windows -a` (`tmuxExecList`) and `list-panes -a`, grouped by session name, and `sessions.FetchLiveSessions` uses it so a derive pass issues 4 server-wide tmux queries while `ListWindows`/`ListWindowsStrict` remain intact
+- [x] A-002 R2: `internal/tmux/cmdpipe.go` provides `EnableCommandPipe`, `DisableCommandPipe`, `CloseCommandPipes`, and `EvictCommandPipe`; disabled by default; when enabled, `tmuxExecServer`/`tmuxExecRawServer`/`tmuxExecList` reuse at most 1 persistent `tmux -C` pipe per server safely across concurrent callers
+- [x] A-003 R3: Pipe attach probes server liveness first (never starting a dead server), attaches with `-f ignore-size` (never `-r`), drains initial `%begin`/`%end`, quotes arguments strictly with bare `;` chain support, parses `%begin`/`%end`/`%error` while skipping async notifications, and falls back to `RunOutput` for ineligible commands or newline/NUL arguments
+- [x] A-004 R4: Context cancellation/timeout mid-command kills and evicts the pipe immediately without returning a wedged pipe to the pool, dead pipes recover cleanly on subsequent calls, and `KillServer` evicts the server's pipe
+- [x] A-005 R5: `cmd/xk/serve.go` enables the command pipe at startup, chains `EvictCommandPipe` onto `supervisor.OnSocketRemoved`, and closes all pipes cleanly on shutdown
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Multi-session integration test proves `ListAllWindowsAndPanes` produces field-for-field equivalent `WindowInfo` and `PaneInfo` structs as per-session `ListWindows`, with zero duplicated panes for windows linked across sessions
-- [ ] A-007 R3: Round-trip integration test proves special characters (`$HOME`, quotes, backslashes, `;`, `#`, tabs, empty strings) and chained `SetWindowOptions` behave identically over the command pipe and via subprocess fallback
+- [x] A-006 R1: Multi-session integration test proves `ListAllWindowsAndPanes` produces field-for-field equivalent `WindowInfo` and `PaneInfo` structs as per-session `ListWindows`, with zero duplicated panes for windows linked across sessions
+- [x] A-007 R3: Round-trip integration test proves special characters (`$HOME`, quotes, backslashes, `;`, `#`, tabs, empty strings) and chained `SetWindowOptions` behave identically over the command pipe and via subprocess fallback
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: Concurrent stress test (16+ goroutines) against a real isolated `rk-test-*` socket passes under `just test-backend-race` with zero data races
-- [ ] A-009 R3: Unit tests cover `quoteTmuxArg`, `formatTmuxCommand` (including bare `;` and ineligible fallbacks), and the framing parser with interleaved `%output`/`%window-*`/`%session-*` notifications, `%error`, and >128 KiB payloads
-- [ ] A-010 R1: Benchmark measures before (per-session subprocess) vs after (4 global `-a` queries over persistent `tmux -C` pipe) latency
+- [x] A-008 R2: Concurrent stress test (16+ goroutines) against a real isolated `rk-test-*` socket passes under `just test-backend-race` with zero data races
+- [x] A-009 R3: Unit tests cover `quoteTmuxArg`, `formatTmuxCommand` (including bare `;` and ineligible fallbacks), and the framing parser with interleaved `%output`/`%window-*`/`%session-*` notifications, `%error`, and >128 KiB payloads
+- [x] A-010 R1: Benchmark measures before (per-session subprocess) vs after (4 global `-a` queries over persistent `tmux -C` pipe) latency
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R1: `ErrNoFieldDelimiter` propagates from `ListAllWindowsAndPanes` and `FetchLiveSessions`; transient `list-panes -a` failure degrades gracefully to windows with empty `Panes`
-- [ ] A-012 R3: Calling `tmuxExecServer` against a dead/non-existent socket with command pipe enabled does not resurrect a tmux server and falls back cleanly to `RunOutput`
-- [ ] A-013 R4: Timeout/cancellation integration test proves a wedged pipe is killed and evicted and the next call succeeds; `KillServer` and `CloseCommandPipes` leave zero orphaned `tmux -C` processes
+- [x] A-011 R1: `ErrNoFieldDelimiter` propagates from `ListAllWindowsAndPanes` and `FetchLiveSessions`; transient `list-panes -a` failure degrades gracefully to windows with empty `Panes`
+- [x] A-012 R3: Calling `tmuxExecServer` against a dead/non-existent socket with command pipe enabled does not resurrect a tmux server and falls back cleanly to `RunOutput`
+- [x] A-013 R4: Timeout/cancellation integration test proves a wedged pipe is killed and evicted and the next call succeeds; `KillServer` and `CloseCommandPipes` leave zero orphaned `tmux -C` processes
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: New code follows naming, test-seam, `rk-test-*` socket isolation, and error-wrapping conventions of `internal/tmux` and `internal/sessions`
-- [ ] A-015 No unnecessary duplication: `windowListFormat`, `parseWindows`, `parsePanes`, `serverArgs`, `ResolveBinary`, and `RunOutput` are reused rather than duplicated
-- [ ] A-016 Verification gates: `just lint` and `just test-backend-race` pass cleanly with zero new warnings or race findings
-- [ ] A-017 Constitution I (Process Execution): All `exec.CommandContext` calls use explicit argument slices and bounded timeouts — zero shell strings
+- [x] A-014 Pattern consistency: New code follows naming, test-seam, `rk-test-*` socket isolation, and error-wrapping conventions of `internal/tmux` and `internal/sessions`
+- [x] A-015 No unnecessary duplication: `windowListFormat`, `parseWindows`, `parsePanes`, `serverArgs`, `ResolveBinary`, and `RunOutput` are reused rather than duplicated
+- [x] A-016 Verification gates: `just lint` and `just test-backend-race` pass cleanly with zero new warnings or race findings
+- [x] A-017 Constitution I (Process Execution): All `exec.CommandContext` calls use explicit argument slices and bounded timeouts — zero shell strings
 
 ### Security
 
-- [ ] A-018 R3: `quoteTmuxArg` and `formatTmuxCommand` prevent command injection over control-mode stdin by rejecting `\n`/`\r`/`\x00` (falling back to argv-slice `RunOutput`) and strictly escaping `\\`, `\"`, `\$` inside double quotes
+- [x] A-018 R3: `quoteTmuxArg` and `formatTmuxCommand` prevent command injection over control-mode stdin by rejecting `\n`/`\r`/`\x00` (falling back to argv-slice `RunOutput`) and strictly escaping `\\`, `\"`, `\$` inside double quotes
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

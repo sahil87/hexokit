@@ -166,9 +166,6 @@ func (p *cmdPipePool) exec(ctx context.Context, server string, args []string) (o
 		if ctx.Err() != nil {
 			return "", true, ctx.Err()
 		}
-		if errors.Is(err, errPipeUnavailable) {
-			return "", false, nil
-		}
 		return "", false, nil
 	}
 
@@ -407,8 +404,9 @@ func probePipeBootstrap(ctx context.Context, server string) (string, error) {
 }
 
 // spawnCmdPipe launches a persistent `tmux -C` control-mode client attached to
-// bootstrap with `-f ignore-size` (writable — NEVER `-r` / read-only,
-// preserving the tmux >= 3.7 send-keys target-client invariant).
+// bootstrap with `-f ignore-size,no-output` (writable — NEVER `-r` / read-only,
+// preserving the tmux >= 3.7 send-keys target-client invariant; `no-output` is
+// supported since tmux 3.2 and prevents idle pane %output buffering).
 func spawnCmdPipe(server, bootstrap string) (*cmdPipe, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
@@ -422,7 +420,7 @@ func spawnCmdPipe(server, bootstrap string) (*cmdPipe, error) {
 	}
 
 	pipeCtx, cancel := context.WithCancel(context.Background())
-	args := append(serverArgs(server), "-C", "attach-session", "-t", "="+bootstrap, "-f", "ignore-size")
+	args := append(serverArgs(server), "-C", "attach-session", "-t", "="+bootstrap, "-f", "ignore-size,no-output")
 	cmd := newRunCmd(pipeCtx, args, RunOpts{})
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW
@@ -457,8 +455,8 @@ func spawnCmdPipe(server, bootstrap string) (*cmdPipe, error) {
 	}, nil
 }
 
-// drainInitialAttach consumes the initial %begin ... %end block emitted by
-// `tmux -C attach-session` before any client commands are sent.
+// drainInitialAttach consumes the initial %begin ... 0 / %end ... 0 block
+// emitted by `tmux -C attach-session` before any client commands are sent.
 func (p *cmdPipe) drainInitialAttach(parentCtx context.Context) error {
 	ctx, cancel := context.WithTimeout(parentCtx, cmdPipeStartupTimeout)
 	defer cancel()
@@ -466,14 +464,12 @@ func (p *cmdPipe) drainInitialAttach(parentCtx context.Context) error {
 	stopWatch := context.AfterFunc(ctx, p.kill)
 	defer stopWatch()
 
-	_, err := readControlBlock(p.reader)
-	if err != nil {
-		return err
-	}
-	return nil
+	_, err := readControlBlock(p.reader, controlFlagsAsync)
+	return err
 }
 
-// run writes cmdLine to the pipe and reads cmdCount response blocks.
+// run writes cmdLine to the pipe and reads cmdCount stdin-command (flags=1)
+// response blocks, skipping any interleaved flags=0 async hook blocks.
 // Caller holds the owning slot's semaphore.
 func (p *cmdPipe) run(ctx context.Context, cmdLine string, cmdCount int) (string, error) {
 	stopWatch := context.AfterFunc(ctx, p.kill)
@@ -488,7 +484,7 @@ func (p *cmdPipe) run(ctx context.Context, cmdLine string, cmdCount int) (string
 
 	var combined strings.Builder
 	for i := 0; i < cmdCount; i++ {
-		blockOut, err := readControlBlock(p.reader)
+		blockOut, err := readControlBlock(p.reader, controlFlagsStdin)
 		if err != nil {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
@@ -506,104 +502,134 @@ func (p *cmdPipe) run(ctx context.Context, cmdLine string, cmdCount int) (string
 	return combined.String(), nil
 }
 
+const (
+	controlFlagsAsync = "0" // initial attach and asynchronous tmux hook blocks
+	controlFlagsStdin = "1" // client stdin-originated commands
+)
+
 // readControlBlock reads one %begin <ts> <num> <flags> ... %end|%error <ts> <num> <flags>
-// block from r, skipping any interleaved asynchronous control-mode notifications
-// (%output, %window-*, %session-*, %layout-change, etc.).
-func readControlBlock(r *bufio.Reader) (string, error) {
-	// Phase 1: scan for %begin header, ignoring async notifications.
-	var token string
+// block whose <flags> matches wantFlags, skipping asynchronous control-mode
+// notifications (%output, %window-*, %session-*, %layout-change, etc.) AND any
+// entire %begin ... %end|%error block carrying a different flags value (such as
+// flags=0 tmux hook blocks like after-set-option / after-new-window arriving
+// while waiting for a flags=1 command reply).
+func readControlBlock(r *bufio.Reader, wantFlags string) (string, error) {
 	for {
-		raw, err := r.ReadString('\n')
-		if err != nil {
-			return "", fmt.Errorf("%w: %v", errPipeClosedBeforeBegin, err)
-		}
-		line := strings.TrimSuffix(raw, "\n")
-		if strings.HasPrefix(line, "%exit") && (len(line) == len("%exit") || line[len("%exit")] == ' ') {
-			return "", errPipeClosedBeforeBegin
-		}
-		if rest, ok := strings.CutPrefix(line, "%begin "); ok {
-			if validControlHeaderToken(rest) {
-				token = rest
-				break
+		// Phase 1: scan for %begin header, ignoring async notifications.
+		var token, flags string
+		for {
+			raw, err := r.ReadString('\n')
+			if err != nil {
+				return "", fmt.Errorf("%w: %v", errPipeClosedBeforeBegin, err)
+			}
+			line := strings.TrimSuffix(raw, "\n")
+			if strings.HasPrefix(line, "%exit") && (len(line) == len("%exit") || line[len("%exit")] == ' ') {
+				return "", errPipeClosedBeforeBegin
+			}
+			if rest, ok := strings.CutPrefix(line, "%begin "); ok {
+				if parsedFlags, valid := parseControlHeaderToken(rest); valid {
+					token = rest
+					flags = parsedFlags
+					break
+				}
 			}
 		}
-	}
 
-	// Phase 2: collect payload lines until matching %end or %error with the
-	// exact same "<ts> <num> <flags>" token.
-	endLine := "%end " + token
-	errLine := "%error " + token
+		// Phase 2: collect (or skip, if flags != wantFlags) payload lines until
+		// matching %end or %error with the exact same "<ts> <num> <flags>" token.
+		endLine := "%end " + token
+		errLine := "%error " + token
+		skip := flags != wantFlags
 
-	var lines []string
-	for {
-		raw, err := r.ReadString('\n')
-		if err != nil {
-			return "", fmt.Errorf("tmux command pipe read interrupted: %w", err)
-		}
-		line := strings.TrimSuffix(raw, "\n")
-		if line == endLine {
-			if len(lines) == 0 {
-				return "", nil
+		var lines []string
+		for {
+			raw, err := r.ReadString('\n')
+			if err != nil {
+				if skip {
+					return "", fmt.Errorf("%w: %v", errPipeClosedBeforeBegin, err)
+				}
+				return "", fmt.Errorf("tmux command pipe read interrupted: %w", err)
 			}
-			return strings.Join(lines, "\n") + "\n", nil
+			line := strings.TrimSuffix(raw, "\n")
+			if line == endLine {
+				if skip {
+					break
+				}
+				if len(lines) == 0 {
+					return "", nil
+				}
+				return strings.Join(lines, "\n") + "\n", nil
+			}
+			if line == errLine {
+				if skip {
+					break
+				}
+				return "", &cmdPipeError{msg: strings.TrimSpace(strings.Join(lines, "\n"))}
+			}
+			if !skip {
+				lines = append(lines, line)
+			}
 		}
-		if line == errLine {
-			return "", &cmdPipeError{msg: strings.TrimSpace(strings.Join(lines, "\n"))}
-		}
-		lines = append(lines, line)
 	}
 }
 
-// validControlHeaderToken checks that rest has tmux's 3 space-separated numeric
-// header fields: "<timestamp> <cmd-number> <flags>".
-func validControlHeaderToken(rest string) bool {
+// parseControlHeaderToken validates tmux's 3 space-separated numeric header
+// fields ("<timestamp> <cmd-number> <flags>") and returns the flags field.
+func parseControlHeaderToken(rest string) (string, bool) {
 	fields := strings.Fields(rest)
 	if len(fields) != 3 {
-		return false
+		return "", false
 	}
 	for _, f := range fields {
 		if f == "" {
-			return false
+			return "", false
 		}
 		for i := 0; i < len(f); i++ {
 			if f[i] < '0' || f[i] > '9' {
-				return false
+				return "", false
 			}
 		}
 	}
-	return true
+	return fields[2], true
 }
 
 // pipeIneligibleCommands lists tmux commands that MUST run via one-shot
 // subprocess rather than the persistent control-mode pipe (server lifecycle,
 // client attachment, config file sourcing, stdin/stdout buffer transfers,
-// blocking commands).
+// blocking commands, and nested-queue commands like if-shell/run-shell/confirm-before
+// that emit variable extra %begin/%end blocks after their own reply).
 var pipeIneligibleCommands = map[string]struct{}{
-	"kill-server":     {},
-	"start-server":    {},
-	"start":           {},
-	"new-session":     {},
-	"new":             {},
-	"attach-session":  {},
-	"attach":          {},
-	"detach-client":   {},
-	"detach":          {},
-	"refresh-client":  {},
-	"refresh":         {},
-	"source-file":     {},
-	"source":          {},
-	"load-buffer":     {},
-	"loadb":           {},
-	"save-buffer":     {},
-	"saveb":           {},
-	"wait-for":        {},
-	"wait":            {},
-	"lock-server":     {},
-	"lock-session":    {},
-	"lock-client":     {},
-	"suspend-client":  {},
-	"suspendc":        {},
-	"command-prompt":  {},
+	"kill-server":    {},
+	"start-server":   {},
+	"start":          {},
+	"new-session":    {},
+	"new":            {},
+	"attach-session": {},
+	"attach":         {},
+	"detach-client":  {},
+	"detach":         {},
+	"refresh-client": {},
+	"refresh":        {},
+	"source-file":    {},
+	"source":         {},
+	"load-buffer":    {},
+	"loadb":          {},
+	"save-buffer":    {},
+	"saveb":          {},
+	"wait-for":       {},
+	"wait":           {},
+	"lock-server":    {},
+	"lock-session":   {},
+	"lock-client":    {},
+	"suspend-client": {},
+	"suspendc":       {},
+	"command-prompt": {},
+	"if-shell":       {},
+	"if":             {},
+	"run-shell":      {},
+	"run":            {},
+	"confirm-before": {},
+	"confirm":        {},
 }
 
 func isPipeIneligibleCommand(cmd string) bool {

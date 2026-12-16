@@ -88,6 +88,12 @@ func TestFormatTmuxCommand(t *testing.T) {
 		{"load-buffer", []string{"load-buffer", "-"}},
 		{"save-buffer", []string{"save-buffer", "-"}},
 		{"wait-for", []string{"wait-for", "sig"}},
+		{"if-shell", []string{"if-shell", "-F", "1", "display-message -p ok"}},
+		{"if alias", []string{"if", "-F", "1", "display-message -p ok"}},
+		{"run-shell", []string{"run-shell", "true"}},
+		{"run alias", []string{"run", "true"}},
+		{"confirm-before", []string{"confirm-before", "kill-pane"}},
+		{"confirm alias", []string{"confirm", "kill-pane"}},
 		{"leading client flag -f", []string{"-f", "/tmp/tmux.conf", "source-file", "/tmp/tmux.conf"}},
 		{"ineligible second segment in chain", []string{"list-sessions", ";", "kill-server"}},
 	}
@@ -114,7 +120,7 @@ func TestReadControlBlock(t *testing.T) {
 			"%end 1700000000 42 1",
 			"",
 		}, "\n")
-		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		if err != nil {
 			t.Fatalf("readControlBlock() error = %v", err)
 		}
@@ -124,9 +130,31 @@ func TestReadControlBlock(t *testing.T) {
 		}
 	})
 
+	t.Run("skips interleaved flags=0 async hook blocks (both %end and %error) when reading flags=1", func(t *testing.T) {
+		stream := strings.Join([]string{
+			"%begin 1700000000 10 0",
+			"hook-output-1",
+			"%end 1700000000 10 0",
+			"%begin 1700000000 11 0",
+			"hook-error-ignored",
+			"%error 1700000000 11 0",
+			"%begin 1700000000 12 1",
+			"real-reply",
+			"%end 1700000000 12 1",
+			"",
+		}, "\n")
+		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
+		if err != nil {
+			t.Fatalf("readControlBlock() error = %v", err)
+		}
+		if got != "real-reply\n" {
+			t.Errorf("got %q, want %q", got, "real-reply\n")
+		}
+	})
+
 	t.Run("empty block returns empty string", func(t *testing.T) {
 		stream := "%begin 1700000000 1 1\n%end 1700000000 1 1\n"
-		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		if err != nil {
 			t.Fatalf("readControlBlock() error = %v", err)
 		}
@@ -137,7 +165,7 @@ func TestReadControlBlock(t *testing.T) {
 
 	t.Run("single empty line preserves trailing newline", func(t *testing.T) {
 		stream := "%begin 1700000000 2 1\n\n%end 1700000000 2 1\n"
-		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		got, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		if err != nil {
 			t.Fatalf("readControlBlock() error = %v", err)
 		}
@@ -148,7 +176,7 @@ func TestReadControlBlock(t *testing.T) {
 
 	t.Run("error block returns cmdPipeError with diagnostic text", func(t *testing.T) {
 		stream := "%begin 1700000000 3 1\ninvalid option: @nope\n%error 1700000000 3 1\n"
-		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		var ctrlErr *cmdPipeError
 		if !errors.As(err, &ctrlErr) {
 			t.Fatalf("err = %T (%v), want *cmdPipeError", err, err)
@@ -161,7 +189,7 @@ func TestReadControlBlock(t *testing.T) {
 	t.Run("large payload over 128 KiB", func(t *testing.T) {
 		bigLine := strings.Repeat("x", 160*1024)
 		stream := "%begin 1700000000 4 1\n" + bigLine + "\n%end 1700000000 4 1\n"
-		got, err := readControlBlock(bufio.NewReaderSize(strings.NewReader(stream), 4096))
+		got, err := readControlBlock(bufio.NewReaderSize(strings.NewReader(stream), 4096), controlFlagsStdin)
 		if err != nil {
 			t.Fatalf("readControlBlock() error = %v", err)
 		}
@@ -172,7 +200,7 @@ func TestReadControlBlock(t *testing.T) {
 
 	t.Run("exit before begin returns errPipeClosedBeforeBegin", func(t *testing.T) {
 		stream := "%output %1 bye\n%exit\n"
-		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		if !errors.Is(err, errPipeClosedBeforeBegin) {
 			t.Fatalf("err = %v, want errPipeClosedBeforeBegin", err)
 		}
@@ -180,7 +208,7 @@ func TestReadControlBlock(t *testing.T) {
 
 	t.Run("EOF mid-block returns transport error (not closedBeforeBegin)", func(t *testing.T) {
 		stream := "%begin 1700000000 5 1\npartial line\n"
-		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)))
+		_, err := readControlBlock(bufio.NewReader(strings.NewReader(stream)), controlFlagsStdin)
 		if err == nil {
 			t.Fatal("expected error on truncated block")
 		}
@@ -408,6 +436,169 @@ func TestCmdPipe_RoundTripSpecialCharsChainsAndFallback(t *testing.T) {
 	}
 }
 
+func TestCmdPipe_IfShellFallbackAndHooksStaySynchronized(t *testing.T) {
+	sock := startIsolatedCmdPipeServer(t, "cmdpipe-hooks")
+	EnableCommandPipe()
+	t.Cleanup(DisableCommandPipe)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Warm the command pipe.
+	if _, err := tmuxExecServer(ctx, sock, "list-sessions", "-F", "#{session_name}"); err != nil {
+		t.Fatalf("warm list-sessions: %v", err)
+	}
+
+	// 1. Install a live tmux hook that emits a flags=0 %begin/%end block after
+	// every set-option; verify subsequent pipe reads stay 100% synchronized.
+	if _, err := tmuxExecServer(ctx, sock, "set-hook", "-g", "after-set-option", `display-message -p "hook-fired"`); err != nil {
+		t.Fatalf("set-hook: %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		want := fmt.Sprintf("val-%d", i)
+		if _, err := tmuxExecServer(ctx, sock, "set-option", "-s", "@rk_hook_test", want); err != nil {
+			t.Fatalf("iter %d set-option: %v", i, err)
+		}
+		got, err := tmuxExecRawServer(ctx, sock, "show-option", "-sv", "@rk_hook_test")
+		if err != nil {
+			t.Fatalf("iter %d show-option: %v", i, err)
+		}
+		if strings.TrimSpace(got) != want {
+			t.Fatalf("iter %d: show-option = %q, want %q (pipe desynchronized by flags=0 hook block)", i, got, want)
+		}
+	}
+	if _, err := tmuxExecServer(ctx, sock, "set-hook", "-gu", "after-set-option"); err != nil {
+		t.Fatalf("unset hook: %v", err)
+	}
+
+	// 2. Exercise if-shell callers (SetWindowPRNudge and KillWindowCtx) with
+	// command pipe active — must fall back to RunOutput and leave pipe healthy.
+	if _, err := tmuxExecServer(ctx, sock, "new-window", "-d", "-t", "=alpha:", "-n", "multi"); err != nil {
+		t.Fatalf("new-window: %v", err)
+	}
+	if _, err := tmuxExecServer(ctx, sock, "split-window", "-d", "-t", "=alpha:=multi"); err != nil {
+		t.Fatalf("split-window: %v", err)
+	}
+	wins, err := ListWindows(ctx, "alpha", sock)
+	if err != nil || len(wins) < 2 {
+		t.Fatalf("ListWindows: %+v, %v", wins, err)
+	}
+	var multiID string
+	for _, w := range wins {
+		if w.Name == "multi" {
+			multiID = w.WindowID
+			break
+		}
+	}
+	if multiID == "" {
+		t.Fatal("could not locate multi window")
+	}
+
+	// ComparePRNudgeState uses if-shell internally.
+	applied, err := ComparePRNudgeState(ctx, multiID, sock, "", "nudged-v1")
+	if err != nil || !applied {
+		t.Fatalf("ComparePRNudgeState over active cmdpipe = (%v, %v), want (true, nil)", applied, err)
+	}
+	applied, err = ComparePRNudgeState(ctx, multiID, sock, "wrong-expected", "nudged-v2")
+	if err != nil || applied {
+		t.Fatalf("ComparePRNudgeState(mismatch) = (%v, %v), want (false, nil)", applied, err)
+	}
+
+	// KillWindowCtx uses if-shell to refuse killing a multi-pane window.
+	if err := KillWindowCtx(ctx, multiID, sock); err == nil || !strings.Contains(err.Error(), "has other panes") {
+		t.Fatalf("KillWindowCtx on 2-pane window = %v, want 'has other panes' error", err)
+	}
+
+	// Verify the command pipe is still 100% synchronized after if-shell fallbacks.
+	sessLines, err := tmuxExecServer(ctx, sock, "list-sessions", "-F", "#{session_name}")
+	if err != nil || len(sessLines) != 1 || sessLines[0] != "alpha" {
+		t.Fatalf("list-sessions after if-shell = %v, %v; want [alpha]", sessLines, err)
+	}
+}
+
+func TestListAllWindowsAndPanes_DelimiterAndPaneDegradation(t *testing.T) {
+	// Drive ListAllWindowsAndPanes through a fake in-memory pipe installed on
+	// defaultCmdPipePool so we test its exact ErrNoFieldDelimiter propagation
+	// and transient list-panes failure degradation deterministically.
+	origPool := defaultCmdPipePool
+	t.Cleanup(func() { defaultCmdPipePool = origPool })
+
+	makeFakePool := func(responses []string) *cmdPipePool {
+		pool := newCmdPipePool()
+		pool.enable()
+		pool.probeFn = func(context.Context, string) (string, error) { return "boot", nil }
+		pool.spawnFn = func(_, _ string) (*cmdPipe, error) {
+			inR, inW, err := os.Pipe()
+			if err != nil {
+				return nil, err
+			}
+			outR, outW, err := os.Pipe()
+			if err != nil {
+				_ = inR.Close()
+				_ = inW.Close()
+				return nil, err
+			}
+			exited := make(chan struct{})
+			go func() {
+				defer close(exited)
+				defer func() {
+					_ = inR.Close()
+					_ = outW.Close()
+				}()
+				// Emit initial attach block.
+				_, _ = io.WriteString(outW, "%begin 1 1 0\n%end 1 1 0\n")
+				scanner := bufio.NewScanner(inR)
+				for _, resp := range responses {
+					if !scanner.Scan() {
+						return
+					}
+					_, _ = io.WriteString(outW, resp)
+				}
+			}()
+			return &cmdPipe{
+				stdinW:  inW,
+				stdoutR: outR,
+				reader:  bufio.NewReaderSize(outR, 4096),
+				cancel:  func() { _ = inW.Close() },
+				exited:  exited,
+			}, nil
+		}
+		return pool
+	}
+
+	t.Run("ErrNoFieldDelimiter propagates from list-windows -a", func(t *testing.T) {
+		defaultCmdPipePool = makeFakePool([]string{
+			"%begin 1 2 1\nalpha_sanitized_no_tabs_at_all\n%end 1 2 1\n",
+		})
+		t.Cleanup(func() { _ = defaultCmdPipePool.closeAll(true) })
+
+		_, err := ListAllWindowsAndPanes(context.Background(), "fake-srv")
+		if !errors.Is(err, ErrNoFieldDelimiter) {
+			t.Fatalf("ListAllWindowsAndPanes() err = %v, want ErrNoFieldDelimiter", err)
+		}
+	})
+
+	t.Run("transient list-panes -a failure returns windows with empty Panes", func(t *testing.T) {
+		// Minimal valid window line matching parseWindows's >= 8 fields after session prefix.
+		winLine := strings.Join([]string{
+			"alpha", "@1", "0", "main", "/tmp", "1700000000", "1", "zsh", "",
+		}, listDelim)
+		defaultCmdPipePool = makeFakePool([]string{
+			"%begin 1 2 1\n" + winLine + "\n%end 1 2 1\n",
+			"%begin 1 3 1\ncan't find panes\n%error 1 3 1\n",
+		})
+		t.Cleanup(func() { _ = defaultCmdPipePool.closeAll(true) })
+
+		got, err := ListAllWindowsAndPanes(context.Background(), "fake-srv")
+		if err != nil {
+			t.Fatalf("ListAllWindowsAndPanes() err = %v, want nil on non-fatal pane failure", err)
+		}
+		if len(got["alpha"]) != 1 || got["alpha"][0].WindowID != "@1" || len(got["alpha"][0].Panes) != 0 {
+			t.Fatalf("got = %+v, want 1 window @1 with empty Panes", got)
+		}
+	})
+}
+
 func TestCmdPipe_DeadServerNoResurrect(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not on PATH")
@@ -484,8 +675,9 @@ func TestCmdPipe_TimeoutKillsAndRecovers(t *testing.T) {
 	var callNum atomic.Int32
 	pool.spawnFn = func(server, bootstrap string) (*cmdPipe, error) {
 		if callNum.Add(1) == 1 {
-			// Spawn a sleeping child whose stdout immediately emits an initial
-			// attach block and then hangs forever on commands.
+			// Spawn a direct `sleep` child (no shell) with a pre-filled initial
+			// attach block ahead of stdoutR so attach drains immediately and the
+			// subsequent command read blocks until ctx times out and kills sleep.
 			stdinR, stdinW, err := os.Pipe()
 			if err != nil {
 				return nil, err
@@ -497,7 +689,7 @@ func TestCmdPipe_TimeoutKillsAndRecovers(t *testing.T) {
 				return nil, err
 			}
 			pipeCtx, cancel := context.WithCancel(context.Background())
-			cmd := exec.CommandContext(pipeCtx, "sh", "-c", `printf '%s\n' '%begin 1 1 0' '%end 1 1 0'; exec sleep 30`)
+			cmd := exec.CommandContext(pipeCtx, "sleep", "30")
 			cmd.Stdin = stdinR
 			cmd.Stdout = stdoutW
 			cmd.Stderr = io.Discard
@@ -516,7 +708,7 @@ func TestCmdPipe_TimeoutKillsAndRecovers(t *testing.T) {
 			return &cmdPipe{
 				stdinW:  stdinW,
 				stdoutR: stdoutR,
-				reader:  bufio.NewReaderSize(stdoutR, 4096),
+				reader:  bufio.NewReaderSize(io.MultiReader(strings.NewReader("%begin 1 1 0\n%end 1 1 0\n"), stdoutR), 4096),
 				cancel:  cancel,
 				cmd:     cmd,
 				exited:  exited,
