@@ -138,44 +138,55 @@ When `mcp.IsToolChild(ctx)` is true (alongside `startedAsMCPToolChild` for subpr
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/mcp` exports `Runner`, `WithToolChild`, `IsToolChild`, and `Config.Runner` defaulting to `Executor{Exe: cfg.Exe}` when nil, and all existing `internal/mcp` tests pass unchanged
-- [ ] A-002 R2: `app/backend/cmd/xk/` constructs the entire CLI tree via `newRootCmd()` and per-command constructors with zero package-level `*cobra.Command` or Cobra-bound flag variables remaining in non-test files, and `installHostDispatch(root)` runs directly in `newRootCmd()` (no `cobra.OnInitialize`)
-- [ ] A-003 R3: Zero `os.Exit` or `exitRecorded` calls are reachable from any subcommand `RunE` (`riff`, `operator`, `tutorial`, `shell_init`, `tmux_guard` return exit-code errors), `mux_send` defaults stdin to `cmd.InOrStdin()` with atomic unique buffer names, and MCP verbs propagate `cmd.Context()`
-- [ ] A-004 R4: `mcp.IsToolChild(ctx)` blocks `--host` and non-self canonical/shorthand targets with exit 2 and suppresses ambient `tmux.OriginalTMUX` and `TMUX_PANE` across all MCP-reachable `cmd/xk` readers
-- [ ] A-005 R5: `cmd/xk/mcp_runner.go` implements `inProcessMCPRunner` with timeout, panic recovery, isolated stdin/stdout/stderr, and `--json` error envelope parity, and both `cmd/xk/serve.go` (`wireMCP`) and `cmd/xk/mcp.go` (`runMCP`) wire `Runner: inProcessMCPRunner{}`
-- [ ] A-006 R7: `docs/specs/mcp.md` Principle 8 (and child-boundary / Security mapping references) accurately reflects isolated per-call in-process execution with retained `Executor` subprocess fallback for test stubs
+- [x] A-001 R1: `internal/mcp` exports `Runner`, `WithToolChild`, `IsToolChild`, and `Config.Runner` defaulting to `Executor{Exe: cfg.Exe}` when nil, and all existing `internal/mcp` tests pass unchanged
+- [x] A-002 R2: `app/backend/cmd/xk/` constructs the entire CLI tree via `newRootCmd()` and per-command constructors with zero package-level `*cobra.Command` or Cobra-bound flag variables remaining in non-test files, and `installHostDispatch(root)` runs directly in `newRootCmd()` (no `cobra.OnInitialize`)
+- [x] A-003 R3: Zero `os.Exit` or `exitRecorded` calls are reachable from any subcommand `RunE` (`riff`, `operator`, `tutorial`, `shell_init`, `tmux_guard` return exit-code errors), `mux_send` defaults stdin to `cmd.InOrStdin()` with atomic unique buffer names, and MCP verbs propagate `cmd.Context()`
+- [x] A-004 R4: `mcp.IsToolChild(ctx)` blocks `--host` and non-self canonical/shorthand targets with exit 2 and suppresses ambient `tmux.OriginalTMUX` and `TMUX_PANE` across all MCP-reachable `cmd/xk` readers
+- [x] A-005 R5: `cmd/xk/mcp_runner.go` implements `inProcessMCPRunner` with timeout, panic recovery, isolated stdin/stdout/stderr, and `--json` error envelope parity, and both `cmd/xk/serve.go` (`wireMCP`) and `cmd/xk/mcp.go` (`runMCP`) wire `Runner: inProcessMCPRunner{}`
+- [x] A-006 R7: `docs/specs/mcp.md` Principle 8 (and child-boundary / Security mapping references) accurately reflects isolated per-call in-process execution with retained `Executor` subprocess fallback for test stubs
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: `mcp.Resolve(newRootCmd(), mcp.Table)`, `xk help-dump`, `xk doctor`, and `xk shell-init` produce exact expected command trees and outputs with no regressions
-- [ ] A-008 R5: Existing `mcp_e2e_test.go` and `mcp_restore_e2e_test.go` pass end-to-end against the built `hexokit` binary running tool calls in-process
+- [x] A-007 R2: `mcp.Resolve(newRootCmd(), mcp.Table)`, `xk help-dump`, `xk doctor`, and `xk shell-init` produce exact expected command trees and outputs with no regressions
+- [x] A-008 R5: Existing `mcp_e2e_test.go` and `mcp_restore_e2e_test.go` pass end-to-end against the built `hexokit` binary running tool calls in-process
 
 ### Scenario Coverage
 
-- [ ] A-009 R6: `TestMCPConcurrentInProcess` runs 16+ concurrent mixed read/write MCP tool calls under `go test -race` verifying zero data races, zero flag bleeding, and zero stdout/stderr cross-talk
-- [ ] A-010 R6: `just lint` and `just test-backend-race` pass with zero failures and zero race warnings
+- [x] A-009 R6: `TestMCPConcurrentInProcess` runs 16+ concurrent mixed read/write MCP tool calls under `go test -race` verifying zero data races, zero flag bleeding, and zero stdout/stderr cross-talk
+- [x] A-010 R6: `just lint` and `just test-backend-race` pass with zero failures and zero race warnings
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R5: `inProcessMCPRunner` recovers a panicking handler cleanly (returning `ExitCode: 1` with panic message on stderr without crashing the host) and reports `TimedOut: true` when the call deadline expires
-- [ ] A-012 R4: An in-process MCP call invoked while `TMUX_PANE` and `tmux.OriginalTMUX` are populated in the process never falls back to the host's own pane/server and rejects `--host` with exit 2
+- [x] A-011 R5: `inProcessMCPRunner` recovers a panicking handler cleanly (returning `ExitCode: 1` with panic message on stderr without crashing the host) and reports `TimedOut: true` when the call deadline expires
+- [x] A-012 R4: An in-process MCP call invoked while `TMUX_PANE` and `tmux.OriginalTMUX` are populated in the process never falls back to the host's own pane/server and rejects `--host` with exit 2
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New constructors and option structs follow the existing `newWhoamiCmd`/`newTailscaleCmd`/`newContextCmd` conventions in `app/backend/cmd/xk/`
-- [ ] A-014 No unnecessary duplication: Shared error, sink, and target-resolution helpers are reused rather than duplicated across constructors
-- [ ] A-015 Constitution I & Process Execution: All remaining subprocess invocations continue to use `exec.CommandContext` with explicit argument slices and bounded timeouts (no shell strings)
-- [ ] A-016 Comment hygiene: Added comments state invariants and non-obvious "why" only — no line-by-line narration, change IDs, or PR numbers
+- [x] A-013 Pattern consistency: New constructors and option structs follow the existing `newWhoamiCmd`/`newTailscaleCmd`/`newContextCmd` conventions in `app/backend/cmd/xk/`
+- [x] A-014 No unnecessary duplication: Shared error, sink, and target-resolution helpers are reused rather than duplicated across constructors
+- [x] A-015 Constitution I & Process Execution: All remaining subprocess invocations continue to use `exec.CommandContext` with explicit argument slices and bounded timeouts (no shell strings)
+- [x] A-016 Comment hygiene: Added comments state invariants and non-obvious "why" only — no line-by-line narration, change IDs, or PR numbers
 
 ### Security
 
-- [ ] A-017 R4: MCP tool arguments cannot pivot to another host via `--host` or non-self canonical URLs and cannot hijack the daemon's own tmux pane/server via inherited `TMUX`/`TMUX_PANE`
+- [x] A-017 R4: MCP tool arguments cannot pivot to another host via `--host` or non-self canonical URLs and cannot hijack the daemon's own tmux pane/server via inherited `TMUX`/`TMUX_PANE`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `app/backend/cmd/xk/serve.go:728` & `app/backend/cmd/xk/mcp.go:40-48` (`os.Executable()` / `mcp.Config.Exe`) — redundant in production callers now that both wire `Runner: inProcessMCPRunner{}` and never construct `mcp.Executor`
+- `app/backend/cmd/xk/mcp_runner_test.go:464` (`var _ = errors.New` and `"errors"` import) — unused placeholder with no effect
+- `app/backend/cmd/xk/code.go:266`, `tab_web.go:214`, `gui.go:389`, `operator_track.go:433` (`codeContext`, `tabContext`, `guiCmdCtx`, `operatorTrackContext`) — identical nil-safe `cmd.Context()` wrappers duplicating `cmdContext` (`tailscale.go:678`)
+
+## Deferred Findings
+
+- should-fix — `app/backend/cmd/xk/mux.go:134` (`muxServerFlagValue`, `cronServerFlagValue` in `cron.go:70`, `tabServerFlagValue` in `tab.go:73`) — three identical 7-line helpers reading `cmd.Flags().GetString("server")` in `package main`; consolidate into one shared `serverFlagValue(cmd)` helper
+- should-fix — `app/backend/cmd/xk/serve.go:334-662` — extracting `runServe` out of the `cobra.Command` literal left its body double-indented; run `gofmt -w app/backend/cmd/xk/serve.go`
 
 ## Assumptions
 
