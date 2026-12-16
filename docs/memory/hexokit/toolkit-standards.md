@@ -1328,17 +1328,7 @@ carries a **brew-handling safety clause** (incident "Observed 2026-07-19": a
 (260719-er5k-update-version-standards-conformance)
 
 ### update — PASS
-The subcommand contract passes throughout: `update` (alias `upgrade`) runs
-in-place with post-upgrade side effects (daemon restart), works standalone,
-advertises + honors `--skip-brew-update`, exits 0 on success (incl.
-already-up-to-date) and non-zero only on genuine failure, self-updates via brew
-only when brew-installed (the `/Cellar/` gate with a clear non-brew degrade
-message), and satisfies the naming/release clauses (`hexokit` is one string
-across repo / roster / formula leaf / binary, with `rk`/`xk`/`run-kit` as
-symlinked aliases; `v{semver}` tags; the tap's `formula_renames.json` maps the
-`rk` leaf to `run-kit` — the standard's own cited precedent — and `run-kit` to
-`hexokit`). See [cli](/hexokit/architecture/cli.md) § CLI Subcommands
-(`update` row) for the mechanism.
+The subcommand contract passes throughout (261216-b2th): `update` (alias `upgrade`) works standalone, delegates managed installs (shll direct installs and Homebrew Cellar installs) up to `shll update [--allow-major] hexokit` when `shll` is available (handling `--quiet` via child stdio suppression/buffering without passing an unsupported `--quiet` flag), exposes visible `--post-swap` in `hexokit update --help` for `shll`'s post-swap hook (launcher re-point, daemon restart only when running, desktop leg, and best-effort code-server leg), retains `--skip-brew-update` for backward compatibility, preserves the Homebrew `/Cellar/` fallback when `shll` is absent, degrades cleanly with exit 0 and install guidance on dev/unmanaged binaries, runs prompt-free, exits 0 on success (incl. already-up-to-date) and non-zero only on genuine failure, and satisfies the release artifact contract (`v{semver}` tags, 4 platform `.tar.gz` tarballs, and `checksums.txt`). See [cli](/hexokit/architecture/cli.md) § CLI Subcommands (`update` row) for the mechanism.
 
 **The umbrella holds the same conformance across all three legs** — `rk
 update` updates the CLI, the macOS desktop app, and the rk-managed code-server
