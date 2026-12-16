@@ -19,7 +19,8 @@ import { useSidebarSectionVisible } from "@/hooks/use-sidebar-sections";
 import { useStatusBarExpanded } from "@/hooks/use-status-bar-expanded";
 import { buildStatusBarToggleAction } from "@/lib/palette/view";
 import { useToast } from "@/components/toast";
-import { cloneHopRepo, createServer, deleteCron, getCron, getHopRepos, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, scanHopRepos, type CronEntry, type HopReposResponse } from "@/api/client";
+import { cloneHopRepo, deleteCron, getCron, getHopRepos, getSettingsEntries, muteCron, postSettings, restartOpenAIMCP, scanHopRepos, type CronEntry, type HopReposResponse } from "@/api/client";
+import { useCreateWorkspace } from "@/hooks/use-create-workspace";
 import type { PaletteAction } from "@/components/command-palette";
 import { HELP_URL } from "@/components/global-chrome";
 import { HELP_TOPICS, helpTopicActionId, helpTopicPaletteLabel, openHelpTopic } from "@/lib/help-topics";
@@ -103,7 +104,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
   } = useSettingsDialog();
   const { addToast } = useToast();
   const { openNewSheet } = useNewSheet();
-  const { servers: sessionServers, refreshServers, markServerPending } = useSessionContext();
+  const { servers: sessionServers } = useSessionContext();
   const { byAction: bindingByAction, host: bindingHost } = useKeybindings();
   const [hopData, setHopData] = useState<HopReposResponse>({ status: "missing", repos: [] });
 
@@ -917,6 +918,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     [],
   );
 
+  const createWorkspace = useCreateWorkspace();
   const hopActions: PaletteAction[] = useMemo(() => {
     if (hopData.status === "missing") return [];
     const actions: PaletteAction[] = [];
@@ -937,19 +939,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
               onSelect: () => {
                 const targetName = nextWorkspaceNameForRepo(repo, existingServerNames);
                 const launch = () => {
-                  markServerPending(targetName);
-                  void navigate({ to: "/$server", params: { server: targetName } });
-                  void createServer(targetName, repo.path)
-                    .then(() => {
-                      refreshServers();
-                    })
-                    .catch((err: unknown) => {
-                      markServerPending("");
-                      addToast(
-                        err instanceof Error ? err.message : "Failed to create workspace",
-                        "error",
-                      );
-                    });
+                  createWorkspace(targetName, repo.path);
                 };
                 if (!repo.cloned) {
                   addToast(`Cloning ${repo.name} via hop…`);
@@ -996,7 +986,7 @@ export function useGlobalPaletteActions(paletteOpen = false, slot?: TopBarSlot):
     });
 
     return actions;
-  }, [hopData, sessionServers, markServerPending, navigate, refreshServers, addToast]);
+  }, [hopData, sessionServers, createWorkspace, addToast]);
 
   return useMemo(
     () =>

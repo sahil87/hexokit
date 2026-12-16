@@ -329,6 +329,8 @@ type mockTmuxOps struct {
 	// A-set/B-set/A-paste interleave and prove the critical section serializes.
 	setAgentBufferHook func(text string)
 
+	createSessionWindowID string
+
 	err error
 }
 
@@ -338,6 +340,15 @@ func (m *mockTmuxOps) CreateSession(name, cwd, server string) error {
 	m.createSessionCwd = cwd
 	m.createSessionServer = server
 	return m.err
+}
+func (m *mockTmuxOps) CreateSessionWithID(name, cwd, server string) (string, error) {
+	if err := m.CreateSession(name, cwd, server); err != nil {
+		return "", err
+	}
+	if m.createSessionWindowID != "" {
+		return m.createSessionWindowID, nil
+	}
+	return "@0", nil
 }
 func (m *mockTmuxOps) KillSession(session, server string) error {
 	m.killMu.Lock()

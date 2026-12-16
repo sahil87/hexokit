@@ -4176,6 +4176,39 @@ func TestCreateSession_BirthStampsManaged(t *testing.T) {
 	}
 }
 
+// TestCreateSessionWithID_ReturnsInitialWindowID verifies that CreateSessionWithID
+// captures and returns the newly birthed session's initial "@N" window ID and
+// that ListSessions exposes it as ActiveWindowID.
+func TestCreateSessionWithID_ReturnsInitialWindowID(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available — skipping integration test")
+	}
+	server := testSocketName("unit")
+	t.Cleanup(func() {
+		killCtx, cancelKill := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelKill()
+		_ = exec.CommandContext(killCtx, "tmux", "-L", server, "kill-server").Run()
+	})
+
+	windowID, err := CreateSessionWithID("init", "/tmp", server)
+	if err != nil {
+		t.Fatalf("CreateSessionWithID: %v", err)
+	}
+	if !strings.HasPrefix(windowID, "@") {
+		t.Fatalf("CreateSessionWithID returned %q, want @N window ID", windowID)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sessions, err := ListSessions(ctx, server)
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(sessions) != 1 || sessions[0].ActiveWindowID != windowID {
+		t.Fatalf("ListSessions = %+v, want 1 session with ActiveWindowID %q", sessions, windowID)
+	}
+}
+
 // TestCreateSession_ExistingServerNotStamped proves the non-birth branch:
 // adding a session to an already-live (unmarked) server writes no stamp —
 // provenance must not lie about a server rk did not birth.

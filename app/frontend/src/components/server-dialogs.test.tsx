@@ -108,14 +108,41 @@ describe("ServerDialogs", () => {
     expect(screen.queryByText("Force kill")).not.toBeInTheDocument();
   });
 
-  it("navigates to / after killing the current server (terminal-route rule)", async () => {
-    renderDialogs({ currentServer: "alpha" });
+  it("navigates to / when killing the sole surviving non-infra workspace", async () => {
+    renderDialogs({
+      currentServer: "alpha",
+      servers: [
+        { name: "alpha", sessionCount: 1 },
+        { name: client.DAEMON_SERVER, sessionCount: 1 },
+      ],
+    });
     fireEvent.click(screen.getByText("kill-alpha"));
     fireEvent.click(screen.getByText("Kill"));
     // The POST is deferred a microtask inside useOptimisticAction.
     await waitFor(() => expect(killServer).toHaveBeenCalledWith("alpha", false));
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/" });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/", replace: true });
     await waitFor(() => expect(screen.queryByText(/and all its groups/)).not.toBeInTheDocument());
+  });
+
+  it("navigates directly to a surviving sibling workspace's tab when killing the current workspace", async () => {
+    renderDialogs({
+      currentServer: "alpha",
+      servers: [
+        { name: "alpha", sessionCount: 1, defaultWindowId: "@0" },
+        { name: "beta", sessionCount: 1, defaultWindowId: "@3" },
+        { name: client.DAEMON_SERVER, sessionCount: 1, defaultWindowId: "@9" },
+      ],
+    });
+    fireEvent.click(screen.getByText("kill-alpha"));
+    fireEvent.click(screen.getByText("Kill"));
+    await waitFor(() => expect(killServer).toHaveBeenCalledWith("alpha", false));
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/$server/$window",
+      params: { server: "beta", window: "@3" },
+      search: {},
+      replace: true,
+    });
+    expect(screen.getByText('Killed "alpha" — switched to "beta"')).toBeInTheDocument();
   });
 
   it("does NOT navigate after a kill when currentServer is null (board route)", async () => {

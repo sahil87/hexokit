@@ -144,38 +144,43 @@ test.describe("Sidebar — workspace header opens the overview", () => {
   });
 
   /**
-   * Proves: the palette offers `Fold/Unfold` only where a sidebar can host the
-   * chevron — not on the Host page or on not-found pages (a missing workspace,
-   * an unmatched board path), even though those URLs can carry a workspace or
-   * board parameter — while `Workspace: Overview` stays available.
+   * Proves: `Workspace: Fold/Unfold` is omitted only on routes that mount no
+   * sidebar (like `NotFoundPage` at `/board/x/y`), while routes that host the
+   * persistent sidebar (`/` and `ServerNotFound`) list `Workspace: Fold/Unfold`
+   * and `Workspace: Overview`.
    *
    * Steps:
-   * 1. Seed scope `all`; set viewport 1024×768.
-   * 2. For `/`, a missing workspace path and an unmatched board path: open the
-   *    page, wait for it to render, open the palette, type `Fold/Unfold`, and
-   *    assert no `Workspace: Fold/Unfold` option is listed.
-   * 3. On `/` also replace the query with `Workspace: Overview {B}` and assert
-   *    that option is listed.
+   * 1. Seed `all` scope and desktop viewport.
+   * 2. On `/board/x/y` (`NotFoundPage`), open the palette, filter `Fold/Unfold`,
+   *    and assert no `Workspace: Fold/Unfold` option is listed.
+   * 3. On `/` (`HostOverviewPage`) and an unknown workspace (`ServerNotFound`),
+   *    open the palette and assert `Workspace: Fold/Unfold` options ARE listed,
+   *    and on `/` assert `Workspace: Overview {B}` is listed.
    */
   test("Palette: no Fold/Unfold where no sidebar can host it", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("hexokit-panel-sessions-scope", "all");
     });
     await page.setViewportSize(DESKTOP_VIEWPORT);
-    const pages = [
+
+    await page.goto("/board/x/y");
+    await expect(page.getByText(/not found/i).first()).toBeVisible({ timeout: READY_TIMEOUT });
+    let input = await openPalette(page);
+    await input.fill("Fold/Unfold");
+    await expect(page.getByRole("option", { name: /^Workspace: Fold\/Unfold/ }), "/board/x/y").toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    const sidebarPages = [
       { path: "/", ready: page.getByText(TMUX_SERVER_B).first() },
       { path: `/hdr-missing-${Date.now()}`, ready: page.getByText("Workspace not found") },
-      { path: "/board/x/y", ready: page.getByText(/not found/i).first() },
     ];
-    for (const { path, ready } of pages) {
+    for (const { path, ready } of sidebarPages) {
       await page.goto(path);
       await expect(ready).toBeVisible({ timeout: READY_TIMEOUT });
 
-      const input = await openPalette(page);
+      input = await openPalette(page);
       await input.fill("Fold/Unfold");
-      // Anchored: the palette's `Ask operator: "<query>"` fallback echoes the
-      // query whenever an operator is reachable.
-      await expect(page.getByRole("option", { name: /^Workspace: Fold\/Unfold/ }), path).toHaveCount(0);
+      await expect(page.getByRole("option", { name: /^Workspace: Fold\/Unfold/ }).first(), path).toBeVisible();
       if (path === "/") {
         await input.fill(`Workspace: Overview ${TMUX_SERVER_B}`);
         await expect(

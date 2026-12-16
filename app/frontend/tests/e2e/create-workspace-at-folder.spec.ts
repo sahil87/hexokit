@@ -81,9 +81,13 @@ test.describe("Create workspace at a folder", () => {
     await nameInput.fill(WS_AT_FOLDER);
     await page.getByRole("button", { name: "Create", exact: true }).click();
 
-    await expect(page).toHaveURL(new RegExp(`/${WS_AT_FOLDER}(?:$|[/?#])`));
+    await expect(page).toHaveURL(new RegExp(`/${WS_AT_FOLDER}/\\d+(?:$|[/?#])`), {
+      timeout: READY_TIMEOUT,
+    });
     const nav = page.locator("nav[aria-label='Groups']");
-    await expect(nav.getByText(FOLDER_GROUP, { exact: true })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(nav.getByRole("button", { name: `Navigate to ${FOLDER_GROUP}`, exact: true })).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
 
     const sessions = tmuxSessions(WS_AT_FOLDER);
     expect(sessions.map((s) => s.name)).toEqual([FOLDER_GROUP]);
@@ -91,12 +95,14 @@ test.describe("Create workspace at a folder", () => {
   });
 
   /**
-   * Proves: a blank folder keeps the legacy behavior — the first group is "0" —
-   * and the dialog then refuses to create a workspace whose name is already live.
+   * Proves: a blank folder keeps the legacy behavior — the first group is "0",
+   * creation lands directly in its initial tab, and the dialog then refuses to
+   * create a workspace whose name is already live.
    *
    * Steps:
    * 1. Open the host page, click `+ New workspace`, fill only the name.
-   * 2. Click `Create`; assert tmux has a single session named "0".
+   * 2. Click `Create`; assert the URL lands on `/{ws}/{windowId}` and tmux has
+   *    a single session named "0".
    * 3. Reopen the dialog with the now-live name; assert the already-exists
    *    hint shows and `Create` is disabled.
    */
@@ -111,11 +117,13 @@ test.describe("Create workspace at a folder", () => {
     await nameInput.fill(WS_LEGACY);
     await page.getByRole("button", { name: "Create", exact: true }).click();
 
-    // The navigate is optimistic, so wait for the sidebar group (the server is
-    // live by then) before asking tmux — list-sessions throws on a missing socket.
-    await expect(page).toHaveURL(new RegExp(`/${WS_LEGACY}(?:$|[/?#])`));
+    await expect(page).toHaveURL(new RegExp(`/${WS_LEGACY}/\\d+(?:$|[/?#])`), {
+      timeout: READY_TIMEOUT,
+    });
     const nav = page.locator("nav[aria-label='Groups']");
-    await expect(nav.getByText("0", { exact: true })).toBeVisible({ timeout: READY_TIMEOUT });
+    await expect(nav.getByRole("button", { name: "Navigate to 0", exact: true })).toBeVisible({
+      timeout: READY_TIMEOUT,
+    });
     expect(tmuxSessions(WS_LEGACY).map((s) => s.name)).toEqual(["0"]);
 
     // The workspace is now live: the dialog refuses to create it again.

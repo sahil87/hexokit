@@ -69,6 +69,13 @@ type serverInfo struct {
 	// AgentPreset is the workspace's agent preset (@rk_srv_agent_preset);
 	// omitted when unset, unreadable, or the server is gone mid-walk.
 	AgentPreset string `json:"agent_preset,omitempty"`
+	// DefaultWindowID is the active tmux window ID ("@N") of the server's
+	// first visible session, resolved from ListSessions at zero extra
+	// subprocess cost so cold workspace switches can land directly in a tab.
+	DefaultWindowID string `json:"defaultWindowId,omitempty"`
+	// Path is the session working directory (#{session_path}) of the server's
+	// first visible session, omitted when unset or unreadable.
+	Path string `json:"path,omitempty"`
 }
 
 func (s *Server) handleServersList(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +106,8 @@ func (s *Server) handleServersList(w http.ResponseWriter, r *http.Request) {
 	// over the sessions ListSessions already returns — no extra subprocess.
 	counts := make(map[string]int, len(names))
 	windowCounts := make(map[string]int, len(names))
+	defaultWindowIDs := make(map[string]string, len(names))
+	paths := make(map[string]string, len(names))
 	ranks := make(map[string]*int, len(names))
 	ephemeral := make(map[string]bool, len(names))
 	protected := make(map[string]bool, len(names))
@@ -112,10 +121,17 @@ func (s *Server) handleServersList(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			sessions, err := s.tmux.ListSessions(r.Context(), name)
 			n, windows := 0, 0
+			defaultWindowID, path := "", ""
 			if err == nil {
 				n = len(sessions)
 				for _, sess := range sessions {
 					windows += sess.Windows
+					if defaultWindowID == "" && sess.ActiveWindowID != "" {
+						defaultWindowID = sess.ActiveWindowID
+					}
+					if path == "" && sess.Path != "" {
+						path = sess.Path
+					}
 				}
 			} else {
 				s.logger.Warn("servers: ListSessions failed", "server", name, "err", err)
@@ -128,6 +144,8 @@ func (s *Server) handleServersList(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			counts[name] = n
 			windowCounts[name] = windows
+			defaultWindowIDs[name] = defaultWindowID
+			paths[name] = path
 			ranks[name] = marks.Rank
 			ephemeral[name] = marks.Ephemeral
 			protected[name] = marks.Protected || name == daemonServerName
@@ -140,7 +158,18 @@ func (s *Server) handleServersList(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]serverInfo, 0, len(names))
 	for _, name := range names {
-		out = append(out, serverInfo{Name: name, SessionCount: counts[name], WindowCount: windowCounts[name], Rank: ranks[name], Ephemeral: ephemeral[name], Protected: protected[name], Managed: managed[name], AgentPreset: agentPresets[name]})
+		out = append(out, serverInfo{
+			Name:            name,
+			SessionCount:    counts[name],
+			WindowCount:     windowCounts[name],
+			Rank:            ranks[name],
+			Ephemeral:       ephemeral[name],
+			Protected:       protected[name],
+			Managed:         managed[name],
+			AgentPreset:     agentPresets[name],
+			DefaultWindowID: defaultWindowIDs[name],
+			Path:            paths[name],
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
@@ -210,12 +239,16 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
 		resolvedCwd = homeDir
 	}
 
-	if err := s.tmux.CreateSession(group, resolvedCwd, body.Name); err != nil {
+	windowID, err := s.tmux.CreateSessionWithID(group, resolvedCwd, body.Name)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	resp := map[string]any{"ok": true, "group": group}
+	if windowID != "" {
+		resp["windowId"] = windowID
+	}
 	// Best-effort: the workspace exists, so a settings write failure leaves it
 	// uncolored rather than failing the create.
 	if color, err := settings.AssignDefaultServerColor(body.Name, live); err != nil {

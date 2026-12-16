@@ -45,32 +45,19 @@ test.describe("Session tiles density view", () => {
   });
 
   /**
-   * Proves: the `/$server` index route renders the density view; a session
-   * tile expands into window tiles; each window tile shows the pane text
-   * snapshot (not an xterm); and clicking a window tile navigates to the live
-   * terminal route. Exercises the preview-scope → SSE `event: preview` →
-   * static-text-render → click-to-live path end to end.
+   * Proves: landing on `/$server` auto-expands groups so tab tiles and static
+   * text previews are immediately visible (with manual collapse/re-expand),
+   * never mounts an xterm canvas, and upgrades to the live terminal on click.
    *
    * Steps:
-   * 1. Navigate to `/{TMUX_SERVER}` and wait for the "Connected" indicator.
-   * 2. Assert the session tile `session-tile-{TEST_SESSION}` is visible on
-   *    the index route.
-   * 3. Resolve the seeded session's first window id (`@N`) and index from the
-   *    `/api/sessions` snapshot (polled — the CLI-created session surfaces
-   *    asynchronously).
-   * 4. Assert the window tile `window-tile-{TEST_SESSION}-{index}` has count
-   *    0 while the session is collapsed (window tiles are gated behind
-   *    expansion).
-   * 5. Click the tile's `Expand {TEST_SESSION}` button; assert the window
-   *    tile becomes visible.
-   * 6. Assert the preview element `window-tile-preview-{windowId}` is visible
-   *    and contains `TILE_PREVIEW_MARKER` (the captured pane text arrives
-   *    over the SSE `event: preview` once the expanded scope is declared).
-   *    Assert `.xterm` has count 0 — the tiles view mounts no live terminal.
-   * 7. Click the window tile; assert the URL becomes `/{TMUX_SERVER}/{N}` —
-   *    the URL segment is the window id's numeric part (`@N` sans `@`; parse
-   *    restores `@N` for consumers) — the tile upgraded to the live terminal
-   *    route.
+   * 1. Open `/$server` and wait for the seeded session tile to render.
+   * 2. Resolve the seeded window's ID and index from `/api/sessions`.
+   * 3. Assert the window tile is auto-expanded and visible immediately on load,
+   *    collapse hides it, and re-expanding reveals it again.
+   * 4. Assert the preview element `window-tile-preview-{windowId}` is visible
+   *    and contains `TILE_PREVIEW_MARKER` with zero `.xterm` canvases mounted.
+   * 5. Click the window tile; assert the URL becomes `/{TMUX_SERVER}/{N}` —
+   *    upgrading to the live terminal route.
    */
   test("landing on /$server shows session tiles that expand into window tiles with previews, and clicking a window tile opens the live terminal", async ({
     page,
@@ -83,13 +70,15 @@ test.describe("Session tiles density view", () => {
 
     const { windowId, index } = await resolveWindow(page, TMUX_SERVER, TEST_SESSION);
 
-    // 2. Window tiles are hidden until the session is expanded.
+    // 2. Small workspaces auto-expand on load; collapse hides and expand restores.
     const windowTile = page.getByTestId(
       `window-tile-${TEST_SESSION}-${index}`,
     );
+    await expect(windowTile).toBeVisible({ timeout: 10_000 });
+
+    await tile.getByRole("button", { name: `Collapse ${TEST_SESSION}` }).click();
     await expect(windowTile).toHaveCount(0);
 
-    // 3. Expand the session → its window tile appears.
     await tile.getByRole("button", { name: `Expand ${TEST_SESSION}` }).click();
     await expect(windowTile).toBeVisible({ timeout: 10_000 });
 

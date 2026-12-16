@@ -1630,6 +1630,11 @@ export type ServerInfo = {
   managed?: boolean;
   /** The workspace's agent preset (@rk_srv_agent_preset); absent when unset. */
   agent_preset?: string;
+  /** Active tmux window ID ("@N") of the server's first visible session,
+   *  derived server-side from ListSessions so cold switches land in a tab. */
+  defaultWindowId?: string;
+  /** Working directory (#{session_path}) of the server's first visible session. */
+  path?: string;
 };
 
 /** The tmux server socket hosting the run-kit daemon itself (infrastructure,
@@ -1709,7 +1714,10 @@ export async function listServers(): Promise<ServerInfo[]> {
 
 /** Create a workspace. A non-empty `cwd` starts its first group in that folder
  *  (named after it); without one the backend births the legacy "0" group at $HOME. */
-export async function createServer(name: string, cwd?: string): Promise<{ ok: boolean; group?: string; color?: string }> {
+export async function createServer(
+  name: string,
+  cwd?: string,
+): Promise<{ ok: boolean; group?: string; color?: string; windowId?: string }> {
   const res = await fetch("/api/servers", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

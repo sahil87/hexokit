@@ -49,7 +49,10 @@ vi.mock("@/api/client", () => ({
   getHopRepos: vi.fn().mockResolvedValue({ status: "missing", repos: [] }),
   scanHopRepos: vi.fn().mockResolvedValue({ status: "ready", repos: [] }),
   cloneHopRepo: vi.fn(),
-  createServer: vi.fn().mockResolvedValue({ ok: true }),
+  createServer: vi.fn().mockResolvedValue({ ok: true, windowId: "@0" }),
+  spawnRiff: vi.fn(),
+  getAllServerColors: vi.fn().mockResolvedValue({}),
+  setServerColor: vi.fn(),
 }));
 import { getCron, muteCron, deleteCron, startOperator, postSettings, restartOpenAIMCP, getGigPresets, getHopRepos, scanHopRepos, cloneHopRepo, createServer } from "@/api/client";
 import { subscribeWorkspaceLauncher } from "@/lib/workspace-launcher";
@@ -175,7 +178,7 @@ describe("useGlobalPaletteActions", () => {
     vi.mocked(getHopRepos).mockReset().mockResolvedValue({ status: "missing", repos: [] });
     vi.mocked(scanHopRepos).mockReset().mockResolvedValue({ status: "ready", repos: [] });
     vi.mocked(cloneHopRepo).mockReset();
-    vi.mocked(createServer).mockReset().mockResolvedValue({ ok: true });
+    vi.mocked(createServer).mockReset().mockResolvedValue({ ok: true, windowId: "@0" });
   });
   afterEach(() => {
     cleanup();

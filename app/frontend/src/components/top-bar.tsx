@@ -961,9 +961,9 @@ export function TopBar({
   const sidebarChord = useActionChord("sidebar-toggle");
   const sidebarHint = useModifierHint("sidebar-toggle");
 
-  // The Host page (`/`) has no sidebar, so it renders no hamburger. Every other mode
-  // (terminal / server / board) has a Shell sidebar and shows the toggle.
-  const hasSidebar = mode !== "host";
+  // Every mode (host / server / terminal / board) mounts inside Shell with a
+  // sidebar, so the toggle stays continuous across all routes.
+  const hasSidebar = true;
   const { sidebarWidth } = useChromeState();
   const headTrack = sidebarWidth + STAGE_PADDING_PX + STAGE_COLUMN_GAP_PX;
   const minBarPx = twoRowDesktop ? TWO_ROW_HEAD_MIN_BAR_PX : HEAD_MIN_BAR_PX;
@@ -1714,12 +1714,6 @@ export function TopBar({
               </a>
               </Tip>
               </span>
-              )}
-
-              {!twoRowDesktop && mode === "host" && !isMobile && (
-                <span className="hidden lg:flex shrink-0">
-                  <NewSplitButton mode="host" />
-                </span>
               )}
 
               {mode === "board" ? (

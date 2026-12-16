@@ -9,6 +9,13 @@ import { useSessionContext } from "@/contexts/session-context";
 import { useOptimisticContext } from "@/contexts/optimistic-context";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { useToast } from "@/components/toast";
+import { deriveEffectiveSessionOrder } from "@/lib/palette/move";
+import {
+  readLastWindow,
+  readRecentServers,
+  resolveFallbackWorkspace,
+  resolveServerLandingWindow,
+} from "@/lib/last-window-per-server";
 import type { ProjectSession } from "@/types";
 
 /** Blast-radius copy for a protected kill target, derived live from the
@@ -77,17 +84,65 @@ export function ServerDialogs() {
     },
   });
 
+  const navigateAfterKill = useCallback(
+    (killed: string) => {
+      // Route away only when killing the currently-active server; killing another
+      // server in the panel leaves the user where they are. `currentServer`
+      // (SessionContext's deepest-first route-param walk) is null on board/host
+      // routes, so kills from those routes never navigate away.
+      if (killed !== currentServer) return;
+      const next = resolveFallbackWorkspace({
+        killedServer: killed,
+        servers: ctx.servers,
+        recentServers: readRecentServers(),
+      });
+      if (!next) {
+        navigate({ to: "/", replace: true });
+        return;
+      }
+      const targetSessions = ctx.sessionsByServer.get(next.name) ?? [];
+      const windowId = resolveServerLandingWindow({
+        sessions: targetSessions,
+        sessionOrder: deriveEffectiveSessionOrder(
+          targetSessions.map((s) => s.name),
+          ctx.sessionOrderByServer.get(next.name) ?? [],
+        ),
+        remembered: readLastWindow(next.name),
+        defaultWindowId: next.defaultWindowId,
+      });
+      if (windowId) {
+        navigate({
+          to: "/$server/$window",
+          params: { server: next.name, window: windowId },
+          search: {},
+          replace: true,
+        });
+      } else {
+        navigate({
+          to: "/$server",
+          params: { server: next.name },
+          replace: true,
+        });
+      }
+      addToast(`Killed "${killed}" — switched to "${next.name}"`);
+    },
+    [
+      currentServer,
+      ctx.servers,
+      ctx.sessionsByServer,
+      ctx.sessionOrderByServer,
+      navigate,
+      addToast,
+    ],
+  );
+
   const handleKillServer = useCallback(() => {
     if (!killServerTarget) return;
     const target = killServerTarget;
     executeKillServer(target, false);
-    // Route away only when killing the currently-active server; killing another
-    // server in the panel should leave the user where they are. `currentServer`
-    // (SessionContext's deepest-first route-param walk) is null on board
-    // routes, so a board-route kill never navigates away.
-    if (target === currentServer) navigate({ to: "/" });
+    navigateAfterKill(target);
     clearKillServerTarget();
-  }, [killServerTarget, currentServer, navigate, executeKillServer, clearKillServerTarget]);
+  }, [killServerTarget, executeKillServer, navigateAfterKill, clearKillServerTarget]);
 
   // Adopt is a config mutation, not a destruction — no optimistic killed mark.
   // The backend wakes the SSE hub on success, so covered clients repaint off
@@ -124,7 +179,7 @@ export function ServerDialogs() {
           onCancel={clearKillServerTarget}
           onForceKill={() => {
             executeKillServer(killServerTarget, true);
-            if (killServerTarget === currentServer) navigate({ to: "/" });
+            navigateAfterKill(killServerTarget);
             clearKillServerTarget();
           }}
           onRestart={() => {

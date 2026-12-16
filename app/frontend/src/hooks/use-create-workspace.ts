@@ -1,62 +1,146 @@
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { spawnRiff, startOperator } from "@/api/client";
 import { useToast } from "@/components/toast";
-import { useOptimisticContext } from "@/contexts/optimistic-context";
+import { useOptionalOptimisticContext } from "@/contexts/optimistic-context";
 import { useSessionContext } from "@/contexts/session-context";
-import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { createWorkspace } from "@/hooks/use-workspace-colors";
+import type { WorkspaceBootMode } from "@/lib/workspace-launcher";
 
 /**
- * The create-workspace lifecycle shared by every opener: optimistic ghost,
- * `createWorkspace(name, cwd)` (which publishes the assigned default color), `markServerPending` so the route guard shows the
- * brief waiting state (not "Workspace not found") until the refreshed list
- * includes the new name, then navigation to `/$server`. Returns a stable
- * `(name, cwd) => void`.
+ * The unified create-workspace lifecycle shared by every opener (NewSheet,
+ * ⌘N WorkspaceLauncherOverlay, HostOverviewPage, and palette Hop actions).
+ *
+ * - `"shell"` (default): awaits `createWorkspace(name, cwd)` (~30ms local tmux
+ *   call), marks the server pending, refreshes the server list, and navigates
+ *   directly to `/$server/$window` using the returned initial `windowId` (never
+ *   flashing Workspace Overview or pushing `/$server` into Back history). A
+ *   failed create rolls back the ghost and toasts without leaving the current
+ *   route (never stranding on `ServerNotFound`).
+ * - `"agent"` / `"operator"`: shows `ServerWaiting` at `/$server` while the
+ *   slower spawn runs, then `replace: true` directly into the spawned tab
+ *   (falling back to the initial workspace tab on spawn error).
  */
-export function useCreateWorkspace(): (name: string, cwd: string | undefined) => void {
+export function useCreateWorkspace(): (
+  name: string,
+  cwd: string | undefined,
+  bootMode?: WorkspaceBootMode,
+) => void {
   const { refreshServers, markServerPending } = useSessionContext();
-  const { removeGhost, addGhostServer } = useOptimisticContext();
+  const optimistic = useOptionalOptimisticContext();
   const { addToast } = useToast();
   const navigate = useNavigate();
-  const ghostServerIdRef = useRef<string | null>(null);
-
-  const { execute } = useOptimisticAction<[string, string | undefined]>({
-    action: (name, cwd) => createWorkspace(name, cwd),
-    onOptimistic: (name) => {
-      ghostServerIdRef.current = addGhostServer(name);
-    },
-    onRollback: () => {
-      if (ghostServerIdRef.current) {
-        removeGhost(ghostServerIdRef.current);
-        ghostServerIdRef.current = null;
-      }
-    },
-    onError: (err) => {
-      addToast(err.message || "Failed to create workspace");
-    },
-    onSettled: () => {
-      ghostServerIdRef.current = null;
-    },
-    // The server list is otherwise fetched once: refresh it when the create
-    // resolves so the new workspace appears and the waiting state swaps to the
-    // view. `onAlwaysSettled`/`onAlwaysRollback` run even after the opener has
-    // closed on navigation — they touch only root-level SessionContext.
-    onAlwaysSettled: () => {
-      refreshServers();
-    },
-    // A failed create must not strand the UI on the waiting state: an empty
-    // name clears the pending marker.
-    onAlwaysRollback: () => {
-      markServerPending("");
-    },
-  });
 
   return useCallback(
-    (name: string, cwd: string | undefined) => {
-      execute(name, cwd);
+    (name: string, cwd: string | undefined, bootMode: WorkspaceBootMode = "shell") => {
+      const ghostId = optimistic?.addGhostServer(name) ?? null;
+      const clearGhost = () => {
+        if (ghostId) optimistic?.removeGhost(ghostId);
+      };
+
+      if (bootMode === "shell") {
+        void createWorkspace(name, cwd)
+          .then((res) => {
+            clearGhost();
+            markServerPending(name);
+            refreshServers();
+            if (res.windowId) {
+              void navigate({
+                to: "/$server/$window",
+                params: { server: name, window: res.windowId },
+                search: {},
+              });
+            } else {
+              void navigate({ to: "/$server", params: { server: name } });
+            }
+          })
+          .catch((err: unknown) => {
+            clearGhost();
+            addToast(
+              err instanceof Error && err.message
+                ? err.message
+                : "Failed to create workspace",
+              "error",
+            );
+          });
+        return;
+      }
+
       markServerPending(name);
-      navigate({ to: "/$server", params: { server: name } });
+      void navigate({ to: "/$server", params: { server: name } });
+      void createWorkspace(name, cwd)
+        .then((res) => {
+          clearGhost();
+          const fallbackToInitialTab = () => {
+            refreshServers();
+            if (res.windowId) {
+              void navigate({
+                to: "/$server/$window",
+                params: { server: name, window: res.windowId },
+                search: {},
+                replace: true,
+              });
+            }
+          };
+
+          if (bootMode === "agent") {
+            if (!res.group) {
+              fallbackToInitialTab();
+              return;
+            }
+            return spawnRiff(name, res.group, { where: "checkout", kind: "agent" })
+              .then((r) => {
+                refreshServers();
+                void navigate({
+                  to: "/$server/$window",
+                  params: { server: name, window: r.windowId },
+                  search: {},
+                  replace: true,
+                });
+              })
+              .catch((err: unknown) => {
+                addToast(
+                  err instanceof Error && err.message
+                    ? err.message
+                    : "Created workspace, failed to start agent",
+                );
+                fallbackToInitialTab();
+              });
+          }
+
+          return startOperator(name, cwd ? { dir: cwd } : undefined)
+            .then((r) => {
+              refreshServers();
+              const targetWindow = r.windowId || res.windowId;
+              if (targetWindow) {
+                void navigate({
+                  to: "/$server/$window",
+                  params: { server: name, window: targetWindow },
+                  search: {},
+                  replace: true,
+                });
+              }
+            })
+            .catch((err: unknown) => {
+              addToast(
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Created workspace, failed to start operator",
+              );
+              fallbackToInitialTab();
+            });
+        })
+        .catch((err: unknown) => {
+          clearGhost();
+          markServerPending("");
+          addToast(
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to create workspace",
+            "error",
+          );
+        });
     },
-    [execute, markServerPending, navigate],
+    [optimistic, markServerPending, refreshServers, navigate, addToast],
   );
 }

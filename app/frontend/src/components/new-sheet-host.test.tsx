@@ -99,7 +99,7 @@ describe("NewSheetHost", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockMatches = [];
-    createServer.mockReset().mockResolvedValue({ ok: true });
+    createServer.mockReset().mockResolvedValue({ ok: true, windowId: "@0" });
     createSession.mockReset().mockResolvedValue({ ok: true });
     createWindow.mockReset().mockResolvedValue({ ok: true });
     getWorktrees.mockReset().mockResolvedValue({ repo: "", worktrees: [] });
@@ -164,7 +164,7 @@ describe("NewSheetHost", () => {
     await waitFor(() => expect(createSession).toHaveBeenCalledWith("rk-dev", "hexokit-3", "~/code/hexokit"));
   });
 
-  it("Workspace level: createServer(name, cwd), marks pending and navigates to /$server", async () => {
+  it("Workspace level: createServer(name, cwd), marks pending and navigates directly to /$server/$window", async () => {
     const markServerPending = vi.fn();
     mockMatches = [{ params: { window: "@1" } }];
     renderHost({ level: "workspace" }, { markServerPending });
@@ -173,8 +173,14 @@ describe("NewSheetHost", () => {
     fireEvent.keyDown(folder, { key: "Enter" });
 
     await waitFor(() => expect(createServer).toHaveBeenCalledWith("billing", "~/code/billing"));
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/$server/$window",
+        params: { server: "billing", window: "@0" },
+        search: {},
+      }),
+    );
     expect(markServerPending).toHaveBeenCalledWith("billing");
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/$server", params: { server: "billing" } });
   });
 
   it("a refused group submit (another create in flight) keeps the sheet open", async () => {

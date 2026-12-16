@@ -198,11 +198,39 @@ export function SessionTiles({
   const previews = previewsByServer.get(server) ?? {};
   const isDaemon = server === DAEMON_SERVER;
 
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // Track manual expand/collapse overrides per server. Unset entries auto-expand
+  // when a workspace has <= 3 groups, or auto-expand the first group when > 3,
+  // so tabs are immediately visible without clobbering manual toggles on SSE ticks.
+  const [manualExpanded, setManualExpanded] = useState<{
+    server: string;
+    overrides: Record<string, boolean>;
+  }>({ server, overrides: {} });
+  const overrides = manualExpanded.server === server ? manualExpanded.overrides : {};
 
-  const toggleExpand = useCallback((name: string) => {
-    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
-  }, []);
+  const isSessionExpanded = useCallback(
+    (name: string, index: number) => {
+      if (name in overrides) return overrides[name];
+      return sessions.length <= 3 || index === 0;
+    },
+    [overrides, sessions.length],
+  );
+
+  const toggleExpand = useCallback(
+    (name: string, index: number) => {
+      setManualExpanded((prev) => {
+        const curOverrides = prev.server === server ? prev.overrides : {};
+        const current =
+          name in curOverrides
+            ? curOverrides[name]
+            : sessions.length <= 3 || index === 0;
+        return {
+          server,
+          overrides: { ...curOverrides, [name]: !current },
+        };
+      });
+    },
+    [server, sessions.length],
+  );
 
   const totalWindows = useMemo(
     () => sessions.reduce((sum, s) => sum + s.windows.length, 0),
@@ -214,10 +242,10 @@ export function SessionTiles({
   const expandedNames = useMemo(
     () =>
       sessions
+        .filter((s, idx) => isSessionExpanded(s.name, idx))
         .map((s) => s.name)
-        .filter((name) => expanded[name])
         .sort(),
-    [sessions, expanded],
+    [sessions, isSessionExpanded],
   );
   const expandedKey = expandedNames.join("\0");
 
@@ -254,8 +282,8 @@ export function SessionTiles({
           className="mb-2"
         />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {sessions.map((session) => {
-            const isExpanded = expanded[session.name] ?? false;
+          {sessions.map((session, idx) => {
+            const isExpanded = isSessionExpanded(session.name, idx);
             const counts = { working: 0, waiting: 0, failed: 0 };
             for (const win of session.windows) {
               const { execution } = statusDotState(win);
@@ -279,7 +307,7 @@ export function SessionTiles({
               >
                 {/* Session tile header */}
                 <button
-                  onClick={() => toggleExpand(session.name)}
+                  onClick={() => toggleExpand(session.name, idx)}
                   className="w-full text-left p-3 min-h-[36px] coarse:min-h-[44px] flex items-center justify-between"
                   aria-expanded={isExpanded}
                   aria-label={`${isExpanded ? "Collapse" : "Expand"} ${session.name}`}
@@ -289,7 +317,7 @@ export function SessionTiles({
                       {session.name}
                     </div>
                     <div className="text-text-secondary text-xs mt-0.5">
-                      {session.windows.length} window
+                      {session.windows.length} tab
                       {session.windows.length !== 1 ? "s" : ""}
                       {session.windows.length > 0 && (
                         <span className="ml-1.5">

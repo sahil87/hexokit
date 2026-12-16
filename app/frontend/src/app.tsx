@@ -82,6 +82,9 @@ import { FocusedPaneProvider } from "@/contexts/focused-pane-context";
 import { computeKillRedirect } from "@/lib/navigation";
 import {
   readLastWindow,
+  readRecentServers,
+  recordRecentServer,
+  resolveFallbackWorkspace,
   resolveServerLandingWindow,
   writeLastWindow,
 } from "@/lib/last-window-per-server";
@@ -293,7 +296,6 @@ import { useWindowPins } from "@/hooks/use-window-pins";
 import { usePinActions } from "@/hooks/use-pin-actions";
 import { useCreateGroup } from "@/hooks/use-create-group";
 import { useCreateWorkspace } from "@/hooks/use-create-workspace";
-import { createWorkspace } from "@/hooks/use-workspace-colors";
 import { deriveSheetName, normalizeFolder, windowBranch } from "@/lib/new-sheet";
 import { abbreviateHomePath, parseFabChange } from "@/lib/format";
 import { useCreateTab } from "@/hooks/use-create-tab";
@@ -647,8 +649,6 @@ function AppLayoutContent() {
     servers: layoutServers,
     isConnectedByServer: layoutConnectedByServer,
     sessionOrderByServer: layoutSessionOrderByServer,
-    refreshServers: layoutRefreshServers,
-    markServerPending: layoutMarkServerPending,
   } = useSessionContext();
   const fallbackConnected =
     layoutServers.length > 0 && layoutServers.every((s) => layoutConnectedByServer.get(s.name));
@@ -735,67 +735,15 @@ function AppLayoutContent() {
 
   const handleLauncherCreateWorkspace = useCallback(
     (name: string, path: string | undefined, bootMode: WorkspaceBootMode) => {
-      if (bootMode === "shell") {
-        createWorkspaceLayout(name, path);
-        return;
-      }
-      layoutMarkServerPending(name);
-      void navigate({ to: "/$server", params: { server: name } });
-      void createWorkspace(name, path)
-        .then((res) => {
-          layoutRefreshServers();
-          if (bootMode === "agent") {
-            if (!res.group) return;
-            return spawnRiff(name, res.group, { where: "checkout", kind: "agent" })
-              .then((r) => {
-                void navigate({
-                  to: "/$server/$window",
-                  params: { server: name, window: windowIdToUrlSegment(r.windowId) },
-                  search: {},
-                });
-              })
-              .catch((err: unknown) => {
-                layoutAddToast(
-                  err instanceof Error ? err.message : "Created workspace, failed to start agent",
-                );
-              });
-          }
-          return startOperator(name, path ? { dir: path } : undefined)
-            .then((r) => {
-              if (r.windowId) {
-                void navigate({
-                  to: "/$server/$window",
-                  params: { server: name, window: windowIdToUrlSegment(r.windowId) },
-                  search: {},
-                });
-              }
-            })
-            .catch((err: unknown) => {
-              layoutAddToast(
-                err instanceof Error ? err.message : "Created workspace, failed to start operator",
-              );
-            });
-        })
-        .catch((err: unknown) => {
-          layoutMarkServerPending("");
-          layoutAddToast(
-            err instanceof Error ? err.message : "Failed to create workspace",
-            "error",
-          );
-        });
+      createWorkspaceLayout(name, path, bootMode);
     },
-    [
-      createWorkspaceLayout,
-      layoutMarkServerPending,
-      navigate,
-      layoutRefreshServers,
-      layoutAddToast,
-    ],
+    [createWorkspaceLayout],
   );
 
   const handleLauncherJumpWorkspace = useCallback(
     (serverName: string) => {
       const targetSessions = layoutSessionsByServer.get(serverName) ?? [];
+      const targetInfo = layoutServers.find((s) => s.name === serverName);
       const windowId = resolveServerLandingWindow({
         sessions: targetSessions,
         sessionOrder: deriveEffectiveSessionOrder(
@@ -803,6 +751,7 @@ function AppLayoutContent() {
           layoutSessionOrderByServer.get(serverName) ?? [],
         ),
         remembered: readLastWindow(serverName),
+        defaultWindowId: targetInfo?.defaultWindowId,
       });
       if (windowId) {
         void navigate({
@@ -814,7 +763,7 @@ function AppLayoutContent() {
         void navigate({ to: "/$server", params: { server: serverName } });
       }
     },
-    [layoutSessionsByServer, layoutSessionOrderByServer, navigate],
+    [layoutServers, layoutSessionsByServer, layoutSessionOrderByServer, navigate],
   );
 
   // ⌘N / ⇧⌘N / ⇧⌘W workspace and app-window chords plus ⌘O / ⇧⌘O role-board
@@ -1266,13 +1215,40 @@ export function ServerShell() {
 }
 
 /** Server not found UI — shown when server param doesn't match any known server. */
-function ServerNotFound({ serverName }: { serverName: string }) {
+function ServerNotFound({
+  serverName,
+  survivingWorkspaces = [],
+  onSelectWorkspace,
+}: {
+  serverName: string;
+  survivingWorkspaces?: ServerInfo[];
+  onSelectWorkspace?: (name: string) => void;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-4 bg-bg-primary">
+    <div className="flex flex-col items-center justify-center h-full gap-4 bg-bg-primary px-4 text-center">
       <h1 className="text-xl text-text-primary">Workspace not found</h1>
       <p className="text-text-secondary">
         No workspace named <strong>{serverName}</strong> was found.
       </p>
+      {survivingWorkspaces.length > 0 && onSelectWorkspace && (
+        <div className="flex flex-col items-center gap-2 max-w-md w-full">
+          <div className="text-xs text-text-secondary font-mono">
+            Jump to a running workspace:
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {survivingWorkspaces.slice(0, 6).map((ws) => (
+              <button
+                key={ws.name}
+                type="button"
+                onClick={() => onSelectWorkspace(ws.name)}
+                className="px-3 py-1.5 bg-bg-card border border-border rounded hover:border-text-secondary transition-colors text-sm text-text-primary font-mono"
+              >
+                {ws.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <a
         href="/"
         className="px-4 py-2 bg-bg-card border border-border rounded hover:border-text-secondary transition-colors text-text-primary"
@@ -1917,6 +1893,13 @@ function AppShell() {
   useEffect(() => {
     if (server && windowParam) writeLastWindow(server, windowParam);
   }, [server, windowParam]);
+
+  // Client-side workspace MRU for post-kill / external-exit fallback.
+  useEffect(() => {
+    if (server && servers.some((s) => s.name === server)) {
+      recordRecentServer(server);
+    }
+  }, [server, servers]);
 
   // The code TILE's window: the bare `code` leaf resolves to the route
   // window; a foreign `@N/code` leaf's tile reads and writes its HOME
@@ -3155,15 +3138,22 @@ function AppShell() {
     // The store files linked windows under the group shown in the merged list.
     // Its real name matches kill marks even while the breadcrumb shows a rename.
     const killSessionName = realSessionName ?? lastSeen.realSessionName;
-    const groupKilled = killed.some((entry) =>
-      entry.type === "session" && entry.server === server && entry.identifier === killSessionName,
+    const killedSessionNames = new Set(
+      killed
+        .filter((entry) => entry.type === "session" && entry.server === server)
+        .map((entry) => entry.identifier),
     );
+    const groupKilled = killedSessionNames.has(killSessionName);
     const survivingSession = groupKilled
       ? undefined
       : sessions.find((session) => session.name === lastSeen.sessionName);
+    const siblingSessions = sessions.filter(
+      (session) => session.name !== lastSeen.sessionName && !killedSessionNames.has(session.name),
+    );
     const target = computeKillRedirect({
       sessionName: lastSeen.sessionName,
       currentSessionWindows: survivingSession?.windows ?? null,
+      siblingSessions,
       rawWindowExists: rawWindowIds.has(windowParam),
       optimisticallyKilled: windowKilled || groupKilled,
       isConnected,
@@ -3854,14 +3844,10 @@ function AppShell() {
     [waitingSwitch, switchBackLabel, stopWaitingForSwitch],
   );
 
-  // Dialog state management. The two option callbacks are useCallback-stable:
+  // Dialog state management. The option callback is useCallback-stable:
   // inline arrows would churn the `dialogs` object every render, which cascades
   // through the palette action memos into a per-render slot re-registration
   // (260811-239r — observed as a "Maximum update depth exceeded" storm).
-  const handleDialogKillComplete = useCallback(
-    () => navigate({ to: "/$server", params: { server }, replace: true }),
-    [navigate, server],
-  );
   const handleDialogSessionRenamed = useCallback(() => {
     // The route no longer carries a session segment, so a rename needs no
     // navigation when a window is in view — the breadcrumb re-derives the new
@@ -3874,7 +3860,6 @@ function AppShell() {
   const dialogs = useDialogState({
     sessionName,
     windowId: currentWindow?.windowId,
-    onKillComplete: handleDialogKillComplete,
     onSessionRenamed: handleDialogSessionRenamed,
   });
 
@@ -4448,6 +4433,7 @@ function AppShell() {
     (name: string) => {
       if (name !== server) {
         const targetSessions = ctx.sessionsByServer.get(name) ?? [];
+        const targetInfo = servers.find((s) => s.name === name);
         const windowId = resolveServerLandingWindow({
           sessions: targetSessions,
           sessionOrder: deriveEffectiveSessionOrder(
@@ -4455,6 +4441,7 @@ function AppShell() {
             ctx.sessionOrderByServer.get(name) ?? [],
           ),
           remembered: readLastWindow(name),
+          defaultWindowId: targetInfo?.defaultWindowId,
         });
         if (windowId) {
           navigate({
@@ -4469,7 +4456,7 @@ function AppShell() {
         }
       }
     },
-    [server, navigate, ctx.sessionsByServer, ctx.sessionOrderByServer],
+    [server, servers, navigate, ctx.sessionsByServer, ctx.sessionOrderByServer],
   );
 
   // The create/kill server flows (useOptimisticAction wrappers, pending/killed
@@ -7211,22 +7198,80 @@ function AppShell() {
   );
   useRegisterTopBarSlot(topBarSlot);
 
+  // Track whether `server` was observed live during this visit so external
+  // workspace exit (`server-gone`) auto-switches to a surviving workspace
+  // while dead/typo'd bookmarks keep rendering `ServerNotFound`.
+  const wasLiveServerRef = useRef<string | null>(null);
+  if (server && servers.some((s) => s.name === server)) {
+    wasLiveServerRef.current = server;
+  } else if (wasLiveServerRef.current && wasLiveServerRef.current !== server) {
+    wasLiveServerRef.current = null;
+  }
+
   // Three-way route guard. Distinguishes a just-created server (brief waiting
   // state) from a genuinely-unknown one (not found), keyed on `serversLoaded`
   // (NOT `servers.length > 0`, which fired not-found prematurely when the user
   // already had servers and the post-create refresh hadn't landed yet).
   const serverView = resolveServerView(server, servers, pendingServer, serversLoaded);
+  const exitedExternally =
+    !popoutPosture &&
+    serverView === "not-found" &&
+    wasLiveServerRef.current === server;
   // The guard below replaces the whole surface without changing the route, so
   // the route-keyed teardown never sees the workspace go. A switch must not
   // outlive its workspace and return with it.
   useEffect(() => {
     if (serverView !== "view") teardownSwitch();
   }, [serverView, teardownSwitch]);
+  useEffect(() => {
+    if (!exitedExternally) return;
+    wasLiveServerRef.current = null;
+    const next = resolveFallbackWorkspace({
+      killedServer: server,
+      servers,
+      recentServers: readRecentServers(),
+    });
+    if (!next) {
+      navigate({ to: "/", replace: true });
+      addToast(`Workspace "${server}" closed`);
+      return;
+    }
+    const targetSessions = ctx.sessionsByServer.get(next.name) ?? [];
+    const windowId = resolveServerLandingWindow({
+      sessions: targetSessions,
+      sessionOrder: deriveEffectiveSessionOrder(
+        targetSessions.map((s) => s.name),
+        ctx.sessionOrderByServer.get(next.name) ?? [],
+      ),
+      remembered: readLastWindow(next.name),
+      defaultWindowId: next.defaultWindowId,
+    });
+    if (windowId) {
+      navigate({
+        to: "/$server/$window",
+        params: { server: next.name, window: windowId },
+        search: {},
+        replace: true,
+      });
+    } else {
+      navigate({ to: "/$server", params: { server: next.name }, replace: true });
+    }
+    addToast(`Workspace "${server}" closed — switched to "${next.name}"`);
+  }, [
+    exitedExternally,
+    server,
+    servers,
+    ctx.sessionsByServer,
+    ctx.sessionOrderByServer,
+    navigate,
+    addToast,
+  ]);
+  const survivingWorkspaces = useMemo(
+    () => servers.filter((s) => !isInfraServer(s.name)),
+    [servers],
+  );
   if (serverView === "waiting") {
     return <ServerWaiting serverName={server} />;
-  }
-  if (serverView === "not-found") {
-    return <ServerNotFound serverName={server} />;
   }
 
   // The all-popped placeholder's rows: one per popped leaf still in the
@@ -7250,7 +7295,7 @@ function AppShell() {
       showSectionRail={!showStatusBar}
       statusBarExpanded={statusBarExpanded}
       onToggleStatusBar={() => setStatusBarExpanded(!statusBarExpanded)}
-      currentServer={server || null}
+      currentServer={serverView === "not-found" ? null : server || null}
       currentSession={sessionName ?? null}
       currentWindowId={windowParam ?? null}
       isConnected={dotConnected}
@@ -7274,6 +7319,34 @@ function AppShell() {
       onSplitSelection={!isMobile ? executeSplitSelection : undefined}
     />
   );
+
+  if (serverView === "not-found") {
+    return (
+      <Shell
+        sidebarChildren={popoutPosture ? null : sidebarElement}
+        zenActive={zenOn}
+        statusBarChildren={
+          showStatusBar ? (
+            <StatusBar
+              window={null}
+              server={null}
+              isConnected={dotConnected}
+              showSidebarRail={sidebarOpen && !zenOn}
+              onCollapseStatusBar={zenOn ? undefined : () => setStatusBarExpanded(false)}
+            />
+          ) : null
+        }
+        sidebarResizing={isDragging}
+        sidebarResizeHandle={sidebarResizeHandle}
+      >
+        <ServerNotFound
+          serverName={server}
+          survivingWorkspaces={survivingWorkspaces}
+          onSelectWorkspace={handleSwitchServer}
+        />
+      </Shell>
+    );
+  }
 
   // The content surface floats as a card on the stage ground (see <main>).
   const contentIsCard = fixedWidth || (!windowParam && !isMobile);

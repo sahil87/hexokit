@@ -52,12 +52,42 @@ describe("computeKillRedirect", () => {
     })).toEqual({ to: "window", session: "group", windowId: "@2" });
   });
 
-  it("opens the overview immediately for an optimistic group kill", () => {
+  it("opens the overview immediately for an optimistic group kill when no sibling groups exist", () => {
     expect(computeKillRedirect({
       ...closedWindow,
       currentSessionWindows: null,
       rawWindowExists: true,
       optimisticallyKilled: true,
     })).toEqual({ to: "dashboard" });
+  });
+
+  it("falls back to the active tab of the first surviving sibling group before dashboard", () => {
+    expect(computeKillRedirect({
+      ...closedWindow,
+      currentSessionWindows: [],
+      siblingSessions: [
+        { name: "group", windows: [] },
+        { name: "empty", windows: [] },
+        {
+          name: "web",
+          windows: [
+            { windowId: "@7" },
+            { windowId: "@8", isActiveWindow: true },
+          ],
+        },
+      ],
+    })).toEqual({ to: "window", session: "web", windowId: "@8" });
+  });
+
+  it("falls back to the first tab of a sibling group when none is marked active", () => {
+    expect(computeKillRedirect({
+      ...closedWindow,
+      currentSessionWindows: null,
+      rawWindowExists: true,
+      optimisticallyKilled: true,
+      siblingSessions: [
+        { name: "api", windows: [{ windowId: "@4" }, { windowId: "@5" }] },
+      ],
+    })).toEqual({ to: "window", session: "api", windowId: "@4" });
   });
 });
