@@ -966,3 +966,110 @@ func TestIsUnixSocket(t *testing.T) {
 		}
 	}
 }
+
+func TestSupervisor_ObserveSocket(t *testing.T) {
+	dir := newSocketDir(t)
+	reg := newTestOpenRegistry()
+	s := NewSupervisor(nil)
+	s.watchDir = dir
+	s.open = reg.openFn()
+
+	// Unstarted supervisor (nil ctx) is a safe no-op.
+	makeSocket(t, dir, "home")
+	s.ObserveSocket("home")
+	if got := reg.opened(); len(got) != 0 {
+		t.Fatalf("ObserveSocket before Start opened %v, want none", got)
+	}
+
+	// Started supervisor synchronously registers and opens the socket.
+	s.ctx = context.Background()
+	s.ObserveSocket("home")
+	if s.Get("home") == nil {
+		t.Fatal("ObserveSocket did not synchronously register home client")
+	}
+	if got := s.Sockets(); !slices.Equal(got, []string{"home"}) {
+		t.Errorf("Sockets() = %v, want [home]", got)
+	}
+
+	// Non-candidate names are ignored, and an already-open client is not bounced.
+	makeSocket(t, dir, "rk-test-ignored")
+	s.ObserveSocket("rk-test-ignored")
+	s.ObserveSocket("home")
+	if got := reg.opened(); len(got) != 1 || got[0] != "home" {
+		t.Errorf("opened() = %v, want single [home] open", got)
+	}
+	_ = s.Get("home").Close()
+}
+
+// TestSupervisor_ObserveSocketConcurrentOpenClosesDisplaced proves that when
+// ObserveSocket and fsnotify.Create race into openSocket for the same socket,
+// the displaced Client is closed cleanly instead of leaking its PTY/read loop.
+func TestSupervisor_ObserveSocketConcurrentOpenClosesDisplaced(t *testing.T) {
+	dir := newSocketDir(t)
+	makeSocket(t, dir, "home")
+
+	baseOpen := newTestOpenRegistry().openFn()
+	var (
+		mu       sync.Mutex
+		created  []*Client
+		bothIn   = make(chan struct{})
+		release  = make(chan struct{})
+		entered  int
+	)
+	s := NewSupervisor(nil)
+	s.watchDir = dir
+	s.ctx = context.Background()
+	s.open = func(ctx context.Context, socket string, sink EventSink) (*Client, error) {
+		c, err := baseOpen(ctx, socket, sink)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		created = append(created, c)
+		entered++
+		if entered == 2 {
+			close(bothIn)
+		}
+		mu.Unlock()
+		<-release
+		return c, nil
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		s.ObserveSocket("home")
+	}()
+	go func() {
+		defer wg.Done()
+		s.observeSocket("home")
+	}()
+
+	<-bothIn
+	close(release)
+	wg.Wait()
+
+	survivor := s.Get("home")
+	if survivor == nil {
+		t.Fatal("expected a surviving Client registered for home")
+	}
+	if len(created) != 2 {
+		t.Fatalf("created %d clients, want 2", len(created))
+	}
+	var displaced *Client
+	for _, c := range created {
+		if c != survivor {
+			displaced = c
+		}
+	}
+	if displaced == nil {
+		t.Fatal("could not identify displaced Client")
+	}
+	select {
+	case <-displaced.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("displaced Client was not closed (leaked goroutine/PTY)")
+	}
+	_ = survivor.Close()
+}

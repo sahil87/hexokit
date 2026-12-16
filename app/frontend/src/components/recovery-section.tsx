@@ -29,6 +29,8 @@ export type RecoveryRestoreOptions = {
  */
 export type RecoveryState = {
   offers: RecoveryOffer[];
+  /** True once the initial GET /api/recovery request has settled (success or error). */
+  loaded: boolean;
   /** Servers whose restore POST is in flight (per-row "restoring…" state). */
   restoring: ReadonlySet<string>;
   /** Selected servers for bulk Restore/Dismiss (all offers checked by default). */
@@ -82,6 +84,7 @@ export function useRecoveryOffers(): RecoveryState {
   const { addToast } = useToast();
   const { refreshServers } = useSessionContext();
   const [offers, setOffers] = useState<RecoveryOffer[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [resumeAgents, setResumeAgents] = useState(true);
@@ -123,6 +126,8 @@ export function useRecoveryOffers(): RecoveryState {
     } catch {
       setOffers([]);
       syncSelection([]);
+    } finally {
+      setLoaded(true);
     }
   }, [syncSelection]);
 
@@ -246,6 +251,7 @@ export function useRecoveryOffers(): RecoveryState {
   return useMemo(
     () => ({
       offers,
+      loaded,
       restoring,
       selected,
       resumeAgents,
@@ -260,6 +266,7 @@ export function useRecoveryOffers(): RecoveryState {
     }),
     [
       offers,
+      loaded,
       restoring,
       selected,
       resumeAgents,

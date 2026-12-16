@@ -47,6 +47,7 @@ vi.mock("@/components/toast", () => ({
 // supplied here rather than via an API mock. ---
 let mockServices: Service[] = [];
 let mockServers: ServerInfo[] = [];
+let mockServersLoaded = true;
 let mockSessionsByServer: Map<string, ProjectSession[]> = new Map();
 // Full snapshot shape (the status bar's compact metrics segment reads
 // cpu/memory/load, not just the hostname).
@@ -64,7 +65,7 @@ vi.mock("@/contexts/session-context", () => ({
   useUpdateNotification: () => ({ daemonVersion: null }),
   useSessionContext: () => ({
     servers: mockServers,
-    serversLoaded: true,
+    serversLoaded: mockServersLoaded,
     refreshServers: refreshServersMock,
     markServerPending: markServerPendingMock,
     sessionsByServer: mockSessionsByServer,
@@ -97,7 +98,9 @@ vi.mock("@/hooks/use-boards", () => ({
 }));
 
 import { HostOverviewPage } from "./host-overview-page";
-import { createServer, createSession, createWindow, getSessions } from "@/api/client";
+import { createServer, createSession, createWindow, getRecoveryOffers, getSessions } from "@/api/client";
+import { SettingsDialogContext, useSettingsDialog } from "@/contexts/settings-dialog-context";
+import { resetInitialLandingForTest } from "@/lib/initial-landing";
 import {
   InstanceNameValueProvider,
   type InstanceName,
@@ -137,8 +140,11 @@ function renderPage(instanceNameValue: InstanceName = nameValue()) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetInitialLandingForTest();
+  vi.mocked(getRecoveryOffers).mockResolvedValue([]);
   mockServices = [];
   mockServers = [];
+  mockServersLoaded = true;
   mockBoards = [];
   mockSessionsByServer = new Map();
   mockHostMetrics = null;
@@ -743,5 +749,168 @@ describe("HOST HEALTH hostname line — instance display name (260723-o7q8)", ()
     mockHostMetrics = hostSnapshot("mac-mini");
     renderPage();
     expect(screen.getAllByText("mac-mini").length).toBeGreaterThan(0);
+  });
+});
+
+describe("HostOverviewPage — snappy first-open landing redirect", () => {
+  function homeSession(): ProjectSession {
+    return {
+      name: "home",
+      color: "",
+      windows: [
+        {
+          windowId: "@0",
+          index: 0,
+          name: "home",
+          isActiveWindow: true,
+          activity: "idle",
+          panes: [],
+        } as unknown as ProjectSession["windows"][number],
+      ],
+    } as unknown as ProjectSession;
+  }
+
+  function renderWithSettingsOpen(isOpen: boolean) {
+    function SettingsWrapper({ children }: { children: React.ReactNode }) {
+      const base = useSettingsDialog();
+      return (
+        <SettingsDialogContext.Provider value={{ ...base, isOpen }}>
+          {children}
+        </SettingsDialogContext.Provider>
+      );
+    }
+    return render(
+      <ThemeProvider>
+        <ChromeProvider>
+          <InstanceNameValueProvider value={nameValue()}>
+            <TopBarSlotProvider>
+              <PaletteActionsProvider globalActions={[]}>
+                <SettingsWrapper>
+                  <HostOverviewPage />
+                </SettingsWrapper>
+              </PaletteActionsProvider>
+            </TopBarSlotProvider>
+          </InstanceNameValueProvider>
+        </ChromeProvider>
+      </ThemeProvider>,
+    );
+  }
+
+  it("attaches home and redirects with replace: true when home is the sole non-infra workspace", async () => {
+    mockServers = [
+      { name: "home", sessionCount: 1 },
+      { name: "rk-daemon", sessionCount: 1 },
+    ];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith({
+        to: "/$server/$window",
+        params: { server: "home", window: "@0" },
+        search: {},
+        replace: true,
+      });
+    });
+    expect(attachServerMock).toHaveBeenCalledWith("home");
+  });
+
+  it("does not re-redirect on a subsequent render of HostOverviewPage in the same page load", async () => {
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    const first = renderPage();
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledTimes(1);
+    });
+    first.unmount();
+
+    navigateMock.mockClear();
+    renderPage();
+    // Flush microtasks for getRecoveryOffers resolution.
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(2);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect when ?settings= overlay is open", async () => {
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    renderWithSettingsOpen(true);
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(1);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("waits for recovery offers to load and stays on Host Overview when offers exist", async () => {
+    let resolveOffers!: (offers: Awaited<ReturnType<typeof getRecoveryOffers>>) => void;
+    vi.mocked(getRecoveryOffers).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOffers = resolve;
+      }),
+    );
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    renderPage();
+    // While recovery fetch is still pending, no redirect fires.
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    resolveOffers([
+      {
+        server: "work",
+        takenAt: new Date().toISOString(),
+        shutdownAt: new Date().toISOString(),
+        sessionCount: 1,
+        windowCount: 1,
+        resumableCount: 0,
+        sessions: [],
+      },
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByText("work")).toBeInTheDocument();
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("consumes the redirect without navigating when multiple or non-home workspaces exist", async () => {
+    mockServers = [
+      { name: "home", sessionCount: 1 },
+      { name: "work", sessionCount: 1 },
+    ];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    const first = renderPage();
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(1);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+    first.unmount();
+
+    // Even if `work` is later killed leaving only `home`, the consumed flag
+    // prevents unexpectedly bouncing the user off Host Overview.
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    renderPage();
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(2);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect when the page originally loaded on a non-/ route (e.g. /home/0)", async () => {
+    resetInitialLandingForTest("/home/0");
+    mockServers = [{ name: "home", sessionCount: 1 }];
+    mockSessionsByServer = new Map([["home", [homeSession()]]]);
+
+    renderPage();
+    await waitFor(() => {
+      expect(vi.mocked(getRecoveryOffers)).toHaveBeenCalledTimes(1);
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });

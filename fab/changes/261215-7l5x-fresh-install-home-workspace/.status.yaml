@@ -1,0 +1,58 @@
+id: 7l5x
+name: 261215-7l5x-fresh-install-home-workspace
+created: 2026-12-15T19:15:51Z
+created_by: sahil87
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 13
+    acceptance_completed: 13
+confidence:
+    certain: 6
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 81.1
+        reversibility: 90.6
+        competence: 88.9
+        disambiguation: 84.4
+stage_metrics:
+    intake: {started_at: "2026-12-15T19:15:51Z", driver: fab-new, iterations: 1, completed_at: "2026-12-15T19:23:32Z", first_started_at: "2026-12-15T19:15:51Z", active_s: 129}
+    apply: {started_at: "2026-12-15T20:04:46Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T20:13:41Z", first_started_at: "2026-12-15T19:23:32Z", active_s: 1835}
+    review: {started_at: "2026-12-15T20:13:41Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-15T20:16:07Z", first_started_at: "2026-12-15T19:45:12Z", active_s: 1319}
+    hydrate: {started_at: "2026-12-15T20:16:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T20:17:50Z", first_started_at: "2026-12-15T20:16:07Z", active_s: 103}
+    ship: {started_at: "2026-12-15T20:17:50Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-15T20:30:30Z", first_started_at: "2026-12-15T20:17:50Z", active_s: 760}
+prs:
+    - https://github.com/sahil87/hexokit/pull/1430
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1826
+    deleted: 3
+    net: 1823
+    excluding:
+        added: 1275
+        deleted: 2
+        net: 1273
+    tests:
+        added: 665
+        deleted: 0
+        net: 665
+    computed_at: "2026-12-15T20:30:30Z"
+    computed_at_stage: ship
+summary: Seed one-time fresh-install home workspace at startup and add snappy first-open / to /home/<window> landing redirect
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-15T20:30:30Z

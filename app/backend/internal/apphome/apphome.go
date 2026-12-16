@@ -124,6 +124,13 @@ func DesktopDir() (string, error) {
 	return stateLeaf("desktop")
 }
 
+// HomeSeededPath is the one-time marker written once fresh-install `home`
+// workspace seeding has been evaluated (either seeded on a brand-new install
+// or skipped because workspaces/snapshots already existed).
+func HomeSeededPath() (string, error) {
+	return stateLeaf("home-seeded")
+}
+
 // stateLeaf joins the resolved state home with the given path elements.
 func stateLeaf(parts ...string) (string, error) {
 	dir, err := StateDir()

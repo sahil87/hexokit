@@ -548,6 +548,21 @@ To run HexoKit as a background daemon, see 'xk daemon start' (and the rest of th
 			if err := snapStore.ReconcileOnStartup(liveServers, bootID); err != nil {
 				slog.Warn("snapshot: startup cohort reconcile failed", "err", err)
 			}
+			if markerPath, err := apphome.HomeSeededPath(); err != nil {
+				slog.Warn("home workspace seed skipped: state dir unresolvable", "err", err)
+			} else {
+				seeded, err := daemon.SeedHomeWorkspaceIfFresh(ctx, daemon.SeedHomeOptions{
+					MarkerPath:  markerPath,
+					LiveServers: liveServers,
+					SnapStore:   snapStore,
+				})
+				if err != nil {
+					slog.Warn("home workspace seed error", "seeded", seeded, "err", err)
+				}
+				if seeded && supervisorErr == nil {
+					supervisor.ObserveSocket(daemon.DefaultHomeServer)
+				}
+			}
 			snapshotter.Start(ctx)
 			if allowBackgroundActuation {
 				startAutorestoreOnBoot(ctx, snapStore, liveServers, bootID, logger)

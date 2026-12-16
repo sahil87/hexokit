@@ -488,6 +488,14 @@ func buildRestoreSessionArgsWithCommand(name, windowName, cwd, command string) [
 	return args
 }
 
+// CreateSessionWithWindow creates a detached session whose initial window is
+// explicitly named windowName at cwd, carrying the server-birth pins
+// (managed tmux.conf, CleanEnvForServer, ServerBirthDir, and managed stamp).
+func CreateSessionWithWindow(name, windowName, cwd, server string) error {
+	_, _, err := CreateSessionForRestore(name, windowName, cwd, server)
+	return err
+}
+
 // CreateSessionForRestore creates a detached session carrying its first
 // restored window (named windowName at cwd) and returns the created window's
 // id plus its born index (the server's base-index, which the restore engine

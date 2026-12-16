@@ -568,3 +568,37 @@ func TestCreateSessionForRestore_ExistingServerNotStamped(t *testing.T) {
 		t.Error("got true, want false (restore into an existing server writes no stamp)")
 	}
 }
+
+func TestCreateSessionWithWindow_NamesInitialWindowAndBirthsManaged(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available — skipping integration test")
+	}
+	server := testSocketName("unit")
+	t.Cleanup(func() {
+		killCtx, cancelKill := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelKill()
+		_ = exec.CommandContext(killCtx, "tmux", "-L", server, "kill-server").Run()
+	})
+	cwd := t.TempDir()
+
+	if err := CreateSessionWithWindow("home", "home", cwd, server); err != nil {
+		t.Fatalf("CreateSessionWithWindow: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := IsManagedServer(ctx, server)
+	if err != nil {
+		t.Fatalf("IsManagedServer: %v", err)
+	}
+	if !got {
+		t.Error("expected newly birthed server to be stamped managed")
+	}
+	out, err := exec.CommandContext(ctx, "tmux", "-L", server, "list-windows", "-t", "=home", "-F", "#{session_name}\t#{window_name}").Output()
+	if err != nil {
+		t.Fatalf("list-windows: %v", err)
+	}
+	if line := strings.TrimSpace(string(out)); line != "home\thome" {
+		t.Errorf("list-windows = %q, want %q", line, "home\thome")
+	}
+}

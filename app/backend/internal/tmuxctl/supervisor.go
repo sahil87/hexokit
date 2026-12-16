@@ -192,6 +192,29 @@ func (s *Supervisor) scanSockets() {
 	}
 }
 
+// ObserveSocket synchronously refreshes and attaches a single tmux socket name
+// (used after startup seeding so the new socket is live before HTTP listen
+// without waiting for fsnotify). Skips non-candidate names and already-open
+// clients so racing with fsnotify.Create does not redundantly bounce the client.
+func (s *Supervisor) ObserveSocket(name string) {
+	if s.ctx == nil || !isTmuxSocketCandidate(name) {
+		return
+	}
+	s.socketMu.Lock()
+	present := s.refreshSocketLocked(name)
+	s.socketMu.Unlock()
+	if !present {
+		return
+	}
+	s.mu.Lock()
+	alreadyOpen := s.clients[name] != nil
+	s.mu.Unlock()
+	if alreadyOpen {
+		return
+	}
+	s.openSocket(s.ctx, name)
+}
+
 func (s *Supervisor) observeSocket(name string) {
 	s.socketMu.Lock()
 	present := s.refreshSocketLocked(name)
@@ -417,9 +440,13 @@ func (s *Supervisor) openSocket(ctx context.Context, name string) {
 		_ = c.Close()
 		return
 	}
+	replaced := s.clients[name]
 	s.clients[name] = c
 	s.trackers[name] = tracker
 	s.mu.Unlock()
+	if replaced != nil {
+		_ = replaced.Close()
+	}
 	// Socket lifecycle is logged at INFO so the daemon log reconstructs the
 	// timeline of when a tmux server's socket appeared/disappeared — essential
 	// context when correlating an unexpected server teardown with the

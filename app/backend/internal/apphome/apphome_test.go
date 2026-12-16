@@ -203,6 +203,7 @@ func TestStateLeaves(t *testing.T) {
 		{"ContextsDir", ContextsDir, filepath.Join(state, "contexts")},
 		{"DesktopDir", DesktopDir, filepath.Join(state, "desktop")},
 		{"TailnetDir", TailnetDir, filepath.Join(state, "tsnet")},
+		{"HomeSeededPath", HomeSeededPath, filepath.Join(state, "home-seeded")},
 	}
 	for _, c := range checks {
 		got, err := c.fn()
