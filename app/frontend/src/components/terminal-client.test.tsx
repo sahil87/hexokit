@@ -8,7 +8,6 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { SearchAddon } from "@xterm/addon-search";
-import { SerializeAddon } from "@xterm/addon-serialize";
 import { ProgressAddon } from "@xterm/addon-progress";
 import {
   TerminalClient,
@@ -174,12 +173,6 @@ vi.mock("@xterm/addon-unicode-graphemes", () => ({
 vi.mock("@xterm/addon-search", () => ({
   SearchAddon: vi.fn().mockImplementation(function () {
     return { dispose: vi.fn(), findNext: vi.fn(), findPrevious: vi.fn() };
-  }),
-}));
-
-vi.mock("@xterm/addon-serialize", () => ({
-  SerializeAddon: vi.fn().mockImplementation(function () {
-    return { dispose: vi.fn(), serialize: vi.fn() };
   }),
 }));
 
@@ -2043,7 +2036,6 @@ describe("TerminalClient addon scaffold (search/serialize/progress)", () => {
     mockRelayMux.openStream.mockClear();
     vi.mocked(Terminal).mockClear();
     vi.mocked(SearchAddon).mockClear();
-    vi.mocked(SerializeAddon).mockClear();
     vi.mocked(ProgressAddon).mockClear();
     vi.mocked(UnicodeGraphemesAddon).mockClear();
     vi.mocked(WebglAddon).mockClear();
@@ -2057,8 +2049,6 @@ describe("TerminalClient addon scaffold (search/serialize/progress)", () => {
 
   function renderWithSeams(onProgressChange?: (state: number, value: number) => void) {
     const searchAddonRef: React.MutableRefObject<SearchAddon | null> = { current: null };
-    const serializeAddonRef: React.MutableRefObject<SerializeAddon | null> = { current: null };
-    const terminalRef: React.MutableRefObject<InstanceType<typeof Terminal> | null> = { current: null };
     const result = render(
       <ChromeProvider>
         <FocusedTerminalProvider>
@@ -2068,59 +2058,40 @@ describe("TerminalClient addon scaffold (search/serialize/progress)", () => {
             server="default"
             wsRef={createWsRef()}
             searchAddonRef={searchAddonRef}
-            serializeAddonRef={serializeAddonRef}
-            terminalRef={terminalRef}
             onProgressChange={onProgressChange}
           />
         </FocusedTerminalProvider>
       </ChromeProvider>,
     );
-    return { result, searchAddonRef, serializeAddonRef, terminalRef };
+    return { result, searchAddonRef };
   }
 
-  it("loads all three addons without error alongside the existing ones", async () => {
+  it("loads search and progress addons without error alongside the existing ones", async () => {
     renderTerminalClient(false);
 
     await waitFor(() => {
       expect(vi.mocked(SearchAddon)).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(SerializeAddon)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(ProgressAddon)).toHaveBeenCalledTimes(1);
     });
 
     const terminal = vi.mocked(Terminal).mock.results[0]?.value;
     const loaded = terminal.loadAddon.mock.calls.map((c: unknown[]) => c[0]);
     expect(loaded).toContain(vi.mocked(SearchAddon).mock.results[0]?.value);
-    expect(loaded).toContain(vi.mocked(SerializeAddon).mock.results[0]?.value);
     expect(loaded).toContain(vi.mocked(ProgressAddon).mock.results[0]?.value);
     // The existing addons still load — the scaffold adds, never reorders away.
     expect(loaded).toContain(vi.mocked(UnicodeGraphemesAddon).mock.results[0]?.value);
     expect(loaded).toContain(vi.mocked(WebglAddon).mock.results[0]?.value);
   });
 
-  it("fills the search/serialize seam refs at init and clears them on unmount", async () => {
-    const { result, searchAddonRef, serializeAddonRef } = renderWithSeams();
+  it("fills the search seam ref at init and clears it on unmount", async () => {
+    const { result, searchAddonRef } = renderWithSeams();
 
     await waitFor(() => {
       expect(searchAddonRef.current).toBe(vi.mocked(SearchAddon).mock.results[0]?.value);
-      expect(serializeAddonRef.current).toBe(
-        vi.mocked(SerializeAddon).mock.results[0]?.value,
-      );
     });
 
     result.unmount();
     expect(searchAddonRef.current).toBeNull();
-    expect(serializeAddonRef.current).toBeNull();
-  });
-
-  it("fills the terminal seam ref at init and clears it on unmount", async () => {
-    const { result, terminalRef } = renderWithSeams();
-
-    await waitFor(() => {
-      expect(terminalRef.current).toBe(vi.mocked(Terminal).mock.results[0]?.value);
-    });
-
-    result.unmount();
-    expect(terminalRef.current).toBeNull();
   });
 
   it("adapts the progress addon's { state, value } payload to the two-arg prop", async () => {

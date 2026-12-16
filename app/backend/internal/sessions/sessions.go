@@ -625,10 +625,7 @@ func deriveAgentCanExport(provider, ref string, conversationAvailable bool) bool
 }
 
 // rollupAltScreen derives the window-level alt-screen flag from the ACTIVE
-// pane — the same active-pane rule CaptureWindowHistoryCtx targets: an
-// alt-screen active pane means tmux holds no scrollback for the window's
-// capture, so the export menu gates its server-capture row on this. False for
-// a zero-pane window (never lies toward true).
+// pane. False for a zero-pane window (never lies toward true).
 func rollupAltScreen(panes []tmux.PaneInfo) bool {
 	for _, p := range panes {
 		if p.IsActive {

@@ -1870,16 +1870,11 @@ describe("SurfaceLayout duplicate tty tiles", () => {
     expect(primary.wsRef).toBe(wsRef);
     expect(primary.focusRef).toBe(focusRef);
     expect(primary.registerFocus).toBe(true);
-    // The export seams follow the same primary-only rule (260819-shqo).
-    expect(primary.serializeAddonRef).toBeDefined();
-    expect(primary.terminalRef).toBeDefined();
     // The duplicate gets a dummy ws bucket, no focusRef, and must not fight
     // over the shell's focused-terminal slot.
     expect(duplicate.wsRef).not.toBe(wsRef);
     expect(duplicate.focusRef).toBeUndefined();
     expect(duplicate.registerFocus).toBe(false);
-    expect(duplicate.serializeAddonRef).toBeUndefined();
-    expect(duplicate.terminalRef).toBeUndefined();
   });
 });
 
@@ -2555,7 +2550,7 @@ describe("SurfaceLayout tty progress (260819-1vxq)", () => {
 });
 
 describe("SurfaceLayout TTY overflow menu (▾)", () => {
-  it("renders the ▾ button on the tty header, opening Find, Export disclosure, and Copy pane ID", () => {
+  it("renders the ▾ button on the primary tty header with flat Find in terminal (no legacy exports or Copy pane ID)", () => {
     renderLayout({
       layout: layoutOf("tty"),
       statusWindow: {
@@ -2567,13 +2562,9 @@ describe("SurfaceLayout TTY overflow menu (▾)", () => {
     fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
     const menu = screen.getByTestId("tty-overflow-menu");
     expect(within(menu).getByRole("menuitem", { name: /Find in terminal/ })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: /Copy pane ID.*%8/ })).toBeTruthy();
-
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
-    expect(within(menu).getByRole("menuitem", { name: "Download snapshot (.html)" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "Download transcript (.txt)" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "Copy visible screen" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "Download pane history" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: /Copy pane ID/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Export terminal output/ })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: /Download snapshot/ })).toBeNull();
   });
 
   it("closes on Escape and on outside pointerdown", () => {
@@ -2590,31 +2581,16 @@ describe("SurfaceLayout TTY overflow menu (▾)", () => {
     expect(screen.queryByTestId("tty-overflow-menu")).toBeNull();
   });
 
-  it("disables the history row with the alt-screen hint when the window is altScreen", () => {
-    renderLayout({
-      layout: layoutOf("tty"),
-      statusWindow: { ...STATUS_WINDOW, altScreen: true },
-    });
+  it("hides ▾ on non-primary / foreign split tty tiles and on non-tty tiles", () => {
+    renderLayout({ layout: layoutOf("h(tty,tty)"), statusWindow: STATUS_WINDOW });
+    expect(screen.getAllByRole("button", { name: "More terminal actions" })).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
-    const menu = screen.getByTestId("tty-overflow-menu");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
-
-    const historyRow = within(menu).getByRole("menuitem", { name: /Download pane history/ });
-    expect(historyRow).toHaveProperty("disabled", true);
-    expect(historyRow.textContent).toContain("no scrollback on alternate screen");
-
-    // Clicking a disabled row fires nothing and keeps the menu open.
-    fireEvent.click(historyRow);
-    expect(screen.getByTestId("tty-overflow-menu")).toBeTruthy();
-  });
-
-  it("does not render on non-tty tiles", () => {
+    cleanup();
     renderLayout({ layout: layoutOf("web") });
     expect(screen.queryByRole("button", { name: "More terminal actions" })).toBeNull();
   });
 
-  it("renders agent chat export rows in TtyOverflowMenu when agentCanExport is true and downloads with toast", async () => {
+  it("renders flat agent chat export rows in TtyOverflowMenu when agentCanExport is true and downloads with toast", async () => {
     const createUrl = vi.fn().mockReturnValue("blob:chat");
     const revokeUrl = vi.fn();
     vi.stubGlobal("URL", { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl });
@@ -2640,7 +2616,6 @@ describe("SurfaceLayout TTY overflow menu (▾)", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "More terminal actions" }));
       const menu = screen.getByTestId("tty-overflow-menu");
-      fireEvent.click(within(menu).getByRole("menuitem", { name: /Export terminal output/ }));
       const chatMd = within(menu).getByRole("menuitem", { name: "Download chat transcript (.md)" });
       const chatBundle = within(menu).getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" });
       expect(chatMd).toBeTruthy();

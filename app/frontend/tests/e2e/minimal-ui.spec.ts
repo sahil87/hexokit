@@ -148,20 +148,20 @@ for (const status of ["on", "off"]) {
 /**
  * Proves: Row 1 promotes Refresh immediately left of `⋮`, Row 1 `⋮` omits
  * per-pane TTY tools, TAB duplicates, and Expand status bar, and the TTY
- * surface's `▾` overflow menu (`More terminal actions`) owns Copy pane ID,
- * Find in terminal, and Export terminal output against the live primary terminal.
+ * surface's `▾` overflow menu (`More terminal actions`) exposes flat
+ * `Find in terminal` while omitting retired `Copy pane ID` and legacy
+ * terminal-buffer exports.
  * Steps:
  * 1. Open the terminal and verify single-line Host details pill + popover metadata.
  * 2. Assert Row 1 `Refresh page` is in-bar directly left of `More controls` (`⋮`),
  *    and `More controls` keeps VIEW/APP rows while omitting TTY tools, TAB duplicates,
  *    and `Expand status bar`.
- * 3. Open `More terminal actions` (`▾`) on the TTY bar, copy the active pane ID,
- *    open terminal Find, and expand Export to download a real `.html` snapshot.
+ * 3. Open `More terminal actions` (`▾`) on the TTY bar, verify `Copy pane ID` and
+ *    `Export terminal output` are absent, and trigger `Find in terminal`.
  */
-test("More controls is slimmed and TTY ▾ keeps terminal actions available", async ({ page, context }) => {
+test("More controls is slimmed and TTY ▾ keeps terminal actions available", async ({ page }) => {
   test.setTimeout(35_000);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const id = await openTerminal(page);
+  await openTerminal(page);
   await page.getByRole("button", { name: /Host details/ }).click();
   const hostDialog = page.getByRole("dialog", { name: "Host details" });
   await expect(hostDialog).toBeVisible();
@@ -199,22 +199,11 @@ test("More controls is slimmed and TTY ▾ keeps terminal actions available", as
   const ttyMore = page.getByRole("button", { name: "More terminal actions" });
   const ttyMenu = page.getByRole("menu", { name: "More terminal actions" });
   await ttyMore.click();
-  const paneId = paneIdForWindow(id);
-  const copy = ttyMenu.getByRole("menuitem", { name: /Copy pane ID/ });
-  await expect(copy).toContainText(paneId);
-  await copy.click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(paneId);
-
-  await ttyMore.click();
+  await expect(ttyMenu.getByRole("menuitem", { name: /Copy pane ID/ })).toHaveCount(0);
+  await expect(ttyMenu.getByRole("menuitem", { name: /Export terminal output/ })).toHaveCount(0);
   await ttyMenu.getByRole("menuitem", { name: "Find in terminal" }).click();
   await expect(page.getByPlaceholder("Find in terminal")).toBeFocused();
   await page.keyboard.press("Escape");
-
-  await ttyMore.click();
-  await ttyMenu.getByRole("menuitem", { name: "Export terminal output" }).click();
-  const download = page.waitForEvent("download");
-  await ttyMenu.getByRole("menuitem", { name: /Download snapshot/ }).click();
-  expect((await download).suggestedFilename()).toMatch(/\.html$/);
   await expect(ttyMenu).toBeHidden();
 });
 

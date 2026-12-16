@@ -114,13 +114,9 @@ import {
 import { displayForm, toWebAddTarget } from "@/lib/web-url";
 import { canShellPopout } from "@/lib/shell";
 import type { WindowInfo } from "@/types";
-import type { Terminal } from "@xterm/xterm";
-import type { SerializeAddon } from "@xterm/addon-serialize";
-import { copyToClipboard } from "@/lib/clipboard";
 import {
   addWebTab,
   exportWindowChat,
-  fetchWindowHistory,
   moveWebTab,
   removeWebTab,
   selectWebTab,
@@ -140,10 +136,6 @@ import {
   EXPORT_EVENT,
   buildExportFilename,
   downloadBlobFile,
-  downloadTextFile,
-  transcriptFromBuffer,
-  visibleScreenText,
-  wrapHtmlSnapshot,
   type ExportAction,
 } from "@/lib/terminal-export";
 
@@ -1401,110 +1393,47 @@ export function SurfaceLayout({
     return () => document.removeEventListener(TERMINAL_FIND_OPEN_EVENT, open);
   }, []);
 
-  // Terminal export seams (260819-shqo): the PRIMARY tty tile's TerminalClient
-  // fills these (the wsRef/focusRef primary-tty rule); the ⇩ header menu and
-  // the palette's `Terminal: …` actions (one `EXPORT_EVENT` CustomEvent seam,
-  // the `web-find:open` precedent) both run against this buffer.
-  const serializeAddonRef = useRef<SerializeAddon | null>(null);
-  const ttyTerminalRef = useRef<Terminal | null>(null);
+  // Agent chat export cluster: the TTY overflow menu and the palette's
+  // `Agent: …` actions share one `EXPORT_EVENT` CustomEvent seam.
   const { addToast } = useToast();
   const chatExportInFlightRef = useRef(false);
 
   const runExport = useCallback(
     async (action: ExportAction) => {
+      if (chatExportInFlightRef.current) return;
+      chatExportInFlightRef.current = true;
       const now = new Date();
-      // Window display name (safe-name sanitization lives in
-      // buildExportFilename), the windowId as fallback.
       const windowName = statusWindow?.name ?? windowId;
-      const term = ttyTerminalRef.current;
-      switch (action) {
-        case "snapshot": {
-          const addon = serializeAddonRef.current;
-          if (!addon) return;
-          const inner = addon.serializeAsHTML({ includeGlobalBackground: true });
-          downloadTextFile(
-            buildExportFilename(sessionName, windowName, now, "html"),
-            "text/html",
-            wrapHtmlSnapshot(inner, `${sessionName}-${windowName}`),
-          );
-          return;
-        }
-        case "transcript": {
-          if (!term) return;
-          downloadTextFile(
-            buildExportFilename(sessionName, windowName, now, "txt"),
-            "text/plain; charset=utf-8",
-            transcriptFromBuffer(term.buffer.active),
-          );
-          return;
-        }
-        case "copy-visible": {
-          if (!term) return;
-          const ok = await copyToClipboard(
-            visibleScreenText(term.buffer.active, term.rows),
-          );
-          if (!ok) addToast("Copy failed — clipboard unavailable");
-          return;
-        }
-        case "history": {
-          try {
-            const body = await fetchWindowHistory(server, windowId);
-            downloadTextFile(
-              buildExportFilename(sessionName, windowName, now, "txt", true),
-              "text/plain; charset=utf-8",
-              body,
-            );
-          } catch (err) {
-            addToast(
-              `History export failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-          return;
-        }
-        case "chat-md":
-        case "chat-bundle": {
-          if (chatExportInFlightRef.current) return;
-          chatExportInFlightRef.current = true;
-          const format = action === "chat-md" ? "md" : "tar.gz";
-          try {
-            const result = await exportWindowChat(server, windowId, format);
-            downloadBlobFile(
-              buildExportFilename(sessionName, windowName, now, format),
-              result.blob,
-            );
-            addToast(
-              result.exportId ? `Exported chat ${result.exportId}` : "Exported chat",
-            );
-          } catch (err) {
-            addToast(
-              `Chat export failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          } finally {
-            chatExportInFlightRef.current = false;
-          }
-          return;
-        }
+      const format = action === "chat-md" ? "md" : "tar.gz";
+      try {
+        const result = await exportWindowChat(server, windowId, format);
+        downloadBlobFile(
+          buildExportFilename(sessionName, windowName, now, format),
+          result.blob,
+        );
+        addToast(
+          result.exportId ? `Exported chat ${result.exportId}` : "Exported chat",
+        );
+      } catch (err) {
+        addToast(
+          `Chat export failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        chatExportInFlightRef.current = false;
       }
     },
     [sessionName, statusWindow?.name, windowId, server, addToast],
   );
 
-  // The palette entry points (T008): one document CustomEvent carries the
-  // action; this cluster is the single receiver (one terminal route mount).
+  // One document CustomEvent carries the export action; this cluster is the
+  // single receiver (one terminal route mount).
   useEffect(() => {
     const onExport = (e: Event) => {
       if (!(e instanceof CustomEvent)) return;
       const detail: unknown = e.detail;
       if (typeof detail !== "object" || detail === null || !("action" in detail)) return;
       const action = detail.action;
-      if (
-        action === "snapshot" ||
-        action === "transcript" ||
-        action === "copy-visible" ||
-        action === "history" ||
-        action === "chat-md" ||
-        action === "chat-bundle"
-      ) {
+      if (action === "chat-md" || action === "chat-bundle") {
         void runExport(action);
       }
     };
@@ -3034,8 +2963,6 @@ export function SurfaceLayout({
             onSessionNotFound={primaryTty ? onSessionNotFound : undefined}
             focusRef={primaryTty ? focusRef : undefined}
             searchAddonRef={primaryTty ? searchAddonRef : undefined}
-            serializeAddonRef={primaryTty ? serializeAddonRef : undefined}
-            terminalRef={primaryTty ? ttyTerminalRef : undefined}
             scrollLocked={scrollLocked}
             registerFocus={registersFocus}
             // Every tty mount feeds its TILE WINDOW's progress slot:
@@ -3832,16 +3759,11 @@ export function SurfaceLayout({
                 </button>
               </Tip>
             )}
-            {/* Shared TTY overflow chevron (`▾`) at the very right end of every
-                visible desktop TTY tile header (Find, Export ▸, Copy pane ID). */}
+            {/* Shared TTY overflow chevron (`▾`) at the right end of the primary
+                visible desktop TTY tile header (Find + optional agent chat export). */}
             {!mobile && kind === "tty" && tile.visible && (
               <TtyOverflowMenu
-                altScreen={tileStatusWindow?.altScreen === true}
                 canExportChat={tileStatusWindow?.agentCanExport === true}
-                paneId={
-                  tileStatusWindow?.panes?.find((p) => p.isActive)?.paneId ??
-                  tileStatusWindow?.panes?.[0]?.paneId
-                }
                 canFindAndExport={leafId === firstBareTtyLeafId}
                 onFind={() => (findOpen ? closeFind() : setFindOpen(true))}
                 onExport={(action) => void runExport(action)}

@@ -187,10 +187,6 @@ type TmuxOps interface {
 	PaneAgentState(ctx context.Context, paneID, server string) (tmux.AgentState, error)
 	SendEnterToPane(ctx context.Context, paneID, server string) error
 	CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error)
-	// CaptureWindowHistory serves GET /api/windows/{windowId}/history: the full
-	// scrollback (`capture-pane -p -S -`) of the window's active pane, plain
-	// text, bounded by the handler's request context.
-	CaptureWindowHistory(ctx context.Context, target, server string) (string, error)
 }
 
 // RiffEngine is the web-facing seam onto the extracted spawn engine
@@ -848,9 +844,6 @@ func (p *prodTmuxOps) SendEnterToPane(ctx context.Context, paneID, server string
 func (p *prodTmuxOps) CapturePane(ctx context.Context, paneID string, lines int, server string) (tmux.PaneCapture, error) {
 	return tmux.CapturePaneInputCtx(ctx, paneID, lines, server)
 }
-func (p *prodTmuxOps) CaptureWindowHistory(ctx context.Context, target, server string) (string, error) {
-	return tmux.CaptureWindowHistoryCtx(ctx, target, server)
-}
 
 // ReorderBoard locates the (server, windowID, board) entry, computes a new
 // order key strictly between the supplied neighbours via fractional indexing,
@@ -1338,7 +1331,6 @@ func (s *Server) buildRouter() chi.Router {
 	// The trigger door's HTTP half — writes the server's wake marker the cron
 	// tick consumes. See api/operator_wake.go.
 	r.Post("/api/operator/wake", s.handleOperatorWake)
-	r.Get("/api/windows/{windowId}/history", s.handleWindowHistory)
 	// Derived per-tab .code-workspace file — read-shaped ensure (GET, §IX); the
 	// ONLY daemon-side writer of workspace files. See api/codeworkspace.go.
 	r.Get("/api/windows/{windowId}/code-workspace", s.handleCodeWorkspace)

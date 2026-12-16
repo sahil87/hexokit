@@ -6,7 +6,6 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { SearchAddon } from "@xterm/addon-search";
-import { SerializeAddon } from "@xterm/addon-serialize";
 import { ProgressAddon } from "@xterm/addon-progress";
 import { useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useTheme } from "@/contexts/theme-context";
@@ -243,19 +242,12 @@ type TerminalClientProps = {
   /** Called after xterm has mounted its input and filled focusRef. */
   onFocusReady?: () => void;
   /**
-   * Imperative addon seams for the tile layer (the focusRef convention:
-   * filled at init when provided, nulled on cleanup). The addons load
-   * passively for every terminal; these refs are how a consumer drives
-   * find-in-terminal (search) and buffer export (serialize).
+   * Imperative search-addon seam for the tile layer (the focusRef convention:
+   * filled at init when provided, nulled on cleanup). The addon loads
+   * passively for every terminal; this ref is how a consumer drives
+   * find-in-terminal.
    */
   searchAddonRef?: React.MutableRefObject<SearchAddon | null>;
-  serializeAddonRef?: React.MutableRefObject<SerializeAddon | null>;
-  /**
-   * The live `Terminal` instance itself (same fill/null lifecycle as the
-   * addon refs above). Buffer-walk consumers (export transcript/visible-copy)
-   * need `terminal.buffer`, which no addon seam exposes.
-   */
-  terminalRef?: React.MutableRefObject<Terminal | null>;
   onGridChange?: (cols: number, rows: number) => void;
   /**
    * Fires with the progress addon's tracked OSC 9;4 state on every change.
@@ -375,8 +367,6 @@ export function TerminalClient({
   focusRef,
   onFocusReady,
   searchAddonRef,
-  serializeAddonRef,
-  terminalRef: terminalSeamRef,
   onGridChange,
   onProgressChange,
   switchReceiptSource = false,
@@ -886,15 +876,11 @@ export function TerminalClient({
       terminal.loadAddon(new UnicodeGraphemesAddon());
       terminal.unicode.activeVersion = "15-graphemes";
 
-      // Search/serialize load passively — nothing here invokes them; the tile
-      // layer drives them through the searchAddonRef/serializeAddonRef seams.
+      // Search loads passively — nothing here invokes it; the tile layer
+      // drives it through the searchAddonRef seam.
       const searchAddon = new SearchAddon();
       terminal.loadAddon(searchAddon);
       if (searchAddonRef) searchAddonRef.current = searchAddon;
-      const serializeAddon = new SerializeAddon();
-      terminal.loadAddon(serializeAddon);
-      if (serializeAddonRef) serializeAddonRef.current = serializeAddon;
-      if (terminalSeamRef) terminalSeamRef.current = terminal;
 
       // Progress is a passive OSC 9;4 stream parser. Its onChange payload is
       // an { state, value } object — adapted to the two-arg prop so consumers
@@ -1033,8 +1019,6 @@ export function TerminalClient({
       }
       if (focusRef) focusRef.current = null;
       if (searchAddonRef) searchAddonRef.current = null;
-      if (serializeAddonRef) serializeAddonRef.current = null;
-      if (terminalSeamRef) terminalSeamRef.current = null;
       // Note: __rkTerminals register/unregister moved to the dedicated
       // windowId-keyed effect below. __rkRenderer is set at WebGL-load time in
       // this init effect, so its cleanup stays here.
@@ -1046,7 +1030,7 @@ export function TerminalClient({
       try { terminal?.dispose(); } catch { /* WebGL addon may throw during teardown */ }
       setTerminalReady(false);
     };
-  }, [wsRef, focusRef, searchAddonRef, serializeAddonRef, terminalSeamRef]);
+  }, [wsRef, focusRef, searchAddonRef]);
 
   // Tile visibility drives xterm's render pause through the shim installed at
   // open() (see init): a display-hidden terminal keeps streaming but must not

@@ -138,23 +138,23 @@ test.afterAll(() => {
 });
 
 /**
- * Proves: on a solo agent tab (`agentCanExport: true`), `More terminal actions ->
- * Export terminal output` shows `Download chat transcript (.md)` and `Export
- * chat bundle (.tar.gz)` and each triggers a real non-empty download with a
- * toast naming the snapshot ID.
+ * Proves: on a solo agent tab (`agentCanExport: true`), `More terminal actions`
+ * shows top-level `Download chat transcript (.md)` and `Export chat bundle
+ * (.tar.gz)` directly (no nested disclosure, no retired buffer dumps or Copy
+ * pane ID) and each triggers a real non-empty download with a toast naming the
+ * snapshot ID.
  *
  * Steps:
  * 1. Set desktop viewport and poll `/api/sessions` until the `agent` window
  *    resolves `agentCanExport: true`.
  * 2. Navigate to the `agent` window route and wait for `Connected` and
  *    `surface-tile-tty`.
- * 3. Open `More terminal actions -> Export terminal output` and assert both agent
- *    chat export rows are visible.
+ * 3. Open `More terminal actions` and assert both agent chat export rows are
+ *    visible at the top level while legacy export rows and Copy pane ID are absent.
  * 4. Click `Download chat transcript (.md)`, wait for the `.md` download,
  *    verify non-empty Markdown content and the `Exported chat <id>` toast.
- * 5. Reopen `More terminal actions -> Export terminal output`, click `Export chat
- *    bundle (.tar.gz)`, wait for the `.tar.gz` download, and verify gzip
- *    magic bytes (`0x1f 0x8b`).
+ * 5. Reopen `More terminal actions`, click `Export chat bundle (.tar.gz)`,
+ *    wait for the `.tar.gz` download, and verify gzip magic bytes (`0x1f 0x8b`).
  */
 test("agent tab exports Markdown transcript and .tar.gz bundle from More terminal actions", async ({
   page,
@@ -170,7 +170,6 @@ test("agent tab exports Markdown transcript and .tar.gz bundle from More termina
   });
 
   await page.getByRole("button", { name: "More terminal actions" }).click();
-  await page.getByRole("menuitem", { name: "Export terminal output" }).click();
   const menu = page.getByRole("menu", { name: "More terminal actions" });
   const chatMd = menu.getByRole("menuitem", {
     name: "Download chat transcript (.md)",
@@ -180,6 +179,8 @@ test("agent tab exports Markdown transcript and .tar.gz bundle from More termina
   });
   await expect(chatMd).toBeVisible();
   await expect(chatBundle).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /Export terminal output/ })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /Copy pane ID/ })).toHaveCount(0);
 
   const mdDownloadPromise = page.waitForEvent("download");
   await chatMd.click();
@@ -196,7 +197,6 @@ test("agent tab exports Markdown transcript and .tar.gz bundle from More termina
   ).toBeVisible({ timeout: READY_TIMEOUT });
 
   await page.getByRole("button", { name: "More terminal actions" }).click();
-  await page.getByRole("menuitem", { name: "Export terminal output" }).click();
   const bundlePromise = page.waitForEvent("download");
   await menu
     .getByRole("menuitem", { name: "Export chat bundle (.tar.gz)" })
@@ -215,15 +215,15 @@ test("agent tab exports Markdown transcript and .tar.gz bundle from More termina
 /**
  * Proves: when the tty tile header renders (`View: Enter Zen Mode` yields the
  * top-bar terminalToolbar), its unified `More terminal actions` overflow menu
- * exposes both agent chat export rows and triggers a real `.md` download.
+ * exposes both agent chat export rows at top level and triggers a real `.md` download.
  *
  * Steps:
  * 1. Set desktop viewport and wait for `agentCanExport: true` on `agent`.
  * 2. Navigate to `agent` and wait for `Connected` and `surface-tile-tty`.
  * 3. Enter Zen Mode via the command palette (`View: Enter Zen Mode`) so the
  *    tty tile header chrome mounts.
- * 4. Click the tty tile header `More terminal actions` button, expand
- *    `Export terminal output`, and assert both agent rows are visible.
+ * 4. Click the tty tile header `More terminal actions` button and assert both
+ *    agent rows are visible at the top level.
  * 5. Click `Download chat transcript (.md)` and assert a `.md` download completes.
  */
 test("tty tile header overflow menu exposes agent chat export rows", async ({
@@ -251,7 +251,6 @@ test("tty tile header overflow menu exposes agent chat export rows", async ({
   await expect(overflowBtn).toBeVisible({ timeout: READY_TIMEOUT });
   await overflowBtn.click();
   const menu = page.getByTestId("tty-overflow-menu");
-  await menu.getByRole("menuitem", { name: "Export terminal output" }).click();
   await expect(
     menu.getByRole("menuitem", { name: "Download chat transcript (.md)" }),
   ).toBeVisible();
@@ -309,17 +308,17 @@ test("command palette exposes agent chat export entries on agent tab", async ({
 });
 
 /**
- * Proves: on a non-agent shell tab (`agentCanExport` false/absent), neither
- * `More controls -> Export terminal output` nor the command palette offer
- * agent chat export rows, leaving the existing four terminal export rows intact.
+ * Proves: on a non-agent shell tab (`agentCanExport` false/absent), `More
+ * terminal actions` shows only `Find in terminal` (no agent chat export rows,
+ * no retired buffer/history export rows, no Copy pane ID), and the command
+ * palette offers neither agent chat export nor retired `Terminal:` export rows.
  *
  * Steps:
  * 1. Set desktop viewport, resolve the `shell` window, and navigate to its
  *    route.
- * 2. Open `More controls -> Export terminal output` and assert the 4 existing
- *    terminal export rows render and zero agent chat export rows exist.
- * 3. Close the menu, open the command palette, and assert no `Agent: Download
- *    chat` / `Agent: Export chat` options exist.
+ * 2. Open `More terminal actions` and assert only `Find in terminal` renders.
+ * 3. Close the menu, open the command palette, and assert neither `Agent:
+ *    Download/Export chat` nor retired `Terminal: Download/Copy` options exist.
  */
 test("non-agent shell tab omits agent chat export rows and palette entries", async ({
   page,
@@ -335,30 +334,19 @@ test("non-agent shell tab omits agent chat export rows and palette entries", asy
   });
 
   await page.getByRole("button", { name: "More terminal actions" }).click();
-  await page.getByRole("menuitem", { name: "Export terminal output" }).click();
   const moreMenu = page.getByRole("menu", { name: "More terminal actions" });
-  for (const name of [
-    "Download snapshot",
-    "Download transcript",
-    "Copy visible screen",
-    "Download pane history",
-  ]) {
-    await expect(
-      moreMenu.getByRole("menuitem", { name: new RegExp(name) }),
-    ).toBeVisible();
-  }
-  await expect(
-    moreMenu.getByRole("menuitem", { name: /Download chat transcript/ }),
-  ).toHaveCount(0);
-  await expect(
-    moreMenu.getByRole("menuitem", { name: /Export chat bundle/ }),
-  ).toHaveCount(0);
+  await expect(moreMenu.getByRole("menuitem", { name: /Find in terminal/ })).toBeVisible();
+  await expect(moreMenu.getByRole("menuitem")).toHaveCount(1);
   await page.keyboard.press("Escape");
 
   const paletteInput = await openPalette(page);
   await paletteInput.fill("chat");
   await expect(
     page.getByRole("option", { name: /Agent: (Download|Export) chat/ }),
+  ).toHaveCount(0);
+  await paletteInput.fill("Terminal:");
+  await expect(
+    page.getByRole("option", { name: /Terminal: (Download|Copy visible)/ }),
   ).toHaveCount(0);
 });
 

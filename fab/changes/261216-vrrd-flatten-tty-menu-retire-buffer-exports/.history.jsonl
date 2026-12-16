@@ -1,0 +1,13 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-16T03:29:33Z"}
+{"args":"Flatten TtyOverflowMenu and retire superseded terminal-buffer exports and Copy pane ID","cmd":"fab-proceed","event":"command","ts":"2026-12-16T03:29:33Z"}
+{"delta":"+5.0","event":"confidence","score":5,"trigger":"calc-score","ts":"2026-12-16T03:30:47Z"}
+{"action":"exit","duration_s":74,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-16T03:30:47Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T03:30:47Z"}
+{"action":"exit","driver":"fab-fff","duration_s":836,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T03:44:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T03:44:43Z"}
+{"action":"exit","driver":"fab-fff","duration_s":0,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-16T03:44:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-16T03:44:43Z"}
+{"event":"review","result":"passed","ts":"2026-12-16T03:44:43Z"}
+{"action":"exit","driver":"fab-fff","duration_s":0,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-16T03:44:43Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-16T03:44:43Z"}
+{"action":"exit","driver":"git-pr","duration_s":94,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-16T03:46:17Z"}

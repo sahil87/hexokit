@@ -1324,10 +1324,8 @@ type WindowInfo struct {
 	// AgentPaneAvailable indicates that an identified agent pane or known
 	// foreground agent command can supply visible output for Fix tab name.
 	AgentPaneAvailable bool `json:"agentPaneAvailable,omitempty"`
-	// AltScreen is the window-level rollup of the ACTIVE pane's AltScreen (the
-	// same active-pane rule CaptureWindowHistoryCtx targets), computed rk-side
-	// in FetchSessions. True means tmux holds no scrollback for the window's
-	// capture target, so the export menu gates its server-capture row on it.
+	// AltScreen is the window-level rollup of the ACTIVE pane's AltScreen,
+	// computed rk-side in FetchSessions.
 	AltScreen       bool   `json:"altScreen"`
 	FabChange       string `json:"fabChange,omitempty"`
 	FabStage        string `json:"fabStage,omitempty"`
@@ -4197,15 +4195,6 @@ func capturePaneArgs(paneID string, lines int, escape bool) []string {
 		args = append(args, "-e")
 	}
 	return append(args, "-p", "-S", strconv.Itoa(-lines))
-}
-
-// CaptureWindowHistoryCtx captures the FULL scrollback (`-S -`) of the active
-// pane of the window identified by target (@N — a window target resolves to
-// its active pane, the KillActivePane precedent), bounded by the caller's
-// context. Plain text: no -e (ANSI escapes) and no -J (line structure as tmux
-// renders it). Backs GET /api/windows/{windowId}/history.
-func CaptureWindowHistoryCtx(ctx context.Context, target, server string) (string, error) {
-	return tmuxExecRawServer(ctx, server, "capture-pane", "-t", target, "-p", "-S", "-")
 }
 
 // IsTestServerName reports whether name belongs to the unified test-socket
